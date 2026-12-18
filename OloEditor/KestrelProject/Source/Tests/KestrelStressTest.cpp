@@ -1,0 +1,333 @@
+// OLO_TEST_LAYER: Functional
+#include "OloEnginePCH.h"
+
+#include "Kestrel/Playtest/KestrelStress.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "OloEngine/Build/GameBuildPipeline.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Terrain/TerrainData.h"
+#include "KestrelTestSupport.h"
+
+#include <algorithm>
+#include <fstream>
+#include <string_view>
+#include <gtest/gtest.h>
+#include <yaml-cpp/yaml.h>
+
+#ifdef _WIN32
+#include "Kestrel/Playtest/PlaytestShell.h"
+#include <GLFW/glfw3.h>
+#endif
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+
+#ifdef _WIN32
+    TEST(KestrelStress, EachViewExcludesItsOwnLoadAndWarmupIntervals)
+    {
+        BenchmarkPass start;
+        BenchmarkPass busiest;
+        for (auto* view : { &start, &busiest })
+        {
+            // The first callback follows scene loading. Warm-up draws follow it.
+            ASSERT_FALSE(view->Advance(9000.0f));
+            for (u32 i = 0; i < BenchmarkPass::Warmup; ++i)
+                ASSERT_FALSE(view->Advance(1000.0f));
+            for (u32 i = 1; i <= Stress::PassFrames; ++i)
+                ASSERT_EQ(view->Advance(static_cast<f32>(i + (view == &start ? 0u : 300u))), i == Stress::PassFrames);
+        }
+        EXPECT_FLOAT_EQ(start.Samples.front(), 1.0f);
+        EXPECT_FLOAT_EQ(start.Samples.back(), 300.0f);
+        EXPECT_FLOAT_EQ(busiest.Samples.front(), 301.0f);
+        EXPECT_FLOAT_EQ(busiest.Samples.back(), 600.0f);
+        BenchmarkPass invalid;
+        invalid.Steps = BenchmarkPass::Warmup + 1;
+        EXPECT_THROW((void)invalid.Advance(std::numeric_limits<f32>::quiet_NaN()), std::runtime_error);
+    }
+
+    TEST(KestrelStress, TourUsesNative1080pAndRestoresLauncherSize)
+    {
+        ASSERT_TRUE(glfwInit());
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+        GLFWwindow* window = glfwCreateWindow(1280, 720, "Tour", nullptr, nullptr);
+        if (window)
+        {
+            // Exercise the initial geometry and a launcher resized to the CI width.
+            for (const int widthRequest : { 1280, 1028 })
+            {
+                SCOPED_TRACE(widthRequest);
+                if (widthRequest == 1028)
+                    glfwSetWindowSize(window, widthRequest, 720);
+                int originalX = 0, originalY = 0;
+                glfwGetWindowPos(window, &originalX, &originalY);
+                // Windows can constrain a decorated launcher to a small CI desktop.
+                int originalWidth = 0, originalHeight = 0;
+                glfwGetFramebufferSize(window, &originalWidth, &originalHeight);
+                EXPECT_GT(originalWidth, 0);
+                EXPECT_GT(originalHeight, 0);
+                EXPECT_EQ(glfwGetWindowAttrib(window, GLFW_DECORATED), GLFW_TRUE);
+                BenchmarkWindow tour;
+                tour.Enter(window);
+                EXPECT_EQ(glfwGetWindowAttrib(window, GLFW_DECORATED), GLFW_FALSE);
+                EXPECT_EQ(glfwGetWindowMonitor(window), nullptr);
+                int width = 0, height = 0;
+                glfwGetFramebufferSize(window, &width, &height);
+                EXPECT_EQ(width, 1920);
+                EXPECT_EQ(height, 1080);
+                tour.Restore(window);
+                EXPECT_EQ(glfwGetWindowAttrib(window, GLFW_DECORATED), GLFW_TRUE);
+                int x = 0, y = 0;
+                glfwGetWindowPos(window, &x, &y);
+                EXPECT_EQ(x, originalX);
+                EXPECT_EQ(y, originalY);
+                glfwGetFramebufferSize(window, &width, &height);
+                EXPECT_EQ(width, originalWidth);
+                EXPECT_EQ(height, originalHeight);
+            }
+            glfwDestroyWindow(window);
+        }
+        else
+            ADD_FAILURE() << "Could not create the hidden launcher window";
+        glfwTerminate();
+    }
+#endif
+
+    TEST(KestrelStress, TourDrawsLivePosesWithoutChangingTheSimulationScene)
+    {
+        auto view = Scene::Create();
+        view->SetRenderingEnabled(false);
+        view->SetRenderInterpolationEnabled(true);
+        // The terrain arm exercises Run::Start without loading GPU assets.
+        auto valley = view->CreateEntity("Slice Valley");
+        valley.GetComponent<TransformComponent>().Translation = { -2048, 0, -2048 };
+        auto& surface = valley.AddComponent<TerrainComponent>();
+        surface.m_WorldSizeX = 4096.0f;
+        surface.m_WorldSizeZ = 4096.0f;
+        surface.m_TerrainData = TerrainData::FromCPUHeights(2, { 0.f, 0.f, 0.f, 0.f });
+        valley.AddComponent<FoliageComponent>();
+        view->CreateEntity("Sun").AddComponent<CloudscapeComponent>();
+        view->CreateEntity("Stress HUD").AddComponent<UICanvasComponent>();
+        auto camera = view->CreateEntity("Tour camera");
+        camera.AddComponent<CameraComponent>().Primary = true;
+
+        Stress::Run run;
+        run.Start(*view, { .Arm = "Terrain" });
+        EXPECT_FALSE(view->IsRenderInterpolationEnabled());
+        ASSERT_NE(run.World(), nullptr);
+        EXPECT_TRUE(run.World()->IsRenderInterpolationEnabled());
+        for (const u32 frame : { 239u, 240u })
+        {
+            const auto pose = Stress::Camera("tour", frame, Stress::PassFrames);
+            run.Step(*view, pose, Stress::FixedStep);
+            EXPECT_NEAR(glm::distance(camera.GetComponent<TransformComponent>().Translation, pose.Position), 0.0f, 0.001f);
+        }
+    }
+
+    TEST(KestrelStress, PreservesStrategyCamerasAndCutEndpoints)
+    {
+        const auto cameras = YAML::LoadFile((ProjectDirectory() / "Benchmarks/mountain.yaml").string())["Cameras"];
+        ASSERT_EQ(cameras.size(), 5u);
+        for (u32 i = 0; i < cameras.size(); ++i)
+        {
+            const auto pose = Stress::Camera("cuts", i, 5);
+            const auto reference = cameras[i];
+            EXPECT_EQ(pose.Name, reference["Id"].as<std::string>());
+            for (int j = 0; j < 3; ++j)
+                EXPECT_NEAR(pose.Position[j], reference["Position"][j].as<f32>(), 0.01f);
+            EXPECT_NEAR(pose.Pitch, reference["PitchDegrees"].as<f32>(), 0.001f);
+            EXPECT_NEAR(pose.Yaw, reference["YawDegrees"].as<f32>(), 0.001f);
+        }
+        EXPECT_NEAR(Stress::Camera("zoom", 0, 100).Position.y, 644.3f, 0.01f);
+        EXPECT_NEAR(Stress::Camera("zoom", 99, 100).Position.y, 8566.75f, 0.01f);
+        EXPECT_THROW((void)Stress::Camera("missing", 0, 1), std::invalid_argument);
+    }
+
+    TEST(KestrelStress, LooseSceneAndManifestShareThePackagedFixture)
+    {
+        const auto root = ProjectDirectory() / "Assets";
+        const auto scene = YAML::LoadFile((root / Stress::ScenePath).string());
+        const auto manifest = YAML::LoadFile((RepositoryRoot() / "OloEditor/assets/benchmark/manifests/kestrel-stress.yaml").string());
+        EXPECT_EQ(manifest["Scene"].as<std::string>(), Stress::ScenePath);
+        const auto resolution = manifest["Output"]["Resolution"];
+        ASSERT_EQ(resolution.size(), 2u);
+        EXPECT_EQ(resolution[0].as<u32>(), Stress::Width);
+        EXPECT_EQ(resolution[1].as<u32>(), Stress::Height);
+        EXPECT_EQ(manifest["Determinism"]["Seed"].as<u64>(), Stress::Seed);
+        EXPECT_GE(manifest["Measurement"]["Frames"].as<u32>(), 1000u);
+        EXPECT_EQ(scene["Scene"].as<std::string>(), "KestrelStress");
+        EXPECT_TRUE(scene["SnowAccumulationSettings"]["Enabled"].as<bool>());
+        EXPECT_TRUE(scene["PrecipitationSettings"]["Enabled"].as<bool>());
+        u32 panels = 0, cameras = 0, trees = 0;
+        for (const auto& entity : scene["Entities"])
+        {
+            if (entity["UIPanelComponent"])
+                ++panels;
+            if (entity["CameraComponent"])
+                ++cameras;
+            if (const auto layers = entity["FoliageComponent"])
+                for (const auto& layer : layers["Layers"])
+                {
+                    ++trees;
+                    EXPECT_TRUE(std::filesystem::is_regular_file(ProjectDirectory() / layer["MeshPath"].as<std::string>()));
+                }
+        }
+        EXPECT_EQ(panels, 3u);
+        EXPECT_EQ(cameras, 1u);
+        EXPECT_EQ(trees, 3u);
+        EXPECT_THROW((void)Stress::BusyWorld(0), std::invalid_argument);
+        EXPECT_THROW((void)Stress::BusyWorld(6), std::invalid_argument);
+    }
+
+    TEST(KestrelStress, CookStagesSceneAndModuleReferencesWithoutSourceTreeFallback)
+    {
+        const auto output = FreshTempDir("stress-staging");
+        const auto root = ProjectDirectory();
+        const auto file = root / "Assets" / Stress::ScenePath;
+        const auto* module = GameModuleHost::GetActive();
+        ASSERT_NE(module, nullptr);
+        const auto extras = module->GetPackagedContent();
+        sizet copied = 0;
+        std::string error;
+        std::vector<std::string> unresolved;
+        ASSERT_TRUE(StageSceneReferencedContent({ file }, root, "Assets", RepositoryRoot() / "OloEditor",
+                                                output, copied, unresolved, error, extras))
+            << error;
+        ASSERT_TRUE(unresolved.empty()) << unresolved.front();
+        EXPECT_GT(copied, extras.size());
+        const auto check = [&](const std::filesystem::path& relative)
+        {
+            SCOPED_TRACE(relative.generic_string());
+            std::ifstream original(root / "Assets" / relative, std::ios::binary);
+            std::ifstream staged(output / "Assets" / relative, std::ios::binary);
+            ASSERT_TRUE(original);
+            ASSERT_TRUE(staged);
+            const std::string source{ std::istreambuf_iterator<char>(original), {} };
+            const std::string packaged{ std::istreambuf_iterator<char>(staged), {} };
+            EXPECT_TRUE(source == packaged);
+        };
+        for (const auto& extra : extras)
+            check(extra);
+        for (const char* path : { "Benchmarks/stress-guests.json", "Benchmarks/stress-speeds.json",
+                                  "Terrain/SliceValley/SliceValley_Height.png", "Models/Conifers/Larch.obj",
+                                  "Models/Lifts/DoubleChair/DoubleChairCarrier.bin", "Models/Buildings/Hut/Hut.bin" })
+            check(path);
+    }
+
+    TEST(KestrelStress, MovingLadderIsSeededAndIndependentOfStepCount)
+    {
+        Stress::Pistes paths;
+        paths.Build([](f32 x, f32 z)
+                    { return x * 0.1f - z * 0.25f; });
+        for (u32 line = 0; line < Stress::Lines; ++line)
+            for (u32 chair = 0; chair < Stress::Chairs; ++chair)
+                EXPECT_GT(glm::distance(paths.Carrier(line, chair, 0), paths.Carrier(line, chair, 1)), 3.9f);
+        for (const u32 count : Stress::Ladder)
+        {
+            u32 moved = 0;
+            for (u32 i = 0; i < count; ++i)
+            {
+                const auto a = paths.Skier(42, i, 0.0f);
+                const auto b = paths.Skier(42, i, 1.0f);
+                if (glm::distance(a.Position, b.Position) > 1.0f)
+                    ++moved;
+            }
+            EXPECT_EQ(moved, count);
+            const auto onePass = paths.Skier(42, count, 10.0f).Position;
+            const auto anotherPass = paths.Skier(42, count, 110.0f).Position;
+            EXPECT_NEAR(glm::distance(onePass, anotherPass), 0.0f, 0.001f);
+            EXPECT_GT(glm::distance(paths.Skier(42, count, 10.0f).Position, paths.Skier(43, count, 10.0f).Position), 0.1f);
+        }
+    }
+
+    TEST(KestrelStress, ProfiledTickPreservesBusyWorldAtNormalAndMaximumSpeed)
+    {
+        for (const u32 speed : { 1u, 5u })
+        {
+            auto world = Stress::BusyWorld(speed);
+            const auto target = Stress::Observe(*world).Second + 60;
+            auto* clock = Clock::Find(*world);
+            ASSERT_NE(clock, nullptr);
+            clock->Rate.DriveLimit = target;
+            PerformanceProfiler profiler;
+            auto& ring = profiler.GetCpuScopeRing();
+            ring.Arm(120, 128);
+            {
+                ScopedHeadlessProfiler binding(profiler);
+                for (u32 i = 0; i < 120 && Clock::Now(*world) < target; ++i)
+                {
+                    ring.BeginFrame(CpuScopeRing::NowNs());
+                    world->OnUpdateRuntimeFixed(Timestep(Stress::FixedStep), Stress::FixedStep);
+                    ring.EndFrame(CpuScopeRing::NowNs(), {});
+                    profiler.EndFrame();
+                }
+            }
+            ASSERT_EQ(Clock::Now(*world), target);
+            EXPECT_GE(Stress::Observe(*world).Active(), 20'000u);
+            const auto trace = ring.Capture();
+            for (const std::string_view name : { "Guests::Tick", "Guests::RefreshRouting", "Lifts::Tick" })
+                EXPECT_TRUE(std::ranges::any_of(trace.Events, [name](const auto& event)
+                                                { return event.Complete && event.Name.data() == name; }))
+                    << name;
+            const auto digest = StateDigest::Compute(*world).ToString();
+            auto control = Stress::BusyWorld(speed);
+            auto* controlClock = Clock::Find(*control);
+            ASSERT_NE(controlClock, nullptr);
+            controlClock->Rate.DriveLimit = target;
+            for (u32 i = 0; i < 120 && Clock::Now(*control) < target; ++i)
+                control->OnUpdateRuntimeFixed(Timestep(Stress::FixedStep), Stress::FixedStep);
+            ASSERT_EQ(Clock::Now(*control), target);
+            EXPECT_EQ(StateDigest::Compute(*control).ToString(), digest);
+        }
+    }
+
+    TEST(KestrelStress, BusyWorldAdvancesRealGuestsAndPausesAtTheSameCheckpoint)
+    {
+        std::string digest;
+        u64 events = 0;
+        for (u32 speed : { 1u, 2u, 3u, 4u, 5u, 1u })
+        {
+            auto world = Stress::BusyWorld(speed);
+            const auto start = Stress::Observe(*world);
+            EXPECT_GE(start.Active(), 20'000u);
+            EXPECT_GT(start.Queued, 0u);
+            EXPECT_GT(start.Riding, 0u);
+            EXPECT_GT(start.Revenue, 0);
+            auto* clock = Clock::Find(*world);
+            ASSERT_NE(clock, nullptr);
+            // A tick can deliver no calendar event between 11:30 and
+            // 11:32. Put an explicit probe between two tick boundaries.
+            (void)Clock::Schedule(clock->State, start.Second + 73, ClockEventClass::Scheduled, 1757);
+            const auto target = start.Second + 120;
+            clock->Rate.DriveLimit = target;
+            const f32 step = speed == 1 ? 1.0f / 60 : 1.0f / 30;
+            for (u32 i = 0; i < 180 && Clock::Now(*world) < target; ++i)
+                world->OnUpdateRuntimeFixed(Timestep(step), step);
+            const auto end = Stress::Observe(*world);
+            ASSERT_EQ(end.Second, target);
+            EXPECT_GE(end.Active(), 20'000u);
+            EXPECT_GT(end.Rides, start.Rides);
+            EXPECT_GT(end.Events, start.Events);
+            const auto actual = StateDigest::Compute(*world).ToString();
+            if (!digest.empty())
+            {
+                EXPECT_EQ(actual, digest);
+                EXPECT_EQ(end.Events, events);
+            }
+            digest = actual;
+            events = end.Events;
+            clock->Rate.DriveLimit = AdvanceRequest::kUnlimited;
+            ASSERT_TRUE(world->GetGameState().Commands.Submit(*world, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{}).Accepted);
+            for (u32 i = 0; i < 65; ++i)
+                world->OnUpdateRuntimeFixed(Timestep(step), step);
+            EXPECT_EQ(Clock::Now(*world), target);
+        }
+    }
+} // namespace Kestrel::Tests

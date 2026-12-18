@@ -69,6 +69,20 @@ class ReportValidation(unittest.TestCase):
             with self.subTest(diagnostics=diagnostics), self.assertRaises(ValueError):
                 validate_report(body(report(diagnostics=diagnostics, attachments=attachments)))
 
+    def test_benchmark_report_version_is_specific_to_benchmarks(self):
+        for version, mode, accepted in (
+            (3, "benchmark", True), (3, "session", False), (4, "benchmark", False),
+            (True, "benchmark", False), (1, "session", True),
+        ):
+            with self.subTest(version=version, mode=mode):
+                payload = attachment("performance", body({"schemaVersion": version, "mode": mode}))
+                data = body(report(diagnostics=True, attachments=[payload]))
+                if accepted:
+                    self.assertEqual(validate_report(data), "a" * 32)
+                else:
+                    with self.assertRaises(ValueError):
+                        validate_report(data)
+
     def test_attachment_envelopes(self):
         expected = [
             attachment("screenshot", fixture_png()),

@@ -1,10 +1,12 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Crowd/CrowdCull.h"
 #include "OloEngine/Renderer/Crowd/CrowdGeometry.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
+#include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/MemoryBarrierFlags.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -170,6 +172,7 @@ namespace OloEngine
                              const CrowdAnimationComponent& settings, glm::vec4 localSphere, glm::vec4 cullSphere,
                              const std::array<CrowdDrawRange, 3>& ranges, std::span<const CrowdVertexFrames> vertexFrames)
     {
+        const auto dispatch = ScopedHeadlessProfiler::Zone("Crowd::CullDispatch");
         const u64 atlasRecords = static_cast<u64>(clip.Atlas.Num());
         if (instances.empty() || clip.FrameCount < 2u || clip.BoneCount == 0u || clip.BoneCount > UBOStructures::AnimationConstants::MAX_BONES ||
             static_cast<u64>(clip.FrameCount) * clip.RecordsPerFrame() != atlasRecords ||
@@ -213,9 +216,13 @@ namespace OloEngine
                 member.CrowdPose.x = it != previousRows.end() ? it->second : 0u;
             }
         }
-        if (!RenderCommand::TryUploadBufferSubData(m_Input->GetRHIHandle(), 0, instances.size_bytes(),
-                                                   remap ? remapped.GetData() : instances.data()))
-            return false;
+        {
+            const auto upload = ScopedHeadlessProfiler::Zone("Crowd::UploadMembers");
+            if (!RenderCommand::TryUploadBufferSubData(m_Input->GetRHIHandle(), 0, instances.size_bytes(),
+                                                       remap ? remapped.GetData() : instances.data()))
+                return false;
+        }
+        RendererProfiler::GetInstance().RecordCrowdInputBytes(instances.size_bytes());
         for (sizet tier = 0; tier < ranges.size(); ++tier)
         {
             const DrawArgs seed{ ranges[tier].Count, 0u, ranges[tier].FirstIndex, 0u, 0u };

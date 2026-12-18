@@ -1,4 +1,5 @@
 #include "OloEnginePCH.h"
+#include "OloEngine/Renderer/Benchmark/ResolvedFrameTrace.h"
 #include "GPUPassTimerPool.h"
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Renderer/RenderCommand.h"
@@ -435,6 +436,7 @@ namespace OloEngine
 
         m_LastResolvedFrame = slot.FrameNumber;
         slot.Pending = false;
+        Benchmark::ResolvedFrameTrace::Publish(*this);
     }
 
     GPUPassTimerPool::FrameTimings GPUPassTimerPool::GetLastFrameTimings() const

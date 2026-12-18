@@ -112,6 +112,11 @@ Open PowerShell and run these two lines to set the working directory and launch.
 Set-Location -LiteralPath "`$HOME\Games\FirstDescent\KESTREL"
 .\KESTREL.exe
 
+Choose Benchmark to measure the start view and the busiest view at 1920x1080.
+When it finishes, choose Open folder to find the report, or paste this path
+into File Explorer and look for the newest benchmark-*.json file.
+%LOCALAPPDATA%\KESTREL\PlaytestReports
+
 Credits and licence notices are available in the launcher and in Assets\Credits\Credits.yaml.
 Please keep this build and your feedback private.
 "@ | Set-Content -LiteralPath "$package/README.txt" -Encoding ascii

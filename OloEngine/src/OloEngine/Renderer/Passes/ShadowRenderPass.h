@@ -453,6 +453,7 @@ namespace OloEngine
         struct ItemProfilerTally
         {
             TArray64<ShadowInstancedDrawRecord> InstancedDraws;
+            u32 TerrainDraws = 0;
         };
         friend struct TIsTriviallyRelocatable<ItemProfilerTally>;
 

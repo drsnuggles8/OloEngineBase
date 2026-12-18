@@ -36,8 +36,8 @@ Fix: `CCACHE_SLOPPINESS` in both self-hosted setups, `-fpch-preprocess` for GCC 
 `OLO_BUILD_GIT_HASH` and `OLO_BUILD_TIMESTAMP` were target-wide compile definitions on
 the engine. The hash changes with every commit and the timestamp with every configure,
 and every compiler cache hashes the command line, so every engine object missed on every
-CI run and on every local reconfigure. Only `BuildInfo.cpp` reads them; they are now a
-per-source property on that file. Anything that embeds a hash, a date or a counter must
+CI run and on every local reconfigure. Only `BuildInfo.cpp` reads them; it now gets the hash
+from a generated header and the timestamp from a per-source definition. Anything that embeds a hash, a date or a counter must
 be scoped to the one file that consumes it.
 
 ## 3. The counters are shared, so per-build statistics need a stats log

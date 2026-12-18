@@ -794,8 +794,10 @@ namespace OloEngine
         OLO_CORE_ASSERT(impl.m_Extracting, "GPUScene::EndExtraction requires BeginExtraction");
 
         const u64 frameNumber = impl.m_FrameNumber;
+        auto prune = ScopedHeadlessProfiler::Zone("GPUScene::RemoveUnstaged");
         impl.ForEachTable([frameNumber](auto& table)
                           { table.RemoveUnstaged(frameNumber); });
+        prune.reset();
 
         impl.m_Geometries.CommitStaged(
             frameNumber,
@@ -844,6 +846,7 @@ namespace OloEngine
             [](const GPUSceneEnvironment& previous, const GPUSceneEnvironment& next)
             { return IsCompatibleGPUSceneEnvironmentEdit(previous, next); });
 
+        auto commitInstances = ScopedHeadlessProfiler::Zone("GPUScene::CommitInstances");
         impl.m_Instances.CommitStaged(
             frameNumber,
             [&impl](const GPUSceneInstanceKey& key, const GPUSceneInstanceInput& input, u32 index, const auto& slot)
@@ -879,6 +882,7 @@ namespace OloEngine
                 return record;
             },
             AlwaysCompatible{});
+        commitInstances.reset();
         impl.m_ForgetMotionHistory = false; // one commit, see ForgetMotionHistory
 
         impl.m_Extracting = false;

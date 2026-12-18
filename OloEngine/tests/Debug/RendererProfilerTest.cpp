@@ -1,6 +1,7 @@
 // OLO_TEST_LAYER: unit
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
+#include "OloEngine/Renderer/Benchmark/ResolvedFrameTrace.h"
 
 #include <gtest/gtest.h>
 
@@ -24,6 +25,62 @@ namespace
             OloEngine::RendererProfiler::GetInstance().Reset();
         }
     };
+
+    TEST_F(RendererProfilerTimingTest, TerrainDrawsFollowEachCascadeAcrossRecordingRegions)
+    {
+        auto& profiler = OloEngine::RendererProfiler::GetInstance();
+        profiler.BeginFrame();
+        profiler.RecordCascadeTerrainDraws(0, 3);
+        profiler.RecordCascadeTerrainDraws(2, 7);
+        profiler.RecordCascadeTerrainDraws(0, 5);
+        const auto& draws = profiler.GetCascadeTerrainDraws();
+        ASSERT_EQ(draws.Num(), 3);
+        EXPECT_EQ(draws[0], 8u);
+        EXPECT_EQ(draws[1], 0u);
+        EXPECT_EQ(draws[2], 7u);
+        profiler.EndFrame();
+        profiler.BeginFrame();
+        EXPECT_TRUE(profiler.GetCascadeTerrainDraws().IsEmpty());
+        profiler.EndFrame();
+    }
+
+    TEST_F(RendererProfilerTimingTest, CrowdUploadsAccumulatePerPartAndResetAtTheNextFrame)
+    {
+        auto& profiler = OloEngine::RendererProfiler::GetInstance();
+        profiler.BeginFrame();
+        profiler.RecordCrowdInputBytes(120);
+        profiler.RecordCrowdInputBytes(240);
+        profiler.EndFrame();
+        profiler.BeginFrame();
+        EXPECT_EQ(profiler.GetLastCompletedFrameData().m_CrowdInputBytes, 360u);
+        EXPECT_EQ(profiler.GetCurrentFrameData().m_CrowdInputBytes, 0u);
+        profiler.EndFrame();
+        profiler.BeginFrame();
+        EXPECT_EQ(profiler.GetLastCompletedFrameData().m_CrowdInputBytes, 0u);
+        profiler.EndFrame();
+    }
+
+    TEST_F(RendererProfilerTimingTest, ResolutionTraceIsScopedAndReceivesEveryPublication)
+    {
+        using Trace = OloEngine::Benchmark::ResolvedFrameTrace;
+        const auto& pool = OloEngine::GPUPassTimerPool::GetInstance();
+        u32 outer = 0, inner = 0;
+        {
+            Trace capture([&](const auto&)
+                          { ++outer; });
+            Trace::Publish(pool);
+            Trace::Publish(pool);
+            {
+                Trace nested([&](const auto&)
+                             { ++inner; });
+                Trace::Publish(pool);
+            }
+            Trace::Publish(pool);
+        }
+        Trace::Publish(pool);
+        EXPECT_EQ(outer, 3u);
+        EXPECT_EQ(inner, 1u);
+    }
 
     TEST_F(RendererProfilerTimingTest, CompletedFrameIdentityWaitsForFinalization)
     {

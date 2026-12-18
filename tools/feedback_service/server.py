@@ -109,8 +109,9 @@ def validate_attachment(kind, data):
             raise ValueError("invalid trace envelope")
         if kind == "performance" and not (
             type(document.get("schemaVersion")) is int
-            and document["schemaVersion"] == 1
-            and document.get("mode") in ("session", "benchmark")
+            and (document["schemaVersion"], document.get("mode")) in (
+                (1, "session"), (1, "benchmark"), (3, "benchmark"),
+            )
         ):
             raise ValueError("invalid performance report envelope")
 
