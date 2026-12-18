@@ -215,7 +215,9 @@ to isolate each family. Terrain counts patch draws. Tree lists give card and mes
 outputs per layer. They can overlap during transitions and a missing readback stays null.
 Inspect the actual frames before accepting any optimization.
 
-The probes campaign only frames Close. For other poses, run `--campaign visual` (one pose with
-`--pose station`) or `--campaign tour` twice with the same output settings, once with
-`--probe <name>` and once with `--probe Full`. Both sides then take the same profiled path.
-These runs are single frames per cell, not AB/BA pairs: compare the saved images, not timings.
+The probes campaign only frames Close. For other poses, run `--campaign visual` or
+`--campaign tour` twice with the same options and a new `--output`, once with `--probe <name>`
+and once with `--probe Full`. Both sides then take the same profiled path. Narrow a visual run
+with `--pose station --path Forward --mode native`; each path and mode otherwise adds a cell and a
+priming run. Each cell saves one image, the tour its last frame. These runs are not AB/BA pairs:
+compare the saved images, not timings.
