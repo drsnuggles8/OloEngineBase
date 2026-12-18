@@ -19,6 +19,7 @@
 #include "OloEngine/Scene/Scene.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <imgui.h>
@@ -31,12 +32,14 @@ namespace Kestrel
     {
         // Frames the scripted checks let a scene run before acting, so its scripts have ticked.
         constexpr u32 kSettleFrames = 30;
-        // Frames the round trip keeps the pause menu open while checking that the state holds:
-        // about two seconds, many simulation steps if the scene were still running.
-        constexpr u32 kPausedFrames = 120;
-        // Frames between the two running-state samples that prove the state digest moves while
-        // the game runs, so an unchanged digest while paused means something.
-        constexpr u32 kRunningSpan = 20;
+        // Wall time, not frames: a Vulkan frame here is several times shorter than an OpenGL one,
+        // and the simulation steps at a fixed rate whatever the frame rate.
+        // How long the running state is watched before Esc: many simulation steps.
+        constexpr auto kRunningSpan = std::chrono::seconds(1);
+        // How long the round trip keeps the pause menu open while the state must hold.
+        constexpr auto kPausedSpan = std::chrono::seconds(2);
+        constexpr u32 kPausedFrames = 30;
+        constexpr auto kEscTimeout = std::chrono::seconds(10);
         constexpr u32 kRoundTripEntries = 4;
         // What --playtest-settings chooses and --playtest-settings-check expects.
         constexpr u32 kCheckWidth = 1600;
@@ -77,6 +80,8 @@ namespace Kestrel
         m_SettingsChange = launch.HasArgument("--playtest-settings");
         m_SettingsCheck = launch.HasArgument("--playtest-settings-check");
         m_HoldPause = launch.HasArgument("--playtest-page=pause");
+        m_SaveLoad = launch.HasArgument("--playtest-save-load");
+        m_SaveLoadCheck = launch.HasArgument("--playtest-save-load-check");
     }
 
     void MenuFlow::SceneStarted(Scene& started, const bool onShell, const bool onGame)
@@ -86,11 +91,18 @@ namespace Kestrel
         m_Requested = PauseAction::None;
         m_PausedFrames = 0;
         Input::DiscardPendingKeyPresses();
-        if (m_HoldPause)
+        if (m_HoldPause || m_SaveLoad || m_SaveLoadCheck)
             m_Frames = 0;
+        if (m_SaveLoadCheck && onGame)
+        {
+            // Restored before OnRuntimeStart and before any step: the saved state itself.
+            OLO_CORE_INFO("[Menu] Continued at second {}: state {}", SimulatedSecond(started).value_or(0), StateDigest::Compute(started).ToString());
+        }
         if (!m_RoundTrip)
             return;
         m_Frames = 0;
+        m_EscAt = {};
+        m_EscReleased = false;
         if (onGame)
         {
             // Before the first update: the state the scene file and the module give it, so two
@@ -117,6 +129,8 @@ namespace Kestrel
             step = RoundTripFrame(running, onShell, onGame);
         else if (m_SettingsChange || m_SettingsCheck)
             step = SettingsFrame(onShell, settings);
+        else if (m_SaveLoad || m_SaveLoadCheck)
+            step = SaveLoadFrame(running, onShell, onGame);
         else if (m_HoldPause)
         {
             // A player's path to the pause menu: New sandbox from the menu, then Esc.
@@ -289,28 +303,39 @@ namespace Kestrel
             // The control: a running sandbox's state must change, or a held state while paused
             // would prove nothing. The lab's clock waits at its morning (its advance stops
             // there), so its state may hold while running; that is reported, not failed.
-            if (m_Frames == kSettleFrames - kRunningSpan)
+            const auto now = WallClock::now();
+            if (m_Frames == kSettleFrames)
+            {
                 m_RunningDigest = StateDigest::Compute(running).ToString();
-            else if (m_Frames == kSettleFrames)
+                m_Sampled = now;
+            }
+            else if (m_Frames > kSettleFrames && m_EscAt == WallClock::time_point{} && now - m_Sampled >= kRunningSpan)
             {
                 m_StateMoved = StateDigest::Compute(running).ToString() != m_RunningDigest;
                 if (!m_StateMoved && m_Entry % 2 == 0)
                 {
-                    step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format(
-                        "[Menu] The running game's state did not change over {} frames, so a paused state proves nothing", kRunningSpan))));
+                    step.Request = GameAppShellRequest::Fail(
+                        "[Menu] The running sandbox's state did not change in a second, so a paused state would prove nothing");
                     return step;
                 }
                 Input::OnKeyAction(Key::Escape, true);
+                m_EscAt = now;
             }
-            else if (m_Frames == kSettleFrames + 1)
+            else if (m_EscAt != WallClock::time_point{} && !m_EscReleased)
+            {
                 Input::OnKeyAction(Key::Escape, false);
-            else if (m_Frames > kSettleFrames + 240)
+                m_EscReleased = true;
+            }
+            else if (m_EscAt != WallClock::time_point{} && now - m_EscAt > kEscTimeout)
                 step.Request = GameAppShellRequest::Fail("[Menu] Esc did not open the pause menu");
             return step;
         }
         if (m_PausedFrames == 1)
+        {
             m_PausedDigest = StateDigest::Compute(running).ToString();
-        else if (m_PausedFrames == kPausedFrames)
+            m_Sampled = WallClock::now();
+        }
+        else if (m_PausedFrames >= kPausedFrames && m_PausedFrames > 1 && WallClock::now() - m_Sampled >= kPausedSpan)
         {
             const auto now = SimulatedSecond(running).value_or(0);
             const auto digest = StateDigest::Compute(running).ToString();
@@ -320,11 +345,67 @@ namespace Kestrel
                     "[Menu] The game ran while paused: second {} became {}, state {} became {}", m_PausedAt, now, m_PausedDigest, digest))));
                 return step;
             }
-            OLO_CORE_INFO("[Menu] Round trip {}: {} kept second {} and state {} for {} paused frames ({}); returning to the main menu",
-                          m_Entry + 1, EntryName(m_Entry), now, digest, kPausedFrames,
+            OLO_CORE_INFO("[Menu] Round trip {}: {} kept second {} and state {} for {} paused frames over {} s ({}); returning to the main menu",
+                          m_Entry + 1, EntryName(m_Entry), now, digest, m_PausedFrames,
+                          std::chrono::duration<f64>(WallClock::now() - m_Sampled).count(),
                           m_StateMoved ? "it changed while running" : "it was already still while running: the clock waits");
             ++m_Entry;
             m_Requested = PauseAction::MainMenu;
+        }
+        return step;
+    }
+
+    MenuFlow::Step MenuFlow::SaveLoadFrame(Scene& running, const bool onShell, const bool onGame)
+    {
+        ++m_Frames;
+        Step step;
+        if (onShell)
+        {
+            if (m_Frames == kSettleFrames)
+                step.Choose = m_SaveLoad ? Choice::NewSandbox : Choice::Continue;
+            return step;
+        }
+        if (!onGame)
+            return step;
+        if (m_SaveLoadCheck)
+        {
+            if (m_Frames == kSettleFrames)
+                step.Request = GameAppShellRequest::Quit();
+            return step;
+        }
+
+        // Let the sandbox run, then save it paused, so the saved state is the logged one.
+        if (m_Frames == kSettleFrames)
+            m_Sampled = WallClock::now();
+        else if (m_Frames > kSettleFrames && !m_SaveQueued && WallClock::now() - m_Sampled >= kRunningSpan)
+        {
+            Pause(running);
+            m_SaveOutcome = std::make_shared<SaveOutcome>();
+            const auto queued = SaveGameManager::QuickSave(running, {},
+                                                           [outcome = m_SaveOutcome](SaveLoadResult result, const std::string& slot)
+                                                           {
+                                                               outcome->Result = result;
+                                                               outcome->Slot = slot;
+                                                               outcome->Done = true;
+                                                           });
+            m_SaveQueued = true;
+            if (queued != SaveLoadResult::Pending)
+                step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format("[Menu] Quick save was not queued ({})", static_cast<int>(queued)))));
+            else
+                OLO_CORE_INFO("[Menu] Saving at second {}: state {}", SimulatedSecond(running).value_or(0), StateDigest::Compute(running).ToString());
+        }
+        else if (m_SaveOutcome && m_SaveOutcome->Done)
+        {
+            if (m_SaveOutcome->Result != SaveLoadResult::Success)
+                step.Request = GameAppShellRequest::Fail(
+                    FString(std::string_view(std::format("[Menu] Quick save failed ({})", static_cast<int>(m_SaveOutcome->Result)))));
+            else
+            {
+                OLO_CORE_INFO("[Menu] Saved {} at second {}: state {}", m_SaveOutcome->Slot, SimulatedSecond(running).value_or(0),
+                              StateDigest::Compute(running).ToString());
+                step.Request = GameAppShellRequest::Quit();
+            }
+            m_SaveOutcome.reset();
         }
         return step;
     }

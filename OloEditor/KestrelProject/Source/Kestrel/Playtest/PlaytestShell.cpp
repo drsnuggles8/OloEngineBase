@@ -389,6 +389,14 @@ namespace Kestrel
         }
     }
 
+    bool PlaytestShell::SelectNewestSave()
+    {
+        if (!m_Newest)
+            return false;
+        m_SaveSlot = m_Newest->FilePath.stem().string();
+        return true;
+    }
+
     bool PlaytestShell::OnEscape()
     {
         if (m_Settings.IsOpen())
@@ -517,6 +525,12 @@ namespace Kestrel
                 choice = Choice::NewSandbox;
             else if (menu.Choose == MenuFlow::Choice::FirstDescent)
                 choice = Choice::FirstDescent;
+            else if (menu.Choose == MenuFlow::Choice::Continue)
+            {
+                if (!session.Shell.SelectNewestSave())
+                    return GameAppShellRequest::Fail("[Menu] Continue found no save this build can load");
+                choice = Choice::Continue;
+            }
             const auto benchmark = session.Shell.GetBenchmarkResult();
             if (session.Benchmark && benchmark == Result::ReportFailed)
                 return GameAppShellRequest::Fail("[Playtest] The benchmark report could not be saved.");

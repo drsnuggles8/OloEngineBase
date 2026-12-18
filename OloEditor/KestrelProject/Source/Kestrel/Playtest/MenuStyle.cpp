@@ -21,7 +21,7 @@ namespace Kestrel::Menu
         // KestrelStyle.Tone(Caution), for the warning line's text.
         constexpr ImVec4 kCaution{ 0.92f, 0.78f, 0.42f, 1.0f };
 
-        constexpr int kColours = 19;
+        constexpr int kColours = 25;
         constexpr int kVars = 8;
     } // namespace
 
@@ -55,6 +55,12 @@ namespace Kestrel::Menu
         ImGui::PushStyleColor(ImGuiCol_SliderGrab, kAccent);
         ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, kText);
         ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4{ kAccent.x, kAccent.y, kAccent.z, 0.25f });
+        ImGui::PushStyleColor(ImGuiCol_Tab, kSurfaceRaised);
+        ImGui::PushStyleColor(ImGuiCol_TabHovered, kHover);
+        ImGui::PushStyleColor(ImGuiCol_TabSelected, kPressed);
+        ImGui::PushStyleColor(ImGuiCol_TabSelectedOverline, kAccent);
+        ImGui::PushStyleColor(ImGuiCol_TabDimmed, kSurfaceRaised);
+        ImGui::PushStyleColor(ImGuiCol_TabDimmedSelected, kPressed);
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 28.0f * m_Scale, 24.0f * m_Scale });
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { 12.0f * m_Scale, 10.0f * m_Scale });
@@ -65,7 +71,7 @@ namespace Kestrel::Menu
         ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, { 0.0f, 0.5f });
         // ImGui dims a disabled item by an alpha, not a colour: KestrelStyle.Disabled's.
         ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, kDisabled.w);
-        static_assert(kColours == 19 && kVars == 8);
+        static_assert(kColours == 25 && kVars == 8);
     }
 
     ScopedStyle::~ScopedStyle()

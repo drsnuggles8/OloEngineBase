@@ -2,7 +2,10 @@
 
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Project/GameModule/GameAppShell.h"
+#include "OloEngine/SaveGame/SaveGameManager.h"
 
+#include <chrono>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -34,6 +37,7 @@ namespace Kestrel
             // What the launcher should do for a scripted check, as if clicked.
             NewSandbox,
             FirstDescent,
+            Continue,
         };
 
         // What Frame asks the shell to do.
@@ -58,7 +62,7 @@ namespace Kestrel
         }
         [[nodiscard]] bool IsScripted() const
         {
-            return m_RoundTrip || m_SettingsChange || m_SettingsCheck || m_HoldPause;
+            return m_RoundTrip || m_SettingsChange || m_SettingsCheck || m_HoldPause || m_SaveLoad || m_SaveLoadCheck;
         }
 
       private:
@@ -75,6 +79,7 @@ namespace Kestrel
         void Resume(OloEngine::Scene& running);
         [[nodiscard]] Step RoundTripFrame(OloEngine::Scene& running, bool onShell, bool onGame);
         [[nodiscard]] Step SettingsFrame(bool onShell, SettingsScreen& settings);
+        [[nodiscard]] Step SaveLoadFrame(OloEngine::Scene& running, bool onShell, bool onGame);
 
         PauseAction m_Requested = PauseAction::None;
         bool m_Paused = false;
@@ -89,12 +94,29 @@ namespace Kestrel
         std::vector<std::string> m_StartDigests;
         std::vector<u64> m_StartEntities;
         std::vector<u64> m_ShellEntities;
+        using WallClock = std::chrono::steady_clock;
+        WallClock::time_point m_Sampled{};
+        WallClock::time_point m_EscAt{};
+        bool m_EscReleased = false;
         std::string m_RunningDigest;
         std::string m_PausedDigest;
         bool m_StateMoved = false;
 
         // --playtest-page=pause: New sandbox, then Esc, and the pause menu stays open (captures).
         bool m_HoldPause = false;
+
+        // --playtest-save-load: New sandbox, run, pause, quick-save, quit. --playtest-save-load-check:
+        // Continue from the main menu and log the loaded state for the harness to compare.
+        struct SaveOutcome
+        {
+            bool Done = false;
+            OloEngine::SaveLoadResult Result{};
+            std::string Slot;
+        };
+        bool m_SaveLoad = false;
+        bool m_SaveLoadCheck = false;
+        bool m_SaveQueued = false;
+        std::shared_ptr<SaveOutcome> m_SaveOutcome;
 
         // --playtest-settings changes and saves; --playtest-settings-check reads them back.
         bool m_SettingsChange = false;

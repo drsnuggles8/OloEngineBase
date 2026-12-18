@@ -79,6 +79,8 @@ namespace Kestrel
         void ShowLoadError();
         // Reads the saves again: Continue offers the newest one this build can load.
         void RefreshSaves();
+        // Continue's choice without the click: the newest loadable save. False without one.
+        bool SelectNewestSave();
         // Esc on the launcher: leaves Settings, Credits or Load. True when it did.
         bool OnEscape();
         [[nodiscard]] SettingsScreen& Settings()

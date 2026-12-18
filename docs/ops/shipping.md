@@ -324,7 +324,9 @@ entity count, and the main menu has the same entity count each time: nothing may
 one game into the next. `-Settings` launches three times on one clean profile. The first launch
 changes a setting on each tab and applies it. The second must read the same values back and open
 in them. The third starts from a corrupt `Settings.yaml` and must log the error, keep the file as
-`Settings.yaml.unreadable` and open with the defaults.
+`Settings.yaml.unreadable` and open with the defaults. `-SaveLoad` starts a new sandbox from the
+main menu, lets it run, pauses it and quick-saves; a second launch chooses **Continue** and must
+start from the same simulated second and state digest.
 
 The launcher is KESTREL's code: it lives in the game module
 (`OloEditor/KestrelProject/Source/Kestrel/Playtest/`) and `OloRuntime` runs it as the module's

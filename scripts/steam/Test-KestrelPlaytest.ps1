@@ -21,6 +21,9 @@ param(
     # Settings change, save, read back on relaunch, and a corrupt file's loud fallback (#1759).
     [switch]$Settings,
 
+    # New sandbox, quick save and quit; relaunch, Continue, and the same world (#1759).
+    [switch]$SaveLoad,
+
     [ValidatePattern('^[0-9a-fA-F]{64}$')]
     [string]$ExpectedSha256
 )
@@ -41,8 +44,9 @@ if ($Benchmark -and $Backend -eq 'Headless') {
 if ($FirstDescent -and ($Backend -eq 'Headless' -or $Benchmark)) {
     throw 'FirstDescent needs a graphics backend and runs separately from the benchmark.'
 }
-if (($MenuRoundTrip -or $Settings) -and ($Backend -eq 'Headless' -or $Benchmark -or $FirstDescent -or ($MenuRoundTrip -and $Settings))) {
-    throw 'MenuRoundTrip and Settings each need a graphics backend and run on their own.'
+$menuChecks = @($MenuRoundTrip, $Settings, $SaveLoad) | Where-Object { $_ }
+if ($menuChecks.Count -gt 0 -and ($Backend -eq 'Headless' -or $Benchmark -or $FirstDescent -or $menuChecks.Count -gt 1)) {
+    throw 'MenuRoundTrip, Settings and SaveLoad each need a graphics backend and run on their own.'
 }
 if ($SoftwareOpenGLDirectory -and $Backend -ne 'OpenGL') {
     throw 'SoftwareOpenGLDirectory applies only to the OpenGL check.'
@@ -176,6 +180,15 @@ if ($Backend -eq 'Headless') {
         throw "No settings file at $settingsFile."
     }
     Copy-Item -LiteralPath $settingsFile -Destination (Join-Path $evidence 'Settings.yaml')
+} elseif ($SaveLoad) {
+    # The first launch saves a running sandbox; the checked launch continues it (#1759).
+    $arguments = "$rhi --playtest-save-load-check"
+    $marker = '[Menu] Continued at second'
+    $saved = Invoke-Kestrel "$rhi --playtest-save-load" 'save'
+    $savedLine = [regex]::Match($saved, '\[Menu\] Saved (?<slot>\S+) at second (?<second>\d+): state (?<state>\S+)')
+    if (-not $savedLine.Success) {
+        throw 'The first launch did not save the sandbox.'
+    }
 } else {
     # The smoke opens on the Credits page, so the shipped licence notices are drawn.
     $arguments = "$rhi --playtest-smoke --playtest-credits"
@@ -210,7 +223,7 @@ if ($Backend -ne 'Headless') {
         throw 'The packaged runtime did not log the KESTREL content fingerprint.'
     }
     $fingerprint = $content.Groups['fp'].Value
-    if (-not $Benchmark -and -not $FirstDescent -and -not $MenuRoundTrip -and -not $Settings) {
+    if (-not $Benchmark -and -not $FirstDescent -and $menuChecks.Count -eq 0) {
         $creditsFile = Join-Path $isolated 'Assets/Credits/Credits.yaml'
         # Only Attributions are shown. Assets also has Notice keys (licence file paths).
         $credits = Get-Content -LiteralPath $creditsFile -Raw
@@ -230,7 +243,7 @@ if ($Backend -ne 'Headless') {
     foreach ($mode in $modes) {
         $files = @(Get-ChildItem -LiteralPath $reports -Filter "$mode-*.json")
         # A -Settings run launches twice before this check, each writing its session report.
-        $expectedReports = if ($Settings -and $mode -eq 'session') { 2 } else { 1 }
+        $expectedReports = if (($Settings -or $SaveLoad) -and $mode -eq 'session') { 2 } else { 1 }
         if ($files.Count -ne $expectedReports) { throw "Expected $expectedReports $mode report(s), found $($files.Count)." }
         $report = Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
         $fields = @(
@@ -255,6 +268,14 @@ if ($Backend -ne 'Headless') {
             throw "The $mode report did not identify Mesa's llvmpipe software renderer."
         }
         Copy-Item -LiteralPath $files[0].FullName -Destination (Join-Path $evidence "$mode.json")
+    }
+}
+
+if ($SaveLoad) {
+    $loaded = [regex]::Match($logText, '\[Menu\] Continued at second (?<second>\d+): state (?<state>\S+)')
+    if (-not $loaded.Success -or $loaded.Groups['second'].Value -ne $savedLine.Groups['second'].Value -or
+        $loaded.Groups['state'].Value -cne $savedLine.Groups['state'].Value) {
+        throw "Continue did not restore the saved world: saved second $($savedLine.Groups['second'].Value) state $($savedLine.Groups['state'].Value), loaded $($loaded.Value)."
     }
 }
 
