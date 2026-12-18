@@ -24,7 +24,8 @@ layout(std430, binding = 21) writeonly buffer CrowdShadowRows { uvec4 rows[]; };
 // DrawElementsIndirectCommand per part, view and level; only instanceCount moves.
 layout(std430, binding = 17) buffer CrowdShadowArgs { uint args[]; };
 
-layout(std140, binding = 71) uniform CrowdShadowCullParams
+// UBO_INSTANCE_CULL's slot, named for it (ShaderBindingLayout::IsKnownUBOBinding).
+layout(std140, binding = 71) uniform CrowdShadowInstanceCullParams
 {
     vec4 u_ShadowPlanes[24];  // four views of six planes, render-origin relative
     vec4 u_ShadowSphere;      // the member's posed envelope, local

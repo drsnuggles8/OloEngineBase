@@ -119,7 +119,7 @@ namespace OloEngine
             m_PartTableParts = parts;
         }
         if (!m_Parameters)
-            m_Parameters = UniformBuffer::Create(sizeof(ShadowCullParams), ShaderBindingLayout::UBO_INSTANCE_CULL, "CrowdShadowCullParams");
+            m_Parameters = UniformBuffer::Create(sizeof(ShadowCullParams), ShaderBindingLayout::UBO_INSTANCE_CULL, "CrowdShadowInstanceCullParams");
         return m_Parameters != nullptr;
     }
 
