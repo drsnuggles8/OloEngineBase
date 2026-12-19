@@ -10217,9 +10217,11 @@ namespace OloEngine
         if (m_UIData->Measure)
             m_UIData->LastSample.Frame = GPUPassTimerPool::GetInstance().GetCurrentFrameNumber();
         const bool hasViewport = m_ViewportWidth != 0 && m_ViewportHeight != 0;
-        const glm::mat4 uiProjection = glm::ortho(0.0f, static_cast<f32>(m_ViewportWidth),
-                                                  static_cast<f32>(m_ViewportHeight), 0.0f,
-                                                  -1.0f, 1.0f);
+        // Only with a viewport: a 0 x 0 one would divide by zero.
+        const auto uiProjection = [this]
+        {
+            return glm::ortho(0.0f, static_cast<f32>(m_ViewportWidth), static_cast<f32>(m_ViewportHeight), 0.0f, -1.0f, 1.0f);
+        };
         const auto beginUIState = []
         {
             // UI always renders on top of the scene — disable depth testing
@@ -10241,7 +10243,7 @@ namespace OloEngine
             if (m_UIOverlay && hasViewport)
             {
                 beginUIState();
-                UIRenderer::BeginScene(uiProjection);
+                UIRenderer::BeginScene(uiProjection());
                 m_UIOverlay(m_ViewportWidth, m_ViewportHeight);
                 UIRenderer::EndScene();
                 endUIState();
@@ -10264,7 +10266,7 @@ namespace OloEngine
             m_UIData->Update(*this, UIDataLayer::Pass::Preview);
         }
 
-        UIRenderer::BeginScene(uiProjection);
+        UIRenderer::BeginScene(uiProjection());
 
         // Canvas sort order, then hierarchy order inside each canvas (#2077).
         TArray<entt::entity> uiEntities;
@@ -10568,7 +10570,7 @@ namespace OloEngine
             // batch first so deterministic Quad -> ... -> Text painter's order in
             // Renderer2D::Flush() cannot draw queued HUD text over the fullscreen video.
             UIRenderer::EndScene();
-            UIRenderer::BeginScene(uiProjection);
+            UIRenderer::BeginScene(uiProjection());
 
             const f32 vw = static_cast<f32>(m_ViewportWidth);
             const f32 vh = static_cast<f32>(m_ViewportHeight);
