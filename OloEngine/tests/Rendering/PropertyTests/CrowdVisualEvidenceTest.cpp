@@ -318,9 +318,12 @@ namespace OloEngine::Tests
         // technique of the sun, and from nowhere else. Each arm is captured
         // against a frame without guest shadows; the PNGs are
         // Crowd_<Backend>_<Path>_<CSM|VSM>_GuestShadows.png and its
-        // ..._NoGuestShadows control.
+        // ..._NoGuestShadows control. The crowd is frozen: CheckCell renders
+        // ten frames between the arms, and moving bodies alone change
+        // thousands of pixels, enough to pass a caster that draws nothing.
         void CheckGuestShadows(RenderingPath path, const std::string& name)
         {
+            Owner.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
             auto& instances = Owner.GetComponent<InstancedMeshComponent>();
             auto& shadowMap = Renderer3D::GetShadowMap();
             const auto original = shadowMap.GetSettings();
@@ -345,13 +348,20 @@ namespace OloEngine::Tests
             }
             shadowMap.SetSettings(original);
         }
-        // The same through a shadowed spot light, the sun's shadows off: the
-        // local-light atlas, then the Virtual Shadow Map's local layers.
+        // The same through a shadowed spot light, the sun off: the local-light
+        // atlas, then the Virtual Shadow Map's local layers. Under a lit sun
+        // the spot's shadows change the ground by less than ChangedPixels'
+        // threshold, so the spot is the only direct light.
         void CheckLocalGuestShadows(RenderingPath path, const std::string& name)
         {
+            Owner.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
             auto& scene = GetScene();
             for (auto entity : scene.GetAllEntitiesWith<DirectionalLightComponent>())
-                Entity(entity, &scene).GetComponent<DirectionalLightComponent>().m_CastShadows = false;
+            {
+                auto& sun = Entity(entity, &scene).GetComponent<DirectionalLightComponent>();
+                sun.m_CastShadows = false;
+                sun.m_Intensity = 0.0f;
+            }
             Entity lamp = scene.CreateEntity("Crowd lamp");
             lamp.GetComponent<TransformComponent>().Translation = { 0.0f, 6.0f, 6.0f };
             auto& spot = lamp.AddComponent<SpotLightComponent>();
@@ -386,8 +396,9 @@ namespace OloEngine::Tests
             }
             shadowMap.SetSettings(original);
         }
-        // Measured at 640 x 360 with the eighteen foxes (#2085): far above
-        // the few pixels the bodies' own self-shadowing changes.
+        // Measured at 640 x 360 with the eighteen foxes frozen (#2085): the
+        // sun's arms change about 4,200-4,650 pixels, the spot light's about
+        // 3,050, and a caster that draws nothing changes 0.
         static constexpr u32 kMinGuestShadowPixels = 200u;
     };
 
@@ -423,10 +434,20 @@ namespace OloEngine::Tests
         CheckGuestShadows(RenderingPath::Deferred, "Deferred");
     }
 
-    TEST_F(CrowdVisualEvidence, GuestShadowsLocalLight)
+    TEST_F(CrowdVisualEvidence, GuestShadowsLocalLightForward)
     {
         OLO_ENSURE_GPU_OR_SKIP();
         CheckLocalGuestShadows(RenderingPath::Forward, "Forward");
+    }
+    TEST_F(CrowdVisualEvidence, GuestShadowsLocalLightForwardPlus)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckLocalGuestShadows(RenderingPath::ForwardPlus, "ForwardPlus");
+    }
+    TEST_F(CrowdVisualEvidence, GuestShadowsLocalLightDeferred)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckLocalGuestShadows(RenderingPath::Deferred, "Deferred");
     }
 
     TEST_F(CrowdVisualEvidence, OneMemberChangesClipWithoutMovingToAnotherOwner)
