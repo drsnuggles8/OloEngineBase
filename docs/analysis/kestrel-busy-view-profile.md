@@ -124,17 +124,31 @@ them, no zone under Scene::RenderRuntime keeps more than 1 ms of self time it ca
   Scene::RenderRuntime's own time. It is GPU time, not CPU work, and is now
   FrameResources::BeginFrame.
 
-NoCrowd Close, 60 frames, median self time per frame in ms, before (99ce6d2a1: the zones without
-the material fix) and after. These daytime cells ran beside builds and another GPU client, so they
-show proportions only; the 4090 timing A/B replaces them.
+NoCrowd Close, Forward, 60 frames, median self time per frame in ms of every zone this fix added,
+before (99ce6d2a1: the zones without the material fix) and after. These daytime cells ran beside
+builds and another GPU client, so they show proportions only; the 4090 timing A/B replaces them.
 
 | Zone | Vulkan before | Vulkan after | OpenGL before | OpenGL after |
 |---|---:|---:|---:|---:|
+| FrameResources::BeginFrame (frame-fence wait) | 0.0 | 0.0 | 23.5 | 24.4 |
+| Renderer3D::BeginScene | 0.5 | 0.6 | 0.4 | 0.4 |
 | Submit3D::Models (one zone before the split) | 20.1 | 0.0 | 11.3 | 0.0 |
 | Submit3D::ModelGate | | 0.1 | | 0.0 |
 | Submit3D::ModelDraws | | 6.9 | | 2.9 |
 | Submit3D::ModelRecords | | 3.1 | | 1.5 |
+| Submit3D::TerrainDraws | 0.6 | 0.7 | 0.3 | 0.3 |
+| Submit3D::TerrainAndWater | 0.3 | 0.3 | 0.2 | 0.2 |
+| Submit3D::FoliageDraws | 0.1 | 0.1 | 0.1 | 0.1 |
+| The largest of the other 17 (listed below) | 0.02 | 0.02 | 0.01 | 0.01 |
 | Scene::RenderRuntime (self) | 0.0 | 0.0 | 0.0 | 0.0 |
+
+The other 17 are Scene::Submit3D, Scene::Skybox, Scene::RuntimeUI, GameModule::PresentFrame,
+TimeOfDaySystem::Apply, VideoSystem::OnUpdate and Submit3D::Lights, ::FoliageInstancing,
+::FoliageInteraction, ::Animated, ::Decals, ::FogVolumes, ::InstancedMeshes, ::Meshes, ::Tiles,
+::UnderwaterFog, ::Water. Five more zones never opened, because the scene has no such content:
+Scene::InterpolatePoses, Scene::RestorePoses and Submit3D::Cloth, ::Fluids, ::VirtualGeometry.
+The OpenGL fence wait is about 24 ms of a 37 to 42 ms frame here because the other GPU client
+kept the GPU behind; Vulkan's was 0 in these cells. The 4090 A/B shows its uncontended size.
 
 The simulation digest and the shadow caster counts are identical before and after on every path
 and backend. The stress frame is not pixel-deterministic (snow grain, wind-swayed trees and
