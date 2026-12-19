@@ -257,6 +257,36 @@ namespace OloEngine
         // Whether the last cascade is rate-limited away this frame.
         [[nodiscard]] bool HoldsFarCascade(u64 frame, u32 updatePeriod);
 
+        // Paces the retries of the static layers' allocation after it failed.
+        // Each failed attempt doubles the calls skipped before the next one,
+        // up to kMaxSkip, so a sustained failure (and the texture's own error
+        // line per attempt) comes a few times a minute, not every frame. A
+        // success, or a request of another size, starts over.
+        struct RetryBackoff
+        {
+            static constexpr u32 kMaxSkip = 1024;
+            u32 Skip = 0;    // calls to skip after the last failed attempt
+            u32 Skipped = 0; // of them, skipped so far
+
+            [[nodiscard]] bool ShouldAttempt()
+            {
+                if (Skipped >= Skip)
+                    return true;
+                ++Skipped;
+                return false;
+            }
+            void Failed()
+            {
+                Skip = Skip == 0u ? 1u : std::min(Skip * 2u, kMaxSkip);
+                Skipped = 0;
+            }
+            void Succeeded()
+            {
+                Skip = 0;
+                Skipped = 0;
+            }
+        };
+
         // Per-frame counts, for tests, the profiler and the MCP pass stats.
         struct Stats
         {

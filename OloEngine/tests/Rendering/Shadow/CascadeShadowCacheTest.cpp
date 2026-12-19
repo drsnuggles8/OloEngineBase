@@ -434,3 +434,33 @@ TEST(CascadeShadowCacheTest, FarCascadeHoldsAllButOneFrameInN)
     EXPECT_FALSE(CSC::HoldsFarCascade(5u, 1u));
     EXPECT_FALSE(CSC::HoldsFarCascade(5u, 0u));
 }
+
+// A failed static-layer allocation is retried after 1, 2, 4 ... skipped
+// frames, capped, so its error line does not repeat every frame; a success
+// tries every frame again.
+TEST(CascadeShadowCacheTest, AFailedAllocationIsRetriedWithADoublingPause)
+{
+    CSC::RetryBackoff backoff;
+    std::vector<u32> attempts;
+    for (u32 frame = 0; frame < 40; ++frame)
+    {
+        if (!backoff.ShouldAttempt())
+            continue;
+        attempts.push_back(frame);
+        backoff.Failed();
+    }
+    EXPECT_EQ(attempts, (std::vector<u32>{ 0, 2, 5, 10, 19, 36 }));
+
+    // The pause stops doubling at kMaxSkip.
+    for (u32 i = 0; i < 20; ++i)
+        backoff.Failed();
+    EXPECT_EQ(backoff.Skip, CSC::RetryBackoff::kMaxSkip);
+    u32 skipped = 0;
+    while (!backoff.ShouldAttempt())
+        ++skipped;
+    EXPECT_EQ(skipped, CSC::RetryBackoff::kMaxSkip);
+
+    backoff.Succeeded();
+    EXPECT_TRUE(backoff.ShouldAttempt());
+    EXPECT_TRUE(backoff.ShouldAttempt());
+}

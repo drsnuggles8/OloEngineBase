@@ -556,6 +556,10 @@ namespace OloEngine
         // Shadow map textures
         Ref<Texture2DArray> m_CSMTextureArray; // 4 layers for CSM cascades
         Ref<Texture2DArray> m_CSMStaticCache;  // the cached cascades' static layers (#2091)
+        // EnsureCascadeStaticCache's retry pacing after a failed allocation,
+        // and the size it last asked for (resolution << 8 | layers).
+        CascadeShadowCache::RetryBackoff m_CSMStaticCacheRetry;
+        u64 m_CSMStaticCacheRequest = 0;
         Ref<Texture2DArray> m_AtlasTexture;    // 1-layer local-light shadow atlas (issue #435)
         // The opaque layers (#1533): asked for, carried, and written this frame.
         bool m_OpaqueLayers = false;

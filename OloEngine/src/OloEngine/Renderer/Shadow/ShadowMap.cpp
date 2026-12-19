@@ -163,6 +163,20 @@ namespace OloEngine
         {
             return m_CSMStaticCache;
         }
+        // After a failed allocation the retries back off: each attempt logs
+        // the texture's own error, and an attempt every frame would log one
+        // every frame. Another size is a new request and tries at once.
+        const u64 request = (static_cast<u64>(m_Settings.Resolution) << 8u) | layers;
+        if (request != m_CSMStaticCacheRequest)
+        {
+            m_CSMStaticCacheRequest = request;
+            m_CSMStaticCacheRetry.Succeeded();
+        }
+        if (!m_CSMStaticCacheRetry.ShouldAttempt())
+        {
+            m_CSMStaticCache.Reset();
+            return m_CSMStaticCache;
+        }
         // The cascade array's format, so a layer copies to and from it texel
         // for texel. Never sampled: no comparison mode.
         const RendererMemoryOwnerScope memoryOwner("ShadowMap", MemoryLifetime::Persistent);
@@ -176,20 +190,22 @@ namespace OloEngine
         // A failed allocation (a Vulkan out-of-memory, say) returns a wrapper
         // with no image behind it. Kept, it would read as a cache: copies into
         // and out of it do nothing while the cascades skip their clears. So it
-        // is dropped, the frame draws uncached, and the next frame retries.
+        // is dropped, the frame draws uncached, and a later frame retries.
         if (!m_CSMStaticCache || !m_CSMStaticCache->GetRHIHandle().IsValid())
         {
             m_CSMStaticCache.Reset();
+            m_CSMStaticCacheRetry.Failed();
             static std::atomic<bool> s_Logged{ false };
             if (!s_Logged.exchange(true, std::memory_order_relaxed))
             {
                 OLO_CORE_ERROR("ShadowMap: the cached-cascade static layers ({} x {}^2 DEPTH32F) could not be "
-                               "allocated; the cascades draw uncached and the allocation is retried every frame "
-                               "(further failures not logged)",
-                               layers, m_Settings.Resolution);
+                               "allocated; the cascades draw uncached and the allocation is retried with a "
+                               "doubling pause, at most {} frames (this line once; the texture logs each attempt)",
+                               layers, m_Settings.Resolution, CascadeShadowCache::RetryBackoff::kMaxSkip);
             }
             return m_CSMStaticCache;
         }
+        m_CSMStaticCacheRetry.Succeeded();
         OLO_CORE_INFO("ShadowMap: cached-cascade static layers created ({} x {}^2 DEPTH32F, {} MiB)", layers,
                       m_Settings.Resolution,
                       (static_cast<u64>(m_Settings.Resolution) * m_Settings.Resolution * 4u * layers) >> 20);

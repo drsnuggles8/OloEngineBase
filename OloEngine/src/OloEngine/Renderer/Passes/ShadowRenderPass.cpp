@@ -2428,7 +2428,8 @@ namespace OloEngine
             // AABB bit-identical while changing the silhouette the shadow map
             // holds, and comparing the boxes would freeze such a caster's shadow
             // at its first angle.
-            if (!isNew && !caster.Moved)
+            // A new LOD error threshold is a new cut, so a new silhouette.
+            if (!isNew && !caster.Moved && previous->second.CutRevision == caster.CutRevision)
                 continue;
 
             // The SWEPT volume, not the poses separately: a caster that moved
@@ -2464,7 +2465,7 @@ namespace OloEngine
 
         m_PrevVirtualCasters.clear();
         for (const auto& caster : m_VsmVirtualBounds)
-            m_PrevVirtualCasters.emplace(caster.Key, VirtualCasterFootprint{ caster.Min, caster.Max });
+            m_PrevVirtualCasters.emplace(caster.Key, VirtualCasterFootprint{ caster.Min, caster.Max, caster.CutRevision });
     }
 
     void ShadowRenderPass::SubmitGroomDynamicInvalidations(VirtualShadowMap& vsm)
@@ -3031,7 +3032,9 @@ namespace OloEngine
         for (const auto& caster : m_CsmVirtualBounds)
         {
             const BoundingBox world(glm::min(caster.Min, caster.PrevMin) + origin, glm::max(caster.Max, caster.PrevMax) + origin);
-            footprints.Add({ caster.Key, world, glm::mat4(1.0f), 0u, caster.Moved });
+            // The cut revision: an error-threshold edit picks another cut
+            // for an instance that did not move.
+            footprints.Add({ caster.Key, world, glm::mat4(1.0f), caster.CutRevision, caster.Moved });
             if (residencyChanged)
                 invalidate(world);
         }
@@ -3119,13 +3122,19 @@ namespace OloEngine
             box = any && box.Min.x < std::numeric_limits<f32>::max() ? box.Union(bounds) : bounds;
             any = true;
         };
+        // The draw's own cascade-mask test: a caster this cascade never draws
+        // dirties none of it, unbounded or not.
+        const u8 cascadeBit = view.Index < 8u ? static_cast<u8>(1u << view.Index) : 0u;
         for (i64 i = 0; i < m_MeshCasters.Num() && !whole; ++i)
         {
-            if (m_MeshCasterStatic[i] == 0u)
+            if (m_MeshCasterStatic[i] == 0u && (m_MeshCasters[i].cascadeMask & cascadeBit) != 0u)
                 add(m_MeshCasters[i].WorldBounds);
         }
         for (const auto& caster : m_SkinnedCasters)
-            add(caster.WorldBounds);
+        {
+            if ((caster.cascadeMask & cascadeBit) != 0u)
+                add(caster.WorldBounds);
+        }
         for (i64 i = 0; i < m_TerrainCasters.Num(); ++i)
         {
             if (m_TerrainCasterStatic[i] == 0u)

@@ -28,7 +28,8 @@ Memory: one DEPTH32F layer per cached cascade at the CSM resolution, owned by `S
 in the renderer memory report as *Directional CSM static cache*: 4 MiB per layer at 1024, 16 MiB at
 2048, 64 MiB at 4096. It is released while the VSM owns the sun, while shadows are off or no light
 requests them, and when no cascade is cached. A failed allocation logs an error once; that frame
-draws every cascade uncached, and the next frame retries.
+draws every cascade uncached, and later frames retry with a doubling pause (1, 2, 4 ... frames, at
+most 1024), so the texture's own error line does not repeat every frame. A new size retries at once.
 
 ## Stable matrices
 
@@ -82,7 +83,9 @@ every static layer: the old ages counted towards the old threshold.
    producer that changes those without bumping its own revision still redraws: the marching-cubes
    mesher submits revision 0, and a terrain chunk keeps its key across a LOD switch. A
    virtual-geometry page upload or eviction redraws every cascade a virtual caster meets, because
-   the static layer holds the cut that was resident when it was drawn. A skinned virtual instance
+   the static layer holds the cut that was resident when it was drawn. A virtual instance whose
+   effective LOD error threshold changed (`ShadowCasterBounds::CutRevision`) counts as moved, for
+   the VSM too: the shadow cull picks another cut. A skinned virtual instance
    whose bone palette changed, or whose skeleton has no bone history (created, swapped or reset in
    place: the scene then submits no previous palette), counts as moved (`FrameInstance::PoseMoved`),
    as it does for the VSM: its padded bounds can stay bit-identical while a bone swings.

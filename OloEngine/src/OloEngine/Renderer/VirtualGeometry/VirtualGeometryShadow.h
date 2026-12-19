@@ -154,6 +154,12 @@ namespace OloEngine
             // the shadow map holds changes completely. Comparing the boxes would
             // call that "did not move" and freeze its shadow at the first angle.
             bool Moved = false;
+            // The bits of the instance's effective LOD error threshold
+            // (VirtualInstanceGpuRecord::ErrorThresholdPixels), which picks
+            // the cut every shadow cull draws. An edit of it changes the
+            // silhouette without moving anything, so the shadow caches treat
+            // a changed value as a moved caster (#2091).
+            u32 CutRevision = 0;
             // VirtualMeshRegistry::FrameInstance::CasterKey — stable across
             // frames, so the caller can tell an ARRIVAL and a DEPARTURE from a
             // move. Both dirty pages that no transform comparison would catch.

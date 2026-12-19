@@ -787,6 +787,7 @@ namespace OloEngine
         {
             glm::vec3 Min{ 0.0f };
             glm::vec3 Max{ 0.0f };
+            u32 CutRevision = 0; // ShadowCasterBounds::CutRevision
         };
         std::unordered_map<u64, VirtualCasterFootprint> m_PrevVirtualCasters;
         // Last frame's groom casters, by ShadowGroomCaster::key, for the same

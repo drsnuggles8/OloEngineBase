@@ -18,6 +18,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 
 namespace OloEngine::VirtualGeometryShadow
@@ -396,6 +397,7 @@ namespace OloEngine::VirtualGeometryShadow
             bounds.Moved = std::memcmp(&instance.Gpu.Transform, &instance.Gpu.PrevTransform,
                                        sizeof(glm::mat4)) != 0 ||
                            instance.PoseMoved;
+            bounds.CutRevision = std::bit_cast<u32>(instance.Gpu.ErrorThresholdPixels);
             bounds.Key = instance.CasterKey;
             out.Add(bounds);
             any = true;
