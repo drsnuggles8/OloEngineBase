@@ -365,6 +365,10 @@ class RoutingTest(unittest.TestCase):
         self.entry(data, "agy", "gemini-4-neon")["stages"] = ["B", "C", "D"]
         with with_roster(data) as roster, self.assertRaisesRegex(fr.RosterError, "may run stage A"):
             roster.pick("agy", "A", "fix")
+        with with_roster(data):  # a model named by hand needs no roster pick for the stage
+            self.assertEqual(st.launch_model("A", "agy", None, model="gemini-helium-medium")[0], "gemini-helium-medium")
+            with self.assertRaisesRegex(fr.RosterError, "may run stage A"):
+                st.launch_model("A", "agy", ("codex", "gpt-6.3-astra", "high"))
 
     def test_a_default_marked_not_good_enough_at_its_effort_is_refused(self):
         data = measured()

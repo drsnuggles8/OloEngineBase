@@ -542,7 +542,15 @@ def launch_model(stage: str, provider: str, handover: tuple[str, str, str | None
         notes.append(f"stage A's model is not inherited ({err}): falling back")
         picked, chosen, source = stage_pick(stage, provider, handover, None, effort, None, engine, state_effort=state_effort)
         roster().check(provider, picked)
-    routed_model, routed_effort, routed = roster().pick(provider, stage, agy_role(stage, engine) if provider == "agy" else None)
+    try:
+        routed_model, routed_effort, routed = roster().pick(provider, stage,
+                                                            agy_role(stage, engine) if provider == "agy" else None)
+    except fleet_roster.RosterError:
+        if source == "roster":
+            raise
+        # A model named by hand, HANDOVER.md or A's run does not need the roster to have one for
+        # the stage (a trial's stage A); the pick only gives an unset effort, which falls back below.
+        routed_model = routed_effort = routed = None
     if source == "roster" and routed:
         notes.append(routed)
     if chosen is None and provider != "agy":
