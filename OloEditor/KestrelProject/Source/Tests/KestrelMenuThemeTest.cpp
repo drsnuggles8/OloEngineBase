@@ -1,4 +1,4 @@
-// OLO_TEST_LAYER: L3
+// OLO_TEST_LAYER: Functional
 
 // The front end's themes (#1759) are KESTREL's three UI themes (#2071): the app shell's native
 // menus mirror KestrelThemePresets token for token, and the player's one theme setting
@@ -48,30 +48,22 @@ namespace Kestrel::Tests
         EXPECT_TRUE(Menu::IsThemeKey("timber-and-brass"));
     }
 
-    // The player's settings as OloRuntime installs them, in a temporary file; uninstalled after.
+    // The player's settings as OloRuntime installs them, in a fresh temporary file; uninstalled after.
     class InstalledUserSettings
     {
       public:
         InstalledUserSettings()
         {
-            m_Directory = std::filesystem::temp_directory_path() /
-                          std::format("kestrel-menu-theme-{}", ::testing::UnitTest::GetInstance()->random_seed());
-            std::error_code ec;
-            std::filesystem::create_directories(m_Directory, ec);
-            UserSettings::Install(m_Directory / "Settings.yaml", {});
+            // This process's own directory: two test runs never share the file.
+            UserSettings::Install(FreshTempDir("kestrel-menu-theme") / "Settings.yaml", {});
         }
         ~InstalledUserSettings()
         {
             (void)UserSettings::ConsumePendingApply();
             UserSettings::Uninstall();
-            std::error_code ec;
-            std::filesystem::remove_all(m_Directory, ec);
         }
         InstalledUserSettings(const InstalledUserSettings&) = delete;
         InstalledUserSettings& operator=(const InstalledUserSettings&) = delete;
-
-      private:
-        std::filesystem::path m_Directory;
     };
 
     TEST(KestrelMenuTheme, TheSavedThemeIsTheSettingAndAChoiceSavesIt)

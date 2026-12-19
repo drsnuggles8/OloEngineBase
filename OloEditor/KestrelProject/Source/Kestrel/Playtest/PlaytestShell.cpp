@@ -11,7 +11,10 @@
 #include "OloEngine/Core/FrameTimeTail.h"
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/KeyCodes.h"
+#include "OloEngine/Core/MouseCodes.h"
+#include "OloEngine/Events/MouseEvent.h"
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Core/ScopedGameplayInputCapture.h"
 #include "OloEngine/Core/UserSettings.h"
 #include "OloEngine/Memory/GenericPlatformMemory.h"
 #include "OloEngine/Project/GameModule/GameAppShell.h"
@@ -601,6 +604,9 @@ namespace Kestrel
             MenuFlow Menu;
             // The styled screens: recorded in PlaytestDraw, drawn in each scene's UI pass.
             Kestrel::Menu::Ui Screens;
+            // Held while a screen with controls is up: the game under it sees no polled click,
+            // key or wheel (the wheel would otherwise zoom the camera on resume).
+            std::optional<ScopedGameplayInputCapture> ScreenCapture;
             std::optional<BenchmarkWindow> PreviousWindow;
             std::unique_ptr<FeedbackPanel> Feedback;
             // What the launcher drew last frame; the next Frame acts on it.
@@ -871,6 +877,22 @@ namespace Kestrel
             }
         }
 
+        // The cursor in framebuffer pixels, read from the window itself: Input hides it while
+        // the screens capture gameplay input.
+        [[nodiscard]] glm::vec2 CursorPosition()
+        {
+            auto& window = Application::Get().GetWindow();
+            auto* native = static_cast<GLFWwindow*>(window.GetNativeWindow());
+            f64 x = 0.0;
+            f64 y = 0.0;
+            if (native)
+                glfwGetCursorPos(native, &x, &y);
+            // Window coordinates to framebuffer pixels (they differ under display scaling).
+            const f32 sx = window.GetWidth() > 0 ? static_cast<f32>(window.GetFramebufferWidth()) / static_cast<f32>(window.GetWidth()) : 1.0f;
+            const f32 sy = window.GetHeight() > 0 ? static_cast<f32>(window.GetFramebufferHeight()) / static_cast<f32>(window.GetHeight()) : 1.0f;
+            return { static_cast<f32>(x) * sx, static_cast<f32>(y) * sy };
+        }
+
         void PlaytestDraw()
         {
             if (!s_Session)
@@ -879,11 +901,58 @@ namespace Kestrel
             const auto& window = Application::Get().GetWindow();
             // Every frame, with or without a screen, so a mouse button held before a screen opened
             // never reads as a click on it. The feedback form (ImGui) keeps the mouse while open.
+            const bool input = !session.Feedback->IsOpen();
             session.Screens.Begin(window.GetFramebufferWidth(), window.GetFramebufferHeight(),
-                                  Kestrel::Menu::ThemeFor(UserSettings::Get().Interface.Theme), !session.Feedback->IsOpen());
+                                  Kestrel::Menu::ThemeFor(UserSettings::Get().Interface.Theme), input, CursorPosition());
             DrawScreens(session);
             session.Screens.End();
+            if (input && session.Screens.WantsInput())
+            {
+                if (!session.ScreenCapture)
+                    session.ScreenCapture.emplace();
+            }
+            else
+            {
+                session.ScreenCapture.reset();
+            }
             session.Feedback->Draw(session.Shell.BuildId(), session.Shell.ContentFingerprint());
+        }
+
+        bool PlaytestMouseEvent(Event& event)
+        {
+            if (!s_Session)
+                return false;
+            auto& session = *s_Session;
+            auto& screens = session.Screens;
+            const bool owned = screens.WantsInput() && !session.Feedback->IsOpen();
+            bool handled = false;
+            EventDispatcher dispatcher(event);
+            dispatcher.Dispatch<MouseButtonPressedEvent>([&](const MouseButtonPressedEvent& e)
+                                                         {
+                if (owned && e.GetMouseButton() == Mouse::ButtonLeft)
+                {
+                    screens.OnMouseButton(true, CursorPosition());
+                    handled = true;
+                }
+                return handled; });
+            // A release always reaches the screens, so a press held while a screen closed ends.
+            dispatcher.Dispatch<MouseButtonReleasedEvent>([&](const MouseButtonReleasedEvent& e)
+                                                          {
+                if (e.GetMouseButton() == Mouse::ButtonLeft)
+                {
+                    screens.OnMouseButton(false, CursorPosition());
+                    handled = owned;
+                }
+                return handled; });
+            dispatcher.Dispatch<MouseScrolledEvent>([&](const MouseScrolledEvent& e)
+                                                    {
+                if (owned)
+                {
+                    screens.OnScroll(e.GetYOffset());
+                    handled = true;
+                }
+                return handled; });
+            return handled;
         }
 
         void PlaytestDrawOverlay(const u32 width, const u32 height)
@@ -902,6 +971,10 @@ namespace Kestrel
                 return true;
             }
             if (s_Session && s_Session->Feedback->IsOpen())
+                return true;
+            // Up / Down / Tab / Enter / Space / Left / Right on a screen with controls (Esc keeps
+            // its layered meaning below).
+            if (s_Session && s_Session->Screens.OnKey(key))
                 return true;
             if (s_Session && s_Session->Menu.KeyPressed(key, running, s_Session->OnSandbox, s_Session->Shell.Settings()))
                 return true;
@@ -926,6 +999,7 @@ namespace Kestrel
         {
             if (!s_Session)
                 return;
+            s_Session->ScreenCapture.reset();
             if (!s_Session->Benchmark)
                 s_Session->Shell.Finish();
             s_Session.reset();
@@ -940,6 +1014,7 @@ namespace Kestrel
         hooks.Frame = &PlaytestFrame;
         hooks.Draw = &PlaytestDraw;
         hooks.DrawOverlay = &PlaytestDrawOverlay;
+        hooks.MouseEvent = &PlaytestMouseEvent;
         hooks.KeyPressed = &PlaytestKeyPressed;
         hooks.Close = &ClosePlaytest;
         registry.SetAppShell(hooks);

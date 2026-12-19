@@ -102,6 +102,7 @@ namespace Kestrel
         const auto& window = Application::Get().GetWindow();
         m_Modes = window.GetVideoModes();
         m_Desktop = window.GetDesktopMode();
+        m_SizeChoicesMode.reset();
         m_Status.clear();
         m_StatusIsError = false;
         m_Open = true;
@@ -270,39 +271,12 @@ namespace Kestrel
             display.RefreshRate = 0;
         }
 
-        // Each mode's choices, in order, with the entry the edit holds now.
-        struct SizeChoice
+        if (display.Mode == WindowMode::BorderlessFullscreen)
         {
-            std::string Label;
-            VideoMode Mode;
-        };
-        std::vector<SizeChoice> choices;
-        switch (display.Mode)
-        {
-            case WindowMode::BorderlessFullscreen:
-                (void)ui.Stepper("Resolution", SizeLabel(m_Desktop, false), false, false, /*enabled=*/false);
-                ui.Note("Borderless fullscreen covers the screen at the desktop's resolution. Other windows and Alt+Tab keep working.");
-                break;
-            case WindowMode::Windowed:
-            {
-                // A size of 0 keeps the window's own size (1280 x 720 at a first start), so a
-                // window the player resized is not snapped back by an unrelated Apply.
-                choices.push_back({ "Keep the window's size", { 0, 0, 0 } });
-                for (const auto& size : kWindowSizes)
-                {
-                    // A window as large as the desktop would hide its own title bar.
-                    if (size.Width >= m_Desktop.Width || size.Height >= m_Desktop.Height)
-                        continue;
-                    choices.push_back({ SizeLabel(size, false) + (size.Width == 1280 && size.Height == 720 ? " (default)" : ""), size });
-                }
-                break;
-            }
-            case WindowMode::ExclusiveFullscreen:
-                choices.push_back({ "Desktop (" + SizeLabel(m_Desktop, true) + ")", { 0, 0, 0 } });
-                for (const auto& mode : m_Modes)
-                    choices.push_back({ SizeLabel(mode, true), mode });
-                break;
+            (void)ui.Stepper("Resolution", SizeLabel(m_Desktop, false), false, false, /*enabled=*/false);
+            ui.Note("Borderless fullscreen covers the screen at the desktop's resolution. Other windows and Alt+Tab keep working.");
         }
+        const auto& choices = SizeChoices(display.Mode);
         if (!choices.empty())
         {
             const bool exclusive = display.Mode == WindowMode::ExclusiveFullscreen;
@@ -327,6 +301,37 @@ namespace Kestrel
         ui.Spacing();
         ui.Toggle("Vertical sync", display.VSync);
         ui.Note("Vertical sync waits for the monitor's refresh, which avoids tearing but caps the frame rate. Off by default.");
+    }
+
+    const std::vector<SettingsScreen::SizeChoice>& SettingsScreen::SizeChoices(const WindowMode mode)
+    {
+        if (m_SizeChoicesMode == mode)
+            return m_SizeChoices;
+        m_SizeChoicesMode = mode;
+        m_SizeChoices.clear();
+        switch (mode)
+        {
+            case WindowMode::BorderlessFullscreen:
+                break;
+            case WindowMode::Windowed:
+                // A size of 0 keeps the window's own size (1280 x 720 at a first start), so a
+                // window the player resized is not snapped back by an unrelated Apply.
+                m_SizeChoices.push_back({ "Keep the window's size", { 0, 0, 0 } });
+                for (const auto& size : kWindowSizes)
+                {
+                    // A window as large as the desktop would hide its own title bar.
+                    if (size.Width >= m_Desktop.Width || size.Height >= m_Desktop.Height)
+                        continue;
+                    m_SizeChoices.push_back({ SizeLabel(size, false) + (size.Width == 1280 && size.Height == 720 ? " (default)" : ""), size });
+                }
+                break;
+            case WindowMode::ExclusiveFullscreen:
+                m_SizeChoices.push_back({ "Desktop (" + SizeLabel(m_Desktop, true) + ")", { 0, 0, 0 } });
+                for (const auto& videoMode : m_Modes)
+                    m_SizeChoices.push_back({ SizeLabel(videoMode, true), videoMode });
+                break;
+        }
+        return m_SizeChoices;
     }
 
     void SettingsScreen::DrawAudio(Menu::Ui& ui)

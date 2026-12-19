@@ -157,6 +157,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelClockTest.cpp
         Tests/KestrelClockSceneTest.cpp
         Tests/KestrelMenuThemeTest.cpp
+        Tests/KestrelStyledMenuTest.cpp
         Tests/KestrelClockCostTest.cpp
         Tests/KestrelWeatherTest.cpp
         Tests/KestrelSnowpackTest.cpp

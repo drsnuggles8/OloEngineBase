@@ -3,9 +3,7 @@
 #include "Kestrel/Playtest/StyledMenu.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
-#include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/Log.h"
-#include "OloEngine/Core/MouseCodes.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Font.h"
 #include "OloEngine/UI/UIRenderer.h"
@@ -96,10 +94,54 @@ namespace Kestrel::Menu
         }
     }
 
-    void Ui::Begin(const u32 width, const u32 height, const Theme& theme, const bool input)
+    void Ui::OnMouseButton(const bool pressed, const glm::vec2 at)
+    {
+        m_PointerEvents.Add({ pressed, at });
+    }
+
+    void Ui::OnScroll(const f32 notches)
+    {
+        if (std::isfinite(notches))
+            m_PendingWheel += notches;
+    }
+
+    bool Ui::OnKey(const KeyCode key)
+    {
+        if (!m_WasInteractive)
+            return false;
+        Nav nav = Nav::None;
+        switch (key)
+        {
+            case Key::Down:
+            case Key::Tab:
+                nav = Nav::Next;
+                break;
+            case Key::Up:
+                nav = Nav::Previous;
+                break;
+            case Key::Enter:
+            case Key::KPEnter:
+            case Key::Space:
+                nav = Nav::Activate;
+                break;
+            case Key::Left:
+                nav = Nav::Decrease;
+                break;
+            case Key::Right:
+                nav = Nav::Increase;
+                break;
+            default:
+                return false;
+        }
+        m_NavKeys.Add(nav);
+        return true;
+    }
+
+    void Ui::Begin(const u32 width, const u32 height, const Theme& theme, const bool input, const glm::vec2 cursor)
     {
         m_Screen = { static_cast<f32>(width), static_cast<f32>(height) };
-        m_Scale = std::max(0.25f, std::min(m_Screen.x / 1920.0f, m_Screen.y / 1080.0f));
+        m_BaseScale = std::max(0.25f, std::min(m_Screen.x / 1920.0f, m_Screen.y / 1080.0f));
+        m_Scale = m_BaseScale;
         // Every frame calls Begin, with or without a screen: look the fonts up only when the theme changes.
         if (m_Theme != &theme || !m_DisplayFont || !m_BodyFont)
         {
@@ -110,16 +152,55 @@ namespace Kestrel::Menu
             m_BodyFont = body != m_Fonts.end() ? body->second : OloEngine::Font::GetDefault();
         }
 
-        const bool down = Input::IsMouseButtonPressed(Mouse::ButtonLeft);
         m_Input = input;
-        m_Mouse = Input::GetMousePosition();
-        m_MouseDown = input && down;
-        m_MousePressed = input && down && !m_PreviousDown;
-        m_MouseReleased = !down && m_PreviousDown;
-        m_PreviousDown = down;
-        m_Wheel = input ? Input::GetMouseScrollDelta().y : 0.0f;
-        if (!down)
-            m_Active = m_MouseReleased ? m_Active : 0;
+        m_Mouse = cursor;
+        m_MousePressed = false;
+        m_MouseReleased = false;
+        // In order: a press and its release between two frames are both seen, so it is a click.
+        for (const auto& event : m_PointerEvents)
+        {
+            if (event.Pressed)
+            {
+                if (!m_MousePressed)
+                    m_PressAt = event.At;
+                m_MousePressed = true;
+                m_MouseDown = true;
+            }
+            else
+            {
+                m_MouseReleased = true;
+                m_ReleaseAt = event.At;
+                m_MouseDown = false;
+            }
+        }
+        m_PointerEvents.Reset();
+        m_Wheel = input ? m_PendingWheel : 0.0f;
+        m_PendingWheel = 0.0f;
+        if (!input)
+        {
+            // Another window has the mouse: nothing here is pressed, and no hold survives it.
+            m_MousePressed = false;
+            m_Active = 0;
+        }
+
+        // The keys move the focus over the previous frame's controls; the action goes to the one
+        // focused after the moves.
+        m_Nav = Nav::None;
+        const i32 count = static_cast<i32>(m_LastFocusCount);
+        for (const Nav nav : m_NavKeys)
+        {
+            if (!input || count == 0)
+                break;
+            if (nav == Nav::Next)
+                m_Focus = m_Focus < 0 ? 0 : (m_Focus + 1) % count;
+            else if (nav == Nav::Previous)
+                m_Focus = m_Focus < 0 ? count - 1 : (m_Focus + count - 1) % count;
+            else if (m_Focus < 0)
+                m_Focus = 0;
+            else
+                m_Nav = nav;
+        }
+        m_NavKeys.Reset();
 
         m_Recording.clear();
         m_ClipStack.Reset();
@@ -127,6 +208,9 @@ namespace Kestrel::Menu
         m_InWindow = false;
         m_InScroll = false;
         m_RowColumns = 0;
+        m_FocusCount = 0;
+        m_Interactive = false;
+        m_FirstWindow.clear();
     }
 
     void Ui::End()
@@ -135,6 +219,16 @@ namespace Kestrel::Menu
         // A release ends any hold, clicked or not.
         if (m_MouseReleased)
             m_Active = 0;
+        // Another screen starts with no focus; a focus past the last control moves to it.
+        if (m_FirstWindow != m_FocusScreen)
+            m_Focus = -1;
+        m_FocusScreen = m_FirstWindow;
+        m_LastFocusCount = m_FocusCount;
+        if (m_FocusCount == 0)
+            m_Focus = -1;
+        else if (m_Focus >= static_cast<i32>(m_FocusCount))
+            m_Focus = static_cast<i32>(m_FocusCount) - 1;
+        m_WasInteractive = m_Interactive;
         std::swap(m_Ready, m_Recording);
     }
 
@@ -148,10 +242,10 @@ namespace Kestrel::Menu
             switch (command.Type)
             {
                 case Command::Kind::Panel:
-                    UIRenderer::DrawPanel(command.Area.Min, size, command.Panel, -1, m_Scale);
+                    UIRenderer::DrawPanel(command.Area.Min, size, command.Panel, -1, command.Scale);
                     break;
                 case Command::Kind::Text:
-                    UIRenderer::DrawUIText(command.Area.Min, size, command.Label, -1, m_Scale);
+                    UIRenderer::DrawUIText(command.Area.Min, size, command.Label, -1, command.Scale, command.Fit);
                     break;
                 case Command::Kind::PushClip:
                     UIRenderer::PushClipRect(command.Area.Min, size);
@@ -208,7 +302,8 @@ namespace Kestrel::Menu
 
     f32 Ui::ControlHeight() const
     {
-        return BodySize() * 2.3f;
+        // The label's size as drawn, after the player's UI text scale: the control grows with it.
+        return Accessibility::ResolveFontSize(BodySize()) * 2.3f;
     }
 
     // ---- Recording -------------------------------------------------------------------
@@ -218,18 +313,21 @@ namespace Kestrel::Menu
         Command command;
         command.Type = Command::Kind::Panel;
         command.Area = area;
+        command.Scale = m_Scale;
         command.Panel = panel;
         m_Recording.push_back(std::move(command));
     }
 
     void Ui::AddText(const Rect& area, const std::string_view text, const Font font, const f32 sizeUnits, const glm::vec4& color,
-                     const UITextAlignment alignment, const f32 tracking)
+                     const UITextAlignment alignment, const f32 tracking, const bool fit)
     {
         if (text.empty())
             return;
         Command command;
         command.Type = Command::Kind::Text;
         command.Area = area;
+        command.Scale = m_Scale;
+        command.Fit = fit;
         command.Label.m_Text = std::string(text);
         command.Label.m_FontAsset = FontFor(font);
         command.Label.m_FontSize = sizeUnits;
@@ -294,6 +392,31 @@ namespace Kestrel::Menu
                 {
                     line = std::move(candidate);
                 }
+                // A word wider than the line on its own (a URL, a path) breaks between characters,
+                // never inside a UTF-8 sequence.
+                while (measure(line) > width && line.size() > 1)
+                {
+                    sizet cut = 0;
+                    for (sizet at = 1; at <= line.size(); ++at)
+                    {
+                        if (at < line.size() && (static_cast<u8>(line[at]) & 0xC0u) == 0x80u)
+                            continue;
+                        if (measure(std::string_view(line).substr(0, at)) > width)
+                            break;
+                        cut = at;
+                    }
+                    if (cut == 0)
+                    {
+                        // Not even one character fits: it goes alone on its line.
+                        cut = 1;
+                        while (cut < line.size() && (static_cast<u8>(line[cut]) & 0xC0u) == 0x80u)
+                            ++cut;
+                    }
+                    if (cut >= line.size())
+                        break;
+                    lines.Add(FString(std::string_view(line).substr(0, cut)));
+                    line.erase(0, cut);
+                }
                 if (space == std::string_view::npos)
                     break;
                 word = space + 1;
@@ -328,20 +451,56 @@ namespace Kestrel::Menu
         return HashCombine(base, std::to_string(use));
     }
 
-    Ui::Interaction Ui::Interact(const u64 id, const Rect& area, const bool enabled)
+    bool Ui::Visible(const glm::vec2 point) const
+    {
+        return m_ClipStack.IsEmpty() || m_ClipStack.Last().Contains(point);
+    }
+
+    Ui::Interaction Ui::Interact(const u64 id, const Rect& area, const bool enabled, const bool focusable)
     {
         Interaction result;
-        if (!enabled || !m_Input)
+        if (!enabled)
             return result;
-        bool visible = true;
-        if (!m_ClipStack.IsEmpty())
-            visible = m_ClipStack.Last().Contains(m_Mouse);
-        result.Hovered = visible && area.Contains(m_Mouse);
-        if (result.Hovered && m_MousePressed)
+        // Every enabled control takes the next place in the focus order (a control's own parts,
+        // such as a stepper's arrows, do not).
+        const i32 focus = focusable ? static_cast<i32>(m_FocusCount++) : -2;
+        m_Interactive = true;
+        if (!m_Input)
+            return result;
+        result.Focused = focus == m_Focus;
+        if (result.Focused)
+        {
+            result.Clicked = m_Nav == Nav::Activate;
+            result.Step = m_Nav == Nav::Decrease ? -1 : m_Nav == Nav::Increase ? 1
+                                                                                 : 0;
+            // A focused control scrolled out of its region is scrolled back into view next frame.
+            if (m_InScroll && m_Nav != Nav::None)
+            {
+                auto& scroll = m_Scrolls[m_Scroll.Id];
+                if (area.Min.y < m_Scroll.Area.Min.y)
+                    scroll.Offset -= m_Scroll.Area.Min.y - area.Min.y;
+                else if (area.Max.y > m_Scroll.Area.Max.y)
+                    scroll.Offset += area.Max.y - m_Scroll.Area.Max.y;
+            }
+        }
+        result.Hovered = Visible(m_Mouse) && area.Contains(m_Mouse);
+        if (m_MousePressed && Visible(m_PressAt) && area.Contains(m_PressAt))
+        {
             m_Active = id;
+            // The mouse took over: no control keeps the keyboard's focus ring.
+            m_Focus = -1;
+        }
         result.Held = m_Active == id && m_MouseDown;
-        result.Clicked = m_Active == id && m_MouseReleased && result.Hovered;
+        if (m_Active == id && m_MouseReleased && Visible(m_ReleaseAt) && area.Contains(m_ReleaseAt))
+            result.Clicked = true;
         return result;
+    }
+
+    void Ui::Focus(UIPanelComponent& panel) const
+    {
+        panel.m_BorderColor = m_Theme->Accent;
+        panel.m_BorderWidth = std::max(2.0f, m_Theme->BorderWidth * 2.0f);
+        panel.m_DashedBorder = false;
     }
 
     Ui::Rect Ui::Allocate(const f32 heightUnits)
@@ -409,17 +568,24 @@ namespace Kestrel::Menu
             AddPanel({ { 0.0f, 0.0f }, m_Screen }, shade);
         }
 
+        if (m_FirstWindow.empty())
+            m_FirstWindow = m_Window.Id;
+        // A window taller than the screen (large UI text, a long warning) is drawn smaller, so all
+        // of it stays on screen and reachable. Its height in units does not depend on the scale:
+        // widths, text and gaps all scale together, so the text wraps the same at any scale.
+        m_Scale = m_BaseScale;
         const f32 margin = Px(24.0f);
+        const auto measured = m_WindowHeights.find(m_Window.Id);
+        if (!fillHeight && measured != m_WindowHeights.end())
+        {
+            const f32 available = (m_Screen.y - 2.0f * margin) / m_BaseScale;
+            if (measured->second > available)
+                m_Scale = m_BaseScale * available / measured->second;
+        }
         const f32 pixelWidth = std::min(Px(width), m_Screen.x - 2.0f * margin);
         f32 pixelHeight = m_Screen.y - 2.0f * margin;
         if (!fillHeight)
-        {
-            const auto measured = m_WindowHeights.find(m_Window.Id);
-            if (measured != m_WindowHeights.end())
-                pixelHeight = std::min(measured->second, pixelHeight);
-            else
-                pixelHeight *= 0.6f;
-        }
+            pixelHeight = measured != m_WindowHeights.end() ? std::min(Px(measured->second), pixelHeight) : pixelHeight * 0.6f;
         const glm::vec2 min{ (m_Screen.x - pixelWidth) * 0.5f, (m_Screen.y - pixelHeight) * 0.5f };
         m_Window.Area = { min, min + glm::vec2(pixelWidth, pixelHeight) };
         const f32 padding = Px(m_Theme->PanelPadding * 2.0f);
@@ -437,8 +603,9 @@ namespace Kestrel::Menu
         // The space the content used, with the gap after its last line taken back, for the
         // next frame's height.
         const f32 used = m_Window.CursorY - Px(m_Theme->RowGap * 1.5f) - m_Window.Area.Min.y + padding;
-        m_WindowHeights[m_Window.Id] = std::max(used, Px(60.0f));
+        m_WindowHeights[m_Window.Id] = std::max(used, Px(60.0f)) / m_Scale;
         m_InWindow = false;
+        m_Scale = m_BaseScale;
     }
 
     // ---- Text ------------------------------------------------------------------------
@@ -452,7 +619,7 @@ namespace Kestrel::Menu
     void Ui::Text(const std::string_view text, const Ink ink)
     {
         const glm::vec4 color = ink == Ink::Muted ? m_Theme->TextMuted : ink == Ink::Accent ? m_Theme->Accent
-                                                                                             : m_Theme->Text;
+                                                                                            : m_Theme->Text;
         Paragraph(text, Font::Body, BodySize(), color);
     }
 
@@ -539,8 +706,11 @@ namespace Kestrel::Menu
             fill = primary ? glm::mix(theme.ActiveFill, theme.AccentHover, 0.25f) : theme.Hover;
             border = primary ? theme.AccentHover : theme.BorderStrong;
         }
-        AddPanel(area, Control(fill, border, !enabled));
-        AddText(area, label, primary ? Font::Display : Font::Body, BodySize(), ink, UITextAlignment::MiddleCenter);
+        auto panel = Control(fill, border, !enabled);
+        if (state.Focused)
+            Focus(panel);
+        AddPanel(area, panel);
+        AddText(area, label, primary ? Font::Display : Font::Body, BodySize(), ink, UITextAlignment::MiddleCenter, 0.0f, /*fit=*/true);
         Advance(area.Size().y);
         return state.Clicked;
     }
@@ -561,15 +731,20 @@ namespace Kestrel::Menu
             const auto state = Interact(NextId(labels[i]), tab, true);
             if (state.Clicked)
                 chosen = static_cast<u32>(i);
+            // Left / Right on the focused tab open its neighbour.
+            if (state.Step != 0)
+                chosen = static_cast<u32>(std::clamp<i32>(static_cast<i32>(selected) + state.Step, 0, static_cast<i32>(labels.size()) - 1));
             glm::vec4 fill = on ? m_Theme->ActiveFill : WithAlpha(m_Theme->SurfaceRaised, 0.0f);
             if (!on && state.Held)
                 fill = m_Theme->Pressed;
             else if (!on && state.Hovered)
                 fill = m_Theme->Hover;
             auto panel = Control(fill, on ? m_Theme->ActiveBorder : WithAlpha(m_Theme->BorderSubtle, 0.0f));
+            if (state.Focused)
+                Focus(panel);
             AddPanel(tab, panel);
             AddText(tab, labels[i], on ? Font::Display : Font::Body, BodySize(), on ? m_Theme->ActiveText : m_Theme->Text,
-                    UITextAlignment::MiddleCenter);
+                    UITextAlignment::MiddleCenter, 0.0f, /*fit=*/true);
         }
         Advance(strip.Size().y);
         return chosen;
@@ -582,17 +757,26 @@ namespace Kestrel::Menu
         const f32 size = BodySize();
         const f32 split = row.Min.x + row.Size().x * 0.40f;
         AddText({ row.Min, { split, row.Max.y } }, label, Font::Body, size, enabled ? m_Theme->Text : m_Theme->TextDisabled,
-                UITextAlignment::MiddleLeft);
+                UITextAlignment::MiddleLeft, 0.0f, /*fit=*/true);
         const Rect field{ { split, row.Min.y }, row.Max };
-        AddPanel(field, Control(enabled ? m_Theme->SurfaceInset : m_Theme->DisabledFill, m_Theme->BorderSubtle, !enabled));
+        // One focus stop for the row: Left / Right step it, Enter steps forward.
+        const auto rowState = Interact(NextId(std::string(label) + "#row"), field, enabled && (canDecrease || canIncrease));
+        auto fieldPanel = Control(enabled ? m_Theme->SurfaceInset : m_Theme->DisabledFill, m_Theme->BorderSubtle, !enabled);
+        if (rowState.Focused)
+            Focus(fieldPanel);
+        AddPanel(field, fieldPanel);
         const f32 arrow = field.Size().y;
         const Rect left{ field.Min, { field.Min.x + arrow, field.Max.y } };
         const Rect right{ { field.Max.x - arrow, field.Min.y }, field.Max };
         i32 step = 0;
+        if (rowState.Step < 0 && canDecrease)
+            step = -1;
+        else if ((rowState.Step > 0 || (rowState.Clicked && rowState.Focused)) && canIncrease)
+            step = 1;
         for (const auto& [area, glyph, allowed, delta] : { std::tuple{ left, "<", canDecrease, -1 }, std::tuple{ right, ">", canIncrease, 1 } })
         {
             const bool active = enabled && allowed;
-            const auto state = Interact(NextId(std::string(label) + glyph), area, active);
+            const auto state = Interact(NextId(std::string(label) + glyph), area, active, /*focusable=*/false);
             if (state.Clicked)
                 step = delta;
             if (active && (state.Hovered || state.Held))
@@ -600,7 +784,7 @@ namespace Kestrel::Menu
             AddText(area, glyph, Font::Display, size, active ? m_Theme->Accent : m_Theme->TextDisabled, UITextAlignment::MiddleCenter);
         }
         AddText({ { left.Max.x, field.Min.y }, { right.Min.x, field.Max.y } }, value, Font::Body, size,
-                enabled ? m_Theme->Text : m_Theme->TextDisabled, UITextAlignment::MiddleCenter);
+                enabled ? m_Theme->Text : m_Theme->TextDisabled, UITextAlignment::MiddleCenter, 0.0f, /*fit=*/true);
         Advance(row.Size().y);
         return step;
     }
@@ -611,15 +795,22 @@ namespace Kestrel::Menu
         const Rect row = Allocate(ControlHeight());
         const auto state = Interact(id, row, enabled);
         const f32 size = BodySize();
-        if (enabled && (state.Hovered || state.Held))
-            AddPanel(row, Control(state.Held ? m_Theme->Pressed : m_Theme->Hover, WithAlpha(m_Theme->Border, 0.0f)));
+        if (enabled && (state.Hovered || state.Held || state.Focused))
+        {
+            auto highlight = Control(state.Held ? m_Theme->Pressed : state.Hovered ? m_Theme->Hover
+                                                                                    : WithAlpha(m_Theme->Hover, 0.0f),
+                                     WithAlpha(m_Theme->Border, 0.0f));
+            if (state.Focused)
+                Focus(highlight);
+            AddPanel(row, highlight);
+        }
         const f32 trackHeight = row.Size().y * 0.5f;
         const f32 trackWidth = trackHeight * 1.9f;
         const f32 pad = Px(m_Theme->PanelPadding * 0.6f);
         const Rect track{ { row.Max.x - pad - trackWidth, row.Min.y + (row.Size().y - trackHeight) * 0.5f },
                           { row.Max.x - pad, row.Min.y + (row.Size().y + trackHeight) * 0.5f } };
-        AddText({ { row.Min.x + pad, row.Min.y }, { track.Min.x - pad, row.Max.y } }, label, Font::Body, size,
-                enabled ? m_Theme->Text : m_Theme->TextDisabled, UITextAlignment::MiddleLeft);
+        AddText({ { row.Min.x + pad, row.Min.y }, { track.Min.x - Px(80.0f), row.Max.y } }, label, Font::Body, size,
+                enabled ? m_Theme->Text : m_Theme->TextDisabled, UITextAlignment::MiddleLeft, 0.0f, /*fit=*/true);
         UIPanelComponent trackPanel = Control(value && enabled ? m_Theme->Accent : m_Theme->SurfaceInset, value ? m_Theme->ActiveBorder : m_Theme->Border,
                                               !enabled);
         trackPanel.m_Pill = true;
@@ -636,7 +827,7 @@ namespace Kestrel::Menu
         AddText({ { track.Min.x - Px(80.0f), row.Min.y }, { track.Min.x - pad, row.Max.y } }, value ? "On" : "Off", Font::Body, size,
                 enabled ? m_Theme->TextMuted : m_Theme->TextDisabled, UITextAlignment::MiddleRight);
         Advance(row.Size().y);
-        if (!state.Clicked)
+        if (!state.Clicked && state.Step == 0)
             return false;
         value = !value;
         return true;
@@ -648,7 +839,7 @@ namespace Kestrel::Menu
         const Rect row = Allocate(ControlHeight());
         const f32 size = BodySize();
         const f32 split = row.Min.x + row.Size().x * 0.40f;
-        AddText({ row.Min, { split, row.Max.y } }, label, Font::Body, size, m_Theme->Text, UITextAlignment::MiddleLeft);
+        AddText({ row.Min, { split, row.Max.y } }, label, Font::Body, size, m_Theme->Text, UITextAlignment::MiddleLeft, 0.0f, /*fit=*/true);
         const f32 readout = Px(90.0f);
         const Rect track{ { split, row.Min.y + row.Size().y * 0.3f }, { row.Max.x - readout, row.Max.y - row.Size().y * 0.3f } };
         // The hit area is the row's height, so the thin track is easy to grab.
@@ -662,7 +853,16 @@ namespace Kestrel::Menu
             changed = next != value;
             value = next;
         }
+        if (state.Step != 0 && max > min)
+        {
+            // Left / Right move a twentieth of the range (5 % of a volume).
+            const i32 next = std::clamp(value + state.Step * std::max(1, (max - min) / 20), min, max);
+            changed = next != value;
+            value = next;
+        }
         UIPanelComponent back = Control(m_Theme->SurfaceInset, state.Hovered || state.Held ? m_Theme->ActiveBorder : m_Theme->BorderSubtle);
+        if (state.Focused)
+            Focus(back);
         back.m_Pill = true;
         AddPanel(track, back);
         const f32 fraction = max > min ? static_cast<f32>(std::clamp(value, min, max) - min) / static_cast<f32>(max - min) : 0.0f;
@@ -717,7 +917,7 @@ namespace Kestrel::Menu
 
         auto& scroll = m_Scrolls[m_Scroll.Id];
         const f32 visible = m_Scroll.Area.Size().y;
-        if (m_Input && m_Scroll.Area.Contains(m_Mouse) && m_Wheel != 0.0f)
+        if (m_Input && m_Scroll.Area.Contains(m_Mouse) && std::isfinite(m_Wheel) && std::abs(m_Wheel) > 1e-6f)
             scroll.Offset -= m_Wheel * Px(60.0f);
         scroll.Offset = std::clamp(scroll.Offset, 0.0f, std::max(0.0f, scroll.Content - visible));
 

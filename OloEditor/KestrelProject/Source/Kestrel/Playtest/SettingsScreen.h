@@ -68,6 +68,17 @@ namespace Kestrel
         void DrawInterface(Menu::Ui& ui);
         void DrawLoadReport(Menu::Ui& ui) const;
 
+        // The sizes the Display tab offers for one window mode, built when the tab or the mode
+        // changes, not every frame.
+        struct SizeChoice
+        {
+            std::string Label;
+            OloEngine::VideoMode Mode;
+        };
+        const std::vector<SizeChoice>& SizeChoices(OloEngine::WindowMode mode);
+
+        std::vector<SizeChoice> m_SizeChoices;
+        std::optional<OloEngine::WindowMode> m_SizeChoicesMode;
         OloEngine::UserSettingsData m_Edit;
         OloEngine::TArray<OloEngine::VideoMode> m_Modes;
         OloEngine::VideoMode m_Desktop;

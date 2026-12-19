@@ -65,8 +65,7 @@ namespace Kestrel::Menu
                 .BorderWidth = 1.0f,
                 .PanelPadding = 14.0f,
                 .SectionGap = 12.0f,
-                .RowGap = 6.0f
-            },
+                .RowGap = 6.0f },
             Theme{
                 .Key = "alpine-enamel",
                 .DisplayName = "Alpine Enamel",
@@ -105,8 +104,7 @@ namespace Kestrel::Menu
                 .BorderWidth = 1.0f,
                 .PanelPadding = 13.0f,
                 .SectionGap = 12.0f,
-                .RowGap = 5.0f
-            },
+                .RowGap = 5.0f },
             Theme{
                 .Key = "timber-and-brass",
                 .DisplayName = "Timber & Brass",
@@ -145,14 +143,13 @@ namespace Kestrel::Menu
                 .BorderWidth = 1.0f,
                 .PanelPadding = 14.0f,
                 .SectionGap = 12.0f,
-                .RowGap = 6.0f
-            },
+                .RowGap = 6.0f },
         } };
 
         [[nodiscard]] bool EqualsIgnoringCase(const std::string_view a, const std::string_view b)
         {
             return a.size() == b.size() && std::ranges::equal(a, b, [](const char x, const char y)
-                                                               { return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y)); });
+                                                              { return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y)); });
         }
     } // namespace
 
@@ -198,10 +195,11 @@ namespace Kestrel::Menu
                           kThemes[index].DisplayName);
             return true;
         }
-        auto settings = OloEngine::UserSettings::Get();
-        settings.Interface.Theme = std::string(kThemes[index].Key);
-        OloEngine::UserSettings::Set(settings);
-        const bool saved = OloEngine::UserSettings::Save();
+        // The theme alone: a session-only window mode stays out of the file, and no display
+        // apply is queued by a theme change.
+        auto ui = OloEngine::UserSettings::Get().Interface;
+        ui.Theme = std::string(kThemes[index].Key);
+        const bool saved = OloEngine::UserSettings::SaveInterface(ui);
         OLO_CORE_INFO("[Theme] {} chosen, settings {}", kThemes[index].DisplayName, saved ? "saved" : "NOT saved");
         return saved;
     }

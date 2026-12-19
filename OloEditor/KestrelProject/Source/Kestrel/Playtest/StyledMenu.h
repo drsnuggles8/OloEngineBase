@@ -5,6 +5,7 @@
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/String.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Scene/Components.h"
 
@@ -33,7 +34,15 @@ namespace OloEngine
 // the scene, so the menus never reach a save, a state digest or an entity count.
 //
 // Layout is in mockup pixels at 1920 x 1080 (KestrelChrome's unit), scaled to the window: Scale()
-// pixels per unit, the smaller of width / 1920 and height / 1080.
+// pixels per unit, the smaller of width / 1920 and height / 1080. Controls grow with the player's
+// UI text scale; a window whose content is taller than the screen is drawn smaller to fit it.
+//
+// Input comes as events, not polled state, so the shell holds a ScopedGameplayInputCapture while
+// a screen is up and the game under it sees no click, key or wheel: the shell passes the mouse's
+// button and wheel events (OnMouseButton, OnScroll) and the keyboard's navigation keys (OnKey).
+// A press and release between two frames is still a click. Up / Down / Tab move the focus over
+// the screen's controls, Enter or Space activates the focused one, Left / Right change a stepper,
+// a switch, a slider or the tabs.
 namespace Kestrel::Menu
 {
     enum class Ink : u8
@@ -49,14 +58,27 @@ namespace Kestrel::Menu
         // Loads every theme's fonts once (the shell's Start): never while a frame draws.
         void LoadFonts();
 
-        // Starts a frame at the window's framebuffer size. `input` false ignores the mouse (another
-        // window, such as the feedback form, has it). Call every frame, with or without a screen,
-        // so a button held from before a screen opened never reads as a click on it.
-        void Begin(u32 width, u32 height, const Theme& theme, bool input);
+        // Starts a frame at the window's framebuffer size with the cursor at `cursor` (framebuffer
+        // pixels). `input` false ignores the mouse and keys (another window, such as the feedback
+        // form, has them). Call every frame, with or without a screen, so a button held from
+        // before a screen opened never reads as a click on it.
+        void Begin(u32 width, u32 height, const Theme& theme, bool input, glm::vec2 cursor);
         // Ends the frame: what it recorded is what Render draws until the next End.
         void End();
         // Draws the last ended frame. Called from the scene's UI pass; only draws.
         void Render(u32 width, u32 height) const;
+
+        // The left mouse button went down or up at `at`; the next Begin takes it.
+        void OnMouseButton(bool pressed, glm::vec2 at);
+        // Wheel notches (y > 0 away from the user); the next Begin takes them.
+        void OnScroll(f32 notches);
+        // A navigation key while the last frame showed controls: true when it was the menu's.
+        bool OnKey(OloEngine::KeyCode key);
+        // Whether the last ended frame showed a control the player can use.
+        [[nodiscard]] bool WantsInput() const
+        {
+            return m_WasInteractive;
+        }
 
         [[nodiscard]] f32 Scale() const
         {
@@ -142,6 +164,26 @@ namespace Kestrel::Menu
             Rect Area;
             OloEngine::UIPanelComponent Panel;
             OloEngine::UITextComponent Label;
+            // A control's one-line label shrinks to its cell (with an ellipsis) rather than spill.
+            bool Fit = false;
+            // The window's scale when it was recorded (a window can be drawn smaller to fit).
+            f32 Scale = 1.0f;
+        };
+
+        struct PointerEvent
+        {
+            bool Pressed = false;
+            glm::vec2 At{ 0.0f };
+        };
+
+        enum class Nav : u8
+        {
+            None,
+            Next,
+            Previous,
+            Activate,
+            Decrease,
+            Increase,
         };
 
         struct Scroll
@@ -172,14 +214,18 @@ namespace Kestrel::Menu
             Body,
         };
 
-        // Interaction state of a widget rectangle; `id` is stable across frames.
+        // Interaction state of a widget rectangle; `id` is stable across frames. An enabled widget
+        // also takes the next place in the keyboard focus order.
         struct Interaction
         {
             bool Hovered = false;
             bool Held = false;
             bool Clicked = false;
+            bool Focused = false;
+            // Left (-1) or Right (+1) while focused.
+            i32 Step = 0;
         };
-        [[nodiscard]] Interaction Interact(u64 id, const Rect& area, bool enabled);
+        [[nodiscard]] Interaction Interact(u64 id, const Rect& area, bool enabled, bool focusable = true);
         [[nodiscard]] u64 NextId(std::string_view label);
 
         // The next cell of the current line: the whole content width, or a row's column.
@@ -188,7 +234,10 @@ namespace Kestrel::Menu
 
         void AddPanel(const Rect& area, const OloEngine::UIPanelComponent& panel);
         void AddText(const Rect& area, std::string_view text, Font font, f32 sizeUnits, const glm::vec4& color,
-                     OloEngine::UITextAlignment alignment, f32 tracking = 0.0f);
+                     OloEngine::UITextAlignment alignment, f32 tracking = 0.0f, bool fit = false);
+        // The focus ring on a focused control's panel.
+        void Focus(OloEngine::UIPanelComponent& panel) const;
+        [[nodiscard]] bool Visible(glm::vec2 point) const;
         // Wraps `text` into lines no wider than `width` pixels, at the font's measured widths.
         [[nodiscard]] OloEngine::TArray<OloEngine::FString> Wrap(std::string_view text, Font font, f32 sizeUnits, f32 width) const;
         [[nodiscard]] f32 LineHeight(Font font, f32 sizeUnits) const;
@@ -214,16 +263,32 @@ namespace Kestrel::Menu
         f32 m_Scale = 1.0f;
         glm::vec2 m_Screen{ 0.0f };
 
+        // Input waiting for the next Begin.
+        OloEngine::TArray<PointerEvent> m_PointerEvents;
+        OloEngine::TArray<Nav> m_NavKeys;
+        f32 m_PendingWheel = 0.0f;
         // Input this frame.
         glm::vec2 m_Mouse{ 0.0f };
         bool m_Input = false;
         bool m_MouseDown = false;
         bool m_MousePressed = false;
+        glm::vec2 m_PressAt{ 0.0f };
         bool m_MouseReleased = false;
+        glm::vec2 m_ReleaseAt{ 0.0f };
         f32 m_Wheel = 0.0f;
-        bool m_PreviousDown = false;
+        Nav m_Nav = Nav::None;
         // The widget the mouse went down on, until it comes up.
         u64 m_Active = 0;
+        // Keyboard focus: an index into this frame's enabled controls, -1 for none.
+        i32 m_Focus = -1;
+        u32 m_FocusCount = 0;
+        u32 m_LastFocusCount = 0;
+        std::string m_FocusScreen;
+        std::string m_FirstWindow;
+        bool m_Interactive = false;
+        bool m_WasInteractive = false;
+        // This window's scale: Scale() unless its content is taller than the screen.
+        f32 m_BaseScale = 1.0f;
 
         // Recording.
         // std::vector, not TArray: a command holds UI components, whose std::string text field is
@@ -239,6 +304,7 @@ namespace Kestrel::Menu
         u32 m_RowColumn = 0;
         f32 m_RowHeight = 0.0f;
         std::unordered_map<u64, u32> m_IdUses;
+        // Each window's content height in units, measured the frame before.
         std::unordered_map<std::string, f32> m_WindowHeights;
         std::unordered_map<std::string, Scroll> m_Scrolls;
         bool m_LastScrollOverflowed = false;

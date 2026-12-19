@@ -344,7 +344,8 @@ restore fails.
 windowed or exclusive fullscreen, the window size or video mode, and vertical sync), Audio
 (master volume), Controls (the key reference; rebinding is #2083) and Interface (the UI theme:
 Glacier Instrument, Alpine Enamel or Timber & Brass, the same setting as the HUD's Theme popover).
-The menus are drawn in the chosen theme. **Apply** takes effect at once and saves the choice per user in
+The menus are drawn in the chosen theme and work with the mouse or the keyboard (Up, Down or Tab
+to move, Enter or Space to choose, Left and Right to change a value). **Apply** takes effect at once and saves the choice per user in
 `%LOCALAPPDATA%\KESTREL\Settings.yaml` ([UserSettings.h](../../OloEngine/src/OloEngine/Core/UserSettings.h)).
 A settings file that cannot be read is logged, kept as `Settings.yaml.unreadable`, and replaced by
 the defaults, and the Settings screen says so; it also says when the window refused a display
