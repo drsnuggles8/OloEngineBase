@@ -12,7 +12,7 @@
 // runtime draws them; Settings edits a copy (its Display tab is shown on a fixed list of video
 // modes, not this machine's monitors) and nothing here presses Apply. Asserts each screen draws
 // over its scene, the themes differ on every screen, Alpine Enamel's card is the light one, and
-// the pause menu dims the paused game behind it.
+// the pause menu lays exactly its theme's shade over the paused game.
 
 #include "OloEnginePCH.h"
 
@@ -377,14 +377,20 @@ namespace Kestrel::Tests
                 }
             }
 
-            // The pause menu dims the paused game: the left edge, outside the card, is darker.
+            // The pause menu lays its theme's shade over the paused game: outside the card (the left
+            // edge) the frame is the game blended with the shade at its alpha, nothing more or less.
             const f64 gameEdge = MeanLuminance(gameBaseline, 0, 0, 300, kCaptureHeight);
+            EXPECT_GT(gameEdge, 20.0) << "the game behind the pause menu is too dark to show a dim";
             for (sizet t = 0; t < themes.size(); ++t)
             {
+                const glm::vec4 shade = Menu::DimShade(themes[t]);
+                const f64 shadeLuma = 255.0 * (0.2126 * shade.r + 0.7152 * shade.g + 0.0722 * shade.b);
+                const f64 predicted = gameEdge * (1.0 - shade.a) + shadeLuma * shade.a;
                 const f64 pausedEdge = MeanLuminance(find("pause", t), 0, 0, 300, kCaptureHeight);
-                std::cout << "[KestrelMenu] pause edge luminance theme " << t << ": " << pausedEdge << " (game " << gameEdge << ")\n";
-                EXPECT_GT(gameEdge, 20.0) << "the game behind the pause menu is too dark to show a dim";
-                EXPECT_LT(pausedEdge, gameEdge * 0.85) << "the pause menu did not dim the game";
+                std::cout << "[KestrelMenu] pause edge luminance theme " << t << ": " << pausedEdge << " (game " << gameEdge
+                          << ", predicted " << predicted << ")\n";
+                EXPECT_NEAR(pausedEdge, predicted, 2.0) << "the pause menu's shade is not the theme's";
+                EXPECT_LT(pausedEdge, gameEdge - 2.0) << "the pause menu did not dim the game";
             }
 #else
             GTEST_SKIP() << "C# scripting disabled in this build";
