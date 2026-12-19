@@ -1774,6 +1774,23 @@ def refused_goal(runs: list[dict], worktree: str) -> str | None:
     return None
 
 
+def refused_whole_goal(launch: dict | None, here: list[dict], worktree: str) -> str | None:
+    """A whole-loop session (`launch <slug>` without --stage) still running whose transcript shows
+    its /goal refused: refused_goal for the launch the ledger's `launches` keeps, which records no
+    stage run. Only a session still listed counts, so a stopped one is not reported again."""
+    if not launch or launch.get("stage") or not launch.get("session_id"):
+        return None
+    sid = launch["session_id"]
+    if not any((x.get("id") or x.get("sessionId") or "").startswith(sid) and session_status(x) not in TERMINAL_SESSIONS
+               for x in here):
+        return None
+    accepted, answer = goal_answer(worktree, launch.get("session_uuid"))
+    if accepted is False:
+        return (f"the whole-loop session {sid} refused its /goal ({answer}) and runs idle: `claude stop {sid}`, then "
+                "shorten the start-work goal and launch again")
+    return None
+
+
 def report_bg_state(session_id: str, uuid: str | None, state: str, worktree: str | None = None) -> int:
     print(f"session {session_id} state after launch: {state}; full id {uuid or 'NOT FOUND: `fleet.py resume` will look it up again'}")
     if worktree:
@@ -3931,6 +3948,11 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     except RuntimeError as err:
         return st.Decision(slug, "wait", text=f"deferred: {err}"), 0.0
     runs = ledger.get("stages", {}).get(slug, [])
+    # The summary keeps only one session. An idle staged predecessor can hide another owner.
+    here = ([rec["session"]] if rec.get("session") else []) if live_sessions is None else [
+        s for s in live_sessions if norm(s.get("cwd", "")) == norm(rec["path"])]
+    if refused := refused_whole_goal(ledger.get("launches", {}).get(slug), here, rec["path"]):
+        return st.Decision(slug, "report", text=refused), 0.0
     if not state and not runs:
         return None, 0.0  # not on the staged loop (no STATE.md, or a free-form one with no header)
     pr = cur["prs"].get(str(rec.get("open_pr"))) if rec.get("open_pr") else None
@@ -3945,9 +3967,6 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                 reply = newest_open_reply(repo, rec["open_pr"], st.thread_round_start(runs))
             except RuntimeError as err:
                 log.append(f"warning: CodeRabbit replies on #{rec['open_pr']} unknown: {err}")
-    # The summary keeps only one session. An idle staged predecessor can hide another owner.
-    here = ([rec["session"]] if rec.get("session") else []) if live_sessions is None else [
-        s for s in live_sessions if norm(s.get("cwd", "")) == norm(rec["path"])]
     busy = any(session_owns_tree(s, runs) for s in here)
     held = on_hold(ledger, slug, repo)
     live = busy or any(not r.get("ended") for r in runs)

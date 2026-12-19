@@ -391,7 +391,8 @@ class GoalLimitTest(unittest.TestCase):
         st.goal_text(self.goals, "D", "claude", "s", "e" * room, handoff="id")
         with self.assertRaises(ValueError):  # the same code points, one of them two units long
             st.goal_text(self.goals, "D", "claude", "s", "e" * (room - 1) + "\U0001F642", handoff="id")
-        self.assertEqual(st.fit_events([("gpu:g", "a"), ("review:t", "\U0001F642" * 1000)], budget=1001),
+        # 903 code points, 1803 units: it fits only if counted as Python counts.
+        self.assertEqual(st.fit_events([("gpu:g", "a"), ("review:t", "\U0001F642" * 900)], budget=1001),
                          [("gpu:g", "a")])
 
     def test_a_refusal_after_the_launch_settled_is_caught_by_the_watcher(self):
@@ -423,6 +424,33 @@ class GoalLimitTest(unittest.TestCase):
             self.assertIn("`claude stop abc123`", d.text)
             run["ended"] = "t"  # a closed run is not reported again
             self.assertNotEqual(one().text, d.text)
+
+    def test_a_whole_loop_refusal_after_the_launch_settled_is_caught_by_the_watcher(self):
+        # Confirming review: a whole-loop launch records no stage run, so refused_goal never saw it.
+        import tempfile
+        from unittest import mock
+        refused = json.dumps({"type": "system", "subtype": "local_command", "commandRun": {"command": "goal"},
+                              "content": "<local-command-stdout>Goal condition is limited to 4000 characters "
+                                         "(got 4100)</local-command-stdout>"})
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as projects:
+            folder = Path(projects) / fleet.project_dir_name(tmp)
+            folder.mkdir()
+            (folder / "u-7.jsonl").write_text(refused + "\n", encoding="utf-8")
+            ledger = {"holds": {}, "launches": {"x": {"session_id": "abc123", "session_uuid": "u-7",
+                                                      "launched_at": "t", "model": "m", "effort": "high"}}}
+            def one(status="idle", launch=None):
+                if launch is not None:
+                    ledger["launches"]["x"] = launch
+                session = {"id": "abc123", "cwd": tmp, "status": status}
+                with mock.patch.object(fleet, "CLAUDE_PROJECTS", Path(projects)):
+                    return fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp}, ledger,
+                                              [], {}, {"claude": "c"}, False, None, 0.0, [], {"prs": {}},
+                                              live_sessions=[session])[0]
+            d = one()
+            self.assertEqual(d.action, "report")
+            self.assertIn("the whole-loop session abc123 refused its /goal (Goal condition is limited", d.text)
+            self.assertIsNone(one("stopped"))  # stopped: not reported again (and not on the staged loop)
+            self.assertIsNone(one(launch={**ledger["launches"]["x"], "stage": "D"}))  # a stage launch: refused_goal's
 
     def test_the_launch_waits_for_the_goal_answer_not_for_busy(self):
         # Fix-diff review: busy came before the transcript's answer, so a refusal was never read.
@@ -1570,8 +1598,12 @@ class RunLifecycleTest(unittest.TestCase):
             with fleet.dispatch_lock(self.root), mock.patch.object(fleet.time, "monotonic", side_effect=[0, 601]):
                 self.assertEqual(launch(), 1)
             start.assert_not_called()
+            with mock.patch.object(fleet, "extract_goal", return_value="/goal " + "\U0001F642" * 2001):
+                self.assertEqual(launch(), 1)  # 2001 code points, 4002 UTF-16 units: over Claude Code's limit
+            start.assert_not_called()
             self.assertEqual(launch(), 0)
             start.assert_called_once()
+            self.assertEqual(start.call_args.kwargs, {"goal": True})  # it settles on the goal's answer
             self.assertFalse(pending.exists())
             self.assertEqual(fleet.load(ledger, {})["launches"]["x"]["session_id"], "abc")
 
@@ -2648,19 +2680,21 @@ class DispatchOneTest(unittest.TestCase):
                 goal_txt = Path(row["log"] + ".goal.txt").read_text(encoding="utf-8")
                 self.assertIn(f"\n\nMessage from the orchestrator: {probe}", goal_txt)
             # Claude background launches (A, C) also receive the appended event directly in argv and .goal.txt.
-            captured_argv = []
+            captured_argv, captured_kw = [], []
             fleet.save(root / "ledger.json", {"stages": {"x": []}})
             with (mock.patch.object(fleet, "stage_exes", return_value={"claude": "claude"}),
                   mock.patch.object(fleet, "handover_worker", return_value=("claude", "claude-opus-5-5", "high")),
                   mock.patch.object(fleet, "ensure_mcp_approval", return_value=""),
                   mock.patch.object(fleet, "start_claude_bg",
-                                    lambda argv, cwd, pending, **kw: captured_argv.append(argv) or (0, "sid12345", None, "busy")),
+                                    lambda argv, cwd, pending, **kw: captured_argv.append(argv) or captured_kw.append(kw)
+                                    or (0, "sid12345", None, "busy")),
                   mock.patch.object(fleet, "report_bg_state", return_value=0),
                   mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()) as err):
                 code = fleet.launch_stage("base", root, "x", tmp, "A", "claude", None, None,
                                           ["stage:A"], probe, [], dry_run=False, head=head)
             self.assertEqual(code, 0, err.getvalue())
             self.assertEqual(len(captured_argv), 1)
+            self.assertEqual(captured_kw, [{"goal": True}])  # a /goal launch settles on the goal's answer
             self.assertIn(f"\n\nMessage from the orchestrator: {probe}", captured_argv[0][-1])
             row = fleet.load(root / "ledger.json", {})["stages"]["x"][-1]
             self.assertIn(f"\n\nMessage from the orchestrator: {probe}",
