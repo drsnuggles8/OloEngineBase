@@ -503,6 +503,9 @@ namespace OloEngine::Tests
         instances.CastShadows = true;
         ASSERT_NO_FATAL_FAILURE(CheckCell(RenderingPath::Forward, "KernelRetry_GuestShadows"));
         const u32 before = ChangedPixels(LastOn, unshadowed);
+        // The batch, and with it the caster, lives through every arm below: a
+        // rebuilt caster would take the current kernel without SetShader.
+        const u64 built = CrowdRenderer::GetBatchBuildCount();
 
         // The source goes missing and the shared kernels are dropped, as a
         // renderer shutdown does: the next submission creates them, and the
@@ -524,6 +527,7 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(LastOn, "CrowdKernelRetry", "Recovered"));
         std::cout << "[ CROWD ] kernel retry guestShadowPixels before=" << before << " missing=" << missing
                   << " recovered=" << recovered << '\n';
+        EXPECT_EQ(CrowdRenderer::GetBatchBuildCount(), built) << "the caster was rebuilt, so SetShader went untested";
         EXPECT_GT(before, kMinGuestShadowPixels);
         EXPECT_LT(missing, kMinGuestShadowPixels) << "the caster kept a kernel that is no longer the shared one";
         EXPECT_GT(recovered, kMinGuestShadowPixels) << "the invalid kernel was never created again";

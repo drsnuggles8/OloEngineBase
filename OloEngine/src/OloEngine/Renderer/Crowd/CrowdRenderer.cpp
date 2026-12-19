@@ -370,8 +370,12 @@ namespace OloEngine
             return kernel && kernel->IsValid() ? 1u : 0u;
         };
         const char* shadowCull = s_ShadowCullSourceOverride.empty() ? kShadowCullSource : s_ShadowCullSourceOverride.c_str();
-        return ensure(s_CullKernels.Cull, "assets/shaders/compute/CrowdCull.comp") +
-               ensure(s_CullKernels.ShadowCull, shadowCull);
+        const u32 valid = ensure(s_CullKernels.Cull, "assets/shaders/compute/CrowdCull.comp") +
+                          ensure(s_CullKernels.ShadowCull, shadowCull);
+        // Both live: a later failure retries at once, not after an old backoff.
+        if (valid == kKernelCount)
+            s_NextKernelRetryFrame = 0;
+        return valid;
     }
 
     void CrowdRenderer::ReleaseSharedShaders()
