@@ -2935,8 +2935,9 @@ def read_state(worktree: str) -> dict | None:
 
 
 def newest_codex_lines(root: Path, files: int = 20) -> list[str]:
-    """The newest Codex session log that carries a rate_limits object, as lines (the newest few
-    files by mtime are read: a session that only started has none yet)."""
+    """The newest Codex session log that carries a rate_limits reading (a window, not only another
+    limit's nulls), as lines (the newest few files by mtime are read: a session that only started,
+    or one refused at its limit, has none)."""
     if not root.is_dir():
         return []
     def mtime(path: Path) -> float:
@@ -2949,7 +2950,7 @@ def newest_codex_lines(root: Path, files: int = 20) -> list[str]:
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             continue
-        if any(st.RATE_LIMITS.search(line) for line in lines):
+        if st.codex_meter(lines).error is None:
             return lines
     return []
 

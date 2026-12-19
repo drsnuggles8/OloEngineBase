@@ -452,11 +452,17 @@ def fix_review_choice(author: str, author_model: str | None, meters: dict[str, "
     providers = list(roster().review_order[author]) + ([author] if author == "agy" else [])
     skipped: list[str] = []
 
+    def no_reading(name: str) -> str | None:
+        meter = meters.get(name)
+        if meter is None:
+            return f"its quota meter {name} has no reading ({unread.get(name) or 'none gathered'})"
+        if meter.used("five_hour") is None and meter.used("weekly") is None:
+            return f"its quota meter {name} has no reading (neither window read)"
+        return None
+
     def block(provider: str, model: str | None) -> str | None:
         name = meter_for(provider, model)
-        if name not in meters:
-            return f"its quota meter {name} has no reading ({unread.get(name) or 'none gathered'})"
-        return review_block(provider, meters[name])
+        return no_reading(name) or review_block(provider, meters[name])
 
     for provider in providers:
         if provider not in installed:
@@ -478,8 +484,8 @@ def fix_review_choice(author: str, author_model: str | None, meters: dict[str, "
         label = f"{author}{f' {model}' if model else ''} (the fix's own provider, the fallback)"
         name = meter_for(author, model)
         meter = meters.get(name)
-        if meter is None:
-            fallback.append(f"{label}: its quota meter {name} has no reading ({unread.get(name) or 'none gathered'})")
+        if why := no_reading(name):
+            fallback.append(f"{label}: {why}")
         elif meter.over():
             fallback.append(f"{label}: {meter.name} is over its quota line")
         else:
@@ -1096,8 +1102,10 @@ RATE_LIMITS = re.compile(r'"rate_limits"\s*:\s*\{')  # a non-null object; Codex 
 
 
 def codex_meter(lines: list[str]) -> Meter:
-    """The newest non-null `rate_limits` in Codex session logs (`~/.codex/sessions/**/*.jsonl`):
-    windows by length, 300 min = five-hour, 10080 min = weekly."""
+    """The newest `rate_limits` with a window in Codex session logs (`~/.codex/sessions/**/*.jsonl`):
+    windows by length, 300 min = five-hour, 10080 min = weekly. Codex also logs other limits with
+    both windows null (`limit_id: "premium"`, the credits): those are no reading. Taken as one, the
+    meter read empty, so under its line, while the weekly window stood at 100 % (2026-12-19)."""
     for line in reversed(lines):
         if not RATE_LIMITS.search(line):
             continue
@@ -1106,6 +1114,8 @@ def codex_meter(lines: list[str]) -> Meter:
         except ValueError:
             continue
         limits = (event.get("payload") or {}).get("rate_limits") or {}
+        if not any(isinstance(limits.get(k), dict) for k in ("primary", "secondary")):
+            continue
         meter = Meter("codex", as_of=_iso_local(event.get("timestamp")))
         for window in (limits.get("primary"), limits.get("secondary")):
             if not window:

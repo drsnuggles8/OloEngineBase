@@ -917,6 +917,17 @@ class FixReviewChoiceTest(unittest.TestCase):
             f"agy {st.agy_model('review')}: agy-gemini is over its quota line (5h 5 %, week 95 %)",
             f"agy {st.agy_model('engine_review')}: the same model family (claude) as the fix"])
 
+    def test_a_meter_with_neither_window_read_is_no_reading(self):
+        # 2026-12-19: an empty Codex meter (both windows unknown) passed as under its line.
+        meters = {**self.meters(), "codex": st.Meter("codex", None, None, None, None, as_of="Sat 12:33")}
+        choice = st.fix_review_choice("claude", None, meters, self.ALL)
+        self.assertEqual((choice.provider, choice.model), ("agy", st.agy_model("review")))
+        self.assertIn("codex: its quota meter codex has no reading (neither window read)", choice.skipped)
+        own = st.fix_review_choice("codex", None, {**meters, "claude": st.Meter("claude", 5, None, 99, None)}, {"codex"})
+        self.assertIsNone(own.provider)
+        self.assertIn("codex (the fix's own provider, the fallback): its quota meter codex has no reading "
+                      "(neither window read)", own.skipped)
+
     def test_another_family_under_its_line_reviews(self):
         under = self.meters()
         self.assertEqual(st.fix_review_choice("claude", None, under, self.ALL).provider, "codex")
@@ -1497,6 +1508,27 @@ class UsageTest(unittest.TestCase):
         m = st.codex_meter(lines)
         self.assertEqual((m.weekly, m.five_hour), (93.0, 12.0))
         self.assertIsNotNone(st.codex_meter(lines[2:]).error)
+
+    def test_codex_meter_skips_another_limits_nulls(self):
+        # 2026-12-19: Codex at 100 % weekly logged a `premium` limit with both windows null after it;
+        # the meter read empty (under its line) and the fix review went to Codex, which refused.
+        weekly = json.dumps({"timestamp": "2026-12-19T11:32:08Z", "payload": {"type": "token_count", "rate_limits": {
+            "limit_id": "codex", "primary": {"used_percent": 100.0, "window_minutes": 10080, "resets_at": 1797891181},
+            "secondary": None}}})
+        premium = json.dumps({"timestamp": "2026-12-19T11:33:50Z", "payload": {"type": "token_count", "rate_limits": {
+            "limit_id": "premium", "primary": None, "secondary": None, "credits": {"has_credits": False}}}})
+        m = st.codex_meter([weekly, premium])
+        self.assertEqual((m.weekly, m.error), (100.0, None))
+        self.assertTrue(m.over())
+        self.assertIsNotNone(st.codex_meter([premium]).error)
+        import tempfile, os, time
+        with tempfile.TemporaryDirectory() as tmp:
+            older, newer = Path(tmp) / "a.jsonl", Path(tmp) / "b.jsonl"
+            older.write_text(weekly + "\n", encoding="utf-8")
+            newer.write_text(premium + "\n", encoding="utf-8")
+            now = time.time()
+            os.utime(older, (now - 60, now - 60))
+            self.assertEqual(st.codex_meter(fleet.newest_codex_lines(Path(tmp))).weekly, 100.0)
 
     def test_agy_usage_reports_remaining_so_the_meter_inverts_it(self):
         text = ("Gemini Models\tWeekly Limit Remaining\t53%\t2026-12-21T10:48:53Z\n"

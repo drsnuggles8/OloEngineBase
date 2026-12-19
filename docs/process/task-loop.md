@@ -804,7 +804,8 @@ C, every D, and a whole-loop session answering CodeRabbit) reviews only its own 
    Claude and Gemini). It picks another family (an Opus fix, Claude Code or agy's
    Opus pool, goes to Codex or agy's Neon; a Codex or Gemini fix to Claude, which runs with read
    tools only), never a pool at or over its quota line (owner, 2026-12-19) or whose meter has no
-   reading, and with every one
+   reading (one with neither window read counts as none: an empty Codex meter once passed as
+   under its line while Codex stood at 100 %), and with every one
    over, a fresh session on the fix's own provider, as for stage B. It runs that review read-only,
    writes `<name>.findings.md` beside the prompt and checks that HEAD and the content of every
    modified, untracked and ignored file `git status` lists are unchanged (`--dry-run` only says who
