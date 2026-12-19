@@ -4429,8 +4429,13 @@ namespace OloEngine
         if (width == 0u || height == 0u || !src.IsValid() || !dst.IsValid())
             return;
 
-        // Transfer commands are illegal inside a dynamic-rendering scope.
+        // Transfer commands are illegal inside a dynamic-rendering scope. A
+        // clear still pending lands first: GL cleared at its glClear, so a
+        // copy or blit after it reads (or overwrites) the cleared image, and
+        // left pending it would land after the transfer (#2091: a cached
+        // cascade's static layer with no static caster stored its old depth).
         EndRenderingScope();
+        MaterializePendingClear();
 
         auto& registry = RHI::ResourceRegistry::Get();
         const u64 srcNative = registry.ResolveNativeForBackend(src);
@@ -4545,8 +4550,13 @@ namespace OloEngine
             return;
         }
 
-        // Transfer commands are illegal inside a dynamic-rendering scope.
+        // Transfer commands are illegal inside a dynamic-rendering scope. A
+        // clear still pending lands first: GL cleared at its glClear, so a
+        // copy or blit after it reads (or overwrites) the cleared image, and
+        // left pending it would land after the transfer (#2091: a cached
+        // cascade's static layer with no static caster stored its old depth).
         EndRenderingScope();
+        MaterializePendingClear();
 
         auto& registry = RHI::ResourceRegistry::Get();
         const u64 srcNative = registry.ResolveNativeForBackend(src);
@@ -5463,8 +5473,13 @@ namespace OloEngine
             return;
         }
 
-        // Transfer commands are illegal inside a dynamic-rendering scope.
+        // Transfer commands are illegal inside a dynamic-rendering scope. A
+        // clear still pending lands first: GL cleared at its glClear, so a
+        // copy or blit after it reads (or overwrites) the cleared image, and
+        // left pending it would land after the transfer (#2091: a cached
+        // cascade's static layer with no static caster stored its old depth).
         EndRenderingScope();
+        MaterializePendingClear();
 
         const auto copyOne = [&](Ref<VulkanTexture2D> srcImage, Ref<VulkanTexture2D> dstImage)
         {
