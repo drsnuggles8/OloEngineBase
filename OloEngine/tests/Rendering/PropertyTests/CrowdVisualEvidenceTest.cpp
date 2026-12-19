@@ -55,6 +55,26 @@ namespace OloEngine::Tests
             return changed;
         }
 
+        // The mean row of the pixels ChangedPixels counts, bottom-up like the
+        // frames themselves; -1 when none changed.
+        f64 ChangedPixelsMeanRow(const Frame& a, const Frame& b)
+        {
+            if (a.Width == 0u || a.Width != b.Width || a.Height != b.Height || a.Pixels.size() != b.Pixels.size())
+                return -1.0;
+            f64 rows = 0.0;
+            u64 changed = 0;
+            for (sizet i = 0; i < a.Pixels.size(); i += 4)
+            {
+                if (std::max({ std::abs(a.Pixels[i] - b.Pixels[i]), std::abs(a.Pixels[i + 1] - b.Pixels[i + 1]),
+                               std::abs(a.Pixels[i + 2] - b.Pixels[i + 2]) }) > 12)
+                {
+                    rows += static_cast<f64>(i / 4u / a.Width);
+                    ++changed;
+                }
+            }
+            return changed > 0u ? rows / static_cast<f64>(changed) : -1.0;
+        }
+
         void WriteCrowdFrame(const Frame& frame, const std::string& feature, const std::string& cell)
         {
             const std::filesystem::path dir = "assets/tests/visual";
@@ -1022,6 +1042,13 @@ namespace OloEngine::Tests
             ASSERT_NO_FATAL_FAILURE(Capture(camera, frameNear));
             EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << label;
 
+            // The far cascades only: which cascades a bit names, not just that
+            // a mask changes something.
+            Frame frameFar;
+            crowdSettings.m_ShadowCascadeMask = 0xCu;
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, frameFar));
+            EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << label;
+
             // Zero: the crowd registers no caster at all.
             crowdSettings.m_ShadowCascadeMask = 0x0u;
             ASSERT_NO_FATAL_FAILURE(Capture(camera, frameOff));
@@ -1029,13 +1056,21 @@ namespace OloEngine::Tests
 
             WriteCrowdFrame(frameAll, "CrowdCascadeMask", std::string(label) + "_All");
             WriteCrowdFrame(frameNear, "CrowdCascadeMask", std::string(label) + "_Near");
+            WriteCrowdFrame(frameFar, "CrowdCascadeMask", std::string(label) + "_Far");
             WriteCrowdFrame(frameOff, "CrowdCascadeMask", std::string(label) + "_Off");
 
             const u32 diffAllVsOutOfRange = ChangedPixels(frameAll, frameOutOfRange);
             const u32 diffAllVsNear = ChangedPixels(frameAll, frameNear);
             const u32 diffNearVsOff = ChangedPixels(frameNear, frameOff);
+            const u32 diffAllVsFar = ChangedPixels(frameAll, frameFar);
+            // Bottom-up rows: the far row (z = -58) is higher on screen than
+            // the near row (z = -2), and so are the shadows it casts.
+            const f64 farCascadesRow = ChangedPixelsMeanRow(frameAll, frameNear);
+            const f64 nearCascadesRow = ChangedPixelsMeanRow(frameAll, frameFar);
             std::cout << "[ CROWD_CSM_MASK ] " << label << " diffAllVsOutOfRange=" << diffAllVsOutOfRange
-                      << " diffAllVsNear=" << diffAllVsNear << " diffNearVsOff=" << diffNearVsOff << '\n';
+                      << " diffAllVsNear=" << diffAllVsNear << " diffNearVsOff=" << diffNearVsOff
+                      << " diffAllVsFar=" << diffAllVsFar << " meanRow cascades2-3=" << farCascadesRow
+                      << " cascades0-1=" << nearCascadesRow << '\n';
 
             // The crowd is frozen, so 0xF and the clamped 0x10 render the same
             // frame; 0x3 drops the far row's shadows (cascades 2-3) and keeps
@@ -1043,6 +1078,11 @@ namespace OloEngine::Tests
             EXPECT_EQ(diffAllVsOutOfRange, 0u) << label;
             EXPECT_GT(diffAllVsNear, 20u) << label;
             EXPECT_GT(diffNearVsOff, 20u) << label;
+            // 0xC drops the near row's shadows, and those sit below the far
+            // row's: a swapped bit order or a clip level read as a cascade
+            // would put these the other way round.
+            EXPECT_GT(diffAllVsFar, 20u) << label;
+            EXPECT_GT(farCascadesRow, nearCascadesRow) << label;
         }
 
         // VSM consistency: mask 0 suppresses crowd shadows in VSM too; a
