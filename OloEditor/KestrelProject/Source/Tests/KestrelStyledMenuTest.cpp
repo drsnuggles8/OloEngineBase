@@ -314,7 +314,10 @@ namespace Kestrel::Tests
         // frame), and the credits, which the screen shows verbatim.
         Menu::Ui ui;
         ASSERT_TRUE(ui.LoadFonts()) << "a theme font could not be loaded";
-        EXPECT_TRUE(ui.MissingGlyphs("1961\xE2\x80\x93" "1990").IsEmpty()) << "the en dash (U+2013) of a year range";
+        EXPECT_TRUE(ui.MissingGlyphs("1961\xE2\x80\x93"
+                                     "1990")
+                        .IsEmpty())
+            << "the en dash (U+2013) of a year range";
 
         std::ifstream file(ProjectDirectory() / "Assets" / "Credits" / "Credits.yaml", std::ios::binary);
         ASSERT_TRUE(file.is_open());
