@@ -132,5 +132,76 @@ namespace Kestrel::Tests
         EXPECT_FALSE(ui.WantsInput());
         EXPECT_FALSE(ui.OnKey(Key::Down)) << "with no screen the game keeps its keys";
     }
+    TEST(KestrelStyledMenu, AKeyActsOnTheControlFocusedWhenItWasPressed)
+    {
+        Menu::Ui ui;
+        const glm::vec2 away{ 2.0f, 2.0f };
+        (void)Draw(ui, away);
+        ASSERT_TRUE(ui.OnKey(Key::Down));
+        EXPECT_EQ(Draw(ui, away).Clicked, 0u) << "Down only moves the focus";
+
+        // Enter, then Down, between two frames: Enter is the first button's.
+        ASSERT_TRUE(ui.OnKey(Key::Enter));
+        ASSERT_TRUE(ui.OnKey(Key::Down));
+        EXPECT_EQ(Draw(ui, away).Clicked, 1u);
+        EXPECT_EQ(Draw(ui, away).Clicked, 0u) << "the Down that followed only moved the focus";
+
+        // Two Rights on the stepper are two steps, one a frame.
+        ASSERT_TRUE(ui.OnKey(Key::Down));
+        ASSERT_TRUE(ui.OnKey(Key::Right));
+        ASSERT_TRUE(ui.OnKey(Key::Right));
+        EXPECT_EQ(Draw(ui, away).Step, 1);
+        EXPECT_EQ(Draw(ui, away).Step, 1) << "the second Right is not merged into the first";
+        EXPECT_EQ(Draw(ui, away).Step, 0);
+    }
+
+    TEST(KestrelStyledMenu, AKeyMeantForOneScreenDoesNothingOnTheNext)
+    {
+        Menu::Ui ui;
+        const glm::vec2 away{ 2.0f, 2.0f };
+        (void)Draw(ui, away);
+        ASSERT_TRUE(ui.OnKey(Key::Down));
+        ASSERT_TRUE(ui.OnKey(Key::Down));
+        (void)Draw(ui, away); // the second button is focused
+        ASSERT_TRUE(ui.OnKey(Key::Enter));
+
+        // The screen changed before the Enter was taken (as an Esc to another screen does).
+        u32 clicked = 0;
+        ui.Begin(kWidth, kHeight, Menu::Themes()[0], true, away);
+        ui.BeginWindow("Another", 600.0f);
+        if (ui.Button("Other first"))
+            clicked = 1;
+        if (ui.Button("Other second"))
+            clicked = 2;
+        ui.EndWindow();
+        ui.End();
+        EXPECT_EQ(clicked, 0u) << "a new screen starts with no focus and no pending action";
+    }
+
+    TEST(KestrelStyledMenu, AQuickClickOnTheSliderSetsItsValue)
+    {
+        Menu::Ui ui;
+        i32 volume = 0;
+        const auto draw = [&](const glm::vec2 cursor)
+        {
+            ui.Begin(kWidth, kHeight, Menu::Themes()[0], true, cursor);
+            ui.BeginWindow("Audio", 600.0f);
+            (void)ui.Slider("Volume", volume, 0, 100, " %");
+            ui.EndWindow();
+            ui.End();
+        };
+        for (int i = 0; i < 3; ++i)
+            draw({ 0, 0 });
+        // A press and release between two frames, somewhere along the window's centre line.
+        for (f32 y = 0.0f; y < static_cast<f32>(kHeight) && volume == 0; y += 4.0f)
+        {
+            const glm::vec2 at{ kWidth * 0.5f + 60.0f, y };
+            ui.OnMouseButton(true, at);
+            ui.OnMouseButton(false, at);
+            draw(at);
+        }
+        EXPECT_GT(volume, 0) << "a click that never showed as held still sets the value";
+        EXPECT_LT(volume, 100);
+    }
 } // namespace Kestrel::Tests
 #endif

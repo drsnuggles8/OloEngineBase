@@ -906,7 +906,9 @@ namespace Kestrel
                                   Kestrel::Menu::ThemeFor(UserSettings::Get().Interface.Theme), input, CursorPosition());
             DrawScreens(session);
             session.Screens.End();
-            if (input && session.Screens.WantsInput())
+            // Held while a screen with controls is up, the feedback form open over it included: a
+            // gap when the form closes would let the wheel reach the camera.
+            if (session.Screens.WantsInput())
             {
                 if (!session.ScreenCapture)
                     session.ScreenCapture.emplace();

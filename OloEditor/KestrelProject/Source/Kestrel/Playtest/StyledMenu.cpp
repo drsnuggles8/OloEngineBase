@@ -156,24 +156,36 @@ namespace Kestrel::Menu
         m_Mouse = cursor;
         m_MousePressed = false;
         m_MouseReleased = false;
-        // In order: a press and its release between two frames are both seen, so it is a click.
-        for (const auto& event : m_PointerEvents)
+        // One transition a frame, or one press with its release: a press and release between two
+        // frames is a click, and two clicks in one frame are two frames' clicks, never merged into
+        // a click no one made. The rest waits for the next frames.
+        i32 taken = 0;
+        if (!m_PointerEvents.IsEmpty())
         {
-            if (event.Pressed)
+            const auto& first = m_PointerEvents[0];
+            taken = 1;
+            if (first.Pressed)
             {
-                if (!m_MousePressed)
-                    m_PressAt = event.At;
                 m_MousePressed = true;
+                m_PressAt = first.At;
                 m_MouseDown = true;
+                if (m_PointerEvents.Num() > 1 && !m_PointerEvents[1].Pressed)
+                {
+                    m_MouseReleased = true;
+                    m_ReleaseAt = m_PointerEvents[1].At;
+                    m_MouseDown = false;
+                    taken = 2;
+                }
             }
             else
             {
                 m_MouseReleased = true;
-                m_ReleaseAt = event.At;
+                m_ReleaseAt = first.At;
                 m_MouseDown = false;
             }
         }
-        m_PointerEvents.Reset();
+        if (taken > 0)
+            m_PointerEvents.RemoveAt(0, taken);
         m_Wheel = input ? m_PendingWheel : 0.0f;
         m_PendingWheel = 0.0f;
         if (!input)
@@ -183,24 +195,34 @@ namespace Kestrel::Menu
             m_Active = 0;
         }
 
-        // The keys move the focus over the previous frame's controls; the action goes to the one
-        // focused after the moves.
+        // The keys move the focus over the previous frame's controls, in order. An action (Enter,
+        // Left, Right) goes to the control focused when it was pressed: the frame stops at it and
+        // the keys after it wait for the next frames.
         m_Nav = Nav::None;
+        m_FocusMoved = false;
         const i32 count = static_cast<i32>(m_LastFocusCount);
-        for (const Nav nav : m_NavKeys)
+        i32 used = 0;
+        if (!input || count == 0)
+            used = m_NavKeys.Num();
+        for (; used < m_NavKeys.Num(); ++used)
         {
-            if (!input || count == 0)
-                break;
-            if (nav == Nav::Next)
-                m_Focus = m_Focus < 0 ? 0 : (m_Focus + 1) % count;
-            else if (nav == Nav::Previous)
-                m_Focus = m_Focus < 0 ? count - 1 : (m_Focus + count - 1) % count;
-            else if (m_Focus < 0)
-                m_Focus = 0;
-            else
-                m_Nav = nav;
+            const Nav nav = m_NavKeys[used];
+            if (nav == Nav::Next || nav == Nav::Previous || m_Focus < 0)
+            {
+                if (nav == Nav::Previous)
+                    m_Focus = m_Focus < 0 ? count - 1 : (m_Focus + count - 1) % count;
+                else
+                    m_Focus = m_Focus < 0 ? 0 : nav == Nav::Next ? (m_Focus + 1) % count
+                                                                 : m_Focus;
+                m_FocusMoved = true;
+                continue;
+            }
+            m_Nav = nav;
+            ++used;
+            break;
         }
-        m_NavKeys.Reset();
+        if (used > 0)
+            m_NavKeys.RemoveAt(0, used);
 
         m_Recording.clear();
         m_ClipStack.Reset();
@@ -219,9 +241,7 @@ namespace Kestrel::Menu
         // A release ends any hold, clicked or not.
         if (m_MouseReleased)
             m_Active = 0;
-        // Another screen starts with no focus; a focus past the last control moves to it.
-        if (m_FirstWindow != m_FocusScreen)
-            m_Focus = -1;
+        // A focus past the last control moves to it.
         m_FocusScreen = m_FirstWindow;
         m_LastFocusCount = m_FocusCount;
         if (m_FocusCount == 0)
@@ -351,6 +371,19 @@ namespace Kestrel::Menu
         return static_cast<f32>(metrics.LineHeight / span) * pixels;
     }
 
+    f32 Ui::TextWidth(const std::string_view text, const Font font, const f32 sizeUnits) const
+    {
+        const auto& asset = FontFor(font);
+        const auto* data = asset ? asset->GetSlugData() : nullptr;
+        const f32 pixels = Accessibility::ResolveFontSize(sizeUnits) * m_Scale;
+        if (!data)
+            return static_cast<f32>(text.size()) * pixels * 0.5f;
+        const f64 span = static_cast<f64>(data->Metrics.AscenderY) - static_cast<f64>(data->Metrics.DescenderY);
+        if (!std::isfinite(span) || std::abs(span) < 1e-12)
+            return static_cast<f32>(text.size()) * pixels * 0.5f;
+        return asset->MeasureLine(text, static_cast<f32>(1.0 / span), 0.0f) * pixels;
+    }
+
     TArray<FString> Ui::Wrap(const std::string_view text, const Font font, const f32 sizeUnits, const f32 width) const
     {
         TArray<FString> lines;
@@ -470,11 +503,12 @@ namespace Kestrel::Menu
         result.Focused = focus == m_Focus;
         if (result.Focused)
         {
-            result.Clicked = m_Nav == Nav::Activate;
+            result.Activated = m_Nav == Nav::Activate;
+            result.Clicked = result.Activated;
             result.Step = m_Nav == Nav::Decrease ? -1 : m_Nav == Nav::Increase ? 1
-                                                                                 : 0;
-            // A focused control scrolled out of its region is scrolled back into view next frame.
-            if (m_InScroll && m_Nav != Nav::None)
+                                                                               : 0;
+            // A control the keys focused or acted on is scrolled into view next frame.
+            if (m_InScroll && (m_FocusMoved || m_Nav != Nav::None))
             {
                 auto& scroll = m_Scrolls[m_Scroll.Id];
                 if (area.Min.y < m_Scroll.Area.Min.y)
@@ -569,7 +603,17 @@ namespace Kestrel::Menu
         }
 
         if (m_FirstWindow.empty())
+        {
             m_FirstWindow = m_Window.Id;
+            // Another screen than last frame's: no focus, and a key meant for the old screen does
+            // nothing here (Esc then Enter never activates the new screen's third button).
+            if (m_FirstWindow != m_FocusScreen)
+            {
+                m_Focus = -1;
+                m_Nav = Nav::None;
+                m_FocusMoved = false;
+            }
+        }
         // A window taller than the screen (large UI text, a long warning) is drawn smaller, so all
         // of it stays on screen and reachable. Its height in units does not depend on the scale:
         // widths, text and gaps all scale together, so the text wraps the same at any scale.
@@ -731,9 +775,13 @@ namespace Kestrel::Menu
             const auto state = Interact(NextId(labels[i]), tab, true);
             if (state.Clicked)
                 chosen = static_cast<u32>(i);
-            // Left / Right on the focused tab open its neighbour.
+            // Left / Right on the focused tab open its neighbour and move the focus with it.
             if (state.Step != 0)
-                chosen = static_cast<u32>(std::clamp<i32>(static_cast<i32>(selected) + state.Step, 0, static_cast<i32>(labels.size()) - 1));
+            {
+                const i32 next = std::clamp<i32>(static_cast<i32>(i) + state.Step, 0, static_cast<i32>(labels.size()) - 1);
+                chosen = static_cast<u32>(next);
+                m_Focus += next - static_cast<i32>(i);
+            }
             glm::vec4 fill = on ? m_Theme->ActiveFill : WithAlpha(m_Theme->SurfaceRaised, 0.0f);
             if (!on && state.Held)
                 fill = m_Theme->Pressed;
@@ -771,7 +819,7 @@ namespace Kestrel::Menu
         i32 step = 0;
         if (rowState.Step < 0 && canDecrease)
             step = -1;
-        else if ((rowState.Step > 0 || (rowState.Clicked && rowState.Focused)) && canIncrease)
+        else if ((rowState.Step > 0 || rowState.Activated) && canIncrease)
             step = 1;
         for (const auto& [area, glyph, allowed, delta] : { std::tuple{ left, "<", canDecrease, -1 }, std::tuple{ right, ">", canIncrease, 1 } })
         {
@@ -798,7 +846,7 @@ namespace Kestrel::Menu
         if (enabled && (state.Hovered || state.Held || state.Focused))
         {
             auto highlight = Control(state.Held ? m_Theme->Pressed : state.Hovered ? m_Theme->Hover
-                                                                                    : WithAlpha(m_Theme->Hover, 0.0f),
+                                                                                   : WithAlpha(m_Theme->Hover, 0.0f),
                                      WithAlpha(m_Theme->Border, 0.0f));
             if (state.Focused)
                 Focus(highlight);
@@ -840,19 +888,30 @@ namespace Kestrel::Menu
         const f32 size = BodySize();
         const f32 split = row.Min.x + row.Size().x * 0.40f;
         AddText({ row.Min, { split, row.Max.y } }, label, Font::Body, size, m_Theme->Text, UITextAlignment::MiddleLeft, 0.0f, /*fit=*/true);
-        const f32 readout = Px(90.0f);
+        // Room for the widest readout at the drawn text size, so it never runs into the track.
+        const f32 readout = TextWidth(std::format("{}{}", max, suffix), Font::Body, size) + Px(m_Theme->PanelPadding);
         const Rect track{ { split, row.Min.y + row.Size().y * 0.3f }, { row.Max.x - readout, row.Max.y - row.Size().y * 0.3f } };
         // The hit area is the row's height, so the thin track is easy to grab.
         const Rect hit{ { track.Min.x, row.Min.y }, { track.Max.x, row.Max.y } };
         const auto state = Interact(id, hit, true);
         bool changed = false;
-        if (state.Held && max > min && track.Size().x > 0.0f)
+        const auto setFrom = [&](const f32 x)
         {
-            const f32 t = std::clamp((m_Mouse.x - track.Min.x) / track.Size().x, 0.0f, 1.0f);
+            if (max <= min || track.Size().x <= 0.0f)
+                return;
+            const f32 t = std::clamp((x - track.Min.x) / track.Size().x, 0.0f, 1.0f);
             const i32 next = min + static_cast<i32>(std::lround(t * static_cast<f32>(max - min)));
-            changed = next != value;
+            changed |= next != value;
             value = next;
-        }
+        };
+        // Where the press landed, then the drag, then where it was let go: a press and release
+        // between two frames still sets the value.
+        if (m_Active == id && m_MousePressed)
+            setFrom(m_PressAt.x);
+        if (state.Held)
+            setFrom(m_Mouse.x);
+        else if (state.Clicked && !state.Activated)
+            setFrom(m_ReleaseAt.x);
         if (state.Step != 0 && max > min)
         {
             // Left / Right move a twentieth of the range (5 % of a volume).

@@ -222,6 +222,8 @@ namespace Kestrel::Menu
             bool Held = false;
             bool Clicked = false;
             bool Focused = false;
+            // Enter or Space while focused (also counted in Clicked).
+            bool Activated = false;
             // Left (-1) or Right (+1) while focused.
             i32 Step = 0;
         };
@@ -241,6 +243,7 @@ namespace Kestrel::Menu
         // Wraps `text` into lines no wider than `width` pixels, at the font's measured widths.
         [[nodiscard]] OloEngine::TArray<OloEngine::FString> Wrap(std::string_view text, Font font, f32 sizeUnits, f32 width) const;
         [[nodiscard]] f32 LineHeight(Font font, f32 sizeUnits) const;
+        [[nodiscard]] f32 TextWidth(std::string_view text, Font font, f32 sizeUnits) const;
         // A text block: wrapped lines from the cursor.
         void Paragraph(std::string_view text, Font font, f32 sizeUnits, const glm::vec4& color);
 
@@ -277,6 +280,8 @@ namespace Kestrel::Menu
         glm::vec2 m_ReleaseAt{ 0.0f };
         f32 m_Wheel = 0.0f;
         Nav m_Nav = Nav::None;
+        // The keys moved the focus this frame: the focused control scrolls into view.
+        bool m_FocusMoved = false;
         // The widget the mouse went down on, until it comes up.
         u64 m_Active = 0;
         // Keyboard focus: an index into this frame's enabled controls, -1 for none.
