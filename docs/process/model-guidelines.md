@@ -7,9 +7,13 @@ to every roster fallback: the declared default stands until an approved model li
 and its kind of work, on the same quota pool and at an effort up to the cap, has a lower measured
 rate over at least 3 runs: of that stage when the default has 3 of them (a review hour costs more
 than a fix hour: Astra `high` 11.9 %wk/h on B, 2.3 on D), else of all stages. The owner marks an effort that does not do good enough in the entry's
-`not_good_enough` (`{"<effort>": "<date>: <why>"}`), and routing never picks it. Rates of different
+`not_good_enough` (`{"<effort>": "<date>: <why>"}`), and routing never picks it; the roster refuses
+a default marked at its own effort. Rates of different
 pools are not compared: a percent of one plan is not a percent of another. A trial model is judged
-on the same ratio (trial procedure, step 5).
+on the same ratio (trial procedure, step 5). A default that may not run the stage at all (agy's
+`fix` default, its Opus pool, is listed for B, C and D, so not for an agy stage A) gives way to
+the first approved model the roster lists for the stage, its own pool first, with a note; with
+none, the launch is refused.
 
 The fleet picks every model from the roster, [`.claude/fleet/models.json`](../../.claude/fleet/models.json)
 (#2099): each model's provider, quota pool, allowed efforts and the owner's cap, status
@@ -22,7 +26,11 @@ when it is stopped, a trial model (a trial runs only where it is named by hand: 
 HANDOVER line) or not listed for the stage. A Claude or Codex launch with no effort chosen gets the
 roster's default effort for the provider, then the cap. The dispatcher checks the quota pool and
 Claude capacity of the model the launch will run, after those fallbacks. The owner approves every
-status change.
+status change. The watcher re-reads the roster at the start of each pass, so a model stopped in
+the file is not launched by a watcher that read it earlier; an invalid roster fails the pass until
+it is fixed. The usage numbers it stores are validated too (a count must be a count) and kept to 6
+decimals: `usage --models` rounds only what it prints, since a 0.12-hour run rounded to 0.1 is a
+rate 20 % off.
 
     python .claude/scripts/fleet.py models               # the roster
     python .claude/scripts/fleet.py models --check       # diff it against what agy, Codex and Anthropic list today
@@ -149,7 +157,8 @@ lines as `models-check ...` in its log, which the orchestrator reads; a manual r
    them). A trial model runs only when named by hand; no default or fallback picks it, and an
    automatic stage does not inherit it from A.
 2. **One review with known answers.** Run it as stage B on a PR whose findings are known (a merged
-   PR's CodeRabbit threads and the B review it had):
+   PR's CodeRabbit threads and the B review it had) and whose stage A ran on another provider than
+   the trial model's: a hand launch of B on A's own provider is refused, whatever the model:
    `fleet.py launch <slug> --stage B --provider <p> --model <id>`. Compare its findings with the
    known ones: real bugs found, false alarms, misses.
 3. **One small real task.** Give it one effort-3 task as stage A or C and let the loop run.

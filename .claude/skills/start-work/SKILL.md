@@ -248,8 +248,9 @@ this conversation:
   - A — <provider, model and effort above>. Read HANDOVER.md, implement, verify and commit
     locally. Write STATE.md with the head, evidence, bugs, holds and next stage.
   - B — another provider than A. Prefer Codex for Claude work and Claude otherwise,
-    falling back to the remaining available provider under quota. Review the specified
-    commit read-only. Return findings for fleet to publish as FINDINGS.md.
+    falling back to the remaining available provider under quota, and only when neither can,
+    to a fresh session on A's provider whose findings open with the line that says so. Review
+    the specified commit read-only. Return findings for fleet to publish as FINDINGS.md.
   - C — A's model and effort in a fresh session. Check STATE.md and FINDINGS.md against
     HEAD, fix or explain each finding, verify and open the PR with all evidence.
   - D — STATE.md's provider, else the last manual A/C/D provider pin, falling back to A.
