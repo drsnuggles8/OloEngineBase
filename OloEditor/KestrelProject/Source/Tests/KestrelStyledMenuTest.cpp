@@ -98,6 +98,13 @@ namespace Kestrel::Tests
         EXPECT_EQ(Draw(ui, first).Clicked, 0u);
     }
 
+    // A key, then the frame that takes it.
+    Frame PressKey(Menu::Ui& ui, const KeyCode key)
+    {
+        EXPECT_TRUE(ui.OnKey(key)) << "the screen takes the key";
+        return Draw(ui, { 2.0f, 2.0f });
+    }
+
     TEST(KestrelStyledMenu, TheKeyboardMovesTheFocusAndActivatesOrSteps)
     {
         Menu::Ui ui;
@@ -106,48 +113,44 @@ namespace Kestrel::Tests
         EXPECT_TRUE(ui.WantsInput()) << "a screen with buttons takes input";
         EXPECT_FALSE(ui.OnKey(Key::Escape)) << "Esc keeps its layered meaning";
 
-        EXPECT_TRUE(ui.OnKey(Key::Down));
-        EXPECT_TRUE(ui.OnKey(Key::Enter));
-        EXPECT_EQ(Draw(ui, away).Clicked, 1u) << "Down focuses the first control, Enter activates it";
-
-        EXPECT_TRUE(ui.OnKey(Key::Down));
-        EXPECT_TRUE(ui.OnKey(Key::Space));
-        EXPECT_EQ(Draw(ui, away).Clicked, 2u);
-
-        EXPECT_TRUE(ui.OnKey(Key::Down));
-        EXPECT_TRUE(ui.OnKey(Key::Left));
-        EXPECT_EQ(Draw(ui, away).Step, -1) << "the stepper is one focus stop; Left steps it";
-        EXPECT_TRUE(ui.OnKey(Key::Right));
-        EXPECT_EQ(Draw(ui, away).Step, 1);
-
-        EXPECT_TRUE(ui.OnKey(Key::Down));
-        EXPECT_TRUE(ui.OnKey(Key::Enter));
-        EXPECT_EQ(Draw(ui, away).Clicked, 1u) << "the focus wraps to the first control";
-
-        EXPECT_TRUE(ui.OnKey(Key::Up));
-        EXPECT_TRUE(ui.OnKey(Key::Right));
-        EXPECT_EQ(Draw(ui, away).Step, 1) << "Up wraps back to the stepper";
+        EXPECT_EQ(PressKey(ui, Key::Down).Clicked, 0u) << "Down only moves the focus";
+        EXPECT_EQ(PressKey(ui, Key::Enter).Clicked, 1u) << "Down focused the first control, Enter activates it";
+        EXPECT_EQ(PressKey(ui, Key::Down).Clicked, 0u);
+        EXPECT_EQ(PressKey(ui, Key::Space).Clicked, 2u);
+        EXPECT_EQ(PressKey(ui, Key::Down).Step, 0);
+        EXPECT_EQ(PressKey(ui, Key::Left).Step, -1) << "the stepper is one focus stop; Left steps it";
+        EXPECT_EQ(PressKey(ui, Key::Right).Step, 1);
+        EXPECT_EQ(PressKey(ui, Key::Down).Clicked, 0u);
+        EXPECT_EQ(PressKey(ui, Key::Enter).Clicked, 1u) << "the focus wraps to the first control";
+        EXPECT_EQ(PressKey(ui, Key::Up).Step, 0);
+        EXPECT_EQ(PressKey(ui, Key::Right).Step, 1) << "Up wraps back to the stepper";
 
         (void)Draw(ui, away, /*screen=*/false);
         EXPECT_FALSE(ui.WantsInput());
         EXPECT_FALSE(ui.OnKey(Key::Down)) << "with no screen the game keeps its keys";
     }
-    TEST(KestrelStyledMenu, AKeyActsOnTheControlFocusedWhenItWasPressed)
+
+    TEST(KestrelStyledMenu, KeysAndClicksBetweenFramesActOneAFrameInTheirOrder)
     {
         Menu::Ui ui;
+        const glm::vec2 first = FindFirstButton(ui);
         const glm::vec2 away{ 2.0f, 2.0f };
-        (void)Draw(ui, away);
-        ASSERT_TRUE(ui.OnKey(Key::Down));
-        EXPECT_EQ(Draw(ui, away).Clicked, 0u) << "Down only moves the focus";
+        EXPECT_EQ(PressKey(ui, Key::Down).Clicked, 0u);
+        EXPECT_EQ(PressKey(ui, Key::Down).Clicked, 0u); // the second button is focused
 
-        // Enter, then Down, between two frames: Enter is the first button's.
+        // Enter, a click on the first button, then Right, all between two frames.
         ASSERT_TRUE(ui.OnKey(Key::Enter));
-        ASSERT_TRUE(ui.OnKey(Key::Down));
-        EXPECT_EQ(Draw(ui, away).Clicked, 1u);
-        EXPECT_EQ(Draw(ui, away).Clicked, 0u) << "the Down that followed only moved the focus";
+        ui.OnMouseButton(true, first);
+        ui.OnMouseButton(false, first);
+        ASSERT_TRUE(ui.OnKey(Key::Right));
+        EXPECT_EQ(Draw(ui, away).Clicked, 2u) << "the Enter came first, on the focused second button";
+        EXPECT_EQ(Draw(ui, away).Clicked, 1u) << "then the click";
+        EXPECT_EQ(Draw(ui, away).Step, 0) << "the click took the focus, so the Right only focuses a control";
+        EXPECT_EQ(Draw(ui, away).Clicked, 0u);
 
         // Two Rights on the stepper are two steps, one a frame.
-        ASSERT_TRUE(ui.OnKey(Key::Down));
+        EXPECT_EQ(PressKey(ui, Key::Down).Step, 0);
+        EXPECT_EQ(PressKey(ui, Key::Down).Step, 0);
         ASSERT_TRUE(ui.OnKey(Key::Right));
         ASSERT_TRUE(ui.OnKey(Key::Right));
         EXPECT_EQ(Draw(ui, away).Step, 1);
@@ -155,27 +158,33 @@ namespace Kestrel::Tests
         EXPECT_EQ(Draw(ui, away).Step, 0);
     }
 
-    TEST(KestrelStyledMenu, AKeyMeantForOneScreenDoesNothingOnTheNext)
+    TEST(KestrelStyledMenu, InputMeantForOneScreenDoesNothingOnTheNext)
     {
         Menu::Ui ui;
+        const glm::vec2 first = FindFirstButton(ui);
         const glm::vec2 away{ 2.0f, 2.0f };
-        (void)Draw(ui, away);
-        ASSERT_TRUE(ui.OnKey(Key::Down));
-        ASSERT_TRUE(ui.OnKey(Key::Down));
-        (void)Draw(ui, away); // the second button is focused
-        ASSERT_TRUE(ui.OnKey(Key::Enter));
+        EXPECT_EQ(PressKey(ui, Key::Down).Clicked, 0u);
+        EXPECT_EQ(PressKey(ui, Key::Down).Clicked, 0u); // the second button is focused
 
-        // The screen changed before the Enter was taken (as an Esc to another screen does).
+        // Enter, Enter and a click, all queued when the screen changes (as an Esc to another
+        // screen does): none of them acts on the new screen's buttons.
+        ASSERT_TRUE(ui.OnKey(Key::Enter));
+        ASSERT_TRUE(ui.OnKey(Key::Enter));
+        ui.OnMouseButton(true, first);
+        ui.OnMouseButton(false, first);
         u32 clicked = 0;
-        ui.Begin(kWidth, kHeight, Menu::Themes()[0], true, away);
-        ui.BeginWindow("Another", 600.0f);
-        if (ui.Button("Other first"))
-            clicked = 1;
-        if (ui.Button("Other second"))
-            clicked = 2;
-        ui.EndWindow();
-        ui.End();
-        EXPECT_EQ(clicked, 0u) << "a new screen starts with no focus and no pending action";
+        for (int frame = 0; frame < 4; ++frame)
+        {
+            ui.Begin(kWidth, kHeight, Menu::Themes()[0], true, first);
+            ui.BeginWindow("Another", 600.0f);
+            if (ui.Button("Other first"))
+                clicked = 1;
+            if (ui.Button("Other second"))
+                clicked = 2;
+            ui.EndWindow();
+            ui.End();
+        }
+        EXPECT_EQ(clicked, 0u) << "a new screen starts with no focus and no pending input";
     }
 
     TEST(KestrelStyledMenu, AQuickClickOnTheSliderSetsItsValue)

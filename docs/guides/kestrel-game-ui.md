@@ -42,7 +42,9 @@ The menus' theme tokens (`MenuTheme`) mirror `KestrelThemePresets` token for tok
 `KestrelMenuThemeScript.EveryMenuTokenIsKestrelThemePresetsValue` reads the C# presets and fails on any
 difference, so a theme edit in `KestrelTheme.cs` must be made in `MenuTheme.cpp` too. The player's
 theme is one setting, `UserSettings` `Interface.Theme`: the Settings screen's Interface tab and the
-HUD's Theme popover both change it, and the HUD follows a change made in Settings on its next update.
+HUD's Theme popover both change it (the HUD through the engine's C# `PlayerSettings.SaveUiTheme`,
+which saves the theme alone), and the HUD follows a change made in Settings on its next update
+(`PlayerSettings.Revision`).
 What each screen offers and where settings are kept:
 [shipping.md](../ops/shipping.md#kestrel-playtest-candidate).
 

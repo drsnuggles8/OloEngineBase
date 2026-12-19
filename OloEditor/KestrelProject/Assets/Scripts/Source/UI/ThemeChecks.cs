@@ -45,6 +45,9 @@ namespace Kestrel.UI
         /// <summary>The theme KestrelStyle draws with now, for native tests.</summary>
         public static int ActiveThemeId() => (int)KestrelStyle.ActiveId;
 
+        /// <summary>The HUD popover's save of a theme to the player's settings, for native tests.</summary>
+        public static bool SaveThemeToSettings(int id) => KestrelThemePreferences.Save((KestrelThemeId)id);
+
         /// <summary>
         /// The tokens the app shell's menus mirror natively (Kestrel/Playtest/MenuTheme.cpp, #1759),
         /// for KestrelMenuThemeTest to compare token for token: "Name=v[,v...];" with each float in

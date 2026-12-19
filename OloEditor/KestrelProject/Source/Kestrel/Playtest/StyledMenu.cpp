@@ -9,6 +9,7 @@
 #include "OloEngine/UI/UIRenderer.h"
 
 #include <algorithm>
+#include <array>
 #include <glm/glm.hpp>
 #include <cmath>
 #include <filesystem>
@@ -96,7 +97,7 @@ namespace Kestrel::Menu
 
     void Ui::OnMouseButton(const bool pressed, const glm::vec2 at)
     {
-        m_PointerEvents.Add({ pressed, at });
+        m_Events.Add({ pressed ? InputEvent::Kind::Press : InputEvent::Kind::Release, at, Nav::None });
     }
 
     void Ui::OnScroll(const f32 notches)
@@ -133,7 +134,7 @@ namespace Kestrel::Menu
             default:
                 return false;
         }
-        m_NavKeys.Add(nav);
+        m_Events.Add({ InputEvent::Kind::Key, { 0.0f, 0.0f }, nav });
         return true;
     }
 
@@ -156,73 +157,77 @@ namespace Kestrel::Menu
         m_Mouse = cursor;
         m_MousePressed = false;
         m_MouseReleased = false;
-        // One transition a frame, or one press with its release: a press and release between two
-        // frames is a click, and two clicks in one frame are two frames' clicks, never merged into
-        // a click no one made. The rest waits for the next frames.
+        m_Nav = Nav::None;
+        m_FocusMoved = false;
+        // One event a frame, in arrival order: a press with the release right after it is one
+        // (a click between two frames), and Up / Down move the focus over last frame's controls.
         i32 taken = 0;
-        if (!m_PointerEvents.IsEmpty())
+        if (!m_Events.IsEmpty())
         {
-            const auto& first = m_PointerEvents[0];
+            const auto& first = m_Events[0];
             taken = 1;
-            if (first.Pressed)
+            switch (first.Type)
             {
-                m_MousePressed = true;
-                m_PressAt = first.At;
-                m_MouseDown = true;
-                if (m_PointerEvents.Num() > 1 && !m_PointerEvents[1].Pressed)
-                {
+                case InputEvent::Kind::Press:
+                    m_MousePressed = true;
+                    m_PressAt = first.At;
+                    m_MouseDown = true;
+                    if (m_Events.Num() > 1 && m_Events[1].Type == InputEvent::Kind::Release)
+                    {
+                        m_MouseReleased = true;
+                        m_ReleaseAt = m_Events[1].At;
+                        m_MouseDown = false;
+                        taken = 2;
+                    }
+                    break;
+                case InputEvent::Kind::Release:
                     m_MouseReleased = true;
-                    m_ReleaseAt = m_PointerEvents[1].At;
+                    m_ReleaseAt = first.At;
                     m_MouseDown = false;
-                    taken = 2;
+                    break;
+                case InputEvent::Kind::Key:
+                {
+                    const i32 count = m_LastFocusOrder.Num();
+                    i32 at = -1;
+                    for (i32 i = 0; i < count; ++i)
+                    {
+                        if (m_LastFocusOrder[i] == m_FocusId)
+                            at = i;
+                    }
+                    if (count == 0)
+                        break;
+                    if (first.Key == Nav::Next || first.Key == Nav::Previous || at < 0)
+                    {
+                        // A move, or the first key on a screen with no focus: focus a control.
+                        if (first.Key == Nav::Previous)
+                            at = at < 0 ? count - 1 : (at + count - 1) % count;
+                        else
+                            at = at < 0 ? 0 : first.Key == Nav::Next ? (at + 1) % count
+                                                                     : at;
+                        m_FocusId = m_LastFocusOrder[at];
+                        m_FocusMoved = true;
+                    }
+                    else
+                    {
+                        m_Nav = first.Key;
+                    }
+                    break;
                 }
-            }
-            else
-            {
-                m_MouseReleased = true;
-                m_ReleaseAt = first.At;
-                m_MouseDown = false;
             }
         }
         if (taken > 0)
-            m_PointerEvents.RemoveAt(0, taken);
+            m_Events.RemoveAt(0, taken);
         m_Wheel = input ? m_PendingWheel : 0.0f;
         m_PendingWheel = 0.0f;
         if (!input)
         {
-            // Another window has the mouse: nothing here is pressed, and no hold survives it.
+            // Another window has the mouse and keys: nothing here is pressed or acted on, and no
+            // hold survives it.
             m_MousePressed = false;
+            m_MouseReleased = false;
+            m_Nav = Nav::None;
             m_Active = 0;
         }
-
-        // The keys move the focus over the previous frame's controls, in order. An action (Enter,
-        // Left, Right) goes to the control focused when it was pressed: the frame stops at it and
-        // the keys after it wait for the next frames.
-        m_Nav = Nav::None;
-        m_FocusMoved = false;
-        const i32 count = static_cast<i32>(m_LastFocusCount);
-        i32 used = 0;
-        if (!input || count == 0)
-            used = m_NavKeys.Num();
-        for (; used < m_NavKeys.Num(); ++used)
-        {
-            const Nav nav = m_NavKeys[used];
-            if (nav == Nav::Next || nav == Nav::Previous || m_Focus < 0)
-            {
-                if (nav == Nav::Previous)
-                    m_Focus = m_Focus < 0 ? count - 1 : (m_Focus + count - 1) % count;
-                else
-                    m_Focus = m_Focus < 0 ? 0 : nav == Nav::Next ? (m_Focus + 1) % count
-                                                                 : m_Focus;
-                m_FocusMoved = true;
-                continue;
-            }
-            m_Nav = nav;
-            ++used;
-            break;
-        }
-        if (used > 0)
-            m_NavKeys.RemoveAt(0, used);
 
         m_Recording.clear();
         m_ClipStack.Reset();
@@ -230,7 +235,7 @@ namespace Kestrel::Menu
         m_InWindow = false;
         m_InScroll = false;
         m_RowColumns = 0;
-        m_FocusCount = 0;
+        m_FocusOrder.Reset();
         m_Interactive = false;
         m_FirstWindow.clear();
     }
@@ -241,13 +246,8 @@ namespace Kestrel::Menu
         // A release ends any hold, clicked or not.
         if (m_MouseReleased)
             m_Active = 0;
-        // A focus past the last control moves to it.
         m_FocusScreen = m_FirstWindow;
-        m_LastFocusCount = m_FocusCount;
-        if (m_FocusCount == 0)
-            m_Focus = -1;
-        else if (m_Focus >= static_cast<i32>(m_FocusCount))
-            m_Focus = static_cast<i32>(m_FocusCount) - 1;
+        std::swap(m_LastFocusOrder, m_FocusOrder);
         m_WasInteractive = m_Interactive;
         std::swap(m_Ready, m_Recording);
     }
@@ -496,11 +496,12 @@ namespace Kestrel::Menu
             return result;
         // Every enabled control takes the next place in the focus order (a control's own parts,
         // such as a stepper's arrows, do not).
-        const i32 focus = focusable ? static_cast<i32>(m_FocusCount++) : -2;
+        if (focusable)
+            m_FocusOrder.Add(id);
         m_Interactive = true;
         if (!m_Input)
             return result;
-        result.Focused = focus == m_Focus;
+        result.Focused = focusable && id == m_FocusId;
         if (result.Focused)
         {
             result.Activated = m_Nav == Nav::Activate;
@@ -522,7 +523,7 @@ namespace Kestrel::Menu
         {
             m_Active = id;
             // The mouse took over: no control keeps the keyboard's focus ring.
-            m_Focus = -1;
+            m_FocusId = 0;
         }
         result.Held = m_Active == id && m_MouseDown;
         if (m_Active == id && m_MouseReleased && Visible(m_ReleaseAt) && area.Contains(m_ReleaseAt))
@@ -609,9 +610,13 @@ namespace Kestrel::Menu
             // nothing here (Esc then Enter never activates the new screen's third button).
             if (m_FirstWindow != m_FocusScreen)
             {
-                m_Focus = -1;
+                m_FocusId = 0;
                 m_Nav = Nav::None;
                 m_FocusMoved = false;
+                m_MousePressed = false;
+                m_MouseReleased = false;
+                m_Active = 0;
+                m_Events.Reset();
             }
         }
         // A window taller than the screen (large UI text, a long warning) is drawn smaller, so all
@@ -767,12 +772,20 @@ namespace Kestrel::Menu
         const f32 inset = Px(4.0f);
         const f32 width = (strip.Size().x - 2.0f * inset) / static_cast<f32>(std::max<sizet>(1, labels.size()));
         u32 chosen = selected;
-        for (sizet i = 0; i < labels.size(); ++i)
+        // The ids first, so Left / Right can hand the focus to the neighbour after the loop: a
+        // focus moved inside it would reach the next tab and step again.
+        std::array<u64, 8> ids{};
+        OLO_CORE_ASSERT(labels.size() <= ids.size(), "[Menu] at most 8 tabs");
+        const sizet tabs = std::min(labels.size(), ids.size());
+        for (sizet i = 0; i < tabs; ++i)
+            ids[i] = NextId(labels[i]);
+        u64 focusNext = 0;
+        for (sizet i = 0; i < tabs; ++i)
         {
             const Rect tab{ { strip.Min.x + inset + width * static_cast<f32>(i), strip.Min.y + inset },
                             { strip.Min.x + inset + width * static_cast<f32>(i + 1), strip.Max.y - inset } };
             const bool on = i == selected;
-            const auto state = Interact(NextId(labels[i]), tab, true);
+            const auto state = Interact(ids[i], tab, true);
             if (state.Clicked)
                 chosen = static_cast<u32>(i);
             // Left / Right on the focused tab open its neighbour and move the focus with it.
@@ -780,7 +793,7 @@ namespace Kestrel::Menu
             {
                 const i32 next = std::clamp<i32>(static_cast<i32>(i) + state.Step, 0, static_cast<i32>(labels.size()) - 1);
                 chosen = static_cast<u32>(next);
-                m_Focus += next - static_cast<i32>(i);
+                focusNext = ids[static_cast<sizet>(next)];
             }
             glm::vec4 fill = on ? m_Theme->ActiveFill : WithAlpha(m_Theme->SurfaceRaised, 0.0f);
             if (!on && state.Held)
@@ -794,6 +807,8 @@ namespace Kestrel::Menu
             AddText(tab, labels[i], on ? Font::Display : Font::Body, BodySize(), on ? m_Theme->ActiveText : m_Theme->Text,
                     UITextAlignment::MiddleCenter, 0.0f, /*fit=*/true);
         }
+        if (focusNext != 0)
+            m_FocusId = focusNext;
         Advance(strip.Size().y);
         return chosen;
     }
@@ -910,8 +925,8 @@ namespace Kestrel::Menu
             setFrom(m_PressAt.x);
         if (state.Held)
             setFrom(m_Mouse.x);
-        else if (state.Clicked && !state.Activated)
-            setFrom(m_ReleaseAt.x);
+        else if (m_Active == id && m_MouseReleased)
+            setFrom(m_ReleaseAt.x); // a drag ends where it was let go, on the track or past its end
         if (state.Step != 0 && max > min)
         {
             // Left / Right move a twentieth of the range (5 % of a volume).

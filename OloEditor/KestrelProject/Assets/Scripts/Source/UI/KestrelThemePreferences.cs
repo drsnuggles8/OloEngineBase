@@ -1,15 +1,16 @@
 using System;
 using System.IO;
 using System.Text;
+using OloEngine;
 
 namespace Kestrel.UI
 {
     /// <summary>
     /// The player's KESTREL UI theme (#2071). With no path it is the player's settings
-    /// (UserSettings' Interface.Theme, per user, never in save games or scene YAML), the one
-    /// setting the Settings screen's Interface tab and the HUD's Theme popover both change
-    /// (#1759). A path reads and writes a standalone preferences file instead, for checks
-    /// that must not touch the player's settings.
+    /// (PlayerSettings.UiTheme: UserSettings' Interface.Theme, per user, never in save games
+    /// or scene YAML), the one setting the Settings screen's Interface tab and the HUD's Theme
+    /// popover both change (#1759). A path reads and writes a standalone preferences file
+    /// instead, for checks that must not touch the player's settings.
     /// </summary>
     public static class KestrelThemePreferences
     {
@@ -22,7 +23,7 @@ namespace Kestrel.UI
         public static KestrelThemeId Load(string path = null)
         {
             if (string.IsNullOrEmpty(path))
-                return FromIndex(InternalCalls.Ui_GetThemeId());
+                return KestrelThemePresets.TryParseKey(PlayerSettings.UiTheme, out KestrelThemeId saved) ? saved : KestrelThemePresets.Default.Id;
             string resolved = path;
             try
             {
@@ -56,7 +57,7 @@ namespace Kestrel.UI
         public static bool Save(KestrelThemeId id, string path = null)
         {
             if (string.IsNullOrEmpty(path))
-                return InternalCalls.Ui_SaveTheme((int)id);
+                return PlayerSettings.SaveUiTheme(KestrelThemePresets.Get(id).Key);
             string resolved = path;
             KestrelTheme theme = KestrelThemePresets.Get(id);
             string content =
@@ -93,10 +94,7 @@ namespace Kestrel.UI
             }
         }
 
-        /// <summary>The player's setting as it is now: the HUD follows a change made in Settings.</summary>
-        public static KestrelThemeId Current => FromIndex(InternalCalls.Ui_GetThemeId());
-
-        private static KestrelThemeId FromIndex(int index) =>
-            index >= 0 && index < KestrelThemePresets.All.Count ? KestrelThemePresets.All[index].Id : KestrelThemePresets.Default.Id;
+        /// <summary>Moves each time the player's interface settings change: the HUD reads the theme again then.</summary>
+        public static uint Revision => PlayerSettings.Revision;
     }
 }

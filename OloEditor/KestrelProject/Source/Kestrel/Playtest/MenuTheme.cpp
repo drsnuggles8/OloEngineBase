@@ -2,9 +2,6 @@
 
 #include "Kestrel/Playtest/MenuTheme.h"
 
-#include "OloEngine/Core/Log.h"
-#include "OloEngine/Core/UserSettings.h"
-#include "OloEngine/Project/GameModule/GameModule.h"
 
 #include <algorithm>
 #include <array>
@@ -174,56 +171,4 @@ namespace Kestrel::Menu
         return kThemes[0];
     }
 
-    u32 SavedThemeIndex()
-    {
-        const auto& theme = ThemeFor(OloEngine::UserSettings::Get().Interface.Theme);
-        return static_cast<u32>(&theme - kThemes.data());
-    }
-
-    bool SaveThemeIndex(const u32 index)
-    {
-        if (index >= kThemes.size())
-        {
-            OLO_CORE_ERROR("[Theme] No theme {} (KESTREL has {})", index, kThemes.size());
-            return false;
-        }
-        if (!OloEngine::UserSettings::IsInstalled())
-        {
-            // Only OloRuntime keeps player settings. In the editor's Play mode the HUD's own
-            // switch restyles it until the scene stops; there is nothing to store, so nothing failed.
-            OLO_CORE_INFO("[Theme] {} chosen; this host keeps no player settings, so it lasts until the scene stops",
-                          kThemes[index].DisplayName);
-            return true;
-        }
-        // The theme alone: a session-only window mode stays out of the file, and no display
-        // apply is queued by a theme change.
-        auto ui = OloEngine::UserSettings::Get().Interface;
-        ui.Theme = std::string(kThemes[index].Key);
-        const bool saved = OloEngine::UserSettings::SaveInterface(ui);
-        OLO_CORE_INFO("[Theme] {} chosen, settings {}", kThemes[index].DisplayName, saved ? "saved" : "NOT saved");
-        return saved;
-    }
-
-    namespace
-    {
-        i32 ScriptGetThemeId()
-        {
-            return static_cast<i32>(SavedThemeIndex());
-        }
-
-        bool ScriptSaveTheme(const i32 index)
-        {
-            return index >= 0 && SaveThemeIndex(static_cast<u32>(index));
-        }
-    } // namespace
-
-    void RegisterThemeBindings(OloEngine::GameModuleRegistry& registry)
-    {
-#if OLO_ENABLE_CSHARP_SCRIPTING
-        registry.AddScriptBinding("Kestrel.InternalCalls::Ui_GetThemeId", reinterpret_cast<const void*>(&ScriptGetThemeId));
-        registry.AddScriptBinding("Kestrel.InternalCalls::Ui_SaveTheme", reinterpret_cast<const void*>(&ScriptSaveTheme));
-#else
-        (void)registry;
-#endif
-    }
 } // namespace Kestrel::Menu

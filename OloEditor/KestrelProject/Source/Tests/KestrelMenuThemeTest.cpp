@@ -66,27 +66,6 @@ namespace Kestrel::Tests
         InstalledUserSettings& operator=(const InstalledUserSettings&) = delete;
     };
 
-    TEST(KestrelMenuTheme, TheSavedThemeIsTheSettingAndAChoiceSavesIt)
-    {
-        ASSERT_FALSE(UserSettings::IsInstalled()) << "another test left player settings installed";
-        EXPECT_EQ(Menu::SavedThemeIndex(), 0u) << "with no player settings the theme is the default";
-        EXPECT_TRUE(Menu::SaveThemeIndex(2)) << "a host without player settings has nothing to save";
-        EXPECT_EQ(Menu::SavedThemeIndex(), 0u) << "and stores nothing";
-
-        const InstalledUserSettings installed;
-        auto settings = UserSettings::Get();
-        settings.Interface.Theme = "alpine-enamel";
-        UserSettings::Set(settings);
-        EXPECT_EQ(Menu::SavedThemeIndex(), 1u);
-
-        ASSERT_TRUE(Menu::SaveThemeIndex(2));
-        EXPECT_EQ(UserSettings::Get().Interface.Theme, "timber-and-brass");
-        EXPECT_EQ(Menu::SavedThemeIndex(), 2u);
-        EXPECT_EQ(UserSettings::LoadFromFile(UserSettings::GetPath()).Settings.Interface.Theme, "timber-and-brass") << "the choice is saved";
-        EXPECT_FALSE(Menu::SaveThemeIndex(3)) << "there is no fourth theme";
-        EXPECT_EQ(UserSettings::Get().Interface.Theme, "timber-and-brass") << "a refused choice changes nothing";
-    }
-
 #if OLO_ENABLE_CSHARP_SCRIPTING
     class KestrelMenuThemeScript : public KestrelScriptTest
     {
@@ -256,8 +235,10 @@ namespace Kestrel::Tests
         RunFrames(1);
         EXPECT_EQ(activeTheme(), 0) << "no setting starts the HUD on the default theme";
 
-        // Settings' Apply (or the HUD's own popover) changes the one setting.
-        ASSERT_TRUE(Menu::SaveThemeIndex(2));
+        // Settings' Apply changes the one setting.
+        auto chosen = UserSettings::Get();
+        chosen.Interface.Theme = "timber-and-brass";
+        UserSettings::Set(chosen);
         RunFrames(1);
         EXPECT_EQ(activeTheme(), 2) << "the HUD follows the setting on its next update";
 
@@ -265,6 +246,32 @@ namespace Kestrel::Tests
         applyTheme(1);
         RunFrames(2);
         EXPECT_EQ(activeTheme(), 1) << "the HUD reacts to a change of the setting, not to its value each frame";
+    }
+
+    TEST_F(KestrelMenuThemeScript, TheHudsThemeChoiceIsSavedAsThePlayersThemeAlone)
+    {
+        ScriptClass checks("Kestrel.UI", "ThemeChecks");
+        MonoMethod* save = checks.GetMethod("SaveThemeToSettings", 1);
+        ASSERT_NE(save, nullptr);
+        const auto saveTheme = [&](i32 id)
+        {
+            void* arg = &id;
+            bool threw = false;
+            MonoObject* boxed = checks.InvokeMethod(nullptr, save, &arg, &threw);
+            EXPECT_FALSE(threw);
+            return boxed && *static_cast<bool*>(mono_object_unbox(boxed));
+        };
+
+        ASSERT_FALSE(UserSettings::IsInstalled());
+        EXPECT_TRUE(saveTheme(1)) << "a host without player settings (the editor) has nothing to save";
+
+        const InstalledUserSettings installed;
+        const u32 before = UserSettings::InterfaceRevision();
+        ASSERT_TRUE(saveTheme(2));
+        EXPECT_EQ(UserSettings::Get().Interface.Theme, "timber-and-brass") << "PlayerSettings.SaveUiTheme set the player's theme";
+        EXPECT_NE(UserSettings::InterfaceRevision(), before) << "and moved the revision the HUD polls";
+        EXPECT_FALSE(UserSettings::ConsumePendingApply()) << "a theme queues no display apply";
+        EXPECT_EQ(UserSettings::LoadFromFile(UserSettings::GetPath()).Settings.Interface.Theme, "timber-and-brass") << "and saved it";
     }
 #endif
 } // namespace Kestrel::Tests

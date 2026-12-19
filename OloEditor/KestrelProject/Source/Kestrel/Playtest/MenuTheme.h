@@ -7,11 +7,6 @@
 #include <span>
 #include <string_view>
 
-namespace OloEngine
-{
-    class GameModuleRegistry;
-} // namespace OloEngine
-
 // The three KESTREL UI themes (#2071, #2075) as the front end's screens read them: the main menu,
 // Settings and the pause menu (#1759), which the app shell draws natively over any scene, paused
 // or not, where the C# KestrelStyle cannot run.
@@ -19,6 +14,11 @@ namespace OloEngine
 // Every value is KestrelThemePresets' (Assets/Scripts/Source/UI/KestrelTheme.cs), token for token
 // and in the same units. KestrelMenuThemeTest reads each preset from the loaded C# assembly and
 // fails on any token that differs, so a theme edit in KestrelTheme.cs must be made here too.
+//
+// The player's theme is one setting, UserSettings' Interface.Theme (per user, beside the display
+// and graphics settings), by the theme's Key: the Settings screen's Interface tab writes it with
+// the other settings, the C# HUD's Theme popover through PlayerSettings.SaveUiTheme, and the HUD
+// follows a change on its next update (PlayerSettings.Revision).
 namespace Kestrel::Menu
 {
     struct Theme
@@ -80,15 +80,4 @@ namespace Kestrel::Menu
     [[nodiscard]] const Theme& ThemeFor(std::string_view key);
     // Whether `key` names one of the three themes.
     [[nodiscard]] bool IsThemeKey(std::string_view key);
-
-    // The player's theme is one setting, UserSettings' Interface.Theme (per user, beside the
-    // display and graphics settings): the Settings screen's Interface tab and the HUD's Theme
-    // popover both change it. The C# HUD reads and writes it through these bindings
-    // (KestrelThemePreferences): Kestrel.InternalCalls::Ui_GetThemeId returns the theme's index
-    // in Themes(), Ui_SaveTheme(index) makes it live and saves the settings file. A host that
-    // installs no player settings (the editor) stores nothing: the HUD keeps its own choice.
-    void RegisterThemeBindings(OloEngine::GameModuleRegistry& registry);
-    // What the bindings do, for native callers and tests.
-    [[nodiscard]] u32 SavedThemeIndex();
-    bool SaveThemeIndex(u32 index);
 } // namespace Kestrel::Menu

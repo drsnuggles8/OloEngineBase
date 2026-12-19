@@ -72,6 +72,7 @@ namespace Kestrel.UI
         private ThemePanel m_Theme; // #2071
         // The player's theme setting as last seen: Settings can change it while the game is paused (#1759).
         private KestrelThemeId m_SettingsTheme;
+        private uint m_SettingsRevision;
         private int m_StyledVersion = -1;
         private UITextComponent m_Indicators, m_Clock, m_LiftTitle, m_LiftSubtitle, m_LiftSummary, m_LiftDetailText,
                                 m_LiftGlyph, m_LiftDetailsLabel;
@@ -402,6 +403,7 @@ namespace Kestrel.UI
             SetText(Text("Advance Go Label"), "Go");
             SetText(Text("Advance Cancel Label"), "Cancel");
 
+            m_SettingsRevision = KestrelThemePreferences.Revision;
             m_SettingsTheme = KestrelStyle.LoadSavedTheme();
 
             m_Research = new ResearchPanel(FindEntityByName, () => m_View.ClockAvailable ? m_View.Date.Year : (int?)null, () => m_View.Money);
@@ -468,12 +470,18 @@ namespace Kestrel.UI
 
             ++m_UpdateCount;
             // A theme chosen in Settings (or anywhere else that changed the player's setting)
-            // restyles the HUD; a theme set without the setting (the evidence stages) stays.
-            KestrelThemeId setting = KestrelThemePreferences.Current;
-            if (setting != m_SettingsTheme)
+            // restyles the HUD; a theme set without the setting (the evidence stages) stays. One
+            // number a frame; the theme is read only when it moved.
+            uint revision = KestrelThemePreferences.Revision;
+            if (revision != m_SettingsRevision)
             {
-                m_SettingsTheme = setting;
-                KestrelStyle.SetTheme(setting);
+                m_SettingsRevision = revision;
+                KestrelThemeId setting = KestrelThemePreferences.Load();
+                if (setting != m_SettingsTheme)
+                {
+                    m_SettingsTheme = setting;
+                    KestrelStyle.SetTheme(setting);
+                }
             }
             m_Resort.Refresh();
             UpdateTests(dt);

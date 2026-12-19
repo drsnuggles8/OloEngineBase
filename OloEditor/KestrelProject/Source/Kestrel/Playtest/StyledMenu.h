@@ -170,12 +170,6 @@ namespace Kestrel::Menu
             f32 Scale = 1.0f;
         };
 
-        struct PointerEvent
-        {
-            bool Pressed = false;
-            glm::vec2 At{ 0.0f };
-        };
-
         enum class Nav : u8
         {
             None,
@@ -184,6 +178,20 @@ namespace Kestrel::Menu
             Activate,
             Decrease,
             Increase,
+        };
+
+        // One mouse transition or navigation key, in the order it came.
+        struct InputEvent
+        {
+            enum class Kind : u8
+            {
+                Press,
+                Release,
+                Key,
+            };
+            Kind Type = Kind::Key;
+            glm::vec2 At{ 0.0f };
+            Nav Key = Nav::None;
         };
 
         struct Scroll
@@ -266,9 +274,10 @@ namespace Kestrel::Menu
         f32 m_Scale = 1.0f;
         glm::vec2 m_Screen{ 0.0f };
 
-        // Input waiting for the next Begin.
-        OloEngine::TArray<PointerEvent> m_PointerEvents;
-        OloEngine::TArray<Nav> m_NavKeys;
+        // Input waiting for the next frames, in arrival order. A frame takes one event (a press
+        // with its release counts as one), so each acts on the screen as the one before it left
+        // it; a screen change drops what is left, so no event meant for one screen acts on another.
+        OloEngine::TArray<InputEvent> m_Events;
         f32 m_PendingWheel = 0.0f;
         // Input this frame.
         glm::vec2 m_Mouse{ 0.0f };
@@ -284,10 +293,12 @@ namespace Kestrel::Menu
         bool m_FocusMoved = false;
         // The widget the mouse went down on, until it comes up.
         u64 m_Active = 0;
-        // Keyboard focus: an index into this frame's enabled controls, -1 for none.
-        i32 m_Focus = -1;
-        u32 m_FocusCount = 0;
-        u32 m_LastFocusCount = 0;
+        // Keyboard focus: the focused control's id (0 for none), and the focus order of the
+        // enabled controls the last frame drew and this one draws. By id, so a control that
+        // becomes disabled loses the focus instead of passing it to its neighbour.
+        u64 m_FocusId = 0;
+        OloEngine::TArray<u64> m_FocusOrder;
+        OloEngine::TArray<u64> m_LastFocusOrder;
         std::string m_FocusScreen;
         std::string m_FirstWindow;
         bool m_Interactive = false;

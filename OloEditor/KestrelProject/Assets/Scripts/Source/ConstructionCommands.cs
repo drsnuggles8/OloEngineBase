@@ -22,11 +22,6 @@ namespace Kestrel
         internal static extern uint Construction_GetTestDuration();
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern float Ui_GetRenderedFontSize(float authoredFontSize);
-        // The player's UI theme, UserSettings' Interface.Theme, as its KestrelThemeId (#1759).
-        [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern int Ui_GetThemeId();
-        [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern bool Ui_SaveTheme(int id);
     }
 
     internal static class ConstructionCommands
