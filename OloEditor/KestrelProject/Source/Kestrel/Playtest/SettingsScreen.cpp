@@ -346,7 +346,7 @@ namespace Kestrel
 
     void SettingsScreen::DrawControls(Menu::Ui& ui)
     {
-        ui.Note("Rebinding keys is not available yet (#2083). These are KESTREL's keys:");
+        ui.Note("Rebinding keys is not available yet (#2083). These are KESTREL's keys (Page Up / Page Down scroll the list):");
         ui.Spacing();
         // Wrapped at each column's edge: a long row is never cut off in a small window.
         for (const auto& row : kKeys)

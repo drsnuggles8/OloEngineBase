@@ -497,6 +497,13 @@ namespace Kestrel
         return choice;
     }
 
+    void PlaytestShell::LeftLauncher()
+    {
+        m_ShowSaves = false;
+        m_ShowCredits = false;
+        m_LoadError = false;
+    }
+
     void PlaytestShell::RefreshSaves()
     {
         m_Newest.reset();
@@ -736,6 +743,8 @@ namespace Kestrel
             s_Session->OnSandbox = IsScene(scene, PlaytestShell::SandboxScene);
             if (s_Session->OnShell)
                 s_Session->Shell.RefreshSaves();
+            else
+                s_Session->Shell.LeftLauncher();
             s_Session->Menu.SceneStarted(*started, s_Session->OnShell, s_Session->OnSandbox);
         }
 

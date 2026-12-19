@@ -131,6 +131,12 @@ namespace Kestrel::Menu
             case Key::Right:
                 nav = Nav::Increase;
                 break;
+            case Key::PageUp:
+                nav = Nav::PageUp;
+                break;
+            case Key::PageDown:
+                nav = Nav::PageDown;
+                break;
             default:
                 return false;
         }
@@ -202,6 +208,12 @@ namespace Kestrel::Menu
                     break;
                 case InputEvent::Kind::Key:
                 {
+                    if (first.Key == Nav::PageUp || first.Key == Nav::PageDown)
+                    {
+                        // Scrolls the screen's scroll region; the focus stays where it is.
+                        m_Nav = first.Key;
+                        break;
+                    }
                     const i32 count = m_LastFocusOrder.Num();
                     i32 at = -1;
                     for (i32 i = 0; i < count; ++i)
@@ -513,7 +525,7 @@ namespace Kestrel::Menu
             result.Step = m_Nav == Nav::Decrease ? -1 : m_Nav == Nav::Increase ? 1
                                                                                : 0;
             // A control the keys focused or acted on is scrolled into view next frame.
-            if (m_InScroll && (m_FocusMoved || m_Nav != Nav::None))
+            if (m_InScroll && (m_FocusMoved || (m_Nav != Nav::None && m_Nav != Nav::PageUp && m_Nav != Nav::PageDown)))
             {
                 auto& scroll = m_Scrolls[m_Scroll.Id];
                 if (area.Min.y < m_Scroll.Area.Min.y)
@@ -914,15 +926,15 @@ namespace Kestrel::Menu
         // The hit area is the row's height, so the thin track is easy to grab.
         const Rect hit{ { track.Min.x, row.Min.y }, { track.Max.x, row.Max.y } };
         const auto state = Interact(id, hit, true);
-        bool changed = false;
+        // A change is a different value at the end of the frame: a press and release between two
+        // frames that ends where it started changed nothing.
+        const i32 entry = value;
         const auto setFrom = [&](const f32 x)
         {
             if (max <= min || track.Size().x <= 0.0f)
                 return;
             const f32 t = std::clamp((x - track.Min.x) / track.Size().x, 0.0f, 1.0f);
-            const i32 next = min + static_cast<i32>(std::lround(t * static_cast<f32>(max - min)));
-            changed |= next != value;
-            value = next;
+            value = min + static_cast<i32>(std::lround(t * static_cast<f32>(max - min)));
         };
         // Where the press landed, then the drag, then where it was let go: a press and release
         // between two frames still sets the value.
@@ -935,9 +947,7 @@ namespace Kestrel::Menu
         if (state.Step != 0 && max > min)
         {
             // Left / Right move a twentieth of the range (5 % of a volume).
-            const i32 next = std::clamp(value + state.Step * std::max(1, (max - min) / 20), min, max);
-            changed = next != value;
-            value = next;
+            value = std::clamp(value + state.Step * std::max(1, (max - min) / 20), min, max);
         }
         UIPanelComponent back = Control(m_Theme->SurfaceInset, state.Hovered || state.Held ? m_Theme->ActiveBorder : m_Theme->BorderSubtle);
         if (state.Focused)
@@ -954,7 +964,7 @@ namespace Kestrel::Menu
         AddText({ { track.Max.x, row.Min.y }, row.Max }, std::format("{}{}", value, suffix), Font::Body, size, m_Theme->Text,
                 UITextAlignment::MiddleRight);
         Advance(row.Size().y);
-        return changed;
+        return value != entry;
     }
 
     void Ui::TableRow(const std::string_view left, const std::string_view right, const f32 leftShare)
@@ -998,6 +1008,10 @@ namespace Kestrel::Menu
         const f32 visible = m_Scroll.Area.Size().y;
         if (m_Input && m_Scroll.Area.Contains(m_WheelAt) && std::abs(m_Wheel) > 1e-6f)
             scroll.Offset -= m_Wheel * Px(60.0f);
+        // Page Up / Page Down: the keyboard's way through a long page (the Controls table has no
+        // control to focus), most of a visible height at a time.
+        if (m_Input && (m_Nav == Nav::PageUp || m_Nav == Nav::PageDown))
+            scroll.Offset += (m_Nav == Nav::PageDown ? 1.0f : -1.0f) * visible * 0.85f;
         scroll.Offset = std::clamp(scroll.Offset, 0.0f, std::max(0.0f, scroll.Content - visible));
 
         Command clip;

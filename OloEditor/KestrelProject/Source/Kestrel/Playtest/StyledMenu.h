@@ -126,7 +126,7 @@ namespace Kestrel::Menu
         void TableRow(std::string_view left, std::string_view right, f32 leftShare = 0.42f);
 
         // A region `height` units tall (0: the rest of the window, less `reserveBelow` units)
-        // that clips and scrolls its content with the mouse wheel.
+        // that clips and scrolls its content with the mouse wheel and Page Up / Page Down.
         void BeginScroll(std::string_view id, f32 height = 0.0f, f32 reserveBelow = 0.0f);
         void EndScroll();
         // Whether the last ended scroll region had more content than it shows.
@@ -178,6 +178,9 @@ namespace Kestrel::Menu
             Activate,
             Decrease,
             Increase,
+            // Page Up / Page Down: scroll the screen's scroll region by most of its height.
+            PageUp,
+            PageDown,
         };
 
         // One mouse transition or navigation key, in the order it came.

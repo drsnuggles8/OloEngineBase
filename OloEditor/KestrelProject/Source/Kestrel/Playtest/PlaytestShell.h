@@ -133,6 +133,9 @@ namespace Kestrel
             return m_SaveSlot;
         }
         void ShowLoadError();
+        // A game scene started: a return to the launcher opens on the main page, not on the Load
+        // page the game was chosen from (its list would be the one from before the game).
+        void LeftLauncher();
         // Reads the saves again: Continue offers the newest one this build can load.
         void RefreshSaves();
         // Continue's choice without the click: the newest loadable save. False without one.
