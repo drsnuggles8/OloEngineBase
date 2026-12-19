@@ -1254,14 +1254,21 @@ namespace OloEngine
             return true;
         };
 
-        // Skinned casters animate by definition — always invalidate.
-        for (const auto& caster : skinnedCasters)
+        // Skinned casters animate by definition — always invalidate, where they
+        // are now AND where they were last frame, so one that stopped casting
+        // or jumped does not leave its old silhouette in a clean page.
+        m_SkinnedFootprints.SetNum(static_cast<i64>(skinnedCasters.size()), EAllowShrinking::No);
+        for (sizet i = 0; i < skinnedCasters.size(); ++i)
         {
-            glm::vec3 boundsMin{};
-            glm::vec3 boundsMax{};
-            if (boundsOf(caster.WorldBounds, boundsMin, boundsMax))
-                AddDynamicInvalidation(boundsMin, boundsMax);
+            auto& footprint = m_SkinnedFootprints[static_cast<i64>(i)];
+            footprint.Valid = boundsOf(skinnedCasters[i].WorldBounds, footprint.Min, footprint.Max);
         }
+        ForEachSkinnedCasterInvalidation(
+            std::span<const SkinnedShadowFootprint>(m_PrevSkinnedFootprints.GetData(), static_cast<sizet>(m_PrevSkinnedFootprints.Num())),
+            std::span<const SkinnedShadowFootprint>(m_SkinnedFootprints.GetData(), static_cast<sizet>(m_SkinnedFootprints.Num())),
+            m_SkinnedFootprintScratch, [this](const glm::vec3& boundsMin, const glm::vec3& boundsMax)
+            { AddDynamicInvalidation(boundsMin, boundsMax); });
+        std::swap(m_PrevSkinnedFootprints, m_SkinnedFootprints);
 
         // Static casters: a pose that differs from the same index last frame is a
         // mover. The SWEPT bounds (previous UNION current) are what gets

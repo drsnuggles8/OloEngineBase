@@ -43,4 +43,25 @@ namespace OloEngine::Functional
             EXPECT_EQ(scene.GetGPUSceneOwnerToken() != before, api == RendererAPI::API::Vulkan);
         }
     }
+
+    TEST_F(CrowdRestore, ShadowCascadeMaskSurvivesSaveLoadRoundTrip)
+    {
+        auto& scene = GetScene();
+        auto crowd = scene.CreateEntity("MaskedCrowd");
+        const UUID id = crowd.GetUUID();
+        auto& settings = crowd.AddComponent<CrowdAnimationComponent>();
+        settings.m_ShadowCascadeMask = 0x3u;
+        RunFrames(1);
+
+        const auto save = SaveGameSerializer::CaptureSceneState(scene);
+        ASSERT_FALSE(save.empty());
+
+        settings.m_ShadowCascadeMask = 0xFu;
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(scene, save));
+        RunFrames(1);
+
+        auto restored = scene.TryGetEntityWithUUID(id);
+        ASSERT_TRUE(restored && restored->HasComponent<CrowdAnimationComponent>());
+        EXPECT_EQ(restored->GetComponent<CrowdAnimationComponent>().m_ShadowCascadeMask, 0x3u);
+    }
 } // namespace OloEngine::Functional

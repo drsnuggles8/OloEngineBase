@@ -207,6 +207,8 @@ namespace OloEngine::Tests
             m_Probe = m_Cell.value("probe", "");
             if (m_Probe == "NoGuestShadows")
                 BusyView::DisableGuestShadows(GetScene());
+            if (m_Probe == "AllGuestShadowCascades")
+                BusyView::EnableAllGuestShadowCascades(GetScene());
             if (m_Probe == "NoShadows")
                 shadows.Enabled = false;
             if (m_Probe == "HalfResolution")

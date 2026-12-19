@@ -25,5 +25,14 @@ namespace OloEngine
         OLO_PROPERTY()
         OLO_SERIALIZE(Clamp, Min = 0.0f, Max = 0.45f)
         f32 m_Hysteresis = 0.1f;
+
+        // Bitmask of directional CSM cascades this crowd casts shadows into
+        // (bit i = cascade i, 0..3; default 0xF = all four cascades).
+        // Zero suppresses crowd shadow casting for both CSM and VSM.
+        // VSM uses 16 GPU-culled clip levels rather than 4 CSM cascades, so
+        // non-zero masks leave VSM directional clip levels unchanged.
+        OLO_PROPERTY()
+        OLO_SERIALIZE(Clamp, Min = 0u, Max = 15u)
+        u32 m_ShadowCascadeMask = 0xFu;
     };
 } // namespace OloEngine

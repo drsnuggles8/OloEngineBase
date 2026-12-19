@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import time
 
-from busy_view import PROBES, profile_cells
+from busy_view import PROBES, probe_arm, profile_cells
 
 ROOT = Path(__file__).resolve().parents[2]
 EDITOR = ROOT / "OloEditor"
@@ -80,10 +80,15 @@ def cells(campaign, backend, pairs, frames):
                                        pair=f"{pose}-{arm}-{count}", trial=trial, side=side)
 
 
-def schedule_cells(campaign, backend, pairs, frames, pose, arm):
+def schedule_cells(campaign, backend, pairs, frames, pose, arm, probe=None):
     for cell in cells(campaign, backend, pairs, frames):
         if pose and cell["pose"] != pose:
             continue
+        if probe:
+            # Unpaired with/without frames at any visual pose or the tour: run
+            # once with the probe and once with probe Full, so both sides take
+            # the same profiled path and differ only in the probe's change.
+            cell.update(arm=probe_arm(probe), probe=probe)
         if arm and campaign == "visual":
             # A visual control repeats the exact cameras and settings without
             # adding the timed paired campaign's trial and side fields.
@@ -337,6 +342,10 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "test_results/kestrel")
     parser.add_argument("--pose", choices=(*STRATEGY, *BUSY, "zoom", "cuts", "tour"))
     parser.add_argument("--arm", choices=sorted(set(ARMS).union(PROBES)))
+    parser.add_argument("--probe", choices=PROBES,
+                        help="apply one #2081 probe to every visual or tour cell; run --probe Full for the other side")
+    parser.add_argument("--path", choices=("Forward", "ForwardPlus", "Deferred"), help="keep one render path")
+    parser.add_argument("--mode", choices=("native", "scale67", "spatial", "temporal", "msaa4"), help="keep one mode")
     parser.add_argument("--plan-only", action="store_true")
     args = parser.parse_args()
     if args.frames is None:
@@ -349,12 +358,19 @@ def main():
     if args.campaign in ("profile", "probes") and not 60 <= args.frames <= 512:
         parser.error("profiles require 60..512 frames")
     if args.campaign != "probes" and args.arm and args.arm not in (*ARMS, "Full"):
-        parser.error("diagnostic arms require --campaign probes")
-    schedule = list(schedule_cells(args.campaign, args.backend, args.pairs, args.frames, args.pose, args.arm))
+        parser.error("diagnostic arms require --campaign probes; use --probe for visual or tour frames")
+    if args.probe and (args.campaign not in ("visual", "tour") or args.arm):
+        parser.error("--probe applies to --campaign visual or tour, without --arm")
+    schedule = list(schedule_cells(args.campaign, args.backend, args.pairs, args.frames, args.pose, args.arm,
+                                   args.probe))
+    schedule = [cell for cell in schedule if (not args.path or cell["path"] == args.path) and
+                (not args.mode or cell["mode"] == args.mode)]
     if not schedule:
         parser.error("no matching cells")
     if any(cell["pose"] == "tour" and cell["frames"] < 5 for cell in schedule):
         parser.error("a tour requires at least five frames")
+    if args.probe and any(cell["frames"] > 512 for cell in schedule):
+        parser.error("a probe profiles every frame and allows at most 512")
     if args.plan_only:
         print(json.dumps(schedule, indent=2))
         return

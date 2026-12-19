@@ -230,7 +230,10 @@ namespace OloEngine
                                                                              { if (std::isfinite(v)) c.m_FarPixels = std::clamp(v, 1.0f, 4096.0f); }),
                                                   "hysteresis", sol::property([](const CrowdAnimationComponent& c)
                                                                               { return c.m_Hysteresis; }, [](CrowdAnimationComponent& c, f32 v)
-                                                                              { if (std::isfinite(v)) c.m_Hysteresis = std::clamp(v, 0.0f, 0.45f); }));
+                                                                              { if (std::isfinite(v)) c.m_Hysteresis = std::clamp(v, 0.0f, 0.45f); }),
+                                                  "shadowCascadeMask", sol::property([](const CrowdAnimationComponent& c)
+                                                                                     { return c.m_ShadowCascadeMask; }, [](CrowdAnimationComponent& c, u32 v)
+                                                                                     { c.m_ShadowCascadeMask = std::clamp(v, 0u, 15u); }));
 
         // --- PointLightComponent ---
         lua.new_usertype<PointLightComponent>("PointLightComponent",

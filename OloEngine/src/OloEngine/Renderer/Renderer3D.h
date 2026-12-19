@@ -1795,10 +1795,11 @@ namespace OloEngine
 
         static void AddMeshShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                         RHI::ResourceHandle shadowVaoID = {}, const BoundingBox& worldBounds = NoBounds,
-                                        bool twoSided = false);
+                                        bool twoSided = false, u8 cascadeMask = 0xFFu);
 
         static void AddSkinnedShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
-                                           u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds);
+                                           u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds,
+                                           u8 cascadeMask = 0xFFu);
 
         // A crowd batch's guests as one GPU-culled caster (#2085): the shadow
         // pass culls them per view on the GPU, so no guest enters the CPU
