@@ -105,6 +105,43 @@ Not worth doing: a lower shadow resolution (measured no effect), and simulation 
 #1928 (GPU-built crowd transforms) overlaps fix 3. None of these is a quick, safe change: each
 changes what the screen shows or the crowd's engine architecture, so none landed here.
 
+### What fix 4 found (#2088)
+
+Every untimed section of Scene::RenderRuntime now opens a CPU-ring zone, and so does each top-level
+block of the 3D submission (Submit3D::Lights, ::TerrainAndWater, ::Models and the rest). With
+them, no zone under Scene::RenderRuntime keeps more than 1 ms of self time it cannot name. The
+23 / 12 ms had two causes:
+
+- **Submit3D::Models**, about 19 / 11 ms. `Model::DrawParallel` copied each mesh's resolved
+  `Material` into `MeshSubmitDesc` by value, twice per mesh, for 945 lift and building models with
+  3,717 meshes: about 10 / 6 ms of copies and their destruction. The descriptor now borrows the
+  material. What is left is split into Submit3D::ModelGate, ::ModelDraws (a serial `DrawMesh` per
+  mesh) and ::ModelRecords (GPU Scene records and casters per mesh). Batching the draws onto the
+  submission workers needs the worker branch to match `DrawMesh` first: it skips occlusion
+  culling and the debug route ([#2106](https://github.com/drsnuggles8/OloEngineBase/issues/2106)).
+- **The frame-fence wait** in `FrameResourceManager::BeginFrame`, which blocks when the GPU is
+  behind. It had no zone, so it read as Renderer3D::BeginScene's and, before that, as
+  Scene::RenderRuntime's own time. It is GPU time, not CPU work, and is now
+  FrameResources::BeginFrame.
+
+NoCrowd Close, 60 frames, median self time per frame in ms, before (99ce6d2a1: the zones without
+the material fix) and after. These daytime cells ran beside builds and another GPU client, so they
+show proportions only; the 4090 timing A/B replaces them.
+
+| Zone | Vulkan before | Vulkan after | OpenGL before | OpenGL after |
+|---|---:|---:|---:|---:|
+| Submit3D::Models (one zone before the split) | 20.1 | 0.0 | 11.3 | 0.0 |
+| Submit3D::ModelGate | | 0.1 | | 0.0 |
+| Submit3D::ModelDraws | | 6.9 | | 2.9 |
+| Submit3D::ModelRecords | | 3.1 | | 1.5 |
+| Scene::RenderRuntime (self) | 0.0 | 0.0 | 0.0 | 0.0 |
+
+The simulation digest and the shadow caster counts are identical before and after on every path
+and backend. The stress frame is not pixel-deterministic (snow grain, wind-swayed trees and
+snowflakes differ between two runs of one binary), so its PNG A/B sits inside the identical-arms
+spread; the deterministic model evidence (SubmeshMaterialParity's Model frames, the renderer
+state-machine harness on all three paths, ParallelRecording) is byte-identical before and after.
+
 ### Limits of this capture
 
 - The harness opened Stress::Step and Stress::Render with a macro that is empty in the test
