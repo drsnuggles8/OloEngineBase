@@ -46,7 +46,7 @@ namespace Kestrel
             { "Enter", "Submit the piste" },
             { "F2", "Name the piste" },
             { "L", "Lift tool: the next lift type, put away after the last" },
-            { "Backspace", "Lift tool: take back the last pinned tower, then the top station, then the bottom station" },
+            { "Backspace", "Lift tool: undo the last pinned tower, then the top, then the bottom station" },
             { "[ / ]", "Piste width, lift clearance" },
             { "Ctrl+Z / Ctrl+Y", "Undo / redo construction" },
             { "Ctrl+T", "Test run the selected construction" },
@@ -420,10 +420,15 @@ namespace Kestrel
             for (const auto& row : kKeys)
             {
                 ImGui::TableNextRow();
+                // Wrapped at the column's edge: a long row is never cut off in a small window.
                 ImGui::TableSetColumnIndex(0);
+                ImGui::PushTextWrapPos(0.0f);
                 ImGui::TextUnformatted(row.Keys);
+                ImGui::PopTextWrapPos();
                 ImGui::TableSetColumnIndex(1);
+                ImGui::PushTextWrapPos(0.0f);
                 ImGui::TextUnformatted(row.Action);
+                ImGui::PopTextWrapPos();
             }
             ImGui::EndTable();
         }
