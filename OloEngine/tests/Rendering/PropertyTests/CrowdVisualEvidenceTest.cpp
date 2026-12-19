@@ -946,7 +946,15 @@ namespace OloEngine::Tests
         // Tighten the CSM range so near members (z = -2) sit in cascades 0..1 and
         // far members (z = -58) sit well inside cascades 2..3 while both are visible.
         auto shadowSettings = Renderer3D::GetShadowMap().GetSettings();
-        const auto savedShadowSettings = shadowSettings;
+        // Restored on every exit: an ASSERT below returns early.
+        struct ShadowSettingsRestore
+        {
+            ShadowSettings Saved;
+            ~ShadowSettingsRestore()
+            {
+                Renderer3D::GetShadowMap().SetSettings(Saved);
+            }
+        } const shadowRestore{ shadowSettings };
         shadowSettings.MaxShadowDistance = 120.0f;
         shadowSettings.CascadeSplitLambda = 0.5f;
         shadowSettings.VSM.Enabled = false;
@@ -982,32 +990,9 @@ namespace OloEngine::Tests
         camera.SetViewportSize(640.0f, 360.0f);
         camera.SetPose({ 0.0f, 12.0f, 12.0f }, 0.0f, 0.34f);
 
-        auto& profiler = RendererProfiler::GetInstance();
-        // Restored on every exit: an ASSERT below returns early, and recording
-        // left on adds profiler work to every later test in the process.
-        struct RecordingRestore
-        {
-            RendererProfiler& Profiler;
-            bool WasRecording;
-            ~RecordingRestore()
-            {
-                Profiler.SetRecordInstancedDraws(WasRecording);
-            }
-        } const recordingRestore{ profiler, profiler.IsRecordingInstancedDraws() };
-        profiler.SetRecordInstancedDraws(true);
-
-        const auto countCascadeInstances = [&profiler](u32 cascade) -> u32
-        {
-            const std::string target = "Shadow CSM cascade " + std::to_string(cascade);
-            u32 total = 0;
-            for (const auto& rec : profiler.GetInstancedDrawRecords())
-            {
-                if (rec.m_Source.ToView() == target)
-                    total += rec.m_InstanceCount;
-            }
-            return total;
-        };
-
+        // The guests cast from the crowd's GPU cull (#2085), so no CPU record
+        // counts their instances per cascade: the evidence is the crowd's one
+        // caster registration and what each mask changes on screen.
         const std::array<std::pair<RenderingPath, const char*>, 3> paths{ {
             { RenderingPath::Forward, "Forward" },
             { RenderingPath::ForwardPlus, "ForwardPlus" },
@@ -1024,52 +1009,44 @@ namespace OloEngine::Tests
             Frame frameAll, frameNear, frameOff;
             crowdSettings.m_ShadowCascadeMask = 0xFu;
             ASSERT_NO_FATAL_FAILURE(Capture(camera, frameAll));
-            const u32 farAll = countCascadeInstances(2) + countCascadeInstances(3);
-            const u32 nearAll = countCascadeInstances(0) + countCascadeInstances(1);
-            const std::array<u32, 4> perCascadeAll{ countCascadeInstances(0), countCascadeInstances(1),
-                                                    countCascadeInstances(2), countCascadeInstances(3) };
+            EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << label;
 
             // Out of range, as a C# script can store it: the renderer clamps
             // it to 0xF like YAML, save-games and Lua do, so every cascade.
             Frame frameOutOfRange;
             crowdSettings.m_ShadowCascadeMask = 0x10u;
             ASSERT_NO_FATAL_FAILURE(Capture(camera, frameOutOfRange));
-            for (u32 cascade = 0; cascade < 4; ++cascade)
-                EXPECT_EQ(countCascadeInstances(cascade), perCascadeAll[cascade]) << label << " cascade " << cascade;
+            EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << label;
 
             crowdSettings.m_ShadowCascadeMask = 0x3u;
             ASSERT_NO_FATAL_FAILURE(Capture(camera, frameNear));
-            const u32 farNear = countCascadeInstances(2) + countCascadeInstances(3);
-            const u32 nearNear = countCascadeInstances(0) + countCascadeInstances(1);
+            EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << label;
 
+            // Zero: the crowd registers no caster at all.
             crowdSettings.m_ShadowCascadeMask = 0x0u;
             ASSERT_NO_FATAL_FAILURE(Capture(camera, frameOff));
-            const u32 farOff = countCascadeInstances(2) + countCascadeInstances(3);
-            const u32 nearOff = countCascadeInstances(0) + countCascadeInstances(1);
+            EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 0u) << label;
 
             WriteCrowdFrame(frameAll, "CrowdCascadeMask", std::string(label) + "_All");
             WriteCrowdFrame(frameNear, "CrowdCascadeMask", std::string(label) + "_Near");
             WriteCrowdFrame(frameOff, "CrowdCascadeMask", std::string(label) + "_Off");
 
+            const u32 diffAllVsOutOfRange = ChangedPixels(frameAll, frameOutOfRange);
             const u32 diffAllVsNear = ChangedPixels(frameAll, frameNear);
             const u32 diffNearVsOff = ChangedPixels(frameNear, frameOff);
-            std::cout << "[ CROWD_CSM_MASK ] " << label
-                      << " nearInst=" << nearAll << "/" << nearNear << "/" << nearOff
-                      << " farInst=" << farAll << "/" << farNear << "/" << farOff
-                      << " diffAllVsNear=" << diffAllVsNear
-                      << " diffNearVsOff=" << diffNearVsOff << '\n';
+            std::cout << "[ CROWD_CSM_MASK ] " << label << " diffAllVsOutOfRange=" << diffAllVsOutOfRange
+                      << " diffAllVsNear=" << diffAllVsNear << " diffNearVsOff=" << diffNearVsOff << '\n';
 
-            // Far cascades (2, 3) skip the crowd casters on CPU when mask = 0x3;
-            // ground plane alone stays at most 1 instance per cascade.
-            EXPECT_GT(farAll, farNear);
-            EXPECT_EQ(farNear, farOff);
-            EXPECT_EQ(nearAll, nearNear);
-            EXPECT_GT(nearNear, nearOff);
-            EXPECT_GT(diffAllVsNear, 20u);
-            EXPECT_GT(diffNearVsOff, 20u);
+            // The crowd is frozen, so 0xF and the clamped 0x10 render the same
+            // frame; 0x3 drops the far row's shadows (cascades 2-3) and keeps
+            // the near row's, which 0 then drops too.
+            EXPECT_EQ(diffAllVsOutOfRange, 0u) << label;
+            EXPECT_GT(diffAllVsNear, 20u) << label;
+            EXPECT_GT(diffNearVsOff, 20u) << label;
         }
 
-        // VSM consistency: mask 0 suppresses crowd shadows in VSM too; non-zero still casts.
+        // VSM consistency: mask 0 suppresses crowd shadows in VSM too; a
+        // non-zero mask leaves VSM's clip levels as they are.
         shadowSettings.VSM.Enabled = true;
         Renderer3D::GetShadowMap().SetSettings(shadowSettings);
         auto& renderer = Renderer3D::GetRendererSettings();
@@ -1077,17 +1054,19 @@ namespace OloEngine::Tests
         Renderer3D::ApplyRendererSettings();
         ResizeRenderTarget(640, 360);
 
-        Frame vsmNear, vsmOff;
+        Frame vsmAll, vsmNear, vsmOff;
+        crowdSettings.m_ShadowCascadeMask = 0xFu;
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, vsmAll));
         crowdSettings.m_ShadowCascadeMask = 0x3u;
         ASSERT_NO_FATAL_FAILURE(Capture(camera, vsmNear));
         crowdSettings.m_ShadowCascadeMask = 0x0u;
         ASSERT_NO_FATAL_FAILURE(Capture(camera, vsmOff));
         WriteCrowdFrame(vsmNear, "CrowdCascadeMask", "Deferred_VSM_Near");
         WriteCrowdFrame(vsmOff, "CrowdCascadeMask", "Deferred_VSM_Off");
+        const u32 vsmAllVsNear = ChangedPixels(vsmAll, vsmNear);
         const u32 vsmDiff = ChangedPixels(vsmNear, vsmOff);
-        std::cout << "[ CROWD_CSM_MASK ] Deferred_VSM diffNearVsOff=" << vsmDiff << '\n';
+        std::cout << "[ CROWD_CSM_MASK ] Deferred_VSM diffAllVsNear=" << vsmAllVsNear << " diffNearVsOff=" << vsmDiff << '\n';
+        EXPECT_EQ(vsmAllVsNear, 0u);
         EXPECT_GT(vsmDiff, 20u);
-
-        Renderer3D::GetShadowMap().SetSettings(savedShadowSettings);
     }
 } // namespace OloEngine::Tests

@@ -1804,8 +1804,10 @@ namespace OloEngine
         // A crowd batch's guests as one GPU-culled caster (#2085): the shadow
         // pass culls them per view on the GPU, so no guest enters the CPU
         // mesh caster list. `worldBounds` bounds every guest's posed envelope;
-        // `key` names the batch across frames.
-        static void AddCrowdShadowCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key);
+        // `key` names the batch across frames; `cascadeMask` limits its CSM
+        // cascades (bit i = cascade i, #2086), the atlas and VSM ignore it.
+        static void AddCrowdShadowCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key,
+                                         u8 cascadeMask = 0xFFu);
         // Crowd casters the shadow pass was handed last frame (#2085).
         [[nodiscard]] static u32 GetCrowdShadowCasterCountLastFrame();
 

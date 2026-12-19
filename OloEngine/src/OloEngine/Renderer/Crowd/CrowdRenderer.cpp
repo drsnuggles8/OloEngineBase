@@ -585,7 +585,7 @@ namespace OloEngine
             const bool finite = std::isfinite(bounds.Min.x) && std::isfinite(bounds.Max.x) && std::isfinite(bounds.Min.y) &&
                                 std::isfinite(bounds.Max.y) && std::isfinite(bounds.Min.z) && std::isfinite(bounds.Max.z);
             const u64 shadowKey = (owner * 0x9E3779B97F4A7C15ull) ^ static_cast<u64>(static_cast<u32>(clipIndex));
-            Renderer3D::AddCrowdShadowCaster(view.Shadow, finite ? bounds : NoBounds, shadowKey);
+            Renderer3D::AddCrowdShadowCaster(view.Shadow, finite ? bounds : NoBounds, shadowKey, shadowCascadeMask);
         }
         RendererProfiler::GetInstance().RecordAnimatedSubmission(packets, 0.0);
         return true;

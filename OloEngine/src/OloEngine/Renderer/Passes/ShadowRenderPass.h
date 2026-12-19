@@ -189,12 +189,15 @@ namespace OloEngine
     // data, culled per shadow view on the GPU (CrowdShadowCaster) rather than
     // one CPU mesh caster per guest and body part. `WorldBounds` is the union
     // of the members' posed envelopes; `key` names the batch across frames for
-    // the Virtual Shadow Map's page invalidation.
+    // the Virtual Shadow Map's page invalidation. `cascadeMask` is the crowd's
+    // ShadowCascadeMask (#2086): the CSM cascades it draws into (bit i =
+    // cascade i); the atlas and the Virtual Shadow Map ignore it.
     struct ShadowCrowdCaster
     {
         Ref<CrowdShadowCaster> caster;
         BoundingBox WorldBounds = NoBounds;
         u64 key = 0;
+        u8 cascadeMask = 0xFFu;
     };
 
     struct ShadowFoliageCaster
@@ -321,7 +324,8 @@ namespace OloEngine
         void AddFoliageCaster(FoliageRenderer* renderer, const Ref<Shader>& depthShader, f32 time);
         // A crowd batch's guests (#2085). Culled on the GPU per shadow view,
         // before a region forks, and drawn with the crowd shadow program.
-        void AddCrowdCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key);
+        void AddCrowdCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key,
+                            u8 cascadeMask = 0xFFu);
         // How many crowd casters the last executed frame was handed. The lists
         // are cleared by Execute, so this is where a frame's count survives it.
         [[nodiscard]] u32 GetCrowdCasterCountLastFrame() const

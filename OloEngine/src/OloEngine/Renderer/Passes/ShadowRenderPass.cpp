@@ -726,7 +726,7 @@ namespace OloEngine
                     const bool anyCrowd = !anyMesh && !anySkinned && !anyGroom &&
                                           std::ranges::any_of(m_CrowdCasters,
                                                               [&](const ShadowCrowdCaster& c)
-                                                              { return !ShouldCull(c.WorldBounds, cascadeFrustum); });
+                                                              { return (c.cascadeMask & cascadeBit) != 0u && !ShouldCull(c.WorldBounds, cascadeFrustum); });
                     if (!anyMesh && !anySkinned && !anyGroom && !anyCrowd)
                         continue; // No work for this cascade — skip all GL state changes
                 }
@@ -1499,9 +1499,17 @@ namespace OloEngine
                 crowdShader->Bind();
                 if (familyVsm)
                     familyVsm->BindPhysicalPoolImage();
+                // A crowd's ShadowCascadeMask (#2086) leaves out CSM cascades;
+                // its cull still fills the slot, which nothing then reads. The
+                // VSM family route also draws as CSM, with a clip level (0-15)
+                // for layerOrLight: the mask does not apply there.
+                const bool csmCascade = type == ShadowPassType::CSM && !familyVsm;
+                const u8 cascadeBit = (csmCascade && layerOrLight < 8u) ? static_cast<u8>(1u << layerOrLight) : 0u;
                 for (const auto& caster : m_CrowdCasters)
                 {
                     if (!caster.caster || (cullFrustum && ShouldCull(caster.WorldBounds, *cullFrustum)))
+                        continue;
+                    if (csmCascade && (caster.cascadeMask & cascadeBit) == 0u)
                         continue;
                     (void)caster.caster->Draw(shadowViewIndex, *resources.Crowd);
                 }
@@ -2821,10 +2829,11 @@ namespace OloEngine
         m_VoxelCasters.Add({ vaoID, indexCount, instanceCount, transform, footprint.Bounds, footprint.Revision, footprint.Key });
     }
 
-    void ShadowRenderPass::AddCrowdCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key)
+    void ShadowRenderPass::AddCrowdCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key,
+                                          u8 cascadeMask)
     {
-        if (caster && caster->HasParts())
-            m_CrowdCasters.Add({ caster, worldBounds, key });
+        if (caster && caster->HasParts() && cascadeMask != 0u)
+            m_CrowdCasters.Add({ caster, worldBounds, key, cascadeMask });
     }
 
     void ShadowRenderPass::CullCrowdViews(std::span<const glm::mat4> worldViewProjections)

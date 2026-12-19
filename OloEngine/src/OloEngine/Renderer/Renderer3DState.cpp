@@ -45,11 +45,12 @@ namespace OloEngine
         }
     }
 
-    void Renderer3D::AddCrowdShadowCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key)
+    void Renderer3D::AddCrowdShadowCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key,
+                                          u8 cascadeMask)
     {
         if (auto shadowPass = s_Data.Pipeline->FrameCorePasses.Shadow; shadowPass)
         {
-            shadowPass->AddCrowdCaster(caster, worldBounds, key);
+            shadowPass->AddCrowdCaster(caster, worldBounds, key, cascadeMask);
         }
     }
 
