@@ -26,6 +26,24 @@ namespace
         }
     };
 
+    TEST_F(RendererProfilerTimingTest, TerrainDrawsFollowEachCascadeAcrossRecordingRegions)
+    {
+        auto& profiler = OloEngine::RendererProfiler::GetInstance();
+        profiler.BeginFrame();
+        profiler.RecordCascadeTerrainDraws(0, 3);
+        profiler.RecordCascadeTerrainDraws(2, 7);
+        profiler.RecordCascadeTerrainDraws(0, 5);
+        const auto& draws = profiler.GetCascadeTerrainDraws();
+        ASSERT_EQ(draws.Num(), 3);
+        EXPECT_EQ(draws[0], 8u);
+        EXPECT_EQ(draws[1], 0u);
+        EXPECT_EQ(draws[2], 7u);
+        profiler.EndFrame();
+        profiler.BeginFrame();
+        EXPECT_TRUE(profiler.GetCascadeTerrainDraws().IsEmpty());
+        profiler.EndFrame();
+    }
+
     TEST_F(RendererProfilerTimingTest, CrowdUploadsAccumulatePerPartAndResetAtTheNextFrame)
     {
         auto& profiler = OloEngine::RendererProfiler::GetInstance();

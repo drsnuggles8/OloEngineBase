@@ -83,6 +83,7 @@ namespace OloEngine
 
         m_Counters.clear();
         m_CustomTimings.clear();
+        m_CascadeTerrainDraws.Reset();
         m_FrameHistory.Reset();
         m_CompletedFrameObserver = {};
         m_CompletedTraceId = 0;
@@ -109,6 +110,7 @@ namespace OloEngine
             counter.Reset();
         }
         m_CustomTimings.clear();
+        m_CascadeTerrainDraws.Reset();
         m_FrameHistory.Reset();
         m_FrameHistory.SetNum(OLO_FRAME_HISTORY_SIZE, EAllowShrinking::No);
         m_HistoryIndex = 0;
@@ -224,6 +226,7 @@ namespace OloEngine
         // the cost negligible and stops stale data from polluting the UI
         // when the toggle is flipped on mid-session.
         m_InstancedDrawRecords.Reset();
+        m_CascadeTerrainDraws.Reset();
     }
 
     void RendererProfiler::EndFrame()

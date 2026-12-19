@@ -919,7 +919,7 @@ namespace OloEngine
     {
         if (auto* app = Application::TryGet())
             return app->GetPerformanceProfiler();
-        return nullptr;
+        return ScopedHeadlessProfiler::Current();
     }
 
 } // namespace OloEngine

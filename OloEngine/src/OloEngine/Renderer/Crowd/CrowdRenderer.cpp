@@ -2,6 +2,7 @@
 #include "OloEngine/Renderer/Crowd/CrowdRenderer.h"
 
 #include "OloEngine/Animation/AnimationSystem.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Renderer/Commands/CommandPacket.h"
 #include "OloEngine/Renderer/Crowd/CrowdGeometry.h"
 #include "OloEngine/Renderer/Crowd/CrowdLod.h"
@@ -378,6 +379,7 @@ namespace OloEngine
                                std::span<const InstanceData> placements, sizet inlineCount,
                                const CrowdDrawState& materials, bool castShadows)
     {
+        const auto submission = ScopedHeadlessProfiler::Zone("Crowd::Submit");
         if (!source || !rig)
             return false;
         if (placements.empty())
@@ -498,6 +500,7 @@ namespace OloEngine
             }
             packets += 3u;
 
+            const auto extraction = ScopedHeadlessProfiler::Zone("Crowd::ExtractAndRegisterCasters");
             for (const auto& member : members)
             {
                 // Casters outside the camera frustum still enter each light's

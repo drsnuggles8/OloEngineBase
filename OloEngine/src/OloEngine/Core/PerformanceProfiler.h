@@ -7,6 +7,7 @@
 #include "OloEngine/Threading/Mutex.h"
 #include "OloEngine/Threading/UniqueLock.h"
 
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -121,9 +122,43 @@ namespace OloEngine
 
 namespace OloEngine
 {
-    // Returns the process-wide PerformanceProfiler if the Application is alive,
-    // nullptr otherwise. Implemented in PerformanceProfiler.cpp to avoid pulling
-    // Application.h into every header that wants OLO_PERF_SCOPE_AUTO.
+    // Windowless hosts can opt into the same scopes as Application. Keep this
+    // binding on the caller thread so no worker can outlive its profiler.
+    class ScopedHeadlessProfiler
+    {
+      public:
+        explicit ScopedHeadlessProfiler(PerformanceProfiler& profiler)
+            : m_Previous(s_Current)
+        {
+            s_Current = &profiler;
+        }
+        ~ScopedHeadlessProfiler()
+        {
+            s_Current = m_Previous;
+        }
+        ScopedHeadlessProfiler(const ScopedHeadlessProfiler&) = delete;
+        ScopedHeadlessProfiler& operator=(const ScopedHeadlessProfiler&) = delete;
+
+        [[nodiscard]] static PerformanceProfiler* Current()
+        {
+            return s_Current;
+        }
+
+        // High-frequency probes must not acquire the editor profiler's
+        // aggregation lock or read a clock when no capture is running.
+        [[nodiscard]] static std::optional<ScopedPerformanceTimer> Zone(const char* name)
+        {
+            if (!s_Current)
+                return std::nullopt;
+            return std::optional<ScopedPerformanceTimer>(std::in_place, name, s_Current, false);
+        }
+
+      private:
+        inline static thread_local PerformanceProfiler* s_Current = nullptr;
+        PerformanceProfiler* m_Previous;
+    };
+
+    // The Application profiler takes precedence over a windowless host.
     [[nodiscard]] PerformanceProfiler* GetGlobalPerformanceProfiler();
 } // namespace OloEngine
 

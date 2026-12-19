@@ -56,7 +56,7 @@ on:
       kestrel_benchmark:
         description: 'KestrelStress Release campaign on a reserved Radeon'
         type: choice
-        options: [disabled, baseline, calibrate, arms, ladder, speeds, visual, ultra, tour]
+        options: [disabled, baseline, calibrate, arms, ladder, speeds, visual, ultra, tour, profile, probes]
         default: disabled
       forest_benchmark:
         description: 'Measure Slice Valley trees against the same terrain without foliage'
