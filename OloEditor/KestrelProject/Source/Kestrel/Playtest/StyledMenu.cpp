@@ -71,6 +71,19 @@ namespace Kestrel::Menu
         }
     } // namespace
 
+    std::span<const FontCodepointRange> FontRanges()
+    {
+        // General Punctuation (U+2000-U+206F): dashes, typographic quotes, ellipsis, bullet.
+        static constexpr std::array<FontCodepointRange, 3> kRanges{ FontCodepointRanges::Latin1, FontCodepointRanges::LatinExtA,
+                                                                    FontCodepointRange{ 0x2000, 0x206F } };
+        return kRanges;
+    }
+
+    glm::vec4 DimShade(const Theme& theme)
+    {
+        return theme.IsLight ? glm::vec4(0.09f, 0.13f, 0.18f, 0.35f) : glm::vec4(0.0f, 0.0f, 0.0f, 0.45f);
+    }
+
     bool Ui::LoadFonts()
     {
         bool all = true;
@@ -83,7 +96,7 @@ namespace Kestrel::Menu
                     continue;
                 Ref<OloEngine::Font> font;
                 if (const auto resolved = ResolveFontPath(path); !resolved.empty())
-                    font = OloEngine::Font::Create(resolved);
+                    font = OloEngine::Font::Create(resolved, FontRanges());
                 if (!font || !font->IsLoaded())
                 {
                     // No silent fallback: the screen still draws, in the engine's default font, and
@@ -618,7 +631,7 @@ namespace Kestrel::Menu
         if (dim)
         {
             UIPanelComponent shade;
-            shade.m_BackgroundColor = m_Theme->IsLight ? glm::vec4(0.09f, 0.13f, 0.18f, 0.35f) : glm::vec4(0.0f, 0.0f, 0.0f, 0.45f);
+            shade.m_BackgroundColor = DimShade(*m_Theme);
             AddPanel({ { 0.0f, 0.0f }, m_Screen }, shade);
         }
 

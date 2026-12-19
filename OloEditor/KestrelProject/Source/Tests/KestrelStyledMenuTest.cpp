@@ -7,9 +7,14 @@
 #include "OloEnginePCH.h"
 
 #ifdef OLO_PLATFORM_WINDOWS
+#include "KestrelTestSupport.h"
 #include "Kestrel/Playtest/StyledMenu.h"
 
 #include <gtest/gtest.h>
+
+#include <fstream>
+#include <iterator>
+#include <string>
 
 namespace Kestrel::Tests
 {
@@ -301,6 +306,38 @@ namespace Kestrel::Tests
         ui.OnMouseButton(false, top);
         draw(top);
         EXPECT_TRUE(topClicked) << "Page Up scrolled it back";
+    }
+    TEST(KestrelStyledMenu, TheMenuFontsCarryEveryCharacterOfTheCredits)
+    {
+        const auto covered = [](const u32 codepoint)
+        {
+            for (const auto& range : Menu::FontRanges())
+            {
+                if (codepoint >= range.First && codepoint <= range.Last)
+                    return true;
+            }
+            return false;
+        };
+        EXPECT_TRUE(covered(0x2013)) << "U+2013, the en dash of a year range in the credits";
+
+        // The credits are data the screen shows verbatim: decode them and check each character.
+        std::ifstream file(ProjectDirectory() / "Assets" / "Credits" / "Credits.yaml", std::ios::binary);
+        ASSERT_TRUE(file.is_open());
+        const std::string text{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+        ASSERT_FALSE(text.empty());
+        for (sizet i = 0; i < text.size();)
+        {
+            const auto lead = static_cast<unsigned char>(text[i]);
+            const sizet length = lead < 0x80 ? 1 : (lead >> 5) == 0x6 ? 2 : (lead >> 4) == 0xE ? 3 : (lead >> 3) == 0x1E ? 4 : 0;
+            ASSERT_NE(length, 0u) << "invalid UTF-8 at byte " << i;
+            ASSERT_LE(i + length, text.size());
+            u32 codepoint = length == 1 ? lead : lead & (0xFFu >> (length + 1));
+            for (sizet k = 1; k < length; ++k)
+                codepoint = (codepoint << 6) | (static_cast<unsigned char>(text[i + k]) & 0x3Fu);
+            if (codepoint >= 0x20)
+                EXPECT_TRUE(covered(codepoint)) << "U+" << std::hex << codepoint << " at byte " << std::dec << i << " has no glyph in the menu fonts";
+            i += length;
+        }
     }
 } // namespace Kestrel::Tests
 #endif

@@ -7,9 +7,11 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/Font.h"
 #include "OloEngine/Scene/Components.h"
 
 #include <glm/vec2.hpp>
+#include <glm/vec4.hpp>
 
 #include <span>
 #include <string>
@@ -45,6 +47,15 @@ namespace OloEngine
 // a switch, a slider or the tabs.
 namespace Kestrel::Menu
 {
+    // The characters the menu fonts carry: Latin-1 and Latin Extended-A (names in the credits) and
+    // general punctuation (the en dash of a year range, typographic quotes). A character outside
+    // them draws as a missing-glyph box.
+    [[nodiscard]] std::span<const OloEngine::FontCodepointRange> FontRanges();
+
+    // The shade a window with `dim` lays over the scene behind it: a cool slate wash on the light
+    // theme, black on the dark ones.
+    [[nodiscard]] glm::vec4 DimShade(const Theme& theme);
+
     enum class Ink : u8
     {
         Normal,
