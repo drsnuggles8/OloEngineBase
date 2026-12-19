@@ -25,6 +25,7 @@
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Impostor/ImpostorBudget.h"
+#include "OloEngine/Renderer/Shadow/CascadeShadowCache.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Scene/Components.h"
@@ -140,9 +141,15 @@ namespace OloEngine::Tests
         // cascade on, as the texel grows with the index, so the cascades that
         // cull them are cascades 0..n-1, at slots 0..n-1 of that region; the
         // forest's bounds reach every cascade, so none of them is dropped from
-        // it. The rule is ShadowRenderPass's, restated from public state.
+        // it, except a far cascade held by FarCascadeUpdatePeriod. A frame
+        // whose static layers could not be allocated drew every cascade
+        // uncached though the mask names them. The rule is ShadowRenderPass's,
+        // restated from public state and the frame's cache stats.
         [[nodiscard]] u32 FoliageShadowCullSlots(const FoliageRenderer& renderer)
         {
+            const CascadeShadowCache::Stats stats = Renderer3D::GetCascadeCacheStats();
+            if (stats.CachedCascades == 0u)
+                return ShadowMap::MAX_CSM_CASCADES;
             const ShadowMap& shadowMap = Renderer3D::GetShadowMap();
             const u32 cachedMask = shadowMap.GetCachedCascadeMask();
             const f32 displacement = renderer.GetShadowMaximumDisplacement();
@@ -154,7 +161,7 @@ namespace OloEngine::Tests
                     break;
                 ++slots;
             }
-            return slots;
+            return stats.Held != 0u ? std::min(slots, ShadowMap::MAX_CSM_CASCADES - 1u) : slots;
         }
 
         struct SavedTileCanopy
