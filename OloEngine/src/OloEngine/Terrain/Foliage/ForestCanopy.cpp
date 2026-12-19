@@ -438,6 +438,14 @@ namespace OloEngine
             return true;
         }
 
+        // A crown's instance tint relative to its layer tint, as the impostor shader
+        // applies it to the drawn atlas: clamped, so a zero layer channel keeps half
+        // of the crown colour's channel (which a retained atlas's baked tint sets).
+        glm::vec3 RelativeInstanceTint(const glm::vec3& instanceTint, const glm::vec3& layerTint)
+        {
+            return glm::clamp(instanceTint / glm::max(layerTint, glm::vec3(1.0e-4f)), glm::vec3(0.5f), glm::vec3(1.5f));
+        }
+
         ForestImage BakeTrees(u32 size, glm::vec2 extent, const TArray<FoliageLayer>& layers,
                               const TArray<glm::vec4>& crownColors, const ForestPlacements& trees,
                               std::span<const ForestCorridor> clearings);
@@ -513,7 +521,6 @@ namespace OloEngine
                 if (packedCrown.a < 0.5f)
                     continue;
                 const glm::vec3 crownBase(packedCrown);
-                const glm::vec3 baseSafe = glm::max(layer.BaseColor, glm::vec3(1.0e-4f));
                 for (const auto& tree : placements)
                 {
                     const auto& row = tree.m_Row;
@@ -524,8 +531,7 @@ namespace OloEngine
                     if (!(radius > 0.0f) || !std::isfinite(radius) || !std::isfinite(root.x) ||
                         !std::isfinite(root.y) || IsForestCleared(clearings, root))
                         continue;
-                    const glm::vec3 relTint =
-                        glm::clamp(glm::vec3(row.ColorAlpha) / baseSafe, glm::vec3(0.5f), glm::vec3(1.5f));
+                    const glm::vec3 relTint = RelativeInstanceTint(glm::vec3(row.ColorAlpha), layer.BaseColor);
                     const f32 heightBoost = glm::mix(0.84f, 1.14f, std::clamp((height - 9.0f) / 14.0f, 0.0f, 1.0f));
                     const glm::vec3 treeColor = crownBase * relTint * heightBoost;
                     const f32 reach = radius * (kCrownMaxStarFactor + 0.02f);
@@ -594,7 +600,11 @@ namespace OloEngine
                             kCrownRadiusRatio * 0.25f * (layer.MinHeight + layer.MaxHeight) * (layer.MinScale + layer.MaxScale);
                         const f32 contribution = weight * habitat * layer.Density * kCrownAreaFactor * r * r;
                         area += contribution;
-                        color += glm::vec3(crownColors[layerIdx]) * contribution;
+                        // Instance tints vary around the layer tint, so BakeTrees's relative
+                        // tint averages to the layer tint's own: 1 per channel, except the
+                        // half it keeps of a zero layer channel.
+                        color += glm::vec3(crownColors[layerIdx]) * RelativeInstanceTint(layer.BaseColor, layer.BaseColor) *
+                                 contribution;
                     }
                     // Independent overlapping crowns cover a fraction 1-exp(-area).
                     if (area > 0.0f)

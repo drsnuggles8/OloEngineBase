@@ -1920,6 +1920,69 @@ namespace OloEngine::Tests
                        EXPECT_GT(bluePx[2], bluePx[1] + 30u); });
     }
 
+    // A deferred atlas keeps the tint it was baked with (UseOverrideTint). When the new
+    // layer tint zeroes a channel, the central map keeps half of that channel through
+    // the clamped relative instance tint, as the impostor shader draws it. The horizon
+    // map has no instances: it must apply the same share, not the full baked channel.
+    TEST_F(ForestContract, CanopyHorizonKeepsTheCentralShareOfAZeroedChannelUnderABakedTint)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto centre = MakeContractRecipeTerrain(TempDir("canopy-horizon-baked-tint"));
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+        ASSERT_TRUE(centre->SetForestMask(ForestMask{ .Seed = 7, .PatchMetres = 0.0f, .CasterDistance = 68.0f }));
+        constexpr glm::vec3 dimensions{ 128.0f, 128.0f, 1500.0f };
+
+        auto tile = Ref<TerrainTile>::Create();
+        tile->WorldOrigin = { -128.0f, 0.0f, 0.0f };
+        tile->CreateFlat(65u, 0.5f);
+        TArray<Ref<TerrainTile>> tiles;
+        tiles.Add(tile);
+
+        // Premultiplied green summed over the map: the coverage is the same for both
+        // tints, so the ratio of the sums is the green share.
+        auto sumGreen = [](const Ref<Texture2D>& texture) -> f64
+        {
+            TArray64<u8> pixels;
+            if (!texture || !texture->GetData(pixels))
+                return 0.0;
+            f64 sum = 0.0;
+            for (i64 i = 1; i < pixels.Num(); i += 4)
+                sum += pixels[i];
+            return sum;
+        };
+
+        CanopyLayerTextureSource source;
+        source.Mode = CanopyTextureSourceMode::UseOverride;
+        source.OverrideMean = glm::vec4(0.1f, 0.8f, 0.1f, 1.0f);
+        source.UseOverrideTint = true;
+        source.OverrideTint = glm::vec3(1.0f);
+        const std::array<CanopyLayerTextureSource, 1> sources{ source };
+
+        RunInFrame([&]()
+                   {
+                       auto greens = [&](const glm::vec3& layerTint) -> std::pair<f64, f64>
+                       {
+                           TArray<FoliageLayer> layers;
+                           auto layer = MakeContractSpecies(0.02f);
+                           layer.BaseColor = layerTint;
+                           layers.Add(layer);
+                           ForestCanopy canopy;
+                           const auto trees = PlaceContractForest(*centre, layers, dimensions);
+                           EXPECT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, tiles, false, sources));
+                           return { sumGreen(canopy.Find(centre.get())), sumGreen(canopy.Find(tile->GetTerrainData().get())) };
+                       };
+                       const auto [centreFull, horizonFull] = greens(glm::vec3(1.0f));
+                       ASSERT_GT(centreFull, 0.0) << "the central map has no green crowns";
+                       ASSERT_GT(horizonFull, 0.0) << "the horizon map has no green crowns";
+                       const auto [centreZeroed, horizonZeroed] = greens(glm::vec3(1.0f, 0.0f, 1.0f));
+                       const f64 centreShare = centreZeroed / centreFull;
+                       const f64 horizonShare = horizonZeroed / horizonFull;
+                       EXPECT_NEAR(centreShare, 0.5, 0.05) << "the central map keeps half of a zeroed channel";
+                       EXPECT_NEAR(horizonShare, centreShare, 0.05)
+                           << "the horizon map must keep the central map's share of the baked green (centre "
+                           << centreShare << ", horizon " << horizonShare << ")"; });
+    }
+
     TEST_F(ForestContract, InteriorClearingRetainsCoherentTextureRevisionAcrossCanopyAndResidentTrees)
     {
         OLO_ENSURE_GPU_OR_SKIP();
