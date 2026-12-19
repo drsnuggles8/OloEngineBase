@@ -118,12 +118,15 @@ supplied via `--olo-video=<path.mpg>` and otherwise `GTEST_SKIP`s cleanly.
 ## Rendering
 
 - **Fullscreen overlay:** `Scene::RenderUIOverlay` (run during the `UICompositePass`, on top of
-  the scene + UI) draws the active fullscreen player's texture as a letterboxed quad with an
-  opaque black backdrop, via the already-verified `UIRenderer::DrawRect` screen-space path. The
-  composite output is what the runtime and editor viewport show. Verified by a pixel-readback
-  evidence test ([VideoOverlayVisualEvidenceTest.cpp](../../OloEngine/tests/Rendering/PropertyTests/VideoOverlayVisualEvidenceTest.cpp),
-  PNG → `OloEditor/assets/tests/visual/VideoOverlay_VisualEvidence.png`): centre = frame,
-  letterbox bars = black.
+  the scene + UI) flushes pending UI geometry and text (and clears any active clip stack) in its
+  own `UIRenderer` batch first, then starts a separate `UIRenderer` batch to draw the active
+  fullscreen player's texture as a letterboxed quad with an opaque black backdrop via the
+  already-verified `UIRenderer::DrawRect` screen-space path. The composite output is what the
+  runtime and editor viewport show. Verified by pixel-readback evidence tests
+  ([VideoOverlayVisualEvidenceTest.cpp](../../OloEngine/tests/Rendering/PropertyTests/VideoOverlayVisualEvidenceTest.cpp),
+  PNGs → `OloEditor/assets/tests/visual/VideoOverlay_VisualEvidence.png` and
+  `OloEditor/assets/tests/visual/VideoOverlay_CoversUIText_VisualEvidence.png`): centre = frame,
+  letterbox bars = black, and zero queued HUD text bleeds through either region.
 - **World-space:** `VideoSystem` binds the decoded texture to the entity material's albedo each
   frame (reuses the existing mesh/material pipeline — no new pass).
 - **Static images:** `VideoSystem::ShowFullscreenImage` / `VideoPlayer::PresentImage` display a

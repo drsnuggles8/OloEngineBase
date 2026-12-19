@@ -1,8 +1,8 @@
 {
   "name": "assimp",
   "version": "6.0.6",
-  "port-version": 1,
-  "description": "The Open Asset import library (OloEngine overlay: upstream FBX parser leak fix #6851 backported, see issue #1917)",
+  "port-version": 2,
+  "description": "The Open Asset import library (OloEngine overlay: upstream FBX parser leak fix #6851 backported + FBXBinaryTokenizer pointer-overflow bounds check, see #1917 and #2075)",
   "homepage": "https://github.com/assimp/assimp",
   "license": "BSD-2-Clause AND BSD-3-Clause AND ISC AND MIT",
   "dependencies": [

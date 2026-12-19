@@ -285,6 +285,7 @@ add_executable(OloEngine-Tests
 		Rendering/EditorCameraPoseTest.cpp
 		Rendering/CameraRelativeTest.cpp
 		Rendering/Renderer2DCameraRelativeTest.cpp
+		Rendering/Renderer2DFlushOrderTest.cpp
 		Rendering/TerrainCameraRelativeLODTest.cpp
 		Rendering/TerrainGPUQuadtreeTest.cpp
 		Rendering/TerrainGPUPickerLayoutTest.cpp
@@ -1167,6 +1168,7 @@ add_executable(OloEngine-Tests
 		UI/UIRowWindowTest.cpp
 		UI/UIDataTest.cpp
 		UI/UICanvasScaleTest.cpp
+		UI/UIDrawOrderTest.cpp
 		UI/UIShapesTest.cpp
 		GamepadTest.cpp
 		Networking/NetworkMessageTest.cpp

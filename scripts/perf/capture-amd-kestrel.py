@@ -1,5 +1,7 @@
 """Run one KestrelStress campaign on a reserved Radeon or Windows trend host."""
 import argparse
+import collections
+import errno
 import json
 import os
 from pathlib import Path
@@ -22,6 +24,19 @@ CAMPAIGNS = ("baseline", "calibrate", "arms", "visual", "ladder", "speeds", "ult
 NODE = Path("/dev/dri/renderD128")
 GPU = Path("/sys/class/drm/renderD128/device")
 POLL_SECONDS = 0.25
+# Outside CPU is judged over this window at OUTSIDE_SHARE of one core. A single
+# poll is too short: the host's metrics daemon alone bursts past 10% of a core
+# for a quarter second while averaging under 1%.
+WINDOW_SECONDS = 5.0
+OUTSIDE_SHARE = 0.1
+PF_KTHREAD = 0x00200000
+# A cell whose process overlapped outside CPU use is discarded and repeated in a
+# fresh process, up to this many attempts. The host's own timers (pmlogger_check
+# every 30 min, dnf-makecache hourly) each burst for about a core-second.
+CONTENTION_ATTEMPTS = 3
+# How long to wait for a quiet window after a discarded attempt before treating
+# the contention as sustained.
+SETTLE_SECONDS = 120.0
 
 
 def cells(campaign, backend, pairs, frames):
@@ -88,6 +103,60 @@ def cpu_usage(group):
     return int(fields["usage_usec"])
 
 
+def group_usages(host):
+    """CPU charged to each top-level cgroup: users, services and containers.
+
+    The root counter also holds kernel threads and interrupts, which include the
+    driver work the benchmark itself causes, so it is not read. Top-level mount
+    units come and go with mounts and hold no CPU; one removed between listing
+    and reading is skipped, as are the root's own files. A group is keyed by
+    its inode too, so one recreated under the same name counts from zero; one
+    replaced while it is read waits for the next poll."""
+    usages = {}
+    for group in host.iterdir():
+        try:
+            inode = group.stat().st_ino
+            usage = cpu_usage(group)
+            if group.stat().st_ino == inode:
+                usages[group.name, inode] = usage
+        except OSError as error:
+            if error.errno not in (errno.ENOENT, errno.ENOTDIR, errno.ENODEV):
+                raise
+    return usages
+
+
+def root_user_processes(host, kernel):
+    """Userspace processes in the root cgroup, whose CPU no top-level group holds.
+
+    systemd starts every process in a unit's cgroup, so only kernel threads
+    should be here. `kernel` caches the kernel threads already seen, so each
+    poll reads only new process IDs."""
+    listed = (host / "cgroup.procs").read_text().split()
+    # Forget threads that left, so a recycled process ID is inspected again.
+    kernel.intersection_update(listed)
+    found, gone = [], []
+    for pid in listed:
+        if pid in kernel:
+            continue
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text()
+        except (FileNotFoundError, ProcessLookupError):
+            gone.append(pid)
+            continue
+        if int(stat.rsplit(")", 1)[1].split()[6]) & PF_KTHREAD:
+            kernel.add(pid)
+        else:
+            found.append(pid)
+    # An exited process leaves the list. One still listed is hidden from us.
+    if hidden := set(gone) & set((host / "cgroup.procs").read_text().split()):
+        raise RuntimeError(f"cannot inspect root cgroup processes {sorted(hidden)}")
+    return found
+
+
+class HostContention(RuntimeError):
+    """Outside CPU use exceeded the window budget during a check."""
+
+
 class RadeonReservation:
     """Keep both olo-ci slots and detect CPU work by other accounts on this host."""
 
@@ -100,8 +169,17 @@ class RadeonReservation:
                 "actions-runner-ci-1.service", "actions-runner-ci-2.service"):
             raise RuntimeError(f"unrecognised olo-ci cgroup {group}")
         self.trace = root / "reservation.tsv"
-        self.previous = None
+        self.samples = collections.deque()
+        self.counted, self.last, self.kernel = 0, {}, set()
         self.check()
+
+    def accounted(self):
+        # Sum each group's own increase, so a group that disappears with its
+        # accumulated CPU cannot lower the total and hide other work.
+        usages = group_usages(self.host)
+        self.counted += sum(max(0, value - self.last.get(name, 0)) for name, value in usages.items())
+        self.last.update(usages)
+        return self.counted
 
     def check(self):
         import fcntl
@@ -113,22 +191,55 @@ class RadeonReservation:
             else:
                 raise RuntimeError("lost second olo-ci slot")
         # Include system services and containers as well as other users. Allow
-        # 10% of one core for background activity, with one poll of slack for
-        # closely spaced checks at process boundaries.
+        # 10% of one core over the interval from the newest sample at least
+        # WINDOW_SECONDS old to now. Counters exist only at samples, so that
+        # interval is the window plus up to one poll, or the whole gap after a
+        # delayed poll; the budget scales with its length. Until a window has
+        # passed, allow that window's whole budget. Any build or second
+        # benchmark uses several cores and exceeds it within one poll.
         # A descheduled poll can span many cores' worth of benchmark CPU.
         # Bound outside usage at the instant we read the job counter.
-        first = cpu_usage(self.host)
+        first = self.accounted()
         job = cpu_usage(self.job)
         lower = first - job
-        upper = cpu_usage(self.host) - job
+        upper = self.accounted() - job
         now = time.monotonic()
-        start, previous_upper = self.previous or (now, lower)
-        elapsed, delta = now - start, max(0, lower - previous_upper)
-        self.previous = now, upper
+        if stray := root_user_processes(self.host, self.kernel):
+            raise RuntimeError(f"userspace processes {stray} in the root cgroup escape the CPU check")
+        if not self.samples:
+            self.samples.append((now, lower, upper))
+        while len(self.samples) > 1 and now - self.samples[1][0] >= WINDOW_SECONDS:
+            self.samples.popleft()
+        start, _, start_upper = self.samples[0]
+        elapsed, delta = now - start, max(0, lower - start_upper)
+        self.samples.append((now, lower, upper))
         with self.trace.open("a") as log:
             print(time.time(), lower, delta, elapsed, upper, sep="\t", file=log)
-        if delta > 100_000 * max(POLL_SECONDS, elapsed):
-            raise RuntimeError(f"CPU contention outside the benchmark ({delta} us in {elapsed:.3f} s)")
+        if delta > OUTSIDE_SHARE * 1_000_000 * max(WINDOW_SECONDS, elapsed):
+            raise HostContention(f"CPU contention outside the benchmark ({delta} us in {elapsed:.3f} s)")
+
+    def settle(self):
+        """Wait until a fresh window stays quiet for a whole window.
+
+        Quiet is judged by the samples' own times. Contention that leaves no
+        room for a whole quiet window within SETTLE_SECONDS is sustained and
+        raises."""
+        give_up = time.monotonic() + SETTLE_SECONDS
+        while True:
+            self.samples.clear()
+            try:
+                self.check()
+                while self.samples[-1][0] - self.samples[0][0] < WINDOW_SECONDS:
+                    time.sleep(POLL_SECONDS)
+                    self.check()
+                    # The sample's own time, so work after it cannot fail a window.
+                    if self.samples[-1][0] > give_up:
+                        raise HostContention(f"no quiet {WINDOW_SECONDS:.0f} s window within {SETTLE_SECONDS:.0f} s")
+                return
+            except HostContention:
+                time.sleep(POLL_SECONDS)
+                if time.monotonic() + WINDOW_SECONDS > give_up:
+                    raise
 
     def check_during(self, proc):
         try:
@@ -136,6 +247,37 @@ class RadeonReservation:
         except Exception:
             proc.kill()
             raise
+
+
+def render_node_clients(proc):
+    """Process IDs holding the render node, and whether any is not `proc`."""
+    clients = subprocess.run(["fuser", str(NODE)], capture_output=True, text=True)
+    ids = set(clients.stdout.split())
+    return ids, bool(ids - {str(proc.pid)}) or clients.returncode not in (0, 1)
+
+
+def render_node_shared(proc):
+    return render_node_clients(proc)[1]
+
+
+def capture_cell(exe, directory, request, hardware, timing, reservation):
+    """Capture one cell, repeating it when outside CPU use overlapped an attempt.
+
+    A discarded attempt is listed in contention.tsv beside the cell directories.
+    Contention that outlasts CONTENTION_ATTEMPTS attempts stops the campaign."""
+    for attempt in range(1, CONTENTION_ATTEMPTS + 1):
+        try:
+            capture(exe, directory, request, hardware, timing, reservation)
+            return
+        except HostContention as error:
+            if reservation is None or attempt == CONTENTION_ATTEMPTS:
+                raise
+            with (directory.parent / "contention.tsv").open("a") as log:
+                print(time.time(), directory.name, attempt, error, sep="\t", file=log)
+            shutil.rmtree(directory)
+            directory.mkdir()
+            # Raises, stopping the campaign, if the host never quiets.
+            reservation.settle()
 
 
 def capture(exe, directory, request, hardware, timing, reservation):
@@ -155,12 +297,18 @@ def capture(exe, directory, request, hardware, timing, reservation):
         with subprocess.Popen(args, cwd=EDITOR, env=env, stdout=log, stderr=subprocess.STDOUT) as proc:
             while proc.poll() is None:
                 if reservation:
-                    reservation.check_during(proc)
+                    try:
+                        reservation.check_during(proc)
+                    except HostContention as error:
+                        # A shared GPU is never repeated away, including a
+                        # client that appeared since the last poll.
+                        if shared or (os.name != "nt" and render_node_shared(proc)):
+                            raise RuntimeError(f"non-exclusive Radeon capture in {directory}") from error
+                        raise
                 if os.name != "nt":
-                    clients = subprocess.run(["fuser", str(NODE)], capture_output=True, text=True)
-                    ids = set(clients.stdout.split())
+                    ids, foreign = render_node_clients(proc)
                     observed |= str(proc.pid) in ids
-                    shared |= bool(ids - {str(proc.pid)}) or clients.returncode not in (0, 1)
+                    shared |= foreign
                     try:
                         busy = (GPU / "gpu_busy_percent").read_text().strip()
                     except OSError:
@@ -172,8 +320,6 @@ def capture(exe, directory, request, hardware, timing, reservation):
         raise RuntimeError(f"capture failed in {directory}\n{log[-2000:]}")
     if os.name != "nt" and (not observed or shared):
         raise RuntimeError(f"non-exclusive Radeon capture in {directory}")
-    if reservation:
-        reservation.check()
     if timing and os.name == "nt" and hardware()["busyProcesses"]:
         raise RuntimeError("host busy after capture")
     with Path(request["output"]).open() as stream:
@@ -182,6 +328,9 @@ def capture(exe, directory, request, hardware, timing, reservation):
     if image.stat().st_mtime_ns < filename.stat().st_mtime_ns:
         raise RuntimeError(f"stale evidence image for {directory}")
     shutil.copyfile(image, directory / image.name)
+    # Last, so a repeated attempt never hides a failure of the evidence itself.
+    if reservation:
+        reservation.check()
 
 
 def main():
@@ -286,12 +435,12 @@ def main():
         if variant not in warmed:
             warm = root / ("prime-" + "-".join(variant))
             warm.mkdir()
-            capture(exe, warm, dict(cell, frames=5, output=str(warm / "frames.jsonl")),
-                    controls["host_state"], timing, reservation)
+            capture_cell(exe, warm, dict(cell, frames=5, output=str(warm / "frames.jsonl")),
+                         controls["host_state"], timing, reservation)
             warmed.add(variant)
         directory = root / cell["id"]
         directory.mkdir()
-        capture(exe, directory, cell, controls["host_state"], timing, reservation)
+        capture_cell(exe, directory, cell, controls["host_state"], timing, reservation)
     if reservation:
         reservation.check()
         (root / "reserved.json").write_text(json.dumps({"sha": head, "lease": plan["lease"]}))

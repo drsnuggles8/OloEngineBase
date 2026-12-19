@@ -7,6 +7,9 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Components.h"
 
+#include <algorithm>
+#include <utility>
+
 namespace OloEngine
 {
     // Recursively offset all descendant UIResolvedRectComponents by a delta.
@@ -371,6 +374,106 @@ namespace OloEngine
             // during the canvas tree walk
             const glm::vec2 delta = resolved.m_Position - oldPosition;
             OffsetSubtree(scene, entity, delta);
+        }
+    }
+
+    namespace
+    {
+        // Depth-first, parent first, children in RelationshipComponent order. A nested
+        // canvas is drawn by its own entry in the canvas order, not inside its parent.
+        // One flag per entity slot: a flat array, not a set, because this runs every frame.
+        bool MarkVisited(TArray<u8>& visited, entt::entity entity)
+        {
+            const auto slot = static_cast<i32>(entt::to_entity(entity));
+            if (slot >= visited.Num())
+            {
+                visited.AddZeroed(slot + 1 - visited.Num());
+            }
+            if (visited[slot] != 0)
+            {
+                return false;
+            }
+            visited[slot] = 1;
+            return true;
+        }
+
+        bool WasVisited(const TArray<u8>& visited, entt::entity entity)
+        {
+            const auto slot = static_cast<i32>(entt::to_entity(entity));
+            return slot < visited.Num() && visited[slot] != 0;
+        }
+
+        void AppendDrawSubtree(Scene& scene, entt::entity entity, TArray<entt::entity>& out, TArray<u8>& visited)
+        {
+            if (!MarkVisited(visited, entity))
+            {
+                return; // a malformed hierarchy with a cycle or a shared child
+            }
+            Entity ent{ entity, &scene };
+            if (ent.HasComponent<UIResolvedRectComponent>())
+            {
+                out.Add(entity);
+            }
+            if (!ent.HasComponent<RelationshipComponent>())
+            {
+                return;
+            }
+            for (const UUID childUUID : ent.GetComponent<RelationshipComponent>().m_Children)
+            {
+                if (auto child = scene.TryGetEntityWithUUID(childUUID); child && !child->HasComponent<UICanvasComponent>())
+                {
+                    AppendDrawSubtree(scene, static_cast<entt::entity>(*child), out, visited);
+                }
+            }
+        }
+    } // namespace
+
+    void UILayoutSystem::CollectDrawOrder(Scene& scene, TArray<entt::entity>& outOrder)
+    {
+        OLO_PROFILE_FUNCTION();
+        outOrder.Empty();
+
+        struct CanvasEntry
+        {
+            entt::entity Entity;
+            i32 SortOrder;
+            u64 ID;
+        };
+        TArray<CanvasEntry> canvases;
+        auto canvasView = scene.GetAllEntitiesWith<UICanvasComponent>();
+        for (const auto entity : canvasView)
+        {
+            Entity ent{ entity, &scene };
+            const u64 id = ent.HasComponent<IDComponent>() ? static_cast<u64>(ent.GetComponent<IDComponent>().ID) : 0;
+            canvases.Add({ entity, canvasView.get<UICanvasComponent>(entity).m_SortOrder, id });
+        }
+        std::ranges::sort(canvases, [](const CanvasEntry& a, const CanvasEntry& b)
+                          {
+                              if (a.SortOrder != b.SortOrder)
+                                  return a.SortOrder < b.SortOrder;
+                              return a.ID < b.ID; });
+
+        TArray<u8> visited;
+        for (const CanvasEntry& canvas : canvases)
+        {
+            AppendDrawSubtree(scene, canvas.Entity, outOrder, visited);
+        }
+
+        // A widget outside every canvas is never laid out this frame, but an earlier
+        // layout may have left its resolved rect behind: keep drawing it, last.
+        TArray<entt::entity> loose;
+        for (const auto entity : scene.GetAllEntitiesWith<UIResolvedRectComponent>())
+        {
+            if (!WasVisited(visited, entity))
+            {
+                loose.Add(entity);
+            }
+        }
+        std::ranges::sort(loose, [](entt::entity a, entt::entity b)
+                          { return std::to_underlying(a) < std::to_underlying(b); });
+        for (const auto entity : loose)
+        {
+            outOrder.Add(entity);
         }
     }
 } // namespace OloEngine
