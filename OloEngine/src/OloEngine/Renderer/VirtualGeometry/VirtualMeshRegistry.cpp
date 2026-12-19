@@ -1626,6 +1626,10 @@ namespace OloEngine
                     }
 
                     gpu.Flags |= VirtualInstanceGpuRecord::kFlagSkinned;
+                    instance.PoseMoved =
+                        submission.PrevBoneMatrices.Num() != submission.BoneMatrices.Num() ||
+                        std::memcmp(submission.BoneMatrices.GetData(), submission.PrevBoneMatrices.GetData(),
+                                    static_cast<sizet>(submission.BoneMatrices.Num()) * sizeof(glm::mat4)) != 0;
                     // RELATIVE to the tail here; rebased to an absolute element
                     // index below, once the instance count is final.
                     gpu.SkinBoneBase = submissionPaletteBase;

@@ -390,8 +390,12 @@ namespace OloEngine::VirtualGeometryShadow
             // By BYTES, over the TRANSFORMS — see ShadowCasterBounds::Moved for
             // why the derived AABBs are the wrong thing to compare, and
             // cpp-coding-quality.md for why it is not `!=` on a glm type.
+            // A skinned instance whose pose changed moved too: its bounds are
+            // padded by the larger of both poses' displacement, so they can
+            // stay bit-identical while a bone swings.
             bounds.Moved = std::memcmp(&instance.Gpu.Transform, &instance.Gpu.PrevTransform,
-                                       sizeof(glm::mat4)) != 0;
+                                       sizeof(glm::mat4)) != 0 ||
+                           instance.PoseMoved;
             bounds.Key = instance.CasterKey;
             out.Add(bounds);
             any = true;
