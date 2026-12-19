@@ -23,6 +23,13 @@ namespace OloEngine
     {
         std::atomic<u64> s_BatchBuilds{ 0 };
 
+        // The kernels every crowd renderer binds (see PreloadShaders).
+        struct SharedCullKernels
+        {
+            Ref<ComputeShader> Cull; // CrowdCull: the camera's members and tiers
+        };
+        SharedCullKernels s_CullKernels;
+
         constexpr u32 kShadowPhases = CrowdCoarseIntervals;
         struct Surface
         {
@@ -328,6 +335,22 @@ namespace OloEngine
                       { return entry.first.first == owner; });
     }
 
+    u32 CrowdRenderer::PreloadShaders()
+    {
+        const auto ensure = [](Ref<ComputeShader>& kernel, const char* path) -> u32
+        {
+            if (!kernel || !kernel->IsValid())
+                kernel = ComputeShader::Create(path);
+            return kernel && kernel->IsValid() ? 1u : 0u;
+        };
+        return ensure(s_CullKernels.Cull, "assets/shaders/compute/CrowdCull.comp");
+    }
+
+    void CrowdRenderer::ReleaseSharedShaders()
+    {
+        s_CullKernels = {};
+    }
+
     u64 CrowdRenderer::GetBatchBuildCount()
     {
         return s_BatchBuilds.load(std::memory_order_relaxed);
@@ -480,10 +503,10 @@ namespace OloEngine
             }
             // One culling program for the whole renderer: a culler per part, clip
             // and view each compiled its own (270 at once for three skier bodies).
-            if (!m_CullShader)
-                m_CullShader = ComputeShader::Create("assets/shaders/compute/CrowdCull.comp");
+            if (!s_CullKernels.Cull)
+                (void)PreloadShaders();
             if (!cullers[part])
-                cullers[part] = Ref<CrowdCull>::Create(m_CullShader);
+                cullers[part] = Ref<CrowdCull>::Create(s_CullKernels.Cull);
             auto& cull = *cullers[part];
             const auto members = placements;
             const bool sortable = !material.GetFlag(MaterialFlag::Blend) && material.GetAlphaMode() != AlphaMode::Blend &&
