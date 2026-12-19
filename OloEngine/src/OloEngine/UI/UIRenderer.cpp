@@ -141,11 +141,13 @@ namespace OloEngine
 
     void UIRenderer::DrawRect(const glm::vec2& position, const glm::vec2& size, const glm::vec4& color, int entityID)
     {
+        Renderer2D::OrderQuadAfterPendingText();
         Renderer2D::DrawQuad(MakeTransform(position, size), color, entityID);
     }
 
     void UIRenderer::DrawRect(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor, int entityID)
     {
+        Renderer2D::OrderQuadAfterPendingText();
         Renderer2D::DrawQuad(MakeTransform(position, size), texture, 1.0f, tintColor, entityID);
     }
 
@@ -179,6 +181,7 @@ namespace OloEngine
         {
             if (pw > 0.0f && ph > 0.0f)
             {
+                Renderer2D::OrderQuadAfterPendingText();
                 Renderer2D::DrawQuad(MakeTransform({ px, py }, { pw, ph }), texture, uvMin, uvMax, tintColor, entityID);
             }
         };

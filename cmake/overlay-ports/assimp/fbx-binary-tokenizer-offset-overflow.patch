@@ -1,0 +1,87 @@
+diff --git a/code/AssetLib/FBX/FBXBinaryTokenizer.cpp b/code/AssetLib/FBX/FBXBinaryTokenizer.cpp
+index be4ed7f..efefefe 100644
+--- a/code/AssetLib/FBX/FBXBinaryTokenizer.cpp
++++ b/code/AssetLib/FBX/FBXBinaryTokenizer.cpp
+@@ -188,16 +188,17 @@ void ReadData(const char*& sbegin_out, const char*& send_out, const char* input,
+     const char type = *cursor;
+     sbegin_out = cursor++;
+ 
++    size_t advance = 0;
+     switch(type)
+     {
+         // 16 bit int
+     case 'Y':
+-        cursor += 2;
++        advance = 2;
+         break;
+ 
+         // 1 bit bool flag (yes/no)
+     case 'C':
+-        cursor += 1;
++        advance = 1;
+         break;
+ 
+         // 32 bit int
+@@ -206,28 +207,23 @@ void ReadData(const char*& sbegin_out, const char*& send_out, const char* input,
+ 
+         // float
+     case 'F':
+-        cursor += 4;
++        advance = 4;
+         break;
+ 
+         // double
+     case 'D':
+-        cursor += 8;
++        advance = 8;
+         break;
+ 
+         // 64 bit int
+     case 'L':
+-        cursor += 8;
++        advance = 8;
+         break;
+ 
+-        // note: do not write cursor += ReadWord(...cursor) as this would be UB
+-
+         // raw binary data
+     case 'R':
+-    {
+-        const uint32_t length = ReadWord(input, cursor, end);
+-        cursor += length;
++        advance = ReadWord(input, cursor, end);
+         break;
+-    }
+ 
+     case 'b':
+         // TODO: what is the 'b' type code? Right now we just skip over it /
+@@ -277,7 +273,7 @@ void ReadData(const char*& sbegin_out, const char*& send_out, const char* input,
+         else if (encoding != 1) {
+             TokenizeError("cannot ReadData, unknown encoding",input, cursor);
+         }
+-        cursor += comp_len;
++        advance = comp_len;
+         break;
+     }
+ 
+@@ -292,9 +288,10 @@ void ReadData(const char*& sbegin_out, const char*& send_out, const char* input,
+         TokenizeError("cannot ReadData, unexpected type code: " + std::string(&type, 1),input, cursor);
+     }
+ 
+-    if(cursor > end) {
++    if (Offset(cursor, end) < advance) {
+         TokenizeError("cannot ReadData, the remaining size is too small for the data type: " + std::string(&type, 1),input, cursor);
+     }
++    cursor += advance;
+ 
+     // the type code is contained in the returned range
+     send_out = cursor;
+@@ -336,7 +333,7 @@ bool ReadScope(TokenList &output_tokens, StackAllocator &token_allocator, const
+     // now come the individual properties
+     const char* begin_cursor = cursor;
+ 
+-    if ((begin_cursor + prop_length) > end) {
++    if (prop_length > Offset(begin_cursor, end)) {
+         TokenizeError("property length out of bounds reading length ", input, cursor);
+     }
+ 

@@ -99,6 +99,17 @@ parsed. The fix is upstream assimp/assimp@589717add (#6851), carried as a patch 
 [`cmake/overlay-ports/assimp`](../../../../cmake/overlay-ports/assimp/) until the vcpkg baseline ships
 it. LeakSanitizer reports a leak without changing the runner's exit code, so check for the report.
 
+### `assimp_mesh/regression_2075_fbx_prop_length_overflow.bin`
+
+PR #2075's `PR fuzz (undefined)` run (50177817840) found this 623-byte malformed 64-bit FBX whose
+first scope sets `prop_length = 0xffffffff00000000`. `ReadScope` in Assimp 6.0.6's
+`FBXBinaryTokenizer.cpp:339` checked `(begin_cursor + prop_length) > end`, overflowing the pointer
+address space before the comparison (`-fsanitize=pointer-overflow`). Fixed by checking
+`prop_length > Offset(begin_cursor, end)` (and bounds-checking `ReadData` advances before adding to
+`cursor`) in
+[`fbx-binary-tokenizer-offset-overflow.patch`](../../../../cmake/overlay-ports/assimp/fbx-binary-tokenizer-offset-overflow.patch)
+until upstream assimp fixes it.
+
 ### `spirv_cross/valid_vulkan10_{vert,frag,comp}.spv`
 
 The only seeds that pass the harness's `spvValidateBinary` gate, so the only way the fuzzer reaches
