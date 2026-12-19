@@ -1806,6 +1806,10 @@ namespace OloEngine
         // Terrain casters the last rendered frame's shadow pass was handed
         // (ShadowRenderPass::GetTerrainCasterCountLastFrame); 0 with no pass.
         [[nodiscard]] static u32 GetTerrainShadowCasterCountLastFrame();
+        // What the cached directional cascades did in the last frame the active
+        // view's shadow pass executed (#2091; ShadowRenderPass::GetCascadeCacheStats).
+        // All zero with no pass.
+        [[nodiscard]] static CascadeShadowCache::Stats GetCascadeCacheStats();
 
         // instanceCount > 0 selects the packed-quad depth shader + instanced
         // draw (issue #727); 0 keeps the marching-cubes triangle-soup path.

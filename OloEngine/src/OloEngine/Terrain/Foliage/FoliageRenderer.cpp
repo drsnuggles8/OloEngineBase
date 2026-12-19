@@ -3228,6 +3228,28 @@ namespace OloEngine
         return h;
     }
 
+    f32 FoliageRenderer::GetShadowMaximumDisplacement() const
+    {
+        // The same declared bounds CollectVsmInvalidations reads, in world
+        // metres: the wind, plus the interaction push while any influence is
+        // live (it is exactly zero otherwise).
+        const f32 terrainScale = std::max({ glm::length(glm::vec3(m_TerrainTransform[0])),
+                                            glm::length(glm::vec3(m_TerrainTransform[1])),
+                                            glm::length(glm::vec3(m_TerrainTransform[2])) });
+        const bool interacting = FoliageInteractionField::GetActiveCount() > 0u;
+        f32 displacement = 0.0f;
+        for (const auto& layer : m_Layers)
+        {
+            if (layer.InstanceCount == 0 || !layer.CastShadows)
+                continue;
+            f32 layerDisplacement = layer.BoundsProfile.m_WindDisplacement;
+            if (interacting)
+                layerDisplacement += layer.BoundsProfile.m_InteractionDisplacement;
+            displacement = std::max(displacement, layerDisplacement * terrainScale);
+        }
+        return displacement;
+    }
+
     void FoliageRenderer::CollectVsmInvalidations(const VsmInvalidationInputs& inputs, TArray<VsmInvalidation>& out) const
     {
         OLO_PROFILE_FUNCTION();
@@ -4424,7 +4446,11 @@ namespace OloEngine
                 // this grow drew it short -- and a virtual shadow map's coarse
                 // levels keep such pages. Redraw every level once.
                 if (slotIndex != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main))
+                {
                     m_VsmRefreshAfterShadowGrow = true;
+                    // ...and so do the cached cascades' static layers (#2091).
+                    ++m_ShadowSlotGrows;
+                }
             }
             const auto capacityStart = std::chrono::steady_clock::now();
             const auto stateBefore = view.Resources.State ? view.Resources.State->GetRHIHandle() : RHI::ResourceHandle{};

@@ -257,6 +257,11 @@ namespace OloEngine
 
         (void)context;
 
+        // The cached cascades' frame count (#2091): every Execute, so a frame
+        // that did not process a cached cascade leaves a gap the next sees.
+        ++m_CsmCacheFrame;
+        m_CascadeCacheStats = {};
+
         // The opaque copies describe THIS frame's split or nothing (#1533): a
         // frame that renders no groom-split region -- no groom caster, VSM
         // owning the sun, no local shadow, shadows off -- must not leave a groom
@@ -374,6 +379,9 @@ namespace OloEngine
         // marking needs the scene depth buffer, which does not exist yet. See the
         // frame-ordering comment in VirtualShadowMap.h.
         const bool useVirtualShadowMap = m_ShadowMap->IsVirtualShadowMapActive();
+        // The cached cascades' static layers serve the CSM only (#2091).
+        if (useVirtualShadowMap || m_ShadowMap->GetCachedCascadeMask() == 0u)
+            m_ShadowMap->ReleaseCascadeStaticCache();
         if (useVirtualShadowMap)
         {
             // Clear the CSM cascades anyway, before doing any VSM work.
@@ -730,32 +738,49 @@ namespace OloEngine
                 const u32 side = m_ShadowMap->GetResolution();
                 const ShadowBrackets::Scope regionBracket(ShadowBrackets::kCsm);
                 OLO_PERF_SCOPE_AUTO("ShadowPass::Csm");
-                recordRegionForGrooms(ShadowPassType::CSM, ShadowMap::OpaqueCopy::Cascades, selectLayer,
-                                      /*clearPerItem=*/true,
-                                      [&]()
-                                      {
-                                          // Into the same array's opaque layers (#1533,
-                                          // ShadowMap::OPAQUE_CSM_LAYER_BASE).
-                                          for (const ActiveShadowView& view : m_ActiveViews)
+                // THE CACHED CASCADES (#2091): their invalidated static layers
+                // are redrawn and copied into the cache, the others restored
+                // from it, and the region below then draws only their moving
+                // casters, uncleared. With no cascade cached it is the region
+                // as before.
+                bool cachedCascades = false;
+                if (const u32 cachedMask = m_ShadowMap->GetCachedCascadeMask(); cachedMask != 0u)
+                {
+                    ClassifyCascadeCasters(cachedMask);
+                    cachedCascades = PrepareCachedCascades(casterShaders, recordingInstancedDraws, itemInstanceCapacity,
+                                                           selectLayer, splitForGrooms);
+                }
+                if (!m_ActiveViews.IsEmpty())
+                {
+                    recordRegionForGrooms(ShadowPassType::CSM, ShadowMap::OpaqueCopy::Cascades, selectLayer,
+                                          /*clearPerItem=*/true,
+                                          [&]()
                                           {
-                                              u32 x = 0;
-                                              u32 y = 0;
-                                              u32 width = 0;
-                                              u32 height = 0;
-                                              if (!GroomReceiverTexelRect(view.LightVP, 0u, 0u, side, x, y, width, height))
+                                              // Into the same array's opaque layers (#1533,
+                                              // ShadowMap::OPAQUE_CSM_LAYER_BASE).
+                                              for (const ActiveShadowView& view : m_ActiveViews)
                                               {
-                                                  continue;
+                                                  u32 x = 0;
+                                                  u32 y = 0;
+                                                  u32 width = 0;
+                                                  u32 height = 0;
+                                                  if (!GroomReceiverTexelRect(view.LightVP, 0u, 0u, side, x, y, width, height))
+                                                  {
+                                                      continue;
+                                                  }
+                                                  const auto layer = static_cast<i32>(view.Index);
+                                                  const auto opaqueLayer =
+                                                      static_cast<i32>(view.Index + ShadowMap::OPAQUE_CSM_LAYER_BASE);
+                                                  RenderCommand::CopyImageSubDataRegion(
+                                                      csmArray->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2DArray,
+                                                      0, static_cast<i32>(x), static_cast<i32>(y), layer, csmArray->GetRHIHandle(),
+                                                      RendererAPI::TextureTargetType::Texture2DArray, 0, static_cast<i32>(x),
+                                                      static_cast<i32>(y), opaqueLayer, width, height);
                                               }
-                                              const auto layer = static_cast<i32>(view.Index);
-                                              const auto opaqueLayer =
-                                                  static_cast<i32>(view.Index + ShadowMap::OPAQUE_CSM_LAYER_BASE);
-                                              RenderCommand::CopyImageSubDataRegion(
-                                                  csmArray->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2DArray,
-                                                  0, static_cast<i32>(x), static_cast<i32>(y), layer, csmArray->GetRHIHandle(),
-                                                  RendererAPI::TextureTargetType::Texture2DArray, 0, static_cast<i32>(x),
-                                                  static_cast<i32>(y), opaqueLayer, width, height);
-                                          }
-                                      });
+                                          });
+                }
+                if (cachedCascades)
+                    FinishCachedCascades();
             }
         }
 
@@ -919,13 +944,22 @@ namespace OloEngine
         const auto cullFoliageViews = [&](const u32 first, const u32 count)
         {
             const ShadowBrackets::Scope cullBracket(ShadowBrackets::kFoliageCull, cullsFoliage);
-            for (auto& caster : m_FoliageCasters)
+            for (sizet foliageIndex = 0; foliageIndex < static_cast<sizet>(m_FoliageCasters.Num()); ++foliageIndex)
             {
+                auto& caster = m_FoliageCasters[static_cast<i64>(foliageIndex)];
                 if (!caster.renderer || !cullsFoliage)
                     continue;
                 caster.renderer->ResetShadowViewCulling();
                 for (u32 slot = 0; slot < count; ++slot)
                 {
+                    // A cached cascade's half that does not draw this foliage
+                    // (#2091) culls none of it: RenderCascadeOrFace skips it there.
+                    const ActiveShadowView& slotView = m_ActiveViews[first + slot];
+                    if (slotView.Layer != ShadowCacheLayer::All &&
+                        !CacheLayerDraws(slotView.Layer, FoliageStaticIn(static_cast<u32>(foliageIndex), slotView.Index)))
+                    {
+                        continue;
+                    }
                     // lightVP is world-space, which is what MakeCullInputs converts
                     // from. The DISTANCE half of the test still uses the main view's
                     // position: the plants a cascade must draw are the ones the
@@ -945,7 +979,10 @@ namespace OloEngine
                     // keys its sizing record, not the slot (#1911); the atlas
                     // region's views after the cascades', so the two regions'
                     // first views do not share one.
-                    inputs.SizingViewId = (type == ShadowPassType::Atlas ? kAtlasSizingViewBase : 0u) + first + slot;
+                    // A cascade is keyed by its own index (#2091): a cached
+                    // cascade's static and moving halves cull in different
+                    // regions, at different positions, and must keep one record.
+                    inputs.SizingViewId = type == ShadowPassType::Atlas ? kAtlasSizingViewBase + first + slot : slotView.Index;
                     caster.renderer->DispatchShadowViewCulling(slot, inputs);
                 }
             }
@@ -1082,11 +1119,11 @@ namespace OloEngine
                 const u32 item = first + slot;
                 const ActiveShadowView& view = m_ActiveViews[item];
                 selectTarget(view);
-                if (clearPerItem)
+                if (clearPerItem && view.Clear)
                     RenderCommand::ClearDepthOnly();
                 RenderCascadeOrFace(view.LightVP, type, view.Index, &view.CullFrustum, shaders, m_ItemResources[item],
                                     recordingInstancedDraws ? &m_ItemTallies[item] : nullptr,
-                                    virtualCasters ? &m_VirtualItemResources[item] : nullptr, slot);
+                                    virtualCasters ? &m_VirtualItemResources[item] : nullptr, slot, nullptr, view.Layer);
             };
             const bool estimate = count >= 2u && minWorkToFork > 0u && RenderCommand::SupportsParallelRecording();
             const u32 work = estimate ? estimateBatchWork(first, count) : 0u;
@@ -1193,7 +1230,8 @@ namespace OloEngine
                                                const Frustum* cullFrustum,
                                                const ShadowCasterShaders& shaders, ItemResources& resources,
                                                ItemProfilerTally* tally, VirtualGeometryShadow::ViewResources* virtualResources,
-                                               u32 shadowViewIndex, VirtualShadowMap* familyVsm) const
+                                               u32 shadowViewIndex, VirtualShadowMap* familyVsm,
+                                               const ShadowCacheLayer cacheLayer) const
     {
         OLO_PROFILE_FUNCTION();
 
@@ -1272,6 +1310,17 @@ namespace OloEngine
         // then -- after ShadowRenderPass copies the layer -- its grooms.
         const bool drawOpaque = m_CasterFilter != ShadowCasterFilter::GroomsOnly;
         const bool drawGrooms = m_CasterFilter != ShadowCasterFilter::NoGrooms;
+        // A cached cascade's halves (#2091): the static layer takes the casters
+        // classified static this frame, the moving half every other one.
+        // Skinned casters and grooms move by definition; virtual geometry is
+        // static, its changes invalidating the layer (ClassifyCascadeCasters).
+        const bool drawMoving = CacheLayerDraws(cacheLayer, false);
+        const bool drawStill = CacheLayerDraws(cacheLayer, true);
+        const auto drawsCaster = [cacheLayer](const TArray64<u8>& flags, const sizet index)
+        {
+            return cacheLayer == ShadowCacheLayer::All ||
+                   CacheLayerDraws(cacheLayer, index < static_cast<sizet>(flags.Num()) && flags[static_cast<i64>(index)] != 0u);
+        };
 
         // ── Static meshes (auto-batched by shared VAO + index range) ──
         {
@@ -1290,8 +1339,11 @@ namespace OloEngine
                 auto buildBatches = ScopedHeadlessProfiler::Zone("Shadow::BuildMeshBatches");
                 batches.Reset();
 
-                for (const auto& caster : m_MeshCasters)
+                for (sizet casterIndex = 0; casterIndex < static_cast<sizet>(m_MeshCasters.Num()); ++casterIndex)
                 {
+                    const ShadowMeshCaster& caster = m_MeshCasters[static_cast<i64>(casterIndex)];
+                    if (!drawsCaster(m_MeshCasterStatic, casterIndex))
+                        continue;
                     if (cullFrustum && ShouldCull(caster.WorldBounds, *cullFrustum))
                         continue;
 
@@ -1384,7 +1436,7 @@ namespace OloEngine
         }
 
         // ── Skinned meshes ──
-        if (drawOpaque && !m_SkinnedCasters.IsEmpty())
+        if (drawOpaque && drawMoving && !m_SkinnedCasters.IsEmpty())
         {
             const ShadowBrackets::Scope bracket(ShadowBrackets::kSkinnedCasters, shaders.Skinned != nullptr);
             const Ref<Shader>& skinnedShadowShader = shaders.Skinned;
@@ -1435,8 +1487,11 @@ namespace OloEngine
             const Ref<Shader>& voxelQuadDepthShader = shaders.VoxelQuad;
             const Shader* boundDepthShader = nullptr;
 
-            for (const auto& caster : m_VoxelCasters)
+            for (sizet casterIndex = 0; casterIndex < static_cast<sizet>(m_VoxelCasters.Num()); ++casterIndex)
             {
+                const ShadowVoxelCaster& caster = m_VoxelCasters[static_cast<i64>(casterIndex)];
+                if (!drawsCaster(m_VoxelCasterStatic, casterIndex))
+                    continue;
                 if (cullFrustum && ShouldCull(caster.WorldBounds, *cullFrustum))
                     continue;
                 const Ref<Shader>& depthShader = (caster.instanceCount > 0) ? voxelQuadDepthShader : voxelDepthShader;
@@ -1476,7 +1531,7 @@ namespace OloEngine
         // The resolution the widening is measured in is THIS view's: a cascade
         // texel and an atlas tile texel are different sizes, and a floor
         // expressed in texels has to know which.
-        if (drawGrooms && shaders.Groom && resources.Groom && !m_GroomCasters.IsEmpty())
+        if (drawGrooms && drawMoving && shaders.Groom && resources.Groom && !m_GroomCasters.IsEmpty())
         {
             auto& groomShadowMap = Renderer3D::GetShadowMap();
             const u32 groomViewResolution = (type == ShadowPassType::CSM)
@@ -1529,8 +1584,11 @@ namespace OloEngine
                 // the state is sent when it CHANGES. "Changed" is byte
                 // identity, which is exactly "the upload would differ".
                 const ShadowTerrainCaster* stateOwner = nullptr;
-                for (const auto& caster : m_TerrainCasters)
+                for (sizet casterIndex = 0; casterIndex < static_cast<sizet>(m_TerrainCasters.Num()); ++casterIndex)
                 {
+                    const ShadowTerrainCaster& caster = m_TerrainCasters[static_cast<i64>(casterIndex)];
+                    if (!drawsCaster(m_TerrainCasterStatic, casterIndex))
+                        continue;
                     if (cullFrustum && ShouldCull(caster.WorldBounds, *cullFrustum))
                         continue;
 
@@ -1587,9 +1645,15 @@ namespace OloEngine
         foliageBracket.emplace(ShadowBrackets::kFoliageCasters, drawOpaque && !m_FoliageCasters.IsEmpty());
         if (drawOpaque && !m_FoliageCasters.IsEmpty())
             RenderCommand::DisableCulling();
-        for (const auto& caster : m_FoliageCasters)
+        for (sizet foliageIndex = 0; foliageIndex < static_cast<sizet>(m_FoliageCasters.Num()); ++foliageIndex)
         {
-            if (drawOpaque && caster.renderer && caster.depthShader)
+            const ShadowFoliageCaster& caster = m_FoliageCasters[static_cast<i64>(foliageIndex)];
+            // The cull for this view ran only where it draws (RecordShadowRegion
+            // asks the same question), so the two must agree.
+            const bool foliageHere =
+                cacheLayer == ShadowCacheLayer::All ||
+                CacheLayerDraws(cacheLayer, FoliageStaticIn(static_cast<u32>(foliageIndex), layerOrLight));
+            if (drawOpaque && foliageHere && caster.renderer && caster.depthShader)
             {
                 const auto& foliageShader = shaders.Foliage ? shaders.Foliage : caster.depthShader;
                 foliageShader->Bind();
@@ -1619,7 +1683,7 @@ namespace OloEngine
         // VPs, but the DAG cut is watertight at any threshold, so shadows stay
         // crack-free; a distance-accurate perspective error scale is a refinement.
         auto& shadowMap = Renderer3D::GetShadowMap();
-        if (drawOpaque && virtualResources)
+        if (drawOpaque && drawStill && virtualResources)
         {
             const ShadowBrackets::Scope bracket(ShadowBrackets::kVirtualGeometry);
             u32 const shadowViewResolution = (type == ShadowPassType::CSM)
@@ -2506,18 +2570,22 @@ namespace OloEngine
         m_SkinnedCasters.Add({ vaoID, indexCount, baseIndex, transform, boneBufferOffset, boneCount, worldBounds });
     }
 
+    template<typename Caster>
+    u64 ShadowRenderPass::FamilyCasterKey(const Caster& caster)
+    {
+        if (caster.Key != 0)
+            return caster.Key;
+        u64 value = (static_cast<u64>(caster.vaoID.Generation) << 32) | caster.vaoID.Index;
+        const auto* bytes = reinterpret_cast<const u8*>(&caster.transform);
+        for (sizet i = 0; i < sizeof(caster.transform); ++i)
+            value = (value ^ bytes[i]) * 1099511628211ull;
+        return value;
+    }
+
     void ShadowRenderPass::SubmitFamilyDynamicInvalidations(VirtualShadowMap& vsm)
     {
         const auto key = [](const auto& caster)
-        {
-            if (caster.Key != 0)
-                return caster.Key;
-            u64 value = (static_cast<u64>(caster.vaoID.Generation) << 32) | caster.vaoID.Index;
-            const auto* bytes = reinterpret_cast<const u8*>(&caster.transform);
-            for (sizet i = 0; i < sizeof(caster.transform); ++i)
-                value = (value ^ bytes[i]) * 1099511628211ull;
-            return value;
-        };
+        { return FamilyCasterKey(caster); };
         const auto invalidate = [&vsm](const BoundingBox& bounds)
         {
             const glm::vec3 origin = Renderer3D::GetRenderOrigin();
@@ -2727,6 +2795,7 @@ namespace OloEngine
 
     void ShadowRenderPass::DropWorldCache()
     {
+        DropCascadeCache();
         for (ShadowFamilyCache& cache : m_FamilyCaches)
             cache.Clear();
         m_PrevVirtualCasters.clear();
@@ -2744,6 +2813,15 @@ namespace OloEngine
         }
         if (!m_PrevVirtualCasters.empty() || !m_PrevGroomCasters.empty())
             return true;
+        // The cached cascades' static layers and the caster sets they diff (#2091).
+        if (!m_StaticMeshTracker.IsEmpty() ||
+            std::ranges::any_of(m_CsmFamilyCaches, [](const ShadowFamilyCache& cache)
+                                { return !cache.IsEmpty(); }) ||
+            std::ranges::any_of(m_CachedCascades, [](const CachedCascade& cascade)
+                                { return cascade.Valid; }))
+        {
+            return true;
+        }
         return Renderer3D::GetShadowMap().GetVirtualShadowMap().HoldsCachedPages();
     }
 
@@ -2787,9 +2865,456 @@ namespace OloEngine
         m_GroomCasters.Reset();
         m_PrevGroomCasters.clear();
         m_FoliageDemandCaptures.Reset();
+        // The static layers live in the view's ShadowMap; what they hold is
+        // only trusted again after a rebuild (#2091).
+        DropCascadeCache();
         if (m_FramebufferSpec.Width > 0 && m_FramebufferSpec.Height > 0)
         {
             Init(m_FramebufferSpec);
         }
+    }
+
+    // =========================================================================
+    // The cached cascades (#2091). CascadeShadowCache.h holds the scheme and
+    // docs/guides/cached-shadow-cascades.md the whole story.
+    // =========================================================================
+
+    void ShadowRenderPass::ClassifyCascadeCasters(const u32 cachedMask)
+    {
+        OLO_PROFILE_FUNCTION();
+        OLO_PERF_SCOPE_AUTO("ShadowPass::CsmCacheClassify");
+        const CascadeCacheSettings& settings = m_ShadowMap->GetSettings().CascadeCache;
+        const u32 staticAfter = settings.StaticAfterFrames;
+        m_CsmInvalidations.Reset();
+        m_CsmInvalidateAll = false;
+        const auto invalidate = [this](const BoundingBox& bounds)
+        {
+            // NoBounds is unknown coverage: every cascade.
+            if (bounds.Min.x >= std::numeric_limits<f32>::max())
+                m_CsmInvalidateAll = true;
+            else
+                m_CsmInvalidations.Add(bounds);
+        };
+        const auto unbounded = [](const BoundingBox& bounds)
+        { return bounds.Min.x >= std::numeric_limits<f32>::max(); };
+
+        // MESH CASTERS: static once their exact draw has been submitted
+        // StaticAfterFrames frames running. A moved caster is a new identity,
+        // so it draws with the moving casters, and its old static self leaves.
+        m_StaticMeshTracker.BeginFrame();
+        m_MeshCasterStatic.SetNum(m_MeshCasters.Num(), EAllowShrinking::No);
+        u32 staticMeshes = 0;
+        for (i64 i = 0; i < m_MeshCasters.Num(); ++i)
+        {
+            const ShadowMeshCaster& caster = m_MeshCasters[i];
+            const RHI::ResourceHandle drawVao = caster.shadowVaoID.IsValid() ? caster.shadowVaoID : caster.vaoID;
+            const u64 geometry = (static_cast<u64>(drawVao.Generation) << 32) | drawVao.Index;
+            bool entered = false;
+            const bool isStatic = m_StaticMeshTracker.Observe(
+                CascadeShadowCache::MeshCasterIdentity(geometry, caster.indexCount, caster.baseIndex, caster.twoSided,
+                                                       caster.transform),
+                caster.WorldBounds, staticAfter, entered);
+            if (entered)
+                invalidate(caster.WorldBounds);
+            m_MeshCasterStatic[i] = static_cast<u8>(isStatic ? 1u : 0u);
+            staticMeshes += isStatic ? 1u : 0u;
+        }
+        m_StaticMeshTracker.EndFrame(staticAfter, invalidate);
+        m_CascadeCacheStats.StaticMeshCasters = staticMeshes;
+        m_CascadeCacheStats.DynamicMeshCasters = static_cast<u32>(m_MeshCasters.Num()) - staticMeshes;
+
+        // TERRAIN AND VOXELS: static unless the VSM's family rule calls them
+        // deforming (snow reshapes terrain every frame; an unversioned
+        // instanced voxel mesh may change under the same key). A revision or
+        // bounds change, an arrival, a departure, or a switch between the two
+        // halves is a static-set change.
+        TArray64<ShadowFamilyFootprint> footprints;
+        const bool snow = Renderer3D::GetSnowAccumulationSettings().Enabled;
+        m_TerrainCasterStatic.SetNum(m_TerrainCasters.Num(), EAllowShrinking::No);
+        for (i64 i = 0; i < m_TerrainCasters.Num(); ++i)
+        {
+            const ShadowTerrainCaster& caster = m_TerrainCasters[i];
+            const bool moving = snow || unbounded(caster.WorldBounds);
+            m_TerrainCasterStatic[i] = static_cast<u8>(moving ? 0u : 1u);
+            if (moving)
+                continue;
+            u64 revision = caster.Revision ^ (static_cast<u64>(caster.heightmapTextureID.Generation) << 32) ^
+                           caster.heightmapTextureID.Index;
+            revision = TerrainShadowRevision(revision, caster.terrainUBO);
+            // What the draw reads, too: a chunk keeps its key across a LOD
+            // switch, and its new patches are a new silhouette.
+            revision ^= CascadeShadowCache::MeshCasterIdentity(
+                (static_cast<u64>(caster.vaoID.Generation) << 32) | caster.vaoID.Index, caster.indexCount,
+                caster.patchVertexCount, false, glm::mat4(1.0f));
+            footprints.Add({ FamilyCasterKey(caster), caster.WorldBounds, caster.transform, revision, false });
+        }
+        m_CsmFamilyCaches[0].Update({ footprints.GetData(), static_cast<sizet>(footprints.Num()) }, invalidate);
+        footprints.Reset();
+        m_VoxelCasterStatic.SetNum(m_VoxelCasters.Num(), EAllowShrinking::No);
+        for (i64 i = 0; i < m_VoxelCasters.Num(); ++i)
+        {
+            const ShadowVoxelCaster& caster = m_VoxelCasters[i];
+            const bool moving = (caster.instanceCount > 0 && caster.Revision == 0) || unbounded(caster.WorldBounds);
+            m_VoxelCasterStatic[i] = static_cast<u8>(moving ? 0u : 1u);
+            // The VAO and the counts the draw reads are part of the silhouette,
+            // so a mesher that changes them without bumping its revision still
+            // redraws the static layer. (The marching-cubes path submits
+            // revision 0; the greedy path's revision already bumps per upload.)
+            const u64 drawn = CascadeShadowCache::MeshCasterIdentity(
+                (static_cast<u64>(caster.vaoID.Generation) << 32) | caster.vaoID.Index, caster.indexCount,
+                caster.instanceCount, false, glm::mat4(1.0f));
+            if (!moving)
+                footprints.Add({ FamilyCasterKey(caster), caster.WorldBounds, caster.transform, caster.Revision ^ drawn, false });
+        }
+        m_CsmFamilyCaches[1].Update({ footprints.GetData(), static_cast<sizet>(footprints.Num()) }, invalidate);
+
+        // VIRTUAL GEOMETRY: always in the static layer (its cull draws every
+        // instance in one pass), so a moved, new or departed instance is a
+        // static-set change, swept over its old and new boxes.
+        footprints.Reset();
+        m_CsmVirtualBounds.Reset();
+        if (AnyVirtualShadowCaster())
+        {
+            if (m_VirtualItemResources.IsEmpty())
+                m_VirtualItemResources.SetNum(1, EAllowShrinking::No);
+            if (VirtualGeometryShadow::PrepareViews(
+                    std::span<VirtualGeometryShadow::ViewResources>(m_VirtualItemResources.GetData(), 1)))
+            {
+                (void)VirtualGeometryShadow::CollectShadowCasterBounds(m_CsmVirtualBounds);
+            }
+        }
+        const glm::vec3 origin = Renderer3D::GetRenderOrigin();
+        // Pages stream in and out without an instance moving, and the cut a
+        // static layer drew is the one resident then: a residency change is a
+        // silhouette change for every virtual caster.
+        const VirtualResidencyStats& residency = VirtualMeshRegistry::Get().GetResidencyStats();
+        const u64 residencySignature = (residency.PageUploads * 0x9e3779b97f4a7c15ull) ^ residency.PageEvictions;
+        const bool residencyChanged = residencySignature != m_CsmVirtualResidency;
+        m_CsmVirtualResidency = residencySignature;
+        for (const auto& caster : m_CsmVirtualBounds)
+        {
+            const BoundingBox world(glm::min(caster.Min, caster.PrevMin) + origin, glm::max(caster.Max, caster.PrevMax) + origin);
+            footprints.Add({ caster.Key, world, glm::mat4(1.0f), 0u, caster.Moved });
+            if (residencyChanged)
+                invalidate(world);
+        }
+        m_CsmFamilyCaches[2].Update({ footprints.GetData(), static_cast<sizet>(footprints.Num()) }, invalidate);
+
+        // FOLIAGE: static in a cascade whose texel is at least the plants'
+        // declared displacement -- the VSM's #1580 bound, per cascade -- and
+        // drawn with the moving casters in the finer ones. Its static-set
+        // changes are FoliageStaticSignature's.
+        m_FoliageStaticCascades.SetNum(m_FoliageCasters.Num(), EAllowShrinking::No);
+        m_FoliageRevisions.SetNum(m_FoliageCasters.Num(), EAllowShrinking::No);
+        for (i64 i = 0; i < m_FoliageCasters.Num(); ++i)
+        {
+            const ShadowFoliageCaster& caster = m_FoliageCasters[i];
+            u8 mask = 0;
+            u64 revision = 0;
+            if (caster.renderer != nullptr)
+            {
+                const f32 displacement = caster.renderer->GetShadowMaximumDisplacement();
+                for (u32 cascade = 0; cascade < ShadowMap::MAX_CSM_CASCADES; ++cascade)
+                {
+                    const f32 texel = m_ShadowMap->GetCascadeTexelWorldSize(cascade);
+                    if ((cachedMask & (1u << cascade)) != 0u && texel > 0.0f && texel >= displacement)
+                        mask |= static_cast<u8>(1u << cascade);
+                }
+                revision = caster.renderer->GetShadowRevision() ^ (caster.renderer->GetShadowSlotGrows() * 0x9e3779b97f4a7c15ull);
+            }
+            m_FoliageStaticCascades[i] = mask;
+            m_FoliageRevisions[i] = revision;
+        }
+    }
+
+    u64 ShadowRenderPass::FoliageStaticSignature(const u32 cascade) const
+    {
+        u64 hash = 1469598103934665603ull;
+        const auto mix = [&hash](const void* bytes, const sizet size)
+        {
+            const auto* p = static_cast<const u8*>(bytes);
+            for (sizet i = 0; i < size; ++i)
+                hash = (hash ^ p[i]) * 1099511628211ull;
+        };
+        bool any = false;
+        for (i64 i = 0; i < m_FoliageCasters.Num(); ++i)
+        {
+            if (!FoliageStaticIn(static_cast<u32>(i), cascade))
+                continue;
+            const ShadowFoliageCaster& caster = m_FoliageCasters[i];
+            const auto renderer = reinterpret_cast<uintptr_t>(caster.renderer);
+            const RHI::ResourceHandle shader = caster.depthShader ? caster.depthShader->GetRHIHandle() : RHI::ResourceHandle{};
+            mix(&renderer, sizeof(renderer));
+            mix(&shader, sizeof(shader));
+            mix(&m_FoliageRevisions[i], sizeof(u64));
+            any = true;
+        }
+        // The plants a cascade draws are chosen by distance from the main
+        // view's CULLING eye (density fades, mesh/impostor hand-overs), so a
+        // moved eye changes the static foliage's silhouette.
+        if (any)
+        {
+            const glm::vec3 eye = Renderer3D::GetCullViewPosition();
+            mix(&eye, sizeof(eye));
+        }
+        return hash;
+    }
+
+    bool ShadowRenderPass::DynamicTexelRect(const ActiveShadowView& view, u32& x, u32& y, u32& width, u32& height) const
+    {
+        BoundingBox box = NoBounds;
+        bool any = false;
+        bool whole = false;
+        const auto add = [&](const BoundingBox& bounds)
+        {
+            if (bounds.Min.x >= std::numeric_limits<f32>::max())
+            {
+                any = true;
+                whole = true;
+                return;
+            }
+            if (ShouldCull(bounds, view.CullFrustum))
+                return;
+            box = any && box.Min.x < std::numeric_limits<f32>::max() ? box.Union(bounds) : bounds;
+            any = true;
+        };
+        for (i64 i = 0; i < m_MeshCasters.Num() && !whole; ++i)
+        {
+            if (m_MeshCasterStatic[i] == 0u)
+                add(m_MeshCasters[i].WorldBounds);
+        }
+        for (const auto& caster : m_SkinnedCasters)
+            add(caster.WorldBounds);
+        for (i64 i = 0; i < m_TerrainCasters.Num(); ++i)
+        {
+            if (m_TerrainCasterStatic[i] == 0u)
+                add(m_TerrainCasters[i].WorldBounds);
+        }
+        for (i64 i = 0; i < m_VoxelCasters.Num(); ++i)
+        {
+            if (m_VoxelCasterStatic[i] == 0u)
+                add(m_VoxelCasters[i].WorldBounds);
+        }
+        for (i64 i = 0; i < m_FoliageCasters.Num(); ++i)
+        {
+            if (m_FoliageCasters[i].renderer != nullptr && !FoliageStaticIn(static_cast<u32>(i), view.Index))
+                add(m_FoliageCasters[i].renderer->GetShadowBounds());
+        }
+        for (const auto& caster : m_GroomCasters)
+            add(caster.WorldBounds);
+        if (!any)
+            return false;
+        const u32 side = m_ShadowMap->GetResolution();
+        if (whole)
+        {
+            x = 0;
+            y = 0;
+            width = side;
+            height = side;
+            return true;
+        }
+        return ShadowReceiverTexelRect(box, view.LightVP, 0u, 0u, side, x, y, width, height);
+    }
+
+    bool ShadowRenderPass::PrepareCachedCascades(const ShadowCasterShaders& shaders, const bool recordingInstancedDraws,
+                                                 const u32 instanceCapacity,
+                                                 const std::function<void(const ActiveShadowView&)>& selectTarget,
+                                                 const bool keepEmptyViews)
+    {
+        OLO_PROFILE_FUNCTION();
+        namespace CSC = CascadeShadowCache;
+        const u32 cachedMask = m_ShadowMap->GetCachedCascadeMask();
+        const CascadeCacheSettings& settings = m_ShadowMap->GetSettings().CascadeCache;
+        const u32 firstCached = std::min(settings.FirstCachedCascade, ShadowMap::MAX_CSM_CASCADES);
+        const Ref<Texture2DArray>& cache = m_ShadowMap->EnsureCascadeStaticCache(firstCached);
+        const Ref<Texture2DArray>& live = m_ShadowMap->GetCSMTextureArray();
+        if (cachedMask == 0u || !cache || !live)
+            return false;
+
+        const u64 frame = m_CsmCacheFrame;
+        // A recreated texture holds nothing this cache wrote.
+        const bool resourcesChanged = cache->GetRHIHandle() != m_CsmCacheStaticHandle ||
+                                      live->GetRHIHandle() != m_CsmCacheLiveHandle || firstCached != m_CsmCacheFirstCascade;
+        m_CsmCacheStaticHandle = cache->GetRHIHandle();
+        m_CsmCacheLiveHandle = live->GetRHIHandle();
+        m_CsmCacheFirstCascade = firstCached;
+        // The casters are drawn render-relative (#429): a moved origin moves
+        // every depth by a rounding.
+        const glm::vec3 origin = Renderer3D::GetRenderOrigin();
+        const bool originChanged = !Math::BitwiseEqual(origin, m_CsmCacheOrigin);
+        m_CsmCacheOrigin = origin;
+        const bool ignoreEdits = Levers::FaultCsmStaticCacheNoInvalidation();
+        const bool rebuildAll = Levers::CsmStaticCacheRebuildEveryFrame();
+        const i32 refresh = CSC::RefreshCascade(cachedMask, frame, settings.RefreshPeriodFrames);
+        const bool holdFar = CSC::HoldsFarCascade(frame, settings.FarCascadeUpdatePeriod);
+
+        m_CsmAllViews = m_ActiveViews;
+        bool anyCached = false;
+        for (ActiveShadowView& view : m_CsmAllViews)
+        {
+            if (((cachedMask >> view.Index) & 1u) == 0u)
+                continue;
+            anyCached = true;
+            CachedCascade& cascade = m_CachedCascades[view.Index];
+            const u64 foliage = FoliageStaticSignature(view.Index);
+            const auto staticEdit = [&]()
+            {
+                if (m_CsmInvalidateAll)
+                    return true;
+                return std::ranges::any_of(m_CsmInvalidations, [&](const BoundingBox& box)
+                                           { return !ShouldCull(box, view.CullFrustum); });
+            };
+            const char* reason = nullptr;
+            if (!cascade.Valid)
+                reason = "first frame";
+            else if (cascade.LastFrame + 1u != frame)
+                reason = "not drawn cached last frame";
+            else if (resourcesChanged)
+                reason = "textures recreated";
+            else if (!Math::BitwiseEqual(cascade.Matrix, view.LightVP))
+                reason = "cascade moved (sun, camera cell or settings)";
+            else if (originChanged)
+                reason = "render origin moved";
+            else if (!ignoreEdits && staticEdit())
+                reason = "static caster changed";
+            else if (!ignoreEdits && foliage != cascade.FoliageSignature)
+                reason = "static foliage changed";
+            else if (rebuildAll)
+                reason = "rebuild every frame (lever)";
+            else if (refresh == static_cast<i32>(view.Index))
+                reason = "periodic refresh";
+            cascade.Action = CSC::Decide({ .Invalid = reason != nullptr,
+                                           .LiveDirty = cascade.Dirty.Width > 0u && cascade.Dirty.Height > 0u,
+                                           .HoldThisFrame = view.Index + 1u == ShadowMap::MAX_CSM_CASCADES && holdFar });
+            cascade.LastFrame = frame;
+            if (cascade.Action == CSC::Action::Rebuild)
+            {
+                cascade.Matrix = view.LightVP;
+                cascade.FoliageSignature = foliage;
+                cascade.Valid = true;
+                m_CascadeCacheStats.RebuiltMask |= 1u << view.Index;
+                m_CascadeCacheStats.RebuildReason[view.Index] = reason;
+            }
+            view.Layer = ShadowCacheLayer::DynamicOnly;
+            view.Clear = false;
+            cascade.Next = {};
+            cascade.DrawsDynamic = cascade.Action != CSC::Action::Hold &&
+                                   DynamicTexelRect(view, cascade.Next.X, cascade.Next.Y, cascade.Next.Width, cascade.Next.Height);
+            ++m_CascadeCacheStats.CachedCascades;
+        }
+        if (!anyCached)
+            return false;
+
+        // THE STATIC LAYERS that must be redrawn: a region of their own, the
+        // static casters only, then each is copied whole into the cache.
+        m_ActiveViews.Reset();
+        for (const ActiveShadowView& view : m_CsmAllViews)
+        {
+            if (view.Layer == ShadowCacheLayer::DynamicOnly && m_CachedCascades[view.Index].Action == CSC::Action::Rebuild)
+            {
+                ActiveShadowView rebuild = view;
+                rebuild.Layer = ShadowCacheLayer::StaticOnly;
+                rebuild.Clear = true;
+                m_ActiveViews.Add(rebuild);
+            }
+        }
+        if (!m_ActiveViews.IsEmpty())
+        {
+            const ShadowBrackets::Scope bracket(ShadowBrackets::kCsmStaticRebuild);
+            OLO_PERF_SCOPE_AUTO("ShadowPass::CsmStaticRebuild");
+            RecordShadowRegion(ShadowPassType::CSM, shaders, recordingInstancedDraws, instanceCapacity, selectTarget,
+                               /*clearPerItem=*/true, ShadowCasterFilter::NoGrooms);
+        }
+
+        // THE COPIES: a rebuilt layer into the cache; a reused one back over
+        // the texels last frame's moving casters drew.
+        {
+            const ShadowBrackets::Scope bracket(ShadowBrackets::kCsmCacheCopy);
+            const u32 side = m_ShadowMap->GetResolution();
+            for (const ActiveShadowView& view : m_CsmAllViews)
+            {
+                if (view.Layer != ShadowCacheLayer::DynamicOnly)
+                    continue;
+                CachedCascade& cascade = m_CachedCascades[view.Index];
+                const auto cacheLayer = static_cast<i32>(view.Index - firstCached);
+                const auto liveLayer = static_cast<i32>(view.Index);
+                switch (cascade.Action)
+                {
+                    case CSC::Action::Rebuild:
+                        RenderCommand::CopyImageSubDataRegion(live->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2DArray, 0,
+                                                              0, 0, liveLayer, cache->GetRHIHandle(),
+                                                              RendererAPI::TextureTargetType::Texture2DArray, 0, 0, 0, cacheLayer,
+                                                              side, side);
+                        m_CascadeCacheStats.TexelsStored += static_cast<u64>(side) * side;
+                        ++m_CascadeCacheStats.Rebuilt;
+                        break;
+                    case CSC::Action::Restore:
+                    {
+                        const TexelRect& rect = cascade.Dirty;
+                        RenderCommand::CopyImageSubDataRegion(cache->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2DArray,
+                                                              0, static_cast<i32>(rect.X), static_cast<i32>(rect.Y), cacheLayer,
+                                                              live->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2DArray,
+                                                              0, static_cast<i32>(rect.X), static_cast<i32>(rect.Y), liveLayer,
+                                                              rect.Width, rect.Height);
+                        m_CascadeCacheStats.TexelsRestored += static_cast<u64>(rect.Width) * rect.Height;
+                        ++m_CascadeCacheStats.Restored;
+                        break;
+                    }
+                    case CSC::Action::Reuse:
+                        ++m_CascadeCacheStats.Reused;
+                        break;
+                    case CSC::Action::Hold:
+                        ++m_CascadeCacheStats.Held;
+                        break;
+                }
+            }
+        }
+
+        // THE MAIN REGION draws the moving casters over each cached cascade's
+        // static copy, and everything into the uncached ones, as before. A
+        // held cascade keeps its last frame; a cached one nothing moves in
+        // has nothing to draw (unless the groom split copies it).
+        m_ActiveViews.Reset();
+        for (const ActiveShadowView& view : m_CsmAllViews)
+        {
+            if (view.Layer != ShadowCacheLayer::DynamicOnly)
+            {
+                m_ActiveViews.Add(view);
+                continue;
+            }
+            const CachedCascade& cascade = m_CachedCascades[view.Index];
+            if (cascade.Action == CSC::Action::Hold)
+                continue;
+            if (cascade.DrawsDynamic || keepEmptyViews)
+                m_ActiveViews.Add(view);
+        }
+        return true;
+    }
+
+    void ShadowRenderPass::FinishCachedCascades()
+    {
+        // What the moving casters drew this frame is what the next one
+        // restores. A held cascade drew nothing and keeps its old rect.
+        for (const ActiveShadowView& view : m_CsmAllViews)
+        {
+            if (view.Layer != ShadowCacheLayer::DynamicOnly)
+                continue;
+            CachedCascade& cascade = m_CachedCascades[view.Index];
+            if (cascade.Action == CascadeShadowCache::Action::Hold)
+                continue;
+            cascade.Dirty = cascade.DrawsDynamic ? cascade.Next : TexelRect{};
+        }
+        m_CsmAllViews.Reset();
+    }
+
+    void ShadowRenderPass::DropCascadeCache()
+    {
+        for (CachedCascade& cascade : m_CachedCascades)
+            cascade = CachedCascade{};
+        m_StaticMeshTracker.Clear();
+        for (ShadowFamilyCache& cache : m_CsmFamilyCaches)
+            cache.Clear();
+        m_CsmInvalidations.Reset();
+        m_CsmInvalidateAll = false;
     }
 } // namespace OloEngine

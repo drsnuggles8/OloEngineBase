@@ -1,5 +1,6 @@
 // OLO_TEST_LAYER: L8
 #include "OloEnginePCH.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "../../TestTempDir.h"
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
@@ -539,6 +540,26 @@ namespace OloEngine::Tests
                 }
             } restore{ enabled, enabled };
             enabled = true;
+            // The per-frame slot inventory below maps shadow cull slot n to
+            // cascade n, which holds on the uncached cascades only: with the
+            // static cascade cache (#2091) a frame culls the invalidated
+            // cascades' static layers in a region of their own and the moving
+            // casters in the next, which retires the first region's slots
+            // after their draws. So the inventory runs uncached;
+            // CachedShadowCascadeEvidenceTest and ShadowFamilyVisualEvidence's
+            // foliage arms hold the cached cascades' foliage.
+            struct UncachedCascades
+            {
+                Levers::Tristate Was = Levers::CsmStaticCache();
+                UncachedCascades()
+                {
+                    Levers::SetCsmStaticCache(Levers::Tristate::Off);
+                }
+                ~UncachedCascades()
+                {
+                    Levers::SetCsmStaticCache(Was);
+                }
+            } uncached;
             Look(kStrategyPoses[4], 8);
             u64 last = GPUReadbackStats::GetLatest().FrameIndex;
             u32 valid = 0, frames = 0, submitted = 0, shadows = 0, overflow = 0;

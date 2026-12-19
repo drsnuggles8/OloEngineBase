@@ -11568,6 +11568,163 @@ TEST_F(VulkanPassSuite, AGroomSplitCascadeCopiesItsOpaqueHalfAndLoadsItUnderTheG
         << "the fur reached the opaque copy where nothing opaque is: the copy landed after the groom half";
 }
 
+// A CACHED CASCADE across two frames (#2091), the sequence ShadowRenderPass
+// records: frame 1 redraws the static layer (clear, static caster), copies the
+// whole layer into the static cache -- a second, comparison-off depth array, at
+// its own layer index -- and draws the moving caster over it, uncleared; frame 2
+// copies only the moving caster's old texels back from the cache, then draws it
+// at its new place. On Vulkan the copies must take the depth aspect of the right
+// layers in both directions, land between the draws, and the moving half must
+// LOAD the layer. Each failure lands on a sample below: a lost restore leaves
+// last frame's mover in the live layer, a cleared moving half loses the static
+// caster, a copy of the wrong layer reads a clear.
+TEST_F(VulkanPassSuite, ACachedCascadeRestoresItsStaticLayerUnderTheMovingCasters)
+{
+    constexpr u32 kSize = 64;
+    auto& api = static_cast<VulkanRendererAPI&>(RenderCommand::GetRendererAPI());
+    const u64 stubsBefore = api.GetUnimplementedStubHitCount();
+
+    auto shadowShader = Shader::Create("assets/shaders/ShadowDepth.glsl");
+    ASSERT_TRUE(shadowShader);
+    ASSERT_EQ(shadowShader->GetCompilationStatus(), ShaderCompilationStatus::Ready);
+
+    ShaderBindingLayout::CameraUBO cameraData{};
+    cameraData.ViewProjection = glm::mat4(1.0f);
+    cameraData.View = glm::mat4(1.0f);
+    cameraData.Projection = glm::mat4(1.0f);
+    cameraData.PrevViewProjection = glm::mat4(1.0f);
+    auto cameraUbo = UniformBuffer::Create(ShaderBindingLayout::CameraUBO::GetSize(), ShaderBindingLayout::UBO_CAMERA);
+    cameraUbo->SetData(&cameraData, ShaderBindingLayout::CameraUBO::GetSize());
+    const InstanceData identityInstance{};
+    auto instanceSSBO = StorageBuffer::Create(sizeof(InstanceData), ShaderBindingLayout::SSBO_INSTANCE_DATA);
+    instanceSSBO->SetData(&identityInstance, sizeof(identityInstance));
+    instanceSSBO->Bind();
+
+    // The static caster covers the left half at 0.5. The mover, nearer at
+    // 0.25, covers the second quarter in frame 1 and the fourth in frame 2.
+    constexpr f32 kStaticDepth = 0.5f;
+    constexpr f32 kMoverDepth = 0.25f;
+    auto staticQuad = MakeV1Quad(-1.0f, 0.0f, -1.0f, 1.0f, kStaticDepth);
+    auto moverBefore = MakeV1Quad(-0.5f, 0.0f, -1.0f, 1.0f, kMoverDepth);
+    auto moverAfter = MakeV1Quad(0.5f, 1.0f, -1.0f, 1.0f, kMoverDepth);
+    ASSERT_TRUE(staticQuad && moverBefore && moverAfter);
+
+    Texture2DArraySpecification liveSpec;
+    liveSpec.Width = kSize;
+    liveSpec.Height = kSize;
+    liveSpec.Layers = 4;
+    liveSpec.Format = Texture2DArrayFormat::DEPTH_COMPONENT32F;
+    liveSpec.DepthComparisonMode = true;
+    Texture2DArraySpecification cacheSpec = liveSpec;
+    cacheSpec.Layers = 3; // cascades 1-3, cascade c at layer c - 1
+    cacheSpec.DepthComparisonMode = false;
+    auto cascades = Texture2DArray::Create(liveSpec);
+    auto staticCache = Texture2DArray::Create(cacheSpec);
+    ASSERT_TRUE(cascades && staticCache);
+
+    FramebufferSpecification shadowSpec;
+    shadowSpec.Width = kSize;
+    shadowSpec.Height = kSize;
+    shadowSpec.Attachments = { FramebufferTextureFormat::ShadowDepth };
+    Ref<Framebuffer> shadowFramebuffer = Framebuffer::Create(shadowSpec);
+    ASSERT_TRUE(shadowFramebuffer);
+
+    constexpr u32 kCascade = 2u;
+    constexpr u32 kCacheLayer = kCascade - 1u;
+    const auto beginShadowState = [&]()
+    {
+        shadowFramebuffer->Bind();
+        RenderCommand::SetViewport(0, 0, kSize, kSize);
+        RenderCommand::SetBlendState(false);
+        RenderCommand::DisableCulling();
+        RenderCommand::SetDepthTest(true);
+        RenderCommand::SetDepthFunc(RHI::CompareOp::Less);
+        RenderCommand::SetDepthMask(true);
+        shadowShader->Bind();
+    };
+    const auto toSampled = [&]()
+    {
+        std::array<RHI::Barrier, 2> barriers{};
+        for (u32 i = 0; i < 2u; ++i)
+        {
+            barriers[i].Resource = i == 0 ? cascades->GetRHIHandle() : staticCache->GetRHIHandle();
+            barriers[i].Range.BaseMip = 0u;
+            barriers[i].Range.MipCount = 1u;
+            barriers[i].Range.BaseLayer = i == 0 ? kCascade : kCacheLayer;
+            barriers[i].Range.LayerCount = 1u;
+            barriers[i].Before = i == 0 ? RHI::Access::DepthStencilAttachmentWrite : RHI::Access::TransferWrite;
+            barriers[i].After = RHI::Access::ShaderSampleRead;
+        }
+        api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span<const RHI::Barrier>{ barriers });
+    };
+
+    // Frame 1: the static layer is redrawn and stored, the mover drawn over it.
+    VulkanFrameArena::Get().BeginFrame(0);
+    SubmitFrame(
+        [&]()
+        {
+            beginShadowState();
+            shadowFramebuffer->AttachDepthTextureArrayLayer(cascades->GetRHIHandle(), kCascade);
+            RenderCommand::ClearDepthOnly();
+            staticQuad->Bind();
+            RenderCommand::DrawIndexed(staticQuad, 6);
+            RenderCommand::CopyImageSubDataRegion(cascades->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2DArray, 0,
+                                                  0, 0, static_cast<i32>(kCascade), staticCache->GetRHIHandle(),
+                                                  RendererAPI::TextureTargetType::Texture2DArray, 0, 0, 0,
+                                                  static_cast<i32>(kCacheLayer), kSize, kSize);
+            shadowFramebuffer->AttachDepthTextureArrayLayer(cascades->GetRHIHandle(), kCascade);
+            moverBefore->Bind();
+            RenderCommand::DrawIndexed(moverBefore, 6);
+            toSampled();
+        });
+
+    // Frame 2: the mover's old texels (the second quarter, x 16-31) come back
+    // from the cache; the mover draws at its new place, uncleared.
+    VulkanFrameArena::Get().BeginFrame(1);
+    SubmitFrame(
+        [&]()
+        {
+            beginShadowState();
+            RenderCommand::CopyImageSubDataRegion(staticCache->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2DArray,
+                                                  0, 16, 0, static_cast<i32>(kCacheLayer), cascades->GetRHIHandle(),
+                                                  RendererAPI::TextureTargetType::Texture2DArray, 0, 16, 0,
+                                                  static_cast<i32>(kCascade), 16u, kSize);
+            shadowFramebuffer->AttachDepthTextureArrayLayer(cascades->GetRHIHandle(), kCascade);
+            moverAfter->Bind();
+            RenderCommand::DrawIndexed(moverAfter, 6);
+            toSampled();
+        });
+
+    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u) << "a draw dropped silently";
+    EXPECT_EQ(api.GetUnimplementedStubHitCount(), stubsBefore) << "a copy or an attach hit a stub";
+
+    std::vector<f32> live;
+    std::vector<f32> cache;
+    ASSERT_TRUE(ReadDepthArrayLayer(cascades, kCascade, live)) << "live-layer readback failed";
+    ASSERT_TRUE(ReadDepthArrayLayer(staticCache, kCacheLayer, cache)) << "static-cache readback failed";
+    ASSERT_EQ(live.size(), static_cast<sizet>(kSize) * kSize);
+    ASSERT_EQ(cache.size(), static_cast<sizet>(kSize) * kSize);
+
+    const auto sample = [&](const std::vector<f32>& layer, u32 x)
+    { return layer[static_cast<sizet>(kSize / 2u) * kSize + x]; };
+    constexpr u32 kStaticOnlyX = kSize / 8;   // NDC -0.75: static, never a mover
+    constexpr u32 kOldMoverX = 3 * kSize / 8; // NDC -0.25: static under frame 1's mover
+    constexpr u32 kEmptyX = 5 * kSize / 8;    // NDC +0.25: nothing
+    constexpr u32 kNewMoverX = 7 * kSize / 8; // NDC +0.75: frame 2's mover
+
+    EXPECT_NEAR(sample(live, kStaticOnlyX), kStaticDepth, 1e-4f)
+        << "the static caster is gone from the live layer: a moving half cleared it instead of loading it";
+    EXPECT_NEAR(sample(live, kOldMoverX), kStaticDepth, 1e-4f)
+        << "frame 1's mover is still in the live layer: the restore copy missed its texels or landed after the draw";
+    EXPECT_NEAR(sample(live, kEmptyX), 1.0f, 1e-4f) << "the uncovered quarter is not the clear value";
+    EXPECT_NEAR(sample(live, kNewMoverX), kMoverDepth, 1e-4f) << "frame 2's mover did not draw";
+
+    // The cache holds the static caster alone: stored before the mover drew.
+    EXPECT_NEAR(sample(cache, kStaticOnlyX), kStaticDepth, 1e-4f) << "the store missed the layer or its depth aspect";
+    EXPECT_NEAR(sample(cache, kOldMoverX), kStaticDepth, 1e-4f) << "the mover reached the cache: the store landed late";
+    EXPECT_NEAR(sample(cache, kNewMoverX), 1.0f, 1e-4f) << "the cache is not the cleared static layer";
+}
+
 // The production shape since #1533: the opaque copy lives in the UPPER layers of
 // the same depth array (ShadowMap::OPAQUE_CSM_LAYER_BASE), so the copy's source
 // and destination are one image. Two cascades draw their opaque casters, one is

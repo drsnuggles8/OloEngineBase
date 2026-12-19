@@ -724,6 +724,20 @@ namespace OloEngine
         };
         void CollectVsmInvalidations(const VsmInvalidationInputs& inputs, TArray<VsmInvalidation>& out) const;
 
+        // The farthest, in world metres, any shadow-casting plant's vertices
+        // can move from rest this frame by DECLARED bounds (#2091): the wind,
+        // plus the interaction push while an influence is live. A cached
+        // directional cascade whose texel is at least this keeps the foliage in
+        // its static layer.
+        [[nodiscard]] f32 GetShadowMaximumDisplacement() const;
+        // How many times a shadow view's cull slot has grown: the frames before
+        // each grow drew that view's plants short (#1581), so a cached cascade
+        // drawn then is redrawn when this moves (#2091).
+        [[nodiscard]] u64 GetShadowSlotGrows() const
+        {
+            return m_ShadowSlotGrows;
+        }
+
         // MakeCullInputs for one directional clip level, with what the group
         // pass needs to reject groups over no dirty page (#1580).
         [[nodiscard]] FoliageGPUCuller::ViewInputs MakeVsmClipCullInputs(const glm::mat4& worldViewProjection,
@@ -1179,6 +1193,7 @@ namespace OloEngine
         // CollectVsmInvalidations redraws every clip level once, so pages drawn
         // while the slot overflowed are not kept by the cache (#1580, #1581).
         mutable bool m_VsmRefreshAfterShadowGrow = false;
+        u64 m_ShadowSlotGrows = 0;
         u32 m_VisibleInstances = 0;
         Ref<Shader> m_ImpostorDepthShader;
         FoliageWindHistory m_WindHistory;

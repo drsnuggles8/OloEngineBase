@@ -1,5 +1,6 @@
 #pragma once
 
+#include "OloEngine/Renderer/Shadow/CascadeShadowCache.h"
 #include "OloEngine/Renderer/Shadow/ShadowCasterFootprint.h"
 #include "OloEngine/Renderer/Shadow/FoliageShadowInvalidation.h"
 
@@ -41,6 +42,17 @@ namespace OloEngine
         All,
         NoGrooms,
         GroomsOnly,
+    };
+
+    // Which half of a cached cascade a view draws (#2091). A cached cascade's
+    // static casters are drawn into its static layer only when it is
+    // invalidated (StaticOnly); every frame its moving casters are drawn over a
+    // copy of that layer (DynamicOnly). Every other view draws both (All).
+    enum class ShadowCacheLayer : u8
+    {
+        All,
+        StaticOnly,
+        DynamicOnly,
     };
 
     // Indicates which shadow target is being rendered in the current invocation
@@ -289,6 +301,12 @@ namespace OloEngine
                               const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,
                               const ShaderBindingLayout::TerrainUBO& terrainUBO,
                               const ShadowCasterFootprint& footprint = {});
+        // What the cached cascades did in the last executed frame (#2091).
+        [[nodiscard]] const CascadeShadowCache::Stats& GetCascadeCacheStats() const
+        {
+            return m_CascadeCacheStats;
+        }
+
         // How many terrain casters the last executed frame was handed: one
         // per chunk, or one for a whole tile cast from its tile mesh (issue
         // #1721). The lists are cleared by Execute, so this is the only place
@@ -321,6 +339,14 @@ namespace OloEngine
         void ResetFrameSequence(u32 sequenceSeed) override
         {
             m_FoliageVsmFrame = static_cast<u64>(sequenceSeed) * kFrameSequenceSeedStride;
+            // ...and the cached cascades start over (#2091): their matrices'
+            // hysteresis and their static layers (which hold their foliage at
+            // the wind time of the frame that drew them) would otherwise make
+            // the frames after a restart depend on what ran before it.
+            if (m_ShadowMap != nullptr)
+                m_ShadowMap->ResetCachedCascadeState();
+            for (CachedCascade& cascade : m_CachedCascades)
+                cascade.Valid = false;
         }
         [[nodiscard]] u64 GetFrameSequenceState() const override
         {
@@ -477,6 +503,11 @@ namespace OloEngine
             u32 Index = 0; // cascade index (CSM) or atlas entry index (Atlas)
             glm::mat4 LightVP = glm::mat4(1.0f);
             Frustum CullFrustum;
+            // Which casters this view draws (#2091), and whether its item clears
+            // the target first (a cached cascade's dynamic half draws over the
+            // static copy, uncleared).
+            ShadowCacheLayer Layer = ShadowCacheLayer::All;
+            bool Clear = true;
         };
 
         // Returns true if caster has valid bounds AND those bounds fail the frustum test.
@@ -538,7 +569,46 @@ namespace OloEngine
                                  ItemProfilerTally* tally, VirtualGeometryShadow::ViewResources* virtualResources,
                                  // This view's item index in the region, so the foliage draw can pick the
                                  // cull slot RecordShadowRegion filled for it (issue #1235).
-                                 u32 shadowViewIndex, VirtualShadowMap* familyVsm = nullptr) const;
+                                 u32 shadowViewIndex, VirtualShadowMap* familyVsm = nullptr,
+                                 ShadowCacheLayer cacheLayer = ShadowCacheLayer::All) const;
+
+        // ---- The cached cascades (#2091; CascadeShadowCache.h) ---------------
+        //
+        // Does `cacheLayer` of cascade `cascade` draw a caster whose static flag
+        // is `isStatic`? All draws everything.
+        [[nodiscard]] static bool CacheLayerDraws(ShadowCacheLayer cacheLayer, bool isStatic)
+        {
+            return cacheLayer == ShadowCacheLayer::All || ((cacheLayer == ShadowCacheLayer::StaticOnly) == isStatic);
+        }
+        // Whether foliage caster `index` is static in cascade `cascade` this frame.
+        [[nodiscard]] bool FoliageStaticIn(u32 index, u32 cascade) const
+        {
+            return static_cast<sizet>(index) < static_cast<sizet>(m_FoliageStaticCascades.Num()) &&
+                   ((m_FoliageStaticCascades[index] >> cascade) & 1u) != 0u;
+        }
+        // Classifies this frame's casters static or dynamic per cascade and
+        // gathers the static-set changes (m_CsmInvalidations). Render thread,
+        // before any region.
+        void ClassifyCascadeCasters(u32 cachedMask);
+        // Decides every active cached view's Action, records the static layers
+        // that must be rebuilt (a region of their own, then a copy into the
+        // cache), restores the others' dirty texels from the cache, and leaves
+        // m_ActiveViews as the views the main region draws. Returns false when
+        // no view is cached (the region then runs exactly as before #2091).
+        bool PrepareCachedCascades(const ShadowCasterShaders& shaders, bool recordingInstancedDraws, u32 instanceCapacity,
+                                   const std::function<void(const ActiveShadowView&)>& selectTarget, bool keepEmptyViews);
+        // After the main region: what each cached view's moving casters drew,
+        // which the next frame restores from the cache.
+        void FinishCachedCascades();
+        // The texel rect of `cascade` this frame's moving casters can touch;
+        // false when none reaches it. `whole` when one has no bounds.
+        [[nodiscard]] bool DynamicTexelRect(const ActiveShadowView& view, u32& x, u32& y, u32& width, u32& height) const;
+        // Forgets every cached layer (scene switch, reset).
+        void DropCascadeCache();
+        // The stable caster identity the family caches key terrain and voxel
+        // casters by: their own key, or the VAO and transform.
+        template<typename Caster>
+        [[nodiscard]] static u64 FamilyCasterKey(const Caster& caster);
 
         void SubmitFamilyDynamicInvalidations(VirtualShadowMap& vsm);
         u32 RenderFamilyVirtualViews(VirtualShadowMap& vsm, bool local);
@@ -547,6 +617,54 @@ namespace OloEngine
         // override included. Each foliage layer decides from them.
         [[nodiscard]] static FoliageShadowInvalidation::CardCutover FoliageCardCutover(const VirtualShadowMap& vsm, i32 level);
         std::array<ShadowFamilyCache, 3> m_FamilyCaches;
+
+        // The cached cascades' state across frames (#2091).
+        struct TexelRect
+        {
+            u32 X = 0;
+            u32 Y = 0;
+            u32 Width = 0;
+            u32 Height = 0;
+        };
+        struct CachedCascade
+        {
+            glm::mat4 Matrix{ 1.0f }; // the light VP its static layer was drawn with
+            u64 LastFrame = 0;        // the last frame it was processed cached
+            u64 FoliageSignature = 0; // its static foliage's identity when drawn
+            TexelRect Dirty;          // what the last drawn frame's moving casters touched
+            TexelRect Next;           // what this frame's can touch
+            bool Valid = false;
+            bool DrawsDynamic = false; // this frame: the main region draws into it
+            CascadeShadowCache::Action Action = CascadeShadowCache::Action::Rebuild;
+        };
+        // The identity of the foliage static in `cascade` this frame: which
+        // renderers, their silhouette revisions and slot grows, and the eye
+        // their LOD follows. A change redraws the cascade.
+        [[nodiscard]] u64 FoliageStaticSignature(u32 cascade) const;
+        TArray64<u64> m_FoliageRevisions; // per foliage caster, this frame
+        std::array<CachedCascade, ShadowMap::MAX_CSM_CASCADES> m_CachedCascades{};
+        u64 m_CsmCacheFrame = 0;
+        u32 m_CsmCacheFirstCascade = 0;
+        RHI::ResourceHandle m_CsmCacheLiveHandle{};
+        RHI::ResourceHandle m_CsmCacheStaticHandle{};
+        glm::vec3 m_CsmCacheOrigin{ 0.0f };
+        // This frame's static/dynamic split: one flag per submitted caster, in
+        // list order, and per foliage caster the cascades it is static in.
+        TArray64<u8> m_MeshCasterStatic;
+        TArray64<u8> m_TerrainCasterStatic;
+        TArray64<u8> m_VoxelCasterStatic;
+        TArray64<u8> m_FoliageStaticCascades;
+        // This frame's static-set changes, world boxes; `All` for an unbounded one.
+        TArray64<BoundingBox> m_CsmInvalidations;
+        bool m_CsmInvalidateAll = false;
+        CascadeShadowCache::StaticCasterTracker m_StaticMeshTracker;
+        // Terrain, voxels and virtual geometry, as the static layers last saw them.
+        std::array<ShadowFamilyCache, 3> m_CsmFamilyCaches;
+        // The virtual geometry's page uploads and evictions when last seen.
+        u64 m_CsmVirtualResidency = 0;
+        TArray64<VirtualGeometryShadow::ShadowCasterBounds> m_CsmVirtualBounds;
+        TArray64<ActiveShadowView> m_CsmAllViews; // scratch: the region's views before the split
+        CascadeShadowCache::Stats m_CascadeCacheStats;
         // The foliage renderers this frame's Execute culled for, whose demand
         // the epilogue copies out (CaptureFoliageCullDemand).
         TArray<FoliageRenderer*> m_FoliageDemandCaptures;
