@@ -45,6 +45,7 @@ layout(location = 5) in float v_Rotation;
 layout(location = 6) in vec3 v_PrevCardWorld;
 layout(location = 7) in float v_Radius;
 layout(location = 8) in float v_WindDisplacement;
+layout(location = 9) in vec3 v_InstanceTint;
 
 #include "include/CameraCommon.glsl"
 // The main view's dither moves with the frame under a temporal resolve
@@ -55,8 +56,8 @@ layout(location = 8) in float v_WindDisplacement;
 #include "include/FoliageSurface.glsl"
 #include "include/ViewNormalOutput.glsl"
 
-// Foliage_Impostor.glsl's discard rule — see the header.
-#define OLO_FOLIAGE_IMPOSTOR_ALPHA_BLENDED 1
+// Matches Foliage_Impostor.glsl's discard rule (blending is OFF, so both
+// dissolve stochastically identically).
 #include "include/FoliageImpostorSampling.glsl"
 
 // Scene attachment 2 only: CommandDispatch opens it alone during the prepass.

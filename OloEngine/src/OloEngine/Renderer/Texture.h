@@ -221,8 +221,10 @@ namespace OloEngine
         // as the camera closes — correct everywhere the artist is looking, wrong
         // everywhere they are not.
         //
-        // No-op when the texture has a single level.
-        virtual void RegenerateMips() = 0;
+        // No-op when the texture has a single level or is block-compressed.
+        // Returns true when the mip chain is up to date, or false if the
+        // backend failed to generate/submit the mip chain.
+        virtual bool RegenerateMips() = 0;
 
         // Build this texture's mip chain for an ALPHA-TESTED consumer (issue #1441):
         // every level keeps the fraction of texels that survive `alpha < cutoff`

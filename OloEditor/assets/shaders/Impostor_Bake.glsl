@@ -106,6 +106,11 @@ void main()
     float signedDist = dot(v_ObjPos - center, viewDir); // toward camera positive
     float depth = clamp(0.5 - signedDist / (2.0 * radius), 0.0, 1.0);
 
-    o_Albedo = vec4(albedo, coverage);
-    o_NormalDepth = vec4(n * 0.5 + 0.5, depth);
+    // Premultiply RGB and normal/depth by coverage so bilinear filtering and
+    // tile-safe mip downsampling against the transparent (0,0,0,0) background
+    // never bleed black or (-1,-1,-1) normals into silhouette edges. On opaque
+    // fragments (coverage == 1) this is bit-identical; FoliageImpostorSampling
+    // un-premultiplies by the accumulated coverage after filtering.
+    o_Albedo = vec4(albedo * coverage, coverage);
+    o_NormalDepth = vec4((n * 0.5 + 0.5) * coverage, depth * coverage);
 }

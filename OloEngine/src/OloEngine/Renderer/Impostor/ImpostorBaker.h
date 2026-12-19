@@ -138,5 +138,11 @@ namespace OloEngine
         // overwriting an ImpostorAtlas — a rebake or teardown that skips it
         // leaks the budget claim, eventually starving every future bake.
         static void Free(ImpostorAtlas& atlas);
+
+        // Shared VRAM budget accounting helpers (used by tests to verify that
+        // tile-safe mip chains stay strictly within the 8192x8192 allocator's
+        // 512 MiB pair ceiling).
+        static void ComputeBudgetTileSizes(u32 framesPerAxis, u32 atlasResolution, TArray<u32>& outTileSizes);
+        [[nodiscard]] static f32 GetBudgetOccupancy();
     };
 } // namespace OloEngine

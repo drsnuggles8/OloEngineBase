@@ -79,6 +79,11 @@ layout(location = 5) out float v_Rotation;  // instance Y rotation
 #ifndef OLO_FOLIAGE_SHADOW
 layout(location = 6) out vec3 v_PrevCardWorld;
 layout(location = 8) out float v_WindDisplacement;
+// Relative per-instance tint (a_ColorAlpha.rgb / u_FoliageBaseColor) so forest
+// stands retain natural per-tree colour variation across the mesh-to-impostor
+// hand-over without double-applying layer.BaseColor (which is baked into the
+// atlas). Evaluates to vec3(1.0) whenever a_ColorAlpha.rgb == u_FoliageBaseColor.
+layout(location = 9) out vec3 v_InstanceTint;
 #endif
 layout(location = 7) out float v_Radius;    // WORLD-space card radius (object radius * scale)
 // This plant's authored-mesh share (issue #1233). The impostor is the FAR side
@@ -241,6 +246,8 @@ void main()
     #ifndef OLO_FOLIAGE_SHADOW
     v_PrevCardWorld = cardWorldPrev;
     v_WindDisplacement = clamp(length(sway.Current) / max(abs(u_WindStrength) * 2.5, 1e-5), 0.0, 1.0);
+    vec3 baseSafe = max(u_FoliageBaseColor, vec3(1e-4));
+    v_InstanceTint = clamp(a_ColorAlpha.rgb / baseSafe, vec3(0.5), vec3(1.5));
 #endif
     v_PivotWorld = cardCenterCur;
     v_AlphaCutoff = a_ColorAlpha.a;

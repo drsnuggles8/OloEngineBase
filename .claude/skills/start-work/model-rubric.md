@@ -2,6 +2,13 @@
 
 Apply to every task, every batch, in the HANDOVER and in the `/start-work` report.
 
+**The roster decides what may run.** `.claude/fleet/models.json` lists each model's status and
+effort cap ([model-guidelines.md](../../../docs/process/model-guidelines.md)); a HANDOVER that names
+a model the roster does not list, or a stopped one, is refused at launch. On 2026-12-18 it stops
+Fable 5.2 (owner rule) and caps Codex at `high` and Gemini at `medium`. While Fable is stopped, a
+whole epic runs on Opus 5.5 at `xhigh` with the same fan-out, and this rubric's Fable rows wait for
+the owner to approve it again.
+
 Source: Anthropic's own guidance, re-read 2026-11-13 for Fable 5.2 — [Choosing the right model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model),
 [Effort](https://platform.claude.com/docs/en/build-with-claude/effort), [What's new in Claude Fable 5.2](https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2),
 and the per-model *Prompting Claude Opus 5.5 / Sonnet 5.5 / Fable 5.2* guides. When a model ships,

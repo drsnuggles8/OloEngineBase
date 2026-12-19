@@ -1,19 +1,458 @@
 #include "OloEnginePCH.h"
 #include "ForestCanopy.h"
 
+#include "OloEngine/Project/ContentPath.h"
+#include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/ModelTexturePath.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainTile.h"
 
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/packing.hpp>
+#include <stb_image/stb_image.h>
+
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace OloEngine
 {
     namespace
     {
         constexpr f32 kCrownRadiusRatio = 0.31f;
+        constexpr f32 kCrownSmoothStart = 0.42f;
+        constexpr f32 kCrownLobe5Amp = 0.18f;
+        constexpr f32 kCrownLobe9Amp = 0.08f;
+        constexpr f32 kCrownMaxStarFactor = 1.0f + kCrownLobe5Amp + kCrownLobe9Amp;
+
+        // Closed-form polar integral of (1 - smoothstep(kCrownSmoothStart, 1, r / (R * star(theta))))
+        // over an isolated scalloped crown footprint, in units of R^2 (~1.6683).
+        // Shared between FromTrees and FromHabitat so horizon coverage matches the tree rasterizer.
+        constexpr f32 kCrownAreaFactor = []() constexpr
+        {
+            constexpr f32 a = kCrownSmoothStart;
+            constexpr f32 w = 1.0f - a;
+            constexpr f32 angularMeanSq =
+                1.0f + 0.5f * (kCrownLobe5Amp * kCrownLobe5Amp + kCrownLobe9Amp * kCrownLobe9Amp);
+            constexpr f32 radialIntegral = 0.5f * a * a + w * (0.5f * a + 0.15f * w);
+            return 2.0f * glm::pi<f32>() * angularMeanSq * radialIntegral;
+        }();
+
+        struct ResolvedCrownColor
+        {
+            glm::vec3 Color{ 1.0f };
+            bool HasVisibleTexels = true;
+        };
+
+        f32 SrgbByteToLinear(u8 byte)
+        {
+            const f32 c = static_cast<f32>(byte) / 255.0f;
+            return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+        }
+
+        std::string LowerAscii(std::string_view text)
+        {
+            std::string out(text);
+            for (char& ch : out)
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            return out;
+        }
+
+        std::string TrimAscii(std::string_view text)
+        {
+            sizet begin = 0;
+            sizet end = text.size();
+            while (begin < end && std::isspace(static_cast<unsigned char>(text[begin])))
+                ++begin;
+            while (end > begin && std::isspace(static_cast<unsigned char>(text[end - 1])))
+                --end;
+            return std::string(text.substr(begin, end - begin));
+        }
+
+        struct MeshAlbedoCandidates
+        {
+            std::vector<std::filesystem::path> Preferred;
+            std::vector<std::filesystem::path> Fallback;
+            bool HasUntexturedUsedMaterial = false;
+        };
+
+        void AppendUniquePath(std::vector<std::filesystem::path>& list, const std::filesystem::path& path)
+        {
+            if (std::ranges::find(list, path) == list.end())
+                list.push_back(path);
+        }
+
+        MeshAlbedoCandidates FindFoliageAlbedosForMesh(const std::filesystem::path& meshFile)
+        {
+            MeshAlbedoCandidates candidates;
+            if (meshFile.empty() || LowerAscii(meshFile.extension().string()) != ".obj")
+                return candidates;
+            std::ifstream obj(meshFile);
+            if (!obj)
+                return candidates;
+            std::string line;
+            std::filesystem::path mtlPath;
+            std::unordered_set<std::string> usedMaterials;
+            const std::filesystem::path meshDir = meshFile.parent_path();
+            const std::filesystem::path projectAssets =
+                Project::GetActive() ? std::filesystem::path(Project::GetAssetDirectory()) : std::filesystem::path();
+            while (std::getline(obj, line))
+            {
+                std::istringstream iss(line);
+                std::string keyword;
+                if (!(iss >> keyword))
+                    continue;
+                if (keyword == "mtllib" && mtlPath.empty())
+                {
+                    std::string rest;
+                    std::getline(iss, rest);
+                    const std::string mtlName = TrimAscii(rest);
+                    if (!mtlName.empty())
+                    {
+                        std::string refusal;
+                        if (const auto resolved = ModelTexturePath::Resolve(meshDir, std::filesystem::path(mtlName), projectAssets, refusal))
+                            mtlPath = *resolved;
+                        else
+                            OLO_CORE_WARN("ForestCanopy: rejecting material library path '{}' from '{}': {}", mtlName, meshFile.string(), refusal);
+                    }
+                }
+                else if (keyword == "usemtl")
+                {
+                    std::string rest;
+                    std::getline(iss, rest);
+                    const std::string matName = TrimAscii(rest);
+                    if (!matName.empty())
+                        usedMaterials.insert(matName);
+                }
+            }
+            if (mtlPath.empty())
+                return candidates;
+            std::ifstream mtl(mtlPath);
+            if (!mtl)
+                return candidates;
+            std::string currentMat;
+            std::unordered_set<std::string> texturedUsedMaterials;
+            while (std::getline(mtl, line))
+            {
+                std::istringstream iss(line);
+                std::string keyword;
+                if (!(iss >> keyword))
+                    continue;
+                if (keyword == "newmtl")
+                {
+                    std::string rest;
+                    std::getline(iss, rest);
+                    currentMat = TrimAscii(rest);
+                }
+                else if (keyword == "map_Kd")
+                {
+                    if (!usedMaterials.empty() && !usedMaterials.contains(currentMat))
+                        continue;
+                    std::string rest;
+                    std::getline(iss, rest);
+                    const std::string texName = TrimAscii(rest);
+                    if (texName.empty())
+                        continue;
+                    // Resolve relative to meshDir (matching Model::LoadMaterialTextures / AnimatedModel),
+                    // so canopy and rendered mesh parts always enforce identical path roots.
+                    std::string refusal;
+                    const auto resolved = ModelTexturePath::Resolve(meshDir, std::filesystem::path(texName), projectAssets, refusal);
+                    if (!resolved)
+                    {
+                        OLO_CORE_WARN("ForestCanopy: rejecting material texture path '{}' from '{}': {}", texName, mtlPath.string(), refusal);
+                        continue;
+                    }
+                    const std::filesystem::path& texPath = *resolved;
+                    if (!currentMat.empty())
+                        texturedUsedMaterials.insert(currentMat);
+                    const bool isBark = ForestCanopy::IsBarkMaterial(currentMat, texName);
+                    if (!isBark)
+                        AppendUniquePath(candidates.Preferred, texPath);
+                    else
+                        AppendUniquePath(candidates.Fallback, texPath);
+                }
+            }
+            if (!usedMaterials.empty())
+            {
+                for (const auto& mat : usedMaterials)
+                {
+                    if (!texturedUsedMaterials.contains(mat))
+                    {
+                        candidates.HasUntexturedUsedMaterial = true;
+                        break;
+                    }
+                }
+            }
+            return candidates;
+        }
+
+        ResolvedCrownColor ComputeMeanFromUnorm8Pixels(const u8* pixels, u64 pixelCount, u32 channels, f32 alphaCutoff)
+        {
+            if (!pixels || pixelCount == 0u || channels < 1u || channels > 4u)
+                return { glm::vec3(1.0f), true };
+            // One- and two-channel images upload as linear R8 / RG8 with no swizzle
+            // (OpenGLTexture2D / VulkanTexture2D), so the card samples (r, 0, 0, 1)
+            // and (r, g, 0, 1): no sRGB decode and no alpha to test against.
+            if (channels <= 2u)
+            {
+                glm::dvec3 linear(0.0);
+                for (u64 i = 0; i < pixelCount; ++i)
+                {
+                    const u8* p = pixels + i * static_cast<u64>(channels);
+                    linear.r += p[0] / 255.0;
+                    if (channels == 2u)
+                        linear.g += p[1] / 255.0;
+                }
+                return { glm::vec3(linear / static_cast<f64>(pixelCount)), true };
+            }
+            const f32 cutoff = std::isfinite(alphaCutoff) ? std::clamp(alphaCutoff, 0.0f, 1.0f) : 0.5f;
+            glm::dvec3 sum(0.0);
+            u64 count = 0;
+            for (u64 i = 0; i < pixelCount; ++i)
+            {
+                const u8* p = pixels + i * static_cast<u64>(channels);
+                u8 r = 255u;
+                u8 g = 255u;
+                u8 b = 255u;
+                u8 a = 255u;
+                if (channels == 4u)
+                {
+                    r = p[0];
+                    g = p[1];
+                    b = p[2];
+                    a = p[3];
+                }
+                else
+                {
+                    r = p[0];
+                    g = p[1];
+                    b = p[2];
+                }
+                // Match GPU unorm8 alpha test (tex.a < cutoff) without integer truncation.
+                if (static_cast<f32>(a) / 255.0f < cutoff)
+                    continue;
+                sum.r += SrgbByteToLinear(r);
+                sum.g += SrgbByteToLinear(g);
+                sum.b += SrgbByteToLinear(b);
+                ++count;
+            }
+            return count > 0
+                       ? ResolvedCrownColor{ glm::vec3(sum / static_cast<f64>(count)), true }
+                       : ResolvedCrownColor{ glm::vec3(0.0f), false };
+        }
+
+        ResolvedCrownColor ComputeMeanFromFloat32Pixels(const f32* pixels, u64 pixelCount, u32 channels, f32 alphaCutoff)
+        {
+            if (!pixels || pixelCount == 0u || (channels != 3u && channels != 4u))
+                return { glm::vec3(1.0f), true };
+            const f32 cutoff = std::isfinite(alphaCutoff) ? std::clamp(alphaCutoff, 0.0f, 1.0f) : 0.5f;
+            glm::dvec3 sum(0.0);
+            u64 count = 0;
+            for (u64 i = 0; i < pixelCount; ++i)
+            {
+                const f32* p = pixels + i * static_cast<u64>(channels);
+                const f32 a = channels == 4u ? (std::isfinite(p[3]) ? p[3] : 0.0f) : 1.0f;
+                if (a < cutoff)
+                    continue;
+                const f32 r = std::isfinite(p[0]) ? std::clamp(p[0], 0.0f, 1.0f) : 0.0f;
+                const f32 g = std::isfinite(p[1]) ? std::clamp(p[1], 0.0f, 1.0f) : 0.0f;
+                const f32 b = std::isfinite(p[2]) ? std::clamp(p[2], 0.0f, 1.0f) : 0.0f;
+                sum.r += r;
+                sum.g += g;
+                sum.b += b;
+                ++count;
+            }
+            return count > 0
+                       ? ResolvedCrownColor{ glm::vec3(sum / static_cast<f64>(count)), true }
+                       : ResolvedCrownColor{ glm::vec3(0.0f), false };
+        }
+
+        ResolvedCrownColor ComputeMeanFromHalfRgbaPixels(const u16* pixels, u64 pixelCount, f32 alphaCutoff)
+        {
+            if (!pixels || pixelCount == 0u)
+                return { glm::vec3(1.0f), true };
+            const f32 cutoff = std::isfinite(alphaCutoff) ? std::clamp(alphaCutoff, 0.0f, 1.0f) : 0.5f;
+            glm::dvec3 sum(0.0);
+            u64 count = 0;
+            for (u64 i = 0; i < pixelCount; ++i)
+            {
+                const u16* p = pixels + i * 4u;
+                const f32 a = glm::unpackHalf1x16(p[3]);
+                if (!std::isfinite(a) || a < cutoff)
+                    continue;
+                const f32 r = glm::unpackHalf1x16(p[0]);
+                const f32 g = glm::unpackHalf1x16(p[1]);
+                const f32 b = glm::unpackHalf1x16(p[2]);
+                sum.r += std::isfinite(r) ? std::clamp(r, 0.0f, 1.0f) : 0.0f;
+                sum.g += std::isfinite(g) ? std::clamp(g, 0.0f, 1.0f) : 0.0f;
+                sum.b += std::isfinite(b) ? std::clamp(b, 0.0f, 1.0f) : 0.0f;
+                ++count;
+            }
+            return count > 0
+                       ? ResolvedCrownColor{ glm::vec3(sum / static_cast<f64>(count)), true }
+                       : ResolvedCrownColor{ glm::vec3(0.0f), false };
+        }
+
+        ResolvedCrownColor MeanOpaqueLinearAlbedo(const std::filesystem::path& imagePath, f32 alphaCutoff)
+        {
+            if (imagePath.empty())
+                return { glm::vec3(1.0f), true };
+            std::error_code ec;
+            const auto fileSize = std::filesystem::file_size(imagePath, ec);
+            const auto writeTime = std::filesystem::last_write_time(imagePath, ec);
+            if (ec || fileSize == 0)
+                return { glm::vec3(1.0f), true };
+
+            struct CachedMean
+            {
+                u64 Size = 0;
+                std::filesystem::file_time_type Mtime{};
+                f32 Cutoff = 0.0f;
+                ResolvedCrownColor Resolved{};
+            };
+            static std::mutex s_CacheMutex;
+            static std::unordered_map<std::string, CachedMean> s_Cache;
+            const std::string key = imagePath.generic_string();
+            const f32 cutoff = std::isfinite(alphaCutoff) ? std::clamp(alphaCutoff, 0.0f, 1.0f) : 0.5f;
+            {
+                std::scoped_lock lock(s_CacheMutex);
+                if (const auto it = s_Cache.find(key);
+                    it != s_Cache.end() && it->second.Size == fileSize && it->second.Mtime == writeTime &&
+                    Math::BitwiseEqual(it->second.Cutoff, cutoff))
+                {
+                    return it->second.Resolved;
+                }
+            }
+
+            int width = 0, height = 0, channels = 0;
+            // Native channels, as Texture2D uploads them: a grey or grey-alpha PNG is
+            // R8 / RG8 on the GPU, not the RGBA that stbi would expand it to.
+            stbi_uc* pixels = stbi_load(imagePath.string().c_str(), &width, &height, &channels, 0);
+            if (!pixels || width <= 0 || height <= 0 || channels < 1 || channels > 4)
+            {
+                stbi_image_free(pixels);
+                return { glm::vec3(1.0f), true };
+            }
+
+            const ResolvedCrownColor resolved = ComputeMeanFromUnorm8Pixels(
+                pixels, static_cast<u64>(width) * static_cast<u64>(height), static_cast<u32>(channels), cutoff);
+            stbi_image_free(pixels);
+            {
+                std::scoped_lock lock(s_CacheMutex);
+                s_Cache[key] = CachedMean{ fileSize, writeTime, cutoff, resolved };
+            }
+            return resolved;
+        }
+
+        ResolvedCrownColor ResolveCardAlbedoTextureMean(const FoliageLayer& layer)
+        {
+            if (layer.AlbedoPath.IsEmpty())
+                return { glm::vec3(1.0f), true };
+            const auto albedoFile = ResolveContentPath(layer.AlbedoPath.ToView());
+            if (albedoFile.empty())
+                return { glm::vec3(1.0f), true };
+            return MeanOpaqueLinearAlbedo(albedoFile, layer.AlphaCutoff);
+        }
+
+        // Effective linear texture multiplier for a participating species layer:
+        //  - Inactive layers (disabled or zero density) skip all file I/O.
+        //  - Authored meshes inspect their used OBJ material maps in precedence
+        //    order (non-bark foliage before bark), falling through to other
+        //    visible parts (or untextured parts via card AlbedoPath / white)
+        //    when one map has zero texels surviving AlphaCutoff.
+        //  - Card layers (or meshes without material textures) resolve the
+        //    layer's AlbedoPath before falling back to untextured white.
+        // Returns HasVisibleTexels = false only when every visible material
+        // part's texture is completely discarded by AlphaCutoff.
+        ResolvedCrownColor ResolveLayerTextureMean(const FoliageLayer& layer)
+        {
+            if (!layer.Enabled || !(layer.Density > 0.0f))
+                return { glm::vec3(0.0f), false };
+
+            if ((layer.UseAuthoredMesh || layer.UseImpostor) && !layer.MeshPath.IsEmpty())
+            {
+                const auto meshFile = ResolveContentPath(layer.MeshPath.ToView());
+                const auto candidates = FindFoliageAlbedosForMesh(meshFile);
+                if (!candidates.Preferred.empty() || !candidates.Fallback.empty())
+                {
+                    for (const auto& texPath : candidates.Preferred)
+                    {
+                        const auto mean = MeanOpaqueLinearAlbedo(texPath, layer.AlphaCutoff);
+                        if (mean.HasVisibleTexels)
+                            return mean;
+                    }
+                    for (const auto& texPath : candidates.Fallback)
+                    {
+                        const auto mean = MeanOpaqueLinearAlbedo(texPath, layer.AlphaCutoff);
+                        if (mean.HasVisibleTexels)
+                            return mean;
+                    }
+                    if (candidates.HasUntexturedUsedMaterial)
+                        return ResolveCardAlbedoTextureMean(layer);
+                    return { glm::vec3(0.0f), false };
+                }
+            }
+
+            return ResolveCardAlbedoTextureMean(layer);
+        }
+
+        glm::vec4 PackTextureMean(const ResolvedCrownColor& mean)
+        {
+            return glm::vec4(mean.Color, mean.HasVisibleTexels ? 1.0f : 0.0f);
+        }
+
+        glm::vec4 ApplyBaseColor(const glm::vec4& packedTextureMean, const glm::vec3& baseColor)
+        {
+            if (packedTextureMean.a < 0.5f)
+                return glm::vec4(0.0f);
+            return glm::vec4(baseColor * glm::vec3(packedTextureMean), 1.0f);
+        }
+
+        TArray<glm::vec4> ResolveAllCrownColors(const TArray<FoliageLayer>& layers)
+        {
+            TArray<glm::vec4> out;
+            out.Reserve(layers.Num());
+            for (const auto& layer : layers)
+                out.Add(ApplyBaseColor(PackTextureMean(ResolveLayerTextureMean(layer)), layer.BaseColor));
+            return out;
+        }
+
+        bool SameCrownColors(const TArray<glm::vec4>& lhs, const TArray<glm::vec4>& rhs)
+        {
+            if (lhs.Num() != rhs.Num())
+                return false;
+            for (i32 i = 0; i < lhs.Num(); ++i)
+            {
+                if (!Math::BitwiseEqual(lhs[i], rhs[i]))
+                    return false;
+            }
+            return true;
+        }
+
+        // A crown's instance tint relative to its layer tint, as the impostor shader
+        // applies it to the drawn atlas: clamped, so a zero layer channel keeps half
+        // of the crown colour's channel (which a retained atlas's baked tint sets).
+        glm::vec3 RelativeInstanceTint(const glm::vec3& instanceTint, const glm::vec3& layerTint)
+        {
+            return glm::clamp(instanceTint / glm::max(layerTint, glm::vec3(1.0e-4f)), glm::vec3(0.5f), glm::vec3(1.5f));
+        }
+
+        ForestImage BakeTrees(u32 size, glm::vec2 extent, const TArray<FoliageLayer>& layers,
+                              const TArray<glm::vec4>& crownColors, const ForestPlacements& trees,
+                              std::span<const ForestCorridor> clearings);
+
+        ForestImage BakeHabitat(u32 size, const TerrainData& tile, glm::vec2 origin, glm::vec3 dimensions,
+                                const TArray<FoliageLayer>& layers, const TArray<glm::vec4>& crownColors,
+                                const ForestMask& mask, std::span<const ForestCorridor> clearings);
 
         ForestImage EmptyImage(u32 size)
         {
@@ -52,107 +491,300 @@ namespace OloEngine
             RenderCommand::SetTextureWrap(texture->GetRHIHandle(), RHI::AddressMode::ClampToEdge);
             return texture;
         }
+        ForestImage BakeTrees(u32 size, glm::vec2 extent, const TArray<FoliageLayer>& layers,
+                              const TArray<glm::vec4>& crownColors, const ForestPlacements& trees,
+                              std::span<const ForestCorridor> clearings)
+        {
+            auto image = EmptyImage(size);
+            if (!image.Size || !std::isfinite(extent.x) || !std::isfinite(extent.y) ||
+                !(extent.x > 0.0f && extent.y > 0.0f))
+                return {};
+            const auto step = extent / static_cast<f32>(size);
+            if (!(step.x > 0.0f && step.y > 0.0f))
+                return {};
+            const auto texel = [step, size](glm::vec2 p)
+            {
+                return glm::ivec2(glm::clamp(p / step, glm::vec2(0), glm::vec2(size - 1)));
+            };
+            if (trees.Num() != layers.Num() || crownColors.Num() != layers.Num())
+                return {};
+            // Keep the baked canopy sun-independent: directional lighting and
+            // shading are evaluated dynamically against the live sun/moon in
+            // TerrainLayerSampling.glsl via the coverage-gradient normal relief,
+            // so moving time-of-day light never conflicts with baked highlights or
+            // fixed cast shadows.
+            i32 index = 0;
+            for (const auto& placements : trees)
+            {
+                const auto& layer = layers[index];
+                const glm::vec4 packedCrown = crownColors[index++];
+                if (packedCrown.a < 0.5f)
+                    continue;
+                const glm::vec3 crownBase(packedCrown);
+                for (const auto& tree : placements)
+                {
+                    const auto& row = tree.m_Row;
+                    const auto root = glm::vec2(row.PositionScale.x, row.PositionScale.z);
+                    const f32 height = row.RotationHeight.y;
+                    const f32 yaw = row.RotationHeight.x;
+                    const f32 radius = kCrownRadiusRatio * row.PositionScale.w * height;
+                    if (!(radius > 0.0f) || !std::isfinite(radius) || !std::isfinite(root.x) ||
+                        !std::isfinite(root.y) || IsForestCleared(clearings, root))
+                        continue;
+                    const glm::vec3 relTint = RelativeInstanceTint(glm::vec3(row.ColorAlpha), layer.BaseColor);
+                    const f32 heightBoost = glm::mix(0.84f, 1.14f, std::clamp((height - 9.0f) / 14.0f, 0.0f, 1.0f));
+                    const glm::vec3 treeColor = crownBase * relTint * heightBoost;
+                    const f32 reach = radius * (kCrownMaxStarFactor + 0.02f);
+                    const auto lo = texel(root - reach);
+                    const auto hi = texel(root + reach);
+                    for (i32 y = lo.y; y <= hi.y; ++y)
+                        for (i32 x = lo.x; x <= hi.x; ++x)
+                        {
+                            const auto point = (glm::vec2(x, y) + 0.5f) * step;
+                            if (IsForestCleared(clearings, point))
+                                continue;
+                            auto* pixel = image.Pixels.GetData() + (y * size + x) * 4;
+                            const glm::vec2 delta = point - root;
+                            const f32 dist = glm::length(delta);
+                            const f32 angle = std::atan2(delta.y, delta.x) - yaw;
+                            // Scalloped 5-lobe conifer whorl outline rather than a flat polka dot.
+                            const f32 star = 1.0f + kCrownLobe5Amp * std::cos(5.0f * angle) +
+                                             kCrownLobe9Amp * std::cos(9.0f * angle + 1.1f);
+                            const f32 d = dist / (radius * star);
+                            if (d < 1.0f)
+                            {
+                                const f32 cover = 1.0f - glm::smoothstep(kCrownSmoothStart, 1.0f, d);
+                                if (cover * 255.0f > pixel[3])
+                                {
+                                    // Isotropic apex-to-skirt ambient self-occlusion (sun-independent).
+                                    const f32 apex = (1.0f - d) * (1.0f - d);
+                                    const f32 crownAo = 0.72f + 0.28f * apex;
+                                    Store(pixel, treeColor * crownAo, cover);
+                                }
+                            }
+                        }
+                }
+            }
+            return image;
+        }
+
+        ForestImage BakeHabitat(u32 size, const TerrainData& tile, glm::vec2 origin, glm::vec3 dimensions,
+                                const TArray<FoliageLayer>& layers, const TArray<glm::vec4>& crownColors,
+                                const ForestMask& mask, std::span<const ForestCorridor> clearings)
+        {
+            auto image = EmptyImage(size);
+            const auto& heights = tile.GetHeightData();
+            const auto resolution = tile.GetResolution();
+            if (!image.Size || resolution < 2 || heights.IsEmpty() || crownColors.Num() != layers.Num())
+                return {};
+            for (u32 z = 0; z < size; ++z)
+                for (u32 x = 0; x < size; ++x)
+                {
+                    const auto uv = (glm::vec2(x, z) + 0.5f) / static_cast<f32>(size);
+                    const auto point = origin + uv * glm::vec2(dimensions);
+                    const f32 weight = mask.Weight(point);
+                    if (weight <= 0.0f || IsForestCleared(clearings, point))
+                        continue;
+                    const f32 height = TerrainData::SampleHeight(heights, resolution, uv.x, uv.y);
+                    const auto normal =
+                        TerrainData::SampleNormal(heights, resolution, uv.x, uv.y, dimensions.x, dimensions.y, dimensions.z);
+                    glm::vec3 color(0);
+                    f32 area = 0.0f;
+                    for (i32 layerIdx = 0; layerIdx < layers.Num(); ++layerIdx)
+                    {
+                        const auto& layer = layers[layerIdx];
+                        if (!layer.Enabled || !(layer.Density > 0.0f) || crownColors[layerIdx].a < 0.5f)
+                            continue;
+                        const f32 habitat = FoliagePlacement::HabitatSuitability(layer, height * dimensions.z, height, normal.y);
+                        const f32 r =
+                            kCrownRadiusRatio * 0.25f * (layer.MinHeight + layer.MaxHeight) * (layer.MinScale + layer.MaxScale);
+                        const f32 contribution = weight * habitat * layer.Density * kCrownAreaFactor * r * r;
+                        area += contribution;
+                        // Instance tints vary around the layer tint, so BakeTrees's relative
+                        // tint averages to the layer tint's own: 1 per channel, except the
+                        // half it keeps of a zero layer channel.
+                        color += glm::vec3(crownColors[layerIdx]) * RelativeInstanceTint(layer.BaseColor, layer.BaseColor) *
+                                 contribution;
+                    }
+                    // Independent overlapping crowns cover a fraction 1-exp(-area).
+                    if (area > 0.0f)
+                        Store(image.Pixels.GetData() + (z * size + x) * 4, color * (0.86f / area), 1.0f - std::exp(-area));
+                }
+            return image;
+        }
     } // namespace
 
     ForestImage ForestImage::FromTrees(u32 size, glm::vec2 extent, const TArray<FoliageLayer>& layers,
                                        const ForestPlacements& trees,
                                        std::span<const ForestCorridor> clearings)
     {
-        auto image = EmptyImage(size);
-        if (!image.Size || !std::isfinite(extent.x) || !std::isfinite(extent.y) || !(extent.x > 0.0f && extent.y > 0.0f))
-            return {};
-        const auto step = extent / static_cast<f32>(size);
-        if (!(step.x > 0.0f && step.y > 0.0f))
-            return {};
-        const auto texel = [step, size](glm::vec2 p)
-        {
-            return glm::ivec2(glm::clamp(p / step, glm::vec2(0), glm::vec2(size - 1)));
-        };
-        if (trees.Num() != layers.Num())
-            return {};
-        i32 index = 0;
-        for (const auto& placements : trees)
-        {
-            const auto& layer = layers[index++];
-            for (const auto& tree : placements)
-            {
-                const auto& row = tree.m_Row;
-                const auto root = glm::vec2(row.PositionScale.x, row.PositionScale.z);
-                const f32 radius = kCrownRadiusRatio * row.PositionScale.w * row.RotationHeight.y;
-                if (!(radius > 0.0f) || !std::isfinite(radius) || !std::isfinite(root.x) || !std::isfinite(root.y) ||
-                    IsForestCleared(clearings, root))
-                    continue;
-                const auto lo = texel(root - radius);
-                const auto hi = texel(root + radius);
-                for (i32 y = lo.y; y <= hi.y; ++y)
-                    for (i32 x = lo.x; x <= hi.x; ++x)
-                    {
-                        const auto point = (glm::vec2(x, y) + 0.5f) * step;
-                        const f32 d = glm::distance(point, root) / radius;
-                        if (d >= 1.0f || IsForestCleared(clearings, point))
-                            continue;
-                        auto* pixel = image.Pixels.GetData() + (y * size + x) * 4;
-                        const f32 cover = 1.0f - glm::smoothstep(0.55f, 1.0f, d);
-                        if (cover * 255.0f > pixel[3])
-                        {
-                            // Crown centres see more sky than the skirt. The
-                            // varying tip brightness survives mip filtering.
-                            const f32 light = 0.55f + 1.15f * (1.0f - d) * (1.0f - d);
-                            Store(pixel, layer.BaseColor * light, cover);
-                        }
-                    }
-            }
-        }
-        return image;
+        return BakeTrees(size, extent, layers, ResolveAllCrownColors(layers), trees, clearings);
     }
 
     ForestImage ForestImage::FromHabitat(u32 size, const TerrainData& tile, glm::vec2 origin, glm::vec3 dimensions,
                                          const TArray<FoliageLayer>& layers, const ForestMask& mask,
                                          std::span<const ForestCorridor> clearings)
     {
-        auto image = EmptyImage(size);
-        const auto& heights = tile.GetHeightData();
-        const auto resolution = tile.GetResolution();
-        if (!image.Size || resolution < 2 || heights.IsEmpty())
-            return {};
-        for (u32 z = 0; z < size; ++z)
-            for (u32 x = 0; x < size; ++x)
+        return BakeHabitat(size, tile, origin, dimensions, layers, ResolveAllCrownColors(layers), mask, clearings);
+    }
+
+    bool ForestCanopy::IsBarkMaterial(std::string_view materialName, std::string_view texturePath)
+    {
+        const std::string lowerMat = LowerAscii(materialName);
+        const std::string lowerTex = LowerAscii(texturePath);
+        return lowerMat.find("bark") != std::string::npos ||
+               lowerMat.find("trunk") != std::string::npos ||
+               lowerTex.find("bark") != std::string::npos ||
+               lowerTex.find("trunk") != std::string::npos;
+    }
+
+    glm::vec4 ForestCanopy::ResolveCardAlbedoMean(const FoliageLayer& layer)
+    {
+        if (!layer.Enabled || !(layer.Density > 0.0f))
+            return glm::vec4(0.0f);
+        return PackTextureMean(ResolveCardAlbedoTextureMean(layer));
+    }
+
+    glm::vec4 ForestCanopy::ComputeTextureMeanFromRgba(const u8* rgbaPixels, u64 pixelCount, f32 alphaCutoff)
+    {
+        if (!rgbaPixels || pixelCount == 0u)
+            return glm::vec4(1.0f);
+        return PackTextureMean(ComputeMeanFromUnorm8Pixels(rgbaPixels, pixelCount, 4u, alphaCutoff));
+    }
+
+    namespace
+    {
+        struct FailedResidentReadbacks
+        {
+            std::mutex Mutex;
+            std::filesystem::path FileName;
+            u32 Remaining = 0;
+        };
+
+        FailedResidentReadbacks& GetFailedResidentReadbacks()
+        {
+            static FailedResidentReadbacks s_Failures;
+            return s_Failures;
+        }
+
+        bool ConsumeFailedResidentReadback(const Texture2D& texture)
+        {
+            auto& failures = GetFailedResidentReadbacks();
+            std::scoped_lock lock(failures.Mutex);
+            if (failures.Remaining == 0u || std::filesystem::path(texture.GetPath()).filename() != failures.FileName)
+                return false;
+            --failures.Remaining;
+            return true;
+        }
+    } // namespace
+
+    void ForestCanopy::FailResidentReadbacksForTesting(std::string_view textureFileName, u32 count)
+    {
+        auto& failures = GetFailedResidentReadbacks();
+        std::scoped_lock lock(failures.Mutex);
+        failures.FileName = std::filesystem::path(textureFileName);
+        failures.Remaining = count;
+    }
+
+    u32 ForestCanopy::GetPendingFailedResidentReadbacksForTesting()
+    {
+        auto& failures = GetFailedResidentReadbacks();
+        std::scoped_lock lock(failures.Mutex);
+        return failures.Remaining;
+    }
+
+    std::optional<glm::vec4> ForestCanopy::TryComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff)
+    {
+        // Only the readback itself can fail and succeed later. A texture whose
+        // format or size this cannot measure is measured as opaque white, as before.
+        if (ConsumeFailedResidentReadback(texture))
+            return std::nullopt;
+        // A texture that failed to load has nothing to read back, now or later.
+        if (!texture.IsLoaded())
+            return glm::vec4(1.0f);
+        TArray64<u8> pixels;
+        if (!texture.GetData(pixels, 0))
+            return std::nullopt;
+        const u64 pixelCount = static_cast<u64>(texture.GetWidth()) * static_cast<u64>(texture.GetHeight());
+        const u64 byteCount = static_cast<u64>(pixels.Num());
+        if (byteCount == 0u && pixelCount != 0u)
+            return std::nullopt;
+        if (pixelCount == 0u)
+            return glm::vec4(1.0f);
+        const ImageFormat format = texture.GetSpecification().Format;
+        if (IsCompressedFormat(format) || format == ImageFormat::RGBA8)
+        {
+            if (byteCount < pixelCount * 4u)
+                return glm::vec4(1.0f);
+            return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 4u, alphaCutoff));
+        }
+        if (format == ImageFormat::RGB8)
+        {
+            // Vulkan widens RGB8 to RGBA8 on readback; OpenGL returns native 3-byte RGB8.
+            if (byteCount == pixelCount * 4u)
+                return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 4u, alphaCutoff));
+            if (byteCount == pixelCount * 3u)
+                return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 3u, alphaCutoff));
+            return glm::vec4(1.0f);
+        }
+        if (format == ImageFormat::RG8 || format == ImageFormat::R8)
+        {
+            // Sampled as (r, g, 0, 1) / (r, 0, 0, 1). Accept a native-width
+            // readback or one widened to four bytes per texel.
+            const u32 channels = format == ImageFormat::RG8 ? 2u : 1u;
+            if (byteCount == pixelCount * channels)
+                return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, channels, alphaCutoff));
+            if (byteCount != pixelCount * 4u)
+                return glm::vec4(1.0f);
+            TArray64<u8> packed;
+            packed.SetNumUninitialized(static_cast<i64>(pixelCount * channels));
+            for (u64 i = 0; i < pixelCount; ++i)
+                for (u32 c = 0; c < channels; ++c)
+                    packed[static_cast<i64>(i * channels + c)] = pixels[static_cast<i64>(i * 4u + c)];
+            return PackTextureMean(ComputeMeanFromUnorm8Pixels(packed.GetData(), pixelCount, channels, alphaCutoff));
+        }
+        if (format == ImageFormat::RGBA32F || format == ImageFormat::RGB32F || format == ImageFormat::RGBA16F)
+        {
+            if (byteCount == pixelCount * 16u)
             {
-                const auto uv = (glm::vec2(x, z) + 0.5f) / static_cast<f32>(size);
-                const auto point = origin + uv * glm::vec2(dimensions);
-                const f32 weight = mask.Weight(point);
-                if (weight <= 0.0f || IsForestCleared(clearings, point))
-                    continue;
-                const f32 height = TerrainData::SampleHeight(heights, resolution, uv.x, uv.y);
-                const auto normal = TerrainData::SampleNormal(heights, resolution, uv.x, uv.y, dimensions.x, dimensions.y, dimensions.z);
-                glm::vec3 color(0);
-                f32 area = 0.0f;
-                for (const auto& layer : layers)
-                {
-                    if (!layer.Enabled || !(layer.Density > 0.0f))
-                        continue;
-                    const f32 habitat = FoliagePlacement::HabitatSuitability(layer, height * dimensions.z, height, normal.y);
-                    const f32 r = kCrownRadiusRatio * 0.25f * (layer.MinHeight + layer.MaxHeight) * (layer.MinScale + layer.MaxScale);
-                    // Integral of the soft disc above is about 1.92 r².
-                    const f32 contribution = weight * habitat * layer.Density * 1.92f * r * r;
-                    area += contribution;
-                    color += layer.BaseColor * contribution;
-                }
-                // Independent overlapping crowns cover a fraction 1-exp(-area).
-                if (area > 0.0f)
-                    Store(image.Pixels.GetData() + (z * size + x) * 4, color * (0.86f / area), 1.0f - std::exp(-area));
+                return PackTextureMean(ComputeMeanFromFloat32Pixels(
+                    reinterpret_cast<const f32*>(pixels.GetData()), pixelCount, 4u, alphaCutoff));
             }
-        return image;
+            if (byteCount == pixelCount * 12u)
+            {
+                return PackTextureMean(ComputeMeanFromFloat32Pixels(
+                    reinterpret_cast<const f32*>(pixels.GetData()), pixelCount, 3u, alphaCutoff));
+            }
+            if (format == ImageFormat::RGBA16F && byteCount == pixelCount * 8u)
+            {
+                return PackTextureMean(ComputeMeanFromHalfRgbaPixels(
+                    reinterpret_cast<const u16*>(pixels.GetData()), pixelCount, alphaCutoff));
+            }
+        }
+        return glm::vec4(1.0f);
+    }
+
+    glm::vec4 ForestCanopy::ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff)
+    {
+        if (auto mean = TryComputeTextureMeanFromResident(texture, alphaCutoff))
+            return *mean;
+        OLO_CORE_WARN("ForestCanopy: readback of resident texture '{}' ({}x{}) failed; this canopy mean uses white",
+                      texture.GetPath(), texture.GetWidth(), texture.GetHeight());
+        return glm::vec4(1.0f);
     }
 
     bool ForestCanopy::Prepare(const TerrainData& terrain, glm::vec3 dimensions,
                                const TArray<FoliageLayer>& layers, const ForestPlacements& trees,
-                               const TArray<Ref<TerrainTile>>& tiles, bool refuseUpload)
+                               const TArray<Ref<TerrainTile>>& tiles, bool refuseUpload,
+                               std::span<const CanopyLayerTextureSource> layerTextureSources)
     {
         const auto& recipe = terrain.GetRecipe();
         if (!recipe || !recipe->Forest || layers.IsEmpty())
         {
             m_Maps.clear();
+            m_ResolvedTextureMeans.Reset();
+            m_ResolvedTextureValid.Reset();
+            m_ResolvedCrownColors.Reset();
             m_CentreId = 0;
             m_HeightRevision = 0;
             m_ClearingRevision = 0;
@@ -160,12 +792,56 @@ namespace OloEngine
             m_Start = m_End = 0.0f;
             return true;
         }
+        TArray<glm::vec4> resolvedTextureMeans;
+        TArray<u8> resolvedTextureValid;
+        TArray<glm::vec4> resolvedColors;
+        resolvedTextureMeans.Reserve(layers.Num());
+        resolvedTextureValid.Reserve(layers.Num());
+        resolvedColors.Reserve(layers.Num());
+        for (i32 i = 0; i < layers.Num(); ++i)
+        {
+            const auto& layer = layers[i];
+            const CanopyLayerTextureSource source =
+                static_cast<sizet>(i) < layerTextureSources.size()
+                    ? layerTextureSources[static_cast<sizet>(i)]
+                    : CanopyLayerTextureSource{};
+            const bool hasCached = i < m_ResolvedTextureMeans.Num() && i < m_ResolvedTextureValid.Num() &&
+                                   m_ResolvedTextureValid[i] != 0u;
+            if (!layer.Enabled || !(layer.Density > 0.0f))
+            {
+                // Preserve cached asset revision across temporary disable/zero-density toggles
+                // when FoliageRenderer kept the layer's resident GPU textures alive.
+                if (source.Mode == CanopyTextureSourceMode::RetainCached && hasCached)
+                {
+                    resolvedTextureMeans.Add(m_ResolvedTextureMeans[i]);
+                    resolvedTextureValid.Add(1u);
+                }
+                else
+                {
+                    resolvedTextureMeans.Add(glm::vec4(0.0f));
+                    resolvedTextureValid.Add(0u);
+                }
+                resolvedColors.Add(glm::vec4(0.0f));
+                continue;
+            }
+            glm::vec4 texMean;
+            if (source.Mode == CanopyTextureSourceMode::UseOverride)
+                texMean = source.OverrideMean;
+            else if (source.Mode == CanopyTextureSourceMode::RetainCached && hasCached)
+                texMean = m_ResolvedTextureMeans[i];
+            else
+                texMean = PackTextureMean(ResolveLayerTextureMean(layer));
+            resolvedTextureMeans.Add(texMean);
+            resolvedTextureValid.Add(1u);
+            resolvedColors.Add(ApplyBaseColor(texMean, source.UseOverrideTint ? source.OverrideTint : layer.BaseColor));
+        }
         const u64 centreId = terrain.GetRuntimeId();
         const auto clearings = terrain.GetForestClearings();
         const bool clearingChanged = m_ClearingRevision != terrain.GetClearingRevision();
         // Interior construction changes only the central map. Keep all
         // horizon uploads unless either projection crosses the rim, the
-        // habitat changes, or a grade might have moved a shared post.
+        // habitat changes, a resolved foliage crown texture changes, or a
+        // grade might have moved a shared post.
         const bool exterior = std::ranges::any_of(clearings, [dimensions](const ForestCorridor& cut)
                                                   {
             const auto lo = glm::min(cut.From, cut.To) - 0.5f * cut.Width;
@@ -173,7 +849,8 @@ namespace OloEngine
             return lo.x < 0 || lo.y < 0 || hi.x > dimensions.x || hi.y > dimensions.y; });
         if (!m_Maps.contains(centreId) || (clearingChanged && (exterior || m_ClearsHorizon)) ||
             m_HeightRevision != terrain.GetHeightRevision() || !Math::BitwiseEqual(m_Dimensions, dimensions) ||
-            !(layers == m_Layers) || !(*recipe->Forest == m_Mask))
+            !(layers == m_Layers) || !SameCrownColors(resolvedColors, m_ResolvedCrownColors) ||
+            !(*recipe->Forest == m_Mask))
         {
             m_Maps.clear();
         }
@@ -193,6 +870,9 @@ namespace OloEngine
         m_Maps.erase(centreId);
         m_CentreId = centreId;
         m_Layers = layers;
+        m_ResolvedTextureMeans = std::move(resolvedTextureMeans);
+        m_ResolvedTextureValid = std::move(resolvedTextureValid);
+        m_ResolvedCrownColors = std::move(resolvedColors);
         m_Mask = *recipe->Forest;
         m_Dimensions = dimensions;
         m_HeightRevision = terrain.GetHeightRevision();
@@ -208,7 +888,7 @@ namespace OloEngine
             }
         }
         m_End = std::max(m_End, m_Start + 1.0f);
-        auto image = ForestImage::FromTrees(4096, glm::vec2(dimensions), layers, trees, clearings);
+        auto image = BakeTrees(4096, glm::vec2(dimensions), layers, m_ResolvedCrownColors, trees, clearings);
         if (auto map = refuseUpload ? Ref<Texture2D>{} : Upload(std::move(image)))
             m_Maps.emplace(centreId, std::move(map));
         else
@@ -219,8 +899,8 @@ namespace OloEngine
             if (data && !m_Maps.contains(data->GetRuntimeId()))
             {
                 const auto origin = glm::vec2(tile->WorldOrigin.x, tile->WorldOrigin.z);
-                if (auto map = Upload(ForestImage::FromHabitat(256, *data, origin, dimensions,
-                                                               layers, *recipe->Forest, clearings)))
+                if (auto map = Upload(BakeHabitat(256, *data, origin, dimensions,
+                                                  layers, m_ResolvedCrownColors, *recipe->Forest, clearings)))
                     m_Maps.emplace(data->GetRuntimeId(), std::move(map));
                 else
                     return false;
@@ -249,7 +929,8 @@ namespace OloEngine
             !Math::BitwiseEqual(m_Dimensions, other.m_Dimensions) ||
             !Math::BitwiseEqual(m_Start, other.m_Start) ||
             !Math::BitwiseEqual(m_End, other.m_End) ||
-            !(m_Layers == other.m_Layers))
+            !(m_Layers == other.m_Layers) ||
+            !SameCrownColors(m_ResolvedCrownColors, other.m_ResolvedCrownColors))
         {
             return false;
         }
