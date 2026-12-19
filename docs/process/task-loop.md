@@ -547,7 +547,8 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   any pass while its `--pid` process runs; without either, nothing shows anyone will use it. If a
   round's launch is refused before any worker starts, its grant goes straight back to the head of
   the queue (`gpu-requeued`); a launch deferred because STATE.md changed meanwhile gives it back
-  the same way but keeps its place, so the next pass promotes it again if its round can still start. A claim
+  at the head of the queue too, without the requeue mark, so the next pass promotes it first again if its
+  round can still start. A claim
   passed over keeps its place, and the watcher logs `gpu-not-promoted <slug>` with the reason. The
   watcher also frees a grant nobody uses: a promotion unacknowledged for 15 min, with no GPU process
   of its worktree running, goes back to the head of the queue behind every claim ready to run, for

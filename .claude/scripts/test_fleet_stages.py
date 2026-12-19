@@ -1961,13 +1961,24 @@ class RunLifecycleTest(unittest.TestCase):
             return real_write(path, *args, **kwargs)
 
         with mock.patch.object(Path, "write_text", refuse):
-            lines, _ = fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s")})
+            lines, _ = fleet.finalize_runs(ledger, [], [st.Meter("claude", weekly=1.0)], {"s": str(self.root / "s")})
         self.assertNotIn("ended", run)
         self.assertFalse((self.root / "s" / st.FINDINGS_FILE).exists())
         self.assertFalse(fleet.findings_ready([run], "abc"))
         self.assertTrue(any("cannot add the same-provider line" in x and "retried next pass" in x for x in lines))
-        fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s")})  # writable again
-        self.assertIn("ended", run)
+        # Fix review: the held run has no process left, so it takes no Claude capacity, and a preview
+        # (which writes nothing) keeps it open as the applied pass does.
+        self.assertTrue(run["exited_at"])
+        run["exited_at"] = exited = "2026-12-19T10:00:00+00:00"  # earlier than any retry pass
+        self.assertEqual(fleet.foreground_claude_load(ledger), 0.0)
+        self.assertEqual(fleet.foreground_claude_load({"stages": {"s": [dict(run, exited_at=None)]}}), 1.0)
+        preview = json.loads(json.dumps(ledger))
+        fleet.finalize_runs(preview, [], [], {"s": str(self.root / "s")}, publish=False)
+        self.assertNotIn("ended", preview["stages"]["s"][0])
+        fleet.finalize_runs(ledger, [], [st.Meter("claude", weekly=50.0)], {"s": str(self.root / "s")})  # writable again
+        self.assertEqual(run["ended"], exited, "its wall time ends when it exited, not at the retry")
+        self.assertNotIn("exited_at", run)
+        self.assertEqual(run["usage_after"], {"claude": 1.0}, "the meters as it exited, not as at the retry")
         self.assertEqual((self.root / "s" / st.FINDINGS_FILE).read_text(encoding="utf-8"),
                          f"{line}\n\n### a.py:1 - bug\n")
 
@@ -3590,6 +3601,8 @@ class DispatchOneTest(unittest.TestCase):
         self.assertIsNone(gpu["holder"])
         self.assertEqual(gpu["queue"][0]["slug"], "x")
         self.assertTrue(gpu["queue"][0]["requeued_at"])
+        self.assertTrue(any(line.startswith("gpu-requeued x: grant g1") and "refused (exit 1)" in line
+                            for line in log), log)
 
     def test_a_gpu_round_deferred_by_a_state_change_gives_its_grant_back_in_its_place(self):
         # CodeRabbit's follow-up on #2101: a launch deferred because STATE.md changed starts no worker

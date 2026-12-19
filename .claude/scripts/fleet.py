@@ -3091,21 +3091,27 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
             status = run_status(run, live, paths.get(slug))
             if status.alive:
                 continue
-            if run.get("stage") == "B" and publish and isinstance(run.get("review_replaced"), str):
+            if run.get("stage") == "B" and isinstance(run.get("review_replaced"), str):
                 # The goal asks a same-provider review to open with this line; C copies it into the PR
                 # body. Written into the run's own file, which C restores, whether or not FINDINGS.md
                 # is copied in this pass (a C still running, a worktree not listed). Until it is
-                # written the run stays open, so neither FINDINGS.md nor C sees the review without it.
+                # written the run stays open, so neither FINDINGS.md nor C sees the review without it;
+                # `exited_at` keeps when it really ended (its wall time, its meters, the capacity it
+                # no longer takes). A preview keeps such a run open too: it writes nothing.
+                if not publish and run.get("exited_at"):
+                    continue
                 try:
-                    if found := completed_review(run):
+                    if publish and (found := completed_review(run)):
                         text = found.read_text(encoding="utf-8", errors="replace")
                         if (disclosed := st.with_disclosure(text, run["review_replaced"])) != text:
                             found.write_text(disclosed, encoding="utf-8", newline="\n")
                 except OSError as err:
+                    run.setdefault("exited_at", now_iso())
+                    run.setdefault("usage_after", weekly_snapshot(meters))
                     lines.append(f"warning: {slug}: cannot add the same-provider line to its findings, so the "
                                  f"review is not published and C waits; retried next pass: {err}")
                     continue
-            run["ended"] = now_iso()
+            run["ended"] = run.pop("exited_at", None) or now_iso()
             fixing = any(r.get("stage") == "C" and not r.get("ended") for r in runs)
             if run.get("stage") == "B" and slug in paths and not fixing:
                 # C restores its selected review separately and refuses to start if that copy fails.
@@ -3119,7 +3125,7 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
                         lines.append(f"findings {slug}: {found.name} -> {st.FINDINGS_FILE}")
                 except OSError as err:
                     lines.append(f"warning: {slug}: cannot publish {target}: {err}")
-            run["usage_after"] = weekly_snapshot(meters)
+            run.setdefault("usage_after", weekly_snapshot(meters))  # kept when taken as it exited
             try:
                 run["tokens"] = stage_tokens(run, paths.get(slug, "")) if slug in paths else None
             except (OSError, ValueError, TypeError, AttributeError) as err:
@@ -3769,10 +3775,12 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
 
 def foreground_claude_load(ledger: dict) -> float:
     """The Claude capacity the ledger's running foreground stage runs take: a stage-B `claude -p`
-    is no listed session, so `capacity` does not count it."""
+    is no listed session, so `capacity` does not count it. A review held open only for its
+    disclosure line (`exited_at`) has no process left and takes none."""
     return sum(MODEL_WEIGHTS.get(model_family(r.get("model")) or "", 1.0)
                for runs in ledger.get("stages", {}).values() for r in runs
-               if not r.get("ended") and r.get("provider") == "claude" and not r.get("background"))
+               if not r.get("ended") and not r.get("exited_at") and r.get("provider") == "claude"
+               and not r.get("background"))
 
 
 def gpu_owner_of(gpu: dict, slug: str) -> str:
