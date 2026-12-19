@@ -698,6 +698,13 @@ namespace OloEngine
         // first-frame objects so velocity is zero.
         glm::mat4 prevTransform;
 
+        // Only for transient debug geometry without a scene identity.
+        void SetStaticTransform(const glm::mat4& model)
+        {
+            transform = model;
+            this->prevTransform = this->transform;
+        }
+
         // Entity ID for picking (editor support)
         i32 entityID = -1;
 

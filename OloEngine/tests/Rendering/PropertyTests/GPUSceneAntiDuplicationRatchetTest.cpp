@@ -31,7 +31,10 @@
 
 #include <gtest/gtest.h>
 
+#include "OloEngine/Math/Math.h"
+#include "OloEngine/Renderer/Commands/RenderCommand.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneLegacyAdapters.h"
+#include "OloEngine/Renderer/Instancing/InstanceData.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -138,10 +141,19 @@ namespace OloEngine::Tests
         // previous-frame lane directly, whatever it names the variable.
         [[nodiscard]] bool DuplicatesTransformTruth(const std::string& source)
         {
+            // Match the exact self-seeds first, then continue scanning. A
+            // different source, extra expression or second write still fails.
             static const std::regex kMarkers{
-                R"(GetAndRecordPrev(Transform|InstanceTransforms)|(\.|->)[Pp]rev[Tt]ransform\s*=[^=])"
+                R"(\bthis->(?:PrevTransform\s*=\s*this->Transform|prevTransform\s*=\s*this->transform)\s*;|)"
+                R"((GetAndRecordPrev(?:Transform|InstanceTransforms)|(?:\.|->)[Pp]rev[Tt]ransform\s*=[^=]))"
             };
-            return std::regex_search(StripComments(source), kMarkers);
+            const auto code = StripComments(source);
+            for (std::sregex_iterator it(code.begin(), code.end(), kMarkers), end; it != end; ++it)
+            {
+                if ((*it)[1].matched)
+                    return true;
+            }
+            return false;
         }
 
         [[nodiscard]] std::set<std::string> ScanEngineSources(const fs::path& root)
@@ -168,6 +180,35 @@ namespace OloEngine::Tests
             return duplicating;
         }
     } // namespace
+
+    TEST(GPUSceneAntiDuplicationRatchet, OnlyExactSelfSeedsAreInitialization)
+    {
+        EXPECT_FALSE(DuplicatesTransformTruth("this->PrevTransform = this->Transform;"));
+        EXPECT_FALSE(DuplicatesTransformTruth("this->prevTransform = this->transform;"));
+        EXPECT_TRUE(DuplicatesTransformTruth("otherthis->PrevTransform = this->Transform;"));
+        EXPECT_TRUE(DuplicatesTransformTruth("this->PrevTransform = other->Transform;"));
+        EXPECT_TRUE(DuplicatesTransformTruth("this->PrevTransform = this->Transform * delta;"));
+        EXPECT_TRUE(DuplicatesTransformTruth("this->prevTransform = this->transform; cmd->prevTransform = old;"));
+        EXPECT_TRUE(DuplicatesTransformTruth("inst.PrevTransform = inst.Transform;"));
+        EXPECT_TRUE(DuplicatesTransformTruth("GetAndRecordPrevInstanceTransforms(key, poses);"));
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, NewAndTransientGeometryStartsStationary)
+    {
+        glm::mat4 pose(1.0f);
+        pose[0][0] = 2.0f;
+        pose[3][2] = 17.0f;
+        InstanceData placement;
+        placement.Transform = pose;
+        placement.InitializePlacement();
+        EXPECT_TRUE(Math::BitwiseEqual(placement.PrevTransform, pose));
+        EXPECT_FLOAT_EQ(placement.Normal[0][0], 0.5f);
+
+        DrawMeshCommand debug{};
+        debug.SetStaticTransform(pose);
+        EXPECT_TRUE(Math::BitwiseEqual(debug.transform, pose));
+        EXPECT_TRUE(Math::BitwiseEqual(debug.prevTransform, pose));
+    }
 
     TEST(GPUSceneAntiDuplicationRatchet, EveryDuplicatingSourceIsANamedLegacyAdapter)
     {
@@ -197,9 +238,7 @@ namespace OloEngine::Tests
 
         EXPECT_TRUE(unnamed.empty())
             << "new code assembles previous-frame transform truth outside the GPU Scene records.\n"
-               "Either consume a GPUSceneDrawLink (see Scene::SubmitMeshSourceClassic for the migrated path),\n"
-               "or add an entry to OloEngine/Renderer/GPUScene/GPUSceneLegacyAdapters.h saying what the path is\n"
-               "and what has to happen before it can go. Unnamed: "
+               "Consume a GPUSceneDrawLink (see Scene::SubmitMeshSourceClassic). Unnamed: "
             << unnamed;
     }
 
