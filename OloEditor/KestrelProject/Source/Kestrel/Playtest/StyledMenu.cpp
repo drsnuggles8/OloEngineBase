@@ -619,6 +619,7 @@ namespace Kestrel::Menu
                 m_FocusMoved = false;
                 m_MousePressed = false;
                 m_MouseReleased = false;
+                m_Wheel = 0.0f;
                 m_Active = 0;
                 m_Events.Reset();
             }

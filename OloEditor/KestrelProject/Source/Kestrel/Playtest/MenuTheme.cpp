@@ -159,14 +159,53 @@ namespace Kestrel::Menu
 
     namespace
     {
+        // The length of the whitespace character at the start of `text` (0 if none), for the
+        // characters C#'s string.Trim() removes: ASCII space and controls \t..\r, U+0085,
+        // U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F and U+3000.
+        [[nodiscard]] sizet LeadingSpace(const std::string_view text)
+        {
+            if (text.empty())
+                return 0;
+            const auto c0 = static_cast<u8>(text[0]);
+            if (c0 == ' ' || (c0 >= '\t' && c0 <= '\r'))
+                return 1;
+            if (text.size() >= 2 && c0 == 0xC2 && (static_cast<u8>(text[1]) == 0x85 || static_cast<u8>(text[1]) == 0xA0))
+                return 2;
+            if (text.size() >= 3)
+            {
+                const auto c1 = static_cast<u8>(text[1]);
+                const auto c2 = static_cast<u8>(text[2]);
+                if (c0 == 0xE1 && c1 == 0x9A && c2 == 0x80)
+                    return 3;
+                if (c0 == 0xE2 && c1 == 0x80 && (c2 <= 0x8A || c2 == 0xA8 || c2 == 0xA9 || c2 == 0xAF))
+                    return 3;
+                if (c0 == 0xE2 && c1 == 0x81 && c2 == 0x9F)
+                    return 3;
+                if (c0 == 0xE3 && c1 == 0x80 && c2 == 0x80)
+                    return 3;
+            }
+            return 0;
+        }
+
+        // `text` without leading or trailing whitespace, as C#'s string.Trim() reads it.
         [[nodiscard]] std::string_view Trimmed(std::string_view text)
         {
-            const auto space = [](const char c)
-            { return std::isspace(static_cast<unsigned char>(c)) != 0; };
-            while (!text.empty() && space(text.front()))
-                text.remove_prefix(1);
-            while (!text.empty() && space(text.back()))
-                text.remove_suffix(1);
+            while (const sizet n = LeadingSpace(text))
+                text.remove_prefix(n);
+            // From the end: try each length a whitespace character can have.
+            for (bool trimmed = true; trimmed && !text.empty();)
+            {
+                trimmed = false;
+                for (const sizet n : { sizet{ 1 }, sizet{ 2 }, sizet{ 3 } })
+                {
+                    if (text.size() >= n && LeadingSpace(text.substr(text.size() - n)) == n)
+                    {
+                        text.remove_suffix(n);
+                        trimmed = true;
+                        break;
+                    }
+                }
+            }
             return text;
         }
 

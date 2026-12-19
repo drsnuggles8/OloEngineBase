@@ -9,6 +9,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -460,19 +461,26 @@ namespace OloEngine
 
     namespace
     {
-        // The whole file in `out`; false when it cannot be opened or not all of it was read.
+        // The whole file in `out`, read from the opened file to its end (a file replaced between
+        // a size lookup and the read is never cut short); false when it cannot be opened, a read
+        // fails, or it is larger than any settings file (1 MiB).
         [[nodiscard]] bool ReadWholeFile(const std::filesystem::path& path, std::string& out)
         {
-            std::error_code ec;
-            const auto size = std::filesystem::file_size(path, ec);
-            if (ec)
-                return false;
+            constexpr sizet kLimit = 1u << 20;
             std::ifstream file(path, std::ios::binary);
             if (!file)
                 return false;
-            out.resize(static_cast<sizet>(size));
-            file.read(out.data(), static_cast<std::streamsize>(size));
-            return static_cast<u64>(file.gcount()) == size;
+            out.clear();
+            std::array<char, 16384> chunk{};
+            while (file)
+            {
+                file.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+                const auto got = static_cast<sizet>(file.gcount());
+                if (out.size() + got > kLimit)
+                    return false;
+                out.append(chunk.data(), got);
+            }
+            return file.eof() && !file.bad();
         }
 
         // Whether two files hold the same bytes (false when either cannot be read whole).
