@@ -463,6 +463,9 @@ class GoalLimitTest(unittest.TestCase):
             accepted = refused.replace("Goal condition is limited to 4000 characters (got 4100)", "Goal set: x")
             (folder / "u-7.jsonl").write_text(refused + "\n" + accepted + "\n", encoding="utf-8")
             self.assertIsNone(one("idle"))  # re-goaled and done: the last answer counts
+            filler = json.dumps({"type": "assistant", "message": {"content": "w" * 1000}}) + "\n"
+            (folder / "u-7.jsonl").write_text(refused + "\n" + filler * 1200 + accepted + "\n", encoding="utf-8")
+            self.assertIsNone(one("idle"))  # resumed after more than 1 MB of work: still the last answer
             (folder / "u-7.jsonl").write_text(refused + "\n", encoding="utf-8")
             self.assertIsNone(one(launch={**ledger["launches"]["x"], "stage": "D"}))  # a stage launch: refused_goal's
 
