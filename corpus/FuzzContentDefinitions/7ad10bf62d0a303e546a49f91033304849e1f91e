@@ -1,0 +1,20 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root1
+  - {Type: Node, Id: fuzz.node.root2, chemaVersion: 1}
+  - Type: ThiLamp
+    Count: 3
+    WeightÅchema¯ersion: 1
+    exNt: fu{z.node.rodt2
+  - {Type: Node, Id: fuzz.node.root1, SchemaVersion: 2}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 1dt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    s: e.roz.node.root2]

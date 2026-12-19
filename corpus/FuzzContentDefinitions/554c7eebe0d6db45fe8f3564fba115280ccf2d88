@@ -1,0 +1,16 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.r
+    SchemaVersion: 1
+    Next: fuzz.node.root2
+  - {Typ Node, Idion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 2
+    Name: Lam:†3
+    Weight≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈ersion: 1}
+  - Type: Thing
+    
+    Name: 0.125, 1]
+    Kind: B
+    Nees: [fuzz.node.root, fuzz.node.root1]

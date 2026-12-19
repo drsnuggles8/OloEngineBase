@@ -1,0 +1,11 @@
+Definitions:
+  - T}
+  - Type: Thing
+    Id:sion: 0
+    Flag: Lamp
+    Count: 3#
+    Weight: 2.5
+    FSize: [, 22, 3]
+    Color: [05, 0, 0.120, 1]
+    Kind: B
+    Ne1ds: [foight: ot2]
