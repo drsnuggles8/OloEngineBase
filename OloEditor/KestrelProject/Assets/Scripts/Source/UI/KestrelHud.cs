@@ -26,15 +26,9 @@ namespace Kestrel.UI
         // thin stroke falls between pixels and the label reads "Day".
         private static readonly string[] s_DateButtonLabels = { "< Day", "Day >", "< Month", "Month >", "< Year", "Year >" };
         // Keep the summary and its button fixed when expanding. In the 1280x720
-        // canvas the top bar ends at 40 and the build dock starts at 300.
-        private const float LiftPanelTop = 46;
-        private const float LiftPanelCollapsedHeight = 160;
-        // Expanded height: the detail text starts 158 units down and a 12-unit line
-        // takes about 12.4 units; the panel ends just below its last line.
-        private const float DetailTop = 162;
-        private const float DetailLineHeight = 12.4f;
+        // canvas the top bar ends at 40 and the build dock starts at 366.
         private const float ClickSlopPixels = 5;
-        private static readonly Vector2 s_Reference = new Vector2(1280, 720);
+        private static readonly Vector2 s_Reference = KestrelStyle.CanvasSize;
 
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
         private readonly NotificationFeed m_Feed = new NotificationFeed(FeedRows);
@@ -75,17 +69,260 @@ namespace Kestrel.UI
         private Entity m_Terrain;
         private Entity m_Bar, m_Speed, m_FeedRoot, m_LiftPanel, m_LiftDetail, m_SpeedMarker;
         private ResearchPanel m_Research; // #1752
+        private ThemePanel m_Theme; // #2071
+        private int m_StyledVersion = -1;
         private UITextComponent m_Indicators, m_Clock, m_LiftTitle, m_LiftSubtitle, m_LiftSummary, m_LiftDetailText,
                                 m_LiftGlyph, m_LiftDetailsLabel;
         private UIPanelComponent m_LiftBadge;
         private ButtonClick m_LiftClose, m_LiftDetails;
+        private UIRectTransformComponent m_LiftPanelRect, m_LiftDetailsRect;
+        internal bool PausedByMenu { get; private set; }
+        private Entity m_PauseMenu, m_Notice, m_Hover;
+        private UITextComponent m_NoticeText, m_HoverText;
+        private ButtonClick m_Resume, m_Quit;
+        private bool m_PauseWaitRelease;
+        private SimSpeed m_ResumeSpeed;
+        private float m_NoticeTime;
+        private ulong m_Return, m_HoverId;
+        private ulong m_ReturnLift;
+        private long m_ReturnVersion;
+        private string m_ReturnLabel;
+        private readonly Dictionary<ulong, ulong> m_Tests = new Dictionary<ulong, ulong>();
+        private readonly List<ulong> m_Finished = new List<ulong>();
+        private readonly Dictionary<string, (Entity Entity, ButtonClick Click, UIButtonComponent Button, UITextComponent Label)> m_Actions =
+            new Dictionary<string, (Entity, ButtonClick, UIButtonComponent, UITextComponent)>();
+        // The mockup panels (#2071): the segmented top bar, and the lift panel's header,
+        // state tiles, status card, test progress and telemetry cards.
+        private HudTopBar m_TopBar;
+        private Entity m_ResearchButton, m_ThemeButton;
+        private SimSpeed m_StyledSpeed = (SimSpeed)(-1);
+        private readonly Dictionary<string, (UIImageComponent Lamp, UITextComponent Key)> m_ActionParts =
+            new Dictionary<string, (UIImageComponent, UITextComponent)>();
+        private const int LiftStats = 3;
+        private readonly Entity[] m_LiftStat = new Entity[LiftStats];
+        private readonly UITextComponent[] m_LiftStatTitle = new UITextComponent[LiftStats];
+        private readonly UITextComponent[] m_LiftStatValue = new UITextComponent[LiftStats];
+        private readonly UITextComponent[] m_LiftStatNote = new UITextComponent[LiftStats];
+        private Entity m_LiftCard, m_LiftProgressEntity, m_LiftRule, m_LiftFooterRule;
+        private UIProgressBarComponent m_LiftProgress;
+        private UITextComponent m_LiftEyebrow, m_LiftStateHeading;
+        private BadgeTone m_LiftTone;
+
+        internal void Notice(string text)
+        {
+            SetText(m_NoticeText, text);
+            m_Visibility.SetShown(m_Notice, true);
+            m_NoticeTime = 7;
+        }
+
+        internal void TestStarted(ulong id)
+        {
+            InternalCalls.Construction_GetOperation(id, out ulong remaining, out _, out _, out _);
+            m_Tests[id] = m_View.Now + remaining;
+        }
+
+        /// <summary>How far a lift's test run has come, 0 to 1: the site's test duration (the span
+        /// the run's end was set from) against the time left. Right after a load too.</summary>
+        internal static float TestProgress(ulong remaining, uint duration)
+        {
+            if (duration == 0)
+                return remaining == 0 ? 1 : 0;
+            return Math.Max(0, Math.Min(1, 1 - (float)remaining / duration));
+        }
+
+        private void UpdateTests(float dt)
+        {
+            if (m_NoticeTime > 0 && (m_NoticeTime -= dt) <= 0)
+                m_Visibility.SetShown(m_Notice, false);
+            m_Finished.Clear();
+            foreach (var test in m_Tests)
+            {
+                var row = m_View.FindBuilding(test.Key);
+                if (row?.Lifecycle == BuildingLifecycle.TestRun && m_View.Now < test.Value)
+                    continue;
+                // The command receipt can arrive before the published building row turns
+                // yellow. Confirm an apparent stop or expiry against the live timer.
+                InternalCalls.Construction_GetOperation(test.Key, out ulong remaining, out _, out _, out _);
+                if (remaining > 0)
+                    continue;
+                m_Finished.Add(test.Key);
+                Notice(row?.Lifecycle == BuildingLifecycle.TestRun || row?.Lifecycle == BuildingLifecycle.Open
+                    ? $"Lift #{test.Key} passed its test."
+                    : $"Lift #{test.Key} test stopped. Start a new test.");
+            }
+            foreach (var id in m_Finished)
+                m_Tests.Remove(id);
+        }
+
+        private void BindActions()
+        {
+            m_PauseMenu = FindEntityByName("Pause Menu");
+            m_Notice = FindEntityByName("Route Notice");
+            m_NoticeText = Text("Route Notice Text");
+            m_Hover = FindEntityByName("Run Hover");
+            m_HoverText = Text("Run Hover Text");
+            KestrelStyle.PanelSizes(m_PauseMenu, m_Notice, m_Hover);
+            KestrelStyle.ActionLabel(m_NoticeText);
+            KestrelStyle.ActionLabel(m_HoverText);
+            KestrelStyle.ActionLabel(Text("Pause Title"));
+            foreach (var panel in new[] { m_PauseMenu, m_Notice, m_Hover })
+            {
+                KestrelStyle.Panel(panel?.GetComponent<UIPanelComponent>(), KestrelStyle.SurfaceRaised);
+                m_Visibility.SetShown(panel, false);
+            }
+            foreach (string key in new[] { "Close", "Test", "Open", "Return", "Edit", "Remove", "Resume", "Quit Game" })
+            {
+                bool route = key != "Resume" && key != "Quit Game";
+                string name = route ? "Route " + key : key;
+                var entity = FindEntityByName(name);
+                var button = entity?.GetComponent<UIButtonComponent>();
+                KestrelStyle.Button(button);
+                var label = Text(name + " Label");
+                KestrelStyle.ActionLabel(label);
+                if (!route)
+                {
+                    KestrelStyle.RouteWidget(entity, key);
+                    KestrelStyle.RouteWidget(label?.Entity, key);
+                }
+                var click = new ButtonClick(entity);
+                if (route)
+                {
+                    m_Actions.Add(key, (entity, click, button, label));
+                    m_ActionParts[key] = (FindEntityByName(name + " Lamp")?.GetComponent<UIImageComponent>(), Text(name + " Key"));
+                    StyleRouteAction(key, null);
+                }
+                else if (key == "Resume")
+                    m_Resume = click;
+                else
+                    m_Quit = click;
+            }
+        }
+
+        private void ShowActions(IBuildingView row)
+        {
+            bool route = row != null && m_BuildMode?.Construction.IsRouteAsset(row.Id) == true;
+            bool lift = route && m_BuildMode.Construction.IsLift(row.Id);
+            // Construction publishes on lifecycle and network changes. Clock
+            // ticks alone change the countdown, but never the return graph.
+            ulong liftId = lift ? row.Id : 0;
+            if (liftId != m_ReturnLift || m_ReturnVersion != m_Resort.ConstructionVersion)
+            {
+                m_ReturnLift = liftId;
+                m_ReturnVersion = m_Resort.ConstructionVersion;
+                m_Return = lift ? InternalCalls.Construction_GetClosedReturn(liftId) : 0;
+                m_ReturnLabel = m_Return == 0 ? null : $"Open return piste #{m_Return}";
+            }
+            ulong remaining = 0;
+            uint opened = 0;
+            if (route)
+                InternalCalls.Construction_GetOperation(row.Id, out remaining, out _, out opened, out _);
+            bool closed = row?.Lifecycle == BuildingLifecycle.Closed;
+            foreach (var pair in m_Actions)
+            {
+                string key = pair.Key;
+                var action = pair.Value;
+                bool visible = route && (key switch
+                {
+                    "Test" => lift,
+                    "Return" => lift && m_Return != 0,
+                    "Edit" => !lift,
+                    _ => true
+                });
+                m_Visibility.SetShown(action.Entity, visible);
+                if (!visible || action.Button == null)
+                    continue;
+                action.Button.Interactable = key switch
+                {
+                    "Test" => closed,
+                    "Open" => lift ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
+                    "Close" => !closed,
+                    "Edit" => closed,
+                    _ => true
+                };
+                StyleRouteAction(key, row);
+                string label = key switch
+                {
+                    "Remove" => opened == 0 ? "Undo build" : "Demolish",
+                    "Return" => m_ReturnLabel,
+                    "Edit" => closed ? "Edit piste" : "Close to edit",
+                    "Close" when closed => "Closed",
+                    "Open" when row.Lifecycle == BuildingLifecycle.Open => "Open",
+                    "Open" when lift && closed => "Test first",
+                    "Open" when remaining > 0 => "Wait for test",
+                    "Test" when row.Lifecycle == BuildingLifecycle.Open => "Close first",
+                    "Test" when !closed => remaining > 0 ? "Testing" : "Passed",
+                    _ => key
+                };
+                SetText(action.Label, label);
+            }
+        }
+
+        private void PollActions()
+        {
+            ulong id = SelectedBuildingId;
+            foreach (var pair in m_Actions)
+            {
+                var action = pair.Value;
+                if (!action.Click.Poll(id != 0 && action.Button?.Interactable == true && m_Visibility.IsShown(action.Entity)))
+                    continue;
+                string key = pair.Key;
+                if (key == "Remove")
+                {
+                    InternalCalls.Construction_GetOperation(id, out _, out _, out uint opened, out _);
+                    key = opened == 0 ? "Undo" : "Demolish";
+                }
+                if (key == "Return")
+                {
+                    ulong target = InternalCalls.Construction_GetClosedReturn(id);
+                    if (target == 0 || target != m_Return)
+                        break;
+                    m_BuildMode?.RouteAction("Open", target);
+                    break;
+                }
+                m_BuildMode?.RouteAction(key, id);
+                break;
+            }
+        }
+
+        private void UpdateHover(Vector2 cursor, Vector2 viewport)
+        {
+            ulong id = 0;
+            if (m_Dock?.ActiveOverlay == MapOverlay.RunDifficulty && StrategyCamera.IsOverViewport(cursor, viewport) &&
+                !IsPointerOverHud(cursor, viewport) && viewport.X > 0 && viewport.Y > 0)
+            {
+                var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
+                if (Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
+                    Physics.Raycast(origin, direction, 40000, out RaycastHit hit) && hit.EntityID == m_Terrain?.ID)
+                {
+                    var absolute = hit.Position + ConstructionCommands.WorldOrigin;
+                    id = InternalCalls.Trail_GetAt(ref absolute);
+                }
+            }
+            if (id == 0)
+            {
+                if (m_HoverId != 0)
+                    m_Visibility.SetShown(m_Hover, false);
+            }
+            else
+            {
+                if (id != m_HoverId)
+                {
+                    m_Visibility.SetShown(m_Hover, true);
+                    SetText(m_HoverText, m_View.FindBuilding(id)?.Name ?? $"Piste #{id}");
+                }
+                float scale = CanvasRect.Scale(viewport, s_Reference);
+                m_Hover.GetComponent<UIRectTransformComponent>().AnchoredPosition =
+                    KestrelStyle.HoverPosition(cursor, viewport, scale, m_Dock.LegendInset);
+            }
+            m_HoverId = id;
+        }
         private int m_SelectedLift = -1;
         private ulong m_SelectedBuilding;
         private bool m_ShowDetail;
         private bool m_LiftShortcutDown;
         private int m_UpdateCount;
         private long m_PresentedRevision = -1;
-        private (int Lift, ulong Building, bool Detail, int Shown, int Dismissed) m_PresentedUiState = (int.MinValue, 0, false, -1, -1);
+        private (int Lift, ulong Building, bool Detail, int Shown, int Dismissed, int TextScale) m_PresentedUiState = (int.MinValue, 0, false, -1, -1, -1);
         private bool m_LeftWasDown;
         private Vector2 m_PressPosition;
         private bool m_PressStartedOverWorld;
@@ -104,6 +341,13 @@ namespace Kestrel.UI
 
             m_Bar = FindEntityByName("HUD Bar");
             m_Indicators = Text("HUD Indicators");
+            m_TopBar = new HudTopBar(FindEntityByName, m_Visibility);
+            // The segmented bar replaces the one-line readout; the line stays filled for tools and tests.
+            if (m_TopBar.IsBound)
+                m_Visibility.SetShown(m_Indicators?.Entity, false);
+            m_Visibility.SetShown(FindEntityByName("HUD Keys"), false);
+            m_ResearchButton = FindEntityByName("Research Button");
+            m_ThemeButton = FindEntityByName("Theme Button");
             m_Speed = FindEntityByName("HUD Speed");
             m_SpeedMarker = FindEntityByName("Speed Marker");
             m_Clock = Text("HUD Clock");
@@ -125,9 +369,9 @@ namespace Kestrel.UI
             }
 
             m_LiftPanel = FindEntityByName("Lift Panel");
-            var panelRect = m_LiftPanel?.GetComponent<UIRectTransformComponent>();
-            if (panelRect != null)
-                panelRect.AnchoredPosition = new Vector2(panelRect.AnchoredPosition.X, LiftPanelTop);
+            m_LiftPanelRect = m_LiftPanel?.GetComponent<UIRectTransformComponent>();
+            if (m_LiftPanelRect != null)
+                m_LiftPanelRect.AnchoredPosition = new Vector2(m_LiftPanelRect.AnchoredPosition.X, KestrelStyle.LiftPanelTop);
             m_LiftTitle = Text("Lift Title");
             m_LiftSubtitle = Text("Lift Subtitle");
             m_LiftSummary = Text("Lift Summary");
@@ -136,8 +380,24 @@ namespace Kestrel.UI
             m_LiftDetail = FindEntityByName("Lift Detail");
             m_LiftDetailText = m_LiftDetail?.GetComponent<UITextComponent>();
             m_LiftDetailsLabel = Text("Lift Details Label");
+            m_LiftEyebrow = Text("Lift Eyebrow");
+            m_LiftStateHeading = Text("Lift State Heading");
+            m_LiftCard = FindEntityByName("Lift Status Card");
+            m_LiftProgressEntity = FindEntityByName("Lift Progress");
+            m_LiftProgress = m_LiftProgressEntity?.GetComponent<UIProgressBarComponent>();
+            m_LiftRule = FindEntityByName("Lift Rule");
+            m_LiftFooterRule = FindEntityByName("Lift Footer Rule");
+            for (int i = 0; i < LiftStats; ++i)
+            {
+                m_LiftStat[i] = FindEntityByName($"Lift Stat {i}");
+                m_LiftStatTitle[i] = Text($"Lift Stat Title {i}");
+                m_LiftStatValue[i] = Text($"Lift Stat Value {i}");
+                m_LiftStatNote[i] = Text($"Lift Stat Note {i}");
+            }
             m_LiftClose = new ButtonClick(FindEntityByName("Lift Close"));
-            m_LiftDetails = new ButtonClick(FindEntityByName("Lift Details Button"));
+            var details = FindEntityByName("Lift Details Button");
+            m_LiftDetails = new ButtonClick(details);
+            m_LiftDetailsRect = details?.GetComponent<UIRectTransformComponent>();
 
             m_AdvanceButton = FindEntityByName("Advance Button");
             m_AdvanceOpen = new ButtonClick(m_AdvanceButton);
@@ -159,11 +419,96 @@ namespace Kestrel.UI
             SetText(Text("Advance Go Label"), "Go");
             SetText(Text("Advance Cancel Label"), "Cancel");
 
-            m_Research = new ResearchPanel(FindEntityByName, () => m_View.ClockAvailable ? m_View.Date.Year : (int?)null, () => m_View.Money);
+            KestrelStyle.LoadSavedTheme();
 
+            m_Research = new ResearchPanel(FindEntityByName, () => m_View.ClockAvailable ? m_View.Date.Year : (int?)null, () => m_View.Money);
+            m_Theme = new ThemePanel(FindEntityByName);
+
+            BindActions();
             ApplyStyle();
             m_Visibility.SetShown(m_LiftPanel, false);
             m_Visibility.SetShown(m_AdvanceDialog, false);
+        }
+
+        private void OpenPauseMenu(bool mouseDown)
+        {
+            m_ResumeSpeed = m_View.Speed;
+            m_Commands.RequestSpeed(SimSpeed.Paused);
+            PausedByMenu = true;
+            m_PauseWaitRelease = mouseDown;
+            m_Visibility.SetShown(m_PauseMenu, true);
+            m_Visibility.SetShown(m_Hover, false);
+            m_HoverId = 0;
+            ConsumePausedClicks();
+        }
+
+        private void ClosePauseMenu()
+        {
+            if (!PausedByMenu)
+                return;
+            PausedByMenu = false;
+            m_PauseWaitRelease = false;
+            m_Visibility.SetShown(m_PauseMenu, false);
+            if (m_ResumeSpeed != SimSpeed.Paused)
+                m_Commands.RequestSpeed(m_ResumeSpeed);
+        }
+
+        /// <summary>Puts the HUD in one of the visual evidence stages (#2071), closing everything else:
+        /// 0 the mockup view (Build menu on Lifts and a selected lift), 1 Research with an overlay legend,
+        /// 2 the Theme popover, 3 the Advance dialog, 4 the pause menu. Presentation only.</summary>
+        internal void SetVisualStage(int stage, ulong liftConstruction)
+        {
+            ClosePauseMenu();
+            FindDock();
+            m_Dock?.SetMenuOpen(false);
+            m_Dock?.SetOverlay(MapOverlay.None);
+            m_Research.Close();
+            m_Theme.Close();
+            m_Advance.Close();
+            // A paused HUD skips Present, which would park the dialog: park it now.
+            m_Visibility.SetShown(m_AdvanceDialog, false);
+            Select(-1, 0);
+            switch (stage)
+            {
+                case 0:
+                    m_Dock?.SelectTab(BuildMenuTab.Lifts);
+                    m_Dock?.SetMenuOpen(true);
+                    if (liftConstruction != 0)
+                        Select(-1, liftConstruction);
+                    break;
+                case 1:
+                    m_Research.Open();
+                    m_Dock?.SetOverlay(MapOverlay.Slope);
+                    break;
+                case 2:
+                    m_Theme.SetOpen(true);
+                    break;
+                case 3:
+                    if (m_View.ClockAvailable)
+                        m_Advance.Open(m_View);
+                    break;
+                case 4:
+                    OpenPauseMenu(false);
+                    break;
+            }
+            // The panels were opened here, not by a click: do not let the next tick treat them as new.
+            m_MenuWasOpen = m_Dock?.IsMenuOpen ?? false;
+            m_PresentedRevision = -1;
+        }
+
+        /// <summary>Which panels are open, for the visual evidence test to check a stage before capturing it.</summary>
+        internal string OpenPanels() =>
+            $"menu={m_Dock?.IsMenuOpen} lift={m_Visibility.IsShown(m_LiftPanel)} research={m_Research.IsOpen} theme={m_Theme.IsOpen} " +
+            $"advance={m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog)} paused={PausedByMenu && m_Visibility.IsShown(m_PauseMenu)} " +
+            $"overlay={m_Dock?.ActiveOverlay}" + (!m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog) ? " advance-widget-left-shown" : "");
+
+        internal static bool PauseClicksEnabled(ref bool waitRelease, bool mouseDown, bool buttonPressed)
+        {
+            if (!waitRelease)
+                return true;
+            if (!mouseDown && !buttonPressed)
+                waitRelease = false;
+            return false;
         }
 
         private void OnUpdate(float dt)
@@ -176,30 +521,89 @@ namespace Kestrel.UI
 
             ++m_UpdateCount;
             m_Resort.Refresh();
-            // One contextual panel at a time: opening research, the advance dialog or
-            // the build menu (KestrelBuildDock) closes the other two.
+            UpdateTests(dt);
+            bool escape = Input.IsKeyJustPressed(KeyCode.Escape);
+            if (!PausedByMenu)
+            {
+                m_Quit?.Poll(false);
+                m_Resume?.Poll(false);
+            }
+            if (PausedByMenu)
+            {
+                ConsumePausedClicks();
+                bool buttonPressed = m_Quit?.IsPressed == true || m_Resume?.IsPressed == true;
+                bool clicksEnabled = PauseClicksEnabled(ref m_PauseWaitRelease, Input.IsMouseButtonDown(0), buttonPressed);
+                if (m_Quit?.Poll(clicksEnabled) == true)
+                    GameApplication.Quit();
+                if (m_Resume?.Poll(clicksEnabled) == true || escape)
+                    ClosePauseMenu();
+                return;
+            }
+            FindDock();
+            if (escape && !BuildToolWasActiveAtTickStart())
+            {
+                if (m_Dock?.IsMenuOpen == true)
+                    m_Dock.SetMenuOpen(false);
+                else if (m_Research.IsOpen)
+                    m_Research.Close();
+                else if (m_Theme.IsOpen)
+                    m_Theme.Close();
+                else if (m_Advance.IsOpen)
+                    m_Advance.Close();
+                else if (m_SelectedLift >= 0 || m_SelectedBuilding != 0)
+                    Select(-1, 0);
+                else
+                {
+                    OpenPauseMenu(Input.IsMouseButtonDown(0));
+                    return;
+                }
+            }
+            UpdateHover(cursor, viewport);
+            // One contextual panel at a time: opening research, the theme switcher,
+            // the advance dialog or the build menu (KestrelBuildDock) closes the others.
             bool advanceWasOpen = m_Advance.IsOpen;
             HandleAdvanceInput();
             bool advanceOpened = !advanceWasOpen && m_Advance.IsOpen;
             if (advanceOpened)
+            {
                 m_Research.Close();
+                m_Theme.Close();
+            }
             bool researchOpened = m_Research.Update();
-            if (researchOpened && m_Advance.IsOpen)
-                m_Advance.Close();
+            if (researchOpened)
+            {
+                if (m_Advance.IsOpen)
+                    m_Advance.Close();
+                m_Theme.Close();
+            }
+            bool themeOpened = m_Theme.Update();
+            if (themeOpened)
+            {
+                if (m_Advance.IsOpen)
+                    m_Advance.Close();
+                m_Research.Close();
+            }
             FindDock();
             if (m_Dock != null)
             {
                 bool menuOpened = m_Dock.IsMenuOpen && !m_MenuWasOpen;
                 if (menuOpened)
                 {
+                    Select(-1, 0);
                     m_Research.Close();
+                    m_Theme.Close();
                     m_Advance.Close();
                 }
-                else if ((advanceOpened || researchOpened) && m_Dock.IsMenuOpen)
+                else if ((advanceOpened || researchOpened || themeOpened) && m_Dock.IsMenuOpen)
                 {
                     m_Dock.SetMenuOpen(false);
                 }
                 m_MenuWasOpen = m_Dock.IsMenuOpen;
+            }
+            if (m_StyledVersion != KestrelStyle.Version)
+            {
+                ApplyStyle();
+                m_PresentedRevision = -1;
             }
             HandleSpeedInput();
             HandleWorldClick(cursor, viewport);
@@ -208,7 +612,9 @@ namespace Kestrel.UI
             // Rebuild the strings only when the view or the UI's own state changed:
             // formatting every tick allocated a dozen strings per tick for nothing.
             int shown = (ShowDate ? 1 : 0) | (ShowWeather ? 2 : 0) | (ShowMoney ? 4 : 0) | (ShowGuests ? 8 : 0) | (ShowRating ? 16 : 0);
-            var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Feed.DismissedCount);
+            // The player's UI text scale re-lays the top bar out, even while the clock is paused.
+            int textScale = (int)Math.Round(KestrelChrome.RenderedFontSize(100.0f));
+            var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Feed.DismissedCount, textScale);
             if (m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState) || m_Advance.Revision != m_PresentedAdvance)
             {
                 m_PresentedRevision = m_View.Revision;
@@ -232,6 +638,8 @@ namespace Kestrel.UI
                 return true;
             if (m_Research != null && m_Research.Contains(cursor, viewport))
                 return true;
+            if (m_Theme != null && m_Theme.Contains(cursor, viewport))
+                return true;
             if (m_LiftPanel != null && m_Visibility.IsShown(m_LiftPanel) &&
                 CanvasRect.Contains(m_LiftPanel, cursor, viewport, s_Reference))
                 return true;
@@ -245,7 +653,7 @@ namespace Kestrel.UI
             // The feed's rect spans all rows; only rows with a notification are there.
             float scale = CanvasRect.Scale(viewport, s_Reference);
             var feedRect = m_FeedRoot.GetComponent<UIRectTransformComponent>();
-            float rowsBottom = feedRect.AnchoredPosition.Y + m_ShownFeedRows * 34.0f;
+            float rowsBottom = feedRect.AnchoredPosition.Y + m_ShownFeedRows * KestrelStyle.FeedRowHeight;
             return cursor.Y / scale < rowsBottom;
         }
 
@@ -351,7 +759,7 @@ namespace Kestrel.UI
 
         private void HandleOperatorInput()
         {
-            if (!m_ShowDetail || m_Advance.IsOpen || m_Research.IsOpen || m_Dock?.IsMenuOpen == true ||
+            if (!m_ShowDetail || m_Advance.IsOpen || m_Research.IsOpen || m_Theme.IsOpen || m_Dock?.IsMenuOpen == true ||
                 m_BuildMode?.NamingOwnsTick(m_UpdateCount) == true ||
                 m_BuildMode?.IsToolActive == true || BuildToolWasActiveAtTickStart())
                 return;
@@ -402,16 +810,8 @@ namespace Kestrel.UI
 
         private void HandlePanelInput(bool liftShortcutPressed)
         {
-            // Esc cancels a build tool first, then closes the advance dialog. The tool
-            // state is the one from before this tick, so the answer does not depend
-            // on which script ran first.
-            bool escape = Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolWasActiveAtTickStart();
-            if (escape && m_Advance.IsOpen)
-            {
-                m_Advance.Close();
-                escape = false;
-            }
-            if (m_LiftClose.Poll() || escape)
+            PollActions();
+            if (m_LiftClose.Poll())
                 Select(-1, 0);
             if (m_LiftDetails.Poll())
                 m_ShowDetail = !m_ShowDetail;
@@ -463,6 +863,12 @@ namespace Kestrel.UI
         private void Select(int liftId, ulong buildingId)
         {
             // Progressive disclosure (U-05): a newly selected thing opens on its summary.
+            if (liftId >= 0 && m_View.FindLift(liftId) is IOperatorCoverage line &&
+                line.ConstructionObject != 0 && m_View.FindBuilding(line.ConstructionObject) != null)
+            {
+                buildingId = line.ConstructionObject;
+                liftId = -1;
+            }
             if (liftId != m_SelectedLift || buildingId != m_SelectedBuilding)
                 m_ShowDetail = false;
             m_SelectedLift = liftId;
@@ -493,6 +899,11 @@ namespace Kestrel.UI
                     bestDistance = distance;
                     bestBuilding = building.Id;
                 }
+            }
+            if (bestBuilding == 0 && terrainDistance < float.MaxValue)
+            {
+                var absolute = hit.Position + ConstructionCommands.WorldOrigin;
+                bestBuilding = InternalCalls.Trail_GetAt(ref absolute);
             }
             Select(-1, bestBuilding);
         }
@@ -539,6 +950,9 @@ namespace Kestrel.UI
                                   (ShowRating ? HudIndicators.Rating : 0);
             SetText(m_Indicators, HudFormat.Indicators(m_View, shown));
             SetText(m_Clock, HudFormat.ClockState(m_View));
+            m_TopBar.Present(m_View, shown);
+            FollowTopBar();
+            StyleSpeed();
 
             int maxSpeed = (int)m_View.MaxSpeed;
             for (int i = 0; i < SpeedButtons; ++i)
@@ -548,7 +962,7 @@ namespace Kestrel.UI
             var marker = showMarker ? m_SpeedMarker?.GetComponent<UIRectTransformComponent>() : null;
             if (marker != null)
             {
-                float x = 6 + (int)m_View.Speed * 38 + 4;
+                float x = KestrelStyle.SpeedMarkerX(m_View.Speed);
                 if (Math.Abs(marker.AnchoredPosition.X - x) > 0.01f)
                     marker.AnchoredPosition = new Vector2(x, marker.AnchoredPosition.Y);
             }
@@ -599,6 +1013,7 @@ namespace Kestrel.UI
                 SetText(m_FeedText[i], isNotification ? HudFormat.NotificationLine(notification) : isRefusal ? refusal : line);
                 SetText(m_FeedGlyph[i], badge.Glyph);
                 KestrelStyle.Panel(m_FeedBadge[i], KestrelStyle.Tone(badge.Tone));
+                KestrelStyle.BadgeGlyphColor(m_FeedGlyph[i], badge.Tone);
             }
         }
 
@@ -617,86 +1032,393 @@ namespace Kestrel.UI
             IBuildingView building = m_SelectedBuilding != 0 ? m_View.FindBuilding(m_SelectedBuilding) : null;
             if (lift == null && building == null && (m_SelectedLift >= 0 || m_SelectedBuilding != 0))
                 Select(-1, 0); // the selected thing is gone (an undone building): do not reopen on redo
+            ShowActions(building);
             m_Visibility.SetShown(m_LiftPanel, lift != null || building != null);
             if (lift == null && building == null)
                 return;
 
+            bool route = building != null && m_BuildMode?.Construction.IsRouteAsset(building.Id) == true;
+            bool isLift = route && m_BuildMode.Construction.IsLift(building.Id);
             InfoPanelContent content;
-            if (building != null && m_BuildMode?.Construction.IsRouteAsset(building.Id) == true)
-                content = RoutePanel(m_View, building, m_BuildMode.Construction.IsLift(building.Id), m_ShowDetail);
+            if (route)
+                content = RoutePanel(m_View, building, isLift, m_ShowDetail);
             else if ((lift ?? SelectedLift()) is ILiftView selected)
                 content = InfoPanel.ForLift(selected);
             else
                 content = InfoPanel.ForBuilding(building);
+            SetText(m_LiftEyebrow, PanelEyebrow(route, isLift, lift != null));
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);
             SetText(m_LiftSummary, content.Summary);
             SetText(m_LiftGlyph, content.Badge.Glyph);
-            KestrelStyle.Panel(m_LiftBadge, KestrelStyle.Tone(content.Badge.Tone));
+            if (m_LiftTone != content.Badge.Tone || m_LiftCard?.GetComponent<UIPanelComponent>()?.BorderWidth == 0)
+            {
+                m_LiftTone = content.Badge.Tone;
+                StyleLiftCard();
+            }
             SetText(m_LiftDetailsLabel, m_ShowDetail ? "Hide details" : "Show details");
             m_Visibility.SetShown(m_LiftDetail, m_ShowDetail);
             if (m_ShowDetail)
                 SetText(m_LiftDetailText, content.Detail);
 
-            var rect = m_LiftPanel.GetComponent<UIRectTransformComponent>();
-            int detailLines = content.Detail.Split('\n').Length;
-            float height = m_ShowDetail ? DetailTop + detailLines * DetailLineHeight : LiftPanelCollapsedHeight;
-            if (Math.Abs(rect.SizeDelta.Y - height) > 0.01f)
-                rect.SizeDelta = new Vector2(rect.SizeDelta.X, height);
+            // Lay the panel out top to bottom, skipping what this selection does not have.
+            const float x = KestrelStyle.PanelInset, width = KestrelStyle.LiftPanelWidth - 2 * KestrelStyle.PanelInset;
+            float y = KestrelStyle.LiftStateTop;
+            m_Visibility.SetShown(m_LiftStateHeading?.Entity, route);
+            if (route)
+            {
+                y += 14;
+                int tiles = 0;
+                foreach (string key in s_StateKeys)
+                    if (m_Actions.TryGetValue(key, out var action) && m_Visibility.IsShown(action.Entity))
+                        ++tiles;
+                float tileWidth = (width - KestrelStyle.TileGap * Math.Max(0, tiles - 1)) / Math.Max(1, tiles);
+                int n = 0;
+                foreach (string key in s_StateKeys)
+                {
+                    if (!m_Actions.TryGetValue(key, out var action) || !m_Visibility.IsShown(action.Entity))
+                        continue;
+                    m_Visibility.Place(action.Entity, new Vector2(x + n++ * (tileWidth + KestrelStyle.TileGap), y),
+                                       new Vector2(tileWidth, KestrelStyle.TileHeight));
+                    SetRect(action.Label?.Entity, 0, 23, tileWidth, 13);
+                    if (m_ActionParts.TryGetValue(key, out var parts))
+                    {
+                        SetRect(parts.Lamp?.Entity, (tileWidth - 15) * 0.5f, 6, 15, 15);
+                        SetRect(parts.Key?.Entity, 0, 36, tileWidth, 10);
+                    }
+                }
+                y += KestrelStyle.TileHeight + KestrelStyle.PanelGap - 1;
+            }
+
+            bool testing = building?.Lifecycle == BuildingLifecycle.TestRun;
+            float progress = 0;
+            if (testing)
+            {
+                InternalCalls.Construction_GetOperation(building.Id, out ulong remaining, out _, out _, out _);
+                progress = TestProgress(remaining, InternalCalls.Construction_GetTestDuration());
+            }
+            m_Visibility.SetShown(m_LiftProgressEntity, testing);
+            KestrelChrome.Progress(m_LiftProgress, BadgeTone.Caution, progress);
+            float cardHeight = testing ? 62 : 50;
+            m_Visibility.Place(m_LiftCard, new Vector2(x, y), new Vector2(width, cardHeight));
+            y += cardHeight + 6;
+
+            foreach (string key in new[] { "Return", "Edit" })
+            {
+                if (!m_Actions.TryGetValue(key, out var action) || !m_Visibility.IsShown(action.Entity))
+                    continue;
+                m_Visibility.Place(action.Entity, new Vector2(x, y), new Vector2(width, KestrelStyle.ActionHeight - 4));
+                SetRect(action.Label?.Entity, 0, 0, width, KestrelStyle.ActionHeight - 4);
+                y += KestrelStyle.ActionHeight + 2;
+            }
+
+            ILiftView line = isLift ? LineFor(m_View, building.Id) : building == null ? lift ?? SelectedLift() : null;
+            bool stats = line != null;
+            float statWidth = (width - KestrelStyle.TileGap * (LiftStats - 1)) / LiftStats;
+            for (int i = 0; i < LiftStats; ++i)
+            {
+                m_Visibility.SetShown(m_LiftStat[i], stats);
+                if (!stats)
+                    continue;
+                m_Visibility.Place(m_LiftStat[i], new Vector2(x + i * (statWidth + KestrelStyle.TileGap), y), new Vector2(statWidth, 40));
+                var (title, value, note) = LiftStat(line, i);
+                SetText(m_LiftStatTitle[i], title);
+                SetText(m_LiftStatValue[i], value);
+                SetText(m_LiftStatNote[i], note);
+            }
+            if (stats)
+                y += 46;
+
+            m_Visibility.Place(m_LiftFooterRule, new Vector2(0, y), new Vector2(KestrelStyle.LiftPanelWidth, 1));
+            y += 7;
+            if (m_LiftDetailsRect != null)
+                m_LiftDetailsRect.AnchoredPosition = new Vector2(x, y);
+            if (m_Actions.TryGetValue("Remove", out var remove) && m_Visibility.IsShown(remove.Entity))
+                m_Visibility.Place(remove.Entity, new Vector2(x + width - 78, y), new Vector2(78, KestrelStyle.ActionHeight - 4));
+            y += KestrelStyle.ActionHeight + 2;
+            if (m_ShowDetail)
+            {
+                int detailLines = 1;
+                foreach (char c in content.Detail)
+                    if (c == '\n')
+                        ++detailLines;
+                float detailHeight = detailLines * KestrelStyle.DetailLineHeight;
+                m_Visibility.Place(m_LiftDetail, new Vector2(x, y), new Vector2(width, detailHeight));
+                y += detailHeight + 4;
+            }
+            float height = y + 4;
+            if (m_LiftPanelRect != null && Math.Abs(m_LiftPanelRect.SizeDelta.Y - height) > 0.01f)
+                m_LiftPanelRect.SizeDelta = new Vector2(KestrelStyle.LiftPanelWidth, height);
         }
+
+        private static readonly string[] s_StateKeys = { "Close", "Test", "Open" };
+
+        internal static string PanelEyebrow(bool route, bool isLift, bool line) =>
+            route ? isLift ? "LIFT  ·  CONTROL" : "PISTE  ·  ROUTE" : line ? "LIFT  ·  TELEMETRY" : "BUILDING";
+
+        /// <summary>The telemetry cards under a lift's status: riders, queue and the line itself.</summary>
+        internal static (string Title, string Value, string Note) LiftStat(ILiftView line, int index) => index switch
+        {
+            0 => ("RIDERS", $"{HudFormat.Number(line.RidersPerHour)} / {HudFormat.Number(line.CapacityPerHour)}", "per hour"),
+            1 => ("QUEUE", $"{HudFormat.Number(line.QueueLength)} skiers", $"wait {line.WaitMinutes} min"),
+            _ => ("LINE", $"{HudFormat.Number(line.LengthM)} m", $"{HudFormat.Number(line.VerticalM)} m rise")
+        };
+
+        private static void SetRect(Entity entity, float x, float y, float width, float height)
+        {
+            var rect = entity?.GetComponent<UIRectTransformComponent>();
+            if (rect == null)
+                return;
+            if (Math.Abs(rect.AnchoredPosition.X - x) > 0.01f || Math.Abs(rect.AnchoredPosition.Y - y) > 0.01f)
+                rect.AnchoredPosition = new Vector2(x, y);
+            if (Math.Abs(rect.SizeDelta.X - width) > 0.01f || Math.Abs(rect.SizeDelta.Y - height) > 0.01f)
+                rect.SizeDelta = new Vector2(width, height);
+        }
+
+        // Research and Theme sit just right of the top bar, which grows with its readouts.
+        private void FollowTopBar()
+        {
+            if (!m_TopBar.IsBound)
+                return;
+            float x = m_TopBar.Right + KestrelStyle.PanelGap;
+            foreach (Entity button in new[] { m_ResearchButton, m_ThemeButton })
+            {
+                var rect = button?.GetComponent<UIRectTransformComponent>();
+                if (rect == null)
+                    continue;
+                if (Math.Abs(rect.AnchoredPosition.X - x) > 0.25f)
+                    rect.AnchoredPosition = new Vector2(x, rect.AnchoredPosition.Y);
+                x += rect.SizeDelta.X + KestrelStyle.TileGap;
+            }
+        }
+
+        // The speed control is a segmented track: the running speed's segment is filled.
+        private void StyleSpeed()
+        {
+            SimSpeed speed = m_View.ClockAvailable ? m_View.Speed : (SimSpeed)(-1);
+            if (speed == m_StyledSpeed)
+                return;
+            m_StyledSpeed = speed;
+            for (int i = 0; i < SpeedButtons; ++i)
+            {
+                var label = Text($"Speed Label {i}");
+                KestrelChrome.Quiet(m_SpeedButtons[i]?.GetComponent<UIButtonComponent>(), label, (int)speed == i, pill: true);
+                if (label != null)
+                    label.FontSize = KestrelChrome.BodyType;
+            }
+            var lamp = FindEntityByName("Speed Lamp")?.GetComponent<UIPanelComponent>();
+            BadgeTone tone = !m_View.ClockAvailable ? BadgeTone.Neutral : speed == SimSpeed.Paused ? BadgeTone.Caution : BadgeTone.Good;
+            KestrelChrome.Pill(lamp, KestrelStyle.Tone(tone), Vector4.Zero);
+        }
+
+        private void StyleLiftCard()
+        {
+            KestrelChrome.Inset(m_LiftCard?.GetComponent<UIPanelComponent>(),
+                                KestrelStyle.CompositeOver(KestrelStyle.ToneSoft(m_LiftTone), KestrelStyle.CompositeOver(KestrelStyle.SurfaceInset, KestrelStyle.Surface)),
+                                KestrelStyle.ToneBorder(m_LiftTone));
+            KestrelChrome.Pill(m_LiftBadge, KestrelStyle.Tone(m_LiftTone), Vector4.Zero);
+            KestrelStyle.BadgeGlyphColor(m_LiftGlyph, m_LiftTone);
+            if (m_LiftGlyph != null)
+                m_LiftGlyph.FontSize = KestrelChrome.MicroType;
+            KestrelChrome.Small(m_LiftSummary, muted: false);
+        }
+
+        /// <summary>Open or close the Theme switcher popover (for tests and tools).</summary>
+        public void SetThemePanelOpen(bool open) => m_Theme?.SetOpen(open);
+
+        /// <summary>True while the Theme switcher popover is open (for tests and visual evidence checks).</summary>
+        public bool IsThemePanelOpen => m_Theme?.IsOpen ?? false;
+
+        /// <summary>Select a theme option through ThemePanel with an optional preferences path override (for tests).</summary>
+        internal bool SelectThemeOption(int index, string preferencesPath = null) =>
+            m_Theme?.SelectOption(index, preferencesPath) ?? false;
 
         private void ApplyStyle()
         {
-            KestrelStyle.Panel(m_Bar?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
-            KestrelStyle.Panel(m_Speed?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
-            KestrelStyle.Panel(m_LiftPanel?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
-            KestrelStyle.Panel(m_SpeedMarker?.GetComponent<UIPanelComponent>(), KestrelStyle.Accent);
-            KestrelStyle.Label(m_Indicators);
-            KestrelStyle.Label(m_Clock);
-            KestrelStyle.Label(m_LiftTitle);
-            KestrelStyle.Label(m_LiftSubtitle, muted: true);
-            KestrelStyle.Label(m_LiftSummary);
-            KestrelStyle.Label(m_LiftDetailText, muted: true);
-            KestrelStyle.Label(m_LiftGlyph);
-            KestrelStyle.Label(m_LiftDetailsLabel);
-            KestrelStyle.Label(Text("HUD Keys"), muted: true);
-            for (int i = 0; i < SpeedButtons; ++i)
+            m_StyledVersion = KestrelStyle.Version;
+            m_StyledSpeed = (SimSpeed)(-1);
+            if (m_TopBar.IsBound)
+                m_TopBar.ApplyStyle();
+            else
+                KestrelChrome.Card(m_Bar?.GetComponent<UIPanelComponent>());
+            KestrelChrome.Card(m_Speed?.GetComponent<UIPanelComponent>());
+            KestrelChrome.Inset(FindEntityByName("Speed Track")?.GetComponent<UIPanelComponent>());
+            var track = FindEntityByName("Speed Track")?.GetComponent<UIPanelComponent>();
+            if (track != null)
+                track.Pill = true;
+            KestrelChrome.Card(m_LiftPanel?.GetComponent<UIPanelComponent>());
+            KestrelChrome.Pill(m_SpeedMarker?.GetComponent<UIPanelComponent>(), KestrelStyle.Accent, Vector4.Zero);
+            KestrelStyle.NumericLabel(m_Indicators);
+            KestrelChrome.Strong(m_Clock);
+            KestrelChrome.Caps(m_LiftEyebrow, accent: true);
+            KestrelChrome.Title(m_LiftTitle);
+            KestrelChrome.Small(m_LiftSubtitle);
+            KestrelChrome.Small(m_LiftDetailText);
+            KestrelChrome.Caps(m_LiftStateHeading);
+            KestrelChrome.Rule(m_LiftRule?.GetComponent<UIPanelComponent>());
+            KestrelChrome.Rule(m_LiftFooterRule?.GetComponent<UIPanelComponent>());
+            StyleLiftCard();
+            for (int i = 0; i < LiftStats; ++i)
             {
-                KestrelStyle.Button(m_SpeedButtons[i]?.GetComponent<UIButtonComponent>());
-                KestrelStyle.Label(Text($"Speed Label {i}"));
+                KestrelChrome.Inset(m_LiftStat[i]?.GetComponent<UIPanelComponent>());
+                KestrelChrome.Caps(m_LiftStatTitle[i], accent: true);
+                KestrelChrome.Value(m_LiftStatValue[i]);
+                KestrelChrome.Small(m_LiftStatNote[i]);
             }
+            KestrelStyle.MicroLabel(Text("HUD Keys"), muted: true);
+            for (int i = 0; i < SpeedButtons; ++i)
+                KestrelStyle.NumericLabel(Text($"Speed Label {i}"));
             for (int i = 0; i < FeedRows; ++i)
             {
-                KestrelStyle.Button(m_FeedRows[i]?.GetComponent<UIButtonComponent>());
-                KestrelStyle.Label(m_FeedText[i]);
-                KestrelStyle.Label(m_FeedGlyph[i]);
+                KestrelChrome.Control(m_FeedRows[i]?.GetComponent<UIButtonComponent>());
+                var row = m_FeedRows[i]?.GetComponent<UIButtonComponent>();
+                if (row != null)
+                {
+                    // Over snow the feed needs the panel's opacity, and its own shadow.
+                    row.NormalColor = KestrelStyle.Surface;
+                    row.DisabledColor = KestrelStyle.Surface;
+                    row.ShadowBlur = KestrelChrome.Px(14);
+                    row.ShadowOffset = new Vector2(0, KestrelChrome.Px(4));
+                    row.ShadowColor = KestrelChrome.ShadowColor;
+                    row.DisabledDashed = false;
+                }
+                KestrelChrome.Small(m_FeedText[i], muted: false);
+                KestrelStyle.BadgeGlyph(m_FeedGlyph[i]);
+                if (m_FeedGlyph[i] != null)
+                    m_FeedGlyph[i].FontSize = KestrelChrome.MicroType;
+                if (m_FeedBadge[i] != null)
+                    m_FeedBadge[i].Pill = true;
             }
-            KestrelStyle.Button(FindEntityByName("Lift Close")?.GetComponent<UIButtonComponent>());
-            KestrelStyle.Button(FindEntityByName("Lift Details Button")?.GetComponent<UIButtonComponent>());
+            KestrelChrome.IconButton(FindEntityByName("Lift Close")?.GetComponent<UIButtonComponent>());
+            KestrelChrome.Icon(FindEntityByName("Lift Close Icon")?.GetComponent<UIImageComponent>(), "close", KestrelStyle.TextMuted);
+            KestrelChrome.Control(FindEntityByName("Lift Details Button")?.GetComponent<UIButtonComponent>());
+            KestrelChrome.Small(m_LiftDetailsLabel, muted: false);
             KestrelStyle.Label(Text("Lift Close Label"));
 
-            KestrelStyle.Panel(m_AdvanceDialog?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
-            foreach (string name in new[] { "Advance Button", "Advance Go", "Advance Cancel" })
-                KestrelStyle.Button(FindEntityByName(name)?.GetComponent<UIButtonComponent>());
-            foreach (string name in new[] { "Advance Label", "Advance Title", "Advance Date", "Advance Go Label", "Advance Cancel Label" })
-                KestrelStyle.Label(Text(name));
-            KestrelStyle.Label(Text("Advance Stops Title"), muted: true);
-            KestrelStyle.Label(Text("Advance Status"), muted: true);
+            KestrelChrome.Card(m_AdvanceDialog?.GetComponent<UIPanelComponent>());
+            foreach (string name in new[] { "Advance Go", "Advance Cancel" })
+                KestrelChrome.Control(FindEntityByName(name)?.GetComponent<UIButtonComponent>());
+            KestrelChrome.Control(FindEntityByName("Advance Button")?.GetComponent<UIButtonComponent>());
+            KestrelChrome.Title(Text("Advance Title"));
+            KestrelChrome.Strong(Text("Advance Label"));
+            foreach (string name in new[] { "Advance Date", "Advance Go Label", "Advance Cancel Label" })
+                KestrelChrome.Body(Text(name));
+            KestrelChrome.Caps(Text("Advance Stops Title"), accent: true);
+            KestrelChrome.Small(Text("Advance Status"));
             for (int i = 0; i < m_AdvanceTargetClicks.Length; ++i)
             {
-                KestrelStyle.Button(FindEntityByName($"Advance Target {i}")?.GetComponent<UIButtonComponent>());
-                KestrelStyle.Label(Text($"Advance Target Label {i}"));
+                KestrelChrome.Control(FindEntityByName($"Advance Target {i}")?.GetComponent<UIButtonComponent>());
+                KestrelChrome.Body(Text($"Advance Target Label {i}"));
             }
             for (int i = 0; i < m_AdvanceStopClicks.Length; ++i)
             {
-                KestrelStyle.Button(FindEntityByName($"Advance Stop {i}")?.GetComponent<UIButtonComponent>());
-                KestrelStyle.Label(Text($"Advance Stop Label {i}"));
+                KestrelChrome.Control(FindEntityByName($"Advance Stop {i}")?.GetComponent<UIButtonComponent>());
+                KestrelChrome.Small(Text($"Advance Stop Label {i}"), muted: false);
             }
             for (int i = 0; i < DateButtons; ++i)
             {
-                KestrelStyle.Button(FindEntityByName($"Advance Date Button {i}")?.GetComponent<UIButtonComponent>());
-                KestrelStyle.Label(Text($"Advance Date Label {i}"));
+                KestrelChrome.Control(FindEntityByName($"Advance Date Button {i}")?.GetComponent<UIButtonComponent>());
+                KestrelChrome.Small(Text($"Advance Date Label {i}"), muted: false);
             }
+
+            foreach (var panel in new[] { m_PauseMenu, m_Notice, m_Hover })
+                KestrelChrome.Card(panel?.GetComponent<UIPanelComponent>());
+            KestrelChrome.Body(m_NoticeText);
+            KestrelChrome.Body(m_HoverText);
+            KestrelChrome.Title(Text("Pause Title"));
+            foreach (string name in new[] { "Resume", "Quit Game" })
+            {
+                KestrelChrome.Control(FindEntityByName(name)?.GetComponent<UIButtonComponent>());
+                KestrelChrome.Strong(Text(name + " Label"));
+            }
+            foreach (var pair in m_Actions)
+                StyleRouteAction(pair.Key, SelectedBuildingId != 0 ? m_View?.FindBuilding(SelectedBuildingId) : null);
+
+            m_Research?.ApplyStyle();
+            m_Theme?.ApplyStyle();
+        }
+
+        // A Closed/Test/Open tile, a Return/Edit action or the Demolish button, for the
+        // selected route's lifecycle (null when nothing is selected).
+        private void StyleRouteAction(string key, IBuildingView row)
+        {
+            if (!m_Actions.TryGetValue(key, out var action))
+                return;
+            if (TryRouteActionTone(key, out BadgeTone tone))
+            {
+                bool current = row != null && key switch
+                {
+                    "Close" => row.Lifecycle == BuildingLifecycle.Closed,
+                    "Test" => row.Lifecycle == BuildingLifecycle.TestRun,
+                    _ => row.Lifecycle == BuildingLifecycle.Open
+                };
+                m_ActionParts.TryGetValue(key, out var parts);
+                string icon = key == "Close" ? "stop" : key == "Test" ? "test" : "open";
+                KestrelChrome.StateTile(action.Button, action.Label, parts.Lamp, parts.Key, icon, tone, current);
+                return;
+            }
+            if (key == "Return")
+            {
+                KestrelChrome.Toggle(action.Button, action.Label, true);
+                if (action.Label != null)
+                    action.Label.FontSize = KestrelChrome.BodyType;
+                return;
+            }
+            KestrelChrome.Control(action.Button);
+            KestrelChrome.Strong(action.Label);
+            if (key == "Remove" && action.Button != null)
+            {
+                action.Button.NormalColor = KestrelStyle.CompositeOver(KestrelStyle.StateClosedSoft, KestrelChrome.PanelOnSnow);
+                action.Button.BorderColor = KestrelStyle.StateClosedBorder;
+                // The alert ink only where it reads at rest, hovered and pressed alike.
+                if (action.Label != null)
+                    action.Label.Color = KestrelChrome.InkOver(KestrelStyle.StateClosedText, action.Button.NormalColor,
+                                                               action.Button.HoveredColor, action.Button.PressedColor);
+            }
+        }
+
+        private static bool TryRouteActionTone(string key, out BadgeTone tone)
+        {
+            if (key == "Close")
+            {
+                tone = BadgeTone.Alert;
+                return true;
+            }
+            if (key == "Open")
+            {
+                tone = BadgeTone.Good;
+                return true;
+            }
+            if (key == "Test")
+            {
+                tone = BadgeTone.Caution;
+                return true;
+            }
+            tone = BadgeTone.Neutral;
+            return false;
+        }
+
+        private void ConsumePausedClicks()
+        {
+            for (int i = 0; i < m_SpeedClicks.Length; ++i)
+                m_SpeedClicks[i]?.Poll(false);
+            for (int i = 0; i < m_FeedClicks.Length; ++i)
+                m_FeedClicks[i]?.Poll(false);
+            m_LiftClose?.Poll(false);
+            m_LiftDetails?.Poll(false);
+            m_AdvanceOpen?.Poll(false);
+            m_AdvanceGo?.Poll(false);
+            m_AdvanceCancel?.Poll(false);
+            for (int i = 0; i < m_AdvanceTargetClicks.Length; ++i)
+                m_AdvanceTargetClicks[i]?.Poll(false);
+            for (int i = 0; i < m_AdvanceStopClicks.Length; ++i)
+                m_AdvanceStopClicks[i]?.Poll(false);
+            for (int i = 0; i < m_AdvanceDateClicks.Length; ++i)
+                m_AdvanceDateClicks[i]?.Poll(false);
+            foreach (var pair in m_Actions)
+                pair.Value.Click?.Poll(false);
+            m_Research?.ConsumeClicks();
+            m_Theme?.ConsumeClicks();
         }
 
         private UITextComponent Text(string name) => FindEntityByName(name)?.GetComponent<UITextComponent>();

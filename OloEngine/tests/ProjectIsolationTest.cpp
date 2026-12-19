@@ -14,6 +14,7 @@
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Asset/InstancePlacementAsset.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/UI/UITheme.h"
 
 #include "ProjectIsolation.h"
 #include "TestTempDir.h"
@@ -240,17 +241,24 @@ TEST(ProjectIsolationGuardTest, ScopedMemoryAssetGuardUnregistersAddedAssetsAndK
     ASSERT_NE(static_cast<u64>(baselineHandle), 0u);
 
     AssetHandle scopedHandle = 0;
+    AssetHandle themeHandle = 0;
     {
         ProjectIsolation::ScopedMemoryAssetGuard guard;
         auto scopedAsset = Ref<InstancePlacementAsset>::Create();
         scopedHandle = AssetManager::AddMemoryOnlyAsset<InstancePlacementAsset>(scopedAsset);
         ASSERT_NE(static_cast<u64>(scopedHandle), 0u);
-        EXPECT_TRUE(ProjectIsolation::SnapshotMemoryAssets().contains(scopedHandle));
+        auto theme = Ref<UITheme>::Create();
+        themeHandle = AssetManager::AddMemoryOnlyAsset<UITheme>(theme);
+        ASSERT_NE(static_cast<u64>(themeHandle), 0u);
+        const auto during = ProjectIsolation::SnapshotMemoryAssets();
+        EXPECT_TRUE(during.contains(scopedHandle));
+        EXPECT_TRUE(during.contains(themeHandle));
     }
 
     const auto after = ProjectIsolation::SnapshotMemoryAssets();
     EXPECT_TRUE(after.contains(baselineHandle)) << "ScopedMemoryAssetGuard removed a pre-existing baseline asset";
     EXPECT_FALSE(after.contains(scopedHandle)) << "ScopedMemoryAssetGuard leaked a memory-only asset on scope exit";
+    EXPECT_FALSE(AssetManager::IsMemoryAsset(themeHandle));
     AssetManager::RemoveAsset(baselineHandle);
 }
 

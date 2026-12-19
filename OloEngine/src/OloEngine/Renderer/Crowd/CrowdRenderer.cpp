@@ -2,6 +2,7 @@
 #include "OloEngine/Renderer/Crowd/CrowdRenderer.h"
 
 #include "OloEngine/Animation/AnimationSystem.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Renderer/Commands/CommandPacket.h"
 #include "OloEngine/Renderer/Crowd/CrowdGeometry.h"
 #include "OloEngine/Renderer/Crowd/CrowdLod.h"
@@ -405,6 +406,7 @@ namespace OloEngine
                                std::span<const InstanceData> placements, sizet inlineCount,
                                const CrowdDrawState& materials, bool castShadows)
     {
+        const auto submission = ScopedHeadlessProfiler::Zone("Crowd::Submit");
         if (!source || !rig)
             return false;
         if (placements.empty())
@@ -531,6 +533,7 @@ namespace OloEngine
             }
             packets += 3u;
 
+            const auto extraction = ScopedHeadlessProfiler::Zone("Crowd::ExtractAndRegisterCasters");
             // The guests' shadows come from this part's camera cull, culled per
             // shadow view on the GPU (#2085): mid geometry for near and mid
             // guests, far geometry for far ones, as the cohort proxies cast.
@@ -549,6 +552,9 @@ namespace OloEngine
         }
         if (!shadowParts.IsEmpty())
         {
+            // The guests' one shadow caster: before #2085, a CPU caster per guest and
+            // part, registered inside ExtractAndRegisterCasters.
+            const auto registration = ScopedHeadlessProfiler::Zone("Crowd::RegisterShadowCaster");
             // Casters outside the camera frustum still cast: the shadow cull
             // tests every member against each light view. The bound is the
             // union of the members' posed envelopes.

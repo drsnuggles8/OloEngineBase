@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Guests/KestrelGuests.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
@@ -1018,10 +1019,14 @@ namespace Kestrel::Guests
 
         void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
         {
+            const auto tick = OloEngine::ScopedHeadlessProfiler::Zone("Guests::Tick");
             Component* guests = FindWritable(scene);
             if (!guests)
                 return;
-            RefreshRouting(scene, guests->Routing, start);
+            {
+                const auto routing = OloEngine::ScopedHeadlessProfiler::Zone("Guests::RefreshRouting");
+                RefreshRouting(scene, guests->Routing, start);
+            }
             Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config, Simulation::Rng(scene, RngDomain::Guests), guests->ScratchUtilities,
                              guests->ScratchOptions };
             TakeHandoffs(context);

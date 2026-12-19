@@ -235,6 +235,8 @@ steam_api64.dll
 OloEditor/config/renderer.yaml
 # Per-machine HDR display output preferences (#1353), written by the Display Output panel.
 **/config/display.yaml
+# Per-user KESTREL player preferences (#2071), written by the in-game UI theme control.
+**/config/kestrel-preferences.yaml
 
 # repowise local index (see issue #815) — ~390MB per checkout, never committed
 .repowise/

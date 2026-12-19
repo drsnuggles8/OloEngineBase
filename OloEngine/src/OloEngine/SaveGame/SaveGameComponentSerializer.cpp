@@ -2070,11 +2070,13 @@ namespace OloEngine
     void SaveGameComponentSerializer::Serialize(FArchive& ar, UIImageComponent& c)
     {
         ar << c.m_Color << c.m_BorderInsets;
+        ar << c.m_IconName;
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, UIPanelComponent& c)
     {
         ar << c.m_BackgroundColor;
+        ar << c.m_CornerRadii << c.m_BorderWidth << c.m_BorderColor << c.m_DashedBorder << c.m_Gradient << c.m_GradientEnd << c.m_ShadowOffset << c.m_ShadowBlur << c.m_ShadowColor << c.m_Pill;
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, UITextComponent& c)
@@ -2098,6 +2100,7 @@ namespace OloEngine
     {
         ar << c.m_NormalColor << c.m_HoveredColor << c.m_PressedColor << c.m_DisabledColor;
         ar << c.m_Interactable;
+        ar << c.m_CornerRadii << c.m_BorderWidth << c.m_BorderColor << c.m_DashedBorder << c.m_Gradient << c.m_GradientEnd << c.m_ShadowOffset << c.m_ShadowBlur << c.m_ShadowColor << c.m_Pill << c.m_Selected << c.m_SelectedColor << c.m_DisabledDashed;
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, UISliderComponent& c)
@@ -2120,6 +2123,7 @@ namespace OloEngine
         ar << c.m_Value << c.m_MinValue << c.m_MaxValue;
         ar << c.m_FillMethod;
         ar << c.m_BackgroundColor << c.m_FillColor;
+        ar << c.m_Segments << c.m_SegmentGap << c.m_CornerRadius;
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, UIInputFieldComponent& c)

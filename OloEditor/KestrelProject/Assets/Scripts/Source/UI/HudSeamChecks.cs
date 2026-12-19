@@ -105,6 +105,13 @@ namespace Kestrel.UI
 
         private static readonly StringBuilder s_Failures = new StringBuilder();
 
+        public static void CheckNextReturn(ulong lift, ulong expected)
+        {
+            ulong next = InternalCalls.Construction_GetClosedReturn(lift);
+            if (next != expected)
+                throw new InvalidOperationException($"Lift {lift} offers piste {next}, expected {expected}.");
+        }
+
         public static void CheckReturnLink(ulong id, uint expected)
         {
             uint link = InternalCalls.Construction_GetOperation(id, out _, out _, out _, out _);
@@ -116,6 +123,32 @@ namespace Kestrel.UI
         public static void CheckFirstDescent(uint fixtureStaffing)
         {
             s_Failures.Clear();
+            var hover = KestrelStyle.HoverPosition(new Vector2(1010, 535), new Vector2(1920, 1080), 1.5f, new Vector2(432, 392));
+            Expect(hover.X >= 0 && hover.X + 250 <= 1280 - 432, "run name clears the legend at the First Descent bend");
+            var gutterHover = KestrelStyle.HoverPosition(new Vector2(1275, 500), new Vector2(1280, 720), 1.0f, new Vector2(432, 392));
+            Expect(gutterHover.X >= 0 && gutterHover.X + 250 + KestrelStyle.PanelGap <= 1280 - 432, "run name clears the legend from the right gutter");
+            bool waitRelease = true;
+            int quitState = 0, resumeState = 0;
+            bool enabled = KestrelHud.PauseClicksEnabled(ref waitRelease, true, true);
+            Expect(!enabled && waitRelease && !ButtonClick.Advance(ref quitState, 2, enabled) && !ButtonClick.Advance(ref resumeState, 2, enabled),
+                   "a held mouse press when opening pause does not arm Quit or Resume");
+            // Scripts run before native UI input, so on the release frame the button is still Pressed (2).
+            enabled = KestrelHud.PauseClicksEnabled(ref waitRelease, false, true);
+            Expect(!enabled && waitRelease && !ButtonClick.Advance(ref quitState, 2, enabled) && !ButtonClick.Advance(ref resumeState, 2, enabled),
+                   "releasing the pre-open press keeps waiting while native button state is still Pressed");
+            // On the following tick native UI has updated the button to Hovered (1); consume that release while disabled.
+            enabled = KestrelHud.PauseClicksEnabled(ref waitRelease, false, false);
+            Expect(!enabled && !waitRelease && !ButtonClick.Advance(ref quitState, 1, enabled) && !ButtonClick.Advance(ref resumeState, 1, enabled),
+                   "consuming the delayed native release cannot fire Quit or Resume");
+            enabled = KestrelHud.PauseClicksEnabled(ref waitRelease, false, false);
+            Expect(enabled && !ButtonClick.Advance(ref quitState, 1, enabled) && !ButtonClick.Advance(ref resumeState, 1, enabled),
+                   "hovering after the consumed release stays idle");
+            enabled = KestrelHud.PauseClicksEnabled(ref waitRelease, true, true);
+            Expect(enabled && !ButtonClick.Advance(ref quitState, 2, enabled) && !ButtonClick.Advance(ref resumeState, 2, enabled),
+                   "a fresh press after release arms Quit and Resume");
+            enabled = KestrelHud.PauseClicksEnabled(ref waitRelease, false, false);
+            Expect(enabled && ButtonClick.Advance(ref quitState, 1, enabled) && ButtonClick.Advance(ref resumeState, 1, enabled),
+                   "releasing the fresh press activates Quit and Resume");
             var resort = new NativeResort();
             resort.Refresh();
             Expect(InternalCalls.Construction_GetBase(out Vector2 center, out float radius) && radius > 0, "playable base");
@@ -150,7 +183,7 @@ namespace Kestrel.UI
                 else
                 {
                     Expect(KestrelHud.LineFor(resort, row.Id) == null, "another record cannot select the tow");
-                    Expect(expanded.Detail.Contains("Test fees"), "piste keeps construction details");
+                    Expect(expanded.Detail.Contains("Open without testing"), "piste keeps construction details");
                 }
                 Expect(!ConstructionCommands.Undo(row.Id).Accepted, "opening is permanent");
             }
@@ -178,8 +211,22 @@ namespace Kestrel.UI
             AdvanceTargetsBecomeOneCommandOnTheClocksCalendar();
             AdvanceStopConditionsAndRefusalsAreInWords();
             LiftOperationIsInWordsAndMissingValuesAreSaid();
+            TestProgressComesFromTheRunsDuration();
+            ThemeChecks.Run();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
+        }
+
+        // The lift panel's test bar reads the site's test duration, not the first countdown it saw:
+        // a run loaded half done shows half, as one watched from its start does.
+        private static void TestProgressComesFromTheRunsDuration()
+        {
+            Expect(Math.Abs(KestrelHud.TestProgress(60, 60)) < 1e-5f, "a test run that just started shows 0 %");
+            Expect(Math.Abs(KestrelHud.TestProgress(30, 60) - 0.5f) < 1e-5f, "a run loaded with 30 of 60 s left shows 50 %");
+            Expect(Math.Abs(KestrelHud.TestProgress(0, 60) - 1.0f) < 1e-5f, "a finished run shows 100 %");
+            Expect(Math.Abs(KestrelHud.TestProgress(90, 60)) < 1e-5f, "a countdown past the duration clamps to 0 %");
+            Expect(Math.Abs(KestrelHud.TestProgress(0, 0) - 1.0f) < 1e-5f && Math.Abs(KestrelHud.TestProgress(5, 0)) < 1e-5f,
+                   "an unknown duration shows done only when no time is left");
         }
 
         private static void Expect(bool condition, string what)

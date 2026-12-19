@@ -2175,6 +2175,58 @@ namespace OloEngine
 		internal static extern int UIButtonComponent_GetState(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void UIButtonComponent_SetState(ulong entityID, int value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_GetCornerRadii(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetCornerRadii(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIButtonComponent_GetBorderWidth(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetBorderWidth(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_GetBorderColor(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetBorderColor(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIButtonComponent_GetDashedBorder(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetDashedBorder(ulong entityID, bool value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIButtonComponent_GetGradient(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetGradient(ulong entityID, bool value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_GetGradientEnd(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetGradientEnd(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_GetShadowOffset(ulong entityID, out Vector2 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetShadowOffset(ulong entityID, ref Vector2 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIButtonComponent_GetShadowBlur(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetShadowBlur(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_GetShadowColor(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetShadowColor(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIButtonComponent_GetPill(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetPill(ulong entityID, bool value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIButtonComponent_GetSelected(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetSelected(ulong entityID, bool value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_GetSelectedColor(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetSelectedColor(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIButtonComponent_GetDisabledDashed(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetDisabledDashed(ulong entityID, bool value);
 		#endregion
 
 		#region UICanvasComponent
@@ -2277,6 +2329,10 @@ namespace OloEngine
 		internal static extern void UIImageComponent_GetColor(ulong entityID, out Vector4 value);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void UIImageComponent_SetColor(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string UIImageComponent_GetIconName(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIImageComponent_SetIconName(ulong entityID, string value);
 		#endregion
 
 		#region UIInputFieldComponent
@@ -2307,6 +2363,46 @@ namespace OloEngine
 		internal static extern void UIPanelComponent_GetBackgroundColor(ulong entityID, out Vector4 value);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void UIPanelComponent_SetBackgroundColor(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_GetCornerRadii(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetCornerRadii(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIPanelComponent_GetBorderWidth(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetBorderWidth(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_GetBorderColor(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetBorderColor(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIPanelComponent_GetDashedBorder(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetDashedBorder(ulong entityID, bool value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIPanelComponent_GetGradient(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetGradient(ulong entityID, bool value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_GetGradientEnd(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetGradientEnd(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_GetShadowOffset(ulong entityID, out Vector2 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetShadowOffset(ulong entityID, ref Vector2 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIPanelComponent_GetShadowBlur(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetShadowBlur(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_GetShadowColor(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetShadowColor(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIPanelComponent_GetPill(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetPill(ulong entityID, bool value);
 		#endregion
 
 		#region UIProgressBarComponent
@@ -2322,6 +2418,30 @@ namespace OloEngine
 		internal static extern float UIProgressBarComponent_GetMaxValue(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void UIProgressBarComponent_SetMaxValue(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int UIProgressBarComponent_GetFillMethod(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIProgressBarComponent_SetFillMethod(ulong entityID, int value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIProgressBarComponent_GetBackgroundColor(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIProgressBarComponent_SetBackgroundColor(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIProgressBarComponent_GetFillColor(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIProgressBarComponent_SetFillColor(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int UIProgressBarComponent_GetSegments(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIProgressBarComponent_SetSegments(ulong entityID, int value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIProgressBarComponent_GetSegmentGap(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIProgressBarComponent_SetSegmentGap(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIProgressBarComponent_GetCornerRadius(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIProgressBarComponent_SetCornerRadius(ulong entityID, float value);
 		#endregion
 
 		#region UIRectTransformComponent

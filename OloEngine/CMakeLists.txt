@@ -116,22 +116,45 @@ target_compile_definitions(OloEngine PRIVATE
 						YAML_CPP_STATIC_DEFINE
 						OLO_ENGINE_VERSION="${CMAKE_PROJECT_VERSION}"
 )
-# Build identity (git hash / describe / dirty / configure timestamp) is read by
-# exactly one TU, BuildInfo.cpp, so it is defined for exactly that TU. As a
-# target-wide definition it was part of EVERY engine TU's command line, and the
-# hash changes with every commit and the timestamp with every configure -- so
-# ccache/sccache missed every engine object on every CI run and on every local
-# reconfigure (24 of the AMD job's 31 minutes were a rebuild with nothing but a
-# shader changed). A per-source COMPILE_DEFINITIONS property also takes the file
-# out of the unity batch, which is what keeps the hash out of the batch's
-# command line. OLO_ENGINE_VERSION stays target-wide: Application.cpp reads it
-# too, and it only changes with a version bump.
-# DIRECTORY src: the OloEngine targets are created in src/, and a source
-# property is only visible in the directory scope it is set in.
+# Ordinary source edits and commits do not trigger CMake regeneration. Refresh
+# Git state before compiling the engine, including on incremental builds. Each
+# configuration owns its header so simultaneous Debug and Release builds are
+# independent. The script preserves the mtime when the identity is unchanged.
+set(_olo_git_header "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/OloBuildGit.h")
+set(_olo_git_script "${CMAKE_SOURCE_DIR}/cmake/BuildIdentity.cmake")
+
+# clang-tidy reads the compile database without building OloEngine. Seed the
+# header for those readers too, including single-config trees with no build type.
+function(olo_seed_build_identity config)
+    string(REPLACE "$<CONFIG>" "${config}" _olo_header "${_olo_git_header}")
+    execute_process(COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+                    "-DOUTPUT=${_olo_header}" -P "${_olo_git_script}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        COMMAND_ERROR_IS_FATAL ANY)
+endfunction()
+if(CMAKE_CONFIGURATION_TYPES)
+    foreach(_olo_config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        olo_seed_build_identity("${_olo_config}")
+    endforeach()
+else()
+    olo_seed_build_identity("${CMAKE_BUILD_TYPE}")
+endif()
+
+add_custom_target(OloBuildIdentity
+    COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}" "-DOUTPUT=${_olo_git_header}"
+            -P "${_olo_git_script}"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    BYPRODUCTS "${_olo_git_header}"
+    VERBATIM)
+add_dependencies(OloEngine OloBuildIdentity)
+
+# Keep the timestamp and Git header private to BuildInfo.cpp. Per-source
+# definitions also exclude it from unity batches, preserving other cache hits.
+# The engine target is created in src/, where the source property must apply.
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/OloEngine/Core/BuildInfo.cpp
     DIRECTORY src
     PROPERTIES
-    COMPILE_DEFINITIONS "OLO_BUILD_GIT_HASH=\"${OLO_BUILD_GIT_HASH}\";OLO_BUILD_GIT_DESCRIBE=\"${OLO_BUILD_GIT_DESCRIBE}\";OLO_BUILD_GIT_DIRTY=${OLO_BUILD_GIT_DIRTY};OLO_BUILD_TIMESTAMP=\"${OLO_BUILD_TIMESTAMP}\""
+    COMPILE_DEFINITIONS "OLO_BUILD_GIT_HEADER=\"${_olo_git_header}\";OLO_BUILD_TIMESTAMP=\"${OLO_BUILD_TIMESTAMP}\""
 )
 
 # EnTT's type_index family counter is a plain integer unless ENTT_USE_ATOMIC is

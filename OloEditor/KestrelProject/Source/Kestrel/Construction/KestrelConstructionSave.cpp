@@ -22,7 +22,7 @@ namespace Kestrel::Construction
         //    asset ids from the ledger (#1990).
         // 6: engineered supports (#1741).
         // 7: trail design and join identities, including undone trails.
-        constexpr u32 kSaveVersion = 7;
+        constexpr u32 kSaveVersion = 8;
         constexpr u32 kMaxRecords = 1u << 20;
         // A delta's samples: far above any parcel's height field.
         constexpr u32 kMaxDeltaSamples = 1u << 26;
@@ -223,6 +223,7 @@ namespace Kestrel::Construction
                     (record.Kind == Kind::Building && glm::any(glm::lessThanEqual(record.Size, glm::vec3(0.0f)))) ||
                     (record.Closures & ~kClosureMask) || record.Status > Lifecycle::Green ||
                     (record.Status == Lifecycle::Green && !record.EverOpened) ||
+                    (record.Kind == Kind::Trail && record.Status == Lifecycle::Yellow) ||
                     (record.Status == Lifecycle::Yellow) != (record.TestReadyAt != 0) || !ValidShapeAndEffects(record))
                     return false;
                 last = record.Id;

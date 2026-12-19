@@ -125,6 +125,7 @@ TEST(VulkanPassSuite, SkipsWhenNotCompiledIn)
 #include "OloEngine/Renderer/Passes/ToneMapRenderPass.h"
 #include "OloEngine/Renderer/DisplayOutput.h"
 #include "OloEngine/Renderer/Passes/UICompositeRenderPass.h"
+#include "OloEngine/UI/UIShapes.h"
 #include "OloEngine/Renderer/Passes/VignetteRenderPass.h"
 #include "OloEngine/Renderer/Passes/VolumetricFogPass.h"
 #include "OloEngine/Renderer/Texture3D.h"
@@ -5697,6 +5698,73 @@ TEST_F(VulkanPassSuite, SsrResolvePreservesSignedRareHistoryAndRejectsMotion)
         EXPECT_LE(maxDifference, 2) << "signed history must follow the analytic motion/surface weight";
     }
     m_ExtraSetup = nullptr;
+}
+
+// =============================================================================
+// Read the actual UI batch on Vulkan. Two shapes share one indexed draw.
+TEST_F(VulkanPassSuite, StyledCardUsesThePulledStrideAndTopDownGradient)
+{
+    constexpr u32 size = 64;
+    VulkanFrameArena::Get().BeginFrame(0);
+    auto shader = Shader::Create("assets/shaders/Renderer2D_UI.glsl");
+    ASSERT_TRUE(shader);
+    ASSERT_EQ(shader->GetCompilationStatus(), ShaderCompilationStatus::Ready);
+    auto atlas = MakeSolidTexture(size, 255, 255, 255, 255);
+    ASSERT_TRUE(atlas);
+    FramebufferSpecification spec;
+    spec.Width = spec.Height = size;
+    spec.Attachments = { FramebufferTextureFormat::RGBA8, FramebufferTextureFormat::RED_INTEGER,
+                         FramebufferTextureFormat::RG16F };
+    auto target = Framebuffer::Create(spec);
+    ASSERT_TRUE(target);
+
+    UIShapeBatch batch;
+    UIShape shape;
+    shape.Fill = shape.End = { 0, 0, 0, 1 };
+    batch.Append({ 0, 0 }, { 64, 64 }, shape, 7);
+    shape.Fill = { 1, 0, 0, 1 };
+    shape.End = { 0, 0, 1, 1 };
+    shape.Radii = { 12, 0, 0, 0 };
+    shape.Width = 3;
+    shape.Border = { 0, 1, 0, 1 };
+    batch.Append({ 8, 8 }, { 48, 48 }, shape, 19);
+    auto vb = VertexBuffer::Create(8 * sizeof(UIShapeVertex));
+    vb->SetData(VertexData{ batch.Data(), 8 * sizeof(UIShapeVertex) });
+    u32 indices[] = { 0, 1, 2, 2, 3, 0, 4, 5, 6, 6, 7, 4 };
+    auto vao = VertexArray::Create();
+    vao->AddVertexBuffer(vb);
+    vao->SetIndexBuffer(IndexBuffer::Create(indices, 12));
+    const auto projection = RHI::AdjustProjectionForBackend(glm::ortho(0.0f, 64.0f, 64.0f, 0.0f, -1.0f, 1.0f));
+    auto camera = UniformBuffer::Create(sizeof(projection), 0);
+    camera->SetData(&projection, sizeof(projection));
+    auto& api = static_cast<VulkanRendererAPI&>(RenderCommand::GetRendererAPI());
+    SubmitFrame([&]()
+                {
+        target->Bind();
+        RenderCommand::SetViewport(0, 0, size, size);
+        RenderCommand::SetDepthTest(false);
+        RenderCommand::SetDepthMask(false);
+        RenderCommand::SetBlendState(false);
+        RenderCommand::DisableCulling();
+        shader->Bind();
+        camera->Bind();
+        RenderCommand::BindTexture(0, atlas->GetRHIHandle());
+        vao->Bind();
+        RenderCommand::DrawIndexed(vao, 12);
+        RHI::Barrier toRead{};
+        toRead.Resource = target->GetColorAttachmentHandle(0);
+        toRead.Before = RHI::Access::ColorAttachmentWrite;
+        toRead.After = RHI::Access::ShaderSampleRead;
+        api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &toRead, 1 }); });
+    EXPECT_EQ(api.GetPreparedDrawsThisRecording(), 1u);
+    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u);
+    TArray64<u8> pixels;
+    ASSERT_TRUE(static_cast<VulkanFramebuffer*>(target.Raw())->GetColorAttachmentImage(0)->GetData(pixels, 0));
+    ASSERT_EQ(pixels.Num(), size * size * 4);
+    EXPECT_LT(pixels[(9 * size + 9) * 4 + 1], 5) << "top left cut away";
+    EXPECT_GT(pixels[(9 * size + 54) * 4 + 1], 250) << "square top right border";
+    EXPECT_GT(pixels[(15 * size + 32) * 4], 200) << "red at top";
+    EXPECT_GT(pixels[(48 * size + 32) * 4 + 2], 200) << "blue at bottom";
 }
 
 // =============================================================================

@@ -21,6 +21,27 @@ namespace
     }
 } // namespace
 
+TEST(CpuScopeRingTest, HeadlessBindingIsLocalAndRestoresThePreviousProfiler)
+{
+    using namespace OloEngine;
+    ASSERT_EQ(GetGlobalPerformanceProfiler(), nullptr);
+    PerformanceProfiler outer;
+    PerformanceProfiler inner;
+    {
+        ScopedHeadlessProfiler binding(outer);
+        EXPECT_EQ(GetGlobalPerformanceProfiler(), &outer);
+        {
+            ScopedHeadlessProfiler nested(inner);
+            EXPECT_EQ(GetGlobalPerformanceProfiler(), &inner);
+            std::thread worker([]
+                               { EXPECT_EQ(GetGlobalPerformanceProfiler(), nullptr); });
+            worker.join();
+        }
+        EXPECT_EQ(GetGlobalPerformanceProfiler(), &outer);
+    }
+    EXPECT_EQ(GetGlobalPerformanceProfiler(), nullptr);
+}
+
 TEST(CpuScopeRingTest, WrapKeepsChronologicalCompleteFramesAndReportsLoss)
 {
     CpuScopeRing ring;

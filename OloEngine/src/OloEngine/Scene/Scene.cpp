@@ -10222,32 +10222,9 @@ namespace OloEngine
                                             -1.0f, 1.0f);
         UIRenderer::BeginScene(uiProjection);
 
-        // Build sorted draw order based on UICanvasComponent::m_SortOrder
-        auto resolvedView = GetAllEntitiesWith<UIResolvedRectComponent>();
+        // Canvas sort order, then hierarchy order inside each canvas (#2077).
         TArray<entt::entity> uiEntities;
-        for (const auto entity : resolvedView)
-        {
-            uiEntities.Add(entity);
-        }
-        std::ranges::sort(uiEntities,
-                          [this](entt::entity a, entt::entity b)
-                          {
-                              i32 sortA = 0;
-                              i32 sortB = 0;
-                              if (m_Registry.all_of<UICanvasComponent>(a))
-                              {
-                                  sortA = m_Registry.get<UICanvasComponent>(a).m_SortOrder;
-                              }
-                              if (m_Registry.all_of<UICanvasComponent>(b))
-                              {
-                                  sortB = m_Registry.get<UICanvasComponent>(b).m_SortOrder;
-                              }
-                              if (sortA != sortB)
-                              {
-                                  return sortA < sortB;
-                              }
-                              return std::to_underlying(a) < std::to_underlying(b);
-                          });
+        UILayoutSystem::CollectDrawOrder(*this, uiEntities);
 
         const auto applyFont = [](auto& widget, const UIStyle& style)
         {
@@ -10278,10 +10255,11 @@ namespace OloEngine
                 {
                     auto widget = original;
                     widget.m_BackgroundColor = style->Background;
-                    UIRenderer::DrawPanel(resolved.m_Position, resolved.m_Size, widget, eid);
+                    style->Shape.Apply(widget);
+                    UIRenderer::DrawPanel(resolved.m_Position, resolved.m_Size, widget, eid, resolved.m_Scale);
                 }
                 else
-                    UIRenderer::DrawPanel(resolved.m_Position, resolved.m_Size, original, eid);
+                    UIRenderer::DrawPanel(resolved.m_Position, resolved.m_Size, original, eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIButtonComponent>(entity))
@@ -10293,10 +10271,11 @@ namespace OloEngine
                     widget.m_NormalColor = style->Background;
                     widget.m_HoveredColor = style->Accent;
                     widget.m_PressedColor = style->Foreground;
-                    UIRenderer::DrawButton(resolved.m_Position, resolved.m_Size, widget, eid);
+                    style->Shape.Apply(widget);
+                    UIRenderer::DrawButton(resolved.m_Position, resolved.m_Size, widget, eid, resolved.m_Scale);
                 }
                 else
-                    UIRenderer::DrawButton(resolved.m_Position, resolved.m_Size, original, eid);
+                    UIRenderer::DrawButton(resolved.m_Position, resolved.m_Size, original, eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIImageComponent>(entity))
@@ -10366,10 +10345,11 @@ namespace OloEngine
                     auto widget = original;
                     widget.m_BackgroundColor = style->Background;
                     widget.m_FillColor = style->Accent;
-                    UIRenderer::DrawProgressBar(resolved.m_Position, resolved.m_Size, widget, eid);
+                    style->Shape.Apply(widget);
+                    UIRenderer::DrawProgressBar(resolved.m_Position, resolved.m_Size, widget, eid, resolved.m_Scale);
                 }
                 else
-                    UIRenderer::DrawProgressBar(resolved.m_Position, resolved.m_Size, original, eid);
+                    UIRenderer::DrawProgressBar(resolved.m_Position, resolved.m_Size, original, eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIInputFieldComponent>(entity))
@@ -10540,6 +10520,12 @@ namespace OloEngine
         // top of the scene and UI, letterboxed to the video's aspect with black bars.
         if (auto fullscreenPlayer = VideoSystem::GetFullscreenPlayer(); fullscreenPlayer && fullscreenPlayer->GetTexture().IsInitialized())
         {
+            // Flush pending UI geometry/text (and clear any active clip stack) into its own
+            // batch first so deterministic Quad -> ... -> Text painter's order in
+            // Renderer2D::Flush() cannot draw queued HUD text over the fullscreen video.
+            UIRenderer::EndScene();
+            UIRenderer::BeginScene(uiProjection);
+
             const f32 vw = static_cast<f32>(m_ViewportWidth);
             const f32 vh = static_cast<f32>(m_ViewportHeight);
             const f32 texW = static_cast<f32>(fullscreenPlayer->GetWidth());

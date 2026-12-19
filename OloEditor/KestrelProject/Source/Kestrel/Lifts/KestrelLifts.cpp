@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
@@ -519,6 +520,7 @@ namespace Kestrel::Lifts
 
         void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
         {
+            const auto tick = OloEngine::ScopedHeadlessProfiler::Zone("Lifts::Tick");
             Component* lifts = FindWritable(scene);
             if (!lifts)
                 return;

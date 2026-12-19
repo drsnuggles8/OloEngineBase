@@ -9,8 +9,13 @@ vcpkg_from_github(
         # OloEngine: upstream assimp/assimp@589717add (#6851), after v6.0.6. FBX Scope and
         # Element live in a StackAllocator and are torn down by explicit destructor calls, so
         # a ParseError mid-tree leaked every child already parsed. FuzzAssimpMesh found it
-        # (#1917). Drop this patch, and this overlay, once the baseline ships a release with it.
+        # (#1917). Drop this patch once the baseline ships a release with it.
         fbx-parser-leaks-6851.patch
+        # OloEngine: bounds-check untrusted 64-bit prop_length in ReadScope and untrusted
+        # advances in ReadData before pointer addition. FuzzAssimpMesh (UBSan) found pointer
+        # overflow at FBXBinaryTokenizer.cpp:339 on a 64-bit FBX with prop_length=0xffffffff00000000
+        # (PR #2075, run 50177817840); not yet fixed on upstream assimp/assimp master.
+        fbx-binary-tokenizer-offset-overflow.patch
 )
 
 file(REMOVE "${SOURCE_PATH}/cmake-modules/FindZLIB.cmake")
