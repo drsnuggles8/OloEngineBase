@@ -14,6 +14,21 @@
 
 namespace OloEngine
 {
+    // The world box of one guest's posed envelope: `sphere` (centre xyz,
+    // radius w, model space) under `transform`. The half-extent along world
+    // axis i is the radius times the length of the 3x3's row i, the exact
+    // reach of a sphere through any linear map, sheared ones included, so the
+    // box matches the shadow cull's support test (CrowdCullCommon.glsl).
+    [[nodiscard]] inline BoundingBox CrowdShadowMemberBounds(const glm::mat4& transform, const glm::vec4& sphere)
+    {
+        const glm::vec3 center = transform * glm::vec4(glm::vec3(sphere), 1.0f);
+        const glm::mat3 linear(transform);
+        const glm::vec3 reach = sphere.w * glm::vec3(glm::length(glm::vec3(linear[0][0], linear[1][0], linear[2][0])),
+                                                     glm::length(glm::vec3(linear[0][1], linear[1][1], linear[2][1])),
+                                                     glm::length(glm::vec3(linear[0][2], linear[1][2], linear[2][2])));
+        return { center - reach, center + reach };
+    }
+
     // One crowd batch's guests as a shadow caster family (#2085), for one
     // camera view. Before it each guest's every body part was a CPU mesh
     // caster, which every cascade culled and batched on the CPU: 431,510 of

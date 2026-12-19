@@ -525,14 +525,7 @@ namespace OloEngine
             const auto& source = *shadowParts[0].Cull;
             BoundingBox bounds{ glm::vec3(std::numeric_limits<f32>::max()), glm::vec3(std::numeric_limits<f32>::lowest()) };
             for (const auto& member : placements)
-            {
-                const glm::vec3 center = member.Transform * glm::vec4(glm::vec3(batch.CullSphere), 1.0f);
-                const f32 scale = std::max({ glm::length(glm::vec3(member.Transform[0])), glm::length(glm::vec3(member.Transform[1])),
-                                             glm::length(glm::vec3(member.Transform[2])) });
-                const glm::vec3 reach(batch.CullSphere.w * scale);
-                bounds.Min = glm::min(bounds.Min, center - reach);
-                bounds.Max = glm::max(bounds.Max, center + reach);
-            }
+                bounds = bounds.Union(CrowdShadowMemberBounds(member.Transform, batch.CullSphere));
             if (!view.Shadow)
             {
                 if (!m_ShadowCullShader)
