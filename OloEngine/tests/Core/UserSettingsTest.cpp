@@ -515,6 +515,55 @@ namespace OloEngine::Tests
         EXPECT_EQ(UserSettings::LoadFromFile(path).Settings.Display.Mode, WindowMode::Windowed) << "is saved from then on, Windowed included";
     }
 
+    // #1759 review: the player's pick of another window mode retires the session override when it
+    // goes live, not when a save writes it; a save in between may be refused or never happen.
+    TEST_F(UserSettingsLiveTest, APickedWindowModeIsThePlayersBeforeAnySaveWritesIt)
+    {
+        const auto path = TempFile("Settings.yaml");
+        ASSERT_TRUE(UserSettings::SaveToFile(path, NonDefault())); // exclusive fullscreen
+        auto loaded = UserSettings::LoadFromFile(path);
+        loaded.SavedWindowMode = loaded.Settings.Display.Mode;
+        loaded.Settings.Display.Mode = WindowMode::Windowed; // --windowed
+        UserSettings::Install(path, std::move(loaded));
+
+        auto edit = UserSettings::Get();
+        edit.Display.Mode = WindowMode::BorderlessFullscreen;
+        UserSettings::Set(edit); // applied, not saved
+        edit.Display.Mode = WindowMode::Windowed;
+        UserSettings::Set(edit);
+        ASSERT_TRUE(UserSettings::Save());
+        EXPECT_EQ(UserSettings::LoadFromFile(path).Settings.Display.Mode, WindowMode::Windowed)
+            << "Windowed is the player's choice now, not the session's override";
+    }
+
+    // #1759 review: a project tier authored as a named preset with other options ("High without
+    // shadows") is the player's setting as Custom, so it reads back the same after a save and a
+    // relaunch and still resolves to the tier as authored. A preset's own options stay named.
+    TEST_F(UserSettingsLiveTest, AProjectsModifiedNamedTierSurvivesASaveAndARelaunch)
+    {
+        EXPECT_EQ(UserGraphicsSettings::FromTier(GetPresetSettings(QualityPreset::High)).Preset, QualityPreset::High);
+
+        QualityTieringSettings project = GetPresetSettings(QualityPreset::High);
+        project.ShadowEnabled = false;
+        project.ShadowResolution = 1024;
+        UserSettingsData first;
+        first.Graphics = UserGraphicsSettings::FromTier(project);
+        EXPECT_EQ(first.Graphics.Preset, QualityPreset::Custom);
+
+        const auto path = TempFile("Settings.yaml");
+        ASSERT_TRUE(UserSettings::SaveToFile(path, first));
+        const auto tier = UserSettings::LoadFromFile(path).Settings.Graphics.Resolve(project);
+        EXPECT_FALSE(tier.ShadowEnabled) << "the project's shadows stay off after a relaunch";
+        EXPECT_EQ(tier.ShadowResolution, 1024u) << "and the tier is the project's as authored";
+
+        auto changed = first.Graphics;
+        changed.Bloom = !changed.Bloom;
+        const auto custom = changed.Resolve(project);
+        EXPECT_EQ(custom.ShadowResolution, 1024u) << "a player's option lies over the project's tier, not High's";
+        EXPECT_FALSE(custom.ShadowEnabled);
+        EXPECT_EQ(custom.BloomEnabled, changed.Bloom);
+    }
+
     TEST_F(UserSettingsLiveTest, AChangeIsHandedToTheRuntimeOnce)
     {
         UserSettings::Set(NonDefault());

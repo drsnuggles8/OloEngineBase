@@ -69,12 +69,14 @@ namespace OloEngine
         // The tier the renderer applies, for a project whose own tier is `project`: that tier as
         // authored while this is still the choice FromTier(project) made of it (so saving another
         // setting never changes the graphics), else the preset's own values, or for Custom the
-        // project's tier when it is a Custom one, else the High tier, with these options laid over.
+        // project's tier when FromTier shows it as Custom, else the High tier, with these options
+        // laid over.
         [[nodiscard]] QualityTieringSettings Resolve(const QualityTieringSettings& project) const;
         // Resolve for a project whose tier is the High preset.
         [[nodiscard]] QualityTieringSettings Resolve() const;
-        // A tier as the player's setting: its preset and the options it sets. How a first launch
-        // shows the project's own tier.
+        // A tier as the player's setting: its preset and the options it sets, or Custom for a named
+        // tier whose options differ from that preset's own (a saved named preset reads back as the
+        // preset). How a first launch shows the project's own tier.
         [[nodiscard]] static UserGraphicsSettings FromTier(const QualityTieringSettings& tier);
 
         [[nodiscard]] bool operator==(const UserGraphicsSettings&) const = default;

@@ -151,23 +151,38 @@ namespace OloEngine
         }
     } // namespace
 
+    namespace
+    {
+        // A tier's preset and the six options, as they are.
+        [[nodiscard]] UserGraphicsSettings OptionsOf(const QualityTieringSettings& tier)
+        {
+            UserGraphicsSettings graphics;
+            graphics.Preset = tier.Preset;
+            graphics.Shadows = tier.ShadowEnabled;
+            graphics.SoftShadows = tier.SoftShadows;
+            graphics.AmbientOcclusion = tier.AO != AOTechnique::None;
+            graphics.Bloom = tier.BloomEnabled;
+            graphics.Antialiasing = tier.FXAAEnabled;
+            graphics.GlobalIllumination = tier.DDGIEnabled;
+            return graphics;
+        }
+    } // namespace
+
     void UserGraphicsSettings::SelectPreset(const QualityPreset preset)
     {
         if (preset != QualityPreset::Custom)
-            *this = FromTier(GetPresetSettings(preset));
+            *this = OptionsOf(GetPresetSettings(preset));
         Preset = preset;
     }
 
     UserGraphicsSettings UserGraphicsSettings::FromTier(const QualityTieringSettings& tier)
     {
-        UserGraphicsSettings graphics;
-        graphics.Preset = tier.Preset;
-        graphics.Shadows = tier.ShadowEnabled;
-        graphics.SoftShadows = tier.SoftShadows;
-        graphics.AmbientOcclusion = tier.AO != AOTechnique::None;
-        graphics.Bloom = tier.BloomEnabled;
-        graphics.Antialiasing = tier.FXAAEnabled;
-        graphics.GlobalIllumination = tier.DDGIEnabled;
+        UserGraphicsSettings graphics = OptionsOf(tier);
+        // A named tier whose options differ from that preset's own (a project's "High without
+        // shadows") is shown and saved as Custom: a saved named preset reads back as the preset's
+        // own options, so this choice would not survive a relaunch under its name.
+        if (graphics.Preset != QualityPreset::Custom && !(OptionsOf(GetPresetSettings(graphics.Preset)) == graphics))
+            graphics.Preset = QualityPreset::Custom;
         return graphics;
     }
 
@@ -185,7 +200,9 @@ namespace OloEngine
         if (Preset != QualityPreset::Custom)
             return GetPresetSettings(Preset);
         const QualityTieringSettings high = GetPresetSettings(QualityPreset::High);
-        QualityTieringSettings tier = project.Preset == QualityPreset::Custom ? project : high;
+        // A project tier the player is shown as Custom (authored Custom, or a named preset with
+        // other options) is the base, so its other values (its shadow resolution) stay.
+        QualityTieringSettings tier = FromTier(project).Preset == QualityPreset::Custom ? project : high;
         tier.Preset = QualityPreset::Custom;
         tier.ShadowEnabled = Shadows;
         tier.SoftShadows = Shadows && SoftShadows;
@@ -463,6 +480,10 @@ namespace OloEngine
         }
         if (!(live.Current.Interface == settings.Interface))
             ++live.InterfaceRevision;
+        // The player chose a window mode other than the session's (--windowed and the like): it is
+        // theirs from now on, whether or not a save gets to write it.
+        if (live.Loaded.SavedWindowMode && settings.Display.Mode != live.Loaded.Settings.Display.Mode)
+            live.Loaded.SavedWindowMode.reset();
         live.Current = settings;
         live.PendingApply = settings;
         live.DisplaySwitchFailed = false;
@@ -604,13 +625,9 @@ namespace OloEngine
         [[nodiscard]] UserSettingsData WithoutSessionWindowMode(LiveState& live)
         {
             UserSettingsData written = live.Current;
-            if (const auto saved = live.Loaded.SavedWindowMode)
-            {
-                if (written.Display.Mode == live.Loaded.Settings.Display.Mode)
-                    written.Display.Mode = *saved;
-                else
-                    live.Loaded.SavedWindowMode.reset();
-            }
+            // Set() retires the marker when the player picks another mode.
+            if (const auto saved = live.Loaded.SavedWindowMode; saved && written.Display.Mode == live.Loaded.Settings.Display.Mode)
+                written.Display.Mode = *saved;
             return written;
         }
 
