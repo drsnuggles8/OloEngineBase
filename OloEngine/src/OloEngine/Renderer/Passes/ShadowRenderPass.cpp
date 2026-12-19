@@ -2948,10 +2948,10 @@ namespace OloEngine
             const ShadowVoxelCaster& caster = m_VoxelCasters[i];
             const bool moving = (caster.instanceCount > 0 && caster.Revision == 0) || unbounded(caster.WorldBounds);
             m_VoxelCasterStatic[i] = static_cast<u8>(moving ? 0u : 1u);
-            // The revision alone misses a mesh that finishes building under the
-            // same key and revision (a greedy mesh meshed asynchronously): the
-            // static layer drawn from the unfinished one cast nothing. The
-            // VAO and the counts the draw reads are part of the silhouette.
+            // The VAO and the counts the draw reads are part of the silhouette,
+            // so a mesher that changes them without bumping its revision still
+            // redraws the static layer. (The marching-cubes path submits
+            // revision 0; the greedy path's revision already bumps per upload.)
             const u64 drawn = CascadeShadowCache::MeshCasterIdentity(
                 (static_cast<u64>(caster.vaoID.Generation) << 32) | caster.vaoID.Index, caster.indexCount,
                 caster.instanceCount, false, glm::mat4(1.0f));
