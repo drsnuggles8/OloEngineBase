@@ -381,6 +381,53 @@ namespace OloEngine::Tests
         EXPECT_EQ(UserSettings::LoadFromFile(path).Settings.Interface.Theme, "timber-and-brass");
     }
 
+    TEST_F(UserSettingsLiveTest, AnInterfaceSaveDoesNotCopyTheUnreadableFileStartupKeptAgain)
+    {
+        const auto path = TempFile("Settings.yaml");
+        {
+            std::ofstream corrupt(path, std::ios::binary | std::ios::trunc);
+            corrupt << "UserSettings: [this is: not, a map\n";
+        }
+        auto loaded = UserSettings::LoadFromFile(path);
+        ASSERT_EQ(loaded.Source, UserSettingsSource::DefaultsAfterError);
+        ASSERT_FALSE(loaded.PreservedCopy.empty());
+        UserSettings::Install(path, std::move(loaded));
+        UserInterfaceSettings ui;
+        ui.Theme = "alpine-enamel";
+        ASSERT_TRUE(UserSettings::SaveInterface(ui));
+        auto second = path;
+        second += ".unreadable.2";
+        EXPECT_FALSE(std::filesystem::exists(second)) << "the file startup copied aside is not copied twice";
+        EXPECT_EQ(UserSettings::LoadFromFile(path).Settings.Interface.Theme, "alpine-enamel");
+    }
+
+    TEST_F(UserSettingsLiveTest, AFileThatBecameUnreadableAndCannotBeCopiedIsNeverSavedOver)
+    {
+        const auto path = TempFile("Settings.yaml");
+        ASSERT_TRUE(UserSettings::SaveToFile(path, NonDefault()));
+        UserSettings::Install(path, UserSettings::LoadFromFile(path));
+        // Every copy slot is taken, so no copy of the file can be made.
+        for (u32 n = 1; n <= UserSettings::MaxPreservedCopies; ++n)
+        {
+            auto slot = path;
+            slot += n == 1 ? std::string(".unreadable") : std::format(".unreadable.{}", n);
+            std::ofstream(slot, std::ios::binary) << "taken";
+        }
+        const std::string unreadable = "UserSettings: [this is: not, a map\n";
+        {
+            std::ofstream later(path, std::ios::binary | std::ios::trunc);
+            later << unreadable;
+        }
+        UserInterfaceSettings ui;
+        ui.Theme = "timber-and-brass";
+        EXPECT_FALSE(UserSettings::SaveInterface(ui)) << "no copy, no write";
+        EXPECT_FALSE(UserSettings::Save()) << "and a later full Save does not write over it either";
+        std::ifstream kept(path, std::ios::binary);
+        std::stringstream text;
+        text << kept.rdbuf();
+        EXPECT_EQ(text.str(), unreadable);
+    }
+
     TEST_F(UserSettingsLiveTest, AChangeIsHandedToTheRuntimeOnce)
     {
         UserSettings::Set(NonDefault());

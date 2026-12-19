@@ -798,6 +798,12 @@ namespace OloEngine
 		internal static extern void Application_SetTimeScale(float scale);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void Application_QuitGame();
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern uint UserSettings_GetInterfaceRevision();
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string UserSettings_GetInterfaceTheme();
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UserSettings_SaveInterfaceTheme(string theme);
 		#endregion
 
 		#region Scene

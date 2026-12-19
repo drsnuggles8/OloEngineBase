@@ -10,6 +10,7 @@
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/UTF8.h"
+#include "OloEngine/Core/UserSettings.h"
 #include "OloEngine/Core/InputActionManager.h"
 #include "OloEngine/Core/Gamepad.h"
 #include "OloEngine/Core/GamepadManager.h"
@@ -4096,6 +4097,40 @@ namespace OloEngine
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////
+    // PlayerSettings (UserSettings' interface settings, #1759) ////////////////////////////////
+    ///////////////////////////////////////////////////////////////////////////////////////////
+
+    static u32 UserSettings_GetInterfaceRevision()
+    {
+        return UserSettings::InterfaceRevision();
+    }
+
+    static MonoString* UserSettings_GetInterfaceTheme()
+    {
+        return ScriptEngine::CreateString(UserSettings::Get().Interface.Theme.c_str());
+    }
+
+    static bool UserSettings_SaveInterfaceTheme(MonoString* theme)
+    {
+        const std::string key = theme ? Utils::MonoStringToString(theme) : std::string{};
+        if (key.size() > 64)
+        {
+            OLO_CORE_ERROR("[ScriptGlue] PlayerSettings.SaveUiTheme: a theme key is at most 64 characters");
+            return false;
+        }
+        if (!UserSettings::IsInstalled())
+        {
+            // Only OloRuntime keeps player settings. Elsewhere (the editor's Play mode) a script's
+            // choice lasts as long as the script keeps it; there is nothing to store, so nothing failed.
+            OLO_CORE_INFO("[ScriptGlue] PlayerSettings.SaveUiTheme('{}'): this host keeps no player settings", key);
+            return true;
+        }
+        auto ui = UserSettings::Get().Interface;
+        ui.Theme = key;
+        return UserSettings::SaveInterface(ui);
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////
     // Scene //////////////////////////////////////////////////////////////////////////////////
     ///////////////////////////////////////////////////////////////////////////////////////////
 
@@ -5353,6 +5388,9 @@ namespace OloEngine
         OLO_ADD_INTERNAL_CALL(Application_GetTimeScale);
         OLO_ADD_INTERNAL_CALL(Application_SetTimeScale);
         OLO_ADD_INTERNAL_CALL(Application_QuitGame);
+        OLO_ADD_INTERNAL_CALL(UserSettings_GetInterfaceRevision);
+        OLO_ADD_INTERNAL_CALL(UserSettings_GetInterfaceTheme);
+        OLO_ADD_INTERNAL_CALL(UserSettings_SaveInterfaceTheme);
 
         ///////////////////////////////////////////////////////////////
         // Scene //////////////////////////////////////////////////////

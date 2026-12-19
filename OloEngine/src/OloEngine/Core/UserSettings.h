@@ -153,6 +153,9 @@ namespace OloEngine
         static void Install(std::filesystem::path path, UserSettingsLoadResult loaded);
         static void Uninstall();
         [[nodiscard]] static bool IsInstalled();
+        // Changes each time the interface settings change (Set, SaveInterface, an install): a
+        // reader polls this number each frame and reads the settings only when it moved.
+        [[nodiscard]] static u32 InterfaceRevision();
         [[nodiscard]] static const UserSettingsData& Get();
         [[nodiscard]] static const UserSettingsLoadResult& GetLoadResult();
         [[nodiscard]] static const std::filesystem::path& GetPath();

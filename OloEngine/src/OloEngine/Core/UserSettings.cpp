@@ -34,6 +34,8 @@ namespace OloEngine
             // must not replace the only copy of it.
             bool OriginalKept = true;
             bool DisplaySwitchFailed = false;
+            // Counts the changes of the interface settings since the process started.
+            u32 InterfaceRevision = 0;
         };
 
         LiveState& Live()
@@ -393,18 +395,27 @@ namespace OloEngine
         live.Path = std::move(path);
         live.Current = loaded.Settings;
         live.Loaded = std::move(loaded);
+        ++live.InterfaceRevision;
         live.PendingApply.reset();
         live.OriginalKept = live.Loaded.Source != UserSettingsSource::DefaultsAfterError || !live.Loaded.PreservedCopy.empty();
     }
 
     void UserSettings::Uninstall()
     {
+        const u32 revision = Live().InterfaceRevision;
         Live() = LiveState{};
+        // Monotonic across installs, so a reader never mistakes a new install for no change.
+        Live().InterfaceRevision = revision + 1;
     }
 
     bool UserSettings::IsInstalled()
     {
         return Live().Installed;
+    }
+
+    u32 UserSettings::InterfaceRevision()
+    {
+        return Live().InterfaceRevision;
     }
 
     const UserSettingsData& UserSettings::Get()
@@ -430,6 +441,8 @@ namespace OloEngine
             OLO_CORE_WARN("[Settings] Set ignored: no settings are installed (only OloRuntime installs them)");
             return;
         }
+        if (!(live.Current.Interface == settings.Interface))
+            ++live.InterfaceRevision;
         live.Current = settings;
         live.PendingApply = settings;
         live.DisplaySwitchFailed = false;
@@ -447,6 +460,22 @@ namespace OloEngine
 
     namespace
     {
+        // Whether two files hold the same bytes (false when either cannot be read).
+        [[nodiscard]] bool SameFileContents(const std::filesystem::path& a, const std::filesystem::path& b)
+        {
+            if (a.empty() || b.empty())
+                return false;
+            std::ifstream left(a, std::ios::binary);
+            std::ifstream right(b, std::ios::binary);
+            if (!left || !right)
+                return false;
+            std::stringstream l;
+            std::stringstream r;
+            l << left.rdbuf();
+            r << right.rdbuf();
+            return left && right && l.str() == r.str();
+        }
+
         // Save's guard: an unreadable file that was not copied aside at startup is copied now, and
         // never replaced while that fails. False when it must not be written over.
         [[nodiscard]] bool KeepUnreadableOriginal(LiveState& live)
@@ -496,6 +525,8 @@ namespace OloEngine
             return false;
         }
         // Interface settings need no apply: the game reads them where it draws.
+        if (!(live.Current.Interface == ui))
+            ++live.InterfaceRevision;
         live.Current.Interface = ui;
         if (live.PendingApply)
             live.PendingApply->Interface = ui;
@@ -526,19 +557,24 @@ namespace OloEngine
             {
                 written = onDisk.Settings;
             }
-            else
+            else if (!SameFileContents(live.Path, live.Loaded.PreservedCopy))
             {
                 // The file changed under the game into one it cannot read (another version's, a
-                // hand edit): keep a copy before writing over it, as at startup, or do not write.
-                live.Loaded.PreservedCopy = PreserveUnreadable(live.Path, ec);
+                // hand edit): keep a copy before writing over it, as at startup, or write nothing,
+                // now or in a later Save, until a copy is made. (The unreadable file startup
+                // already copied aside needs no second copy.)
+                live.OriginalKept = false;
+                const auto copy = PreserveUnreadable(live.Path, ec);
                 if (ec)
                 {
                     OLO_CORE_ERROR("[Settings] Not saving over {}: it cannot be read now and cannot be copied aside ({})", live.Path.string(),
                                    ec.message());
                     return false;
                 }
+                live.OriginalKept = true;
+                live.Loaded.PreservedCopy = copy;
                 OLO_CORE_WARN("[Settings] {} could not be read back; it was copied to {} and the live settings are saved", live.Path.string(),
-                              live.Loaded.PreservedCopy.string());
+                              copy.string());
             }
         }
         written.Interface = ui;
