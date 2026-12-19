@@ -25,6 +25,7 @@
 #include "PropertyTests/RenderPropertyTest.h"
 
 #include <chrono>
+#include <random>
 #include <format>
 #include <fstream>
 
@@ -33,20 +34,29 @@ using namespace OloEngine; // NOLINT(google-build-using-namespace) — test file
 namespace
 {
     // A program whose source no cache has seen: the token makes its content
-    // hash (and therefore every SPIR-V / program-binary cache key) new.
+    // hash (and therefore every SPIR-V / program-binary cache key) new, and it
+    // must survive optimisation, because the program-binary key is taken from
+    // the optimised SPIR-V. 48 random bits reach both stages' outputs as exact
+    // float constants. The token used to be steady_clock's count modulo 10^6
+    // (only 10,000 values: the clock ticks in 100 ns steps on Windows) folded
+    // through `% 991 * 0.0` and `% 997`, so at most 997 distinct programs
+    // existed, and the shader cache every worktree shares holds hundreds of
+    // earlier probes: some runs "compiled" or "linked" new source from it.
     std::filesystem::path WriteUniqueShader()
     {
-        const auto token = std::chrono::steady_clock::now().time_since_epoch().count();
+        std::random_device entropy;
+        const u32 high = (entropy() ^ static_cast<u32>(std::chrono::steady_clock::now().time_since_epoch().count())) & 0xFFFFFFu;
+        const u32 low = entropy() & 0xFFFFFFu;
         const auto path = OloEngine::Tests::TempFile("ReadinessProbe.glsl");
         std::ofstream source(path, std::ios::trunc);
         // Both stages carry the token, so neither is a cache hit from an earlier run.
         source << "#type vertex\n#version 460 core\n"
-               << std::format("const float kUniqueV = float({}u % 991u) / 991.0;\n", token % 1000000u)
-               << "void main() { gl_Position = vec4(0.0, 0.0, kUniqueV * 0.0, 1.0); }\n"
+               << std::format("const float kUniqueVHigh = {}.0;\nconst float kUniqueVLow = {}.0;\n", high, low)
+               << "void main() { gl_Position = vec4(kUniqueVHigh * 1.0e-30, kUniqueVLow * 1.0e-30, 0.0, 1.0); }\n"
                   "#type fragment\n#version 460 core\n"
                   "layout(location = 0) out vec4 o_Color;\n"
-               << std::format("const float kUnique = float({}u % 997u) / 997.0;\n", token % 1000000u)
-               << "void main() { o_Color = vec4(kUnique, 0.0, 0.0, 1.0); }\n";
+               << std::format("const float kUniqueHigh = {}.0;\nconst float kUniqueLow = {}.0;\n", high, low)
+               << "void main() { o_Color = vec4(kUniqueHigh / 16777216.0, kUniqueLow / 16777216.0, 0.0, 1.0); }\n";
         return path;
     }
 } // namespace
