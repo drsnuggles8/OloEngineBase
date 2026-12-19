@@ -35,6 +35,11 @@
 //                 next: nothing, open a scene, quit, or quit with a failure.
 //   Draw          in the ImGui pass, before the runtime's own loading screen, while
 //                 a scene runs and no other scene is still opening.
+//   DrawOverlay   in each running scene's UI pass, after the scene's own UI, at
+//                 framebuffer pixels with UIRenderer begun (Scene::SetUIOverlay): the
+//                 game's own styled screens, drawn over any scene, paused or not. It
+//                 only draws what Frame or Draw prepared; it changes no state and
+//                 creates no GPU resource.
 //   KeyPressed    each non-repeat key press while a scene runs, before the
 //                 runtime's own keys (F1); true means the shell handled it.
 //   Close         once, when the runtime layer detaches, before the running scene
@@ -132,6 +137,7 @@ namespace OloEngine
         void (*SceneChanged)(const std::filesystem::path& scene, Scene* started) = nullptr;
         GameAppShellRequest (*Frame)(Scene& running) = nullptr;
         void (*Draw)() = nullptr;
+        void (*DrawOverlay)(u32 width, u32 height) = nullptr;
         bool (*KeyPressed)(KeyCode key, Scene& running) = nullptr;
         void (*Close)() = nullptr;
     };

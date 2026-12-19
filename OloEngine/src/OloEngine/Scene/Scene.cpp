@@ -10568,6 +10568,10 @@ namespace OloEngine
             }
         }
 
+        // The owner's screen overlay (a game's menus) goes over everything the scene drew.
+        if (m_UIOverlay)
+            m_UIOverlay(m_ViewportWidth, m_ViewportHeight);
+
         UIRenderer::EndScene();
 
         // Restore depth state

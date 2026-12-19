@@ -454,6 +454,22 @@ namespace OloEngine
             return m_ViewportOffset;
         }
 
+        // A screen overlay the owner of a running scene draws on top of its UI: OloRuntime
+        // gives each scene it starts the app shell's DrawOverlay hook (GameAppShell.h), which
+        // draws the game's menus over whichever scene runs, paused or not (#1759). Called once
+        // per rendered frame inside the UI pass, after the scene's own UI and any fullscreen
+        // video, with UIRenderer's scene begun at framebuffer pixels (0,0 top left). It must
+        // only draw: no entity, scene or GPU resource is created or changed there.
+        using UIOverlayFn = void (*)(u32 width, u32 height);
+        void SetUIOverlay(UIOverlayFn overlay)
+        {
+            m_UIOverlay = overlay;
+        }
+        [[nodiscard]] UIOverlayFn GetUIOverlay() const
+        {
+            return m_UIOverlay;
+        }
+
         [[nodiscard]] Entity DuplicateEntity(Entity entity);
 
         [[nodiscard("Store this!")]] Entity FindEntityByName(std::string_view name);
@@ -1800,6 +1816,7 @@ namespace OloEngine
         u32 m_ViewportWidth = 0;
         u32 m_ViewportHeight = 0;
         glm::vec2 m_ViewportOffset{ 0.0f, 0.0f };
+        UIOverlayFn m_UIOverlay = nullptr;
         glm::mat4 m_CameraViewProjection{ 1.0f }; // Cached for UI world-anchor projection
         struct RuntimeCameraView
         {

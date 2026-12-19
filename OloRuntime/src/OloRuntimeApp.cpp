@@ -1347,6 +1347,10 @@ namespace OloEngine
                 m_ViewportHeight = h;
             }
 
+            // The app shell's screens draw over every scene it runs (GameAppShell.h).
+            if (const auto* shell = GetAppShell(); shell && shell->DrawOverlay)
+                m_ActiveScene->SetUIOverlay(shell->DrawOverlay);
+
             m_ActiveScene->OnRuntimeStart();
 
             // Register the live scene with networking so replication has something
