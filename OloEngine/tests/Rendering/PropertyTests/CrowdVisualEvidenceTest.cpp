@@ -500,11 +500,16 @@ namespace OloEngine::Tests
         instances.CastShadows = false;
         ASSERT_NO_FATAL_FAILURE(CheckCell(RenderingPath::Forward, "KernelRetry_NoGuestShadows"));
         const Frame unshadowed = LastOn;
+        // From here the guests stay placed, so their batch and its caster live
+        // through every arm (CheckCell's empty arm would drop the batch, and a
+        // rebuilt caster takes the current kernel without SetShader).
         instances.CastShadows = true;
-        ASSERT_NO_FATAL_FAILURE(CheckCell(RenderingPath::Forward, "KernelRetry_GuestShadows"));
-        const u32 before = ChangedPixels(LastOn, unshadowed);
-        // The batch, and with it the caster, lives through every arm below: a
-        // rebuilt caster would take the current kernel without SetShader.
+        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
+        camera.SetViewportSize(640, 360);
+        camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
+        Frame frame;
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        const u32 before = ChangedPixels(frame, unshadowed);
         const u64 built = CrowdRenderer::GetBatchBuildCount();
 
         // The source goes missing and the shared kernels are dropped, as a
@@ -512,19 +517,16 @@ namespace OloEngine::Tests
         // shadow cull fails (an error in the log is expected here).
         CrowdRenderer::SetShadowCullSourceForTesting("assets/shaders/compute/CrowdShadowCull_Missing.comp");
         CrowdRenderer::ReleaseSharedShaders();
-        ASSERT_NO_FATAL_FAILURE(CheckCell(RenderingPath::Forward, "KernelRetry_Missing"));
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
         EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u);
-        const u32 missing = ChangedPixels(LastOn, unshadowed);
+        const u32 missing = ChangedPixels(frame, unshadowed);
 
         // The source is back: within kKernelRetryFrames the kernel is made again.
         CrowdRenderer::SetShadowCullSourceForTesting({});
-        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
-        camera.SetViewportSize(640, 360);
-        camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
         RunEditorFrames(camera, static_cast<u32>(CrowdRenderer::kKernelRetryFrames));
-        ASSERT_NO_FATAL_FAILURE(CheckCell(RenderingPath::Forward, "KernelRetry_Recovered"));
-        const u32 recovered = ChangedPixels(LastOn, unshadowed);
-        ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(LastOn, "CrowdKernelRetry", "Recovered"));
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        const u32 recovered = ChangedPixels(frame, unshadowed);
+        ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(frame, "CrowdKernelRetry", "Recovered"));
         std::cout << "[ CROWD ] kernel retry guestShadowPixels before=" << before << " missing=" << missing
                   << " recovered=" << recovered << '\n';
         EXPECT_EQ(CrowdRenderer::GetBatchBuildCount(), built) << "the caster was rebuilt, so SetShader went untested";
