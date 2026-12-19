@@ -33,8 +33,12 @@ namespace Kestrel
             Interface
         };
 
-        // Opens on the live settings, on `tab` when given (else the tab shown last).
+        // Opens on the live settings, on `tab` when given (else the tab shown last). The Display
+        // tab offers the window's video modes.
         void Open(std::optional<Tab> tab = std::nullopt);
+        // The same without a window: the Display tab offers `modes`, `desktop` is the desktop's.
+        // The menu captures render offscreen and open the screen this way.
+        void Open(std::optional<Tab> tab, OloEngine::TArray<OloEngine::VideoMode> modes, OloEngine::VideoMode desktop);
         // The tab a --playtest-page=settings-<name> argument names, if any.
         [[nodiscard]] static std::optional<Tab> TabNamed(std::string_view name);
         void Close();

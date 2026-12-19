@@ -55,8 +55,9 @@ namespace Kestrel::Menu
     class Ui
     {
       public:
-        // Loads every theme's fonts once (the shell's Start): never while a frame draws.
-        void LoadFonts();
+        // Loads every theme's fonts once (the shell's Start): never while a frame draws. False when
+        // a theme font is missing (logged; its screens use the default font).
+        bool LoadFonts();
 
         // Starts a frame at the window's framebuffer size with the cursor at `cursor` (framebuffer
         // pixels). `input` false ignores the mouse and keys (another window, such as the feedback

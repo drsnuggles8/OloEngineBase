@@ -71,8 +71,9 @@ namespace Kestrel::Menu
         }
     } // namespace
 
-    void Ui::LoadFonts()
+    bool Ui::LoadFonts()
     {
+        bool all = true;
         for (const auto& theme : Themes())
         {
             for (const auto path : { theme.DisplayFont, theme.BodyFont })
@@ -89,10 +90,12 @@ namespace Kestrel::Menu
                     // the log says which theme font is missing.
                     OLO_CORE_ERROR("[Menu] The {} theme's font {} could not be loaded; its screens use the default font", theme.DisplayName, path);
                     font = OloEngine::Font::GetDefault();
+                    all = false;
                 }
                 m_Fonts.emplace(key, std::move(font));
             }
         }
+        return all;
     }
 
     void Ui::OnMouseButton(const bool pressed, const glm::vec2 at)

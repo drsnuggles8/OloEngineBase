@@ -97,11 +97,16 @@ namespace Kestrel
 
     void SettingsScreen::Open(const std::optional<Tab> tab)
     {
+        const auto& window = Application::Get().GetWindow();
+        Open(tab, window.GetVideoModes(), window.GetDesktopMode());
+    }
+
+    void SettingsScreen::Open(const std::optional<Tab> tab, TArray<VideoMode> modes, const VideoMode desktop)
+    {
         m_SelectTab = tab;
         m_Edit = UserSettings::Get();
-        const auto& window = Application::Get().GetWindow();
-        m_Modes = window.GetVideoModes();
-        m_Desktop = window.GetDesktopMode();
+        m_Modes = std::move(modes);
+        m_Desktop = desktop;
         m_SizeChoicesMode.reset();
         m_Status.clear();
         m_StatusIsError = false;

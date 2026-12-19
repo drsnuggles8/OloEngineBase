@@ -169,6 +169,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelLiftToolTest.cpp
         Tests/KestrelLiftsScaleTest.cpp
         Tests/KestrelUiThemeVisualEvidenceTest.cpp
+        Tests/KestrelMenuVisualEvidenceTest.cpp
+        Tests/KestrelVisualCapture.h
 )
 
 # A dedicated process selects just the requested evidence cell. Ordinary engine
