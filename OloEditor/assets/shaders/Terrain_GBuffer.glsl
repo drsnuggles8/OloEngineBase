@@ -403,7 +403,8 @@ void main()
     OloTerrainLayerCoords layerCoords = oloTerrainLayerCoords(v_TexCoord, worldPosAbs.y);
     // The geometric normal, from the height map at this pixel's own scale
     // rather than the vertex stage's (include/TerrainPixelNormal.glsl).
-    vec3 N = normalize(mat3(v_NormalMatrixX, v_NormalMatrixY, v_NormalMatrixZ) *
+    mat3 terrainNormalMatrix = mat3(v_NormalMatrixX, v_NormalMatrixY, v_NormalMatrixZ);
+    vec3 N = normalize(terrainNormalMatrix *
                        oloTerrainPixelNormalLocal(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy));
 
     bool useSplatmap = (layerCount > 0);
@@ -463,7 +464,8 @@ void main()
     // The macro map (issue #1721): after the layer blend or the virtual-texture
     // resolve, before the brush overlay, snow and weather — the same place
     // Terrain_PBR applies it.
-    oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), albedo, roughness);
+    oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix, albedo, N,
+                            roughness, ao);
 
     // Brush preview overlay (editor).
     if (v_BrushParams.x > 0.5)

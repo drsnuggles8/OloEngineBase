@@ -7,7 +7,9 @@
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 
 #include <glm/glm.hpp>
+#include <optional>
 #include <span>
+#include <string_view>
 #include <unordered_map>
 
 namespace OloEngine
@@ -35,6 +37,37 @@ namespace OloEngine
                                                      std::span<const ForestCorridor> clearings);
     };
 
+    // Per-layer texture revision source passed from FoliageRenderer to
+    // ForestCanopy::Prepare so the canopy and resident draw textures never
+    // drift across asset revisions:
+    //   ResolveFromDisk: parse/decode the layer's asset from disk (default).
+    //   RetainCached:    keep the cached texture mean without reading disk
+    //                    (including across temporary disable/re-enable).
+    //   UseOverride:     use OverrideMean computed from resident GPU textures
+    //                    (e.g. an AlphaCutoff edit without reloading from disk).
+    enum class CanopyTextureSourceMode : u8
+    {
+        ResolveFromDisk = 0,
+        RetainCached = 1,
+        UseOverride = 2,
+    };
+
+    struct CanopyLayerTextureSource
+    {
+        CanopyTextureSourceMode Mode = CanopyTextureSourceMode::ResolveFromDisk;
+        glm::vec4 OverrideMean{ 1.0f, 1.0f, 1.0f, 1.0f };
+        // Tints the mean in place of the layer's BaseColor: an atlas still drawn
+        // after a tint edit carries the tint it was baked with.
+        bool UseOverrideTint = false;
+        glm::vec3 OverrideTint{ 1.0f };
+    };
+
+    template<>
+    struct TIsTriviallyRelocatable<CanopyLayerTextureSource>
+    {
+        static constexpr bool Value = true;
+    };
+
     class ForestCanopy
     {
       public:
@@ -42,7 +75,28 @@ namespace OloEngine
         // every changed texture and its matching instances are ready.
         [[nodiscard]] bool Prepare(const TerrainData& terrain, glm::vec3 dimensions,
                                    const TArray<FoliageLayer>& layers, const ForestPlacements& trees,
-                                   const TArray<Ref<TerrainTile>>& tiles, bool refuseUpload);
+                                   const TArray<Ref<TerrainTile>>& tiles, bool refuseUpload,
+                                   std::span<const CanopyLayerTextureSource> layerTextureSources = {});
+        // Computes the linear mean opaque albedo (rgb) and visibility flag (a = 1 or 0)
+        // from a resident GPU Texture2D's mip 0 at `alphaCutoff`, converting native
+        // readback formats (RGB8, RG8, R8, RGBA8, float, decoded compressed) cleanly.
+        // A failed or unusable readback logs a warning and yields opaque white.
+        [[nodiscard]] static glm::vec4 ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff);
+        // As ComputeTextureMeanFromResident, but std::nullopt when the readback fails,
+        // so a caller that records the mean never records a failure as white.
+        [[nodiscard]] static std::optional<glm::vec4> TryComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff);
+        // Test hook: the next `count` resident readbacks of a texture whose file name
+        // is `textureFileName` fail as a GPU readback can. Count 0 disarms it.
+        static void FailResidentReadbacksForTesting(std::string_view textureFileName, u32 count);
+        [[nodiscard]] static u32 GetPendingFailedResidentReadbacksForTesting();
+        // Computes the linear mean opaque albedo (rgb) and visibility flag (a = 1 or 0)
+        // directly from tightly packed RGBA8 sRGB texels at `alphaCutoff`.
+        [[nodiscard]] static glm::vec4 ComputeTextureMeanFromRgba(const u8* rgbaPixels, u64 pixelCount, f32 alphaCutoff);
+        // Shared bark/trunk material classifier used across disk, eager, and streaming paths.
+        [[nodiscard]] static bool IsBarkMaterial(std::string_view materialName, std::string_view texturePath);
+        // Resolves only the layer's card AlbedoPath (or untextured white), without opening
+        // or decoding an authored mesh's textures from disk.
+        [[nodiscard]] static glm::vec4 ResolveCardAlbedoMean(const FoliageLayer& layer);
         [[nodiscard]] Ref<Texture2D> Find(const TerrainData* tile) const;
         [[nodiscard]] bool IsEmpty() const noexcept
         {
@@ -51,6 +105,28 @@ namespace OloEngine
         [[nodiscard]] sizet GetCachedMapCount() const noexcept
         {
             return m_Maps.size();
+        }
+        // Whether Prepare holds a texture mean for this layer that
+        // CanopyTextureSourceMode::RetainCached would keep; without one it
+        // resolves the layer from disk.
+        [[nodiscard]] bool HasCachedTextureMean(i32 layerIndex) const noexcept
+        {
+            return layerIndex >= 0 && layerIndex < m_ResolvedTextureMeans.Num() &&
+                   layerIndex < m_ResolvedTextureValid.Num() && m_ResolvedTextureValid[layerIndex] != 0u;
+        }
+        // Drops this layer's cached mean, so RetainCached cannot keep it: a fallback
+        // published for a failed readback is not a measured colour.
+        void ForgetCachedTextureMean(i32 layerIndex) noexcept
+        {
+            if (layerIndex >= 0 && layerIndex < m_ResolvedTextureValid.Num())
+                m_ResolvedTextureValid[layerIndex] = 0u;
+        }
+        // The texture mean Prepare published for this layer, if it holds one.
+        [[nodiscard]] std::optional<glm::vec4> GetCachedTextureMean(i32 layerIndex) const noexcept
+        {
+            if (!HasCachedTextureMean(layerIndex))
+                return std::nullopt;
+            return m_ResolvedTextureMeans[layerIndex];
         }
         [[nodiscard]] bool HasSameVisibleSurface(const ForestCanopy& other) const;
         [[nodiscard]] glm::vec4 Parameters(bool horizon) const
@@ -61,6 +137,9 @@ namespace OloEngine
       private:
         std::unordered_map<u64, Ref<Texture2D>> m_Maps;
         TArray<FoliageLayer> m_Layers;
+        TArray<glm::vec4> m_ResolvedTextureMeans;
+        TArray<u8> m_ResolvedTextureValid;
+        TArray<glm::vec4> m_ResolvedCrownColors;
         ForestMask m_Mask;
         glm::vec3 m_Dimensions{};
         u64 m_CentreId = 0;
