@@ -69,6 +69,9 @@ namespace Kestrel::Menu
         // Loads every theme's fonts once (the shell's Start): never while a frame draws. False when
         // a theme font is missing (logged; its screens use the default font).
         bool LoadFonts();
+        // The characters of `text` (UTF-8, from space up) that a loaded theme font has no glyph
+        // for, once per font that lacks it: what would draw as a missing-glyph box. After LoadFonts.
+        [[nodiscard]] OloEngine::TArray<u32> MissingGlyphs(std::string_view text) const;
 
         // Starts a frame at the window's framebuffer size with the cursor at `cursor` (framebuffer
         // pixels). `input` false ignores the mouse and keys (another window, such as the feedback

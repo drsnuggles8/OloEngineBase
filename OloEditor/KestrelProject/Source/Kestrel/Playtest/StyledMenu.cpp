@@ -4,6 +4,7 @@
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Core/UTF8.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Font.h"
 #include "OloEngine/UI/UIRenderer.h"
@@ -109,6 +110,26 @@ namespace Kestrel::Menu
             }
         }
         return all;
+    }
+
+    TArray<u32> Ui::MissingGlyphs(const std::string_view text) const
+    {
+        TArray<u32> missing;
+        for (sizet i = 0; i < text.size();)
+        {
+            u32 codepoint = 0;
+            sizet advance = 1;
+            OloEngine::UTF8::DecodeCodepoint(text, i, codepoint, advance);
+            i += std::max<sizet>(advance, 1);
+            if (codepoint < 0x20)
+                continue;
+            for (const auto& [path, font] : m_Fonts)
+            {
+                if (!font || !font->FindGlyphWithFallback(codepoint).Glyph)
+                    missing.Add(codepoint);
+            }
+        }
+        return missing;
     }
 
     void Ui::OnMouseButton(const bool pressed, const glm::vec2 at)
