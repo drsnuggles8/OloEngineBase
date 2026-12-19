@@ -1665,6 +1665,10 @@ def launch_whole_locked(args, base: str, repo: str, tree: ws.Worktree, fdir: Pat
     if not goal:
         print(f"refused: could not find exactly one `/goal` line in {START_WORK_SKILL}", file=sys.stderr)
         return 1
+    if len(goal.removeprefix("/goal ")) > st.GOAL_LIMIT:
+        print(f"refused: the `/goal` in {START_WORK_SKILL} is {len(goal) - len('/goal ')} characters; Claude Code "
+              f"takes at most {st.GOAL_LIMIT}", file=sys.stderr)
+        return 1
 
     cmd = [claude_exe(), "--bg", "-n", slug, "--model", model, "--effort", effort, "--permission-mode", "auto", goal]
     print(f"launch {slug}: model {model}, effort {effort}, cwd {tree.path}")
@@ -1688,7 +1692,7 @@ def launch_whole_locked(args, base: str, repo: str, tree: ws.Worktree, fdir: Pat
         ledger.get("holds", {}).pop(slug, None)
         save(fdir / "ledger.json", ledger)
     pending.unlink()
-    return report_bg_state(session_id, uuid, state)
+    return report_bg_state(session_id, uuid, state, tree.path)
 
 
 def start_claude_bg(cmd: list[str], cwd: str, pending: Path) -> tuple[int, str | None, str | None, str]:
@@ -1724,8 +1728,37 @@ def start_claude_bg(cmd: list[str], cwd: str, pending: Path) -> tuple[int, str |
     return 0, session_id, uuid or find_session_uuid(session_id, cwd, CLAUDE_PROJECTS), state
 
 
-def report_bg_state(session_id: str, uuid: str | None, state: str) -> int:
+def transcript_path(worktree: str, uuid: str | None) -> Path | None:
+    if not uuid:
+        return None
+    want = project_dir_name(worktree).lower()
+    for d in (CLAUDE_PROJECTS.glob("*") if CLAUDE_PROJECTS.is_dir() else []):
+        if d.name.lower() == want and (d / f"{uuid}.jsonl").is_file():
+            return d / f"{uuid}.jsonl"
+    return None
+
+
+def goal_answer(worktree: str, uuid: str | None) -> tuple[bool | None, str]:
+    """Whether the session's `/goal` was set, from its transcript (st.goal_outcome)."""
+    path = transcript_path(worktree, uuid)
+    if not path:
+        return None, ""
+    try:
+        return st.goal_outcome(path.read_text(encoding="utf-8", errors="replace").splitlines())
+    except OSError:
+        return None, ""
+
+
+def report_bg_state(session_id: str, uuid: str | None, state: str, worktree: str | None = None) -> int:
     print(f"session {session_id} state after launch: {state}; full id {uuid or 'NOT FOUND: `fleet.py resume` will look it up again'}")
+    if worktree:
+        accepted, answer = goal_answer(worktree, uuid)
+        if accepted is False:
+            print(f"NEEDS A LOOK: session {session_id} refused its /goal ({answer}): it runs idle. "
+                  f"`claude stop {session_id}`, then shorten the goal and launch again")
+            return GOAL_REFUSED
+        if accepted is None:
+            print("note: the session's transcript shows no answer to its /goal yet")
     if state == "blocked":
         print(f"BLOCKED at startup: a dialog waits for a person. `claude attach {session_id}` to answer it.")
         return 2
@@ -3217,6 +3250,7 @@ def stage_choice(stage: str, runs: list[dict], meters: list[st.Meter], exes: dic
 
 
 STALE_HANDOFF = 3  # launch_stage's exit when STATE.md changed after the dispatch pass read it
+GOAL_REFUSED = 6  # a launched Claude session refused its /goal (report_bg_state): it idles until stopped
 
 
 def pending_launch(fdir: Path, slug: str) -> Path:
@@ -3279,8 +3313,10 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
             raise ValueError(f"stage {stage} needs an event for the selected head")
         handoff = uuid4().hex if stage != "B" else None
         doc = Path(worktree) / st.LOOP_DOC
-        loop_doc = st.loop_doc_for(st.LOOP_DOC, doc.read_text(encoding="utf-8") if doc.is_file() else None,
-                                   (SCRIPT_CHECKOUT / st.LOOP_DOC).as_posix())
+        doc_text = doc.read_text(encoding="utf-8") if doc.is_file() else None
+        script_doc = (SCRIPT_CHECKOUT / st.LOOP_DOC).as_posix()
+        loop_doc = st.loop_doc_for(st.LOOP_DOC, doc_text, script_doc)
+        event_text = st.grant_doc_for(event_text, doc_text, script_doc)
         goal = st.goal_text(goals, stage, provider, slug, event_text, head, handoff=handoff, loop_doc=loop_doc)
     except (ValueError, OSError) as err:
         print(f"refused: {err}", file=sys.stderr)
@@ -3379,7 +3415,7 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
             ledger.setdefault("launches", {})[slug] = launch
         save(fdir / "ledger.json", ledger)
     pending.unlink()
-    return report_bg_state(run["session_id"], run.get("session_uuid"), state) if cmd.background else 0
+    return report_bg_state(run["session_id"], run.get("session_uuid"), state, worktree) if cmd.background else 0
 
 
 def cmd_launch(args, base: str, repo: str) -> int:
@@ -3998,6 +4034,12 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     if code == STALE_HANDOFF:  # not launched, so the event stays unhandled: the next pass decides afresh
         return st.Decision(slug, "wait", decision.stage, decision.events,
                            "deferred: STATE.md changed after this pass read it"), 0.0
+    if code == GOAL_REFUSED:
+        return st.Decision(slug, "report", decision.stage, decision.events,
+                           "the launched session refused its /goal and runs idle (see the launch output): stop it "
+                           "with `claude stop <id>` from the ledger's launch, then hand the event over again"
+                           + ("; it holds this round's GPU grant: release it" if grant and f"gpu:{grant}" in decision.events
+                              else "")), 0.0
     if code not in (0, 2):
         text = f"launch failed (exit {code})"
         if grant and f"gpu:{grant}" in decision.events:

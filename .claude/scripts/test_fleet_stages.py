@@ -18,6 +18,13 @@ import fleet  # noqa: E402
 import fleet_stages as st  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
+
+
+def grant_round_section() -> str:
+    """task-loop.md's grant-round section, whitespace collapsed (its prose wraps across lines)."""
+    loop = (REPO / st.LOOP_DOC).read_text(encoding="utf-8")
+    body = loop.split(f"\n### {st.GRANT_ROUND}\n", 1)[1].split("\n## ", 1)[0]
+    return " ".join(body.split())
 EXES = {"claude": "claude", "codex": "codex", "agy": "agy"}
 STATE = """# STATE: #2050 trail tool
 
@@ -255,6 +262,140 @@ class GoalTest(unittest.TestCase):
             self.assertIn(f"{script_doc}, stage {stage}", rewritten, stage)
             self.assertTrue(rewritten.endswith(f"\n\nMessage from the orchestrator: {note}"), stage)
             self.assertNotIn(f"C:/repos/feature/{script_doc}", rewritten, stage)
+
+
+class GoalLimitTest(unittest.TestCase):
+    """Orchestrator finding 2026-12-19: Claude Code refuses a `/goal` over 4000 characters
+    ("Goal condition is limited to 4000 characters (got 6448)"), and the GPU-grant event made the D
+    goal ~6450, so four grant rounds started a session that did nothing while it held the box."""
+
+    goals = st.stage_goals((REPO / st.GOALS_FILE).read_text(encoding="utf-8"))
+    slug = "kestrel-main-menu-settings-and-a-long-name-1759"  # longer than any worktree slug so far
+    grant = "d13bd9461c6c4c7385b2f534cb254912"
+
+    def test_the_grant_round_of_the_2026_12_19_incident_fits_a_goal(self):
+        # crowd-near-cascade-shadows-2086-D-2: a timing grant on an open PR.
+        state = {"stage": "D", "status": "done", "next": "D", "head": "0" * 40, "pr": "2086", "holds": "gpu pc timing"}
+        d = st.decide("crowd-near-cascade-shadows-2086", state, held=False, live=False, pr=pr(), newest_review=None,
+                      gpu_grant=self.grant, handled=set())
+        self.assertEqual(d.events, [f"gpu:{self.grant}"])
+        goal = st.goal_text(self.goals, "D", "claude", "crowd-near-cascade-shadows-2086", d.text, handoff="a" * 32)
+        self.assertLessEqual(len(goal.removeprefix("/goal ")), st.GOAL_LIMIT)
+
+    def test_every_event_at_once_still_fits_a_goal(self):
+        # The worst D the dispatcher can build: a conflict, a review, a reply, red CI with many
+        # failed and cancelled checks and a side-claim timing grant, on a long slug.
+        failed = [f"Build and test job number {i} (Linux, clang-19, Release)" for i in range(20)]
+        rollup = [{"name": n, "conclusion": "CANCELLED" if i < 5 else "FAILURE", "startedAt": "t"}
+                  for i, n in enumerate(failed)]
+        pr_view = {"head": "a" * 40, "mergeable": "CONFLICTING", "threads": 99, "rollup": rollup,
+                   "checks": {"failed": failed, "pending": []}}
+        events = st.pr_events(pr_view, "2026-12-19T10:00:00Z", self.grant, True, set(), "2026-12-19T10:05:00Z",
+                              f"{self.slug}-check", owner=self.slug, kind="timing")
+        self.assertEqual(len(events), 5, events)
+        text = "; ".join(t for _, t in events)
+        self.assertIn("and 11 more (`gh pr checks`)", text)  # the list is capped, not the failures
+        self.assertIn("(cancelled, not failed: Build and test job number 0 (Linux, clang-19, Release) and 4 more", text)
+        # decide() takes what fits: the grant always, then the others in order; the rest wait a round.
+        state = {"stage": "D", "status": "done", "next": "D", "head": "a" * 40, "pr": "7", "holds": "gpu pc timing"}
+        d = st.decide(self.slug, state, held=False, live=False, pr=pr_view, newest_review="2026-12-19T10:00:00Z",
+                      newest_reply="2026-12-19T10:05:00Z", gpu_grant=self.grant, gpu_claim=f"{self.slug}-check",
+                      gpu_kind="timing", handled=set())
+        self.assertIn(f"gpu:{self.grant}", d.events)
+        self.assertLess(len(d.events), 5)
+        self.assertLessEqual(len(d.text), st.EVENT_BUDGET)
+        later = st.decide(self.slug, state, held=False, live=False, pr=pr_view, newest_review="2026-12-19T10:00:00Z",
+                          newest_reply="2026-12-19T10:05:00Z", gpu_grant=self.grant, gpu_claim=f"{self.slug}-check",
+                          gpu_kind="timing", handled=set(d.events))
+        self.assertEqual(later.action, "launch")  # what waited gets the next round
+        self.assertFalse(set(later.events) & set(d.events))
+        for provider in st.PROVIDERS:  # goal_text refuses a body over the limit, the preamble aside
+            st.goal_text(self.goals, "D", provider, self.slug, d.text, handoff="a" * 32,
+                         loop_doc="C:/repos/OloEngineBaseBase/docs/process/task-loop.md")
+
+    def test_the_d_body_leaves_the_event_budget(self):
+        # Any slug a worktree can have (60 characters) and an older worktree's absolute loop doc.
+        body = st.goal_text(self.goals, "D", "claude", "s" * 60, "e", handoff="a" * 32,
+                            loop_doc="C:/repos/OloEngineBaseBase-with-a-long-folder-name/docs/process/task-loop.md")
+        self.assertLessEqual(len(body.removeprefix("/goal ")) - 1 + st.EVENT_BUDGET, st.GOAL_LIMIT)
+        # A single event bigger than the budget still goes (the grant), and an empty list stays empty.
+        big = [("gpu:g", "x" * (st.EVENT_BUDGET + 1)), ("review:t", "y")]
+        self.assertEqual(st.fit_events(big), [big[0]])
+        self.assertEqual(st.fit_events([]), [])
+        order = [("conflict:h", "a"), ("gpu:g", "b"), ("review:t", "c")]
+        self.assertEqual(st.fit_events(order), order)  # all fit: unchanged, in order
+
+    def test_a_goal_over_the_limit_is_refused_before_any_launch(self):
+        event = "x" * st.GOAL_LIMIT
+        for stage in st.STAGES:
+            for provider in st.PROVIDERS:
+                with self.assertRaisesRegex(ValueError, f"at most {st.GOAL_LIMIT}"):
+                    st.goal_text(self.goals, stage, provider, "s", event, "abc123", handoff="id")
+        # At the limit it passes: the count is the condition's characters, as Claude Code counts them.
+        base = len(st.goal_text(self.goals, "D", "claude", "s", "e", handoff="id")) - len("/goal ") - 1
+        st.goal_text(self.goals, "D", "claude", "s", "e" * (st.GOAL_LIMIT - base), handoff="id")
+        with self.assertRaises(ValueError):
+            st.goal_text(self.goals, "D", "claude", "s", "e" * (st.GOAL_LIMIT - base + 1), handoff="id")
+
+    def test_the_whole_loop_goal_fits(self):
+        goal = fleet.extract_goal((REPO / fleet.START_WORK_SKILL).read_text(encoding="utf-8"))
+        self.assertLessEqual(len(goal.removeprefix("/goal ")), st.GOAL_LIMIT)
+
+    def test_the_session_answer_to_its_goal_is_read_from_the_transcript(self):
+        # The line session c094bb23 wrote on 2026-12-19 (its args cut short here).
+        refused = json.dumps({"type": "system", "subtype": "local_command", "content":
+                              "<local-command-stdout>Goal condition is limited to 4000 characters (got 6448)"
+                              "</local-command-stdout>", "commandRun": {"command": "goal", "args": "Stage D ..."}})
+        accepted = json.dumps({"type": "system", "subtype": "local_command", "content":
+                               "<local-command-stdout>Goal set: Stage D ...</local-command-stdout>",
+                               "commandRun": {"command": "goal", "args": "Stage D ..."}})
+        other = json.dumps({"type": "user", "message": {"content": "the goal is near"}})
+        self.assertEqual(st.goal_outcome([other, refused]),
+                         (False, "Goal condition is limited to 4000 characters (got 6448)"))
+        self.assertEqual(st.goal_outcome([other, accepted]), (True, ""))
+        self.assertEqual(st.goal_outcome([other, "not json {"]), (None, ""))
+        # Without the command record, the refusal text alone still counts.
+        bare = json.dumps({"type": "system", "content": "<local-command-stdout>Goal condition is limited to 4000 "
+                                                         "characters (got 5000)</local-command-stdout>"})
+        self.assertFalse(st.goal_outcome([bare])[0])
+
+    def test_a_refused_goal_after_launch_is_reported_at_once(self):
+        import io
+        import tempfile
+        from unittest import mock
+        line = json.dumps({"type": "system", "subtype": "local_command", "commandRun": {"command": "goal"},
+                           "content": "<local-command-stdout>Goal condition is limited to 4000 characters (got 6448)"
+                                      "</local-command-stdout>"})
+        with tempfile.TemporaryDirectory() as tmp:
+            worktree = "C:/repos/OloEngine-x"
+            folder = Path(tmp) / fleet.project_dir_name(worktree)
+            folder.mkdir()
+            (folder / "u-1.jsonl").write_text(line + "\n", encoding="utf-8")
+            out = io.StringIO()
+            with mock.patch.object(fleet, "CLAUDE_PROJECTS", Path(tmp)), mock.patch("sys.stdout", out):
+                code = fleet.report_bg_state("abc", "u-1", "idle", worktree)
+                self.assertEqual(code, fleet.GOAL_REFUSED)
+                self.assertIn("NEEDS A LOOK: session abc refused its /goal (Goal condition is limited", out.getvalue())
+                self.assertIn("`claude stop abc`", out.getvalue())
+                (folder / "u-1.jsonl").write_text(line.replace("Goal condition is limited to 4000 characters (got 6448)",
+                                                               "Goal set: x") + "\n", encoding="utf-8")
+                self.assertEqual(fleet.report_bg_state("abc", "u-1", "busy", worktree), 0)
+                self.assertEqual(fleet.report_bg_state("abc", "u-2", "busy", worktree), 0)  # no transcript: no claim
+
+    def test_an_older_worktree_gets_a_grant_round_doc_that_has_the_branches(self):
+        event = st.gpu_event(self.grant, True, claim="x", kind="correctness")[0][1]
+        script_doc = "C:/repos/base/docs/process/task-loop.md"
+        self.assertEqual(st.grant_doc_for(event, f"# loop\n\n### {st.GRANT_ROUND}\n\ntext\n", script_doc), event)
+        older = st.grant_doc_for(event, "# loop\n\n## The stages\n", script_doc)
+        self.assertIn(st.grant_round_ref(script_doc), older)
+        self.assertNotIn(st.grant_round_ref(), older)
+        self.assertIn(st.grant_round_ref(script_doc), st.grant_doc_for(event, None, script_doc))
+        # Any other path in an event is left alone (#2064's Stage B finding).
+        note = "Owner approved editing C:/repos/feature/docs/process/task-loop.md"
+        self.assertEqual(st.grant_doc_for(note, "# loop\n", script_doc), note)
+        self.assertIsNone(st.grant_doc_for(None, "# loop\n", script_doc))
+        # This checkout's task-loop.md has the section the event names.
+        self.assertIn(f"\n### {st.GRANT_ROUND}\n", (REPO / st.LOOP_DOC).read_text(encoding="utf-8"))
 
 
 class ProviderTest(unittest.TestCase):
@@ -974,23 +1115,26 @@ class DispatchTest(unittest.TestCase):
     def test_a_timing_grant_is_for_measuring_only(self):
         # #2082: #2059's worker spent 25+ min of its 120-min timing grant linking the editor.
         grant = "2026-12-14T23:05:00+01:00"
-        rel = f"`fleet.py gpu release x --grant {grant}`"
         timing = decide({**self.c_done, "holds": "gpu pc timing"}, pr=pr(), gpu_grant=grant).text
-        self.assertIn("This is a timing grant, for measuring only: compile and link nothing while it holds", timing)
-        self.assertIn("`fleet.py gpu ready` on the binaries the claim's status line names after `measures` must exit 0", timing)
-        self.assertIn(f"the first measurement must start within {st.TIMING_START_MINUTES} minutes of the ack", timing)
-        self.assertIn(f"run no cell, {rel} at once, build and verify the binaries after the release, then queue the "
-                      "claim again as the round's last step with `--ready` naming them", timing)
+        self.assertIn("Timing grant: measure only, with binaries `fleet.py gpu ready` passes, from within "
+                      f"{st.TIMING_START_MINUTES} minutes of the ack", timing)
         # Every requeue names the binaries.
         self.assertIn(f"--minutes <N> --ready <the binaries its status line names> --after-grant {grant}`", timing)
         self.assertEqual(timing.count("fleet.py gpu claim"), timing.count("--ready <the binaries"))
         # A grant before the PR carries the same rule.
         early = decide({"stage": "A", "status": "done", "next": "B", "head": "a" * 40, "holds": "gpu pc timing"},
                        pr=None, gpu_grant=grant).text
-        self.assertLess(early.index("This is a timing grant, for measuring only"), early.index("No PR exists yet"))
+        self.assertLess(early.index("Timing grant: measure only"), early.index("No PR yet"))
         correctness = decide({**self.c_done, "holds": "gpu pc correctness"}, pr=pr(), gpu_grant=grant).text
         self.assertNotIn("timing grant", correctness)
         self.assertNotIn("--ready", correctness)
+        # The round's timing branch, which the event points to.
+        section = grant_round_section()
+        self.assertIn("**A timing grant is for measuring only:** compile and link nothing while it holds. Before (f) "
+                      "runs a cell, `fleet.py gpu ready` on the binaries the line names after `measures` must exit 0, "
+                      "and the first measurement starts within 2 minutes of the ack", section)
+        self.assertIn("run no cell, release at once, build and verify the binaries after the release, then queue the "
+                      "claim again as the last step with `--ready` naming them", section)
 
     def test_the_grant_names_the_claim_that_gpu_release_takes(self):
         grant = "2026-12-14T23:05:00+01:00"
@@ -998,92 +1142,20 @@ class DispatchTest(unittest.TestCase):
         rel = f"`fleet.py gpu release x-check --grant {grant}`"
         self.assertIn(rel, decide(holding, pr=pr(), gpu_grant=grant, gpu_claim="x-check").text)
         self.assertIn(f"`fleet.py gpu release x --grant {grant}`", decide(holding, pr=pr(), gpu_grant=grant).text)
-        # The grant was read from a ledger a release may have changed: the session confirms it first.
+        # The grant was read from a ledger a release may have changed: the session confirms it first,
+        # with the commands the event fills in, and the branches of task-loop.md's grant round.
         text = decide(holding, pr=pr(), gpu_grant=grant, gpu_claim="x-check").text
-        ext = f"`fleet.py gpu extend x-check --grant {grant} --minutes N`"
-        self.assertLess(text.index(f"`fleet.py gpu ack x-check --grant {grant}`"), text.index("run the GPU cells"))
-        # A grant dispatched late can have less time left than the cells need.
-        self.assertLess(text.index(ext), text.index("run the GPU cells"))
-        self.assertIn("run no cell", text)
-        # Six exclusive branches after `gpu ack` and `gpu status`; only (f), or (e) after an extension, runs the cells.
-        self.assertEqual(text.count("run the GPU cells"), 1)
-        head, rest = text.split(" (a) ", 1)
-        a, rest = rest.split(" (b) ", 1)
-        b, rest = rest.split(" (c) ", 1)
-        c, rest = rest.split(" (d) ", 1)
-        d_, rest = rest.split(" (e) ", 1)
-        e, rest = rest.split(" (f) ", 1)
-        f, tail = rest.split(" Handle this round's other events in every branch. ")
-        # First match in order: a kind change with a WAITING line is (b), not also (d).
-        self.assertIn(f"`fleet.py gpu ack x-check --grant {grant}` and then `fleet.py gpu status --no-ack`, and take the first branch, in this "
-                      "order, that matches", head)
-        self.assertIn(f"granted (grant `{grant}`)", head)
-        # (a) a failed ack or the claim itself not holding; (b) holding under another grant (released and
-        # granted again: the same slug is not the same grant); (c) reserved; (d)-(f) this grant, by
-        # WAITING and time left.
-        self.assertIn("The status does not list `x-check` itself as holding", a)
-        self.assertIn("another claim of this worktree does not count", a)
-        self.assertIn("run no cell; queue the claim again", a)
-        self.assertTrue(b.startswith(f"The status lists `x-check` as holding, but its line does not "
-                                     f"read `grant {grant}`"), b)
-        # A renewal as another kind keeps the grant ID: (b) too (the dispatcher reports the kind).
-        self.assertIn("the ack failed, or the line names another kind than `holds:`", b)
-        self.assertIn("run no cell, and neither release nor queue it again", b)  # that grant brings its own round
-        this = f"The ack exits 0 and `x-check`'s status line reads `grant {grant}`"
-        # CodeRabbit on #2050: a `release --hold-for` reservation can follow a successful ack, but the
-        # box is kept for a chain's next run: no cell, and nothing released, extended or queued.
-        self.assertTrue(c.startswith(this + ", and the line says `reserved between runs`"), c)
-        self.assertIn("run no cell, and release, extend or queue nothing", c)
-        self.assertNotIn("fleet.py gpu", c)
-        # An unreadable build lock (`gpu status` WARNING) is no proof the builds ended: like WAITING.
-        self.assertTrue(d_.startswith(this + ", and the line says WAITING or `gpu status --no-ack` prints a WARNING that it "
-                                             "cannot tell whether builds still run"), d_)
-        self.assertIn(f"run no cell; {rel} at once, and queue the claim again", d_)
-        self.assertTrue(e.startswith(this + ", with none of these, and less time left than the cells need"), e)
-        self.assertTrue(f.startswith(this + ", with none of these, and the time the cells need: run the GPU cells"), f)
-        self.assertIn(ext, e)
-        # After the extension the grant is checked again, not assumed: the status line decides. Every
-        # no-cell exit that still holds the claim under this grant releases it before queuing again:
-        # a re-claim by the holder renews it under the handled grant, and no round would follow.
-        self.assertIn("Exit 0: read `fleet.py gpu status --no-ack` again and take the branch it matches now", e)
-        self.assertIn(f"(e) a second time runs no cell, {rel} at once, and queue the claim again", e)
-        self.assertIn(f"Exit 4 (refused): run no cell, {rel} at once, and queue the claim again", e)
-        # An extension refused for a reservation queues nothing, as (c): a requeue while the chain runs
-        # would find this grant held and release the chain's run.
-        self.assertIn("Exit 1, the extension left the claim untouched: run no cell; if its message says reserved "
-                      "between runs, queue nothing, as in (c); otherwise (the claim is gone, or holds under another "
-                      "grant) queue the claim again", e)
-        self.assertIn(f"{rel} at once", f)
-        # CodeRabbit on #2050: every extend and release names the grant, so neither acts on a
-        # replacement grant of the same slug; no bare one is left in the text.
+        self.assertIn(f"granted (grant `{grant}`): run {st.grant_round_ref()}", text)
+        self.assertLess(text.index(f"ack `fleet.py gpu ack x-check --grant {grant}`"), text.index(f"release {rel}"))
+        self.assertLess(text.index(f"release {rel}"), text.index("requeue `"))
+        # Every release names the grant, so it never acts on a replacement grant of the same slug.
         self.assertEqual(text.count("`fleet.py gpu release x-check`"), 0)
         self.assertEqual(text.count("`fleet.py gpu release x-check --grant"), text.count("fleet.py gpu release"))
-        self.assertEqual(text.count("`fleet.py gpu extend x-check --grant"), text.count("fleet.py gpu extend"))
-        self.assertIn(f"Every `gpu extend` and `gpu release` of this round carries `--grant {grant}`", tail)
-        # The claim is queued again last, without --wait: a grant taken early would idle and expire
-        # while this round still works on its other events. No person is needed for that. A side
-        # claim keeps its worktree (`--for x`), or dispatch would no longer see it as this worktree's.
-        # `--after-grant` (CodeRabbit on #2050): the requeue never renews a holder of the slug.
-        self.assertIn("Queuing the claim again is the round's last step", tail)
+        # The requeue: a side claim keeps its worktree, never `--wait`, never renews a holder.
         self.assertIn(f"`fleet.py gpu claim x-check --for x --on pc --kind correctness --minutes <N> "
-                      f"--after-grant {grant}` without `--wait`", tail)
+                      f"--after-grant {grant}`", text)
         self.assertEqual(text.count("fleet.py gpu claim"), text.count(f"--after-grant {grant}`"))
-        # A timing run that no longer fits before 08:00 is refused without --not-before (exit 4).
-        self.assertIn("if it exits 4 (a timing run that no longer fits before 08:00), add `--not-before 23:00`", tail)
-        # The requeue's exit 1 is read by its message: this grant still held is released first.
-        self.assertIn(f"if it exits 1, read its message: the slug still holds this grant, then {rel} and queue it "
-                      "again; it holds under another grant or is reserved between runs, then queue nothing", tail)
-        # Any scoped command refused for a reservation (a release in (d) too, not only the extension)
-        # ends the GPU part: a requeue would find the grant held once the chain resumes, and release it.
-        self.assertIn("Any `--grant` command that exits 1 because the claim is reserved between runs ends this round's "
-                      "GPU part as (c) does: no cell, nothing queued", tail)
-        # Scoped to this round's own grant, and not to a reservation (branch (c)): a release in (b)
-        # would drop the replacement grant's claim, one in (c) the chain's reservation.
-        self.assertIn("A claim this round still holds under its own grant, not reserved, and cannot use is released at "
-                      "once, before the round's other work", tail)
-        # Every no-cell branch keeps the hold, (b) too, which queues nothing: the hold brings the next grant.
-        self.assertTrue(tail.endswith(". After any branch that ran no cell, keep `holds:` and leave the cells owed"), tail)
-        self.assertNotIn("holds: none", tail)
+        self.assertNotIn("--wait", text)
         own = decide(holding, pr=pr(), gpu_grant=grant).text  # the worktree's own claim needs no --for
         self.assertIn("`fleet.py gpu claim x --on pc", own)
         self.assertNotIn("--for", own)
@@ -1092,6 +1164,53 @@ class DispatchTest(unittest.TestCase):
         early = decide({**self.a_done, "holds": "gpu pc correctness"}, gpu_grant=grant, gpu_claim="x-check")
         self.assertIn(rel, early.text)
         self.assertIn("`fleet.py gpu claim x-check --for x --on pc", early.text)  # the pre-PR route keeps --for too
+
+    def test_the_grant_round_branches_are_in_the_loop_doc(self):
+        # 2026-12-19: the branches, inline in the event, made the goal ~6450 characters; /goal refused it
+        # and four grant rounds idled. They live in task-loop.md now; each rule the event once carried
+        # is checked there, in its branch, in order.
+        section = grant_round_section()
+        head, rest = section.split("**(a)**", 1)
+        a, rest = rest.split("**(b)**", 1)
+        b, rest = rest.split("**(c)**", 1)
+        c, rest = rest.split("**(d)**", 1)
+        d_, rest = rest.split("**(e)**", 1)
+        e, rest = rest.split("**(f)**", 1)
+        f, tail = rest.split("Around every branch:", 1)
+        self.assertIn("Run the ack, then `fleet.py gpu status --no-ack`, and take the first branch, in this order, "
+                      "that matches", head)
+        self.assertIn("The status does not list `<claim>` itself as holding", a)
+        self.assertIn("another claim of this worktree does not count", a)
+        self.assertIn("run no cell; queue the claim again", a)
+        self.assertIn("the line does not read `grant <grant>`", b)
+        self.assertIn("the ack failed, or the line names another kind than `holds:`", b)
+        self.assertIn("run no cell, and neither release nor queue it again", b)
+        self.assertIn("The ack exits 0, the line reads `grant <grant>` and says `reserved between runs`", c)
+        self.assertIn("run no cell, and release, extend or queue nothing", c)
+        self.assertIn("As (c) but the line says `WAITING`, or `gpu status --no-ack` warns that it cannot tell whether "
+                      "builds still run", d_)
+        self.assertIn("run no cell; release at once and queue the claim again", d_)
+        self.assertIn("less time left than the cells need: `fleet.py gpu extend <claim> --grant <grant> --minutes N`", e)
+        self.assertIn("read `gpu status --no-ack` again and take the branch it matches now", e)
+        self.assertIn("(e) a second time runs no cell, releases at once and queues the claim again", e)
+        self.assertIn("Exit 4 (refused): run no cell, release at once, queue the claim again", e)
+        self.assertIn("Exit 1, the extension left the claim untouched: run no cell; if its message says reserved "
+                      "between runs, queue nothing, as in (c); otherwise (the claim is gone, or holds under another "
+                      "grant) queue the claim again", e)
+        self.assertIn("the time the cells need: run the GPU cells `STATE.md` owes, then release at once and write "
+                      "`holds: none`", f)
+        self.assertEqual(section.count("run the GPU cells"), 1)  # only (f) runs them
+        self.assertIn("Handle the round's other events in every branch.", tail)
+        self.assertIn("A claim this round still holds under its own grant, not reserved, and cannot use is released "
+                      "at once, before the other work", tail)
+        self.assertIn("Queuing the claim again is the round's last step", tail)
+        self.assertIn("Exit 4 (a timing run that no longer fits before 08:00): add `--not-before 23:00`", tail)
+        self.assertIn("the slug still holds this grant, then release and queue again; it holds under another grant "
+                      "or is reserved between runs, then queue nothing", tail)
+        self.assertIn("Every extend and release of the round carries `--grant <grant>`", tail)
+        self.assertIn("Any `--grant` command that exits 1 because the claim is reserved between runs ends the round's "
+                      "GPU part as (c) does: no cell, nothing queued", tail)
+        self.assertIn("**After any branch that ran no cell**, keep `holds:` and leave the cells owed", tail)
 
     def test_a_gpu_hold_keeps_the_closing_gate_off(self):
         holding = {**self.c_done, "holds": "gpu pc timing"}
@@ -1134,14 +1253,13 @@ class DispatchTest(unittest.TestCase):
             self.assertIn(f"`next: {back}`", d.text)  # without a PR, `next: D` would wait for an event forever
             self.assertEqual(d.text.count("`next: "), 1, d.text)  # one instruction, not "write X, not X"
             self.assertIn("do not push", d.text)
-            self.assertIn("the evidence, if cells ran", d.text)  # a round that ran no cell has none
         for nxt in ("B", "C"):  # an open PR sent back to B or C: the grant still goes first, and it may push
             d = decide({**self.c_done, "next": nxt, "holds": "gpu pc correctness"}, pr=pr(), gpu_grant=grant)
             self.assertEqual((d.action, d.stage, d.events), ("launch", "D", [f"gpu:{grant}"]), nxt)
             self.assertIn(f"`next: {nxt}`", d.text)
             self.assertNotIn("No PR exists", d.text)
             self.assertNotIn("do not push", d.text)
-            self.assertIn("Push what this round committed, if anything, once", d.text)
+            self.assertIn("Push once and write", d.text)
         after = decide({**self.a_done, "holds": "gpu pc correctness"}, gpu_grant=grant, handled={f"gpu:{grant}"})
         self.assertEqual((after.action, after.stage), ("launch", "B"))  # the grant handled: back on the route
         self.assertEqual(decide({**self.a_done, "next": "D"}, gpu_grant=grant).action, "report")  # no hold: no grant
@@ -3282,6 +3400,50 @@ class DispatchOneTest(unittest.TestCase):
         self.assertTrue(gpu["queue"][0]["requeued_at"])
         self.assertTrue(any(line.startswith("gpu-requeued x: grant g1") for line in log), log)
 
+    def test_a_round_whose_session_refused_its_goal_needs_a_look(self):
+        # 2026-12-19: four grant rounds sat idle behind a refused /goal and nobody was told.
+        import tempfile
+        from unittest import mock
+        holder = {"slug": "x", "kind": "correctness", "minutes": 600, "since": fleet.local_now().isoformat(),
+                  "grant_id": "g1", "promoted_at": fleet.local_now().isoformat()}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n"
+                                                   "holds: gpu pc correctness\n", encoding="utf-8")
+            ledger = {"holds": {}, "launches": {}, "stages": {"x": [{"stage": "A", "provider": "claude",
+                                                                      "events": ["stage:A"], "ended": "t"}]},
+                      "gpu": {"holder": holder, "queue": []}}
+            fleet.save(Path(tmp) / "ledger.json", ledger)
+            with (mock.patch.object(fleet, "gpu_grant_current", lambda *a: True),
+                  mock.patch.object(fleet, "launch_stage", lambda *a, **k: fleet.GOAL_REFUSED)):
+                d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp}, ledger, [], {},
+                                          {"claude": "c"}, True, None, 0.0, [], {"prs": {}})
+        self.assertEqual(d.action, "report")
+        self.assertIn("refused its /goal and runs idle", d.text)
+        self.assertIn("it holds this round's GPU grant: release it", d.text)
+        self.assertEqual(fleet.decision_line(d)[:len("x: NEEDS A LOOK")], "x: NEEDS A LOOK")
+
+    def test_a_launch_whose_goal_is_too_long_is_refused_and_starts_nothing(self):
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            head = "a" * 40
+            (Path(tmp) / st.STATE_FILE).write_text(f"stage: C\nstatus: done\nnext: D\nhead: {head}\npr: 7\n"
+                                                   "holds: none\n", encoding="utf-8")
+            err = io.StringIO()
+            with (mock.patch.object(fleet, "stage_exes", return_value=EXES),
+                  mock.patch.object(fleet, "handover_worker", return_value=("claude", "claude-opus-5-5", "high")),
+                  mock.patch.object(fleet, "spawn_detached") as spawn,
+                  mock.patch.object(fleet, "start_claude_bg") as bg,
+                  mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", err)):
+                code = fleet.launch_stage("base", Path(tmp), "x", tmp, "D", "claude", None, None, ["manual:t"],
+                                          "y" * st.GOAL_LIMIT, [], dry_run=False, head=head)
+            self.assertEqual(code, 1)
+            self.assertIn(f"Claude Code's /goal takes at most {st.GOAL_LIMIT}", err.getvalue())
+            spawn.assert_not_called()
+            bg.assert_not_called()
+            self.assertFalse(list((Path(tmp) / "runs").glob("*.goal.txt")) if (Path(tmp) / "runs").exists() else [])
+
     def test_b_after_a_codex_a_launches_on_neon_and_a_deferral_names_the_skips(self):
         # #2082: #2068 waited 3 h and #2078 ~1 h on "deferred: no other provider is over its quota line".
         import tempfile
@@ -3381,13 +3543,13 @@ class GpuClaimViewTest(unittest.TestCase):
         v = self.view({"holder": self.holder(), "queue": []})
         self.assertEqual(v["gpu_kind"], "timing")
         text = decide(state, pr=pr(), **v).text
-        self.assertIn("This is a timing grant, for measuring only", text)
+        self.assertIn("Timing grant: measure only", text)
         self.assertIn("--kind timing --minutes <N> --ready <the binaries its status line names> --after-grant", text)
         correctness = decide(state, pr=pr(), **self.view({"holder": self.holder(kind="correctness"), "queue": []})).text
         self.assertNotIn("timing grant", correctness)
         self.assertIn("--kind correctness --minutes <N> --after-grant", correctness)
         # `holds:` naming the kind still decides it (a mismatch is gpu_claim_view's report, above).
-        self.assertIn("This is a timing grant", decide({**state, "holds": "gpu pc timing"}, pr=pr(), gpu_grant=v["gpu_grant"],
+        self.assertIn("Timing grant: measure only", decide({**state, "holds": "gpu pc timing"}, pr=pr(), gpu_grant=v["gpu_grant"],
                                                        gpu_claim="x-check").text)
 
     def holder(self, **kw):

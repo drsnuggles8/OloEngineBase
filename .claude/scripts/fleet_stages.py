@@ -250,6 +250,11 @@ def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event
         if not note:
             raise ValueError(f"stage {stage} --event cannot be empty")
         body = f"{body}{ORCHESTRATOR_MESSAGE_PREFIX}{note}"
+    if len(body) > GOAL_LIMIT:
+        # Every goal must also be a valid Claude `/goal`, whichever provider runs it: a launch with a
+        # longer one starts a session that refuses it and idles (four GPU rounds, 2026-12-18/19).
+        raise ValueError(f"the stage {stage} goal is {len(body)} characters; Claude Code's /goal takes at most "
+                         f"{GOAL_LIMIT}. Shorten the event (a long instruction belongs in {LOOP_DOC})")
     if provider == "claude":
         return body if stage == "B" else f"/goal {body}"
     tool = {"codex": "Codex", "agy": "Antigravity"}[provider]
@@ -260,6 +265,43 @@ def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event
 
 
 LOOP_DOC = "docs/process/task-loop.md"
+GRANT_ROUND = "The GPU grant round"  # task-loop.md's `###` section a grant round's event points to
+GOAL_LIMIT = 4000  # Claude Code refuses a longer `/goal` condition ("Goal condition is limited to 4000 characters")
+GOAL_REFUSED = "Goal condition is limited"
+
+
+def grant_round_ref(doc: str = LOOP_DOC) -> str:
+    return f'"{GRANT_ROUND}" in {doc}'
+
+
+def grant_doc_for(event: str | None, worktree_doc: str | None, script_doc: str) -> str | None:
+    """A worktree based on a master older than the grant-round section: point a grant event at
+    the script checkout's task-loop.md, which has it, instead of a copy without the branches."""
+    if not event or worktree_doc is not None and f"\n### {GRANT_ROUND}\n" in worktree_doc:
+        return event
+    return event.replace(grant_round_ref(), grant_round_ref(script_doc))
+
+
+def goal_outcome(transcript_lines: list[str]) -> tuple[bool | None, str]:
+    """What Claude Code answered the session's `/goal`, from its transcript: (True, "") when it set
+    the goal, (False, its answer) when it refused it, (None, "") when no answer is there yet."""
+    for line in transcript_lines:
+        if '"goal"' not in line and GOAL_REFUSED not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        run = entry.get("commandRun") if isinstance(entry, dict) else None
+        content = entry.get("content") if isinstance(entry, dict) else None
+        if not isinstance(content, str):
+            continue
+        answer = re.sub(r"</?local-command-std(?:out|err)>", "", content).strip()
+        if isinstance(run, dict) and run.get("command") == "goal":
+            return (True, "") if answer.startswith("Goal set") else (False, answer)
+        if GOAL_REFUSED in answer:
+            return False, answer
+    return None, ""
 
 
 def run_findings(run_base: str) -> str:
@@ -765,65 +807,30 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
     worker spent 25+ min of a 120-min grant linking the editor): the round checks its prebuilt
     binaries with `gpu ready`, starts measuring within TIMING_START_MINUTES, and never compiles or
     links inside it; a binary that needs a build releases the grant and queues it again with
-    `--ready` once built."""
+    `--ready` once built.
+
+    The event carries only what is particular to this grant (the claim, the grant and the round's
+    ack, release and requeue commands, filled in); the branches are task-loop.md's GRANT_ROUND
+    section, so the D goal stays under GOAL_LIMIT."""
     if not (gpu_grant and holds_gpu):
         return []
     side = f" --for {owner}" if owner and owner != claim else ""
     ready = " --ready <the binaries its status line names>" if kind == "timing" else ""
     requeue_kind = kind or "<the kind `holds:` names>"
     g = gpu_grant
-    line = f"The ack exits 0 and `{claim}`'s status line reads `grant {g}`"
     release = f"`fleet.py gpu release {claim} --grant {g}`"
-    text = (f"your GPU claim `{claim}` on the owner's PC is granted (grant `{g}`). Run `fleet.py gpu ack {claim} --grant {g}` "
-            f"and then `fleet.py gpu status --no-ack`, and take the first branch, in this order, that matches. "
-            f"A reservation reported by the ack ends the GPU part as in (c). (a) The status does not "
-            f"list `{claim}` itself as holding (the box moved on after the dispatcher read it; another claim of this "
-            f"worktree does not count): run no cell; queue the claim again. (b) The status lists "
-            f"`{claim}` as holding, but its line does not read `grant {g}` (the claim was released and granted "
-            f"again after the dispatcher read it), the ack failed, or the line names another kind than `holds:` (a renewal as another "
-            f"kind, which the dispatcher reports): run no cell, and neither release nor queue it again: that grant "
-            f"starts its own round once it is usable. (c) {line}, and the line says `reserved between runs` (a "
-            f"`gpu release --hold-for` kept the box for a chain's next run): run no cell, and release, extend or "
-            f"queue nothing: the reservation is not this round's; say so in STATE.md. (d) {line}, and the line says "
-            f"WAITING or `gpu status --no-ack` prints a WARNING that it cannot tell whether builds still run (builds that "
-            f"started before the grant may still run): run no cell; {release} at once, and queue the claim again. "
-            f"(e) {line}, with none of these, and less time left than the cells need: "
-            f"`fleet.py gpu extend {claim} --grant {g} --minutes N`. Exit 0: read `fleet.py gpu status --no-ack` again and "
-            f"take the branch it matches now; (e) a second time runs no cell, {release} at once, and queue the claim "
-            f"again. Exit 4 (refused): run no cell, {release} at once, and queue the claim again. Exit 1, the "
-            f"extension left the claim untouched: run no cell; if its message says reserved between runs, queue "
-            f"nothing, as in (c); otherwise (the claim is gone, or holds under another grant) queue the claim again. (f) {line}, with none of these, and the time the cells need: run the GPU cells STATE.md "
-            f"owes, then {release} at once and write `holds: none`. Handle this round's other events in every "
-            f"branch. Queuing the claim again is the round's last step, the task-loop 2c way: `fleet.py gpu claim "
-            f"{claim}{side} --on pc --kind {requeue_kind} --minutes <N>{ready} --after-grant {g}` without "
-            f"`--wait`, so its grant starts the next round; if it exits 4 (a timing run that no longer fits before "
-            f"08:00), add `--not-before 23:00`; if it exits 1, read its message: the slug still holds this grant, then "
-            f"{release} and queue it again; it holds under another grant or is reserved between runs, then "
-            f"queue nothing, that grant or chain has its own round. If there is no matching release, stop requeuing "
-            f"and report that in STATE.md. Any `--grant` command that exits 1 because "
-            f"the claim is reserved between runs ends this round's GPU part as (c) does: no cell, nothing queued. Every `gpu "
-            f"extend` and `gpu release` of this round carries `--grant {g}`, so it never touches a replacement "
-            f"grant of the same slug. A claim this round still holds under its own grant, not reserved, and cannot use is released "
-            f"at once, before the round's other work, so it holds no other build or claim off; and never left held "
-            f"to the end, where a re-claim would renew it under a grant already handled and no round would come. "
-            f"After any branch that ran no cell, keep `holds:` and leave the cells owed")
+    # The branches live in task-loop.md: with them inline the goal ran to ~6450 characters and
+    # Claude Code's /goal refused it (GOAL_LIMIT), so four grant rounds started idle.
+    text = (f"your GPU claim `{claim}` on the owner's PC is granted (grant `{g}`): run {grant_round_ref()} "
+            f"with ack `fleet.py gpu ack {claim} --grant {g}`, release {release}, requeue `fleet.py gpu claim "
+            f"{claim}{side} --on pc --kind {requeue_kind} --minutes <N>{ready} --after-grant {g}`")
     if kind == "timing":
-        text += (f". This is a timing grant, for measuring only: compile and link nothing while it holds. Before "
-                 f"branch (f) runs a cell, `fleet.py gpu ready` on the binaries the claim's status line names after "
-                 f"`measures` must exit 0, and the first measurement must start within {TIMING_START_MINUTES} minutes of the ack. "
-                 f"If it exits 1, a cell needs a binary the claim did not name, or the measurement cannot start in "
-                 f"time: run no cell, {release} at once, build and verify the binaries after the release, then queue "
-                 f"the claim again as the round's last step with `--ready` naming them. A requeue refused (exit 1) "
-                 f"because a `--ready` binary is older than a file changed after it was built is the same case: "
-                 f"build it, then queue again")
+        text += (f". Timing grant: measure only, with binaries `fleet.py gpu ready` passes, from within "
+                 f"{TIMING_START_MINUTES} minutes of the ack")
     if return_to and has_pr:
-        text += (f". Push what this round committed, if anything, once; update the PR body's matrix rows for the "
-                 f"cells that ran; and write STATE.md with `stage: D`, `status: done`, `holds:` as above, the new head "
-                 f"and `next: {return_to}` (the stage this claim interrupted)")
+        text += f". Push once and write `next: {return_to}` (the stage this claim interrupted)"
     elif return_to:
-        text += (f". No PR exists yet: commit what this round produced (the evidence, if cells ran) but do not push, "
-                 f"and write STATE.md with `stage: D`, `status: done`, `holds:` as above, the new head and "
-                 f"`next: {return_to}` (the stage this claim interrupted; with no PR there is no D event to wait for)")
+        text += f". No PR yet: commit, do not push, and write `next: {return_to}` (the stage this claim interrupted)"
     return [(f"gpu:{gpu_grant}", text)]
 
 
@@ -864,6 +871,36 @@ def thread_round_start(runs: list[dict]) -> str | None:
                  if any(k.split(":", 1)[0] in THREAD_EVENTS for k in r.get("events") or [])), None)
 
 
+EVENT_NAMES = 240  # characters of check names a CI event lists: the D goal must stay under GOAL_LIMIT
+
+
+EVENT_BUDGET = 1500  # characters of event text one D round carries (GoalLimitTest: the D body plus this fits)
+
+
+def fit_events(events: list[tuple[str, str]], budget: int = EVENT_BUDGET) -> list[tuple[str, str]]:
+    """The events one D round takes, in their order, within `budget` characters joined: a GPU grant
+    always (its box idles meanwhile), the rest while they fit. One left out stays unhandled, so the
+    next pass starts a round for it: a goal over GOAL_LIMIT would start no round at all."""
+    first = [e for e in events if e[0].startswith("gpu:")]
+    kept = list(first)
+    for event in events:
+        if event not in first and len("; ".join(t for _, t in [*kept, event])) <= budget:
+            kept.append(event)
+    return [e for e in events if e in kept]
+
+
+def some(names: list[str], budget: int = EVENT_NAMES) -> str:
+    """The names that fit in `budget` characters (always the first); the session reads the rest
+    from `gh pr checks`."""
+    shown: list[str] = []
+    for name in names:
+        if shown and len(", ".join([*shown, name])) > budget:
+            break
+        shown.append(name)
+    more = len(names) - len(shown)
+    return ", ".join(shown) + (f" and {more} more (`gh pr checks`)" if more > 0 else "")
+
+
 def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_gpu: bool, handled: set[str],
               newest_reply: str | None = None, claim: str = "<claim>",
               owner: str | None = None, kind: str | None = None) -> list[tuple[str, str]]:
@@ -890,8 +927,8 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
     failed = [n for n in checks.get("failed") or [] if n not in cancelled]
     items = failed_items(pr, failed)
     if failed and not checks.get("pending") and new_failures(items, handled, head):
-        also = f" (cancelled, not failed: {', '.join(cancelled)})" if cancelled else ""
-        out.append((ci_key(head, items), f"every check is terminal at {head} and these failed: {', '.join(failed)}{also}. "
+        also = f" (cancelled, not failed: {some(cancelled, EVENT_NAMES // 3)})" if cancelled else ""
+        out.append((ci_key(head, items), f"every check is terminal at {head} and these failed: {some(failed)}{also}. "
                                   "Classify each with the ci-triage agent or its manual equivalent (task-loop 5b) "
                                   "before touching code"))
     out += gpu_event(gpu_grant, holds_gpu, claim=claim, owner=owner, kind=kind)
@@ -974,8 +1011,8 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
         if len(state["head"]) < 12 or not viewed.startswith(state["head"]):
             return Decision(slug, "report", text=f"stale PR view at {viewed or 'unknown head'}, STATE.md names "
                                                  f"{state['head']}. Wait for a fresh view before closing")
-    events = pr_events(pr, newest_review, gpu_grant, gpu, handled, newest_reply, claim, owner=slug,
-                       kind=kind)
+    events = fit_events(pr_events(pr, newest_review, gpu_grant, gpu, handled, newest_reply, claim, owner=slug,
+                                  kind=kind))
     if not events:
         if gpu and not gpu_grant and not gpu_pending:
             return Decision(slug, "report", text="STATE.md holds for a GPU claim the ledger does not have: queue "

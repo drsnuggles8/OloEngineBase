@@ -196,7 +196,15 @@ than the one the view shows for the branch (a replacement PR), is reported, not 
   After two consecutive closing attempts at one head, dispatch reports the deferral for inspection.
   Other events can still launch D.
 
-Several events at once go to one D session (5c: one push). **While dispatch is active, operators
+Several events at once go to one D session (5c: one push), up to about 1500 characters of event
+text: a GPU grant always goes, and an event that does not fit stays unhandled and gets the next
+round. **Every goal fits Claude Code's 4000-character `/goal` limit.** A launch whose goal is longer
+is refused before any session starts (a GPU round's grant goes back to the queue), and a launched
+Claude session whose transcript shows its `/goal` refused is reported `NEEDS A LOOK` at once (exit
+6): it runs idle until stopped. Long instructions belong in this document, with the event naming the
+section, as a GPU round's does ([The GPU grant round](#the-gpu-grant-round)). On 2026-12-18/19 a
+6450-character grant goal was refused four times and each round sat idle under its grant.
+**While dispatch is active, operators
 must use `fleet.py state <slug> --set status=blocked` or the corresponding `--set` for other
 header changes.** It takes the same `dispatch.lock` as the B-to-C advance and launch. An edit
 that gets the lock second takes effect after the pass and cannot cancel a session already started.
@@ -472,7 +480,8 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
 - **In a stage session, queue the claim without `--wait`** (with `--not-before` and `--ready` for a timing run),
   write `holds: gpu pc <kind>` and the cells to run into `STATE.md`, and stop. A stage session
   never waits for a grant, however close it looks: the grant starts its own round. The dispatcher starts
-  a stage D session with the grant as its event; that session runs the cells and releases. Before
+  a stage D session with the grant as its event; that session runs the cells and releases, following
+  [The GPU grant round](#the-gpu-grant-round). Before
   the launch the dispatcher re-reads the claim from the ledger, and the session's first step is
   `gpu ack <claim> --grant <grant>` followed by `gpu status --no-ack`. Each acquisition gets a
   unique grant ID. The ack checks that ID under the ledger lock. Use `--no-ack` for every status
@@ -568,6 +577,69 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
 - **A short correctness run may skip the claim** when it takes under ~15 min and no
   `OloEngine-Tests`, `OloEditor` or `OloRuntime` process runs. A full sweep or anything longer
   claims.
+
+### The GPU grant round
+
+A stage D session whose event says a GPU claim is granted follows this section. The event names the
+claim `<claim>`, the grant `<grant>` and the round's ack, release and requeue commands, filled in:
+run those as the event prints them (the requeue already carries `--for`, `--kind`, `--ready` and
+`--after-grant`). The branches live here, not in the
+event, because Claude Code refuses a `/goal` over 4000 characters, and on 2026-12-18/19 four grant
+rounds (#2086 three times, #1759 once) started idle with a 6450-character goal while the box sat
+unused under their grants.
+
+Run the ack, then `fleet.py gpu status --no-ack`, and take the first branch, in this order, that
+matches. A reservation reported by the ack ends the GPU part as in (c). "The line" is `<claim>`'s own
+line in that status.
+
+- **(a)** The status does not list `<claim>` itself as holding (the box moved on after the dispatcher
+  read it; another claim of this worktree does not count): run no cell; queue the claim again.
+- **(b)** The status lists `<claim>` as holding, but the line does not read `grant <grant>` (it was
+  released and granted again), the ack failed, or the line names another kind than `holds:` (a
+  renewal as another kind, which the dispatcher reports): run no cell, and neither release nor queue
+  it again: that grant starts its own round once it is usable.
+- **(c)** The ack exits 0, the line reads `grant <grant>` and says `reserved between runs` (a `gpu
+  release --hold-for` kept the box for a chain's next run): run no cell, and release, extend or queue
+  nothing: the reservation is not this round's; say so in `STATE.md`.
+- **(d)** As (c) but the line says `WAITING`, or `gpu status --no-ack` warns that it cannot tell
+  whether builds still run: run no cell; release at once and queue the claim again.
+- **(e)** As (c) with none of these, and less time left than the cells need: `fleet.py gpu extend
+  <claim> --grant <grant> --minutes N`. Exit 0:
+  read `gpu status --no-ack` again and take the branch it matches now; (e) a second time runs no cell,
+  releases at once and queues the claim again. Exit 4 (refused): run no cell, release at once, queue
+  the claim again. Exit 1, the extension left the claim untouched: run no cell; if its message says
+  reserved between runs, queue nothing, as in (c); otherwise (the claim is gone, or holds under
+  another grant) queue the claim again.
+- **(f)** As (c) with none of these, and the time the cells need: run the GPU cells `STATE.md` owes,
+  then release at once and write `holds: none`.
+
+Around every branch:
+
+- **Handle the round's other events in every branch.** A claim this round still holds under its own
+  grant, not reserved, and cannot use is released at once, before the other work, so it holds no
+  build or claim off; never left held to the end, where a re-claim would renew it under a grant
+  already handled and no round would come.
+- **Queuing the claim again is the round's last step**, with the event's requeue command, which
+  carries `--after-grant <grant>` and no `--wait`, so its grant starts the next round. Exit 4 (a
+  timing run that no longer fits before 08:00): add `--not-before 23:00`. Exit 1: read its message;
+  the slug still holds this grant, then release and queue again; it holds under another grant or is
+  reserved between runs, then queue nothing, that grant or chain has its own round. With no matching
+  release, stop requeuing and report it in `STATE.md`.
+- **Every extend and release of the round carries `--grant <grant>`**, so none touches a replacement
+  grant of the same slug. Any `--grant` command that exits 1 because the claim is reserved between
+  runs ends the round's GPU part as (c) does: no cell, nothing queued.
+- **After any branch that ran no cell**, keep `holds:` and leave the cells owed.
+- **A timing grant is for measuring only:** compile and link nothing while it holds. Before (f) runs
+  a cell, `fleet.py gpu ready` on the binaries the line names after `measures` must exit 0, and the
+  first measurement starts within 2 minutes of the ack. If it exits 1, a cell needs a binary the claim
+  did not name, or the measurement cannot start in time: run no cell, release at once, build and
+  verify the binaries after the release, then queue the claim again as the last step with `--ready`
+  naming them. A requeue refused (exit 1) because a `--ready` binary is older than a file changed
+  after it was built is the same case.
+- **A grant that interrupted stage B or C** (the event names the `next:` to write) ends the round with
+  `stage: D`, `status: done`, `holds:` as above, the new head and that `next:`. With a PR, push what
+  the round committed, once, and update the PR body's matrix rows for the cells that ran. Before the
+  PR, commit the evidence but push nothing.
 
 ## Phase 3 — Self-review your own diff
 
