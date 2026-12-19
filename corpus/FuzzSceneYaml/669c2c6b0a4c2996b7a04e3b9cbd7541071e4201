@@ -1,6 +1,0 @@
-Scene: WinnulldFuzz
-Version: 2
-Entities:
-  - Entity: 1236
-    FogeComponent amty: 6
-    AnimalBudgetComponent
