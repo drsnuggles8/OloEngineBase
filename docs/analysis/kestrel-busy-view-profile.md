@@ -145,10 +145,14 @@ builds and another GPU client, so they show proportions only; the 4090 timing A/
 The other 17 are Scene::Submit3D, Scene::Skybox, Scene::RuntimeUI, GameModule::PresentFrame,
 TimeOfDaySystem::Apply, VideoSystem::OnUpdate and Submit3D::Lights, ::FoliageInstancing,
 ::FoliageInteraction, ::Animated, ::Decals, ::FogVolumes, ::InstancedMeshes, ::Meshes, ::Tiles,
-::UnderwaterFog, ::Water. Five more zones never opened, because the scene has no such content:
-Scene::InterpolatePoses, Scene::RestorePoses and Submit3D::Cloth, ::Fluids, ::VirtualGeometry.
-The OpenGL fence wait is about 24 ms of a 37 to 42 ms frame here because the other GPU client
-kept the GPU behind; Vulkan's was 0 in these cells. The 4090 A/B shows its uncontended size.
+::UnderwaterFog, ::Water. Five more zones never opened in these Forward cells. Submit3D::Cloth
+and ::Fluids open only for cloth or fluid content, which the scene has none of.
+Scene::InterpolatePoses and ::RestorePoses open only on a frame that blends render poses between
+ticks, and the capture's frames do not. Submit3D::VirtualGeometry opens only on Deferred: it ran
+in every frame of the Deferred cells, at a median of 0.00 ms.
+The OpenGL fence wait is about 24 ms of a 37 to 42 ms frame here; Vulkan's is about 0.002 ms. These cells
+cannot say how much of it the builds and the other GPU client on the box caused; the 4090 timing
+A/B, still to run, will measure it uncontended.
 
 The simulation digest and the shadow caster counts are identical before and after on every path
 and backend. The stress frame is not pixel-deterministic (snow grain, wind-swayed trees and
