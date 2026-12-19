@@ -18505,9 +18505,7 @@ namespace OloEngine
         // InstanceData overload of Renderer3D::DrawMeshInstanced.
         {
             auto view = m_Registry.view<InstancedMeshComponent>();
-            // Reuse one list for all linked submeshes in this view. Default
-            // batches keep the Renderer3DMeshSubmission legacy path because
-            // GPU compaction runs before draw links resolve.
+            // Reuse one list across owners and submeshes.
             TArray<u32> drawLinks;
             for (auto entity : view)
             {
@@ -18673,12 +18671,16 @@ namespace OloEngine
                                          material.GetAlphaMode() == AlphaMode::Opaque &&
                                          !material.GetFlag(MaterialFlag::DisableShadowCasting);
 
+                // CPU submissions hold their links until extraction commits.
+                // Compute compaction still uploads before that boundary. A
+                // producer requiring history always takes the linked route.
+                const bool linkInstances = imc.UseGPUSceneHistory || !Renderer3D::UsesGPUInstanceCull(totalCount, true);
                 if (!imc.MeshSource->GetSubmeshes().IsEmpty())
                 {
                     for (i32 i = 0; i < imc.MeshSource->GetSubmeshes().Num(); ++i)
                     {
                         drawLinks.Reset();
-                        if (imc.UseGPUSceneHistory)
+                        if (linkInstances)
                             drawLinks.Reserve(static_cast<i32>(totalCount));
                         for (sizet k = 0; k < totalCount; ++k)
                         {
@@ -18693,9 +18695,9 @@ namespace OloEngine
                             const u32 link = Renderer3D::ExtractGPUSceneMesh(
                                 stableEntityId, stableInstanceId, imc.MeshSource, static_cast<u32>(i),
                                 instData[k].Transform, materialKey,
-                                imc.UseGPUSceneHistory ? GPUSceneDrawLinkRequest::Link : GPUSceneDrawLinkRequest::None,
+                                linkInstances ? GPUSceneDrawLinkRequest::Link : GPUSceneDrawLinkRequest::None,
                                 {}, InstanceTint(instData[k].Color));
-                            if (imc.UseGPUSceneHistory)
+                            if (linkInstances)
                                 drawLinks.Add(link);
                         }
                         auto submesh = Ref<Mesh>::Create(imc.MeshSource, i);
