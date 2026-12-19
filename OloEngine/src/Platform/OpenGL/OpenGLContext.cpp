@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "Platform/OpenGL/OpenGLContext.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 
 #include "OloEngine/Debug/CrashReporter.h"
 #include "OloEngine/Renderer/DisplayOutput.h"
@@ -116,6 +117,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         GLFWAPI::glfwSwapBuffers(m_WindowHandle);
+        LaunchTimeline::Presented();
         // A preference change or a display change (another monitor, an OS HDR
         // toggle) re-runs the selection, so the panel and the log stay current.
         // The poll runs every frame, so a display change is seen once.

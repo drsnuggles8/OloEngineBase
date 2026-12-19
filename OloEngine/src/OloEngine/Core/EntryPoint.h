@@ -3,6 +3,7 @@
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/CVar.h"
 #include "OloEngine/Core/DiscreteGpuPreference.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 #include "OloEngine/Core/ProcessConsole.h"
 #include "OloEngine/Debug/CrashReporter.h"
 #include "OloEngine/Debug/Instrumentor.h"
@@ -13,6 +14,8 @@ extern OloEngine::Application* OloEngine::CreateApplication(ApplicationCommandLi
 
 int main(int argc, char** argv)
 {
+    const auto entry = OloEngine::LaunchTimeline::Clock::now();
+    const auto wall = std::chrono::system_clock::now();
     // `--console` (issue #2007): OloEditor is a Windows-subsystem program with no
     // console window. Attach one BEFORE the log exists: spdlog's console sink reads
     // the stdout handle once, when Log::Initialize constructs it.
@@ -21,6 +24,8 @@ int main(int argc, char** argv)
     // Log is initialized automatically on first use (Meyer's singleton).
     // Force initialization here so log file + crash ring buffer are ready early.
     OloEngine::Log::Initialize();
+    if (OloEngine::ApplicationCommandLineArgs{ argc, argv }.Contains("--launch-timeline"))
+        OloEngine::LaunchTimeline::Begin(entry, wall);
     OloEngine::CrashReporter::Init();
     OloEngine::ProcessConsole::LogState(consoleState);
 

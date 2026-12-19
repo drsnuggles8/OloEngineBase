@@ -7,6 +7,7 @@
 // GLFW: glfw3.h only declares its Vulkan entry points (glfwCreateWindowSurface
 // et al.) when VK_VERSION_1_0 is already visible.
 #include "OloEngine/Core/DebugLevers.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/DisplayOutput.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
@@ -2292,6 +2293,8 @@ namespace OloEngine
         presentInfo.pSwapchains = &d.Swapchain;
         presentInfo.pImageIndices = &imageIndex;
         const VkResult presentResult = vkQueuePresentKHR(d.Device.GetQueue(), &presentInfo);
+        if (presentResult == VK_SUCCESS || presentResult == VK_SUBOPTIMAL_KHR)
+            LaunchTimeline::Presented();
         if (presentResult == VK_ERROR_OUT_OF_DATE_KHR || presentResult == VK_SUBOPTIMAL_KHR)
         {
             RecreateSwapchain();

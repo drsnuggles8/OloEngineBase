@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/ShaderWarmup.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 #include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/Shader.h"
@@ -327,6 +328,7 @@ void main()
 
             fullscreenTriangle->Bind();
             RenderCommand::DrawIndexed(fullscreenTriangle);
+            LaunchTimeline::Drawn(LaunchTimeline::Frame::Warmup);
         };
 
         // A backend whose SwapBuffers OWNS frame recording (Vulkan: acquire →
@@ -393,6 +395,7 @@ void main()
             return library.LoadParallel(filepaths);
         }
 
+        LaunchTimeline::Mark("shader_prepare_begin");
         std::atomic<u32> prepared{ 0 };
         const auto total = static_cast<i32>(filepaths.size());
 
@@ -447,7 +450,10 @@ void main()
         RenderProgressFrame(1.0f, window, label, total, total, phase);
 
         // Phase B — GL calls, must run on this (render) thread.
-        return library.FinalizeParallel(future.Get());
+        LaunchTimeline::Mark("shader_finalize_begin");
+        auto shaders = library.FinalizeParallel(future.Get());
+        LaunchTimeline::Mark("shader_finalize_end");
+        return shaders;
     }
 
     void ShaderWarmup::RunWarmupScreen(ShaderLibrary& library, Window* window)
@@ -476,6 +482,7 @@ void main()
         }
 
         const u32 totalShaders = library.GetTotalCount();
+        LaunchTimeline::Mark("shader_wait_begin");
         OLO_CORE_INFO("ShaderWarmup: Entering warmup loop ({} shaders pending)", library.GetPendingCount());
         const RestoreWindowTitle restoreTitle(window);
 
@@ -490,6 +497,7 @@ void main()
             RenderProgressFrame(progress, window, "linking shaders", static_cast<i32>(ready), static_cast<i32>(totalShaders), 3);
         }
 
+        LaunchTimeline::Mark("shader_wait_end");
         OLO_CORE_INFO("ShaderWarmup: All {} shaders ready", totalShaders);
     }
 

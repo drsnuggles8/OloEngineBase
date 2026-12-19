@@ -9,6 +9,7 @@
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/InputActionManager.h"
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 #include "OloEngine/Core/Timer.h"
 #include "OloEngine/Debug/CrashReporter.h"
 #include "OloEngine/Debug/DebugOverlayLayer.h"
@@ -169,9 +170,11 @@ namespace OloEngine
                 // (build-trees-and-windows-asan.md §4b, issue #1193). Capture, clean up, rethrow.
                 std::exception_ptr backendFailure;
                 std::string backendFailureWhat;
+                WindowProps props(m_Specification.Name);
+                props.Visible = !m_Specification.HideWindow;
                 try
                 {
-                    m_Window = Window::Create(WindowProps(m_Specification.Name));
+                    m_Window = Window::Create(props);
                 }
                 catch (const std::exception& e)
                 {
@@ -206,8 +209,9 @@ namespace OloEngine
                     RendererAPI::SetAPI(RendererAPI::API::OpenGL);
                     RenderCommand::RecreateForSelectedBackend();
                     glOnlyTooling = true;
-                    m_Window = Window::Create(WindowProps(m_Specification.Name));
+                    m_Window = Window::Create(props);
                 }
+                LaunchTimeline::Mark("context_ready");
                 m_Window->SetEventCallback(OLO_BIND_EVENT_FN(Application::OnEvent));
 
 // Initialize debug tools before Renderer to catch all resource creation.
@@ -232,7 +236,9 @@ namespace OloEngine
 #endif
 
                 m_Window->SetTitle(m_Specification.Name + " — Loading shaders...");
+                LaunchTimeline::Mark("renderer_begin");
                 Renderer::Init(m_Specification.PreferredRenderer, m_Window.get());
+                LaunchTimeline::Mark("renderer_ready");
                 // Surface the non-default backend where a player can see it
                 // (#691) — the log line above is invisible in a
                 // shipped game, and "which backend am I actually on?" is the
@@ -264,12 +270,14 @@ namespace OloEngine
                     }
                 }
 
+                LaunchTimeline::Mark("audio_begin");
                 if (!AudioEngine::Init())
                 {
                     OLO_CORE_CRITICAL("Failed to initialize AudioEngine! Application cannot continue.");
                     throw std::runtime_error("AudioEngine initialization failed");
                 }
 
+                LaunchTimeline::Mark("audio_ready");
                 GamepadManager::Initialize();
                 InputActionManager::Init();
 
@@ -290,6 +298,7 @@ namespace OloEngine
                 OLO_CORE_INFO("Running in headless mode — no window, renderer, or audio");
             }
 
+            LaunchTimeline::Mark("network_begin");
             if (!NetworkManager::Init())
             {
                 OLO_CORE_CRITICAL("Failed to initialize NetworkManager!");
@@ -313,8 +322,11 @@ namespace OloEngine
                 SteamManager::Initialize();
             }
 
+            LaunchTimeline::Mark("mono_begin");
             ScriptEngine::Init(m_Specification.ShouldEnableMonoDebugging());
+            LaunchTimeline::Mark("mono_ready");
             LuaScriptEngine::Init();
+            LaunchTimeline::Mark("lua_ready");
         }
         catch (...)
         {
@@ -531,6 +543,9 @@ namespace OloEngine
     void Application::OnEvent(Event& e)
     {
         OLO_PROFILE_FUNCTION();
+
+        if (e.GetEventType() == EventType::MouseButtonReleased)
+            LaunchTimeline::Mark("mouse_release");
 
         // Notify GamepadManager of keyboard/mouse activity for device switching
         if (e.GetEventType() == EventType::KeyPressed || e.GetEventType() == EventType::MouseButtonPressed || e.GetEventType() == EventType::MouseMoved)

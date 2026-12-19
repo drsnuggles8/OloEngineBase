@@ -127,7 +127,9 @@ namespace OloEngine
             const std::string_view argument = args[i];
             if (argument.starts_with(buildFlag))
             {
-                // Cooking registered textures uses the live renderer.
+                // Cooking registered textures uses the live renderer, but a
+                // command-line cook has no editor UI and must not steal focus.
+                spec.HideWindow = true;
                 auto app = std::make_unique<OloEngineEditor>(spec, /*pushEditorLayer=*/false);
                 BuildGameFromCommandLine(*app, args, argument.substr(buildFlag.size()));
                 return app.release();

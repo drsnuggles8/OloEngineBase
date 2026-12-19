@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 #include "OloEngine/Events/ApplicationEvent.h"
 #include "OloEngine/Events/MouseEvent.h"
 #include "OloEngine/Events/KeyEvent.h"
@@ -89,11 +90,15 @@ namespace OloEngine
             }
 #endif
 
+            GLFWAPI::glfwWindowHint(GLFW_VISIBLE, props.Visible ? GLFW_TRUE : GLFW_FALSE);
             m_Window = GLFWAPI::glfwCreateWindow(static_cast<int>(props.Width), static_cast<int>(props.Height), m_Data.Title.c_str(), nullptr, nullptr);
+            GLFWAPI::glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
             if (!m_Window)
             {
                 throw std::runtime_error("glfwCreateWindow failed!");
             }
+            LaunchTimeline::Mark("window_created");
+            LaunchTimeline::PollEvents();
             ++s_GLFWWindowCount;
         }
 
@@ -255,6 +260,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         GLFWAPI::glfwPollEvents();
+        LaunchTimeline::PollEvents();
     }
 
     void LinuxWindow::SwapBuffers()
