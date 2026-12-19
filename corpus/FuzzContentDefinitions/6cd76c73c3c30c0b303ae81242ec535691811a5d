@@ -1,13 +1,0 @@
-Definitions:
-  - Type: Node
-    I Id: fuzoz.nde.root
-    SchemaVersion: 0
-    Next: fuzNextde.rodt2
-  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaVersion: 0
-    NaDefinitions:
-  - Tedst2
-  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
-  - 2]

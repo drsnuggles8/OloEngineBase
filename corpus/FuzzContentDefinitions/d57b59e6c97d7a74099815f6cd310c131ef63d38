@@ -1,5 +1,0 @@
-Definitions:
-  -  Nrsion: 1}
-  - Type: Thing
-    Sid: B
-    Needs: [ft0]
