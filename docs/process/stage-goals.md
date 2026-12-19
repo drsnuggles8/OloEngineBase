@@ -8,6 +8,9 @@ passed to stage A, B or C, is appended after the stage body as `Message from the
 for every provider (`--event` without `--stage`, empty `--event`, or repeated `--event` is refused). In B and C,
 `{head}` is the commit recorded for the run. Automatic B and all C runs use the handoff head
 from `STATE.md`. A manual B uses the checked-out head. For A, C and D, `{handoff}` is the unique ID for that launch. The stages themselves are described in [task-loop.md](task-loop.md#the-stages).
+**A goal with its event must fit Claude Code's 4000-character `/goal` limit**: `fleet.py` refuses a
+longer one before launching, and the D goal here leaves room for a round's events (about 1500
+characters, `GoalLimitTest` checks both). Put a long instruction in task-loop.md and name its section.
 
 ## A
 
