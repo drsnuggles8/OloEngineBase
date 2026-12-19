@@ -554,8 +554,9 @@ class UsagePerModelTest(unittest.TestCase):
         fr.apply_usage(data, rows, "2026-12-19")
         neon = next(m for m in data["models"] if m["provider"] == "agy" and m["id"] == "gemini-4-neon")
         medium = neon["usage"]["by_effort"]["medium"]
-        self.assertEqual((medium["samples"], medium["wall_h"], medium["pct_per_hour"]), (2, 3.0, 1.333333))
-        self.assertEqual((medium["solo_samples"], medium["solo_pct_per_hour"]), (2, 1.333333))
+        self.assertEqual((medium["samples"], medium["wall_h"], medium["solo_samples"]), (2, 3.0, 2))
+        self.assertAlmostEqual(medium["pct_per_hour"], 4 / 3, places=12)
+        self.assertAlmostEqual(medium["solo_pct_per_hour"], 4 / 3, places=12)
         self.assertEqual(medium["stages"], {"B": {"runs": 1, "pct_per_run": 2.0, "wall_h_per_run": 1.0},
                                             "C": {"runs": 1, "pct_per_run": 2.0, "wall_h_per_run": 2.0}})
         fr.parse_roster(data)
@@ -573,6 +574,29 @@ class UsagePerModelTest(unittest.TestCase):
         fr.apply_usage(data, rows, "2026-12-19")
         neon = fr.parse_roster(data).find("agy", "gemini-4-neon-medium")[0]
         self.assertAlmostEqual(fr.parse_roster(data).rate(neon, "medium", "D"), 60.0, places=2)
+
+    def test_two_close_rates_keep_their_order_through_the_merge_and_the_roster(self):
+        # CodeRabbit's follow-up on #2101: at 6 stored decimals three 50-s runs of 1 point (72 %/h) read
+        # as dearer than three 51-s runs of 1.020005 points (72.00035 %/h). The 50-s runs come under two
+        # ids, so the merge has to keep the precision too.
+        def secs(model, effort, minute, seconds, pct):
+            return {"stage": "D", "provider": "agy", "model": model, "effort": effort, "meter": "agy-gemini",
+                    "started": f"2026-12-18T10:{minute:02}:00+00:00",
+                    "ended": f"2026-12-18T10:{minute:02}:{seconds:02}+00:00",
+                    "usage_before": {"agy-gemini": 0.0}, "usage_after": {"agy-gemini": pct}}
+        cheap = [secs("gemini-4-neon-low", "medium", 0, 50, 1.0), secs("gemini-4-neon-medium", None, 2, 50, 1.0),
+                 secs("gemini-4-neon-medium", None, 4, 50, 1.0)]
+        dear = [secs("gemini-4-neon-low", None, m, 51, 1.020005) for m in (10, 12, 14)]
+        rows, _ = fr.usage_rows({"a": cheap, "b": dear}, fr.load_roster())
+        data = copy.deepcopy(REAL)
+        fr.apply_usage(data, rows, "2026-12-19")
+        roster = fr.parse_roster(json.loads(json.dumps(data)))  # as written to and read back from models.json
+        neon = roster.find("agy", "gemini-4-neon-medium")[0]
+        medium, low = roster.rate(neon, "medium", "D"), roster.rate(neon, "low", "D")
+        self.assertAlmostEqual(medium, 72.0, places=9)
+        self.assertAlmostEqual(low, 1.020005 / (51 / 3600), places=9)
+        self.assertLess(medium, low)
+        self.assertLess(roster.rate(neon, "medium"), roster.rate(neon, "low"))
 
     def test_write_records_the_numbers_dated_and_keeps_the_seed(self):
         data = copy.deepcopy(REAL)

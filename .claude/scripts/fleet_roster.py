@@ -45,7 +45,6 @@ AGY_ROLES = ("fix", "review", "engine_review")  # agy's defaults: a fix stage, a
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 STAGE_WORK = {"A": "implement", "B": "review", "C": "fix", "D": "fix"}  # the kind of work a stage does
 MIN_RATE_SAMPLES = 3  # a usage row with fewer runs is not yet a rate the routing compares
-USAGE_DIGITS = 6  # stored measurements keep this many decimals: a 0.12-h run rounded to 2 is 4 % off
 
 
 class RosterError(ValueError):
@@ -515,17 +514,16 @@ def usage_rows(stages: dict[str, list[dict]], roster: Roster | None = None) -> t
         stage["wall_h"] += hours
     out = []
     for row in sorted(rows.values(), key=lambda r: (r["provider"], r["model"], r["effort"])):
-        # Kept to USAGE_DIGITS, not 2: routing compares these, and usage_text rounds only what it shows.
-        row["pct_per_hour"] = round(row["pct"] / row["wall_h"], USAGE_DIGITS)
-        row["solo_pct_per_hour"] = round(row["solo_pct"] / row["solo_wall_h"], USAGE_DIGITS) if row["solo_wall_h"] else None
+        # Unrounded: routing compares these rates, and any rounding can swap two close ones
+        # (CodeRabbit on #2101). usage_text rounds only what it shows.
+        row["pct_per_hour"] = row["pct"] / row["wall_h"]
+        row["solo_pct_per_hour"] = row["solo_pct"] / row["solo_wall_h"] if row["solo_wall_h"] else None
         row["stages"] = dict(sorted(row["stages"].items()))
         for stage in row["stages"].values():
-            stage["pct_per_run"] = round(stage["pct"] / stage["runs"], USAGE_DIGITS)
-            stage["wall_h_per_run"] = round(stage["wall_h"] / stage["runs"], USAGE_DIGITS)
+            stage["pct_per_run"] = stage["pct"] / stage["runs"]
+            stage["wall_h_per_run"] = stage["wall_h"] / stage["runs"]
             for k in ("pct", "wall_h"):
                 stage.pop(k)
-        for k in ("wall_h", "solo_wall_h"):
-            row[k] = round(row[k], USAGE_DIGITS)
         row.pop("pct")
         row.pop("solo_pct")
         out.append(row)
@@ -538,7 +536,7 @@ def usage_text(rows: list[dict], left_out: dict) -> str:
             f"{'solo':>6}{'solo %wk/h':>11}  per stage: runs x %wk per run (h per run)")
     lines = [head]
 
-    def shown(value: float) -> str:  # rounded for the report only: the rows keep USAGE_DIGITS
+    def shown(value: float) -> str:  # rounded for the report only: the rows keep full precision
         return f"{round(value, 2):g}"
 
     for r in rows:
@@ -558,18 +556,18 @@ def usage_text(rows: list[dict], left_out: dict) -> str:
 
 def _merge_rows(a: dict, b: dict) -> dict:
     """Two usage rows of one roster entry and effort (`gemini-4-neon-low --effort medium` and
-    `gemini-4-neon-medium` both run at medium) as one, weighted by their wall hours and runs."""
+    `gemini-4-neon-medium` both run at medium) as one, weighted by their wall hours and runs.
+    Nothing is rounded: the merged rates are what routing compares."""
     def total(row: dict, rate: str, hours: str) -> float:
         return (row[rate] or 0.0) * row[hours]
 
-    out = {"samples": a["samples"] + b["samples"], "wall_h": round(a["wall_h"] + b["wall_h"], USAGE_DIGITS),
+    out = {"samples": a["samples"] + b["samples"], "wall_h": a["wall_h"] + b["wall_h"],
            "solo_samples": a["solo_samples"] + b["solo_samples"],
-           "solo_wall_h": round(a["solo_wall_h"] + b["solo_wall_h"], USAGE_DIGITS)}
+           "solo_wall_h": a["solo_wall_h"] + b["solo_wall_h"]}
     pct = total(a, "pct_per_hour", "wall_h") + total(b, "pct_per_hour", "wall_h")
     solo = total(a, "solo_pct_per_hour", "solo_wall_h") + total(b, "solo_pct_per_hour", "solo_wall_h")
-    out["pct_per_hour"] = round(pct / (a["wall_h"] + b["wall_h"]), USAGE_DIGITS) if a["wall_h"] + b["wall_h"] else 0.0
-    out["solo_pct_per_hour"] = round(solo / (a["solo_wall_h"] + b["solo_wall_h"]), USAGE_DIGITS) \
-        if a["solo_wall_h"] + b["solo_wall_h"] else None
+    out["pct_per_hour"] = pct / out["wall_h"] if out["wall_h"] else 0.0
+    out["solo_pct_per_hour"] = solo / out["solo_wall_h"] if out["solo_wall_h"] else None
     stages: dict[str, dict] = {}
     for row in (a, b):
         for name, s in row["stages"].items():
@@ -577,8 +575,8 @@ def _merge_rows(a: dict, b: dict) -> dict:
             acc["runs"] += s["runs"]
             acc["pct"] += s["pct_per_run"] * s["runs"]
             acc["wall_h"] += s["wall_h_per_run"] * s["runs"]
-    out["stages"] = {name: {"runs": s["runs"], "pct_per_run": round(s["pct"] / s["runs"], USAGE_DIGITS),
-                            "wall_h_per_run": round(s["wall_h"] / s["runs"], USAGE_DIGITS)}
+    out["stages"] = {name: {"runs": s["runs"], "pct_per_run": s["pct"] / s["runs"],
+                            "wall_h_per_run": s["wall_h"] / s["runs"]}
                      for name, s in sorted(stages.items())}
     return out
 

@@ -28,9 +28,9 @@ roster's default effort for the provider, then the cap. The dispatcher checks th
 Claude capacity of the model the launch will run, after those fallbacks. The owner approves every
 status change. The watcher re-reads the roster at the start of each pass, so a model stopped in
 the file is not launched by a watcher that read it earlier; an invalid roster fails the pass until
-it is fixed. The usage numbers it stores are validated too (a count must be a count) and kept to 6
-decimals: `usage --models` rounds only what it prints, since a 0.12-hour run rounded to 0.1 is a
-rate 20 % off.
+it is fixed. The usage numbers it stores are validated too (a count must be a count) and kept
+unrounded, through the merge of two ids at one effort too: `usage --models` rounds only what it
+prints, since routing compares the rates and any stored rounding can swap two close ones.
 
     python .claude/scripts/fleet.py models               # the roster
     python .claude/scripts/fleet.py models --check       # diff it against what agy, Codex and Anthropic list today
