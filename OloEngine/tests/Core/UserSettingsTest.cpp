@@ -461,7 +461,8 @@ namespace OloEngine::Tests
         ASSERT_TRUE(UserSettings::SaveInterface(ui));
         const auto text = ReadAll(path);
         EXPECT_NE(text.find("0.123456"), std::string::npos) << text;
-        EXPECT_NE(text.find("Later"), std::string::npos) << "an unknown key is kept:\n" << text;
+        EXPECT_NE(text.find("Later"), std::string::npos) << "an unknown key is kept:\n"
+                                                         << text;
         const auto reread = UserSettings::LoadFromFile(path);
         EXPECT_EQ(reread.Source, UserSettingsSource::File);
         EXPECT_EQ(reread.Settings.Interface.Theme, "alpine-enamel");
