@@ -697,6 +697,17 @@ class FixReviewChoiceTest(unittest.TestCase):
         self.assertIn("agy gemini-9-mystery-high (the fix's own provider, the fallback): it is not in the roster",
                       unknown.skipped)
 
+    def test_an_agy_fix_must_name_its_model(self):
+        # Fix review of #2101's round: without --model the family was guessed as agy's Opus pool, but an
+        # agy A with no model now runs Neon, so a Neon fix would have been reviewed by Neon.
+        import io
+        from unittest import mock
+        args = SimpleNamespace(author="agy", model=None, prompt="p.goal.txt", dry_run=True)
+        with (mock.patch.object(fleet, "gather_usage", side_effect=AssertionError("read meters")),
+              mock.patch("sys.stderr", new_callable=io.StringIO) as err):
+            self.assertEqual(fleet.cmd_fix_reviewer(args, "base", "o/r"), 1)
+        self.assertIn("--author agy needs --model", err.getvalue())
+
     def test_the_cli_prints_the_read_only_command_or_refuses(self):
         import io
         import tempfile
@@ -1651,6 +1662,22 @@ class RunLifecycleTest(unittest.TestCase):
             self.assertEqual(Path(st.run_findings(base)).read_text(encoding="utf-8"),
                              f"{line}\n\n### a.py:1 - bug\n", "C restores the run's own file")
         self.assertIn(f"`{line}`", st.same_provider_note("claude", ["codex: over its quota line"]))
+
+    def test_a_same_provider_review_ending_beside_a_running_fix_is_disclosed_for_c(self):
+        # Fix review of #2101's round: the line was added only where FINDINGS.md was copied, so a
+        # review that ended while a C ran (or with its worktree unlisted) reached its own C without it.
+        line = st.same_provider_line("codex", ["claude: over its review line"])
+        base = str(self.root / "runs-s-B-late")
+        Path(st.run_findings(base)).write_text("None.\n", encoding="utf-8")
+        review = {"stage": "B", "provider": "codex", "pid": 0, "log": base, "review_ok": self.success(base),
+                  "review_replaced": line, "started": "2026-12-14T22:00:00+00:00"}
+        fixing = {"stage": "C", "provider": "codex", "pid": os.getpid(), "pid_start": fleet.process_start(os.getpid()),
+                  "started": "2026-12-14T21:00:00+00:00"}
+        for paths in ({"s": str(self.root)}, {}):
+            Path(st.run_findings(base)).write_text("None.\n", encoding="utf-8")
+            fleet.finalize_runs({"stages": {"s": [fixing, dict(review)]}}, [], [], paths)
+            self.assertEqual(Path(st.run_findings(base)).read_text(encoding="utf-8"), f"{line}\n\nNone.\n", paths)
+        self.assertFalse((self.root / st.FINDINGS_FILE).exists(), "not copied over the running fix")
 
     def test_a_late_review_is_not_copied_over_a_running_fix(self):
         # Codex on #2050's fix: C restored its head's findings; a B for another head finalised while C
@@ -3229,6 +3256,31 @@ class DispatchOneTest(unittest.TestCase):
         self.assertEqual(kinds, ["correctness"])
         self.assertEqual((d.action, launched), ("wait", []))
         self.assertIn("the GPU claim changed after this pass read the ledger", d.text)
+
+    def test_a_gpu_round_refused_before_it_starts_gives_its_grant_back(self):
+        # CodeRabbit on #2101: the refused launch left its grant held until the ack timeout.
+        import tempfile
+        from unittest import mock
+        holder = {"slug": "x", "kind": "correctness", "minutes": 600, "since": fleet.local_now().isoformat(),
+                  "grant_id": "g1", "promoted_at": fleet.local_now().isoformat()}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n"
+                                                   "holds: gpu pc correctness\n", encoding="utf-8")
+            ledger = {"holds": {}, "launches": {}, "stages": {"x": [{"stage": "A", "provider": "claude",
+                                                                      "events": ["stage:A"], "ended": "t"}]},
+                      "gpu": {"holder": holder, "queue": []}}
+            fleet.save(Path(tmp) / "ledger.json", ledger)
+            log = []
+            with (mock.patch.object(fleet, "gpu_grant_current", lambda *a: True),
+                  mock.patch.object(fleet, "launch_stage", lambda *a, **k: 1)):
+                d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp}, ledger, [], {},
+                                          {"claude": "c"}, True, None, 0.0, log, {"prs": {}})
+            gpu = fleet.load(Path(tmp) / "ledger.json", {})["gpu"]
+        self.assertEqual((d.action, d.text), ("report", "launch failed (exit 1); grant requeued"))
+        self.assertIsNone(gpu["holder"])
+        self.assertEqual(gpu["queue"][0]["slug"], "x")
+        self.assertTrue(gpu["queue"][0]["requeued_at"])
+        self.assertTrue(any(line.startswith("gpu-requeued x: grant g1") for line in log), log)
 
     def test_b_after_a_codex_a_launches_on_neon_and_a_deferral_names_the_skips(self):
         # #2082: #2068 waited 3 h and #2078 ~1 h on "deferred: no other provider is over its quota line".

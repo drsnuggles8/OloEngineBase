@@ -725,7 +725,8 @@ C, every D, and a whole-loop session answering CodeRabbit) reviews only its own 
 2. Then one read-only review of that diff by **another model family** than the one that wrote the
    fix, with the diff and the findings it answers as the prompt. Write that prompt to
    `<dir>/<name>.goal.txt` and run `fleet.py fix-reviewer --author <provider> [--model <agy model>]
-   --prompt <file>` in the worktree. It picks another family (an Opus fix, Claude Code or agy's
+   --prompt <file>` in the worktree (`--model` is required with `--author agy`: agy runs both
+   Claude and Gemini). It picks another family (an Opus fix, Claude Code or agy's
    Opus pool, goes to Codex or agy's Neon; a Codex or Gemini fix to Claude, which runs with read
    tools only), never a pool at or over its quota line (owner, 2026-12-19) or whose meter has no
    reading, and with every one

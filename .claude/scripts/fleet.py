@@ -3010,17 +3010,22 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
                 continue
             run["ended"] = now_iso()
             fixing = any(r.get("stage") == "C" and not r.get("ended") for r in runs)
+            if run.get("stage") == "B" and publish and isinstance(run.get("review_replaced"), str):
+                # The goal asks a same-provider review to open with this line; C copies it into the PR
+                # body. Written into the run's own file, which C restores, whether or not FINDINGS.md
+                # is copied in this pass (a C still running, a worktree not listed).
+                try:
+                    if found := completed_review(run):
+                        text = found.read_text(encoding="utf-8", errors="replace")
+                        if (disclosed := st.with_disclosure(text, run["review_replaced"])) != text:
+                            found.write_text(disclosed, encoding="utf-8", newline="\n")
+                except OSError as err:
+                    lines.append(f"warning: {slug}: cannot add the same-provider line to its findings: {err}")
             if run.get("stage") == "B" and slug in paths and not fixing:
                 # C restores its selected review separately and refuses to start if that copy fails.
                 target = Path(paths[slug]) / st.FINDINGS_FILE
                 try:
                     if found := completed_review(run):
-                        if publish and isinstance(run.get("review_replaced"), str):
-                            # The goal asks a same-provider review to open with this line; C copies
-                            # it into the PR body, so it is there whether or not the reviewer wrote it.
-                            text = found.read_text(encoding="utf-8", errors="replace")
-                            if (disclosed := st.with_disclosure(text, run["review_replaced"])) != text:
-                                found.write_text(disclosed, encoding="utf-8", newline="\n")
                         if publish:
                             with temporary_sibling(target) as tmp:
                                 shutil.copyfile(found, tmp)
@@ -4314,6 +4319,11 @@ def cmd_fix_reviewer(args, base: str, repo: str) -> int:
     before its push (task-loop 5c), from the live meters; then runs that read-only review in the
     current worktree and checks it left HEAD and the worktree as they were. `--dry-run` only says
     who and how. Exit 1 when no pool under its line can take it or the review failed."""
+    if args.author == "agy" and not args.model:
+        # agy runs Claude and Gemini models: the family that wrote the fix decides who may review it.
+        print("refused: --author agy needs --model, the agy model that wrote the fix (its family decides "
+              "who may review it)", file=sys.stderr)
+        return 1
     exes = stage_exes()
     meters = gather_usage(fleet_dir(base))
     choice = st.fix_review_choice(args.author, args.model, {m.name: m for m in meters if not m.error}, set(exes),
