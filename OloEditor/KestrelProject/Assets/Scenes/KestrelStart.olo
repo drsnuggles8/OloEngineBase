@@ -236,8 +236,8 @@ Entities:
     RelationshipComponent:
       ParentHandle: 0
       Children:
-        - 173000000000008
         - 173000000000006
+        - 173000000000008
         - 173000000000007
     UICanvasComponent:
       RenderMode: 0
@@ -250,7 +250,7 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [0, 0]
       Pivot: [0, 0]
-  - Entity: 173000000000008
+  - Entity: 173000000000006
     TagComponent:
       Tag: Build Readout
     RelationshipComponent:
@@ -264,7 +264,7 @@ Entities:
       Pivot: [0, 1]
     UIPanelComponent:
       BackgroundColor: [0.045, 0.075, 0.095, 0.88]
-  - Entity: 173000000000006
+  - Entity: 173000000000008
     TagComponent:
       Tag: Build Status
     RelationshipComponent:
@@ -294,7 +294,7 @@ Entities:
       SizeDelta: [784, 54]
       Pivot: [0, 1]
     UITextComponent:
-      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom\nL lift   ·   T piste   ·   1-5 buildings   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nBuild > Built   ·   Ctrl+T test lift   ·   Ctrl+G open   ·   Ctrl+L close   ·   Ctrl+Del demolish"
+      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom   ·   Space pause   ·   - / = speed\nL lift   ·   T piste   ·   1-5 buildings   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nBuild > Built   ·   Ctrl+T test lift   ·   Ctrl+G open   ·   Ctrl+L close   ·   Ctrl+Del demolish"
       FontSize: 17
       Color: [1, 1, 1, 1]
       Alignment: 6
@@ -306,19 +306,21 @@ Entities:
     RelationshipComponent:
       ParentHandle: 0
       Children:
-        - 173800000000032
-        - 173800000000030
-        - 173800000000000
-        - 173000000002001
-        - 173000000002008
-        - 173000000002047
         - 173000000001002
         - 173000000001004
         - 173000000001020
-        - 173000000001037
-        - 173000000001050
         - 173000000001200
+        - 173000000001300
+        - 173000000002001
+        - 173800000000000
+        - 173000000002008
+        - 173000000001037
+        - 173000000002047
+        - 173800000000030
+        - 173800000000032
         - 173000000001202
+        - 173000000001302
+        - 173000000001050
     UICanvasComponent:
       RenderMode: 0
       ScaleMode: 1
@@ -337,11 +339,22 @@ Entities:
       ParentHandle: 173000000001001
       Children:
         - 173000000001003
+        - 174000000000001
+        - 174000000000002
+        - 174000000000003
+        - 174000000000004
+        - 174000000000005
+        - 174000000000006
+        - 174000000000007
+        - 174000000000008
+        - 174000000000009
+        - 174000000000010
+        - 174000000000011
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 10]
-      SizeDelta: [760, 30]
+      AnchoredPosition: [11, 9]
+      SizeDelta: [589, 31]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
@@ -354,8 +367,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 0]
-      SizeDelta: [736, 30]
+      AnchoredPosition: [8, 0]
+      SizeDelta: [573, 31]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -368,6 +381,8 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
+        - 174000000000012
+        - 174000000000013
         - 173000000001005
         - 173000000001007
         - 173000000001009
@@ -381,8 +396,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [1, 0]
       AnchorMax: [1, 0]
-      AnchoredPosition: [-12, 10]
-      SizeDelta: [300, 76]
+      AnchoredPosition: [-11, 9]
+      SizeDelta: [272, 32]
       Pivot: [1, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
@@ -396,8 +411,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [6, 4]
-      SizeDelta: [32, 24]
+      AnchoredPosition: [69, 6]
+      SizeDelta: [20, 20]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -415,7 +430,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [32, 24]
+      SizeDelta: [20, 20]
       Pivot: [0, 0]
     UITextComponent:
       Text: "||"
@@ -432,8 +447,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [44, 4]
-      SizeDelta: [32, 24]
+      AnchoredPosition: [90, 6]
+      SizeDelta: [20, 20]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -451,7 +466,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [32, 24]
+      SizeDelta: [20, 20]
       Pivot: [0, 0]
     UITextComponent:
       Text: "1"
@@ -468,8 +483,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [82, 4]
-      SizeDelta: [32, 24]
+      AnchoredPosition: [111, 6]
+      SizeDelta: [20, 20]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -487,7 +502,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [32, 24]
+      SizeDelta: [20, 20]
       Pivot: [0, 0]
     UITextComponent:
       Text: "2"
@@ -504,8 +519,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [120, 4]
-      SizeDelta: [32, 24]
+      AnchoredPosition: [132, 6]
+      SizeDelta: [20, 20]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -523,7 +538,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [32, 24]
+      SizeDelta: [20, 20]
       Pivot: [0, 0]
     UITextComponent:
       Text: "3"
@@ -540,8 +555,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [158, 4]
-      SizeDelta: [32, 24]
+      AnchoredPosition: [153, 6]
+      SizeDelta: [20, 20]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -559,7 +574,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [32, 24]
+      SizeDelta: [20, 20]
       Pivot: [0, 0]
     UITextComponent:
       Text: "4"
@@ -576,8 +591,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [196, 4]
-      SizeDelta: [32, 24]
+      AnchoredPosition: [174, 6]
+      SizeDelta: [20, 20]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -595,7 +610,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [32, 24]
+      SizeDelta: [20, 20]
       Pivot: [0, 0]
     UITextComponent:
       Text: "5"
@@ -611,8 +626,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [48, 29]
-      SizeDelta: [24, 3]
+      AnchoredPosition: [97, 27]
+      SizeDelta: [6, 1.5]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [1, 1, 1, 1]
@@ -625,8 +640,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [8, 36]
-      SizeDelta: [286, 18]
+      AnchoredPosition: [19, 0]
+      SizeDelta: [46, 32]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -642,8 +657,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [8, 56]
-      SizeDelta: [286, 16]
+      AnchoredPosition: [8, 34]
+      SizeDelta: [256, 10]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Space pause   - slower   = faster"
@@ -660,8 +675,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [234, 4]
-      SizeDelta: [60, 24]
+      AnchoredPosition: [204, 4]
+      SizeDelta: [62, 24]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -679,7 +694,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [60, 24]
+      SizeDelta: [62, 24]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Advance"
@@ -1636,8 +1651,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [1, 0]
       AnchorMax: [1, 0]
-      AnchoredPosition: [-12, 94]
-      SizeDelta: [420, 136]
+      AnchoredPosition: [-320, 600]
+      SizeDelta: [420, 112]
       Pivot: [1, 0]
   - Entity: 173000000001021
     TagComponent:
@@ -1651,7 +1666,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [420, 30]
+      SizeDelta: [420, 24]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -1669,8 +1684,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 4]
-      SizeDelta: [22, 22]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [14, 14]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
@@ -1684,7 +1699,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [22, 22]
+      SizeDelta: [14, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: "i"
@@ -1700,8 +1715,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [34, 0]
-      SizeDelta: [380, 30]
+      AnchoredPosition: [26, 0]
+      SizeDelta: [390, 24]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -1719,8 +1734,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 34]
-      SizeDelta: [420, 30]
+      AnchoredPosition: [0, 28]
+      SizeDelta: [420, 24]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -1738,8 +1753,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 4]
-      SizeDelta: [22, 22]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [14, 14]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
@@ -1753,7 +1768,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [22, 22]
+      SizeDelta: [14, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: "i"
@@ -1769,8 +1784,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [34, 0]
-      SizeDelta: [380, 30]
+      AnchoredPosition: [26, 0]
+      SizeDelta: [390, 24]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -1788,8 +1803,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 68]
-      SizeDelta: [420, 30]
+      AnchoredPosition: [0, 56]
+      SizeDelta: [420, 24]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -1807,8 +1822,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 4]
-      SizeDelta: [22, 22]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [14, 14]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
@@ -1822,7 +1837,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [22, 22]
+      SizeDelta: [14, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: "i"
@@ -1838,8 +1853,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [34, 0]
-      SizeDelta: [380, 30]
+      AnchoredPosition: [26, 0]
+      SizeDelta: [390, 24]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -1857,8 +1872,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 102]
-      SizeDelta: [420, 30]
+      AnchoredPosition: [0, 84]
+      SizeDelta: [420, 24]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -1876,8 +1891,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 4]
-      SizeDelta: [22, 22]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [14, 14]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
@@ -1891,7 +1906,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [22, 22]
+      SizeDelta: [14, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: "i"
@@ -1907,8 +1922,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [34, 0]
-      SizeDelta: [380, 30]
+      AnchoredPosition: [26, 0]
+      SizeDelta: [390, 24]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -1921,25 +1936,31 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
+        - 174000000000059
+        - 173000000001038
+        - 173000000001041
+        - 173000000001039
+        - 174000000000061
+        - 174000000000062
+        - 173800000000004
+        - 173800000000006
+        - 173800000000008
+        - 174000000000069
+        - 173800000000010
+        - 174000000000071
+        - 174000000000075
+        - 174000000000079
+        - 174000000000083
+        - 173000000001045
         - 173800000000014
         - 173800000000012
-        - 173800000000010
-        - 173800000000008
-        - 173800000000006
-        - 173800000000004
-        - 173000000001038
-        - 173000000001039
-        - 173000000001041
-        - 173000000001042
-        - 173000000001044
-        - 173000000001045
         - 173000000001047
     UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 92]
-      SizeDelta: [340, 160]
-      Pivot: [0, 0]
+      AnchorMin: [1, 0]
+      AnchorMax: [1, 0]
+      AnchoredPosition: [-11, 52]
+      SizeDelta: [255, 300]
+      Pivot: [1, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
   - Entity: 173000000001038
@@ -1951,8 +1972,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 8]
-      SizeDelta: [280, 26]
+      AnchoredPosition: [12, 17]
+      SizeDelta: [200, 17]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -1966,11 +1987,12 @@ Entities:
       ParentHandle: 173000000001037
       Children:
         - 173000000001040
+        - 174000000000060
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [306, 8]
-      SizeDelta: [24, 24]
+      AnchoredPosition: [225, 12]
+      SizeDelta: [18, 18]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -1988,10 +2010,10 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [24, 24]
+      SizeDelta: [18, 18]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "x"
+      Text: ""
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 4
@@ -2004,8 +2026,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 34]
-      SizeDelta: [316, 18]
+      AnchoredPosition: [12, 35]
+      SizeDelta: [210, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -2016,14 +2038,14 @@ Entities:
     TagComponent:
       Tag: Lift Badge
     RelationshipComponent:
-      ParentHandle: 173000000001037
+      ParentHandle: 174000000000069
       Children:
         - 173000000001043
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 60]
-      SizeDelta: [22, 22]
+      AnchoredPosition: [9, 9]
+      SizeDelta: [12, 12]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
@@ -2037,7 +2059,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [22, 22]
+      SizeDelta: [12, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -2048,13 +2070,13 @@ Entities:
     TagComponent:
       Tag: Lift Summary
     RelationshipComponent:
-      ParentHandle: 173000000001037
+      ParentHandle: 174000000000069
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [42, 58]
-      SizeDelta: [290, 60]
+      AnchoredPosition: [27, 4]
+      SizeDelta: [198, 42]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -2071,8 +2093,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 190]
-      SizeDelta: [120, 24]
+      AnchoredPosition: [12, 278]
+      SizeDelta: [100, 22]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -2090,7 +2112,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [120, 24]
+      SizeDelta: [100, 22]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Show details"
@@ -2106,8 +2128,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 222]
-      SizeDelta: [316, 100]
+      AnchoredPosition: [12, 306]
+      SizeDelta: [231, 100]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -2124,8 +2146,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [780, 10]
-      SizeDelta: [90, 30]
+      AnchoredPosition: [606, 9]
+      SizeDelta: [70, 31]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -2143,7 +2165,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [90, 30]
+      SizeDelta: [70, 31]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Research"
@@ -2842,8 +2864,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 412]
-      SizeDelta: [76, 166]
+      AnchoredPosition: [11, 124]
+      SizeDelta: [56, 186]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.045, 0.06, 0.075, 0.92]
@@ -2856,8 +2878,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 2]
-      SizeDelta: [76, 24]
+      AnchoredPosition: [0, 4]
+      SizeDelta: [56, 10]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Overlays"
@@ -2874,8 +2896,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [284, 6]
-      SizeDelta: [96, 26]
+      AnchoredPosition: [181, 60]
+      SizeDelta: [57, 18]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -2893,7 +2915,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [96, 26]
+      SizeDelta: [57, 18]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Pistes"
@@ -2906,12 +2928,14 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001037
       Children:
+        - 174000000000063
         - 173800000000005
+        - 174000000000064
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 124]
-      SizeDelta: [100, 26]
+      AnchoredPosition: [12, 73]
+      SizeDelta: [73, 50]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -2928,8 +2952,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [100, 26]
+      AnchoredPosition: [0, 23]
+      SizeDelta: [73, 13]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Close"
@@ -2942,12 +2966,14 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001037
       Children:
+        - 174000000000065
         - 173800000000007
+        - 174000000000066
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [120, 124]
-      SizeDelta: [100, 26]
+      AnchoredPosition: [91, 73]
+      SizeDelta: [73, 50]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -2964,8 +2990,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [100, 26]
+      AnchoredPosition: [0, 23]
+      SizeDelta: [73, 13]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Test"
@@ -2978,12 +3004,14 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001037
       Children:
+        - 174000000000067
         - 173800000000009
+        - 174000000000068
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [228, 124]
-      SizeDelta: [100, 26]
+      AnchoredPosition: [170, 73]
+      SizeDelta: [73, 50]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3000,8 +3028,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [100, 26]
+      AnchoredPosition: [0, 23]
+      SizeDelta: [73, 13]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Open"
@@ -3018,8 +3046,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 156]
-      SizeDelta: [182, 26]
+      AnchoredPosition: [12, 198]
+      SizeDelta: [231, 22]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3037,7 +3065,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [182, 26]
+      SizeDelta: [231, 22]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Return"
@@ -3054,8 +3082,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [202, 156]
-      SizeDelta: [126, 26]
+      AnchoredPosition: [165, 278]
+      SizeDelta: [78, 22]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3073,7 +3101,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [126, 26]
+      SizeDelta: [78, 22]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Remove"
@@ -3090,8 +3118,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 156]
-      SizeDelta: [182, 26]
+      AnchoredPosition: [12, 278]
+      SizeDelta: [100, 22]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3109,7 +3137,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [182, 26]
+      SizeDelta: [100, 22]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Edit"
@@ -3188,12 +3216,13 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
+        - 174000000000014
         - 173000000002002
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 366]
-      SizeDelta: [76, 38]
+      AnchoredPosition: [11, 52]
+      SizeDelta: [56, 64]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.045, 0.06, 0.075, 0.78]
@@ -3203,12 +3232,13 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000002001
       Children:
+        - 174000000000015
         - 173000000002003
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 4]
-      SizeDelta: [68, 30]
+      AnchoredPosition: [4, 16]
+      SizeDelta: [48, 44]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3225,8 +3255,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [68, 30]
+      AnchoredPosition: [0, 24]
+      SizeDelta: [48, 16]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Build"
@@ -3239,12 +3269,13 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173800000000000
       Children:
+        - 174000000000016
         - 173000000002005
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 28]
-      SizeDelta: [68, 30]
+      AnchoredPosition: [4, 18]
+      SizeDelta: [48, 38]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3261,8 +3292,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [68, 30]
+      AnchoredPosition: [0, 21]
+      SizeDelta: [48, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Slope"
@@ -3275,12 +3306,13 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173800000000000
       Children:
+        - 174000000000017
         - 173000000002007
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 62]
-      SizeDelta: [68, 30]
+      AnchoredPosition: [4, 59]
+      SizeDelta: [48, 38]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3297,8 +3329,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [68, 30]
+      AnchoredPosition: [0, 21]
+      SizeDelta: [48, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Runs"
@@ -3311,12 +3343,13 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173800000000000
       Children:
+        - 174000000000018
         - 173700000000002
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 96]
-      SizeDelta: [68, 30]
+      AnchoredPosition: [4, 100]
+      SizeDelta: [48, 38]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3333,8 +3366,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [68, 30]
+      AnchoredPosition: [0, 21]
+      SizeDelta: [48, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Depth"
@@ -3347,12 +3380,13 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173800000000000
       Children:
+        - 174000000000019
         - 173700000000004
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 130]
-      SizeDelta: [68, 30]
+      AnchoredPosition: [4, 141]
+      SizeDelta: [48, 38]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3369,8 +3403,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [68, 30]
+      AnchoredPosition: [0, 21]
+      SizeDelta: [48, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Quality"
@@ -3383,23 +3417,31 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
-        - 173800000000002
+        - 174000000000020
+        - 174000000000021
+        - 173000000002015
+        - 174000000000022
+        - 174000000000024
+        - 174000000000025
         - 173000000002009
         - 173000000002011
         - 173000000002013
-        - 173000000002015
+        - 173800000000002
+        - 174000000000026
+        - 174000000000027
         - 173000000002016
         - 173000000002021
         - 173000000002026
         - 173000000002031
         - 173000000002036
         - 173000000002041
+        - 174000000000058
         - 173000000002046
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [96, 306]
-      SizeDelta: [392, 270]
+      AnchoredPosition: [75, 52]
+      SizeDelta: [248, 354]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.045, 0.06, 0.075, 0.78]
@@ -3413,8 +3455,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [8, 6]
-      SizeDelta: [88, 26]
+      AnchoredPosition: [10, 60]
+      SizeDelta: [57, 18]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3432,7 +3474,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [88, 26]
+      SizeDelta: [57, 18]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Buildings"
@@ -3449,8 +3491,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [100, 6]
-      SizeDelta: [88, 26]
+      AnchoredPosition: [67, 60]
+      SizeDelta: [57, 18]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3468,7 +3510,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [88, 26]
+      SizeDelta: [57, 18]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Lifts"
@@ -3485,8 +3527,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [192, 6]
-      SizeDelta: [88, 26]
+      AnchoredPosition: [124, 60]
+      SizeDelta: [57, 18]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3504,7 +3546,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [88, 26]
+      SizeDelta: [57, 18]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Built"
@@ -3520,8 +3562,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [10, 36]
-      SizeDelta: [372, 22]
+      AnchoredPosition: [10, 35]
+      SizeDelta: [206, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3534,15 +3576,19 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000002008
       Children:
+        - 174000000000028
+        - 174000000000029
         - 173000000002017
         - 173000000002018
         - 173000000002019
         - 173000000002020
+        - 174000000000030
+        - 174000000000032
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [8, 62]
-      SizeDelta: [376, 29]
+      AnchoredPosition: [8, 98]
+      SizeDelta: [232, 33]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3559,8 +3605,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 0]
-      SizeDelta: [18, 17]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [23, 23]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3576,8 +3622,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [24, 0]
-      SizeDelta: [220, 17]
+      AnchoredPosition: [35, 3]
+      SizeDelta: [120, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3593,8 +3639,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [246, 0]
-      SizeDelta: [126, 17]
+      AnchoredPosition: [150, 3]
+      SizeDelta: [76, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3610,8 +3656,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [24, 16]
-      SizeDelta: [348, 13]
+      AnchoredPosition: [35, 17]
+      SizeDelta: [120, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3624,15 +3670,19 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000002008
       Children:
+        - 174000000000033
+        - 174000000000034
         - 173000000002022
         - 173000000002023
         - 173000000002024
         - 173000000002025
+        - 174000000000035
+        - 174000000000037
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [8, 93]
-      SizeDelta: [376, 29]
+      AnchoredPosition: [8, 135]
+      SizeDelta: [232, 33]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3649,8 +3699,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 0]
-      SizeDelta: [18, 17]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [23, 23]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3666,8 +3716,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [24, 0]
-      SizeDelta: [220, 17]
+      AnchoredPosition: [35, 3]
+      SizeDelta: [120, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3683,8 +3733,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [246, 0]
-      SizeDelta: [126, 17]
+      AnchoredPosition: [150, 3]
+      SizeDelta: [76, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3700,8 +3750,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [24, 16]
-      SizeDelta: [348, 13]
+      AnchoredPosition: [35, 17]
+      SizeDelta: [120, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3714,15 +3764,19 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000002008
       Children:
+        - 174000000000038
+        - 174000000000039
         - 173000000002027
         - 173000000002028
         - 173000000002029
         - 173000000002030
+        - 174000000000040
+        - 174000000000042
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [8, 124]
-      SizeDelta: [376, 29]
+      AnchoredPosition: [8, 172]
+      SizeDelta: [232, 33]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3739,8 +3793,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 0]
-      SizeDelta: [18, 17]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [23, 23]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3756,8 +3810,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [24, 0]
-      SizeDelta: [220, 17]
+      AnchoredPosition: [35, 3]
+      SizeDelta: [120, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3773,8 +3827,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [246, 0]
-      SizeDelta: [126, 17]
+      AnchoredPosition: [150, 3]
+      SizeDelta: [76, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3790,8 +3844,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [24, 16]
-      SizeDelta: [348, 13]
+      AnchoredPosition: [35, 17]
+      SizeDelta: [120, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3804,15 +3858,19 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000002008
       Children:
+        - 174000000000043
+        - 174000000000044
         - 173000000002032
         - 173000000002033
         - 173000000002034
         - 173000000002035
+        - 174000000000045
+        - 174000000000047
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [8, 155]
-      SizeDelta: [376, 29]
+      AnchoredPosition: [8, 209]
+      SizeDelta: [232, 33]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3829,8 +3887,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 0]
-      SizeDelta: [18, 17]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [23, 23]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3846,8 +3904,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [24, 0]
-      SizeDelta: [220, 17]
+      AnchoredPosition: [35, 3]
+      SizeDelta: [120, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3863,8 +3921,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [246, 0]
-      SizeDelta: [126, 17]
+      AnchoredPosition: [150, 3]
+      SizeDelta: [76, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3880,8 +3938,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [24, 16]
-      SizeDelta: [348, 13]
+      AnchoredPosition: [35, 17]
+      SizeDelta: [120, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3894,15 +3952,19 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000002008
       Children:
+        - 174000000000048
+        - 174000000000049
         - 173000000002037
         - 173000000002038
         - 173000000002039
         - 173000000002040
+        - 174000000000050
+        - 174000000000052
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [8, 186]
-      SizeDelta: [376, 29]
+      AnchoredPosition: [8, 246]
+      SizeDelta: [232, 33]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -3919,8 +3981,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 0]
-      SizeDelta: [18, 17]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [23, 23]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3936,8 +3998,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [24, 0]
-      SizeDelta: [220, 17]
+      AnchoredPosition: [35, 3]
+      SizeDelta: [120, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3953,8 +4015,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [246, 0]
-      SizeDelta: [126, 17]
+      AnchoredPosition: [150, 3]
+      SizeDelta: [76, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3970,8 +4032,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [24, 16]
-      SizeDelta: [348, 13]
+      AnchoredPosition: [35, 17]
+      SizeDelta: [120, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -3984,15 +4046,19 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000002008
       Children:
+        - 174000000000053
+        - 174000000000054
         - 173000000002042
         - 173000000002043
         - 173000000002044
         - 173000000002045
+        - 174000000000055
+        - 174000000000057
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [8, 217]
-      SizeDelta: [376, 29]
+      AnchoredPosition: [8, 283]
+      SizeDelta: [232, 33]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -4009,8 +4075,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 0]
-      SizeDelta: [18, 17]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [23, 23]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4026,8 +4092,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [24, 0]
-      SizeDelta: [220, 17]
+      AnchoredPosition: [35, 3]
+      SizeDelta: [120, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4043,8 +4109,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [246, 0]
-      SizeDelta: [126, 17]
+      AnchoredPosition: [150, 3]
+      SizeDelta: [76, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4060,8 +4126,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [24, 16]
-      SizeDelta: [348, 13]
+      AnchoredPosition: [35, 17]
+      SizeDelta: [120, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4077,8 +4143,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [10, 248]
-      SizeDelta: [372, 18]
+      AnchoredPosition: [10, 330]
+      SizeDelta: [228, 18]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4104,8 +4170,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [1, 1]
       AnchorMax: [1, 1]
-      AnchoredPosition: [-12, -12]
-      SizeDelta: [420, 380]
+      AnchoredPosition: [-11, -11]
+      SizeDelta: [300, 262]
       Pivot: [1, 1]
     UIPanelComponent:
       BackgroundColor: [0.045, 0.06, 0.075, 0.78]
@@ -4119,7 +4185,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [10, 8]
-      SizeDelta: [320, 20]
+      SizeDelta: [220, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4137,8 +4203,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [10, 34]
-      SizeDelta: [400, 20]
+      AnchoredPosition: [10, 30]
+      SizeDelta: [280, 16]
       Pivot: [0, 0]
   - Entity: 173000000002050
     TagComponent:
@@ -4151,7 +4217,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 2]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
@@ -4165,7 +4231,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4181,8 +4247,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [38, 0]
-      SizeDelta: [362, 20]
+      AnchoredPosition: [30, 0]
+      SizeDelta: [250, 16]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4200,8 +4266,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [10, 56]
-      SizeDelta: [400, 20]
+      AnchoredPosition: [10, 48]
+      SizeDelta: [280, 16]
       Pivot: [0, 0]
   - Entity: 173000000002054
     TagComponent:
@@ -4214,7 +4280,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 2]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
@@ -4228,7 +4294,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4244,8 +4310,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [38, 0]
-      SizeDelta: [362, 20]
+      AnchoredPosition: [30, 0]
+      SizeDelta: [250, 16]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4263,8 +4329,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [10, 78]
-      SizeDelta: [400, 20]
+      AnchoredPosition: [10, 66]
+      SizeDelta: [280, 16]
       Pivot: [0, 0]
   - Entity: 173000000002058
     TagComponent:
@@ -4277,7 +4343,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 2]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
@@ -4291,7 +4357,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4307,8 +4373,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [38, 0]
-      SizeDelta: [362, 20]
+      AnchoredPosition: [30, 0]
+      SizeDelta: [250, 16]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4326,8 +4392,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [10, 100]
-      SizeDelta: [400, 20]
+      AnchoredPosition: [10, 84]
+      SizeDelta: [280, 16]
       Pivot: [0, 0]
   - Entity: 173000000002062
     TagComponent:
@@ -4340,7 +4406,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 2]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
@@ -4354,7 +4420,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4370,8 +4436,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [38, 0]
-      SizeDelta: [362, 20]
+      AnchoredPosition: [30, 0]
+      SizeDelta: [250, 16]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4389,8 +4455,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [10, 122]
-      SizeDelta: [400, 20]
+      AnchoredPosition: [10, 102]
+      SizeDelta: [280, 16]
       Pivot: [0, 0]
   - Entity: 173000000002066
     TagComponent:
@@ -4403,7 +4469,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 2]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
@@ -4417,7 +4483,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4433,8 +4499,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [38, 0]
-      SizeDelta: [362, 20]
+      AnchoredPosition: [30, 0]
+      SizeDelta: [250, 16]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4452,8 +4518,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [10, 144]
-      SizeDelta: [400, 20]
+      AnchoredPosition: [10, 120]
+      SizeDelta: [280, 16]
       Pivot: [0, 0]
   - Entity: 173000000002070
     TagComponent:
@@ -4466,7 +4532,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 2]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
@@ -4480,7 +4546,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4496,8 +4562,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [38, 0]
-      SizeDelta: [362, 20]
+      AnchoredPosition: [30, 0]
+      SizeDelta: [250, 16]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4515,8 +4581,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [10, 166]
-      SizeDelta: [400, 20]
+      AnchoredPosition: [10, 138]
+      SizeDelta: [280, 16]
       Pivot: [0, 0]
   - Entity: 173000000002074
     TagComponent:
@@ -4529,7 +4595,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 2]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
@@ -4543,7 +4609,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [30, 16]
+      SizeDelta: [22, 12]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4559,8 +4625,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [38, 0]
-      SizeDelta: [362, 20]
+      AnchoredPosition: [30, 0]
+      SizeDelta: [250, 16]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4576,8 +4642,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [10, 192]
-      SizeDelta: [400, 180]
+      AnchoredPosition: [10, 160]
+      SizeDelta: [280, 98]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4594,8 +4660,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [334, 6]
-      SizeDelta: [76, 22]
+      AnchoredPosition: [234, 7]
+      SizeDelta: [56, 16]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.09, 0.115, 0.135, 0.9]
@@ -4613,10 +4679,1630 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
-      SizeDelta: [76, 22]
+      SizeDelta: [56, 16]
       Pivot: [0, 0]
     UITextComponent:
       Text: "More"
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
+  - Entity: 173000000001300
+    TagComponent:
+      Tag: Theme Button
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 173000000001301
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [682, 9]
+      SizeDelta: [62, 31]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001301
+    TagComponent:
+      Tag: Theme Button Label
+    RelationshipComponent:
+      ParentHandle: 173000000001300
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [62, 31]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Theme"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001302
+    TagComponent:
+      Tag: Theme Panel
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 173000000001303
+        - 173000000001304
+        - 173000000001306
+        - 173000000001307
+        - 173000000001310
+        - 173000000001313
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [544, 46]
+      SizeDelta: [292, 188]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 173000000001303
+    TagComponent:
+      Tag: Theme Title
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 8]
+      SizeDelta: [234, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "UI Theme"
+      FontSize: 17
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001304
+    TagComponent:
+      Tag: Theme Close
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children:
+        - 173000000001305
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [254, 8]
+      SizeDelta: [24, 22]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001305
+    TagComponent:
+      Tag: Theme Close Label
+    RelationshipComponent:
+      ParentHandle: 173000000001304
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [24, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "x"
+      FontSize: 13
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001306
+    TagComponent:
+      Tag: Theme Subtitle
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 32]
+      SizeDelta: [264, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Applies live; saved in player preferences"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001307
+    TagComponent:
+      Tag: Theme Option 0
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children:
+        - 173000000001308
+        - 173000000001309
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 54]
+      SizeDelta: [264, 36]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001308
+    TagComponent:
+      Tag: Theme Option Label 0
+    RelationshipComponent:
+      ParentHandle: 173000000001307
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [248, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "> Glacier Instrument"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001309
+    TagComponent:
+      Tag: Theme Option Hint 0
+    RelationshipComponent:
+      ParentHandle: 173000000001307
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 18]
+      SizeDelta: [248, 14]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Frosted slate-glass with ice-cyan telemetry"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001310
+    TagComponent:
+      Tag: Theme Option 1
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children:
+        - 173000000001311
+        - 173000000001312
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 96]
+      SizeDelta: [264, 36]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001311
+    TagComponent:
+      Tag: Theme Option Label 1
+    RelationshipComponent:
+      ParentHandle: 173000000001310
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [248, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "  Alpine Enamel"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001312
+    TagComponent:
+      Tag: Theme Option Hint 1
+    RelationshipComponent:
+      ParentHandle: 173000000001310
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 18]
+      SizeDelta: [248, 14]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Light porcelain plaques with Alpine cobalt accent"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001313
+    TagComponent:
+      Tag: Theme Option 2
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children:
+        - 173000000001314
+        - 173000000001315
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 138]
+      SizeDelta: [264, 36]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001314
+    TagComponent:
+      Tag: Theme Option Label 2
+    RelationshipComponent:
+      ParentHandle: 173000000001313
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [248, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "  Timber & Brass"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001315
+    TagComponent:
+      Tag: Theme Option Hint 2
+    RelationshipComponent:
+      ParentHandle: 173000000001313
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 18]
+      SizeDelta: [248, 14]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Smoked Alpine larch with brushed-brass inlay"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+
+  - Entity: 174000000000001
+    TagComponent:
+      Tag: HUD Clock Icon
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 9]
+      SizeDelta: [13, 13]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: clock
+  - Entity: 174000000000002
+    TagComponent:
+      Tag: HUD Date
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [30, 0]
+      SizeDelta: [90, 31]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000003
+    TagComponent:
+      Tag: HUD Time
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [120, 0]
+      SizeDelta: [40, 31]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000004
+    TagComponent:
+      Tag: HUD Weather Icon
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [164, 9]
+      SizeDelta: [13, 13]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: snow
+  - Entity: 174000000000005
+    TagComponent:
+      Tag: HUD Weather
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [182, 0]
+      SizeDelta: [200, 31]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000006
+    TagComponent:
+      Tag: HUD Funds Label
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [386, 0]
+      SizeDelta: [34, 31]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "FUNDS"
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000007
+    TagComponent:
+      Tag: HUD Funds
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [420, 0]
+      SizeDelta: [40, 31]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000008
+    TagComponent:
+      Tag: HUD Guests Label
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [464, 0]
+      SizeDelta: [38, 31]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "GUESTS"
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000009
+    TagComponent:
+      Tag: HUD Guests
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [502, 0]
+      SizeDelta: [20, 31]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000010
+    TagComponent:
+      Tag: HUD Rating Label
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [526, 0]
+      SizeDelta: [36, 31]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "RATING"
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000011
+    TagComponent:
+      Tag: HUD Rating
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [562, 0]
+      SizeDelta: [60, 31]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000012
+    TagComponent:
+      Tag: Speed Lamp
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 13.5]
+      SizeDelta: [5, 5]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000013
+    TagComponent:
+      Tag: Speed Track
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [66, 4]
+      SizeDelta: [132, 24]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000014
+    TagComponent:
+      Tag: Build Dock Title
+    RelationshipComponent:
+      ParentHandle: 173000000002001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 4]
+      SizeDelta: [56, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "TOOLS"
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 174000000000015
+    TagComponent:
+      Tag: Dock Build Icon
+    RelationshipComponent:
+      ParentHandle: 173000000002002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [17, 7]
+      SizeDelta: [14, 14]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: building
+  - Entity: 174000000000016
+    TagComponent:
+      Tag: Dock Slope Icon
+    RelationshipComponent:
+      ParentHandle: 173000000002004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [17, 5]
+      SizeDelta: [14, 14]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: slope
+  - Entity: 174000000000017
+    TagComponent:
+      Tag: Dock Runs Icon
+    RelationshipComponent:
+      ParentHandle: 173000000002006
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [17, 5]
+      SizeDelta: [14, 14]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: runs
+  - Entity: 174000000000018
+    TagComponent:
+      Tag: Dock Depth Icon
+    RelationshipComponent:
+      ParentHandle: 173700000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [17, 5]
+      SizeDelta: [14, 14]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: depth
+  - Entity: 174000000000019
+    TagComponent:
+      Tag: Dock Quality Icon
+    RelationshipComponent:
+      ParentHandle: 173700000000003
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [17, 5]
+      SizeDelta: [14, 14]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: quality
+  - Entity: 174000000000020
+    TagComponent:
+      Tag: Build Menu Eyebrow
+    RelationshipComponent:
+      ParentHandle: 173000000002008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 9]
+      SizeDelta: [180, 9]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "CONSTRUCTION"
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000021
+    TagComponent:
+      Tag: Build Menu Heading
+    RelationshipComponent:
+      ParentHandle: 173000000002008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 17]
+      SizeDelta: [180, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Build"
+      FontSize: 12.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000022
+    TagComponent:
+      Tag: Build Menu Close
+    RelationshipComponent:
+      ParentHandle: 173000000002008
+      Children:
+        - 174000000000023
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [222, 12]
+      SizeDelta: [16, 16]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 174000000000023
+    TagComponent:
+      Tag: Build Menu Close Icon
+    RelationshipComponent:
+      ParentHandle: 174000000000022
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [4, 4]
+      SizeDelta: [8, 8]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: close
+  - Entity: 174000000000024
+    TagComponent:
+      Tag: Build Menu Rule
+    RelationshipComponent:
+      ParentHandle: 173000000002008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 52]
+      SizeDelta: [248, 1]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000025
+    TagComponent:
+      Tag: Build Tab Strip
+    RelationshipComponent:
+      ParentHandle: 173000000002008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 58]
+      SizeDelta: [232, 22]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000026
+    TagComponent:
+      Tag: Build Section
+    RelationshipComponent:
+      ParentHandle: 173000000002008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 84]
+      SizeDelta: [120, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "LIFTS"
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000027
+    TagComponent:
+      Tag: Build Section Note
+    RelationshipComponent:
+      ParentHandle: 173000000002008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [120, 84]
+      SizeDelta: [118, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 174000000000028
+    TagComponent:
+      Tag: Build Row Tile 0
+    RelationshipComponent:
+      ParentHandle: 173000000002016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [23, 23]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000029
+    TagComponent:
+      Tag: Build Row Icon 0
+    RelationshipComponent:
+      ParentHandle: 173000000002016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 10]
+      SizeDelta: [13, 13]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: lift
+  - Entity: 174000000000030
+    TagComponent:
+      Tag: Build Row Badge 0
+    RelationshipComponent:
+      ParentHandle: 173000000002016
+      Children:
+        - 174000000000031
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [96, 5]
+      SizeDelta: [40, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000031
+    TagComponent:
+      Tag: Build Row Badge Label 0
+    RelationshipComponent:
+      ParentHandle: 174000000000030
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [40, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "SELECTED"
+      FontSize: 6
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 174000000000032
+    TagComponent:
+      Tag: Build Row Extra 0
+    RelationshipComponent:
+      ParentHandle: 173000000002016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [130, 18]
+      SizeDelta: [96, 11]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 174000000000033
+    TagComponent:
+      Tag: Build Row Tile 1
+    RelationshipComponent:
+      ParentHandle: 173000000002021
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [23, 23]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000034
+    TagComponent:
+      Tag: Build Row Icon 1
+    RelationshipComponent:
+      ParentHandle: 173000000002021
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 10]
+      SizeDelta: [13, 13]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: lift
+  - Entity: 174000000000035
+    TagComponent:
+      Tag: Build Row Badge 1
+    RelationshipComponent:
+      ParentHandle: 173000000002021
+      Children:
+        - 174000000000036
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [96, 5]
+      SizeDelta: [40, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000036
+    TagComponent:
+      Tag: Build Row Badge Label 1
+    RelationshipComponent:
+      ParentHandle: 174000000000035
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [40, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "SELECTED"
+      FontSize: 6
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 174000000000037
+    TagComponent:
+      Tag: Build Row Extra 1
+    RelationshipComponent:
+      ParentHandle: 173000000002021
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [130, 18]
+      SizeDelta: [96, 11]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 174000000000038
+    TagComponent:
+      Tag: Build Row Tile 2
+    RelationshipComponent:
+      ParentHandle: 173000000002026
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [23, 23]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000039
+    TagComponent:
+      Tag: Build Row Icon 2
+    RelationshipComponent:
+      ParentHandle: 173000000002026
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 10]
+      SizeDelta: [13, 13]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: lift
+  - Entity: 174000000000040
+    TagComponent:
+      Tag: Build Row Badge 2
+    RelationshipComponent:
+      ParentHandle: 173000000002026
+      Children:
+        - 174000000000041
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [96, 5]
+      SizeDelta: [40, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000041
+    TagComponent:
+      Tag: Build Row Badge Label 2
+    RelationshipComponent:
+      ParentHandle: 174000000000040
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [40, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "SELECTED"
+      FontSize: 6
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 174000000000042
+    TagComponent:
+      Tag: Build Row Extra 2
+    RelationshipComponent:
+      ParentHandle: 173000000002026
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [130, 18]
+      SizeDelta: [96, 11]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 174000000000043
+    TagComponent:
+      Tag: Build Row Tile 3
+    RelationshipComponent:
+      ParentHandle: 173000000002031
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [23, 23]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000044
+    TagComponent:
+      Tag: Build Row Icon 3
+    RelationshipComponent:
+      ParentHandle: 173000000002031
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 10]
+      SizeDelta: [13, 13]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: lift
+  - Entity: 174000000000045
+    TagComponent:
+      Tag: Build Row Badge 3
+    RelationshipComponent:
+      ParentHandle: 173000000002031
+      Children:
+        - 174000000000046
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [96, 5]
+      SizeDelta: [40, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000046
+    TagComponent:
+      Tag: Build Row Badge Label 3
+    RelationshipComponent:
+      ParentHandle: 174000000000045
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [40, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "SELECTED"
+      FontSize: 6
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 174000000000047
+    TagComponent:
+      Tag: Build Row Extra 3
+    RelationshipComponent:
+      ParentHandle: 173000000002031
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [130, 18]
+      SizeDelta: [96, 11]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 174000000000048
+    TagComponent:
+      Tag: Build Row Tile 4
+    RelationshipComponent:
+      ParentHandle: 173000000002036
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [23, 23]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000049
+    TagComponent:
+      Tag: Build Row Icon 4
+    RelationshipComponent:
+      ParentHandle: 173000000002036
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 10]
+      SizeDelta: [13, 13]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: lift
+  - Entity: 174000000000050
+    TagComponent:
+      Tag: Build Row Badge 4
+    RelationshipComponent:
+      ParentHandle: 173000000002036
+      Children:
+        - 174000000000051
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [96, 5]
+      SizeDelta: [40, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000051
+    TagComponent:
+      Tag: Build Row Badge Label 4
+    RelationshipComponent:
+      ParentHandle: 174000000000050
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [40, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "SELECTED"
+      FontSize: 6
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 174000000000052
+    TagComponent:
+      Tag: Build Row Extra 4
+    RelationshipComponent:
+      ParentHandle: 173000000002036
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [130, 18]
+      SizeDelta: [96, 11]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 174000000000053
+    TagComponent:
+      Tag: Build Row Tile 5
+    RelationshipComponent:
+      ParentHandle: 173000000002041
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [23, 23]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000054
+    TagComponent:
+      Tag: Build Row Icon 5
+    RelationshipComponent:
+      ParentHandle: 173000000002041
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 10]
+      SizeDelta: [13, 13]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: lift
+  - Entity: 174000000000055
+    TagComponent:
+      Tag: Build Row Badge 5
+    RelationshipComponent:
+      ParentHandle: 173000000002041
+      Children:
+        - 174000000000056
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [96, 5]
+      SizeDelta: [40, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000056
+    TagComponent:
+      Tag: Build Row Badge Label 5
+    RelationshipComponent:
+      ParentHandle: 174000000000055
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [40, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "SELECTED"
+      FontSize: 6
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 174000000000057
+    TagComponent:
+      Tag: Build Row Extra 5
+    RelationshipComponent:
+      ParentHandle: 173000000002041
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [130, 18]
+      SizeDelta: [96, 11]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 174000000000058
+    TagComponent:
+      Tag: Build Menu Footer Rule
+    RelationshipComponent:
+      ParentHandle: 173000000002008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 326]
+      SizeDelta: [248, 1]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000059
+    TagComponent:
+      Tag: Lift Eyebrow
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 9]
+      SizeDelta: [200, 9]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000060
+    TagComponent:
+      Tag: Lift Close Icon
+    RelationshipComponent:
+      ParentHandle: 173000000001039
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [5, 5]
+      SizeDelta: [8, 8]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: close
+  - Entity: 174000000000061
+    TagComponent:
+      Tag: Lift Rule
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 52]
+      SizeDelta: [255, 1]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000062
+    TagComponent:
+      Tag: Lift State Heading
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 59]
+      SizeDelta: [200, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "OPERATING STATE"
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000063
+    TagComponent:
+      Tag: Route Close Lamp
+    RelationshipComponent:
+      ParentHandle: 173800000000004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [29, 6]
+      SizeDelta: [15, 15]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: stop
+  - Entity: 174000000000064
+    TagComponent:
+      Tag: Route Close Key
+    RelationshipComponent:
+      ParentHandle: 173800000000004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 36]
+      SizeDelta: [73, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Ctrl+L"
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 174000000000065
+    TagComponent:
+      Tag: Route Test Lamp
+    RelationshipComponent:
+      ParentHandle: 173800000000006
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [29, 6]
+      SizeDelta: [15, 15]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: test
+  - Entity: 174000000000066
+    TagComponent:
+      Tag: Route Test Key
+    RelationshipComponent:
+      ParentHandle: 173800000000006
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 36]
+      SizeDelta: [73, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Ctrl+T"
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 174000000000067
+    TagComponent:
+      Tag: Route Open Lamp
+    RelationshipComponent:
+      ParentHandle: 173800000000008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [29, 6]
+      SizeDelta: [15, 15]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: open
+  - Entity: 174000000000068
+    TagComponent:
+      Tag: Route Open Key
+    RelationshipComponent:
+      ParentHandle: 173800000000008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 36]
+      SizeDelta: [73, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Ctrl+G"
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 174000000000069
+    TagComponent:
+      Tag: Lift Status Card
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 173000000001042
+        - 173000000001044
+        - 174000000000070
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 130]
+      SizeDelta: [231, 62]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000070
+    TagComponent:
+      Tag: Lift Progress
+    RelationshipComponent:
+      ParentHandle: 174000000000069
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [9, 50]
+      SizeDelta: [213, 5]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 18
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 174000000000071
+    TagComponent:
+      Tag: Lift Stat 0
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 174000000000072
+        - 174000000000073
+        - 174000000000074
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 226]
+      SizeDelta: [73, 40]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000072
+    TagComponent:
+      Tag: Lift Stat Title 0
+    RelationshipComponent:
+      ParentHandle: 174000000000071
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [7, 4]
+      SizeDelta: [62, 9]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "RIDERS"
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000073
+    TagComponent:
+      Tag: Lift Stat Value 0
+    RelationshipComponent:
+      ParentHandle: 174000000000071
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [7, 13]
+      SizeDelta: [62, 13]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000074
+    TagComponent:
+      Tag: Lift Stat Note 0
+    RelationshipComponent:
+      ParentHandle: 174000000000071
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [7, 26]
+      SizeDelta: [62, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000075
+    TagComponent:
+      Tag: Lift Stat 1
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 174000000000076
+        - 174000000000077
+        - 174000000000078
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [91, 226]
+      SizeDelta: [73, 40]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000076
+    TagComponent:
+      Tag: Lift Stat Title 1
+    RelationshipComponent:
+      ParentHandle: 174000000000075
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [7, 4]
+      SizeDelta: [62, 9]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "QUEUE"
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000077
+    TagComponent:
+      Tag: Lift Stat Value 1
+    RelationshipComponent:
+      ParentHandle: 174000000000075
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [7, 13]
+      SizeDelta: [62, 13]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000078
+    TagComponent:
+      Tag: Lift Stat Note 1
+    RelationshipComponent:
+      ParentHandle: 174000000000075
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [7, 26]
+      SizeDelta: [62, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000079
+    TagComponent:
+      Tag: Lift Stat 2
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 174000000000080
+        - 174000000000081
+        - 174000000000082
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [170, 226]
+      SizeDelta: [73, 40]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 174000000000080
+    TagComponent:
+      Tag: Lift Stat Title 2
+    RelationshipComponent:
+      ParentHandle: 174000000000079
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [7, 4]
+      SizeDelta: [62, 9]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "STAFF"
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000081
+    TagComponent:
+      Tag: Lift Stat Value 2
+    RelationshipComponent:
+      ParentHandle: 174000000000079
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [7, 13]
+      SizeDelta: [62, 13]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000082
+    TagComponent:
+      Tag: Lift Stat Note 2
+    RelationshipComponent:
+      ParentHandle: 174000000000079
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [7, 26]
+      SizeDelta: [62, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 174000000000083
+    TagComponent:
+      Tag: Lift Footer Rule
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 272]
+      SizeDelta: [255, 1]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]

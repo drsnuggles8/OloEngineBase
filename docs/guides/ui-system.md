@@ -59,6 +59,10 @@ The canvas entity must be the **parent** of widget entities via `RelationshipCom
     grid cell. One exception: when a world-anchored widget contains it, the anchor pass still moves
     the nested canvas and its subtree with that widget.
 - `m_SortOrder` — Drawing order between canvases (higher = on top)
+- Inside a canvas, widgets draw in hierarchy order: a parent before its children, and siblings in
+  their `RelationshipComponent` `Children` order (later = on top). Entity handles and UUIDs never
+  decide it, so a YAML save or a `.scenebin` reload keeps it (#2077,
+  `UILayoutSystem::CollectDrawOrder`). A nested canvas draws by its own sort order.
 - `m_ReferenceResolution` — Design resolution for scale mode (default: 1920×1080)
 
 **UIRectTransformComponent** — Anchor-based layout (similar to Unity's RectTransform).
@@ -78,6 +82,8 @@ The canvas entity must be the **parent** of widget entities via `RelationshipCom
 - `m_ConstraintCount` — Fixed column/row count (0 = flexible based on container width)
 
 ### Visual Widgets
+
+[Styled widgets and icon names](ui-shapes.md)
 
 **UIPanelComponent** — Solid or textured background rectangle.
 - `m_BackgroundColor`, `m_BackgroundTexture`

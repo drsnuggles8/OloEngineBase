@@ -29,10 +29,12 @@
 #include "OloEngine/Core/SyntheticInput.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Renderer/Font.h"
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/UI/UILayoutSystem.h"
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
 #include <mono/metadata/class.h>
@@ -44,15 +46,18 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <functional>
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <iostream>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -1263,6 +1268,454 @@ namespace Kestrel::Tests
         EXPECT_FALSE(tapReachesThePauseMenu()) << "the HUD consumed the Esc that closed its dialog";
         EXPECT_FALSE(dialogOpen()) << "that Esc closed the dialog";
         EXPECT_TRUE(tapReachesThePauseMenu()) << "a consumption ends with its step: the next Esc is the pause menu's";
+    }
+
+    // #2071: switching themes updates live UIPanelComponent, UIButtonComponent,
+    // UITextComponent (colour + bundled font + heading size + tracking), and ThemePanel
+    // layout metrics across HUD panels with no restart; also pins ThemePanel open/close
+    // button state, disabled-selected row legibility, and failed-save feedback.
+    TEST_F(KestrelHudScript, ThemeSwapRestylesLiveHudWidgetsAndFontsWithoutRestart)
+    {
+        Entity bar = m_Scene->CreateEntity("HUD Bar");
+        bar.AddComponent<UIPanelComponent>();
+        Entity indicators = MakeLabel("HUD Indicators");
+        Entity speedMarker = m_Scene->CreateEntity("Speed Marker");
+        speedMarker.AddComponent<UIPanelComponent>();
+        Entity liftTitle = MakeLabel("Lift Title");
+        Entity speedBtn0 = m_Scene->CreateEntity("Speed Button 0");
+        speedBtn0.AddComponent<UIButtonComponent>();
+        Entity themeOption0 = m_Scene->CreateEntity("Theme Option 0");
+        themeOption0.AddComponent<UIButtonComponent>();
+        themeOption0.AddComponent<UIRectTransformComponent>();
+        Entity themeOptionLabel0 = MakeLabel("Theme Option Label 0");
+        Entity themeOption1 = m_Scene->CreateEntity("Theme Option 1");
+        themeOption1.AddComponent<UIButtonComponent>();
+        themeOption1.AddComponent<UIRectTransformComponent>();
+        Entity themeOptionLabel1 = MakeLabel("Theme Option Label 1");
+        Entity themeOption2 = m_Scene->CreateEntity("Theme Option 2");
+        themeOption2.AddComponent<UIButtonComponent>();
+        themeOption2.AddComponent<UIRectTransformComponent>();
+        Entity themeOptionLabel2 = MakeLabel("Theme Option Label 2");
+        Entity themePanel = m_Scene->CreateEntity("Theme Panel");
+        themePanel.AddComponent<UIPanelComponent>();
+        themePanel.AddComponent<UIRectTransformComponent>();
+        Entity themeTitle = MakeLabel("Theme Title");
+        themeTitle.GetComponent<UITextComponent>().m_FontSize = 12.0f;
+        themeTitle.AddComponent<UIRectTransformComponent>();
+        Entity themeSubtitle = MakeLabel("Theme Subtitle");
+        themeSubtitle.AddComponent<UIRectTransformComponent>();
+        Entity themeButton = m_Scene->CreateEntity("Theme Button");
+        themeButton.AddComponent<UIButtonComponent>();
+        Entity themeButtonLabel = MakeLabel("Theme Button Label");
+
+        ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
+        MonoMethod* applyPreset = themeChecks.GetMethod("ApplyPreset", 1);
+        ASSERT_NE(applyPreset, nullptr);
+        MonoMethod* setThemePanelOpen = themeChecks.GetMethod("SetThemePanelOpen", 1);
+        ASSERT_NE(setThemePanelOpen, nullptr);
+        MonoMethod* selectThemeOptionWithPath = themeChecks.GetMethod("SelectThemeOptionWithPath", 3);
+        ASSERT_NE(selectThemeOptionWithPath, nullptr);
+        MonoMethod* styleDisabledSelectedRow = themeChecks.GetMethod("StyleDisabledSelectedRow", 2);
+        ASSERT_NE(styleDisabledSelectedRow, nullptr);
+        MonoMethod* styleBadgeGlyph = themeChecks.GetMethod("StyleBadgeGlyph", 2);
+        ASSERT_NE(styleBadgeGlyph, nullptr);
+        auto setTheme = [&](i32 id)
+        {
+            void* arg = &id;
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, applyPreset, &arg, &threw);
+            ASSERT_FALSE(threw);
+        };
+        struct RestoreDefaultTheme
+        {
+            std::function<void()> Fn;
+            ~RestoreDefaultTheme()
+            {
+                if (Fn)
+                    Fn();
+            }
+        } restore{ [&]
+                   { setTheme(0); } };
+
+        Entity hudEntity = m_Scene->CreateEntity("Kestrel HUD");
+        hudEntity.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelHud";
+        ASSERT_TRUE(StartScript(hudEntity.GetUUID()));
+        // Force known default regardless of any local developer preference file on disk.
+        setTheme(0);
+        RunFrames(1);
+
+        // Direction 3 — Glacier Instrument (default)
+        const glm::vec4 glacierBg = bar.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        const glm::vec4 glacierText = indicators.GetComponent<UITextComponent>().m_Color;
+        const glm::vec4 glacierAccent = speedMarker.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        EXPECT_LT(glacierBg.r, 0.15f);
+        EXPECT_GT(glacierText.r, 0.85f);
+        EXPECT_GT(glacierAccent.b, 0.80f);
+        ASSERT_TRUE(liftTitle.GetComponent<UITextComponent>().m_FontAsset);
+        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("OpenSans-SemiBold"), std::string::npos);
+        ASSERT_TRUE(indicators.GetComponent<UITextComponent>().m_FontAsset);
+        EXPECT_NE(indicators.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Roboto-Medium"), std::string::npos);
+        EXPECT_EQ(themeOptionLabel0.GetComponent<UITextComponent>().m_Text, "> Glacier Instrument");
+        // KestrelChrome.Title: the heading token (17 mockup px) plus 2, at 1280/1920 canvas units per px,
+        // times the 1.2 that makes an engine em render as large as the mockup's CSS pixels.
+        EXPECT_NEAR(themeTitle.GetComponent<UITextComponent>().m_FontSize, (17.0f + 2.0f) * 1280.0f / 1920.0f * 1.2f, 1e-3f);
+        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.04f, 1e-3f);
+        const f32 glacierOptionX = themeOption0.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x;
+        const f32 glacierPanelH = themePanel.GetComponent<UIRectTransformComponent>().m_SizeDelta.y;
+        EXPECT_NEAR(glacierOptionX, 14.0f, 1e-3f);
+
+        // BadgeGlyph selects per-tone ink so Caution (2) and Good (1) badges stay >= 3:1 over Glacier's bright fills.
+        Entity badgeGlyphProbe = MakeLabel("Badge Glyph Probe");
+        auto styleBadge = [&](i32 tone)
+        {
+            MonoString* nameArg = ScriptEngine::CreateString("Badge Glyph Probe");
+            i32 toneArg = tone;
+            void* args[2] = { nameArg, &toneArg };
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, styleBadgeGlyph, args, &threw);
+            ASSERT_FALSE(threw);
+        };
+        ASSERT_NO_FATAL_FAILURE(styleBadge(2)); // Caution
+        EXPECT_LT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.20f)
+            << "Glacier Caution badge glyph must use dark ink";
+        ASSERT_NO_FATAL_FAILURE(styleBadge(1)); // Good
+        EXPECT_LT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.20f)
+            << "Glacier Good badge glyph must use dark ink";
+        ASSERT_NO_FATAL_FAILURE(styleBadge(0)); // Neutral
+        EXPECT_GT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.85f)
+            << "Glacier Neutral badge glyph must use light ink";
+
+        // Opening then closing ThemePanel must restore the Theme button's inactive fill and ink.
+        const glm::vec4 closedBtnFill = themeButton.GetComponent<UIButtonComponent>().m_NormalColor;
+        {
+            bool openArg = true;
+            void* arg = &openArg;
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, setThemePanelOpen, &arg, &threw);
+            ASSERT_FALSE(threw);
+            EXPECT_GT(glm::length(themeButton.GetComponent<UIButtonComponent>().m_NormalColor - closedBtnFill), 0.05f);
+
+            openArg = false;
+            (void)themeChecks.InvokeMethod(nullptr, setThemePanelOpen, &arg, &threw);
+            ASSERT_FALSE(threw);
+            EXPECT_LT(glm::length(themeButton.GetComponent<UIButtonComponent>().m_NormalColor - closedBtnFill), 1e-3f);
+        }
+
+        // Direction 1 — Alpine Enamel (light porcelain + dark ink + Alpine cobalt + Roboto Bold)
+        setTheme(1);
+        RunFrames(1);
+        const glm::vec4 enamelBg = bar.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        const glm::vec4 enamelText = indicators.GetComponent<UITextComponent>().m_Color;
+        const glm::vec4 enamelAccent = speedMarker.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        EXPECT_GT(enamelBg.r, 0.90f);
+        EXPECT_LT(enamelText.r, 0.20f);
+        EXPECT_GT(enamelAccent.b, 0.45f);
+        EXPECT_LT(enamelAccent.r, 0.20f);
+        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Roboto-Bold"), std::string::npos);
+        EXPECT_EQ(themeOptionLabel0.GetComponent<UITextComponent>().m_Text, "  Glacier Instrument");
+        EXPECT_EQ(themeOptionLabel1.GetComponent<UITextComponent>().m_Text, "> Alpine Enamel");
+        // Active toggle retains ActiveFill while pressed so white ActiveText stays legible; inactive keeps beige Pressed.
+        {
+            const auto& activeBtn = themeOption1.GetComponent<UIButtonComponent>();
+            const auto& inactiveBtn = themeOption0.GetComponent<UIButtonComponent>();
+            EXPECT_LT(glm::length(activeBtn.m_PressedColor - activeBtn.m_NormalColor), 1e-3f)
+                << "active toggle pressed fill must stay legible under ActiveText in Alpine Enamel";
+            EXPECT_GT(glm::length(inactiveBtn.m_PressedColor - activeBtn.m_NormalColor), 0.30f)
+                << "inactive toggle must keep its own Pressed fill";
+        }
+        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.08f, 1e-3f);
+        EXPECT_NEAR(themeOption0.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x, 13.0f, 1e-3f);
+        EXPECT_LT(themePanel.GetComponent<UIRectTransformComponent>().m_SizeDelta.y, glacierPanelH);
+
+        // A selected non-interactable row in Alpine Enamel must keep dark readable ink on pale DisabledFill.
+        {
+            Entity disabledBtn = m_Scene->CreateEntity("Disabled Build Row");
+            disabledBtn.AddComponent<UIButtonComponent>();
+            Entity disabledLbl = MakeLabel("Disabled Build Row Label");
+            MonoString* btnName = ScriptEngine::CreateString("Disabled Build Row");
+            MonoString* lblName = ScriptEngine::CreateString("Disabled Build Row Label");
+            void* args[2] = { btnName, lblName };
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, styleDisabledSelectedRow, args, &threw);
+            ASSERT_FALSE(threw);
+            EXPECT_LT(disabledLbl.GetComponent<UITextComponent>().m_Color.r, 0.25f)
+                << "disabled selected row must not receive near-white ActiveText on Alpine's pale DisabledFill";
+        }
+
+        // Direction 2 — Timber & Brass (dark timber + warm parchment + brass accent + Caladea Bold serif)
+        setTheme(2);
+        RunFrames(1);
+        const glm::vec4 timberBg = bar.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        const glm::vec4 timberText = indicators.GetComponent<UITextComponent>().m_Color;
+        const glm::vec4 timberAccent = speedMarker.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        EXPECT_GT(timberBg.r, timberBg.b);
+        EXPECT_LT(timberBg.r, 0.25f);
+        EXPECT_GT(timberText.r, 0.90f);
+        EXPECT_GT(timberAccent.r, 0.70f);
+        EXPECT_GT(timberAccent.g, 0.55f);
+        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Caladea-Bold"), std::string::npos);
+        EXPECT_EQ(themeOptionLabel2.GetComponent<UITextComponent>().m_Text, "> Timber & Brass");
+        {
+            const auto& activeBtn = themeOption2.GetComponent<UIButtonComponent>();
+            const auto& inactiveBtn = themeOption1.GetComponent<UIButtonComponent>();
+            EXPECT_LT(glm::length(activeBtn.m_PressedColor - activeBtn.m_NormalColor), 1e-3f)
+                << "active toggle pressed fill must stay legible under dark ActiveText in Timber & Brass";
+            EXPECT_GT(glm::length(inactiveBtn.m_PressedColor - activeBtn.m_NormalColor), 0.30f)
+                << "inactive toggle must keep its own Pressed fill in Timber & Brass";
+        }
+        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.05f, 1e-3f);
+        ASSERT_NO_FATAL_FAILURE(styleBadge(2)); // Caution in Timber & Brass
+        EXPECT_LT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.20f)
+            << "Timber & Brass Caution badge glyph must use dark ink";
+
+        // Unwritable preference target must surface a save-failure notice rather than claiming saved.
+        {
+            const std::filesystem::path tempRoot = FreshTempDir("kestrel-theme-panel-save-test");
+            const std::filesystem::path blockedDir = tempRoot / "dir-as-prefs";
+            const std::filesystem::path validPrefs = tempRoot / "prefs.yaml";
+            std::error_code ec;
+            std::filesystem::create_directories(blockedDir, ec);
+            ASSERT_FALSE(ec);
+
+            i32 optionIdx = 1;
+            bool expectSaved = false;
+            MonoString* badPath = ScriptEngine::CreateString(blockedDir.string().c_str());
+            void* badArgs[3] = { &optionIdx, badPath, &expectSaved };
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, selectThemeOptionWithPath, badArgs, &threw);
+            ASSERT_FALSE(threw);
+            EXPECT_EQ(themeSubtitle.GetComponent<UITextComponent>().m_Text, "Applied live; could not save preferences");
+
+            expectSaved = true;
+            MonoString* goodPath = ScriptEngine::CreateString(validPrefs.string().c_str());
+            void* goodArgs[3] = { &optionIdx, goodPath, &expectSaved };
+            (void)themeChecks.InvokeMethod(nullptr, selectThemeOptionWithPath, goodArgs, &threw);
+            ASSERT_FALSE(threw);
+            EXPECT_EQ(themeSubtitle.GetComponent<UITextComponent>().m_Text, "Applies live; saved in player preferences");
+        }
+    }
+
+    // #2071: idle KestrelBuildDock frames must not re-run PresentDock/ApplyFont, and
+    // UITextComponent.SetFont's loaded-font fast path must preserve the loaded font on
+    // repeated relative paths without falsely matching bare unresolvable filenames.
+    TEST_F(KestrelHudScript, IdleBuildDockSkipsFontRestyleAndSetFontFastPathValidatesBoundaries)
+    {
+        Entity dock = m_Scene->CreateEntity("Build Dock");
+        dock.AddComponent<UIPanelComponent>();
+        dock.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelBuildDock";
+        Entity dockBuild = m_Scene->CreateEntity("Dock Build");
+        dockBuild.AddComponent<UIButtonComponent>();
+        Entity dockBuildLabel = MakeLabel("Dock Build Label");
+
+        ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
+        MonoMethod* applyPreset = themeChecks.GetMethod("ApplyPreset", 1);
+        ASSERT_NE(applyPreset, nullptr);
+        MonoMethod* assertSetFontResult = themeChecks.GetMethod("AssertSetFontResult", 3);
+        ASSERT_NE(assertSetFontResult, nullptr);
+
+        auto setTheme = [&](i32 id)
+        {
+            void* arg = &id;
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, applyPreset, &arg, &threw);
+            ASSERT_FALSE(threw);
+        };
+        struct RestoreDefaultTheme
+        {
+            std::function<void()> Fn;
+            ~RestoreDefaultTheme()
+            {
+                if (Fn)
+                    Fn();
+            }
+        } restore{ [&]
+                   { setTheme(0); } };
+
+        setTheme(0);
+        ASSERT_TRUE(StartScript(dock.GetUUID()));
+        RunFrames(1);
+
+        auto& labelText = dockBuildLabel.GetComponent<UITextComponent>();
+        ASSERT_TRUE(labelText.m_FontAsset);
+        const Font* initialFont = labelText.m_FontAsset.Raw();
+        EXPECT_NE(labelText.m_FontAsset->GetPath().find("OpenSans-Regular"), std::string::npos);
+
+        // Clear the native font handle and step several idle frames: if PresentDock ran
+        // every frame it would immediately reload OpenSans-Regular.
+        labelText.m_FontAsset.Reset();
+        RunFrames(5);
+        EXPECT_FALSE(labelText.m_FontAsset) << "idle dock frames must not re-invoke PresentDock / ApplyFont";
+
+        // Switching themes invalidates m_PresentedDock and restyles the dock button label.
+        setTheme(1);
+        RunFrames(1);
+        ASSERT_TRUE(labelText.m_FontAsset);
+        EXPECT_NE(labelText.m_FontAsset->GetPath().find("Roboto-Regular"), std::string::npos);
+        const Ref<Font> robotoFont = labelText.m_FontAsset;
+        EXPECT_NE(robotoFont.Raw(), initialFont);
+
+        // Fast path: re-applying the same relative path (including Windows backslash/case
+        // variation) succeeds and retains the exact Font instance; a bare unresolvable
+        // filename must NOT falsely match the loaded path.
+        auto checkSetFont = [&](const char* path, bool expectOk)
+        {
+            MonoString* entityName = ScriptEngine::CreateString("Dock Build Label");
+            MonoString* fontPath = ScriptEngine::CreateString(path);
+            bool expected = expectOk;
+            void* args[3] = { entityName, fontPath, &expected };
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, assertSetFontResult, args, &threw);
+            EXPECT_FALSE(threw) << "path=" << path << " expectOk=" << expectOk;
+        };
+
+        checkSetFont("assets/fonts/roboto/Roboto-Regular.ttf", true);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw());
+#ifdef OLO_PLATFORM_WINDOWS
+        checkSetFont("ASSETS\\FONTS\\ROBOTO\\roboto-regular.ttf", true);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw());
+#endif
+        checkSetFont("Roboto-Regular.ttf", false);
+        checkSetFont("assets/fonts/roboto/NoSuchFont.ttf", false);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw()) << "failed SetFont must leave existing font intact";
+
+        // Suffix collision: a different file with the same trailing path segments must NOT
+        // short-circuit the fast path when requesting the real bundled font.
+        {
+            const std::filesystem::path altDir = FreshTempDir("set-font-suffix") / "assets" / "fonts" / "roboto";
+            std::error_code ec;
+            std::filesystem::create_directories(altDir, ec);
+            ASSERT_FALSE(ec);
+            const std::filesystem::path altFont = altDir / "Roboto-Regular.ttf";
+            const std::filesystem::path caladeaSrc = RepositoryRoot() / "OloEditor" / "assets" / "fonts" / "caladea" / "Caladea-Bold.ttf";
+            ASSERT_TRUE(std::filesystem::copy_file(caladeaSrc, altFont, std::filesystem::copy_options::overwrite_existing, ec)) << ec.message();
+
+            const std::string altFontStr = altFont.string();
+            checkSetFont(altFontStr.c_str(), true);
+            ASSERT_TRUE(labelText.m_FontAsset);
+            EXPECT_NE(labelText.m_FontAsset.Raw(), robotoFont.Raw());
+            EXPECT_NE(labelText.m_FontAsset->GetPath(), robotoFont->GetPath());
+
+            checkSetFont("assets/fonts/roboto/Roboto-Regular.ttf", true);
+            EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw())
+                << "requesting assets/fonts/roboto/Roboto-Regular.ttf must resolve to the bundled file, not match an external suffix";
+            EXPECT_EQ(labelText.m_FontAsset->GetPath(), robotoFont->GetPath());
+        }
+
+        // Default-font failure: SetFont("") when Font::GetDefault() cannot load must preserve the current font.
+        {
+            const std::filesystem::path originalCwd = std::filesystem::current_path();
+            const std::filesystem::path isolatedCwd = FreshTempDir("missing-default-font") / "a" / "b";
+            std::error_code ec;
+            std::filesystem::create_directories(isolatedCwd, ec);
+            ASSERT_FALSE(ec);
+            struct RestoreCwdAndDefaultFont
+            {
+                std::filesystem::path PrevCwd;
+                ~RestoreCwdAndDefaultFont()
+                {
+                    std::error_code ignored;
+                    std::filesystem::current_path(PrevCwd, ignored);
+                    Font::ShutdownDefault();
+                }
+            } guard{ originalCwd };
+
+            std::filesystem::current_path(isolatedCwd, ec);
+            ASSERT_FALSE(ec);
+            Font::ShutdownDefault();
+
+            checkSetFont("", false);
+            EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw())
+                << "failed default-font lookup must not clobber an existing loaded font with an unloaded sentinel";
+        }
+
+        // Stale entity handle: GetFont/SetFont on a destroyed entity must return empty/false without asserting.
+        {
+            MonoMethod* captureText = themeChecks.GetMethod("CaptureTextComponent", 1);
+            ASSERT_NE(captureText, nullptr);
+            MonoMethod* assertStaleSafe = themeChecks.GetMethod("AssertCapturedTextStaleSafe", 1);
+            ASSERT_NE(assertStaleSafe, nullptr);
+
+            Entity ephemeral = MakeLabel("Ephemeral Font Label");
+            MonoString* ephName = ScriptEngine::CreateString("Ephemeral Font Label");
+            void* capArgs[1] = { ephName };
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, captureText, capArgs, &threw);
+            ASSERT_FALSE(threw);
+
+            m_Scene->DestroyEntity(ephemeral);
+
+            MonoString* fontArg = ScriptEngine::CreateString("assets/fonts/roboto/Roboto-Regular.ttf");
+            void* staleArgs[1] = { fontArg };
+            (void)themeChecks.InvokeMethod(nullptr, assertStaleSafe, staleArgs, &threw);
+            EXPECT_FALSE(threw) << "GetFont/SetFont on a destroyed entity must not assert";
+        }
+    }
+
+    TEST(KestrelStartSceneUiOrder, PanelsDrawUnderTheirLabelsAcrossSaveAndSidecarReload)
+    {
+        const std::filesystem::path src = ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo";
+        const std::filesystem::path tempDir = FreshTempDir("ui-order");
+        const std::filesystem::path copyPath = tempDir / "KestrelStart.olo";
+        const std::filesystem::path savedPath = tempDir / "KestrelStartSaved.olo";
+        std::filesystem::copy_file(src, copyPath, std::filesystem::copy_options::overwrite_existing);
+
+        // What draws under what is the UI draw order (#2077: canvas sort order, then hierarchy),
+        // which must survive the sidecar and an editor save whatever handles and UUIDs come out.
+        auto checkOrder = [](Scene& scene, const char* phase)
+        {
+            UILayoutSystem::ResolveLayout(scene, 1920, 1080);
+            TArray<entt::entity> order;
+            UILayoutSystem::CollectDrawOrder(scene, order);
+            auto position = [&](const char* name) -> i32
+            {
+                std::optional<Entity> entity = scene.FindEntityByName(name);
+                if (!entity)
+                    return -1;
+                for (i32 i = 0; i < order.Num(); ++i)
+                    if (order[i] == static_cast<entt::entity>(*entity))
+                        return i;
+                return -1;
+            };
+            // Each pair: the first draws under the second.
+            const std::pair<const char*, const char*> under[] = {
+                { "Build Readout", "Build Status" },
+                { "Build Readout", "Build Controls" },
+                { "Lift Panel", "Lift Status Card" },
+                { "Lift Status Card", "Lift Summary" },
+                { "Lift Status Card", "Lift Progress" },
+                { "Speed Track", "Speed Button 3" },
+                { "Build Row Tile 0", "Build Row Icon 0" },
+                { "Build Tab Strip", "Build Tab 0" },
+                { "Lift Panel", "Theme Panel" },
+                { "Route Notice", "Theme Panel" },
+            };
+            for (const auto& [below, above] : under)
+            {
+                const i32 b = position(below), a = position(above);
+                ASSERT_GE(b, 0) << phase << ": " << below << " is not drawn";
+                ASSERT_GE(a, 0) << phase << ": " << above << " is not drawn";
+                EXPECT_LT(b, a) << phase << ": " << below << " must draw under " << above;
+            }
+        };
+
+        // 1. YAML load (writes .scenebin sidecar).
+        auto first = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(first).Deserialize(copyPath));
+        ASSERT_NO_FATAL_FAILURE(checkOrder(*first, "yaml-load"));
+
+        // 2. Binary sidecar reload.
+        auto sidecar = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(sidecar).Deserialize(copyPath));
+        ASSERT_NO_FATAL_FAILURE(checkOrder(*sidecar, "scenebin-reload"));
+
+        // 3. Editor save (UUID-sorted YAML) -> reload -> sidecar reload.
+        ASSERT_TRUE(SceneSerializer(first).Serialize(savedPath));
+        auto savedYaml = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(savedYaml).Deserialize(savedPath));
+        ASSERT_NO_FATAL_FAILURE(checkOrder(*savedYaml, "saved-yaml-load"));
+        auto savedSidecar = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(savedSidecar).Deserialize(savedPath));
+        ASSERT_NO_FATAL_FAILURE(checkOrder(*savedSidecar, "saved-scenebin-reload"));
     }
 #endif
 } // namespace Kestrel::Tests

@@ -287,6 +287,7 @@ add_executable(OloEngine-Tests
 		Rendering/EditorCameraPoseTest.cpp
 		Rendering/CameraRelativeTest.cpp
 		Rendering/Renderer2DCameraRelativeTest.cpp
+		Rendering/Renderer2DFlushOrderTest.cpp
 		Rendering/TerrainCameraRelativeLODTest.cpp
 		Rendering/TerrainGPUQuadtreeTest.cpp
 		Rendering/TerrainGPUPickerLayoutTest.cpp
@@ -1169,6 +1170,8 @@ add_executable(OloEngine-Tests
 		UI/UIRowWindowTest.cpp
 		UI/UIDataTest.cpp
 		UI/UICanvasScaleTest.cpp
+		UI/UIDrawOrderTest.cpp
+		UI/UIShapesTest.cpp
 		GamepadTest.cpp
 		Networking/NetworkMessageTest.cpp
 		Networking/NetworkMessageDispatcherTest.cpp
@@ -2061,6 +2064,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/ColorBlindVisualEvidenceTest.cpp
 		Rendering/PropertyTests/UIDataVisualEvidenceTest.cpp
 		Rendering/PropertyTests/UITextScaleVisualEvidenceTest.cpp
+		Rendering/PropertyTests/UIShapesEvidenceTest.cpp
 		Functional/Accessibility/SubtitlesFollowDialogueStateTest.cpp
 
 		# HDR display output (#1353): the transfer/gamut/EETF contract, the diagnosed

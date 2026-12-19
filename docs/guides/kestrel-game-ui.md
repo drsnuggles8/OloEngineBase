@@ -6,19 +6,20 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 
 | Element | What it shows | Input |
 | --- | --- | --- |
-| HUD bar, top left | Date and time, weather, funds, guests, rating. A value the simulation has not published reads `unavailable` (`Funds unavailable`), never a default such as 0 | Each indicator switches off with the `ShowDate` … `ShowRating` fields on the script |
-| Speed controls, top right | Pause and speed levels 1–5, the active one underlined; the clock state in words and the key hint below them, on the same panel (`Speed 2`, `Paused`, `Stopped: <reason>`) | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
+| HUD bar, top left | A clock icon with the date and the time in the accent, a weather icon with the forecast, then `FUNDS`, `GUESTS` and `RATING` in small caps over their values; the bar grows with its readouts. A value the simulation has not published reads `unavailable` (`Funds unavailable`), never a default such as 0 | Each indicator switches off with the `ShowDate` … `ShowRating` fields on the script |
+| **Theme** button & popover, top bar (beside **Research**) | Live switcher for the three approved UI themes (#2071): **Glacier Instrument** (default), **Alpine Enamel**, and **Timber & Brass**, each marked with `>` when active so state is never colour-only. Persists to player preferences (`config/kestrel-preferences.yaml`, separate from save games); `#1759` will move this control into Settings | Click **Theme** to open or close; click a preset to restyle every panel at once with no restart; **x** or Esc closes |
+| Speed controls, top right | A lamp (green running, amber paused) and the clock state in words (`Speed 2`, `Paused`, `Stopped: <reason>`), then a segmented track of pause and speeds 1–5 with the running one filled and underlined | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
 | **Advance** button on the speed panel; its dialog left of the status feed | Advance to a target: **Next morning**, **In a week**, **Ski season opens** or **Chosen date** (with day, month and year steps), and the stop conditions as `[x]`/`[ ]` text, one per clock event class. Morning is when the lifts open. The chosen target is marked `>` in its text, and reopening keeps the ticked conditions. The status line names the plan, or why it cannot run | **Advance** opens and closes the dialog; **Go** sends one `Kestrel.AdvanceTo` at the maximum rate and closes it; **Cancel** or Esc closes it. The clock names the stop's cause (`Stopped: lifts closed`, `Stopped: target reached`) |
-| Status feed, under the speed controls | Speed and advance refusals with the clock's reason (`Advance refused: …`), the lifts' operation (`Lifts 3 of 4 running, 2,140 riders/h of 2,860, longest queue 312 at T-bar 1002 (24 min)`) or that lifts are unavailable, and whether notifications are | Status rows are informational |
-| Dock, left edge | **Build** and a separate **Overlays** group with **Slope**, **Runs**, **Depth** and **Quality**. A pressed button shows which tool or map is active | Click **Build** to toggle the menu. Click a map to show it and click again to hide it. One overlay shows at a time |
-| Build menu, beside the dock | Tabs **Buildings**, **Pistes**, **Lifts** and **Built** ([below](#build-menu-and-map-overlays)) | Click a tab; click a building to choose its tool, then click the map to place it |
+| Status feed, bottom centre | Speed and advance refusals with the clock's reason (`Advance refused: …`), the lifts' operation (`Lifts 3 of 4 running, 2,140 riders/h of 2,860, longest queue 312 at T-bar 1002 (24 min)`) or that lifts are unavailable, and whether notifications are | Status rows are informational |
+| Rails, left edge | A **Tools** rail with **Build** and an **Overlays** rail with **Slope**, **Runs**, **Depth** and **Quality**, each an icon over its name. The active tool or map is filled and outlined in the accent | Click **Build** to toggle the menu. Click a map to show it and click again to hide it. One overlay shows at a time |
+| Build menu, beside the rails | `CONSTRUCTION` over the **Build** title, the funds, a tab strip (**Lifts**, **Pistes**, **Buildings**, **Built**), then one card per row: an icon tile, the name (a `SELECTED` pill on the chosen tool), the price with its rates under it, and in the alert ink what an unaffordable row needs ([below](#build-menu-and-map-overlays)) | Click a tab; click a row to choose its tool, then click the map to place it; the close icon or Esc closes |
 | Overlay legend, bottom right | The active overlay's classes, each a swatch with its pattern glyph, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable | Shown while an overlay is on |
-| Info panel, left | A placed building's name, lifecycle in words (`Closed`, `Test run`, `Open`, or `Closed for now: weather`), build date and cost, with **Show details** for its footprint. Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
+| Info panel, top right | A small-caps kind line (`LIFT · CONTROL`, `PISTE · ROUTE`, `BUILDING`), the name and subtitle. A lift or piste has **Closed**, **Test** and **Open** tiles under `OPERATING STATE`, each a lamp, the state word and its shortcut, the current state filled in its colour and an unavailable one dashed. A status card in the state's colour holds the lifecycle in words and, during a test run, a segmented progress bar. A lift's line adds **Riders**, **Queue** and **Line** cards. The footer holds **Show details**, which expands the selection's details in place (it then reads **Hide details**), and **Demolish** (or **Undo build** before the first opening). Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
 
 Choose a named run on **Built** to see its Piste panel. It shows the lifecycle, construction date, cost and commands. The first opening ends the refund period.
 
-Status is never told by colour alone: every badge has a glyph and a text label, the active speed is
-underlined and named, and every overlay class has a pattern and a label.
+Status is never told by colour alone: every badge has a glyph and a text label, every state tile its
+word, the active speed is underlined and named, and every overlay class has a pattern and a label.
 
 ## Main menu, settings and pause menu
 
@@ -134,10 +135,19 @@ controls and Runs overlay in Play and in the cooked Windows build.
 
 ## Style and layout
 
-`KestrelStyle` holds every colour; the scene's widgets carry neutral colours and the script applies the
-style at start, so #1929's theme asset can replace that one file. The style and the layout are a UX
-experiment (AUD-14), not settled design. The canvas uses `ScaleWithScreenSize` at a 1280×720 reference, so
-the HUD is 1.5× at 1080p and 2× at 1440p.
+`KestrelTheme` and `KestrelThemePresets` define one central token set (surface, border, ink, accent, Closed/Test/Open state colours with soft and border variants, bundled font paths, typography sizes, and layout metrics) with three built-in presets approved in `#2071`: **Glacier Instrument** (default), **Alpine Enamel** (light porcelain), and **Timber & Brass** (dark smoked timber with brass accent). `KestrelStyle` reads from the active theme instead of literal colours; every KESTREL panel (HUD bar, speed controls, Advance dialog, Build dock, Build menu, Overlay legend, Info/Lift panel, Research panel, Theme popover, and Build readout) watches `KestrelStyle.Version` and restyles live with no restart when the player switches themes.
+
+The chosen theme is persisted in player preferences (`config/kestrel-preferences.yaml` via `KestrelThemePreferences`), never in save games or scene YAML. All three presets use bundled engine fonts under `OloEditor/assets/fonts/` (`OpenSans` and `Roboto` under Apache 2.0, plus `Caladea` transitional serif under SIL OFL 1.1 for Timber & Brass display headings), applied at runtime through `UITextComponent.SetFont`. `ThemeChecks` (run alongside `HudSeamChecks`) checks token completeness, contrast, live swaps, and preference round-trips. The canvas uses `ScaleWithScreenSize` at a 1280×720 reference, so the HUD is 1.5× at 1080p and 2× at 1440p.
+
+`KestrelChrome` turns the theme into shapes on the engine's styled primitives ([ui-shapes.md](ui-shapes.md)):
+floating panels are rounded, bordered, gradient cards with a drop shadow; inner cards, tabs, rows and
+state tiles use the control radius; badges and the speed track are pills; the rails, close buttons, build
+rows and state tiles carry vector icons from the instrument atlas, and the test run is a segmented bar.
+Theme lengths and type sizes are the mockups' pixels at 1920×1080, converted once at 1280/1920 canvas
+units per pixel. The layout follows the 2026-12 mockups
+([mockups README](../../OloEditor/KestrelProject/docs/experience/mockups/2026-12-ui/README.md)); widgets
+draw in hierarchy order, so a card listed before its labels sits under them. The runtime has no text
+measurement for scripts, so the top bar estimates label widths (`KestrelChrome.EstimateWidth`).
 
 Today's widgets have no click event, visibility flag or pointer-over-UI query for scripts. `UiWidgets.cs`
 works around each one; #1929 tracks the engine side.

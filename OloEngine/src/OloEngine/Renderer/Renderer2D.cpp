@@ -1,5 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Renderer2D.h"
+#include "OloEngine/UI/UIShapes.h"
+#include "OloEngine/UI/UIIconAtlas.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 
 #include "OloEngine/Renderer/HeapBindingSeam.h"
@@ -21,7 +23,10 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <array>
+#include <bit>
+#include <cstddef>
 #include <filesystem>
+#include <utility>
 
 namespace
 {
@@ -31,6 +36,7 @@ namespace
     // tries to serve from the pack at runtime.
     constexpr std::array kShaderPaths2D = {
         "assets/shaders/Renderer2D_Quad.glsl",
+        "assets/shaders/Renderer2D_UI.glsl",
         "assets/shaders/Renderer2D_Polygon.glsl",
         "assets/shaders/Renderer2D_Circle.glsl",
         "assets/shaders/Renderer2D_Line.glsl",
@@ -105,6 +111,10 @@ namespace OloEngine
         Ref<VertexBuffer> QuadVertexBuffer;
         Ref<Shader> QuadShader;
         Ref<Texture2D> WhiteTexture;
+        Ref<VertexArray> UIVertexArray;
+        Ref<Shader> UIShader;
+        Ref<Texture2D> UIAtlas;
+        UIShapeBatch Shapes;
 
         Ref<VertexArray> PolygonVertexArray;
         Ref<VertexBuffer> PolygonVertexBuffer;
@@ -224,6 +234,26 @@ namespace OloEngine
 
         Ref<IndexBuffer> const quadIB = IndexBuffer::Create(quadIndices, OloEngine::Renderer2DData::MaxIndices);
         s_Data.QuadVertexArray->SetIndexBuffer(quadIB);
+
+        s_Data.UIVertexArray = VertexArray::Create();
+        auto uiBuffer = VertexBuffer::Create(UIShapeBatch::Capacity * 4 * sizeof(UIShapeVertex));
+        uiBuffer->SetLayout({ { ShaderDataType::Float4, "a_PositionLocal" },
+                              { ShaderDataType::Float4, "a_SizeWidthDash" },
+                              { ShaderDataType::Float4, "a_Radii" },
+                              { ShaderDataType::Float4, "a_Fill" },
+                              { ShaderDataType::Float4, "a_End" },
+                              { ShaderDataType::Float4, "a_Border" },
+                              { ShaderDataType::Float4, "a_Shadow" },
+                              { ShaderDataType::Float4, "a_OffsetBlurIcon" },
+                              { ShaderDataType::Int, "a_EntityID" } });
+        s_Data.UIVertexArray->AddVertexBuffer(uiBuffer);
+        s_Data.UIVertexArray->SetIndexBuffer(quadIB);
+        TextureSpecification spec;
+        spec.Width = spec.Height = UIIconAtlas::Width;
+        spec.GenerateMips = false;
+        s_Data.UIAtlas = Texture2D::Create(spec);
+        auto pixels = UIIconAtlas::Rasterize();
+        s_Data.UIAtlas->SetData(pixels.GetData(), static_cast<u32>(pixels.Num()) * sizeof(u32));
         delete[] quadIndices;
 
         // Polygons
@@ -296,6 +326,7 @@ namespace OloEngine
         // Wait for any remaining async GPU links before resolving shader refs.
         ShaderWarmup::RunWarmupScreen(m_ShaderLibrary, window);
 
+        s_Data.UIShader = m_ShaderLibrary.Get("Renderer2D_UI");
         s_Data.QuadShader = m_ShaderLibrary.Get("Renderer2D_Quad");
         s_Data.PolygonShader = m_ShaderLibrary.Get("Renderer2D_Polygon");
         s_Data.CircleShader = m_ShaderLibrary.Get("Renderer2D_Circle");
@@ -336,6 +367,10 @@ namespace OloEngine
         s_Data.QuadVertexArray.Reset();
         s_Data.QuadVertexBuffer.Reset();
         s_Data.QuadShader.Reset();
+        s_Data.UIShader.Reset();
+        s_Data.UIVertexArray.Reset();
+        s_Data.UIAtlas.Reset();
+        s_Data.Shapes.Reset();
         s_Data.WhiteTexture.Reset();
         s_Data.PolygonVertexArray.Reset();
         s_Data.PolygonVertexBuffer.Reset();
@@ -428,6 +463,7 @@ namespace OloEngine
 
     void Renderer2D::StartBatch()
     {
+        s_Data.Shapes.Clear();
         s_Data.QuadIndexCount = 0;
         s_Data.QuadVertexBufferPtr = s_Data.QuadVertexBufferBase;
 
@@ -449,18 +485,135 @@ namespace OloEngine
     void Renderer2D::DeclareDraws(RGBuilder& builder, const DrawTargetSignature& targets)
     {
         // Which batches a frame flushes is decided by what the scene and the
-        // UI draw, which no declaration input describes: all five are declared.
+        // UI draw, which no declaration input describes: all are declared.
         builder.DeclareDraw(targets, s_Data.QuadShader);
+        builder.DeclareDraw(targets, s_Data.UIShader);
         builder.DeclareDraw(targets, s_Data.PolygonShader);
         builder.DeclareDraw(targets, s_Data.CircleShader);
         builder.DeclareDraw(targets, s_Data.LineShader);
         builder.DeclareDraw(targets, s_Data.TextShader);
     }
 
+    namespace
+    {
+        using FlushObserverFn = void (*)(Renderer2D::FlushBatchKind, void*);
+        FlushObserverFn s_FlushObserver = nullptr;
+        void* s_FlushObserverUserData = nullptr;
+    } // namespace
+
+    void Renderer2D::FlushForTesting(const FlushTestConfig& config, std::vector<FlushBatchKind>& outOrder)
+    {
+        outOrder.clear();
+
+        struct RestoreState
+        {
+            Ref<Shader> QuadShader = s_Data.QuadShader;
+            Ref<Shader> PolygonShader = s_Data.PolygonShader;
+            Ref<Shader> CircleShader = s_Data.CircleShader;
+            Ref<Shader> LineShader = s_Data.LineShader;
+            Ref<Shader> TextShader = s_Data.TextShader;
+            u32 QuadIndexCount = s_Data.QuadIndexCount;
+            u32 PolygonVertexCount = s_Data.PolygonVertexCount;
+            u32 CircleIndexCount = s_Data.CircleIndexCount;
+            u32 LineVertexCount = s_Data.LineVertexCount;
+            u32 TextIndexCount = s_Data.TextIndexCount;
+            u32 TextureSlotIndex = s_Data.TextureSlotIndex;
+            // StartBatch (run by OrderQuadAfterPendingText's NextBatch) rewinds every write pointer.
+            decltype(s_Data.QuadVertexBufferPtr) QuadVertexBufferPtr = s_Data.QuadVertexBufferPtr;
+            decltype(s_Data.PolygonVertexBufferPtr) PolygonVertexBufferPtr = s_Data.PolygonVertexBufferPtr;
+            decltype(s_Data.CircleVertexBufferPtr) CircleVertexBufferPtr = s_Data.CircleVertexBufferPtr;
+            decltype(s_Data.LineVertexBufferPtr) LineVertexBufferPtr = s_Data.LineVertexBufferPtr;
+            decltype(s_Data.TextVertexBufferPtr) TextVertexBufferPtr = s_Data.TextVertexBufferPtr;
+            Ref<Texture2D> SlugCurveTexture = s_Data.SlugCurveTexture;
+            Ref<Texture2D> SlugBandTexture = s_Data.SlugBandTexture;
+            Statistics Stats = s_Data.Stats;
+            // A live UI shape batch is set aside, so the synthetic flush sees only the config's batches.
+            UIShapeBatch Shapes = std::move(s_Data.Shapes);
+            FlushObserverFn Observer = s_FlushObserver;
+            void* ObserverUserData = s_FlushObserverUserData;
+
+            ~RestoreState()
+            {
+                s_Data.QuadShader = std::move(QuadShader);
+                s_Data.PolygonShader = std::move(PolygonShader);
+                s_Data.CircleShader = std::move(CircleShader);
+                s_Data.LineShader = std::move(LineShader);
+                s_Data.TextShader = std::move(TextShader);
+                s_Data.QuadIndexCount = QuadIndexCount;
+                s_Data.PolygonVertexCount = PolygonVertexCount;
+                s_Data.CircleIndexCount = CircleIndexCount;
+                s_Data.LineVertexCount = LineVertexCount;
+                s_Data.TextIndexCount = TextIndexCount;
+                s_Data.TextureSlotIndex = TextureSlotIndex;
+                s_Data.QuadVertexBufferPtr = QuadVertexBufferPtr;
+                s_Data.PolygonVertexBufferPtr = PolygonVertexBufferPtr;
+                s_Data.CircleVertexBufferPtr = CircleVertexBufferPtr;
+                s_Data.LineVertexBufferPtr = LineVertexBufferPtr;
+                s_Data.TextVertexBufferPtr = TextVertexBufferPtr;
+                s_Data.SlugCurveTexture = std::move(SlugCurveTexture);
+                s_Data.SlugBandTexture = std::move(SlugBandTexture);
+                s_Data.Stats = Stats;
+                s_Data.Shapes = std::move(Shapes);
+                s_FlushObserver = Observer;
+                s_FlushObserverUserData = ObserverUserData;
+            }
+        } restore;
+        s_Data.Shapes.Clear();
+
+        s_Data.QuadShader = config.QuadShader;
+        s_Data.PolygonShader = config.PolygonShader;
+        s_Data.CircleShader = config.CircleShader;
+        s_Data.LineShader = config.LineShader;
+        s_Data.TextShader = config.TextShader;
+        s_Data.QuadIndexCount = config.QuadIndexCount;
+        s_Data.PolygonVertexCount = config.PolygonVertexCount;
+        s_Data.CircleIndexCount = config.CircleIndexCount;
+        s_Data.LineVertexCount = config.LineVertexCount;
+        s_Data.TextIndexCount = config.TextIndexCount;
+        s_Data.TextureSlotIndex = 0;
+        s_Data.SlugCurveTexture.Reset();
+        s_Data.SlugBandTexture.Reset();
+
+        s_FlushObserver = [](FlushBatchKind kind, void* userData)
+        {
+            static_cast<std::vector<FlushBatchKind>*>(userData)->push_back(kind);
+        };
+        s_FlushObserverUserData = &outOrder;
+
+        // The quad-after-text mode runs the production helper itself, so the test fails if it
+        // stops starting a new batch; RestoreState undoes everything its StartBatch resets.
+        if (config.OrderQuadAfterText)
+        {
+            OrderQuadAfterPendingText();
+        }
+        else
+        {
+            Flush();
+        }
+        if (config.PendingIndicesAfter != nullptr)
+        {
+            *config.PendingIndicesAfter = s_Data.QuadIndexCount + s_Data.TextIndexCount;
+        }
+    }
+
+    bool Renderer2D::QuadMustFollowPendingText()
+    {
+        return s_Data.TextIndexCount > 0;
+    }
+
+    void Renderer2D::OrderQuadAfterPendingText()
+    {
+        if (QuadMustFollowPendingText())
+        {
+            NextBatch();
+        }
+    }
+
     void Renderer2D::Flush()
     {
         struct DrawCall
         {
+            FlushBatchKind Kind = FlushBatchKind::Quad;
             Ref<Shader> Shader;
             std::vector<Ref<Texture2D>> Textures;
             u32 IndexCount = 0;
@@ -469,17 +622,38 @@ namespace OloEngine
             Ref<VertexArray> VertexArray;
         };
 
+        auto byteSpan = [](const void* base, const void* ptr) -> u32
+        {
+            if (base == nullptr || ptr == nullptr)
+                return 0;
+            return static_cast<u32>(std::bit_cast<const std::byte*>(ptr) - std::bit_cast<const std::byte*>(base));
+        };
+
         std::vector<DrawCall> drawCalls;
+
+        if (const u32 count = s_Data.Shapes.Count(); count > 0)
+        {
+            DrawCall call;
+            call.Kind = FlushBatchKind::Shape;
+            call.Shader = s_Data.UIShader;
+            call.Textures.push_back(s_Data.UIAtlas);
+            call.IndexCount = count * 6;
+            call.VertexBufferBase = s_Data.Shapes.Data();
+            call.VertexBufferSize = count * 4 * sizeof(UIShapeVertex);
+            call.VertexArray = s_Data.UIVertexArray;
+            drawCalls.push_back(call);
+        }
 
         // Collect draw calls for quads
         if (s_Data.QuadIndexCount)
         {
             DrawCall drawCall;
+            drawCall.Kind = FlushBatchKind::Quad;
             drawCall.Shader = s_Data.QuadShader;
             drawCall.Textures.assign(s_Data.TextureSlots.begin(), s_Data.TextureSlots.begin() + s_Data.TextureSlotIndex);
             drawCall.IndexCount = s_Data.QuadIndexCount;
             drawCall.VertexBufferBase = s_Data.QuadVertexBufferBase;
-            drawCall.VertexBufferSize = static_cast<u32>(std::bit_cast<std::byte*>(s_Data.QuadVertexBufferPtr) - std::bit_cast<std::byte*>(s_Data.QuadVertexBufferBase));
+            drawCall.VertexBufferSize = byteSpan(s_Data.QuadVertexBufferBase, s_Data.QuadVertexBufferPtr);
             drawCall.VertexArray = s_Data.QuadVertexArray;
             drawCalls.push_back(drawCall);
         }
@@ -488,10 +662,11 @@ namespace OloEngine
         if (s_Data.PolygonVertexCount)
         {
             DrawCall drawCall;
+            drawCall.Kind = FlushBatchKind::Polygon;
             drawCall.Shader = s_Data.PolygonShader;
             drawCall.IndexCount = s_Data.PolygonVertexCount;
             drawCall.VertexBufferBase = s_Data.PolygonVertexBufferBase;
-            drawCall.VertexBufferSize = static_cast<u32>(std::bit_cast<std::byte*>(s_Data.PolygonVertexBufferPtr) - std::bit_cast<std::byte*>(s_Data.PolygonVertexBufferBase));
+            drawCall.VertexBufferSize = byteSpan(s_Data.PolygonVertexBufferBase, s_Data.PolygonVertexBufferPtr);
             drawCall.VertexArray = s_Data.PolygonVertexArray;
             drawCalls.push_back(drawCall);
         }
@@ -500,10 +675,11 @@ namespace OloEngine
         if (s_Data.CircleIndexCount)
         {
             DrawCall drawCall;
+            drawCall.Kind = FlushBatchKind::Circle;
             drawCall.Shader = s_Data.CircleShader;
             drawCall.IndexCount = s_Data.CircleIndexCount;
             drawCall.VertexBufferBase = s_Data.CircleVertexBufferBase;
-            drawCall.VertexBufferSize = static_cast<u32>(std::bit_cast<std::byte*>(s_Data.CircleVertexBufferPtr) - std::bit_cast<std::byte*>(s_Data.CircleVertexBufferBase));
+            drawCall.VertexBufferSize = byteSpan(s_Data.CircleVertexBufferBase, s_Data.CircleVertexBufferPtr);
             drawCall.VertexArray = s_Data.CircleVertexArray;
             drawCalls.push_back(drawCall);
         }
@@ -512,10 +688,11 @@ namespace OloEngine
         if (s_Data.LineVertexCount)
         {
             DrawCall drawCall;
+            drawCall.Kind = FlushBatchKind::Line;
             drawCall.Shader = s_Data.LineShader;
             drawCall.IndexCount = s_Data.LineVertexCount;
             drawCall.VertexBufferBase = s_Data.LineVertexBufferBase;
-            drawCall.VertexBufferSize = static_cast<u32>(std::bit_cast<std::byte*>(s_Data.LineVertexBufferPtr) - std::bit_cast<std::byte*>(s_Data.LineVertexBufferBase));
+            drawCall.VertexBufferSize = byteSpan(s_Data.LineVertexBufferBase, s_Data.LineVertexBufferPtr);
             drawCall.VertexArray = s_Data.LineVertexArray;
             drawCalls.push_back(drawCall);
         }
@@ -524,6 +701,7 @@ namespace OloEngine
         if (s_Data.TextIndexCount)
         {
             DrawCall drawCall;
+            drawCall.Kind = FlushBatchKind::Text;
             drawCall.Shader = s_Data.TextShader;
             if (s_Data.SlugCurveTexture)
             {
@@ -535,21 +713,26 @@ namespace OloEngine
             }
             drawCall.IndexCount = s_Data.TextIndexCount;
             drawCall.VertexBufferBase = s_Data.TextVertexBufferBase;
-            drawCall.VertexBufferSize = static_cast<u32>(std::bit_cast<std::byte*>(s_Data.TextVertexBufferPtr) - std::bit_cast<std::byte*>(s_Data.TextVertexBufferBase));
+            drawCall.VertexBufferSize = byteSpan(s_Data.TextVertexBufferBase, s_Data.TextVertexBufferPtr);
             drawCall.VertexArray = s_Data.TextVertexArray;
             drawCalls.push_back(drawCall);
         }
 
-        // Sort draw calls by shader and textures
-        std::ranges::sort(drawCalls, [](const DrawCall& a, const DrawCall& b)
-                          {
-			if (a.Shader != b.Shader)
-				return a.Shader < b.Shader;
-			return a.Textures < b.Textures; });
+        // Preserve deterministic painter's order (UI shapes -> quads -> polygons -> circles -> lines
+        // -> text). Each primitive kind has its own distinct shader, so sorting by Ref<Shader> pointer
+        // address performed no batching while non-deterministically drawing text behind quads
+        // whenever TextShader allocated at a lower address than QuadShader.
 
         // Execute draw calls
         for (const auto& drawCall : drawCalls)
         {
+            if (s_FlushObserver != nullptr)
+            {
+                s_FlushObserver(drawCall.Kind, s_FlushObserverUserData);
+                ++s_Data.Stats.DrawCalls;
+                continue;
+            }
+
             drawCall.VertexArray->Bind();
             drawCall.Shader->Bind();
 
@@ -574,7 +757,7 @@ namespace OloEngine
                 vertexBuffer->SetData(data);
             }
 
-            if (drawCall.VertexArray == s_Data.QuadVertexArray || drawCall.VertexArray == s_Data.CircleVertexArray || drawCall.VertexArray == s_Data.TextVertexArray)
+            if (drawCall.VertexArray == s_Data.UIVertexArray || drawCall.VertexArray == s_Data.QuadVertexArray || drawCall.VertexArray == s_Data.CircleVertexArray || drawCall.VertexArray == s_Data.TextVertexArray)
             {
                 RenderCommand::DrawIndexed(drawCall.VertexArray, drawCall.IndexCount);
             }
@@ -594,6 +777,17 @@ namespace OloEngine
 
             ++s_Data.Stats.DrawCalls;
         }
+    }
+
+    void Renderer2D::DrawUIShape(glm::vec2 position, glm::vec2 size, const UIShape& shape, int entityID)
+    {
+        // Flush draws shapes first. A later panel must still cover earlier labels and images.
+        if (s_Data.Shapes.Full() || s_Data.QuadIndexCount > 0 || s_Data.TextIndexCount > 0)
+        {
+            NextBatch();
+        }
+        s_Data.Shapes.Append(position, size, shape, entityID);
+        ++s_Data.Stats.QuadCount;
     }
 
     void Renderer2D::NextBatch()
@@ -644,7 +838,7 @@ namespace OloEngine
         constexpr glm::vec2 textureCoords[] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
         const f32 tilingFactor = 1.0f;
 
-        if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
+        if (s_Data.Shapes.Count() > 0 || s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
         {
             NextBatch();
         }
@@ -678,7 +872,7 @@ namespace OloEngine
         constexpr sizet quadVertexCount = 4;
         constexpr glm::vec2 textureCoords[] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
 
-        if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
+        if (s_Data.Shapes.Count() > 0 || s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
         {
             NextBatch();
         }
@@ -737,7 +931,7 @@ namespace OloEngine
             { uvMin.x, uvMax.y }
         };
 
-        if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
+        if (s_Data.Shapes.Count() > 0 || s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
         {
             NextBatch();
         }
@@ -792,7 +986,7 @@ namespace OloEngine
         constexpr glm::vec2 textureCoords[] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
         constexpr f32 tilingFactor = 1.0f;
 
-        if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
+        if (s_Data.Shapes.Count() > 0 || s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
         {
             NextBatch();
         }
@@ -819,7 +1013,7 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
+        if (s_Data.Shapes.Count() > 0 || s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
         {
             NextBatch();
         }

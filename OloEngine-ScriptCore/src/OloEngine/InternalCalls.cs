@@ -909,5 +909,12 @@ namespace OloEngine
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern int GameContent_GetReferences(string id, string field, out string[] value);
 		#endregion
+
+		#region UI (hand-written asset helpers)
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string UITextComponent_GetFont(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UITextComponent_SetFont(ulong entityID, string fontPath);
+		#endregion
 	}
 }

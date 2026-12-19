@@ -65,6 +65,38 @@ namespace OloEngine::Tests
         EXPECT_FALSE(threw);
     }
 
+    static void CheckUIShapeBindings(Scene& scene, ScriptClass& internal)
+    {
+        Entity widget = scene.CreateEntity("Instrument");
+        auto& panel = widget.AddComponent<UIPanelComponent>();
+        auto& button = widget.AddComponent<UIButtonComponent>();
+        auto& image = widget.AddComponent<UIImageComponent>();
+        auto& bar = widget.AddComponent<UIProgressBarComponent>();
+        u64 id = static_cast<u64>(widget.GetUUID());
+        const auto set = [&](const char* name, void* value)
+        {
+            auto* method = internal.GetMethod(name, 2);
+            ASSERT_NE(method, nullptr) << name;
+            ASSERT_TRUE(ScriptClass::IsMethodStatic(method));
+            void* args[] = { &id, value };
+            bool threw = false;
+            (void)internal.InvokeMethod(nullptr, method, args, &threw);
+            EXPECT_FALSE(threw) << name;
+        };
+        // A managed ref Vector4 is passed by address, a string as the managed object.
+        glm::vec4 radii(10, 8, 6, 4);
+        i32 selected = 1;
+        i32 segments = 18;
+        set("UIPanelComponent_SetCornerRadii", &radii);
+        set("UIButtonComponent_SetSelected", &selected);
+        set("UIProgressBarComponent_SetSegments", &segments);
+        set("UIImageComponent_SetIconName", ScriptEngine::CreateString("lift"));
+        EXPECT_FLOAT_EQ(panel.m_CornerRadii.w, 4);
+        EXPECT_TRUE(button.m_Selected);
+        EXPECT_EQ(image.m_IconName, "lift");
+        EXPECT_EQ(bar.m_Segments, 18);
+    }
+
     static void CheckWorldNavTarget(Scene& scene, ScriptClass& internal)
     {
         Entity rig = scene.CreateEntity("Rig");
@@ -100,6 +132,17 @@ namespace OloEngine::Tests
         if (!Env::Get("OLO_CROWD_MANAGED_SMOKE"))
             GTEST_SKIP() << "Set OLO_CROWD_MANAGED_SMOKE=1 for the isolated managed binding check";
         CheckManagedBinding(CheckCrowdAnimation);
+#else
+        GTEST_SKIP() << "C# scripting disabled in this build";
+#endif
+    }
+
+    TEST(UIShapeManagedBinding, ManagedPropertiesReachWidgetFields)
+    {
+#if OLO_ENABLE_CSHARP_SCRIPTING
+        if (!Env::Get("OLO_UI_MANAGED_SMOKE"))
+            GTEST_SKIP() << "Set OLO_UI_MANAGED_SMOKE=1 in a dedicated Mono process";
+        CheckManagedBinding(CheckUIShapeBindings);
 #else
         GTEST_SKIP() << "C# scripting disabled in this build";
 #endif

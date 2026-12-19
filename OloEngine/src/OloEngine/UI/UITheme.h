@@ -3,6 +3,7 @@
 #include "OloEngine/Asset/Asset.h"
 #include "OloEngine/Asset/AssetSerializer.h"
 #include "OloEngine/Containers/String.h"
+#include "OloEngine/UI/UIShapeStyle.h"
 
 #include <glm/vec4.hpp>
 #include <string>
@@ -18,6 +19,7 @@ namespace OloEngine
         f32 FontSize = 16.0f;
         AssetHandle Font{ 0 };
         AssetHandle Icon{ 0 };
+        UIShapeStyle Shape;
     };
 
     // Immutable once imported. Reimport replaces the asset, so deleting a

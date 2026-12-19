@@ -4241,6 +4241,9 @@ namespace OloEngine
         // 9-slice border insets (left, right, top, bottom) in pixels
         glm::vec4 m_BorderInsets = { 0.0f, 0.0f, 0.0f, 0.0f };
 
+        OLO_PROPERTY(Name = "IconName", Type = "string")
+        std::string m_IconName;
+
         UIImageComponent() = default;
         UIImageComponent(const UIImageComponent&) = default;
 
@@ -4253,6 +4256,30 @@ namespace OloEngine
         glm::vec4 m_BackgroundColor = { 0.2f, 0.2f, 0.2f, 1.0f };
         OLO_SERIALIZE(TextureSRGB)
         Ref<Texture2D> m_BackgroundTexture = nullptr;
+
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        glm::vec4 m_CornerRadii{ 0.0f };
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_BorderWidth = 0.0f;
+        OLO_PROPERTY()
+        glm::vec4 m_BorderColor{ 1.0f };
+        OLO_PROPERTY()
+        bool m_DashedBorder = false;
+        OLO_PROPERTY()
+        bool m_Gradient = false;
+        OLO_PROPERTY()
+        glm::vec4 m_GradientEnd{ 1.0f };
+        OLO_PROPERTY()
+        glm::vec2 m_ShadowOffset{ 0.0f };
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_ShadowBlur = 0.0f;
+        OLO_PROPERTY()
+        glm::vec4 m_ShadowColor{ 0.0f };
+        OLO_PROPERTY()
+        bool m_Pill = false;
 
         UIPanelComponent() = default;
         UIPanelComponent(const UIPanelComponent&) = default;
@@ -4301,6 +4328,36 @@ namespace OloEngine
         OLO_SERIALIZE(Skip)
         OLO_PROPERTY(Name = "State", Type = "int", Get = "static_cast<int>(comp.m_State)", Set = "comp.m_State = static_cast<UIButtonState>({v})")
         UIButtonState m_State = UIButtonState::Normal;
+
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        glm::vec4 m_CornerRadii{ 0.0f };
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_BorderWidth = 0.0f;
+        OLO_PROPERTY()
+        glm::vec4 m_BorderColor{ 1.0f };
+        OLO_PROPERTY()
+        bool m_DashedBorder = false;
+        OLO_PROPERTY()
+        bool m_Gradient = false;
+        OLO_PROPERTY()
+        glm::vec4 m_GradientEnd{ 1.0f };
+        OLO_PROPERTY()
+        glm::vec2 m_ShadowOffset{ 0.0f };
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_ShadowBlur = 0.0f;
+        OLO_PROPERTY()
+        glm::vec4 m_ShadowColor{ 0.0f };
+        OLO_PROPERTY()
+        bool m_Pill = false;
+        OLO_PROPERTY()
+        bool m_Selected = false;
+        OLO_PROPERTY()
+        glm::vec4 m_SelectedColor = { 0.2f, 0.5f, 0.8f, 1.0f };
+        OLO_PROPERTY()
+        bool m_DisabledDashed = true;
 
         UIButtonComponent() = default;
         UIButtonComponent(const UIButtonComponent&) = default;
@@ -4371,9 +4428,23 @@ namespace OloEngine
         f32 m_MinValue = 0.0f;
         OLO_PROPERTY()
         f32 m_MaxValue = 1.0f;
+        OLO_SERIALIZE(Reject, Min = 0, Max = 1)
+        OLO_PROPERTY(Name = "FillMethod", Type = "int", Get = "static_cast<int>(comp.m_FillMethod)", Set = "comp.m_FillMethod = static_cast<UIFillMethod>({v})")
         UIFillMethod m_FillMethod = UIFillMethod::Horizontal;
+        OLO_PROPERTY()
         glm::vec4 m_BackgroundColor = { 0.15f, 0.15f, 0.15f, 1.0f };
+        OLO_PROPERTY()
         glm::vec4 m_FillColor = { 0.3f, 0.8f, 0.3f, 1.0f };
+
+        OLO_SERIALIZE(Clamp, Min = 1, Max = 256)
+        OLO_PROPERTY()
+        i32 m_Segments = 1;
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_SegmentGap = 2.0f;
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_CornerRadius = 0.0f;
 
         UIProgressBarComponent() = default;
         UIProgressBarComponent(const UIProgressBarComponent&) = default;
