@@ -1,0 +1,170 @@
+"""Attribution for the opt-in integrated KestrelStress profiling campaigns (#2081)."""
+from collections import defaultdict
+import json
+import math
+
+
+PROBES = ("Full", "NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoForest", "NoLifts",
+          "NoShadows", "HalfResolution", "HoldClock")
+SPEED5_FRAMES = 24
+
+
+def probe_arm(probe):
+    """The scene arm a probe needs: probes that remove a whole family reuse its arm."""
+    return probe if probe in ("NoCrowd", "NoForest", "NoLifts") else "Full"
+
+
+def profile_cells(cell, campaign, pairs, frames):
+    if campaign == "profile":
+        for speed in (1, 5):
+            for pose in ("close", "mountain", "tour"):
+                # Keep the offline tour's complete path at speed 1. At speed 5
+                # each frame spends the clock's wall budget, so a faster host
+                # covers more of the day: 4090 OpenGL fell below 20,000 active
+                # after about 33 frames while Vulkan held 60. Stop well before.
+                count = SPEED5_FRAMES if speed == 5 else 300 if pose == "tour" else frames
+                yield cell(pose, frames=count, speed=speed, probe="Full")
+        return
+
+    for probe in PROBES:
+        for trial in range(pairs):
+            for side in ("AB" if trial % 2 == 0 else "BA"):
+                change = "Full" if side == "A" else probe
+                yield cell("close", arm=probe_arm(change), probe=change, frames=frames,
+                           pair=f"close-{probe}-20000", trial=trial, side=side)
+
+
+def check(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def self_times(spans, wall):
+    """Charge only direct children against a parent. Threads are never pooled."""
+    stack = []
+    times = defaultdict(float)
+    roots = []
+    previous = 0.0
+    for name, depth, start, duration in spans:
+        check(isinstance(name, str) and name and type(depth) is int and 0 <= depth <= len(stack),
+              "invalid zone depth or name")
+        check(all(type(t) in (float, int) and math.isfinite(t) and t >= 0 for t in (start, duration)),
+              "invalid zone time")
+        stop = start + duration
+        check(start >= previous and stop <= wall + 1e-6, "zone outside frame")
+        previous = start
+        if depth < len(stack):
+            check(stack[depth][1] <= start + 1e-6, "overlapping sibling zones")
+        del stack[depth:]
+        if stack:
+            parent, end = stack[-1]
+            check(stop <= end + 1e-6, "zone outside parent")
+            times[parent] -= duration
+        else:
+            roots.append(name)
+        stack.append((name, stop))
+        times[name] += duration
+    check(roots == ["Stress::Step", "Stress::Render"], "missing frame scopes")
+    return {key: max(0, value) for key, value in times.items()}
+
+
+def attribute(directory, header, result, stats):
+    request = header["request"]
+    check(request["probe"] in PROBES, "unknown profile arm")
+    _, *rows, end = map(json.loads, (directory / "frames.jsonl").read_text().splitlines())
+    cpu = [self_times(row["zones"], row["workWallMs"]) for row in rows]
+    names = set().union(*cpu)
+    # Per-frame sums include zero on frames that did not run a logical tick.
+    zones = {key: dict(stats([z.get(key, 0) for z in cpu]), frames=sum(key in z for z in cpu),
+                       mean=sum(z.get(key, 0) for z in cpu) / len(rows)) for key in sorted(names)}
+    nested = defaultdict(list)
+    begin = header["beforeGpu"]
+    outside = []
+    for sample in end["timers"]:
+        if begin < sample["gpuId"] <= begin + len(rows):
+            outside.append(sample["gpuMs"] - sum(sample["passes"].values()))
+            for key, ms in sample["nestedMs"].items():
+                check(type(ms) in (float, int) and math.isfinite(ms) and ms >= 0, "invalid GPU subpass")
+                nested[key].append(ms)
+    census = end["shadows"]
+    enabled = request["probe"] != "NoShadows"
+    check(census["enabled"] is enabled and bool(census["cascades"]) == enabled, "shadow switch failed")
+    if enabled:
+        check(census["resolution"] > 0 and len(census["cascades"]) == 4, "unexpected CSM layout")
+        if request["backend"] == "opengl":
+            check(len(nested["ShadowPass/Csm"]) == len(rows), "missing CSM timings")
+    check(result["simulation"]["minActive"] >= 20000, "not the integrated world")
+    return dict(selfMs=zones, top10=sorted(zones, key=lambda name: -zones[name]["mean"])[:10],
+                gpuMinusParentsMs=stats(outside),
+                nestedMs={key: dict(stats(values), samples=len(values)) for key, values in nested.items()},
+                shadows=census, draws=stats([r["draws"] for r in rows]),
+                probe=request["probe"], frames=len(rows))
+
+
+def validate_profiles(plan, pairs):
+    """Check camera invariance and publish only matched, counterbalanced changes."""
+    if plan["campaign"] == "profile":
+        check(not pairs and all(c["probe"] == c["arm"] == "Full" for c in plan["cells"]),
+              "unexpected profile control")
+        return
+    check(pairs and all(c.get("pair") for c in plan["cells"]), "unpaired probe")
+    for cell in plan["cells"]:
+        probe = cell["probe"]
+        arm = probe if probe in ("NoCrowd", "NoForest", "NoLifts") else "Full"
+        check(cell["arm"] == arm and cell["speed"] == 1 and cell["pose"] == "close"
+              and cell["population"] == 20000 and cell["mode"] == "native" and cell["path"] == "Forward"
+              and cell["preset"] == "default", "wrong integrated probe workload")
+    for name, trials in pairs.items():
+        check(len(trials) >= 2 and len(trials) % 2 == 0 and set(trials) == set(range(len(trials))),
+              "incomplete AB/BA trials")
+        probe = name.removeprefix("close-").removesuffix("-20000")
+        check(probe in PROBES and name == f"close-{probe}-20000", "unknown probe")
+        for trial, sides in trials.items():
+            check(list(sides) == list("BA" if trial % 2 else "AB"), "wrong trial order")
+            a, b = sides["A"], sides["B"]
+            left, right = a["profile"], b["profile"]
+            check(left["probe"] == "Full" and right["probe"] == probe and left["frames"] == right["frames"],
+                  "mismatched trial")
+            if probe != "HoldClock":
+                for field in ("finalSecond", "events", "digest"):
+                    check(a["simulation"][field] == b["simulation"][field], "different replay in pair")
+            expected = left["shadows"]["resolution"] // (2 if probe == "HalfResolution" else 1)
+            check(right["shadows"]["resolution"] == expected, "unexpected shadow resolution")
+        if probe in ("NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoLifts"):
+            # Mesh instances count submesh submissions, not distinct guests.
+            # Isolate the omitted family at the parked final pose.
+            for sides in trials.values():
+                left, right = (sides[s]["profile"]["shadows"]["cascades"] for s in "AB")
+                sides["B"]["profile"]["removedByCascade"] = [
+                    {key: a[key] - b[key] for key in ("meshDraws", "meshInstances", "meshIndices")}
+                    for a, b in zip(left, right, strict=True)]
+
+
+def print_profiles(runs, paired):
+    print("\n## Integrated diagnostics\n")
+    if paired:
+        print("Full minus control, median paired change in frame p95. Positive means faster without the work.\n")
+        for key, results in paired.items():
+            change = results["completedMs.p95"]
+            print(f"- {key} {change['pairedMedian']:+.3f} ms across {change['pairs']} pairs"
+                  f" (interval {change['interval'] or 'unavailable'})")
+        return
+    print("CPU rows give mean self time per frame on the calling thread. GPU children overlap their parents.")
+    for key, run in runs.items():
+        profile = run["profile"]
+        print(f"\n### {key}\n")
+        print("| Calling thread | mean ms | p95 ms | active frames |")
+        print("|---|---:|---:|---:|")
+        for name in profile["top10"]:
+            value = profile["selfMs"][name]
+            print(f"| {name} | {value['mean']:.3f} | {value['p95']:.3f} | {value['frames']} |")
+        print("\n| GPU bracket | p50 ms | p95 ms | samples |")
+        print("|---|---:|---:|---:|")
+        for name, value in sorted((run["passMs"] | profile["nestedMs"]).items()):
+            print(f"| {name} | {value['p50']:.3f} | {value['p95']:.3f} | {value['samples']} |")
+        print(f"\nSimulation achieved {run['simulation']['achieved']:.3f} simulated seconds per second.")
+        shadows = profile["shadows"]
+        print(f"Shadow resolution {shadows['resolution']} px. The census uses the final pose.\n")
+        for i, cascade in enumerate(shadows["cascades"]):
+            print(f"- Cascade {i} had {cascade['meshDraws']} mesh draws, {cascade['meshInstances']} mesh instances"
+                  f" and {cascade['terrainDraws']} terrain draws. Tree lists `{cascade['treeCull']}`")

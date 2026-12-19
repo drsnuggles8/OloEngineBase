@@ -19,6 +19,7 @@
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
@@ -348,6 +349,22 @@ namespace Kestrel::World
             return 0;
         }
 
+        // How long a lift's test run lasts: the site's TestDurationSeconds, the span
+        // TestReadyAt was set from. The HUD shows test progress against it.
+        u32 ReadTestDuration()
+        {
+            const auto* scene = ScriptEngine::GetSceneContext();
+            const auto* site = scene ? Construction::Find(*scene) : nullptr;
+            return site ? site->TestDurationSeconds : 0u;
+        }
+
+        // The size UIRenderer draws an authored font size at, after the player's UI
+        // text scale and minimum size, so a script can lay labels out at that size.
+        f32 ResolveUiFontSize(f32 authoredFontSize)
+        {
+            return OloEngine::Accessibility::ResolveFontSize(authoredFontSize);
+        }
+
         bool ReadBase(glm::vec2* center, f32* radius)
         {
             *center = glm::vec2(FirstDescent::kBase.X, FirstDescent::kBase.Z) / 100.0f;
@@ -427,6 +444,8 @@ namespace Kestrel::World
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetClosedReturn", reinterpret_cast<const void*>(&ClosedReturn));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetOperation", reinterpret_cast<const void*>(&ReadOperation));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetBase", reinterpret_cast<const void*>(&ReadBase));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetTestDuration", reinterpret_cast<const void*>(&ReadTestDuration));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Ui_GetRenderedFontSize", reinterpret_cast<const void*>(&ResolveUiFontSize));
 #endif
         GameReplayHooks hooks;
         hooks.Instant = [](const Scene& scene)

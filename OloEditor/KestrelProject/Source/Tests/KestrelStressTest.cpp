@@ -6,6 +6,7 @@
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "OloEngine/Build/GameBuildPipeline.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Components.h"
@@ -13,7 +14,9 @@
 #include "OloEngine/Terrain/TerrainData.h"
 #include "KestrelTestSupport.h"
 
+#include <algorithm>
 #include <fstream>
+#include <string_view>
 #include <gtest/gtest.h>
 #include <yaml-cpp/yaml.h>
 
@@ -241,6 +244,47 @@ namespace Kestrel::Tests
             const auto anotherPass = paths.Skier(42, count, 110.0f).Position;
             EXPECT_NEAR(glm::distance(onePass, anotherPass), 0.0f, 0.001f);
             EXPECT_GT(glm::distance(paths.Skier(42, count, 10.0f).Position, paths.Skier(43, count, 10.0f).Position), 0.1f);
+        }
+    }
+
+    TEST(KestrelStress, ProfiledTickPreservesBusyWorldAtNormalAndMaximumSpeed)
+    {
+        for (const u32 speed : { 1u, 5u })
+        {
+            auto world = Stress::BusyWorld(speed);
+            const auto target = Stress::Observe(*world).Second + 60;
+            auto* clock = Clock::Find(*world);
+            ASSERT_NE(clock, nullptr);
+            clock->Rate.DriveLimit = target;
+            PerformanceProfiler profiler;
+            auto& ring = profiler.GetCpuScopeRing();
+            ring.Arm(120, 128);
+            {
+                ScopedHeadlessProfiler binding(profiler);
+                for (u32 i = 0; i < 120 && Clock::Now(*world) < target; ++i)
+                {
+                    ring.BeginFrame(CpuScopeRing::NowNs());
+                    world->OnUpdateRuntimeFixed(Timestep(Stress::FixedStep), Stress::FixedStep);
+                    ring.EndFrame(CpuScopeRing::NowNs(), {});
+                    profiler.EndFrame();
+                }
+            }
+            ASSERT_EQ(Clock::Now(*world), target);
+            EXPECT_GE(Stress::Observe(*world).Active(), 20'000u);
+            const auto trace = ring.Capture();
+            for (const std::string_view name : { "Guests::Tick", "Guests::RefreshRouting", "Lifts::Tick" })
+                EXPECT_TRUE(std::ranges::any_of(trace.Events, [name](const auto& event)
+                                                { return event.Complete && event.Name.data() == name; }))
+                    << name;
+            const auto digest = StateDigest::Compute(*world).ToString();
+            auto control = Stress::BusyWorld(speed);
+            auto* controlClock = Clock::Find(*control);
+            ASSERT_NE(controlClock, nullptr);
+            controlClock->Rate.DriveLimit = target;
+            for (u32 i = 0; i < 120 && Clock::Now(*control) < target; ++i)
+                control->OnUpdateRuntimeFixed(Timestep(Stress::FixedStep), Stress::FixedStep);
+            ASSERT_EQ(Clock::Now(*control), target);
+            EXPECT_EQ(StateDigest::Compute(*control).ToString(), digest);
         }
     }
 

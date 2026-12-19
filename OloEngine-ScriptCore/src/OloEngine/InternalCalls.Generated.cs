@@ -653,6 +653,10 @@ namespace OloEngine
 		internal static extern float CrowdAnimationComponent_GetHysteresis(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void CrowdAnimationComponent_SetHysteresis(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern uint CrowdAnimationComponent_GetShadowCascadeMask(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void CrowdAnimationComponent_SetShadowCascadeMask(ulong entityID, uint value);
 		#endregion
 
 		#region DestructibleComponent

@@ -692,12 +692,13 @@ namespace OloEngine
                 // an attach and a depth clear.
                 if (!hasUnbounded && !cascadesAreSampled)
                 {
+                    const u8 cascadeBit = cascade < 8u ? static_cast<u8>(1u << cascade) : 0u;
                     const bool anyMesh = std::ranges::any_of(m_MeshCasters,
                                                              [&](const ShadowMeshCaster& c)
-                                                             { return !ShouldCull(c.WorldBounds, cascadeFrustum); });
+                                                             { return (c.cascadeMask & cascadeBit) != 0u && !ShouldCull(c.WorldBounds, cascadeFrustum); });
                     const bool anySkinned = !anyMesh && std::ranges::any_of(m_SkinnedCasters,
                                                                             [&](const ShadowSkinnedCaster& c)
-                                                                            { return !ShouldCull(c.WorldBounds, cascadeFrustum); });
+                                                                            { return (c.cascadeMask & cascadeBit) != 0u && !ShouldCull(c.WorldBounds, cascadeFrustum); });
                     // GROOMS ARE BOUNDED CASTERS (#1323), so they belong in
                     // this test rather than in the unbounded set above: the
                     // strand build publishes the box the emitted centrelines
@@ -1083,10 +1084,15 @@ namespace OloEngine
                 for (u32 v = firstView; v < firstView + viewCount; ++v)
                 {
                     const Frustum& frustum = m_ActiveViews[v].CullFrustum;
+                    const u8 cascadeBit = (type == ShadowPassType::CSM && m_ActiveViews[v].Index < 8u)
+                                              ? static_cast<u8>(1u << m_ActiveViews[v].Index)
+                                              : 0u;
                     for (const auto& caster : casters)
                     {
                         if (work >= cap || tests >= kShadowWorkTestCap)
                             return false;
+                        if (type == ShadowPassType::CSM && (caster.cascadeMask & cascadeBit) == 0u)
+                            continue;
                         ++tests;
                         if (!ShouldCull(caster.WorldBounds, frustum))
                             ++work;
@@ -1201,6 +1207,8 @@ namespace OloEngine
         for (sizet item = 0; item < itemCount; ++item)
         {
             auto& tally = m_ItemTallies[item];
+            if (type == ShadowPassType::CSM)
+                profiler.RecordCascadeTerrainDraws(m_ActiveViews[item].Index, tally.TerrainDraws);
             if (tally.InstancedDraws.IsEmpty())
                 continue;
 
@@ -1268,6 +1276,7 @@ namespace OloEngine
         if (tally)
         {
             tally->InstancedDraws.Reset();
+            tally->TerrainDraws = 0;
         }
 
         // Upload light VP to this item's shadow camera UBO (binding 0).
@@ -1333,11 +1342,17 @@ namespace OloEngine
                 // thread_local, which is what makes it per ITEM when the region
                 // forks: a worker owns its own list, and inline there is one thread.
                 thread_local TArray64<ShadowMeshBatch> batches;
+                auto buildBatches = ScopedHeadlessProfiler::Zone("Shadow::BuildMeshBatches");
                 batches.Reset();
 
+                const u8 cascadeBit = (type == ShadowPassType::CSM && layerOrLight < 8u)
+                                          ? static_cast<u8>(1u << layerOrLight)
+                                          : 0u;
                 for (sizet casterIndex = 0; casterIndex < static_cast<sizet>(m_MeshCasters.Num()); ++casterIndex)
                 {
                     const ShadowMeshCaster& caster = m_MeshCasters[static_cast<i64>(casterIndex)];
+                    if (type == ShadowPassType::CSM && (caster.cascadeMask & cascadeBit) == 0u)
+                        continue;
                     if (!drawsCaster(m_MeshCasterStatic, casterIndex))
                         continue;
                     if (cullFrustum && ShouldCull(caster.WorldBounds, *cullFrustum))
@@ -1367,8 +1382,10 @@ namespace OloEngine
                     }
                 }
 
+                buildBatches.reset();
                 if (!batches.IsEmpty())
                 {
+                    const auto drawBatches = ScopedHeadlessProfiler::Zone("Shadow::SubmitMeshBatches");
                     shadowShader->Bind();
                     // Profiler records are TALLIED here and handed to
                     // RendererProfiler after the join (ReplayProfilerTallies),
@@ -1443,8 +1460,13 @@ namespace OloEngine
                 Ref<UniformBuffer>& animUBO = resources.Animation;
                 animUBO->Bind();
 
+                const u8 cascadeBit = (type == ShadowPassType::CSM && layerOrLight < 8u)
+                                          ? static_cast<u8>(1u << layerOrLight)
+                                          : 0u;
                 for (const auto& caster : m_SkinnedCasters)
                 {
+                    if (type == ShadowPassType::CSM && (caster.cascadeMask & cascadeBit) == 0u)
+                        continue;
                     if (cullFrustum && ShouldCull(caster.WorldBounds, *cullFrustum))
                         continue;
                     uploadShadowModelUBO(caster.transform);
@@ -1624,6 +1646,8 @@ namespace OloEngine
                         stateOwner = &caster;
                     }
                     RenderCommand::DrawIndexedPatchesRaw(caster.vaoID, caster.indexCount, caster.patchVertexCount);
+                    if (tally)
+                        ++tally->TerrainDraws;
                 }
                 RenderCommand::EnableCulling();
                 RenderCommand::FrontCull();
@@ -2551,15 +2575,17 @@ namespace OloEngine
 
     // Shadow caster submission methods
     void ShadowRenderPass::AddMeshCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
-                                         RHI::ResourceHandle shadowVaoID, const BoundingBox& worldBounds, bool twoSided)
+                                         RHI::ResourceHandle shadowVaoID, const BoundingBox& worldBounds, bool twoSided,
+                                         u8 cascadeMask)
     {
-        m_MeshCasters.Add({ vaoID, indexCount, baseIndex, transform, shadowVaoID, worldBounds, twoSided });
+        m_MeshCasters.Add({ vaoID, indexCount, baseIndex, transform, shadowVaoID, worldBounds, twoSided, cascadeMask });
     }
 
     void ShadowRenderPass::AddSkinnedCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
-                                            u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds)
+                                            u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds,
+                                            u8 cascadeMask)
     {
-        m_SkinnedCasters.Add({ vaoID, indexCount, baseIndex, transform, boneBufferOffset, boneCount, worldBounds });
+        m_SkinnedCasters.Add({ vaoID, indexCount, baseIndex, transform, boneBufferOffset, boneCount, worldBounds, cascadeMask });
     }
 
     template<typename Caster>

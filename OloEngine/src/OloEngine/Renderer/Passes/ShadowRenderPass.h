@@ -79,6 +79,10 @@ namespace OloEngine
         // instead of the default front-face cull, so single-sided planar geometry (a quad, a
         // banner, a foliage sheet) still casts a shadow when lit from the front (issue #650).
         bool twoSided = false;
+        // Bitmask of directional CSM cascades this caster participates in (bit i = cascade i).
+        // Default 0xFF = all cascades. Checked before frustum culling on CPU so far cascades
+        // can skip dense crowd casters (#2086). Ignored by local-light atlas passes.
+        u8 cascadeMask = 0xFFu;
     };
 
     struct ShadowSkinnedCaster
@@ -90,6 +94,7 @@ namespace OloEngine
         u32 boneBufferOffset = 0;
         u32 boneCount = 0;
         BoundingBox WorldBounds = NoBounds; // World-space AABB; NoBounds = always include
+        u8 cascadeMask = 0xFFu;
     };
 
     struct ShadowTerrainCaster
@@ -294,9 +299,10 @@ namespace OloEngine
         // Leave as NoBounds when no tight bounds are available (foliage, terrain, etc.).
         void AddMeshCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                            RHI::ResourceHandle shadowVaoID = {}, const BoundingBox& worldBounds = NoBounds,
-                           bool twoSided = false);
+                           bool twoSided = false, u8 cascadeMask = 0xFFu);
         void AddSkinnedCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
-                              u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds);
+                              u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds,
+                              u8 cascadeMask = 0xFFu);
         void AddTerrainCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
                               const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,
                               const ShaderBindingLayout::TerrainUBO& terrainUBO,
@@ -473,6 +479,7 @@ namespace OloEngine
         struct ItemProfilerTally
         {
             TArray64<ShadowInstancedDrawRecord> InstancedDraws;
+            u32 TerrainDraws = 0;
         };
         friend struct TIsTriviallyRelocatable<ItemProfilerTally>;
 

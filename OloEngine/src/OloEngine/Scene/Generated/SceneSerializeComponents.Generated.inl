@@ -299,6 +299,7 @@ if (entity.HasComponent<CrowdAnimationComponent>())
     out << YAML::Key << "NearPixels" << YAML::Value << comp.m_NearPixels;
     out << YAML::Key << "FarPixels" << YAML::Value << comp.m_FarPixels;
     out << YAML::Key << "Hysteresis" << YAML::Value << comp.m_Hysteresis;
+    out << YAML::Key << "ShadowCascadeMask" << YAML::Value << comp.m_ShadowCascadeMask;
     out << YAML::EndMap; // CrowdAnimationComponent
 }
 

@@ -9,6 +9,7 @@
 #include "OloEngine/Renderer/RHI/RHITypes.h"
 #include "OloEngine/Renderer/RGPreparedPass.h"
 #include "OloEngine/Renderer/RendererAPI.h"
+#include "OloEngine/Renderer/Shadow/ShadowInvalidationQueue.h"
 // Included, not forward-declared: `Ref<T>`'s destructor calls RefUtils::Release,
 // which needs T complete wherever ~VirtualShadowMap is instantiated. Since
 // ShadowMap.h includes this header, "wherever" is every consumer of the shadow
@@ -1246,6 +1247,12 @@ namespace OloEngine
             bool HasBounds = false;
         };
         TArray64<CasterPose> m_PrevCasterPoses;
+        // Skinned casters' boxes, this frame's and last frame's, so a skinned
+        // caster that stops casting invalidates the pages holding its last
+        // silhouette (ForEachSkinnedCasterInvalidation).
+        TArray64<SkinnedShadowFootprint> m_SkinnedFootprints;
+        TArray64<SkinnedShadowFootprint> m_PrevSkinnedFootprints;
+        TArray64<SkinnedShadowFootprint> m_SkinnedFootprintScratch; // sorted copy for the identical-box lookup
 
         TArray64<Batch> m_Batches;
         std::unordered_map<BatchKey, u32, BatchKeyHash> m_BatchLookup; // key -> index into m_Batches

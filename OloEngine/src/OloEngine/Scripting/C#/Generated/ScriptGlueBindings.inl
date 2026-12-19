@@ -3313,6 +3313,26 @@ static void CrowdAnimationComponent_SetHysteresis(UUID entityID, float value)
     comp.m_Hysteresis = value;
 }
 
+static unsigned int CrowdAnimationComponent_GetShadowCascadeMask(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<CrowdAnimationComponent>();
+    return comp.m_ShadowCascadeMask;
+}
+
+static void CrowdAnimationComponent_SetShadowCascadeMask(UUID entityID, unsigned int value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<CrowdAnimationComponent>();
+    comp.m_ShadowCascadeMask = value;
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////
 // DestructibleComponent                                                          //
 ///////////////////////////////////////////////////////////////////////////////////////////

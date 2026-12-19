@@ -227,7 +227,21 @@ namespace OloEngine
 	}
 
 	// ── UI Components ────────────────────────────────────────────────────
-	// (All UI property classes are fully generated in Components.Generated.cs)
+	// (Generated UI properties live in Components.Generated.cs; hand-written
+	// asset/font helpers merge into the partial classes below.)
+	public partial class UITextComponent : Component
+	{
+		/// <summary>The loaded font file path, or empty when none is loaded.</summary>
+		public string FontPath
+		{
+			get => InternalCalls.UITextComponent_GetFont(Entity.ID);
+			set => InternalCalls.UITextComponent_SetFont(Entity.ID, value);
+		}
+
+		/// <summary>Assign a font asset by path (engine-relative or project-asset-relative).
+		/// Passing null or empty restores the engine default font.</summary>
+		public bool SetFont(string fontPath) => InternalCalls.UITextComponent_SetFont(Entity.ID, fontPath);
+	}
 
 	public partial class LightProbeVolumeComponent : Component
 	{

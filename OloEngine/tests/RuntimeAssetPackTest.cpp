@@ -157,6 +157,7 @@ TEST(RuntimeAssetPackTest, CrowdSettingsAndMemberPhasesSurviveYamlAndPack)
     settings.m_NearPixels = 64.0f;
     settings.m_FarPixels = 9.5f;
     settings.m_Hysteresis = 0.125f;
+    settings.m_ShadowCascadeMask = 0x3u;
     InstanceData member;
     member.StableID = 42;
     member.SetCrowdClipIndex(2);
@@ -186,6 +187,7 @@ TEST(RuntimeAssetPackTest, CrowdSettingsAndMemberPhasesSurviveYamlAndPack)
         EXPECT_FLOAT_EQ(lod.m_NearPixels, settings.m_NearPixels);
         EXPECT_FLOAT_EQ(lod.m_FarPixels, settings.m_FarPixels);
         EXPECT_FLOAT_EQ(lod.m_Hysteresis, settings.m_Hysteresis);
+        EXPECT_EQ(lod.m_ShadowCascadeMask, settings.m_ShadowCascadeMask);
         ASSERT_TRUE(actor.HasComponent<InstancedMeshComponent>());
         const auto& placements = actor.GetComponent<InstancedMeshComponent>().Instances;
         ASSERT_EQ(placements.Num(), 1);

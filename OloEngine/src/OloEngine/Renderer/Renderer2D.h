@@ -122,7 +122,47 @@ namespace OloEngine
         static void ResetStats();
         static Statistics GetStats();
 
+        enum class FlushBatchKind : u8
+        {
+            Quad = 0,
+            Polygon,
+            Circle,
+            Line,
+            Text,
+            Shape // SDF UI shapes (#2078); collected first so panels sit under their quads and labels
+        };
+
+        struct FlushTestConfig
+        {
+            Ref<Shader> QuadShader;
+            Ref<Shader> PolygonShader;
+            Ref<Shader> CircleShader;
+            Ref<Shader> LineShader;
+            Ref<Shader> TextShader;
+            u32 QuadIndexCount = 0;
+            u32 PolygonVertexCount = 0;
+            u32 CircleIndexCount = 0;
+            u32 LineVertexCount = 0;
+            u32 TextIndexCount = 0;
+            // Run OrderQuadAfterPendingText() instead of Flush(): the decision a UI quad makes.
+            bool OrderQuadAfterText = false;
+            // When set, receives the quad + text index counts still batched after the call, before
+            // the state is restored: 0 shows OrderQuadAfterPendingText started a new batch.
+            u32* PendingIndicesAfter = nullptr;
+        };
+
+        // CPU-only contract test seam: installs synthetic batch counts and caller-controlled
+        // shader pointers, runs the real Renderer2D::Flush() collection/ordering/dispatch loop
+        // with an observer instead of GPU draw calls, and restores all Renderer2D state on return.
+        static void FlushForTesting(const FlushTestConfig& config, std::vector<FlushBatchKind>& outOrder);
+
+        // A flush draws each primitive kind as one batch, quads before text. A UI quad that must
+        // cover a label queued before it calls this first: queued text starts a new batch, so
+        // submission order holds across text and quads (the UI's painter's order).
+        static void OrderQuadAfterPendingText();
+
       private:
+        static bool QuadMustFollowPendingText();
         static void StartBatch();
         static void NextBatch();
 

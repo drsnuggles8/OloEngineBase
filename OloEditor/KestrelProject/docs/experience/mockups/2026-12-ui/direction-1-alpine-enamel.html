@@ -1,0 +1,1578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1920, initial-scale=1.0">
+<title>KESTREL UI Mockup — Direction 1: Alpine Enamel</title>
+<style>
+  :root {
+    /* Direction 1: Alpine Enamel — 1950s Swiss Cableway Signage */
+    --surface: rgba(246, 244, 238, 0.94);
+    --surface-solid: #F6F4EE;
+    --surface-subtle: #ECE9E0;
+    --surface-hover: #E3DFD3;
+    --surface-active: #1D4E89;
+    --surface-active-soft: #E4EDF7;
+    --surface-disabled: #E8E5DC;
+
+    --border: #C5C0B4;
+    --border-strong: #18222D;
+    --border-subtle: #DBD7CB;
+
+    --ink: #18222D;
+    --ink-muted: #52606E;
+    --ink-disabled: #8B939B;
+    --ink-inverse: #F8F7F3;
+
+    --accent: #1D4E89;
+    --accent-hover: #163E6E;
+
+    --state-closed: #B92B27;
+    --state-closed-soft: #FAE9E8;
+    --state-closed-border: #D99B99;
+
+    --state-test: #B8750A;
+    --state-test-fill: #E09B1B;
+    --state-test-soft: #FDF3DF;
+    --state-test-border: #D6A548;
+
+    --state-open: #1F7A4D;
+    --state-open-soft: #E6F4EC;
+    --state-open-border: #97CBB0;
+
+    --shadow-panel: 0 8px 24px rgba(18, 28, 38, 0.16), 0 1px 3px rgba(18, 28, 38, 0.10);
+    --shadow-chip: 0 3px 10px rgba(18, 28, 38, 0.14);
+
+    --radius-panel: 4px;
+    --radius-control: 3px;
+    --radius-pill: 2px;
+
+    --font-display: "Bahnschrift", "DIN Alternate", "Arial Narrow", "Segoe UI", sans-serif;
+    --font-ui: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "Bahnschrift", "Consolas", "Cascadia Mono", monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #1B242E;
+    font-family: var(--font-ui);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stage {
+    position: relative;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+  }
+
+  /* Shared neutral snowy Alpine mountain backdrop */
+  .backdrop {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+    display: block;
+    user-select: none;
+    pointer-events: none;
+  }
+
+  /* Subtle world anchor label on the slope */
+  .world-marker {
+    position: absolute;
+    left: 1072px;
+    top: 636px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    background: rgba(246, 244, 238, 0.92);
+    border: 1.5px solid var(--ink);
+    border-radius: var(--radius-pill);
+    box-shadow: var(--shadow-chip);
+    font-family: var(--font-display);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--ink);
+  }
+
+  .world-marker::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--state-test-fill);
+    border: 1.5px solid var(--ink);
+  }
+
+  .world-marker .tag {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+  }
+
+  /* =========================================================
+     1. TOP HUD BAR (Quiet edges — crisp Swiss enamel strip)
+     ========================================================= */
+  .hud-top {
+    position: absolute;
+    top: 14px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 16px;
+    pointer-events: auto;
+  }
+
+  .hud-strip {
+    display: inline-flex;
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 2px solid var(--ink);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+    min-height: 48px;
+    padding: 0 4px;
+  }
+
+  .hud-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    position: relative;
+    white-space: nowrap;
+  }
+
+  .hud-cell + .hud-cell::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 11px;
+    bottom: 11px;
+    width: 1px;
+    background: var(--border);
+  }
+
+  .hud-icon {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    color: var(--accent);
+  }
+
+  .hud-date {
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--ink);
+  }
+
+  .hud-time {
+    font-family: var(--font-mono);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--accent);
+    margin-left: 4px;
+  }
+
+  .hud-weather-now {
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .hud-weather-forecast {
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+
+  .hud-metric-label {
+    font-family: var(--font-display);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ink-muted);
+  }
+
+  .hud-metric-value {
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .hud-metric-muted {
+    font-size: 13px;
+    color: var(--ink-muted);
+    font-style: italic;
+  }
+
+  /* Speed Controls */
+  .speed-strip {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 2px solid var(--ink);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+    padding: 5px 10px 5px 12px;
+    min-height: 48px;
+  }
+
+  .clock-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding-right: 10px;
+    border-right: 1px solid var(--border);
+    font-family: var(--font-display);
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ink);
+  }
+
+  .clock-state-glyph {
+    width: 0;
+    height: 0;
+    border-top: 4.5px solid transparent;
+    border-bottom: 4.5px solid transparent;
+    border-left: 7px solid var(--state-open);
+  }
+
+  .speed-buttons {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .speed-btn {
+    height: 32px;
+    min-width: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface-solid);
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+
+  .speed-btn:hover {
+    background: var(--surface-hover);
+    border-color: var(--ink-muted);
+  }
+
+  .speed-btn.is-active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--ink-inverse);
+    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .speed-btn.advance {
+    padding: 0 12px;
+    margin-left: 4px;
+    gap: 6px;
+    font-size: 13px;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    background: var(--surface-subtle);
+  }
+
+  /* =========================================================
+     2. LEFT RAIL: BUILD DOCK + SEPARATE OVERLAYS GROUP (#2068)
+     ========================================================= */
+  .left-column {
+    position: absolute;
+    top: 78px;
+    left: 16px;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .left-rails {
+    display: flex;
+    flex-direction: column;
+    gap: 16px; /* Clear separation between Build tool and Map Overlays */
+    width: 84px;
+  }
+
+  .rail-group {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--ink);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .rail-group.overlays {
+    border-left-color: var(--accent);
+  }
+
+  .rail-label {
+    font-family: var(--font-display);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ink-muted);
+    text-align: center;
+    padding: 2px 0 3px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .rail-btn {
+    width: 100%;
+    padding: 9px 4px 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    font-family: var(--font-display);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+
+  .rail-btn svg {
+    width: 20px;
+    height: 20px;
+    color: var(--ink);
+  }
+
+  .rail-btn:hover {
+    background: var(--surface-hover);
+    border-color: var(--border);
+  }
+
+  .rail-btn.is-active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--ink-inverse);
+    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.22);
+  }
+
+  .rail-btn.is-active svg {
+    color: var(--ink-inverse);
+  }
+
+  /* BUILD PANEL */
+  .build-panel {
+    width: 368px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px 10px;
+    background: var(--surface-solid);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .panel-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .panel-kicker {
+    font-family: var(--font-display);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--accent);
+  }
+
+  .panel-title {
+    font-family: var(--font-display);
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: var(--ink);
+    line-height: 1.15;
+  }
+
+  .panel-subtitle {
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
+  .close-btn {
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface-solid);
+    color: var(--ink-muted);
+    font-size: 16px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .close-btn:hover {
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+
+  /* Filter tabs */
+  .tab-bar {
+    display: grid;
+    grid-template-columns: repeat(5, auto);
+    gap: 4px;
+    padding: 8px 12px;
+    background: var(--surface-subtle);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tab-btn {
+    padding: 5px 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: transparent;
+    font-family: var(--font-display);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--ink-muted);
+    cursor: pointer;
+    text-align: center;
+  }
+
+  .tab-btn:hover {
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+
+  .tab-btn.is-active {
+    background: var(--surface-solid);
+    border-color: var(--border);
+    border-bottom: 2px solid var(--accent);
+    color: var(--ink);
+  }
+
+  .build-body {
+    padding: 10px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .build-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-display);
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    color: var(--ink-muted);
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border-subtle);
+    margin-bottom: 6px;
+  }
+
+  .tool-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .tool-row {
+    display: grid;
+    grid-template-columns: 32px 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface-solid);
+    cursor: pointer;
+    box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.05);
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+
+  .tool-row:hover:not(.is-disabled):not(.is-selected) {
+    background: var(--surface-hover);
+    border-color: var(--ink-muted);
+  }
+
+  .tool-row.is-selected {
+    background: var(--surface-active-soft);
+    border-color: var(--accent);
+    border-left: 4px solid var(--accent);
+    padding-left: 7px;
+  }
+
+  .tool-row.is-disabled {
+    background: var(--surface-disabled);
+    border-style: dashed;
+    border-color: var(--border);
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+
+  .tool-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-subtle);
+    border: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink);
+  }
+
+  .tool-row.is-selected .tool-icon {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--ink-inverse);
+  }
+
+  .tool-row.is-disabled .tool-icon {
+    color: var(--ink-disabled);
+    background: transparent;
+  }
+
+  .tool-info {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .tool-name {
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .tool-row.is-disabled .tool-name {
+    color: var(--ink-disabled);
+  }
+
+  .selected-pill {
+    font-family: var(--font-display);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 1px 5px;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--ink-inverse);
+  }
+
+  .tool-meta {
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
+  .tool-reason {
+    font-size: 11.5px;
+    color: var(--state-closed);
+    font-weight: 600;
+  }
+
+  .tool-price {
+    font-family: var(--font-display);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .tool-price-sub {
+    display: block;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--ink-muted);
+  }
+
+  .tool-row.is-disabled .tool-price,
+  .tool-row.is-disabled .tool-price-sub {
+    color: var(--ink-disabled);
+  }
+
+  .building-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .building-card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface-solid);
+    cursor: pointer;
+    box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.05);
+  }
+
+  .building-card:hover {
+    background: var(--surface-hover);
+    border-color: var(--ink-muted);
+  }
+
+  .building-card .tool-icon {
+    width: 26px;
+    height: 26px;
+    flex: 0 0 26px;
+  }
+
+  .building-card .b-name {
+    font-family: var(--font-display);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.15;
+  }
+
+  .building-card .b-cost {
+    font-family: var(--font-display);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+
+  .panel-footer {
+    padding: 8px 14px;
+    background: var(--surface-subtle);
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--ink-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* =========================================================
+     3. RIGHT EDGE: SELECTED LIFT PANEL (#2068 + playtest data)
+     ========================================================= */
+  .lift-panel {
+    position: absolute;
+    top: 78px;
+    right: 16px;
+    width: 376px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--state-test-fill);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .lift-body {
+    padding: 12px 14px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  /* RCT-style traffic-light controls */
+  .state-block {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .section-kicker {
+    font-family: var(--font-display);
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    color: var(--ink-muted);
+  }
+
+  .rct-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .rct-btn {
+    padding: 9px 6px 7px;
+    border-radius: var(--radius-control);
+    border: 1.5px solid var(--border);
+    background: var(--surface-solid);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.06);
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+
+  .rct-btn .lamp {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: #FFFFFF;
+  }
+
+  .rct-btn .rct-label {
+    font-family: var(--font-display);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: 0.02em;
+  }
+
+  .rct-btn .rct-key {
+    font-size: 10.5px;
+    color: var(--ink-muted);
+  }
+
+  /* Red Closed */
+  .rct-btn.closed .lamp {
+    background: var(--state-closed);
+  }
+  .rct-btn.closed:hover {
+    background: var(--state-closed-soft);
+    border-color: var(--state-closed-border);
+  }
+
+  /* Yellow Test — Active */
+  .rct-btn.test.is-active {
+    background: var(--state-test-soft);
+    border-color: var(--state-test);
+    box-shadow: inset 0 0 0 1px var(--state-test);
+  }
+  .rct-btn.test .lamp {
+    background: var(--state-test-fill);
+    color: var(--ink);
+    border: 1.5px solid var(--ink);
+  }
+  .rct-btn.test.is-active .rct-label {
+    color: #7A4B00;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  /* Green Open — Unavailable */
+  .rct-btn.open.is-disabled {
+    background: var(--surface-disabled);
+    border-style: dashed;
+    border-color: var(--border);
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+  .rct-btn.open.is-disabled .lamp {
+    background: #87A796;
+    color: #EFF4F1;
+  }
+  .rct-btn.open.is-disabled .rct-label,
+  .rct-btn.open.is-disabled .rct-key {
+    color: var(--ink-disabled);
+  }
+
+  .state-hint {
+    font-size: 12px;
+    color: var(--ink-muted);
+    background: var(--surface-subtle);
+    border-left: 3px solid var(--border-strong);
+    padding: 5px 8px;
+    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  }
+
+  /* Test progress block */
+  .progress-card {
+    background: var(--state-test-soft);
+    border: 1px solid var(--state-test-border);
+    border-radius: var(--radius-control);
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .progress-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    font-family: var(--font-display);
+    font-size: 13px;
+    font-weight: 700;
+    color: #7A4B00;
+  }
+
+  .progress-track {
+    width: 100%;
+    height: 8px;
+    background: rgba(122, 75, 0, 0.16);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    width: 64%;
+    height: 100%;
+    background: var(--state-test-fill);
+    border-right: 2px solid #7A4B00;
+  }
+
+  .progress-sub {
+    font-size: 11.5px;
+    color: #6B4E1B;
+  }
+
+  /* Route state line */
+  .route-card {
+    background: var(--state-closed-soft);
+    border: 1px solid var(--state-closed-border);
+    border-left: 4px solid var(--state-closed);
+    border-radius: var(--radius-control);
+    padding: 9px 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .route-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .route-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-display);
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--state-closed);
+  }
+
+  .route-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--state-closed);
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .route-sub {
+    font-size: 11.5px;
+    color: #6B2A28;
+  }
+
+  .action-btn {
+    padding: 6px 10px;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-control);
+    background: var(--accent);
+    color: var(--ink-inverse);
+    font-family: var(--font-display);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+  }
+
+  .action-btn:hover {
+    background: var(--accent-hover);
+  }
+
+  /* Telemetry grid */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .stat-cell {
+    background: var(--surface-solid);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    padding: 7px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .stat-label {
+    font-family: var(--font-display);
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ink-muted);
+  }
+
+  .stat-val {
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .stat-sub {
+    font-size: 11px;
+    color: var(--ink-muted);
+  }
+
+  /* Operators & wages */
+  .ops-card {
+    background: var(--surface-solid);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    padding: 10px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .ops-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+  }
+
+  .ops-row strong {
+    font-family: var(--font-display);
+    font-weight: 700;
+  }
+
+  .stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .step-btn {
+    height: 24px;
+    min-width: 26px;
+    padding: 0 7px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface-subtle);
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .step-btn.is-active {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--ink-inverse);
+  }
+
+  .ops-divider {
+    height: 1px;
+    background: var(--border-subtle);
+  }
+
+  .ops-wages {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
+  /* Lift footer with Demolish */
+  .lift-footer {
+    padding: 10px 14px;
+    background: var(--surface-subtle);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .footer-meta {
+    font-size: 11.5px;
+    color: var(--ink-muted);
+    line-height: 1.3;
+  }
+
+  .demolish-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border: 1px solid var(--state-closed-border);
+    border-radius: var(--radius-control);
+    background: var(--surface-solid);
+    color: var(--state-closed);
+    font-family: var(--font-display);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    box-shadow: inset 0 -1px 0 rgba(185, 43, 39, 0.12);
+  }
+
+  .demolish-btn:hover {
+    background: var(--state-closed);
+    border-color: var(--state-closed);
+    color: #FFFFFF;
+  }
+
+  /* Subtle direction stamp bottom-left */
+  .direction-tag {
+    position: absolute;
+    bottom: 14px;
+    left: 16px;
+    padding: 5px 10px;
+    background: rgba(246, 244, 238, 0.84);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    font-family: var(--font-display);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <!-- Neutral Snowy 1950s Alpine Valley Backdrop (shared across all 3 mockups) -->
+  <svg class="backdrop" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#BCCAD7"/>
+        <stop offset="55%" stop-color="#D5E0E8"/>
+        <stop offset="100%" stop-color="#E5EDF2"/>
+      </linearGradient>
+      <linearGradient id="snowMain" x1="0.2" y1="0" x2="0.8" y2="1">
+        <stop offset="0%" stop-color="#F2F6F9"/>
+        <stop offset="48%" stop-color="#E4ECF2"/>
+        <stop offset="100%" stop-color="#CFDCE5"/>
+      </linearGradient>
+      <linearGradient id="snowShadow" x1="0" y1="0" x2="1" y2="0.6">
+        <stop offset="0%" stop-color="#C5D4E0"/>
+        <stop offset="100%" stop-color="#DCE6EE" stop-opacity="0.2"/>
+      </linearGradient>
+      <linearGradient id="farPeak" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#8FA2B3"/>
+        <stop offset="100%" stop-color="#B9C8D5"/>
+      </linearGradient>
+    </defs>
+
+    <!-- Overcast winter sky -->
+    <rect width="1920" height="1080" fill="url(#sky)"/>
+
+    <!-- Far Alpine range -->
+    <path d="M0,410 L170,290 L310,340 L520,205 L690,300 L890,175 L1085,280 L1270,190 L1490,315 L1710,225 L1920,335 L1920,560 L0,560 Z" fill="url(#farPeak)"/>
+    <!-- Sunlit snow facets on far peaks -->
+    <path d="M520,205 L560,260 L690,300 L595,285 Z M890,175 L945,248 L1085,280 L980,268 Z M1270,190 L1325,260 L1490,315 L1370,285 Z" fill="#DFE8EF" opacity="0.68"/>
+
+    <!-- Mid-ground Alpine ridge -->
+    <path d="M0,465 Q360,360 760,425 T1520,395 Q1740,385 1920,445 L1920,1080 L0,1080 Z" fill="#D4E0E9"/>
+
+    <!-- Main ski valley bowl -->
+    <path d="M0,535 Q490,455 960,520 T1920,485 L1920,1080 L0,1080 Z" fill="url(#snowMain)"/>
+    <path d="M0,695 Q420,625 910,705 Q1380,780 1920,655 L1920,1080 L0,1080 Z" fill="url(#snowShadow)" opacity="0.65"/>
+
+    <!-- Subtle groomed return piste path curving down from top station to bottom station -->
+    <path d="M1262,486 C1170,510 1015,542 980,602 C952,650 1002,672 1068,690" fill="none" stroke="#C5D5E2" stroke-width="28" stroke-linecap="round" opacity="0.6"/>
+    <path d="M1262,486 C1170,510 1015,542 980,602 C952,650 1002,672 1068,690" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" opacity="0.55"/>
+    <path d="M1262,486 C1170,510 1015,542 980,602 C952,650 1002,672 1068,690" fill="none" stroke="#8C9EAE" stroke-width="1.5" stroke-dasharray="6 6" opacity="0.7"/>
+
+    <!-- Stylized Valley Lift #1 (Rope Tow) on the slope -->
+    <!-- Top station -->
+    <rect x="1256" y="472" width="22" height="14" fill="#6D5847" stroke="#3F342C" stroke-width="1.2"/>
+    <polygon points="1253,473 1267,464 1281,473" fill="#465563"/>
+    <!-- Towers -->
+    <line x1="1205" y1="538" x2="1205" y2="516" stroke="#4D5B66" stroke-width="2.2"/>
+    <line x1="1152" y1="600" x2="1152" y2="575" stroke="#4D5B66" stroke-width="2.4"/>
+    <line x1="1104" y1="658" x2="1104" y2="631" stroke="#4D5B66" stroke-width="2.6"/>
+    <!-- Haul rope -->
+    <line x1="1264" y1="478" x2="1064" y2="686" stroke="#2D3944" stroke-width="1.6"/>
+    <!-- Bottom station hut -->
+    <rect x="1044" y="680" width="32" height="20" fill="#775B43" stroke="#3B2E24" stroke-width="1.4"/>
+    <polygon points="1039,681 1060,668 1081,681" fill="#3D4C59"/>
+
+    <!-- Alpine spruce clusters (dark contrast anchors under left & right UI edges) -->
+    <g fill="#3E534E" opacity="0.88">
+      <polygon points="85,840 104,782 123,840"/><polygon points="118,862 140,794 162,862"/>
+      <polygon points="154,880 172,824 190,880"/><polygon points="210,910 232,845 254,910"/>
+      <polygon points="262,935 280,878 298,935"/><polygon points="318,950 342,882 366,950"/>
+      <polygon points="48,915 72,842 96,915"/><polygon points="135,965 162,888 189,965"/>
+      <polygon points="1510,835 1534,768 1558,835"/><polygon points="1560,860 1586,784 1612,860"/>
+      <polygon points="1624,890 1648,818 1672,890"/><polygon points="1690,850 1712,785 1734,850"/>
+      <polygon points="1748,915 1775,834 1802,915"/><polygon points="1812,890 1838,810 1864,890"/>
+      <polygon points="1455,920 1478,854 1501,920"/>
+    </g>
+    <g fill="#2C3D39" opacity="0.72">
+      <polygon points="94,890 116,826 138,890"/><polygon points="195,955 220,884 245,955"/>
+      <polygon points="1588,925 1616,845 1644,925"/><polygon points="1715,955 1742,876 1769,955"/>
+    </g>
+
+    <!-- Light snowfall specks -->
+    <g fill="#FFFFFF" opacity="0.55">
+      <circle cx="420" cy="180" r="2"/><circle cx="640" cy="245" r="1.8"/><circle cx="810" cy="140" r="2.2"/>
+      <circle cx="965" cy="310" r="1.6"/><circle cx="1140" cy="210" r="2"/><circle cx="1320" cy="355" r="1.8"/>
+      <circle cx="715" cy="480" r="2"/><circle cx="880" cy="590" r="1.5"/><circle cx="1010" cy="430" r="2.2"/>
+      <circle cx="1220" cy="610" r="1.7"/><circle cx="560" cy="720" r="2"/><circle cx="1380" cy="510" r="1.8"/>
+      <circle cx="785" cy="830" r="2.1"/><circle cx="1115" cy="880" r="1.6"/><circle cx="1310" cy="785" r="2"/>
+    </g>
+  </svg>
+
+  <!-- World Selection Marker -->
+  <div class="world-marker">
+    <span class="tag">Lift #1</span>
+    <span>Valley lift</span>
+  </div>
+
+  <!-- =========================================================
+       SCREEN 1: TOP HUD BAR + SPEED CONTROLS
+       ========================================================= -->
+  <header class="hud-top">
+    <div class="hud-strip" role="region" aria-label="Resort status">
+      <!-- Date & Time -->
+      <div class="hud-cell">
+        <svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="4" width="18" height="17" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/>
+          <line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/>
+        </svg>
+        <span class="hud-date">Sun 1 Jan 1950</span>
+        <span class="hud-time">08:33</span>
+      </div>
+
+      <!-- Weather & Tomorrow Forecast -->
+      <div class="hud-cell">
+        <svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="12" y1="2" x2="12" y2="22"/><line x1="3.3" y1="7" x2="20.7" y2="17"/>
+          <line x1="20.7" y1="7" x2="3.3" y2="17"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/>
+        </svg>
+        <span class="hud-weather-now">Snowfall -9 °C,</span>
+        <span class="hud-weather-forecast">tomorrow 57 % wet, -13 to -2 °C</span>
+      </div>
+
+      <!-- Funds -->
+      <div class="hud-cell">
+        <span class="hud-metric-label">Funds</span>
+        <span class="hud-metric-value">5,696</span>
+      </div>
+
+      <!-- Guests -->
+      <div class="hud-cell">
+        <span class="hud-metric-label">Guests</span>
+        <span class="hud-metric-value">0</span>
+      </div>
+
+      <!-- Rating -->
+      <div class="hud-cell">
+        <span class="hud-metric-label">Rating</span>
+        <span class="hud-metric-muted">unavailable</span>
+      </div>
+    </div>
+
+    <!-- Speed Controls -->
+    <div class="speed-strip" role="region" aria-label="Simulation speed">
+      <div class="clock-state">
+        <span class="clock-state-glyph" aria-hidden="true"></span>
+        <span>Speed 1</span>
+      </div>
+      <div class="speed-buttons">
+        <button class="speed-btn" type="button" title="Pause (Space)">‖</button>
+        <button class="speed-btn is-active" type="button" aria-pressed="true">1</button>
+        <button class="speed-btn" type="button">2</button>
+        <button class="speed-btn" type="button">3</button>
+        <button class="speed-btn" type="button">4</button>
+        <button class="speed-btn" type="button">5</button>
+        <button class="speed-btn advance" type="button">
+          <span>Advance</span>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><polygon points="2,3 9,8 2,13"/><rect x="11" y="3" width="2.5" height="10"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- =========================================================
+       SCREEN 2: BUILD PANEL & SEPARATE OVERLAYS GROUP (#2068)
+       ========================================================= -->
+  <aside class="left-column">
+    <div class="left-rails">
+      <!-- Construction Dock -->
+      <div class="rail-group">
+        <div class="rail-label">Tools</div>
+        <button class="rail-btn is-active" type="button" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14.5 5.5L18.5 9.5L8.5 19.5H4.5V15.5L14.5 5.5Z"/>
+            <line x1="12" y1="8" x2="16" y2="12"/>
+          </svg>
+          <span>Build</span>
+        </button>
+      </div>
+
+      <!-- Separate Map Overlays Group -->
+      <div class="rail-group overlays" role="region" aria-label="Map overlays">
+        <div class="rail-label">Overlays</div>
+        <button class="rail-btn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="3,19 10,7 15,13 21,5"/><line x1="3" y1="19" x2="21" y2="19"/>
+          </svg>
+          <span>Slope</span>
+        </button>
+        <button class="rail-btn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M5,4 C14,6 8,14 19,20"/><circle cx="5" cy="4" r="2" fill="currentColor"/><circle cx="19" cy="20" r="2" fill="currentColor"/>
+          </svg>
+          <span>Runs</span>
+        </button>
+        <button class="rail-btn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="6" y1="4" x2="6" y2="20"/><line x1="6" y1="8" x2="12" y2="8"/>
+            <line x1="6" y1="12" x2="15" y2="12"/><line x1="6" y1="16" x2="10" y2="16"/>
+            <line x1="4" y1="20" x2="20" y2="20"/>
+          </svg>
+          <span>Depth</span>
+        </button>
+        <button class="rail-btn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="12,3 14.5,9.5 21,12 14.5,14.5 12,21 9.5,14.5 3,12 9.5,9.5"/>
+          </svg>
+          <span>Quality</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Open Build Panel: Lifts, Pistes and Buildings together -->
+    <section class="build-panel" aria-label="Build panel">
+      <div class="panel-header">
+        <div class="panel-title-wrap">
+          <span class="panel-kicker">Construction</span>
+          <h2 class="panel-title">Build</h2>
+          <span class="panel-subtitle">Funds 5,696 · choose a tool, then place on mountain</span>
+        </div>
+        <button class="close-btn" type="button" aria-label="Close Build panel">×</button>
+      </div>
+
+      <div class="tab-bar" role="tablist">
+        <button class="tab-btn is-active" type="button">All</button>
+        <button class="tab-btn" type="button">Lifts</button>
+        <button class="tab-btn" type="button">Pistes</button>
+        <button class="tab-btn" type="button">Buildings</button>
+        <button class="tab-btn" type="button">Built (1)</button>
+      </div>
+
+      <div class="build-body">
+        <!-- Lifts -->
+        <div>
+          <div class="build-section-head"><span>Lifts</span><span>1950 unlocked</span></div>
+          <div class="tool-list">
+            <div class="tool-row is-selected">
+              <div class="tool-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="3" y1="19" x2="21" y2="5"/><line x1="9" y1="14" x2="9" y2="21"/><line x1="16" y1="9" x2="16" y2="17"/>
+                </svg>
+              </div>
+              <div class="tool-info">
+                <span class="tool-name">Rope tow <span class="selected-pill">Selected</span></span>
+                <span class="tool-meta">Surface · 600 riders/h · max 40 %</span>
+              </div>
+              <div class="tool-price">2,000<span class="tool-price-sub">+ 5/m · + 50/tower</span></div>
+            </div>
+
+            <div class="tool-row is-disabled" aria-disabled="true">
+              <div class="tool-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="3" y1="18" x2="21" y2="6"/><line x1="12" y1="12" x2="12" y2="20"/><line x1="8" y1="20" x2="16" y2="20"/>
+                </svg>
+              </div>
+              <div class="tool-info">
+                <span class="tool-name">T-bar</span>
+                <span class="tool-reason">$ Needs 8,000, funds 5,696</span>
+              </div>
+              <div class="tool-price">8,000<span class="tool-price-sub">+ 20/m · + 600/tower</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pistes -->
+        <div>
+          <div class="build-section-head"><span>Pistes</span><span>Corridor tool</span></div>
+          <div class="tool-list">
+            <div class="tool-row">
+              <div class="tool-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M5,4 C15,7 9,14 19,20"/><circle cx="5" cy="4" r="2" fill="currentColor"/><circle cx="19" cy="20" r="2" fill="currentColor"/>
+                </svg>
+              </div>
+              <div class="tool-info">
+                <span class="tool-name">Draw a piste</span>
+                <span class="tool-meta">Snap first and last points to lift stations</span>
+              </div>
+              <div class="tool-price">100<span class="tool-price-sub">+ 2/m</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Buildings -->
+        <div>
+          <div class="build-section-head"><span>Buildings</span><span>Base facilities</span></div>
+          <div class="building-grid">
+            <div class="building-card">
+              <div class="tool-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M3,11 L12,4 L21,11 V20 H3 Z"/><rect x="9" y="13" width="6" height="7"/>
+                </svg>
+              </div>
+              <div>
+                <div class="b-name">Ticket office</div>
+                <div class="b-cost">450</div>
+              </div>
+            </div>
+
+            <div class="building-card">
+              <div class="tool-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polygon points="12,4 21,12 19,12 19,20 5,20 5,12 3,12"/>
+                </svg>
+              </div>
+              <div>
+                <div class="b-name">Hut</div>
+                <div class="b-cost">250</div>
+              </div>
+            </div>
+
+            <div class="building-card">
+              <div class="tool-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9,15 V9 H13 A2,2 0 0 1 13,13 H9"/>
+                </svg>
+              </div>
+              <div>
+                <div class="b-name">Parking</div>
+                <div class="b-cost">600</div>
+              </div>
+            </div>
+
+            <div class="building-card">
+              <div class="tool-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M4,12 L12,5 L20,12 V20 H4 Z"/><line x1="4" y1="15" x2="20" y2="15"/>
+                </svg>
+              </div>
+              <div>
+                <div class="b-name">Restaurant</div>
+                <div class="b-cost">1,600</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-footer">
+        <span>Active: Rope tow placement</span>
+        <span>Esc cancels</span>
+      </div>
+    </section>
+  </aside>
+
+  <!-- =========================================================
+       SCREEN 3: SELECTED LIFT PANEL (Lift #1 "Valley lift")
+       ========================================================= -->
+  <aside class="lift-panel" aria-label="Selected lift panel">
+    <div class="panel-header">
+      <div class="panel-title-wrap">
+        <span class="panel-kicker">Lift #1 · Selected</span>
+        <h2 class="panel-title">Valley lift</h2>
+        <span class="panel-subtitle">Rope tow, built 1950 · Build cost 2,340</span>
+      </div>
+      <button class="close-btn" type="button" aria-label="Close lift panel">×</button>
+    </div>
+
+    <div class="lift-body">
+      <!-- RCT-style Red / Yellow / Green controls -->
+      <div class="state-block">
+        <div class="section-kicker">Operating State</div>
+        <div class="rct-row">
+          <button class="rct-btn closed" type="button">
+            <span class="lamp" aria-hidden="true">
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>
+            </span>
+            <span class="rct-label">Closed</span>
+            <span class="rct-key">Ctrl+L</span>
+          </button>
+
+          <button class="rct-btn test is-active" type="button" aria-pressed="true">
+            <span class="lamp" aria-hidden="true">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.8" fill="currentColor" stroke="none"/></svg>
+            </span>
+            <span class="rct-label">Test</span>
+            <span class="rct-key">Ctrl+T</span>
+          </button>
+
+          <button class="rct-btn open is-disabled" type="button" disabled>
+            <span class="lamp" aria-hidden="true">
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><polygon points="3,1.5 10.5,6 3,10.5"/></svg>
+            </span>
+            <span class="rct-label">Open</span>
+            <span class="rct-key">Ctrl+G</span>
+          </button>
+        </div>
+        <div class="state-hint">Open unavailable until test passes and return piste is open.</div>
+      </div>
+
+      <!-- Test Progress -->
+      <div class="progress-card">
+        <div class="progress-top">
+          <span>◎ Test run in progress</span>
+          <span>18 sim s left · 64 %</span>
+        </div>
+        <div class="progress-track" role="progressbar" aria-valuenow="64" aria-valuemin="0" aria-valuemax="100">
+          <div class="progress-fill"></div>
+        </div>
+        <div class="progress-sub">Carriers cycling empty · no public riders during test</div>
+      </div>
+
+      <!-- Route State Line -->
+      <div class="route-card">
+        <div class="route-info">
+          <span class="route-status"><span class="route-badge">!</span> Return piste: closed</span>
+          <span class="route-sub">Valley Run #1 connected top to base</span>
+        </div>
+        <button class="action-btn" type="button">Open return piste</button>
+      </div>
+
+      <!-- Compact Operations Telemetry -->
+      <div class="stats-grid">
+        <div class="stat-cell">
+          <span class="stat-label">Riders</span>
+          <span class="stat-val">0 / 600</span>
+          <span class="stat-sub">per hour</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Queue</span>
+          <span class="stat-val">0 skiers</span>
+          <span class="stat-sub">wait 0 min</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Line</span>
+          <span class="stat-val">180 m</span>
+          <span class="stat-sub">42 m rise · 30 kW</span>
+        </div>
+      </div>
+
+      <!-- Operators & Wages -->
+      <div class="ops-card">
+        <div class="section-kicker">Operators &amp; Wages</div>
+        <div class="ops-row">
+          <span>Assigned staff</span>
+          <strong>1 on duty · 1 hired</strong>
+        </div>
+        <div class="ops-row">
+          <span>Resort operator limit</span>
+          <div class="stepper">
+            <button class="step-btn" type="button" title="Decrease (PgDn)">−</button>
+            <button class="step-btn is-active" type="button" title="Automatic (Home)">Auto</button>
+            <button class="step-btn" type="button" title="Increase (PgUp)">+</button>
+          </div>
+        </div>
+        <div class="ops-divider"></div>
+        <div class="ops-wages">
+          <span>Wage: <strong>12 / hr</strong> per operator</span>
+          <span>Running today: <strong>18</strong></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="lift-footer">
+      <div class="footer-meta">First opening ends the undo refund.<br>Esc closes panel</div>
+      <button class="demolish-btn" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <polyline points="3,6 5,6 21,6"/><path d="M8,6 V4 H16 V6"/><path d="M6,6 L7,20 H17 L18,6"/>
+        </svg>
+        <span>Demolish</span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="direction-tag">Direction 1 · Alpine Enamel · 1920×1080</div>
+</div>
+</body>
+</html>
