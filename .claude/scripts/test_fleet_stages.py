@@ -523,6 +523,8 @@ class ClaudeReviewPackTest(unittest.TestCase):
         git("init", "-q")
         git("config", "user.email", "t@example.com")
         git("config", "user.name", "t")
+        git("config", "commit.gpgsign", "false")  # a signer the box may not have is not this test's subject
+        git("config", "core.quotepath", "true")  # git's default: a non-ASCII name comes quoted without -z
         (Path(tmp) / "HANDOVER.md").write_text("# Roster (#2099), GPU (#2100)\n\nsee #7\n", encoding="utf-8")
         (Path(tmp) / "a.txt").write_text("one\n", encoding="utf-8")
         (Path(tmp) / "b.txt").write_text("bee\n", encoding="utf-8")
@@ -584,6 +586,25 @@ class ClaudeReviewPackTest(unittest.TestCase):
             self.assertFalse((files / "c.txt").exists())
             self.assertTrue((files / "HANDOVER.md").is_file(), "a later rename lists its old path")
             self.assertIn(f"moved past {head}", note)
+
+    def test_an_uncommitted_edit_and_a_non_ascii_name_are_read_at_the_reviewed_head(self):
+        # CodeRabbit on #2101: with HEAD at the reviewed head, an edited file in the tree read as the
+        # reviewed one; and `git diff --name-only` quoted `café.txt`, which the pack then missed.
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            _, git = self.repo(tmp)
+            (Path(tmp) / "café.txt").write_text("v1\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-qm", "reviewed too")
+            head = git("rev-parse", "HEAD")
+            (Path(tmp) / "café.txt").write_text("v2\n", encoding="utf-8")
+            (Path(tmp) / "a.txt").write_text("edited\n", encoding="utf-8")
+            note, base, _ = self.run_pack(tmp, head)
+            files = Path(base + ".files")
+            self.assertEqual((files / "café.txt").read_text(encoding="utf-8"), "v1\n")
+            self.assertEqual((files / "a.txt").read_text(encoding="utf-8"), "two\n")
+            self.assertIn(f"moved past {head}", note)
+            self.assertIn("an uncommitted edit changed", note)
 
     def test_an_abbreviated_head_at_head_has_not_moved(self):
         import tempfile
@@ -652,6 +673,30 @@ class FixReviewChoiceTest(unittest.TestCase):
         self.assertTrue(choice.skipped[-1].startswith("claude (the fix's own provider, the fallback): claude is over"))
         self.assertIsNone(st.fix_review_choice("claude", None, {}, set()).provider)
 
+    def test_a_pool_with_no_reading_does_not_review(self):
+        # CodeRabbit on #2101: an unreadable Claude usage file dropped its meter, and Claude then
+        # reviewed a Codex fix as if under its line.
+        meters = self.meters()
+        del meters["claude"]
+        choice = st.fix_review_choice("codex", None, meters, self.ALL, unread={"claude": "usage file unreadable"})
+        self.assertEqual(choice.provider, "agy")
+        self.assertEqual(choice.skipped[0], "claude: its quota meter claude has no reading (usage file unreadable)")
+        alone = st.fix_review_choice("codex", None, {}, {"codex"})
+        self.assertIsNone(alone.provider)
+        self.assertIn("codex (the fix's own provider, the fallback): its quota meter codex has no reading "
+                      "(none gathered)", alone.skipped)
+
+    def test_the_agy_fallback_runs_only_a_model_the_roster_lets_review(self):
+        # CodeRabbit on #2101: a fix Carbon wrote before it was stopped got Carbon as its fallback reviewer.
+        meters = self.meters(agy_claude=100)
+        choice = st.fix_review_choice("agy", "gemini-4-carbon-high", meters, {"agy"})
+        self.assertEqual((choice.provider, choice.model, choice.same_provider), ("agy", st.agy_model("review"), True))
+        self.assertTrue(any(line.startswith("agy gemini-4-carbon-high (the fix's own provider, the fallback): it is "
+                                            "stopped") for line in choice.skipped), choice.skipped)
+        unknown = st.fix_review_choice("agy", "gemini-9-mystery-high", meters, {"agy"})
+        self.assertIn("agy gemini-9-mystery-high (the fix's own provider, the fallback): it is not in the roster",
+                      unknown.skipped)
+
     def test_the_cli_prints_the_read_only_command_or_refuses(self):
         import io
         import tempfile
@@ -707,6 +752,13 @@ class FixReviewChoiceTest(unittest.TestCase):
                 "open('\\u00dcberblick.md', 'a', encoding='utf-8').write('b'); print('None.')")[1])
             Path(tmp, "Überblick.md").unlink()
             Path(tmp, "written.txt").unlink()
+            # Codex writes its answer apart from stdout: an earlier pass's answer there is not this one's.
+            codex = st.LaunchCommand([sys.executable, "-c", f"open({st.run_findings(base)!r}, 'w').write('old')"],
+                                     stdin=str(prompt), stdout=base + ".log", stderr=base + ".err.log")
+            self.assertEqual(fleet.run_fix_review(codex, tmp, st.run_findings(base))[0], 0)
+            silent = st.LaunchCommand([sys.executable, "-c", "pass"], stdin=str(prompt), stdout=base + ".log",
+                                      stderr=base + ".err.log")
+            self.assertIn("answered nothing", fleet.run_fix_review(silent, tmp, st.run_findings(base))[1])
             # A prompt in the worktree itself: the review's own findings and error log are not a write.
             prompt = Path(tmp, "fr.goal.txt")
             prompt.write_text("at the root", encoding="utf-8")
@@ -1583,6 +1635,22 @@ class RunLifecycleTest(unittest.TestCase):
         self.assertTrue(all(r[0].get("ended") for r in ledger["stages"].values()))
         self.assertTrue(any(line.startswith("findings s:") for line in lines))
 
+    def test_a_same_provider_review_is_published_with_its_disclosure_line(self):
+        # CodeRabbit on #2101: the goal asked for the line, but findings without it still reached C.
+        line = st.same_provider_line("claude", ["codex: over its quota line"])
+        for written, label in (("### a.py:1 - bug\n", "left out"), (f"{line}\n\n### a.py:1 - bug\n", "written")):
+            base = str(self.root / f"runs-s-B-{label}")
+            Path(st.run_findings(base)).write_text(written, encoding="utf-8")
+            (self.root / "s").mkdir(exist_ok=True)
+            ledger = {"stages": {"s": [{"stage": "B", "provider": "claude", "pid": 0, "log": base,
+                                        "review_ok": self.success(base), "review_replaced": line,
+                                        "started": "2026-12-14T22:00:00+00:00"}]}}
+            fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s")})
+            self.assertEqual((self.root / "s" / st.FINDINGS_FILE).read_text(encoding="utf-8"),
+                             f"{line}\n\n### a.py:1 - bug\n", label)
+            self.assertEqual(Path(st.run_findings(base)).read_text(encoding="utf-8"),
+                             f"{line}\n\n### a.py:1 - bug\n", "C restores the run's own file")
+        self.assertIn(f"`{line}`", st.same_provider_note("claude", ["codex: over its quota line"]))
 
     def test_a_late_review_is_not_copied_over_a_running_fix(self):
         # Codex on #2050's fix: C restored its head's findings; a B for another head finalised while C
@@ -1698,7 +1766,8 @@ class DispatchPassTest(unittest.TestCase):
     def test_applied_pass_promotes_a_due_claim_and_a_dry_run_does_not(self):
         import tempfile
         queued = {"slug": "x", "kind": "correctness", "minutes": 30, "queued_at": "2026-12-14T15:00:00+01:00",
-                  "not_before": "2026-12-14T23:00:00+01:00"}
+                  "not_before": "2026-12-14T23:00:00+01:00",  # no worktree: promoted while its --pid runs
+                  "pid": os.getpid(), "pid_start": fleet.process_start(os.getpid())}
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
             (fdir / "ledger.json").write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [queued]}}),
@@ -1707,6 +1776,22 @@ class DispatchPassTest(unittest.TestCase):
             self.assertIsNone(json.loads((fdir / "ledger.json").read_text(encoding="utf-8"))["gpu"]["holder"])
             self.run_pass(fdir, apply=True)
             self.assertEqual(json.loads((fdir / "ledger.json").read_text(encoding="utf-8"))["gpu"]["holder"]["slug"], "x")
+
+    def test_a_foreground_review_that_ended_takes_no_capacity_in_the_same_pass(self):
+        # CodeRabbit on #2101: the pass counted a dead foreground `claude -p` review before
+        # finalize_runs ended it, so its slot was charged to the GPU round planning and every launch.
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as fdir_tmp, tempfile.TemporaryDirectory() as tree:
+            fdir = Path(fdir_tmp)
+            dead = {"stage": "B", "provider": "claude", "model": "claude-opus-5-5", "pid": 0,
+                    "started": "2026-12-14T22:00:00+01:00"}
+            fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "stages": {"y": [dead]}})
+            seen = []
+            with mock.patch.object(fleet, "dispatch_one", lambda *a, **k: (seen.append(a[11]), (None, 0.0))[1]):
+                self.run_pass(fdir, True, trees={"x": dict(kind="feature", path=tree)}, load=1.0)
+            self.assertEqual(seen, [1.0])
+            self.assertTrue(fleet.load(fdir / "ledger.json", {})["stages"]["y"][0]["ended"])
 
     def test_a_grant_goes_to_a_sessionless_worktree_only_when_its_round_can_start(self):
         # #2100, #1759's case: a 180-min grant went to a worktree whose D the pass then deferred.
@@ -1730,7 +1815,7 @@ class DispatchPassTest(unittest.TestCase):
                 order.clear()
                 _, log = self.run_pass(fdir, True, trees=trees, load=0.0)
             self.assertEqual(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"]["slug"], "x")
-            self.assertIn("gpu-promoted x: its GPU round starts in this pass", log)
+            self.assertIn("gpu-promoted x: its GPU round is launched in this pass", log)
             # A worktree with a live session is promoted for the session, and the log says so.
             ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [
                 dict(queued, slug="a")]}}), encoding="utf-8")

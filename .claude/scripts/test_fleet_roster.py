@@ -10,6 +10,7 @@ import ast
 import copy
 import io
 import json
+import os
 import re
 import sys
 import tempfile
@@ -24,6 +25,32 @@ import fleet_stages as st  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
 REAL = json.loads(fr.ROSTER_FILE.read_text(encoding="utf-8"))
+
+# The measurements the routing tests compare, fixed here: `usage --models --write` refreshes the
+# checked-in roster's from the live ledger, which would move what these tests assert.
+FIXED_USAGE = {
+    ("claude", "claude-opus-5-5"): {"high": {
+        "samples": 29, "wall_h": 59.23, "pct_per_hour": 1.01, "solo_samples": 10, "solo_pct_per_hour": 0.9,
+        "stages": {"A": {"runs": 1, "pct_per_run": 2.0, "wall_h_per_run": 0.84},
+                   "D": {"runs": 22, "pct_per_run": 1.86, "wall_h_per_run": 1.75}}}},
+    ("codex", "gpt-6.3-astra"): {"high": {
+        "samples": 77, "wall_h": 47.48, "pct_per_hour": 2.32, "solo_samples": 23, "solo_pct_per_hour": 2.31,
+        "stages": {"C": {"runs": 3, "pct_per_run": 1.0, "wall_h_per_run": 0.46}}}},
+    ("agy", "gemini-4-neon"): {
+        "high": {"samples": 31, "wall_h": 22.86, "pct_per_hour": 2.1, "solo_samples": 11, "solo_pct_per_hour": 1.73,
+                 "stages": {"B": {"runs": 6, "pct_per_run": 1.0, "wall_h_per_run": 0.22}}},
+        "medium": {"samples": 9, "wall_h": 13.72, "pct_per_hour": 0.8, "solo_samples": 0, "solo_pct_per_hour": None,
+                   "stages": {"B": {"runs": 1, "pct_per_run": 0.0, "wall_h_per_run": 0.11}}}},
+}
+
+
+def measured() -> dict:
+    """The checked-in roster with FIXED_USAGE as its only measurements."""
+    data = copy.deepcopy(REAL)
+    for m in data["models"]:
+        rows = FIXED_USAGE.get((m["provider"], m["id"]))
+        m["usage"] = {"by_effort": copy.deepcopy(rows)} if rows else {}
+    return data
 
 
 def model(**kw) -> dict:
@@ -157,7 +184,8 @@ class StagesReadTheRosterTest(unittest.TestCase):
     def edited(self) -> dict:
         data = copy.deepcopy(REAL)
         data["models"].append(model(id="gpt-7-nova", name="Nova", efforts=["low", "medium", "high", "xhigh"],
-                                    effort_cap="xhigh", stages=["A", "B", "C", "D"]))
+                                    effort_cap="xhigh", stages=["A", "B", "C", "D"],
+                                    work=["implement", "review", "fix"]))
         data["defaults"]["codex"] = {"model": "gpt-7-nova", "effort": "xhigh"}
         data["defaults"]["claude"]["effort"] = "medium"
         data["defaults"]["agy"]["review"] = "gemini-4-neon-low"
@@ -193,6 +221,48 @@ class StagesReadTheRosterTest(unittest.TestCase):
                                  "(.claude/fleet/models.json)"])
 
 
+class RosterRefreshTest(unittest.TestCase):
+    """CodeRabbit on #2101: the watcher read the roster once, so a model the owner stopped kept
+    being launched by the running watcher while a fresh command refused it."""
+
+    def test_the_watcher_rereads_a_changed_roster_and_an_invalid_one_refuses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "models.json"
+            data = copy.deepcopy(REAL)
+            path.write_text(json.dumps(data), encoding="utf-8")
+            with (mock.patch.object(fr, "ROSTER_FILE", path), mock.patch.object(st, "_ROSTER", None),
+                  mock.patch.object(st, "_ROSTER_STAMP", None)):
+                st.refresh_roster()
+                self.assertEqual(st.roster().check("claude", "claude-sonnet-5-5").status, "approved")
+                st.refresh_roster()  # unchanged: the same roster object
+                first = st.roster()
+                sonnet = next(m for m in data["models"] if m["provider"] == "claude" and m["id"] == "claude-sonnet-5-5")
+                sonnet.update(status="stopped", reason="owner, 2026-12-19: test")
+                path.write_text(json.dumps(data), encoding="utf-8")
+                os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 2_000_000_000))
+                st.refresh_roster()
+                self.assertIsNot(st.roster(), first)
+                with self.assertRaisesRegex(fr.RosterError, "claude-sonnet-5-5 on claude is stopped"):
+                    st.roster().check("claude", "claude-sonnet-5-5")
+                path.write_text("{", encoding="utf-8")
+                os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 4_000_000_000))
+                with self.assertRaisesRegex(fr.RosterError, "not valid JSON"):
+                    st.refresh_roster()
+                with self.assertRaisesRegex(fr.RosterError, "not valid JSON"):
+                    st.roster()  # no launch on the approvals it replaced
+
+    def test_each_watcher_pass_refreshes_the_roster_first(self):
+        calls = []
+        args = mock.Mock(once=True, max_age=150, b_provider=None, interval=1)
+        with (mock.patch.object(st, "refresh_roster", side_effect=fr.RosterError("models.json is invalid")),
+              mock.patch.object(fleet, "dispatch", lambda *a, **k: calls.append(a) or ([], [])),
+              mock.patch.object(fleet, "models_check_due", lambda *a: False),
+              mock.patch("sys.stdout", io.StringIO()) as out):
+            fleet.cmd_watch(args, "base", "o/r")
+        self.assertEqual(calls, [])
+        self.assertIn("dispatch failed: RosterError: models.json is invalid", out.getvalue())
+
+
 class RoutingTest(unittest.TestCase):
     """Owner, 2026-12-19: "stick with the most efficient models that still do good enough". A stage
     gets the cheapest measured model and effort on the default's pool, among the approved models
@@ -206,8 +276,8 @@ class RoutingTest(unittest.TestCase):
     def entry(self, data: dict, provider: str, model_id: str) -> dict:
         return next(m for m in data["models"] if m["provider"] == provider and m["id"] == model_id)
 
-    def test_the_checked_in_roster_picks_its_defaults_today(self):
-        roster = fr.load_roster()
+    def test_the_roster_picks_its_defaults_on_its_measurements(self):
+        roster = fr.parse_roster(measured())
         for stage in fr.STAGES:
             self.assertEqual(roster.pick("claude", stage), (*roster.default("claude"), None), stage)
             self.assertEqual(roster.pick("codex", stage), (*roster.default("codex"), None), stage)
@@ -215,7 +285,7 @@ class RoutingTest(unittest.TestCase):
             self.assertEqual(roster.pick("agy", stage, role), (*roster.default("agy", role), None), role)
 
     def test_a_cheaper_measured_effort_wins_until_the_owner_marks_it_not_good_enough(self):
-        data = copy.deepcopy(REAL)
+        data = measured()
         opus = self.entry(data, "claude", "claude-opus-5-5")
         opus["usage"]["by_effort"]["medium"] = self.row(0.5)
         with with_roster(data) as roster:
@@ -236,7 +306,7 @@ class RoutingTest(unittest.TestCase):
             self.assertEqual(roster.pick("claude", "A"), ("claude-opus-5-5", "high", None))
 
     def test_too_few_runs_another_pool_the_cap_and_the_stage_are_not_compared(self):
-        data = copy.deepcopy(REAL)
+        data = measured()
         self.entry(data, "claude", "claude-opus-5-5")["usage"]["by_effort"]["medium"] = self.row(0.5, samples=2)
         astra = self.entry(data, "codex", "gpt-6.3-astra")
         astra["usage"]["by_effort"]["xhigh"] = self.row(0.1)  # above the owner's cap
@@ -253,7 +323,7 @@ class RoutingTest(unittest.TestCase):
     def test_a_stage_with_enough_runs_compares_only_that_stages_rates(self):
         # Opus high has 22 stage-D runs: a candidate measured only elsewhere is not compared at D,
         # however cheap its overall rate (a review hour is not a fix hour).
-        data = copy.deepcopy(REAL)
+        data = measured()
         medium = self.row(0.5)
         self.entry(data, "claude", "claude-opus-5-5")["usage"]["by_effort"]["medium"] = medium
         with with_roster(data) as roster:
@@ -269,20 +339,58 @@ class RoutingTest(unittest.TestCase):
             self.assertEqual(roster.pick("claude", "D")[:2], ("claude-opus-5-5", "high"))
 
     def test_a_cheaper_agy_effort_on_the_same_pool_is_its_review_model(self):
-        data = copy.deepcopy(REAL)
+        data = measured()
         self.entry(data, "agy", "gemini-4-neon")["usage"]["by_effort"]["low"] = self.row(0.3)
         with with_roster(data):
             self.assertEqual(st.agy_model("review"), "gemini-4-neon-low")
             self.assertEqual(st.review_choice("claude", {}, {"agy"}).model, "gemini-4-neon-low")
 
     def test_an_unmeasured_default_stands(self):
-        data = copy.deepcopy(REAL)
+        data = measured()
         data["defaults"]["claude"] = {"model": "claude-sonnet-5-5", "effort": "high"}
         with with_roster(data) as roster:
             self.assertEqual(roster.pick("claude", "A"), ("claude-sonnet-5-5", "high", None))
 
+    def test_a_default_that_may_not_run_the_stage_gives_way_to_one_that_may(self):
+        # CodeRabbit on #2101: agy's fix default (its Opus pool) is listed for B, C and D, so an agy
+        # stage A launched without --model ran a model the roster does not list for implementing.
+        data = measured()
+        with with_roster(data) as roster:
+            model_id, effort, note = roster.pick("agy", "A", "fix")
+            self.assertEqual((model_id, effort), ("gemini-4-neon-medium", None))
+            self.assertIn("the default claude-opus-5-5-medium may not run stage A (it is not listed for stage A "
+                          "(implement)): gemini-4-neon-medium instead", note)
+            self.assertEqual(st.launch_model("A", "agy", ("codex", "gpt-6.3-astra", "high"))[0], "gemini-4-neon-medium")
+            self.assertEqual(roster.pick("agy", "C", "fix")[:2], ("claude-opus-5-5-medium", None), "listed for C")
+        self.entry(data, "agy", "gemini-4-neon")["stages"] = ["B", "C", "D"]
+        with with_roster(data) as roster, self.assertRaisesRegex(fr.RosterError, "may run stage A"):
+            roster.pick("agy", "A", "fix")
+
+    def test_a_default_marked_not_good_enough_at_its_effort_is_refused(self):
+        data = measured()
+        self.entry(data, "claude", "claude-opus-5-5")["not_good_enough"] = {"high": "2026-12-19: missed bugs"}
+        with self.assertRaisesRegex(fr.RosterError, "defaults.claude: effort high of claude-opus-5-5 is marked "
+                                                    "not_good_enough"):
+            fr.parse_roster(data)
+
+    def test_measurements_of_the_wrong_type_are_refused_and_missing_ones_are_not(self):
+        # CodeRabbit on #2101: `"samples": "3"` parsed, then raised a TypeError inside rate().
+        data = measured()
+        opus = self.entry(data, "claude", "claude-opus-5-5")
+        opus["usage"]["by_effort"]["high"]["samples"] = "3"
+        opus["usage"]["by_effort"]["high"]["stages"]["D"]["runs"] = True
+        opus["usage"]["by_effort"]["high"]["stages"]["A"]["wall_h_per_run"] = float("nan")
+        with self.assertRaises(fr.RosterError) as caught:
+            fr.parse_roster(data)
+        for part in ("usage.by_effort.high.samples must be a count", "stages.D.runs must be a count",
+                     "stages.A.wall_h_per_run must be a finite number"):
+            self.assertIn(part, str(caught.exception))
+        opus["usage"] = {"by_effort": {"high": {"stages": {}}}}
+        with with_roster(data) as roster:
+            self.assertEqual(roster.pick("claude", "A"), ("claude-opus-5-5", "high", None), "nothing to compare")
+
     def test_not_good_enough_names_one_of_its_efforts_with_a_note(self):
-        data = copy.deepcopy(REAL)
+        data = measured()
         self.entry(data, "claude", "claude-opus-5-5")["not_good_enough"] = {"ultra": "x", "high": ""}
         with self.assertRaisesRegex(fr.RosterError, "not_good_enough"):
             fr.parse_roster(data)
@@ -442,11 +550,25 @@ class UsagePerModelTest(unittest.TestCase):
         fr.apply_usage(data, rows, "2026-12-19")
         neon = next(m for m in data["models"] if m["provider"] == "agy" and m["id"] == "gemini-4-neon")
         medium = neon["usage"]["by_effort"]["medium"]
-        self.assertEqual((medium["samples"], medium["wall_h"], medium["pct_per_hour"]), (2, 3.0, 1.33))
-        self.assertEqual((medium["solo_samples"], medium["solo_pct_per_hour"]), (2, 1.33))
+        self.assertEqual((medium["samples"], medium["wall_h"], medium["pct_per_hour"]), (2, 3.0, 1.333333))
+        self.assertEqual((medium["solo_samples"], medium["solo_pct_per_hour"]), (2, 1.333333))
         self.assertEqual(medium["stages"], {"B": {"runs": 1, "pct_per_run": 2.0, "wall_h_per_run": 1.0},
                                             "C": {"runs": 1, "pct_per_run": 2.0, "wall_h_per_run": 2.0}})
         fr.parse_roster(data)
+
+    def test_short_runs_keep_their_rate_and_only_the_report_rounds(self):
+        # CodeRabbit on #2101: stored to 2 decimals, a 1-min run's 0.0167 h read as 0.02 (a rate of 50,
+        # not 60), so routing could pick the dearer of two configurations.
+        rows, _ = fr.usage_rows({"x": [run("D", "agy", "gemini-4-neon-medium", None, f"10:0{i}", f"10:0{i + 1}",
+                                           "agy-gemini", i, i + 1) for i in (0, 2, 4)]}, fr.load_roster())
+        d = rows[0]["stages"]["D"]
+        self.assertAlmostEqual(d["pct_per_run"] / d["wall_h_per_run"], 60.0, places=2)
+        self.assertAlmostEqual(rows[0]["pct_per_hour"], 60.0, places=4)
+        self.assertIn("D 3x1 (0.02)", fr.usage_text(rows, {}))
+        data = copy.deepcopy(REAL)
+        fr.apply_usage(data, rows, "2026-12-19")
+        neon = fr.parse_roster(data).find("agy", "gemini-4-neon-medium")[0]
+        self.assertAlmostEqual(fr.parse_roster(data).rate(neon, "medium", "D"), 60.0, places=2)
 
     def test_write_records_the_numbers_dated_and_keeps_the_seed(self):
         data = copy.deepcopy(REAL)

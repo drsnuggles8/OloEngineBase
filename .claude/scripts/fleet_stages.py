@@ -42,15 +42,38 @@ GOALS_FILE = Path("docs/process/stage-goals.md")
 # carry the effort), the stage-B review order and Claude's weekly review line, and each model's
 # effort cap (Gemini at medium at most and Codex at high, the owner's rules).
 _ROSTER: fleet_roster.Roster | None = None
+_ROSTER_STAMP: tuple[int, int] | None = None  # the file's (mtime_ns, size) when _ROSTER was read
+
+
+def roster_stamp() -> tuple[int, int] | None:
+    try:
+        info = fleet_roster.ROSTER_FILE.stat()
+    except OSError:
+        return None
+    return info.st_mtime_ns, info.st_size
 
 
 def roster() -> fleet_roster.Roster:
-    """The roster, read once per process. An invalid roster raises RosterError (a ValueError)
-    naming every problem: a launch is refused with it rather than guessing a model."""
-    global _ROSTER
+    """The roster, read once per process (the watcher re-reads it each pass: `refresh_roster`). An
+    invalid roster raises RosterError (a ValueError) naming every problem: a launch is refused with
+    it rather than guessing a model."""
+    global _ROSTER, _ROSTER_STAMP
     if _ROSTER is None:
-        _ROSTER = fleet_roster.load_roster()
+        stamp = roster_stamp()
+        _ROSTER = fleet_roster.load_roster(fleet_roster.ROSTER_FILE)
+        _ROSTER_STAMP = stamp
     return _ROSTER
+
+
+def refresh_roster() -> None:
+    """The watcher's pass reads the roster as the file is now: a model the owner stopped since the
+    last pass is not launched by a process that read it before. An invalid file raises RosterError
+    and leaves no roster loaded, so the pass and every launch after it are refused until it is
+    fixed, never run on the approvals it replaced."""
+    global _ROSTER
+    if _ROSTER is None or roster_stamp() != _ROSTER_STAMP:
+        _ROSTER = None
+        roster()
 
 
 def agy_role(stage: str, engine: bool = False) -> str:
@@ -266,13 +289,26 @@ class ReviewChoice:
 SAME_PROVIDER_REVIEW = (
     "The cross-provider review was replaced (owner, 2026-12-18): no provider other than stage A's ({a}) could "
     "take it ({skipped}), so this review runs as a fresh {a} session that did not write the code. Begin your "
-    "findings file with the line `Cross-provider review replaced: a fresh {a} session reviewed; passed over: "
-    "{skipped}.` Stage C copies that line into the PR body.")
+    "findings file with the line `{line}` Stage C copies that line into the PR body.")
+
+
+def same_provider_line(a_provider: str, skipped: list[str]) -> str:
+    """The line a same-provider stage B's findings open with: fleet.py records it on the run and
+    puts it at the top of the findings when they are published, if the reviewer left it out."""
+    return (f"Cross-provider review replaced: a fresh {a_provider} session reviewed; passed over: "
+            f"{'; '.join(skipped) or 'none recorded'}.")
 
 
 def same_provider_note(a_provider: str, skipped: list[str]) -> str:
     """The message a same-provider stage B's goal carries, naming what was passed over and why."""
-    return SAME_PROVIDER_REVIEW.format(a=a_provider, skipped="; ".join(skipped) or "none recorded")
+    return SAME_PROVIDER_REVIEW.format(a=a_provider, skipped="; ".join(skipped) or "none recorded",
+                                       line=same_provider_line(a_provider, skipped))
+
+
+def with_disclosure(findings: str, line: str) -> str:
+    """`findings` opening with `line`: unchanged when its first non-empty line is already it."""
+    first = next((x.strip() for x in findings.splitlines() if x.strip()), "")
+    return findings if first.strip("`") == line else f"{line}\n\n{findings}"
 
 
 def review_block(provider: str, meter: "Meter | None") -> str | None:
@@ -349,17 +385,29 @@ def model_family(provider: str, model: str | None) -> str:
 
 
 def fix_review_choice(author: str, author_model: str | None, meters: dict[str, "Meter"],
-                      installed: set[str]) -> ReviewChoice:
+                      installed: set[str], unread: dict[str, str] | None = None) -> ReviewChoice:
     """Who reviews a fix diff before its push (task-loop 5c): another model family than the one
     that wrote the fix, on a pool under its quota line (owner, 2026-12-19: a C round's review ran on
     Neon with agy's Gemini pool at its line). The candidates are the roster's review order from the
     author's provider, then agy's review and engine-review models on the author's own provider when
     that is agy; each is refused when its family is the author's or `review_block` blocks it.
+    Unlike stage B, a pool with no reading in `meters` is refused too, naming its error from
+    `unread` when there is one: under the line is a reading, not a guess.
     With every candidate passed over, a fresh session on the author's provider reviews, as for stage
-    B (owner, 2026-12-18), while its pool is under its line: `same_provider` set."""
+    B (owner, 2026-12-18), while its pool reads under its line: `same_provider` set. On agy that is
+    the fix's own model when the roster lets it review (approved, listed for stage B), else one of
+    agy's review, engine-review and fix models that is."""
+    unread = unread or {}
     family = model_family(author, author_model)
     providers = list(roster().review_order[author]) + ([author] if author == "agy" else [])
     skipped: list[str] = []
+
+    def block(provider: str, model: str | None) -> str | None:
+        name = meter_for(provider, model)
+        if name not in meters:
+            return f"its quota meter {name} has no reading ({unread.get(name) or 'none gathered'})"
+        return review_block(provider, meters[name])
+
     for provider in providers:
         if provider not in installed:
             skipped.append(f"{provider} is not installed")
@@ -369,18 +417,42 @@ def fix_review_choice(author: str, author_model: str | None, meters: dict[str, "
             if model_family(provider, model) == family:
                 skipped.append(f"{label}: the same model family ({family}) as the fix")
                 continue
-            why = review_block(provider, meters.get(meter_for(provider, model)))
+            why = block(provider, model)
             if not why:
                 return ReviewChoice(provider, model, skipped)
             skipped.append(f"{label}: {why}")
     if author not in installed:
         return ReviewChoice(None, None, skipped + [f"{author} (the fix's own provider, the fallback) is not installed"])
-    model = (author_model or roster().default("agy", "fix")[0]) if author == "agy" else None
-    meter = meters.get(meter_for(author, model))
-    if meter and meter.over():
-        return ReviewChoice(None, None, skipped + [f"{author}{f' {model}' if model else ''} (the fix's own provider, "
-                                                   f"the fallback): {meter.name} is over its quota line"])
-    return ReviewChoice(author, model, skipped, same_provider=True)
+    fallback = []
+    for model in _own_provider_reviewers(author, author_model, fallback):
+        label = f"{author}{f' {model}' if model else ''} (the fix's own provider, the fallback)"
+        name = meter_for(author, model)
+        meter = meters.get(name)
+        if meter is None:
+            fallback.append(f"{label}: its quota meter {name} has no reading ({unread.get(name) or 'none gathered'})")
+        elif meter.over():
+            fallback.append(f"{label}: {meter.name} is over its quota line")
+        else:
+            return ReviewChoice(author, model, skipped + fallback, same_provider=True)
+    return ReviewChoice(None, None, skipped + fallback)
+
+
+def _own_provider_reviewers(author: str, author_model: str | None, refused: list[str]) -> list[str | None]:
+    """The models a same-provider fix review may run on `author`: Claude and Codex take the
+    roster's stage-B pick (None); agy the fix's own model when the roster lets it review, then
+    agy's review, engine-review and fix models that may. Each one refused is named in `refused`."""
+    if author != "agy":
+        return [None]
+    out: list[str | None] = []
+    for model in dict.fromkeys(m for m in (author_model, agy_model("review"), agy_model("engine_review"),
+                                           agy_model("fix")) if m):
+        entry, level = roster().find("agy", model)
+        why = "it is not in the roster" if entry is None else roster().fits(entry, "B", level)
+        if why:
+            refused.append(f"agy {model} (the fix's own provider, the fallback): {why}")
+        else:
+            out.append(model)
+    return out
 
 
 def handover_worker(text: str) -> tuple[str, str, str | None] | None:
@@ -510,8 +582,8 @@ def review_pack_note(run_base: str, head: str, moved: bool, issues: list[int], i
     parts = [f"This review has no shell and no write tool (Claude Code enforces it: `--tools {CLAUDE_REVIEW_TOOLS}`, "
              f"`--restricted`), so do not try git or gh. `git diff origin/master...{head}` is in {paths['diff']}."]
     if moved:
-        parts.append(f"The working tree has moved past {head}: every file the diff changes or a later commit "
-                     f"changed, as it is at {head}, is under {paths['files']} (one missing there did not exist at "
+        parts.append(f"The working tree has moved past {head}: every file the diff changes, a later commit "
+                     f"changed or an uncommitted edit changed, as it is at {head}, is under {paths['files']} (one missing there did not exist at "
                      f"{head}); read the working tree only for the other files.")
     else:
         parts.append(f"The working tree is at {head}: read and search the files there.")

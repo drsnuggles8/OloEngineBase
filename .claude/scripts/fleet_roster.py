@@ -18,12 +18,15 @@ Routing (owner, 2026-12-19): "stick with the most efficient models that still do
 `Roster.pick` gives a stage the cheapest model and effort by measured quota per worker-hour on the
 default's pool, among the approved models listed for the stage and its kind of work, at efforts up
 to the cap, leaving out every effort the owner marked `not_good_enough`. The declared default is the
-choice until another candidate has a measured rate below it.
+choice until another candidate has a measured rate below it. A default that may not run the stage
+(agy's `fix` default for stage A: its Opus pool is listed for B, C and D) gives way to the first
+approved model the roster lists for the stage, with a note; none at all is a RosterError.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -42,6 +45,7 @@ AGY_ROLES = ("fix", "review", "engine_review")  # agy's defaults: a fix stage, a
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 STAGE_WORK = {"A": "implement", "B": "review", "C": "fix", "D": "fix"}  # the kind of work a stage does
 MIN_RATE_SAMPLES = 3  # a usage row with fewer runs is not yet a rate the routing compares
+USAGE_DIGITS = 6  # stored measurements keep this many decimals: a 0.12-h run rounded to 2 is 4 % off
 
 
 class RosterError(ValueError):
@@ -136,6 +140,34 @@ class Roster:
         value = row.get("pct_per_hour")
         return float(value) if isinstance(value, (int, float)) else None
 
+    def fits(self, m: Model, stage: str, effort: str | None) -> str | None:
+        """Why `m` at `effort` may not run `stage` by the roster, or None: it must be approved,
+        listed for the stage and its work (STAGE_WORK), and the effort one of its own, up to its cap
+        and not marked `not_good_enough`."""
+        if m.status != "approved":
+            return f"it is {m.status}"
+        if stage not in m.stages or STAGE_WORK.get(stage, "") not in m.work:
+            return f"it is not listed for stage {stage} ({STAGE_WORK.get(stage, '?')})"
+        if effort is not None:
+            if effort not in m.efforts or (m.effort_cap and effort_rank(effort) > effort_rank(m.effort_cap)):
+                return f"effort {effort} is not allowed for it (cap {m.effort_cap})"
+            if effort in m.not_good_enough:
+                return f"the owner marked effort {effort} not_good_enough: {m.not_good_enough[effort]}"
+        return None
+
+    def stand_in(self, provider: str, stage: str, base: Model, level: str | None) -> tuple[Model, str | None]:
+        """(entry, effort) that runs `stage` on `provider` when the default `base` may not: the first
+        approved model the roster lists for it, on the default's pool first, at the default's effort
+        when that fits, else the highest one up to its cap that the owner did not mark. Raises
+        RosterError when none fits."""
+        ordered = sorted((m for m in self.models if m.provider == provider), key=lambda m: m.meter != base.meter)
+        for m in ordered:
+            for e in ([level] if level else []) + sorted(m.efforts, key=effort_rank, reverse=True):
+                if not self.fits(m, stage, e):
+                    return m, e
+        raise RosterError(f"no approved {provider} model in the roster ({self.path}) may run stage {stage} "
+                          f"({STAGE_WORK.get(stage, '?')}): add one, or name a model by hand")
+
     def pick(self, provider: str, stage: str, role: str | None = None) -> tuple[str, str | None, str | None]:
         """(model id, effort, note) the routing principle gives `stage` on `provider` (agy by
         role): the declared default, unless an approved model listed for the stage and its work
@@ -143,34 +175,43 @@ class Roster:
         `not_good_enough`, has a lower measured rate than the default's own: on the stage's own runs
         when the default has enough of them (then a candidate without them is not compared), else
         over all runs. With no measured rate for the default there is nothing to compare: the
-        default stands. `note` names a change."""
+        default stands. A default that may not run the stage (`fits`) is first replaced by
+        `stand_in`'s model, which the same comparison then starts from. `note` names a change."""
         model_id, effort = self.default(provider, role)
         base, in_id = self.find(provider, model_id)
         if base is None:
             return model_id, effort, None
+        notes = []
+        if why := self.fits(base, stage, in_id or effort):
+            was = f"{model_id}{f' at {effort}' if effort else ''}"
+            base, level = self.stand_in(provider, stage, base, in_id or effort)
+            model_id, effort = (f"{base.id}-{level}", None) if base.effort_in_id else (base.id, level)
+            in_id = level if base.effort_in_id else None
+            notes.append(f"routing: the default {was} may not run stage {stage} ({why}): {model_id}"
+                         f"{f' at {effort}' if effort else ''} instead, the first approved model the roster "
+                         f"lists for it ({self.path})")
         basis = stage if self.rate(base, in_id or effort, stage) is not None else None
         best = self.rate(base, in_id or effort, basis)
         if best is None:
-            return model_id, effort, None
+            return model_id, effort, "; ".join(notes) or None
         chosen, rate0 = (model_id, effort), best
         for m in self.models:
-            if (m.provider != provider or m.meter != base.meter or m.status != "approved" or stage not in m.stages
-                    or STAGE_WORK.get(stage, "") not in m.work):
+            if m.provider != provider or m.meter != base.meter:
                 continue
-            limit = effort_rank(m.effort_cap) if m.effort_cap else len(EFFORTS)
             for e in m.efforts:
-                if effort_rank(e) > limit or e in m.not_good_enough:
+                if self.fits(m, stage, e):
                     continue
                 r = self.rate(m, e, basis)
                 if r is not None and r < best:
                     best, chosen = r, ((f"{m.id}-{e}", None) if m.effort_in_id else (m.id, e))
         if chosen == (model_id, effort):
-            return model_id, effort, None
+            return model_id, effort, "; ".join(notes) or None
         shown = f"{chosen[0]}{f' at {chosen[1]}' if chosen[1] else ''}"
         over = f"stage {stage}'s runs" if basis else "all runs"
-        return chosen[0], chosen[1], (f"routing: {shown} ({best:.2g} %wk/h) for stage {stage} instead of the default "
-                                      f"{model_id}{f' at {effort}' if effort else ''} ({rate0:.2g} %wk/h), over {over}: "
-                                      f"the cheapest measured model that is not marked not_good_enough ({self.path})")
+        notes.append(f"routing: {shown} ({best:.2g} %wk/h) for stage {stage} instead of the default "
+                     f"{model_id}{f' at {effort}' if effort else ''} ({rate0:.2g} %wk/h), over {over}: "
+                     f"the cheapest measured model that is not marked not_good_enough ({self.path})")
+        return chosen[0], chosen[1], "; ".join(notes)
 
     def cap(self, provider: str, model_id: str, effort: str | None) -> tuple[str, str | None, list[str]]:
         """`model_id` and `effort` lowered to the entry's effort cap, with a note for each change. An
@@ -252,6 +293,7 @@ def _problems_for_model(i: int, raw: object) -> tuple[list[str], Model | None]:
     if not isinstance(usage, dict):
         problems.append(f"{where}: `usage` must be an object")
         usage = {}
+    problems += _usage_problems(where, usage)
     short = raw.get("not_good_enough") or {}
     if not (isinstance(short, dict) and all(k in efforts and isinstance(v, str) and v.strip() for k, v in short.items())):
         problems.append(f"{where}: `not_good_enough` maps one of its efforts to the owner's dated note")
@@ -261,6 +303,47 @@ def _problems_for_model(i: int, raw: object) -> tuple[list[str], Model | None]:
     return [], Model(raw["id"], provider, raw["name"], raw["meter"], tuple(efforts), cap, in_id, status,
                      raw["since"], reason, tuple(raw.get("stages") or ()), tuple(raw.get("work") or ()),
                      tuple(guidelines), usage, short)
+
+
+def _number(value: object, integer: bool = False) -> bool:
+    """A measurement routing reads: a finite number >= 0 (an int for a count), never a bool."""
+    if isinstance(value, bool) or not isinstance(value, int if integer else (int, float)):
+        return False
+    return math.isfinite(value) and value >= 0
+
+
+def _usage_problems(where: str, usage: dict) -> list[str]:
+    """The measurements `Roster.rate` and `apply_usage` read, checked for shape and type: a missing
+    one is fine (too few runs to compare), a wrong one is not (`"samples": "3"` would raise a
+    TypeError inside a launch)."""
+    by_effort = usage.get("by_effort")
+    if by_effort is None:
+        return []
+    if not isinstance(by_effort, dict):
+        return [f"{where}: usage.by_effort must map an effort to its measurements"]
+    problems = []
+    for effort, row in by_effort.items():
+        at = f"{where}: usage.by_effort.{effort}"
+        if not isinstance(row, dict):
+            problems.append(f"{at} must be an object")
+            continue
+        for key, integer, nullable in (("samples", True, False), ("solo_samples", True, False),
+                                       ("wall_h", False, False), ("solo_wall_h", False, False),
+                                       ("pct_per_hour", False, False), ("solo_pct_per_hour", False, True)):
+            if key in row and not (_number(row[key], integer) or (nullable and row[key] is None)):
+                problems.append(f"{at}.{key} must be a {'count' if integer else 'finite number'} >= 0")
+        stages = row.get("stages", {})
+        if not isinstance(stages, dict):
+            problems.append(f"{at}.stages must map a stage to its runs")
+            continue
+        for stage, part in stages.items():
+            if not isinstance(part, dict):
+                problems.append(f"{at}.stages.{stage} must be an object")
+                continue
+            for key, integer in (("runs", True), ("pct_per_run", False), ("wall_h_per_run", False)):
+                if key in part and not _number(part[key], integer):
+                    problems.append(f"{at}.stages.{stage}.{key} must be a {'count' if integer else 'finite number'} >= 0")
+    return problems
 
 
 def parse_roster(data: object, path: str = ROSTER_NAME) -> Roster:
@@ -303,6 +386,8 @@ def parse_roster(data: object, path: str = ROSTER_NAME) -> Roster:
         level = in_id or effort
         if level is not None and (level not in m.efforts or (m.effort_cap and effort_rank(level) > effort_rank(m.effort_cap))):
             problems.append(f"{what}: effort {level} is not allowed for {model_id} (cap {m.effort_cap})")
+        elif level is not None and level in m.not_good_enough:  # routing never picks a marked effort
+            problems.append(f"{what}: effort {level} of {model_id} is marked not_good_enough; a default must not be")
 
     defaults = data.get("defaults")
     if not isinstance(defaults, dict):
@@ -430,16 +515,17 @@ def usage_rows(stages: dict[str, list[dict]], roster: Roster | None = None) -> t
         stage["wall_h"] += hours
     out = []
     for row in sorted(rows.values(), key=lambda r: (r["provider"], r["model"], r["effort"])):
-        row["pct_per_hour"] = round(row["pct"] / row["wall_h"], 2)
-        row["solo_pct_per_hour"] = round(row["solo_pct"] / row["solo_wall_h"], 2) if row["solo_wall_h"] else None
+        # Kept to USAGE_DIGITS, not 2: routing compares these, and usage_text rounds only what it shows.
+        row["pct_per_hour"] = round(row["pct"] / row["wall_h"], USAGE_DIGITS)
+        row["solo_pct_per_hour"] = round(row["solo_pct"] / row["solo_wall_h"], USAGE_DIGITS) if row["solo_wall_h"] else None
         row["stages"] = dict(sorted(row["stages"].items()))
         for stage in row["stages"].values():
-            stage["pct_per_run"] = round(stage["pct"] / stage["runs"], 2)
-            stage["wall_h_per_run"] = round(stage["wall_h"] / stage["runs"], 2)
+            stage["pct_per_run"] = round(stage["pct"] / stage["runs"], USAGE_DIGITS)
+            stage["wall_h_per_run"] = round(stage["wall_h"] / stage["runs"], USAGE_DIGITS)
             for k in ("pct", "wall_h"):
                 stage.pop(k)
         for k in ("wall_h", "solo_wall_h"):
-            row[k] = round(row[k], 2)
+            row[k] = round(row[k], USAGE_DIGITS)
         row.pop("pct")
         row.pop("solo_pct")
         out.append(row)
@@ -451,12 +537,16 @@ def usage_text(rows: list[dict], left_out: dict) -> str:
     head = (f"{'provider':9}{'model':26}{'effort':8}{'meter':11}{'runs':>5}{'wall h':>8}{'%wk/h':>7}"
             f"{'solo':>6}{'solo %wk/h':>11}  per stage: runs x %wk per run (h per run)")
     lines = [head]
+
+    def shown(value: float) -> str:  # rounded for the report only: the rows keep USAGE_DIGITS
+        return f"{round(value, 2):g}"
+
     for r in rows:
-        solo = "-" if r["solo_pct_per_hour"] is None else f"{r['solo_pct_per_hour']:g}"
-        stages = ", ".join(f"{s} {v['runs']}x{v['pct_per_run']:g} ({v['wall_h_per_run']:g})"
+        solo = "-" if r["solo_pct_per_hour"] is None else shown(r["solo_pct_per_hour"])
+        stages = ", ".join(f"{s} {v['runs']}x{shown(v['pct_per_run'])} ({shown(v['wall_h_per_run'])})"
                            for s, v in sorted(r["stages"].items()))
         lines.append(f"{r['provider']:9}{r['model'][:25]:26}{r['effort']:8}{r['meter']:11}{r['samples']:>5}"
-                     f"{r['wall_h']:>8g}{r['pct_per_hour']:>7g}{r['solo_samples']:>6}{solo:>11}  {stages}")
+                     f"{shown(r['wall_h']):>8}{shown(r['pct_per_hour']):>7}{r['solo_samples']:>6}{solo:>11}  {stages}")
     skipped = ", ".join(f"{n} {why}" for why, n in left_out.items() if n)
     lines.append("%wk/h: weekly-meter percentage points per wall hour of the run; the meter also moves for every "
                  "other session on it, so this is a ceiling. solo: runs no other fleet stage run overlapped on the "
@@ -472,13 +562,13 @@ def _merge_rows(a: dict, b: dict) -> dict:
     def total(row: dict, rate: str, hours: str) -> float:
         return (row[rate] or 0.0) * row[hours]
 
-    out = {"samples": a["samples"] + b["samples"], "wall_h": round(a["wall_h"] + b["wall_h"], 2),
+    out = {"samples": a["samples"] + b["samples"], "wall_h": round(a["wall_h"] + b["wall_h"], USAGE_DIGITS),
            "solo_samples": a["solo_samples"] + b["solo_samples"],
-           "solo_wall_h": round(a["solo_wall_h"] + b["solo_wall_h"], 2)}
+           "solo_wall_h": round(a["solo_wall_h"] + b["solo_wall_h"], USAGE_DIGITS)}
     pct = total(a, "pct_per_hour", "wall_h") + total(b, "pct_per_hour", "wall_h")
     solo = total(a, "solo_pct_per_hour", "solo_wall_h") + total(b, "solo_pct_per_hour", "solo_wall_h")
-    out["pct_per_hour"] = round(pct / (a["wall_h"] + b["wall_h"]), 2) if a["wall_h"] + b["wall_h"] else 0.0
-    out["solo_pct_per_hour"] = round(solo / (a["solo_wall_h"] + b["solo_wall_h"]), 2) \
+    out["pct_per_hour"] = round(pct / (a["wall_h"] + b["wall_h"]), USAGE_DIGITS) if a["wall_h"] + b["wall_h"] else 0.0
+    out["solo_pct_per_hour"] = round(solo / (a["solo_wall_h"] + b["solo_wall_h"]), USAGE_DIGITS) \
         if a["solo_wall_h"] + b["solo_wall_h"] else None
     stages: dict[str, dict] = {}
     for row in (a, b):
@@ -487,8 +577,9 @@ def _merge_rows(a: dict, b: dict) -> dict:
             acc["runs"] += s["runs"]
             acc["pct"] += s["pct_per_run"] * s["runs"]
             acc["wall_h"] += s["wall_h_per_run"] * s["runs"]
-    out["stages"] = {name: {"runs": s["runs"], "pct_per_run": round(s["pct"] / s["runs"], 2),
-                            "wall_h_per_run": round(s["wall_h"] / s["runs"], 2)} for name, s in sorted(stages.items())}
+    out["stages"] = {name: {"runs": s["runs"], "pct_per_run": round(s["pct"] / s["runs"], USAGE_DIGITS),
+                            "wall_h_per_run": round(s["wall_h"] / s["runs"], USAGE_DIGITS)}
+                     for name, s in sorted(stages.items())}
     return out
 
 

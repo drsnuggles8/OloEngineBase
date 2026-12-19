@@ -1090,7 +1090,9 @@ class PromotionWaitsForRunningBuildsTest(unittest.TestCase):
             fdir.mkdir()
             gpu = fleet.empty_gpu()
             fleet.gpu_claim(gpu, "pso", "correctness", 30, night - timedelta(minutes=5))
-            fleet.gpu_claim(gpu, "foliage", "timing", 60, night - timedelta(minutes=1))
+            # A claim of no worktree: its running --pid (this process) is what lets the release promote it.
+            fleet.gpu_claim(gpu, "foliage", "timing", 60, night - timedelta(minutes=1), pid=os.getpid(),
+                            pid_start=fleet.process_start(os.getpid()))
             fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
             (base / "build.ps1").write_text(
                 "$lock=[IO.File]::Open('.git/olo-build.lock','OpenOrCreate','Write','Read')\n"
@@ -1404,6 +1406,18 @@ class PromoteOnlyToAUserTest(unittest.TestCase):
         self.assertEqual([e["slug"] for e in gpu["queue"]], ["dead"])
         self.assertEqual(skipped, ["dead"])
 
+    def test_a_sharer_nobody_would_use_is_named_for_the_free_second_place(self):
+        # CodeRabbit on #2101: beside a shareable holder, a sharer `usable` refused was not named, so
+        # the watcher logged no gpu-not-promoted line for it.
+        gpu = {"holder": {"slug": "h", "kind": "correctness", "minutes": 30, "since": at(10).isoformat(),
+                          "grant_id": "g", "shareable": True},
+               "queue": [{"slug": s, "kind": "correctness", "minutes": 30, "queued_at": at(10).isoformat(),
+                          "shareable": True} for s in ("dead", "dead2", "live")]}
+        skipped = ["dead"]  # named already (by an earlier place): not twice
+        fleet.promote(gpu, at(11), lambda e: e["slug"] == "live", skipped)
+        self.assertEqual(gpu["co_holder"]["slug"], "live")
+        self.assertEqual(skipped, ["dead", "dead2"])
+
     def test_nothing_usable_leaves_the_box_free(self):
         gpu = self.queue("dead")
         self.assertIsNone(fleet.promote(gpu, at(11), lambda e: False))
@@ -1430,6 +1444,45 @@ class PromoteOnlyToAUserTest(unittest.TestCase):
         self.assertEqual(code, fleet.GPU_GRANTED)
 
 
+class RefusedLaunchRequeueTest(unittest.TestCase):
+    """CodeRabbit on #2101: a GPU round's launch refused before any worker started left its grant
+    held until the 15-min ack timeout."""
+
+    def ledger(self, fdir: Path) -> None:
+        holder = {"slug": "x", "kind": "correctness", "minutes": 30, "since": at(10).isoformat(), "grant_id": "g1",
+                  "queued_at": at(9).isoformat(), "promoted_at": at(10).isoformat()}
+        fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "stages": {"x": []},
+                                          "gpu": {"holder": holder, "queue": [{"slug": "y", "kind": "correctness",
+                                                                                "minutes": 30, "queued_at": at(9).isoformat()}]}})
+
+    def test_a_launch_refused_before_any_worker_gives_the_grant_back(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fleet, "local_now", lambda: at(10, 1)):
+            fdir = Path(tmp)
+            self.ledger(fdir)
+            log: list[str] = []
+            self.assertEqual(fleet.requeue_unstarted_grant(fdir, "x", "x", "g1", 0, 1, log), "grant requeued")
+            gpu = fleet.load(fdir / "ledger.json", {})["gpu"]
+            self.assertIsNone(gpu["holder"])
+            self.assertEqual([e["slug"] for e in gpu["queue"]], ["x", "y"])
+            self.assertTrue(gpu["queue"][0]["requeued_at"])
+            self.assertNotIn("grant_id", gpu["queue"][0])
+            self.assertTrue(log[0].startswith("gpu-requeued x: grant g1 went back"), log)
+            # Another grant now: nothing to give back.
+            self.assertEqual(fleet.requeue_unstarted_grant(fdir, "x", "x", "g1", 0, 1, []), "the grant no longer holds")
+
+    def test_a_launch_that_may_have_started_keeps_the_grant(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fleet, "local_now", lambda: at(10, 1)):
+            fdir = Path(tmp)
+            self.ledger(fdir)
+            marker = fleet.pending_launch(fdir, "x")
+            marker.parent.mkdir(parents=True)
+            marker.write_text("{}", encoding="utf-8")
+            self.assertIn("launch marker is still there", fleet.requeue_unstarted_grant(fdir, "x", "x", "g1", 0, 1, []))
+            marker.unlink()
+            self.assertIn("a run was recorded", fleet.requeue_unstarted_grant(fdir, "x", "x", "g1", -1, 1, []))
+            self.assertEqual(fleet.load(fdir / "ledger.json", {})["gpu"]["holder"]["grant_id"], "g1")
+
+
 class ReclaimTest(unittest.TestCase):
     def holder(self, **kw) -> dict:
         return {"holder": {"slug": "w", "kind": "correctness", "minutes": 30, "since": at(10).isoformat(),
@@ -1437,11 +1490,19 @@ class ReclaimTest(unittest.TestCase):
 
     def test_overdue_past_the_grace_with_no_live_session_is_released(self):
         gpu = self.holder()
-        notes = fleet.reclaim(gpu, at(10, 30 + fleet.OVERDUE_GRACE_MINUTES), lambda s: False, lambda c: True)
+        notes = fleet.reclaim(gpu, at(10, 30 + fleet.OVERDUE_GRACE_MINUTES), lambda s: False, lambda c: False)
         self.assertIsNone(gpu["holder"])
         self.assertEqual(gpu["released"], {"w": "g1"}, "a late round can still requeue under its grant")
         self.assertTrue(notes[0].startswith("gpu-reclaimed w:"), notes)
-        self.assertIn("no live session", notes[0])
+        self.assertIn("no live session and runs no GPU process", notes[0])
+
+    def test_overdue_with_its_gpu_process_still_running_keeps_the_grant(self):
+        # CodeRabbit on #2101: a sweep that outlived its session was released, and the next holder's
+        # run would have overlapped it; releasing stops no process. Unknown keeps it too.
+        for running in (True, None):
+            gpu = self.holder()
+            self.assertEqual(fleet.reclaim(gpu, at(12), lambda s: False, lambda c: running), [], running)
+            self.assertEqual(gpu["holder"]["grant_id"], "g1")
 
     def test_overdue_with_a_live_session_but_no_gpu_process_is_released(self):
         gpu = self.holder()
@@ -1596,8 +1657,15 @@ class GpuLivenessTest(unittest.TestCase):
         self.assertTrue(live.usable({"slug": "a-check", "for": "a"}))
         self.assertTrue(live.usable({"slug": "b"}))
 
-    def test_a_claim_of_no_worktree_keeps_the_old_rule(self):
-        self.assertTrue(self.liveness([]).usable({"slug": "hand-check"}))
+    def test_a_claim_of_no_worktree_is_usable_only_while_its_pid_runs(self):
+        # CodeRabbit on #2101: a hand claim whose caller had exited was granted on an empty session
+        # list, and the box sat idle under it. Its own `gpu claim --wait` poll promotes it as `me`.
+        live = self.liveness([])
+        self.assertFalse(live.usable({"slug": "hand-check"}))
+        self.assertTrue(live.usable({"slug": "hand-check", "pid": os.getpid(),
+                                     "pid_start": fleet.process_start(os.getpid())}))
+        self.assertFalse(live.usable({"slug": "hand-check", "pid": os.getpid(), "pid_start": "another-process"}))
+        self.assertTrue(self.liveness([], me="hand-check").usable({"slug": "hand-check"}))
 
     def test_gone_is_known_only_from_a_read_worktree_list(self):
         live = self.liveness([])

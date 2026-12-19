@@ -282,8 +282,11 @@ def promote(gpu: dict, now: datetime, usable=None, skipped: list[str] | None = N
     # A reservation (`release --hold-for`) keeps the box for its holder's next run: nobody joins it,
     # shareable or not. can_share() itself stays as it is: an active co-holder's renewal uses it.
     if holder and not gpu.get("co_holder") and not is_reserved(holder):
-        sharers = [i for i, e in enumerate(queue) if can_share(holder, e) and claim_allowed(e, now, window)
-                   and (usable is None or usable(e))]
+        candidates = [i for i, e in enumerate(queue) if can_share(holder, e) and claim_allowed(e, now, window)]
+        sharers = [i for i in candidates if usable is None or usable(queue[i])]
+        if skipped is not None and usable is not None:  # in queue order, each claim named once
+            skipped.extend(queue[i]["slug"] for i in candidates
+                           if i not in sharers and queue[i]["slug"] not in skipped)
         # As for the holder: a claim requeued for an unacknowledged grant goes after every other one.
         i = next((i for i in sharers if not queue[i].get("requeued_at")), sharers[0] if sharers else None)
         if i is not None:
@@ -330,15 +333,43 @@ def expire(gpu: dict, now: datetime, alive) -> list[str]:
     return notes
 
 
+def _requeue(gpu: dict, key: str, now: datetime) -> None:
+    """The holder at `key` back at the head of the queue, marked `requeued_at` (every other usable
+    claim goes first; its worktree re-claiming clears the mark)."""
+    h = gpu[key]
+    entry = {k: v for k, v in h.items() if k not in ("since", "grant_id", "promoted_at", "acked_at", "reserved_at")}
+    entry["queued_at"] = h.get("queued_at") or h.get("since")
+    entry["requeued_at"] = now.isoformat()
+    gpu.setdefault("queue", []).insert(0, entry)
+    gpu[key] = None
+
+
+def requeue_grant(gpu: dict, slug: str, grant: str, now: datetime, why: str) -> list[str]:
+    """A grant whose round never started (its launch was refused before any worker ran) back at the
+    head of the queue, so it does not hold the box idle until the ack timeout. Only the claim
+    `slug` still holding exactly `grant`; anything else changed since is left alone."""
+    for key in ("holder", "co_holder"):
+        h = gpu.get(key)
+        if h and h["slug"] == slug and grant_of(h) == grant and not is_reserved(h):
+            _requeue(gpu, key, now)
+            if gpu.get("co_holder") is None:
+                gpu.pop("co_holder", None)
+            return [f"gpu-requeued {slug}: grant {grant} went back to the head of the queue: {why}"]
+    return []
+
+
 def reclaim(gpu: dict, now: datetime, live_owner, gpu_process, run_waits=None, gone=None) -> list[str]:
     """Free a grant nobody uses (#2100). Returns one line per change; the caller promotes after.
 
-    - Overdue: a holder past its max by OVERDUE_GRACE_MINUTES whose worktree has no live session
-      (`live_owner(slug)` is False) or runs no GPU process (`gpu_process(claim)` is False) is
-      released. #2086 on 2026-12-18 ran 46 min over with its session idle and no test process.
+    - Overdue: a holder past its max by OVERDUE_GRACE_MINUTES whose worktree runs no GPU process
+      (`gpu_process(claim)` is False), with or without a live session (`live_owner(slug)`), is
+      released. #2086 on 2026-12-18 ran 46 min over with its session idle and no test process. A
+      GPU process still running keeps the grant, live session or not: releasing stops nothing,
+      and the next holder's run would overlap it (the gpu-overdue row asks a person instead).
       A holder whose worktree is gone (`gone(slug)` is True: a removed worktree, or a claim made
-      by hand under another name) and that names no `--pid` is released too: neither callback can
-      answer for it, so without this it held the box until someone released it by hand.
+      by hand under another name), whose processes therefore cannot be told (`gpu_process` None),
+      and that names no `--pid` is released too: without this it held the box until someone
+      released it by hand.
     - Ack timeout: a promotion unacknowledged for ACK_TIMEOUT_MINUTES, with no GPU process of its
       worktree running, goes back to the head of the queue, marked `requeued_at` so that every other
       usable claim goes first; its worktree re-claiming clears the mark. #1759 sat on a 180-min grant
@@ -359,11 +390,14 @@ def reclaim(gpu: dict, now: datetime, live_owner, gpu_process, run_waits=None, g
         slug, grant = h["slug"], grant_of(h)
         over = int((now - claim_end(h)).total_seconds() // 60)
         if over >= OVERDUE_GRACE_MINUTES:
+            # Only a GPU process known not to run frees the box: releasing beside one still running
+            # (a sweep that outlived its session, a run started by hand) stops nothing, and the next
+            # holder's measurements would overlap it.
             live, running = live_owner(owner(h)), gpu_process(h)
-            why = ("its worktree has no live session" if live is False else
-                   "no GPU process of its worktree runs" if running is False else
+            why = (("its worktree has no live session and runs no GPU process" if live is False else
+                    "no GPU process of its worktree runs") if running is False else
                    "it has no worktree and no --pid, so nothing shows it in use"
-                   if gone is not None and not h.get("pid") and gone(owner(h)) is True else None)
+                   if running is None and gone is not None and not h.get("pid") and gone(owner(h)) is True else None)
             if why:
                 notes.append(f"gpu-reclaimed {slug}: its {h['kind']} claim of {h['minutes']} min is {over} min over "
                              f"and {why}; grant {grant} released")
@@ -374,13 +408,8 @@ def reclaim(gpu: dict, now: datetime, live_owner, gpu_process, run_waits=None, g
             silent = int((now - parse_time(h["promoted_at"])).total_seconds() // 60)
             if silent >= ACK_TIMEOUT_MINUTES and gpu_process(h) is False and \
                     (run_waits is None or run_waits(h) is False):
-                entry = {k: v for k, v in h.items()
-                         if k not in ("since", "grant_id", "promoted_at", "acked_at", "reserved_at")}
-                entry["queued_at"] = h.get("queued_at") or h.get("since")
-                entry["requeued_at"] = now.isoformat()
-                gpu.setdefault("queue", []).insert(0, entry)
+                _requeue(gpu, key, now)
                 gpu.setdefault("released", {})[slug] = grant
-                gpu[key] = None
                 notes.append(f"gpu-requeued {slug}: grant {grant} went unacknowledged for {silent} min; back at the "
                              "head of the queue, behind every claim ready to run")
     if gpu.get("co_holder") is None:
