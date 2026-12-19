@@ -200,8 +200,10 @@ Several events at once go to one D session (5c: one push), up to about 1500 char
 text: a GPU grant always goes, and an event that does not fit stays unhandled and gets the next
 round. **Every goal fits Claude Code's 4000-character `/goal` limit.** A launch whose goal is longer
 is refused before any session starts (a GPU round's grant goes back to the queue), and a launched
-Claude session whose transcript shows its `/goal` refused is reported `NEEDS A LOOK` at once (exit
-6): it runs idle until stopped. Long instructions belong in this document, with the event naming the
+Claude session whose transcript shows its `/goal` refused is reported `NEEDS A LOOK`: by the launch
+(exit 6), which waits for the transcript's answer, or by the dispatcher's next pass when the answer
+came later (after a startup dialog). It runs idle until stopped. The length is counted as Claude
+Code counts it, in UTF-16 units. Long instructions belong in this document, with the event naming the
 section, as a GPU round's does ([The GPU grant round](#the-gpu-grant-round)). On 2026-12-18/19 a
 6450-character grant goal was refused four times and each round sat idle under its grant.
 **While dispatch is active, operators

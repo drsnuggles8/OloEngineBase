@@ -1665,8 +1665,8 @@ def launch_whole_locked(args, base: str, repo: str, tree: ws.Worktree, fdir: Pat
     if not goal:
         print(f"refused: could not find exactly one `/goal` line in {START_WORK_SKILL}", file=sys.stderr)
         return 1
-    if len(goal.removeprefix("/goal ")) > st.GOAL_LIMIT:
-        print(f"refused: the `/goal` in {START_WORK_SKILL} is {len(goal) - len('/goal ')} characters; Claude Code "
+    if st.goal_length(goal.removeprefix("/goal ")) > st.GOAL_LIMIT:
+        print(f"refused: the `/goal` in {START_WORK_SKILL} is {st.goal_length(goal) - 6} characters; Claude Code "
               f"takes at most {st.GOAL_LIMIT}", file=sys.stderr)
         return 1
 
@@ -1679,7 +1679,7 @@ def launch_whole_locked(args, base: str, repo: str, tree: ws.Worktree, fdir: Pat
     pending = pending_launch(fdir, slug)
     pending.parent.mkdir(exist_ok=True)
     save(pending, {"stage": "whole", "provider": "claude", "started": now_iso()})
-    code, session_id, uuid, state = start_claude_bg(cmd, tree.path, pending)
+    code, session_id, uuid, state = start_claude_bg(cmd, tree.path, pending, goal=True)
     if code:
         return code
     with ledger_lock(fdir):
@@ -1695,8 +1695,11 @@ def launch_whole_locked(args, base: str, repo: str, tree: ws.Worktree, fdir: Pat
     return report_bg_state(session_id, uuid, state, tree.path)
 
 
-def start_claude_bg(cmd: list[str], cwd: str, pending: Path) -> tuple[int, str | None, str | None, str]:
-    """Clear the marker only on process creation failure. After Popen succeeds a worker may exist."""
+def start_claude_bg(cmd: list[str], cwd: str, pending: Path, *,
+                    goal: bool = False) -> tuple[int, str | None, str | None, str]:
+    """Clear the marker only on process creation failure. After Popen succeeds a worker may exist.
+    `goal`: the command starts the session with a `/goal`, so it settles on the transcript's answer
+    to it, not on busy (a resume sends none)."""
     try:
         result = claude_command(cmd, cwd=cwd, pending=pending, timeout=CLAUDE_COMMAND_SECONDS)
     except RuntimeError as err:
@@ -1723,7 +1726,9 @@ def start_claude_bg(cmd: list[str], cwd: str, pending: Path) -> tuple[int, str |
                                      and norm(s.get("cwd", "")) == norm(cwd))]
         state = session_status(mine[0]) if mine else "not listed"
         uuid = uuid or (mine[0].get("sessionId") if mine else None)
-        if state in ("blocked", "busy") and uuid:
+        # Busy alone is no answer to the /goal: wait for the transcript's, so a refusal is reported
+        # by this launch. A dialog (blocked) holds the /goal back: the watcher checks it later.
+        if uuid and (state == "blocked" or (goal_answer(cwd, uuid)[0] is not None if goal else state == "busy")):
             break
     return 0, session_id, uuid or find_session_uuid(session_id, cwd, CLAUDE_PROJECTS), state
 
@@ -1738,15 +1743,35 @@ def transcript_path(worktree: str, uuid: str | None) -> Path | None:
     return None
 
 
+GOAL_ANSWER_BYTES = 1 << 20  # Claude Code answers the /goal among a transcript's first lines
+
+
 def goal_answer(worktree: str, uuid: str | None) -> tuple[bool | None, str]:
-    """Whether the session's `/goal` was set, from its transcript (st.goal_outcome)."""
+    """Whether the session's `/goal` was set, from the head of its transcript (st.goal_outcome)."""
     path = transcript_path(worktree, uuid)
     if not path:
         return None, ""
     try:
-        return st.goal_outcome(path.read_text(encoding="utf-8", errors="replace").splitlines())
+        with path.open("rb") as f:
+            head = f.read(GOAL_ANSWER_BYTES)
     except OSError:
         return None, ""
+    return st.goal_outcome(head.decode("utf-8", errors="replace").splitlines())
+
+
+def refused_goal(runs: list[dict], worktree: str) -> str | None:
+    """A running Claude stage session whose transcript shows its /goal refused: it idles until
+    stopped. The launch reports one refused before it settles; this catches one refused later
+    (after a startup dialog was answered)."""
+    for run in runs:
+        if run.get("ended") or run.get("provider") != "claude" or not run.get("background"):
+            continue
+        accepted, answer = goal_answer(worktree, run.get("session_uuid"))
+        if accepted is False:
+            sid = run.get("session_id") or run.get("session_uuid")
+            return (f"the stage {run.get('stage')} session {sid} refused its /goal ({answer}) and runs idle: "
+                    f"`claude stop {sid}`, release any GPU grant it holds, then hand the event over again")
+    return None
 
 
 def report_bg_state(session_id: str, uuid: str | None, state: str, worktree: str | None = None) -> int:
@@ -3390,7 +3415,7 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         print(f"refused: cannot publish {findings}: {err}", file=sys.stderr)
         return 1
     if cmd.background:
-        code, session_id, uuid, state = start_claude_bg(cmd.argv, worktree, pending)
+        code, session_id, uuid, state = start_claude_bg(cmd.argv, worktree, pending, goal=True)
         if code:
             return code
         run.update(background=True, session_id=session_id, session_uuid=uuid)
@@ -3926,6 +3951,8 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     busy = any(session_owns_tree(s, runs) for s in here)
     held = on_hold(ledger, slug, repo)
     live = busy or any(not r.get("ended") for r in runs)
+    if live and (refused := refused_goal(runs, rec["path"])):
+        return st.Decision(slug, "report", text=refused), 0.0
     if not (live or held):  # decide() waits on a live session or a hold before anything it would report
         if rec.get("open_pr") and pr is None and (state or {}).get("next") != "done":
             # Without the PR's snapshot decide() would take the branch for one with no PR (a GPU round

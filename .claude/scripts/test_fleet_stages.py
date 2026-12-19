@@ -382,6 +382,86 @@ class GoalLimitTest(unittest.TestCase):
                 self.assertEqual(fleet.report_bg_state("abc", "u-1", "busy", worktree), 0)
                 self.assertEqual(fleet.report_bg_state("abc", "u-2", "busy", worktree), 0)  # no transcript: no claim
 
+    def test_the_limit_counts_what_claude_code_counts(self):
+        # Fix-diff review: Claude Code is JavaScript and counts UTF-16 units; a character outside
+        # the Basic Multilingual Plane is two of them, one for Python's len().
+        self.assertEqual((st.goal_length("ab"), st.goal_length("\u00fc"), st.goal_length("\U0001F642")), (2, 1, 2))
+        base = st.goal_length(st.goal_text(self.goals, "D", "claude", "s", "e", handoff="id")) - len("/goal ") - 1
+        room = st.GOAL_LIMIT - base
+        st.goal_text(self.goals, "D", "claude", "s", "e" * room, handoff="id")
+        with self.assertRaises(ValueError):  # the same code points, one of them two units long
+            st.goal_text(self.goals, "D", "claude", "s", "e" * (room - 1) + "\U0001F642", handoff="id")
+        self.assertEqual(st.fit_events([("gpu:g", "a"), ("review:t", "\U0001F642" * 1000)], budget=1001),
+                         [("gpu:g", "a")])
+
+    def test_a_refusal_after_the_launch_settled_is_caught_by_the_watcher(self):
+        # Fix-diff review: a session behind a startup dialog answers its /goal only after a person
+        # clears it; the launch had settled by then, so the dispatcher checks every running session.
+        import tempfile
+        from unittest import mock
+        refused = json.dumps({"type": "system", "subtype": "local_command", "commandRun": {"command": "goal"},
+                              "content": "<local-command-stdout>Goal condition is limited to 4000 characters "
+                                         "(got 4100)</local-command-stdout>"})
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as projects:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: C\nstatus: done\nnext: D\nhead: 0123456789abcdef\n"
+                                                   "pr: 7\nholds: none\n", encoding="utf-8")
+            folder = Path(projects) / fleet.project_dir_name(tmp)
+            folder.mkdir()
+            run = {"stage": "D", "provider": "claude", "background": True, "session_id": "abc123",
+                   "session_uuid": "u-9", "events": ["review:t"]}
+            ledger = {"holds": {}, "launches": {}, "stages": {"x": [run]}}
+            def one():
+                with mock.patch.object(fleet, "CLAUDE_PROJECTS", Path(projects)):
+                    return fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp}, ledger,
+                                              [], {}, {"claude": "c"}, False, None, 0.0, [], {"prs": {}},
+                                              live_sessions=[])[0]
+            self.assertEqual(one().action, "wait")  # no answer yet: a running session
+            (folder / "u-9.jsonl").write_text(refused + "\n", encoding="utf-8")
+            d = one()
+            self.assertEqual(d.action, "report")
+            self.assertIn("the stage D session abc123 refused its /goal (Goal condition is limited", d.text)
+            self.assertIn("`claude stop abc123`", d.text)
+            run["ended"] = "t"  # a closed run is not reported again
+            self.assertNotEqual(one().text, d.text)
+
+    def test_the_launch_waits_for_the_goal_answer_not_for_busy(self):
+        # Fix-diff review: busy came before the transcript's answer, so a refusal was never read.
+        from unittest import mock
+        answers = [(None, ""), (None, ""), (False, "Goal condition is limited to 4000 characters (got 4100)")]
+        calls = []
+        def answer(cwd, uuid):
+            calls.append(uuid)
+            return answers[min(len(calls), len(answers)) - 1]
+        launched = mock.Mock(returncode=0, stdout="backgrounded \u00b7 abc123 \u00b7 x", stderr="")
+        busy = [{"id": "abc123", "sessionId": "u-1", "cwd": "C:/w", "status": "busy"}]
+        with (mock.patch.object(fleet, "claude_command", return_value=launched),
+              mock.patch.object(fleet, "sessions", return_value=busy),
+              mock.patch.object(fleet, "session_status", side_effect=lambda s: s["status"]),
+              mock.patch.object(fleet, "goal_answer", side_effect=answer),
+              mock.patch.object(fleet.time, "sleep"), mock.patch("sys.stdout")):
+            code, sid, uuid, state = fleet.start_claude_bg(["claude"], "C:/w", Path("unused"), goal=True)
+        self.assertEqual((code, sid, uuid, state), (0, "abc123", "u-1", "busy"))
+        self.assertEqual(len(calls), 3)  # it polled until the transcript answered
+        # A blocked session (a dialog) settles at once: the watcher checks its answer later.
+        calls.clear()
+        busy[0]["status"] = "blocked"
+        with (mock.patch.object(fleet, "claude_command", return_value=launched),
+              mock.patch.object(fleet, "sessions", return_value=busy),
+              mock.patch.object(fleet, "session_status", side_effect=lambda s: s["status"]),
+              mock.patch.object(fleet, "goal_answer", side_effect=answer),
+              mock.patch.object(fleet.time, "sleep"), mock.patch("sys.stdout")):
+            self.assertEqual(fleet.start_claude_bg(["claude"], "C:/w", Path("unused"), goal=True)[3], "blocked")
+        self.assertEqual(calls, [])
+        # A resume sends no /goal: busy settles it, as before.
+        busy[0]["status"] = "busy"
+        with (mock.patch.object(fleet, "claude_command", return_value=launched),
+              mock.patch.object(fleet, "sessions", return_value=busy),
+              mock.patch.object(fleet, "session_status", side_effect=lambda s: s["status"]),
+              mock.patch.object(fleet, "goal_answer", side_effect=answer),
+              mock.patch.object(fleet.time, "sleep"), mock.patch("sys.stdout")):
+            self.assertEqual(fleet.start_claude_bg(["claude"], "C:/w", Path("unused"))[3], "busy")
+        self.assertEqual(calls, [])
+
     def test_an_older_worktree_gets_a_grant_round_doc_that_has_the_branches(self):
         event = st.gpu_event(self.grant, True, claim="x", kind="correctness")[0][1]
         script_doc = "C:/repos/base/docs/process/task-loop.md"
@@ -2574,7 +2654,7 @@ class DispatchOneTest(unittest.TestCase):
                   mock.patch.object(fleet, "handover_worker", return_value=("claude", "claude-opus-5-5", "high")),
                   mock.patch.object(fleet, "ensure_mcp_approval", return_value=""),
                   mock.patch.object(fleet, "start_claude_bg",
-                                    lambda argv, cwd, pending: captured_argv.append(argv) or (0, "sid12345", None, "busy")),
+                                    lambda argv, cwd, pending, **kw: captured_argv.append(argv) or (0, "sid12345", None, "busy")),
                   mock.patch.object(fleet, "report_bg_state", return_value=0),
                   mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()) as err):
                 code = fleet.launch_stage("base", root, "x", tmp, "A", "claude", None, None,
@@ -3195,7 +3275,7 @@ class DispatchOneTest(unittest.TestCase):
                           mock.patch.object(fleet, "handover_worker", lambda p: None),
                           mock.patch.object(fleet, "spawn_detached", lambda cmd, cwd: spawned.append(cmd) or 4242),
                           mock.patch.object(fleet, "process_start", lambda pid: "t"),
-                          mock.patch.object(fleet, "start_claude_bg", lambda argv, cwd, pending: spawned.append(argv) or (0, "s", None, "started")),
+                          mock.patch.object(fleet, "start_claude_bg", lambda argv, cwd, pending, **kw: spawned.append(argv) or (0, "s", None, "started")),
                           mock.patch.object(fleet, "report_bg_state", lambda *a: 0),
                           mock.patch.object(fleet, "ensure_mcp_approval", lambda *a: ""),
                           mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):

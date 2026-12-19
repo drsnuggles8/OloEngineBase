@@ -250,10 +250,10 @@ def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event
         if not note:
             raise ValueError(f"stage {stage} --event cannot be empty")
         body = f"{body}{ORCHESTRATOR_MESSAGE_PREFIX}{note}"
-    if len(body) > GOAL_LIMIT:
+    if goal_length(body) > GOAL_LIMIT:
         # Every goal must also be a valid Claude `/goal`, whichever provider runs it: a launch with a
         # longer one starts a session that refuses it and idles (four GPU rounds, 2026-12-18/19).
-        raise ValueError(f"the stage {stage} goal is {len(body)} characters; Claude Code's /goal takes at most "
+        raise ValueError(f"the stage {stage} goal is {goal_length(body)} characters; Claude Code's /goal takes at most "
                          f"{GOAL_LIMIT}. Shorten the event (a long instruction belongs in {LOOP_DOC})")
     if provider == "claude":
         return body if stage == "B" else f"/goal {body}"
@@ -268,6 +268,12 @@ LOOP_DOC = "docs/process/task-loop.md"
 GRANT_ROUND = "The GPU grant round"  # task-loop.md's `###` section a grant round's event points to
 GOAL_LIMIT = 4000  # Claude Code refuses a longer `/goal` condition ("Goal condition is limited to 4000 characters")
 GOAL_REFUSED = "Goal condition is limited"
+
+
+def goal_length(text: str) -> int:
+    """The length Claude Code (JavaScript) measures: UTF-16 code units, two for a character
+    outside the Basic Multilingual Plane, where Python's len() counts one."""
+    return len(text.encode("utf-16-le")) // 2
 
 
 def grant_round_ref(doc: str = LOOP_DOC) -> str:
@@ -884,7 +890,7 @@ def fit_events(events: list[tuple[str, str]], budget: int = EVENT_BUDGET) -> lis
     first = [e for e in events if e[0].startswith("gpu:")]
     kept = list(first)
     for event in events:
-        if event not in first and len("; ".join(t for _, t in [*kept, event])) <= budget:
+        if event not in first and goal_length("; ".join(t for _, t in [*kept, event])) <= budget:
             kept.append(event)
     return [e for e in events if e in kept]
 
