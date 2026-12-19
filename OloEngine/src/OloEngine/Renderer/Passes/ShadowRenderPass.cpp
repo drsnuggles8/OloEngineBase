@@ -184,7 +184,9 @@ namespace OloEngine
             builder.DeclareDraw(targets, terrainDepth, terrainPatches);
             builder.DeclareDraw(targets, shaderLibrary.Get("GroomStrandDepth"));
             builder.DeclareDraw(targets, shaderLibrary.Get("GroomStrandDepthCrossFade"));
-            builder.DeclareDraw(targets, m_CrowdDepthShader);
+            // Crowds pass the skinned gate (Scene.cpp), so they wait for
+            // their shadow programs too (pso-pass-declarations rules 6-7).
+            builder.DeclareDraw(targets, m_CrowdDepthShader, forSkinned);
             // A foliage layer hands its own depth program with its caster
             // (Renderer3D::AddFoliageShadowCaster notes it).
             builder.DeclareContentDraws(targets, DrawContentLane::ShadowCaster);
@@ -205,7 +207,7 @@ namespace OloEngine
             builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.VoxelQuad);
             builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.Foliage);
             builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.FoliageImpostor);
-            builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.Crowd);
+            builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.Crowd, forSkinned);
             if (const RHI::ResourceHandle cascades = m_ShadowMap->GetCSMHandle(); cascades.IsValid())
             {
                 VirtualGeometryShadow::DeclareDraws(builder, DrawTargetSignature{}.WithDepthTexture(cascades),
