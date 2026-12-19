@@ -1,0 +1,12 @@
+InputActionContexts:
+  - ont
+  - Context: Gameplay
+    Map:
+     
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+            -     indings:
+            -      :ngs:
+            -     i:
+            -      :   04
