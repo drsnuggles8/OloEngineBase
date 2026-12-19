@@ -50,8 +50,14 @@ namespace Kestrel::Tests
         // setting the same way: the KestrelThemeId name, around spaces.
         EXPECT_EQ(&Menu::ThemeFor("AlpineEnamel"), &themes[1]);
         EXPECT_EQ(&Menu::ThemeFor("  timber-and-brass "), &themes[2]);
-        EXPECT_EQ(&Menu::ThemeFor("\xC2\xA0" "AlpineEnamel" "\xE3\x80\x80"), &themes[1]) << "Unicode spaces, as C#'s Trim()";
-        EXPECT_FALSE(Menu::IsThemeKey("\xE2\x80" "XAlpineEnamel")) << "a broken UTF-8 sequence is no space";
+        EXPECT_EQ(&Menu::ThemeFor("\xC2\xA0"
+                                  "AlpineEnamel"
+                                  "\xE3\x80\x80"),
+                  &themes[1])
+            << "Unicode spaces, as C#'s Trim()";
+        EXPECT_FALSE(Menu::IsThemeKey("\xE2\x80"
+                                      "XAlpineEnamel"))
+            << "a broken UTF-8 sequence is no space";
     }
 
     // The player's settings as OloRuntime installs them, in a fresh temporary file; uninstalled after.
