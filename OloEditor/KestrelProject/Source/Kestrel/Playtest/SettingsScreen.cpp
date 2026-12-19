@@ -18,8 +18,10 @@ namespace Kestrel
 
     namespace
     {
-        // Common window sizes offered for windowed mode, besides the monitor's own modes.
-        constexpr std::array<VideoMode, 6> kWindowSizes{ { { 1280, 720, 0 }, { 1366, 768, 0 }, { 1600, 900, 0 }, { 1920, 1080, 0 }, { 2560, 1440, 0 }, { 3840, 2160, 0 } } };
+        // Common window sizes offered for windowed mode, besides the monitor's own modes. The
+        // sizes below 1280 x 720 keep a choice on a 1280 x 720 or 1280 x 800 desktop, where the
+        // larger ones would cover the screen.
+        constexpr std::array<VideoMode, 9> kWindowSizes{ { { 960, 540, 0 }, { 1024, 576, 0 }, { 1152, 648, 0 }, { 1280, 720, 0 }, { 1366, 768, 0 }, { 1600, 900, 0 }, { 1920, 1080, 0 }, { 2560, 1440, 0 }, { 3840, 2160, 0 } } };
 
         // The keys KESTREL reads today. Rebinding them waits for input actions (#2083).
         struct KeyRow
@@ -27,7 +29,7 @@ namespace Kestrel
             const char* Keys;
             const char* Action;
         };
-        constexpr std::array<KeyRow, 22> kKeys{ {
+        constexpr std::array<KeyRow, 26> kKeys{ {
             { "W A S D / arrow keys", "Move the camera" },
             { "Mouse at the screen edge", "Move the camera" },
             { "Middle mouse drag", "Drag the view" },
@@ -37,11 +39,15 @@ namespace Kestrel
             { "- / =", "Slower / faster" },
             { "1 - 9", "Choose a building in the build menu" },
             { "T", "Draw a piste" },
-            { "L", "Lift tool" },
+            { "X", "Select the next piste point" },
+            { "Shift+click", "Move the selected piste point" },
+            { "Delete", "Remove the selected piste point" },
+            { "R", "Cycle the piste rating" },
             { "Enter", "Submit the piste" },
             { "F2", "Name the piste" },
+            { "L", "Lift tool" },
+            { "Backspace", "Lift tool: take back the last tower, then the top station" },
             { "[ / ]", "Piste width, lift clearance" },
-            { "Backspace", "Remove the last point" },
             { "Ctrl+Z / Ctrl+Y", "Undo / redo construction" },
             { "Ctrl+T", "Test run the selected construction" },
             { "Ctrl+G / Ctrl+L", "Open / close the selected construction" },
