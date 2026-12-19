@@ -46,6 +46,10 @@ namespace Kestrel::Tests
         EXPECT_EQ(&Menu::ThemeFor("neon"), &themes[0]) << "an unknown key is the default theme";
         EXPECT_FALSE(Menu::IsThemeKey("neon"));
         EXPECT_TRUE(Menu::IsThemeKey("timber-and-brass"));
+        // What KestrelThemePresets.TryParseKey also accepts, so the HUD and the menus read one
+        // setting the same way: the KestrelThemeId name, around spaces.
+        EXPECT_EQ(&Menu::ThemeFor("AlpineEnamel"), &themes[1]);
+        EXPECT_EQ(&Menu::ThemeFor("  timber-and-brass "), &themes[2]);
     }
 
     // The player's settings as OloRuntime installs them, in a fresh temporary file; uninstalled after.
@@ -153,6 +157,7 @@ namespace Kestrel::Tests
             { numbers(name, { c.r, c.g, c.b, c.a }); };
 
             text("Key", theme.Key);
+            text("IdName", theme.IdName);
             text("DisplayName", theme.DisplayName);
             text("Summary", theme.Summary);
             text("IsLight", theme.IsLight ? "1" : "0");
@@ -190,8 +195,8 @@ namespace Kestrel::Tests
             numbers("PanelPadding", { theme.PanelPadding });
             numbers("SectionGap", { theme.SectionGap });
             numbers("RowGap", { theme.RowGap });
-            // 3 names, 1 flag, 22 colours, 2 fonts, 10 numbers: a token added on one side only fails here.
-            EXPECT_EQ(tokens.size(), 38u) << theme.Key;
+            // 4 names, 1 flag, 22 colours, 2 fonts, 10 numbers: a token added on one side only fails here.
+            EXPECT_EQ(tokens.size(), 39u) << theme.Key;
         }
     }
 

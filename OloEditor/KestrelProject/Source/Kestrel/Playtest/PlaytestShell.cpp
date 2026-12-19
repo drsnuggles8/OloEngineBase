@@ -950,7 +950,7 @@ namespace Kestrel
                                                     {
                 if (owned)
                 {
-                    screens.OnScroll(e.GetYOffset());
+                    screens.OnScroll(e.GetYOffset(), CursorPosition());
                     handled = true;
                 }
                 return handled; });

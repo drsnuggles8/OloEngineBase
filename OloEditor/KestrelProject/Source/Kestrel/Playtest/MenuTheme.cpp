@@ -2,7 +2,6 @@
 
 #include "Kestrel/Playtest/MenuTheme.h"
 
-
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -26,6 +25,7 @@ namespace Kestrel::Menu
         const std::array<Theme, 3> kThemes{ {
             Theme{
                 .Key = "glacier-instrument",
+                .IdName = "GlacierInstrument",
                 .DisplayName = "Glacier Instrument",
                 .Summary = "Frosted slate-glass with ice-cyan telemetry",
                 .IsLight = false,
@@ -65,6 +65,7 @@ namespace Kestrel::Menu
                 .RowGap = 6.0f },
             Theme{
                 .Key = "alpine-enamel",
+                .IdName = "AlpineEnamel",
                 .DisplayName = "Alpine Enamel",
                 .Summary = "Light porcelain plaques with Alpine cobalt accent",
                 .IsLight = true,
@@ -104,6 +105,7 @@ namespace Kestrel::Menu
                 .RowGap = 5.0f },
             Theme{
                 .Key = "timber-and-brass",
+                .IdName = "TimberAndBrass",
                 .DisplayName = "Timber & Brass",
                 .Summary = "Smoked Alpine larch with brushed-brass inlay",
                 .IsLight = false,
@@ -155,20 +157,40 @@ namespace Kestrel::Menu
         return kThemes;
     }
 
+    namespace
+    {
+        [[nodiscard]] std::string_view Trimmed(std::string_view text)
+        {
+            const auto space = [](const char c)
+            { return std::isspace(static_cast<unsigned char>(c)) != 0; };
+            while (!text.empty() && space(text.front()))
+                text.remove_prefix(1);
+            while (!text.empty() && space(text.back()))
+                text.remove_suffix(1);
+            return text;
+        }
+
+        [[nodiscard]] const Theme* Find(const std::string_view key)
+        {
+            const auto trimmed = Trimmed(key);
+            for (const auto& theme : kThemes)
+            {
+                if (EqualsIgnoringCase(theme.Key, trimmed) || EqualsIgnoringCase(theme.IdName, trimmed))
+                    return &theme;
+            }
+            return nullptr;
+        }
+    } // namespace
+
     bool IsThemeKey(const std::string_view key)
     {
-        return std::ranges::any_of(kThemes, [key](const Theme& theme)
-                                   { return EqualsIgnoringCase(theme.Key, key); });
+        return Find(key) != nullptr;
     }
 
     const Theme& ThemeFor(const std::string_view key)
     {
-        for (const auto& theme : kThemes)
-        {
-            if (EqualsIgnoringCase(theme.Key, key))
-                return theme;
-        }
-        return kThemes[0];
+        const Theme* theme = Find(key);
+        return theme ? *theme : kThemes[0];
     }
 
 } // namespace Kestrel::Menu

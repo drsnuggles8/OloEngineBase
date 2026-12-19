@@ -70,8 +70,8 @@ namespace Kestrel::Menu
 
         // The left mouse button went down or up at `at`; the next Begin takes it.
         void OnMouseButton(bool pressed, glm::vec2 at);
-        // Wheel notches (y > 0 away from the user); the next Begin takes them.
-        void OnScroll(f32 notches);
+        // Wheel notches (y > 0 away from the user) at `at`, in order with the clicks and keys.
+        void OnScroll(f32 notches, glm::vec2 at);
         // A navigation key while the last frame showed controls: true when it was the menu's.
         bool OnKey(OloEngine::KeyCode key);
         // Whether the last ended frame showed a control the player can use.
@@ -188,10 +188,12 @@ namespace Kestrel::Menu
                 Press,
                 Release,
                 Key,
+                Wheel,
             };
             Kind Type = Kind::Key;
             glm::vec2 At{ 0.0f };
             Nav Key = Nav::None;
+            f32 Notches = 0.0f;
         };
 
         struct Scroll
@@ -278,7 +280,6 @@ namespace Kestrel::Menu
         // with its release counts as one), so each acts on the screen as the one before it left
         // it; a screen change drops what is left, so no event meant for one screen acts on another.
         OloEngine::TArray<InputEvent> m_Events;
-        f32 m_PendingWheel = 0.0f;
         // Input this frame.
         glm::vec2 m_Mouse{ 0.0f };
         bool m_Input = false;
@@ -288,6 +289,7 @@ namespace Kestrel::Menu
         bool m_MouseReleased = false;
         glm::vec2 m_ReleaseAt{ 0.0f };
         f32 m_Wheel = 0.0f;
+        glm::vec2 m_WheelAt{ 0.0f };
         Nav m_Nav = Nav::None;
         // The keys moved the focus this frame: the focused control scrolls into view.
         bool m_FocusMoved = false;

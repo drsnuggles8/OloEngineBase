@@ -206,6 +206,9 @@ namespace Kestrel
         running.SetPaused(false);
         m_Paused = false;
         m_ReturnError.clear();
+        // A choice clicked on the menu but not yet acted on (Quit, then Esc before the next
+        // frame) belongs to this pause only: it never acts on the next one.
+        m_Requested = PauseAction::None;
         // The keys used in the menu were latched for the next simulation tick; drop them, so
         // the Esc that closed the menu does not also reach the HUD.
         Input::EndScriptTick();

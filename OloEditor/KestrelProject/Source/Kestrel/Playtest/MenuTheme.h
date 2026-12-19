@@ -24,6 +24,8 @@ namespace Kestrel::Menu
     struct Theme
     {
         std::string_view Key;
+        // The KestrelThemeId name, which KestrelThemePresets.TryParseKey accepts as well as the key.
+        std::string_view IdName;
         std::string_view DisplayName;
         std::string_view Summary;
         bool IsLight = false;
@@ -75,8 +77,9 @@ namespace Kestrel::Menu
 
     // Glacier Instrument, Alpine Enamel, Timber & Brass, in KestrelThemeId order.
     [[nodiscard]] std::span<const Theme> Themes();
-    // The theme a key names (KestrelTheme.Key, case-insensitive); Glacier Instrument, the
-    // default, for an empty or unknown key.
+    // The theme a key names, as KestrelThemePresets.TryParseKey reads it (the HUD reads the same
+    // setting): its Key or its KestrelThemeId name, case-insensitive, around spaces. Glacier
+    // Instrument, the default, for an empty or unknown key.
     [[nodiscard]] const Theme& ThemeFor(std::string_view key);
     // Whether `key` names one of the three themes.
     [[nodiscard]] bool IsThemeKey(std::string_view key);

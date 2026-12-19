@@ -61,6 +61,7 @@ namespace Kestrel.UI
             void Number(string name, float value) => Text(name, value.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
             void Colour(string name, Vector4 c) => Text(name, string.Join(",", new[] { c.X, c.Y, c.Z, c.W }.Select(v => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture))));
             Text("Key", t.Key);
+            Text("IdName", t.Id.ToString());
             Text("DisplayName", t.DisplayName);
             Text("Summary", t.Summary);
             Text("IsLight", t.IsLight ? "1" : "0");

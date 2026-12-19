@@ -97,13 +97,13 @@ namespace Kestrel::Menu
 
     void Ui::OnMouseButton(const bool pressed, const glm::vec2 at)
     {
-        m_Events.Add({ pressed ? InputEvent::Kind::Press : InputEvent::Kind::Release, at, Nav::None });
+        m_Events.Add({ pressed ? InputEvent::Kind::Press : InputEvent::Kind::Release, at, Nav::None, 0.0f });
     }
 
-    void Ui::OnScroll(const f32 notches)
+    void Ui::OnScroll(const f32 notches, const glm::vec2 at)
     {
-        if (std::isfinite(notches))
-            m_PendingWheel += notches;
+        if (std::isfinite(notches) && std::abs(notches) > 1e-6f)
+            m_Events.Add({ InputEvent::Kind::Wheel, at, Nav::None, notches });
     }
 
     bool Ui::OnKey(const KeyCode key)
@@ -134,7 +134,7 @@ namespace Kestrel::Menu
             default:
                 return false;
         }
-        m_Events.Add({ InputEvent::Kind::Key, { 0.0f, 0.0f }, nav });
+        m_Events.Add({ InputEvent::Kind::Key, { 0.0f, 0.0f }, nav, 0.0f });
         return true;
     }
 
@@ -159,6 +159,15 @@ namespace Kestrel::Menu
         m_MouseReleased = false;
         m_Nav = Nav::None;
         m_FocusMoved = false;
+        m_Wheel = 0.0f;
+        if (!input)
+        {
+            // Another window (the feedback form) has the mouse and keys: what reached this kit
+            // meanwhile is dropped, not replayed when it closes, and no hold survives it.
+            m_Events.Reset();
+            m_MouseDown = false;
+            m_Active = 0;
+        }
         // One event a frame, in arrival order: a press with the release right after it is one
         // (a click between two frames), and Up / Down move the focus over last frame's controls.
         i32 taken = 0;
@@ -184,6 +193,12 @@ namespace Kestrel::Menu
                     m_MouseReleased = true;
                     m_ReleaseAt = first.At;
                     m_MouseDown = false;
+                    break;
+                case InputEvent::Kind::Wheel:
+                    // Scrolls the region under the cursor where it was turned, after any click
+                    // before it was taken.
+                    m_Wheel = first.Notches;
+                    m_WheelAt = first.At;
                     break;
                 case InputEvent::Kind::Key:
                 {
@@ -217,17 +232,6 @@ namespace Kestrel::Menu
         }
         if (taken > 0)
             m_Events.RemoveAt(0, taken);
-        m_Wheel = input ? m_PendingWheel : 0.0f;
-        m_PendingWheel = 0.0f;
-        if (!input)
-        {
-            // Another window has the mouse and keys: nothing here is pressed or acted on, and no
-            // hold survives it.
-            m_MousePressed = false;
-            m_MouseReleased = false;
-            m_Nav = Nav::None;
-            m_Active = 0;
-        }
 
         m_Recording.clear();
         m_ClipStack.Reset();
@@ -991,7 +995,7 @@ namespace Kestrel::Menu
 
         auto& scroll = m_Scrolls[m_Scroll.Id];
         const f32 visible = m_Scroll.Area.Size().y;
-        if (m_Input && m_Scroll.Area.Contains(m_Mouse) && std::isfinite(m_Wheel) && std::abs(m_Wheel) > 1e-6f)
+        if (m_Input && m_Scroll.Area.Contains(m_WheelAt) && std::abs(m_Wheel) > 1e-6f)
             scroll.Offset -= m_Wheel * Px(60.0f);
         scroll.Offset = std::clamp(scroll.Offset, 0.0f, std::max(0.0f, scroll.Content - visible));
 
