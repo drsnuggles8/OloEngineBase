@@ -341,16 +341,44 @@ namespace OloEngine::Tests
         EXPECT_TRUE(Equivalent(reread.Settings, expected)) << "nothing else in the file changed";
     }
 
-    TEST_F(UserSettingsLiveTest, AnInterfaceSaveWithNoFileYetWritesTheLiveSettings)
+    TEST_F(UserSettingsLiveTest, AnInterfaceSaveWithNoFileYetWritesTheLiveSettingsWithoutTheSessionMode)
     {
         const auto path = TempFile("Settings.yaml");
-        UserSettings::Install(path, {});
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+        UserSettingsLoadResult first; // a first launch: no file
+        first.SavedWindowMode = first.Settings.Display.Mode;
+        first.Settings.Display.Mode = WindowMode::Windowed; // --windowed, for this session
+        UserSettings::Install(path, std::move(first));
         UserInterfaceSettings ui;
         ui.Theme = "alpine-enamel";
         ASSERT_TRUE(UserSettings::SaveInterface(ui));
         const auto reread = UserSettings::LoadFromFile(path);
         EXPECT_EQ(reread.Source, UserSettingsSource::File);
         EXPECT_EQ(reread.Settings.Interface.Theme, "alpine-enamel");
+        EXPECT_EQ(reread.Settings.Display.Mode, WindowMode::BorderlessFullscreen) << "the session's --windowed is not saved";
+        EXPECT_EQ(UserSettings::Get().Display.Mode, WindowMode::Windowed) << "and stays live";
+    }
+
+    TEST_F(UserSettingsLiveTest, AnInterfaceSaveKeepsACopyOfAFileThatBecameUnreadable)
+    {
+        const auto path = TempFile("Settings.yaml");
+        ASSERT_TRUE(UserSettings::SaveToFile(path, NonDefault()));
+        UserSettings::Install(path, UserSettings::LoadFromFile(path));
+        {
+            std::ofstream later(path, std::ios::binary | std::ios::trunc);
+            later << "UserSettings: [this is: not, a map\n";
+        }
+        UserInterfaceSettings ui;
+        ui.Theme = "timber-and-brass";
+        ASSERT_TRUE(UserSettings::SaveInterface(ui));
+        const auto& copy = UserSettings::GetLoadResult().PreservedCopy;
+        ASSERT_FALSE(copy.empty()) << "the file it could not read was copied aside before the write";
+        std::ifstream kept(copy, std::ios::binary);
+        std::stringstream text;
+        text << kept.rdbuf();
+        EXPECT_NE(text.str().find("not, a map"), std::string::npos);
+        EXPECT_EQ(UserSettings::LoadFromFile(path).Settings.Interface.Theme, "timber-and-brass");
     }
 
     TEST_F(UserSettingsLiveTest, AChangeIsHandedToTheRuntimeOnce)

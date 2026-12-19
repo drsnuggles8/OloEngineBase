@@ -78,6 +78,7 @@ namespace OloEngine
             if (const auto mode = SessionWindowMode(args))
             {
                 OLO_CORE_INFO("[Settings] {} for this session (command line)", ToString(*mode));
+                loaded.SavedWindowMode = loaded.Settings.Display.Mode;
                 loaded.Settings.Display.Mode = *mode;
             }
             return loaded;

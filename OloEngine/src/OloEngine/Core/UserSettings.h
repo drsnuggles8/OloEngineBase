@@ -121,6 +121,9 @@ namespace OloEngine
         TArray<FString> Problems;
         // Where an unreadable file was copied before the defaults replaced it; empty otherwise.
         std::filesystem::path PreservedCopy;
+        // The window mode Settings had before a session-only choice (a command-line flag)
+        // replaced it: what an interface-only save writes when there is no file to keep it from.
+        std::optional<WindowMode> SavedWindowMode;
     };
 
     class UserSettings

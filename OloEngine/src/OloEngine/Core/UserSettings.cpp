@@ -502,17 +502,44 @@ namespace OloEngine
         if (!KeepUnreadableOriginal(live))
             return false;
 
+        // With no file yet, the live settings without a session-only window mode.
         UserSettingsData written = live.Current;
+        if (live.Loaded.SavedWindowMode)
+            written.Display.Mode = *live.Loaded.SavedWindowMode;
         std::error_code ec;
-        if (!live.Path.empty() && std::filesystem::is_regular_file(live.Path, ec) && !ec)
+        const bool exists = !live.Path.empty() && std::filesystem::exists(live.Path, ec);
+        if (ec)
+        {
+            OLO_CORE_ERROR("[Settings] Not saving: cannot tell whether {} exists ({})", live.Path.string(), ec.message());
+            return false;
+        }
+        if (exists)
         {
             std::ifstream file(live.Path, std::ios::binary);
             std::stringstream text;
             text << file.rdbuf();
-            if (const auto onDisk = Parse(text.str()); file && onDisk.Source == UserSettingsSource::File)
+            UserSettingsLoadResult onDisk;
+            onDisk.Source = UserSettingsSource::DefaultsAfterError;
+            if (file)
+                onDisk = Parse(text.str());
+            if (onDisk.Source == UserSettingsSource::File)
+            {
                 written = onDisk.Settings;
+            }
             else
-                OLO_CORE_WARN("[Settings] {} could not be read back, so the interface change saves the live settings", live.Path.string());
+            {
+                // The file changed under the game into one it cannot read (another version's, a
+                // hand edit): keep a copy before writing over it, as at startup, or do not write.
+                live.Loaded.PreservedCopy = PreserveUnreadable(live.Path, ec);
+                if (ec)
+                {
+                    OLO_CORE_ERROR("[Settings] Not saving over {}: it cannot be read now and cannot be copied aside ({})", live.Path.string(),
+                                   ec.message());
+                    return false;
+                }
+                OLO_CORE_WARN("[Settings] {} could not be read back; it was copied to {} and the live settings are saved", live.Path.string(),
+                              live.Loaded.PreservedCopy.string());
+            }
         }
         written.Interface = ui;
         return SaveToFile(live.Path, written);
