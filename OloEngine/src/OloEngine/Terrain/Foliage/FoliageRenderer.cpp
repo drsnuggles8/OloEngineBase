@@ -2520,6 +2520,22 @@ namespace OloEngine
             *outReadbackFailed = true;
             return glm::vec4(1.0f);
         }
+
+        // An enabled layer whose readback failed while its atlas mean is still pending
+        // waits for that measurement, which its own retries bound. The shared refusal
+        // limit must not publish the card in its place: once published, nothing would
+        // measure the atlas again until the next rebuild.
+        template<typename LayerSyncs, typename LiveLayers>
+        bool AwaitsPendingAtlasMean(const TArray<FoliageLayer>& layers, const LayerSyncs& syncs, const LiveLayers& live)
+        {
+            for (i32 i = 0; i < syncs.Num() && i < live.Num() && i < layers.Num(); ++i)
+            {
+                if (syncs[i].ReadbackFailed && live[i].ImpostorCanopyMeanRetriesLeft > 0 && layers[i].Enabled &&
+                    layers[i].Density > 0.0f)
+                    return true;
+            }
+            return false;
+        }
     } // namespace
 
     std::optional<glm::vec4> FoliageRenderer::ResidentMeshPartsCanopyMean(const TArray<FoliageLayerDrawPart>& parts,
@@ -2870,13 +2886,26 @@ namespace OloEngine
                     // atlas) is not this atlas's, whatever the revision says.
                     const bool revisionSynced = (live.CanopySyncedRevision == live.ResidentTextureRevision) &&
                                                 !live.CanopyUsesCardFallback;
-                    if (revisionSynced)
+                    if (active && live.ImpostorCanopyMeanRetriesLeft > 0)
+                    {
+                        // The atlas's own mean is still unmeasured: whatever the canopy
+                        // holds is not it. useBakedImpostor reports it pending, and the
+                        // caller waits for the measurement.
+                        useBakedImpostor(live, layer, active, source);
+                    }
+                    else if (revisionSynced)
                     {
                         source.Mode = CanopyTextureSourceMode::RetainCached;
                     }
                     else if (!active)
                     {
                         targetSyncedRevision = live.CanopySyncedRevision;
+                    }
+                    else if (live.HasImpostorCanopyMean)
+                    {
+                        // The drawn atlas recorded its own mean; an evicted mesh's
+                        // resident mean can be older than the atlas (a MeshPath edit).
+                        useBakedImpostor(live, layer, active, source);
                     }
                     else if (live.HasResidentCanopyMean)
                     {
@@ -3110,7 +3139,8 @@ namespace OloEngine
         // The refusal count resets only on a full measurement or a published
         // fallback: a failed upload after the limit retries the upload itself.
         const bool sourcesMeasured = BuildCanopyLayerTextureSources(layers, layerTextureSources, layerSyncs);
-        if (!sourcesMeasured && !AcceptCanopyReadbackFailure())
+        if (!sourcesMeasured &&
+            (AwaitsPendingAtlasMean(layers, layerSyncs, m_Layers) || !AcceptCanopyReadbackFailure()))
         {
             m_CanopyResyncRetryFrames = kResyncRetryFrames;
             return false;
@@ -3197,7 +3227,8 @@ namespace OloEngine
             // canopy upload: the published trees and canopy stay, and it retries.
             (void)MeasurePendingImpostorCanopyMeans(/*consumeRetry=*/true);
             const bool sourcesMeasured = BuildCanopyLayerTextureSources(layers, layerTextureSources, layerSyncs);
-            if (!sourcesMeasured && !AcceptCanopyReadbackFailure())
+            if (!sourcesMeasured &&
+                (AwaitsPendingAtlasMean(layers, layerSyncs, m_Layers) || !AcceptCanopyReadbackFailure()))
             {
                 m_RetryLayers = layers;
                 m_CanopyRetryFrames = 60;
