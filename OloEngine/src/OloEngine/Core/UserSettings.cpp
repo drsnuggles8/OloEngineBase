@@ -106,6 +106,21 @@ namespace OloEngine
             return value == 0 || (value >= kMinSize && value <= kMaxSize);
         }
 
+        // Atomic: a failed write leaves the previous file intact.
+        [[nodiscard]] bool WriteSettingsText(const std::filesystem::path& path, const std::string& text)
+        {
+            AtomicWriteOptions options;
+            options.CreateParentDirectories = true;
+            std::string error;
+            if (!FileSystem::WriteFileAtomically(path, text, options, &error))
+            {
+                OLO_CORE_ERROR("[Settings] Could not save {}: {}", path.string(), error);
+                return false;
+            }
+            OLO_CORE_INFO("[Settings] Saved {}", path.string());
+            return true;
+        }
+
         [[nodiscard]] UserSettingsLoadResult Unreadable(std::string reason)
         {
             UserSettingsLoadResult result;
@@ -158,13 +173,26 @@ namespace OloEngine
 
     QualityTieringSettings UserGraphicsSettings::Resolve() const
     {
+        return Resolve(GetPresetSettings(QualityPreset::High));
+    }
+
+    QualityTieringSettings UserGraphicsSettings::Resolve(const QualityTieringSettings& project) const
+    {
+        // The project's own tier as the player was shown it: kept as authored (a Custom tier's
+        // shadow resolution, say), so a save of another setting never changes the graphics.
+        if (*this == FromTier(project))
+            return project;
         if (Preset != QualityPreset::Custom)
             return GetPresetSettings(Preset);
-        QualityTieringSettings tier = GetPresetSettings(QualityPreset::High);
+        const QualityTieringSettings high = GetPresetSettings(QualityPreset::High);
+        QualityTieringSettings tier = project.Preset == QualityPreset::Custom ? project : high;
         tier.Preset = QualityPreset::Custom;
         tier.ShadowEnabled = Shadows;
         tier.SoftShadows = Shadows && SoftShadows;
-        tier.AO = AmbientOcclusion ? tier.AO : AOTechnique::None;
+        if (!AmbientOcclusion)
+            tier.AO = AOTechnique::None;
+        else if (tier.AO == AOTechnique::None)
+            tier.AO = high.AO;
         tier.BloomEnabled = Bloom;
         tier.FXAAEnabled = Antialiasing;
         tier.DDGIEnabled = GlobalIllumination;
@@ -377,16 +405,7 @@ namespace OloEngine
             OLO_CORE_ERROR("[Settings] Cannot save: this platform names no per-user directory");
             return false;
         }
-        AtomicWriteOptions options;
-        options.CreateParentDirectories = true;
-        std::string error;
-        if (!FileSystem::WriteFileAtomically(path, Serialize(settings), options, &error))
-        {
-            OLO_CORE_ERROR("[Settings] Could not save {}: {}", path.string(), error);
-            return false;
-        }
-        OLO_CORE_INFO("[Settings] Saved {}", path.string());
-        return true;
+        return WriteSettingsText(path, Serialize(settings));
     }
 
     void UserSettings::Install(std::filesystem::path path, UserSettingsLoadResult loaded)
@@ -518,6 +537,108 @@ namespace OloEngine
             live.OriginalKept = true;
             return true;
         }
+
+        // The settings file as a save finds it now: its text and what it holds when it reads.
+        struct CurrentFile
+        {
+            std::string Text;
+            UserSettingsLoadResult Parsed;
+        };
+
+        // Every save's guard on the file as it is now, not as startup found it: an unreadable file
+        // is copied aside before it is written over (one startup already copied needs no second
+        // copy), and never written over while that fails. False when nothing may be written;
+        // `readable` holds the file when it reads.
+        [[nodiscard]] bool GuardCurrentFile(LiveState& live, std::optional<CurrentFile>& readable)
+        {
+            readable.reset();
+            if (!KeepUnreadableOriginal(live))
+                return false;
+            if (live.Path.empty())
+                return true;
+            std::error_code ec;
+            const bool exists = std::filesystem::exists(live.Path, ec);
+            if (ec)
+            {
+                // It may hold settings that cannot be read now: no later save writes over it
+                // either until a copy of it is made.
+                live.OriginalKept = false;
+                OLO_CORE_ERROR("[Settings] Not saving: cannot tell whether {} exists ({})", live.Path.string(), ec.message());
+                return false;
+            }
+            if (!exists)
+                return true;
+            // A partial read counts as unreadable: Parse never sees a truncated file.
+            CurrentFile file;
+            file.Parsed.Source = UserSettingsSource::DefaultsAfterError;
+            if (ReadWholeFile(live.Path, file.Text))
+                file.Parsed = UserSettings::Parse(file.Text);
+            if (file.Parsed.Source == UserSettingsSource::File)
+            {
+                readable = std::move(file);
+                return true;
+            }
+            if (SameFileContents(live.Path, live.Loaded.PreservedCopy))
+                return true;
+            // The file changed under the game into one it cannot read (another version's, a hand
+            // edit): keep a copy before writing over it, as at startup, or write nothing, now or
+            // in a later save, until a copy is made.
+            live.OriginalKept = false;
+            const auto copy = PreserveUnreadable(live.Path, ec);
+            if (ec)
+            {
+                OLO_CORE_ERROR("[Settings] Not saving over {}: it cannot be read now and cannot be copied aside ({})", live.Path.string(),
+                               ec.message());
+                return false;
+            }
+            live.OriginalKept = true;
+            live.Loaded.PreservedCopy = copy;
+            OLO_CORE_WARN("[Settings] {} could not be read back; it was copied to {} and the live settings are saved", live.Path.string(),
+                          copy.string());
+            return true;
+        }
+
+        // The live settings as a save writes them: a session-only window mode (a command-line
+        // flag) is replaced by the mode it overrode until the player picks another mode in
+        // Settings, which is theirs from then on.
+        [[nodiscard]] UserSettingsData WithoutSessionWindowMode(LiveState& live)
+        {
+            UserSettingsData written = live.Current;
+            if (const auto saved = live.Loaded.SavedWindowMode)
+            {
+                if (written.Display.Mode == live.Loaded.Settings.Display.Mode)
+                    written.Display.Mode = *saved;
+                else
+                    live.Loaded.SavedWindowMode.reset();
+            }
+            return written;
+        }
+
+        // `text` (a readable settings file) with only Interface.Theme set to `theme`: every other
+        // value keeps its written form, and keys this version does not know are kept. Empty when
+        // the document cannot be edited.
+        [[nodiscard]] std::string WithTheme(const std::string& text, const std::string& theme)
+        {
+            try
+            {
+                YAML::Node document = YAML::Load(text);
+                YAML::Node root = document[kRootKey];
+                if (!root.IsMap())
+                    return {};
+                if (!root["Interface"].IsMap())
+                    root["Interface"] = YAML::Node(YAML::NodeType::Map);
+                root["Interface"]["Theme"] = theme;
+                YAML::Emitter out;
+                out << document;
+                if (!out.good())
+                    return {};
+                return std::string(out.c_str()) + "\n";
+            }
+            catch (const YAML::Exception&)
+            {
+                return {};
+            }
+        }
     } // namespace
 
     bool UserSettings::Save()
@@ -528,9 +649,10 @@ namespace OloEngine
             OLO_CORE_ERROR("[Settings] Cannot save: no settings are installed");
             return false;
         }
-        if (!KeepUnreadableOriginal(live))
+        std::optional<CurrentFile> readable;
+        if (!GuardCurrentFile(live, readable))
             return false;
-        return SaveToFile(live.Path, live.Current);
+        return SaveToFile(live.Path, WithoutSessionWindowMode(live));
     }
 
     bool UserSettings::SaveInterface(const UserInterfaceSettings& ui)
@@ -547,57 +669,20 @@ namespace OloEngine
         live.Current.Interface = ui;
         if (live.PendingApply)
             live.PendingApply->Interface = ui;
-        if (!KeepUnreadableOriginal(live))
+        std::optional<CurrentFile> readable;
+        if (!GuardCurrentFile(live, readable))
             return false;
-
-        // With no file yet, the live settings without a session-only window mode.
-        UserSettingsData written = live.Current;
-        if (live.Loaded.SavedWindowMode)
-            written.Display.Mode = *live.Loaded.SavedWindowMode;
-        std::error_code ec;
-        const bool exists = !live.Path.empty() && std::filesystem::exists(live.Path, ec);
-        if (ec)
+        if (readable)
         {
-            // It may hold settings that cannot be read now: no later Save writes over it either
-            // until a copy of it is made.
-            live.OriginalKept = false;
-            OLO_CORE_ERROR("[Settings] Not saving: cannot tell whether {} exists ({})", live.Path.string(), ec.message());
-            return false;
+            // Only the theme changes in a readable file: its other values stay as written.
+            if (const auto text = WithTheme(readable->Text, ui.Theme); !text.empty())
+                return WriteSettingsText(live.Path, text);
+            UserSettingsData written = readable->Parsed.Settings;
+            written.Interface = ui;
+            return SaveToFile(live.Path, written);
         }
-        if (exists)
-        {
-            // A partial read counts as unreadable: Parse never sees a truncated file.
-            std::string text;
-            UserSettingsLoadResult onDisk;
-            onDisk.Source = UserSettingsSource::DefaultsAfterError;
-            if (ReadWholeFile(live.Path, text))
-                onDisk = Parse(text);
-            if (onDisk.Source == UserSettingsSource::File)
-            {
-                written = onDisk.Settings;
-            }
-            else if (!SameFileContents(live.Path, live.Loaded.PreservedCopy))
-            {
-                // The file changed under the game into one it cannot read (another version's, a
-                // hand edit): keep a copy before writing over it, as at startup, or write nothing,
-                // now or in a later Save, until a copy is made. (The unreadable file startup
-                // already copied aside needs no second copy.)
-                live.OriginalKept = false;
-                const auto copy = PreserveUnreadable(live.Path, ec);
-                if (ec)
-                {
-                    OLO_CORE_ERROR("[Settings] Not saving over {}: it cannot be read now and cannot be copied aside ({})", live.Path.string(),
-                                   ec.message());
-                    return false;
-                }
-                live.OriginalKept = true;
-                live.Loaded.PreservedCopy = copy;
-                OLO_CORE_WARN("[Settings] {} could not be read back; it was copied to {} and the live settings are saved", live.Path.string(),
-                              copy.string());
-            }
-        }
-        written.Interface = ui;
-        return SaveToFile(live.Path, written);
+        // With no readable file, the live settings without a session-only window mode.
+        return SaveToFile(live.Path, WithoutSessionWindowMode(live));
     }
 
     std::optional<UserSettingsData> UserSettings::ConsumePendingApply()

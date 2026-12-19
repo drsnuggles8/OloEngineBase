@@ -221,6 +221,26 @@ namespace OloEngine::Tests
         EXPECT_TRUE(tier.DDGIEnabled);
     }
 
+    // #1759 review: a project's own Custom tier (an authored shadow resolution) is what the frame
+    // uses until the player changes the graphics, so saving another setting never replaces it.
+    TEST(UserSettingsTest, TheProjectsOwnTierIsKeptUntilThePlayerChangesTheGraphics)
+    {
+        QualityTieringSettings project = GetPresetSettings(QualityPreset::High);
+        project.Preset = QualityPreset::Custom;
+        project.ShadowResolution = 1024;
+        const auto shown = UserGraphicsSettings::FromTier(project);
+        EXPECT_EQ(shown.Resolve(project).ShadowResolution, 1024u);
+
+        auto changed = shown;
+        changed.Bloom = !changed.Bloom;
+        const auto custom = changed.Resolve(project);
+        EXPECT_EQ(custom.ShadowResolution, 1024u) << "a player's Custom options lie over the project's Custom tier";
+        EXPECT_EQ(custom.BloomEnabled, changed.Bloom);
+
+        const auto named = Preset(QualityPreset::Low).Resolve(project);
+        EXPECT_EQ(named.ShadowResolution, GetPresetSettings(QualityPreset::Low).ShadowResolution) << "a named preset is that preset";
+    }
+
     TEST(UserSettingsTest, ANamedPresetResolvesToThatTier)
     {
         for (const auto preset : { QualityPreset::Low, QualityPreset::Medium, QualityPreset::High, QualityPreset::Ultra })
@@ -426,6 +446,72 @@ namespace OloEngine::Tests
         std::stringstream text;
         text << kept.rdbuf();
         EXPECT_EQ(text.str(), unreadable);
+    }
+
+    // #1759 review: a theme save changes Interface.Theme alone. Every other value keeps its
+    // written form (a volume with six decimals is not rounded) and keys this version does not
+    // know survive.
+    TEST_F(UserSettingsLiveTest, AnInterfaceSaveRewritesOnlyTheTheme)
+    {
+        const auto path = TempFile("Settings.yaml");
+        Write(path, "UserSettings:\n  SchemaVersion: 1\n  Audio:\n    MasterVolume: 0.123456\n  Later:\n    Key: 7\n");
+        UserSettings::Install(path, UserSettings::LoadFromFile(path));
+        UserInterfaceSettings ui;
+        ui.Theme = "alpine-enamel";
+        ASSERT_TRUE(UserSettings::SaveInterface(ui));
+        const auto text = ReadAll(path);
+        EXPECT_NE(text.find("0.123456"), std::string::npos) << text;
+        EXPECT_NE(text.find("Later"), std::string::npos) << "an unknown key is kept:\n" << text;
+        const auto reread = UserSettings::LoadFromFile(path);
+        EXPECT_EQ(reread.Source, UserSettingsSource::File);
+        EXPECT_EQ(reread.Settings.Interface.Theme, "alpine-enamel");
+    }
+
+    // #1759 review: Settings > Apply checks the file as it is now, as a theme save does. A file
+    // that became unreadable while the game ran is copied aside before Apply writes over it.
+    TEST_F(UserSettingsLiveTest, AFullSaveKeepsACopyOfAFileThatBecameUnreadable)
+    {
+        const auto path = TempFile("Settings.yaml");
+        ASSERT_TRUE(UserSettings::SaveToFile(path, NonDefault()));
+        UserSettings::Install(path, UserSettings::LoadFromFile(path));
+        const std::string unreadable = "UserSettings: [this is: not, a map\n";
+        Write(path, unreadable);
+        UserSettings::Set(UserSettingsData{});
+        ASSERT_TRUE(UserSettings::Save());
+        const auto& copy = UserSettings::GetLoadResult().PreservedCopy;
+        ASSERT_FALSE(copy.empty()) << "the file it could not read was copied aside before the write";
+        EXPECT_EQ(ReadAll(copy), unreadable);
+        EXPECT_TRUE(Equivalent(UserSettings::LoadFromFile(path).Settings, UserSettingsData{}));
+    }
+
+    // #1759 review: --windowed is for one session. Applying another setting writes the mode it
+    // overrode; a mode the player picks in Settings is saved from then on.
+    TEST_F(UserSettingsLiveTest, AFullSaveWritesTheModeASessionFlagOverrode)
+    {
+        const auto path = TempFile("Settings.yaml");
+        ASSERT_TRUE(UserSettings::SaveToFile(path, NonDefault())); // exclusive fullscreen
+        auto loaded = UserSettings::LoadFromFile(path);
+        loaded.SavedWindowMode = loaded.Settings.Display.Mode;
+        loaded.Settings.Display.Mode = WindowMode::Windowed; // --windowed
+        UserSettings::Install(path, std::move(loaded));
+
+        auto edit = UserSettings::Get();
+        edit.Audio.MasterVolume = 0.6f;
+        UserSettings::Set(edit);
+        ASSERT_TRUE(UserSettings::Save());
+        auto reread = UserSettings::LoadFromFile(path);
+        EXPECT_EQ(reread.Settings.Display.Mode, WindowMode::ExclusiveFullscreen) << "the session's --windowed is not saved";
+        EXPECT_NEAR(reread.Settings.Audio.MasterVolume, 0.6f, 1e-4f);
+        EXPECT_EQ(UserSettings::Get().Display.Mode, WindowMode::Windowed) << "and stays live";
+
+        edit.Display.Mode = WindowMode::BorderlessFullscreen;
+        UserSettings::Set(edit);
+        ASSERT_TRUE(UserSettings::Save());
+        EXPECT_EQ(UserSettings::LoadFromFile(path).Settings.Display.Mode, WindowMode::BorderlessFullscreen) << "a mode the player picked";
+        edit.Display.Mode = WindowMode::Windowed;
+        UserSettings::Set(edit);
+        ASSERT_TRUE(UserSettings::Save());
+        EXPECT_EQ(UserSettings::LoadFromFile(path).Settings.Display.Mode, WindowMode::Windowed) << "is saved from then on, Windowed included";
     }
 
     TEST_F(UserSettingsLiveTest, AChangeIsHandedToTheRuntimeOnce)

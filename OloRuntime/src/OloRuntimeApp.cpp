@@ -58,9 +58,13 @@ namespace OloEngine
             UserSettingsLoadResult Loaded;
         };
         std::optional<EarlyUserSettings> s_EarlyUserSettings;
+        // The open project's tier as authored, before the player's settings replaced it: what a
+        // player's graphics choice resolves against (UserGraphicsSettings::Resolve).
+        std::optional<QualityTieringSettings> s_ProjectTiering;
 
         // --windowed, --borderless and --fullscreen choose this session's window mode over the
-        // saved one; the menu then shows it, and a Save keeps it.
+        // saved one; the menu then shows it, and a save keeps the saved one until the player
+        // picks a mode (UserSettings::Save).
         [[nodiscard]] std::optional<WindowMode> SessionWindowMode(const ApplicationCommandLineArgs& args)
         {
             if (args.Contains("--windowed"))
@@ -93,7 +97,7 @@ namespace OloEngine
             if (auto project = Project::GetActive())
             {
                 auto& tiering = project->GetConfig().QualityTiering;
-                tiering = settings.Graphics.Resolve();
+                tiering = settings.Graphics.Resolve(s_ProjectTiering.value_or(tiering));
                 if (Renderer3D::HasInitialized())
                     SceneTransition::ApplyQualityTier(tiering);
             }
@@ -418,8 +422,9 @@ namespace OloEngine
                               gameName);
 
             auto& tiering = Project::GetActive()->GetConfig().QualityTiering;
+            s_ProjectTiering = tiering;
             if (loaded.Source == UserSettingsSource::File)
-                tiering = loaded.Settings.Graphics.Resolve();
+                tiering = loaded.Settings.Graphics.Resolve(*s_ProjectTiering);
             else
                 loaded.Settings.Graphics = UserGraphicsSettings::FromTier(tiering);
             UserSettings::Install(std::move(path), std::move(loaded));

@@ -162,14 +162,16 @@ desktop's mode when none is saved. It applies the quality preset, master volume 
 edits the settings and saves them; a change applies at the top of the next frame.
 
 - No file is the first launch: the defaults, and the project's own quality tier.
-- A file that cannot be read (or not even looked up) is logged as an error, copied to
+- A file that cannot be read (or not even looked up) is logged as an error and copied to
   `Settings.yaml.unreadable` (`.unreadable.2` and on when an earlier copy is there, never over
-  it) and replaced by the defaults. While no copy can be made, saving is refused, so the only
-  copy is never replaced. One bad value is reported and replaced by its default; the rest of the
+  it), and the game runs on the defaults. The file itself stays as it is until the next save
+  replaces it; a launch before that reads it again and keeps one more copy. While no copy can be
+  made, saving is refused, so the only copy is never replaced. Every save checks the file as it
+  is then: one that became unreadable while the game ran is copied aside first. One bad value is reported and replaced by its default; the rest of the
   file is kept.
 - `--windowed`, `--borderless` and `--fullscreen` (exclusive) choose the window mode for one
-  session. The file changes only if the player then applies settings in the game's menu, which
-  saves the mode in use.
+  session. Applying other settings in the game's menu saves the mode the flag overrode; a mode
+  the player picks in Settings is saved from then on.
 
 ## Installer decision
 
@@ -321,7 +323,9 @@ checks that the game's state digest changes while it runs and holds while the pa
 **Return to main menu**. It fails unless every entry starts from the same state digest and
 entity count, and the main menu has the same entity count each time: nothing may leak from
 one game into the next. `-Settings` launches three times on one clean profile. The first launch
-changes a setting on each tab and applies it. The second must read the same values back and open
+changes the window mode and size, vertical sync, the graphics preset and the master volume, and
+applies them. It does not change the UI theme (its save is the unit-tested
+`UserSettings::SaveInterface` path) and the Controls tab has nothing to change. The second must read the same values back and open
 in them. The third starts from a corrupt `Settings.yaml` and must log the error, keep the file as
 `Settings.yaml.unreadable` and open with the defaults. `-SaveLoad` starts a new sandbox from the
 main menu, lets it run, pauses it and quick-saves; a second launch chooses **Continue** and must
@@ -345,12 +349,13 @@ windowed or exclusive fullscreen, the window size or video mode, and vertical sy
 (master volume), Controls (the key reference; rebinding is #2083) and Interface (the UI theme:
 Glacier Instrument, Alpine Enamel or Timber & Brass, the same setting as the HUD's Theme popover).
 The menus are drawn in the chosen theme and work with the mouse or the keyboard (Up, Down or Tab
-to move, Enter or Space to choose, Left and Right to change a value). **Apply** takes effect at once and saves the choice per user in
+to move, Enter or Space to choose, Left and Right to change a value, Page Up and Page Down to
+scroll a long page such as Controls). **Apply** takes effect at once and saves the choice per user in
 `%LOCALAPPDATA%\KESTREL\Settings.yaml` ([UserSettings.h](../../OloEngine/src/OloEngine/Core/UserSettings.h)). Game scripts read and write the UI theme
 through the engine's C# `PlayerSettings` (`UiTheme`, `SaveUiTheme`, which saves the theme alone, and
 `Revision`).
-A settings file that cannot be read is logged, kept as `Settings.yaml.unreadable`, and replaced by
-the defaults, and the Settings screen says so; it also says when the window refused a display
+A settings file that cannot be read is logged and kept as `Settings.yaml.unreadable`, the game runs
+on the defaults until a save replaces the file, and the Settings screen says so; it also says when the window refused a display
 mode (the choice stays saved for the next launch) and keeps **Apply** available after a failed
 save. `--windowed`, `--borderless` and `--fullscreen`
 choose the window mode for one session.

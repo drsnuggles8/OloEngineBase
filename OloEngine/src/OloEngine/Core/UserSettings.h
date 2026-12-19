@@ -66,8 +66,12 @@ namespace OloEngine
 
         // Set the preset and copy its values into the options (Custom keeps the options).
         void SelectPreset(QualityPreset preset);
-        // The tier the renderer applies: the preset's own values, or for Custom the High tier
-        // with these options laid over it.
+        // The tier the renderer applies, for a project whose own tier is `project`: that tier as
+        // authored while this is still the choice FromTier(project) made of it (so saving another
+        // setting never changes the graphics), else the preset's own values, or for Custom the
+        // project's tier when it is a Custom one, else the High tier, with these options laid over.
+        [[nodiscard]] QualityTieringSettings Resolve(const QualityTieringSettings& project) const;
+        // Resolve for a project whose tier is the High preset.
         [[nodiscard]] QualityTieringSettings Resolve() const;
         // A tier as the player's setting: its preset and the options it sets. How a first launch
         // shows the project's own tier.
@@ -161,13 +165,16 @@ namespace OloEngine
         [[nodiscard]] static const std::filesystem::path& GetPath();
         // Make `settings` the live settings; the runtime applies them at the top of the next frame.
         static void Set(const UserSettingsData& settings);
-        // Write the live settings to GetPath(). False (logged) without a path, on a failed write,
-        // or while the file there is an unreadable one that still cannot be copied aside.
+        // Write the live settings to GetPath(). A session-only window mode (a command-line flag)
+        // is written as the mode it overrode until the live settings pick another mode. False
+        // (logged) without a path, on a failed write, or while the file there is an unreadable
+        // one (at startup or now) that cannot be copied aside.
         [[nodiscard]] static bool Save();
         // Make `ui` the live interface settings and write only them: every other value is kept as
-        // the file has it, so a change of the UI theme neither saves a session-only choice (a
-        // command-line window mode) nor queues a display apply. Without a readable file it writes
-        // the live settings, as Save does. Fails as Save does.
+        // the file has it (as written, keys this version does not know included), so a change of
+        // the UI theme neither saves a session-only choice (a command-line window mode) nor
+        // queues a display apply. Without a readable file it writes the live settings, as Save
+        // does. Fails as Save does.
         [[nodiscard]] static bool SaveInterface(const UserInterfaceSettings& ui);
         // The runtime's half of Set(): the settings to apply, once.
         [[nodiscard]] static std::optional<UserSettingsData> ConsumePendingApply();
