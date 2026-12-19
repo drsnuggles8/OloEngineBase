@@ -114,8 +114,9 @@ namespace OloEngine::SceneTransition
     /// Make `scene`'s authored render settings the renderer's effective ones:
     /// publish them, overlay the quality tier (when `tiering` is non-null), then
     /// push the result into the render graph if Renderer3D is up. The order is
-    /// the contract: authored first, tier on top. The engine has no player
-    /// graphics preferences yet; when it does, they go on top of both.
+    /// the contract: authored first, tier on top. In OloRuntime the tier is the
+    /// player's graphics setting (UserSettings, #1759) once they have saved one:
+    /// the runtime writes it into the project's QualityTiering.
     ///
     /// The shared activation seam for the editor's scene open, the editor's
     /// Play-mode scene switch, and the runtime's initial load, reload and
@@ -124,6 +125,12 @@ namespace OloEngine::SceneTransition
 
     /// As above, with the active project's quality tier (none without a project).
     void ApplySceneRenderSettings(const Scene& scene);
+
+    /// Only the tier half of ApplySceneRenderSettings: overlay `tiering` on the
+    /// renderer's live post-process, shadow and renderer settings and push them
+    /// into the render graph. For a tier change while a scene runs (a player's
+    /// graphics setting), so the scene's authored and script-set values stay.
+    void ApplyQualityTier(const QualityTieringSettings& tiering);
 
     /// Publish only `scene`'s world settings (snow, skin diffusion, fog, wind,
     /// snow accumulation, snow ejecta, precipitation): the ones that live in

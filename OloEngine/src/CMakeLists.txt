@@ -543,7 +543,10 @@ set(SOURCES
 		"OloEngine/Core/UUID.cpp"
 		"OloEngine/Core/UUID.h"
 		"OloEngine/Core/Window.cpp"
+		"OloEngine/Core/UserSettings.h"
+		"OloEngine/Core/UserSettings.cpp"
 		"OloEngine/Core/Window.h"
+		"OloEngine/Core/WindowMode.h"
 		"OloEngine/Core/CanonicalHasher.cpp"
 		"OloEngine/Core/CanonicalHasher.h"
 		"OloEngine/Content/ContentDatabase.cpp"
@@ -2269,6 +2272,12 @@ set(SOURCES
 		"Platform/Vulkan/VulkanTransientResources.h"
 		"Platform/Vulkan/VulkanTransientUpload.cpp"
 		"Platform/Vulkan/VulkanTransientUpload.h"
+)
+
+# GLFW windows (WindowsWindow, LinuxWindow): their shared display-mode code (#1759).
+list(APPEND SOURCES
+	"Platform/GLFW/GLFWDisplayMode.cpp"
+	"Platform/GLFW/GLFWDisplayMode.h"
 )
 
 # Platform-specific sources

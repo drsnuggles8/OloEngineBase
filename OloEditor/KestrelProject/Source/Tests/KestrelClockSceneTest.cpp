@@ -24,7 +24,9 @@
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
+#include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Core/SyntheticInput.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/Font.h"
@@ -34,6 +36,10 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/UI/UILayoutSystem.h"
 
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include <mono/metadata/class.h>
+#include <mono/metadata/object.h>
+#endif
 #include <spdlog/details/log_msg.h>
 #include <spdlog/sinks/base_sink.h>
 
@@ -1188,6 +1194,82 @@ namespace Kestrel::Tests
         EXPECT_FALSE(clock.Pacing.Advancing);
     }
 
+    // Esc closes the HUD's open panel first, and the pause menu takes only an Esc no panel
+    // consumed (#1759): the real KestrelHud script consumes it through the C# binding
+    // Input.ConsumeKeyPress, and the app shell asks Input::TakeUnconsumedTickPress.
+    TEST_F(KestrelHudScript, AnEscapeThatClosesTheAdvanceDialogNeverReachesThePauseMenu)
+    {
+        struct ResetInputGuard
+        {
+            ~ResetInputGuard()
+            {
+                SyntheticInput::Reset();
+                Input::Update();
+                Input::EndScriptTick();
+                Input::DiscardPendingKeyPresses();
+            }
+        } resetInput;
+        Ref<ScriptInstance> hud = StartScript(AddScript("Kestrel.UI.KestrelHud"));
+        ASSERT_TRUE(hud);
+        Clock::Ensure(*m_Scene).StepBudgetMicroseconds = 0;
+        Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 });
+        RunFrames(1);
+
+        // The dialog opens from a click on the HUD's Advance button; open it the way that
+        // click does, on the live instance.
+        MonoObject* instance = hud->GetManagedObject();
+        ASSERT_NE(instance, nullptr);
+        MonoClass* hudClass = mono_object_get_class(instance);
+        MonoClassField* advanceField = mono_class_get_field_from_name(hudClass, "m_Advance");
+        MonoClassField* viewField = mono_class_get_field_from_name(hudClass, "m_View");
+        ASSERT_NE(advanceField, nullptr);
+        ASSERT_NE(viewField, nullptr);
+        MonoObject* advance = nullptr;
+        MonoObject* view = nullptr;
+        mono_field_get_value(instance, advanceField, &advance);
+        mono_field_get_value(instance, viewField, &view);
+        ASSERT_NE(advance, nullptr);
+        ASSERT_NE(view, nullptr);
+        MonoClass* dialogClass = mono_object_get_class(advance);
+        MonoMethod* open = mono_class_get_method_from_name(dialogClass, "Open", 1);
+        MonoMethod* isOpen = mono_class_get_method_from_name(dialogClass, "get_IsOpen", 0);
+        ASSERT_NE(open, nullptr);
+        ASSERT_NE(isOpen, nullptr);
+        const auto dialogOpen = [&]
+        {
+            MonoObject* exception = nullptr;
+            MonoObject* boxed = mono_runtime_invoke(isOpen, advance, nullptr, &exception);
+            EXPECT_EQ(exception, nullptr);
+            return boxed && *static_cast<bool*>(mono_object_unbox(boxed));
+        };
+
+        // One Esc tap through one simulation step; whether the pause menu may take it after.
+        SyntheticInput::Reset();
+        Input::Update();
+        Input::EndScriptTick();
+        Input::DiscardPendingKeyPresses();
+        const auto tapReachesThePauseMenu = [&]
+        {
+            Input::OnKeyAction(Key::Escape, true);
+            Input::OnKeyAction(Key::Escape, false);
+            Input::Update();
+            RunFrames(1);
+            return Input::TakeUnconsumedTickPress(Key::Escape);
+        };
+
+        EXPECT_TRUE(tapReachesThePauseMenu()) << "with no panel open, Esc is the pause menu's";
+
+        void* args[] = { view };
+        MonoObject* exception = nullptr;
+        (void)mono_runtime_invoke(open, advance, args, &exception);
+        ASSERT_EQ(exception, nullptr);
+        ASSERT_TRUE(dialogOpen());
+
+        EXPECT_FALSE(tapReachesThePauseMenu()) << "the HUD consumed the Esc that closed its dialog";
+        EXPECT_FALSE(dialogOpen()) << "that Esc closed the dialog";
+        EXPECT_TRUE(tapReachesThePauseMenu()) << "a consumption ends with its step: the next Esc is the pause menu's";
+    }
+
     // #2071: switching themes updates live UIPanelComponent, UIButtonComponent,
     // UITextComponent (colour + bundled font + heading size + tracking), and ThemePanel
     // layout metrics across HUD panels with no restart; also pins ThemePanel open/close
@@ -1604,7 +1686,6 @@ namespace Kestrel::Tests
                 { "Speed Track", "Speed Button 3" },
                 { "Build Row Tile 0", "Build Row Icon 0" },
                 { "Build Tab Strip", "Build Tab 0" },
-                { "Build Menu", "Pause Menu" },
                 { "Lift Panel", "Theme Panel" },
                 { "Route Notice", "Theme Panel" },
             };

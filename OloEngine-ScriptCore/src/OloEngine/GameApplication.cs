@@ -22,6 +22,32 @@ namespace OloEngine
 		}
 	}
 
+	/// <summary>
+	/// The player's own settings that a game's scripts read and write (OloEngine UserSettings,
+	/// per user, never in a save game). Today the interface settings: the UI theme.
+	/// </summary>
+	public static class PlayerSettings
+	{
+		/// <summary>The player's UI theme, by the game's own key; empty for the game's default.</summary>
+		public static string UiTheme => InternalCalls.UserSettings_GetInterfaceTheme() ?? string.Empty;
+
+		/// <summary>
+		/// Changes each time the interface settings change (in a settings screen, through
+		/// SaveUiTheme, at start-up). Poll it each frame and read UiTheme only when it moved.
+		/// </summary>
+		public static uint Revision => InternalCalls.UserSettings_GetInterfaceRevision();
+
+		/// <summary>
+		/// Make <paramref name="key"/> the player's UI theme and save it, alone: nothing else in the
+		/// settings file changes. False when it could not be saved. A host that keeps no player
+		/// settings (the editor) stores nothing and answers true.
+		/// </summary>
+		public static bool SaveUiTheme(string key)
+		{
+			return InternalCalls.UserSettings_SaveInterfaceTheme(key ?? string.Empty);
+		}
+	}
+
 	public static class SceneManager
 	{
 		public static void ReloadCurrentScene()
