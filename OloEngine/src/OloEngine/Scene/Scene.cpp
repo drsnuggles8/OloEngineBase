@@ -18758,82 +18758,134 @@ namespace OloEngine
         // Draw model entities (full models with materials from file)
         {
             OLO_PERF_SCOPE_AUTO("Submit3D::Models");
-            auto view = m_Registry.view<TransformComponent, ModelComponent>();
-            for (auto entity : view)
+
+            // Three passes over the model entities, each its own CPU-ring zone
+            // (#2088): gather and gate, draw, then stage the records and
+            // casters. One interleaved loop read as 20 ms of Submit3D::Models
+            // self time in the KESTREL stress scene's 945 lift and building
+            // models, with nothing to say which part was which.
+            //
+            // The split changes no output. Every model's draws still go to
+            // Model::DrawParallel on their own, so each picks the serial or
+            // the worker branch of SubmitMeshesParallel by its own mesh count
+            // exactly as before, and the records and casters keep their entity
+            // order. The draw pass and the record pass write separate
+            // consumers (the command buckets, against the GPU Scene staging,
+            // the DDGI capture and the shadow caster list) and neither reads
+            // what the other writes. Nothing between the passes adds or
+            // removes a component, so the ModelComponent pointers stay valid.
+            struct ModelSubmission
             {
-                const auto& model = view.get<ModelComponent>(entity);
-
-                if (!model.m_Model || !model.m_Visible)
+                entt::entity Entity;
+                const ModelComponent* Model;
+                const Material* OverrideMaterial;
+                glm::mat4 Transform;
+                u64 StableEntityId;
+                const MaterialOverrideCache* MaterialPatches;
+            };
+            TArray<ModelSubmission> modelSubmissions;
+            {
+                OLO_PERF_SCOPE_AUTO("Submit3D::ModelGate");
+                auto view = m_Registry.view<TransformComponent, ModelComponent>();
+                modelSubmissions.Reserve(static_cast<i32>(view.size_hint()));
+                for (auto entity : view)
                 {
-                    continue;
-                }
+                    const auto& model = view.get<ModelComponent>(entity);
 
-                // Same precedence as every other mesh path: MaterialComponent override ->
-                // the material each submesh was imported with -> engine default. The model
-                // used to ignore an authored MaterialComponent entirely (#629).
-                const Material* overrideMaterial = m_Registry.all_of<MaterialComponent>(entity)
-                                                       ? &m_Registry.get<MaterialComponent>(entity).m_Material
-                                                       : nullptr;
-
-                // Pass entity ID for mouse picking support
-                const auto modelTransform = GetWorldTransform(entity);
-                const u64 stableEntityId = GetStableGPUSceneEntityId(m_Registry, entity);
-
-                // Baked lightmap regions, one per model mesh (issue #867). The
-                // sub-key is recovered with the SAME scan the bake gather used
-                // (LightmapSubKeyForModelMesh) — the first mesh index sharing
-                // this mesh's MeshSource — so a warm .omesh model, whose meshes
-                // are all views into one combined source, asks for sub-key 0 on
-                // every mesh and gets the single region the bake wrote.
-                //
-                // Left empty (and therefore free) unless the entity is actually
-                // lightmap-static and the resolved bake covers it.
-                std::function<glm::vec4(sizet)> lightmapRegionForMesh;
-                if (model.m_LightmapStatic && m_LightmapRuntime && m_Registry.all_of<IDComponent>(entity))
-                {
-                    if (const UUID uuid = m_Registry.get<IDComponent>(entity).ID;
-                        m_LightmapRuntime->HasAnyRegionForEntity(uuid))
+                    if (!model.m_Model || !model.m_Visible)
                     {
-                        const Model& sourceModel = *model.m_Model;
-                        lightmapRegionForMesh = [this, uuid, &sourceModel](sizet meshIndex)
-                        {
-                            return m_LightmapRuntime->GetScaleOffset(
-                                uuid, LightmapSubKeyForModelMesh(sourceModel, meshIndex));
-                        };
-                    }
-                }
-
-                // The entity's patches of the MODEL's material table (issue
-                // #1533): the table the draw and the staging loop below both
-                // resolve against.
-                const MaterialOverrideCache* materialPatches =
-                    PrepareMaterialOverrides(entity, model.m_Model->GetMaterials());
-
-                // The skip-while-compiling gate (issue #1651), over every mesh
-                // of the model and ahead of its draws, its records and its
-                // casters: the model is in the frame whole or not at all. The
-                // material of each mesh is resolved exactly as the loop below
-                // (and Model::DrawParallel) resolves it.
-                {
-                    Renderer3D::MeshPipelineGate gate(static_cast<i32>(std::to_underlying(entity)), /*skinned=*/false);
-                    const auto& gateMaterials = model.m_Model->GetMaterials();
-                    for (const auto& gateMesh : model.m_Model->GetMeshes())
-                    {
-                        if (!gateMesh)
-                            continue;
-                        const u32 slot = gateMesh->GetSubmesh().m_MaterialIndex;
-                        const Material* imported =
-                            (slot < gateMaterials.size() && gateMaterials[slot]) ? gateMaterials[slot].get() : nullptr;
-                        gate.Require(ResolveSubmeshMaterial(overrideMaterial, ResolveMaterialPatch(materialPatches, imported),
-                                                            imported, GetDefaultMaterial()));
-                    }
-                    if (gate.ShouldSkip())
                         continue;
-                }
+                    }
 
-                model.m_Model->DrawParallel(modelTransform, overrideMaterial, GetDefaultMaterial(),
-                                            static_cast<int>(std::to_underlying(entity)),
-                                            lightmapRegionForMesh, materialPatches);
+                    // Same precedence as every other mesh path: MaterialComponent override ->
+                    // the material each submesh was imported with -> engine default. The model
+                    // used to ignore an authored MaterialComponent entirely (#629).
+                    const Material* overrideMaterial = m_Registry.all_of<MaterialComponent>(entity)
+                                                           ? &m_Registry.get<MaterialComponent>(entity).m_Material
+                                                           : nullptr;
+
+                    const auto modelTransform = GetWorldTransform(entity);
+                    const u64 stableEntityId = GetStableGPUSceneEntityId(m_Registry, entity);
+
+                    // The entity's patches of the MODEL's material table (issue
+                    // #1533): the table the draw and the record pass below both
+                    // resolve against.
+                    const MaterialOverrideCache* materialPatches =
+                        PrepareMaterialOverrides(entity, model.m_Model->GetMaterials());
+
+                    // The skip-while-compiling gate (issue #1651), over every mesh
+                    // of the model and ahead of its draws, its records and its
+                    // casters: the model is in the frame whole or not at all. The
+                    // material of each mesh is resolved exactly as the record pass
+                    // (and Model::DrawParallel) resolves it.
+                    {
+                        Renderer3D::MeshPipelineGate gate(static_cast<i32>(std::to_underlying(entity)), /*skinned=*/false);
+                        const auto& gateMaterials = model.m_Model->GetMaterials();
+                        for (const auto& gateMesh : model.m_Model->GetMeshes())
+                        {
+                            if (!gateMesh)
+                                continue;
+                            const u32 slot = gateMesh->GetSubmesh().m_MaterialIndex;
+                            const Material* imported =
+                                (slot < gateMaterials.size() && gateMaterials[slot]) ? gateMaterials[slot].get() : nullptr;
+                            gate.Require(ResolveSubmeshMaterial(overrideMaterial, ResolveMaterialPatch(materialPatches, imported),
+                                                                imported, GetDefaultMaterial()));
+                        }
+                        if (gate.ShouldSkip())
+                            continue;
+                    }
+
+                    modelSubmissions.Add(ModelSubmission{ entity, &model, overrideMaterial, modelTransform, stableEntityId,
+                                                          materialPatches });
+                }
+            }
+
+            {
+                OLO_PERF_SCOPE_AUTO("Submit3D::ModelDraws");
+                for (const ModelSubmission& submission : modelSubmissions)
+                {
+                    const entt::entity entity = submission.Entity;
+                    const ModelComponent& model = *submission.Model;
+
+                    // Baked lightmap regions, one per model mesh (issue #867). The
+                    // sub-key is recovered with the SAME scan the bake gather used
+                    // (LightmapSubKeyForModelMesh) — the first mesh index sharing
+                    // this mesh's MeshSource — so a warm .omesh model, whose meshes
+                    // are all views into one combined source, asks for sub-key 0 on
+                    // every mesh and gets the single region the bake wrote.
+                    //
+                    // Left empty (and therefore free) unless the entity is actually
+                    // lightmap-static and the resolved bake covers it.
+                    std::function<glm::vec4(sizet)> lightmapRegionForMesh;
+                    if (model.m_LightmapStatic && m_LightmapRuntime && m_Registry.all_of<IDComponent>(entity))
+                    {
+                        if (const UUID uuid = m_Registry.get<IDComponent>(entity).ID;
+                            m_LightmapRuntime->HasAnyRegionForEntity(uuid))
+                        {
+                            const Model& sourceModel = *model.m_Model;
+                            lightmapRegionForMesh = [this, uuid, &sourceModel](sizet meshIndex)
+                            {
+                                return m_LightmapRuntime->GetScaleOffset(
+                                    uuid, LightmapSubKeyForModelMesh(sourceModel, meshIndex));
+                            };
+                        }
+                    }
+
+                    // Pass entity ID for mouse picking support
+                    model.m_Model->DrawParallel(submission.Transform, submission.OverrideMaterial, GetDefaultMaterial(),
+                                                static_cast<int>(std::to_underlying(entity)),
+                                                lightmapRegionForMesh, submission.MaterialPatches);
+                }
+            }
+
+            OLO_PERF_SCOPE_AUTO("Submit3D::ModelRecords");
+            for (const ModelSubmission& submission : modelSubmissions)
+            {
+                const ModelComponent& model = *submission.Model;
+                const Material* overrideMaterial = submission.OverrideMaterial;
+                const glm::mat4& modelTransform = submission.Transform;
+                const u64 stableEntityId = submission.StableEntityId;
+                const MaterialOverrideCache* materialPatches = submission.MaterialPatches;
 
                 // ONE pass over the model's meshes, feeding three consumers:
                 // the canonical GPU Scene records, the DDGI capture, and the
