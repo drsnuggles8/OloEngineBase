@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <map>
+#include <string>
 #include <unordered_map>
 
 namespace OloEngine
@@ -50,6 +51,13 @@ namespace OloEngine
         static constexpr u32 kKernelCount = 2;
         static u32 PreloadShaders();
         static void ReleaseSharedShaders();
+        // A shared kernel that is not valid (its source was missing or did not
+        // compile) is created again at most this many physical frames apart,
+        // and at a renderer's next submission after ReleaseSharedShaders.
+        static constexpr u64 kKernelRetryFrames = 60;
+        // Tests: the source CrowdShadowCull.comp is created from, to stand in
+        // for a source that is missing. Empty restores the shipped one.
+        static void SetShadowCullSourceForTesting(std::string path);
         ~CrowdRenderer();
         CrowdRenderer();
 
@@ -58,7 +66,6 @@ namespace OloEngine
         struct Owner;
         std::unordered_map<u64, std::unique_ptr<Owner>> m_Owners;
         CrowdIndividual m_Individual;
-        bool m_KernelsEnsured = false; // this renderer asked PreloadShaders once (it retries invalid kernels)
         u64 m_LastPoseHistoryResetFrame = 0;
         std::map<std::pair<u64, i32>, std::unique_ptr<Batch>> m_Batches;
         bool SubmitGroup(u64 owner, i32 clipIndex, i32 pickingID, const Ref<MeshSource>& source, const Ref<Skeleton>& rig,

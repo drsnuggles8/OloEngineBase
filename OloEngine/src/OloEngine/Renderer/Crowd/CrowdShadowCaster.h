@@ -84,6 +84,15 @@ namespace OloEngine
             : m_Shader(std::move(shader))
         {
         }
+        // The renderer's shared kernel after it was created again (a retry, a
+        // renderer re-init). A new kernel may fail anew, so it warns again.
+        void SetShader(const Ref<ComputeShader>& shader)
+        {
+            if (m_Shader == shader)
+                return;
+            m_Shader = shader;
+            m_WarnedFailure = false;
+        }
 
         // At submission, once per frame: the members and the parts that cast.
         void Set(const Members& members, TArray<Part>&& parts);

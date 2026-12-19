@@ -470,6 +470,65 @@ namespace OloEngine::Tests
         CheckLocalGuestShadows(RenderingPath::Deferred, "Deferred");
     }
 
+    // A shadow-cull kernel whose source was missing is created again once the
+    // source is back, and the crowd's existing caster draws with whichever
+    // kernel is the shared one: the guests cast nothing while it is invalid,
+    // and cast again after a retry (#2085, review of PR #2104). Before, a
+    // renderer asked once, and its caster kept the kernel it was made with.
+    TEST_F(CrowdVisualEvidence, AShadowCullKernelThatFailedIsRetriedAndReachesTheCaster)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Owner.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+        auto& instances = Owner.GetComponent<InstancedMeshComponent>();
+        auto& shadowMap = Renderer3D::GetShadowMap();
+        const auto original = shadowMap.GetSettings();
+        auto settings = original;
+        settings.VSM.Enabled = false;
+        shadowMap.SetSettings(settings);
+        struct Restore
+        {
+            ShadowMap& Map;
+            ShadowSettings Settings;
+            ~Restore()
+            {
+                CrowdRenderer::SetShadowCullSourceForTesting({});
+                (void)CrowdRenderer::PreloadShaders();
+                Map.SetSettings(Settings);
+            }
+        } restore{ shadowMap, original };
+
+        instances.CastShadows = false;
+        ASSERT_NO_FATAL_FAILURE(CheckCell(RenderingPath::Forward, "KernelRetry_NoGuestShadows"));
+        const Frame unshadowed = LastOn;
+        instances.CastShadows = true;
+        ASSERT_NO_FATAL_FAILURE(CheckCell(RenderingPath::Forward, "KernelRetry_GuestShadows"));
+        const u32 before = ChangedPixels(LastOn, unshadowed);
+
+        // The source goes missing and the shared kernels are dropped, as a
+        // renderer shutdown does: the next submission creates them, and the
+        // shadow cull fails (an error in the log is expected here).
+        CrowdRenderer::SetShadowCullSourceForTesting("assets/shaders/compute/CrowdShadowCull_Missing.comp");
+        CrowdRenderer::ReleaseSharedShaders();
+        ASSERT_NO_FATAL_FAILURE(CheckCell(RenderingPath::Forward, "KernelRetry_Missing"));
+        EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u);
+        const u32 missing = ChangedPixels(LastOn, unshadowed);
+
+        // The source is back: within kKernelRetryFrames the kernel is made again.
+        CrowdRenderer::SetShadowCullSourceForTesting({});
+        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
+        camera.SetViewportSize(640, 360);
+        camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
+        RunEditorFrames(camera, static_cast<u32>(CrowdRenderer::kKernelRetryFrames));
+        ASSERT_NO_FATAL_FAILURE(CheckCell(RenderingPath::Forward, "KernelRetry_Recovered"));
+        const u32 recovered = ChangedPixels(LastOn, unshadowed);
+        ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(LastOn, "CrowdKernelRetry", "Recovered"));
+        std::cout << "[ CROWD ] kernel retry guestShadowPixels before=" << before << " missing=" << missing
+                  << " recovered=" << recovered << '\n';
+        EXPECT_GT(before, kMinGuestShadowPixels);
+        EXPECT_LT(missing, kMinGuestShadowPixels) << "the caster kept a kernel that is no longer the shared one";
+        EXPECT_GT(recovered, kMinGuestShadowPixels) << "the invalid kernel was never created again";
+    }
+
     TEST_F(CrowdVisualEvidence, OneMemberChangesClipWithoutMovingToAnotherOwner)
     {
         OLO_ENSURE_GPU_OR_SKIP();

@@ -31,6 +31,30 @@ namespace OloEngine
             Ref<ComputeShader> ShadowCull; // CrowdShadowCaster: the members per shadow view
         };
         SharedCullKernels s_CullKernels;
+        // The physical frame from which an invalid shared kernel may be created
+        // again (CrowdRenderer::kKernelRetryFrames); 0 is at once.
+        u64 s_NextKernelRetryFrame = 0;
+        constexpr const char* kShadowCullSource = "assets/shaders/compute/CrowdShadowCull.comp";
+        std::string s_ShadowCullSourceOverride; // tests only
+
+        [[nodiscard]] bool IsLive(const Ref<ComputeShader>& kernel)
+        {
+            return kernel && kernel->IsValid();
+        }
+
+        // A kernel that failed is asked for again, at a bounded rate: its
+        // source may come back (a fixed shader, a finished copy), and a
+        // compile per frame of a broken one would stall every frame.
+        void RetryInvalidKernels()
+        {
+            if (IsLive(s_CullKernels.Cull) && IsLive(s_CullKernels.ShadowCull))
+                return;
+            const u64 frame = Renderer3D::GetPhysicalFrameSerial();
+            if (frame < s_NextKernelRetryFrame)
+                return;
+            if (CrowdRenderer::PreloadShaders() < CrowdRenderer::kKernelCount)
+                s_NextKernelRetryFrame = frame + CrowdRenderer::kKernelRetryFrames;
+        }
 
         constexpr u32 kShadowPhases = CrowdCoarseIntervals;
         struct Surface
@@ -345,13 +369,20 @@ namespace OloEngine
                 kernel = ComputeShader::Create(path);
             return kernel && kernel->IsValid() ? 1u : 0u;
         };
+        const char* shadowCull = s_ShadowCullSourceOverride.empty() ? kShadowCullSource : s_ShadowCullSourceOverride.c_str();
         return ensure(s_CullKernels.Cull, "assets/shaders/compute/CrowdCull.comp") +
-               ensure(s_CullKernels.ShadowCull, "assets/shaders/compute/CrowdShadowCull.comp");
+               ensure(s_CullKernels.ShadowCull, shadowCull);
     }
 
     void CrowdRenderer::ReleaseSharedShaders()
     {
         s_CullKernels = {};
+        s_NextKernelRetryFrame = 0;
+    }
+
+    void CrowdRenderer::SetShadowCullSourceForTesting(std::string path)
+    {
+        s_ShadowCullSourceOverride = std::move(path);
     }
 
     u64 CrowdRenderer::GetBatchBuildCount()
@@ -501,6 +532,10 @@ namespace OloEngine
         view.CountSource = -1;
         u32 packets = 0;
         TArray<CrowdShadowCaster::Part> shadowParts;
+        // One culling program for the whole renderer: a culler per part, clip
+        // and view each compiled its own (270 at once for three skier bodies).
+        // A kernel created again reaches every culler and caster below.
+        RetryInvalidKernels();
         for (u32 part = 0; part < parts; ++part)
         {
             const auto [material, key, visibilityMask] = ExtractCrowdMaterial(owner, source, part, materials);
@@ -510,17 +545,10 @@ namespace OloEngine
                 const auto& mesh = batch.Tiers[tier].Meshes[part];
                 ranges[tier] = { mesh->GetIndexCount(), mesh->GetBaseIndex() };
             }
-            // One culling program for the whole renderer: a culler per part, clip
-            // and view each compiled its own (270 at once for three skier bodies).
-            // Asked once per renderer, not per frame (it retries a kernel whose
-            // preload failed), and again after a renderer shutdown released them.
-            if (!m_KernelsEnsured || !s_CullKernels.Cull || !s_CullKernels.ShadowCull)
-            {
-                (void)PreloadShaders();
-                m_KernelsEnsured = true;
-            }
             if (!cullers[part])
                 cullers[part] = Ref<CrowdCull>::Create(s_CullKernels.Cull);
+            else if (s_CullKernels.Cull)
+                cullers[part]->SetShader(s_CullKernels.Cull);
             auto& cull = *cullers[part];
             const auto members = placements;
             const bool sortable = !material.GetFlag(MaterialFlag::Blend) && material.GetAlphaMode() != AlphaMode::Blend &&
@@ -569,9 +597,9 @@ namespace OloEngine
             for (const auto& member : placements)
                 bounds = bounds.Union(CrowdShadowMemberBounds(member.Transform, batch.CullSphere));
             if (!view.Shadow)
-            {
                 view.Shadow = Ref<CrowdShadowCaster>::Create(s_CullKernels.ShadowCull);
-            }
+            else if (s_CullKernels.ShadowCull)
+                view.Shadow->SetShader(s_CullKernels.ShadowCull);
             CrowdShadowCaster::Members members;
             members.Records = source.Members();
             members.Tiers = source.Tiers();

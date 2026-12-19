@@ -37,6 +37,13 @@ namespace OloEngine
             : m_Shader(std::move(shader))
         {
         }
+        // The renderer's shared kernel after it was created again (a retry, a
+        // renderer re-init); the buffers and history stay.
+        void SetShader(const Ref<ComputeShader>& shader)
+        {
+            if (m_Shader != shader)
+                m_Shader = shader;
+        }
 
         // Clocks and InstanceData::Custom offsets are in cycles. Near interpolates
         // the full clip. Mid and far interpolate the eight intervals of a
