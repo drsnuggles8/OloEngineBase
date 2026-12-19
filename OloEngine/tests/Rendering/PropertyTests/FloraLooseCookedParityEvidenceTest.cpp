@@ -195,7 +195,11 @@ namespace OloEngine::Tests
             std::array<bool, 3> LeafMapBound{};
             // Draws that carry no albedo texture. A card whose AlbedoPath does
             // not resolve draws white; the pines' card draws in the band between
-            // the mesh and the impostor, where no surface census looks.
+            // the mesh and the impostor, where no surface census looks. Since
+            // 4db585054 the renderer binds the engine white texture there rather
+            // than nothing (a foliage fragment always samples diffuse), so a
+            // layer that authored an albedo and draws with white counts too
+            // (#2098): white is only ever its fallback.
             bool WantsAlbedo = false;
             u32 DrawsWithoutAlbedo = 0;
             // "<surface> <- <file sampled>", plus " [undecoded]" when the
@@ -212,6 +216,8 @@ namespace OloEngine::Tests
             const FoliageRenderer& renderer = *foliage.m_Renderer;
             const auto draws = renderer.GetActiveLayerDrawInfo();
             census.resize(static_cast<sizet>(foliage.m_Layers.Num()));
+            const Ref<Texture2D> white = Renderer3D::GetWhiteTexture();
+            const RHI::ResourceHandle whiteHandle = white ? white->GetRHIHandle() : RHI::ResourceHandle{};
 
             for (u32 i = 0; i < static_cast<u32>(census.size()); ++i)
             {
@@ -255,7 +261,8 @@ namespace OloEngine::Tests
                 c.LeafMapBound[0] = c.LeafMapBound[0] || draw.LeafNormalTextureID.IsValid();
                 c.LeafMapBound[1] = c.LeafMapBound[1] || draw.LeafRoughnessTextureID.IsValid();
                 c.LeafMapBound[2] = c.LeafMapBound[2] || draw.LeafThicknessTextureID.IsValid();
-                if (!draw.AlbedoTextureID.IsValid())
+                const bool fellBackToWhite = c.WantsAlbedo && whiteHandle.IsValid() && draw.AlbedoTextureID == whiteHandle;
+                if (!draw.AlbedoTextureID.IsValid() || fellBackToWhite)
                     ++c.DrawsWithoutAlbedo;
             }
             // Baked AND riding the draw: an atlas the draw does not carry is
