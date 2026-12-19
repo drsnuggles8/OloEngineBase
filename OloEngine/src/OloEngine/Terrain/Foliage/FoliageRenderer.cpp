@@ -3233,9 +3233,7 @@ namespace OloEngine
         // The same declared bounds CollectVsmInvalidations reads, in world
         // metres: the wind, plus the interaction push while any influence is
         // live (it is exactly zero otherwise).
-        const f32 terrainScale = std::max({ glm::length(glm::vec3(m_TerrainTransform[0])),
-                                            glm::length(glm::vec3(m_TerrainTransform[1])),
-                                            glm::length(glm::vec3(m_TerrainTransform[2])) });
+        const f32 terrainScale = FoliageShadowInvalidation::StretchBound(m_TerrainTransform);
         const bool interacting = FoliageInteractionField::GetActiveCount() > 0u;
         f32 displacement = 0.0f;
         for (const auto& layer : m_Layers)
@@ -3275,10 +3273,8 @@ namespace OloEngine
         f32 plantReach = 0.0f;
         BoundingBox footprint = NoBounds;
         // Terrain-local lengths into world ones. Every authored terrain is
-        // rigid; this keeps a scaled one conservative.
-        const f32 terrainScale = std::max({ glm::length(glm::vec3(m_TerrainTransform[0])),
-                                            glm::length(glm::vec3(m_TerrainTransform[1])),
-                                            glm::length(glm::vec3(m_TerrainTransform[2])) });
+        // rigid; the stretch bound keeps a scaled or sheared one conservative.
+        const f32 terrainScale = FoliageShadowInvalidation::StretchBound(m_TerrainTransform);
         for (const auto& layer : m_Layers)
         {
             if (layer.InstanceCount == 0 || !layer.CastShadows)
