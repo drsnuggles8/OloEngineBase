@@ -47,7 +47,7 @@ namespace OloEngine
         // runtime's scene pipeline gate waits for them; a renderer used
         // without Renderer3D creates them on first use. Returns how many of
         // kKernelCount are valid.
-        static constexpr u32 kKernelCount = 1;
+        static constexpr u32 kKernelCount = 2;
         static u32 PreloadShaders();
         static void ReleaseSharedShaders();
         ~CrowdRenderer();
@@ -58,7 +58,6 @@ namespace OloEngine
         struct Owner;
         std::unordered_map<u64, std::unique_ptr<Owner>> m_Owners;
         CrowdIndividual m_Individual;
-        Ref<ComputeShader> m_ShadowCullShader; // shared by every shadow caster (CrowdShadowCaster)
         u64 m_LastPoseHistoryResetFrame = 0;
         std::map<std::pair<u64, i32>, std::unique_ptr<Batch>> m_Batches;
         bool SubmitGroup(u64 owner, i32 clipIndex, i32 pickingID, const Ref<MeshSource>& source, const Ref<Skeleton>& rig,

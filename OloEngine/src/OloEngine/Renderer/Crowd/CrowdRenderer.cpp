@@ -26,7 +26,8 @@ namespace OloEngine
         // The kernels every crowd renderer binds (see PreloadShaders).
         struct SharedCullKernels
         {
-            Ref<ComputeShader> Cull; // CrowdCull: the camera's members and tiers
+            Ref<ComputeShader> Cull;       // CrowdCull: the camera's members and tiers
+            Ref<ComputeShader> ShadowCull; // CrowdShadowCaster: the members per shadow view
         };
         SharedCullKernels s_CullKernels;
 
@@ -343,7 +344,8 @@ namespace OloEngine
                 kernel = ComputeShader::Create(path);
             return kernel && kernel->IsValid() ? 1u : 0u;
         };
-        return ensure(s_CullKernels.Cull, "assets/shaders/compute/CrowdCull.comp");
+        return ensure(s_CullKernels.Cull, "assets/shaders/compute/CrowdCull.comp") +
+               ensure(s_CullKernels.ShadowCull, "assets/shaders/compute/CrowdShadowCull.comp");
     }
 
     void CrowdRenderer::ReleaseSharedShaders()
@@ -551,9 +553,9 @@ namespace OloEngine
                 bounds = bounds.Union(CrowdShadowMemberBounds(member.Transform, batch.CullSphere));
             if (!view.Shadow)
             {
-                if (!m_ShadowCullShader)
-                    m_ShadowCullShader = ComputeShader::Create("assets/shaders/compute/CrowdShadowCull.comp");
-                view.Shadow = Ref<CrowdShadowCaster>::Create(m_ShadowCullShader);
+                if (!s_CullKernels.ShadowCull)
+                    (void)PreloadShaders();
+                view.Shadow = Ref<CrowdShadowCaster>::Create(s_CullKernels.ShadowCull);
             }
             CrowdShadowCaster::Members members;
             members.Records = source.Members();
