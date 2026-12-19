@@ -158,6 +158,11 @@ namespace OloEngine
         // Write the live settings to GetPath(). False (logged) without a path, on a failed write,
         // or while the file there is an unreadable one that still cannot be copied aside.
         [[nodiscard]] static bool Save();
+        // Make `ui` the live interface settings and write only them: every other value is kept as
+        // the file has it, so a change of the UI theme neither saves a session-only choice (a
+        // command-line window mode) nor queues a display apply. Without a readable file it writes
+        // the live settings, as Save does. Fails as Save does.
+        [[nodiscard]] static bool SaveInterface(const UserInterfaceSettings& ui);
         // The runtime's half of Set(): the settings to apply, once.
         [[nodiscard]] static std::optional<UserSettingsData> ConsumePendingApply();
         // The runtime reports whether the window took the display settings it applied, so a

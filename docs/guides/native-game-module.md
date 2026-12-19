@@ -323,7 +323,9 @@ server never call it.
 | `SceneChanged` | after a scene becomes the running one (after its `OnRuntimeStart`, before its first update, with the scene), and when a scene the shell asked for was refused (with no scene) |
 | `Frame` | each frame after the scene's update; returns nothing, open a scene (with a save slot), quit, or fail |
 | `Draw` | in the ImGui pass, while a scene runs and no other is opening |
+| `DrawOverlay` | in each running scene's UI pass, after the scene's own UI, with `UIRenderer` begun at framebuffer pixels (`Scene::SetUIOverlay`): the game's own styled screens, over any scene, paused or not. It only draws what `Frame` or `Draw` prepared |
 | `KeyPressed` | on each non-repeat key press, before the runtime's own keys |
+| `MouseEvent` | on each mouse button and wheel event, before the runtime's own handling; true marks it handled. For screens that hold a `ScopedGameplayInputCapture` (which hides polled input from the game) and so read the mouse as events |
 | `Close` | once, when the runtime shuts down, before the running scene stops |
 
 The shell's state is the module's own (file-static in the module); the registry holds only the

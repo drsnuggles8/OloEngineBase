@@ -445,16 +445,14 @@ namespace OloEngine
         return Live().DisplaySwitchFailed;
     }
 
-    bool UserSettings::Save()
+    namespace
     {
-        auto& live = Live();
-        if (!live.Installed)
+        // Save's guard: an unreadable file that was not copied aside at startup is copied now, and
+        // never replaced while that fails. False when it must not be written over.
+        [[nodiscard]] bool KeepUnreadableOriginal(LiveState& live)
         {
-            OLO_CORE_ERROR("[Settings] Cannot save: no settings are installed");
-            return false;
-        }
-        if (!live.OriginalKept && !live.Path.empty())
-        {
+            if (live.OriginalKept || live.Path.empty())
+                return true;
             // The unreadable file was not copied aside at startup: try again, and refuse to
             // replace the only copy of the player's settings while that fails.
             std::error_code ec;
@@ -472,8 +470,52 @@ namespace OloEngine
                 return false;
             }
             live.OriginalKept = true;
+            return true;
         }
+    } // namespace
+
+    bool UserSettings::Save()
+    {
+        auto& live = Live();
+        if (!live.Installed)
+        {
+            OLO_CORE_ERROR("[Settings] Cannot save: no settings are installed");
+            return false;
+        }
+        if (!KeepUnreadableOriginal(live))
+            return false;
         return SaveToFile(live.Path, live.Current);
+    }
+
+    bool UserSettings::SaveInterface(const UserInterfaceSettings& ui)
+    {
+        auto& live = Live();
+        if (!live.Installed)
+        {
+            OLO_CORE_ERROR("[Settings] Cannot save: no settings are installed");
+            return false;
+        }
+        // Interface settings need no apply: the game reads them where it draws.
+        live.Current.Interface = ui;
+        if (live.PendingApply)
+            live.PendingApply->Interface = ui;
+        if (!KeepUnreadableOriginal(live))
+            return false;
+
+        UserSettingsData written = live.Current;
+        std::error_code ec;
+        if (!live.Path.empty() && std::filesystem::is_regular_file(live.Path, ec) && !ec)
+        {
+            std::ifstream file(live.Path, std::ios::binary);
+            std::stringstream text;
+            text << file.rdbuf();
+            if (const auto onDisk = Parse(text.str()); file && onDisk.Source == UserSettingsSource::File)
+                written = onDisk.Settings;
+            else
+                OLO_CORE_WARN("[Settings] {} could not be read back, so the interface change saves the live settings", live.Path.string());
+        }
+        written.Interface = ui;
+        return SaveToFile(live.Path, written);
     }
 
     std::optional<UserSettingsData> UserSettings::ConsumePendingApply()

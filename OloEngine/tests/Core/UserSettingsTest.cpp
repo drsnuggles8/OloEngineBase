@@ -315,6 +315,44 @@ namespace OloEngine::Tests
         EXPECT_FALSE(Equivalent(a, b));
     }
 
+    // #1759: the HUD's theme switch saves the theme alone. A command-line window mode (live, not
+    // saved) stays out of the file, and nothing is queued for the runtime to apply.
+    TEST_F(UserSettingsLiveTest, AnInterfaceSaveKeepsTheFilesOtherValuesAndAppliesNothing)
+    {
+        const auto path = TempFile("Settings.yaml");
+        const UserSettingsData saved = NonDefault();
+        ASSERT_TRUE(UserSettings::SaveToFile(path, saved));
+        auto loaded = UserSettings::LoadFromFile(path);
+        loaded.Settings.Display.Mode = WindowMode::Windowed; // as --windowed does for one session
+        UserSettings::Install(path, std::move(loaded));
+
+        UserInterfaceSettings ui;
+        ui.Theme = "timber-and-brass";
+        ASSERT_TRUE(UserSettings::SaveInterface(ui));
+        EXPECT_EQ(UserSettings::Get().Interface.Theme, "timber-and-brass");
+        EXPECT_EQ(UserSettings::Get().Display.Mode, WindowMode::Windowed) << "the session's window mode stays live";
+        EXPECT_FALSE(UserSettings::ConsumePendingApply()) << "a theme needs no apply";
+
+        const auto reread = UserSettings::LoadFromFile(path);
+        EXPECT_EQ(reread.Settings.Interface.Theme, "timber-and-brass");
+        EXPECT_EQ(reread.Settings.Display.Mode, WindowMode::ExclusiveFullscreen) << "the file keeps its own window mode";
+        auto expected = saved;
+        expected.Interface = ui;
+        EXPECT_TRUE(Equivalent(reread.Settings, expected)) << "nothing else in the file changed";
+    }
+
+    TEST_F(UserSettingsLiveTest, AnInterfaceSaveWithNoFileYetWritesTheLiveSettings)
+    {
+        const auto path = TempFile("Settings.yaml");
+        UserSettings::Install(path, {});
+        UserInterfaceSettings ui;
+        ui.Theme = "alpine-enamel";
+        ASSERT_TRUE(UserSettings::SaveInterface(ui));
+        const auto reread = UserSettings::LoadFromFile(path);
+        EXPECT_EQ(reread.Source, UserSettingsSource::File);
+        EXPECT_EQ(reread.Settings.Interface.Theme, "alpine-enamel");
+    }
+
     TEST_F(UserSettingsLiveTest, AChangeIsHandedToTheRuntimeOnce)
     {
         UserSettings::Set(NonDefault());

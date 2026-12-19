@@ -731,6 +731,15 @@ namespace OloEngine
                 return;
             }
 
+            // The app shell's screens read the mouse as events (GameAppShell.h).
+            if (const auto* shell = GetAppShell(); shell && shell->MouseEvent && m_ActiveScene && !m_PendingScene &&
+                                                   (e.IsInCategory(EventCategory::MouseButton) || e.GetEventType() == EventType::MouseScrolled) &&
+                                                   shell->MouseEvent(e))
+            {
+                e.Handled = true;
+                return;
+            }
+
             EventDispatcher dispatcher(e);
             dispatcher.Dispatch<WindowResizeEvent>(OLO_BIND_EVENT_FN(RuntimeLayer::OnWindowResize));
             dispatcher.Dispatch<KeyPressedEvent>(OLO_BIND_EVENT_FN(RuntimeLayer::OnKeyPressed));

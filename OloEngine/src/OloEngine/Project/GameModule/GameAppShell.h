@@ -42,6 +42,11 @@
 //                 creates no GPU resource.
 //   KeyPressed    each non-repeat key press while a scene runs, before the
 //                 runtime's own keys (F1); true means the shell handled it.
+//   MouseEvent    each mouse button and wheel event while a scene runs and no
+//                 other scene is still opening, before the runtime's own handling;
+//                 true marks it handled. For screens that read the mouse as events
+//                 (a click between two frames still counts) while they hold a
+//                 ScopedGameplayInputCapture, which hides polled input from the game.
 //   Close         once, when the runtime layer detaches, before the running scene
 //                 stops.
 //
@@ -59,6 +64,7 @@
 
 namespace OloEngine
 {
+    class Event;
     class Scene;
 
     // What OloRuntime knows about this launch when the shell starts.
@@ -139,6 +145,7 @@ namespace OloEngine
         void (*Draw)() = nullptr;
         void (*DrawOverlay)(u32 width, u32 height) = nullptr;
         bool (*KeyPressed)(KeyCode key, Scene& running) = nullptr;
+        bool (*MouseEvent)(Event& event) = nullptr;
         void (*Close)() = nullptr;
     };
 } // namespace OloEngine
