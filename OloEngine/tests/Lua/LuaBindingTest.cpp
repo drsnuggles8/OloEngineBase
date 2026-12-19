@@ -2290,12 +2290,22 @@ TEST_F(LuaSceneTest, CrowdMemberCanChangeClipAndPhaseIndependently)
     auto result = lua.script(R"(
         local c = entity_utils.get_component(eid, "CrowdAnimationComponent")
         c.nearPixels = 40
+        c.shadowCascadeMask = 3
         local batch = entity_utils.get_component(eid, "InstancedMeshComponent")
         return batch:set_instance_animation(0, 2, 0.25)
     )");
     ASSERT_TRUE(result.valid());
     EXPECT_TRUE(result.get<bool>());
     EXPECT_FLOAT_EQ(e.GetComponent<CrowdAnimationComponent>().m_NearPixels, 40.0f);
+    EXPECT_EQ(e.GetComponent<CrowdAnimationComponent>().m_ShadowCascadeMask, 3u);
+    auto clamped = lua.script(R"(
+        local c = entity_utils.get_component(eid, "CrowdAnimationComponent")
+        c.shadowCascadeMask = 99
+        return c.shadowCascadeMask
+    )");
+    ASSERT_TRUE(clamped.valid());
+    EXPECT_EQ(clamped.get<u32>(), 15u);
+    EXPECT_EQ(e.GetComponent<CrowdAnimationComponent>().m_ShadowCascadeMask, 15u);
     EXPECT_FLOAT_EQ(batch.Instances[0].Custom, 0.25f);
     EXPECT_EQ(batch.Instances[0].GetCrowdClipIndex(), 2);
     EXPECT_EQ(batch.Instances[0].StableID, 17u);

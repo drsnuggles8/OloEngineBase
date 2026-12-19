@@ -96,7 +96,7 @@ sum means the self times of the zones the fix removes, which may overstate.
 | # | Fix | Expected | Risk | Size |
 |---|---|---|---|---|
 | 1 | [#2085](https://github.com/drsnuggles8/OloEngineBase/issues/2085): draw guest shadows from the crowd's GPU cull per cascade, not the CPU caster list | up to −537 / −323, measured upper bound | medium: shadow parity on CSM and VSM, both backends | effort 5 |
-| 2 | [#2086](https://github.com/drsnuggles8/OloEngineBase/issues/2086), interim: guests cast shadows only into cascades 0–1 | about −420 / −250, proportional to the 79 % of guest instances in cascades 2–3, unmeasured | visual: far guest shadows vanish (nearly invisible at Close today); needs the owner | effort 2 |
+| 2 | [#2086](https://github.com/drsnuggles8/OloEngineBase/issues/2086), interim: guests cast shadows only into cascades 0–1 | −466 / −250 p95, measured (AllGuestShadowCascades probe, 2 AB/BA pairs, A/A −4.5 / +7.3; #2086 comment) | visual: far guest shadows vanish; at Close and `station` the frames differ about as much as two A/A frames, in foliage and weather pixels, not guest shadows | effort 2, done as the interim in #2086 |
 | 3 | [#2087](https://github.com/drsnuggles8/OloEngineBase/issues/2087): keep crowd members out of the per-frame GPU Scene instance table | about −310 / −170 at Close and Mountain, zone sum with guest shadows off, including the Vulkan TLAS walk | medium-high: ray tracing, motion vectors, picking | effort 5 |
 | 4 | [#2088](https://github.com/drsnuggles8/OloEngineBase/issues/2088): find the 23 / 12 ms Scene::RenderRuntime self time left without guests | up to −23 / −12, zone sum | low | effort 2 |
 | 5 | Lifts and forest | −24 / −35 and −15 / −10, measured | low | not filed; below the A/A spread's order |
@@ -280,6 +280,7 @@ downstream effects. Never add its delta to the delta of another removal.
 | Full | Identical arms for noise |
 | NoCrowd | Skip guest mapping and drawing while the world advances |
 | NoGuestShadows | Clear shadow casting on the crowd owners, keeping guest rendering |
+| AllGuestShadowCascades | Let guests cast into all four cascades again, undoing #2086's 0–1 limit |
 | NoForest | Remove all foliage, including its shadow work |
 | NoLifts | Omit the lift models and carrier presentation |
 | NoShadows | Disable shadow maps |
@@ -292,3 +293,10 @@ submesh submissions. Subtract the matched NoGuestShadows and NoLifts counts sepa
 to isolate each family. Terrain counts patch draws. Tree lists give card and mesh cull
 outputs per layer. They can overlap during transitions and a missing readback stays null.
 Inspect the actual frames before accepting any optimization.
+
+The probes campaign only frames Close. For other poses, run `--campaign visual` or
+`--campaign tour` twice with the same options and a new `--output`, once with `--probe <name>`
+and once with `--probe Full`. Both sides then take the same profiled path. Narrow a visual run
+with `--pose station --path Forward --mode native`; each path and mode otherwise adds a cell and a
+priming run. Each cell saves one image, the tour its last frame. These runs are not AB/BA pairs:
+compare the saved images, not timings.
