@@ -1743,49 +1743,56 @@ def transcript_path(worktree: str, uuid: str | None) -> Path | None:
     return None
 
 
-GOAL_ANSWER_BYTES = 1 << 20  # Claude Code answers the /goal among a transcript's first lines
-
-
 def goal_answer(worktree: str, uuid: str | None) -> tuple[bool | None, str]:
-    """Whether the session's `/goal` was set, from the head of its transcript (st.goal_outcome)."""
+    """Whether the session's last `/goal` was set, from its transcript (st.goal_outcome). Only the
+    lines that can hold an answer are parsed, so a long transcript costs one read."""
     path = transcript_path(worktree, uuid)
     if not path:
         return None, ""
+    marks = (b'"goal"', st.GOAL_REFUSED.encode())
     try:
         with path.open("rb") as f:
-            head = f.read(GOAL_ANSWER_BYTES)
+            lines = [raw.decode("utf-8", errors="replace") for raw in f if any(m in raw for m in marks)]
     except OSError:
         return None, ""
-    return st.goal_outcome(head.decode("utf-8", errors="replace").splitlines())
+    return st.goal_outcome(lines)
 
 
-def refused_goal(runs: list[dict], worktree: str) -> str | None:
+def goal_refusal(worktree: str, uuid: str | None, sid: str | None, here: list[dict], listed: bool) -> str | None:
+    """Claude Code's refusal of the session's last /goal while the session sits idle; None when it
+    set the goal, has not answered, or the session is listed busy or blocked (it works, or waits for
+    a person). `listed`: report only a session the list shows (a whole-loop launch has no run that
+    ends; a stage run not ended counts while it is unlisted)."""
+    rows = [x for x in here if sid and (x.get("id") or x.get("sessionId") or "").startswith(sid)
+            and session_status(x) not in TERMINAL_SESSIONS]
+    if any(session_status(x) != "idle" for x in rows) or (listed and not rows):
+        return None
+    accepted, answer = goal_answer(worktree, uuid)
+    return answer if accepted is False else None
+
+
+def refused_goal(runs: list[dict], worktree: str, here: list[dict] | None = None) -> str | None:
     """A running Claude stage session whose transcript shows its /goal refused: it idles until
     stopped. The launch reports one refused before it settles; this catches one refused later
     (after a startup dialog was answered)."""
     for run in runs:
         if run.get("ended") or run.get("provider") != "claude" or not run.get("background"):
             continue
-        accepted, answer = goal_answer(worktree, run.get("session_uuid"))
-        if accepted is False:
-            sid = run.get("session_id") or run.get("session_uuid")
+        sid = run.get("session_id") or run.get("session_uuid")
+        if answer := goal_refusal(worktree, run.get("session_uuid"), sid, here or [], listed=False):
             return (f"the stage {run.get('stage')} session {sid} refused its /goal ({answer}) and runs idle: "
                     f"`claude stop {sid}`, release any GPU grant it holds, then hand the event over again")
     return None
 
 
 def refused_whole_goal(launch: dict | None, here: list[dict], worktree: str) -> str | None:
-    """A whole-loop session (`launch <slug>` without --stage) still running whose transcript shows
-    its /goal refused: refused_goal for the launch the ledger's `launches` keeps, which records no
-    stage run. Only a session still listed counts, so a stopped one is not reported again."""
+    """A whole-loop session (`launch <slug>` without --stage) idle under a refused /goal:
+    refused_goal for the launch the ledger's `launches` keeps, which records no stage run. Only a
+    session still listed counts, so a stopped one is not reported again."""
     if not launch or launch.get("stage") or not launch.get("session_id"):
         return None
     sid = launch["session_id"]
-    if not any((x.get("id") or x.get("sessionId") or "").startswith(sid) and session_status(x) not in TERMINAL_SESSIONS
-               for x in here):
-        return None
-    accepted, answer = goal_answer(worktree, launch.get("session_uuid"))
-    if accepted is False:
+    if answer := goal_refusal(worktree, launch.get("session_uuid"), sid, here, listed=True):
         return (f"the whole-loop session {sid} refused its /goal ({answer}) and runs idle: `claude stop {sid}`, then "
                 "shorten the start-work goal and launch again")
     return None
@@ -3970,7 +3977,7 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     busy = any(session_owns_tree(s, runs) for s in here)
     held = on_hold(ledger, slug, repo)
     live = busy or any(not r.get("ended") for r in runs)
-    if live and (refused := refused_goal(runs, rec["path"])):
+    if live and (refused := refused_goal(runs, rec["path"], here)):
         return st.Decision(slug, "report", text=refused), 0.0
     if not (live or held):  # decide() waits on a live session or a hold before anything it would report
         if rec.get("open_pr") and pr is None and (state or {}).get("next") != "done":

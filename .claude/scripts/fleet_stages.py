@@ -289,8 +289,10 @@ def grant_doc_for(event: str | None, worktree_doc: str | None, script_doc: str) 
 
 
 def goal_outcome(transcript_lines: list[str]) -> tuple[bool | None, str]:
-    """What Claude Code answered the session's `/goal`, from its transcript: (True, "") when it set
-    the goal, (False, its answer) when it refused it, (None, "") when no answer is there yet."""
+    """What Claude Code last answered a `/goal` in the session, from its transcript: (True, "") when
+    it set the goal, (False, its answer) when it refused it, (None, "") when no answer is there yet.
+    The last answer counts: a session resumed with a shorter `/goal` after a refusal works on."""
+    outcome: tuple[bool | None, str] = (None, "")
     for line in transcript_lines:
         if '"goal"' not in line and GOAL_REFUSED not in line:
             continue
@@ -304,10 +306,10 @@ def goal_outcome(transcript_lines: list[str]) -> tuple[bool | None, str]:
             continue
         answer = re.sub(r"</?local-command-std(?:out|err)>", "", content).strip()
         if isinstance(run, dict) and run.get("command") == "goal":
-            return (True, "") if answer.startswith("Goal set") else (False, answer)
-        if GOAL_REFUSED in answer:
-            return False, answer
-    return None, ""
+            outcome = (True, "") if answer.startswith("Goal set") else (False, answer)
+        elif GOAL_REFUSED in answer:
+            outcome = (False, answer)
+    return outcome
 
 
 def run_findings(run_base: str) -> str:

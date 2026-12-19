@@ -353,6 +353,9 @@ class GoalLimitTest(unittest.TestCase):
         self.assertEqual(st.goal_outcome([other, refused]),
                          (False, "Goal condition is limited to 4000 characters (got 6448)"))
         self.assertEqual(st.goal_outcome([other, accepted]), (True, ""))
+        # The last answer counts: a session resumed with a shorter /goal after a refusal works on.
+        self.assertEqual(st.goal_outcome([refused, other, accepted]), (True, ""))
+        self.assertFalse(st.goal_outcome([accepted, refused])[0])
         self.assertEqual(st.goal_outcome([other, "not json {"]), (None, ""))
         # Without the command record, the refusal text alone still counts.
         bare = json.dumps({"type": "system", "content": "<local-command-stdout>Goal condition is limited to 4000 "
@@ -422,6 +425,11 @@ class GoalLimitTest(unittest.TestCase):
             self.assertEqual(d.action, "report")
             self.assertIn("the stage D session abc123 refused its /goal (Goal condition is limited", d.text)
             self.assertIn("`claude stop abc123`", d.text)
+            with mock.patch.object(fleet, "CLAUDE_PROJECTS", Path(projects)):
+                busy = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp}, ledger,
+                                          [], {}, {"claude": "c"}, False, None, 0.0, [], {"prs": {}},
+                                          live_sessions=[{"id": "abc123", "cwd": tmp, "status": "busy"}])[0]
+            self.assertNotEqual(busy.action, "report")  # listed busy: it works
             run["ended"] = "t"  # a closed run is not reported again
             self.assertNotEqual(one().text, d.text)
 
@@ -450,6 +458,12 @@ class GoalLimitTest(unittest.TestCase):
             self.assertEqual(d.action, "report")
             self.assertIn("the whole-loop session abc123 refused its /goal (Goal condition is limited", d.text)
             self.assertIsNone(one("stopped"))  # stopped: not reported again (and not on the staged loop)
+            self.assertIsNone(one("busy"))  # it works (a resume with a shorter /goal): not idle
+            self.assertIsNone(one("blocked"))  # a dialog waits for a person
+            accepted = refused.replace("Goal condition is limited to 4000 characters (got 4100)", "Goal set: x")
+            (folder / "u-7.jsonl").write_text(refused + "\n" + accepted + "\n", encoding="utf-8")
+            self.assertIsNone(one("idle"))  # re-goaled and done: the last answer counts
+            (folder / "u-7.jsonl").write_text(refused + "\n", encoding="utf-8")
             self.assertIsNone(one(launch={**ledger["launches"]["x"], "stage": "D"}))  # a stage launch: refused_goal's
 
     def test_the_launch_waits_for_the_goal_answer_not_for_busy(self):
