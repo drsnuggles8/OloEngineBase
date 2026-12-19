@@ -659,6 +659,8 @@ namespace OloEngine
         CascadeShadowCache::StaticCasterTracker m_StaticMeshTracker;
         // Terrain, voxels and virtual geometry, as the static layers last saw them.
         std::array<ShadowFamilyCache, 3> m_CsmFamilyCaches;
+        // The virtual geometry's page uploads and evictions when last seen.
+        u64 m_CsmVirtualResidency = 0;
         TArray64<VirtualGeometryShadow::ShadowCasterBounds> m_CsmVirtualBounds;
         TArray64<ActiveShadowView> m_CsmAllViews; // scratch: the region's views before the split
         CascadeShadowCache::Stats m_CascadeCacheStats;

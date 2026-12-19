@@ -2933,6 +2933,11 @@ namespace OloEngine
             u64 revision = caster.Revision ^ (static_cast<u64>(caster.heightmapTextureID.Generation) << 32) ^
                            caster.heightmapTextureID.Index;
             revision = TerrainShadowRevision(revision, caster.terrainUBO);
+            // What the draw reads, too: a chunk keeps its key across a LOD
+            // switch, and its new patches are a new silhouette.
+            revision ^= CascadeShadowCache::MeshCasterIdentity(
+                (static_cast<u64>(caster.vaoID.Generation) << 32) | caster.vaoID.Index, caster.indexCount,
+                caster.patchVertexCount, false, glm::mat4(1.0f));
             footprints.Add({ FamilyCasterKey(caster), caster.WorldBounds, caster.transform, revision, false });
         }
         m_CsmFamilyCaches[0].Update({ footprints.GetData(), static_cast<sizet>(footprints.Num()) }, invalidate);
@@ -2943,9 +2948,15 @@ namespace OloEngine
             const ShadowVoxelCaster& caster = m_VoxelCasters[i];
             const bool moving = (caster.instanceCount > 0 && caster.Revision == 0) || unbounded(caster.WorldBounds);
             m_VoxelCasterStatic[i] = static_cast<u8>(moving ? 0u : 1u);
+            // The revision alone misses a mesh that finishes building under the
+            // same key and revision (a greedy mesh meshed asynchronously): the
+            // static layer drawn from the unfinished one cast nothing. The
+            // VAO and the counts the draw reads are part of the silhouette.
+            const u64 drawn = CascadeShadowCache::MeshCasterIdentity(
+                (static_cast<u64>(caster.vaoID.Generation) << 32) | caster.vaoID.Index, caster.indexCount,
+                caster.instanceCount, false, glm::mat4(1.0f));
             if (!moving)
-                footprints.Add({ FamilyCasterKey(caster), caster.WorldBounds, caster.transform, caster.Revision ^ caster.indexCount,
-                                 false });
+                footprints.Add({ FamilyCasterKey(caster), caster.WorldBounds, caster.transform, caster.Revision ^ drawn, false });
         }
         m_CsmFamilyCaches[1].Update({ footprints.GetData(), static_cast<sizet>(footprints.Num()) }, invalidate);
 
@@ -2965,10 +2976,19 @@ namespace OloEngine
             }
         }
         const glm::vec3 origin = Renderer3D::GetRenderOrigin();
+        // Pages stream in and out without an instance moving, and the cut a
+        // static layer drew is the one resident then: a residency change is a
+        // silhouette change for every virtual caster.
+        const VirtualResidencyStats& residency = VirtualMeshRegistry::Get().GetResidencyStats();
+        const u64 residencySignature = (residency.PageUploads * 0x9e3779b97f4a7c15ull) ^ residency.PageEvictions;
+        const bool residencyChanged = residencySignature != m_CsmVirtualResidency;
+        m_CsmVirtualResidency = residencySignature;
         for (const auto& caster : m_CsmVirtualBounds)
         {
             const BoundingBox world(glm::min(caster.Min, caster.PrevMin) + origin, glm::max(caster.Max, caster.PrevMax) + origin);
             footprints.Add({ caster.Key, world, glm::mat4(1.0f), 0u, caster.Moved });
+            if (residencyChanged)
+                invalidate(world);
         }
         m_CsmFamilyCaches[2].Update({ footprints.GetData(), static_cast<sizet>(footprints.Num()) }, invalidate);
 
