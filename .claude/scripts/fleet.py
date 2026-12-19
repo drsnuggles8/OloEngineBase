@@ -80,6 +80,9 @@ The staged loop (#2048, docs/process/task-loop.md; goals in docs/process/stage-g
   ledger [<slug>] [--rate WHO=N ...] per stage: model, effort, wall hours, tokens, quota moved;
          [--fix-review TEXT]         per PR: CodeRabbit rounds, threads per 1k changed lines;
                                      --fix-review records a fix session's pre-push review (5c)
+  fix-reviewer --author P [--model M] --prompt FILE [--dry-run]
+                                     review a fix diff (5c): another model family under its quota
+                                     line runs it read-only; exit 1 when none can or it failed
   state <slug> [--set KEY=VALUE ...] print and check STATE.md's header, or update it
 
 State lives in <git-common-dir>/olo-fleet/, beside the build-lock files: never committed,
@@ -126,6 +129,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import worktree_status as ws  # noqa: E402  (the shared gate; same directory)
 import fleet_ci as ci  # noqa: E402  (GitHub Actions and CodeRabbit, #1892)
 import fleet_stages as st  # noqa: E402  (the staged task loop, #2048)
+import fleet_roster as fr  # noqa: E402  (the model roster, #2099)
 
 START_WORK_SKILL = Path(".claude/skills/start-work/SKILL.md")
 LAUNCH_SETTLE_SECONDS = 60
@@ -574,9 +578,11 @@ def in_flight_numbers(worktree_names: list[str], branches: list[str], prs: list[
 from fleet_gpu import *  # noqa: E402,F401,F403  (re-exported: callers and tests use fleet.<name>)
 from fleet_gpu import (  # noqa: E402  (named for readers and linters)
     GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_PLACES, GPU_QUEUED, GPU_REFUSED, HOLD_FOR_MAX_MINUTES, TIMING_END_HOUR,
-    TIMING_START_HOUR, active_window, builds_ahead, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_ack_grant, gpu_claim, grant_of,
+    TIMING_START_HOUR, active_window, builds_ahead, can_share, claim_allowed, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_ack_grant, gpu_claim, grant_of,
     gpu_events, gpu_extend, gpu_lines, gpu_release, gpu_schedule, gpu_standing, holders, is_empty, is_reserved,
-    next_timing_start, open_window, owner, parse_time, promote, server_run_message, timing_allowed,
+    next_timing_start, open_window, owner, parse_time, promote, reclaim, requeue_grant, server_run_message,
+    timing_allowed,
+    timing_window_end,
 )
 
 
@@ -1447,26 +1453,32 @@ def load_ledger(fdir: Path) -> dict:
     return load(fdir / "ledger.json", {"holds": {}, "launches": {}})
 
 
-def ledger_for_status(fdir: Path, now: datetime, no_save: bool) -> tuple[dict, list[str]]:
+def ledger_for_status(fdir: Path, now: datetime, no_save: bool,
+                      liveness: GpuLiveness | None = None) -> tuple[dict, list[str]]:
     """The ledger a status call shows. A queued claim waiting for a free box or for 23:00 is
-    promoted here, not only by a release, but only by a saving call. `--no-save` (the olo-fleet
-    mod's refresh, every session every 3 min) promotes a copy for display and never takes the
-    ledger lock or writes the file (#1890): the mod never acts, and a busy lock cannot fail it."""
+    promoted here, not only by a release, but only by a saving call, and only to a worktree with a
+    live session (`liveness`, #2100). `--no-save` (the olo-fleet mod's refresh, every session every
+    3 min) promotes a copy for display and never takes the ledger lock or writes the file (#1890):
+    the mod never acts, and a busy lock cannot fail it."""
     if no_save:
         ledger = load_ledger(fdir)  # save() replaces the file atomically, so an unlocked read is whole
         gpu = ledger.setdefault("gpu", empty_gpu())
         notes = expire(gpu, now, process_alive)
-        promote(gpu, now)
-        return ledger, notes
+        if liveness is not None:
+            liveness.ledger = ledger
+        promote(gpu, now, liveness.usable if liveness else None)
+        return ledger, notes + (liveness.notes() if liveness else [])
     with ledger_lock(fdir):
         ledger = load_ledger(fdir)
         gpu = ledger.setdefault("gpu", empty_gpu())
         before = json.dumps(ledger, sort_keys=True)
         notes = expire(gpu, now, process_alive)
-        promote(gpu, now)
+        if liveness is not None:
+            liveness.ledger = ledger
+        promote(gpu, now, liveness.usable if liveness else None)
         if json.dumps(ledger, sort_keys=True) != before:
             save_ledger(fdir, ledger)
-    return ledger, notes
+    return ledger, notes + (liveness.notes() if liveness else [])
 
 
 VIEW_LOCK_WAIT = 180.0  # seconds the orchestrator's call waits for a running refresh before gathering anyway
@@ -1574,10 +1586,11 @@ def record_session_ids(fdir: Path, updates: dict[str, tuple[dict, str]]) -> None
 def cmd_status(args, base: str, repo: str) -> int:
     fdir = fleet_dir(base)
     now = local_now()
-    ledger, expired = ledger_for_status(fdir, now, args.no_save)
+    live = sessions()
+    ledger, expired = ledger_for_status(fdir, now, args.no_save, GpuLiveness(base, live=live, me=current_slug()))
     prev = load(fdir / "snapshot.json", {}) or None
     remote = gather_view(fdir, base, repo, ledger, prev, args.max_age, deep=not args.max_age and not args.no_save)
-    cur = attach_local(remote, base, ledger, prev, sessions())
+    cur = attach_local(remote, base, ledger, prev, live)
     payload = status_payload(prev, cur, ledger, now, process_alive, ci.medians(ci_history(fdir, False).get("samples", {})))
     payload["events"] += expired  # why a claim ended: a crashed --pid run is not a normal release
     if not args.max_age:  # the orchestrator's one call: the usage meters and the staged loop too
@@ -1640,9 +1653,21 @@ def launch_whole_locked(args, base: str, repo: str, tree: ws.Worktree, fdir: Pat
               "*Recommended model + effort*; add it rather than guessing", file=sys.stderr)
         return 1
     model, effort = model_effort
+    try:
+        st.roster().check("claude", model)
+        model, effort, capped = st.cap_effort("claude", model, effort)
+    except ValueError as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 1
+    for note in capped:
+        print(f"note: {note}")
     goal = extract_goal((Path(base) / START_WORK_SKILL).read_text(encoding="utf-8"))
     if not goal:
         print(f"refused: could not find exactly one `/goal` line in {START_WORK_SKILL}", file=sys.stderr)
+        return 1
+    if st.goal_length(goal.removeprefix("/goal ")) > st.GOAL_LIMIT:
+        print(f"refused: the `/goal` in {START_WORK_SKILL} is {st.goal_length(goal) - 6} characters; Claude Code "
+              f"takes at most {st.GOAL_LIMIT}", file=sys.stderr)
         return 1
 
     cmd = [claude_exe(), "--bg", "-n", slug, "--model", model, "--effort", effort, "--permission-mode", "auto", goal]
@@ -1654,7 +1679,7 @@ def launch_whole_locked(args, base: str, repo: str, tree: ws.Worktree, fdir: Pat
     pending = pending_launch(fdir, slug)
     pending.parent.mkdir(exist_ok=True)
     save(pending, {"stage": "whole", "provider": "claude", "started": now_iso()})
-    code, session_id, uuid, state = start_claude_bg(cmd, tree.path, pending)
+    code, session_id, uuid, state = start_claude_bg(cmd, tree.path, pending, goal=True)
     if code:
         return code
     with ledger_lock(fdir):
@@ -1667,11 +1692,14 @@ def launch_whole_locked(args, base: str, repo: str, tree: ws.Worktree, fdir: Pat
         ledger.get("holds", {}).pop(slug, None)
         save(fdir / "ledger.json", ledger)
     pending.unlink()
-    return report_bg_state(session_id, uuid, state)
+    return report_bg_state(session_id, uuid, state, tree.path)
 
 
-def start_claude_bg(cmd: list[str], cwd: str, pending: Path) -> tuple[int, str | None, str | None, str]:
-    """Clear the marker only on process creation failure. After Popen succeeds a worker may exist."""
+def start_claude_bg(cmd: list[str], cwd: str, pending: Path, *,
+                    goal: bool = False) -> tuple[int, str | None, str | None, str]:
+    """Clear the marker only on process creation failure. After Popen succeeds a worker may exist.
+    `goal`: the command starts the session with a `/goal`, so it settles on the transcript's answer
+    to it, not on busy (a resume sends none)."""
     try:
         result = claude_command(cmd, cwd=cwd, pending=pending, timeout=CLAUDE_COMMAND_SECONDS)
     except RuntimeError as err:
@@ -1698,13 +1726,88 @@ def start_claude_bg(cmd: list[str], cwd: str, pending: Path) -> tuple[int, str |
                                      and norm(s.get("cwd", "")) == norm(cwd))]
         state = session_status(mine[0]) if mine else "not listed"
         uuid = uuid or (mine[0].get("sessionId") if mine else None)
-        if state in ("blocked", "busy") and uuid:
+        # Busy alone is no answer to the /goal: wait for the transcript's, so a refusal is reported
+        # by this launch. A dialog (blocked) holds the /goal back: the watcher checks it later.
+        if uuid and (state == "blocked" or (goal_answer(cwd, uuid)[0] is not None if goal else state == "busy")):
             break
     return 0, session_id, uuid or find_session_uuid(session_id, cwd, CLAUDE_PROJECTS), state
 
 
-def report_bg_state(session_id: str, uuid: str | None, state: str) -> int:
+def transcript_path(worktree: str, uuid: str | None) -> Path | None:
+    if not uuid:
+        return None
+    want = project_dir_name(worktree).lower()
+    for d in (CLAUDE_PROJECTS.glob("*") if CLAUDE_PROJECTS.is_dir() else []):
+        if d.name.lower() == want and (d / f"{uuid}.jsonl").is_file():
+            return d / f"{uuid}.jsonl"
+    return None
+
+
+def goal_answer(worktree: str, uuid: str | None) -> tuple[bool | None, str]:
+    """Whether the session's last `/goal` was set, from its transcript (st.goal_outcome). Only the
+    lines that can hold an answer are parsed, so a long transcript costs one read."""
+    path = transcript_path(worktree, uuid)
+    if not path:
+        return None, ""
+    marks = (b'"goal"', st.GOAL_REFUSED.encode())
+    try:
+        with path.open("rb") as f:
+            lines = [raw.decode("utf-8", errors="replace") for raw in f if any(m in raw for m in marks)]
+    except OSError:
+        return None, ""
+    return st.goal_outcome(lines)
+
+
+def goal_refusal(worktree: str, uuid: str | None, sid: str | None, here: list[dict], listed: bool) -> str | None:
+    """Claude Code's refusal of the session's last /goal while the session sits idle; None when it
+    set the goal, has not answered, or the session is listed busy or blocked (it works, or waits for
+    a person). `listed`: report only a session the list shows (a whole-loop launch has no run that
+    ends; a stage run not ended counts while it is unlisted)."""
+    rows = [x for x in here if sid and (x.get("id") or x.get("sessionId") or "").startswith(sid)
+            and session_status(x) not in TERMINAL_SESSIONS]
+    if any(session_status(x) != "idle" for x in rows) or (listed and not rows):
+        return None
+    accepted, answer = goal_answer(worktree, uuid)
+    return answer if accepted is False else None
+
+
+def refused_goal(runs: list[dict], worktree: str, here: list[dict] | None = None) -> str | None:
+    """A running Claude stage session whose transcript shows its /goal refused: it idles until
+    stopped. The launch reports one refused before it settles; this catches one refused later
+    (after a startup dialog was answered)."""
+    for run in runs:
+        if run.get("ended") or run.get("provider") != "claude" or not run.get("background"):
+            continue
+        sid = run.get("session_id") or run.get("session_uuid")
+        if answer := goal_refusal(worktree, run.get("session_uuid"), sid, here or [], listed=False):
+            return (f"the stage {run.get('stage')} session {sid} refused its /goal ({answer}) and runs idle: "
+                    f"`claude stop {sid}`, release any GPU grant it holds, then hand the event over again")
+    return None
+
+
+def refused_whole_goal(launch: dict | None, here: list[dict], worktree: str) -> str | None:
+    """A whole-loop session (`launch <slug>` without --stage) idle under a refused /goal:
+    refused_goal for the launch the ledger's `launches` keeps, which records no stage run. Only a
+    session still listed counts, so a stopped one is not reported again."""
+    if not launch or launch.get("stage") or not launch.get("session_id"):
+        return None
+    sid = launch["session_id"]
+    if answer := goal_refusal(worktree, launch.get("session_uuid"), sid, here, listed=True):
+        return (f"the whole-loop session {sid} refused its /goal ({answer}) and runs idle: `claude stop {sid}`, then "
+                "shorten the start-work goal and launch again")
+    return None
+
+
+def report_bg_state(session_id: str, uuid: str | None, state: str, worktree: str | None = None) -> int:
     print(f"session {session_id} state after launch: {state}; full id {uuid or 'NOT FOUND: `fleet.py resume` will look it up again'}")
+    if worktree:
+        accepted, answer = goal_answer(worktree, uuid)
+        if accepted is False:
+            print(f"NEEDS A LOOK: session {session_id} refused its /goal ({answer}): it runs idle. "
+                  f"`claude stop {session_id}`, then shorten the goal and launch again")
+            return GOAL_REFUSED
+        if accepted is None:
+            print("note: the session's transcript shows no answer to its /goal yet")
     if state == "blocked":
         print(f"BLOCKED at startup: a dialog waits for a person. `claude attach {session_id}` to answer it.")
         return 2
@@ -2343,6 +2446,131 @@ def holder_slugs(gpu: dict) -> list[tuple[str, str]]:
     return [(h["slug"], grant_of(h)) for h in holders(gpu)]
 
 
+# A process of one of these images runs a GPU workload (tests, the editor, the runtime): the
+# overdue reclaim asks whether one runs from the claim's worktree (#2100).
+GPU_IMAGES = ("OloEngine-Tests", "OloEditor", "OloRuntime", "Kestrel-Tests")
+
+
+def gpu_processes() -> list[tuple[int, str]]:
+    """(pid, executable path) of every running GPU_IMAGES process. Raises RuntimeError when the
+    process list cannot be read: the caller then reclaims nothing on that ground."""
+    if os.name != "nt":
+        found = []
+        for proc in Path("/proc").glob("[0-9]*"):
+            try:
+                exe = os.readlink(proc / "exe")
+            except OSError:
+                continue
+            if Path(exe).stem in GPU_IMAGES:
+                found.append((int(proc.name), exe))
+        return found
+    pwsh = shutil.which("pwsh") or shutil.which("powershell")
+    if not pwsh:
+        raise RuntimeError("neither pwsh nor powershell is on PATH")
+    names = " OR ".join(f"Name='{image}.exe'" for image in GPU_IMAGES)
+    script = (f"Get-CimInstance Win32_Process -Filter \"{names}\" | "
+              "ForEach-Object { \"$($_.ProcessId)`t$($_.ExecutablePath)\" }")
+    try:
+        result = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True,
+                                text=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired) as err:
+        raise RuntimeError(f"cannot list processes: {err}") from err
+    if result.returncode:
+        raise RuntimeError(f"cannot list processes (exit {result.returncode}): {result.stderr.strip()[:200]}")
+    found = []
+    for line in result.stdout.splitlines():
+        pid, _, exe = line.partition("\t")
+        if pid.strip().isdigit():
+            found.append((int(pid), exe.strip()))
+    return found
+
+
+def path_under(path: str, root: str) -> bool:
+    child, parent = norm(path).replace("\\", "/"), norm(root).replace("\\", "/").rstrip("/")
+    return bool(parent) and (child == parent or child.startswith(parent + "/"))
+
+
+class GpuLiveness:
+    """Who would use a GPU grant now (#2100). Promotion goes only to a claim whose worktree has a
+    live session (a stage run still running, or any other session that owns the tree), to the claim
+    of the worktree this command runs in (`me`), to the claim a `gpu claim` command makes for its own
+    caller (`claimant`; not a `--for` side claim), or to a claim the dispatcher starts a GPU round for
+    in this pass (`launchable`: claim slugs, gpu_round_starts' simulation). The session list, the worktree list and the process list are read
+    lazily, once, and only when a promotion or a reclaim needs them. What cannot be read is said in
+    `errors` and decides nothing: an unknown session list promotes nobody but `me`, the claimant and
+    the launchable, and reclaims nothing."""
+
+    def __init__(self, base: str, ledger: dict | None = None, *, live: list[dict] | None = None,
+                 me: str | None = None, launchable: set[str] | None = None, claimant: str | None = None):
+        self.base, self.ledger, self.me, self.claimant = base, ledger, me, claimant
+        self.launchable = set(launchable or ())
+        self.errors: list[str] = []
+        self._live, self._paths, self._procs = live, None, None
+        self._read: set[str] = set()
+
+    def _once(self, what: str, read):
+        if what in self._read:
+            return getattr(self, f"_{what}")
+        self._read.add(what)
+        try:
+            setattr(self, f"_{what}", read())
+        except RuntimeError as err:
+            self.errors.append(f"{what} unknown: {err}")
+            setattr(self, f"_{what}", None)
+        return getattr(self, f"_{what}")
+
+    def sessions(self) -> list[dict] | None:
+        return self._live if self._live is not None else self._once("live", sessions)
+
+    def paths(self) -> dict[str, str] | None:
+        return self._once("paths", lambda: {slug_of({"branch": t.branch, "path": t.path}): t.path
+                                            for t in ws.list_worktrees(self.base)})
+
+    def live_owner(self, slug: str) -> bool | None:
+        """True/False: the worktree `slug` has a live session or not; None: unknown, or no worktree."""
+        path = (self.paths() or {}).get(slug)
+        live = self.sessions() if path else None
+        if path is None or live is None:
+            return None
+        runs = (self.ledger or {}).get("stages", {}).get(slug, [])
+        if any(not r.get("ended") and run_alive(r, live, path) for r in runs):
+            return True
+        return any(norm(s.get("cwd", "")) == norm(path) and session_owns_tree(s, runs) for s in live)
+
+    def usable(self, entry: dict) -> bool:
+        slug = owner(entry)
+        if slug in (self.me, self.claimant) or entry["slug"] in self.launchable:
+            return True
+        live = self.live_owner(slug)
+        if live is None:
+            # A claim with no worktree (made by hand under another name) has no session to check:
+            # only its own `--pid` process, still running, shows someone will use the grant. Its
+            # `gpu claim --wait` poll promotes it as its claimant (`me`) without this.
+            paths = self.paths()
+            pid = entry.get("pid")
+            return bool(paths is not None and slug not in paths and pid
+                        and process_alive(int(pid), entry.get("pid_start")))
+        return live
+
+    def gpu_process(self, entry: dict) -> bool | None:
+        """A GPU process runs from the claim's worktree, or one of its `--ready` binaries runs."""
+        procs = self._once("procs", gpu_processes)
+        path = (self.paths() or {}).get(owner(entry))
+        if procs is None or path is None:
+            return None
+        ready = {norm(b) for b in entry.get("ready") or []}
+        return any(path_under(exe, path) or norm(exe) in ready for _, exe in procs)
+
+    def gone(self, slug: str) -> bool | None:
+        """True: the worktree list was read and has no worktree `slug` (removed, or a claim made by
+        hand under another name); None: the list is unknown."""
+        paths = self.paths()
+        return None if paths is None else slug not in paths
+
+    def notes(self) -> list[str]:
+        return [f"gpu: {e}: no promotion beyond this worktree's own claim, no reclaim" for e in self.errors]
+
+
 # What a build compiles (#2082): only a change to one of these after the build makes a binary stale.
 # Shaders, assets, scripts and docs are read at run time or not at all, and a rebuild after one of
 # them changed has nothing to do, so it would never make the binary newer: counting them would
@@ -2454,12 +2682,13 @@ def claim_options(args, now: datetime, me: str | None = None, worktrees: set[str
     return kw
 
 
-def gpu_command(gpu: dict, args, now: datetime, kw: dict) -> tuple[int, str | None]:
-    """The one subcommand's change to the GPU state (status and queue change nothing)."""
+def gpu_command(gpu: dict, args, now: datetime, kw: dict, usable=None) -> tuple[int, str | None]:
+    """The one subcommand's change to the GPU state (status and queue change nothing). `usable`:
+    promote()'s predicate for every promotion the command causes (#2100)."""
     if args.gpu_cmd == "claim":
-        return gpu_claim(gpu, args.slug, args.kind, args.minutes, now, after_grant=args.after_grant, **kw)
+        return gpu_claim(gpu, args.slug, args.kind, args.minutes, now, after_grant=args.after_grant, usable=usable, **kw)
     if args.gpu_cmd == "release":
-        return gpu_release(gpu, args.slug, now, args.hold_for, grant=args.grant)
+        return gpu_release(gpu, args.slug, now, args.hold_for, grant=args.grant, usable=usable)
     if args.gpu_cmd == "extend":
         return gpu_extend(gpu, args.slug, args.minutes, now, grant=args.grant)
     if args.gpu_cmd == "ack":
@@ -2474,24 +2703,30 @@ def gpu_command(gpu: dict, args, now: datetime, kw: dict) -> tuple[int, str | No
         if args.close:
             return 0, "timing window override closed" if gpu.pop("window", None) else "no override was open"
         message = open_window(gpu, next_clock_time(args.open_until, now), args.reason or "", now)
-        promote(gpu, now)
+        promote(gpu, now, usable)
         return 0, message
     return 0, None
 
 
-def gpu_transaction(fdir: Path, args, now: datetime, kw: dict, me: str | None) -> tuple[int, str | None, list[str], dict]:
+def gpu_transaction(fdir: Path, args, now: datetime, kw: dict, me: str | None,
+                    liveness: GpuLiveness | None = None) -> tuple[int, str | None, list[str], dict]:
     """One locked read-modify-write of the ledger for a `gpu` command: expire, promote, the
-    command, the acknowledgement. Returns (code, message, notes, the GPU state as saved)."""
+    command, the acknowledgement. Returns (code, message, notes, the GPU state as saved). Every
+    promotion goes through `liveness` (#2100): only to a worktree with a live session, or `me`'s."""
     out: list[str] = []
     with ledger_lock(fdir):
         ledger = load_ledger(fdir)
         gpu = ledger.setdefault("gpu", empty_gpu())
         before = json.dumps(ledger, sort_keys=True)
         out += expire(gpu, now, process_alive)
+        usable = None
+        if liveness is not None:
+            liveness.ledger = ledger
+            usable = liveness.usable
         held_before = holder_slugs(gpu)
-        promote(gpu, now)
+        promote(gpu, now, usable)
         try:
-            code, message = gpu_command(gpu, args, now, kw)
+            code, message = gpu_command(gpu, args, now, kw, usable)
         except ValueError as err:
             code, message = 1, f"refused: {err}"
         # A scoped command must never acknowledge a sibling or a new promotion after release.
@@ -2507,6 +2742,7 @@ def gpu_transaction(fdir: Path, args, now: datetime, kw: dict, me: str | None) -
                 out.append(f"promoted: {slug} now holds the GPU")
         if json.dumps(ledger, sort_keys=True) != before:
             save_ledger(fdir, ledger)
+    out += liveness.notes() if liveness is not None else []
     return code, message, out, gpu
 
 
@@ -2568,7 +2804,9 @@ def wait_for_grant(fdir: Path, base: str, slug: str, deadline: float, poll: floa
             gpu = ledger.setdefault("gpu", empty_gpu())
             before = json.dumps(ledger, sort_keys=True)
             notes = expire(gpu, now, process_alive)
-            promote(gpu, now)
+            liveness = GpuLiveness(base, ledger, me=slug)  # read afresh each poll: sessions come and go
+            promote(gpu, now, liveness.usable)
+            notes += liveness.notes()
             mine = next((h for h in holders(gpu) if h["slug"] == slug), None)
             queued = next((e for e in gpu.get("queue", []) if e["slug"] == slug), None)
             if mine:
@@ -2644,7 +2882,8 @@ def cmd_gpu(args, base: str, repo: str) -> int:
     except ValueError as err:
         print(f"refused: {err}", file=sys.stderr)
         return 1
-    code, message, out, gpu = gpu_transaction(fdir, args, now, kw, me)
+    code, message, out, gpu = gpu_transaction(fdir, args, now, kw, me, GpuLiveness(
+        base, me=me, claimant=args.slug if args.gpu_cmd == "claim" else None))
     for line in out:
         print(line)
     if message:
@@ -2696,8 +2935,9 @@ def read_state(worktree: str) -> dict | None:
 
 
 def newest_codex_lines(root: Path, files: int = 20) -> list[str]:
-    """The newest Codex session log that carries a rate_limits object, as lines (the newest few
-    files by mtime are read: a session that only started has none yet)."""
+    """The newest Codex session log that carries a rate_limits reading (a window, not only another
+    limit's nulls), as lines (the newest few files by mtime are read: a session that only started,
+    or one refused at its limit, has none)."""
     if not root.is_dir():
         return []
     def mtime(path: Path) -> float:
@@ -2710,7 +2950,7 @@ def newest_codex_lines(root: Path, files: int = 20) -> list[str]:
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             continue
-        if any(st.RATE_LIMITS.search(line) for line in lines):
+        if st.codex_meter(lines).error is None:
             return lines
     return []
 
@@ -2851,7 +3091,27 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
             status = run_status(run, live, paths.get(slug))
             if status.alive:
                 continue
-            run["ended"] = now_iso()
+            if run.get("stage") == "B" and isinstance(run.get("review_replaced"), str):
+                # The goal asks a same-provider review to open with this line; C copies it into the PR
+                # body. Written into the run's own file, which C restores, whether or not FINDINGS.md
+                # is copied in this pass (a C still running, a worktree not listed). Until it is
+                # written the run stays open, so neither FINDINGS.md nor C sees the review without it;
+                # `exited_at` keeps when it really ended (its wall time, its meters, the capacity it
+                # no longer takes). A preview keeps such a run open too: it writes nothing.
+                if not publish and run.get("exited_at"):
+                    continue
+                try:
+                    if publish and (found := completed_review(run)):
+                        text = found.read_text(encoding="utf-8", errors="replace")
+                        if (disclosed := st.with_disclosure(text, run["review_replaced"])) != text:
+                            found.write_text(disclosed, encoding="utf-8", newline="\n")
+                except OSError as err:
+                    run.setdefault("exited_at", now_iso())
+                    run.setdefault("usage_after", weekly_snapshot(meters))
+                    lines.append(f"warning: {slug}: cannot add the same-provider line to its findings, so the "
+                                 f"review is not published and C waits; retried next pass: {err}")
+                    continue
+            run["ended"] = run.pop("exited_at", None) or now_iso()
             fixing = any(r.get("stage") == "C" and not r.get("ended") for r in runs)
             if run.get("stage") == "B" and slug in paths and not fixing:
                 # C restores its selected review separately and refuses to start if that copy fails.
@@ -2865,7 +3125,7 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
                         lines.append(f"findings {slug}: {found.name} -> {st.FINDINGS_FILE}")
                 except OSError as err:
                     lines.append(f"warning: {slug}: cannot publish {target}: {err}")
-            run["usage_after"] = weekly_snapshot(meters)
+            run.setdefault("usage_after", weekly_snapshot(meters))  # kept when taken as it exited
             try:
                 run["tokens"] = stage_tokens(run, paths.get(slug, "")) if slug in paths else None
             except (OSError, ValueError, TypeError, AttributeError) as err:
@@ -2935,6 +3195,62 @@ def handover_worker(worktree: str) -> tuple[str, str, str | None] | None:
     return st.handover_worker(path.read_text(encoding="utf-8", errors="replace")) if path.is_file() else None
 
 
+def claude_review_pack(worktree: str, head: str, run_base: str, write: bool) -> str:
+    """The goal note of a read-only Claude stage B (st.review_pack_note), after writing what it
+    cannot run git or gh for beside the run: the diff; when HEAD has moved past `head`, every file
+    the diff changes or a later commit changed, as it is at `head` (a file `head` does not have is
+    left out); and the issues HANDOVER.md's title names. `head` may be abbreviated. With `write`
+    False (a dry run) nothing is written and the issues are not fetched. Raises ValueError when the
+    diff cannot be made: a review without its diff does not start."""
+    paths = st.review_pack_paths(run_base)
+    resolved = ws.run(["git", "-C", worktree, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"], check=False)
+    # Moved: a later commit, or an uncommitted edit to a tracked file (`git diff <head>` compares
+    # `head` with the working tree, so it lists both): the reviewer must not read either as `head`.
+    since = ws.run(["git", "-C", worktree, "diff", "--name-only", "-z", "--no-renames", head], check=False)
+    moved = since.returncode != 0 or bool(since.stdout.strip("\0")) or ws.run(
+        ["git", "-C", worktree, "rev-parse", "HEAD"], check=False).stdout.strip() != (
+        resolved.stdout.strip() if resolved.returncode == 0 else head)
+    handover = Path(worktree) / "HANDOVER.md"
+    issues = st.handover_issues(handover.read_text(encoding="utf-8", errors="replace")) if handover.is_file() else []
+    error = None
+    if write:  # an earlier launch refused at this run index may have left a pack: none of it is this one's
+        shutil.rmtree(paths["files"], ignore_errors=True)
+        Path(paths["issues"]).unlink(missing_ok=True)
+        diff = ws.run(["git", "-C", worktree, "diff", f"origin/master...{head}"], check=False)
+        if diff.returncode != 0:
+            raise ValueError(f"the review pack's `git diff origin/master...{head}` failed: {diff.stderr.strip()}")
+        Path(paths["diff"]).write_text(diff.stdout, encoding="utf-8")
+        if moved:
+            names: dict[str, None] = {}
+            for spec in (f"origin/master...{head}", head):
+                # --no-renames: a later `git mv` lists its old path too, which `head` has. `-z`: a
+                # path git would quote (non-ASCII) comes as it is, so `head:<path>` finds it.
+                listed = ws.run(["git", "-C", worktree, "diff", "--name-only", "-z", "--no-renames", spec], check=False)
+                if listed.returncode != 0:
+                    raise ValueError(f"the review pack's `git diff --name-only {spec}` failed: {listed.stderr.strip()}")
+                names.update(dict.fromkeys(n for n in listed.stdout.split("\0") if n))
+            for name in names:
+                if subprocess.run(["git", "-C", worktree, "cat-file", "-e", f"{head}:{name}"],
+                                  capture_output=True).returncode != 0:
+                    continue  # added after `head`, or deleted by its diff: nothing to read at `head`
+                blob = subprocess.run(["git", "-C", worktree, "show", f"{head}:{name}"], capture_output=True)
+                if blob.returncode != 0:
+                    raise ValueError(f"the review pack's `git show {head}:{name}` failed")
+                target = Path(paths["files"]) / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(blob.stdout)
+        texts = []
+        for number in issues:
+            view = ws.run(["gh", "issue", "view", str(number), "--comments"], cwd=worktree, check=False)
+            if view.returncode != 0:
+                error = f"`gh issue view {number}` failed: {view.stderr.strip() or view.returncode}"
+                break
+            texts.append(f"# Issue #{number}\n\n{view.stdout}")
+        if not error and issues:
+            Path(paths["issues"]).write_text("\n\n".join(texts), encoding="utf-8")
+    return st.review_pack_note(run_base, head, moved, issues, error)
+
+
 def a_stage_provider(runs: list[dict], worktree: str = "") -> str:
     """Who ran (or runs) stage A: the recorded A run's provider, else HANDOVER.md's line, else Claude."""
     worker = handover_worker(worktree) if worktree else None
@@ -2986,11 +3302,14 @@ def stage_choice(stage: str, runs: list[dict], meters: list[st.Meter], exes: dic
     if notes is not None and choice.skipped:
         taken = f"stage B runs on {choice.provider}{f' {choice.model}' if choice.model else ''}" if choice.provider \
             else "stage B has no provider"
+        if choice.same_provider:
+            taken += " as a fresh session on stage A's provider (the cross-provider review is replaced)"
         notes.append(f"{taken}; skipped: {'; '.join(choice.skipped)}")
     return choice.provider, choice.model
 
 
 STALE_HANDOFF = 3  # launch_stage's exit when STATE.md changed after the dispatch pass read it
+GOAL_REFUSED = 6  # a launched Claude session refused its /goal (report_bg_state): it idles until stopped
 
 
 def pending_launch(fdir: Path, slug: str) -> Path:
@@ -3035,18 +3354,28 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     try:
         a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
         changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
-        model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort, a_run,
-                                       engine=st.engine_work(changed), state_effort=(state or {}).get("effort"))
-        model, effort, capped = st.cap_gemini(model, effort)
-        for note in capped:
+        model, effort, picked = st.launch_model(stage, provider, handover_worker(worktree), model, effort, a_run,
+                                                engine=st.engine_work(changed), state_effort=(state or {}).get("effort"))
+        for note in picked:
             print(f"note: {note}")
+        replaced = None
+        if stage == "B" and provider == a_stage_provider(runs, worktree):
+            # Only the fallback gets here (a hand launch naming A's provider is refused): its goal says why.
+            choice = st.review_choice(provider, {m.name: m for m in meters if not m.error}, set(exes),
+                                      st.engine_work(changed))
+            replaced = st.same_provider_line(provider, choice.skipped)
+            note = st.same_provider_note(provider, choice.skipped)
+            print(f"note: {note}")
+            event_text = f"{event_text}\n\n{note}" if event_text else note
         goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
         if stage in ("B", "C") and (not head or events != [f"stage:{stage}:{head[:12]}"]):
             raise ValueError(f"stage {stage} needs an event for the selected head")
         handoff = uuid4().hex if stage != "B" else None
         doc = Path(worktree) / st.LOOP_DOC
-        loop_doc = st.loop_doc_for(st.LOOP_DOC, doc.read_text(encoding="utf-8") if doc.is_file() else None,
-                                   (SCRIPT_CHECKOUT / st.LOOP_DOC).as_posix())
+        doc_text = doc.read_text(encoding="utf-8") if doc.is_file() else None
+        script_doc = (SCRIPT_CHECKOUT / st.LOOP_DOC).as_posix()
+        loop_doc = st.loop_doc_for(st.LOOP_DOC, doc_text, script_doc)
+        event_text = st.grant_doc_for(event_text, doc_text, script_doc)
         goal = st.goal_text(goals, stage, provider, slug, event_text, head, handoff=handoff, loop_doc=loop_doc)
     except (ValueError, OSError) as err:
         print(f"refused: {err}", file=sys.stderr)
@@ -3055,6 +3384,12 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     runs_dir.mkdir(exist_ok=True)
     run_base = str(runs_dir / f"{slug}-{stage}-{st.next_run_index(runs, stage)}")
     uuid = str(uuid4()) if provider == "claude" and stage == "B" else None
+    if provider == "claude" and stage == "B":
+        try:
+            goal = f"{goal}\n\n{claude_review_pack(worktree, head or '', run_base, write=not dry_run)}"
+        except (ValueError, OSError) as err:
+            print(f"refused: {err}", file=sys.stderr)
+            return 1
     cmd = st.launch_command(provider, stage, slug, worktree, model, effort, goal, run_base, exes, uuid)
     shown = [a if a != goal else "'<goal>'" for a in cmd.argv]
     print(f"launch {slug} stage {stage} on {provider}: model {model}, effort {effort or '-'}, cwd {worktree}")
@@ -3072,6 +3407,8 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
            "usage_before": weekly_snapshot(meters), "state_before": stamp}
     if handoff:
         run["handoff"] = handoff
+    if replaced:
+        run["review_replaced"] = replaced  # finalize_runs puts it at the top of the findings
     if pinned:
         run["pinned_provider"] = True
     if stage == "B":
@@ -3112,7 +3449,7 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         print(f"refused: cannot publish {findings}: {err}", file=sys.stderr)
         return 1
     if cmd.background:
-        code, session_id, uuid, state = start_claude_bg(cmd.argv, worktree, pending)
+        code, session_id, uuid, state = start_claude_bg(cmd.argv, worktree, pending, goal=True)
         if code:
             return code
         run.update(background=True, session_id=session_id, session_uuid=uuid)
@@ -3137,7 +3474,7 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
             ledger.setdefault("launches", {})[slug] = launch
         save(fdir / "ledger.json", ledger)
     pending.unlink()
-    return report_bg_state(run["session_id"], run.get("session_uuid"), state) if cmd.background else 0
+    return report_bg_state(run["session_id"], run.get("session_uuid"), state, worktree) if cmd.background else 0
 
 
 def cmd_launch(args, base: str, repo: str) -> int:
@@ -3352,17 +3689,25 @@ def dispatch(base: str, repo: str, apply: bool, max_age: int | None,
         return dispatch_pass(base, repo, True, max_age, b_provider)
 
 
+def planned_model(stage: str, provider: str, runs: list[dict], worktree: str) -> str | None:
+    """The model a dispatched launch of `stage` on `provider` would run: launch_stage's own choice
+    (st.launch_model, with the roster's fallback for a stopped, trial or other-stage model of A),
+    so the quota pool and the capacity weight checked are the launch's. None: the launch is refused."""
+    a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
+    try:
+        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"],
+                         check=False).stdout.split() if provider == "agy" else []
+        return st.launch_model(stage, provider, handover_worker(worktree), None, None, a_run,
+                               engine=st.engine_work(changed))[0]
+    except ValueError:
+        return None
+
+
 def stage_meter(stage: str, provider: str, runs: list[dict], worktree: str) -> str:
     """The meter a stage draws on: agy's pool follows the model the stage would run."""
     if provider != "agy":
         return provider
-    a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
-    try:
-        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
-        model, _ = st.stage_model(stage, provider, handover_worker(worktree), None, None, a_run, engine=st.engine_work(changed))
-    except ValueError:
-        model = None
-    return st.meter_for(provider, model)
+    return st.meter_for(provider, planned_model(stage, provider, runs, worktree))
 
 
 def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
@@ -3374,29 +3719,49 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
     cur = attach_local(remote, base, ledger, None, live)
     meters = gather_usage(fdir)
     paths = {slug: rec["path"] for slug, rec in cur["worktrees"].items()}
+    by_name = {m.name: m for m in meters}
+    exes = stage_exes()
+    promoted_now: set[str] = set()
     with ledger_lock(fdir):
         ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
         before = json.dumps(ledger, sort_keys=True)
         # A preview decides on what an applied pass would see, but in memory: no run is closed in
         # the ledger and no FINDINGS.md is written.
         log, cleanup = finalize_runs(ledger, live, meters, paths, publish=apply)
+        # After finalize_runs: a foreground review that ended is no longer counted for capacity.
+        load_now = capacity(cur)["load"] + foreground_claude_load(ledger)
         if apply:  # a claim queued with --not-before is promoted here too, not only by a saving `status`
             now = local_now()
             gpu = ledger.setdefault("gpu", empty_gpu())
             log += expire(gpu, now, process_alive)
-            promote(gpu, now)
+            liveness = GpuLiveness(base, ledger, live=live)
+            log += reclaim(gpu, now, liveness.live_owner, liveness.gpu_process,
+                           lambda claim: gpu_run_waits(base, gpu, claim), liveness.gone)
+            # After the reclaim: the places it freed are the ones a launchable claim can take.
+            launchable, blocked = gpu_round_starts(fdir, cur, ledger, gpu, meters, by_name, exes, b_provider,
+                                                   load_now, repo, now, in_use=liveness.usable)
+            liveness.launchable = launchable  # the claims whose round starts in this pass
+            held_before = set(holder_slugs(gpu))
+            skipped: list[str] = []
+            promote(gpu, now, liveness.usable, skipped)
+            promoted_now = {owner(h) for h in holders(gpu) if (h["slug"], grant_of(h)) not in held_before}
+            # Only promoted here: dispatch_one reports the launch, and gives the grant back when the
+            # launch is refused before any worker starts.
+            log += [f"gpu-promoted {owner(h)}: " + ("for its GPU round, which this pass launches when due"
+                                                     if h["slug"] in launchable else "its live session holds it")
+                    for h in holders(gpu) if (h["slug"], grant_of(h)) not in held_before]
+            for slug in skipped:
+                why = blocked.get(gpu_owner_of(gpu, slug))
+                log.append(f"gpu-not-promoted {slug}: no live session in its worktree"
+                           + (f", and its GPU round cannot start now: {why}" if why else ""))
+            log += liveness.notes()
             if log or json.dumps(ledger, sort_keys=True) != before:
                 save(fdir / "ledger.json", ledger)
     for slug, run, status in cleanup:
         log.extend(stop_finished_session(slug, run, status, paths[slug]))
-    by_name = {m.name: m for m in meters}
-    exes = stage_exes()
     decisions = []
-    load_now = capacity(cur)["load"]
-    for runs in ledger.get("stages", {}).values():  # a stage-B `claude -p` is no listed session: count it too
-        load_now += sum(MODEL_WEIGHTS.get(model_family(r.get("model")) or "", 1.0) for r in runs
-                        if not r.get("ended") and r.get("provider") == "claude" and not r.get("background"))
-    for slug, rec in sorted(cur["worktrees"].items()):
+    # A worktree promoted in this pass goes first: the capacity it was promoted on is still free.
+    for slug, rec in sorted(cur["worktrees"].items(), key=lambda item: (item[0] not in promoted_now, item[0])):
         try:
             decision, launched_weight = dispatch_one(base, repo, fdir, slug, rec, ledger, meters, by_name, exes,
                                                      apply, b_provider, load_now, log, cur, live_sessions=live)
@@ -3406,6 +3771,175 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
             decisions.append(decision)
         load_now += launched_weight
     return decisions, log
+
+
+def foreground_claude_load(ledger: dict) -> float:
+    """The Claude capacity the ledger's running foreground stage runs take: a stage-B `claude -p`
+    is no listed session, so `capacity` does not count it. A review held open only for its
+    disclosure line (`exited_at`) has no process left and takes none."""
+    return sum(MODEL_WEIGHTS.get(model_family(r.get("model")) or "", 1.0)
+               for runs in ledger.get("stages", {}).values() for r in runs
+               if not r.get("ended") and not r.get("exited_at") and r.get("provider") == "claude"
+               and not r.get("background"))
+
+
+def gpu_owner_of(gpu: dict, slug: str) -> str:
+    entry = next((e for e in gpu.get("queue", []) if e["slug"] == slug), None)
+    return owner(entry) if entry else slug
+
+
+def gpu_run_waits(base: str, gpu: dict, claim: dict) -> bool | None:
+    """A timing holder's run still waits for builds that started before it (so it cannot have
+    acknowledged yet); None when the build lock cannot be read."""
+    if claim.get("kind") != "timing":
+        return False
+    waits, error = live_holder_waits(base, gpu)
+    return None if error else bool((waits or {}).get(claim["slug"]))
+
+
+GRANT_PROBE = "<a grant this pass would give>"  # gpu_round_starts asks decide() about a grant not yet given
+
+
+def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: list[st.Meter], by_name: dict, exes: dict,
+                     b_provider: str | None, load_now: float, repo: str, now: datetime,
+                     in_use=None) -> tuple[set[str], dict[str, str]]:
+    """The queued GPU claims of worktrees with no session that this pass may promote, because the
+    grant's stage D round starts at once (#2100), and for every other such worktree why not. A
+    worktree's round can start when it is on the staged loop, `holds:` a GPU claim, is not held and
+    has no interrupted launch, `decide()` would launch the grant's D round (not for a blocked,
+    working or interrupted stage, nor for a PR the fleet view and STATE.md disagree on), and D's
+    provider is installed, under its quota line, with a model the roster allows. The promotion goes
+    only to these claims or to a live session: #1759's 180-min grant went to a worktree whose D was
+    deferred for Claude capacity.
+
+    The places promote() fills at `now` are simulated, claim by claim in the order it picks them (a
+    claim requeued for an unacknowledged grant after the others, at night timing claims first, else
+    queue order). A claim `in_use(claim)` already counts as usable (a live session, a hand claim
+    with a running --pid) fills its place with no Claude weight. A sessionless worktree's claim takes
+    a place only when it is of the kind `holds:` names, its worktree holds no other place (a D round
+    answers one grant), and its D round's Claude weight still fits under CAPACITY_CAP. Only the
+    claims that took a place are returned, so promote(), which gives places only to them or to live
+    sessions, never grants a round that does not start (two shareable claims both granted for the
+    last free slot left one grant idle)."""
+    window = active_window(gpu, now)
+    night = timing_window_end(now, window) is not None
+    first, second = gpu.get("holder"), gpu.get("co_holder")
+    if not first:
+        first, second = second, None
+    placed, blocked = set(), {}
+    rounds: dict[str, tuple[float, str | None]] = {}  # worktree -> (its D round's Claude weight, the kind `holds:` names)
+    holding = {owner(h) for h in (first, second) if h}  # a worktree holding a place gets no second one
+    load = load_now
+
+    def free_place(entry: dict) -> str | None:
+        if not claim_allowed(entry, now, window):
+            return None
+        if not first:
+            return "first"
+        return "second" if not second and not is_reserved(first) and can_share(first, entry) else None
+
+    def take(entry: dict, where: str) -> None:
+        nonlocal first, second
+        if where == "first":
+            first = entry
+        else:
+            second = entry
+        holding.add(owner(entry))
+
+    for entry in sorted(gpu.get("queue", []), key=lambda e: (bool(e.get("requeued_at")),
+                                                             not (night and e["kind"] == "timing"))):
+        slug = owner(entry)
+        if in_use is not None and in_use(entry):
+            if where := free_place(entry):
+                take(entry, where)  # its own session uses the grant: no round to launch, but the place is taken
+            continue
+        if slug not in rounds and slug not in blocked:
+            why, weight, kind = gpu_round_problem(fdir, cur, ledger, slug, entry, meters, by_name, exes, b_provider, repo)
+            if why:
+                blocked[slug] = why
+            else:
+                rounds[slug] = (weight, kind)
+        if slug in blocked or slug in holding:
+            continue
+        weight, kind = rounds[slug]
+        if kind and entry["kind"] != kind:
+            continue  # the round dispatch_one starts is for the kind `holds:` names: this grant would sit idle
+        where = free_place(entry)
+        if not where:
+            continue
+        if weight and load + weight > CAPACITY_CAP:  # a Codex or agy round takes no Claude slot
+            blocked[slug] = capacity_full(load, weight)
+            continue
+        take(entry, where)
+        load += weight
+        placed.add(entry["slug"])
+    for slug in rounds.keys() - {owner(e) for e in gpu.get("queue", []) if e["slug"] in placed} - blocked.keys():
+        blocked[slug] = ("no claim of it of the kind STATE.md holds for, allowed now, reaches a free GPU place in "
+                         "this pass")
+    return placed, blocked
+
+
+def capacity_full(load: float, weight: float) -> str:
+    return f"Claude capacity is full (load {load:g} + {weight:g} > {CAPACITY_CAP:g})"
+
+
+def gpu_round_problem(fdir: Path, cur: dict, ledger: dict, slug: str, entry: dict, meters: list[st.Meter], by_name: dict,
+                      exes: dict, b_provider: str | None, repo: str) -> tuple[str | None, float, str | None]:
+    """(why the grant of `entry` would start no stage D round for the worktree `slug`, or None; that
+    round's Claude weight; the claim kind `holds:` names). Everything but Claude capacity, which
+    gpu_round_starts counts."""
+    rec = cur["worktrees"].get(slug)
+    if not rec or rec.get("kind") != "feature":
+        return "it is no feature worktree of the fleet", 0.0, None
+    try:
+        state, state_mtime, stamp = state_snapshot(rec["path"])
+    except (RuntimeError, OSError) as err:
+        return f"STATE.md unreadable: {err}", 0.0, None
+    if not state or not st.holds_gpu_claim(state):
+        return "it is not on the staged loop holding for a GPU claim, so no round starts by itself", 0.0, None
+    if problem := launch_problem(fdir, slug):
+        return problem, 0.0, None
+    if on_hold(ledger, slug, repo):
+        return "it is held", 0.0, None
+    runs = ledger.get("stages", {}).get(slug, [])
+    pr = cur["prs"].get(str(rec.get("open_pr"))) if rec.get("open_pr") else None
+    if (rec.get("open_pr") and pr is None) or (state.get("pr") and str(state["pr"]) != str(rec.get("open_pr") or "")):
+        # dispatch_one reports such a worktree instead of deciding it: a grant would start nothing.
+        return "the fleet view and STATE.md disagree about its PR, so no round starts until a person checks", 0.0, None
+    probe = st.decide(slug, state, held=False, live=any(not r.get("ended") for r in runs), pr=pr,
+                      newest_review=None, gpu_grant=GRANT_PROBE, handled={k for r in runs for k in r.get("events", [])},
+                      interrupted=st.interrupted_run(runs, state, state_mtime, stamp), gpu_claim=entry["slug"],
+                      gpu_kind=entry.get("kind"))
+    if probe.action != "launch" or probe.stage != "D":
+        return f"a grant would start no round: {probe.text or probe.action}", 0.0, None
+    # Capacity at load 0: only the quota line can refuse here; gpu_round_starts counts the Claude slots.
+    provider, chosen, weight, why = stage_capacity("D", runs, rec["path"], state, meters, by_name, exes, b_provider, 0.0)
+    if not why and provider not in exes:
+        why = f"stage D's provider {provider} is not installed"
+    if not why and not (chosen or planned_model("D", provider, runs, rec["path"])):
+        why = f"no model the roster allows for stage D on {provider} (launch_model refuses it)"
+    return why, weight, st.held_gpu_kind(state)
+
+
+def stage_capacity(stage: str, runs: list[dict], path: str, state: dict, meters: list[st.Meter], by_name: dict,
+                   exes: dict, b_provider: str | None, load_now: float,
+                   notes: list[str] | None = None) -> tuple[str | None, str | None, float, str | None]:
+    """(provider, chosen model, Claude capacity weight, why it cannot launch now) for a stage
+    launch: the provider stage_choice picks, its meter under the quota line, and for Claude the
+    capacity cap. `why` None: it can launch now."""
+    provider, chosen_model = stage_choice(stage, runs, meters, exes, None, path, b_provider,
+                                          state_provider=state.get("provider"), notes=notes)
+    if not provider:  # only B has no provider: the note names each one skipped and why
+        return None, None, 0.0, "; ".join(notes or []) or "no provider may review, stage A's own included"
+    meter = by_name.get(st.meter_for(provider, chosen_model) if chosen_model else stage_meter(stage, provider, runs, path))
+    if meter and meter.over():
+        return provider, chosen_model, 0.0, f"{provider} ({meter.name}) is over its quota line"
+    weight = 0.0
+    if provider == "claude":
+        weight = MODEL_WEIGHTS.get(model_family(planned_model(stage, provider, runs, path)) or "", 1.0)
+        if load_now + weight > CAPACITY_CAP:
+            return provider, chosen_model, weight, capacity_full(load_now, weight)
+    return provider, chosen_model, weight, None
 
 
 def closing_gate_problem(repo: str, number: int, head: str) -> str | None:
@@ -3435,6 +3969,11 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     except RuntimeError as err:
         return st.Decision(slug, "wait", text=f"deferred: {err}"), 0.0
     runs = ledger.get("stages", {}).get(slug, [])
+    # The summary keeps only one session. An idle staged predecessor can hide another owner.
+    here = ([rec["session"]] if rec.get("session") else []) if live_sessions is None else [
+        s for s in live_sessions if norm(s.get("cwd", "")) == norm(rec["path"])]
+    if refused := refused_whole_goal(ledger.get("launches", {}).get(slug), here, rec["path"]):
+        return st.Decision(slug, "report", text=refused), 0.0
     if not state and not runs:
         return None, 0.0  # not on the staged loop (no STATE.md, or a free-form one with no header)
     pr = cur["prs"].get(str(rec.get("open_pr"))) if rec.get("open_pr") else None
@@ -3449,12 +3988,11 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                 reply = newest_open_reply(repo, rec["open_pr"], st.thread_round_start(runs))
             except RuntimeError as err:
                 log.append(f"warning: CodeRabbit replies on #{rec['open_pr']} unknown: {err}")
-    # The summary keeps only one session. An idle staged predecessor can hide another owner.
-    here = ([rec["session"]] if rec.get("session") else []) if live_sessions is None else [
-        s for s in live_sessions if norm(s.get("cwd", "")) == norm(rec["path"])]
     busy = any(session_owns_tree(s, runs) for s in here)
     held = on_hold(ledger, slug, repo)
     live = busy or any(not r.get("ended") for r in runs)
+    if live and (refused := refused_goal(runs, rec["path"], here)):
+        return st.Decision(slug, "report", text=refused), 0.0
     if not (live or held):  # decide() waits on a live session or a hold before anything it would report
         if rec.get("open_pr") and pr is None and (state or {}).get("next") != "done":
             # Without the PR's snapshot decide() would take the branch for one with no PR (a GPU round
@@ -3537,28 +4075,11 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     if decision.action != "launch":
         return decision, 0.0
     notes: list[str] = []
-    provider, chosen_model = stage_choice(decision.stage, runs, meters, exes, None, rec["path"], b_provider,
-                                          state_provider=state.get("provider"), notes=notes)
+    provider, chosen_model, weight, why = stage_capacity(decision.stage, runs, rec["path"], state, meters, by_name,
+                                                         exes, b_provider, load_now, notes)
     log.extend(f"{slug}: {note}" for note in notes)
-    if not provider:  # only B has no provider: the note above names each one skipped and why
-        why = "; ".join(notes) or "no provider other than stage A's may review"
+    if why:
         return st.Decision(slug, "wait", decision.stage, decision.events, f"deferred: {why}"), 0.0
-    meter = by_name.get(st.meter_for(provider, chosen_model) if chosen_model
-                        else stage_meter(decision.stage, provider, runs, rec["path"]))
-    if meter and meter.over():
-        return st.Decision(slug, "wait", decision.stage, decision.events,
-                           f"deferred: {provider} ({meter.name}) is over its quota line"), 0.0
-    weight = 0.0
-    if provider == "claude":
-        a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
-        try:
-            model, _ = st.stage_model(decision.stage, provider, handover_worker(rec["path"]), None, None, a_run)
-        except ValueError:
-            model = None
-        weight = MODEL_WEIGHTS.get(model_family(model) or "", 1.0)
-        if load_now + weight > CAPACITY_CAP:
-            return st.Decision(slug, "wait", decision.stage, decision.events,
-                               f"deferred: Claude capacity is full (load {load_now:g} + {weight:g} > {CAPACITY_CAP:g})"), 0.0
     if gate_key in decision.events:
         if problem := closing_gate_problem(repo, rec["open_pr"], pr["head"]):
             return st.Decision(slug, "wait", "D", text=f"closing gate deferred: {problem}"), 0.0
@@ -3578,11 +4099,49 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                         decision.text if decision.stage == "D" else None, meters, dry_run=False, head=state["head"],
                         expect_stamp=stamp)
     if code == STALE_HANDOFF:  # not launched, so the event stays unhandled: the next pass decides afresh
-        return st.Decision(slug, "wait", decision.stage, decision.events,
-                           "deferred: STATE.md changed after this pass read it"), 0.0
+        text = "deferred: STATE.md changed after this pass read it"
+        if grant and f"gpu:{grant}" in decision.events:
+            # No worker started (launch_stage defers before its marker, or removes it): the grant goes
+            # back to the head of the queue, and is promoted again only if the round can still start.
+            text += "; " + requeue_unstarted_grant(fdir, slug, gpu.get("gpu_claim"), grant, len(runs), code, log)
+        return st.Decision(slug, "wait", decision.stage, decision.events, text), 0.0
+    if code == GOAL_REFUSED:
+        return st.Decision(slug, "report", decision.stage, decision.events,
+                           "the launched session refused its /goal and runs idle (see the launch output): stop it "
+                           "with `claude stop <id>` from the ledger's launch, then hand the event over again"
+                           + ("; it holds this round's GPU grant: release it" if grant and f"gpu:{grant}" in decision.events
+                              else "")), 0.0
     if code not in (0, 2):
-        return st.Decision(slug, "report", decision.stage, decision.events, f"launch failed (exit {code})"), 0.0
+        text = f"launch failed (exit {code})"
+        if grant and f"gpu:{grant}" in decision.events:
+            text += "; " + requeue_unstarted_grant(fdir, slug, gpu.get("gpu_claim"), grant, len(runs), code, log)
+        return st.Decision(slug, "report", decision.stage, decision.events, text), 0.0
     return decision, weight
+
+
+def requeue_unstarted_grant(fdir: Path, slug: str, claim: str | None, grant: str, runs_before: int, code: int,
+                            log: list[str]) -> str:
+    """A GPU round's launch failed or was deferred: give its grant back to the queue when no worker can have
+    started (launch_stage removed its launch marker and recorded no run), so the box does not sit
+    idle under it until the ack timeout. A marker left in place means a worker may run: the grant
+    stays, as for any launch the launcher cannot account for. Returns what was done."""
+    if pending_launch(fdir, slug).exists():
+        return "a worker may have started (its launch marker is still there), so the grant stays"
+    with ledger_lock(fdir):
+        ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+        if len(ledger.get("stages", {}).get(slug, [])) != runs_before:
+            return "a run was recorded for it, so the grant stays"
+        gpu = ledger.get("gpu") or empty_gpu()
+        lines = requeue_grant(gpu, claim or "", grant, local_now(),
+                              "its round's launch was deferred (STATE.md changed) before any worker started"
+                              if code == STALE_HANDOFF else
+                              f"its round's launch was refused (exit {code}) before any worker started",
+                              keep_place=code == STALE_HANDOFF)
+        if lines:
+            ledger["gpu"] = gpu
+            save(fdir / "ledger.json", ledger)
+    log.extend(lines)
+    return "grant requeued" if lines else "the grant no longer holds"
 
 
 def gpu_grant_current(base: str, fdir: Path, slug: str, claim: str | None, grant: str, kind: str | None = None) -> bool:
@@ -3670,20 +4229,239 @@ def cmd_watch(args, base: str, repo: str) -> int:
     while True:
         print(f"--- {datetime.now().astimezone().strftime('%a %H:%M:%S')}", flush=True)
         try:
+            st.refresh_roster()  # a model stopped since the last pass is not launched; an invalid roster fails the pass
             decisions, log = dispatch(base, repo, apply=True, max_age=args.max_age, b_provider=args.b_provider)
             for line in log + [decision_line(d) for d in decisions if d.action != "wait" or d.text.startswith("deferred")]:
                 print(line, flush=True)
         except Exception as err:  # noqa: BLE001  (one bad pass must not end the watcher)
             print(f"dispatch failed: {type(err).__name__}: {err}", flush=True)
+        try:  # the weekly new-model check (#2099): its report is for the orchestrator, which reads this log
+            if models_check_due(fleet_dir(base), datetime.now(timezone.utc)):
+                for line in models_check(base, record=True)[1]:
+                    print(f"models-check {line}", flush=True)
+        except Exception as err:  # noqa: BLE001
+            print(f"models-check failed: {type(err).__name__}: {err}", flush=True)
         if args.once:
             return 0
         time.sleep(args.interval)
 
 
 def cmd_usage(args, base: str, repo: str) -> int:
+    if args.models:
+        return usage_models(args, base)
     meters = gather_usage(fleet_dir(base), refresh=args.refresh)
     print(json.dumps([vars(m) for m in meters], indent=2) if args.json else st.usage_table(meters))
     return 0
+
+
+def usage_models(args, base: str) -> int:
+    """`usage --models` (#2099): quota per worker-hour and per stage, per (model, effort), from the
+    ledger's stage runs. `--write` records the numbers, dated, in the roster of this script's
+    checkout (commit it from a worktree; the watcher's base checkout is not edited by hand)."""
+    roster = st.roster()
+    rows, left_out = fr.usage_rows(load_ledger(fleet_dir(base)).get("stages", {}), roster)
+    print(json.dumps({"rows": rows, "left_out": left_out}, indent=2) if args.json else fr.usage_text(rows, left_out))
+    if not args.write:
+        return 0
+    data = json.loads(fr.ROSTER_FILE.read_text(encoding="utf-8"))
+    unmatched = fr.apply_usage(data, rows, local_now().date().isoformat())
+    data["updated"] = local_now().date().isoformat()
+    fr.parse_roster(data)  # never write a roster that would not load
+    fr.ROSTER_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    print(f"wrote the usage blocks of {fr.ROSTER_FILE}")
+    for model in unmatched:
+        print(f"warning: {model} ran but is not in the roster: its numbers were not recorded", file=sys.stderr)
+    return 0
+
+
+def list_models(provider: str, exes: dict[str, str], min_claude_major: int) -> list[str]:
+    """The model ids a provider offers today. Raises RuntimeError when they cannot be listed."""
+    if provider in ("agy", "codex"):
+        if provider not in exes:
+            raise RuntimeError(f"the {provider} CLI is not installed")
+        argv = [exes["agy"], "models"] if provider == "agy" else [exes["codex"], "debug", "models"]
+        try:
+            result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired) as err:
+            raise RuntimeError(f"`{' '.join(argv[1:])}` failed: {err}") from err
+        if result.returncode:
+            raise RuntimeError(f"`{provider} {' '.join(argv[1:])}` exited {result.returncode}: {result.stderr.strip()[:200]}")
+        try:
+            ids = fr.parse_agy_models(result.stdout) if provider == "agy" else fr.parse_codex_models(result.stdout)
+        except ValueError as err:
+            raise RuntimeError(f"cannot read `{provider} {' '.join(argv[1:])}`: {err}") from err
+        if not ids:
+            raise RuntimeError(f"`{provider} {' '.join(argv[1:])}` listed no models")
+        return ids
+    import urllib.request
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if key:
+        source = "https://api.anthropic.com/v1/models?limit=1000"
+        request = urllib.request.Request(source, headers={"x-api-key": key, "anthropic-version": "2023-06-01"})
+    else:  # the Claude CLI lists no models: Anthropic's own models page is the primary source
+        source = CLAUDE_MODELS_PAGE
+        request = urllib.request.Request(source, headers={"User-Agent": "olo-fleet-models-check"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            text = response.read().decode("utf-8", "replace")
+    except OSError as err:
+        raise RuntimeError(f"{source}: {err}") from err
+    ids = fr.parse_claude_ids(text, min_claude_major)
+    if not ids:
+        raise RuntimeError(f"{source} named no Claude model of generation {min_claude_major} or later")
+    return ids
+
+
+CLAUDE_MODELS_PAGE = "https://platform.claude.com/docs/en/about-claude/models/overview"
+MODELS_CHECK_FILE = "models_check.json"
+
+
+def models_check(base: str, record: bool = False) -> tuple[int, list[str]]:
+    """Diff each provider's listing against the roster; `record` (the watcher's weekly run) saves
+    the result in the fleet dir, which also restarts the week. Exit 0: every listing matches; 3:
+    something is new or vanished; 1: a listing failed."""
+    roster = st.roster()
+    majors = [int(m.group(2)) for x in roster.models if x.provider == "claude" and (m := fr.CLAUDE_ID.match(x.id))]
+    results: dict = {}
+    exes = stage_exes()
+    for provider in st.PROVIDERS:
+        try:
+            results[provider] = fr.diff_listing(roster, provider, list_models(provider, exes, min(majors or [5])))
+        except RuntimeError as err:
+            results[provider] = str(err)
+    lines = fr.check_lines(results)
+    if record:
+        save(fleet_dir(base) / MODELS_CHECK_FILE, {"checked_at": now_iso(), "lines": lines})
+    failed = any(isinstance(r, str) for r in results.values())
+    changed = any(not isinstance(r, str) and (r[0] or r[1]) for r in results.values())
+    return (1 if failed else 3 if changed else 0), lines
+
+
+def models_check_due(fdir: Path, now: datetime) -> bool:
+    last = load(fdir / MODELS_CHECK_FILE, {}).get("checked_at")
+    try:
+        return not last or now - parse_time(last) >= timedelta(days=fr.CHECK_EVERY_DAYS)
+    except (TypeError, ValueError):
+        return True
+
+
+def cmd_models(args, base: str, repo: str) -> int:
+    """`models`: the roster's models; `models --check` diffs them against what each provider lists."""
+    if args.check:
+        code, lines = models_check(base)
+        for line in lines:
+            print(line)
+        return code
+    for m in st.roster().models:
+        cap = f", cap {m.effort_cap}" if m.effort_cap else ""
+        print(f"{m.provider:6} {m.id:30} {m.status:8} {m.meter:11} since {m.since}{cap}: {m.reason}")
+    return 0
+
+
+def fix_review_base(prompt: str) -> str:
+    """`<base>.goal.txt` -> `<base>`: the findings and logs go beside the prompt."""
+    return prompt[:-len(".goal.txt")] if prompt.endswith(".goal.txt") else str(Path(prompt).with_suffix(""))
+
+
+def fix_reviewer_command(choice: st.ReviewChoice, prompt: str, worktree: str, exes: dict[str, str]) -> st.LaunchCommand:
+    """The read-only command that reviews a fix diff on `choice`: stage B's command for that
+    provider (Claude with read tools only, Codex `-s read-only`, agy in plan mode), the model and
+    effort the roster's routing picks for a review, `prompt` on stdin and the findings beside it."""
+    run_base = fix_review_base(prompt)
+    model, effort = (choice.model, None) if choice.provider == "agy" else st.roster().pick(choice.provider, "B")[:2]
+    model, effort, _ = st.roster().cap(choice.provider, model, effort)
+    cmd = st.launch_command(choice.provider, "B", "fix-review", worktree, model, effort, "", run_base, exes)
+    cmd.stdin = prompt
+    if choice.provider == "claude":  # the prompt carries the diff: add its directory, not the runs directory
+        at = cmd.argv.index("--add-dir")
+        cmd.argv[at + 1] = os.path.dirname(os.path.abspath(prompt))
+    return cmd
+
+
+REVIEW_CHECKED = ("HEAD, and the content of every modified, untracked and ignored file `git status` lists "
+                  "(STATE.md and FINDINGS.md among them; not the files inside an ignored directory)")
+
+
+def worktree_mark(worktree: str, own: set[str]) -> tuple[str, dict[str, str]]:
+    """What a read-only review must leave as it was (REVIEW_CHECKED): HEAD, and each path
+    `git status --porcelain --untracked-files=all --ignored=matching` lists with its status and, for
+    a file, a hash of its content, so a second write to an already dirty or ignored file shows. `-z`
+    keeps a path git would quote (non-ASCII, `"`, `\\`) as it is on disk. The review's own output
+    files (`own`, absolute) are left out."""
+    import hashlib
+    status = ws.run(["git", "-C", worktree, "status", "--porcelain=v1", "-z", "--untracked-files=all",
+                     "--ignored=matching"], check=False).stdout
+    marks: dict[str, str] = {}
+    fields = iter(status.split("\0"))
+    for entry in fields:
+        if len(entry) < 4:
+            continue
+        code, path = entry[:2], entry[3:]
+        if code[0] in "RC":
+            next(fields, None)  # a rename's or copy's old path follows as its own field
+        full = os.path.join(worktree, path)
+        if norm(full) in own:
+            continue
+        digest = hashlib.sha256(Path(full).read_bytes()).hexdigest() if os.path.isfile(full) else "-"
+        marks[path] = f"{code} {digest}"
+    return ws.run(["git", "-C", worktree, "rev-parse", "HEAD"], check=False).stdout, marks
+
+
+def run_fix_review(cmd: st.LaunchCommand, worktree: str, findings: str) -> tuple[int, str]:
+    """Run a fix-diff review and check it: (exit code, the line that says what came of it). It fails
+    when the reviewer exits nonzero, leaves `findings` empty (Codex writes them with
+    --output-last-message, the others on stdout), or changed what `worktree_mark` records."""
+    own = {norm(os.path.abspath(p)) for p in (cmd.stdout, cmd.stderr, findings) if p}
+    # Codex writes `findings` itself (--output-last-message), apart from stdout: an earlier pass's
+    # answer left there would pass for this one's when this one writes none.
+    Path(findings).unlink(missing_ok=True)
+    before = worktree_mark(worktree, own)
+    with open(cmd.stdin, "rb") as stdin, open(cmd.stdout, "wb") as stdout, open(cmd.stderr, "wb") as stderr:
+        code = subprocess.run(cmd.argv, cwd=worktree, stdin=stdin, stdout=stdout, stderr=stderr).returncode
+    if worktree_mark(worktree, own) != before:
+        return 1, (f"refused: the review changed HEAD or a file in {worktree} (checked: {REVIEW_CHECKED}): it "
+                   "was not read-only; check `git status` and those files before anything else")
+    if code != 0:
+        return 1, f"refused: the reviewer exited {code}; its errors are in {cmd.stderr}"
+    answer = Path(findings)
+    if not answer.is_file() or not answer.read_text(encoding="utf-8", errors="replace").strip():
+        return 1, f"refused: the reviewer answered nothing ({findings} is empty; errors in {cmd.stderr})"
+    return 0, f"findings: {findings} (unchanged: {REVIEW_CHECKED})"
+
+
+def cmd_fix_reviewer(args, base: str, repo: str) -> int:
+    """`fix-reviewer --author P [--model M] --prompt FILE [--dry-run]`: who reviews a fix diff
+    before its push (task-loop 5c), from the live meters; then runs that read-only review in the
+    current worktree and checks it left HEAD and the worktree as they were. `--dry-run` only says
+    who and how. Exit 1 when no pool under its line can take it or the review failed."""
+    if args.author == "agy" and not args.model:
+        # agy runs Claude and Gemini models: the family that wrote the fix decides who may review it.
+        print("refused: --author agy needs --model, the agy model that wrote the fix (its family decides "
+              "who may review it)", file=sys.stderr)
+        return 1
+    exes = stage_exes()
+    meters = gather_usage(fleet_dir(base))
+    choice = st.fix_review_choice(args.author, args.model, {m.name: m for m in meters if not m.error}, set(exes),
+                                  unread={m.name: m.error for m in meters if m.error})
+    for line in choice.skipped:
+        print(f"skipped: {line}")
+    if not choice.provider:
+        print("refused: no provider under its quota line can review this fix now; push nothing until one can, or "
+              "ask the owner", file=sys.stderr)
+        return 1
+    if choice.same_provider:
+        print(f"note: every other model family was passed over: a fresh {choice.provider} session reviews (the "
+              "same-provider rule, owner 2026-12-18); say so in STATE.md and the --fix-review record")
+    worktree = os.getcwd()
+    cmd = fix_reviewer_command(choice, args.prompt, worktree, exes)
+    print(f"review on {choice.provider}{f' {choice.model}' if choice.model else ''}, read-only, in {worktree}:")
+    print("  " + " ".join(cmd.argv) + f" < {cmd.stdin} > {cmd.stdout}")
+    if args.dry_run:
+        return 0
+    code, line = run_fix_review(cmd, worktree, st.run_findings(fix_review_base(args.prompt)))
+    print(line, file=sys.stderr if code else sys.stdout)
+    return code
 
 
 def pr_size(repo: str, number: int) -> int:
@@ -3843,7 +4621,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ignore-hold", action="store_true")
     p.add_argument("--stage", choices=st.STAGES, help="one stage of the staged loop (task-loop.md); without it, the whole loop")
     p.add_argument("--provider", choices=st.PROVIDERS, help="default: A's provider; stage B another one than A's")
-    p.add_argument("--model", help="default: HANDOVER.md's line (Claude), Astra (Codex), Carbon/agy's Opus (agy)")
+    p.add_argument("--model", help="default: A's run, else HANDOVER.md's line, else the roster's default "
+                   "(.claude/fleet/models.json); refused when the roster does not list it or stopped it")
     p.add_argument("--effort")
     p.add_argument("--event", action=SingleValueAction,
                    help="stage D (required): the event the session handles; stages A-C (optional): "
@@ -3855,17 +4634,29 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("watch", help="dispatch --apply every --interval seconds: the script that waits instead of a model")
     p.add_argument("--interval", type=int, default=300, metavar="SECONDS")
     p.add_argument("--b-provider", choices=st.PROVIDERS, help="stage B's provider when usable and not A's "
-                   f"(default: Claude only under {st.REVIEW_CLAUDE_WEEKLY_MAX:g} %% weekly, else Codex/agy)")
+                   "(default: the roster's review order; Claude only under its review.claude_weekly_max weekly)")
     p.add_argument("--max-age", type=int, default=150, metavar="SECONDS")
     p.add_argument("--once", action="store_true")
     p = sub.add_parser("usage", help="the Claude, Codex and Antigravity quota meters in one table")
     p.add_argument("--json", action="store_true")
     p.add_argument("--refresh", action="store_true", help="ignore the 10-minute usage.json cache")
+    p.add_argument("--models", action="store_true", help="quota per worker-hour and per stage, per (model, effort), "
+                   "from the ledger's stage runs (#2099)")
+    p.add_argument("--write", action="store_true", help="with --models: record the numbers in the roster's usage blocks")
+    p = sub.add_parser("models", help="the model roster (.claude/fleet/models.json); --check diffs it against "
+                       "what agy, Codex and Anthropic list today (the watcher runs it weekly)")
+    p.add_argument("--check", action="store_true")
+    p = sub.add_parser("fix-reviewer", help="who reviews a fix diff before its push (task-loop 5c): another model "
+                       "family on a pool under its quota line, and the read-only command to run")
+    p.add_argument("--author", required=True, choices=st.PROVIDERS, help="the provider that wrote the fix")
+    p.add_argument("--model", help="the fix's model, for agy (its Opus pool is the Claude family)")
+    p.add_argument("--prompt", required=True, help="the file holding the fix diff and the findings it answers")
+    p.add_argument("--dry-run", action="store_true", help="say who reviews and how; run nothing")
     p = sub.add_parser("ledger", help="per-PR ledger: each stage's model, effort, hours, tokens and quota; CodeRabbit rounds")
     p.add_argument("slug", nargs="?")
     p.add_argument("--rate", nargs="+", metavar="WHO=N", help="record a rating, e.g. owner=4 agent=3")
     p.add_argument("--fix-review", metavar="TEXT", help="record the pre-push review of a fix diff at the "
-                   "worktree's HEAD (task-loop 5c), e.g. \"self: 1, gemini-4-neon-medium: 2, fixed: 3\"")
+                   "worktree's HEAD (task-loop 5c), e.g. \"self: 1, <other model's id>: 2, fixed: 3\"")
     p = sub.add_parser("state", help="print and check a worktree's STATE.md header; --set k=v updates it (head=HEAD resolves)")
     p.add_argument("slug")
     p.add_argument("--set", nargs="+", metavar="KEY=VALUE")
@@ -4002,7 +4793,8 @@ def main() -> int:
     handler = {"status": cmd_status, "launch": cmd_launch, "hold": cmd_hold, "release": cmd_release, "goal": cmd_goal,
                "gpu": cmd_gpu, "note": cmd_note, "pause": cmd_pause, "resume": cmd_resume,
                "overview": cmd_overview, "backlog": cmd_backlog, "ci": cmd_ci, "coderabbit": cmd_coderabbit,
-               "dispatch": cmd_dispatch, "watch": cmd_watch, "usage": cmd_usage, "ledger": cmd_ledger, "state": cmd_state}
+               "dispatch": cmd_dispatch, "watch": cmd_watch, "usage": cmd_usage, "ledger": cmd_ledger, "state": cmd_state,
+               "models": cmd_models, "fix-reviewer": cmd_fix_reviewer}
     return handler[args.cmd](args, base, repo)
 
 

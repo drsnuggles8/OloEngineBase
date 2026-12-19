@@ -1,0 +1,40 @@
+{
+  "_about": "The three idle-grant incidents of 2026-12-18 (#2100), replayed by test_fleet_gpu.IdleGrantIncidentsTest. Times are local (+01:00). Slugs, kinds, minutes and the 2086 grant id are the ledger's; where the ledger kept no record (the holder 1759 was promoted behind) the entry is marked illustrative.",
+  "case_1759": {
+    "story": "13:39: a 180-min correctness grant was promoted to kestrel-main-menu-settings-1759, whose stage D round the dispatcher deferred for Claude capacity; nobody used the box until #2085's worker released it by hand 25 min later.",
+    "release_at": "2026-12-18T13:39:00+01:00",
+    "found_at": "2026-12-18T14:04:00+01:00",
+    "gpu": {
+      "holder": {"slug": "illustrative-previous-holder", "kind": "correctness", "minutes": 60,
+                 "since": "2026-12-18T12:40:00+01:00", "grant_id": "0000000000000000000000000000aaaa"},
+      "queue": [
+        {"slug": "kestrel-main-menu-settings-1759", "kind": "correctness", "minutes": 180,
+         "queued_at": "2026-12-18T11:30:00+01:00"}
+      ]
+    },
+    "live": {"kestrel-main-menu-settings-1759": false},
+    "d_blocked": "Claude capacity is full (load 6 + 1 > 6)"
+  },
+  "case_2086": {
+    "story": "19:59: crowd-near-cascade-shadows-2086 took a 45-min correctness grant, then its session went idle; the grant ran 46 min over with no test process until #2085's worker released it at 21:31, and cached-shadow-cascades-2091 (queued 19:53) was promoted at 21:30.",
+    "now": "2026-12-18T20:54:00+01:00",
+    "gpu": {
+      "holder": {"slug": "crowd-near-cascade-shadows-2086", "kind": "correctness", "minutes": 45,
+                 "since": "2026-12-18T19:59:00+01:00", "grant_id": "491538006f2b4b97be424d31f29d5c91"},
+      "queue": [
+        {"slug": "cached-shadow-cascades-2091", "kind": "correctness", "minutes": 150, "estimate": 100,
+         "queued_at": "2026-12-18T19:53:14+01:00"},
+        {"slug": "crowd-gpu-shadows-2085", "kind": "correctness", "minutes": 240, "estimate": 200,
+         "queued_at": "2026-12-18T19:59:46+01:00"}
+      ]
+    },
+    "live": {"crowd-near-cascade-shadows-2086": false, "cached-shadow-cascades-2091": true,
+             "crowd-gpu-shadows-2085": true},
+    "gpu_process": {"crowd-near-cascade-shadows-2086": false}
+  },
+  "case_2070_2075": {
+    "story": "The #2070 and #2075 sessions planned to idle for hours in a session, holding a Claude slot, until a queued grant came. A stage goal now says to end the session with the claim queued: the grant starts its own round.",
+    "goal_rule": "Never wait for a GPU grant: queue the claim without `--wait`",
+    "stages": ["A", "C", "D"]
+  }
+}

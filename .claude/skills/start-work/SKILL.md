@@ -169,7 +169,8 @@ class ("every `-Wfoo` in `<module>`"), not one warning per loop.
 
 **Keep a large Tier 1/4 epic whole by default**: one long-running Fable 5.2 session that fans
 sub-pieces out to subagents and lands the whole issue as one PR
-([model-rubric.md](model-rubric.md#the-whole-epic-fable-52-session)). Slice only when the issue or
+([model-rubric.md](model-rubric.md#the-whole-epic-fable-52-session)); while the model roster stops
+Fable, Opus 5.5 at `xhigh` runs it. Slice only when the issue or
 user explicitly wants incremental PRs (as #429 floating-origin did), when the work is unbounded
 research with no single "done", or when the user asks for a slice. When you slice, say so in the
 HANDOVER, justify it like going down the rank, and file and score the follow-up.
@@ -204,8 +205,9 @@ this conversation:
 - **Recommended model + effort**. Put A's choice alone on the first line under
   `## Recommended model + effort`, followed by the reason. Use [the rubric](model-rubric.md)
   and the spelling the launcher reads, for example `**Opus 5.5, effort high**` for Claude,
-  `Astra 6.3, effort high` for Codex or `Gemini 4 Neon, medium` for Antigravity (the launcher lowers a
-  Gemini effort above medium to medium).
+  `Astra 6.3, effort high` for Codex or `Gemini 4 Neon, medium` for Antigravity. The model must be
+  one the roster (`.claude/fleet/models.json`) lets run: the launcher refuses one it does not list or
+  stopped, and lowers an effort above the model's cap (Gemini medium, Codex high).
 - **Start condition** (only when there is one): which PRs must merge first, in prose. Also record
   it in §5b's hold.
 - **Registry snapshot**: the off-limits list from §2. For N > 1, also every sibling task launched in
@@ -246,8 +248,9 @@ this conversation:
   - A — <provider, model and effort above>. Read HANDOVER.md, implement, verify and commit
     locally. Write STATE.md with the head, evidence, bugs, holds and next stage.
   - B — another provider than A. Prefer Codex for Claude work and Claude otherwise,
-    falling back to the remaining available provider under quota. Review the specified
-    commit read-only. Return findings for fleet to publish as FINDINGS.md.
+    falling back to the remaining available provider under quota, and only when neither can,
+    to a fresh session on A's provider whose findings open with the line that says so. Review
+    the specified commit read-only. Return findings for fleet to publish as FINDINGS.md.
   - C — A's model and effort in a fresh session. Check STATE.md and FINDINGS.md against
     HEAD, fix or explain each finding, verify and open the PR with all evidence.
   - D — STATE.md's provider, else the last manual A/C/D provider pin, falling back to A.

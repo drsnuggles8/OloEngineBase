@@ -57,14 +57,17 @@ and the probe above. Antigravity skips the probe and performs the duties above b
 
 - A reads `HANDOVER.md`, implements, verifies and commits locally. Record the head, commands,
   logs, matrix, bugs and holds in `STATE.md`.
-- B reviews the specified commit on a different provider from A. Codex runs read-only and
-  Antigravity uses plan mode. Return findings as the final answer. Fleet publishes
+- B reviews the specified commit on a different provider from A; only when every other provider is
+  over its quota line or not installed, a fresh session on A's provider reviews, and its findings
+  open with the line that says so. Codex runs read-only,
+  Antigravity uses plan mode and Claude gets read tools only. Return findings as the final answer. Fleet publishes
   `FINDINGS.md` after a successful exit. B writes neither handoff file.
 - C starts fresh on A's provider, checks the reviewed head, addresses the findings and opens
   the PR with the full matrix and both bug sections. D reads `STATE.md` first and handles one
   supplied event (`--event` on manual launch). Classify red CI before editing.
 - Before a C or D push, review this session's fixes against `REVIEW.md` and the PR's review
-  categories, then have another model family review the diff read-only. Fix valid findings,
+  categories, then have another model family review the diff read-only (`fleet.py fix-reviewer`
+  picks one under its quota line and runs it). Fix valid findings,
   rerun affected tests and record both reviews in `STATE.md` and `fleet.py ledger <slug> --fix-review`.
   Push once when called for. A pre-PR GPU round commits locally.
 

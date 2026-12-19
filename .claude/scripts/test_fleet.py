@@ -482,6 +482,8 @@ def offline_status_patches(fdir: Path, gather):
             mock.patch.object(fleet, "gather_remote", gather),
             mock.patch.object(fleet, "gather_usage", lambda fdir: []),
             mock.patch.object(fleet, "sessions", lambda: []),
+            mock.patch.object(fleet, "current_slug", lambda cwd=None: None),
+            mock.patch.object(fleet.ws, "list_worktrees", lambda base: []),  # a claim of no worktree: the old rule
             mock.patch.object(fleet, "common_dir", Path),
             mock.patch.object(fleet, "builds_running", lambda cdir: 0),
             mock.patch.object(fleet, "lock_status", lambda cdir: ({"slots": [], "queue": []}, None)))
@@ -509,7 +511,9 @@ class StatusNoSaveIsReadOnlyTest(unittest.TestCase):
     def test_no_save_shows_the_promotion_without_writing_the_ledger(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
-            queued = {"slug": "pso", "kind": "correctness", "minutes": 30, "queued_at": "2026-11-29T11:00:00+01:00"}
+            # A claim of no worktree is promoted while its --pid runs (#2101 review): this process's.
+            queued = {"slug": "pso", "kind": "correctness", "minutes": 30, "queued_at": "2026-11-29T11:00:00+01:00",
+                      "pid": os.getpid(), "pid_start": fleet.process_start(os.getpid())}
             (fdir / "ledger.json").write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [queued]}}),
                                               encoding="utf-8")
             before = (fdir / "ledger.json").read_bytes()
@@ -529,7 +533,9 @@ class StatusNoSaveIsReadOnlyTest(unittest.TestCase):
     def test_a_saving_status_still_promotes_and_records_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
-            queued = {"slug": "pso", "kind": "correctness", "minutes": 30, "queued_at": "2026-11-29T11:00:00+01:00"}
+            # A claim of no worktree is promoted while its --pid runs (#2101 review): this process's.
+            queued = {"slug": "pso", "kind": "correctness", "minutes": 30, "queued_at": "2026-11-29T11:00:00+01:00",
+                      "pid": os.getpid(), "pid_start": fleet.process_start(os.getpid())}
             (fdir / "ledger.json").write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [queued]}}),
                                               encoding="utf-8")
             run_cmd_status(fdir, lambda *a, **k: remote_snapshot())
