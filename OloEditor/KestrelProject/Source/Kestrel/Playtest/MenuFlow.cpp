@@ -1,7 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Playtest/MenuFlow.h"
-#include "Kestrel/Playtest/MenuStyle.h"
+#include "Kestrel/Playtest/StyledMenu.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
 
@@ -22,7 +22,6 @@
 #include <chrono>
 #include <cmath>
 #include <format>
-#include <imgui.h>
 
 namespace Kestrel
 {
@@ -216,46 +215,34 @@ namespace Kestrel
         OLO_CORE_INFO("[Menu] Resumed");
     }
 
-    bool MenuFlow::Draw(const bool onGame, SettingsScreen& settings)
+    bool MenuFlow::Draw(Menu::Ui& ui, const bool onGame, SettingsScreen& settings)
     {
         if (!onGame || !m_Paused)
             return false;
         if (settings.IsOpen())
         {
-            settings.Draw();
+            settings.Draw(ui, /*overGame=*/true);
             return true;
         }
 
-        const auto* viewport = ImGui::GetMainViewport();
-        Menu::ScopedStyle style(viewport->WorkSize.y);
-        const f32 scale = style.Scale();
-        // Dim the mountain behind the menu so the menu reads as the focus.
-        ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->Pos, { viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y },
-                                                      IM_COL32(0, 0, 0, 90));
-        ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Always, { 0.5f, 0.5f });
-        ImGui::SetNextWindowSize({ 440.0f * scale, 0.0f });
-        constexpr auto flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove |
-                               ImGuiWindowFlags_NoSavedSettings;
-        if (ImGui::Begin("##KestrelPause", nullptr, flags))
-        {
-            Menu::Heading("Paused");
-            Menu::Note("The mountain waits while this menu is open.");
-            if (!m_ReturnError.empty())
-                Menu::Warning(m_ReturnError.c_str());
-            ImGui::Spacing();
-            const ImVec2 button{ -1.0f, 0.0f };
-            if (ImGui::Button("Resume", button))
-                m_Requested = PauseAction::Resume;
-            if (ImGui::Button("Settings", button))
-                m_Requested = PauseAction::Settings;
-            if (ImGui::Button("Return to main menu", button))
-                m_Requested = PauseAction::MainMenu;
-            if (ImGui::Button("Quit to desktop", button))
-                m_Requested = PauseAction::Quit;
-            ImGui::Spacing();
-            Menu::Note("Progress since your last quick save (F5) is lost when you leave.");
-        }
-        ImGui::End();
+        // The mountain is dimmed behind the menu, so the menu reads as the focus.
+        ui.BeginWindow("Pause", 520.0f, /*fillHeight=*/false, /*dim=*/true);
+        ui.Title("Paused");
+        ui.Note("The mountain waits while this menu is open.");
+        if (!m_ReturnError.empty())
+            ui.Warning(m_ReturnError);
+        ui.Spacing();
+        if (ui.Button("Resume", true, /*primary=*/true))
+            m_Requested = PauseAction::Resume;
+        if (ui.Button("Settings"))
+            m_Requested = PauseAction::Settings;
+        if (ui.Button("Return to main menu"))
+            m_Requested = PauseAction::MainMenu;
+        if (ui.Button("Quit to desktop"))
+            m_Requested = PauseAction::Quit;
+        ui.Spacing();
+        ui.Note("Progress since your last quick save (F5) is lost when you leave.");
+        ui.EndWindow();
         return true;
     }
 

@@ -17,14 +17,14 @@ if(WIN32)
     list(APPEND _kestrel_windows_sources
         Kestrel/Playtest/MenuFlow.cpp
         Kestrel/Playtest/MenuFlow.h
-        Kestrel/Playtest/MenuStyle.cpp
-        Kestrel/Playtest/MenuStyle.h
         Kestrel/Playtest/PlaytestFeedback.cpp
         Kestrel/Playtest/PlaytestFeedback.h
         Kestrel/Playtest/PlaytestShell.cpp
         Kestrel/Playtest/PlaytestShell.h
         Kestrel/Playtest/SettingsScreen.cpp
-        Kestrel/Playtest/SettingsScreen.h)
+        Kestrel/Playtest/SettingsScreen.h
+        Kestrel/Playtest/StyledMenu.cpp
+        Kestrel/Playtest/StyledMenu.h)
 endif()
 
 olo_add_game_module(Kestrel
@@ -71,6 +71,8 @@ olo_add_game_module(Kestrel
         Kestrel/Network/KestrelTrailTool.cpp
         Kestrel/Playtest/KestrelStress.cpp
         Kestrel/Playtest/KestrelStress.h
+        Kestrel/Playtest/MenuTheme.cpp
+        Kestrel/Playtest/MenuTheme.h
         Kestrel/Presentation/GuestCrowd.cpp
         Kestrel/Presentation/GuestCrowd.h
         Kestrel/Presentation/LiftVisuals.cpp
@@ -154,6 +156,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelCalendarTest.cpp
         Tests/KestrelClockTest.cpp
         Tests/KestrelClockSceneTest.cpp
+        Tests/KestrelMenuThemeTest.cpp
         Tests/KestrelClockCostTest.cpp
         Tests/KestrelWeatherTest.cpp
         Tests/KestrelSnowpackTest.cpp

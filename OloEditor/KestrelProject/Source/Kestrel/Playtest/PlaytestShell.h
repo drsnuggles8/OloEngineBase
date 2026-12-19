@@ -34,6 +34,11 @@ namespace OloEngine
 // only, like the package that ships it (scripts/steam).
 namespace Kestrel
 {
+    namespace Menu
+    {
+        class Ui;
+    } // namespace Menu
+
     // Registers the launcher as the module's app shell. Called by
     // RegisterGameModule on Windows.
     void RegisterPlaytestShell(OloEngine::GameModuleRegistry& registry);
@@ -103,7 +108,7 @@ namespace Kestrel
         void Finish();
         void StartBenchmark();
         void BenchmarkFrame(OloEngine::Scene& scene);
-        void DrawProgress() const;
+        void DrawProgress(Menu::Ui& ui) const;
         void BenchmarkFailed();
         [[nodiscard]] BenchmarkResult GetBenchmarkResult() const
         {
@@ -113,7 +118,8 @@ namespace Kestrel
         {
             return m_BenchmarkResult == BenchmarkResult::StartView || m_BenchmarkResult == BenchmarkResult::BusiestView;
         }
-        [[nodiscard]] Choice Draw();
+        // Draws the main menu (or its Credits, Load or Settings page) in the styled UI.
+        [[nodiscard]] Choice Draw(Menu::Ui& ui);
         [[nodiscard]] const std::string& BuildId() const
         {
             return m_BuildId;

@@ -70,6 +70,8 @@ namespace Kestrel.UI
         private Entity m_Bar, m_Speed, m_FeedRoot, m_LiftPanel, m_LiftDetail, m_SpeedMarker;
         private ResearchPanel m_Research; // #1752
         private ThemePanel m_Theme; // #2071
+        // The player's theme setting as last seen: Settings can change it while the game is paused (#1759).
+        private KestrelThemeId m_SettingsTheme;
         private int m_StyledVersion = -1;
         private UITextComponent m_Indicators, m_Clock, m_LiftTitle, m_LiftSubtitle, m_LiftSummary, m_LiftDetailText,
                                 m_LiftGlyph, m_LiftDetailsLabel;
@@ -400,7 +402,7 @@ namespace Kestrel.UI
             SetText(Text("Advance Go Label"), "Go");
             SetText(Text("Advance Cancel Label"), "Cancel");
 
-            KestrelStyle.LoadSavedTheme();
+            m_SettingsTheme = KestrelStyle.LoadSavedTheme();
 
             m_Research = new ResearchPanel(FindEntityByName, () => m_View.ClockAvailable ? m_View.Date.Year : (int?)null, () => m_View.Money);
             m_Theme = new ThemePanel(FindEntityByName);
@@ -465,6 +467,14 @@ namespace Kestrel.UI
             Vector2 viewport = Input.GetWindowSize();
 
             ++m_UpdateCount;
+            // A theme chosen in Settings (or anywhere else that changed the player's setting)
+            // restyles the HUD; a theme set without the setting (the evidence stages) stays.
+            KestrelThemeId setting = KestrelThemePreferences.Current;
+            if (setting != m_SettingsTheme)
+            {
+                m_SettingsTheme = setting;
+                KestrelStyle.SetTheme(setting);
+            }
             m_Resort.Refresh();
             UpdateTests(dt);
             FindDock();

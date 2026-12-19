@@ -27,6 +27,10 @@ namespace Kestrel
 {
     class PlaytestShell;
     class SettingsScreen;
+    namespace Menu
+    {
+        class Ui;
+    } // namespace Menu
 
     class MenuFlow
     {
@@ -51,8 +55,8 @@ namespace Kestrel
         // From the shell's SceneChanged: `started` is the new running scene.
         void SceneStarted(OloEngine::Scene& started, bool onShell, bool onGame);
         [[nodiscard]] Step Frame(OloEngine::Scene& running, bool onShell, bool onGame, SettingsScreen& settings);
-        // Draws the pause menu (or the settings opened from it). True when it drew.
-        bool Draw(bool onGame, SettingsScreen& settings);
+        // Draws the pause menu (or the settings opened from it) in the styled UI. True when it drew.
+        bool Draw(Menu::Ui& ui, bool onGame, SettingsScreen& settings);
         // The shell refused to open the main menu this flow asked for. A player's return keeps
         // the paused game, with the error on the pause menu, and answers true; a scripted check's
         // answers false, so the shell's failure policy ends it.

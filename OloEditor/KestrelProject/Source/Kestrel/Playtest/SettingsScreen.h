@@ -16,6 +16,11 @@
 // applying. The tabs follow the issue: Graphics, Display, Audio, Controls, Interface.
 namespace Kestrel
 {
+    namespace Menu
+    {
+        class Ui;
+    } // namespace Menu
+
     class SettingsScreen
     {
       public:
@@ -37,8 +42,9 @@ namespace Kestrel
         {
             return m_Open;
         }
-        // Draws the screen as a centred window. Back (or Esc, see OnEscape) closes it.
-        void Draw();
+        // Draws the screen in the styled UI as a centred window, the game dimmed behind it when
+        // `overGame`. Back (or Esc, see OnEscape) closes it.
+        void Draw(Menu::Ui& ui, bool overGame);
         // Esc on the screen: leave it, as Back does.
         void OnEscape();
 
@@ -55,12 +61,12 @@ namespace Kestrel
         [[nodiscard]] static const char* ModeLabel(OloEngine::WindowMode mode);
 
       private:
-        void DrawGraphics();
-        void DrawDisplay();
-        void DrawAudio();
-        void DrawControls();
-        void DrawInterface();
-        void DrawLoadReport() const;
+        void DrawGraphics(Menu::Ui& ui);
+        void DrawDisplay(Menu::Ui& ui);
+        void DrawAudio(Menu::Ui& ui);
+        void DrawControls(Menu::Ui& ui);
+        void DrawInterface(Menu::Ui& ui);
+        void DrawLoadReport(Menu::Ui& ui) const;
 
         OloEngine::UserSettingsData m_Edit;
         OloEngine::TArray<OloEngine::VideoMode> m_Modes;

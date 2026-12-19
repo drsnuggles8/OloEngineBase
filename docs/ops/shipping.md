@@ -342,8 +342,9 @@ restore fails.
 
 **Settings** has five tabs: Graphics (preset and options), Display (borderless fullscreen,
 windowed or exclusive fullscreen, the window size or video mode, and vertical sync), Audio
-(master volume), Controls (the key reference; rebinding is #2083) and Interface (the UI theme slot
-#2075 fills). **Apply** takes effect at once and saves the choice per user in
+(master volume), Controls (the key reference; rebinding is #2083) and Interface (the UI theme:
+Glacier Instrument, Alpine Enamel or Timber & Brass, the same setting as the HUD's Theme popover).
+The menus are drawn in the chosen theme. **Apply** takes effect at once and saves the choice per user in
 `%LOCALAPPDATA%\KESTREL\Settings.yaml` ([UserSettings.h](../../OloEngine/src/OloEngine/Core/UserSettings.h)).
 A settings file that cannot be read is logged, kept as `Settings.yaml.unreadable`, and replaced by
 the defaults, and the Settings screen says so; it also says when the window refused a display

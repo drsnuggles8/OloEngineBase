@@ -11,6 +11,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Playtest/KestrelStress.h"
+#include "Kestrel/Playtest/MenuTheme.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
@@ -80,6 +81,8 @@ namespace OloEngine
         // recording and replay read from it (issue #1849).
         Kestrel::World::Register(registry);
         Kestrel::RegisterFixture(registry);
+        // The player's UI theme, one setting for the HUD and the menus (#1759).
+        Kestrel::Menu::RegisterThemeBindings(registry);
 
         // The playtest launcher OloRuntime runs around the shell scene. Windows
         // only, like the package that ships it.

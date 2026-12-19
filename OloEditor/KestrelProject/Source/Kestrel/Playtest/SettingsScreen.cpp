@@ -1,7 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Playtest/SettingsScreen.h"
-#include "Kestrel/Playtest/MenuStyle.h"
+#include "Kestrel/Playtest/StyledMenu.h"
 
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/Log.h"
@@ -10,7 +10,8 @@
 #include <array>
 #include <cmath>
 #include <format>
-#include <imgui.h>
+#include <string>
+#include <vector>
 
 namespace Kestrel
 {
@@ -62,11 +63,6 @@ namespace Kestrel
         {
             return withRate && mode.RefreshRate > 0 ? std::format("{} x {}  @ {} Hz", mode.Width, mode.Height, mode.RefreshRate)
                                                     : std::format("{} x {}", mode.Width, mode.Height);
-        }
-
-        bool Toggle(const char* label, bool& value)
-        {
-            return ImGui::Checkbox(label, &value);
         }
     } // namespace
 
@@ -142,307 +138,228 @@ namespace Kestrel
                                          UserSettings::GetPath().string());
             m_StatusIsError = true;
         }
-        OLO_CORE_INFO("[Menu] Settings applied: {} {}x{}, vsync {}, graphics {}, master volume {:.2f}, saved {}", ToString(m_Edit.Display.Mode),
+        OLO_CORE_INFO("[Menu] Settings applied: {} {}x{}, vsync {}, graphics {}, master volume {:.2f}, theme {}, saved {}", ToString(m_Edit.Display.Mode),
                       m_Edit.Display.Width, m_Edit.Display.Height, m_Edit.Display.VSync, QualityPresetToString(m_Edit.Graphics.Preset),
-                      m_Edit.Audio.MasterVolume, saved);
+                      m_Edit.Audio.MasterVolume, Menu::ThemeFor(m_Edit.Interface.Theme).Key, saved);
         return saved;
     }
 
-    void SettingsScreen::Draw()
+    void SettingsScreen::Draw(Menu::Ui& ui, const bool overGame)
     {
         if (!m_Open)
             return;
-        const auto* viewport = ImGui::GetMainViewport();
-        Menu::ScopedStyle style(viewport->WorkSize.y);
-        const f32 scale = style.Scale();
-        ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Always, { 0.5f, 0.5f });
-        ImGui::SetNextWindowSize({ std::min(860.0f * scale, viewport->WorkSize.x * 0.95f), std::min(680.0f * scale, viewport->WorkSize.y * 0.92f) });
-        constexpr auto flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
-                               ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
-        if (ImGui::Begin("##KestrelSettings", nullptr, flags))
+        ui.BeginWindow("Settings", 1000.0f, /*fillHeight=*/false, /*dim=*/overGame);
+        ui.Title("Settings");
+        DrawLoadReport(ui);
+        if (UserSettings::DisplaySwitchFailed())
+            ui.Warning("The window could not switch to the chosen display mode and keeps its current one (see OloEngine.log).");
+
+        constexpr std::array<std::string_view, 5> tabs{ "Graphics", "Display", "Audio", "Controls", "Interface" };
+        if (m_SelectTab)
+            m_Tab = *m_SelectTab;
+        m_SelectTab.reset();
+        m_Tab = static_cast<Tab>(ui.Tabs(tabs, static_cast<u32>(m_Tab)));
+
+        // The page scrolls inside a fixed height, so switching tabs never moves the buttons.
+        ui.BeginScroll(tabs[static_cast<sizet>(m_Tab)], 520.0f);
+        switch (m_Tab)
         {
-            Menu::Heading("Settings");
-            DrawLoadReport();
-            if (UserSettings::DisplaySwitchFailed())
-                Menu::Warning("The window could not switch to the chosen display mode and keeps its current one (see OloEngine.log).");
-
-            constexpr std::array<std::pair<Tab, const char*>, 5> tabs{ { { Tab::Graphics, "Graphics" },
-                                                                         { Tab::Display, "Display" },
-                                                                         { Tab::Audio, "Audio" },
-                                                                         { Tab::Controls, "Controls" },
-                                                                         { Tab::Interface, "Interface" } } };
-            if (ImGui::BeginTabBar("##SettingsTabs"))
-            {
-                for (const auto& [tab, label] : tabs)
-                {
-                    const ImGuiTabItemFlags select = m_SelectTab == tab ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
-                    if (ImGui::BeginTabItem(label, nullptr, select))
-                    {
-                        m_Tab = tab;
-                        ImGui::EndTabItem();
-                    }
-                }
-                ImGui::EndTabBar();
-                m_SelectTab.reset();
-            }
-
-            const f32 footer = ImGui::GetFrameHeightWithSpacing() * 2.2f;
-            if (ImGui::BeginChild("##SettingsPage", { 0, -footer }))
-            {
-                switch (m_Tab)
-                {
-                    case Tab::Graphics:
-                        DrawGraphics();
-                        break;
-                    case Tab::Display:
-                        DrawDisplay();
-                        break;
-                    case Tab::Audio:
-                        DrawAudio();
-                        break;
-                    case Tab::Controls:
-                        DrawControls();
-                        break;
-                    case Tab::Interface:
-                        DrawInterface();
-                        break;
-                }
-            }
-            ImGui::EndChild();
-
-            ImGui::Separator();
-            const bool changed = !Equivalent(m_Edit, UserSettings::Get());
-            const ImVec2 button{ 150.0f * scale, 0.0f };
-            // Apply stays available to retry a failed save, or a display switch the window
-            // refused (the monitor may offer the mode again).
-            ImGui::BeginDisabled(!changed && !m_Unsaved && !UserSettings::DisplaySwitchFailed());
-            if (ImGui::Button("Apply", button))
-                (void)Apply();
-            ImGui::EndDisabled();
-            ImGui::SameLine();
-            if (ImGui::Button("Defaults", button))
-            {
-                // The defaults wait for Apply like any other change. Graphics returns to the High
-                // preset, KESTREL's default tier.
-                m_Edit = UserSettingsData{};
-                m_Edit.Graphics.SelectPreset(QualityPreset::High);
-                m_Status = "Defaults selected. Apply to use them.";
-                m_StatusIsError = false;
-            }
-            ImGui::SameLine();
-            if (ImGui::Button(changed ? "Back without applying" : "Back", { 0, 0 }))
-                Close();
-            if (!m_Status.empty())
-            {
-                ImGui::SameLine();
-                if (m_StatusIsError)
-                    Menu::Warning(m_Status.c_str());
-                else
-                    Menu::Note(m_Status.c_str());
-            }
+            case Tab::Graphics:
+                DrawGraphics(ui);
+                break;
+            case Tab::Display:
+                DrawDisplay(ui);
+                break;
+            case Tab::Audio:
+                DrawAudio(ui);
+                break;
+            case Tab::Controls:
+                DrawControls(ui);
+                break;
+            case Tab::Interface:
+                DrawInterface(ui);
+                break;
         }
-        ImGui::End();
+        ui.EndScroll();
+
+        ui.Separator();
+        const bool changed = !Equivalent(m_Edit, UserSettings::Get());
+        ui.BeginRow(3);
+        // Apply stays available to retry a failed save, or a display switch the window
+        // refused (the monitor may offer the mode again).
+        if (ui.Button("Apply", changed || m_Unsaved || UserSettings::DisplaySwitchFailed(), /*primary=*/true))
+            (void)Apply();
+        if (ui.Button("Defaults"))
+        {
+            // The defaults wait for Apply like any other change. Graphics returns to the High
+            // preset, KESTREL's default tier.
+            m_Edit = UserSettingsData{};
+            m_Edit.Graphics.SelectPreset(QualityPreset::High);
+            m_Status = "Defaults selected. Apply to use them.";
+            m_StatusIsError = false;
+        }
+        if (ui.Button(changed ? "Back without applying" : "Back"))
+            Close();
+        ui.EndRow();
+        if (!m_Status.empty())
+        {
+            if (m_StatusIsError)
+                ui.Warning(m_Status);
+            else
+                ui.Note(m_Status);
+        }
+        ui.EndWindow();
     }
 
-    void SettingsScreen::DrawLoadReport() const
+    void SettingsScreen::DrawLoadReport(Menu::Ui& ui) const
     {
         const auto& loaded = UserSettings::GetLoadResult();
         if (loaded.Source == UserSettingsSource::DefaultsAfterError)
         {
             const std::string kept = loaded.PreservedCopy.empty() ? std::string("could not be copied aside")
                                                                   : "was kept as " + loaded.PreservedCopy.filename().string();
-            Menu::Warning(std::format("Your saved settings could not be read ({}), so the defaults are in use. The old file {}.",
-                                      loaded.Problems.IsEmpty() ? std::string_view("unknown reason") : loaded.Problems[0].ToView(), kept)
-                              .c_str());
+            ui.Warning(std::format("Your saved settings could not be read ({}), so the defaults are in use. The old file {}.",
+                                   loaded.Problems.IsEmpty() ? std::string_view("unknown reason") : loaded.Problems[0].ToView(), kept));
         }
         else if (!loaded.Problems.IsEmpty())
         {
-            Menu::Warning(std::format("{} saved setting(s) could not be read and use their defaults: {}", loaded.Problems.Num(),
-                                      loaded.Problems[0].ToView())
-                              .c_str());
+            ui.Warning(std::format("{} saved setting(s) could not be read and use their defaults: {}", loaded.Problems.Num(),
+                                   loaded.Problems[0].ToView()));
         }
     }
 
-    void SettingsScreen::DrawGraphics()
+    void SettingsScreen::DrawGraphics(Menu::Ui& ui)
     {
         auto& graphics = m_Edit.Graphics;
         constexpr std::array<QualityPreset, 5> presets{ QualityPreset::Low, QualityPreset::Medium, QualityPreset::High, QualityPreset::Ultra,
                                                         QualityPreset::Custom };
+        const auto at = std::ranges::find(presets, graphics.Preset);
+        const sizet index = at == presets.end() ? 4 : static_cast<sizet>(at - presets.begin());
         const std::string current(QualityPresetToString(graphics.Preset));
-        ImGui::SetNextItemWidth(260.0f * ImGui::GetFontSize() / 18.0f);
-        if (ImGui::BeginCombo("Quality preset", current.c_str()))
-        {
-            for (const auto preset : presets)
-            {
-                const std::string label(QualityPresetToString(preset));
-                if (ImGui::Selectable(label.c_str(), preset == graphics.Preset))
-                    graphics.SelectPreset(preset);
-            }
-            ImGui::EndCombo();
-        }
-        Menu::Note("High is the default. Changing an option below makes the preset Custom.");
-        ImGui::Spacing();
+        if (const i32 step = ui.Stepper("Quality preset", current, index > 0, index + 1 < presets.size()); step != 0)
+            graphics.SelectPreset(presets[static_cast<sizet>(static_cast<i32>(index) + step)]);
+        ui.Note("High is the default. Changing an option below makes the preset Custom.");
+        ui.Spacing();
 
         bool changed = false;
-        changed |= Toggle("Shadows", graphics.Shadows);
-        ImGui::BeginDisabled(!graphics.Shadows);
-        changed |= Toggle("Soft shadows", graphics.SoftShadows);
-        ImGui::EndDisabled();
-        changed |= Toggle("Ambient occlusion", graphics.AmbientOcclusion);
-        changed |= Toggle("Global illumination", graphics.GlobalIllumination);
-        changed |= Toggle("Bloom", graphics.Bloom);
-        changed |= Toggle("Anti-aliasing (FXAA)", graphics.Antialiasing);
+        changed |= ui.Toggle("Shadows", graphics.Shadows);
+        changed |= ui.Toggle("Soft shadows", graphics.SoftShadows, graphics.Shadows);
+        changed |= ui.Toggle("Ambient occlusion", graphics.AmbientOcclusion);
+        changed |= ui.Toggle("Global illumination", graphics.GlobalIllumination);
+        changed |= ui.Toggle("Bloom", graphics.Bloom);
+        changed |= ui.Toggle("Anti-aliasing (FXAA)", graphics.Antialiasing);
         if (changed)
             graphics.Preset = QualityPreset::Custom;
 
-        ImGui::Spacing();
-        Menu::Note("Graphics settings change how the mountain looks, never what happens on it.");
+        ui.Spacing();
+        ui.Note("Graphics settings change how the mountain looks, never what happens on it.");
     }
 
-    void SettingsScreen::DrawDisplay()
+    void SettingsScreen::DrawDisplay(Menu::Ui& ui)
     {
         auto& display = m_Edit.Display;
-        ImGui::SetNextItemWidth(300.0f * ImGui::GetFontSize() / 18.0f);
-        if (ImGui::BeginCombo("Display mode", ModeLabel(display.Mode)))
+        constexpr std::array<WindowMode, 3> modes{ WindowMode::BorderlessFullscreen, WindowMode::Windowed, WindowMode::ExclusiveFullscreen };
+        const auto at = std::ranges::find(modes, display.Mode);
+        const sizet modeIndex = at == modes.end() ? 0 : static_cast<sizet>(at - modes.begin());
+        if (const i32 step = ui.Stepper("Display mode", ModeLabel(display.Mode), modeIndex > 0, modeIndex + 1 < modes.size()); step != 0)
         {
-            for (const auto mode : { WindowMode::BorderlessFullscreen, WindowMode::Windowed, WindowMode::ExclusiveFullscreen })
-            {
-                if (ImGui::Selectable(ModeLabel(mode), mode == display.Mode) && mode != display.Mode)
-                {
-                    display.Mode = mode;
-                    // A size chosen for one mode means nothing in another.
-                    display.Width = 0;
-                    display.Height = 0;
-                    display.RefreshRate = 0;
-                }
-            }
-            ImGui::EndCombo();
+            display.Mode = modes[static_cast<sizet>(static_cast<i32>(modeIndex) + step)];
+            // A size chosen for one mode means nothing in another.
+            display.Width = 0;
+            display.Height = 0;
+            display.RefreshRate = 0;
         }
 
-        ImGui::SetNextItemWidth(300.0f * ImGui::GetFontSize() / 18.0f);
+        // Each mode's choices, in order, with the entry the edit holds now.
+        struct SizeChoice
+        {
+            std::string Label;
+            VideoMode Mode;
+        };
+        std::vector<SizeChoice> choices;
         switch (display.Mode)
         {
             case WindowMode::BorderlessFullscreen:
-            {
-                ImGui::BeginDisabled();
-                const std::string label = SizeLabel(m_Desktop, false);
-                if (ImGui::BeginCombo("Resolution", label.c_str()))
-                    ImGui::EndCombo();
-                ImGui::EndDisabled();
-                Menu::Note("Borderless fullscreen covers the screen at the desktop's resolution. Other windows and Alt+Tab keep working.");
+                (void)ui.Stepper("Resolution", SizeLabel(m_Desktop, false), false, false, /*enabled=*/false);
+                ui.Note("Borderless fullscreen covers the screen at the desktop's resolution. Other windows and Alt+Tab keep working.");
                 break;
-            }
             case WindowMode::Windowed:
             {
                 // A size of 0 keeps the window's own size (1280 x 720 at a first start), so a
                 // window the player resized is not snapped back by an unrelated Apply.
-                constexpr const char* kKeepSize = "Keep the window's size";
-                const auto sizeLabel = [](const VideoMode& size)
-                { return SizeLabel(size, false) + (size.Width == 1280 && size.Height == 720 ? " (default)" : ""); };
-                const std::string current = display.Width == 0 ? std::string(kKeepSize) : sizeLabel({ display.Width, display.Height, 0 });
-                if (ImGui::BeginCombo("Window size", current.c_str()))
+                choices.push_back({ "Keep the window's size", { 0, 0, 0 } });
+                for (const auto& size : kWindowSizes)
                 {
-                    if (ImGui::Selectable(kKeepSize, display.Width == 0))
-                    {
-                        display.Width = 0;
-                        display.Height = 0;
-                    }
-                    for (const auto& size : kWindowSizes)
-                    {
-                        // A window as large as the desktop would hide its own title bar.
-                        if (size.Width >= m_Desktop.Width || size.Height >= m_Desktop.Height)
-                            continue;
-                        const std::string label = sizeLabel(size);
-                        if (ImGui::Selectable(label.c_str(), display.Width == size.Width && display.Height == size.Height))
-                        {
-                            display.Width = size.Width;
-                            display.Height = size.Height;
-                        }
-                    }
-                    ImGui::EndCombo();
+                    // A window as large as the desktop would hide its own title bar.
+                    if (size.Width >= m_Desktop.Width || size.Height >= m_Desktop.Height)
+                        continue;
+                    choices.push_back({ SizeLabel(size, false) + (size.Width == 1280 && size.Height == 720 ? " (default)" : ""), size });
                 }
                 break;
             }
             case WindowMode::ExclusiveFullscreen:
-            {
-                const std::string current = display.Width == 0 ? "Desktop (" + SizeLabel(m_Desktop, true) + ")"
-                                                               : SizeLabel({ display.Width, display.Height, display.RefreshRate }, true);
-                if (ImGui::BeginCombo("Resolution", current.c_str()))
-                {
-                    const std::string desktop = "Desktop (" + SizeLabel(m_Desktop, true) + ")";
-                    if (ImGui::Selectable(desktop.c_str(), display.Width == 0))
-                    {
-                        display.Width = 0;
-                        display.Height = 0;
-                        display.RefreshRate = 0;
-                    }
-                    for (const auto& mode : m_Modes)
-                    {
-                        const std::string label = SizeLabel(mode, true);
-                        const bool selected = display.Width == mode.Width && display.Height == mode.Height && display.RefreshRate == mode.RefreshRate;
-                        if (ImGui::Selectable(label.c_str(), selected))
-                        {
-                            display.Width = mode.Width;
-                            display.Height = mode.Height;
-                            display.RefreshRate = mode.RefreshRate;
-                        }
-                    }
-                    ImGui::EndCombo();
-                }
-                Menu::Note("Exclusive fullscreen switches the monitor to this mode while KESTREL has focus.");
+                choices.push_back({ "Desktop (" + SizeLabel(m_Desktop, true) + ")", { 0, 0, 0 } });
+                for (const auto& mode : m_Modes)
+                    choices.push_back({ SizeLabel(mode, true), mode });
                 break;
-            }
         }
-        ImGui::Spacing();
-        Toggle("Vertical sync", display.VSync);
-        Menu::Note("Vertical sync waits for the monitor's refresh, which avoids tearing but caps the frame rate. Off by default.");
-    }
-
-    void SettingsScreen::DrawAudio()
-    {
-        int percent = static_cast<int>(std::lround(m_Edit.Audio.MasterVolume * 100.0f));
-        ImGui::SetNextItemWidth(360.0f * ImGui::GetFontSize() / 18.0f);
-        if (ImGui::SliderInt("Master volume", &percent, 0, 100, "%d %%"))
-            m_Edit.Audio.MasterVolume = static_cast<f32>(std::clamp(percent, 0, 100)) / 100.0f;
-        ImGui::Spacing();
-        Menu::Note("KESTREL has no music or sound effects yet, so there are no separate volumes for them. "
-                   "Their sliders arrive with the first sounds.");
-    }
-
-    void SettingsScreen::DrawControls()
-    {
-        Menu::Note("Rebinding keys is not available yet (#2083). These are KESTREL's keys:");
-        ImGui::Spacing();
-        if (ImGui::BeginTable("##Keys", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+        if (!choices.empty())
         {
-            ImGui::TableSetupColumn("Keys", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-            ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch, 1.4f);
-            for (const auto& row : kKeys)
+            const bool exclusive = display.Mode == WindowMode::ExclusiveFullscreen;
+            const auto selected = std::ranges::find_if(choices, [&](const SizeChoice& choice)
+                                                       { return choice.Mode.Width == display.Width && choice.Mode.Height == display.Height &&
+                                                                (!exclusive || choice.Mode.RefreshRate == display.RefreshRate); });
+            // A saved size the list does not offer is shown as it is; the arrows move into the list.
+            const bool listed = selected != choices.end();
+            const sizet index = listed ? static_cast<sizet>(selected - choices.begin()) : 0;
+            const std::string current = listed ? selected->Label : SizeLabel({ display.Width, display.Height, display.RefreshRate }, exclusive);
+            const i32 step = ui.Stepper(exclusive ? "Resolution" : "Window size", current, listed && index > 0, !listed || index + 1 < choices.size());
+            if (step != 0)
             {
-                ImGui::TableNextRow();
-                // Wrapped at the column's edge: a long row is never cut off in a small window.
-                ImGui::TableSetColumnIndex(0);
-                ImGui::PushTextWrapPos(0.0f);
-                ImGui::TextUnformatted(row.Keys);
-                ImGui::PopTextWrapPos();
-                ImGui::TableSetColumnIndex(1);
-                ImGui::PushTextWrapPos(0.0f);
-                ImGui::TextUnformatted(row.Action);
-                ImGui::PopTextWrapPos();
+                const auto& next = choices[listed ? static_cast<sizet>(static_cast<i32>(index) + step) : 0];
+                display.Width = next.Mode.Width;
+                display.Height = next.Mode.Height;
+                display.RefreshRate = exclusive ? next.Mode.RefreshRate : 0;
             }
-            ImGui::EndTable();
+            if (exclusive)
+                ui.Note("Exclusive fullscreen switches the monitor to this mode while KESTREL has focus.");
         }
+        ui.Spacing();
+        ui.Toggle("Vertical sync", display.VSync);
+        ui.Note("Vertical sync waits for the monitor's refresh, which avoids tearing but caps the frame rate. Off by default.");
     }
 
-    void SettingsScreen::DrawInterface()
+    void SettingsScreen::DrawAudio(Menu::Ui& ui)
     {
-        // Theme slot (#2075): the stored key is shown and kept; the picker arrives with the themes.
-        const std::string theme = m_Edit.Interface.Theme.empty() ? std::string("Default") : m_Edit.Interface.Theme;
-        ImGui::BeginDisabled();
-        ImGui::SetNextItemWidth(300.0f * ImGui::GetFontSize() / 18.0f);
-        if (ImGui::BeginCombo("UI theme", theme.c_str()))
-            ImGui::EndCombo();
-        ImGui::EndDisabled();
-        Menu::Note("UI themes arrive with #2075; this is where you will choose one.");
+        i32 percent = static_cast<i32>(std::lround(m_Edit.Audio.MasterVolume * 100.0f));
+        if (ui.Slider("Master volume", percent, 0, 100, " %"))
+            m_Edit.Audio.MasterVolume = static_cast<f32>(std::clamp(percent, 0, 100)) / 100.0f;
+        ui.Spacing();
+        ui.Note("KESTREL has no music or sound effects yet, so there are no separate volumes for them. "
+                "Their sliders arrive with the first sounds.");
+    }
+
+    void SettingsScreen::DrawControls(Menu::Ui& ui)
+    {
+        ui.Note("Rebinding keys is not available yet (#2083). These are KESTREL's keys:");
+        ui.Spacing();
+        // Wrapped at each column's edge: a long row is never cut off in a small window.
+        for (const auto& row : kKeys)
+            ui.TableRow(row.Keys, row.Action);
+    }
+
+    void SettingsScreen::DrawInterface(Menu::Ui& ui)
+    {
+        const auto themes = Menu::Themes();
+        const auto& current = Menu::ThemeFor(m_Edit.Interface.Theme);
+        const sizet index = static_cast<sizet>(&current - themes.data());
+        if (const i32 step = ui.Stepper("UI theme", current.DisplayName, index > 0, index + 1 < themes.size()); step != 0)
+            m_Edit.Interface.Theme = std::string(themes[static_cast<sizet>(static_cast<i32>(index) + step)].Key);
+        ui.Note(current.Summary);
+        if (!m_Edit.Interface.Theme.empty() && !Menu::IsThemeKey(m_Edit.Interface.Theme))
+            ui.Warning(std::format("The saved theme \"{}\" is not one of KESTREL's themes, so {} is shown.", m_Edit.Interface.Theme,
+                                   current.DisplayName));
+        ui.Spacing();
+        ui.Note("The theme styles these menus and the in-game HUD. The HUD's own theme switcher changes the same setting.");
     }
 } // namespace Kestrel
