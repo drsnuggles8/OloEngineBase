@@ -3228,6 +3228,22 @@ namespace OloEngine
         return h;
     }
 
+    bool FoliageRenderer::HasPendingShadowSlotGrow() const
+    {
+        for (const auto& layer : m_Layers)
+        {
+            for (u32 slot = 0; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
+            {
+                if (slot == static_cast<u32>(FoliageGPUCuller::ViewSlot::Main))
+                    continue;
+                const auto& view = layer.CullViews[slot];
+                if (view.GrowList != 0u || view.GrowMesh != 0u)
+                    return true;
+            }
+        }
+        return false;
+    }
+
     f32 FoliageRenderer::GetShadowMaximumDisplacement() const
     {
         // The same declared bounds CollectVsmInvalidations reads, in world

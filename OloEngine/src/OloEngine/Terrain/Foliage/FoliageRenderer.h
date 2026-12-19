@@ -737,6 +737,11 @@ namespace OloEngine
         {
             return m_ShadowSlotGrows;
         }
+        // Whether a shadow view's cull slot overflowed by its read-back demand
+        // and waits for its next cull to grow. A cached cascade must redraw
+        // then: a frame that reuses every static layer culls no shadow slot,
+        // so the grow (and GetShadowSlotGrows) would never come (#2091).
+        [[nodiscard]] bool HasPendingShadowSlotGrow() const;
 
         // MakeCullInputs for one directional clip level, with what the group
         // pass needs to reject groups over no dirty page (#1580).

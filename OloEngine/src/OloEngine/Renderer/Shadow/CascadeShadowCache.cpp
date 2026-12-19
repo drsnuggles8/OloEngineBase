@@ -122,7 +122,7 @@ namespace OloEngine::CascadeShadowCache
     }
 
     u64 MeshCasterIdentity(const u64 geometry, const u32 indexCount, const u32 baseIndex, const bool twoSided,
-                           const glm::mat4& transform)
+                           const glm::mat4& transform, const u8 cascadeMask)
     {
         // SplitMix64 over every word: two casters differing in one transform bit
         // are two identities, which is what "moved" means here.
@@ -136,7 +136,7 @@ namespace OloEngine::CascadeShadowCache
             hash = z ^ (z >> 31);
         };
         mix((static_cast<u64>(indexCount) << 32) | baseIndex);
-        mix(twoSided ? 1u : 0u);
+        mix((twoSided ? 1u : 0u) | (static_cast<u64>(cascadeMask) << 8));
         std::array<u32, 16> words{};
         static_assert(sizeof(words) == sizeof(transform));
         std::memcpy(words.data(), &transform, sizeof(transform));

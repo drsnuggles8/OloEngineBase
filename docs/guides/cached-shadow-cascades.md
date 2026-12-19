@@ -26,7 +26,9 @@ Code: `Renderer/Shadow/CascadeShadowCache.h` (settings, the stable matrix, the b
 
 Memory: one DEPTH32F layer per cached cascade at the CSM resolution, owned by `ShadowMap` and listed
 in the renderer memory report as *Directional CSM static cache*: 4 MiB per layer at 1024, 16 MiB at
-2048, 64 MiB at 4096.
+2048, 64 MiB at 4096. It is released while the VSM owns the sun, while shadows are off or no light
+requests them, and when no cascade is cached. A failed allocation logs an error once; that frame
+draws every cascade uncached, and the next frame retries.
 
 ## Stable matrices
 
@@ -52,14 +54,16 @@ redraws the cascade: a sun step, a camera move of one cell, a changed FOV, near 
 
 | caster family | static when | otherwise |
 |---|---|---|
-| mesh | its geometry, index range, two-sidedness and transform have been submitted `StaticAfterFrames` frames running | drawn every frame |
-| skinned, groom (and crowd, #2085) | never | drawn every frame |
+| mesh | its geometry, index range, two-sidedness, cascade mask (#2086) and transform have been submitted `StaticAfterFrames` frames running | drawn every frame |
+| skinned, groom | never | drawn every frame |
+| crowd | its batched proxies are mesh casters and follow the mesh row: a guest standing still turns static, and redraws its cascades when it walks off. Drawing crowds with the moving casters only is #2085's | — |
 | terrain, voxel | not deforming by the VSM family rule (snow accumulation on, no bounds, an unversioned instanced voxel mesh) | drawn every frame |
 | foliage | the cascade's texel is at least the layer's declared wind displacement (plus the interaction push while an influence is live), the #1580 bound applied per cascade | drawn every frame in the finer cascades |
 | virtual geometry | always | — |
 
 A moved mesh caster is a new identity, so it draws with the moving casters until it has rested
-`StaticAfterFrames` frames.
+`StaticAfterFrames` frames. Changing `StaticAfterFrames` forgets every caster's age and redraws
+every static layer: the old ages counted towards the old threshold.
 
 ## What redraws a static layer
 
@@ -77,9 +81,12 @@ A moved mesh caster is a new identity, so it draws with the moving casters until
    producer that changes those without bumping its own revision still redraws: the marching-cubes
    mesher submits revision 0, and a terrain chunk keeps its key across a LOD switch. A
    virtual-geometry page upload or eviction redraws every cascade a virtual caster meets, because
-   the static layer holds the cut that was resident when it was drawn.
+   the static layer holds the cut that was resident when it was drawn. A skinned virtual instance
+   whose bone palette changed counts as moved (`FrameInstance::PoseMoved`), as it does for the VSM:
+   its padded bounds can stay bit-identical while a bone swings.
 4. The static foliage's signature changed: a renderer's shadow revision (regeneration, edited layer,
-   removed plants), a cull-slot grow (#1581), or the main view's culling eye moved, since the eye
+   removed plants), a cull-slot grow (#1581) or one pending (an overflow the readback reported: the
+   redraw is the shadow cull that applies it), or the main view's culling eye moved, since the eye
    picks the density fades and impostor hand-overs.
 5. `RefreshPeriodFrames`, when set.
 
@@ -113,4 +120,6 @@ and caster lists they already change. No separate invalidation call exists.
   foliage's distance LOD follows the eye. A steady camera is fully cached once virtual-geometry
   streaming settles: every page upload or eviction redraws the cascades holding virtual casters,
   whether the camera moves or not.
-- A held cascade (`FarCascadeUpdatePeriod`) keeps its moving casters up to N-1 frames late.
+- A held cascade (`FarCascadeUpdatePeriod`) keeps its moving casters up to N-1 frames late. No
+  cascade is held while the groom split (#1533) runs: the split marks the array's opaque copy
+  written, and a held cascade's opaque texels were not copied that frame.

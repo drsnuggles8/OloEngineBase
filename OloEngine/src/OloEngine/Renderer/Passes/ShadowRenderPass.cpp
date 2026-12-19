@@ -314,6 +314,10 @@ namespace OloEngine
         // light asking for them this frame (issue #522).
         if (!m_ShadowMap || !m_ShadowMap->IsEnabled() || !shadowsRequested)
         {
+            // Nothing samples the cascades, so the cached cascades' private
+            // array (up to 64 MiB) goes too, as it does under VSM (#2091).
+            if (m_ShadowMap)
+                m_ShadowMap->ReleaseCascadeStaticCache();
             // Clear caster lists for next frame
             m_TerrainCastersLastFrame = static_cast<u32>(m_TerrainCasters.Num());
             m_MeshCasters.Reset();
@@ -2919,7 +2923,11 @@ namespace OloEngine
         // MESH CASTERS: static once their exact draw has been submitted
         // StaticAfterFrames frames running. A moved caster is a new identity,
         // so it draws with the moving casters, and its old static self leaves.
-        m_StaticMeshTracker.BeginFrame();
+        // A changed StaticAfterFrames reclassifies casters without any of
+        // them entering or leaving: the tracker starts over, and every cached
+        // layer is redrawn without them until they age in again.
+        if (m_StaticMeshTracker.BeginFrame(staticAfter))
+            m_CsmInvalidateAll = true;
         m_MeshCasterStatic.SetNum(m_MeshCasters.Num(), EAllowShrinking::No);
         u32 staticMeshes = 0;
         for (i64 i = 0; i < m_MeshCasters.Num(); ++i)
@@ -2930,7 +2938,7 @@ namespace OloEngine
             bool entered = false;
             const bool isStatic = m_StaticMeshTracker.Observe(
                 CascadeShadowCache::MeshCasterIdentity(geometry, caster.indexCount, caster.baseIndex, caster.twoSided,
-                                                       caster.transform),
+                                                       caster.transform, caster.cascadeMask),
                 caster.WorldBounds, staticAfter, entered);
             if (entered)
                 invalidate(caster.WorldBounds);
@@ -3038,7 +3046,11 @@ namespace OloEngine
                     if ((cachedMask & (1u << cascade)) != 0u && texel > 0.0f && texel >= displacement)
                         mask |= static_cast<u8>(1u << cascade);
                 }
-                revision = caster.renderer->GetShadowRevision() ^ (caster.renderer->GetShadowSlotGrows() * 0x9e3779b97f4a7c15ull);
+                // A pending grow counts as the grow it becomes: the redraw it
+                // forces is the shadow cull that applies it, and the count
+                // after that grow equals this one, so it costs one rebuild.
+                const u64 grows = caster.renderer->GetShadowSlotGrows() + (caster.renderer->HasPendingShadowSlotGrow() ? 1u : 0u);
+                revision = caster.renderer->GetShadowRevision() ^ (grows * 0x9e3779b97f4a7c15ull);
             }
             m_FoliageStaticCascades[i] = mask;
             m_FoliageRevisions[i] = revision;
@@ -3146,7 +3158,10 @@ namespace OloEngine
         const u32 firstCached = std::min(settings.FirstCachedCascade, ShadowMap::MAX_CSM_CASCADES);
         const Ref<Texture2DArray>& cache = m_ShadowMap->EnsureCascadeStaticCache(firstCached);
         const Ref<Texture2DArray>& live = m_ShadowMap->GetCSMTextureArray();
-        if (cachedMask == 0u || !cache || !live)
+        // No GPU image behind either array (EnsureCascadeStaticCache drops a
+        // failed allocation and retries next frame): every cascade clears and
+        // draws everything this frame, as uncached.
+        if (cachedMask == 0u || !cache || !live || !cache->GetRHIHandle().IsValid() || !live->GetRHIHandle().IsValid())
             return false;
 
         const u64 frame = m_CsmCacheFrame;
@@ -3201,9 +3216,14 @@ namespace OloEngine
                 reason = "rebuild every frame (lever)";
             else if (refresh == static_cast<i32>(view.Index))
                 reason = "periodic refresh";
+            // Never held while the groom split runs (keepEmptyViews): the
+            // split copies each drawn cascade's opaque texels and then marks
+            // the whole array's opaque copy written, so a held cascade would
+            // hand a groom texels nobody copied this frame.
             cascade.Action = CSC::Decide({ .Invalid = reason != nullptr,
                                            .LiveDirty = cascade.Dirty.Width > 0u && cascade.Dirty.Height > 0u,
-                                           .HoldThisFrame = view.Index + 1u == ShadowMap::MAX_CSM_CASCADES && holdFar });
+                                           .HoldThisFrame = view.Index + 1u == ShadowMap::MAX_CSM_CASCADES && holdFar &&
+                                                            !keepEmptyViews });
             cascade.LastFrame = frame;
             if (cascade.Action == CSC::Action::Rebuild)
             {

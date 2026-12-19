@@ -6,6 +6,7 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <unordered_map>
@@ -164,9 +165,21 @@ namespace OloEngine
         class StaticCasterTracker
         {
           public:
-            void BeginFrame()
+            // Returns true when `staticAfterFrames` differs from the frame
+            // before's and identities were tracked: the tracker has then
+            // forgotten them all (their ages counted towards the old
+            // threshold, and a changed threshold makes casters static or
+            // not without any entering or leaving), so the caller must
+            // redraw every static layer.
+            [[nodiscard]] bool BeginFrame(const u32 staticAfterFrames)
             {
                 ++m_Frame;
+                const u32 threshold = std::max(staticAfterFrames, 1u);
+                const bool changed = m_Threshold != 0u && threshold != m_Threshold && !m_Entries.empty();
+                m_Threshold = threshold;
+                if (changed)
+                    m_Entries.clear();
+                return changed;
             }
             // Returns whether the caster is static this frame; `entered` is set
             // when this is its first static frame.
@@ -191,6 +204,7 @@ namespace OloEngine
             void Clear()
             {
                 m_Entries.clear();
+                m_Threshold = 0u;
             }
             [[nodiscard]] bool IsEmpty() const
             {
@@ -210,11 +224,14 @@ namespace OloEngine
             };
             std::unordered_map<u64, Entry> m_Entries;
             u64 m_Frame = 0;
+            u32 m_Threshold = 0; // the last BeginFrame's, clamped; 0 = none yet
         };
 
-        // A mesh caster's identity for StaticCasterTracker.
+        // A mesh caster's identity for StaticCasterTracker. The cascade mask
+        // (#2086) is part of it: a caster that leaves or joins a cascade is a
+        // static-set change there.
         [[nodiscard]] u64 MeshCasterIdentity(u64 geometry, u32 indexCount, u32 baseIndex, bool twoSided,
-                                             const glm::mat4& transform);
+                                             const glm::mat4& transform, u8 cascadeMask = 0xFFu);
 
         // What a cached cascade does this frame.
         enum class Action : u8

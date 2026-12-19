@@ -353,6 +353,9 @@ namespace OloEngine
                 m_ShadowMap->ResetCachedCascadeState();
             for (CachedCascade& cascade : m_CachedCascades)
                 cascade.Valid = false;
+            // ...and their frame count, which FarCascadeUpdatePeriod and
+            // RefreshPeriodFrames select their frames by.
+            m_CsmCacheFrame = static_cast<u64>(sequenceSeed) * kFrameSequenceSeedStride;
         }
         [[nodiscard]] u64 GetFrameSequenceState() const override
         {

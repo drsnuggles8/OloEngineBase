@@ -306,7 +306,7 @@ TEST(CascadeShadowCacheTest, ACasterBecomesStaticAfterNFramesAndReportsEnteringO
     u32 entries = 0;
     for (u32 frame = 1; frame <= 6; ++frame)
     {
-        tracker.BeginFrame();
+        (void)tracker.BeginFrame(4u);
         bool entered = false;
         const bool isStatic = tracker.Observe(42u, box, 4u, entered);
         EXPECT_EQ(isStatic, frame >= 4u) << "frame " << frame;
@@ -318,7 +318,7 @@ TEST(CascadeShadowCacheTest, ACasterBecomesStaticAfterNFramesAndReportsEnteringO
     EXPECT_TRUE(left.empty());
 
     // It stops being submitted: it leaves the static set, with its bounds.
-    tracker.BeginFrame();
+    (void)tracker.BeginFrame(4u);
     tracker.EndFrame(4u, [&](const BoundingBox& b)
                      { left.push_back(b); });
     ASSERT_EQ(left.size(), 1u);
@@ -333,7 +333,7 @@ TEST(CascadeShadowCacheTest, AMovingCasterNeverBecomesStaticAndLeavesNoStaticCha
     for (u32 frame = 0; frame < 10; ++frame)
     {
         const glm::mat4 transform = glm::translate(glm::mat4(1.0f), glm::vec3(static_cast<f32>(frame), 0, 0));
-        tracker.BeginFrame();
+        (void)tracker.BeginFrame(4u);
         bool entered = false;
         const u64 identity = CSC::MeshCasterIdentity(7u, 36u, 0u, false, transform);
         EXPECT_FALSE(tracker.Observe(identity, BoundingBox(glm::vec3(0.0f), glm::vec3(1.0f)), 4u, entered));
@@ -345,6 +345,44 @@ TEST(CascadeShadowCacheTest, AMovingCasterNeverBecomesStaticAndLeavesNoStaticCha
     EXPECT_TRUE(left.empty());
 }
 
+TEST(CascadeShadowCacheTest, AChangedStaticThresholdForgetsTheStaticSetAndAsksForARedraw)
+{
+    const BoundingBox box(glm::vec3(0.0f), glm::vec3(1.0f));
+    const auto run = [&](CSC::StaticCasterTracker& tracker, const u32 threshold, const u32 frames)
+    {
+        bool isStatic = false;
+        for (u32 frame = 0; frame < frames; ++frame)
+        {
+            EXPECT_FALSE(tracker.BeginFrame(threshold));
+            bool entered = false;
+            isStatic = tracker.Observe(42u, box, threshold, entered);
+            tracker.EndFrame(threshold, [](const BoundingBox&) {});
+        }
+        return isStatic;
+    };
+    for (const u32 changed : { 2u, 8u })
+    {
+        SCOPED_TRACE(changed);
+        CSC::StaticCasterTracker tracker;
+        // Age 3 of 4: not static yet, and the same threshold asks for nothing.
+        EXPECT_FALSE(run(tracker, 4u, 3u));
+        // Lowered under its age the caster would turn static without entering,
+        // raised it would leave without a departure: either way the tracker
+        // starts over and the caller redraws every static layer.
+        EXPECT_TRUE(tracker.BeginFrame(changed));
+        EXPECT_TRUE(tracker.IsEmpty());
+        bool entered = false;
+        EXPECT_FALSE(tracker.Observe(42u, box, changed, entered));
+        tracker.EndFrame(changed, [](const BoundingBox&) {});
+        // ...and it ages in under the new threshold, entering once.
+        EXPECT_TRUE(run(tracker, changed, changed - 1u));
+    }
+    // An empty tracker has no static layer to redraw.
+    CSC::StaticCasterTracker empty;
+    EXPECT_FALSE(empty.BeginFrame(4u));
+    EXPECT_FALSE(empty.BeginFrame(9u));
+}
+
 TEST(CascadeShadowCacheTest, MeshCasterIdentitySeesEveryDrawInput)
 {
     const glm::mat4 transform = glm::translate(glm::mat4(1.0f), glm::vec3(1, 2, 3));
@@ -354,6 +392,10 @@ TEST(CascadeShadowCacheTest, MeshCasterIdentitySeesEveryDrawInput)
     EXPECT_NE(base, CSC::MeshCasterIdentity(5u, 42u, 0u, false, transform));
     EXPECT_NE(base, CSC::MeshCasterIdentity(5u, 36u, 12u, false, transform));
     EXPECT_NE(base, CSC::MeshCasterIdentity(5u, 36u, 0u, true, transform));
+    // The cascade mask (#2086): a caster limited to cascades 0-1 is not the
+    // one that drew into every cascade.
+    EXPECT_NE(base, CSC::MeshCasterIdentity(5u, 36u, 0u, false, transform, 0x3u));
+    EXPECT_EQ(base, CSC::MeshCasterIdentity(5u, 36u, 0u, false, transform, 0xFFu));
     glm::mat4 nudged = transform;
     nudged[3][0] = std::nextafter(nudged[3][0], 2.0f);
     EXPECT_NE(base, CSC::MeshCasterIdentity(5u, 36u, 0u, false, nudged));
