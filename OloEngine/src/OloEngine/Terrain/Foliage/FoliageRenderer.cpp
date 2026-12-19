@@ -2726,7 +2726,8 @@ namespace OloEngine
 
     bool FoliageRenderer::BuildCanopyLayerTextureSources(const TArray<FoliageLayer>& layers,
                                                          TArray<CanopyLayerTextureSource>& outSources,
-                                                         TArray<CanopyLayerSync>& outSyncs) const
+                                                         TArray<CanopyLayerSync>& outSyncs,
+                                                         bool stagingFollows) const
     {
         // Every resident readback below reports failure here rather than yielding
         // white, which the canopy would cache and keep as the layer's colour.
@@ -2914,7 +2915,9 @@ namespace OloEngine
                     // A stale atlas whose re-bake is not deferred is replaced by this
                     // rebuild: its own pending mean must not hold the replacement up.
                     // The card stands in, and publication resyncs from the new atlas.
-                    const bool replacedWhilePending = !upToDate && !live.HasImpostorCanopyMean &&
+                    // A resync stages and re-bakes nothing: the stale atlas stays drawn
+                    // until a rebuild or RefreshStreamingRepresentations replaces it.
+                    const bool replacedWhilePending = stagingFollows && !upToDate && !live.HasImpostorCanopyMean &&
                                                       live.ImpostorCanopyMeanRetriesLeft > 0 &&
                                                       !StreamedRebakeDeferred(live, layer);
                     if (layer.UseImpostor && live.Impostor.IsValid() && !replacedWhilePending)
@@ -3224,7 +3227,8 @@ namespace OloEngine
         // The sources come first: a refused retry generates no placements.
         // The refusal count resets only on a full measurement or a published
         // fallback: a failed upload after the limit retries the upload itself.
-        const bool sourcesMeasured = BuildCanopyLayerTextureSources(layers, layerTextureSources, layerSyncs);
+        const bool sourcesMeasured =
+            BuildCanopyLayerTextureSources(layers, layerTextureSources, layerSyncs, /*stagingFollows=*/false);
         if (!sourcesMeasured && (AwaitsPendingAtlasMean(layerSyncs) || !AcceptCanopyReadbackFailure()))
         {
             m_CanopyResyncRetryFrames = kResyncRetryFrames;
@@ -3316,7 +3320,8 @@ namespace OloEngine
             // canopy upload: the published trees and canopy stay, and it retries.
             // The sources come first: a refused retry generates no placements.
             (void)MeasurePendingImpostorCanopyMeans(/*consumeRetry=*/true);
-            const bool sourcesMeasured = BuildCanopyLayerTextureSources(layers, layerTextureSources, layerSyncs);
+            const bool sourcesMeasured =
+                BuildCanopyLayerTextureSources(layers, layerTextureSources, layerSyncs, /*stagingFollows=*/true);
             if (!sourcesMeasured && (AwaitsPendingAtlasMean(layerSyncs) || !AcceptCanopyReadbackFailure()))
             {
                 m_RetryLayers = layers;

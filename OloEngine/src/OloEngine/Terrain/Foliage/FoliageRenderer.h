@@ -1300,9 +1300,13 @@ namespace OloEngine
         };
         // Returns false when a resident texture readback failed: a failed readback is
         // not a colour, so the caller publishes nothing and retries after its backoff.
+        // stagingFollows: a staged rebuild (RequestRebuild) follows, which re-bakes or
+        // frees a stale streamed atlas; a canopy resync re-bakes nothing, so a stale
+        // atlas it finds stays drawn and the canopy follows it.
         [[nodiscard]] bool BuildCanopyLayerTextureSources(const TArray<FoliageLayer>& layers,
                                                           TArray<CanopyLayerTextureSource>& outSources,
-                                                          TArray<CanopyLayerSync>& outSyncs) const;
+                                                          TArray<CanopyLayerSync>& outSyncs,
+                                                          bool stagingFollows) const;
         // After a fallback published past the readback refusal limit: drops the
         // cached mean of every layer whose readback failed, so the next rebuild
         // reads that layer's resident textures again instead of retaining white.
