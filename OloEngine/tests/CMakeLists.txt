@@ -679,6 +679,7 @@ add_executable(OloEngine-Tests
 		Rendering/SelectionOutlineTest.cpp
 		Rendering/DeccerCubesLoadingTest.cpp
 		Rendering/CrowdFarGeometryTest.cpp
+		Rendering/CrowdShadowBoundsTest.cpp
 		Rendering/AnimatedModelDedupTest.cpp
 		Rendering/AnimatedModelImportSettingsTest.cpp
 		Rendering/AssimpSmoothNormalsTest.cpp

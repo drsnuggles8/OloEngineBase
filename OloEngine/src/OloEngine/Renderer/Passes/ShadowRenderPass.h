@@ -8,6 +8,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Renderer/Commands/RenderCommand.h"
+#include "OloEngine/Renderer/Crowd/CrowdShadowCaster.h"
 #include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Renderer/Instancing/InstanceBuffer.h"
 #include "OloEngine/Renderer/RenderGraphNode.h"
@@ -179,6 +180,18 @@ namespace OloEngine
         bool crossFading = false;
     };
 
+    // A crowd batch's guests for one camera view (#2085): the crowd's own GPU
+    // data, culled per shadow view on the GPU (CrowdShadowCaster) rather than
+    // one CPU mesh caster per guest and body part. `WorldBounds` is the union
+    // of the members' posed envelopes; `key` names the batch across frames for
+    // the Virtual Shadow Map's page invalidation.
+    struct ShadowCrowdCaster
+    {
+        Ref<CrowdShadowCaster> caster;
+        BoundingBox WorldBounds = NoBounds;
+        u64 key = 0;
+    };
+
     struct ShadowFoliageCaster
     {
         FoliageRenderer* renderer = nullptr;
@@ -300,6 +313,15 @@ namespace OloEngine
         void AddVoxelCaster(RHI::ResourceHandle vaoID, u32 indexCount, const glm::mat4& transform,
                             u32 instanceCount = 0, const ShadowCasterFootprint& footprint = {});
         void AddFoliageCaster(FoliageRenderer* renderer, const Ref<Shader>& depthShader, f32 time);
+        // A crowd batch's guests (#2085). Culled on the GPU per shadow view,
+        // before a region forks, and drawn with the crowd shadow program.
+        void AddCrowdCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key);
+        // How many crowd casters the last executed frame was handed. The lists
+        // are cleared by Execute, so this is where a frame's count survives it.
+        [[nodiscard]] u32 GetCrowdCasterCountLastFrame() const
+        {
+            return m_CrowdCastersLastFrame;
+        }
 
         // Copy this frame's foliage cull-slot overflow demand out (#1581).
         // Called from the frame EPILOGUE (Renderer3D, right after
@@ -429,6 +451,7 @@ namespace OloEngine
             Ref<UniformBuffer> Animation;  // ShaderBindingLayout::UBO_ANIMATION — bones of the skinned caster in flight
             Ref<InstanceBuffer> Instances; // SSBO_INSTANCE_DATA — the transforms of the batch / caster in flight
             Ref<UniformBuffer> Groom;      // UBO_USER_0 — the groom caster in flight (#1323)
+            Ref<UniformBuffer> Crowd;      // UBO_USER_1 — the crowd shadow draw in flight (#2085)
         };
         friend struct TIsTriviallyRelocatable<ItemResources>;
 
@@ -467,6 +490,8 @@ namespace OloEngine
             // "GroomStrandDepthCrossFade" (#1612) — the caster a fading coat's two
             // tiers draw through; null when no caster is fading or it is not ready.
             Ref<Shader> GroomCrossFade;
+            // CrowdShadowDepth.glsl (#2085): null when no crowd casts or it is not ready.
+            Ref<Shader> Crowd;
         };
 
         // One cascade or atlas entry that will actually render this frame —
@@ -541,12 +566,21 @@ namespace OloEngine
                                  u32 shadowViewIndex, VirtualShadowMap* familyVsm = nullptr) const;
 
         void SubmitFamilyDynamicInvalidations(VirtualShadowMap& vsm);
+        // Culls every crowd caster against `count` world-space views into view
+        // slots 0..count-1 (#2085). Render thread, before a region forks, like
+        // the foliage culls.
+        void CullCrowdViews(std::span<const glm::mat4> worldViewProjections);
+        // `program` when it is ready, else null (#2085). Warns once while it
+        // FAILED; a program still compiling is not a failure.
+        // `warned` is that program's own latch.
+        [[nodiscard]] static Ref<Shader> ReadyCrowdProgram(const Ref<Shader>& program, bool& warned);
         u32 RenderFamilyVirtualViews(VirtualShadowMap& vsm, bool local);
         // The card cut-over parameters for a VSM view at clip level `level`
         // (#1580; negative: not a clip level), the FoliageVsmCardLevel lever's
         // override included. Each foliage layer decides from them.
         [[nodiscard]] static FoliageShadowInvalidation::CardCutover FoliageCardCutover(const VirtualShadowMap& vsm, i32 level);
-        std::array<ShadowFamilyCache, 3> m_FamilyCaches;
+        // Terrain, voxels, foliage and crowds (#2085), in that order.
+        std::array<ShadowFamilyCache, 4> m_FamilyCaches;
         // The foliage renderers this frame's Execute culled for, whose demand
         // the epilogue copies out (CaptureFoliageCullDemand).
         TArray<FoliageRenderer*> m_FoliageDemandCaptures;
@@ -593,6 +627,13 @@ namespace OloEngine
         u32 m_TerrainCastersLastFrame = 0;
         TArray64<ShadowVoxelCaster> m_VoxelCasters;
         TArray64<ShadowFoliageCaster> m_FoliageCasters;
+        TArray64<ShadowCrowdCaster> m_CrowdCasters;
+        u32 m_CrowdCastersLastFrame = 0;
+        // CrowdShadowDepth.glsl, the crowd program of the cascades and atlas
+        // tiles (#2085); the Virtual Shadow Map's is m_FamilyVsmShaders.Crowd.
+        Ref<Shader> m_CrowdDepthShader;
+        bool m_WarnedCrowdProgram = false;
+        bool m_WarnedCrowdVsmProgram = false;
         // Rebuilt every frame from the published groom requests (#1323), not
         // submitted into. Reset with the other five at the end of Execute.
         TArray64<ShadowGroomCaster> m_GroomCasters;
@@ -689,7 +730,8 @@ namespace OloEngine
         static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Record::Camera)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::Animation)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::Instances)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Record::Groom)>;
+                                      TIsTriviallyRelocatable_V<decltype(Record::Groom)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::Crowd)>;
     };
     // Owns only audited pointer-based containers/Refs; no address-relative members.
     template<>
@@ -697,6 +739,15 @@ namespace OloEngine
     {
         using Record = ShadowRenderPass::ItemProfilerTally;
         static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Record::InstancedDraws)>;
+    };
+    // Ref ownership and plain bounds survive byte relocation; no self pointers.
+    template<>
+    struct TIsTriviallyRelocatable<ShadowCrowdCaster>
+    {
+        using Record = ShadowCrowdCaster;
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Record::caster)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::WorldBounds)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::key)>;
     };
     // External object identities and Ref ownership survive byte relocation; no self pointers.
     template<>

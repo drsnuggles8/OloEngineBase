@@ -4,10 +4,13 @@
 
 #include "OloEngine/Renderer/Crowd/CrowdCull.h"
 #include "OloEngine/Renderer/Crowd/CrowdGeometry.h"
+#include "OloEngine/Renderer/Crowd/CrowdShadowCaster.h"
+#include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 
+#include <algorithm>
 #include <array>
 #include <glm/gtc/matrix_transform.hpp>
 #include <vector>
@@ -304,5 +307,104 @@ namespace OloEngine::Tests
         const auto wrapped = ReadMember(culler, 1);
         EXPECT_EQ(wrapped.CrowdPose.x, coarseBase);
         EXPECT_EQ(wrapped.CrowdPose.y, terminal);
+    }
+    // #2085: the guests' shadows are culled per shadow view on the GPU from the
+    // camera cull's members and tiers. Near and mid guests cast at the mid
+    // level, far guests at the far level, posed on the coarse clip, and each
+    // view slot keeps its own lists and draw arguments for every part.
+    TEST_F(CrowdCullTest, ShadowViewsCullEachMemberAtItsCameraTier)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto culler = Ref<CrowdCull>::Create();
+        CrowdClip clip;
+        clip.FrameCount = 17;
+        clip.BoneCount = 1;
+        clip.Atlas.SetNum(17);
+        const std::array<CrowdDrawRange, 3> ranges{ { { 81, 6 }, { 45, 9 }, { 3, 12 } } };
+        const glm::vec4 sphere{ 0.0f, 0.0f, 0.0f, 1.0f };
+        // Near, mid and far at the camera (see the first test), and a near
+        // member behind the camera, which the camera does not draw but every
+        // light still sees.
+        const std::array<InstanceData, 4> members{
+            Placed(10, 3.0f, 45.0f, 0.0f), Placed(20, 1.0f, 5.0f, 0.0f),
+            Placed(30, 0.5f, 45.0f, 0.5f), Placed(40, 3.0f, -8.0f, 0.0f)
+        };
+        constexpr f32 clock = 0.21875f; // coarse frame 1.75; the far member's 5.75
+        RunFrames(1);
+        bool ran = false;
+        RunInFrame([&]
+                   { ran = culler->Dispatch(members, clip, clock, clock, true, true, {}, sphere, sphere, ranges); });
+        ASSERT_TRUE(ran);
+
+        Ref<Mesh> midMesh = MeshPrimitives::CreateCube();
+        Ref<Mesh> farMesh = MeshPrimitives::CreateCube();
+        ASSERT_TRUE(midMesh && farMesh);
+        CrowdShadowCaster caster;
+        CrowdShadowCaster::Members source;
+        source.Records = culler->Members();
+        source.Tiers = culler->Tiers();
+        source.Count = static_cast<u32>(members.size());
+        source.FrameCount = clip.FrameCount;
+        source.BoneCount = clip.BoneCount;
+        source.Clock = clock;
+        source.Loop = true;
+        source.Sphere = sphere;
+        TArray<CrowdShadowCaster::Part> parts;
+        parts.Add({ culler, { midMesh, farMesh }, false });
+        parts.Add({ culler, { midMesh, farMesh }, true });
+        caster.Set(source, std::move(parts));
+        // Everything, then only the mid member's slab (z in [-10, 0]).
+        const std::array<glm::mat4, 2> views{ glm::ortho(-100.0f, 100.0f, -100.0f, 100.0f, -100.0f, 100.0f),
+                                              glm::ortho(-100.0f, 100.0f, -100.0f, 100.0f, 0.0f, 10.0f) };
+        RunInFrame([&]
+                   { ran = caster.Cull(views, glm::vec3(0.0f)); });
+        ASSERT_TRUE(ran);
+
+        const auto expectArgs = [&](u32 part, u32 slot, u32 level, u32 count)
+        {
+            std::array<u32, 5> args{};
+            RenderCommand::ReadBufferSubData(caster.Args(), CrowdShadowCaster::ArgsOffsetBytes(part, slot, level), sizeof(args), args.data());
+            const auto& mesh = level == 0u ? midMesh : farMesh;
+            EXPECT_EQ(args, (std::array<u32, 5>{ mesh->GetIndexCount(), count, mesh->GetBaseIndex(), 0u, 0u }))
+                << "part " << part << " slot " << slot << " level " << level;
+        };
+        const auto readRows = [&](u32 part, u32 slot, u32 level, u32 count)
+        {
+            std::vector<glm::uvec4> rows;
+            const glm::uvec2 first = CrowdShadowCaster::FirstRow(part, slot, level, caster.RowsPerList());
+            for (u32 i = 0; i < count; ++i)
+            {
+                glm::uvec4 row{};
+                const u32 index = first.y != 0u ? first.x - i : first.x + i;
+                RenderCommand::ReadBufferSubData(caster.Rows(), index * sizeof(glm::uvec4), sizeof(row), &row);
+                rows.push_back(row);
+            }
+            std::ranges::sort(rows, [](const glm::uvec4& a, const glm::uvec4& b)
+                              { return a.x < b.x; });
+            return rows;
+        };
+        // The palette starts after the four instance slots; the coarse clip
+        // follows the seventeen full frames.
+        constexpr u32 coarseBase = 5u + 17u;
+        constexpr u32 weight = 49151u; // round(0.75 * 65535)
+        for (u32 part = 0; part < 2u; ++part)
+        {
+            expectArgs(part, 0, 0, 3u);
+            expectArgs(part, 0, 1, 1u);
+            expectArgs(part, 1, 0, 1u);
+            expectArgs(part, 1, 1, 0u);
+            for (u32 slot = 2; slot < CrowdShadowCaster::kMaxViews; ++slot)
+            {
+                expectArgs(part, slot, 0, 0u);
+                expectArgs(part, slot, 1, 0u);
+            }
+            const auto castMid = readRows(part, 0, 0, 3u);
+            ASSERT_EQ(castMid.size(), 3u);
+            EXPECT_EQ(castMid[0], glm::uvec4(0u, coarseBase + 1u, weight, 1u)) << "near casts mid, at its coarse pose";
+            EXPECT_EQ(castMid[1], glm::uvec4(1u, coarseBase + 1u, weight, 1u));
+            EXPECT_EQ(castMid[2], glm::uvec4(3u, coarseBase + 1u, weight, 1u)) << "behind the camera, inside the light";
+            EXPECT_EQ(readRows(part, 0, 1, 1u)[0], glm::uvec4(2u, coarseBase + 5u, weight, 1u)) << "farMesh, from the back";
+            EXPECT_EQ(readRows(part, 1, 0, 1u)[0], glm::uvec4(1u, coarseBase + 1u, weight, 1u));
+        }
     }
 } // namespace OloEngine::Tests

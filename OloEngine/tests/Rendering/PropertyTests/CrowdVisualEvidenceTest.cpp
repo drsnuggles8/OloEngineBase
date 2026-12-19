@@ -313,6 +313,93 @@ namespace OloEngine::Tests
             }
             LastOn = std::move(on);
         }
+
+        // #2085: the guests cast from the crowd's GPU cull in every shadow
+        // technique of the sun, and from nowhere else. Each arm is captured
+        // against a frame without guest shadows; the PNGs are
+        // Crowd_<Backend>_<Path>_<CSM|VSM>_GuestShadows.png and its
+        // ..._NoGuestShadows control. The crowd is frozen: CheckCell renders
+        // ten frames between the arms, and moving bodies alone change
+        // thousands of pixels, enough to pass a caster that draws nothing.
+        void CheckGuestShadows(RenderingPath path, const std::string& name)
+        {
+            Owner.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+            auto& instances = Owner.GetComponent<InstancedMeshComponent>();
+            auto& shadowMap = Renderer3D::GetShadowMap();
+            const auto original = shadowMap.GetSettings();
+            for (const bool vsm : { false, true })
+            {
+                auto settings = original;
+                settings.VSM.Enabled = vsm;
+                shadowMap.SetSettings(settings);
+                const std::string cell = name + (vsm ? "_VSM" : "_CSM");
+                instances.CastShadows = false;
+                ASSERT_NO_FATAL_FAILURE(CheckCell(path, cell + "_NoGuestShadows"));
+                EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 0u) << cell;
+                const Frame unshadowed = LastOn;
+                instances.CastShadows = true;
+                ASSERT_NO_FATAL_FAILURE(CheckCell(path, cell + "_GuestShadows"));
+                // One clip group, so one batch: the eighteen guests are one caster.
+                EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << cell;
+                EXPECT_EQ(shadowMap.IsVirtualShadowMapActive(), vsm) << cell;
+                const u32 pixels = ChangedPixels(LastOn, unshadowed);
+                std::cout << "[ CROWD ] " << cell << " guestShadowPixels=" << pixels << '\n';
+                EXPECT_GT(pixels, kMinGuestShadowPixels) << cell;
+            }
+            shadowMap.SetSettings(original);
+        }
+        // The same through a shadowed spot light, the sun off: the local-light
+        // atlas, then the Virtual Shadow Map's local layers. Under a lit sun
+        // the spot's shadows change the ground by less than ChangedPixels'
+        // threshold, so the spot is the only direct light.
+        void CheckLocalGuestShadows(RenderingPath path, const std::string& name)
+        {
+            Owner.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+            auto& scene = GetScene();
+            for (auto entity : scene.GetAllEntitiesWith<DirectionalLightComponent>())
+            {
+                auto& sun = Entity(entity, &scene).GetComponent<DirectionalLightComponent>();
+                sun.m_CastShadows = false;
+                sun.m_Intensity = 0.0f;
+            }
+            Entity lamp = scene.CreateEntity("Crowd lamp");
+            lamp.GetComponent<TransformComponent>().Translation = { 0.0f, 6.0f, 6.0f };
+            auto& spot = lamp.AddComponent<SpotLightComponent>();
+            spot.m_Direction = glm::normalize(glm::vec3(0.0f, -1.0f, -0.9f));
+            spot.m_Intensity = 40.0f;
+            spot.m_Range = 40.0f;
+            spot.m_InnerCutoff = 35.0f;
+            spot.m_OuterCutoff = 45.0f;
+            spot.m_CastShadows = true;
+            auto& instances = Owner.GetComponent<InstancedMeshComponent>();
+            auto& shadowMap = Renderer3D::GetShadowMap();
+            const auto original = shadowMap.GetSettings();
+            for (const bool vsm : { false, true })
+            {
+                auto settings = original;
+                settings.VSM.Enabled = vsm;
+                settings.VSM.LocalLights = true;
+                shadowMap.SetSettings(settings);
+                const std::string cell = name + (vsm ? "_VSMLocal" : "_Atlas");
+                instances.CastShadows = false;
+                ASSERT_NO_FATAL_FAILURE(CheckCell(path, cell + "_NoGuestShadows"));
+                const Frame unshadowed = LastOn;
+                instances.CastShadows = true;
+                ASSERT_NO_FATAL_FAILURE(CheckCell(path, cell + "_GuestShadows"));
+                EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << cell;
+                EXPECT_EQ(shadowMap.IsVirtualShadowMapActive(), vsm) << cell;
+                if (!vsm)
+                    EXPECT_GT(shadowMap.GetAtlasEntryCount(), 0u) << cell;
+                const u32 pixels = ChangedPixels(LastOn, unshadowed);
+                std::cout << "[ CROWD ] " << cell << " guestShadowPixels=" << pixels << '\n';
+                EXPECT_GT(pixels, kMinGuestShadowPixels) << cell;
+            }
+            shadowMap.SetSettings(original);
+        }
+        // Measured at 640 x 360 with the eighteen foxes frozen (#2085): the
+        // sun's arms change about 4,200-4,650 pixels, the spot light's about
+        // 3,050, and a caster that draws nothing changes 0.
+        static constexpr u32 kMinGuestShadowPixels = 200u;
     };
 
     TEST_F(CrowdVisualEvidence, Forward)
@@ -329,6 +416,38 @@ namespace OloEngine::Tests
     {
         OLO_ENSURE_GPU_OR_SKIP();
         CheckCell(RenderingPath::Deferred, "Deferred");
+    }
+
+    TEST_F(CrowdVisualEvidence, GuestShadowsForward)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckGuestShadows(RenderingPath::Forward, "Forward");
+    }
+    TEST_F(CrowdVisualEvidence, GuestShadowsForwardPlus)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckGuestShadows(RenderingPath::ForwardPlus, "ForwardPlus");
+    }
+    TEST_F(CrowdVisualEvidence, GuestShadowsDeferred)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckGuestShadows(RenderingPath::Deferred, "Deferred");
+    }
+
+    TEST_F(CrowdVisualEvidence, GuestShadowsLocalLightForward)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckLocalGuestShadows(RenderingPath::Forward, "Forward");
+    }
+    TEST_F(CrowdVisualEvidence, GuestShadowsLocalLightForwardPlus)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckLocalGuestShadows(RenderingPath::ForwardPlus, "ForwardPlus");
+    }
+    TEST_F(CrowdVisualEvidence, GuestShadowsLocalLightDeferred)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckLocalGuestShadows(RenderingPath::Deferred, "Deferred");
     }
 
     TEST_F(CrowdVisualEvidence, OneMemberChangesClipWithoutMovingToAnotherOwner)
@@ -537,7 +656,9 @@ namespace OloEngine::Tests
         kestrelAssets.AssetDirectory = "Assets";
         ASSERT_TRUE(Project::NewInMemory(std::filesystem::absolute("KestrelProject"), kestrelAssets));
         project.Assets = Ref<EditorAssetManager>::Create();
-        project.Assets->Initialize(false);
+        // Read-only: a mounted project must not rewrite its committed
+        // AssetRegistry.oar, which Initialize() rescans and saves.
+        project.Assets->InitializeReadOnly();
         Project::SetAssetManager(project.Assets);
         auto skiers = Scene::Create();
         ASSERT_NO_FATAL_FAILURE(RunInFrame([&]
@@ -562,6 +683,13 @@ namespace OloEngine::Tests
         ASSERT_TRUE(ReadbackComposite(result.Pixels, result.Width, result.Height));
         WriteCrowdFrame(result, "Crowd", "Kestrel5000");
         std::cout << "[ CROWD ] Kestrel5000 near/mid/far=" << counts.Visible[0] << ',' << counts.Visible[1] << ',' << counts.Visible[2] << '\n';
+        // A near pose over the same guests (#2085): their shadows at the
+        // cascades a player sees up close.
+        camera.SetPose({ 0, 5, -40 }, 0, glm::radians(18.0f));
+        RunEditorFramesOn(*skiers, camera, 5);
+        Frame nearResult;
+        ASSERT_TRUE(ReadbackComposite(nearResult.Pixels, nearResult.Width, nearResult.Height));
+        WriteCrowdFrame(nearResult, "Crowd", "Kestrel5000Near");
     }
 
     TEST_F(CrowdVisualEvidence, ResetFrameSequencesDropsCrowdMotionForOneFrame)

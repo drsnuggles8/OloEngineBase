@@ -193,8 +193,8 @@ namespace OloEngine::Tests
             bool ImpostorBound = false;
             std::array<bool, 3> WantsLeafMap{};
             std::array<bool, 3> LeafMapBound{};
-            // Draws that carry no albedo texture. A card whose AlbedoPath does
-            // not resolve draws white; the pines' card draws in the band between
+            // Draws that carry no albedo texture, or only the white fallback. A
+            // card whose AlbedoPath does not resolve draws white; the pines' card draws in the band between
             // the mesh and the impostor, where no surface census looks.
             bool WantsAlbedo = false;
             u32 DrawsWithoutAlbedo = 0;
@@ -242,6 +242,12 @@ namespace OloEngine::Tests
             }
 
             std::vector<bool> impostorOnDraw(census.size(), false);
+            // A layer whose albedo did not load still draws, with the engine's
+            // white texture (FoliageRenderer's sampling fallback, which
+            // FoliageAuthoredMeshEvidenceTest pins), so a valid handle is not
+            // proof of an albedo: the white one counts as none (#2098).
+            const auto white = Renderer3D::GetWhiteTexture();
+            const RHI::ResourceHandle whiteHandle = white ? white->GetRHIHandle() : RHI::ResourceHandle{};
             for (const auto& draw : draws)
             {
                 if (draw.LayerIndex >= census.size())
@@ -255,7 +261,7 @@ namespace OloEngine::Tests
                 c.LeafMapBound[0] = c.LeafMapBound[0] || draw.LeafNormalTextureID.IsValid();
                 c.LeafMapBound[1] = c.LeafMapBound[1] || draw.LeafRoughnessTextureID.IsValid();
                 c.LeafMapBound[2] = c.LeafMapBound[2] || draw.LeafThicknessTextureID.IsValid();
-                if (!draw.AlbedoTextureID.IsValid())
+                if (!draw.AlbedoTextureID.IsValid() || (whiteHandle.IsValid() && draw.AlbedoTextureID == whiteHandle))
                     ++c.DrawsWithoutAlbedo;
             }
             // Baked AND riding the draw: an atlas the draw does not carry is
