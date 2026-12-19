@@ -4112,6 +4112,20 @@ namespace OloEngine
 
     static bool UserSettings_SaveInterfaceTheme(MonoString* theme)
     {
+        if (theme)
+        {
+            // A NUL would end the converted key early and save another theme than asked for.
+            const mono_unichar2* chars = mono_string_chars(theme);
+            const i32 length = mono_string_length(theme);
+            for (i32 i = 0; i < length; ++i)
+            {
+                if (chars[i] == 0)
+                {
+                    OLO_CORE_ERROR("[ScriptGlue] PlayerSettings.SaveUiTheme: a theme key cannot contain a NUL character");
+                    return false;
+                }
+            }
+        }
         const std::string key = theme ? Utils::MonoStringToString(theme) : std::string{};
         if (key.size() > 64)
         {

@@ -460,20 +460,29 @@ namespace OloEngine
 
     namespace
     {
-        // Whether two files hold the same bytes (false when either cannot be read).
+        // The whole file in `out`; false when it cannot be opened or not all of it was read.
+        [[nodiscard]] bool ReadWholeFile(const std::filesystem::path& path, std::string& out)
+        {
+            std::error_code ec;
+            const auto size = std::filesystem::file_size(path, ec);
+            if (ec)
+                return false;
+            std::ifstream file(path, std::ios::binary);
+            if (!file)
+                return false;
+            out.resize(static_cast<sizet>(size));
+            file.read(out.data(), static_cast<std::streamsize>(size));
+            return static_cast<u64>(file.gcount()) == size;
+        }
+
+        // Whether two files hold the same bytes (false when either cannot be read whole).
         [[nodiscard]] bool SameFileContents(const std::filesystem::path& a, const std::filesystem::path& b)
         {
             if (a.empty() || b.empty())
                 return false;
-            std::ifstream left(a, std::ios::binary);
-            std::ifstream right(b, std::ios::binary);
-            if (!left || !right)
-                return false;
-            std::stringstream l;
-            std::stringstream r;
-            l << left.rdbuf();
-            r << right.rdbuf();
-            return left && right && l.str() == r.str();
+            std::string left;
+            std::string right;
+            return ReadWholeFile(a, left) && ReadWholeFile(b, right) && left == right;
         }
 
         // Save's guard: an unreadable file that was not copied aside at startup is copied now, and
@@ -541,18 +550,20 @@ namespace OloEngine
         const bool exists = !live.Path.empty() && std::filesystem::exists(live.Path, ec);
         if (ec)
         {
+            // It may hold settings that cannot be read now: no later Save writes over it either
+            // until a copy of it is made.
+            live.OriginalKept = false;
             OLO_CORE_ERROR("[Settings] Not saving: cannot tell whether {} exists ({})", live.Path.string(), ec.message());
             return false;
         }
         if (exists)
         {
-            std::ifstream file(live.Path, std::ios::binary);
-            std::stringstream text;
-            text << file.rdbuf();
+            // A partial read counts as unreadable: Parse never sees a truncated file.
+            std::string text;
             UserSettingsLoadResult onDisk;
             onDisk.Source = UserSettingsSource::DefaultsAfterError;
-            if (file)
-                onDisk = Parse(text.str());
+            if (ReadWholeFile(live.Path, text))
+                onDisk = Parse(text);
             if (onDisk.Source == UserSettingsSource::File)
             {
                 written = onDisk.Settings;
