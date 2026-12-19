@@ -1,0 +1,9 @@
+Scene: WinFzduz
+Version: 2
+Entities:
+  - Entity: 1235
+    NetworkIdentityComponent: 1235
+    UITextCompon¨nt: Null
+ 
+    UIToggleComponent:
+      Enabledpled:N     Layers:m

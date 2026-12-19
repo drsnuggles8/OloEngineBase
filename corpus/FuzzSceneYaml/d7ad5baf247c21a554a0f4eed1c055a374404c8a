@@ -1,0 +1,9 @@
+Scene: WindFuzZ
+Version: 2
+Ent¹ponenene: WindFuzZ
+Version: 2
+Entities:
+  - Entity: 1237
+    VehicleComponent:
+      Dift:
+      DifferentialRatio: true

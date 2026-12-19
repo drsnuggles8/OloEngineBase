@@ -1,0 +1,43 @@
+Scene: WindFÿÿz
+Version: 2
+Entities:
+  - EntiRo0ughnessty: 1#236
+    FoliageComponent:
+            Wan   La//////////////////////////////////////////////////////      Enabled: true
+    Entities:
+  - Entity: 0027
+    Mÿÿÿÿÿÿÿ:
+      Enabled Layer: 3448
+    GroomSimulationComponent:
+      Enabled: true
+      Layÿÿÿÿ//////////////////////////////////////////////////'//leComponent:
+    PlayerRigComponent:
+  - Entity››››››››››››››     E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 0027
+    Materúÿÿÿomponent:
+      E   EntityNamty: 36
+    AudioListenerCompities:
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabled:ÝtrWue{{ÿÿÿÿÿÿÿÿÿÿÿþÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled Layer: 3449
+    GroomSimulationComponent:
+      Enabled: true
+      Layÿÿÿÿ///////leComponent:
+    PlayerRigComponent:
+  - Entity››››››››››››››     E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 0028
+    MaterialComponent:
+      E     Lay    WindDebugdisc|ty: 1235
+    CphfreAreaLightComponent:
+      EnableddDebugdisc|pat:
+      E     Lay    Wnt:
+      Enabled: true
+    Entities:
+  - Entity: 0i027
+    MaterialCndDebugdo

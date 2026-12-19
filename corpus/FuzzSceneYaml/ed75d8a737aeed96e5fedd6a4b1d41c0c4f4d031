@@ -1,0 +1,32 @@
+Scene: Winduzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IJTargetComponeEnt:
+      Enab”’dÿÿÿÿÿÿÿÿ: true
+    GroomSoftIntersectionComponent:
+      œnablgetComponent:
+      Enabled: true
+    liageC‘’pnt:
+      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntittities:
+
+    IJTargetComponeEnt:
+      Enab”’d: true
+    GroomSoftIntersectionComponent:
+      œnablgetComponent:
+      Enabled: true
+    liageC‘’pnt:
+      œnabled= true
+  
+  - Eies:
+  - Entity: 1235
+    IJTargetComponeEnt:
+       Enab”’d: true
+    GroomSoftIntersectionComponent:
+      œnablgetComponent:
+      Enabled: true
+    liageC‘y: 1235
+   

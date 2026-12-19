@@ -1,0 +1,14 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 2472
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - NamXXXXXXXXXXStif   Layers:
+        - ExclusionThreshold: .nan
+î   tities:
+  - Entity: 1236
+    Foliagies:
+  - Entity: true
+nne: {ing}

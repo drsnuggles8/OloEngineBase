@@ -1,0 +1,13 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    IKTargetCompInstancedMeshComponentTa•˜š‹¼’onent:
+         E - Entity: 3212
+    UIWorldAnchorComponent:
+      E     LEnabled: trueÿÿ
+  - Entity: 113
+    GroomWetnessComponent:  123418
+    IKTargetComponent:
+      Enabled: true
+    liageC am

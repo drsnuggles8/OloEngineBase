@@ -1,0 +1,28 @@
+Scene: WinFzduz
+Version: 2
+Entities:
+  - Entity: 1235
+    NetworkIdentityComponent: 1235
+    UITextCompon¨nt: Null
+ 
+    UIToggleComponent:
+      Enabled:N   şúúúúúúúúúúúna!bled: true
+  
+  - Entity: 1234
+    UITextComponent: Null
+ 
+ 
+ 
+    UITogg  UITextCçmponent: Null
+ 
+    UIToggleComponent:
+      EITextComponent: Null
+ 
+    UIToggleComponent-:
+      Enabled:N   şúúúúúúúúúúúna!b£ed: true
+  
+  - Entity: 1234
+    UITextCçmponent: Null
+ 
+    UIToggleComponent:
+      Enabled:N     Layers:m

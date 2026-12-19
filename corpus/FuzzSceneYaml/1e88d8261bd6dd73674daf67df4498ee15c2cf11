@@ -1,0 +1,50 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprntne:
+     MaterialComprntne:
+      E memponenntity: 1235
+    Materialent:
+      E   Lay    ©ŸndDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|: true
+    E - Entity: 1235
+    UIWor&c|paemt:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdis&c|paememÈponent:
+      EnÄbled: true
+    E - Entity: 1235
+    UIWorldAnchorComponent:
+      Ent:
+      En  EayenlComprnent:
+      E   ynabled:  true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿTilemapComponent:
+      E  Ragdoity 12sneiodEndDistanceiptComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿagdoity 12sneiodEndDistanceiptComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      AttenuationColor:
+      : LayenlComprnenue
+    Entities:
+  - Entity: 1235
+    Mat:
+      E     Lay    WindDebugdisc|paememlponent:
+      En  E   yDebugdisc|paememponeNULLnt:
+      En  E   y   L a  WindDebt:
+      E     Lay  EayenlComprnent:
+      E   ynabled:  true
+      AttenuationColor:
+      : LayenlComprnent:
+      E   ynabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    Lay    WindDebugdisc|paememponent:
+      En  E   y:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      EO    ememponent Layent:
+        - Name:

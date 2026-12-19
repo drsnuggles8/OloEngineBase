@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    RagdollComponent:
+        - NWindS
+    GroomBindingComponities:
+  - Entity: 1235
+    RagdollComponent:
+        - N    ent     

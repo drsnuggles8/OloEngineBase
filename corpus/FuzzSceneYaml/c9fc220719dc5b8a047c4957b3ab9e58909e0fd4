@@ -1,0 +1,8 @@
+Scene: WinnulldFu{z
+Version: 2
+Entities:
+  - Entity: 1236
+    ntity    nnity: 1236
+    FoliageComponent:
+       Entity: 1236
+    MorphTargetComponent

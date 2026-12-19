@@ -1,0 +1,10 @@
+Scene: Winduzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IJTa: true
+    GroomSoftIntersectionComponent:
+      œnablgetComponent:
+      Enabled: true
+    liageC‘’pnt:
+      œ  

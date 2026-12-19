@@ -1,0 +1,71 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entkty: 1235
+    MaterialComprnent:
+      E   y   L!a  WindDebugdisc|pat:memponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|paemempogity: 1236
+    ntitOOOOOOOOOOOONavMentity: 2472
+    RetargetingComponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    E  åßÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     ememponent:
+      : Layent:
+        - NameTÕÕõÕÕÕÕÕbugdisc|paememponent:
+      En  E   y    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebu E   y   L!a  WindDebugdisc|pat:
+      E     Lay    WindDebugdisc|paememponenntity: 1235
+    MaterialComprnent:
+      E   y   L a  WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|paememponity: 1236
+    ntitOOOOOOOOOOOONavMentity: 2472
+    RetargetingComponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    NavAgentComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ   Lay    WindDeb  Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|paemempogity: 1236
+    ntitOOOOOOOOOOOONavMentity: 2472
+    RetargetingComponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ   Lay    WindDebugdiscbled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|paemempogity: 1236
+    ntitOOOOOOOOOOOONavMentity: 2472
+    RetargetingComponent:
+      Enablÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    E  åßÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     ememponent:
+      : Layent:
+        - NameTÕindDebugdisc|paememponent:
+      E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|paememponity: 1236
+    ntitOOOOOOOOOOOONavMentity: 2472
+    RetargetingComponent:
+      Enabled: true
+    EnWindDe Layers:
+      Ÿ“šd: true
+      Layers:
+        - : Layent:
+        - Name:

@@ -1,0 +1,16 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    nÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Naonent:
+      Enabled: true
+    FluidComponentEntity: 1235
+    InstancedMeshComponent:
+      E    Lay    WindDebugdisc|paememponent:
+      En ity: 1236
+    Fes:
+  - Entity: 1236
+    Rigidbody2DComponent

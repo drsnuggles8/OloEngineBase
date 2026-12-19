@@ -1,0 +1,8 @@
+Scene: Wi,ndFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Foliag TilemapComponent:
+    GroomFibreComponent: true
+ñåèlacement: tru,
+nne: {ing}

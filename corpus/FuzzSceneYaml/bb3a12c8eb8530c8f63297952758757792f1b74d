@@ -1,0 +1,15 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponeRotation     Layers:
+        - N         WindCranhWeight: -1
+          WindStiffnessViewDistanceLeafWeiÿghﬂﬂﬂﬂﬂﬂﬂ      WigDi     WindLeafWeighﬂﬂﬂﬂﬂ-ﬂﬂﬂﬂﬂﬂﬂﬂt:- Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWeight: -1
+          WindStiffness: .nan
+          WindLeafWeight: 2
+          WindDeUseImposfWeighﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂt: 1
+          ImpostorStartDistance: true
