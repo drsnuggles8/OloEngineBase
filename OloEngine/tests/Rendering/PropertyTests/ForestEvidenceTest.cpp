@@ -2759,9 +2759,11 @@ namespace OloEngine::Tests
                                << "a restored mesh band draws the blue mesh, not the atlas mean (rgb " << restoredMean.r
                                << ", " << restoredMean.g << ", " << restoredMean.b << ")";
 
-                           // With no band again, a resolution edit chooses the green card before
-                           // staging re-bakes the atlas from the resident blue mesh: publication
-                           // resyncs to the atlas it baked.
+                           // With no band again, a resolution edit publishes the drawn green
+                           // atlas's mean before staging re-bakes the atlas from the resident blue
+                           // mesh: publication requests a resync. The mesh is evicted before that
+                           // resync runs, and eviction keeps the revision (the mesh and the new atlas
+                           // are both blue): the canopy must not retain the old atlas's green.
                            layers[0].MeshViewDistance = 0.0f;
                            ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
                                                                 dimensions.y, dimensions.z, nullptr, true));
@@ -2771,25 +2773,125 @@ namespace OloEngine::Tests
                            ASSERT_NE(renderer->GetImpostorAtlas(0), nullptr) << "staging did not re-bake the atlas";
                            EXPECT_TRUE(renderer->NeedsCanopyResync())
                                << "a hidden-band atlas re-baked after its source was chosen must resync";
-                           sync();
-                           const glm::dvec3 rebakedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
-                           EXPECT_GT(rebakedMean.b, rebakedMean.g + 30.0)
-                               << "the canopy must follow the atlas re-baked from the blue mesh (rgb " << rebakedMean.r
-                               << ", " << rebakedMean.g << ", " << rebakedMean.b << ")";
-
-                           // The same re-bake, but the mesh is evicted before the resync runs: the
-                           // retained atlas must not keep the card mean published before the bake.
-                           layers[0].ImpostorAtlasResolution = 32;
-                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
-                                                                dimensions.y, dimensions.z, nullptr, true));
-                           EXPECT_TRUE(renderer->NeedsCanopyResync())
-                               << "a hidden-band atlas re-baked after its source was chosen must resync";
                            evict();
                            sync();
                            const glm::dvec3 evictedRebakeMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
                            EXPECT_GT(evictedRebakeMean.b, evictedRebakeMean.g + 30.0)
-                               << "after eviction the canopy must follow the blue re-baked atlas, not the card (rgb "
+                               << "after eviction the canopy must follow the blue re-baked atlas, not the old green atlas (rgb "
                                << evictedRebakeMean.r << ", " << evictedRebakeMean.g << ", " << evictedRebakeMean.b << ")";
+
+                           // A second re-bake from the re-admitted blue mesh: the drawn blue atlas's
+                           // mean published before the bake is already the new atlas's, so nothing resyncs.
+                           layers[0].MeshViewDistance = 200.0f;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           ASSERT_TRUE(admit()) << "streaming did not re-admit the textured mesh within 10s";
+                           sync();
+                           layers[0].MeshViewDistance = 0.0f;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           sync();
+                           ASSERT_NE(renderer->GetImpostorAtlas(0), nullptr);
+                           const u32 widthBefore = renderer->GetImpostorAtlas(0)->Albedo->GetWidth();
+                           // 4 frames per axis clamp the layout to at least 64 px: grow it instead.
+                           layers[0].ImpostorAtlasResolution = 256;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           ASSERT_NE(renderer->GetImpostorAtlas(0), nullptr) << "staging dropped the atlas";
+                           ASSERT_NE(renderer->GetImpostorAtlas(0)->Albedo->GetWidth(), widthBefore)
+                               << "staging did not re-bake the atlas at the new resolution";
+                           EXPECT_FALSE(renderer->NeedsCanopyResync())
+                               << "a re-bake whose atlas mean matches the published one must not resync";
+                           const glm::dvec3 rebakedAgainMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(rebakedAgainMean.b, rebakedAgainMean.g + 30.0)
+                               << "before the second re-bake the layer drew the blue atlas, not the card (rgb "
+                               << rebakedAgainMean.r << ", " << rebakedAgainMean.g << ", " << rebakedAgainMean.b << ")";
+                       }
+
+                       // Case 8: streaming adopts an eager mesh with an RGB8 albedo. With no mesh
+                       // band the layer draws its green atlas. A cutoff edit cannot re-bake it yet:
+                       // staging replaces only RGBA8 part textures, and the streamed mip update
+                       // runs later in UpdateStreamingResidency. The renderer keeps drawing the
+                       // green atlas, so the canopy must not switch to the red card.
+                       {
+                           const auto rgbLeafPng = dir / "RgbLeaf.png";
+                           writeSolidRgbPng(rgbLeafPng, 20, 210, 30);
+                           std::ofstream(dir / "RgbTree.mtl") << "newmtl CanopyLeaf\nmap_Kd RgbLeaf.png\n";
+                           const auto rgbObj = dir / "RgbTree.obj";
+                           std::ofstream(rgbObj)
+                               << "mtllib RgbTree.mtl\nusemtl CanopyLeaf\n"
+                               << "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n";
+
+                           auto renderer = Ref<FoliageRenderer>::Create();
+                           renderer->SetStreamingEnabled(false);
+                           TArray<FoliageLayer> layers;
+                           auto layer = MakeContractSpecies(0.02f);
+                           layer.BaseColor = glm::vec3(1.0f);
+                           layer.UseAuthoredMesh = true;
+                           layer.MeshViewDistance = 200.0f;
+                           layer.UseImpostor = true;
+                           layer.ImpostorFramesPerAxis = 4;
+                           layer.ImpostorAtlasResolution = 128;
+                           layer.MeshPath = rgbObj.string();
+                           layer.AlbedoPath = redCardPng.string();
+                           layers.Add(layer);
+                           auto sync = [&]()
+                           {
+                               if (renderer->NeedsCanopyResync())
+                                   (void)renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                      dimensions.y, dimensions.z, nullptr);
+                               ASSERT_FALSE(renderer->NeedsCanopyResync()) << "the canopy resync did not run";
+                           };
+
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           ASSERT_NE(renderer->GetImpostorAtlas(0), nullptr) << "the eager bake did not succeed";
+                           sync();
+                           const glm::dvec3 eagerMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           ASSERT_GT(eagerMean.g, eagerMean.r + 30.0) << "the eager RGB8 mesh draws green";
+
+                           renderer->SetStreamingEnabled(true);
+                           layers[0].MeshViewDistance = 0.0f;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           sync();
+                           const auto* bakedAtlas = renderer->GetImpostorAtlas(0);
+                           ASSERT_NE(bakedAtlas, nullptr) << "the adopted mesh lost its atlas";
+                           const Texture2D* bakedAlbedo = bakedAtlas->Albedo.Raw();
+                           const glm::dvec3 hiddenMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           ASSERT_GT(hiddenMean.g, hiddenMean.r + 30.0) << "a hidden mesh band draws the green atlas";
+
+                           layers[0].AlphaCutoff = 0.45f;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const auto* deferredAtlas = renderer->GetImpostorAtlas(0);
+                           ASSERT_NE(deferredAtlas, nullptr) << "the cutoff edit dropped the drawn atlas";
+                           ASSERT_EQ(deferredAtlas->Albedo.Raw(), bakedAlbedo)
+                               << "the cutoff edit re-baked the atlas: the case needs a deferred re-bake";
+                           EXPECT_FALSE(renderer->NeedsCanopyResync())
+                               << "the canopy already carries the drawn atlas's mean: nothing to resync";
+                           sync();
+                           const glm::dvec3 deferredMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(deferredMean.g, deferredMean.r + 30.0)
+                               << "while its re-bake is deferred the green atlas is drawn, so the canopy must not "
+                                  "switch to the red card (rgb "
+                               << deferredMean.r << ", " << deferredMean.g << ", " << deferredMean.b << ")";
+
+                           // A tint edit beside the deferred cutoff edit: the drawn atlas keeps the
+                           // tint it was baked with, so the canopy keeps its green rather than
+                           // taking the new tint's quarter-strength green.
+                           layers[0].BaseColor = glm::vec3(1.0f, 0.25f, 1.0f);
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           ASSERT_NE(renderer->GetImpostorAtlas(0), nullptr);
+                           ASSERT_EQ(renderer->GetImpostorAtlas(0)->Albedo.Raw(), bakedAlbedo)
+                               << "the tint edit re-baked the atlas: the case needs a deferred re-bake";
+                           sync();
+                           const glm::dvec3 tintedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(tintedMean.g, deferredMean.g * 0.75)
+                               << "a deferred atlas draws its baked tint, so the canopy must keep its green (rgb "
+                               << tintedMean.r << ", " << tintedMean.g << ", " << tintedMean.b << ")";
+                           EXPECT_GT(tintedMean.g, tintedMean.r + 30.0);
                        } });
     }
 

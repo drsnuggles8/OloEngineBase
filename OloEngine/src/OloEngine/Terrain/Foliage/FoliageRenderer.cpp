@@ -1069,6 +1069,10 @@ namespace OloEngine
     {
         std::atomic<u64> s_FoliageStreamingKey{ 0xf100000000000001ull };
         std::atomic<u64> s_FoliageTextureRevision{ 1u };
+        // SyncCanopyIfNeeded and RequestRebuild attempts (each behind its 60-frame
+        // backoff) to measure an atlas's canopy mean after its bake's readback
+        // failed, before it is dropped.
+        constexpr u32 kImpostorCanopyMeanRetries = 5;
 
         [[nodiscard]] u64 NextFoliageTextureRevision() noexcept
         {
@@ -2169,6 +2173,34 @@ namespace OloEngine
         // old texture while recording the new path as baked.
         if (renderData.LoadedAlbedoPath != layer.AlbedoPath)
         {
+            // An atlas baked from this card with no recorded mean keeps drawing the
+            // card's colour (a streamed re-bake can be deferred). Record that mean
+            // before the card is released, so the canopy never re-reads a path whose
+            // file may have changed since; a failed readback keeps the card for the
+            // pending-mean retries.
+            if (renderData.Impostor.IsValid() && !renderData.HasImpostorCanopyMean &&
+                renderData.ImpostorCanopyMeanRetriesLeft == 0 &&
+                renderData.ImpostorBakedAlbedoPath == renderData.LoadedAlbedoPath)
+            {
+                // A card that did not resolve baked as white.
+                if (!renderData.AlbedoTexture)
+                {
+                    renderData.ImpostorCanopyMean = glm::vec4(1.0f);
+                    renderData.HasImpostorCanopyMean = true;
+                }
+                else if (const auto mean = ForestCanopy::TryComputeTextureMeanFromResident(
+                             *renderData.AlbedoTexture, renderData.ImpostorBakedAlphaCutoff))
+                {
+                    renderData.ImpostorCanopyMean = *mean;
+                    renderData.HasImpostorCanopyMean = true;
+                }
+                else
+                {
+                    renderData.PendingImpostorMeanParts.Reset();
+                    renderData.PendingImpostorMeanCard = renderData.AlbedoTexture;
+                    renderData.ImpostorCanopyMeanRetriesLeft = kImpostorCanopyMeanRetries;
+                }
+            }
             renderData.LoadedAlbedoPath = layer.AlbedoPath;
             // An albedo path that resolves to no file (logged by the resolver)
             // draws with no albedo texture, never a read against the cwd.
@@ -2475,13 +2507,12 @@ namespace OloEngine
 
     namespace
     {
-        // SyncCanopyIfNeeded and RequestRebuild attempts (each behind its 60-frame
-        // backoff) to measure an atlas's canopy mean after its bake's readback
-        // failed, before it is dropped.
-        constexpr u32 kImpostorCanopyMeanRetries = 5;
         // Rebuilds or resyncs refused (each with its 60-frame backoff) because a
         // canopy texture readback failed, before one publishes white instead.
         constexpr u32 kCanopyReadbackRefusals = 5;
+        // A CanopySyncedRevision no layer's ResidentTextureRevision ever holds
+        // (revisions count up from 1, and an unrevisioned layer holds 0).
+        constexpr u64 kUnsyncedCanopyRevision = std::numeric_limits<u64>::max();
 
         // The layer's atlas was baked from exactly its current inputs.
         bool IsImpostorUpToDate(const FoliageLayerRenderData& live, const FoliageLayer& layer)
@@ -2496,45 +2527,70 @@ namespace OloEngine
                    Math::BitwiseEqual(live.ImpostorBakedAlphaCutoff, layer.AlphaCutoff);
         }
 
-        // The canopy mean of a layer's up-to-date baked atlas: the mean its bake
-        // recorded from the textures it drew. Only a streamed upload whose parts fell
-        // back to the card albedo records none, and that atlas carries the card's colour.
+        // The texture mean of a layer's baked atlas: the mean its bake recorded from
+        // the textures it drew. Only a streamed upload whose parts fell back to the
+        // card albedo records none, and that atlas carries the card's colour.
         // With outReadbackFailed, a failed card readback sets it instead of yielding white.
         // An atlas whose mean is still pending was not baked from the card: that
         // counts as a failed readback too.
-        glm::vec4 BakedAtlasCanopyMean(const FoliageLayerRenderData& live, const FoliageLayer& layer,
-                                       bool* outReadbackFailed = nullptr)
+        // Every input is the atlas's own (its card path, cutoff and tint): a stale
+        // atlas that is still drawn (a deferred streamed re-bake) keeps the colour
+        // it was baked with. For an up-to-date atlas they are the layer's.
+        glm::vec4 BakedAtlasTextureMean(const FoliageLayerRenderData& live, const FoliageLayer& layer,
+                                        bool* outReadbackFailed)
         {
             if (live.HasImpostorCanopyMean)
                 return live.ImpostorCanopyMean;
             if (outReadbackFailed && live.ImpostorCanopyMeanRetriesLeft > 0)
+            {
+                // The pending measurement is this atlas's mean, and the caller waits
+                // for it: reading a card (from disk, too) here would be discarded.
                 *outReadbackFailed = true;
-            if (live.LoadedAlbedoPath != layer.AlbedoPath)
-                return ForestCanopy::ResolveCardAlbedoMean(layer);
+                return glm::vec4(1.0f);
+            }
+            const f32 cutoff = live.ImpostorBakedAlphaCutoff;
+            if (live.LoadedAlbedoPath != live.ImpostorBakedAlbedoPath)
+            {
+                FoliageLayer baked = layer;
+                baked.AlbedoPath = live.ImpostorBakedAlbedoPath;
+                baked.AlphaCutoff = cutoff;
+                return ForestCanopy::ResolveCardAlbedoMean(baked);
+            }
             if (!live.AlbedoTexture)
                 return glm::vec4(1.0f);
             if (!outReadbackFailed)
-                return ForestCanopy::ComputeTextureMeanFromResident(*live.AlbedoTexture, layer.AlphaCutoff);
-            if (const auto mean = ForestCanopy::TryComputeTextureMeanFromResident(*live.AlbedoTexture, layer.AlphaCutoff))
+                return ForestCanopy::ComputeTextureMeanFromResident(*live.AlbedoTexture, cutoff);
+            if (const auto mean = ForestCanopy::TryComputeTextureMeanFromResident(*live.AlbedoTexture, cutoff))
                 return *mean;
             *outReadbackFailed = true;
             return glm::vec4(1.0f);
         }
 
-        // An enabled layer whose readback failed while its atlas mean is still pending
-        // waits for that measurement, which its own retries bound. The shared refusal
-        // limit must not publish the card in its place: once published, nothing would
-        // measure the atlas again until the next rebuild.
-        template<typename LayerSyncs, typename LiveLayers>
-        bool AwaitsPendingAtlasMean(const TArray<FoliageLayer>& layers, const LayerSyncs& syncs, const LiveLayers& live)
+        glm::vec4 BakedAtlasCanopyMean(const FoliageLayerRenderData& live, const FoliageLayer& layer,
+                                       bool* outReadbackFailed = nullptr)
         {
-            for (i32 i = 0; i < syncs.Num() && i < live.Num() && i < layers.Num(); ++i)
+            glm::vec4 mean = BakedAtlasTextureMean(live, layer, outReadbackFailed);
+            // The atlas carries the tint it was baked with, and the canopy multiplies
+            // a texture mean by the layer's: scale by their ratio. A channel the
+            // layer's tint zeroes stays zero in the canopy whatever the atlas draws.
+            if (!Math::BitwiseEqual(live.ImpostorBakedBaseColor, layer.BaseColor))
             {
-                if (syncs[i].ReadbackFailed && live[i].ImpostorCanopyMeanRetriesLeft > 0 && layers[i].Enabled &&
-                    layers[i].Density > 0.0f)
-                    return true;
+                for (i32 c = 0; c < 3; ++c)
+                    mean[c] = layer.BaseColor[c] > 1e-6f ? mean[c] * live.ImpostorBakedBaseColor[c] / layer.BaseColor[c] : 0.0f;
             }
-            return false;
+            return mean;
+        }
+
+        // An enabled layer whose source is an atlas with a still-pending mean waits
+        // for that measurement, which its own retries bound. The shared refusal
+        // limit must not publish the card in its place: once published, nothing would
+        // measure the atlas again until the next rebuild. A layer whose card or mesh
+        // readback failed beside a pending atlas it does not draw spends that limit.
+        template<typename LayerSyncs>
+        bool AwaitsPendingAtlasMean(const LayerSyncs& syncs)
+        {
+            return std::ranges::any_of(syncs, [](const auto& sync)
+                                       { return sync.AwaitsAtlasMean; });
         }
     } // namespace
 
@@ -2675,6 +2731,8 @@ namespace OloEngine
         // Every resident readback below reports failure here rather than yielding
         // white, which the canopy would cache and keep as the layer's colour.
         bool readbackFailed = false;
+        // Set only when the chosen source is an atlas whose own mean is pending.
+        bool awaitsAtlasMean = false;
         auto residentTextureMean = [&readbackFailed](const Texture2D& texture, f32 alphaCutoff) -> glm::vec4
         {
             if (const auto mean = ForestCanopy::TryComputeTextureMeanFromResident(texture, alphaCutoff))
@@ -2753,19 +2811,26 @@ namespace OloEngine
             }
         };
 
-        // The layer draws only an up-to-date baked atlas: publish that atlas's mean,
+        // The layer draws only a baked atlas (up to date, or a streamed one whose
+        // cutoff re-bake is deferred): publish that atlas's mean,
         // never a cached one (a card mean from a bake that had failed, or a mesh mean
         // from before an edit) nor the PNG on disk.
         // RequestCanopyResyncForDrawnRepresentations compares against the same mean.
         // A disabled layer reads nothing: Prepare ignores its source, and a pending
         // atlas mean must not refuse an edit that does not draw that atlas.
+        auto bakedAtlasMean = [&](const LayerRenderData& live, const FoliageLayer& layer) -> glm::vec4
+        {
+            if (!live.HasImpostorCanopyMean && live.ImpostorCanopyMeanRetriesLeft > 0)
+                awaitsAtlasMean = true;
+            return BakedAtlasCanopyMean(live, layer, &readbackFailed);
+        };
         auto useBakedImpostor = [&](const LayerRenderData& live, const FoliageLayer& layer, bool active,
                                     CanopyLayerTextureSource& source)
         {
             if (!active)
                 return;
             source.Mode = CanopyTextureSourceMode::UseOverride;
-            source.OverrideMean = BakedAtlasCanopyMean(live, layer, &readbackFailed);
+            source.OverrideMean = bakedAtlasMean(live, layer);
         };
 
         // RetainCached without a cached mean (after ClearInstances, or a layer the
@@ -2804,7 +2869,7 @@ namespace OloEngine
             // An impostor-only layer, or an eager layer whose mesh failed or has no
             // band, draws an atlas that outlives its model.
             if (!card && isImpostorUpToDate(live, layer))
-                return BakedAtlasCanopyMean(live, layer, &readbackFailed);
+                return bakedAtlasMean(live, layer);
             if (card)
                 return sameAlbedo ? resolveResidentCard(live, layer) : ForestCanopy::ResolveCardAlbedoMean(layer);
             return std::nullopt;
@@ -2820,6 +2885,7 @@ namespace OloEngine
             CanopyLayerTextureSource source{};
             CanopyLayerSync sync{};
             readbackFailed = false;
+            awaitsAtlasMean = false;
             const auto& layer = layers[i];
             const bool hasLive = i < m_Layers.Num();
             const u64 liveRevision = hasLive ? m_Layers[i].ResidentTextureRevision : 0u;
@@ -2837,10 +2903,23 @@ namespace OloEngine
                 if (hasResidentMesh && meshBandHidden(layer))
                 {
                     // A resident mesh with no band never draws itself: the layer draws
-                    // its baked atlas, or else its card (as the eager branch below).
+                    // its atlas, or else its card. Unlike the eager branch below, the
+                    // atlas can be stale yet drawn: UpdateImpostorAtlas defers the
+                    // re-bake of a cutoff edit until the streamed mip update fits its
+                    // budget, so the canopy follows that atlas until its replacement
+                    // publishes. Staging re-bakes or frees any other stale atlas, and
+                    // publication resyncs from what it left.
                     const auto& live = m_Layers[i];
-                    if (isImpostorUpToDate(live, layer))
+                    if (layer.UseImpostor && live.Impostor.IsValid())
+                    {
                         useBakedImpostor(live, layer, active, source);
+                        // Staging may re-bake a stale atlas after this choice, and an
+                        // eviction keeps the revision when the new atlas's mean equals
+                        // the mesh's. Sync no revision, so the evicted layer re-chooses
+                        // from the atlas staging left instead of retaining this mean.
+                        if (!isImpostorUpToDate(live, layer))
+                            targetSyncedRevision = kUnsyncedCanopyRevision;
+                    }
                     else
                         useCardFallback(live, layer, i, active, source, sync);
                 }
@@ -3057,6 +3136,7 @@ namespace OloEngine
             }
             sync.Revision = targetSyncedRevision;
             sync.ReadbackFailed = readbackFailed;
+            sync.AwaitsAtlasMean = awaitsAtlasMean;
             anyReadbackFailed = anyReadbackFailed || readbackFailed;
             outSyncs.Add(sync);
             outSources.Add(source);
@@ -3123,6 +3203,20 @@ namespace OloEngine
         }
 
         RendererMemoryOwnerScope forestMemory("Foliage pinned representations", MemoryLifetime::Asset);
+        TArray<CanopyLayerTextureSource> layerTextureSources;
+        TArray<CanopyLayerSync> layerSyncs;
+        // The sources come first: a refused retry generates no placements.
+        // The refusal count resets only on a full measurement or a published
+        // fallback: a failed upload after the limit retries the upload itself.
+        const bool sourcesMeasured = BuildCanopyLayerTextureSources(layers, layerTextureSources, layerSyncs);
+        if (!sourcesMeasured && (AwaitsPendingAtlasMean(layerSyncs) || !AcceptCanopyReadbackFailure()))
+        {
+            m_CanopyResyncRetryFrames = kResyncRetryFrames;
+            return false;
+        }
+        if (sourcesMeasured)
+            m_CanopyReadbackRefusals = 0;
+
         ForestCanopy pending = m_Canopy;
         ForestPlacements forestRows;
         forestRows.SetNum(layers.Num());
@@ -3133,20 +3227,6 @@ namespace OloEngine
         TArray<Ref<TerrainTile>> tiles;
         if (streamer)
             streamer->GetReadyTiles(tiles);
-
-        TArray<CanopyLayerTextureSource> layerTextureSources;
-        TArray<CanopyLayerSync> layerSyncs;
-        // The refusal count resets only on a full measurement or a published
-        // fallback: a failed upload after the limit retries the upload itself.
-        const bool sourcesMeasured = BuildCanopyLayerTextureSources(layers, layerTextureSources, layerSyncs);
-        if (!sourcesMeasured &&
-            (AwaitsPendingAtlasMean(layers, layerSyncs, m_Layers) || !AcceptCanopyReadbackFailure()))
-        {
-            m_CanopyResyncRetryFrames = kResyncRetryFrames;
-            return false;
-        }
-        if (sourcesMeasured)
-            m_CanopyReadbackRefusals = 0;
         // A failed upload keeps the resync pending; retry after a delay instead
         // of regenerating placements and baking the canopy every frame.
         try
@@ -3213,22 +3293,14 @@ namespace OloEngine
             // that will feed the registry has a complete coverage map.
             RendererMemoryOwnerScope forestMemory("Foliage pinned representations", MemoryLifetime::Asset);
             m_RetrySource = TerrainSource(terrainData, material, dimensions, m_ExclusionRevision);
-            pending = m_Canopy;
-            forestRows.SetNum(layers.Num());
-            for (i32 i = 0, count = layers.Num(); i < count; ++i)
-                FoliagePlacement::GenerateLayer(layers[i], static_cast<u32>(i), heights, terrainData.GetResolution(),
-                                                masks, worldSizeX, worldSizeZ, heightScale, forestRows[i]);
-            TArray<Ref<TerrainTile>> tiles;
-            if (streamer)
-                streamer->GetReadyTiles(tiles);
             TArray<CanopyLayerTextureSource> layerTextureSources;
             // A pending atlas mean is measured first; one still pending counts as a
             // failed readback. A failed readback refuses the rebuild like a failed
             // canopy upload: the published trees and canopy stay, and it retries.
+            // The sources come first: a refused retry generates no placements.
             (void)MeasurePendingImpostorCanopyMeans(/*consumeRetry=*/true);
             const bool sourcesMeasured = BuildCanopyLayerTextureSources(layers, layerTextureSources, layerSyncs);
-            if (!sourcesMeasured &&
-                (AwaitsPendingAtlasMean(layers, layerSyncs, m_Layers) || !AcceptCanopyReadbackFailure()))
+            if (!sourcesMeasured && (AwaitsPendingAtlasMean(layerSyncs) || !AcceptCanopyReadbackFailure()))
             {
                 m_RetryLayers = layers;
                 m_CanopyRetryFrames = 60;
@@ -3237,6 +3309,14 @@ namespace OloEngine
             }
             if (sourcesMeasured)
                 m_CanopyReadbackRefusals = 0;
+            pending = m_Canopy;
+            forestRows.SetNum(layers.Num());
+            for (i32 i = 0, count = layers.Num(); i < count; ++i)
+                FoliagePlacement::GenerateLayer(layers[i], static_cast<u32>(i), heights, terrainData.GetResolution(),
+                                                masks, worldSizeX, worldSizeZ, heightScale, forestRows[i]);
+            TArray<Ref<TerrainTile>> tiles;
+            if (streamer)
+                streamer->GetReadyTiles(tiles);
             try
             {
                 const bool refused = std::exchange(m_RefuseCanopyUpload, false);
@@ -3607,9 +3687,18 @@ namespace OloEngine
         // that atlas, e.g. reading the card PNG from disk while the bake drew the
         // resident card: resync when the published mean is not the one the bake
         // recorded. BuildCanopyLayerTextureSources then publishes the recorded mean.
-        auto drawsOnlyAtlas = [](const LayerRenderData& live, const FoliageLayer& layer) -> bool
+        auto drawsOnlyAtlas = [this](const LayerRenderData& live, const FoliageLayer& layer) -> bool
         {
-            if (!live.QuadVBO || !IsImpostorUpToDate(live, layer))
+            if (!live.QuadVBO)
+                return false;
+            // A resident streamed mesh with no band draws its atlas even while the
+            // re-bake of a cutoff edit is deferred: BuildCanopyLayerTextureSources
+            // publishes that atlas's own mean, which publishedOtherMean compares.
+            if (m_StreamingEnabled && layer.UseAuthoredMesh && layer.UseImpostor && live.Impostor.IsValid() &&
+                live.MeshRequested && live.MeshGeometryPath == layer.MeshPath && !live.MeshParts.IsEmpty() &&
+                live.MeshViewDistance <= 0.0f)
+                return true;
+            if (!IsImpostorUpToDate(live, layer))
                 return false;
             if (layer.UseAuthoredMesh)
                 return live.MeshRequested && live.MeshGeometryPath == layer.MeshPath &&
@@ -3618,14 +3707,26 @@ namespace OloEngine
         };
         auto publishedOtherMean = [this](i32 index, const LayerRenderData& live, const FoliageLayer& layer) -> bool
         {
+            // An enabled layer with no cached mean published an unmeasured fallback
+            // (a failed readback past the refusal limit), never this atlas's mean.
             const auto published = m_Canopy.GetCachedTextureMean(index);
             if (!published)
-                return false;
+                return true;
             // Within one 8-bit step is rounding between a disk decode and a resident
             // readback of the same image. A larger gap costs one resync: the source
             // then publishes this same mean itself, so the check cannot repeat.
             constexpr f32 tolerance = 1.0f / 255.0f;
-            const glm::vec4 atlasMean = BakedAtlasCanopyMean(live, layer);
+            // A failed readback is no colour: it cannot show the published mean is
+            // wrong, and a resync on it could replace a measured mean with white.
+            bool readbackFailed = false;
+            const glm::vec4 atlasMean = BakedAtlasCanopyMean(live, layer, &readbackFailed);
+            if (readbackFailed)
+            {
+                OLO_CORE_WARN("FoliageRenderer: a texture readback to check layer '{}''s canopy mean failed; "
+                              "the canopy keeps its published mean",
+                              layer.Name.ToView());
+                return false;
+            }
             const glm::vec4 delta = glm::abs(*published - atlasMean);
             return (published->a >= 0.5f) != (atlasMean.a >= 0.5f) ||
                    glm::any(glm::greaterThan(glm::vec3(delta), glm::vec3(tolerance)));
@@ -4773,6 +4874,15 @@ namespace OloEngine
                 // the complete card fallback until new geometry is admitted.
                 if (!upToDate)
                 {
+                    // A freed atlas that was drawn leaves the card: the canopy may still
+                    // carry that atlas's mean (a deferred re-bake published it), and
+                    // nothing else notices an evicted layer's change of representation.
+                    if (data.Impostor.IsValid())
+                    {
+                        data.ResidentTextureRevision = NextFoliageTextureRevision();
+                        if (!m_Canopy.IsEmpty())
+                            m_CanopyNeedsResync = true;
+                    }
                     ImpostorBaker::Free(data.Impostor);
                     data.Impostor = {};
                     ResetImpostorCanopyMean(data);

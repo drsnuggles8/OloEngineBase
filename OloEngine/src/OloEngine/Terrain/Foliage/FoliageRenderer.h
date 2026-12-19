@@ -1287,6 +1287,10 @@ namespace OloEngine
             // A readback for this layer failed and its source is a fallback colour,
             // which the published canopy must not keep as a measured mean.
             bool ReadbackFailed = false;
+            // The layer draws an atlas whose own mean is still pending: the caller
+            // waits for that measurement instead of spending the shared refusal
+            // limit. A failed card or mesh readback does not set it.
+            bool AwaitsAtlasMean = false;
         };
         // Returns false when a resident texture readback failed: a failed readback is
         // not a colour, so the caller publishes nothing and retries after its backoff.
