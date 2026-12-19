@@ -505,8 +505,13 @@ namespace OloEngine
             }
             // One culling program for the whole renderer: a culler per part, clip
             // and view each compiled its own (270 at once for three skier bodies).
-            if (!s_CullKernels.Cull)
+            // Asked once per renderer, not per frame (it retries a kernel whose
+            // preload failed), and again after a renderer shutdown released them.
+            if (!m_KernelsEnsured || !s_CullKernels.Cull || !s_CullKernels.ShadowCull)
+            {
                 (void)PreloadShaders();
+                m_KernelsEnsured = true;
+            }
             if (!cullers[part])
                 cullers[part] = Ref<CrowdCull>::Create(s_CullKernels.Cull);
             auto& cull = *cullers[part];
@@ -553,8 +558,6 @@ namespace OloEngine
                 bounds = bounds.Union(CrowdShadowMemberBounds(member.Transform, batch.CullSphere));
             if (!view.Shadow)
             {
-                if (!s_CullKernels.ShadowCull)
-                    (void)PreloadShaders();
                 view.Shadow = Ref<CrowdShadowCaster>::Create(s_CullKernels.ShadowCull);
             }
             CrowdShadowCaster::Members members;
