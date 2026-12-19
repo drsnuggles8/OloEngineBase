@@ -242,7 +242,14 @@ namespace OloEngine::Tests
                 const u32 underAlone = c.RedOnTop ? alone.Blue : alone.Red;
                 // The top text keeps its ink (it is a little larger for being
                 // nearer, never smaller); the one under it loses most of its.
-                EXPECT_GE(top, topAlone * 9u / 10u) << c.Name << ": the nearer text is covered";
+                // "Keeps" is 85 %, not 100 %: where the top text's antialiased
+                // edges cross the other text's ink they blend into neither
+                // colour. Since glyph coverage is applied once under straight
+                // alpha (8d179623e, #2080) that is 11 % of its ink here: 739-742
+                // of 833 on the RTX 4090 (OpenGL and Vulkan) and 742 of 832 on
+                // lavapipe, against 33 left of the text underneath. The 90 % this used to ask was
+                // tuned to the old, squared coverage.
+                EXPECT_GE(top, topAlone * 17u / 20u) << c.Name << ": the nearer text is covered";
                 EXPECT_LT(under, underAlone / 2u) << c.Name << ": the farther text is drawn over the nearer one";
             }
         }
