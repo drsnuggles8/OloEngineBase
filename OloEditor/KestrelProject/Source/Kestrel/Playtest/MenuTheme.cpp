@@ -177,7 +177,7 @@ namespace Kestrel::Menu
                 const auto c2 = static_cast<u8>(text[2]);
                 if (c0 == 0xE1 && c1 == 0x9A && c2 == 0x80)
                     return 3;
-                if (c0 == 0xE2 && c1 == 0x80 && (c2 <= 0x8A || c2 == 0xA8 || c2 == 0xA9 || c2 == 0xAF))
+                if (c0 == 0xE2 && c1 == 0x80 && ((c2 >= 0x80 && c2 <= 0x8A) || c2 == 0xA8 || c2 == 0xA9 || c2 == 0xAF))
                     return 3;
                 if (c0 == 0xE2 && c1 == 0x81 && c2 == 0x9F)
                     return 3;
