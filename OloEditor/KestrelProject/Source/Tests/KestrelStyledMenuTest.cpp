@@ -212,5 +212,95 @@ namespace Kestrel::Tests
         EXPECT_GT(volume, 0) << "a click that never showed as held still sets the value";
         EXPECT_LT(volume, 100);
     }
+    TEST(KestrelStyledMenu, ASliderGestureThatEndsWhereItStartedChangesNothing)
+    {
+        Menu::Ui ui;
+        i32 volume = 0;
+        bool changed = false;
+        const auto draw = [&](const glm::vec2 cursor)
+        {
+            ui.Begin(kWidth, kHeight, Menu::Themes()[0], true, cursor);
+            ui.BeginWindow("Audio", 600.0f);
+            changed = ui.Slider("Volume", volume, 0, 100, " %");
+            ui.EndWindow();
+            ui.End();
+        };
+        for (int i = 0; i < 3; ++i)
+            draw({ 0, 0 });
+        glm::vec2 at{ 0, 0 };
+        for (f32 y = 0.0f; y < static_cast<f32>(kHeight) && volume == 0; y += 4.0f)
+        {
+            at = { kWidth * 0.5f + 60.0f, y };
+            ui.OnMouseButton(true, at);
+            ui.OnMouseButton(false, at);
+            draw(at);
+        }
+        ASSERT_GT(volume, 0) << "no point on the centre line is on the slider";
+        const i32 set = volume;
+        const glm::vec2 elsewhere{ at.x + 120.0f, at.y };
+
+        // Pressed elsewhere on the track, let go where it was: the value is where it started.
+        ui.OnMouseButton(true, elsewhere);
+        ui.OnMouseButton(false, at);
+        draw(at);
+        EXPECT_EQ(volume, set);
+        EXPECT_FALSE(changed) << "a gesture that ends on the starting value is no change";
+
+        // Let go elsewhere: a change.
+        ui.OnMouseButton(true, elsewhere);
+        ui.OnMouseButton(false, elsewhere);
+        draw(elsewhere);
+        EXPECT_NE(volume, set);
+        EXPECT_TRUE(changed);
+    }
+
+    TEST(KestrelStyledMenu, PageUpAndPageDownScrollALongPage)
+    {
+        Menu::Ui ui;
+        bool topClicked = false;
+        const auto draw = [&](const glm::vec2 cursor)
+        {
+            topClicked = false;
+            ui.Begin(kWidth, kHeight, Menu::Themes()[0], true, cursor);
+            ui.BeginWindow("Controls", 600.0f);
+            ui.BeginScroll("Keys", 240.0f);
+            topClicked = ui.Button("Top");
+            for (int row = 0; row < 40; ++row)
+                ui.TableRow("A key", "What it does");
+            ui.EndScroll();
+            ui.EndWindow();
+            ui.End();
+        };
+        for (int i = 0; i < 3; ++i)
+            draw({ 0, 0 });
+        ASSERT_TRUE(ui.LastScrollOverflowed());
+        // The top button's place: a click there clicks it.
+        glm::vec2 top{ 0, 0 };
+        bool found = false;
+        for (f32 y = 0.0f; y < static_cast<f32>(kHeight) && !found; y += 4.0f)
+        {
+            top = { kWidth * 0.5f, y };
+            ui.OnMouseButton(true, top);
+            ui.OnMouseButton(false, top);
+            draw(top);
+            found = topClicked;
+        }
+        ASSERT_TRUE(found) << "no point on the centre line clicks the top button";
+        const glm::vec2 away{ 2.0f, 2.0f };
+
+        ASSERT_TRUE(ui.OnKey(Key::PageDown));
+        draw(away);
+        ui.OnMouseButton(true, top);
+        ui.OnMouseButton(false, top);
+        draw(top);
+        EXPECT_FALSE(topClicked) << "Page Down scrolled the button out of its place";
+
+        ASSERT_TRUE(ui.OnKey(Key::PageUp));
+        draw(away);
+        ui.OnMouseButton(true, top);
+        ui.OnMouseButton(false, top);
+        draw(top);
+        EXPECT_TRUE(topClicked) << "Page Up scrolled it back";
+    }
 } // namespace Kestrel::Tests
 #endif
