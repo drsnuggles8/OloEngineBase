@@ -3090,19 +3090,22 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
             status = run_status(run, live, paths.get(slug))
             if status.alive:
                 continue
-            run["ended"] = now_iso()
-            fixing = any(r.get("stage") == "C" and not r.get("ended") for r in runs)
             if run.get("stage") == "B" and publish and isinstance(run.get("review_replaced"), str):
                 # The goal asks a same-provider review to open with this line; C copies it into the PR
                 # body. Written into the run's own file, which C restores, whether or not FINDINGS.md
-                # is copied in this pass (a C still running, a worktree not listed).
+                # is copied in this pass (a C still running, a worktree not listed). Until it is
+                # written the run stays open, so neither FINDINGS.md nor C sees the review without it.
                 try:
                     if found := completed_review(run):
                         text = found.read_text(encoding="utf-8", errors="replace")
                         if (disclosed := st.with_disclosure(text, run["review_replaced"])) != text:
                             found.write_text(disclosed, encoding="utf-8", newline="\n")
                 except OSError as err:
-                    lines.append(f"warning: {slug}: cannot add the same-provider line to its findings: {err}")
+                    lines.append(f"warning: {slug}: cannot add the same-provider line to its findings, so the "
+                                 f"review is not published and C waits; retried next pass: {err}")
+                    continue
+            run["ended"] = now_iso()
+            fixing = any(r.get("stage") == "C" and not r.get("ended") for r in runs)
             if run.get("stage") == "B" and slug in paths and not fixing:
                 # C restores its selected review separately and refuses to start if that copy fails.
                 target = Path(paths[slug]) / st.FINDINGS_FILE
@@ -3735,8 +3738,10 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
             skipped: list[str] = []
             promote(gpu, now, liveness.usable, skipped)
             promoted_now = {owner(h) for h in holders(gpu) if (h["slug"], grant_of(h)) not in held_before}
-            log += [f"gpu-promoted {owner(h)}: " + ("its GPU round is launched in this pass" if h["slug"] in launchable
-                                                     else "its live session holds it")
+            # Only promoted here: dispatch_one reports the launch, and gives the grant back when the
+            # launch is refused before any worker starts.
+            log += [f"gpu-promoted {owner(h)}: " + ("for its GPU round, which this pass launches when due"
+                                                     if h["slug"] in launchable else "its live session holds it")
                     for h in holders(gpu) if (h["slug"], grant_of(h)) not in held_before]
             for slug in skipped:
                 why = blocked.get(gpu_owner_of(gpu, slug))
@@ -4085,8 +4090,12 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                         decision.text if decision.stage == "D" else None, meters, dry_run=False, head=state["head"],
                         expect_stamp=stamp)
     if code == STALE_HANDOFF:  # not launched, so the event stays unhandled: the next pass decides afresh
-        return st.Decision(slug, "wait", decision.stage, decision.events,
-                           "deferred: STATE.md changed after this pass read it"), 0.0
+        text = "deferred: STATE.md changed after this pass read it"
+        if grant and f"gpu:{grant}" in decision.events:
+            # No worker started (launch_stage defers before its marker, or removes it): the grant goes
+            # back to the head of the queue, and is promoted again only if the round can still start.
+            text += "; " + requeue_unstarted_grant(fdir, slug, gpu.get("gpu_claim"), grant, len(runs), code, log)
+        return st.Decision(slug, "wait", decision.stage, decision.events, text), 0.0
     if code == GOAL_REFUSED:
         return st.Decision(slug, "report", decision.stage, decision.events,
                            "the launched session refused its /goal and runs idle (see the launch output): stop it "
@@ -4103,7 +4112,7 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
 
 def requeue_unstarted_grant(fdir: Path, slug: str, claim: str | None, grant: str, runs_before: int, code: int,
                             log: list[str]) -> str:
-    """A GPU round's launch failed: give its grant back to the queue when no worker can have
+    """A GPU round's launch failed or was deferred: give its grant back to the queue when no worker can have
     started (launch_stage removed its launch marker and recorded no run), so the box does not sit
     idle under it until the ack timeout. A marker left in place means a worker may run: the grant
     stays, as for any launch the launcher cannot account for. Returns what was done."""
@@ -4115,7 +4124,10 @@ def requeue_unstarted_grant(fdir: Path, slug: str, claim: str | None, grant: str
             return "a run was recorded for it, so the grant stays"
         gpu = ledger.get("gpu") or empty_gpu()
         lines = requeue_grant(gpu, claim or "", grant, local_now(),
-                              f"its round's launch was refused (exit {code}) before any worker started")
+                              "its round's launch was deferred (STATE.md changed) before any worker started"
+                              if code == STALE_HANDOFF else
+                              f"its round's launch was refused (exit {code}) before any worker started",
+                              keep_place=code == STALE_HANDOFF)
         if lines:
             ledger["gpu"] = gpu
             save(fdir / "ledger.json", ledger)

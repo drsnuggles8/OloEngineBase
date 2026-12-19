@@ -344,14 +344,18 @@ def _requeue(gpu: dict, key: str, now: datetime) -> None:
     gpu[key] = None
 
 
-def requeue_grant(gpu: dict, slug: str, grant: str, now: datetime, why: str) -> list[str]:
+def requeue_grant(gpu: dict, slug: str, grant: str, now: datetime, why: str, keep_place: bool = False) -> list[str]:
     """A grant whose round never started (its launch was refused before any worker ran) back at the
     head of the queue, so it does not hold the box idle until the ack timeout. Only the claim
-    `slug` still holding exactly `grant`; anything else changed since is left alone."""
+    `slug` still holding exactly `grant`; anything else changed since is left alone. `keep_place`
+    (a launch deferred because STATE.md changed, not refused) leaves it unmarked at the head: the
+    next promotion takes it first if its round can still start, and skips it if not."""
     for key in ("holder", "co_holder"):
         h = gpu.get(key)
         if h and h["slug"] == slug and grant_of(h) == grant and not is_reserved(h):
             _requeue(gpu, key, now)
+            if keep_place:
+                gpu["queue"][0].pop("requeued_at", None)
             if gpu.get("co_holder") is None:
                 gpu.pop("co_holder", None)
             return [f"gpu-requeued {slug}: grant {grant} went back to the head of the queue: {why}"]

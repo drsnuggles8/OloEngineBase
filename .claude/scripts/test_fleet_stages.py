@@ -1910,6 +1910,35 @@ class RunLifecycleTest(unittest.TestCase):
                              f"{line}\n\n### a.py:1 - bug\n", "C restores the run's own file")
         self.assertIn(f"`{line}`", st.same_provider_note("claude", ["codex: over its quota line"]))
 
+    def test_a_disclosure_that_cannot_be_written_keeps_the_review_from_c(self):
+        # CodeRabbit's follow-up on #2101: a findings file readable but not writable was published
+        # without the line and its run ended, so C could take it. Now the run stays open and is retried.
+        from unittest import mock
+        line = st.same_provider_line("claude", ["codex: over its quota line"])
+        base = str(self.root / "runs-s-B-ro")
+        Path(st.run_findings(base)).write_text("### a.py:1 - bug\n", encoding="utf-8")
+        (self.root / "s").mkdir()
+        run = {"stage": "B", "provider": "claude", "pid": 0, "log": base, "review_ok": self.success(base),
+               "review_replaced": line, "events": ["stage:B:abc"], "started": "2026-12-14T22:00:00+00:00"}
+        ledger = {"stages": {"s": [run]}}
+        real_write = Path.write_text
+
+        def refuse(path, *args, **kwargs):
+            if str(path) == st.run_findings(base):
+                raise PermissionError(13, "read-only", str(path))
+            return real_write(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "write_text", refuse):
+            lines, _ = fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s")})
+        self.assertNotIn("ended", run)
+        self.assertFalse((self.root / "s" / st.FINDINGS_FILE).exists())
+        self.assertFalse(fleet.findings_ready([run], "abc"))
+        self.assertTrue(any("cannot add the same-provider line" in x and "retried next pass" in x for x in lines))
+        fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s")})  # writable again
+        self.assertIn("ended", run)
+        self.assertEqual((self.root / "s" / st.FINDINGS_FILE).read_text(encoding="utf-8"),
+                         f"{line}\n\n### a.py:1 - bug\n")
+
     def test_a_same_provider_review_ending_beside_a_running_fix_is_disclosed_for_c(self):
         # Fix review of #2101's round: the line was added only where FINDINGS.md was copied, so a
         # review that ended while a C ran (or with its worktree unlisted) reached its own C without it.
@@ -2089,7 +2118,7 @@ class DispatchPassTest(unittest.TestCase):
                 order.clear()
                 _, log = self.run_pass(fdir, True, trees=trees, load=0.0)
             self.assertEqual(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"]["slug"], "x")
-            self.assertIn("gpu-promoted x: its GPU round is launched in this pass", log)
+            self.assertIn("gpu-promoted x: for its GPU round, which this pass launches when due", log)
             # A worktree with a live session is promoted for the session, and the log says so.
             ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [
                 dict(queued, slug="a")]}}), encoding="utf-8")
@@ -3529,6 +3558,33 @@ class DispatchOneTest(unittest.TestCase):
         self.assertIsNone(gpu["holder"])
         self.assertEqual(gpu["queue"][0]["slug"], "x")
         self.assertTrue(gpu["queue"][0]["requeued_at"])
+
+    def test_a_gpu_round_deferred_by_a_state_change_gives_its_grant_back_in_its_place(self):
+        # CodeRabbit's follow-up on #2101: a launch deferred because STATE.md changed starts no worker
+        # either, yet kept its grant. It goes back unmarked: the next promotion takes it first again.
+        import tempfile
+        from unittest import mock
+        holder = {"slug": "x", "kind": "correctness", "minutes": 600, "since": fleet.local_now().isoformat(),
+                  "grant_id": "g1", "promoted_at": fleet.local_now().isoformat()}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n"
+                                                   "holds: gpu pc correctness\n", encoding="utf-8")
+            ledger = {"holds": {}, "launches": {}, "stages": {"x": [{"stage": "A", "provider": "claude",
+                                                                      "events": ["stage:A"], "ended": "t"}]},
+                      "gpu": {"holder": holder, "queue": [{"slug": "y", "kind": "correctness", "minutes": 60,
+                                                            "queued_at": fleet.local_now().isoformat()}]}}
+            fleet.save(Path(tmp) / "ledger.json", ledger)
+            log = []
+            with (mock.patch.object(fleet, "gpu_grant_current", lambda *a: True),
+                  mock.patch.object(fleet, "launch_stage", lambda *a, **k: fleet.STALE_HANDOFF)):
+                d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp}, ledger, [], {},
+                                          {"claude": "c"}, True, None, 0.0, log, {"prs": {}})
+            gpu = fleet.load(Path(tmp) / "ledger.json", {})["gpu"]
+        self.assertEqual((d.action, d.text), ("wait", "deferred: STATE.md changed after this pass read it; grant requeued"))
+        self.assertIsNone(gpu["holder"])
+        self.assertEqual([e["slug"] for e in gpu["queue"]], ["x", "y"])
+        self.assertNotIn("requeued_at", gpu["queue"][0])
+        self.assertTrue(any("deferred (STATE.md changed)" in line for line in log), log)
         self.assertTrue(any(line.startswith("gpu-requeued x: grant g1") for line in log), log)
 
     def test_a_round_whose_session_refused_its_goal_needs_a_look(self):
