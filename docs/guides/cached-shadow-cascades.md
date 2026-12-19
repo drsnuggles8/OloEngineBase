@@ -72,7 +72,11 @@ A moved mesh caster is a new identity, so it draws with the moving casters until
    before the restart, so either would make the frames after it depend on what ran before it.
 3. A static-set change whose box meets the cascade: a mesh caster joining or leaving the static set
    (moved, removed); a terrain, voxel or virtual-geometry revision, bounds, arrival or departure.
-   Unknown bounds redraw every cascade.
+   Unknown bounds redraw every cascade. A terrain or voxel revision includes what the draw reads
+   (the VAO and the index, instance or patch counts), because a greedy voxel mesh finishes meshing
+   under an unchanged key and revision, and a terrain chunk keeps its key across a LOD switch. A
+   virtual-geometry page upload or eviction redraws every cascade a virtual caster meets, because
+   the static layer holds the cut that was resident when it was drawn.
 4. The static foliage's signature changed: a renderer's shadow revision (regeneration, edited layer,
    removed plants), a cull-slot grow (#1581), or the main view's culling eye moved, since the eye
    picks the density fades and impostor hand-overs.
@@ -105,5 +109,6 @@ and caster lists they already change. No separate invalidation call exists.
 - Foliage wind is frozen in a cascade where the foliage is static. The displacement bound keeps
   that under one texel.
 - While the camera moves, the cascades holding static foliage are redrawn every frame, because the
-  foliage's distance LOD follows the eye. A steady camera is fully cached.
+  foliage's distance LOD follows the eye. A steady camera is fully cached. The same holds for the
+  cascades holding virtual geometry while its pages stream in or out.
 - A held cascade (`FarCascadeUpdatePeriod`) keeps its moving casters up to N-1 frames late.
