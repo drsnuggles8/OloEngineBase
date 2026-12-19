@@ -198,7 +198,10 @@ namespace OloEngine
         RenderCommand::DispatchCompute((m_Members.Count + kGroupSize - 1u) / kGroupSize, parts, 1u);
         if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan && m_Shader->GetRecordedDispatchCount() == recorded)
             return Fail("the shadow cull dispatch was not recorded");
-        RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage | MemoryBarrierFlags::Command | MemoryBarrierFlags::VertexAttribArray);
+        // BufferUpdate: rows and arguments are also read back (the L4 cull
+        // contract), as the camera cull's are.
+        RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage | MemoryBarrierFlags::Command | MemoryBarrierFlags::VertexAttribArray |
+                                     MemoryBarrierFlags::BufferUpdate);
         m_Culled = true;
         m_WarnedFailure = false;
         return true;
