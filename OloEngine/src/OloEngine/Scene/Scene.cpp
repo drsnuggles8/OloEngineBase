@@ -7643,7 +7643,10 @@ namespace OloEngine
         // render state built from its simulation state, which it only reads. A
         // throttled frame renders nothing, so it builds nothing either.
         if (const auto* module = GameModuleHost::GetActive(); module && m_RenderingEnabled)
+        {
+            OLO_PERF_SCOPE_AUTO("GameModule::PresentFrame");
             module->PresentFrame(*this, ts.GetSeconds());
+        }
         // Advance video playback once per displayed frame at the display rate
         // (frozen while paused). This is a presentation concern moved out of the
         // fixed-step sim body so it runs exactly once per frame instead of 0..N
@@ -7652,6 +7655,7 @@ namespace OloEngine
         // timing here does not break determinism.
         if (!m_IsPaused)
         {
+            OLO_PERF_SCOPE_AUTO("VideoSystem::OnUpdate");
             VideoSystem::OnUpdate(this, static_cast<f32>(ts));
         }
 
@@ -7784,6 +7788,7 @@ namespace OloEngine
         restorePoses.Reset();
         if (interpolateThisFrame)
         {
+            OLO_PERF_SCOPE_AUTO("Scene::InterpolatePoses");
             if (mainCamera && !primaryCameraIsFlyCam)
             {
                 cameraTransform = GetInterpolatedLocalTransform(primaryCameraEntity);
@@ -7850,6 +7855,7 @@ namespace OloEngine
         m_UILayoutResolvedThisFrame = false;
         if (m_UIData->Enabled && m_ViewportWidth > 0 && m_ViewportHeight > 0)
         {
+            OLO_PERF_SCOPE_AUTO("Scene::RuntimeUI");
             Timer updateTimer;
             UILayoutSystem::ResolveLayout(*this, m_ViewportWidth, m_ViewportHeight, m_CameraViewProjection);
             const u32 refreshed = m_UIData->Update(*this);
@@ -7990,6 +7996,7 @@ namespace OloEngine
         // post-render reader this frame sees the exact simulation state (#502).
         if (!restorePoses.IsEmpty())
         {
+            OLO_PERF_SCOPE_AUTO("Scene::RestorePoses");
             for (const auto& [entity, pose] : restorePoses)
             {
                 if (auto* tc = m_Registry.try_get<TransformComponent>(entity))
@@ -14220,6 +14227,7 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
+        OLO_PERF_SCOPE_AUTO("Scene::Submit3D");
         const auto& streaming = m_StreamingSettings;
         const bool representationStreaming = IsRepresentationStreamingEnabled(streaming);
         auto& representationBudget = RepresentationStreaming::Get();
@@ -14334,6 +14342,7 @@ namespace OloEngine
         glm::vec3 directionalLightDir(0.0f, -1.0f, 0.0f);
         bool hasDirectionalShadow = false;
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::Lights");
             UBOStructures::MultiLightUBO multiLightData{};
             i32 lightIndex = 0;
             // Hybrid ray-traced shadow candidates (issue #1056), gathered
@@ -15296,6 +15305,7 @@ namespace OloEngine
 
         // Collect local fog volumes and upload to GPU
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::FogVolumes");
             FogVolumesUBOData fogVolumes{};
 
             struct VolumeEntry
@@ -15371,6 +15381,7 @@ namespace OloEngine
 
         // Initialize terrain chunks if needed and set up terrain rendering
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::TerrainAndWater");
             ++m_TerrainFrameCounter;
 
             auto terrainView = m_Registry.view<TransformComponent, TerrainComponent>();
@@ -15788,6 +15799,7 @@ namespace OloEngine
 
             // ── Foliage instancing ──
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::FoliageInstancing");
                 auto foliageView = m_Registry.view<TransformComponent, TerrainComponent, FoliageComponent>();
                 for (auto entity : foliageView)
                 {
@@ -15951,6 +15963,7 @@ namespace OloEngine
             // wind rides — so Time::SetMockTime freezes the bend and a capture
             // can advance it by an exact number of seconds.
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::FoliageInteraction");
                 OLO_PROFILE_SCOPE("Scene::FoliageInteractionField");
                 TArray<FoliageInteractionSource> influences;
                 auto influenceView = m_Registry.view<TransformComponent, FoliageInteractionComponent>();
@@ -15984,6 +15997,7 @@ namespace OloEngine
                                                     animationTime - prevAnimationTime);
             }
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::TerrainDraws");
                 auto terrainShader = Renderer3D::GetTerrainPBRShader();
                 auto voxelShader = Renderer3D::GetVoxelPBRShader();
                 auto voxelQuadShader = Renderer3D::GetVoxelGreedyPBRShader();
@@ -16627,6 +16641,7 @@ namespace OloEngine
 
             // Submit foliage layer draw commands to the FoliageRenderPass command bucket
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::FoliageDraws");
                 auto foliageRenderView = m_Registry.view<TransformComponent, TerrainComponent, FoliageComponent>();
                 for (auto foliageEntity : foliageRenderView)
                 {
@@ -16717,6 +16732,7 @@ namespace OloEngine
 
             // Submit water surface draw commands to the WaterRenderPass command bucket
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::Water");
                 // Planar reflections use a single global reflection plane per
                 // frame (first slice). Track the largest reflective water surface
                 // as the dominant plane and forward it to
@@ -17619,6 +17635,7 @@ namespace OloEngine
             // Auto resolves to whenever a renderer exists).
             if (m_FluidWorld && m_FluidWorld->GetInstanceCount() > 0)
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::Fluids");
                 auto fluidView = m_Registry.view<TransformComponent, FluidComponent, IDComponent>();
                 for (auto entity : fluidView)
                 {
@@ -17666,6 +17683,7 @@ namespace OloEngine
             // reflection / refraction owns the look — fogging there would wrongly
             // darken the sky reflection seen from above.
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::UnderwaterFog");
                 UnderwaterFogState underwater{};
                 f32 bestSurfaceDist = std::numeric_limits<f32>::max();
                 // Refraction (§7.2) + caustics (§7.1) params from the winning water
@@ -17930,6 +17948,7 @@ namespace OloEngine
 
             // Submit decal draw commands to the DecalRenderPass command bucket
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::Decals");
                 // A terrain overlay's box follows its terrain's heights (idempotent: a
                 // second view in the frame finds nothing to change).
                 RefreshTerrainOverlays(*this);
@@ -18012,6 +18031,7 @@ namespace OloEngine
 
         // Draw mesh entities (skip animated entities - they're rendered separately)
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::Meshes");
             auto view = m_Registry.view<TransformComponent, MeshComponent>();
             for (auto entity : view)
             {
@@ -18167,6 +18187,7 @@ namespace OloEngine
             // The master switch (RendererSettings::VirtualGeometryEnabled). When off, this loop
             // still runs — it falls each entity back to the classic mesh path rather than
             // skipping it, so the scene looks the same and only the renderer differs.
+            OLO_PERF_SCOPE_AUTO("Submit3D::VirtualGeometry");
             const bool virtualGeometryEnabled = Renderer3D::GetRendererSettings().VirtualGeometryEnabled;
 
             // Issue #864: count what this loop actually managed to submit, so a scene that
@@ -18390,6 +18411,7 @@ namespace OloEngine
         // readback order can be uploaded directly.
         if (!m_ClothRuntime.empty())
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::Cloth");
             for (auto& [entityID, state] : m_ClothRuntime)
             {
                 // Use the cloth entity's authored MaterialComponent if present, else the
@@ -18492,6 +18514,7 @@ namespace OloEngine
         // Per-instance Color/Custom/EntityID survive to the shader via the
         // InstanceData overload of Renderer3D::DrawMeshInstanced.
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::InstancedMeshes");
             auto view = m_Registry.view<InstancedMeshComponent>();
             // Reuse one list for all linked submeshes in this view. Default
             // batches keep the Renderer3DMeshSubmission legacy path because
@@ -18734,6 +18757,7 @@ namespace OloEngine
 
         // Draw model entities (full models with materials from file)
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::Models");
             auto view = m_Registry.view<TransformComponent, ModelComponent>();
             for (auto entity : view)
             {
@@ -18905,6 +18929,7 @@ namespace OloEngine
         if (m_CrowdRenderer)
             m_CrowdRenderer->FinishView();
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::Animated");
             const auto submitStart = std::chrono::steady_clock::now();
             u32 animatedPackets = 0;
             auto view = m_Registry.view<TransformComponent, MeshComponent, SkeletonComponent>();
@@ -19154,6 +19179,7 @@ namespace OloEngine
 
         // Draw tile renderer entities (grid of instanced mesh tiles)
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::Tiles");
             auto view = m_Registry.view<TransformComponent, TileRendererComponent>();
             for (auto entity : view)
             {
@@ -19929,22 +19955,31 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         Renderer3D::SetWindPaused(m_IsPaused);
-        // Before BeginScene: that is where the frame's jitter is decided (#1429).
-        Renderer3D::RequestSceneTemporalResolve(CountGroomsNeedingTemporalResolve());
-        Renderer3D::BeginScene(camera, cameraTransform);
-        Renderer3D::BeginGPUSceneExtraction(GetGPUSceneOwnerToken());
+        {
+            OLO_PERF_SCOPE_AUTO("Renderer3D::BeginScene");
+            // Before BeginScene: that is where the frame's jitter is decided (#1429).
+            Renderer3D::RequestSceneTemporalResolve(CountGroomsNeedingTemporalResolve());
+            Renderer3D::BeginScene(camera, cameraTransform);
+            Renderer3D::BeginGPUSceneExtraction(GetGPUSceneOwnerToken());
+        }
 
         glm::vec3 cameraPosition = glm::vec3(cameraTransform[3]);
         glm::mat4 viewMatrix = glm::inverse(cameraTransform);
         Renderer3D::SetCameraClipPlanes(cameraNearClip, cameraFarClip);
 
-        // Time-of-day drive (issue #633): ephemeris → directional light before
-        // the sky bake + light gather (see the editor-path overload above).
-        TimeOfDaySystem::Apply(*this);
+        {
+            OLO_PERF_SCOPE_AUTO("TimeOfDaySystem::Apply");
+            // Time-of-day drive (issue #633): ephemeris → directional light before
+            // the sky bake + light gather (see the editor-path overload above).
+            TimeOfDaySystem::Apply(*this);
+        }
 
-        // Render skybox from EnvironmentMapComponent (first one found)
-        LoadAndRenderSkybox();
-        ApplyReflectionProbeOverride(cameraPosition);
+        {
+            OLO_PERF_SCOPE_AUTO("Scene::Skybox");
+            // Render skybox from EnvironmentMapComponent (first one found)
+            LoadAndRenderSkybox();
+            ApplyReflectionProbeOverride(cameraPosition);
+        }
 
         ProcessScene3DSharedLogic(
             viewMatrix,
