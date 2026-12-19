@@ -53,6 +53,7 @@ layout(location = 4) in float v_AlphaCutoff;
 layout(location = 5) in float v_Rotation;
 layout(location = 6) in vec3 v_PrevCardWorld;
 layout(location = 8) in float v_WindDisplacement;
+layout(location = 9) in vec3 v_InstanceTint;
 layout(location = 7) in float v_Radius;
 layout(location = 2) in float v_MeshCoverage;
 layout(location = 3) in vec2 v_LodSeedFade; // (instance draw, thinning fade) — issue #1237 // WORLD-space card radius
@@ -140,14 +141,15 @@ layout(binding = 12) uniform sampler2D u_BRDFLutMap;       // TEX_USER_2
 #define OLO_FOLIAGE_DITHER_FRAME u_FoliageDitherFrame
 #include "include/FoliageParams.glsl"
 
-// This program BLENDS (Coverage * DistFade as the output alpha), so the
-// stochastic resolve in the sampler is not its business — see the guard there.
-#define OLO_FOLIAGE_IMPOSTOR_ALPHA_BLENDED 1
+// Foliage draws opaque alpha-tested (blending OFF) in Forward as in Deferred,
+// so distance and density fades dissolve stochastically identically across all
+// paths (matching Foliage_Impostor_DepthNormal.glsl and Foliage_Impostor_GBuffer.glsl).
 #include "include/FoliageImpostorSampling.glsl"
 
 void main()
 {
     ImpostorSample card = SampleImpostorCard();
+    card.Albedo *= v_InstanceTint;
     if (u_WindWeights.w > 0.5) card.Albedo = vec3(v_WindDisplacement, 0.0, 1.0);
 
     // Relight from the baked object-space normal (dynamic sun direction),

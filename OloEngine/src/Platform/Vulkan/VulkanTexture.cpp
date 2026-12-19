@@ -1232,20 +1232,24 @@ namespace OloEngine
         return uploaded;
     }
 
-    void VulkanTexture2D::RegenerateMips()
+    bool VulkanTexture2D::RegenerateMips()
     {
         OLO_PROFILE_FUNCTION();
 
         const auto* device = VulkanDevice::Get();
-        if (!device || m_MipLevels <= 1u || m_Image == VK_NULL_HANDLE)
+        if (!device || m_Image == VK_NULL_HANDLE)
         {
-            return;
+            return false;
+        }
+        if (m_MipLevels <= 1u)
+        {
+            return true;
         }
         // vkCmdBlitImage cannot write a block-compressed level, and the cooked
         // chain is the one this texture is meant to have.
         if (IsCompressedFormat(m_Specification.Format))
         {
-            return;
+            return true;
         }
 
         // The alpha-tested chain is derived from level 0 on the CPU (issue
@@ -1255,7 +1259,7 @@ namespace OloEngine
         {
             if (TArray64<u8> level0; GetData(level0, 0) && UploadPixels(level0.GetData(), static_cast<u64>(level0.Num())))
             {
-                return;
+                return true;
             }
             OLO_CORE_ERROR("VulkanTexture2D::RegenerateMips: could not rebuild the alpha-coverage chain of '{}' from "
                            "level 0; falling back to a plain blit chain, which thins under its alpha test",
@@ -1272,7 +1276,7 @@ namespace OloEngine
             if (api->IsRecordingParallelItem() || api->CurrentRecordingContext().OnComputeOnlyQueue)
             {
                 OLO_CORE_ERROR("VulkanTexture2D::RegenerateMips requires a graphics primary recording");
-                return;
+                return false;
             }
             // A brush dispatch or undo copy may have just produced mip 0 on
             // this command buffer. The blits must run after that producer.
@@ -1284,7 +1288,7 @@ namespace OloEngine
             RecordMipChain(api->CurrentCommandBuffer(), blitFilter);
             api->LayoutTracker().SetLayout(m_Image, whole, restingLayout);
             VulkanImageInfoRegistry::Get().SetInitialLayout(m_Image, restingLayout);
-            return;
+            return true;
         }
 
         const VkImageSubresourceRange base{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
@@ -1332,7 +1336,11 @@ namespace OloEngine
             VulkanImageInfoRegistry::Get().SetInitialLayout(m_Image, restingLayout);
         }
         if (!ok)
+        {
             OLO_CORE_ERROR("VulkanTexture2D::RegenerateMips: mip chain submit failed");
+            return false;
+        }
+        return true;
     }
 
     bool VulkanTexture2D::UsesAlphaCoverageChain() const

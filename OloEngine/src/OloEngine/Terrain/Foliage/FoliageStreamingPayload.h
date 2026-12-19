@@ -21,6 +21,7 @@ namespace OloEngine
         u64 AlbedoDecodeBytes = 0;
         u32 AlbedoWidth = 0;
         u32 AlbedoHeight = 0;
+        bool IsBark = false;
     };
 
     template<>
@@ -34,7 +35,8 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FFoliageStreamingPart::AlbedoSourceBytes)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FFoliageStreamingPart::AlbedoDecodeBytes)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FFoliageStreamingPart::AlbedoWidth)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FFoliageStreamingPart::AlbedoHeight)>::Value;
+                                      TIsTriviallyRelocatable<decltype(FFoliageStreamingPart::AlbedoHeight)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FFoliageStreamingPart::IsBark)>::Value;
     };
 
     // Worker-owned preparation. No Model, MeshSource, Texture or GPU object may

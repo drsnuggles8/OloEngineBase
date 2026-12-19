@@ -75,14 +75,58 @@ ImpostorSample SampleImpostorCard()
     float lod = (u_ImpostorParams1.x > 0.5)
                     ? smoothstep(u_ImpostorParams0.z, u_ImpostorParams0.z + max(u_ImpostorParams0.w, 1e-3), dist)
                     : 1.0;
-    float parallaxScale = u_ImpostorParams1.z * lod;
+    float parallaxFade = 1.0 - smoothstep(140.0, 220.0, dist);
+    float parallaxScale = u_ImpostorParams1.z * lod * parallaxFade;
 
     // View direction in mesh-local space (undo the instance Y rotation).
     vec3 viewWorld = normalize(u_CameraPosition - v_PivotWorld);
     vec3 viewLocal = rotateY(viewWorld, -v_Rotation);
 
     vec2 grid = OctaDirToGrid(viewLocal, framesPerAxis, hemi);
-    vec2 gridFloor = min(floor(grid), vec2(framesPerAxis - 1.0));
+    vec2 maxFrame = vec2(framesPerAxis - 1.0);
+
+    float invN = 1.0 / framesPerAxis;
+    float atlasSize = float(textureSize(u_AlbedoAtlas, 0).x);
+    float tileRes = max(atlasSize * invN, 1.0);
+    float maxTileMip = float(max(textureQueryLevels(u_AlbedoAtlas) - 1, 0));
+
+    vec3 pivotToCam = u_CameraPosition - v_PivotWorld;
+    vec3 vertexToCam = u_CameraPosition - v_CardWorld;
+
+    vec3 accAlbedo = vec3(0.0);
+    vec3 accNormalEnc = vec3(0.0);
+    float accCoverage = 0.0;
+    float maxMipUsed = 0.0;
+
+#ifdef OLO_FOLIAGE_SHADOW
+    // Shadow depth pass only needs the silhouette cutout. Sampling the single
+    // nearest octahedral frame at mip 0 skips the 3-frame blend, parallax fetch
+    // and normal atlas lookup (1 fetch instead of 9), and prevents grazing-angle
+    // shadow-map UV derivatives from selecting a coarse mip that drops thin
+    // silhouettes below the alpha cutoff.
+    vec2 shadowFrame = clamp(floor(grid + 0.5), vec2(0.0), maxFrame);
+    vec3 dirLocal = OctaFrameToDir(shadowFrame, framesPerAxis, hemi);
+    vec3 dirWorld = rotateY(dirLocal, v_Rotation);
+    vec3 planeN = dirWorld;
+    vec3 planeUp = (abs(planeN.y) > 0.999) ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
+    vec3 planeX = normalize(cross(planeUp, planeN));
+    vec3 planeY = normalize(cross(planeN, planeX));
+    float denom = dot(planeN, vertexToCam);
+    if (abs(denom) >= 1e-5)
+    {
+        float offLen = dot(planeN, pivotToCam) / denom;
+        vec3 offVec = pivotToCam - vertexToCam * offLen;
+        vec2 uvFrame = vec2(dot(planeX, offVec), dot(planeY, offVec)) / (2.0 * radius) + 0.5;
+        if (uvFrame.x >= 0.0 && uvFrame.x <= 1.0 && uvFrame.y >= 0.0 && uvFrame.y <= 1.0)
+        {
+            float inset = min(0.5 / tileRes, 0.49);
+            vec2 safeUV = clamp(uvFrame, vec2(inset), vec2(1.0 - inset));
+            vec2 finalUV = (shadowFrame + safeUV) * invN;
+            accCoverage = textureLod(u_AlbedoAtlas, finalUV, 0.0).a;
+        }
+    }
+#else
+    vec2 gridFloor = min(floor(grid), maxFrame);
     vec2 f = grid - gridFloor;
 
     // 3-tile barycentric blend (quadBlendWeights); the two off-frames ramp in
@@ -95,21 +139,12 @@ ImpostorSample SampleImpostorCard()
     w1 /= wsum;
     w2 /= wsum;
     vec2 diag = (f.x > f.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
-    vec2 maxFrame = vec2(framesPerAxis - 1.0);
     vec2 frame0 = gridFloor;
     vec2 frame1 = clamp(gridFloor + diag, vec2(0.0), maxFrame);
     vec2 frame2 = clamp(gridFloor + vec2(1.0, 1.0), vec2(0.0), maxFrame);
 
     vec2 frames[3] = vec2[3](frame0, frame1, frame2);
     float weights[3] = float[3](w0, w1, w2);
-
-    float invN = 1.0 / framesPerAxis;
-    vec3 pivotToCam = u_CameraPosition - v_PivotWorld;
-    vec3 vertexToCam = u_CameraPosition - v_CardWorld;
-
-    vec3 accAlbedo = vec3(0.0);
-    vec3 accNormal = vec3(0.0);
-    float accCoverage = 0.0;
 
     for (int i = 0; i < 3; ++i)
     {
@@ -138,27 +173,56 @@ ImpostorSample SampleImpostorCard()
         float offLen = dot(planeN, pivotToCam) / denom;
         vec3 offVec = pivotToCam - vertexToCam * offLen;
         vec2 uvFrame = vec2(dot(planeX, offVec), dot(planeY, offVec)) / (2.0 * radius) + 0.5;
+        vec2 gradX = dFdx(uvFrame) * invN;
+        vec2 gradY = dFdy(uvFrame) * invN;
 
-        // Single-step depth parallax along the in-plane view direction.
-        vec2 tileUV = (frames[i] + clamp(uvFrame, 0.0, 1.0)) * invN;
-        float depth = texture(u_NormalDepthAtlas, tileUV).a;
-        vec2 viewTan = vec2(dot(planeX, viewWorld), dot(planeY, viewWorld));
-        uvFrame += viewTan * (0.5 - depth) * parallaxScale;
+        float footprint = max(length(gradX), length(gradY)) * atlasSize;
+        float mipEst = clamp(log2(max(footprint, 1.0)), 0.0, maxTileMip);
+        maxMipUsed = max(maxMipUsed, mipEst);
+        // Trilinear filtering blends floor(mipEst) with ceil(mipEst), so clamp
+        // by half a texel at the COARSER level to keep bilinear taps inside this
+        // tile even on fractional mip levels.
+        float mipCeil = min(ceil(mipEst), maxTileMip);
+        float inset = min(0.5 * exp2(mipCeil) / tileRes, 0.49);
 
-        vec2 finalUV = (frames[i] + clamp(uvFrame, 0.0, 1.0)) * invN;
-        vec4 alb = texture(u_AlbedoAtlas, finalUV);
-        vec4 nd = texture(u_NormalDepthAtlas, finalUV);
+        // Single-step depth parallax along the in-plane view direction (active
+        // only at near-mid range where shifts exceed a pixel). Un-premultiply
+        // depth by cov0 so empty background texels evaluate to 0.5 (zero shift)
+        // instead of pulling distant silhouettes across the card.
+        if (parallaxScale > 0.005)
+        {
+            vec2 preUV = clamp(uvFrame, vec2(inset), vec2(1.0 - inset));
+            vec2 tileUV = (frames[i] + preUV) * invN;
+            float cov0 = textureGrad(u_AlbedoAtlas, tileUV, gradX, gradY).a;
+            float rawDepth = textureGrad(u_NormalDepthAtlas, tileUV, gradX, gradY).a;
+            float depth = (cov0 > 1e-3) ? clamp(rawDepth / cov0, 0.0, 1.0) : 0.5;
+            vec2 viewTan = vec2(dot(planeX, viewWorld), dot(planeY, viewWorld));
+            uvFrame += viewTan * (0.5 - depth) * parallaxScale;
+        }
+
+        if (uvFrame.x < 0.0 || uvFrame.x > 1.0 || uvFrame.y < 0.0 || uvFrame.y > 1.0)
+            continue;
+
+        vec2 safeUV = clamp(uvFrame, vec2(inset), vec2(1.0 - inset));
+        vec2 finalUV = (frames[i] + safeUV) * invN;
+        vec4 alb = textureGrad(u_AlbedoAtlas, finalUV, gradX, gradY);
+        vec4 nd = textureGrad(u_NormalDepthAtlas, finalUV, gradX, gradY);
 
         accAlbedo += alb.rgb * weight;
         accCoverage += alb.a * weight;
-        accNormal += (nd.rgb * 2.0 - 1.0) * weight;
+        accNormalEnc += nd.rgb * weight;
     }
+#endif
 
-    // The atlas albedo already has the layer tint baked in (ImpostorBaker applies
-    // BaseColor at bake time) — do NOT re-multiply by v_Color here or the tint
-    // is applied twice and the card reads far too dark.
-    vec3 albedo = accAlbedo;
+    // Un-premultiply accumulated albedo and encoded normal by total coverage.
+    // Frames and edge texels that fell outside the silhouette carry zero weight
+    // instead of blending black or (-1,-1,-1) normals into branch edges.
     float coverage = accCoverage;
+    float invCov = 1.0 / max(coverage, 1e-4);
+    vec3 albedo = accAlbedo * invCov;
+    vec3 rawNormal = accNormalEnc * invCov * 2.0 - 1.0;
+    float normalLen = length(rawNormal);
+    vec3 localNormal = (normalLen > 1e-4) ? (rawNormal / normalLen) : vec3(0.0, 1.0, 0.0);
 
     // Authored-mesh hand-over (issue #1233). Part of the SHARED discard rule
     // for the same reason the rest of it is: the impostor is the far side of a
@@ -169,8 +233,11 @@ ImpostorSample SampleImpostorCard()
                         foliageStochasticCoverage(u_LodTransition0)))
         discard;
 
-    // Alpha test against the baked coverage.
-    if (coverage < v_AlphaCutoff)
+    // Mip-aware alpha coverage preservation: at coarse tile-safe mips, thin
+    // conifer spires and branch tips drop slightly in box-filtered alpha, so
+    // relax the cutoff proportionally while keeping mip 0 exact.
+    float effectiveCutoff = v_AlphaCutoff * mix(1.0, 0.58, clamp(maxMipUsed * 0.25, 0.0, 1.0));
+    if (coverage < effectiveCutoff)
         discard;
 
     // Distance fade (matches the flat-billboard path), times this plant's
@@ -183,16 +250,9 @@ ImpostorSample SampleImpostorCard()
 
     // In a pass with NO ALPHA to blend the fade has to become a keep-or-
     // discard, and every consumer of this function resolves it the same way
-    // (issue #1237): the deferred card writes a G-Buffer and the shadow card
-    // writes depth, so both would otherwise take a hard cut-off that deletes
-    // the far canopy along a line. Dithered, it dissolves. The forward card
-    // blends `Coverage * DistFade` as it always did and skips this.
-// THE FADE, not `coverage * distFade`. The baked coverage is this card's
-// cutout and was already tested against v_AlphaCutoff above; dithering the
-// product would stipple every card's silhouette at every distance. Same
-// argument, same lane, as Foliage_Instance_GBuffer.glsl — and the two must
-// agree, because a layer draws its near geometry and its far card as one
-// partition.
+    // (issue #1237): forward colour (blending is OFF), its prepass, the
+    // deferred G-Buffer and the shadow depth pass all dissolve instead of
+    // popping along a hard ring.
 #ifndef OLO_FOLIAGE_IMPOSTOR_ALPHA_BLENDED
     if (foliageStochasticCoverage(u_LodTransition0) &&
         !foliageDensityKeep(distFade, gl_FragCoord.xy, v_LodSeedFade.x))
@@ -202,7 +262,7 @@ ImpostorSample SampleImpostorCard()
     ImpostorSample s;
     s.Albedo = albedo;
     s.Coverage = coverage;
-    s.LocalNormal = normalize(accNormal);
+    s.LocalNormal = localNormal;
     s.Dist = dist;
     s.DistFade = distFade;
     return s;
