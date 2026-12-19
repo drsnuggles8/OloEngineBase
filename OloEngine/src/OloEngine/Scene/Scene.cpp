@@ -10216,23 +10216,45 @@ namespace OloEngine
         Timer drawTimer;
         if (m_UIData->Measure)
             m_UIData->LastSample.Frame = GPUPassTimerPool::GetInstance().GetCurrentFrameNumber();
+        const bool hasViewport = m_ViewportWidth != 0 && m_ViewportHeight != 0;
+        const glm::mat4 uiProjection = glm::ortho(0.0f, static_cast<f32>(m_ViewportWidth),
+                                                  static_cast<f32>(m_ViewportHeight), 0.0f,
+                                                  -1.0f, 1.0f);
+        const auto beginUIState = []
+        {
+            // UI always renders on top of the scene — disable depth testing
+            RenderCommand::SetDepthTest(false);
+            RenderCommand::SetDepthMask(false);
+            RenderCommand::SetBlendState(true);
+            RenderCommand::SetBlendFunc(RHI::BlendFactor::SrcAlpha, RHI::BlendFactor::OneMinusSrcAlpha);
+        };
+        const auto endUIState = []
+        {
+            RenderCommand::SetDepthTest(true);
+            RenderCommand::SetDepthMask(true);
+        };
         if (!m_UIData->Enabled)
         {
             m_UIData->LastSample.DrawMs = m_UIData->LastSample.UpdateMs = 0;
             m_UIData->LastSample.Refreshed = 0;
+            // The scene's own UI is off; the owner's screen overlay (a game's menus) still draws.
+            if (m_UIOverlay && hasViewport)
+            {
+                beginUIState();
+                UIRenderer::BeginScene(uiProjection);
+                m_UIOverlay(m_ViewportWidth, m_ViewportHeight);
+                UIRenderer::EndScene();
+                endUIState();
+            }
             return;
         }
-        if (m_ViewportWidth == 0 || m_ViewportHeight == 0)
+        if (!hasViewport)
         {
             OLO_CORE_WARN("RenderUIOverlay: viewport is {}x{} — skipping", m_ViewportWidth, m_ViewportHeight);
             return;
         }
 
-        // UI always renders on top of the scene — disable depth testing
-        RenderCommand::SetDepthTest(false);
-        RenderCommand::SetDepthMask(false);
-        RenderCommand::SetBlendState(true);
-        RenderCommand::SetBlendFunc(RHI::BlendFactor::SrcAlpha, RHI::BlendFactor::OneMinusSrcAlpha);
+        beginUIState();
 
         if (!m_UILayoutResolvedThisFrame)
         {
@@ -10242,9 +10264,6 @@ namespace OloEngine
             m_UIData->Update(*this, UIDataLayer::Pass::Preview);
         }
 
-        glm::mat4 uiProjection = glm::ortho(0.0f, static_cast<f32>(m_ViewportWidth),
-                                            static_cast<f32>(m_ViewportHeight), 0.0f,
-                                            -1.0f, 1.0f);
         UIRenderer::BeginScene(uiProjection);
 
         // Canvas sort order, then hierarchy order inside each canvas (#2077).
@@ -10575,8 +10594,7 @@ namespace OloEngine
         UIRenderer::EndScene();
 
         // Restore depth state
-        RenderCommand::SetDepthTest(true);
-        RenderCommand::SetDepthMask(true);
+        endUIState();
         if (m_UIData->Measure)
             m_UIData->LastSample.DrawMs = drawTimer.ElapsedMillis();
     }
