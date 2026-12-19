@@ -325,8 +325,35 @@ namespace OloEngine::Tests
                 m_Light.GetComponent<PointLightComponent>().m_CastShadows = casts;
         }
 
+        // Greedy voxel chunks are meshed on background tasks. On a loaded box a
+        // caster re-added by the previous cell, or re-meshed by an edit, was
+        // still meshing after a capture's settle frames, and the cell measured
+        // no shadow in every technique (cascades, atlas, VSM alike).
+        void FinishVoxelMeshing(const EditorCamera& camera)
+        {
+            const auto greedy = [](const TerrainComponent& terrain)
+            {
+                return terrain.m_VoxelEnabled && terrain.m_VoxelOverride && terrain.m_VoxelMesher == VoxelMesherKind::GreedyCubic;
+            };
+            bool needsBuilder = false;
+            for (const auto entity : GetScene().GetAllEntitiesWith<TerrainComponent>())
+            {
+                const auto& terrain = GetScene().GetAllEntitiesWith<TerrainComponent>().get<TerrainComponent>(entity);
+                needsBuilder |= greedy(terrain) && !terrain.m_VoxelQuadMeshes;
+            }
+            if (needsBuilder)
+                RunEditorFrames(camera, 1, 0.0f); // the scene update creates the builder
+            for (const auto entity : GetScene().GetAllEntitiesWith<TerrainComponent>())
+            {
+                auto& terrain = GetScene().GetAllEntitiesWith<TerrainComponent>().get<TerrainComponent>(entity);
+                if (greedy(terrain) && terrain.m_VoxelQuadMeshes)
+                    terrain.m_VoxelQuadMeshes->FlushPending(*terrain.m_VoxelOverride);
+            }
+        }
+
         EvidenceFrame Capture(const EditorCamera& camera, const std::string& name)
         {
+            FinishVoxelMeshing(camera);
             const auto& post = Renderer3D::GetPostProcessSettings();
             // Temporal history needs to converge after the casting A/B toggle;
             // eight frames erased the thin impostor shadow in both techniques.
