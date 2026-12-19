@@ -176,10 +176,18 @@ namespace OloEngine::Tests
 
         void TearDown() override
         {
-            Levers::SetCsmStaticCache(Levers::Tristate::Unset);
-            Levers::SetCsmStaticCacheRebuildEveryFrame(false);
-            Levers::SetFaultCsmStaticCacheNoInvalidation(false);
+            RestoreLevers();
             RendererAttachedTest::TearDown();
+        }
+
+        // Back to the values the process started this test with, not to
+        // Unset: a run under OLO_CSM_STATIC_CACHE=0 keeps the later tests on
+        // the forced-off path.
+        void RestoreLevers() const
+        {
+            Levers::SetCsmStaticCache(m_CacheWas);
+            Levers::SetCsmStaticCacheRebuildEveryFrame(m_RebuildWas);
+            Levers::SetFaultCsmStaticCacheNoInvalidation(m_NoInvalidationWas);
         }
 
         Entity AddPrimitive(const char* name, MeshPrimitive primitive, const glm::vec3& position, const glm::vec3& scale,
@@ -264,9 +272,7 @@ namespace OloEngine::Tests
                     m_StatsBeforeLast = Renderer3D::GetCascadeCacheStats();
             }
             outStats = Renderer3D::GetCascadeCacheStats();
-            Levers::SetCsmStaticCache(Levers::Tristate::Unset);
-            Levers::SetCsmStaticCacheRebuildEveryFrame(false);
-            Levers::SetFaultCsmStaticCacheNoInvalidation(false);
+            RestoreLevers();
 
             u32 width = 0;
             u32 height = 0;
@@ -343,6 +349,9 @@ namespace OloEngine::Tests
         Entity m_Block;
         Entity m_Mover;
         CascadeShadowCache::Stats m_StatsBeforeLast;
+        const Levers::Tristate m_CacheWas = Levers::CsmStaticCache();
+        const bool m_RebuildWas = Levers::CsmStaticCacheRebuildEveryFrame();
+        const bool m_NoInvalidationWas = Levers::FaultCsmStaticCacheNoInvalidation();
     };
 
     TEST_F(CachedShadowCascadeEvidenceTest, ASteadyFrameFromTheCacheMatchesOneRedrawnWhole)

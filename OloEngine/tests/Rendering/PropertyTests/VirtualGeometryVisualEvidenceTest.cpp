@@ -642,6 +642,24 @@ namespace OloEngine::Tests
                     << "a bent pose must produce a non-zero conservative displacement bound";
             }
             EXPECT_TRUE(foundCharacter) << "the skinned entity never reached a frame instance at all";
+
+            // A skeleton reset in place (swapped, re-bound) has no previous
+            // pose: the shadow caches must count it as moved even though the
+            // palette did not change, or a cached CSM cascade or VSM page keeps
+            // the silhouette from before the reset (#2091).
+            skeleton->ResetBoneHistory();
+            RunEditorFrames(probe, 1);
+            ASSERT_FALSE(skeleton->HasBoneHistory()) << "the reset did not reach the submitted frame";
+            bool resetSeen = false;
+            for (const auto& frameInstance : registry.GetFrameInstances())
+            {
+                if (frameInstance.Gpu.EntityID != characterId)
+                    continue;
+                resetSeen = true;
+                EXPECT_TRUE(frameInstance.PoseMoved)
+                    << "a skinned instance with no bone history read as a pose that did not move";
+            }
+            EXPECT_TRUE(resetSeen) << "the skinned entity left the frame instances after its reset";
         }
 
         struct AngleCase

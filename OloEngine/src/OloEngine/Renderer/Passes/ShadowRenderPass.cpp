@@ -63,6 +63,17 @@ namespace OloEngine
         constexpr u32 kShadowRegionMinWorkToFork = 256u;
         // Bound on the pre-fork estimate's frustum tests.
         constexpr u32 kShadowWorkTestCap = 16384u;
+
+        // Every main-view position a foliage shadow depends on: the CULLING
+        // eye picks the plants (density fades, mesh/impostor hand-overs), and
+        // the depth draw orients cards and blends mesh coverage from the DRAW
+        // eye and its previous position (FoliageRenderer::RenderShadows,
+        // FoliageDepthVertexStage.glsl). They differ while culling is frozen.
+        [[nodiscard]] std::array<glm::vec3, 3> FoliageShadowEyes()
+        {
+            return { Renderer3D::GetCullViewPosition(), CommandDispatch::GetViewPosition(),
+                     Renderer3D::GetPreviousViewPosition() };
+        }
     } // namespace
 
     struct ShadowMeshBatch
@@ -2662,8 +2673,8 @@ namespace OloEngine
         }
         m_FamilyCaches[2].Update({ footprints.GetData(), static_cast<sizet>(footprints.Num()) }, invalidate);
 
-        const glm::vec3 eye = Renderer3D::GetCullViewPosition();
-        const bool eyeMoved = !m_FoliageVsmEyeValid || !Math::BitwiseEqual(eye, m_FoliageVsmEye);
+        const std::array<glm::vec3, 3> eye = FoliageShadowEyes();
+        const bool eyeMoved = !m_FoliageVsmEyeValid || std::memcmp(eye.data(), m_FoliageVsmEye.data(), sizeof(eye)) != 0;
         m_FoliageVsmEye = eye;
         m_FoliageVsmEyeValid = true;
         const u64 frame = m_FoliageVsmFrame++;
@@ -3079,13 +3090,13 @@ namespace OloEngine
             mix(&m_FoliageRevisions[i], sizeof(u64));
             any = true;
         }
-        // The plants a cascade draws are chosen by distance from the main
-        // view's CULLING eye (density fades, mesh/impostor hand-overs), so a
-        // moved eye changes the static foliage's silhouette.
+        // The plants a cascade draws and the shape each casts follow the
+        // main view's eyes (FoliageShadowEyes), so a moved eye changes the
+        // static foliage's silhouette.
         if (any)
         {
-            const glm::vec3 eye = Renderer3D::GetCullViewPosition();
-            mix(&eye, sizeof(eye));
+            const std::array<glm::vec3, 3> eyes = FoliageShadowEyes();
+            mix(eyes.data(), sizeof(eyes));
         }
         return hash;
     }

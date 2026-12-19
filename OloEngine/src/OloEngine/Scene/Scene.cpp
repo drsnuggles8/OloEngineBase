@@ -46,6 +46,7 @@
 #include "OloEngine/Debug/DiagnosticsEventLog.h"
 #include "OloEngine/Renderer/Renderer2D.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/SkinnedPoseBounds.h"
 #include "OloEngine/Renderer/RendererAPI.h"
 #include "OloEngine/Renderer/Support/RendererSupport.h"
 #include "OloEngine/Renderer/SkinLayeredSpecular.h"
@@ -11487,7 +11488,7 @@ namespace OloEngine
                                 Renderer3D::AddSkinnedShadowCaster(
                                     skinnedVa->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(),
                                     worldTransform, cmd->boneBufferOffset, cmd->boneCount,
-                                    submesh->GetTransformedBoundingBox(worldTransform));
+                                    SkinnedPoseBounds(submesh->GetBoundingBox(), worldTransform, bones));
                             }
                         }
                     }
@@ -18259,10 +18260,12 @@ namespace OloEngine
                 // the A/B pose the character identically.
                 std::span<const glm::mat4> boneMatrices;
                 std::span<const glm::mat4> prevBoneMatrices;
+                bool boneHistory = false;
                 if (const auto* skeletonComponent = m_Registry.try_get<SkeletonComponent>(entity);
                     skeletonComponent != nullptr && skeletonComponent->m_Skeleton)
                 {
                     boneMatrices = skeletonComponent->m_Skeleton->m_FinalBoneMatrices;
+                    boneHistory = skeletonComponent->m_Skeleton->HasBoneHistory();
                     // Gated on HasBoneHistory(), never read raw (issue #1226):
                     // after a discontinuity — a first frame, a skeleton swap, a
                     // scene load — m_PrevFinalBoneMatrices does not hold a pose
@@ -18326,10 +18329,16 @@ namespace OloEngine
                 // the outcome directly rather than us inferring it from a queue-size
                 // delta, which would silently mis-count if it ever queued zero or
                 // more than one submission per call.
+                // No history goes over as NO previous palette, not the current
+                // one: the registry then reads zero bone motion for the
+                // velocities (the same degrade) but counts the pose as MOVED,
+                // so the shadow caches redraw a character whose skeleton was
+                // swapped or reset in place (#2091).
                 const bool queued = Renderer3D::SubmitVirtualMesh(
                     virtualMesh.m_MeshSource, meshSource, worldTransform, overrideMaterial,
                     GetDefaultMaterial(), entityID, stableEntityId, virtualMesh.m_ErrorThresholdPixels,
-                    castsShadow, lightmapScaleOffset, boneMatrices, prevBoneMatrices, materialPatches);
+                    castsShadow, lightmapScaleOffset, boneMatrices,
+                    boneHistory ? prevBoneMatrices : std::span<const glm::mat4>{}, materialPatches);
                 if (queued)
                 {
                     ++vgDiagnostics.Submitted;
@@ -19118,11 +19127,13 @@ namespace OloEngine
                                     const auto* cmd = packet->GetCommandData<DrawMeshCommand>();
                                     if (cmd)
                                     {
+                                        // The POSED bounds: the cached cascades
+                                        // restore the texels these cover (#2091).
                                         Renderer3D::AddSkinnedShadowCaster(
                                             va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(),
                                             worldTransform,
                                             cmd->boneBufferOffset, cmd->boneCount,
-                                            submesh->GetTransformedBoundingBox(worldTransform));
+                                            SkinnedPoseBounds(submesh->GetBoundingBox(), worldTransform, boneMatrices));
                                     }
                                     else
                                     {

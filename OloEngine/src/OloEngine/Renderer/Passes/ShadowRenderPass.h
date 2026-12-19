@@ -346,13 +346,13 @@ namespace OloEngine
         {
             m_FoliageVsmFrame = static_cast<u64>(sequenceSeed) * kFrameSequenceSeedStride;
             // ...and the cached cascades start over (#2091): their matrices'
-            // hysteresis and their static layers (which hold their foliage at
-            // the wind time of the frame that drew them) would otherwise make
-            // the frames after a restart depend on what ran before it.
+            // hysteresis, their static layers (which hold their foliage at
+            // the wind time of the frame that drew them) and the caster ages
+            // and sets the static/dynamic split is made from would otherwise
+            // make the frames after a restart depend on what ran before it.
             if (m_ShadowMap != nullptr)
                 m_ShadowMap->ResetCachedCascadeState();
-            for (CachedCascade& cascade : m_CachedCascades)
-                cascade.Valid = false;
+            DropCascadeCache();
             // ...and their frame count, which FarCascadeUpdatePeriod and
             // RefreshPeriodFrames select their frames by.
             m_CsmCacheFrame = static_cast<u64>(sequenceSeed) * kFrameSequenceSeedStride;
@@ -678,9 +678,10 @@ namespace OloEngine
         // the epilogue copies out (CaptureFoliageCullDemand).
         TArray<FoliageRenderer*> m_FoliageDemandCaptures;
         // Foliage's motion-driven VSM invalidation (#1580): the rotation's
-        // frame counter and the main eye it last saw.
+        // frame counter and the main eyes it last saw (cull, draw, previous
+        // draw: FoliageShadowEyes).
         u64 m_FoliageVsmFrame = 0;
-        glm::vec3 m_FoliageVsmEye{ 0.0f };
+        std::array<glm::vec3, 3> m_FoliageVsmEye{};
         bool m_FoliageVsmEyeValid = false;
         struct FamilyViewParams
         {

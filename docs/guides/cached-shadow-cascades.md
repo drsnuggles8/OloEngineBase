@@ -55,7 +55,7 @@ redraws the cascade: a sun step, a camera move of one cell, a changed FOV, near 
 | caster family | static when | otherwise |
 |---|---|---|
 | mesh | its geometry, index range, two-sidedness, cascade mask (#2086) and transform have been submitted `StaticAfterFrames` frames running | drawn every frame |
-| skinned, groom | never | drawn every frame |
+| skinned, groom | never | drawn every frame. A skinned caster's bounds hold its posed mesh, not its rest pose (`SkinnedPoseBounds`: the rest box under every bone of the palette), so the texels a restore copies back cover every pose it drew |
 | crowd | its batched proxies are mesh casters and follow the mesh row: a guest standing still turns static, and redraws its cascades when it walks off. Drawing crowds with the moving casters only is #2085's | — |
 | terrain, voxel | not deforming by the VSM family rule (snow accumulation on, no bounds, an unversioned instanced voxel mesh) | drawn every frame |
 | foliage | the cascade's texel is at least the layer's declared wind displacement (plus the interaction push while an influence is live), the #1580 bound applied per cascade | drawn every frame in the finer cascades |
@@ -71,7 +71,8 @@ every static layer: the old ages counted towards the old threshold.
 2. The cascade or the cache texture was recreated, or the cascade was not drawn cached last frame
    (the VSM had the sun, shadows were off, the cascade was skipped), or the frame sequence restarted
    (`Renderer3D::ResetFrameSequences`). A restart also forgets the matrices' hysteresis (latched
-   sun, cells, cover radii; `ShadowMap::ResetCachedCascadeState`): a static layer holds its foliage
+   sun, cells, cover radii; `ShadowMap::ResetCachedCascadeState`) and the caster ages and sets the
+   static/moving split is made from (`DropCascadeCache`): a static layer holds its foliage
    at the wind time of the frame that drew it, and a kept cell or radius is chosen by the cameras
    before the restart, so either would make the frames after it depend on what ran before it.
 3. A static-set change whose box meets the cascade: a mesh caster joining or leaving the static set
@@ -82,12 +83,15 @@ every static layer: the old ages counted towards the old threshold.
    mesher submits revision 0, and a terrain chunk keeps its key across a LOD switch. A
    virtual-geometry page upload or eviction redraws every cascade a virtual caster meets, because
    the static layer holds the cut that was resident when it was drawn. A skinned virtual instance
-   whose bone palette changed counts as moved (`FrameInstance::PoseMoved`), as it does for the VSM:
-   its padded bounds can stay bit-identical while a bone swings.
+   whose bone palette changed, or whose skeleton has no bone history (created, swapped or reset in
+   place: the scene then submits no previous palette), counts as moved (`FrameInstance::PoseMoved`),
+   as it does for the VSM: its padded bounds can stay bit-identical while a bone swings.
 4. The static foliage's signature changed: a renderer's shadow revision (regeneration, edited layer,
    removed plants), a cull-slot grow (#1581) or one pending (an overflow the readback reported: the
-   redraw is the shadow cull that applies it), or the main view's culling eye moved, since the eye
-   picks the density fades and impostor hand-overs.
+   redraw is the shadow cull that applies it), or one of the main view's eyes moved: the culling
+   eye picks the density fades and impostor hand-overs, and the depth draw faces the cards and
+   blends mesh coverage from the drawing eye and its previous position. The two differ while
+   culling is frozen. The VSM's foliage refresh watches the same three.
 5. `RefreshPeriodFrames`, when set.
 
 Piste clearing, building placement and forest transactions reach rule 3 or 4 through the revisions

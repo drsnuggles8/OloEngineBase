@@ -8,6 +8,7 @@
 #include "OloEngine/Renderer/Commands/RenderCommand.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneTypes.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/SkinnedPoseBounds.h"
 #include "OloEngine/Renderer/SubmeshMaterialResolve.h"
 
 #include <algorithm>
@@ -77,7 +78,8 @@ namespace OloEngine
                 arena.WriteBoneMatrices(offset, bones.data(), count);
             }
             Renderer3D::AddSkinnedShadowCaster(vao->GetRHIHandle(), mesh->GetIndexCount(), mesh->GetBaseIndex(),
-                                               transform, offset, count, mesh->GetTransformedBoundingBox(transform),
+                                               transform, offset, count,
+                                               SkinnedPoseBounds(mesh->GetBoundingBox(), transform, bones),
                                                shadowCascadeMask);
         }
     } // namespace

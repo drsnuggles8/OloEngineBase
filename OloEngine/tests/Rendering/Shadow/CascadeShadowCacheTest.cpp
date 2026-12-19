@@ -97,11 +97,14 @@ namespace
             settings.CascadeCache.FirstCachedCascade = 1;
             m_ShadowMap.SetSettings(settings);
         }
+        // The value the process started this test with (a run under
+        // OLO_CSM_STATIC_CACHE=0 keeps testing the forced-off path after it).
         void TearDown() override
         {
-            Levers::SetCsmStaticCache(Levers::Tristate::Unset);
+            Levers::SetCsmStaticCache(m_LeverWas);
         }
 
+        const Levers::Tristate m_LeverWas = Levers::CsmStaticCache();
         ShadowMap m_ShadowMap;
     };
 } // namespace
