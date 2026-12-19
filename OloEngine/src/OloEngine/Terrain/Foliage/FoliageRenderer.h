@@ -365,6 +365,9 @@ namespace OloEngine
         // are chosen before staging runs the bake, so publication compares this
         // against what the layer draws and requests a resync when they differ.
         bool CanopyUsesCardFallback = false;
+        // The published canopy tints this layer with its drawn atlas's baked tint
+        // (a re-bake after a tint edit is deferred), not the layer's BaseColor.
+        bool CanopyUsesBakedTint = false;
     };
 
     // Owns TArrays, FStrings and intrusive Refs; cull resources and impostor hold external GPU objects. Bounds and remaining state are values.
@@ -475,7 +478,8 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::PendingImpostorMeanParts)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::PendingImpostorMeanCard)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::ImpostorCanopyMeanRetriesLeft)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CanopyUsesCardFallback)>::Value;
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CanopyUsesCardFallback)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CanopyUsesBakedTint)>::Value;
     };
 
     struct FoliageLayerDraw
@@ -1291,6 +1295,8 @@ namespace OloEngine
             // waits for that measurement instead of spending the shared refusal
             // limit. A failed card or mesh readback does not set it.
             bool AwaitsAtlasMean = false;
+            // The source tints with the drawn atlas's baked tint (LayerRenderData::CanopyUsesBakedTint).
+            bool BakedTint = false;
         };
         // Returns false when a resident texture readback failed: a failed readback is
         // not a colour, so the caller publishes nothing and retries after its backoff.

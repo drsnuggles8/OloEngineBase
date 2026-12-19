@@ -56,6 +56,10 @@ namespace OloEngine
     {
         CanopyTextureSourceMode Mode = CanopyTextureSourceMode::ResolveFromDisk;
         glm::vec4 OverrideMean{ 1.0f, 1.0f, 1.0f, 1.0f };
+        // Tints the mean in place of the layer's BaseColor: an atlas still drawn
+        // after a tint edit carries the tint it was baked with.
+        bool UseOverrideTint = false;
+        glm::vec3 OverrideTint{ 1.0f };
     };
 
     template<>

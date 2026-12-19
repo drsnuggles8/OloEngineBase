@@ -2877,21 +2877,29 @@ namespace OloEngine::Tests
                                   "switch to the red card (rgb "
                                << deferredMean.r << ", " << deferredMean.g << ", " << deferredMean.b << ")";
 
-                           // A tint edit beside the deferred cutoff edit: the drawn atlas keeps the
-                           // tint it was baked with, so the canopy keeps its green rather than
-                           // taking the new tint's quarter-strength green.
-                           layers[0].BaseColor = glm::vec3(1.0f, 0.25f, 1.0f);
-                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
-                                                                dimensions.y, dimensions.z, nullptr, true));
-                           ASSERT_NE(renderer->GetImpostorAtlas(0), nullptr);
-                           ASSERT_EQ(renderer->GetImpostorAtlas(0)->Albedo.Raw(), bakedAlbedo)
-                               << "the tint edit re-baked the atlas: the case needs a deferred re-bake";
-                           sync();
-                           const glm::dvec3 tintedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
-                           EXPECT_GT(tintedMean.g, deferredMean.g * 0.75)
-                               << "a deferred atlas draws its baked tint, so the canopy must keep its green (rgb "
-                               << tintedMean.r << ", " << tintedMean.g << ", " << tintedMean.b << ")";
-                           EXPECT_GT(tintedMean.g, tintedMean.r + 30.0);
+                           // Tint edits beside the deferred cutoff edit, one that zeroes a channel:
+                           // the drawn atlas keeps the tint it was baked with, so the canopy keeps
+                           // its green rather than taking the new tint's green. The impostor shader
+                           // and the canopy bake both scale by clamp(instance / BaseColor, 0.5, 1.5):
+                           // a zeroed channel draws the atlas's green at half strength, not at zero.
+                           for (const f32 green : { 0.25f, 0.0f })
+                           {
+                               const f64 drawnShare = green > 0.0f ? 1.0 : 0.5;
+                               layers[0].BaseColor = glm::vec3(1.0f, green, 1.0f);
+                               ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                    dimensions.y, dimensions.z, nullptr, true));
+                               ASSERT_NE(renderer->GetImpostorAtlas(0), nullptr);
+                               ASSERT_EQ(renderer->GetImpostorAtlas(0)->Albedo.Raw(), bakedAlbedo)
+                                   << "the tint edit re-baked the atlas: the case needs a deferred re-bake";
+                               EXPECT_FALSE(renderer->NeedsCanopyResync())
+                                   << "the canopy already carries the drawn atlas's baked tint: nothing to resync";
+                               sync();
+                               const glm::dvec3 tintedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                               EXPECT_NEAR(tintedMean.g, deferredMean.g * drawnShare, deferredMean.g * 0.15)
+                                   << "a deferred atlas draws its baked tint, so the canopy must keep its drawn green at tint g "
+                                   << green << " (rgb " << tintedMean.r << ", " << tintedMean.g << ", " << tintedMean.b << ")";
+                               EXPECT_GT(tintedMean.g, tintedMean.r + 30.0);
+                           }
                        } });
     }
 

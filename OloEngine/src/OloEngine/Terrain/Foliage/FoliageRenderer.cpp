@@ -2533,11 +2533,12 @@ namespace OloEngine
         // With outReadbackFailed, a failed card readback sets it instead of yielding white.
         // An atlas whose mean is still pending was not baked from the card: that
         // counts as a failed readback too.
-        // Every input is the atlas's own (its card path, cutoff and tint): a stale
-        // atlas that is still drawn (a deferred streamed re-bake) keeps the colour
-        // it was baked with. For an up-to-date atlas they are the layer's.
-        glm::vec4 BakedAtlasTextureMean(const FoliageLayerRenderData& live, const FoliageLayer& layer,
-                                        bool* outReadbackFailed)
+        // Every input is the atlas's own (its card path and cutoff): a stale atlas
+        // that is still drawn (a deferred streamed re-bake) keeps the colour it was
+        // baked with. For an up-to-date atlas they are the layer's. The atlas's
+        // baked tint is the caller's (CanopyLayerTextureSource::OverrideTint).
+        glm::vec4 BakedAtlasCanopyMean(const FoliageLayerRenderData& live, const FoliageLayer& layer,
+                                       bool* outReadbackFailed = nullptr)
         {
             if (live.HasImpostorCanopyMean)
                 return live.ImpostorCanopyMean;
@@ -2566,19 +2567,18 @@ namespace OloEngine
             return glm::vec4(1.0f);
         }
 
-        glm::vec4 BakedAtlasCanopyMean(const FoliageLayerRenderData& live, const FoliageLayer& layer,
-                                       bool* outReadbackFailed = nullptr)
+        // A streamed re-bake waits (UpdateImpostorAtlas) while a part's albedo
+        // still has the old cutoff. Staging moves RGBA8 and compressed parts to
+        // the new cutoff itself; any other part waits for UpdateStreamingAlphaCutoffs.
+        bool StreamedRebakeDeferred(const FoliageLayerRenderData& live, const FoliageLayer& layer)
         {
-            glm::vec4 mean = BakedAtlasTextureMean(live, layer, outReadbackFailed);
-            // The atlas carries the tint it was baked with, and the canopy multiplies
-            // a texture mean by the layer's: scale by their ratio. A channel the
-            // layer's tint zeroes stays zero in the canopy whatever the atlas draws.
-            if (!Math::BitwiseEqual(live.ImpostorBakedBaseColor, layer.BaseColor))
-            {
-                for (i32 c = 0; c < 3; ++c)
-                    mean[c] = layer.BaseColor[c] > 1e-6f ? mean[c] * live.ImpostorBakedBaseColor[c] / layer.BaseColor[c] : 0.0f;
-            }
-            return mean;
+            const f32 cutoff = AlphaCoverageMips::SanitizeCutoff(layer.AlphaCutoff);
+            return std::ranges::any_of(live.MeshParts, [cutoff](const auto& part)
+                                       {
+                                           if (!part.Albedo || Math::BitwiseEqual(part.Albedo->GetAlphaCoverageCutoff(), cutoff))
+                                               return false;
+                                           const auto format = part.Albedo->GetSpecification().Format;
+                                           return format != ImageFormat::RGBA8 && !IsCompressedFormat(format); });
         }
 
         // An enabled layer whose source is an atlas with a still-pending mean waits
@@ -2910,15 +2910,31 @@ namespace OloEngine
                     // publishes. Staging re-bakes or frees any other stale atlas, and
                     // publication resyncs from what it left.
                     const auto& live = m_Layers[i];
-                    if (layer.UseImpostor && live.Impostor.IsValid())
+                    const bool upToDate = isImpostorUpToDate(live, layer);
+                    // A stale atlas whose re-bake is not deferred is replaced by this
+                    // rebuild: its own pending mean must not hold the replacement up.
+                    // The card stands in, and publication resyncs from the new atlas.
+                    const bool replacedWhilePending = !upToDate && !live.HasImpostorCanopyMean &&
+                                                      live.ImpostorCanopyMeanRetriesLeft > 0 &&
+                                                      !StreamedRebakeDeferred(live, layer);
+                    if (layer.UseImpostor && live.Impostor.IsValid() && !replacedWhilePending)
                     {
                         useBakedImpostor(live, layer, active, source);
-                        // Staging may re-bake a stale atlas after this choice, and an
-                        // eviction keeps the revision when the new atlas's mean equals
-                        // the mesh's. Sync no revision, so the evicted layer re-chooses
-                        // from the atlas staging left instead of retaining this mean.
-                        if (!isImpostorUpToDate(live, layer))
+                        if (!upToDate)
+                        {
+                            // Staging may re-bake a stale atlas after this choice, and an
+                            // eviction keeps the revision when the new atlas's mean equals
+                            // the mesh's. Sync no revision, so the evicted layer re-chooses
+                            // from the atlas staging left instead of retaining this mean.
                             targetSyncedRevision = kUnsyncedCanopyRevision;
+                            // The drawn atlas keeps the tint it was baked with.
+                            if (active && !Math::BitwiseEqual(live.ImpostorBakedBaseColor, layer.BaseColor))
+                            {
+                                source.UseOverrideTint = true;
+                                source.OverrideTint = live.ImpostorBakedBaseColor;
+                                sync.BakedTint = true;
+                            }
+                        }
                     }
                     else
                         useCardFallback(live, layer, i, active, source, sync);
@@ -3257,6 +3273,7 @@ namespace OloEngine
         {
             m_Layers[index].CanopySyncedRevision = layerSyncs[index].Revision;
             m_Layers[index].CanopyUsesCardFallback = layerSyncs[index].CardFallback;
+            m_Layers[index].CanopyUsesBakedTint = layerSyncs[index].BakedTint;
         }
         m_CanopyNeedsResync = false;
         m_CanopyResyncRetryFrames = 0;
@@ -3424,6 +3441,7 @@ namespace OloEngine
         {
             next.Staged->m_Layers[index].CanopySyncedRevision = layerSyncs[index].Revision;
             next.Staged->m_Layers[index].CanopyUsesCardFallback = layerSyncs[index].CardFallback;
+            next.Staged->m_Layers[index].CanopyUsesBakedTint = layerSyncs[index].BakedTint;
         }
         next.Staged->m_RebuildTimings.TerrainSnapshotMs = std::chrono::duration<f64, std::milli>(
                                                               std::chrono::steady_clock::now() - next.Started)
@@ -3753,7 +3771,12 @@ namespace OloEngine
                                             live.MeshViewDistance <= 0.0f;
             if ((streamedMesh && !streamedHiddenBand) || !layer.Enabled || !(layer.Density > 0.0f))
                 continue;
+            // A canopy tinted with a replaced atlas's baked tint, or a drawn stale
+            // atlas whose canopy took the layer's tint, follows what is drawn now.
+            const bool drawsBakedTint = streamedHiddenBand && layer.UseImpostor && live.Impostor.IsValid() &&
+                                        !Math::BitwiseEqual(live.ImpostorBakedBaseColor, layer.BaseColor);
             if (DrawsCardFallback(live, layer) != live.CanopyUsesCardFallback ||
+                drawsBakedTint != live.CanopyUsesBakedTint ||
                 (drawsOnlyAtlas(live, layer) && publishedOtherMean(index, live, layer)))
             {
                 m_CanopyNeedsResync = true;

@@ -823,7 +823,7 @@ namespace OloEngine
                 texMean = PackTextureMean(ResolveLayerTextureMean(layer));
             resolvedTextureMeans.Add(texMean);
             resolvedTextureValid.Add(1u);
-            resolvedColors.Add(ApplyBaseColor(texMean, layer.BaseColor));
+            resolvedColors.Add(ApplyBaseColor(texMean, source.UseOverrideTint ? source.OverrideTint : layer.BaseColor));
         }
         const u64 centreId = terrain.GetRuntimeId();
         const auto clearings = terrain.GetForestClearings();
