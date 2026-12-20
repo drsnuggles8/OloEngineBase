@@ -257,7 +257,8 @@ TEST(MemoryCeiling, TheReportHasARowPerFinishedTestWithTheMemoryItKept)
     std::string header;
     std::string row;
     ASSERT_TRUE(std::getline(in, header)) << "the report is empty";
-    EXPECT_EQ(header, "test\tstart_mb\tend_mb\tpeak_mb\tretained_mb\theap_used_mb\theap_free_mb\treleased_mb");
+    EXPECT_EQ(header, "test\tstart_mb\tend_mb\tpeak_mb\tretained_mb\theap_used_mb\theap_free_mb\treleased_mb\t"
+                      "tracked_cpu_mb\ttracked_gpu_mb");
     ASSERT_TRUE(std::getline(in, row)) << "the report has no row for the finished test";
     const ReportRow parsed = ParseReportRow(row);
     EXPECT_EQ(parsed.Name, "MemoryCeilingProbe.KeepsAQuarterGigabyteUntilExit");

@@ -90,7 +90,10 @@ compiled every variant, so the front end is not where it grows.
   `malloc_trim`, #1649). glibc keeps freed memory in its per-thread arenas, so a whole-suite
   process carried each case's high-water mark as resident set: 5.2 GB at the end of the nightly,
   0.6–1.2 GB with the trim. The report's `heap_used_mb`, `heap_free_mb` and `released_mb`
-  columns say which a retainer is: live allocations, or freed memory the allocator kept.
+  columns say which a retainer is: live allocations, or freed memory the allocator kept. On
+  Windows the heap columns come from the process heap's `HeapSummary` and nothing is released.
+  `tracked_cpu_mb` and `tracked_gpu_mb` are what the renderer's memory tracker counts as live;
+  resident growth that neither the heap nor the tracker shows is the driver's (#2108).
 
 ## Reading a CI OOM kill
 

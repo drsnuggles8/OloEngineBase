@@ -2,6 +2,7 @@
 #include "MemoryCeiling.h"
 
 #include "OloEngine/Memory/PlatformMemory.h"
+#include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
 
 #include <gtest/gtest.h>
 
@@ -32,6 +33,17 @@
 #if defined(__GLIBC__) && !defined(OLO_TESTS_SANITIZER_OWNS_HEAP)
 #define OLO_TESTS_GLIBC_HEAP 1
 #include <malloc.h>
+#endif
+
+#if defined(_WIN32) && !defined(OLO_TESTS_SANITIZER_OWNS_HEAP)
+#define OLO_TESTS_WINDOWS_HEAP 1
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 
 namespace OloEngine::Tests
@@ -151,10 +163,12 @@ namespace OloEngine::Tests
                     const std::optional<u64> released =
                         heap.Supported ? std::optional<u64>(beforeRelease > end ? beforeRelease - end : 0)
                                        : std::nullopt;
-                    std::fprintf(s_Report, "%s\t%lld\t%lld\t%lld\t%lld\t%s\t%s\t%s\n", row.Name.c_str(),
+                    const auto& tracker = RendererMemoryTracker::GetInstance();
+                    std::fprintf(s_Report, "%s\t%lld\t%lld\t%lld\t%lld\t%s\t%s\t%s\t%lld\t%lld\n", row.Name.c_str(),
                                  ToMb(row.StartBytes), ToMb(row.EndBytes), ToMb(row.PeakBytes),
                                  SignedMb(row.StartBytes, row.EndBytes), OptionalMb(heap.UsedBytes).c_str(),
-                                 OptionalMb(heap.FreeBytes).c_str(), OptionalMb(released).c_str());
+                                 OptionalMb(heap.FreeBytes).c_str(), OptionalMb(released).c_str(),
+                                 ToMb(tracker.GetCpuResidentBytes()), ToMb(tracker.GetGpuResidentBytes()));
                     std::fflush(s_Report);
                 }
                 {
@@ -222,6 +236,18 @@ namespace OloEngine::Tests
 #endif
         result.Supported = true;
         ::malloc_trim(0);
+#elif defined(OLO_TESTS_WINDOWS_HEAP)
+        // The UCRT allocates from the process heap. Reported, not released:
+        // the heap decommits freed blocks past its own threshold.
+        HEAP_SUMMARY summary{};
+        summary.cb = sizeof(summary);
+        if (::HeapSummary(::GetProcessHeap(), 0, &summary))
+        {
+            result.UsedBytes = static_cast<u64>(summary.cbAllocated);
+            result.FreeBytes = summary.cbCommitted > summary.cbAllocated
+                                   ? static_cast<u64>(summary.cbCommitted - summary.cbAllocated)
+                                   : 0u;
+        }
 #endif
         return result;
     }
@@ -261,7 +287,8 @@ namespace OloEngine::Tests
             std::fprintf(stderr, "OloEngine-Tests: --olo-rss-report: cannot open '%s' for writing.\n", path.c_str());
             return false;
         }
-        std::fprintf(s_Report, "test\tstart_mb\tend_mb\tpeak_mb\tretained_mb\theap_used_mb\theap_free_mb\treleased_mb\n");
+        std::fprintf(s_Report, "test\tstart_mb\tend_mb\tpeak_mb\tretained_mb\theap_used_mb\theap_free_mb\treleased_mb\t"
+                               "tracked_cpu_mb\ttracked_gpu_mb\n");
         std::fflush(s_Report);
         return true;
     }
