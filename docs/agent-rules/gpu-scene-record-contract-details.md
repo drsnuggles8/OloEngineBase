@@ -156,6 +156,38 @@ condition. `GPUSceneAntiDuplicationRatchetTest` enforces the list both ways — 
 fails, and so does a named file that stopped duplicating — so the list shrinks as paths migrate.
 Adding an entry is the deliberate act; ask first whether the path can take a link instead.
 
+### Checking motion after reordering placements (#2110)
+
+Keep the link with its placement through CPU culling and batching. Project the previous pose
+with `u_PrevViewProjection` from `CameraCommon.glsl`. Both use the current render origin.
+At `20a9d35af`, the absolute previous matrix in `MotionBlurMatrices` gave a peak velocity of
+65504 on all three Deferred captures on both backends, even when the placements stood still.
+The failure reproduced both in the full rebase suite and in isolation.
+
+Run `OloEngine-Tests --gtest_filter=AllPaths/InstancedRebaseVisualEvidence.*` from the repository
+root, then repeat with `--olo-rhi=vulkan`. In `ReorderedPlacementsKeepMotionByStableIdentity`,
+the test reverses the order of the left wall's 64 placements at world X = 50 km, moves them
+0.25 units right, then holds them still. The right wall stays put.
+Inspect `InstanceHistory_{GL,Vulkan}_{Forward,ForwardPlus,Deferred}_{Reordered,Moved,Held}.png`
+under `OloEditor/assets/tests/visual/`, including `InstanceHistory_GL_Deferred_Held.png`.
+The separate rebase case compares both walls before and after shifting the world origin.
+
+At `f24cecc1b` on an RTX 4090, all six backend and path combinations gave the same peak
+absolute UV velocity component in the sampled region with TAA enabled. Reordering gave
+0.0003221, motion 0.0281677 and holding 0.0003221. The Deferred reorder test also passed
+in isolation on both backends. Each TAA capture passed the checks for consumed links and zero
+fallback draws. A thin line remains on the stationary right wall in the OpenGL held frames
+on all three paths. The velocity check does not test that colour difference.
+
+| Backend | Path | Rebase RGB RMSE | Peak velocity after rebase |
+|---|---|---:|---:|
+| OpenGL | Forward | 0.006 | 0.000000 |
+| OpenGL | Forward+ | 0.006 | 0.000000 |
+| OpenGL | Deferred | 0.230 | 0.000000 |
+| Vulkan | Forward | 0.006 | 0.000000 |
+| Vulkan | Forward+ | 0.006 | 0.000000 |
+| Vulkan | Deferred | 0.276 | 0.000000 |
+
 ## 8. The instance tint
 
 **A per-instance colour goes on the instance record, and every hit shader multiplies it into the

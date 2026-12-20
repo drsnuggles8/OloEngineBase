@@ -153,6 +153,36 @@ namespace OloEngine::Tests
         }
     }
 
+    TEST(GPUSceneRasterMigration, ReorderingAndCullingDoNotTransferHistoryBetweenMembers)
+    {
+        GPUScene scene;
+        auto first = InstanceKey(7, 0);
+        first.m_InstanceId = 12;
+        auto second = first;
+        second.m_InstanceId = 42;
+        const auto pose = [](f32 x)
+        { return glm::translate(glm::mat4(1), glm::vec3(x, 0, 0)); };
+        const auto stage = [&](const GPUSceneInstanceKey& key, f32 x)
+        { scene.ExtractInstance(key, GPUSceneInstanceInput{ .m_WorldTransform = pose(x) }); };
+        scene.BeginExtraction(kOwner, glm::vec3(0));
+        scene.ExtractGeometry(GeometryKey(0), GeometryInput());
+        stage(first, 102);
+        stage(second, 140);
+        (void)scene.EndExtraction();
+
+        // Extraction covers even culled members. Replay addresses only the
+        // surviving member, now at slot zero, in the new render origin.
+        scene.BeginExtraction(kOwner, glm::vec3(100, 0, 0));
+        scene.ExtractGeometry(GeometryKey(0), GeometryInput());
+        stage(second, 145);
+        stage(first, 103);
+        (void)scene.EndExtraction();
+        const auto* record = Record(scene, second);
+        ASSERT_NE(record, nullptr);
+        EXPECT_TRUE(MatricesEqual(DecodeGPUSceneTransform(record->CurrentTransform), pose(45)));
+        EXPECT_TRUE(MatricesEqual(DecodeGPUSceneTransform(record->PreviousTransform), pose(40)));
+    }
+
     // The link the shader receives is (slot, generation) twice over, and the
     // generation is what makes it safe. An unresolved link must be
     // indistinguishable from "no link", because generation zero is the invalid

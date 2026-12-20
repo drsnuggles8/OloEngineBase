@@ -867,6 +867,10 @@ namespace OloEngine
         static CommandPacket* DrawAnimatedMesh(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix, const Material& material, std::span<const glm::mat4> boneMatrices, std::span<const glm::mat4> prevBoneMatrices, bool isStatic = false, i32 entityID = -1, u32 gpuSceneDrawLink = GPUSceneDrawLinkNone);
         static CommandPacket* DrawAnimatedMesh(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix, const Material& material, std::span<const glm::mat4> boneMatrices, std::span<const glm::mat4> prevBoneMatrices, bool isStatic, i32 entityID, u32 gpuSceneDrawLink, const InstanceData* member);
         static CommandPacket* DrawQuad(const glm::mat4& modelMatrix, const Ref<Texture2D>& texture);
+        // Scene extraction and packet construction must agree on whether
+        // compute will compact the batch before links can resolve.
+        [[nodiscard]] static bool UsesGPUInstanceCull(sizet instanceCount, bool isStatic);
+
         // `ownerKey` lets callers produce stable per-instance motion vectors
         // when multiple submission sources (entities / emitters / foliage
         // chunks) render the same mesh with independent instance arrays --
@@ -885,6 +889,11 @@ namespace OloEngine
                                                 std::span<const u32> drawLinks = {});
         static bool SubmitCrowdTiers(const std::array<Ref<Mesh>, 3>& meshes, const Material& material,
                                      u32 memberCount, const CrowdCull& cull);
+        // A rigid ray proxy per occupied tier and pose. The member order is
+        // also the order of the path tracer's emissive triangle gather.
+        static void ExtractGPUSceneCrowdPart(u64 owner, u32 part, const GPUSceneMaterialKey& material, u32 visibilityMask,
+                                             std::span<const InstanceData> members, std::span<const u32> proxyIndices,
+                                             std::span<const Ref<MeshSource>> proxies);
         static CommandPacket* DrawLightCube(const glm::mat4& modelMatrix);
         static CommandPacket* DrawCube(const glm::mat4& modelMatrix, const Material& material, bool isStatic = true);
         static CommandPacket* DrawSkybox(const Ref<TextureCubemap>& skyboxTexture);
@@ -2908,7 +2917,7 @@ namespace OloEngine
         // region) have to be in the records the cull compacts (issue #1691).
         static CommandPacket* BuildDrawMeshInstancedPacket(const Ref<Mesh>& mesh, std::span<const glm::mat4> transforms,
                                                            const Material& material, bool isStatic, u64 ownerKey,
-                                                           bool& outOverlayRoute,
+                                                           bool& outOverlayRoute, TArray64<u32>& visibleIndices,
                                                            std::span<const InstanceData> authoredInstances = {},
                                                            std::span<const u32> drawLinks = {});
 
