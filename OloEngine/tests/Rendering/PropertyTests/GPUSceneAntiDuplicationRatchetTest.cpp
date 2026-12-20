@@ -41,6 +41,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -169,15 +170,43 @@ namespace OloEngine::Tests
         constexpr std::string_view kPlacementHeader = "OloEngine/src/OloEngine/Renderer/Instancing/InstanceData.h";
         constexpr std::string_view kCommandHeader = "OloEngine/src/OloEngine/Renderer/Commands/RenderCommand.h";
 
+        enum class Control
+        {
+            None,
+            If,
+            Other
+        };
+
         struct PoseScope
         {
             std::map<std::string, bool> m_Receivers;
             std::set<std::string> m_NestedSeeds;
-            // Parameters and control declarations bind in the following
-            // body. A semicolon inside an if/for header does not end it.
             std::size_t m_ParenDepth = 0;
+            std::optional<std::size_t> m_DeclarationDepth;
+            // Function parameters transfer to the body. Control headers have
+            // their own scope enclosing the entire statement, including else.
             std::map<std::string, bool> m_Pending;
+            Control m_Control = Control::None;
+            std::size_t m_BodyStart = std::string::npos;
+            bool m_IsControlBody = false;
         };
+
+        // One statement can finish several nested, unbraced controls. An
+        // else belongs to the nearest if that has not already taken one.
+        void FinishStatement(std::vector<PoseScope>& scopes, std::size_t elseBody)
+        {
+            while (scopes.back().m_Control != Control::None)
+            {
+                auto& scope = scopes.back();
+                if (scope.m_Control == Control::If && elseBody != std::string::npos)
+                {
+                    scope.m_Control = Control::Other;
+                    scope.m_BodyStart = elseBody;
+                    return;
+                }
+                scopes.pop_back();
+            }
+        }
 
         // A seed belongs to the nearest declaration, even when the call is
         // inside a conditional. A new declaration shadows the previous binding.
@@ -185,8 +214,6 @@ namespace OloEngine::Tests
         {
             for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope)
             {
-                // A single-statement body has no opening brace to transfer
-                // its header bindings. They shadow locals until the semicolon.
                 for (auto* bindings : { &scope->m_Pending, &scope->m_Receivers })
                 {
                     if (auto it = bindings->find(receiver); it != bindings->end())
@@ -203,15 +230,19 @@ namespace OloEngine::Tests
 
             // For a member or fragment without a visible declaration, match
             // uses in enclosing or nested blocks, never unrelated siblings.
+            // Synthetic control frames do not introduce new sibling blocks
+            // for a receiver without a visible declaration.
+            auto block = std::find_if(scopes.rbegin(), scopes.rend(), [](const PoseScope& scope)
+                                      { return scope.m_Control == Control::None; });
             if (seed)
             {
-                scopes.back().m_Receivers[receiver] = true;
+                block->m_Receivers[receiver] = true;
                 for (auto& scope : scopes)
                 {
                     scope.m_NestedSeeds.insert(receiver);
                 }
             }
-            return !seed && scopes.back().m_NestedSeeds.contains(receiver);
+            return !seed && block->m_NestedSeeds.contains(receiver);
         }
 
         // Recognize the simple declarations used by the two helpers' callers,
@@ -223,49 +254,101 @@ namespace OloEngine::Tests
                 return false;
             }
             static const std::regex kEvents{
-                R"([{};()]|\b(?:InstanceData|DrawMeshCommand|auto)\b[\s*&]+(\w+)\s*(?=[,):;{=(]))"
+                R"([{(),\[\]]|\b(?:InstanceData|DrawMeshCommand|auto)\b[\s*&]+(\w+)\s*(?=[,):;{=(]))"
                 R"(|\b(?:(\w+)\s*(?:\.|->)\s*)?(?:(InitializePlacement|SetStaticTransform)\s*(?=\()|[Tt]ransform\s*=(?!=)))"
+                R"(|\b(if|for|while|switch)\s*(?:constexpr\s*)?\()"
+                R"(|[};](?:\s*(else\b))?)"
             };
+            static const std::regex kNextDeclarator{ R"([\s*&]*(\w+)\s*(?=[,;{=(]))" };
             std::vector<PoseScope> scopes(1);
             for (std::sregex_iterator it(code.begin(), code.end(), kEvents), end; it != end; ++it)
             {
                 const auto& event = *it;
+                const auto after = static_cast<std::size_t>(event.position() + event.length());
+                const auto elseBody = event[5].matched ? code.find_first_not_of(" \t\r\n", after) : std::string::npos;
+                if (event[4].matched)
+                {
+                    auto& header = scopes.emplace_back();
+                    header.m_Control = event[4].str() == "if" ? Control::If : Control::Other;
+                    header.m_ParenDepth = 1;
+                    continue;
+                }
                 auto& scope = scopes.back();
                 switch (*event[0].first)
                 {
                     case '(':
+                    case '[':
                         ++scope.m_ParenDepth;
                         continue;
                     case ')':
+                    case ']':
                         if (scope.m_ParenDepth > 0)
                         {
                             --scope.m_ParenDepth;
+                            if (scope.m_DeclarationDepth > scope.m_ParenDepth)
+                            {
+                                scope.m_DeclarationDepth.reset();
+                            }
+                            if (scope.m_Control != Control::None && scope.m_ParenDepth == 0 && scope.m_BodyStart == std::string::npos)
+                            {
+                                scope.m_BodyStart = code.find_first_not_of(" \t\r\n", after);
+                            }
                         }
                         continue;
+                    case ',':
+                    {
+                        // Only a comma at the declaration's own depth starts
+                        // another declarator. Ignore arguments and subscripts.
+                        std::smatch next;
+                        if (scope.m_DeclarationDepth == scope.m_ParenDepth &&
+                            std::regex_search(event[0].second, code.end(), next, kNextDeclarator, std::regex_constants::match_continuous))
+                        {
+                            scope.m_Receivers[next[1].str()] = false;
+                        }
+                        continue;
+                    }
                     case '{':
                     {
                         PoseScope body;
-                        body.m_Receivers.swap(scope.m_Pending);
+                        body.m_IsControlBody = scope.m_BodyStart == after - 1;
+                        if (scope.m_ParenDepth == 0)
+                        {
+                            body.m_Receivers.swap(scope.m_Pending);
+                        }
                         scopes.push_back(std::move(body));
                         continue;
                     }
                     case '}':
                         if (scopes.size() > 1)
                         {
+                            const bool endsBody = scope.m_IsControlBody;
                             scopes.pop_back();
+                            if (endsBody)
+                            {
+                                FinishStatement(scopes, elseBody);
+                            }
                         }
                         continue;
                     case ';':
+                        scope.m_DeclarationDepth.reset();
                         if (scope.m_ParenDepth == 0)
                         {
                             scope.m_Pending.clear();
+                            FinishStatement(scopes, elseBody);
                         }
                         continue;
                 }
                 if (event[1].matched)
                 {
-                    auto& bindings = scope.m_ParenDepth > 0 ? scope.m_Pending : scope.m_Receivers;
-                    bindings[event[1].str()] = false;
+                    if (scope.m_ParenDepth == 0 || scope.m_Control != Control::None)
+                    {
+                        scope.m_DeclarationDepth = scope.m_ParenDepth;
+                        scope.m_Receivers[event[1].str()] = false;
+                    }
+                    else
+                    {
+                        scope.m_Pending[event[1].str()] = false;
+                    }
                     continue;
                 }
                 const auto receiver = event[2].matched ? event[2].str() : "this";
@@ -303,7 +386,7 @@ namespace OloEngine::Tests
                 code = std::regex_replace(code, kStaticDraw, "", std::regex_constants::format_first_only);
             }
             static const std::regex kMarkers{
-                R"(GetAndRecordPrev(?:Transform|InstanceTransforms)|(?:\.|->)[Pp]rev[Tt]ransform\s*=[^=])"
+                R"(GetAndRecordPrev(?:Transform|InstanceTransforms)|(?:\.|->)\s*[Pp]rev[Tt]ransform\s*=[^=])"
             };
             return std::regex_search(code, kMarkers) || OverwritesInitializedPose(code);
         }
@@ -352,6 +435,9 @@ namespace OloEngine::Tests
         EXPECT_TRUE(DuplicatesTransformTruth("this->PrevTransform = this->Transform * delta;", kPlacementHeader));
         EXPECT_TRUE(DuplicatesTransformTruth(draw + "cmd->prevTransform = old;", kCommandHeader));
         EXPECT_TRUE(DuplicatesTransformTruth("inst.PrevTransform = inst.Transform;", kPlacementHeader));
+        EXPECT_TRUE(DuplicatesTransformTruth("inst./* previous pose */PrevTransform = old;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("cmd->/* previous pose */prevTransform = old;", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("cmd-> /* comparison */ prevTransform == old;", "Loader.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("GetAndRecordPrevInstanceTransforms(key, poses);", kCommandHeader));
     }
 
@@ -386,6 +472,18 @@ namespace OloEngine::Tests
         EXPECT_FALSE(DuplicatesTransformTruth("auto* cmd = New(); if (auto* cmd = Get()) { cmd->SetStaticTransform(pose); } cmd->transform = next;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("auto* cmd = New(); if (auto* cmd = Get(); cmd) { cmd->SetStaticTransform(pose); } cmd->transform = next;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; { InstanceData a, b; a.InitializePlacement(); } a.Transform = next;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData b; b.InitializePlacement(); { InstanceData a, b; b.Transform = x; }", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("auto* c = Get(); { auto* a = Get(x, y), *b = Get(), *c = Get(); c->SetStaticTransform(pose); } c->transform = next;", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a{}, b{}; { b.InitializePlacement(); } { b.Transform = next; }", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData b; b.InitializePlacement(); { InstanceData a = Get(x, b); b.Transform = next; }", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; if (InstanceData a{}; ok) { a.InitializePlacement(); } a.Transform = next;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("DrawMeshCommand c; if (auto c = Get(Key{}); ok) c.SetStaticTransform(glm::mat4{}); c.transform = next;", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("if (InstanceData a{}; ok) { a.InitializePlacement(); a.Transform = next; }", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto* a = Get()) log(); else a->Transform = y;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto* a = Get()) { log(); } else if (ok) { a->Transform = y; }", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto* a = Get()) log(); else log(); a.Transform = next;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("if (ready) a.InitializePlacement(); if (moved) a.Transform = next;", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto* a = Get()) if (ok) log(); else log(); else a->Transform = y;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; for (auto& a : items) { a.InitializePlacement(); } a.Transform = pose;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("auto* cmd = New(); if (auto* cmd = Get()) cmd->SetStaticTransform(pose); cmd->transform = next;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("for (auto& inst : batch) inst.InitializePlacement(); for (auto& inst : moved) inst.Transform = next;", "Loader.cpp"));
