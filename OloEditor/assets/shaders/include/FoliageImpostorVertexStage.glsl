@@ -204,7 +204,7 @@ void main()
     // flutter is baked away; the near mesh remains its detailed consumer.
     float influence = dot(u_WindWeights.xyz, vec3(1.0)) > 0.0 ? 0.5 : 0.15;
     FoliageDeformation sway = foliageDeform(vec3(0.0), vec3(0.0, influence, 0.0), plant.positionScale.xyz, a_RotationHeight.w,
-                                            plantParent.current, plant.previousModel);
+                                            plantParent.current, plant.previousModel, plant.previousPositionScale.xyz);
     vec3 cardCenterCur = cardCenter + mat3(plantParent.current) * sway.Current;
     vec3 prevInstWorld = (plant.previousModel * vec4(plant.previousPositionScale.xyz, 1.0)).xyz;
     float previousSize = plant.previousRotationHeight.y * plant.previousPositionScale.w * lodScalePrev;

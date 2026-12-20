@@ -203,7 +203,7 @@ void main()
     vec3 rotatedNormal = rotY * localNormal;
 
     FoliageDeformation deformation = foliageDeform(rotatedPos, a_Position, plant.positionScale.xyz, a_RotationHeight.w,
-                                                   plantParent.current, plant.previousModel);
+                                                   plantParent.current, plant.previousModel, plant.previousPositionScale.xyz);
     vec3 rotatedPosPrev = deformation.Previous;
     rotatedPos = deformation.Current;
     // Wind and interaction supply the deformation delta. Evaluate the

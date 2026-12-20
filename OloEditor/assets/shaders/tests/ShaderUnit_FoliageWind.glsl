@@ -41,6 +41,14 @@ void main()
         o_Result = vec4(actual - expected, 1.0);
         return;
     }
+    if (column == 10)
+    {
+        vec3 oldPivot = pivot + vec3(7.0, -2.0, 3.0);
+        FoliageDeformation pair = foliageDeform(vec3(0.0), vertex, pivot, 1.0, mat4(1.0), mat4(1.0), oldPivot);
+        vec3 expected = foliageWindOffset(vertex, oldPivot, oldPivot.xz, 1.0, u_PrevTime);
+        o_Result = vec4(pair.Previous - expected, 1.0);
+        return;
+    }
     if (column == 7)
     {
         u_WindFlags.w = 1.0;
