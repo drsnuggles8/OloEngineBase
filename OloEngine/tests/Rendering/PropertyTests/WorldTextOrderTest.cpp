@@ -281,23 +281,30 @@ namespace OloEngine::Tests
                 // Every pixel of the nearer text's own ink: none of them may
                 // show the farther text's colour. The antialiased edge may
                 // blend into neither colour; it never turns into the other's.
+                // Most of them must still show the nearer colour, or a frame
+                // with neither text drawn would pass.
                 u32 topInk = 0;
+                u32 keepsTop = 0;
                 u32 showsUnder = 0;
                 for (sizet px = 0; px * 4u < frame.Both.size(); ++px)
                 {
                     if (!IsInk(frame.TopAlone, px, c.RedOnTop))
                         continue;
                     ++topInk;
-                    if (IsInk(frame.Both, px, !c.RedOnTop))
+                    if (IsInk(frame.Both, px, c.RedOnTop))
+                        ++keepsTop;
+                    else if (IsInk(frame.Both, px, !c.RedOnTop))
                         ++showsUnder;
                 }
                 const Ink ink = CountInk(frame.Both);
                 const u32 under = c.RedOnTop ? ink.Blue : ink.Red;
                 const u32 underAlone = c.RedOnTop ? alone.Blue : alone.Red;
-                std::printf("[world-text] %s, %s frame: nearer text's ink %u px, of it showing the farther colour %u; "
-                            "farther text shows %u of %u px\n",
-                            c.Name, frame.Camera, topInk, showsUnder, under, underAlone);
+                std::printf("[world-text] %s, %s frame: nearer text's ink %u px, of it keeping its colour %u, "
+                            "showing the farther colour %u; farther text shows %u of %u px\n",
+                            c.Name, frame.Camera, topInk, keepsTop, showsUnder, under, underAlone);
                 ASSERT_GT(topInk, 600u) << c.Name << ", " << frame.Camera << ": the nearer text is not on screen alone";
+                EXPECT_GT(keepsTop, topInk / 2u) << c.Name << ", " << frame.Camera
+                                                 << ": the nearer text is missing from the frame with both texts";
                 EXPECT_EQ(showsUnder, 0u) << c.Name << ", " << frame.Camera << ": the farther text shows through the nearer one";
                 EXPECT_LT(under, underAlone / 2u) << c.Name << ", " << frame.Camera
                                                   << ": the farther text is drawn over the nearer one";
