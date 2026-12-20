@@ -676,7 +676,7 @@ namespace OloEngine
         TArray<Submesh> m_Submeshes;
         BoundingBox m_MorphWrittenBounds; // NoteMorphWrite: every position written
         bool m_MorphWritten = false;
-        u64 m_MorphWriteRevision = 0; // NoteMorphWrite calls
+        u64 m_MorphWriteRevision = 0;       // NoteMorphWrite calls
         TMap<u32, AssetHandle> m_Materials; // Material mapping for submeshes (asset-pack path)
         MeshImportSettings m_ImportSettings;
         TArray<Ref<Material>> m_ImportedMaterials; // Materials from the source file, by Submesh::m_MaterialIndex
