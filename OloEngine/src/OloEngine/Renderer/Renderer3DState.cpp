@@ -45,6 +45,21 @@ namespace OloEngine
         }
     }
 
+    void Renderer3D::AddCrowdShadowCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key,
+                                          u8 cascadeMask)
+    {
+        if (auto shadowPass = s_Data.Pipeline->FrameCorePasses.Shadow; shadowPass)
+        {
+            shadowPass->AddCrowdCaster(caster, worldBounds, key, cascadeMask);
+        }
+    }
+
+    u32 Renderer3D::GetCrowdShadowCasterCountLastFrame()
+    {
+        const auto shadowPass = s_Data.Pipeline ? s_Data.Pipeline->FrameCorePasses.Shadow : nullptr;
+        return shadowPass ? shadowPass->GetCrowdCasterCountLastFrame() : 0u;
+    }
+
     void Renderer3D::AddTerrainShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
                                             const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,
                                             const ShaderBindingLayout::TerrainUBO& terrainUBO,

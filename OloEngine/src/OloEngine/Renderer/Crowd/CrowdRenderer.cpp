@@ -24,6 +24,38 @@ namespace OloEngine
     {
         std::atomic<u64> s_BatchBuilds{ 0 };
 
+        // The kernels every crowd renderer binds (see PreloadShaders).
+        struct SharedCullKernels
+        {
+            Ref<ComputeShader> Cull;       // CrowdCull: the camera's members and tiers
+            Ref<ComputeShader> ShadowCull; // CrowdShadowCaster: the members per shadow view
+        };
+        SharedCullKernels s_CullKernels;
+        // The physical frame from which an invalid shared kernel may be created
+        // again (CrowdRenderer::kKernelRetryFrames); 0 is at once.
+        u64 s_NextKernelRetryFrame = 0;
+        constexpr const char* kShadowCullSource = "assets/shaders/compute/CrowdShadowCull.comp";
+        std::string s_ShadowCullSourceOverride; // tests only
+
+        [[nodiscard]] bool IsLive(const Ref<ComputeShader>& kernel)
+        {
+            return kernel && kernel->IsValid();
+        }
+
+        // A kernel that failed is asked for again, at a bounded rate: its
+        // source may come back (a fixed shader, a finished copy), and a
+        // compile per frame of a broken one would stall every frame.
+        void RetryInvalidKernels()
+        {
+            if (IsLive(s_CullKernels.Cull) && IsLive(s_CullKernels.ShadowCull))
+                return;
+            const u64 frame = Renderer3D::GetPhysicalFrameSerial();
+            if (frame < s_NextKernelRetryFrame)
+                return;
+            if (CrowdRenderer::PreloadShaders() < CrowdRenderer::kKernelCount)
+                s_NextKernelRetryFrame = frame + CrowdRenderer::kKernelRetryFrames;
+        }
+
         constexpr u32 kShadowPhases = CrowdCoarseIntervals;
         struct Surface
         {
@@ -154,6 +186,8 @@ namespace OloEngine
             i32 CountSource = -1;
             TArray<Ref<CrowdCull>> Cullers;
             TArray<Caster> Casters;
+            // The guests' shadows in this view (#2085), culled per shadow view on the GPU.
+            Ref<CrowdShadowCaster> Shadow;
             u64 LastFrame = std::numeric_limits<u64>::max();
         };
         std::unordered_map<u64, View> Views;
@@ -327,6 +361,34 @@ namespace OloEngine
                       { return entry.first.first == owner; });
     }
 
+    u32 CrowdRenderer::PreloadShaders()
+    {
+        const auto ensure = [](Ref<ComputeShader>& kernel, const char* path) -> u32
+        {
+            if (!kernel || !kernel->IsValid())
+                kernel = ComputeShader::Create(path);
+            return kernel && kernel->IsValid() ? 1u : 0u;
+        };
+        const char* shadowCull = s_ShadowCullSourceOverride.empty() ? kShadowCullSource : s_ShadowCullSourceOverride.c_str();
+        const u32 valid = ensure(s_CullKernels.Cull, "assets/shaders/compute/CrowdCull.comp") +
+                          ensure(s_CullKernels.ShadowCull, shadowCull);
+        // Both live: a later failure retries at once, not after an old backoff.
+        if (valid == kKernelCount)
+            s_NextKernelRetryFrame = 0;
+        return valid;
+    }
+
+    void CrowdRenderer::ReleaseSharedShaders()
+    {
+        s_CullKernels = {};
+        s_NextKernelRetryFrame = 0;
+    }
+
+    void CrowdRenderer::SetShadowCullSourceForTesting(std::string path)
+    {
+        s_ShadowCullSourceOverride = std::move(path);
+    }
+
     u64 CrowdRenderer::GetBatchBuildCount()
     {
         return s_BatchBuilds.load(std::memory_order_relaxed);
@@ -473,6 +535,11 @@ namespace OloEngine
         batch.UpdateShadowLods(view, settings, animation.m_Loop, placements);
         view.CountSource = -1;
         u32 packets = 0;
+        TArray<CrowdShadowCaster::Part> shadowParts;
+        // One culling program for the whole renderer: a culler per part, clip
+        // and view each compiled its own (270 at once for three skier bodies).
+        // A kernel created again reaches every culler and caster below.
+        RetryInvalidKernels();
         for (u32 part = 0; part < parts; ++part)
         {
             const auto [material, key, visibilityMask] = ExtractCrowdMaterial(owner, source, part, materials);
@@ -482,12 +549,10 @@ namespace OloEngine
                 const auto& mesh = batch.Tiers[tier].Meshes[part];
                 ranges[tier] = { mesh->GetIndexCount(), mesh->GetBaseIndex() };
             }
-            // One culling program for the whole renderer: a culler per part, clip
-            // and view each compiled its own (270 at once for three skier bodies).
-            if (!m_CullShader)
-                m_CullShader = ComputeShader::Create("assets/shaders/compute/CrowdCull.comp");
             if (!cullers[part])
-                cullers[part] = Ref<CrowdCull>::Create(m_CullShader);
+                cullers[part] = Ref<CrowdCull>::Create(s_CullKernels.Cull);
+            else if (s_CullKernels.Cull)
+                cullers[part]->SetShader(s_CullKernels.Cull);
             auto& cull = *cullers[part];
             const auto members = placements;
             const bool sortable = !material.GetFlag(MaterialFlag::Blend) && material.GetAlphaMode() != AlphaMode::Blend &&
@@ -507,23 +572,52 @@ namespace OloEngine
             packets += 3u;
 
             const auto extraction = ScopedHeadlessProfiler::Zone("Crowd::ExtractAndRegisterCasters");
+            // The guests' shadows come from this part's camera cull, culled per
+            // shadow view on the GPU (#2085): mid geometry for near and mid
+            // guests, far geometry for far ones, as the cohort proxies cast.
+            if (effectiveCastShadows && material.GetAlphaMode() == AlphaMode::Opaque && !material.GetFlag(MaterialFlag::DisableShadowCasting))
+                shadowParts.Add({ cullers[part], { batch.Tiers[1].Meshes[part], batch.Tiers[2].Meshes[part] }, material.GetFlag(MaterialFlag::TwoSided) });
+
             for (const auto& member : members)
             {
-                // Casters outside the camera frustum still enter each light's
-                // cull. Rigid cohort VAOs batch through both CSM and VSM and
-                // give ray tracing a posed surface with shared BLAS geometry.
+                // Rigid cohort VAOs give ray tracing a posed surface with shared
+                // BLAS geometry.
                 const auto& caster = view.Casters[static_cast<sizet>(&member - members.data())];
                 const auto& proxy = batch.Proxies[caster.Tier == CrowdLod::Far ? 1 : 0][caster.Cohort];
-                const auto& mesh = proxy.Meshes[part];
                 (void)Renderer3D::ExtractGPUSceneMesh(owner, member.StableID, proxy.Source, part, member.Transform, key,
                                                       GPUSceneDrawLinkRequest::None, {}, InstanceTint(member.Color), visibilityMask);
-                if (effectiveCastShadows && material.GetAlphaMode() == AlphaMode::Opaque && !material.GetFlag(MaterialFlag::DisableShadowCasting))
-                {
-                    Renderer3D::AddMeshShadowCaster(mesh->GetVertexArray()->GetRHIHandle(), mesh->GetIndexCount(),
-                                                    mesh->GetBaseIndex(), member.Transform, {}, mesh->GetTransformedBoundingBox(member.Transform),
-                                                    material.GetFlag(MaterialFlag::TwoSided), shadowCascadeMask);
-                }
             }
+        }
+        if (!shadowParts.IsEmpty())
+        {
+            // The guests' one shadow caster: before #2085, a CPU caster per guest and
+            // part, registered inside ExtractAndRegisterCasters.
+            const auto registration = ScopedHeadlessProfiler::Zone("Crowd::RegisterShadowCaster");
+            // Casters outside the camera frustum still cast: the shadow cull
+            // tests every member against each light view. The bound is the
+            // union of the members' posed envelopes.
+            const auto& source = *shadowParts[0].Cull;
+            BoundingBox bounds{ glm::vec3(std::numeric_limits<f32>::max()), glm::vec3(std::numeric_limits<f32>::lowest()) };
+            for (const auto& member : placements)
+                bounds = bounds.Union(CrowdShadowMemberBounds(member.Transform, batch.CullSphere));
+            if (!view.Shadow)
+                view.Shadow = Ref<CrowdShadowCaster>::Create(s_CullKernels.ShadowCull);
+            else if (s_CullKernels.ShadowCull)
+                view.Shadow->SetShader(s_CullKernels.ShadowCull);
+            CrowdShadowCaster::Members members;
+            members.Records = source.Members();
+            members.Tiers = source.Tiers();
+            members.Count = static_cast<u32>(placements.size());
+            members.FrameCount = batch.Baked.FrameCount;
+            members.BoneCount = batch.Baked.BoneCount;
+            members.Clock = batch.Clock;
+            members.Loop = animation.m_Loop;
+            members.Sphere = batch.CullSphere;
+            view.Shadow->Set(members, std::move(shadowParts));
+            const bool finite = std::isfinite(bounds.Min.x) && std::isfinite(bounds.Max.x) && std::isfinite(bounds.Min.y) &&
+                                std::isfinite(bounds.Max.y) && std::isfinite(bounds.Min.z) && std::isfinite(bounds.Max.z);
+            const u64 shadowKey = (owner * 0x9E3779B97F4A7C15ull) ^ static_cast<u64>(static_cast<u32>(clipIndex));
+            Renderer3D::AddCrowdShadowCaster(view.Shadow, finite ? bounds : NoBounds, shadowKey, shadowCascadeMask);
         }
         RendererProfiler::GetInstance().RecordAnimatedSubmission(packets, 0.0);
         return true;

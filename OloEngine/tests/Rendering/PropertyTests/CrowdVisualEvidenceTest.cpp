@@ -55,6 +55,26 @@ namespace OloEngine::Tests
             return changed;
         }
 
+        // The mean row of the pixels ChangedPixels counts, bottom-up like the
+        // frames themselves; -1 when none changed.
+        f64 ChangedPixelsMeanRow(const Frame& a, const Frame& b)
+        {
+            if (a.Width == 0u || a.Width != b.Width || a.Height != b.Height || a.Pixels.size() != b.Pixels.size())
+                return -1.0;
+            f64 rows = 0.0;
+            u64 changed = 0;
+            for (sizet i = 0; i < a.Pixels.size(); i += 4)
+            {
+                if (std::max({ std::abs(a.Pixels[i] - b.Pixels[i]), std::abs(a.Pixels[i + 1] - b.Pixels[i + 1]),
+                               std::abs(a.Pixels[i + 2] - b.Pixels[i + 2]) }) > 12)
+                {
+                    rows += static_cast<f64>(i / 4u / a.Width);
+                    ++changed;
+                }
+            }
+            return changed > 0u ? rows / static_cast<f64>(changed) : -1.0;
+        }
+
         void WriteCrowdFrame(const Frame& frame, const std::string& feature, const std::string& cell)
         {
             const std::filesystem::path dir = "assets/tests/visual";
@@ -313,6 +333,93 @@ namespace OloEngine::Tests
             }
             LastOn = std::move(on);
         }
+
+        // #2085: the guests cast from the crowd's GPU cull in every shadow
+        // technique of the sun, and from nowhere else. Each arm is captured
+        // against a frame without guest shadows; the PNGs are
+        // Crowd_<Backend>_<Path>_<CSM|VSM>_GuestShadows.png and its
+        // ..._NoGuestShadows control. The crowd is frozen: CheckCell renders
+        // ten frames between the arms, and moving bodies alone change
+        // thousands of pixels, enough to pass a caster that draws nothing.
+        void CheckGuestShadows(RenderingPath path, const std::string& name)
+        {
+            Owner.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+            auto& instances = Owner.GetComponent<InstancedMeshComponent>();
+            auto& shadowMap = Renderer3D::GetShadowMap();
+            const auto original = shadowMap.GetSettings();
+            for (const bool vsm : { false, true })
+            {
+                auto settings = original;
+                settings.VSM.Enabled = vsm;
+                shadowMap.SetSettings(settings);
+                const std::string cell = name + (vsm ? "_VSM" : "_CSM");
+                instances.CastShadows = false;
+                ASSERT_NO_FATAL_FAILURE(CheckCell(path, cell + "_NoGuestShadows"));
+                EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 0u) << cell;
+                const Frame unshadowed = LastOn;
+                instances.CastShadows = true;
+                ASSERT_NO_FATAL_FAILURE(CheckCell(path, cell + "_GuestShadows"));
+                // One clip group, so one batch: the eighteen guests are one caster.
+                EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << cell;
+                EXPECT_EQ(shadowMap.IsVirtualShadowMapActive(), vsm) << cell;
+                const u32 pixels = ChangedPixels(LastOn, unshadowed);
+                std::cout << "[ CROWD ] " << cell << " guestShadowPixels=" << pixels << '\n';
+                EXPECT_GT(pixels, kMinGuestShadowPixels) << cell;
+            }
+            shadowMap.SetSettings(original);
+        }
+        // The same through a shadowed spot light, the sun off: the local-light
+        // atlas, then the Virtual Shadow Map's local layers. Under a lit sun
+        // the spot's shadows change the ground by less than ChangedPixels'
+        // threshold, so the spot is the only direct light.
+        void CheckLocalGuestShadows(RenderingPath path, const std::string& name)
+        {
+            Owner.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+            auto& scene = GetScene();
+            for (auto entity : scene.GetAllEntitiesWith<DirectionalLightComponent>())
+            {
+                auto& sun = Entity(entity, &scene).GetComponent<DirectionalLightComponent>();
+                sun.m_CastShadows = false;
+                sun.m_Intensity = 0.0f;
+            }
+            Entity lamp = scene.CreateEntity("Crowd lamp");
+            lamp.GetComponent<TransformComponent>().Translation = { 0.0f, 6.0f, 6.0f };
+            auto& spot = lamp.AddComponent<SpotLightComponent>();
+            spot.m_Direction = glm::normalize(glm::vec3(0.0f, -1.0f, -0.9f));
+            spot.m_Intensity = 40.0f;
+            spot.m_Range = 40.0f;
+            spot.m_InnerCutoff = 35.0f;
+            spot.m_OuterCutoff = 45.0f;
+            spot.m_CastShadows = true;
+            auto& instances = Owner.GetComponent<InstancedMeshComponent>();
+            auto& shadowMap = Renderer3D::GetShadowMap();
+            const auto original = shadowMap.GetSettings();
+            for (const bool vsm : { false, true })
+            {
+                auto settings = original;
+                settings.VSM.Enabled = vsm;
+                settings.VSM.LocalLights = true;
+                shadowMap.SetSettings(settings);
+                const std::string cell = name + (vsm ? "_VSMLocal" : "_Atlas");
+                instances.CastShadows = false;
+                ASSERT_NO_FATAL_FAILURE(CheckCell(path, cell + "_NoGuestShadows"));
+                const Frame unshadowed = LastOn;
+                instances.CastShadows = true;
+                ASSERT_NO_FATAL_FAILURE(CheckCell(path, cell + "_GuestShadows"));
+                EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << cell;
+                EXPECT_EQ(shadowMap.IsVirtualShadowMapActive(), vsm) << cell;
+                if (!vsm)
+                    EXPECT_GT(shadowMap.GetAtlasEntryCount(), 0u) << cell;
+                const u32 pixels = ChangedPixels(LastOn, unshadowed);
+                std::cout << "[ CROWD ] " << cell << " guestShadowPixels=" << pixels << '\n';
+                EXPECT_GT(pixels, kMinGuestShadowPixels) << cell;
+            }
+            shadowMap.SetSettings(original);
+        }
+        // Measured at 640 x 360 with the eighteen foxes frozen (#2085): the
+        // sun's arms change about 4,200-4,650 pixels, the spot light's about
+        // 3,050, and a caster that draws nothing changes 0.
+        static constexpr u32 kMinGuestShadowPixels = 200u;
     };
 
     TEST_F(CrowdVisualEvidence, Forward)
@@ -329,6 +436,103 @@ namespace OloEngine::Tests
     {
         OLO_ENSURE_GPU_OR_SKIP();
         CheckCell(RenderingPath::Deferred, "Deferred");
+    }
+
+    TEST_F(CrowdVisualEvidence, GuestShadowsForward)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckGuestShadows(RenderingPath::Forward, "Forward");
+    }
+    TEST_F(CrowdVisualEvidence, GuestShadowsForwardPlus)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckGuestShadows(RenderingPath::ForwardPlus, "ForwardPlus");
+    }
+    TEST_F(CrowdVisualEvidence, GuestShadowsDeferred)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckGuestShadows(RenderingPath::Deferred, "Deferred");
+    }
+
+    TEST_F(CrowdVisualEvidence, GuestShadowsLocalLightForward)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckLocalGuestShadows(RenderingPath::Forward, "Forward");
+    }
+    TEST_F(CrowdVisualEvidence, GuestShadowsLocalLightForwardPlus)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckLocalGuestShadows(RenderingPath::ForwardPlus, "ForwardPlus");
+    }
+    TEST_F(CrowdVisualEvidence, GuestShadowsLocalLightDeferred)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckLocalGuestShadows(RenderingPath::Deferred, "Deferred");
+    }
+
+    // A shadow-cull kernel whose source was missing is created again once the
+    // source is back, and the crowd's existing caster draws with whichever
+    // kernel is the shared one: the guests cast nothing while it is invalid,
+    // and cast again after a retry (#2085, review of PR #2104). Before, a
+    // renderer asked once, and its caster kept the kernel it was made with.
+    TEST_F(CrowdVisualEvidence, AShadowCullKernelThatFailedIsRetriedAndReachesTheCaster)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Owner.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+        auto& instances = Owner.GetComponent<InstancedMeshComponent>();
+        auto& shadowMap = Renderer3D::GetShadowMap();
+        const auto original = shadowMap.GetSettings();
+        auto settings = original;
+        settings.VSM.Enabled = false;
+        shadowMap.SetSettings(settings);
+        struct Restore
+        {
+            ShadowMap& Map;
+            ShadowSettings Settings;
+            ~Restore()
+            {
+                CrowdRenderer::SetShadowCullSourceForTesting({});
+                (void)CrowdRenderer::PreloadShaders();
+                Map.SetSettings(Settings);
+            }
+        } restore{ shadowMap, original };
+
+        instances.CastShadows = false;
+        ASSERT_NO_FATAL_FAILURE(CheckCell(RenderingPath::Forward, "KernelRetry_NoGuestShadows"));
+        const Frame unshadowed = LastOn;
+        // From here the guests stay placed, so their batch and its caster live
+        // through every arm (CheckCell's empty arm would drop the batch, and a
+        // rebuilt caster takes the current kernel without SetShader).
+        instances.CastShadows = true;
+        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
+        camera.SetViewportSize(640, 360);
+        camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
+        Frame frame;
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        const u32 before = ChangedPixels(frame, unshadowed);
+        const u64 built = CrowdRenderer::GetBatchBuildCount();
+
+        // The source goes missing and the shared kernels are dropped, as a
+        // renderer shutdown does: the next submission creates them, and the
+        // shadow cull fails (an error in the log is expected here).
+        CrowdRenderer::SetShadowCullSourceForTesting("assets/shaders/compute/CrowdShadowCull_Missing.comp");
+        CrowdRenderer::ReleaseSharedShaders();
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u);
+        const u32 missing = ChangedPixels(frame, unshadowed);
+
+        // The source is back: within kKernelRetryFrames the kernel is made again.
+        CrowdRenderer::SetShadowCullSourceForTesting({});
+        RunEditorFrames(camera, static_cast<u32>(CrowdRenderer::kKernelRetryFrames));
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        const u32 recovered = ChangedPixels(frame, unshadowed);
+        ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(frame, "CrowdKernelRetry", "Recovered"));
+        std::cout << "[ CROWD ] kernel retry guestShadowPixels before=" << before << " missing=" << missing
+                  << " recovered=" << recovered << '\n';
+        EXPECT_EQ(CrowdRenderer::GetBatchBuildCount(), built) << "the caster was rebuilt, so SetShader went untested";
+        EXPECT_GT(before, kMinGuestShadowPixels);
+        EXPECT_LT(missing, kMinGuestShadowPixels) << "the caster kept a kernel that is no longer the shared one";
+        EXPECT_GT(recovered, kMinGuestShadowPixels) << "the invalid kernel was never created again";
     }
 
     TEST_F(CrowdVisualEvidence, OneMemberChangesClipWithoutMovingToAnotherOwner)
@@ -537,7 +741,9 @@ namespace OloEngine::Tests
         kestrelAssets.AssetDirectory = "Assets";
         ASSERT_TRUE(Project::NewInMemory(std::filesystem::absolute("KestrelProject"), kestrelAssets));
         project.Assets = Ref<EditorAssetManager>::Create();
-        project.Assets->Initialize(false);
+        // Read-only: a mounted project must not rewrite its committed
+        // AssetRegistry.oar, which Initialize() rescans and saves.
+        project.Assets->InitializeReadOnly();
         Project::SetAssetManager(project.Assets);
         auto skiers = Scene::Create();
         ASSERT_NO_FATAL_FAILURE(RunInFrame([&]
@@ -562,6 +768,13 @@ namespace OloEngine::Tests
         ASSERT_TRUE(ReadbackComposite(result.Pixels, result.Width, result.Height));
         WriteCrowdFrame(result, "Crowd", "Kestrel5000");
         std::cout << "[ CROWD ] Kestrel5000 near/mid/far=" << counts.Visible[0] << ',' << counts.Visible[1] << ',' << counts.Visible[2] << '\n';
+        // A near pose over the same guests (#2085): their shadows at the
+        // cascades a player sees up close.
+        camera.SetPose({ 0, 5, -40 }, 0, glm::radians(18.0f));
+        RunEditorFramesOn(*skiers, camera, 5);
+        Frame nearResult;
+        ASSERT_TRUE(ReadbackComposite(nearResult.Pixels, nearResult.Width, nearResult.Height));
+        WriteCrowdFrame(nearResult, "Crowd", "Kestrel5000Near");
     }
 
     TEST_F(CrowdVisualEvidence, ResetFrameSequencesDropsCrowdMotionForOneFrame)
@@ -818,7 +1031,15 @@ namespace OloEngine::Tests
         // Tighten the CSM range so near members (z = -2) sit in cascades 0..1 and
         // far members (z = -58) sit well inside cascades 2..3 while both are visible.
         auto shadowSettings = Renderer3D::GetShadowMap().GetSettings();
-        const auto savedShadowSettings = shadowSettings;
+        // Restored on every exit: an ASSERT below returns early.
+        struct ShadowSettingsRestore
+        {
+            ShadowSettings Saved;
+            ~ShadowSettingsRestore()
+            {
+                Renderer3D::GetShadowMap().SetSettings(Saved);
+            }
+        } const shadowRestore{ shadowSettings };
         shadowSettings.MaxShadowDistance = 120.0f;
         shadowSettings.CascadeSplitLambda = 0.5f;
         shadowSettings.VSM.Enabled = false;
@@ -854,32 +1075,9 @@ namespace OloEngine::Tests
         camera.SetViewportSize(640.0f, 360.0f);
         camera.SetPose({ 0.0f, 12.0f, 12.0f }, 0.0f, 0.34f);
 
-        auto& profiler = RendererProfiler::GetInstance();
-        // Restored on every exit: an ASSERT below returns early, and recording
-        // left on adds profiler work to every later test in the process.
-        struct RecordingRestore
-        {
-            RendererProfiler& Profiler;
-            bool WasRecording;
-            ~RecordingRestore()
-            {
-                Profiler.SetRecordInstancedDraws(WasRecording);
-            }
-        } const recordingRestore{ profiler, profiler.IsRecordingInstancedDraws() };
-        profiler.SetRecordInstancedDraws(true);
-
-        const auto countCascadeInstances = [&profiler](u32 cascade) -> u32
-        {
-            const std::string target = "Shadow CSM cascade " + std::to_string(cascade);
-            u32 total = 0;
-            for (const auto& rec : profiler.GetInstancedDrawRecords())
-            {
-                if (rec.m_Source.ToView() == target)
-                    total += rec.m_InstanceCount;
-            }
-            return total;
-        };
-
+        // The guests cast from the crowd's GPU cull (#2085), so no CPU record
+        // counts their instances per cascade: the evidence is the crowd's one
+        // caster registration and what each mask changes on screen.
         const std::array<std::pair<RenderingPath, const char*>, 3> paths{ {
             { RenderingPath::Forward, "Forward" },
             { RenderingPath::ForwardPlus, "ForwardPlus" },
@@ -896,52 +1094,64 @@ namespace OloEngine::Tests
             Frame frameAll, frameNear, frameOff;
             crowdSettings.m_ShadowCascadeMask = 0xFu;
             ASSERT_NO_FATAL_FAILURE(Capture(camera, frameAll));
-            const u32 farAll = countCascadeInstances(2) + countCascadeInstances(3);
-            const u32 nearAll = countCascadeInstances(0) + countCascadeInstances(1);
-            const std::array<u32, 4> perCascadeAll{ countCascadeInstances(0), countCascadeInstances(1),
-                                                    countCascadeInstances(2), countCascadeInstances(3) };
+            EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << label;
 
             // Out of range, as a C# script can store it: the renderer clamps
             // it to 0xF like YAML, save-games and Lua do, so every cascade.
             Frame frameOutOfRange;
             crowdSettings.m_ShadowCascadeMask = 0x10u;
             ASSERT_NO_FATAL_FAILURE(Capture(camera, frameOutOfRange));
-            for (u32 cascade = 0; cascade < 4; ++cascade)
-                EXPECT_EQ(countCascadeInstances(cascade), perCascadeAll[cascade]) << label << " cascade " << cascade;
+            EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << label;
 
             crowdSettings.m_ShadowCascadeMask = 0x3u;
             ASSERT_NO_FATAL_FAILURE(Capture(camera, frameNear));
-            const u32 farNear = countCascadeInstances(2) + countCascadeInstances(3);
-            const u32 nearNear = countCascadeInstances(0) + countCascadeInstances(1);
+            EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << label;
 
+            // The far cascades only: which cascades a bit names, not just that
+            // a mask changes something.
+            Frame frameFar;
+            crowdSettings.m_ShadowCascadeMask = 0xCu;
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, frameFar));
+            EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << label;
+
+            // Zero: the crowd registers no caster at all.
             crowdSettings.m_ShadowCascadeMask = 0x0u;
             ASSERT_NO_FATAL_FAILURE(Capture(camera, frameOff));
-            const u32 farOff = countCascadeInstances(2) + countCascadeInstances(3);
-            const u32 nearOff = countCascadeInstances(0) + countCascadeInstances(1);
+            EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 0u) << label;
 
             WriteCrowdFrame(frameAll, "CrowdCascadeMask", std::string(label) + "_All");
             WriteCrowdFrame(frameNear, "CrowdCascadeMask", std::string(label) + "_Near");
+            WriteCrowdFrame(frameFar, "CrowdCascadeMask", std::string(label) + "_Far");
             WriteCrowdFrame(frameOff, "CrowdCascadeMask", std::string(label) + "_Off");
 
+            const u32 diffAllVsOutOfRange = ChangedPixels(frameAll, frameOutOfRange);
             const u32 diffAllVsNear = ChangedPixels(frameAll, frameNear);
             const u32 diffNearVsOff = ChangedPixels(frameNear, frameOff);
-            std::cout << "[ CROWD_CSM_MASK ] " << label
-                      << " nearInst=" << nearAll << "/" << nearNear << "/" << nearOff
-                      << " farInst=" << farAll << "/" << farNear << "/" << farOff
-                      << " diffAllVsNear=" << diffAllVsNear
-                      << " diffNearVsOff=" << diffNearVsOff << '\n';
+            const u32 diffAllVsFar = ChangedPixels(frameAll, frameFar);
+            // Bottom-up rows: the far row (z = -58) is higher on screen than
+            // the near row (z = -2), and so are the shadows it casts.
+            const f64 farCascadesRow = ChangedPixelsMeanRow(frameAll, frameNear);
+            const f64 nearCascadesRow = ChangedPixelsMeanRow(frameAll, frameFar);
+            std::cout << "[ CROWD_CSM_MASK ] " << label << " diffAllVsOutOfRange=" << diffAllVsOutOfRange
+                      << " diffAllVsNear=" << diffAllVsNear << " diffNearVsOff=" << diffNearVsOff
+                      << " diffAllVsFar=" << diffAllVsFar << " meanRow cascades2-3=" << farCascadesRow
+                      << " cascades0-1=" << nearCascadesRow << '\n';
 
-            // Far cascades (2, 3) skip the crowd casters on CPU when mask = 0x3;
-            // ground plane alone stays at most 1 instance per cascade.
-            EXPECT_GT(farAll, farNear);
-            EXPECT_EQ(farNear, farOff);
-            EXPECT_EQ(nearAll, nearNear);
-            EXPECT_GT(nearNear, nearOff);
-            EXPECT_GT(diffAllVsNear, 20u);
-            EXPECT_GT(diffNearVsOff, 20u);
+            // The crowd is frozen, so 0xF and the clamped 0x10 render the same
+            // frame; 0x3 drops the far row's shadows (cascades 2-3) and keeps
+            // the near row's, which 0 then drops too.
+            EXPECT_EQ(diffAllVsOutOfRange, 0u) << label;
+            EXPECT_GT(diffAllVsNear, 20u) << label;
+            EXPECT_GT(diffNearVsOff, 20u) << label;
+            // 0xC drops the near row's shadows, and those sit below the far
+            // row's: a swapped bit order or a clip level read as a cascade
+            // would put these the other way round.
+            EXPECT_GT(diffAllVsFar, 20u) << label;
+            EXPECT_GT(farCascadesRow, nearCascadesRow) << label;
         }
 
-        // VSM consistency: mask 0 suppresses crowd shadows in VSM too; non-zero still casts.
+        // VSM consistency: mask 0 suppresses crowd shadows in VSM too; a
+        // non-zero mask leaves VSM's clip levels as they are.
         shadowSettings.VSM.Enabled = true;
         Renderer3D::GetShadowMap().SetSettings(shadowSettings);
         auto& renderer = Renderer3D::GetRendererSettings();
@@ -949,17 +1159,19 @@ namespace OloEngine::Tests
         Renderer3D::ApplyRendererSettings();
         ResizeRenderTarget(640, 360);
 
-        Frame vsmNear, vsmOff;
+        Frame vsmAll, vsmNear, vsmOff;
+        crowdSettings.m_ShadowCascadeMask = 0xFu;
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, vsmAll));
         crowdSettings.m_ShadowCascadeMask = 0x3u;
         ASSERT_NO_FATAL_FAILURE(Capture(camera, vsmNear));
         crowdSettings.m_ShadowCascadeMask = 0x0u;
         ASSERT_NO_FATAL_FAILURE(Capture(camera, vsmOff));
         WriteCrowdFrame(vsmNear, "CrowdCascadeMask", "Deferred_VSM_Near");
         WriteCrowdFrame(vsmOff, "CrowdCascadeMask", "Deferred_VSM_Off");
+        const u32 vsmAllVsNear = ChangedPixels(vsmAll, vsmNear);
         const u32 vsmDiff = ChangedPixels(vsmNear, vsmOff);
-        std::cout << "[ CROWD_CSM_MASK ] Deferred_VSM diffNearVsOff=" << vsmDiff << '\n';
+        std::cout << "[ CROWD_CSM_MASK ] Deferred_VSM diffAllVsNear=" << vsmAllVsNear << " diffNearVsOff=" << vsmDiff << '\n';
+        EXPECT_EQ(vsmAllVsNear, 0u);
         EXPECT_GT(vsmDiff, 20u);
-
-        Renderer3D::GetShadowMap().SetSettings(savedShadowSettings);
     }
 } // namespace OloEngine::Tests
