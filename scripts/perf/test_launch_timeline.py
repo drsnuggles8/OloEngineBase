@@ -52,6 +52,36 @@ class LaunchTimelineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             launch.parse_trace(log, 1000000, "Vulkan", "new")
 
+    def test_same_window_paint_occurs_before_graphics_takeover(self):
+        paint = "[Launch] window_painted us=38000\n"
+        log = SMOKE.replace("[Launch] shader_prepare_begin us=45000", paint + "[Launch] shader_prepare_begin us=45000")
+        summary = launch.parse_trace(log, 1000000, "OpenGL", "menu")["summary"]
+        self.assertEqual(summary["window_painted_ms"], 58)
+        self.assertEqual(summary["first_present_ms"], 92)
+        for invalid in (log.replace(paint, paint * 2),
+                        log.replace(paint, "[Launch] transition_painted us=37000\n" + paint),
+                        SMOKE + "[Launch] window_painted us=999999\n",
+                        SMOKE.replace("[Launch] window_created", "[Launch] window_painted us=9000\n[Launch] window_created")):
+            with self.assertRaisesRegex(ValueError, "game window"):
+                launch.parse_trace(invalid, 1000000, "OpenGL", "menu")
+
+    def test_present_cadence_excludes_menu_dwell(self):
+        log = TRACE + """
+[LaunchProgress] us=500000 completed=1 total=2 phase=Starting services
+[LaunchProgress] us=530000 completed=2 total=2 phase=Starting services
+[Launch] mouse_release us=1800000
+[Launch] new_request us=1900000
+[Launch] loading_present us=1920000
+[LaunchProgress] us=1920000 completed=0 total=4 phase=Opening scene
+[LaunchProgress] us=1965000 completed=1 total=4 phase=Preparing scene
+[Launch] playing_present us=2000000
+"""
+        result = launch.parse_trace(log, 1000000, "OpenGL", "new")
+        summary = result["summary"]
+        self.assertEqual(result["loading_frames"][-1], (1985000, 1, 4, "Preparing scene"))
+        self.assertEqual(summary["longest_loading_gap_ms"], 450)
+        self.assertEqual(summary["loading_frame_count"], 4)
+
     def test_native_panel_paints_are_distinct_from_hidden_glfw_presents(self):
         log = TRACE.replace("[Launch] window_created", "[Launch] splash_painted us=9000\n[Launch] window_created") + """
 [LaunchWindow] paints=31 longest_tick_ms=20

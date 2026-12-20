@@ -10,7 +10,8 @@
 // long as the registry: a module a test installs with ScopedModuleForTesting takes
 // its shell with it when the test ends.
 //
-// Who calls it. Only OloRuntime, and only through GameModuleHost::GetActive(). With
+// Only OloRuntime calls these hooks. LoadingStyle is a pure theme lookup, available
+// on the linked module before activation. All others require GetActive(). With
 // no active module (SandboxProject, or a binary configured without a game project)
 // or an active module that registered no shell, the runtime runs exactly as it
 // would without this file. OloEditor and OloServer never call it.
@@ -56,6 +57,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/KeyCodes.h"
 
+#include <glm/vec4.hpp>
 #include <algorithm>
 #include <filesystem>
 #include <span>
@@ -135,6 +137,15 @@ namespace OloEngine
         }
     };
 
+    struct GameLoadingStyle
+    {
+        glm::vec4 Background{ 0.04f, 0.07f, 0.10f, 1.0f };
+        glm::vec4 Surface{ 0.11f, 0.17f, 0.23f, 1.0f };
+        glm::vec4 Text{ 1.0f };
+        glm::vec4 Accent{ 0.34f, 0.71f, 0.91f, 1.0f };
+        f32 Radius = 10.0f;
+    };
+
     // The table a module registers with GameModuleRegistry::SetAppShell. See the
     // header comment for when each one fires.
     struct GameAppShellHooks
@@ -147,5 +158,6 @@ namespace OloEngine
         bool (*KeyPressed)(KeyCode key, Scene& running) = nullptr;
         bool (*MouseEvent)(Event& event) = nullptr;
         void (*Close)() = nullptr;
+        GameLoadingStyle (*LoadingStyle)(std::string_view theme) = nullptr;
     };
 } // namespace OloEngine

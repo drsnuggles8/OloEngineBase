@@ -2,6 +2,7 @@
 #include "OloEngine/Core/LaunchTimeline.h"
 
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 
 namespace OloEngine::LaunchTimeline
@@ -71,6 +72,13 @@ namespace OloEngine::LaunchTimeline
         s_Drawn = Frame::Other;
     }
 
+    void RefuseScene()
+    {
+        Mark("scene_refused");
+        s_Opening = false;
+        s_Drawn = Frame::Other;
+    }
+
     void Drawn(const Frame frame)
     {
         if (!s_Enabled)
@@ -95,6 +103,13 @@ namespace OloEngine::LaunchTimeline
         {
             s_FirstContent = false;
             Mark("first_content");
+        }
+        if (s_Drawn == Frame::Loading && LaunchProgressChannel::Active)
+        {
+            const auto progress = LaunchProgressChannel::Active->Read();
+            OLO_CORE_INFO("[LaunchProgress] us={} completed={} total={} phase={}",
+                          std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - s_Entry).count(),
+                          progress.Completed, progress.Total, progress.Label);
         }
         if (s_Drawn == Frame::Loading && !s_LoadingShown)
         {

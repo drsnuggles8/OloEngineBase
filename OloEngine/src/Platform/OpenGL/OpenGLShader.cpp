@@ -2598,6 +2598,15 @@ namespace OloEngine
             return;
 
         OLO_CORE_INFO("EnsureLinked: Force-completing shader '{}' (ID {})", GetName(), m_RendererID);
+        if (LaunchProgressChannel::Active && OpenGLContext::HasParallelShaderCompile())
+        {
+            while (!PollCompilationStatus())
+            {
+                LaunchProgressChannel::Pulse();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return;
+        }
         // Force-complete: check link status (this blocks until the driver finishes).
         FinalizeAfterLink();
         OLO_CORE_INFO("EnsureLinked: Completed shader '{}', status={}", GetName(), static_cast<int>(m_CompilationStatus));

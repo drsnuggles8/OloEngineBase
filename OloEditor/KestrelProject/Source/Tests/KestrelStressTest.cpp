@@ -26,6 +26,7 @@
 
 #ifdef _WIN32
 #include "Kestrel/Playtest/PlaytestShell.h"
+#include "Kestrel/Playtest/MenuTheme.h"
 #include <GLFW/glfw3.h>
 #endif
 
@@ -54,6 +55,27 @@ namespace Kestrel::Tests
         BenchmarkPass invalid;
         invalid.Steps = BenchmarkPass::Warmup + 1;
         EXPECT_THROW((void)invalid.Advance(std::numeric_limits<f32>::quiet_NaN()), std::runtime_error);
+    }
+
+    TEST(KestrelStress, LauncherUsesTheSelectedMenuThemeBeforeSceneActivation)
+    {
+        GameModuleRegistry module("Kestrel");
+        RegisterPlaytestShell(module);
+        const auto* shell = module.GetAppShell();
+        ASSERT_NE(shell, nullptr);
+        ASSERT_NE(shell->LoadingStyle, nullptr);
+        for (const auto& theme : Menu::Themes())
+        {
+            const auto style = shell->LoadingStyle(theme.Key);
+            EXPECT_FLOAT_EQ(style.Radius, theme.PanelRadius);
+            for (int i = 0; i < 4; ++i)
+            {
+                EXPECT_FLOAT_EQ(style.Background[i], theme.SurfaceInset[i]);
+                EXPECT_FLOAT_EQ(style.Surface[i], theme.SurfaceRaised[i]);
+                EXPECT_FLOAT_EQ(style.Text[i], theme.Text[i]);
+                EXPECT_FLOAT_EQ(style.Accent[i], theme.Accent[i]);
+            }
+        }
     }
 
     TEST(KestrelStress, TourUsesNative1080pAndRestoresLauncherSize)
@@ -123,6 +145,28 @@ namespace Kestrel::Tests
         LaunchProgressChannel::Active = previous;
         EXPECT_FLOAT_EQ((LaunchProgress{ "Empty", 0, 0 }.Fraction()), 0.0f);
         EXPECT_FLOAT_EQ((LaunchProgress{ "Done", 7, 6 }.Fraction()), 1.0f);
+    }
+
+    TEST(KestrelStress, LauncherPresentationCannotReenterOrOutliveItsChannel)
+    {
+        auto* previous = LaunchProgressChannel::Active;
+        int draws = 0;
+        {
+            LaunchProgressChannel channel;
+            LaunchProgressChannel::Active = &channel;
+            channel.Present = [&]()
+            {
+                ++draws;
+                LaunchProgressChannel::Pulse();
+            };
+            LaunchProgressChannel::Report({ "Opening scene", 1, 4 });
+            EXPECT_EQ(draws, 1);
+            EXPECT_FLOAT_EQ(channel.Read().Fraction(), 0.25f);
+        }
+        EXPECT_EQ(LaunchProgressChannel::Active, nullptr);
+        LaunchProgressChannel::Pulse();
+        EXPECT_EQ(draws, 1);
+        LaunchProgressChannel::Active = previous;
     }
 
     TEST(KestrelStress, LauncherLooksUpOnlyTheExactDeviceTierAndStageInThePackage)

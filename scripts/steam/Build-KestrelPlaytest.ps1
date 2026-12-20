@@ -108,7 +108,7 @@ foreach ($backend in $backends) {
     foreach ($file in Get-ChildItem -LiteralPath "$candidate/bake/$backend" -File) {
         if ($file.Name -match '\.cached_(opengl|vulkan12|vulkan14)\.(vert|frag|tesc|tese|mesh|task|comp)$') {
             $stages++
-        } elseif ($backend -ne 'opengl' -or ($file.Name -notlike '*.cached_opengl.pgr' -and
+        } elseif ($backend -ne 'opengl' -or ($file.Name -notmatch '\.cached_opengl(?:\.bindless)?\.pgr$' -and
                   $file.Name -ne 'program_binary_driver_stamp.txt')) {
             continue
         }

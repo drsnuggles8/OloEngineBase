@@ -54,7 +54,13 @@ def parse_trace(log, started_us, backend, scenario):
         raise ValueError("launch milestones out of order")
     times = dict(events)
     summary = {key + "_ms": times[key] / 1000 for key in required}
-    # The native panel pumps independently of GLFW during driver calls.
+    if "window_painted" in names:
+        if (names.count("window_painted") != 1
+                or not names.index("window_created") < names.index("window_painted") < names.index("first_present")
+                or "splash_painted" in names or "transition_painted" in names):
+            raise ValueError("unexpected game window paint order or separate panel")
+        summary["window_painted_ms"] = times["window_painted"] / 1000
+    # Older captures used a separate panel.
     # Preserve the old trace format for comparisons with the unmodified arm.
     panels = re.findall(r"\[LaunchWindow\] paints=(\d+) longest_tick_ms=(\d+)", log)
     if "splash_painted" in names:
@@ -76,9 +82,24 @@ def parse_trace(log, started_us, backend, scenario):
             summary["click_to_panel_ms"] = (times["transition_painted"] - clicks[-1]) / 1000
         summary["click_to_loading_ms"] = None if loading is None else (loading - clicks[-1]) / 1000
         summary["click_to_playing_ms"] = (times["playing_present"] - clicks[-1]) / 1000
+    frames = [(offset + int(t), int(done), int(total), phase.strip())
+              for t, done, total, phase in re.findall(
+                  r"\[LaunchProgress\] us=(\d+) completed=(\d+) total=(\d+) phase=([^\r\n]+)", log)]
+    if frames:
+        summary["loading_frame_count"] = len(frames)
+        # Include the last, often expensive world draw. Exclude the time
+        # waiting for the user to choose a menu action.
+        startup = [t for t, *_ in frames if t <= times["menu_present"]] + [times["menu_present"]]
+        transition = []
+        if scenario != "menu":
+            start = times[f"{scenario}_request"]
+            transition = [start] + [t for t, *_ in frames if t >= start] + [times["playing_present"]]
+        summary["longest_loading_gap_ms"] = max(
+            (b - a for phase in (startup, transition) for a, b in zip(phase, phase[1:])), default=0) / 1000
     gaps = [(offset + int(t), int(gap)) for t, gap in
             re.findall(r"\[LaunchPump\] us=(\d+) gap_us=(\d+)", log)]
     return {"summary": summary, "events_us": events, "pump_gaps_us": gaps,
+            **({"loading_frames": frames} if frames else {}),
             "cumulative_work": re.findall(r"\[LaunchWork\] (.+)", log)}
 
 

@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "ForestCanopy.h"
+#include "ForestLoading.h"
 #include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Task/ParallelFor.h"
 
@@ -894,7 +895,9 @@ namespace OloEngine
             }
         }
         m_End = std::max(m_End, m_Start + 1.0f);
-        auto image = BakeTrees(4096, glm::vec2(dimensions), layers, m_ResolvedCrownColors, trees, clearings);
+        ForestImage image;
+        RunForestPreparation([&]()
+                             { image = BakeTrees(4096, glm::vec2(dimensions), layers, m_ResolvedCrownColors, trees, clearings); });
         if (auto map = refuseUpload ? Ref<Texture2D>{} : Upload(std::move(image)))
             m_Maps.emplace(centreId, std::move(map));
         else

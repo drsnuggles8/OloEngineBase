@@ -44,7 +44,7 @@
 #include <utility>
 #include <imgui.h>
 #include <yaml-cpp/yaml.h>
-#include "RuntimeLoadingWindow.h"
+#include "RuntimeLoadingScreen.h"
 
 namespace OloEngine
 {
@@ -121,23 +121,15 @@ namespace OloEngine
     class RuntimeLayer : public Layer
     {
       public:
-        explicit RuntimeLayer(std::unique_ptr<RuntimeLoadingWindow> loading)
+        explicit RuntimeLayer(std::unique_ptr<RuntimeLoadingScreen> loading)
             : Layer("RuntimeLayer"), m_Loading(std::move(loading)) {}
 
         void OnAttach() override
         {
             if (CloseIfCancelled())
                 return;
-            // Show a loading screen immediately so the user doesn't see a blank white window
-            // while assets/shaders/scenes are being loaded.
             const auto commandLine = Application::Get().GetSpecification().CommandLineArgs;
             const bool verifyPackage = commandLine.Contains("--verify-package");
-            if (!verifyPackage)
-            {
-                RenderCommand::SetClearColor({ 0.1f, 0.1f, 0.1f, 1.0f });
-                RenderCommand::Clear();
-                Application::Get().GetWindow().SwapBuffers();
-            }
             const auto launch = ParseProjectLaunchArguments(commandLine.Count, commandLine.Args);
             if (!launch.MissingValueFor.empty())
             {
@@ -571,6 +563,7 @@ namespace OloEngine
         void OnUpdate(Timestep const ts) override
         {
             m_ShellFrameUpdated = false;
+            m_DeferFirstUpdate = false;
             if (CloseIfCancelled())
                 return;
             // Integrate any assets the runtime asset thread finished loading in the
@@ -610,15 +603,17 @@ namespace OloEngine
                 m_Selection.reset();
                 if (!OpenScene(selection.Path, selection.Slot))
                 {
-                    LaunchTimeline::Mark("scene_refused");
+                    LaunchTimeline::RefuseScene();
                     if (const auto* shell = GetAppShell(); shell && shell->SceneChanged)
-                        shell->SceneChanged(selection.Path, /*opened=*/false);
+                        shell->SceneChanged(selection.Path, /*started=*/nullptr);
                     m_Transition = false;
                     FinishLoading();
                     return;
                 }
             }
 
+            if (m_DeferFirstUpdate || (m_Transition && m_PendingScene))
+                return;
             if (CloseIfCancelled() || !m_ActiveScene)
                 return;
 
@@ -650,7 +645,6 @@ namespace OloEngine
             m_ActiveScene->OnUpdateRuntimeFixed(ts, Application::Get().GetFixedTimeStep());
             if (m_Loading && !m_PendingScene)
             {
-                LaunchProgressChannel::Report({ "Drawing the first frame", 4, 4 });
                 LaunchTimeline::Mark("first_update_end");
             }
             if (const auto* shell = GetAppShell(); shell && shell->Frame)
@@ -682,10 +676,9 @@ namespace OloEngine
                         LaunchTimeline::RequestScene(!request.SaveSlot.IsEmpty());
                         if (!m_Loading)
                         {
-                            auto& window = Application::Get().GetWindow();
-                            m_Loading = std::make_unique<RuntimeLoadingWindow>();
-                            m_Loading->Start(window.GetTitle(), { "Opening scene", 0, 4 }, window.GetNativeWindow());
+                            m_Loading = std::make_unique<RuntimeLoadingScreen>();
                         }
+                        LaunchProgressChannel::Report({ "Opening scene", 0, 4 });
                         m_Selection.emplace(Selection{ path, std::string(request.SaveSlot.ToView()) });
                         m_Transition = true;
                         return;
@@ -765,21 +758,33 @@ namespace OloEngine
         {
             if (CloseIfCancelled())
                 return;
-            const bool waiting = m_Selection || (m_PendingScene && (m_Transition || !m_ActiveScene));
+            const bool waiting = m_DeferFirstUpdate || m_Selection || (m_PendingScene && (m_Transition || !m_ActiveScene));
+            bool preparingOverlay = false;
             if (!waiting && m_ActiveScene && !m_PendingScene)
             {
+                if (const auto* shell = GetAppShell(); shell && shell->Draw)
+                {
+                    // Draw records the styled menu for the NEXT scene UI pass.
+                    // Cover the stale overlay and time the first actual draw.
+                    preparingOverlay = shell->DrawOverlay && !m_OverlayPrepared;
+                    shell->Draw();
+                    m_OverlayPrepared = true;
+                    if (m_ShellFrameUpdated && !preparingOverlay)
+                        LaunchTimeline::Drawn(LaunchTimeline::Frame::Shell);
+                }
                 m_Transition = false;
+                if (preparingOverlay && m_Loading)
+                    m_Loading->Draw();
                 FinishLoading();
-            }
-            if (const auto* shell = GetAppShell(); shell && shell->Draw && m_ActiveScene && !m_PendingScene && !waiting)
-            {
-                shell->Draw();
-                if (m_ShellFrameUpdated)
-                    LaunchTimeline::Drawn(LaunchTimeline::Frame::Shell);
             }
             QueueChangedUserSettings();
             if (!waiting)
                 return;
+            if (m_Loading)
+            {
+                m_Loading->Draw();
+                return;
+            }
             const ImGuiViewport* viewport = ImGui::GetMainViewport();
             ImGui::SetNextWindowPos(viewport->Pos);
             ImGui::SetNextWindowSize(viewport->Size);
@@ -789,7 +794,7 @@ namespace OloEngine
                                                ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav;
             if (ImGui::Begin("##RuntimeLoading", nullptr, flags))
             {
-                const auto progress = m_Loading ? m_Loading->Read() : m_GateProgress;
+                const auto progress = m_GateProgress;
                 const f32 width = std::min(400.0f, viewport->Size.x * 0.8f);
                 ImGui::SetCursorPos(ImVec2((viewport->Size.x - width) * 0.5f, viewport->Size.y * 0.45f));
                 ImGui::Text("%s    %llu / %llu", progress.Label,
@@ -803,6 +808,11 @@ namespace OloEngine
 
         void OnEvent(Event& e) override
         {
+            if (m_Transition && e.IsInCategory(EventCategory::Input))
+            {
+                e.Handled = true;
+                return;
+            }
             // Feed keyboard/mouse into an active rebind capture first so it consumes the input.
             if (m_RebindMenu.OnEvent(e))
             {
@@ -830,32 +840,25 @@ namespace OloEngine
         // cached: the registry owns them.
         bool m_AppShellStarted = false;
         bool m_ShellFrameUpdated = false;
+        bool m_OverlayPrepared = false;
         struct Selection
         {
             std::filesystem::path Path;
             std::string Slot;
         };
         std::optional<Selection> m_Selection;
-        std::unique_ptr<RuntimeLoadingWindow> m_Loading;
+        std::unique_ptr<RuntimeLoadingScreen> m_Loading;
         bool m_Transition = false;
+        bool m_DeferFirstUpdate = false;
         LaunchProgress m_GateProgress;
 
-        [[nodiscard]] bool CloseIfCancelled() const
+        static bool CloseIfCancelled()
         {
-            if (!m_Loading || !m_Loading->Cancelled())
-                return false;
-            Application::Get().Close();
-            return true;
+            return !Application::Get().IsRunning();
         }
 
         void FinishLoading()
         {
-            if (!m_Loading)
-                return;
-            auto& app = Application::Get();
-            m_Loading->Finish(app.GetWindow().GetNativeWindow());
-            if (m_Loading->Cancelled())
-                app.Close();
             m_Loading.reset();
         }
 
@@ -1455,6 +1458,7 @@ namespace OloEngine
             // before the incoming one claims it.
             StopActiveScene();
 
+            m_OverlayPrepared = false;
             m_ActiveScene = scene;
             m_ScenePath = path;
 
@@ -1487,6 +1491,11 @@ namespace OloEngine
             LaunchTimeline::Mark("scene_start_begin");
             m_ActiveScene->OnRuntimeStart();
             LaunchTimeline::Mark("scene_start_end");
+            // Present the completed load before starting the first world update.
+            // No fixed step of the old or the new scene in this handover frame.
+            m_DeferFirstUpdate = m_Transition;
+            if (m_Transition)
+                LaunchProgressChannel::Report({ "Preparing the world", 3, 4 });
 
             // Register the live scene with networking so replication has something
             // to capture into / apply onto. Without this the whole loop early-outs
@@ -1508,7 +1517,7 @@ namespace OloEngine
     {
       public:
         explicit OloGameRuntime(const ApplicationSpecification& spec, bool pushRuntimeLayer = true,
-                                std::unique_ptr<RuntimeLoadingWindow> loading = {})
+                                std::unique_ptr<RuntimeLoadingScreen> loading = {})
             : Application(spec)
         {
             // In `--smoke-test` mode the RuntimeLayer is skipped: it loads the
@@ -1615,13 +1624,9 @@ namespace OloEngine
                                              : VideoMode{};
         }
 
-        std::unique_ptr<RuntimeLoadingWindow> loading;
-        if (const auto* module = GameModuleHost::GetActive(); module && module->GetAppShell() &&
-                                                              std::filesystem::exists("game.manifest"))
-        {
-            loading = std::make_unique<RuntimeLoadingWindow>();
-            spec.HideWindow = loading->Start(spec.Name, { "Starting graphics", 0, 1 });
-        }
+        std::unique_ptr<RuntimeLoadingScreen> loading;
+        if (const auto* module = GameModuleHost::GetLinked(); module && module->GetAppShell() && s_EarlyUserSettings)
+            loading = std::make_unique<RuntimeLoadingScreen>(s_EarlyUserSettings->Loaded.Settings.Interface.Theme);
         return new OloGameRuntime(spec, true, std::move(loading));
     }
 } // namespace OloEngine

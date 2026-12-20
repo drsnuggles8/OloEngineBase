@@ -547,9 +547,36 @@ namespace OloEngine
         m_RandomSeed = seed;
     }
 
+    bool Application::PumpLoadingEvents()
+    {
+        if (m_Running && m_Window && !m_PumpingLoad)
+        {
+            struct Reset
+            {
+                bool& Flag;
+                ~Reset()
+                {
+                    Flag = false;
+                }
+            } reset{ m_PumpingLoad };
+            m_PumpingLoad = true;
+            m_Window->PollEvents();
+        }
+        return m_Running;
+    }
+
     void Application::OnEvent(Event& e)
     {
         OLO_PROFILE_FUNCTION();
+
+        if (m_PumpingLoad)
+        {
+            if (e.GetEventType() == EventType::WindowResize)
+                m_DeferredLoadResize = true;
+            if (e.GetEventType() == EventType::WindowClose)
+                Close();
+            return;
+        }
 
         if (e.GetEventType() == EventType::MouseButtonReleased)
             LaunchTimeline::Mark("mouse_release");
@@ -688,6 +715,12 @@ namespace OloEngine
             const f32 smoothedDelta = m_FramePacer.SmoothDelta(rawDelta);
             const Timestep timestep = std::min(smoothedDelta, s_MaxTimestep) * m_TimeScale;
             m_LastFrameTime = timeNow;
+
+            if (std::exchange(m_DeferredLoadResize, false))
+            {
+                WindowResizeEvent resize(m_Window->GetWidth(), m_Window->GetHeight());
+                OnEvent(resize);
+            }
 
             // Poll OS events first so GLFW key state is fresh for this frame
             OLO_PROFILE_FRAMEMARK_START("Window PollEvents");

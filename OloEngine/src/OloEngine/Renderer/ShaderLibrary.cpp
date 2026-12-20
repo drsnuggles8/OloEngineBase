@@ -1,4 +1,5 @@
 #include "OloEnginePCH.h"
+#include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/ShaderPack.h"
@@ -153,6 +154,7 @@ namespace OloEngine
         {
             if (batch.m_IsPackLoaded[i])
             {
+                LaunchProgressChannel::Report({ "Opening shader programs", i, count });
                 batch.m_Prepared[i] = CreateShaderFromPackEntry(std::move(batch.m_PackEntries[i]));
             }
         }

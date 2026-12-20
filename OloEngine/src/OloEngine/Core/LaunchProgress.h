@@ -2,12 +2,12 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <mutex>
+#include <chrono>
+#include <functional>
 
 namespace OloEngine
 {
-    // One writer, the game thread. The native loading window only reads
-    // snapshots. Labels have static storage. No elapsed-time estimates.
+    // Game-thread checkpoints. Labels have static storage.
     struct LaunchProgress
     {
         const char* Label = "Starting";
@@ -24,24 +24,54 @@ namespace OloEngine
     {
       public:
         inline static thread_local LaunchProgressChannel* Active = nullptr;
+        std::function<void()> Present;
+
+        ~LaunchProgressChannel()
+        {
+            if (Active == this)
+                Active = nullptr;
+        }
 
         static void Report(LaunchProgress progress)
         {
-            if (Active)
+            if (Active && !Active->m_Presenting)
             {
-                const std::scoped_lock lock(Active->m_Mutex);
                 Active->m_Progress = progress;
+                Pulse();
             }
+        }
+
+        // Bound each slice by elapsed work, never advance the displayed
+        // counter on a timer. Workers have no presenter or graphics context.
+        static void Pulse()
+        {
+            if (!Active || !Active->Present || Active->m_Presenting)
+                return;
+            auto& channel = *Active;
+            const auto now = std::chrono::steady_clock::now();
+            if (now < channel.m_NextFrame)
+                return;
+            channel.m_NextFrame = now + std::chrono::milliseconds(16);
+            struct Reset
+            {
+                bool& Flag;
+                ~Reset()
+                {
+                    Flag = false;
+                }
+            } reset{ channel.m_Presenting };
+            channel.m_Presenting = true;
+            channel.Present();
         }
 
         [[nodiscard]] LaunchProgress Read() const
         {
-            const std::scoped_lock lock(m_Mutex);
             return m_Progress;
         }
 
       private:
-        mutable std::mutex m_Mutex;
+        std::chrono::steady_clock::time_point m_NextFrame{};
         LaunchProgress m_Progress;
+        bool m_Presenting = false;
     };
 } // namespace OloEngine

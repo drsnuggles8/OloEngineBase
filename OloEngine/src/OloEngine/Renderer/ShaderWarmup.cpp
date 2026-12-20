@@ -304,10 +304,11 @@ void main()
         if (!window)
             return;
 
-        if (!s_BootShader || !s_BootShader->IsReady())
-            return;
         LaunchProgressChannel::Report({ phase == 3 ? "Linking shaders" : "Preparing shaders",
                                         static_cast<u32>(current), static_cast<u32>(total) });
+        if ((LaunchProgressChannel::Active && LaunchProgressChannel::Active->Present) ||
+            !s_BootShader || !s_BootShader->IsReady())
+            return;
         PublishBootDraw();
 
         window->PollEvents();
@@ -491,7 +492,8 @@ void main()
 
         while (library.HasPendingShaders())
         {
-            library.PollPendingShaders();
+            if (!library.PollPendingShaders() && LaunchProgressChannel::Active)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
             const u32 pending = library.GetPendingCount();
             const u32 ready = totalShaders - pending;

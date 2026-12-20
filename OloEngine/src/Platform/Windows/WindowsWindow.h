@@ -73,6 +73,8 @@ namespace OloEngine
 
       private:
         GLFWwindow* m_Window{};
+        bool m_StartupPainter = false;
+        bool m_StartupPainted = false;
         Scope<GraphicsContext> m_Context;
 
         struct WindowData

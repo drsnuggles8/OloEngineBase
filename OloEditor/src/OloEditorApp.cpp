@@ -135,7 +135,14 @@ namespace OloEngine
             auto& registry = ShaderRegistry::Get();
             for (const auto& name : registry.GetAllNames())
                 for (auto& shader : registry.FindShaders(name))
+                {
                     shader->EnsureLinked();
+                    if (!shader->IsReady())
+                    {
+                        app->CloseWithFailure("Launch shader failed to link: " + name);
+                        return app.release();
+                    }
+                }
             app->Close();
             return app.release();
         }

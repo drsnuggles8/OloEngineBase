@@ -1024,6 +1024,11 @@ namespace Kestrel
         hooks.SceneChanged = &PlaytestSceneChanged;
         hooks.Frame = &PlaytestFrame;
         hooks.Draw = &PlaytestDraw;
+        hooks.LoadingStyle = [](std::string_view key) -> GameLoadingStyle
+        {
+            const auto& theme = Kestrel::Menu::ThemeFor(key);
+            return { theme.SurfaceInset, theme.SurfaceRaised, theme.Text, theme.Accent, theme.PanelRadius };
+        };
         hooks.DrawOverlay = &PlaytestDrawOverlay;
         hooks.MouseEvent = &PlaytestMouseEvent;
         hooks.KeyPressed = &PlaytestKeyPressed;

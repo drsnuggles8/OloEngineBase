@@ -23,4 +23,5 @@ namespace OloEngine::LaunchTimeline
     void Drawn(Frame frame);
     void Presented();
     void RequestScene(bool restoring);
+    void RefuseScene();
 } // namespace OloEngine::LaunchTimeline
