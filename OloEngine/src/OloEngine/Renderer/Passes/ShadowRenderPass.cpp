@@ -1073,7 +1073,11 @@ namespace OloEngine
         // Levers::FaultShadowFoliageCullCap restores the single batch.
         // The crowd casters' culls (#2085) have CrowdShadowCaster::kMaxViews
         // view slots, so a region with crowds is batched by those too.
-        const bool cullsCrowds = filter != ShadowCasterFilter::GroomsOnly && !m_CrowdCasters.IsEmpty();
+        // Crowd guests are moving casters: a cached cascade's static rebuild
+        // (#2091), a region of StaticOnly views, draws none, so it culls none.
+        const bool cullsCrowds = filter != ShadowCasterFilter::GroomsOnly && !m_CrowdCasters.IsEmpty() &&
+                                 std::ranges::any_of(m_ActiveViews, [](const ActiveShadowView& view)
+                                                     { return view.Layer != ShadowCacheLayer::StaticOnly; });
         u32 batchSize = (cullsFoliage && !Levers::FaultShadowFoliageCullCap())
                             ? FoliageGPUCuller::kMaxShadowViews
                             : std::max(activeCount, 1u);
@@ -1101,7 +1105,7 @@ namespace OloEngine
             const bool grooms = filter != ShadowCasterFilter::NoGrooms;
             const u64 unculled =
                 (static_cast<u64>(opaque ? m_TerrainCasters.Num() + m_VoxelCasters.Num() + m_FoliageCasters.Num() +
-                                               m_CrowdCasters.Num()
+                                               (cullsCrowds ? m_CrowdCasters.Num() : 0)
                                          : 0) +
                  static_cast<u64>(grooms ? m_GroomCasters.Num() : 0)) *
                 viewCount;
@@ -1612,7 +1616,9 @@ namespace OloEngine
         // wrote into this view's slot. Binds and draws only, so it records in
         // the parallel half. The program bind comes first and the VSM pool
         // image after it (BindPhysicalPoolImage forks on the bound program).
-        if (drawOpaque && !m_CrowdCasters.IsEmpty())
+        // Guests are moving casters: a cached cascade's static layer (#2091)
+        // never holds them, and its moving half draws them every frame.
+        if (drawOpaque && drawMoving && !m_CrowdCasters.IsEmpty())
         {
             const Ref<Shader>& crowdShader = shaders.Crowd;
             const bool drawCrowds = crowdShader && crowdShader->IsReady() && resources.Crowd;
@@ -3343,6 +3349,13 @@ namespace OloEngine
         }
         for (const auto& caster : m_GroomCasters)
             add(caster.WorldBounds);
+        // Crowd guests (#2085) are always moving: the union of their
+        // envelopes, under the crowd's own cascade mask as the draw tests it.
+        for (const auto& caster : m_CrowdCasters)
+        {
+            if (caster.caster && (caster.cascadeMask & cascadeBit) != 0u)
+                add(caster.WorldBounds);
+        }
         if (!any)
             return false;
         const u32 side = m_ShadowMap->GetResolution();
