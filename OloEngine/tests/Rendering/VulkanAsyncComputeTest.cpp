@@ -465,7 +465,7 @@ namespace
         f32 CameraX = 0.0f;
     };
 
-    void CopyVsmMarkInputs(const RGPreparedPass& mark, VkCommandBuffer cmd, VkBuffer readback, u32 frame)
+    void CopyVsmMarkInputs(const RGPreparedPass& mark, VkCommandBuffer cmd, const VulkanStorageBuffer& readback, u32 frame)
     {
         const VulkanStorageBuffer* localLights = nullptr;
         VulkanUniformBuffer* globals = nullptr;
@@ -496,17 +496,17 @@ namespace
         // The local-light buffer's invalidation words follow its raster-mip
         // table and head table. Read this word alongside the marker's camera.
         constexpr VkDeviceSize kLayer0Invalidate = 2u * VSM::kMaxLocalLayers * sizeof(u32);
-        const VkDeviceSize resultOffset = frame * sizeof(VsmMarkInputs);
-        const VkBufferCopy invalidate{ kLayer0Invalidate, resultOffset + offsetof(VsmMarkInputs, Invalidate), sizeof(u32) };
-        vkCmdCopyBuffer(cmd, localLights->GetVkBuffer(), readback, 1, &invalidate);
+        const VkDeviceSize resultOffset = readback.GetBufferOffset() + frame * sizeof(VsmMarkInputs);
+        const VkBufferCopy invalidate{ localLights->GetBufferOffset() + kLayer0Invalidate, resultOffset + offsetof(VsmMarkInputs, Invalidate), sizeof(u32) };
+        vkCmdCopyBuffer(cmd, localLights->GetVkBuffer(), readback.GetVkBuffer(), 1, &invalidate);
         const VkBufferCopy cameraX{ globalsOffset + offsetof(VSM::GlobalsUBO, CameraPosition),
                                     resultOffset + offsetof(VsmMarkInputs, CameraX), sizeof(f32) };
-        vkCmdCopyBuffer(cmd, globalsBuffer, readback, 1, &cameraX);
+        vkCmdCopyBuffer(cmd, globalsBuffer, readback.GetVkBuffer(), 1, &cameraX);
     }
 
     void RecordVsmMarkFrame(VulkanContext& context, VirtualShadowMap& vsm, const Texture2D& depth,
                             const StorageBuffer& stats, const VirtualShadowMap::LocalLightDesc& light,
-                            VkBuffer readback, u32 frame)
+                            const VulkanStorageBuffer& readback, u32 frame)
     {
         // Keeping the same light on frame 2 rewrites the invalidation word
         // from 1 (new layer) to 0 (retained layer), at the same buffer address.
@@ -641,7 +641,7 @@ TEST(VulkanAsyncComputeDevice, AnAsyncBatchCrossesToTheComputeQueueAndBack)
                 // transfer; the buffer is the coarse "did the compute segment
                 // execute after this one" check further down.
                 api.ClearTextureFloat(colorIdentity, 0, { 0.25f, 0.5f, 0.75f, 1.0f });
-                vkCmdFillBuffer(api.CurrentCommandBuffer(), vkSource->GetVkBuffer(), 0u, sizeof(kPattern), kPattern);
+                vkCmdFillBuffer(api.CurrentCommandBuffer(), vkSource->GetVkBuffer(), vkSource->GetBufferOffset(), sizeof(kPattern), kPattern);
             });
         graph.AddNode(producer);
 
@@ -657,6 +657,8 @@ TEST(VulkanAsyncComputeDevice, AnAsyncBatchCrossesToTheComputeQueueAndBack)
             [&]()
             {
                 VkBufferCopy copy{};
+                copy.srcOffset = vkSource->GetBufferOffset();
+                copy.dstOffset = vkDestination->GetBufferOffset();
                 copy.size = sizeof(kPattern);
                 vkCmdCopyBuffer(api.CurrentCommandBuffer(), vkSource->GetVkBuffer(),
                                 vkDestination->GetVkBuffer(), 1u, &copy);
@@ -1030,10 +1032,12 @@ TEST(VulkanAsyncComputeDevice, AnUnsetLeverKeepsTheBatchOnTheGraphicsQueueAndSay
 
         RenderGraph graph;
         graph.AddNode(Ref<AsyncStubPass>::Create("DefaultProducer", nullptr, [&]()
-                                                 { vkCmdFillBuffer(api.CurrentCommandBuffer(), vkSource->GetVkBuffer(), 0u, sizeof(kPattern), kPattern); }));
+                                                 { vkCmdFillBuffer(api.CurrentCommandBuffer(), vkSource->GetVkBuffer(), vkSource->GetBufferOffset(), sizeof(kPattern), kPattern); }));
         auto consumer = Ref<AsyncStubPass>::Create("DefaultConsumer", nullptr, [&]()
                                                    {
             VkBufferCopy copy{};
+            copy.srcOffset = vkSource->GetBufferOffset();
+            copy.dstOffset = vkDestination->GetBufferOffset();
             copy.size = sizeof(kPattern);
             vkCmdCopyBuffer(api.CurrentCommandBuffer(), vkSource->GetVkBuffer(), vkDestination->GetVkBuffer(), 1u, &copy); });
         consumer->SetPassWorkType(RenderGraphNode::PassWorkType::Compute);
@@ -1266,7 +1270,7 @@ TEST(VulkanAsyncComputeDevice, VsmMarkInputsSurviveTheNextFrameUploads)
     const auto readback = StorageBuffer::Create(2u * sizeof(VsmMarkInputs), StorageBuffer::kNoBinding,
                                                 StorageBufferUsage::DynamicCopy);
     ASSERT_TRUE(readback);
-    const VkBuffer readbackBuffer = static_cast<const VulkanStorageBuffer*>(readback.Raw())->GetVkBuffer();
+    const auto& readbackBuffer = *static_cast<const VulkanStorageBuffer*>(readback.Raw());
     const VkDevice vkDevice = device->GetDevice();
 
     // A host-signalled gate ahead of the compute batch leaves the graphics

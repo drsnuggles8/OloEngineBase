@@ -25,6 +25,8 @@
 
 namespace OloEngine
 {
+    struct VulkanBufferPage;
+
     // -------------------------------------------------------------------------
     // VulkanDeferredReclaim — deferred-destroy queue for VMA allocations.
     //
@@ -68,6 +70,7 @@ namespace OloEngine
         // the destructors keep theirs for the OTHER teardown work they do.
         void Enqueue(VkImage image, VmaAllocation allocation) noexcept;
         void Enqueue(VkBuffer buffer, VmaAllocation allocation) noexcept;
+        void Enqueue(VulkanBufferPage* page, VmaVirtualAllocation token) noexcept;
         // Non-VMA device objects share the same generation discipline.
         // A semaphore may be referenced by an in-flight submit's wait/signal
         // list; a pipeline by an in-flight command buffer (ADR 0011 §3(d) —
@@ -127,6 +130,8 @@ namespace OloEngine
             VkQueryPool QueryPool = VK_NULL_HANDLE;
             VkAccelerationStructureKHR AccelerationStructure = VK_NULL_HANDLE;
             VmaAllocation Allocation = VK_NULL_HANDLE; // set only for Image/Buffer entries
+            VulkanBufferPage* Page = nullptr;
+            VmaVirtualAllocation Range = VK_NULL_HANDLE;
             u64 EnqueuedAtGeneration = 0;
             u64 RetireTicket = 0; // RendererMemoryTracker's retiring entry for Allocation (#1342)
         };

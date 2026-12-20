@@ -4,6 +4,7 @@
 #if OLO_WITH_VULKAN
 
 #include "Platform/Vulkan/VulkanBufferResources.h"
+#include "Platform/Vulkan/VulkanStorageBuffer.h"
 #include "Platform/Vulkan/VulkanTrackedAllocation.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 #include "Platform/Vulkan/VulkanQueueSelection.h"
@@ -55,70 +56,36 @@ namespace OloEngine
             }
         }
 
-        struct CreatedBuffer
-        {
-            VkBuffer Buffer = VK_NULL_HANDLE;
-            VmaAllocation Allocation = VK_NULL_HANDLE;
-            void* Mapped = nullptr;
-            bool NeedsFlush = false;
-        };
-
-        // Create a persistent buffer that PREFERS a host-writable device-local
-        // placement (ReBAR/UMA — the common desktop case) and falls back to
-        // plain device-local, in which case Mapped stays null and uploads go
-        // through a staged one-shot copy.
-        [[nodiscard]] CreatedBuffer CreatePersistentBuffer(VkDeviceSize size, VkBufferUsageFlags usage, const char* what)
-        {
-            auto* device = VulkanDevice::Get();
-            OLO_CORE_ASSERT(device != nullptr, "CreatePersistentBuffer requires a live VulkanDevice");
-            if (device == nullptr)
-            {
-                throw std::runtime_error(std::string(what) + ": no live VulkanDevice");
-            }
-
-            VkBufferCreateInfo bufferInfo{};
-            bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-            bufferInfo.size = std::max<VkDeviceSize>(size, 1u);
-            bufferInfo.usage = usage;
-            bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-            // #808: a buffer both queues can reach must be CONCURRENT — the set a
-            // compute dispatch touches is not statically known on a bindless
-            // backend, so no ownership transfer can cover it. No-op without an
-            // async compute queue. See VulkanQueueSelection.h.
-            const VulkanQueueSelection::CrossQueueBufferSharing crossQueueSharing;
-            crossQueueSharing.ApplyTo(bufferInfo);
-
-            VmaAllocationCreateInfo allocInfo{};
-            allocInfo.usage = VMA_MEMORY_USAGE_AUTO;
-            allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                              VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT |
-                              VMA_ALLOCATION_CREATE_MAPPED_BIT;
-            allocInfo.preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-
-            CreatedBuffer out;
-            VmaAllocationInfo outInfo{};
-            VkCheck(TrackedVmaCreateBuffer(device->GetAllocator(), &bufferInfo, &allocInfo, &out.Buffer, &out.Allocation,
-                                           &outInfo),
-                    what);
-            // Owner tag for the teardown leak dump (VulkanDevice::Shutdown):
-            // an allocation alive at vmaDestroyAllocator prints this name.
-            TrackedVmaSetAllocationName(device->GetAllocator(), out.Allocation, what);
-
-            VkMemoryPropertyFlags memProps = 0;
-            vmaGetAllocationMemoryProperties(device->GetAllocator(), out.Allocation, &memProps);
-            if ((memProps & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0)
-            {
-                out.Mapped = outInfo.pMappedData;
-                out.NeedsFlush = (memProps & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0;
-            }
-            return out;
-        }
-
     } // namespace
 
     // =========================================================================
     // VulkanRootObjectRegistry
     // =========================================================================
+
+    VulkanBufferView ResolveVulkanBufferView(RHI::ResourceHandle handle)
+    {
+        auto& registry = RHI::ResourceRegistry::Get();
+        if (registry.KindOf(handle) != RHI::ResourceKind::Buffer || !registry.ResolveNativeForBackend(handle))
+            return {};
+
+        if (const auto* raw = VulkanRawBufferRegistry::Get().Lookup(handle))
+            return { raw->Buffer, 0, raw->Size, raw->DeviceAddress };
+
+        const auto* entry = VulkanRootObjectRegistry::Get().Lookup(handle);
+        if (!entry || !entry->Object)
+            return {};
+        switch (entry->Kind)
+        {
+            case VulkanRootObjectKind::StorageBuffer:
+                return static_cast<const VulkanStorageBuffer*>(entry->Object)->GetBufferView();
+            case VulkanRootObjectKind::VertexBuffer:
+                return static_cast<const VulkanVertexBuffer*>(entry->Object)->GetBufferView();
+            case VulkanRootObjectKind::IndexBuffer:
+                return static_cast<const VulkanIndexBuffer*>(entry->Object)->GetBufferView();
+            default:
+                return {};
+        }
+    }
 
     VulkanRootObjectRegistry& VulkanRootObjectRegistry::Get()
     {
@@ -668,17 +635,7 @@ namespace OloEngine
         const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
                                          VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                                          VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | accelerationStructureInput;
-        const CreatedBuffer created = CreatePersistentBuffer(m_Size, usage, "vmaCreateBuffer (VulkanVertexBuffer)");
-        m_Buffer = created.Buffer;
-        m_Allocation = created.Allocation;
-        m_Mapped = created.Mapped;
-        m_NeedsFlush = created.NeedsFlush;
-
-        auto* device = VulkanDevice::Get();
-        VkBufferDeviceAddressInfo addressInfo{};
-        addressInfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
-        addressInfo.buffer = m_Buffer;
-        m_DeviceAddress = vkGetBufferDeviceAddress(device->GetDevice(), &addressInfo);
+        m_Slice.Create(m_Size, usage, true, "VulkanVertexBuffer");
         // Address-range trace for matching a VK_EXT_device_fault report (see
         // VulkanDevice::LogDeviceFaultInfo) to its buffer. Opt-in: dozens of
         // create lines per scene load are noise in a clean session, but when
@@ -687,12 +644,12 @@ namespace OloEngine
         if (Levers::VulkanTraceBuffers())
         {
             OLO_CORE_TRACE("[RHI/Vulkan] vertex buffer {:#x}..{:#x} ({} bytes, VkBuffer {:#x}, {})",
-                           m_DeviceAddress, m_DeviceAddress + m_Size, m_Size, VkHandleToU64(m_Buffer),
-                           m_Mapped != nullptr ? "BAR-mapped" : "staged");
+                           m_Slice.View.Address, m_Slice.View.Address + m_Size, m_Size, VkHandleToU64(m_Slice.View.Buffer),
+                           m_Slice.Mapped != nullptr ? "BAR-mapped" : "staged");
         }
 
-        m_RHIHandle.Sync(RHI::ResourceKind::Buffer, VkHandleToU64(m_Buffer), RHI::Backend::Vulkan);
-        RendererMemory::BindBackingResourceHandle(m_Allocation, RHI::HashKey(m_RHIHandle.Get()));
+        m_RHIHandle.Sync(RHI::ResourceKind::Buffer, VkHandleToU64(m_Slice.View.Buffer), RHI::Backend::Vulkan);
+        m_Slice.BindHandle(RHI::HashKey(m_RHIHandle.Get()));
 
         if (initialData != nullptr && m_Size > 0)
         {
@@ -704,14 +661,7 @@ namespace OloEngine
 
     void VulkanVertexBuffer::ReleaseBuffer()
     {
-        if (m_Buffer != VK_NULL_HANDLE || m_Allocation != VK_NULL_HANDLE)
-        {
-            VulkanDeferredReclaim::Get().Enqueue(m_Buffer, m_Allocation);
-            m_Buffer = VK_NULL_HANDLE;
-            m_Allocation = VK_NULL_HANDLE;
-            m_Mapped = nullptr;
-            m_DeviceAddress = 0;
-        }
+        m_Slice.Reset();
     }
 
     void VulkanVertexBuffer::SetData(const VertexData& data)
@@ -765,7 +715,7 @@ namespace OloEngine
             {
                 OLO_CORE_ERROR("[RHI/Vulkan] vertex stream {:#x}: an ordered {}-byte write was refused — its draws "
                                "are dropped until a write lands, rather than drawn from stale bytes (#1446)",
-                               m_DeviceAddress, data.size);
+                               m_Slice.View.Address, data.size);
             }
             m_OrderedWriteFailed.store(!written, std::memory_order_relaxed);
             return;
@@ -782,7 +732,7 @@ namespace OloEngine
             {
                 OLO_CORE_ERROR("[RHI/Vulkan] vertex stream {:#x} was drawn through its persistent address before "
                                "its first rewrite this frame — refusing the write to preserve that draw",
-                               m_DeviceAddress);
+                               m_Slice.View.Address);
                 return;
             }
             if (lastPersistentDraw != 0)
@@ -799,15 +749,15 @@ namespace OloEngine
             }
             if (m_HadInitialData && data.size < m_Size)
             {
-                if (m_Mapped == nullptr)
+                if (m_Slice.Mapped == nullptr)
                 {
                     OLO_CORE_ERROR("[RHI/Vulkan] partial first rewrite of staged vertex stream {:#x} cannot "
                                    "preserve its initial tail — refusing the write",
-                                   m_DeviceAddress);
+                                   m_Slice.View.Address);
                     return;
                 }
                 m_Shadow.resize(m_Size);
-                std::memcpy(m_Shadow.data(), m_Mapped, m_Size);
+                std::memcpy(m_Shadow.data(), m_Slice.Mapped, m_Size);
                 m_ShadowSize = m_Size;
             }
             m_Streamed = true;
@@ -829,29 +779,29 @@ namespace OloEngine
             ++m_DataVersion;
         }
 
-        if (m_Mapped != nullptr)
+        if (m_Slice.Mapped != nullptr)
         {
-            std::memcpy(m_Mapped, data.data, data.size);
-            if (m_NeedsFlush)
+            std::memcpy(m_Slice.Mapped, data.data, data.size);
+            if (m_Slice.NeedsFlush)
             {
-                vmaFlushAllocation(VulkanDevice::Get()->GetAllocator(), m_Allocation, 0, data.size);
+                vmaFlushAllocation(VulkanDevice::Get()->GetAllocator(), m_Slice.Allocation, m_Slice.View.Offset, data.size);
             }
             return;
         }
 
-        VulkanOneShot::UploadToBuffer(m_Buffer, 0, data.data, data.size, "VulkanVertexBuffer::SetData");
+        VulkanOneShot::UploadToBuffer(m_Slice.View, 0, data.data, data.size, "VulkanVertexBuffer::SetData");
     }
 
     bool VulkanVertexBuffer::WriteBeforeFirstUse(u64 offset, const void* data, u64 bytes)
     {
-        if (m_Mapped == nullptr || data == nullptr || offset > m_Size || bytes > m_Size - offset)
+        if (m_Slice.Mapped == nullptr || data == nullptr || offset > m_Size || bytes > m_Size - offset)
         {
             return false;
         }
-        std::memcpy(static_cast<u8*>(m_Mapped) + offset, data, bytes);
-        if (m_NeedsFlush)
+        std::memcpy(static_cast<u8*>(m_Slice.Mapped) + offset, data, bytes);
+        if (m_Slice.NeedsFlush)
         {
-            vmaFlushAllocation(VulkanDevice::Get()->GetAllocator(), m_Allocation, offset, bytes);
+            vmaFlushAllocation(VulkanDevice::Get()->GetAllocator(), m_Slice.Allocation, m_Slice.View.Offset + offset, bytes);
         }
         m_HadInitialData = true;
         return true;
@@ -878,7 +828,7 @@ namespace OloEngine
                 OLO_CORE_ERROR("[RHI/Vulkan] vertex stream {:#x} ({} bytes) is too large for the frame arena and "
                                "was written from a parallel-recording worker, which cannot record its ordered "
                                "copy — the write is dropped (#1446)",
-                               m_DeviceAddress, data.size);
+                               m_Slice.View.Address, data.size);
                 return false;
             }
             return vk->TryUploadBufferSubData(m_RHIHandle.Get(), 0u, data.size, data.data);
@@ -886,7 +836,7 @@ namespace OloEngine
         // No recording bracket: the blocking one-shot, ordered after every
         // earlier submission on its queue — the same fallback
         // UploadBufferSubData takes.
-        return VulkanOneShot::UploadToBuffer(m_Buffer, 0, data.data, data.size, "VulkanVertexBuffer::SetData (ordered)");
+        return VulkanOneShot::UploadToBuffer(m_Slice.View, 0, data.data, data.size, "VulkanVertexBuffer::SetData (ordered)");
     }
 
     VkDeviceAddress VulkanVertexBuffer::GetPullAddress() const
@@ -900,7 +850,7 @@ namespace OloEngine
         if (!m_Streamed)
         {
             m_PersistentDrawGeneration.store(VulkanFrameArena::Get().GetFrameGeneration(), std::memory_order_relaxed);
-            return m_DeviceAddress;
+            return m_Slice.View.Address;
         }
 
         auto& arena = VulkanFrameArena::Get();
@@ -916,7 +866,7 @@ namespace OloEngine
         }
         if (m_ShadowSize == 0)
         {
-            return m_DeviceAddress;
+            return m_Slice.View.Address;
         }
 
         // 256 is the spec's ceiling for minStorageBufferOffsetAlignment, so it
@@ -950,40 +900,32 @@ namespace OloEngine
         const VkBufferUsageFlags usage =
             VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
             VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | accelerationStructureInput;
-        const CreatedBuffer created =
-            CreatePersistentBuffer(sizeBytes, usage, "vmaCreateBuffer (VulkanIndexBuffer)");
-        m_Buffer = created.Buffer;
-        m_Allocation = created.Allocation;
-
-        VkBufferDeviceAddressInfo addressInfo{};
-        addressInfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
-        addressInfo.buffer = m_Buffer;
-        m_DeviceAddress = vkGetBufferDeviceAddress(VulkanDevice::Get()->GetDevice(), &addressInfo);
+        m_Slice.Create(sizeBytes, usage, true, "VulkanIndexBuffer");
 
         if (Levers::VulkanTraceBuffers())
         {
-            OLO_CORE_TRACE("[RHI/Vulkan] index buffer {:#x}..{:#x} ({} bytes, VkBuffer {:#x})", m_DeviceAddress,
-                           m_DeviceAddress + sizeBytes, sizeBytes, VkHandleToU64(m_Buffer));
+            OLO_CORE_TRACE("[RHI/Vulkan] index buffer {:#x}..{:#x} ({} bytes, VkBuffer {:#x})", m_Slice.View.Address,
+                           m_Slice.View.Address + sizeBytes, sizeBytes, VkHandleToU64(m_Slice.View.Buffer));
         }
 
-        m_RHIHandle.Sync(RHI::ResourceKind::Buffer, VkHandleToU64(m_Buffer), RHI::Backend::Vulkan);
+        m_RHIHandle.Sync(RHI::ResourceKind::Buffer, VkHandleToU64(m_Slice.View.Buffer), RHI::Backend::Vulkan);
         // Diagnostics-only registration (#810) — see VulkanRootObjectKind.
-        RendererMemory::BindBackingResourceHandle(m_Allocation, RHI::HashKey(m_RHIHandle.Get()));
+        m_Slice.BindHandle(RHI::HashKey(m_RHIHandle.Get()));
         VulkanRootObjectRegistry::Get().Register(m_RHIHandle.Get(), VulkanRootObjectKind::IndexBuffer, this);
 
         if (indices != nullptr && sizeBytes > 0)
         {
-            if (created.Mapped != nullptr)
+            if (m_Slice.Mapped != nullptr)
             {
-                std::memcpy(created.Mapped, indices, sizeBytes);
-                if (created.NeedsFlush)
+                std::memcpy(m_Slice.Mapped, indices, sizeBytes);
+                if (m_Slice.NeedsFlush)
                 {
-                    vmaFlushAllocation(VulkanDevice::Get()->GetAllocator(), m_Allocation, 0, sizeBytes);
+                    vmaFlushAllocation(VulkanDevice::Get()->GetAllocator(), m_Slice.Allocation, m_Slice.View.Offset, sizeBytes);
                 }
             }
             else
             {
-                VulkanOneShot::UploadToBuffer(m_Buffer, 0, indices, sizeBytes, "VulkanIndexBuffer upload");
+                VulkanOneShot::UploadToBuffer(m_Slice.View, 0, indices, sizeBytes, "VulkanIndexBuffer upload");
             }
         }
     }
@@ -1005,13 +947,7 @@ namespace OloEngine
 
     void VulkanIndexBuffer::ReleaseBuffer()
     {
-        if (m_Buffer != VK_NULL_HANDLE || m_Allocation != VK_NULL_HANDLE)
-        {
-            VulkanDeferredReclaim::Get().Enqueue(m_Buffer, m_Allocation);
-            m_Buffer = VK_NULL_HANDLE;
-            m_Allocation = VK_NULL_HANDLE;
-            m_DeviceAddress = 0;
-        }
+        m_Slice.Reset();
     }
 
     // =========================================================================
