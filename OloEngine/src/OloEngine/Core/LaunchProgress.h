@@ -40,11 +40,20 @@ namespace OloEngine
                 Active = nullptr;
         }
 
-        // The callback can pump events before it owns the display. Readiness
-        // is independent of whether the 16 ms interval allows a draw this tick.
-        [[nodiscard]] static bool HasReadyPresenter()
+        // The callback pumps events before it owns the display. Give the
+        // first boot draw its own deadline so a recent pump cannot hide it.
+        [[nodiscard]] static bool BootFrameDue()
         {
-            return Active && Active->Present && Active->PresenterReady && Active->PresenterReady();
+            if (!Active || !Active->Present)
+                return true;
+            return !Active->m_Presenting && !(Active->PresenterReady && Active->PresenterReady()) &&
+                   Active->m_Now() >= Active->m_NextBootFrame;
+        }
+
+        static void BootFramePresented()
+        {
+            if (Active)
+                Active->m_NextBootFrame = Active->m_Now() + FrameInterval;
         }
 
         static void Report(LaunchProgress progress)
@@ -78,7 +87,7 @@ namespace OloEngine
             channel.Present();
             // A vsync-bound swap can itself exceed a slice. Always give
             // the next batch a full slice of work after it returns.
-            channel.m_NextFrame = channel.m_Now() + std::chrono::milliseconds(16);
+            channel.m_NextFrame = channel.m_Now() + FrameInterval;
         }
 
         [[nodiscard]] LaunchProgress Read() const
@@ -87,8 +96,10 @@ namespace OloEngine
         }
 
       private:
+        static constexpr auto FrameInterval = std::chrono::milliseconds(16);
         std::function<Clock::time_point()> m_Now;
         Clock::time_point m_NextFrame{};
+        Clock::time_point m_NextBootFrame{};
         LaunchProgress m_Progress;
         bool m_Presenting = false;
     };

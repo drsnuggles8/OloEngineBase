@@ -306,7 +306,7 @@ void main()
 
         LaunchProgressChannel::Report({ phase == 3 ? "Linking shaders" : "Preparing shaders",
                                         static_cast<u32>(current), static_cast<u32>(total) });
-        if (LaunchProgressChannel::HasReadyPresenter() || !s_BootShader || !s_BootShader->IsReady())
+        if (!LaunchProgressChannel::BootFrameDue() || !s_BootShader || !s_BootShader->IsReady())
             return;
         PublishBootDraw();
 
@@ -368,12 +368,13 @@ void main()
                                                             return true;
                                                         }) };
             window->SwapBuffers();
-            return;
         }
-
-        recordProgressDraws(window->GetWidth(), window->GetHeight());
-
-        window->SwapBuffers();
+        else
+        {
+            recordProgressDraws(window->GetWidth(), window->GetHeight());
+            window->SwapBuffers();
+        }
+        LaunchProgressChannel::BootFramePresented();
     }
 
     TArray<Ref<Shader>> ShaderWarmup::LoadShadersParallel(

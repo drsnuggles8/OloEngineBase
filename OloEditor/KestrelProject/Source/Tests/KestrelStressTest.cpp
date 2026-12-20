@@ -150,8 +150,9 @@ namespace Kestrel::Tests
     TEST(KestrelStress, LauncherKeepsBootFrameUntilPresenterIsReady)
     {
         auto* previous = LaunchProgressChannel::Active;
-        LaunchProgressChannel channel([]()
-                                      { return LaunchProgressChannel::Clock::time_point{}; });
+        LaunchProgressChannel::Clock::time_point now{};
+        LaunchProgressChannel channel([&]()
+                                      { return now; });
         LaunchProgressChannel::Active = &channel;
         bool attached = false;
         int pumps = 0;
@@ -161,13 +162,20 @@ namespace Kestrel::Tests
         { return attached; };
         LaunchProgressChannel::Report({ "Preparing shaders", 1, 4 });
         EXPECT_EQ(pumps, 1);
-        EXPECT_FALSE(LaunchProgressChannel::HasReadyPresenter());
+        EXPECT_TRUE(LaunchProgressChannel::BootFrameDue());
+        now += std::chrono::milliseconds(20); // Slow swap.
+        LaunchProgressChannel::BootFramePresented();
+        now += std::chrono::milliseconds(15);
+        LaunchProgressChannel::Report({ "Linking shaders", 2, 4 });
+        EXPECT_FALSE(LaunchProgressChannel::BootFrameDue());
+        now += std::chrono::milliseconds(1);
+        EXPECT_TRUE(LaunchProgressChannel::BootFrameDue());
         attached = true;
-        LaunchProgressChannel::Report({ "Preparing shaders", 2, 4 });
-        EXPECT_EQ(pumps, 1);
-        EXPECT_TRUE(LaunchProgressChannel::HasReadyPresenter());
+        LaunchProgressChannel::Report({ "Linking shaders", 3, 4 });
+        EXPECT_EQ(pumps, 2);
+        EXPECT_FALSE(LaunchProgressChannel::BootFrameDue());
         channel.Present = nullptr;
-        EXPECT_FALSE(LaunchProgressChannel::HasReadyPresenter());
+        EXPECT_TRUE(LaunchProgressChannel::BootFrameDue());
         LaunchProgressChannel::Active = previous;
     }
 
