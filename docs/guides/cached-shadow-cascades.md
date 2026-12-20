@@ -102,8 +102,10 @@ every static layer: the old ages counted towards the old threshold.
    incomplete GL framebuffer). That frame the cascade draws every caster uncached and stores
    nothing, so no unwritten layer is ever reused (`RebuildFailedMask` in the stats). The same rule
    holds outside the cache: a view whose target was not selected records nothing, counts no draws in
-   the profiler or the groom tally, and gets no opaque copy. While one of them was not selected, the groom split
-   publishes no opaque copy for that frame, and the grooms use the light-exit receiver instead.
+   the profiler or the groom tally, and gets no opaque copy. When a view's target was not selected in
+   the groom split's opaque half, the split publishes no opaque copy for that frame, and the grooms
+   use the light-exit receiver instead. A failure in the grooms-only half leaves the copy valid: the
+   opaque casters were drawn and copied before it.
 
 Piste clearing, building placement and forest transactions reach rule 3 or 4 through the revisions
 and caster lists they already change. No separate invalidation call exists.
