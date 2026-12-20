@@ -22,6 +22,7 @@
 #include "MemoryCeiling.h"
 #include "ProjectIsolation.h"
 #include "Rendering/PropertyTests/ScopedWarningCapture.h"
+#include "TestCrashDumps.h"
 #include "TestOptions.h"
 #include "TestTempDir.h"
 #include "TestXmlOutputPath.h"
@@ -246,6 +247,9 @@ int main(int argc, char** argv)
     MakeGTestOutputUniqueToThisProcess(argc, argv);
 
     ::testing::InitGoogleTest(&argc, argv);
+    // --olo-crash-dump-dir (#2102): a crash on another thread, or anywhere
+    // gtest does not wrap, otherwise ends the run with no stack and no name.
+    OloEngine::Tests::CrashDumps::ArmFromOptions();
     OloEngine::Tests::TestFailureCapture::RegisterFailureListener();
     OloEngine::Tests::RegisterMemoryCeilingListener();
     // Assert a clean glGetError() state after every test so a test that

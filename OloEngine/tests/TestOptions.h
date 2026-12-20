@@ -112,6 +112,11 @@ namespace OloEngine::Tests
         // empty writes nothing. Ignored in a death-test child, which inherits the
         // parent's flags: reopening the file would truncate the parent's rows.
         std::string RssReportPath;
+        // --olo-crash-dump-dir=<dir> : arm the engine's CrashReporter for the
+        // whole run, so a crash outside gtest's per-test SEH catch (a worker or
+        // driver thread, a teardown) leaves a minidump and a report naming the
+        // faulting module and the running test (#2102). Empty arms nothing.
+        std::string CrashDumpDir;
         // This process is a gtest death-test child (--gtest_internal_run_death_test).
         bool IsDeathTestChild = false;
         // --olo-gl-backend=<egl|glfw|none|auto> : force the context-creation

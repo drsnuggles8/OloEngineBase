@@ -63,6 +63,8 @@ namespace OloEngine::Tests
                 "                                 as tab-separated rows; for single-process runs. On glibc\n"
                 "                                 also the C heap's live and free MB and what was released\n"
                 "                                 back after the test (end is taken after that release)\n"
+                "  --olo-crash-dump-dir=<dir>     arm the crash reporter for the run: a crash gtest\n"
+                "                                 cannot catch writes a minidump and a report there\n"
                 "  --olo-video=<path>             an FFmpeg-decodable file for the decode tests\n"
                 "  --olo-pathtracer-evidence      write the path-tracer reference images\n"
                 "  --olo-mcp-attach-seconds=<n>   MCP discovery-file wait for the attach test\n"
@@ -322,6 +324,14 @@ namespace OloEngine::Tests
                 }
                 s_Options.RssReportPath = std::string(*v);
             }
+            else if (const auto v = ValueOf(arg, "--olo-crash-dump-dir"))
+            {
+                if (v->empty())
+                {
+                    Fail("--olo-crash-dump-dir needs a directory", arg);
+                }
+                s_Options.CrashDumpDir = std::string(*v);
+            }
             else if (const auto v = ValueOf(arg, "--olo-lifecycle-soak-cycles"))
             {
                 u32 parsed = 0;
@@ -431,7 +441,7 @@ namespace OloEngine::Tests
                      arg == "--olo-gl-backend" || arg == "--olo-rhi" || arg == "--olo-video" ||
                      arg == "--olo-mcp-attach-seconds" || arg == "--olo-bake-shader-pack" ||
                      arg == "--olo-rss-ceiling-mb" || arg == "--olo-rss-ceiling-headroom-mb" ||
-                     arg == "--olo-rss-report" ||
+                     arg == "--olo-rss-report" || arg == "--olo-crash-dump-dir" ||
                      arg == "--olo-capture-manifest" || arg == "--olo-capture-out" ||
                      arg == "--olo-require-renderer-preset" || arg == "--olo-state-machine-replay" ||
                      arg == "--olo-state-machine-seeds" || arg == "--olo-state-machine-length" ||

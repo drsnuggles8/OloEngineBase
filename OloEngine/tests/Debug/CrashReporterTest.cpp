@@ -3,6 +3,7 @@
 #include "OloEngine/Debug/CrashReporterPlatform.h"
 
 #include <gtest/gtest.h>
+#include "TestCrashDumps.h"
 #include "TestTempDir.h"
 
 #include <filesystem>
@@ -21,6 +22,9 @@ namespace
       protected:
         void SetUp() override
         {
+            // A run armed with --olo-crash-dump-dir holds the same reporter:
+            // hand it to this case, and take it back in TearDown.
+            OloEngine::Tests::CrashDumps::SuspendForTest();
             m_TempDir = OloEngine::Tests::TempDir();
             ASSERT_TRUE(std::filesystem::is_directory(m_TempDir))
                 << "failed to create temp dir: " << m_TempDir.string();
@@ -33,6 +37,7 @@ namespace
             OloEngine::CrashReporter::Shutdown();
             std::error_code ec;
             std::filesystem::remove_all(m_TempDir, ec);
+            OloEngine::Tests::CrashDumps::ResumeAfterTest();
         }
 
         std::filesystem::path m_TempDir;

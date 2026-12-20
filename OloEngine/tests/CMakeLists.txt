@@ -49,6 +49,9 @@ add_executable(OloEngine-Tests
 		MemoryCeilingTest.cpp
 		ProjectIsolation.cpp
 		ProjectIsolationTest.cpp
+		# --olo-crash-dump-dir: the crash reporter armed for a run, for a crash
+		# gtest's per-test catch never sees (#2102).
+		TestCrashDumps.cpp
 		# Per-process, per-case scratch paths. Every test that writes a file goes
 		# through this instead of std::filesystem::temp_directory_path() — see
 		# docs/agent-rules/shared-temp-dir-test-isolation.md (issue #789).
