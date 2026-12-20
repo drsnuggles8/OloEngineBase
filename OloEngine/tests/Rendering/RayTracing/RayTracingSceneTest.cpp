@@ -554,7 +554,8 @@ namespace OloEngine::Tests
 
     TEST_F(RayTracingSceneFixture, TransformOnlyParentsRetainHistoryWithoutAddingTraceGeometry)
     {
-        const GPUSceneInstanceKey key{ .m_EntityId = 2u };
+        GPUSceneInstanceKey key{};
+        key.m_EntityId = 2u;
         for (u32 frame = 0; frame < 2; ++frame)
         {
             BeginFrame();

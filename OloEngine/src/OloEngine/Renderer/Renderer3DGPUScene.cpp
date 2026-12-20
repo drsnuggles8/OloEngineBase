@@ -552,11 +552,18 @@ namespace OloEngine
 
         // Transform-only parent. The zero geometry key cannot name a mesh.
         // Ray tracing has its own vegetation surfaces, never trace the parent.
-        const GPUSceneInstanceKey key{ .m_EntityId = owner };
+        GPUSceneDrawLink request{};
+        request.m_InstanceKey.m_EntityId = owner;
         if (s_Data.Frame.GPUSceneExtractionActive)
-            s_Data.SceneGPU.ExtractInstance(key, GPUSceneInstanceInput{ .m_WorldTransform = world, .m_VisibilityMask = 0u, .m_Flags = GPUSceneInstanceFlagTransformOnly });
+        {
+            GPUSceneInstanceInput input{};
+            input.m_WorldTransform = world;
+            input.m_VisibilityMask = 0u;
+            input.m_Flags = GPUSceneInstanceFlagTransformOnly;
+            s_Data.SceneGPU.ExtractInstance(request.m_InstanceKey, input);
+        }
         const auto link = static_cast<u32>(s_Data.Frame.GPUSceneDrawLinks.Num());
-        s_Data.Frame.GPUSceneDrawLinks.Add(GPUSceneDrawLink{ .m_InstanceKey = key });
+        s_Data.Frame.GPUSceneDrawLinks.Add(request);
         s_Data.Frame.FoliageParents.Add(FoliageParentUpload{ link, parent, newPublication });
     }
 
@@ -599,7 +606,7 @@ namespace OloEngine
             link.m_DeformationResetCause = record->DeformationResetCause;
             ++s_Data.Frame.GPUSceneLinkedDraws;
         }
-        for (const auto& upload : s_Data.Frame.FoliageParents)
+        for (auto& upload : s_Data.Frame.FoliageParents)
         {
             const auto& link = s_Data.Frame.GPUSceneDrawLinks[upload.Link];
             if (!link.m_Resolved)
