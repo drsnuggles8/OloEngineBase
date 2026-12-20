@@ -35,7 +35,7 @@ namespace OloEngine
         void Draw() const
         {
             const auto progress = m_Channel.Read();
-            const auto* viewport = ImGui::GetMainViewport();
+            auto* const viewport = ImGui::GetMainViewport();
             auto* draw = ImGui::GetForegroundDrawList(viewport);
             const auto& app = Application::Get();
             const auto& title = app.GetSpecification().Name;
