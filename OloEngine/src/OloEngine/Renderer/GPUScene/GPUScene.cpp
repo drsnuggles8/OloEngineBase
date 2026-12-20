@@ -678,8 +678,6 @@ namespace OloEngine
         OLO_CORE_ASSERT(!impl.m_Extracting, "GPUScene::BeginExtraction called twice before EndExtraction");
         if (impl.m_HasOwner && impl.m_OwnerToken != ownerToken)
         {
-            if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan)
-                impl.m_Instances.BeginNewInstanceTable();
             Reset();
         }
 
@@ -1224,6 +1222,13 @@ namespace OloEngine
     void GPUScene::Reset()
     {
         auto& impl = *m_Impl;
+        // Every reset retires the Vulkan instance table as one unit (#2041),
+        // not only a change of owner: Reset forgets the owner, so after a
+        // world reset (Renderer3D::ResetSceneState, #2108) or an asset reload
+        // the next owner is not a change, and a large world's dead slots would
+        // otherwise stay below the small next world's live ones.
+        if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan)
+            impl.m_Instances.BeginNewInstanceTable();
         impl.ForEachTable([frameNumber = impl.m_FrameNumber](auto& table)
                           { table.ResetLive(frameNumber); });
         impl.RefreshLiveLightSlots();
