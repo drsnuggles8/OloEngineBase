@@ -272,7 +272,7 @@ TEST(FoliageImpostorPlacementTest, ImpostorCardRadiusUsesThePerInstanceHeight)
         const std::string vertex = StripComments(VertexStageOf(ReadShader(program)));
         ASSERT_FALSE(vertex.empty());
 
-        EXPECT_NE(vertex.find("a_RotationHeight.y"), std::string::npos)
+        EXPECT_NE(vertex.find("float height = plant.rotationHeight.y;"), std::string::npos)
             << "Foliage_Impostor.glsl never reads the per-instance height. The foliage meshes are "
                "authored unit-height (pine.obj spans y in [0,1]) and the near path applies the world "
                "height itself (`localPos.y *= height * scale`), so a card sized from the bake radius "
