@@ -46,6 +46,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -172,6 +173,10 @@ namespace OloEngine::Tests
         {
             std::map<std::string, bool> m_Receivers;
             std::set<std::string> m_NestedSeeds;
+            // Parameters and control declarations bind in the following
+            // body. A semicolon inside an if/for header does not end it.
+            std::size_t m_ParenDepth = 0;
+            std::map<std::string, bool> m_Pending;
         };
 
         // A seed belongs to the nearest declaration, even when the call is
@@ -180,14 +185,19 @@ namespace OloEngine::Tests
         {
             for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope)
             {
-                if (auto it = scope->m_Receivers.find(receiver); it != scope->m_Receivers.end())
+                // A single-statement body has no opening brace to transfer
+                // its header bindings. They shadow locals until the semicolon.
+                for (auto* bindings : { &scope->m_Pending, &scope->m_Receivers })
                 {
-                    if (!seed)
+                    if (auto it = bindings->find(receiver); it != bindings->end())
                     {
-                        return it->second;
+                        if (!seed)
+                        {
+                            return it->second;
+                        }
+                        it->second = true;
+                        return false;
                     }
-                    it->second = true;
-                    return false;
                 }
             }
 
@@ -213,20 +223,32 @@ namespace OloEngine::Tests
                 return false;
             }
             static const std::regex kEvents{
-                R"([{};]|\b(?:(?:if|while|for)\s*\(\s*(?:const\s+)?)?(?:InstanceData|DrawMeshCommand|auto)\b[\s*&]+(\w+)\s*(?=[,):;{=(]))"
-                R"(|\b(?:(\w+)\s*(?:\.|->)\s*)?(?:(InitializePlacement|SetStaticTransform)\s*\(|[Tt]ransform\s*=(?!=)))"
+                R"([{};()]|\b(?:InstanceData|DrawMeshCommand|auto)\b[\s*&]+(\w+)\s*(?=[,):;{=(]))"
+                R"(|\b(?:(\w+)\s*(?:\.|->)\s*)?(?:(InitializePlacement|SetStaticTransform)\s*(?=\()|[Tt]ransform\s*=(?!=)))"
             };
             std::vector<PoseScope> scopes(1);
-            // Parameters and range variables belong to the following body.
-            std::map<std::string, bool> pending;
             for (std::sregex_iterator it(code.begin(), code.end(), kEvents), end; it != end; ++it)
             {
                 const auto& event = *it;
+                auto& scope = scopes.back();
                 switch (*event[0].first)
                 {
-                    case '{':
-                        scopes.emplace_back().m_Receivers.swap(pending);
+                    case '(':
+                        ++scope.m_ParenDepth;
                         continue;
+                    case ')':
+                        if (scope.m_ParenDepth > 0)
+                        {
+                            --scope.m_ParenDepth;
+                        }
+                        continue;
+                    case '{':
+                    {
+                        PoseScope body;
+                        body.m_Receivers.swap(scope.m_Pending);
+                        scopes.push_back(std::move(body));
+                        continue;
+                    }
                     case '}':
                         if (scopes.size() > 1)
                         {
@@ -234,13 +256,15 @@ namespace OloEngine::Tests
                         }
                         continue;
                     case ';':
-                        pending.clear();
+                        if (scope.m_ParenDepth == 0)
+                        {
+                            scope.m_Pending.clear();
+                        }
                         continue;
                 }
                 if (event[1].matched)
                 {
-                    const bool inHeader = std::string_view(",):").contains(*event[0].second) || event.str().contains('(');
-                    auto& bindings = inHeader ? pending : scopes.back().m_Receivers;
+                    auto& bindings = scope.m_ParenDepth > 0 ? scope.m_Pending : scope.m_Receivers;
                     bindings[event[1].str()] = false;
                     continue;
                 }
@@ -355,11 +379,16 @@ namespace OloEngine::Tests
         EXPECT_TRUE(DuplicatesTransformTruth("auto* cmd = New(); if (ok) { cmd->SetStaticTransform(pose); } cmd->transform = next;", "Tracker.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("void f(InstanceData& a) { { a.InitializePlacement(); } { a.Transform = next; } }", "Tracker.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); { InstanceData a; } a.Transform = next;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (moved) a.Transform = next;", "Tracker.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; { InstanceData a; a.InitializePlacement(); } a.Transform = next;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); { InstanceData a; a.Transform = pose; }", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("auto* cmd = New(); { auto* cmd = New(); cmd->SetStaticTransform(pose); } cmd->transform = next;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("auto* cmd = New(); if (auto* cmd = Get()) { cmd->SetStaticTransform(pose); } cmd->transform = next;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("auto* cmd = New(); if (auto* cmd = Get(); cmd) { cmd->SetStaticTransform(pose); } cmd->transform = next;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; { InstanceData a, b; a.InitializePlacement(); } a.Transform = next;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; for (auto& a : items) { a.InitializePlacement(); } a.Transform = pose;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("auto* cmd = New(); if (auto* cmd = Get()) cmd->SetStaticTransform(pose); cmd->transform = next;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("for (auto& inst : batch) inst.InitializePlacement(); for (auto& inst : moved) inst.Transform = next;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("void f(InstanceData& a) { a.InitializePlacement(); } void g(InstanceData& a) { a.Transform = pose; }", "Loader.cpp"));
     }
 
