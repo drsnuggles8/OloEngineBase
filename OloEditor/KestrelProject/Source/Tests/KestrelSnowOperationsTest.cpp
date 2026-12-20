@@ -2,6 +2,7 @@
 #include "OloEnginePCH.h"
 
 #include "KestrelConstructionTestSupport.h"
+#include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
@@ -175,6 +176,66 @@ namespace Kestrel::Tests
         ASSERT_EQ(priorities.size(), 3u);
         EXPECT_EQ(priorities[1], 2u);
         EXPECT_EQ(priorities[2], 0u);
+    }
+
+    TEST_F(KestrelSnowOperations, PaidPisteEditsKeepTheOrderButClearThePreviousShift)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene));
+        auto& scene = *m_Scene;
+        PisteNetwork::TrailCommand run;
+        run.Work = ContentRef::FromId("kestrel.work.trail");
+        run.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+        run.Name = { 'R', 'i', 'd', 'g', 'e' };
+        run.Count = 2;
+        run.Points = { PisteNetwork::Point{ 4000, 3000 }, { 4000, 9000 } };
+        run.WidthsCm = { 600, 600 };
+        run.QuotedCost = C::GetTrailPreview(scene, run).Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, PisteNetwork::kBuildTrail, run));
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kOpen, C::ObjectCommand{ 1 }));
+        auto& field = Mountain(scene);
+        for (const auto order : { Snow::Priority::First, Snow::Priority::Natural })
+        {
+            ASSERT_NO_FATAL_FAILURE(Apply(scene, Snow::kSetGrooming, Snow::GroomingCommand{ 1, order }));
+            ASSERT_EQ(field.Operations.Num(), 1);
+            const auto oldAsset = field.Operations[0].Asset;
+            ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kClose, C::ObjectCommand{ 1 }));
+            run.Edit = 1;
+            run.Points[1].Z += 1000;
+            run.QuotedCost = C::GetTrailPreview(scene, run).Cost;
+            ASSERT_GT(run.QuotedCost, 0);
+            ASSERT_NO_FATAL_FAILURE(Apply(scene, PisteNetwork::kBuildTrail, run));
+            ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kOpen, C::ObjectCommand{ 1 }));
+            const auto& views = scene.GetGameState().Views;
+            const auto priorities = views.GetColumn<u32>(Snow::kOperationsView, "Priority");
+            const auto costs = views.GetColumn<i64>(Snow::kOperationsView, "Cost");
+            ASSERT_EQ(priorities.size(), 1u);
+            ASSERT_EQ(costs.size(), 1u);
+            EXPECT_EQ(priorities[0], static_cast<u32>(order));
+            EXPECT_EQ(costs[0], 0);
+
+            for (i32 i = 0, count = field.Grid.Size(); i < count; ++i)
+                field.Grid[i].Snow = { .Fresh = 60'000 };
+            const auto before = Expense(scene, Ledger::Account::Grooming);
+            Snow::Groom(scene, field, CalendarConfig{}, 16 * 3600 + 1800);
+            ASSERT_EQ(field.Operations.Num(), 1);
+            const auto& op = field.Operations[0];
+            const auto* site = C::Find(scene);
+            ASSERT_NE(site, nullptr);
+            ASSERT_EQ(site->Records.Num(), 1);
+            ASSERT_NE(site->Records[0].Asset, oldAsset);
+            EXPECT_EQ(op.Asset, site->Records[0].Asset);
+            EXPECT_EQ(op.Order, order);
+            if (order == Snow::Priority::First)
+            {
+                EXPECT_GT(Expense(scene, Ledger::Account::Grooming), before);
+            }
+            else
+            {
+                EXPECT_EQ(op.Result, Snow::Outcome::Natural);
+                EXPECT_EQ(Expense(scene, Ledger::Account::Grooming), before);
+                EXPECT_EQ(QualityAt(scene, Address(scene, 40, 30)), Snow::Quality::Powder);
+            }
+        }
     }
 
     TEST_F(KestrelSnowOperations, RainFundsOnlyOneInventoryAndColdProductionSurvivesReload)

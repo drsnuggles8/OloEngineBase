@@ -96,9 +96,16 @@ namespace Kestrel::Snow
             const auto& orders = field.Operations;
             const auto it = std::lower_bound(orders.begin(), orders.end(), record.Id, [](const Operation& op, u64 id)
                                              { return op.Id < id; });
-            if (it != orders.end() && it->Id == record.Id && it->Kind == kind && it->Asset == record.Asset)
+            Operation current{ .Id = record.Id, .Asset = record.Asset, .Kind = kind };
+            if (it == orders.end() || it->Id != record.Id || it->Kind != kind)
+                return current;
+            if (it->Asset == record.Asset)
                 return *it;
-            return { .Id = record.Id, .Asset = record.Asset, .Kind = kind };
+
+            // Editing a piste replaces its paid asset. Only the player's order follows the piste.
+            if (kind == Service::Piste)
+                current.Order = it->Order;
+            return current;
         }
 
         // Join by stable construction identity. Never transfer water to a
