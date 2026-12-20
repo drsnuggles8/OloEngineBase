@@ -13,6 +13,8 @@ namespace OloEngine
 {
     struct CrowdVertexFrames;
     inline constexpr u32 CrowdCoarseIntervals = 8;
+    // Mid and far ray proxies, with both clip endpoints in each tier.
+    inline constexpr u32 CrowdProxyCount = 2 * (CrowdCoarseIntervals + 1);
 
     // Shared samples for the compacted draw's atlas and the posed shadow
     // meshes. Both endpoints are included, even on a two-frame source clip.
