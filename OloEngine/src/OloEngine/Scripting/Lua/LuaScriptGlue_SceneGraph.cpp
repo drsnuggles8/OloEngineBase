@@ -223,8 +223,7 @@ namespace OloEngine
                                 glm::mat4 s = glm::scale(glm::mat4(1.0f), glm::vec3(sx, sy, sz));
                                 InstanceData inst;
                                 inst.Transform = t * r * s;
-                                inst.Normal = glm::transpose(glm::inverse(inst.Transform));
-                                inst.PrevTransform = inst.Transform;
+                                inst.InitializePlacement();
                                 inst.Color = glm::vec4(cr, cg, cb, ca);
                                 inst.Custom = custom;
                                 inst.EntityID = instanceEntityID;
