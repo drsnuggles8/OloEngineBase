@@ -4253,9 +4253,25 @@ namespace OloEngine
         ReleaseScratch();
 
         // The stats described the old world's coats; until a frame draws again
-        // they describe an empty cache.
+        // they describe an empty cache. The rest-preparation figures too: the
+        // publish below copies them, and the old world's last frame's uploads
+        // and starts would otherwise be reported again.
+        ResetFrameRestPreparationStats();
         m_Stats.Reset();
         PublishCacheStats();
+    }
+
+    void GroomRenderPass::ResetFrameRestPreparationStats() noexcept
+    {
+        m_RestPreparationStats.CoatsOnPreviousTier = 0;
+        m_RestPreparationStats.Started = 0;
+        m_RestPreparationStats.Published = 0;
+        m_RestPreparationStats.BuiltInline = 0;
+        m_RestPreparationStats.UploadedBytes = 0;
+        m_RestPreparationStats.UploadMicroseconds = 0;
+        m_RestPreparationStats.CoatsOnPreviousVolume = 0;
+        m_RestPreparationStats.CoatVolumesStarted = 0;
+        m_RestPreparationStats.CoatVolumesPublished = 0;
     }
 
     void GroomRenderPass::ReleaseScratch()

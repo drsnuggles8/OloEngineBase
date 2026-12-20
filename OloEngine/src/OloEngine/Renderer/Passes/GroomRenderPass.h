@@ -1375,6 +1375,9 @@ namespace OloEngine
         void ReleaseIdleScratch(bool noDeformedGroom);
         /// Gives back every scratch group at once (DropWorldCache).
         void ReleaseScratch();
+        /// Zeroes the rest-preparation figures that describe one frame, keeping
+        /// the running totals (BeginStreamingFrame, DropWorldCache).
+        void ResetFrameRestPreparationStats() noexcept;
         /// The evaluations' scratch, marked used this tick (ReleaseIdleScratch).
         [[nodiscard]] GroomCasterPoseScratch& CasterPoseScratch() noexcept
         {
