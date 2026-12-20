@@ -177,7 +177,8 @@ namespace OloEngine
         // the file has it (as written, keys this version does not know included), so a change of
         // the UI theme neither saves a session-only choice (a command-line window mode) nor
         // queues a display apply. Without a readable file it writes the live settings, as Save
-        // does. Fails as Save does.
+        // does. Fails as Save does, and writes nothing (the theme stays live for the session) when
+        // the file's Interface value is not a section, so it is never replaced.
         [[nodiscard]] static bool SaveInterface(const UserInterfaceSettings& ui);
         // The runtime's half of Set(): the settings to apply, once.
         [[nodiscard]] static std::optional<UserSettingsData> ConsumePendingApply();

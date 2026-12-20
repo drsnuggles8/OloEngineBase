@@ -583,6 +583,22 @@ namespace OloEngine::Tests
         EXPECT_EQ(custom.BloomEnabled, changed.Bloom);
     }
 
+    // #1759 review: an Interface value that is not a section (another version's, a hand edit) is
+    // never replaced by a theme save: the save is refused and the file left as it is. The theme
+    // still applies for the session.
+    TEST_F(UserSettingsLiveTest, AThemeSaveNeverReplacesAnInterfaceValueThatIsNotASection)
+    {
+        const auto path = TempFile("Settings.yaml");
+        const std::string original = "UserSettings:\n  SchemaVersion: 1\n  Interface: [custom]\n  Audio:\n    MasterVolume: 0.5\n";
+        Write(path, original);
+        UserSettings::Install(path, UserSettings::LoadFromFile(path));
+        UserInterfaceSettings ui;
+        ui.Theme = "alpine-enamel";
+        EXPECT_FALSE(UserSettings::SaveInterface(ui));
+        EXPECT_EQ(ReadAll(path), original) << "the file is left as it is";
+        EXPECT_EQ(UserSettings::Get().Interface.Theme, "alpine-enamel") << "the theme applies for the session";
+    }
+
     TEST_F(UserSettingsLiveTest, AChangeIsHandedToTheRuntimeOnce)
     {
         UserSettings::Set(NonDefault());

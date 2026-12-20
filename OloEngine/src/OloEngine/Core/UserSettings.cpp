@@ -647,10 +647,19 @@ namespace OloEngine
             return written;
         }
 
+        struct ThemeEdit
+        {
+            // The file with only Interface.Theme changed; empty when the document cannot be edited.
+            std::string Text;
+            // The file has an Interface value that is not a section (another version's, a hand
+            // edit): a theme save would replace it, so nothing may be written.
+            bool Refused = false;
+        };
+
         // `text` (a readable settings file) with only Interface.Theme set to `theme`: every other
-        // value keeps its written form, and keys this version does not know are kept. Empty when
-        // the document cannot be edited.
-        [[nodiscard]] std::string WithTheme(const std::string& text, const std::string& theme)
+        // value keeps its written form, and keys this version does not know are kept. A missing
+        // Interface section is added.
+        [[nodiscard]] ThemeEdit WithTheme(const std::string& text, const std::string& theme)
         {
             try
             {
@@ -658,14 +667,17 @@ namespace OloEngine
                 YAML::Node root = document[kRootKey];
                 if (!root.IsMap())
                     return {};
-                if (!root["Interface"].IsMap())
+                YAML::Node section = root["Interface"];
+                if (section.IsDefined() && !section.IsNull() && !section.IsMap())
+                    return { {}, true };
+                if (!section.IsMap())
                     root["Interface"] = YAML::Node(YAML::NodeType::Map);
                 root["Interface"]["Theme"] = theme;
                 YAML::Emitter out;
                 out << document;
                 if (!out.good())
                     return {};
-                return std::string(out.c_str()) + "\n";
+                return { std::string(out.c_str()) + "\n", false };
             }
             catch (const YAML::Exception&)
             {
@@ -708,8 +720,16 @@ namespace OloEngine
         if (readable)
         {
             // Only the theme changes in a readable file: its other values stay as written.
-            if (const auto text = WithTheme(readable->Text, ui.Theme); !text.empty())
-                return WriteSettingsText(live.Path, text);
+            const auto edit = WithTheme(readable->Text, ui.Theme);
+            if (edit.Refused)
+            {
+                OLO_CORE_ERROR("[Settings] Not saving the theme: Interface in {} is not a section this version can add a theme to; "
+                               "the file is left as it is (the theme applies for this session)",
+                               live.Path.string());
+                return false;
+            }
+            if (!edit.Text.empty())
+                return WriteSettingsText(live.Path, edit.Text);
             UserSettingsData written = readable->Parsed.Settings;
             written.Interface = ui;
             return SaveToFile(live.Path, written);
