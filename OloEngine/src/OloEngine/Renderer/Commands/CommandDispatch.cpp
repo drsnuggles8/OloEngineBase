@@ -1801,11 +1801,9 @@ namespace OloEngine
             s_FrameData.ForwardPlus->PublishBuffers();
         }
 
-        // The motion-blur matrices the G-Buffer programs, the deferred
-        // lighting pass and the virtual-geometry G-Buffer stage read at
-        // UBO_USER_1. That binding is pass-scoped: it has other tenants (the
-        // Gaussian-splat sort block) and no frame owner, so the reader binds.
-        // Here, before any fork, so every recording item inherits it (#1687).
+        // Deferred lighting reconstructs world positions with the motion-blur
+        // matrices at UBO_USER_1. Gaussian splat sorting shares that slot.
+        // Bind before the fork so every recording item inherits it (#1687).
         Renderer3D::BindMotionMatrices();
 
         // The VSM's sampling stand-ins are per backend (#1655) and a recording
