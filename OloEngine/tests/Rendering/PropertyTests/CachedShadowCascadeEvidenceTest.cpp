@@ -47,6 +47,8 @@
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/Shader.h"
+#include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -462,6 +464,43 @@ namespace OloEngine::Tests
                     {
                         EXPECT_EQ(beforeLast.Rebuilt, 0u);
                         EXPECT_EQ(stats.Rebuilt, stats.CachedCascades) << "a sun step moves every cached cascade";
+                    });
+        Time::ClearMockTime();
+    }
+
+    // A hot reload keeps the shader's identity, so nothing else the cache
+    // compares moves: the mesh depth program reloaded (the file unchanged, as
+    // Refresh All does) must still redraw every cached static layer, once,
+    // for that reason (CodeRabbit on #2105). The frame before is the control:
+    // nothing rebuilt.
+    TEST_F(CachedShadowCascadeEvidenceTest, AReloadedDepthProgramRedrawsTheCachedCascades)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        // Called once per arm (ForEachPath runs two), so each call checks
+        // its own step: one successful reload, one revision.
+        const auto reload = []()
+        {
+            const Ref<Shader> depth = Renderer3D::GetShaderLibrary().Get("ShadowDepth");
+            ASSERT_TRUE(depth);
+            const u64 revisionBefore = depth->GetReloadRevision();
+            EXPECT_TRUE(depth->Reload()) << "the unchanged ShadowDepth.glsl did not rebuild";
+            EXPECT_EQ(depth->GetReloadRevision(), revisionBefore + 1u);
+        };
+        ForEachPath("DepthReload", reload,
+                    [&](const std::string& tag, const std::vector<u8>&, const CascadeShadowCache::Stats& stats,
+                        const CascadeShadowCache::Stats& beforeLast)
+                    {
+                        EXPECT_EQ(beforeLast.Rebuilt, 0u);
+                        EXPECT_GT(stats.CachedCascades, 0u);
+                        EXPECT_EQ(stats.Rebuilt, stats.CachedCascades) << "a reloaded depth program redraws every cached cascade";
+                        for (u32 cascade = 0; cascade < ShadowMap::MAX_CSM_CASCADES; ++cascade)
+                        {
+                            if (((stats.RebuiltMask >> cascade) & 1u) == 0u)
+                                continue;
+                            const char* reason = stats.RebuildReason[cascade];
+                            EXPECT_STREQ(reason, "depth program reloaded") << tag << " cascade " << cascade;
+                        }
                     });
         Time::ClearMockTime();
     }

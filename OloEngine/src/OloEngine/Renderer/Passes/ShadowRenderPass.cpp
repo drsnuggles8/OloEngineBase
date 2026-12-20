@@ -3689,21 +3689,34 @@ namespace OloEngine
 
     bool ShadowRenderPass::StaticLayerProgramsReloaded(const ShadowCasterShaders& shaders)
     {
-        m_CsmCacheProgramScratch.Reset();
+        // Empty, not Reset: Reset frees the storage, and this runs every frame.
+        m_CsmCacheProgramScratch.Empty();
         const auto add = [this](const auto* program)
         {
             if (program != nullptr)
                 m_CsmCacheProgramScratch.Add({ .Program = static_cast<u64>(reinterpret_cast<std::uintptr_t>(program)),
                                                .Revision = program->GetReloadRevision() });
         };
-        add(shaders.Mesh.Raw());
-        add(shaders.Voxel.Raw());
-        add(shaders.VoxelQuad.Raw());
-        add(shaders.Terrain.Raw());
-        add(VirtualGeometryShadow::CascadeDepthProgram());
-        // A compute reload changes what is drawn, not how: the cluster cull
-        // picks the virtual cut, the foliage cull the plants.
-        add(VirtualGeometryShadow::CascadeCullProgram());
+        // Only the families that cast this frame: a reload of a program nothing
+        // drew with redraws nothing. One absent now keeps its last revision
+        // (StaticProgramRevisions), so a reload while it was away still
+        // counts when it casts again.
+        if (!m_MeshCasters.IsEmpty())
+            add(shaders.Mesh.Raw());
+        if (!m_VoxelCasters.IsEmpty())
+        {
+            add(shaders.Voxel.Raw());
+            add(shaders.VoxelQuad.Raw());
+        }
+        if (!m_TerrainCasters.IsEmpty())
+            add(shaders.Terrain.Raw());
+        if (AnyVirtualShadowCaster())
+        {
+            add(VirtualGeometryShadow::CascadeDepthProgram());
+            // A compute reload changes what is drawn, not how: the cluster
+            // cull picks the virtual cut, the foliage cull the plants.
+            add(VirtualGeometryShadow::CascadeCullProgram());
+        }
         // The programs RenderCascadeOrFace's foliage block and
         // FoliageRenderer::RenderShadows bind for a cascade, and the cull
         // RecordShadowRegion dispatched for it.

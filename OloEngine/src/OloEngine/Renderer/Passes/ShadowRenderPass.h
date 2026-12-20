@@ -644,8 +644,9 @@ namespace OloEngine
         bool PrepareCachedCascades(const ShadowCasterShaders& shaders, bool recordingInstancedDraws, u32 instanceCapacity,
                                    bool keepEmptyViews);
         // Whether a program a static layer draws with was hot-reloaded since
-        // the last frame (Shader::GetReloadRevision): mesh, voxel, terrain,
-        // foliage and its impostors, virtual geometry. Records them all.
+        // the last frame (GetReloadRevision): mesh, voxel, terrain, foliage and
+        // its impostors, virtual geometry, and the culls that pick the virtual
+        // cut and the plants. Records those of the families casting this frame.
         [[nodiscard]] bool StaticLayerProgramsReloaded(const ShadowCasterShaders& shaders);
         // After the main region: what each cached view's moving casters drew,
         // which the next frame restores from the cache. `lostMask` (bit c):
