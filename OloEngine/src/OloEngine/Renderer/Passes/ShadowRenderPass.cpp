@@ -3440,6 +3440,9 @@ namespace OloEngine
         const glm::vec3 origin = Renderer3D::GetRenderOrigin();
         const bool originChanged = !Math::BitwiseEqual(origin, m_CsmCacheOrigin);
         m_CsmCacheOrigin = origin;
+        // A hot reload keeps the shader's identity, so nothing above changes:
+        // the static layers would keep the old program's depth.
+        const bool programsReloaded = StaticLayerProgramsReloaded(shaders);
         const bool ignoreEdits = Levers::FaultCsmStaticCacheNoInvalidation();
         const bool rebuildAll = Levers::CsmStaticCacheRebuildEveryFrame();
         const i32 refresh = CSC::RefreshCascade(cachedMask, frame, settings.RefreshPeriodFrames);
@@ -3472,6 +3475,8 @@ namespace OloEngine
                 reason = "cascade moved (sun, camera cell or settings)";
             else if (originChanged)
                 reason = "render origin moved";
+            else if (programsReloaded)
+                reason = "depth program reloaded";
             else if (!ignoreEdits && staticEdit())
                 reason = "static caster changed";
             else if (!ignoreEdits && foliage != cascade.FoliageSignature)
@@ -3681,11 +3686,40 @@ namespace OloEngine
         m_CsmAllViews.Reset();
     }
 
+    bool ShadowRenderPass::StaticLayerProgramsReloaded(const ShadowCasterShaders& shaders)
+    {
+        m_CsmCacheProgramScratch.Reset();
+        const auto add = [this](const Shader* program)
+        {
+            if (program != nullptr)
+                m_CsmCacheProgramScratch.Add({ .Program = static_cast<u64>(reinterpret_cast<std::uintptr_t>(program)),
+                                               .Revision = program->GetReloadRevision() });
+        };
+        add(shaders.Mesh.Raw());
+        add(shaders.Voxel.Raw());
+        add(shaders.VoxelQuad.Raw());
+        add(shaders.Terrain.Raw());
+        add(VirtualGeometryShadow::CascadeDepthProgram());
+        // The programs RenderCascadeOrFace's foliage block and
+        // FoliageRenderer::RenderShadows bind for a cascade.
+        for (const ShadowFoliageCaster& caster : m_FoliageCasters)
+        {
+            add(shaders.Foliage ? shaders.Foliage.Raw() : caster.depthShader.Raw());
+            if (shaders.FoliageImpostor)
+                add(shaders.FoliageImpostor.Raw());
+            else if (caster.renderer != nullptr)
+                add(caster.renderer->GetImpostorDepthShader().Raw());
+        }
+        return m_CsmCachePrograms.Observe(std::span<const CascadeShadowCache::ProgramRevision>(
+            m_CsmCacheProgramScratch.GetData(), static_cast<sizet>(m_CsmCacheProgramScratch.Num())));
+    }
+
     void ShadowRenderPass::DropCascadeCache()
     {
         for (CachedCascade& cascade : m_CachedCascades)
             cascade = CachedCascade{};
         m_StaticMeshTracker.Clear();
+        m_CsmCachePrograms.Clear();
         for (ShadowFamilyCache& cache : m_CsmFamilyCaches)
             cache.Clear();
         m_CsmInvalidations.Reset();

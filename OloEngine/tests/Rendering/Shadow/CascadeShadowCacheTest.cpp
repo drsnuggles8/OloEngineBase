@@ -16,14 +16,19 @@
 
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Math/Math.h"
+#include "OloEngine/Renderer/Shader.h"
+#include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Renderer/Shadow/CascadeShadowCache.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
+#include "OloEngine/Renderer/Shadow/ShadowProgramRevisions.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <string>
 #include <vector>
 
 using namespace OloEngine;                     // NOLINT(google-build-using-namespace)
@@ -463,4 +468,145 @@ TEST(CascadeShadowCacheTest, AFailedAllocationIsRetriedWithADoublingPause)
     backoff.Succeeded();
     EXPECT_TRUE(backoff.ShouldAttempt());
     EXPECT_TRUE(backoff.ShouldAttempt());
+}
+
+// ---------------------------------------------------------------------------
+// A hot-reloaded depth program redraws the static layers (CodeRabbit on #2105).
+// A Shader keeps its identity across a reload, so the cache's other inputs
+// (texture handles, matrix, casters) cannot see one; ShadowRenderPass
+// compares each static-layer program's GetReloadRevision with the last one.
+// ---------------------------------------------------------------------------
+namespace
+{
+    // A GL-free depth program whose next reload succeeds or fails on demand,
+    // with the revision bookkeeping of a real backend: MarkReloadSucceeded
+    // only when the new program went live.
+    class ReloadableDepthStub final : public Shader
+    {
+      public:
+        explicit ReloadableDepthStub(std::string name) : m_Name(std::move(name)) {}
+
+        bool NextReloadSucceeds = true;
+
+        void Bind() const override {}
+        void Unbind() const override {}
+        void SetInt(const std::string&, int) const override {}
+        void SetIntArray(const std::string&, int*, u32) const override {}
+        void SetFloat(const std::string&, f32) const override {}
+        void SetFloat2(const std::string&, const glm::vec2&) const override {}
+        void SetFloat3(const std::string&, const glm::vec3&) const override {}
+        void SetFloat4(const std::string&, const glm::vec4&) const override {}
+        void SetMat4(const std::string&, const glm::mat4&) const override {}
+        [[nodiscard]] u32 GetRendererID() const override
+        {
+            return 1u;
+        }
+        [[nodiscard]] RHI::ResourceHandle GetRHIHandle() const override
+        {
+            return {};
+        }
+        [[nodiscard]] std::string GetName() const override
+        {
+            return m_Name;
+        }
+        [[nodiscard]] std::string GetFilePath() const override
+        {
+            return m_Name;
+        }
+        bool Reload() override
+        {
+            if (NextReloadSucceeds)
+                MarkReloadSucceeded();
+            return NextReloadSucceeds;
+        }
+        ShaderResourceRegistry* GetResourceRegistry() override
+        {
+            return nullptr;
+        }
+        [[nodiscard]] const ShaderResourceRegistry* GetResourceRegistry() const override
+        {
+            return nullptr;
+        }
+
+      private:
+        std::string m_Name;
+    };
+
+    // What ShadowRenderPass::StaticLayerProgramsReloaded reports for one program.
+    CSC::ProgramRevision Observed(const Ref<ReloadableDepthStub>& program)
+    {
+        return { .Program = static_cast<u64>(reinterpret_cast<std::uintptr_t>(program.Raw())),
+                 .Revision = program->GetReloadRevision() };
+    }
+} // namespace
+
+// The Shader Debugger's Refresh All (ShaderLibrary::ReloadShaders) reloads the
+// programs and resets nothing in the shadow pass: the next frame must redraw
+// the static layers, once.
+TEST(CascadeShadowCacheTest, ARefreshAllReloadRedrawsTheStaticLayersOnce)
+{
+    ShaderLibrary library;
+    auto mesh = Ref<ReloadableDepthStub>::Create("ShadowDepth");
+    auto terrain = Ref<ReloadableDepthStub>::Create("Terrain_Depth");
+    library.Add("ShadowDepth", mesh);
+    library.Add("Terrain_Depth", terrain);
+
+    CSC::StaticProgramRevisions revisions;
+    EXPECT_FALSE(revisions.Observe(std::array{ Observed(mesh), Observed(terrain) }));
+    EXPECT_FALSE(revisions.Observe(std::array{ Observed(mesh), Observed(terrain) }));
+
+    const RHI::ResourceHandle handleBefore = mesh->GetRHIHandle();
+    library.ReloadShaders();
+    // The control: what the cache compared before the fix does not move.
+    EXPECT_EQ(library.Get("ShadowDepth").Raw(), mesh.Raw());
+    EXPECT_EQ(mesh->GetRHIHandle(), handleBefore);
+    // Only the revision does.
+    EXPECT_EQ(mesh->GetReloadRevision(), 1u);
+    EXPECT_TRUE(revisions.Observe(std::array{ Observed(mesh), Observed(terrain) }));
+    EXPECT_FALSE(revisions.Observe(std::array{ Observed(mesh), Observed(terrain) }));
+}
+
+// A failed reload keeps the previous program (Shader::Reload's contract), so
+// the depth in the layers is still that program's: keep them.
+TEST(CascadeShadowCacheTest, AFailedReloadKeepsTheStaticLayers)
+{
+    auto mesh = Ref<ReloadableDepthStub>::Create("ShadowDepth");
+    CSC::StaticProgramRevisions revisions;
+    EXPECT_FALSE(revisions.Observe(std::array{ Observed(mesh) }));
+
+    mesh->NextReloadSucceeds = false;
+    EXPECT_FALSE(mesh->Reload());
+    EXPECT_EQ(mesh->GetReloadRevision(), 0u);
+    EXPECT_FALSE(revisions.Observe(std::array{ Observed(mesh) }));
+
+    mesh->NextReloadSucceeds = true;
+    EXPECT_TRUE(mesh->Reload());
+    EXPECT_TRUE(revisions.Observe(std::array{ Observed(mesh) }));
+}
+
+// A program absent for some frames (its family cast nothing) keeps its
+// record: reloaded while away, it still redraws the layers when it returns.
+// A program never seen before drew none of the cached depth.
+TEST(CascadeShadowCacheTest, AProgramReloadedWhileAbsentRedrawsWhenItReturns)
+{
+    auto mesh = Ref<ReloadableDepthStub>::Create("ShadowDepth");
+    auto foliage = Ref<ReloadableDepthStub>::Create("Foliage_Depth");
+    CSC::StaticProgramRevisions revisions;
+    EXPECT_FALSE(revisions.Observe(std::array{ Observed(mesh), Observed(foliage) }));
+
+    EXPECT_TRUE(foliage->Reload());
+    const CSC::ProgramRevision absent{};
+    EXPECT_FALSE(revisions.Observe(std::array{ Observed(mesh), absent }));
+    EXPECT_TRUE(revisions.Observe(std::array{ Observed(mesh), Observed(foliage) }));
+
+    auto voxel = Ref<ReloadableDepthStub>::Create("VoxelDepth");
+    EXPECT_TRUE(voxel->Reload());
+    EXPECT_FALSE(revisions.Observe(std::array{ Observed(mesh), Observed(foliage), Observed(voxel) }));
+    EXPECT_EQ(revisions.Num(), 3);
+
+    // DropCascadeCache forgets them; the layers are invalid then anyway.
+    revisions.Clear();
+    EXPECT_EQ(revisions.Num(), 0);
+    EXPECT_TRUE(mesh->Reload());
+    EXPECT_FALSE(revisions.Observe(std::array{ Observed(mesh) }));
 }

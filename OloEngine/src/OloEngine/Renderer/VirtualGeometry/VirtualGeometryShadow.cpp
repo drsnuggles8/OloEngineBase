@@ -177,6 +177,11 @@ namespace OloEngine::VirtualGeometryShadow
         RenderCommand::BindVertexArrayRaw(RHI::NullResource);
     }
 
+    const Shader* CascadeDepthProgram()
+    {
+        return s_DepthShader.Raw();
+    }
+
     void DeclareDraws(RGBuilder& builder, const DrawTargetSignature& cascadeTargets,
                       const DrawTargetSignature* vsmTargets)
     {

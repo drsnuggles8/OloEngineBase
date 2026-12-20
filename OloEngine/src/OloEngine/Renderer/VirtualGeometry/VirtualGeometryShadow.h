@@ -19,6 +19,7 @@
 namespace OloEngine
 {
     class RGBuilder;
+    class Shader;
 
     // @brief Virtual-geometry shadow casting (issue #629).
     //
@@ -92,6 +93,11 @@ namespace OloEngine
         // view-projection; shadowResolution is the target (cascade or atlas tile)
         // size in texels, used only to scale the ortho LOD error to pixels.
         void RenderCascade(const glm::mat4& lightVPRel, u32 shadowResolution, ViewResources& resources);
+
+        // The program RenderCascade draws with, or null before the first
+        // virtual mesh loaded it. A cached cascade's static layer holds its
+        // depth (#2091), so ShadowRenderPass watches its reload revision.
+        [[nodiscard]] const Shader* CascadeDepthProgram();
 
         // Renders this frame's virtual-mesh shadow casters into the Virtual
         // Shadow Map's pages (issue #1149), one cull + replay per supplied clip

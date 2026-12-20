@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Renderer/Shadow/CascadeShadowCache.h"
+#include "OloEngine/Renderer/Shadow/ShadowProgramRevisions.h"
 #include "OloEngine/Renderer/Shadow/ShadowCasterFootprint.h"
 #include "OloEngine/Renderer/Shadow/FoliageShadowInvalidation.h"
 
@@ -642,6 +643,10 @@ namespace OloEngine
         // as before #2091).
         bool PrepareCachedCascades(const ShadowCasterShaders& shaders, bool recordingInstancedDraws, u32 instanceCapacity,
                                    bool keepEmptyViews);
+        // Whether a program a static layer draws with was hot-reloaded since
+        // the last frame (Shader::GetReloadRevision): mesh, voxel, terrain,
+        // foliage and its impostors, virtual geometry. Records them all.
+        [[nodiscard]] bool StaticLayerProgramsReloaded(const ShadowCasterShaders& shaders);
         // After the main region: what each cached view's moving casters drew,
         // which the next frame restores from the cache. `lostMask` (bit c):
         // cascade c's moving casters were not all recorded (a target not
@@ -708,6 +713,8 @@ namespace OloEngine
         RHI::ResourceHandle m_CsmCacheLiveHandle{};
         RHI::ResourceHandle m_CsmCacheStaticHandle{};
         glm::vec3 m_CsmCacheOrigin{ 0.0f };
+        CascadeShadowCache::StaticProgramRevisions m_CsmCachePrograms;
+        TArray<CascadeShadowCache::ProgramRevision> m_CsmCacheProgramScratch;
         // This frame's static/dynamic split: one flag per submitted caster, in
         // list order, and per foliage caster the cascades it is static in.
         TArray64<u8> m_MeshCasterStatic;
