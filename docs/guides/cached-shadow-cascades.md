@@ -55,8 +55,8 @@ redraws the cascade: a sun step, a camera move of one cell, a changed FOV, near 
 
 | caster family | static when | otherwise |
 |---|---|---|
-| mesh | its geometry, index range, two-sidedness, cascade mask (#2086) and transform have been submitted `StaticAfterFrames` frames running | drawn every frame |
-| skinned, groom | never | drawn every frame. A skinned caster's bounds hold its posed mesh, not its rest pose (`SkinnedPoseBounds`: the rest box under every bone of the palette), so the texels a restore copies back cover every pose it drew |
+| mesh | its geometry, index range, two-sidedness, cascade mask (#2086) and transform have been submitted `StaticAfterFrames` frames running, and no morph target set deforms it (the morph pass rewrites its vertex buffer under the same identity) | drawn every frame |
+| skinned, groom | never | drawn every frame. A skinned caster's bounds hold its posed mesh, not its rest pose (`SkinnedPoseBounds`: the rest box under every bone of the palette), so the texels a restore copies back cover every pose it drew. A mesh a morph target set deforms pads its rest box by the set's `GetMaxDisplacement` first (`MorphPaddedBounds`), rigid ones too |
 | crowd (#2085) | never | drawn every frame with the moving casters; the static rebuild culls none of it. Its guests' envelope, under the crowd's cascade mask, joins the texels a restore copies back |
 | terrain, voxel | not deforming by the VSM family rule (snow accumulation on, no bounds, an unversioned instanced voxel mesh) | drawn every frame |
 | foliage | the cascade's texel is at least the layer's declared wind displacement (plus the interaction push while an influence is live), the #1580 bound applied per cascade | drawn every frame in the finer cascades |

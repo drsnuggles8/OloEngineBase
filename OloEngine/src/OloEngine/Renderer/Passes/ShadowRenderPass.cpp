@@ -2760,9 +2760,9 @@ namespace OloEngine
     // Shadow caster submission methods
     void ShadowRenderPass::AddMeshCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                          RHI::ResourceHandle shadowVaoID, const BoundingBox& worldBounds, bool twoSided,
-                                         u8 cascadeMask)
+                                         u8 cascadeMask, bool deforming)
     {
-        m_MeshCasters.Add({ vaoID, indexCount, baseIndex, transform, shadowVaoID, worldBounds, twoSided, cascadeMask });
+        m_MeshCasters.Add({ vaoID, indexCount, baseIndex, transform, shadowVaoID, worldBounds, twoSided, cascadeMask, deforming });
     }
 
     void ShadowRenderPass::AddSkinnedCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
@@ -3182,10 +3182,14 @@ namespace OloEngine
             const RHI::ResourceHandle drawVao = caster.shadowVaoID.IsValid() ? caster.shadowVaoID : caster.vaoID;
             const u64 geometry = (static_cast<u64>(drawVao.Generation) << 32) | drawVao.Index;
             bool entered = false;
-            const bool isStatic = m_StaticMeshTracker.Observe(
-                CascadeShadowCache::MeshCasterIdentity(geometry, caster.indexCount, caster.baseIndex, caster.twoSided,
-                                                       caster.transform, caster.cascadeMask),
-                caster.WorldBounds, staticAfter, entered);
+            // A deforming mesh's identity does not see its vertices change, so
+            // it never ages into the static set.
+            const bool isStatic = !caster.deforming &&
+                                  m_StaticMeshTracker.Observe(
+                                      CascadeShadowCache::MeshCasterIdentity(geometry, caster.indexCount, caster.baseIndex,
+                                                                             caster.twoSided, caster.transform,
+                                                                             caster.cascadeMask),
+                                      caster.WorldBounds, staticAfter, entered);
             if (entered)
                 invalidate(caster.WorldBounds);
             m_MeshCasterStatic[i] = static_cast<u8>(isStatic ? 1u : 0u);

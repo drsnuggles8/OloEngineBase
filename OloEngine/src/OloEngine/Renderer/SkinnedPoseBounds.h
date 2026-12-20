@@ -68,4 +68,21 @@ namespace OloEngine
         }
         return bounds;
     }
+    // The rest box of a mesh a morph target set deforms, padded by
+    // `maxDisplacement` (MorphTargetSet::GetMaxDisplacement: the object-space
+    // bound on how far the set can move any vertex, weights combined) on every
+    // side. The morph pass writes the deformed positions into the vertex buffer
+    // without recomputing the stored box, so the cached shadow cascades'
+    // restore (#2091) would miss a silhouette the morph moved out of it. Apply
+    // before SkinnedPoseBounds: the morph moves the rest-pose vertices. A
+    // non-finite or non-positive bound leaves the box as it is.
+    [[nodiscard]] inline BoundingBox MorphPaddedBounds(const BoundingBox& restLocal, const f32 maxDisplacement)
+    {
+        if (!std::isfinite(maxDisplacement) || maxDisplacement <= 0.0f)
+            return restLocal;
+        BoundingBox padded = restLocal;
+        padded.Min -= glm::vec3(maxDisplacement);
+        padded.Max += glm::vec3(maxDisplacement);
+        return padded;
+    }
 } // namespace OloEngine

@@ -11303,6 +11303,16 @@ namespace OloEngine
         return hash | 1u; // never 0, which is "no morph"
     }
 
+    // How far, in object space, the entity's morph targets can move a vertex of
+    // its mesh (MorphTargetSet::GetMaxDisplacement), or 0 without a morph set.
+    // The morph pass writes the deformed positions into the vertex buffer and
+    // leaves the stored box alone, so a shadow caster's box is padded by it
+    // (MorphPaddedBounds, #2091).
+    [[nodiscard]] static f32 MorphDisplacementOf(const MorphTargetComponent* morph)
+    {
+        return (morph != nullptr && morph->MorphTargets) ? morph->MorphTargets->GetMaxDisplacement() : 0.0f;
+    }
+
     // THE EXPRESSION-DRIVEN PORE BAND (issue #1243), stamped onto a per-draw
     // copy of a skin material.
     //
@@ -11544,7 +11554,8 @@ namespace OloEngine
                                 Renderer3D::AddSkinnedShadowCaster(
                                     skinnedVa->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(),
                                     worldTransform, cmd->boneBufferOffset, cmd->boneCount,
-                                    SkinnedPoseBounds(submesh->GetBoundingBox(), worldTransform, bones));
+                                    SkinnedPoseBounds(MorphPaddedBounds(submesh->GetBoundingBox(), MorphDisplacementOf(morph)),
+                                                      worldTransform, bones));
                             }
                         }
                     }
@@ -11597,11 +11608,14 @@ namespace OloEngine
             {
                 if (auto va = submesh->GetVertexArray(); va)
                 {
-                    Renderer3D::AddMeshShadowCaster(va->GetRHIHandle(), submesh->GetIndexCount(),
-                                                    submesh->GetBaseIndex(), worldTransform,
-                                                    GetShadowVaoID(submesh),
-                                                    submesh->GetTransformedBoundingBox(worldTransform),
-                                                    material.GetFlag(MaterialFlag::TwoSided));
+                    // A morph-only mesh (#1395) is deformed in its own vertex
+                    // buffer: padded bounds, and never a static caster (#2091).
+                    const bool morphed = morph != nullptr && morph->MorphTargets;
+                    Renderer3D::AddMeshShadowCaster(
+                        va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(), worldTransform,
+                        GetShadowVaoID(submesh),
+                        MorphPaddedBounds(submesh->GetBoundingBox(), MorphDisplacementOf(morph)).Transform(worldTransform),
+                        material.GetFlag(MaterialFlag::TwoSided), 0xFFu, morphed);
                 }
             }
 
@@ -19265,13 +19279,17 @@ namespace OloEngine
                                     const auto* cmd = packet->GetCommandData<DrawMeshCommand>();
                                     if (cmd)
                                     {
-                                        // The POSED bounds: the cached cascades
-                                        // restore the texels these cover (#2091).
+                                        // The POSED bounds of the morphed rest
+                                        // box: the cached cascades restore the
+                                        // texels these cover (#2091).
+                                        const f32 morphDisplacement =
+                                            MorphDisplacementOf(m_Registry.try_get<MorphTargetComponent>(entity));
                                         Renderer3D::AddSkinnedShadowCaster(
                                             va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(),
                                             worldTransform,
                                             cmd->boneBufferOffset, cmd->boneCount,
-                                            SkinnedPoseBounds(submesh->GetBoundingBox(), worldTransform, boneMatrices));
+                                            SkinnedPoseBounds(MorphPaddedBounds(submesh->GetBoundingBox(), morphDisplacement),
+                                                              worldTransform, boneMatrices));
                                     }
                                     else
                                     {

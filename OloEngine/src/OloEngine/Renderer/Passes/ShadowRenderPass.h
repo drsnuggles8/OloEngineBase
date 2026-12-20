@@ -84,6 +84,10 @@ namespace OloEngine
         // Default 0xFF = all cascades. Checked before frustum culling on CPU so far cascades
         // can skip dense crowd casters (#2086). Ignored by local-light atlas passes.
         u8 cascadeMask = 0xFFu;
+        // Its vertex buffer is rewritten in place (a morph target set, #2091):
+        // the same VAO, range and transform draw a new silhouette, so the
+        // cached cascades keep it in the moving layer, never the static one.
+        bool deforming = false;
     };
 
     struct ShadowSkinnedCaster
@@ -315,7 +319,7 @@ namespace OloEngine
         // Leave as NoBounds when no tight bounds are available (foliage, terrain, etc.).
         void AddMeshCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                            RHI::ResourceHandle shadowVaoID = {}, const BoundingBox& worldBounds = NoBounds,
-                           bool twoSided = false, u8 cascadeMask = 0xFFu);
+                           bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false);
         void AddSkinnedCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                               u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds,
                               u8 cascadeMask = 0xFFu);

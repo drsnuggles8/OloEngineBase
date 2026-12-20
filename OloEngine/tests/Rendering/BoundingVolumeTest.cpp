@@ -290,3 +290,50 @@ TEST(SkinnedPoseBounds, HoldsEveryPosedVertexTheRestPoseBoxMisses)
     const BoundingBox none = SkinnedPoseBounds(rest, world, broken);
     EXPECT_GE(none.Min.x, std::numeric_limits<f32>::max());
 }
+
+// A morph target set moves the rest-pose vertices by at most its
+// GetMaxDisplacement (weights in [0, 1], combining additively); the morph pass
+// writes them into the vertex buffer and leaves the stored box alone. The
+// padded box, posed, must hold every morphed-then-skinned vertex.
+TEST(SkinnedPoseBounds, AMorphPaddedRestBoxHoldsEveryMorphedVertex)
+{
+    const BoundingBox rest(glm::vec3(-0.5f, 0.0f, -0.3f), glm::vec3(0.5f, 2.0f, 0.3f));
+    // Two targets: the face pushed 0.4 m forward, the jaw 0.25 m down.
+    const glm::vec3 forward(0.0f, 0.0f, 0.4f);
+    const glm::vec3 down(0.0f, -0.25f, 0.0f);
+    const f32 maxDisplacement = glm::length(forward) + glm::length(down);
+    const glm::mat4 world = glm::translate(glm::mat4(1.0f), glm::vec3(12.0f, 0.0f, 5.0f)) *
+                            glm::rotate(glm::mat4(1.0f), 1.1f, glm::vec3(0.0f, 1.0f, 0.0f));
+    const std::array<glm::mat4, 1> palette{ glm::mat4(1.0f) };
+
+    const BoundingBox padded = SkinnedPoseBounds(MorphPaddedBounds(rest, maxDisplacement), world, palette);
+    const BoundingBox unpadded = SkinnedPoseBounds(rest, world, palette);
+    const auto inside = [](const BoundingBox& box, const glm::vec3& p)
+    {
+        constexpr f32 kEps = 1e-4f;
+        return glm::all(glm::greaterThanEqual(p, box.Min - kEps)) && glm::all(glm::lessThanEqual(p, box.Max + kEps));
+    };
+    std::mt19937 rng(20912u);
+    std::uniform_real_distribution<f32> unit(0.0f, 1.0f);
+    u32 outsideRest = 0;
+    for (u32 i = 0; i < 4096u; ++i)
+    {
+        const glm::vec3 v = rest.Min + glm::vec3(unit(rng), unit(rng), unit(rng)) * (rest.Max - rest.Min);
+        const glm::vec3 morphed = v + unit(rng) * forward + unit(rng) * down;
+        const glm::vec3 p(world * glm::vec4(morphed, 1.0f));
+        EXPECT_TRUE(inside(padded, p)) << "morphed vertex " << i << " leaves the padded bounds";
+        outsideRest += inside(unpadded, p) ? 0u : 1u;
+    }
+    EXPECT_GT(outsideRest, 0u) << "no morph left the rest box: the case tests nothing";
+
+    // No bound, a zero bound or a non-finite one leaves the box as it is.
+    for (const f32 none : { 0.0f, -1.0f, std::numeric_limits<f32>::quiet_NaN(), std::numeric_limits<f32>::infinity() })
+    {
+        const BoundingBox same = MorphPaddedBounds(rest, none);
+        for (i32 axis = 0; axis < 3; ++axis)
+        {
+            EXPECT_FLOAT_EQ(same.Min[axis], rest.Min[axis]);
+            EXPECT_FLOAT_EQ(same.Max[axis], rest.Max[axis]);
+        }
+    }
+}
