@@ -183,10 +183,13 @@ namespace OloEngine::Tests
             std::set<std::string> m_NestedSeeds;
             std::size_t m_ParenDepth = 0;
             std::optional<std::size_t> m_DeclarationDepth;
-            // Function parameters transfer to the body. Control headers have
-            // their own scope enclosing the entire statement, including else.
-            std::map<std::string, bool> m_Pending;
+            // Index parameters by the depth of their body. A lambda may be
+            // nested in a call, a default argument or a control condition.
+            std::map<std::size_t, std::map<std::string, bool>> m_Parameters;
+            std::map<std::string, bool> m_RangeBindings;
+            std::map<std::string, bool> m_HeaderBindings;
             Control m_Control = Control::None;
+            bool m_InHeader = false;
             std::size_t m_BodyStart = std::string::npos;
             bool m_IsControlBody = false;
         };
@@ -225,6 +228,9 @@ namespace OloEngine::Tests
                 auto& scope = scopes.back();
                 if (scope.m_Control == Control::If && elseBody != std::string::npos)
                 {
+                    // A declaration in an unbraced then statement expires
+                    // here. Header declarations still cover both branches.
+                    scope.m_Receivers.clear();
                     scope.m_Control = Control::Other;
                     scope.m_BodyStart = elseBody;
                     return;
@@ -239,7 +245,7 @@ namespace OloEngine::Tests
         {
             for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope)
             {
-                for (auto* bindings : { &scope->m_Pending, &scope->m_Receivers })
+                for (auto* bindings : { &scope->m_Receivers, &scope->m_HeaderBindings })
                 {
                     if (auto it = bindings->find(receiver); it != bindings->end())
                     {
@@ -270,6 +276,30 @@ namespace OloEngine::Tests
             return !seed && block->m_NestedSeeds.contains(receiver);
         }
 
+        void DeclareReceivers(PoseScope& scope, const std::string& names, bool structured, bool range)
+        {
+            // Only the top level of the actual control header declares into
+            // the control frame. In particular a catch after "if (...) try"
+            // has its own parameter list even at the same parenthesis depth.
+            if (scope.m_ParenDepth > 0 && !(scope.m_InHeader && scope.m_ParenDepth == 1))
+            {
+                scope.m_Parameters[scope.m_ParenDepth - 1][names] = false;
+                return;
+            }
+            auto& bindings = range ? scope.m_RangeBindings : scope.m_Receivers;
+            if (!structured)
+            {
+                bindings[names] = false;
+                scope.m_DeclarationDepth = scope.m_ParenDepth;
+                return;
+            }
+            static const std::regex kName{ R"(\w+)" };
+            for (std::sregex_iterator it(names.begin(), names.end(), kName), end; it != end; ++it)
+            {
+                bindings[it->str()] = false;
+            }
+        }
+
         // Recognize the simple declarations used by the two helpers' callers,
         // including auto pointers and reference parameters. No alias analysis.
         [[nodiscard]] bool OverwritesInitializedPose(const std::string& code)
@@ -279,10 +309,11 @@ namespace OloEngine::Tests
                 return false;
             }
             static const std::regex kEvents{
-                R"([{(),\[\]]|\b(?:InstanceData|DrawMeshCommand|auto)\b[\s*&]+(\w+)\s*(?=[,):;{=(]))"
+                R"([{(),\[\]]|\b(?:InstanceData|DrawMeshCommand|auto)\b(?:\s+(?:const|volatile)\b)*[\s*&]+(\w+)\s*(?=[,):;{=(]))"
                 R"(|\b(?:(\w+)\s*(?:\.|->)\s*)?(?:(InitializePlacement|SetStaticTransform)\s*(?=\()|[Tt]ransform\s*=(?!=)))"
                 R"(|\b(if|for|while|switch)\s*(?:constexpr\s*)?\()"
                 R"(|[};](?:\s*(?:(else\b)|(catch\b)))?)"
+                R"(|\bauto\b(?:\s+(?:const|volatile)\b)*[\s&]*\[\s*(\w+(?:\s*,\s*\w+)*)\s*\]\s*(?=[:={(]))"
             };
             static const std::regex kNextDeclarator{ R"([\s*&]*(\w+)\s*(?=[,;{=(]))" };
             std::vector<PoseScope> scopes(1);
@@ -295,6 +326,7 @@ namespace OloEngine::Tests
                 {
                     auto& header = scopes.emplace_back();
                     header.m_Control = event[4].str() == "if" ? Control::If : Control::Other;
+                    header.m_InHeader = true;
                     header.m_ParenDepth = 1;
                     continue;
                 }
@@ -316,6 +348,11 @@ namespace OloEngine::Tests
                             }
                             if (scope.m_Control != Control::None && scope.m_ParenDepth == 0 && scope.m_BodyStart == std::string::npos)
                             {
+                                // The range expression still sees the outer
+                                // receiver. Only the body sees the loop variable.
+                                scope.m_HeaderBindings.merge(scope.m_Receivers);
+                                scope.m_HeaderBindings.merge(scope.m_RangeBindings);
+                                scope.m_InHeader = false;
                                 scope.m_BodyStart = BodyStart(code, after);
                             }
                         }
@@ -336,9 +373,9 @@ namespace OloEngine::Tests
                     {
                         PoseScope body;
                         body.m_IsControlBody = scope.m_BodyStart == after - 1;
-                        if (scope.m_ParenDepth == 0)
+                        if (auto params = scope.m_Parameters.extract(scope.m_ParenDepth))
                         {
-                            body.m_Receivers.swap(scope.m_Pending);
+                            body.m_Receivers = std::move(params.mapped());
                         }
                         scopes.push_back(std::move(body));
                         continue;
@@ -370,22 +407,15 @@ namespace OloEngine::Tests
                         scope.m_DeclarationDepth.reset();
                         if (scope.m_ParenDepth == 0)
                         {
-                            scope.m_Pending.clear();
+                            scope.m_Parameters.clear();
                             FinishStatement(scopes, elseBody);
                         }
                         continue;
                 }
-                if (event[1].matched)
+                if (event[1].matched || event[7].matched)
                 {
-                    if (scope.m_ParenDepth == 0 || scope.m_Control != Control::None)
-                    {
-                        scope.m_DeclarationDepth = scope.m_ParenDepth;
-                        scope.m_Receivers[event[1].str()] = false;
-                    }
-                    else
-                    {
-                        scope.m_Pending[event[1].str()] = false;
-                    }
+                    const bool structured = event[7].matched;
+                    DeclareReceivers(scope, event[structured ? 7 : 1].str(), structured, scope.m_InHeader && code[after] == ':');
                     continue;
                 }
                 const auto receiver = event[2].matched ? event[2].str() : "this";
@@ -530,6 +560,58 @@ namespace OloEngine::Tests
         EXPECT_FALSE(DuplicatesTransformTruth("auto* cmd = New(); if (auto* cmd = Get()) cmd->SetStaticTransform(pose); cmd->transform = next;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("for (auto& inst : batch) inst.InitializePlacement(); for (auto& inst : moved) inst.Transform = next;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("void f(InstanceData& a) { a.InitializePlacement(); } void g(InstanceData& a) { a.Transform = pose; }", "Loader.cpp"));
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, LambdaParametersBelongToTheirBody)
+    {
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if ([](InstanceData a) { return true; }(InstanceData{})) a.Transform = next;", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (test([](auto& a) { a.Transform = pose; })) log();", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("DrawMeshCommand c; run([](DrawMeshCommand c = DrawMeshCommand{}) { c.SetStaticTransform(pose); }); c.transform = next;", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("if (auto* a = Get(); test([](auto* a) { a->InitializePlacement(); a->Transform = next; })) log();", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("if (auto* a = Get(); (a->InitializePlacement(), test([](auto* a) {}))) a->Transform = next;", "Tracker.cpp"));
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, CatchParametersBelongToOneHandler)
+    {
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (ok) try { throw 1; } catch (InstanceData a) {} catch (...) { a.Transform = next; }", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; if (ok) try {} catch (InstanceData& a) { a.InitializePlacement(); } catch (...) { a.Transform = pose; }", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("try {} catch (DrawMeshCommand& c) { c.SetStaticTransform(pose); c.transform = next; }", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto* a = Get()) try {} catch (InstanceData a) {} catch (...) { a->Transform = pose; } else a->Transform = pose;", "Loader.cpp"));
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, ForInitBindingsEndAfterTheLoop)
+    {
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); for (InstanceData a{}; ok; step()) a.Transform = pose;", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); for (auto a = Get(); ok; step()) { log(); } a.Transform = next;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("for (auto a = Get(); (a.InitializePlacement(), ok); step()) a.Transform = next;", "Tracker.cpp"));
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, IfInitBindingsIncludeTheElseBranch)
+    {
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto a = Get(); ok) log(); else a.Transform = pose;", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto a = Get(); ok) log(); else log(); a.Transform = next;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (ok) InstanceData a; else a.Transform = next;", "Tracker.cpp"));
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, SwitchInitBindingsCoverTheCases)
+    {
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); switch (auto a = Get(); key) { default: a.Transform = pose; }", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); switch (InstanceData a{}; key) { default: break; } a.Transform = next;", "Tracker.cpp"));
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, StructuredBindingsDeclareEveryName)
+    {
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); { auto& [key, a] = pair; a.Transform = pose; }", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("DrawMeshCommand c; if (auto [c, ok] = Get(); ok) c.SetStaticTransform(pose); c.transform = next;", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("auto&& [a, b] = pair; { b.InitializePlacement(); } { b.Transform = next; }", "Tracker.cpp"));
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, RangeBindingsStartAfterTheRangeExpression)
+    {
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); for (auto&& [key, a] : items) a.Transform = pose;", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); for (auto& a : (a.Transform = next, items)) log();", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); for (auto items = Get(); auto& [key, a] : items) {} a.Transform = next;", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; for (auto& [key, a] : items) a.InitializePlacement(); a.Transform = pose;", "Loader.cpp"));
     }
 
     TEST(GPUSceneAntiDuplicationRatchet, LiteralContentsAreNotCode)
