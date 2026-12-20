@@ -307,7 +307,7 @@ namespace OloEngine::Tests
 
         // Ticks until `done()` holds after a tick; false when the wait above
         // runs out. StreamingReport() then says what the worker was doing.
-        template <typename Done>
+        template<typename Done>
         [[nodiscard]] bool TickUntilStreamed(Done&& done)
         {
             const auto* pass = Renderer3D::GetGroomRenderPass();
