@@ -165,8 +165,8 @@ namespace OloEngine::Tests
     // list. The copy constructor and operator= dropped m_AlphaMode and m_AlphaCutoff;
     // Material::Copy dropped those plus every PBR factor and the IBL maps.
     //
-    // That is not cosmetic. Renderer3D::MeshSubmitDesc holds its material BY VALUE, so
-    // Model::DrawParallel COPIES the resolved material into the descriptor — while the Scene
+    // That is not cosmetic. Renderer3D::MeshSubmitDesc held its material BY VALUE until #2088, so
+    // Model::DrawParallel COPIED the resolved material into the descriptor — while the Scene
     // MeshComponent / VirtualMeshComponent loops pass a `const Material&` straight to DrawMesh.
     // The copy therefore came back OPAQUE: the same alpha-masked material, on the same mesh,
     // cut the leaf out on two paths and rendered a solid card on the third. Found by the
@@ -191,8 +191,8 @@ namespace OloEngine::Tests
         const auto check = [&](const char* how, const Material& copy)
         {
             EXPECT_EQ(copy.GetAlphaMode(), AlphaMode::Mask)
-                << how << ": the ALPHA MODE was dropped by the copy. Renderer3D::MeshSubmitDesc holds its material "
-                          "BY VALUE, so a path that copies (Model::DrawParallel) loses the cutout while a path that "
+                << how << ": the ALPHA MODE was dropped by the copy. A path that copies a material "
+                          "(Model::DrawParallel did until #2088, StampSkinExpression still does) loses the cutout while a path that "
                           "passes a const Material& (the Scene MeshComponent loop) keeps it — the same material, the "
                           "same mesh, two different pictures.";
             EXPECT_FLOAT_EQ(copy.GetAlphaCutoff(), 0.37f) << how << ": the alpha CUTOFF was dropped by the copy";

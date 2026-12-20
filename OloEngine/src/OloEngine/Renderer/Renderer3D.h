@@ -1159,7 +1159,14 @@ namespace OloEngine
         {
             Ref<Mesh> Mesh;
             glm::mat4 Transform = glm::mat4(1.0f);
-            Material MaterialData;
+            // The resolved material, borrowed: it must outlive the
+            // SubmitMeshesParallel call, which reads it on the caller's thread
+            // and on its workers and keeps nothing after returning. A pointer,
+            // not a copy (#2088): Material's copy clones its uniform maps and
+            // texture references, and Model::DrawParallel copied it twice per
+            // mesh -- about 10 ms of a 30 ms frame for the KESTREL stress
+            // scene's 3,700 lift and building meshes on Vulkan. Never null.
+            const Material* MaterialData = nullptr;
             bool IsStatic = true;
             i32 EntityID = -1; // Entity ID for picking (-1 = no entity)
             glm::mat4 PrevTransform = glm::mat4(1.0f);
