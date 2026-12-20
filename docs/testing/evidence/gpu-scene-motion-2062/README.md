@@ -9,8 +9,9 @@ on an RTX 4090 at `34fd90a12` (#2116 and #2117 under #2062).
 Each camera stays fixed for four warm-up frames, a translation of 0.25 world
 units in X and a frame holding that position. The tests check the geometry kind,
 resolved link, X deltas of 0.25 then 0, and zero unlinked draws. With native
-TAA and one sample, they count pixels with finite velocity and absolute X
-velocity above 0.01 in SceneColor attachment 3. More than 500 must move on
+TAA and one sample, every pixel in SceneColor attachment 3 must have finite
+X and Y velocity. The tests count a pixel as moving when its absolute X
+velocity exceeds 0.01. More than 500 must move on
 the first frame and fewer than 50 on the second. Aliasing the previous
 transform to the current one would lose the first signal.
 
