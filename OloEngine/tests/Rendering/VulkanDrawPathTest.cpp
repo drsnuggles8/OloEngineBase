@@ -2474,6 +2474,7 @@ TEST_F(VulkanDrawPath, APendingClearLandsOnTheAttachmentItWasRequestedAgainst)
     SubmitFrame(api, [&]()
                 {
         api.ClearTextureFloat(original->GetRHIHandle(), 0, glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
+        api.ClearTextureFloat(copied->GetRHIHandle(), 0, glm::vec4(1.0f, 1.0f, 1.0f, 1.0f)); // a copy that writes nothing shows
         target->Bind();
         api.SetViewport(0, 0, 16, 16);
         api.SetClearColor({ 1.0f, 0.0f, 0.0f, 1.0f });
@@ -2494,6 +2495,8 @@ TEST_F(VulkanDrawPath, APendingClearLandsOnTheAttachmentItWasRequestedAgainst)
     targetVK->AttachExternalColorTexture(0, nullptr);
     EXPECT_EQ(firstPixel(copied), (std::array<u32, 4>{ 0u, 255u, 0u, 255u }))
         << "the pending clear landed after the explicit clear that followed it";
+    EXPECT_EQ(firstPixel(original), (std::array<u32, 4>{ 0u, 255u, 0u, 255u }))
+        << "the original does not hold the explicit clear, the later of the two";
     EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u);
 }
 
