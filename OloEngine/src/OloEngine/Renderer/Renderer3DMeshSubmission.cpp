@@ -2270,7 +2270,8 @@ namespace OloEngine
             u32 totalSubmitted = 0;
             for (const auto& desc : meshes)
             {
-                CommandPacket* packet = DrawMesh(desc.Mesh, desc.Transform, desc.MaterialData, desc.IsStatic,
+                OLO_CORE_ASSERT(desc.MaterialData, "MeshSubmitDesc without a material");
+                CommandPacket* packet = DrawMesh(desc.Mesh, desc.Transform, *desc.MaterialData, desc.IsStatic,
                                                  desc.EntityID, desc.LODGroupPtr, desc.DrawLink);
                 if (packet)
                 {
@@ -2301,14 +2302,14 @@ namespace OloEngine
                         // switched to Deferred will silently lose the effect, and
                         // that is worth knowing before the switch rather than
                         // after. The reason's name says which path it bites.
-                        // `desc.MaterialData` is a Material, not the resolved
+                        // `desc.MaterialData` names a Material, not the resolved
                         // POD, so the transport version has to come from the
                         // profile. Resolve() is the right call rather than a
                         // surprise: its own header says the slot is sticky and
                         // the cost is one asset-manager lookup per skin
                         // submission, and this site only reaches it for a
                         // lightmapped skin draw.
-                        ReportSkinDeferredLaneFallbacks(desc.MaterialData);
+                        ReportSkinDeferredLaneFallbacks(*desc.MaterialData);
                     }
                     SubmitPacket(packet);
                     ++totalSubmitted;
@@ -2348,8 +2349,9 @@ namespace OloEngine
             {
                 const MeshSubmitDesc& desc = meshes[index];
 
+                OLO_CORE_ASSERT(desc.MaterialData, "MeshSubmitDesc without a material");
                 CommandPacket* packet = Renderer3D::DrawMeshParallel(
-                    stats.Context, desc.Mesh, desc.Transform, desc.MaterialData, desc.IsStatic,
+                    stats.Context, desc.Mesh, desc.Transform, *desc.MaterialData, desc.IsStatic,
                     desc.EntityID, desc.LODGroupPtr, desc.DrawLink);
 
                 if (packet)
@@ -2374,7 +2376,7 @@ namespace OloEngine
                         // are both documented thread-safe (mesh submission runs
                         // on more than one thread), which is what makes this
                         // callable from inside the parallel lambda.
-                        ReportSkinDeferredLaneFallbacks(desc.MaterialData);
+                        ReportSkinDeferredLaneFallbacks(*desc.MaterialData);
                     }
                     Renderer3D::SubmitPacketParallel(stats.Context, packet);
                     ++stats.Submitted;

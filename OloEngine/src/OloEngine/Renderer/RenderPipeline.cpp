@@ -531,6 +531,10 @@ namespace OloEngine
         const bool firstViewOfFrame = data.PhysicalFrame.InPrimaryView;
         if (firstViewOfFrame)
         {
+            // Its own CPU-ring zone (#2088): on OpenGL this wait was most of
+            // Renderer3D::BeginScene when the GPU fell behind, and read as
+            // unexplained scene self time.
+            OLO_PERF_SCOPE_AUTO("FrameResources::BeginFrame");
             FrameResourceManager::Get().BeginFrame();
             data.PhysicalFrame.FrameResourcesBegun = true;
         }

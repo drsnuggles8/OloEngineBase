@@ -2225,17 +2225,20 @@ namespace OloEngine
             const Submesh& submesh = m_Meshes[i]->GetSubmesh();
 
             // override -> patched -> imported -> fallback, through the shared
-            // resolve (#629, #1533).
+            // resolve (#629, #1533). Borrowed, not copied (#2088): every
+            // candidate outlives the submission below -- the override and the
+            // fallback are the caller's, the imported material is this model's
+            // and the patch lives in the caller's MaterialOverrideCache.
             const Material* imported = (submesh.m_MaterialIndex < static_cast<sizet>(m_Materials.Num()) && m_Materials[submesh.m_MaterialIndex])
                                            ? m_Materials[submesh.m_MaterialIndex].get()
                                            : nullptr;
-            Material meshMaterial = ResolveSubmeshMaterial(overrideMaterial, ResolveMaterialPatch(materialPatches, imported),
-                                                           imported, fallbackMaterial);
+            const Material& meshMaterial = ResolveSubmeshMaterial(overrideMaterial, ResolveMaterialPatch(materialPatches, imported),
+                                                                  imported, fallbackMaterial);
 
             Renderer3D::MeshSubmitDesc descriptor{
                 m_Meshes[i],
                 transform,
-                meshMaterial,
+                &meshMaterial,
                 true,    // IsStatic
                 entityID // EntityID for picking
             };
