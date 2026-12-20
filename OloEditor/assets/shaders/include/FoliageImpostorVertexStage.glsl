@@ -114,12 +114,12 @@ void main()
     v_InstanceIndex = 0;
 #endif
     uint sourceSlot = uint(a_ColorAlpha.w);
-    if (sourceSlot >= plantTable.header.y)
+    PlantMotion plant;
+    if (!resolvePlantMotion(sourceSlot, a_PositionScale, a_RotationHeight.xy, plant))
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
         return;
     }
-    PlantMotion plant = plantMotion(sourceSlot);
 
     float scale = plant.positionScale.w;
     float rotation = plant.rotationHeight.x;

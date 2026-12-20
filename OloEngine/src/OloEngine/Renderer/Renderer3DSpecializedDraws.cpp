@@ -243,7 +243,9 @@ namespace OloEngine
         if (!plantParent.IsValid() || !plantTable.IsValid())
         {
             ReportUnsupportedGPUScene(GPUSceneUnsupportedCategory::Foliage, instanceCount);
-            OLO_CORE_ERROR("Renderer3D::DrawFoliageLayer: missing parent or plant records for entity {}", entityID);
+            static std::atomic<bool> s_WarnedMissingPlantRecords{ false };
+            if (!s_WarnedMissingPlantRecords.exchange(true, std::memory_order_relaxed))
+                OLO_CORE_ERROR("Renderer3D::DrawFoliageLayer: missing parent or plant records for entity {}. Further layers not logged.", entityID);
             return;
         }
 

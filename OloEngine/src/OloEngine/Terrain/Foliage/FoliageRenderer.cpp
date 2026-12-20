@@ -4034,8 +4034,18 @@ namespace OloEngine
         }
 
         m_Canonical->Registry.EndGeneration();
-        for (auto& layer : m_Layers)
+        // PreparePlantTables publishes this generation before CullForView
+        // can notice the change. Invalidate the old draws and estimates now,
+        // including slots whose camera has not moved since the last rebuild.
+        for (u32 i = 0; i < static_cast<u32>(m_Layers.Num()); ++i)
+        {
+            auto& layer = m_Layers[i];
             layer.CullLayer = {};
+            for (auto& view : layer.CullViews)
+                view.Active = false;
+            RefreshCullSizing(i);
+        }
+        m_MainViewCulled = false;
         PreparePlantTables();
         const f32 nextCasterDistance = masks.Forest ? masks.Forest->CasterDistance : 0.0f;
         const bool visibleChanged = m_PublishedLayers != layers ||
@@ -4134,7 +4144,7 @@ namespace OloEngine
 
     void FoliageRenderer::PreparePlantTables()
     {
-        if (m_Canonical->Registry.GetRecords().IsEmpty())
+        if (GetTotalInstanceCount() == 0)
         {
             m_PlantParent.Reset();
             return;
@@ -4158,8 +4168,6 @@ namespace OloEngine
 
     void FoliageRenderer::StageGPUScene(u64 owner)
     {
-        if (m_Canonical->Registry.GetRecords().IsEmpty())
-            return;
         if (!m_PlantParent)
             PreparePlantTables();
         if (!m_PlantParent)
@@ -4209,7 +4217,7 @@ namespace OloEngine
             if (layer.InstanceCount == 0)
                 continue;
 
-            if (!m_PlantParent || !layer.CullLayer.IsValid())
+            if (!m_PlantParent || !layer.CullLayer.LayerBuffer)
                 continue;
             m_PlantParent->Bind();
             RenderCommand::BindStorageBuffer(19u, layer.CullLayer.LayerBuffer->GetRHIHandle());
@@ -4539,7 +4547,7 @@ namespace OloEngine
             if (layer.InstanceCount == 0 || !layer.CastShadows)
                 continue;
 
-            if (!m_PlantParent || !layer.CullLayer.IsValid())
+            if (!m_PlantParent || !layer.CullLayer.LayerBuffer)
                 continue;
             m_PlantParent->Bind();
             RenderCommand::BindStorageBuffer(19u, layer.CullLayer.LayerBuffer->GetRHIHandle());
@@ -5153,7 +5161,7 @@ namespace OloEngine
                 info.LayerIndex = layerIndex;
                 if (m_PlantParent)
                     info.PlantParent = m_PlantParent->GetRHIHandle();
-                if (layer.CullLayer.IsValid())
+                if (layer.CullLayer.LayerBuffer)
                     info.PlantTable = layer.CullLayer.LayerBuffer->GetRHIHandle();
                 info.VertexArrayID = draw.VAO->GetRHIHandle();
                 info.BaseIndex = draw.BaseIndex;
@@ -5452,9 +5460,8 @@ namespace OloEngine
             return false;
         }
 
-        // The group tables and per-slot streams are created lazily HERE, on
-        // the first cull after a (re)generation -- outside GenerateInstances'
-        // scope. They are part of the pinned floor (PinnedGpuBytes counts
+        // Per-slot streams and any late group rebuilds are allocated here,
+        // outside GenerateInstances' scope. They are part of the pinned floor (PinnedGpuBytes counts
         // them there), so they are booked to its owner: the main view's would
         // otherwise be unattributed and the shadow views' booked as
         // ShadowPass's own (#1391).

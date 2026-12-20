@@ -8892,32 +8892,32 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     Ref<Framebuffer> sceneFramebuffer = Framebuffer::Create(sceneSpec);
     ASSERT_TRUE(sceneFramebuffer);
 
-    SubmitFrame(
-        [&]()
-        {
-            sceneFramebuffer->Bind();
-            RenderCommand::SetViewport(0, 0, kSize, kSize);
-            RenderCommand::SetClearColor({ 0.0f, 0.0f, 0.0f, 1.0f });
-            RenderCommand::Clear();
-            RenderCommand::SetDepthTest(true);
-            RenderCommand::SetDepthFunc(RHI::CompareOp::Less);
-            RenderCommand::SetDepthMask(true);
-            RenderCommand::SetBlendState(false);
-            RenderCommand::DisableCulling();
+    const auto drawCards = [&]()
+    {
+        sceneFramebuffer->Bind();
+        RenderCommand::SetViewport(0, 0, kSize, kSize);
+        RenderCommand::SetClearColor({ 0.0f, 0.0f, 0.0f, 1.0f });
+        RenderCommand::Clear();
+        RenderCommand::SetDepthTest(true);
+        RenderCommand::SetDepthFunc(RHI::CompareOp::Less);
+        RenderCommand::SetDepthMask(true);
+        RenderCommand::SetBlendState(false);
+        RenderCommand::DisableCulling();
 
-            foliageShader->Bind();
-            RenderCommand::BindTexture(ShaderBindingLayout::TEX_DIFFUSE, whiteTexture->GetRHIHandle());
-            RenderCommand::BindTexture(29, windField->GetRHIHandle());
+        foliageShader->Bind();
+        RenderCommand::BindTexture(ShaderBindingLayout::TEX_DIFFUSE, whiteTexture->GetRHIHandle());
+        RenderCommand::BindTexture(29, windField->GetRHIHandle());
 
-            vao->Bind();
-            RenderCommand::DrawIndexedInstanced(vao, 6, 3);
+        vao->Bind();
+        RenderCommand::DrawIndexedInstanced(vao, 6, 3);
 
-            RHI::Barrier toSampled{};
-            toSampled.Resource = sceneFramebuffer->GetColorAttachmentHandle(0);
-            toSampled.Before = RHI::Access::ColorAttachmentWrite;
-            toSampled.After = RHI::Access::ShaderSampleRead;
-            api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &toSampled, 1 });
-        });
+        RHI::Barrier toSampled{};
+        toSampled.Resource = sceneFramebuffer->GetColorAttachmentHandle(0);
+        toSampled.Before = RHI::Access::ColorAttachmentWrite;
+        toSampled.After = RHI::Access::ShaderSampleRead;
+        api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &toSampled, 1 });
+    };
+    SubmitFrame(drawCards);
 
     EXPECT_EQ(api.GetPreparedDrawsThisRecording(), 1u);
     EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u);
@@ -8970,6 +8970,27 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     EXPECT_EQ(background[0], 0) << "uncovered pixels keep the clear";
     EXPECT_EQ(background[1], 0);
     EXPECT_EQ(background[2], 0);
+
+    // With no groups BuildLayer refuses compaction but must still supply
+    // a raster binding. Reverse the colours on screen so replaying the old
+    // table or retaining the old framebuffer cannot satisfy these probes.
+    FoliageGPUCuller culler;
+    FoliageGPUCuller::LayerResources refused;
+    FoliageInstanceRegistry empty;
+    ASSERT_FALSE(culler.BuildLayer(refused, empty, 0u, 3u, {}));
+    ASSERT_FALSE(refused.IsValid());
+    ASSERT_TRUE(refused.LayerBuffer);
+    auto rows = instances;
+    for (u32 i = 0; i < 3u; ++i)
+        rows[i].PositionScale = { (1.0f - static_cast<f32>(i)) * 0.6f, -0.25f, 0.5f, 0.5f };
+    instanceVB->SetData({ rows.data(), static_cast<u32>(sizeof(rows)) });
+    RenderCommand::BindStorageBuffer(19u, refused.LayerBuffer->GetRHIHandle());
+    SubmitFrame(drawCards);
+    ASSERT_TRUE(vkScene->GetColorAttachmentImage(0)->GetData(rendered, 0));
+    ASSERT_EQ(rendered.Num(), static_cast<sizet>(kSize) * kSize * 4);
+    EXPECT_NEAR(px(25, 64)[2], 8, 3);
+    EXPECT_NEAR(px(64, 64)[1], 8, 3);
+    EXPECT_NEAR(px(103, 64)[0], 8, 3);
 
     EXPECT_EQ(api.GetUnimplementedStubHitCount(), stubsBefore);
 }

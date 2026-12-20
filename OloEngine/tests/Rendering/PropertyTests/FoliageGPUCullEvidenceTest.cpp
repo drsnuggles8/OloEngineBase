@@ -522,6 +522,11 @@ namespace OloEngine::Tests
         u32 layersCompared = 0;
         for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
         {
+            const auto registered = std::count_if(registry.GetRecords().begin(), registry.GetRecords().end(),
+                                                  [layerIndex](const auto& record)
+                                                  { return record.m_LayerIndex == layerIndex; });
+            EXPECT_EQ(foliage->GetCullSizingPlantCount(layerIndex), static_cast<u32>(registered))
+                << "The initial synchronous publication must size every slot from its own plants";
             FoliageGPUCuller::Readback readback;
             if (!foliage->ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Main, readback))
                 continue;

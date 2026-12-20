@@ -187,13 +187,31 @@ TEST(FoliageImpostorPlacementTest, BothFoliageStagesPlaceInstancesThroughTheTerr
         const std::string vertex = StripComments(VertexStageOf(source));
         ASSERT_FALSE(vertex.empty()) << shader << " has no #type vertex stage";
 
-        EXPECT_NE(vertex.find("plantMotion(sourceSlot)"), std::string::npos) << shader;
+        EXPECT_NE(vertex.find("resolvePlantMotion(sourceSlot,"), std::string::npos) << shader;
         EXPECT_TRUE(vertex.find("plantParent.current * vec4(plant.positionScale.xyz") != std::string::npos ||
                     vertex.find("plantParent.current * vec4(instancePos") != std::string::npos)
             << shader << " must place the canonical terrain-local pivot through its owner (#953)";
         EXPECT_NE(vertex.find("plant.previousModel * vec4(plant.previousPositionScale.xyz"), std::string::npos)
             << shader << " must reproject from the same plant's prior placement";
         EXPECT_EQ(vertex.find("instances[0]"), std::string::npos) << shader;
+    }
+}
+
+TEST(FoliageImpostorPlacementTest, OnlyRefusedTablesUseUncompactedPoses)
+{
+    const auto motion = StripComments(ReadShader("include/GPUSceneFoliage.glsl"));
+    const auto refused = motion.find("if (plantTable.header.y == 0u)");
+    const auto stream = motion.find("PlantMotion(positionScale, positionScale, rotationHeight, rotationHeight");
+    const auto guard = motion.find("if (sourceSlot >= plantTable.header.y)");
+    const auto linked = motion.find("plant = plantMotion(sourceSlot)");
+    ASSERT_NE(linked, std::string::npos);
+    EXPECT_LT(refused, stream);
+    EXPECT_LT(stream, guard);
+    EXPECT_LT(guard, linked);
+    for (const char* shader : { "FoliageInstanceVertexStage", "FoliageImpostorVertexStage", "FoliageDepthVertexStage" })
+    {
+        const auto vertex = StripComments(ReadShader((std::string("include/") + shader + ".glsl").c_str()));
+        EXPECT_NE(vertex.find("resolvePlantMotion(sourceSlot, a_PositionScale, a_RotationHeight.xy, plant)"), std::string::npos) << shader;
     }
 }
 

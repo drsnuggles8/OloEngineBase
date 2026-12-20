@@ -51,8 +51,24 @@ PlantMotion plantMotion(uint slot)
                        survived ? plantParent.previous : plantParent.current);
 }
 
-// The G-buffer reads the owning entity ID from the draw's single picking
-// entry. All pose data comes from the plant and parent tables above.
+bool resolvePlantMotion(uint sourceSlot, vec4 positionScale, vec2 rotationHeight, out PlantMotion plant)
+{
+    // A refused cull publication has only a descriptor with a zero count.
+    // Its uncompacted VBO still has every local pose. On replacement there
+    // is no reliable correspondence, so reset history like a new plant.
+    if (plantTable.header.y == 0u)
+    {
+        plant = PlantMotion(positionScale, positionScale, rotationHeight, rotationHeight,
+                            plantParent.link.z != 0u ? plantParent.current : plantParent.previous);
+        return true;
+    }
+    if (sourceSlot >= plantTable.header.y)
+        return false;
+    plant = plantMotion(sourceSlot);
+    return true;
+}
+
+// The G-buffer reads the owning entity ID from the draw's single picking entry.
 #ifndef OLO_INSTANCE_NO_FORWARD
 layout(location = 14) flat out int v_InstanceIndex;
 #endif

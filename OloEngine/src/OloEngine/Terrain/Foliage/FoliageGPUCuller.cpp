@@ -156,12 +156,32 @@ namespace OloEngine
 
         // Latches a refusal against this generation. A later regeneration moves
         // the generation and the layer is reconsidered from scratch.
-        const auto refuse = [&out, instanceCount, generation]()
+        const auto refuse = [&out, instanceCount, generation, layerIndex]()
         {
             out = {};
             out.InstanceCount = instanceCount;
             out.BuiltGeneration = generation;
             out.RefusedForBuiltGeneration = true;
+            // Raster still needs a bound descriptor. A zero count selects
+            // the uncompressed source rows in GPUSceneFoliage.glsl. Keep
+            // GroupCount zero so this can never be dispatched as a cull
+            // table. Include the first word of the runtime array, rounded
+            // up to the block's vec4 alignment.
+            constexpr u32 bytes = sizeof(FoliageCullLayerHeader) + 16u;
+            try
+            {
+                auto fallback = StorageBuffer::Create(bytes, kLayerBinding);
+                if (fallback && fallback->GetRHIHandle().IsValid())
+                {
+                    constexpr u32 emptyTable[bytes / sizeof(u32)]{};
+                    fallback->SetData(emptyTable, sizeof(emptyTable));
+                    out.LayerBuffer = std::move(fallback);
+                }
+            }
+            catch (const std::exception& error)
+            {
+                OLO_CORE_ERROR("FoliageGPUCuller: layer {} fallback allocation failed: {}", layerIndex, error.what());
+            }
             return false;
         };
 
@@ -184,7 +204,9 @@ namespace OloEngine
         PreparedLayer out;
         out.InstanceCount = instanceCount;
         out.Generation = registry.GetGeneration();
-        if (instanceCount == 0)
+        // Float source slots are exact only through 2^24. Reject larger
+        // tables before allocating any of the row or group scratch arrays.
+        if (instanceCount == 0 || instanceCount > (1u << 24u))
             return out;
         // Layer-local group indices. The registry's groups are a flat list over
         // every layer, and the shader indexes the tail densely, so the two need
@@ -238,8 +260,7 @@ namespace OloEngine
         // by source slot, including on an uncompacted draw.
         const u64 bytes = sizeof(FoliageCullLayerHeader) + static_cast<u64>(groupCount) * 32u +
                           static_cast<u64>(instanceCount) * (sizeof(u32) + sizeof(GPUScenePlant));
-        // The vertex stream represents source indices as exact float integers.
-        if (bytes > std::numeric_limits<u32>::max() || instanceCount > (1u << 24u))
+        if (bytes > std::numeric_limits<u32>::max())
             return out;
         const u32 boundsWords = groupCount * 8u;
         const u32 sizeBytes = static_cast<u32>(bytes);
