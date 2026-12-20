@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entint:
+      œnabled: true
+  
+  - Entity: 1235
+    UIInputFieldComponent:  1235
+    IKTargepomentComponEnabled: true
+    

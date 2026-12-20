@@ -1,0 +1,7 @@
+Scene: ndFuzz
+Version: 2
+Entities:
+  - Entity: 2
+    RagdollComponent:
+      Enabled: true
+      L  

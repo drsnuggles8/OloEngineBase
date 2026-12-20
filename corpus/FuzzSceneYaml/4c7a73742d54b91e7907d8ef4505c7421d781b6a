@@ -1,0 +1,7 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Eti   eoliageCombl     Wintities:
+  - Entity: 1236
+    QuestGiverComponent:
+      Enab

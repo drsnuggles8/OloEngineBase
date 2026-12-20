@@ -1,0 +1,13 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 123636
+    CinematicComponent:
+      Enabled: true
+      Layers:
+        nntity:Wantiti,s:
+  - Entity: 3325
+    CinematicComponent:
+      Enabled: tr/e
+      Layers:
+              nn‡–ty:    FoliageC››››››
