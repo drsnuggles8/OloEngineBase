@@ -24,18 +24,29 @@
 //                 not start (no other hook follows). Its answer decides whether
 //                 any other hook is called.
 //   SceneChanged  each time a scene becomes the running one, after its
-//                 OnRuntimeStart (opened == true), the start scene included; and
-//                 when a scene the shell asked for was refused, so the previous one
-//                 keeps running (opened == false). A request made while another
-//                 scene is still opening is refused this way too: one scene opens
-//                 at a time, and a request never replaces a pending one.
+//                 OnRuntimeStart and before its first update (`started` is that
+//                 scene), the start scene included; and when a scene the shell
+//                 asked for was refused, so the previous one keeps running
+//                 (`started` is null). A request made while another scene is
+//                 still opening is refused this way too: one scene opens at a
+//                 time, and a request never replaces a pending one.
 //   Frame         each frame with a running scene, after its fixed-step update and
 //                 before the save-game tick. Its answer is what the runtime does
 //                 next: nothing, open a scene, quit, or quit with a failure.
 //   Draw          in the ImGui pass, before the runtime's own loading screen, while
 //                 a scene runs and no other scene is still opening.
+//   DrawOverlay   in each running scene's UI pass, after the scene's own UI, at
+//                 framebuffer pixels with UIRenderer begun (Scene::SetUIOverlay): the
+//                 game's own styled screens, drawn over any scene, paused or not. It
+//                 only draws what Frame or Draw prepared; it changes no state and
+//                 creates no GPU resource.
 //   KeyPressed    each non-repeat key press while a scene runs, before the
 //                 runtime's own keys (F1); true means the shell handled it.
+//   MouseEvent    each mouse button and wheel event while a scene runs and no
+//                 other scene is still opening, before the runtime's own handling;
+//                 true marks it handled. For screens that read the mouse as events
+//                 (a click between two frames still counts) while they hold a
+//                 ScopedGameplayInputCapture, which hides polled input from the game.
 //   Close         once, when the runtime layer detaches, before the running scene
 //                 stops.
 //
@@ -53,6 +64,7 @@
 
 namespace OloEngine
 {
+    class Event;
     class Scene;
 
     // What OloRuntime knows about this launch when the shell starts.
@@ -128,10 +140,12 @@ namespace OloEngine
     struct GameAppShellHooks
     {
         GameAppShellStart (*Start)(const GameAppShellLaunch& launch, FString& outReason) = nullptr;
-        void (*SceneChanged)(const std::filesystem::path& scene, bool opened) = nullptr;
+        void (*SceneChanged)(const std::filesystem::path& scene, Scene* started) = nullptr;
         GameAppShellRequest (*Frame)(Scene& running) = nullptr;
         void (*Draw)() = nullptr;
+        void (*DrawOverlay)(u32 width, u32 height) = nullptr;
         bool (*KeyPressed)(KeyCode key, Scene& running) = nullptr;
+        bool (*MouseEvent)(Event& event) = nullptr;
         void (*Close)() = nullptr;
     };
 } // namespace OloEngine

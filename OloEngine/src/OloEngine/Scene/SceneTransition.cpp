@@ -272,6 +272,17 @@ namespace OloEngine::SceneTransition
         Renderer3D::GetFogSettings() = Fog;
     }
 
+    namespace
+    {
+        void OverlayQualityTier(const QualityTieringSettings& tiering)
+        {
+            ShadowSettings shadow = Renderer3D::GetShadowMap().GetSettings();
+            ApplyTieringToSettings(tiering, Renderer3D::GetPostProcessSettings(), shadow);
+            Renderer3D::GetShadowMap().SetSettings(shadow);
+            ApplyTieringToRendererSettings(tiering, Renderer3D::GetRendererSettings());
+        }
+    } // namespace
+
     void ApplySceneRenderSettings(const Scene& scene, const QualityTieringSettings* tiering)
     {
         if (Levers::FaultSkipSceneRenderSettingsPublish())
@@ -292,17 +303,19 @@ namespace OloEngine::SceneTransition
         SceneRenderSettings::Capture(scene).PublishToRenderer();
 
         if (tiering)
-        {
-            ShadowSettings shadow = Renderer3D::GetShadowMap().GetSettings();
-            ApplyTieringToSettings(*tiering, Renderer3D::GetPostProcessSettings(), shadow);
-            Renderer3D::GetShadowMap().SetSettings(shadow);
-            ApplyTieringToRendererSettings(*tiering, Renderer3D::GetRendererSettings());
-        }
+            OverlayQualityTier(*tiering);
 
         // After the copy: ApplyRendererSettings rebuilds the graph on an
         // AO-technique change, so the scene's technique must already be live
         // (#534). Before Renderer3D::Init there is no graph, and Init reads the
         // values published above.
+        if (Renderer3D::HasInitialized())
+            Renderer3D::ApplyRendererSettings();
+    }
+
+    void ApplyQualityTier(const QualityTieringSettings& tiering)
+    {
+        OverlayQualityTier(tiering);
         if (Renderer3D::HasInitialized())
             Renderer3D::ApplyRendererSettings();
     }

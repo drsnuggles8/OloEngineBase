@@ -14,6 +14,9 @@
 #endif
 #include <miniaudio.h>
 
+#include <algorithm>
+#include <cmath>
+
 namespace OloEngine
 {
     ma_engine* AudioEngine::s_Engine = nullptr;
@@ -146,6 +149,22 @@ namespace OloEngine
     [[nodiscard("Store this!")]] AudioEngineInternal AudioEngine::GetEngine()
     {
         return s_Engine;
+    }
+
+    void AudioEngine::SetMasterVolume(const f32 volume)
+    {
+        if (!std::isfinite(volume))
+        {
+            OLO_CORE_WARN("[Audio] Master volume {} refused: not a finite number", volume);
+            return;
+        }
+        if (s_Engine)
+            ma_engine_set_volume(s_Engine, std::clamp(volume, 0.0f, 1.0f));
+    }
+
+    f32 AudioEngine::GetMasterVolume()
+    {
+        return s_Engine ? ma_engine_get_volume(s_Engine) : 1.0f;
     }
 
     Audio::DSP::Reverb* AudioEngine::GetMasterReverb()

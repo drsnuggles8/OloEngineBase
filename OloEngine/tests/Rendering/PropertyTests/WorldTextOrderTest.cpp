@@ -15,9 +15,17 @@
 // they go through DrawWorldSprites and DrawWorldCircles under the same rule.
 //
 // THE MEASURE. Two texts of the same string at the same place on screen, one
-// red and one blue, one a little nearer the camera. The one on top shows all of
-// its ink; the one below shows only what the other does not cover. Each text's
-// ink is counted with the other text emptied, as the reference for "all of it".
+// red and one blue, one a little nearer the camera. Where the one on top has
+// ink of its own, the other's colour never shows; the one below shows only what
+// the other does not cover, under half of its ink. Each text's own ink is
+// captured with the other text emptied, at the same places, as the reference.
+//
+// Not "the top text keeps 90 % of its ink": its antialiased edge blends over
+// the other text's ink into neither colour, even with the top text wholly on
+// top. Two coplanar texts already lose 84 of 833 red pixels that way (33 to a
+// red-blue mix, 51 to other edge colours), which is the 90 % floor to the
+// pixel, and on 2026-12-19 the nearer text read 741 of a 749 floor while not
+// one of its pixels showed the farther text (#2107).
 //
 // Classification: L8 (full pipeline, editor and runtime camera, readback).
 // Runs in both test processes.
@@ -69,6 +77,15 @@ namespace OloEngine::Tests
                 }
             }
             return ink;
+        }
+
+        // Whether pixel `index` is pure red (or pure blue), by CountInk's rule.
+        [[nodiscard]] bool IsInk(const std::vector<u8>& rgba, sizet index, bool red)
+        {
+            const u8 r = rgba[index * 4u];
+            const u8 g = rgba[index * 4u + 1u];
+            const u8 b = rgba[index * 4u + 2u];
+            return red ? (r > 200u && g < 70u && b < 70u) : (r < 70u && g < 70u && b > 200u);
         }
     } // namespace
 
@@ -170,6 +187,24 @@ namespace OloEngine::Tests
             return alone;
         }
 
+        // One text alone, the other emptied, where the two stand now: an editor
+        // frame and a runtime frame, the two the test compares against.
+        struct SoloFrames
+        {
+            std::vector<u8> Editor;
+            std::vector<u8> Runtime;
+        };
+        [[nodiscard]] SoloFrames Solo(Entity hidden)
+        {
+            hidden.GetComponent<TextComponent>().TextString.clear();
+            SoloFrames solo;
+            solo.Editor = EditFrame(GetScene());
+            RunFrames(3);
+            solo.Runtime = Readback();
+            hidden.GetComponent<TextComponent>().TextString = kString;
+            return solo;
+        }
+
         Entity m_Red;
         Entity m_Blue;
     };
@@ -229,21 +264,50 @@ namespace OloEngine::Tests
         {
             m_Red.GetComponent<TransformComponent>().Translation.z = c.RedZ;
             m_Blue.GetComponent<TransformComponent>().Translation.z = c.BlueZ;
-            const Ink editor = CountInk(EditFrame(GetScene()));
+            const SoloFrames topSolo = Solo(c.RedOnTop ? m_Blue : m_Red);
+            const std::vector<u8> editor = EditFrame(GetScene());
             RunFrames(3);
-            const Ink runtime = CountInk(Readback());
-            std::printf("[world-text] %s: editor red %u blue %u, runtime red %u blue %u\n", c.Name, editor.Red, editor.Blue,
-                        runtime.Red, runtime.Blue);
-            for (const Ink& frame : { editor, runtime })
+            const std::vector<u8> runtime = Readback();
+
+            struct Frame
             {
-                const u32 top = c.RedOnTop ? frame.Red : frame.Blue;
-                const u32 under = c.RedOnTop ? frame.Blue : frame.Red;
-                const u32 topAlone = c.RedOnTop ? alone.Red : alone.Blue;
+                const char* Camera;
+                const std::vector<u8>& Both;
+                const std::vector<u8>& TopAlone;
+            };
+            for (const Frame& frame : { Frame{ "editor", editor, topSolo.Editor }, Frame{ "runtime", runtime, topSolo.Runtime } })
+            {
+                ASSERT_EQ(frame.Both.size(), frame.TopAlone.size());
+                // Every pixel of the nearer text's own ink: none of them may
+                // show the farther text's colour. The antialiased edge may
+                // blend into neither colour; it never turns into the other's.
+                // Most of them must still show the nearer colour, or a frame
+                // with neither text drawn would pass.
+                u32 topInk = 0;
+                u32 keepsTop = 0;
+                u32 showsUnder = 0;
+                for (sizet px = 0; px * 4u < frame.Both.size(); ++px)
+                {
+                    if (!IsInk(frame.TopAlone, px, c.RedOnTop))
+                        continue;
+                    ++topInk;
+                    if (IsInk(frame.Both, px, c.RedOnTop))
+                        ++keepsTop;
+                    else if (IsInk(frame.Both, px, !c.RedOnTop))
+                        ++showsUnder;
+                }
+                const Ink ink = CountInk(frame.Both);
+                const u32 under = c.RedOnTop ? ink.Blue : ink.Red;
                 const u32 underAlone = c.RedOnTop ? alone.Blue : alone.Red;
-                // The top text keeps its ink (it is a little larger for being
-                // nearer, never smaller); the one under it loses most of its.
-                EXPECT_GE(top, topAlone * 9u / 10u) << c.Name << ": the nearer text is covered";
-                EXPECT_LT(under, underAlone / 2u) << c.Name << ": the farther text is drawn over the nearer one";
+                std::printf("[world-text] %s, %s frame: nearer text's ink %u px, of it keeping its colour %u, "
+                            "showing the farther colour %u; farther text shows %u of %u px\n",
+                            c.Name, frame.Camera, topInk, keepsTop, showsUnder, under, underAlone);
+                ASSERT_GT(topInk, 600u) << c.Name << ", " << frame.Camera << ": the nearer text is not on screen alone";
+                EXPECT_GT(keepsTop, topInk / 2u) << c.Name << ", " << frame.Camera
+                                                 << ": the nearer text is missing from the frame with both texts";
+                EXPECT_EQ(showsUnder, 0u) << c.Name << ", " << frame.Camera << ": the farther text shows through the nearer one";
+                EXPECT_LT(under, underAlone / 2u) << c.Name << ", " << frame.Camera
+                                                  << ": the farther text is drawn over the nearer one";
             }
         }
     }

@@ -326,6 +326,9 @@ namespace Kestrel
             m_Construction.Refresh(m_Catalog);
             ToolActiveBeforeInput = IsToolActive;
             m_NameInputAtStart = m_Trail.WantsKeyboard;
+            // An Escape a tool or the piste name field takes is not the pause menu's (#1759).
+            if ((ToolActiveBeforeInput || m_NameInputAtStart) && Input.IsKeyJustPressed(KeyCode.Escape))
+                Input.ConsumeKeyPress(KeyCode.Escape);
             Vector2 cursor = Input.GetMousePosition();
             Vector2 viewport = Input.GetWindowSize();
             if (viewport.X <= 0 || viewport.Y <= 0)
@@ -333,8 +336,6 @@ namespace Kestrel
 
             if (m_Hud == null)
                 m_Hud = FindEntityByName("Kestrel HUD")?.As<KestrelHud>();
-            if (m_Hud?.PausedByMenu == true)
-                return;
             bool overViewport = StrategyCamera.IsOverViewport(cursor, viewport);
             // A click on a HUD widget belongs to the HUD, never to the world.
             bool overWorld = overViewport && !(m_Hud?.IsPointerOverHud(cursor, viewport) ?? false);

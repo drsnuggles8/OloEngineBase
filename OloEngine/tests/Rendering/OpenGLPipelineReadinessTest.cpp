@@ -25,42 +25,38 @@
 #include "PropertyTests/RenderPropertyTest.h"
 
 #include <chrono>
+#include <random>
 #include <format>
 #include <fstream>
-#include <functional>
-#include <string>
 
 using namespace OloEngine; // NOLINT(google-build-using-namespace) — test file, brevity preferred
 
 namespace
 {
     // A program whose source no cache has seen: the token makes its content
-    // hash (and therefore every SPIR-V / program-binary cache key) new.
-    //
-    // The program-binary cache is keyed on the OPTIMISED SPIR-V, so the token
-    // must survive constant folding. It did not: the vertex stage multiplied
-    // its constant by 0.0, and the fragment stage's took one of 997 values, so
-    // in a cache shared by every earlier run and every concurrent test process
-    // a "new" probe found an old one's binary and the link was never counted
-    // (seen in #2102's concurrent prefix runs). Each stage now writes two
-    // 16-bit halves of a 32-bit token, every one exact in a float.
+    // hash (and therefore every SPIR-V / program-binary cache key) new, and it
+    // must survive optimisation, because the program-binary key is taken from
+    // the optimised SPIR-V. 48 random bits reach both stages' outputs as exact
+    // float constants. The token used to be steady_clock's count modulo 10^6
+    // (only 10,000 values: the clock ticks in 100 ns steps on Windows) folded
+    // through `% 991 * 0.0` and `% 997`, so at most 997 distinct programs
+    // existed, and the shader cache every worktree shares holds hundreds of
+    // earlier probes: some runs "compiled" or "linked" new source from it.
     std::filesystem::path WriteUniqueShader()
     {
+        std::random_device entropy;
+        const u32 high = (entropy() ^ static_cast<u32>(std::chrono::steady_clock::now().time_since_epoch().count())) & 0xFFFFFFu;
+        const u32 low = entropy() & 0xFFFFFFu;
         const auto path = OloEngine::Tests::TempFile("ReadinessProbe.glsl");
-        // The clock, mixed with the temp path, which names this process.
-        const u64 clock = static_cast<u64>(std::chrono::steady_clock::now().time_since_epoch().count());
-        const u64 mixed = clock ^ (clock >> 32u) ^ (static_cast<u64>(std::hash<std::string>{}(path.string())) * 0x9E3779B97F4A7C15ull);
-        const u32 low = static_cast<u32>(mixed & 0xFFFFu);
-        const u32 high = static_cast<u32>((mixed >> 16u) & 0xFFFFu);
         std::ofstream source(path, std::ios::trunc);
         // Both stages carry the token, so neither is a cache hit from an earlier run.
         source << "#type vertex\n#version 460 core\n"
-               << std::format("void main() {{ gl_Position = vec4(float({}u) / 65535.0, float({}u) / 65535.0, 0.0, 1.0); }}\n",
-                              low, high)
-               << "#type fragment\n#version 460 core\n"
+               << std::format("const float kUniqueVHigh = {}.0;\nconst float kUniqueVLow = {}.0;\n", high, low)
+               << "void main() { gl_Position = vec4(kUniqueVHigh * 1.0e-30, kUniqueVLow * 1.0e-30, 0.0, 1.0); }\n"
+                  "#type fragment\n#version 460 core\n"
                   "layout(location = 0) out vec4 o_Color;\n"
-               << std::format("void main() {{ o_Color = vec4(float({}u) / 65535.0, float({}u) / 65535.0, 0.0, 1.0); }}\n",
-                              low, high);
+               << std::format("const float kUniqueHigh = {}.0;\nconst float kUniqueLow = {}.0;\n", high, low)
+               << "void main() { o_Color = vec4(kUniqueHigh / 16777216.0, kUniqueLow / 16777216.0, 0.0, 1.0); }\n";
         return path;
     }
 } // namespace

@@ -388,7 +388,8 @@ namespace OloEngine
     struct VirtualShadowMapSettings
     {
         // Opt-in. Static/skinned meshes, terrain, both voxel geometry forms,
-        // foliage and grooms (#1592) have directional and local-layer routes.
+        // foliage, grooms (#1592) and crowd guests (#2085) have directional
+        // and local-layer routes.
         // Virtual geometry uses the external directional-caster seam alone.
         // Turning this on replaces directional CSM; LocalLights additionally
         // replaces the local-light atlas.

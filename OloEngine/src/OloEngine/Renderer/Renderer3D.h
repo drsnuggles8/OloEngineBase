@@ -87,6 +87,7 @@ namespace OloEngine
     class Framebuffer;
     class GPUDrivenOcclusionPass;
     class CrowdCull;
+    class CrowdShadowCaster;
     class DeferredGPUOcclusionPass;
     class DDGIProbeUpdatePass;
     class RayTracedShadowPass;
@@ -1158,7 +1159,14 @@ namespace OloEngine
         {
             Ref<Mesh> Mesh;
             glm::mat4 Transform = glm::mat4(1.0f);
-            Material MaterialData;
+            // The resolved material, borrowed: it must outlive the
+            // SubmitMeshesParallel call, which reads it on the caller's thread
+            // and on its workers and keeps nothing after returning. A pointer,
+            // not a copy (#2088): Material's copy clones its uniform maps and
+            // texture references, and Model::DrawParallel copied it twice per
+            // mesh -- about 10 ms of a 30 ms frame for the KESTREL stress
+            // scene's 3,700 lift and building meshes on Vulkan. Never null.
+            const Material* MaterialData = nullptr;
             bool IsStatic = true;
             i32 EntityID = -1; // Entity ID for picking (-1 = no entity)
             glm::mat4 PrevTransform = glm::mat4(1.0f);
@@ -1799,6 +1807,16 @@ namespace OloEngine
         static void AddSkinnedShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                            u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds,
                                            u8 cascadeMask = 0xFFu);
+
+        // A crowd batch's guests as one GPU-culled caster (#2085): the shadow
+        // pass culls them per view on the GPU, so no guest enters the CPU
+        // mesh caster list. `worldBounds` bounds every guest's posed envelope;
+        // `key` names the batch across frames; `cascadeMask` limits its CSM
+        // cascades (bit i = cascade i, #2086), the atlas and VSM ignore it.
+        static void AddCrowdShadowCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key,
+                                         u8 cascadeMask = 0xFFu);
+        // Crowd casters the shadow pass was handed last frame (#2085).
+        [[nodiscard]] static u32 GetCrowdShadowCasterCountLastFrame();
 
         static void AddTerrainShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
                                            const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,

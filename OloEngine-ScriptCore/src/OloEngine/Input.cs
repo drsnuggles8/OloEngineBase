@@ -44,6 +44,15 @@ namespace OloEngine
 			return InternalCalls.Input_IsKeyJustReleased(keycode);
 		}
 
+		/// <summary>Say that this script acted on this step's press of <paramref name="keycode"/>,
+		/// so the game's front end around the scene leaves it alone: a panel that closes on
+		/// Escape consumes it, and the pause menu then opens only on an Escape no panel used.
+		/// Other scripts still see the press with <see cref="IsKeyJustPressed"/>.</summary>
+		public static void ConsumeKeyPress(KeyCode keycode)
+		{
+			InternalCalls.Input_ConsumeKeyPress(keycode);
+		}
+
 		/// <summary>Ordered text entered since the last script tick, including
 		/// repeats and the active keyboard layout. Backspace, Enter and Escape
 		/// appear as U+0008, U+000D and U+001B in order. Up to 1024 codepoints.</summary>
