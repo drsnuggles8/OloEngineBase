@@ -290,7 +290,9 @@ namespace OloEngine
         OLO_CORE_ASSERT(ctx.Cmd == VK_NULL_HANDLE, "BeginRecording while a recording bracket is already open");
         // Everything that is command-buffer state, in one list
         // (VulkanRecordingContext::ResetForCommandBuffer) — an item context
-        // starts from the same list at every fork.
+        // starts from the same list at every fork. The closed recording's
+        // dropped draws stay in GetRecordingFaultCount.
+        m_RetiredRecordingFaults += ctx.DroppedDraws;
         ctx.ResetForCommandBuffer(cmd);
         m_RecordingCompletion = std::make_shared<VulkanRecordingCompletion>();
         BindDescriptorHeaps(ctx);
@@ -8706,6 +8708,9 @@ namespace OloEngine
             arenaAllocations += item.ArenaAllocations;
             if (!item.Recorded)
             {
+                // Its commands are gone: a fault for whoever keeps the
+                // result (GetRecordingFaultCount).
+                ++m_RetiredRecordingFaults;
                 item.Tracker.DiscardOverlay();
                 continue;
             }

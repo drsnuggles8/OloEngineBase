@@ -390,6 +390,14 @@ namespace OloEngine
         {
             return m_Main.DroppedDraws;
         }
+        // RendererAPI's monotonic count: the closed recordings' dropped draws
+        // and lost items, plus the current context's drops (a region's items
+        // are merged into it at the join; inside a whole-pass item, the
+        // item's own). Outside a RecordParallel item body.
+        [[nodiscard]] u64 GetRecordingFaultCount() const override
+        {
+            return m_RetiredRecordingFaults + Ctx().DroppedDraws;
+        }
         [[nodiscard]] u32 GetGpuWrittenRootDrawsThisRecording() const
         {
             return m_Main.GpuWrittenRootDraws;
@@ -942,6 +950,9 @@ namespace OloEngine
         // grown on demand (a context never moves: its tracker self-registers).
         std::vector<Scope<VulkanWorkerRecordingContext>> m_Items;
         bool m_InParallelRegion = false;
+        // GetRecordingFaultCount's past: the dropped draws of recordings
+        // already closed, and every parallel item lost at a join.
+        u64 m_RetiredRecordingFaults = 0;
         u64 m_RegionSerial = 0;                ///< Stamps each region (the buffer writer check, amendment (92) rule 6).
         VulkanLayoutClaimTable m_LayoutClaims; ///< Record-time rule-5 claims for the region in flight.
         // Join scratch, kept for its capacity across regions.

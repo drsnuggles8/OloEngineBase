@@ -767,8 +767,13 @@ namespace OloEngine
             if (!m_ActiveViews.IsEmpty())
             {
                 resolveCasterShaders();
+                // A cached cascade's moving half whose target was not selected
+                // (#2091): FinishCachedCascades invalidates it. The items may
+                // record on workers, each with its own cascade bit.
+                std::atomic<u32> movingNotSelected{ 0u };
                 const auto selectLayer = [&](const ActiveShadowView& view)
                 {
+                    const bool cached = view.Layer == ShadowCacheLayer::DynamicOnly;
                     // The layer selection and the depth clear are per ITEM,
                     // not per region: on Vulkan the framebuffer's attachment
                     // selection and the pending clear live in the recording
@@ -777,7 +782,14 @@ namespace OloEngine
                     // Inline, this is the attach / clear / draw sequence the
                     // sequential loop ran per cascade. Classic, terrain,
                     // foliage and virtual geometry share this item's layer.
-                    return m_ShadowFramebuffer->AttachDepthTextureArrayLayer(csmArray->GetRHIHandle(), view.Index);
+                    if (!(cached && Levers::FaultCsmMovingTargetLost()) &&
+                        m_ShadowFramebuffer->AttachDepthTextureArrayLayer(csmArray->GetRHIHandle(), view.Index))
+                    {
+                        return true;
+                    }
+                    if (cached)
+                        movingNotSelected.fetch_or(1u << view.Index, std::memory_order_relaxed);
+                    return false;
                 };
                 // ONLY THE RECEIVERS' TEXELS of each cascade: a strand samples
                 // where its own coat projects, so the rest of a layer is never
@@ -798,6 +810,16 @@ namespace OloEngine
                     cachedCascades =
                         PrepareCachedCascades(casterShaders, recordingInstancedDraws, itemInstanceCapacity, splitForGrooms);
                 }
+                // Every cached cascade the main region records into is lost
+                // when the backend threw any of its recorded work away: a draw
+                // is not attributed to the item that asked for it.
+                u32 regionCachedMask = 0u;
+                for (const ActiveShadowView& view : m_ActiveViews)
+                {
+                    if (view.Layer == ShadowCacheLayer::DynamicOnly)
+                        regionCachedMask |= 1u << view.Index;
+                }
+                const u64 regionFaultsBefore = RenderCommand::GetRecordingFaultCount();
                 if (!m_ActiveViews.IsEmpty())
                 {
                     recordRegionForGrooms(ShadowPassType::CSM, ShadowMap::OpaqueCopy::Cascades, selectLayer,
@@ -833,7 +855,12 @@ namespace OloEngine
                                           });
                 }
                 if (cachedCascades)
-                    FinishCachedCascades();
+                {
+                    u32 lostMask = movingNotSelected.load(std::memory_order_relaxed);
+                    if (RenderCommand::GetRecordingFaultCount() != regionFaultsBefore)
+                        lostMask |= regionCachedMask;
+                    FinishCachedCascades(lostMask);
+                }
             }
         }
 
@@ -3487,6 +3514,11 @@ namespace OloEngine
             // keep unwritten depth until the next invalidation. The items may
             // record on workers, each with its own cascade bit.
             std::atomic<u32> notSelected{ 0u };
+            // Selection is necessary, not sufficient: a draw the backend
+            // dropped (a failed pipeline) or an item whose command buffer it
+            // lost leaves the layer short of a caster too, and is not
+            // attributed to an item, so it loses every rebuild of the region.
+            const u64 faultsBefore = RenderCommand::GetRecordingFaultCount();
             if (Levers::FaultCsmStaticRebuildTargetLost())
             {
                 for (const ActiveShadowView& view : m_ActiveViews)
@@ -3504,6 +3536,12 @@ namespace OloEngine
                 RecordShadowRegion(ShadowPassType::CSM, shaders, recordingInstancedDraws, instanceCapacity,
                                    selectStaticLayer, /*clearPerItem=*/true, ShadowCasterFilter::NoGrooms);
             }
+            const bool faulted = RenderCommand::GetRecordingFaultCount() != faultsBefore;
+            if (faulted)
+            {
+                for (const ActiveShadowView& view : m_ActiveViews)
+                    notSelected.fetch_or(1u << view.Index, std::memory_order_relaxed);
+            }
             // Such a cascade draws every caster into its live layer, cleared,
             // in the main region (as uncached), and is invalid, so the next
             // frame's first-frame rebuild retries the attach.
@@ -3518,9 +3556,15 @@ namespace OloEngine
                 view.Clear = true;
                 m_CascadeCacheStats.RebuiltMask &= ~(1u << view.Index);
                 m_CascadeCacheStats.RebuildFailedMask |= 1u << view.Index;
-                OLO_CORE_WARN("ShadowRenderPass: cached cascade {}'s static layer could not be selected as the "
-                              "target; drawn uncached this frame, rebuilt next frame",
-                              view.Index);
+                if (((m_CascadeLossWarned >> view.Index) & 1u) == 0u)
+                {
+                    m_CascadeLossWarned |= 1u << view.Index;
+                    OLO_CORE_WARN("ShadowRenderPass: cached cascade {}'s static layer {}; drawn uncached this frame, "
+                                  "rebuilt next frame",
+                                  view.Index,
+                                  faulted ? "lost recorded work (a dropped draw or item)"
+                                          : "could not be selected as the target");
+                }
             }
         }
 
@@ -3589,7 +3633,7 @@ namespace OloEngine
         return true;
     }
 
-    void ShadowRenderPass::FinishCachedCascades()
+    void ShadowRenderPass::FinishCachedCascades(const u32 lostMask)
     {
         // What the moving casters drew this frame is what the next one
         // restores. A held cascade drew nothing and keeps its old rect.
@@ -3600,7 +3644,24 @@ namespace OloEngine
             CachedCascade& cascade = m_CachedCascades[view.Index];
             if (cascade.Action == CascadeShadowCache::Action::Hold)
                 continue;
+            if (((lostMask >> view.Index) & 1u) != 0u)
+            {
+                // The restore already removed last frame's moving casters and
+                // this frame's were not all drawn: neither rect describes the
+                // live layer. Invalid, the next frame rebuilds it, hold or not.
+                cascade = CachedCascade{};
+                m_CascadeCacheStats.MovingLostMask |= 1u << view.Index;
+                if (((m_CascadeLossWarned >> view.Index) & 1u) == 0u)
+                {
+                    m_CascadeLossWarned |= 1u << view.Index;
+                    OLO_CORE_WARN("ShadowRenderPass: cached cascade {}'s moving casters were not all recorded; rebuilt "
+                                  "next frame",
+                                  view.Index);
+                }
+                continue;
+            }
             cascade.Dirty = cascade.DrawsDynamic ? cascade.Next : TexelRect{};
+            m_CascadeLossWarned &= ~(1u << view.Index);
         }
         m_CsmAllViews.Reset();
     }
@@ -3614,5 +3675,6 @@ namespace OloEngine
             cache.Clear();
         m_CsmInvalidations.Reset();
         m_CsmInvalidateAll = false;
+        m_CascadeLossWarned = 0;
     }
 } // namespace OloEngine

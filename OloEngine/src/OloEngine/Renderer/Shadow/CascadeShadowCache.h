@@ -310,6 +310,11 @@ namespace OloEngine
             // nothing, and rebuilds on the next. Still counted in
             // CachedCascades.
             u32 RebuildFailedMask = 0;
+            // Bit c: cascade c's moving casters were not all recorded in the
+            // main region (its target was not selected, or the backend dropped
+            // a draw or an item: RendererAPI::GetRecordingFaultCount). It is
+            // invalidated, so the next frame rebuilds it even on a hold frame.
+            u32 MovingLostMask = 0;
         };
     } // namespace CascadeShadowCache
 } // namespace OloEngine

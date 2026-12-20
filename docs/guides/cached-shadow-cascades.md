@@ -97,15 +97,23 @@ every static layer: the old ages counted towards the old threshold.
    blends mesh coverage from the drawing eye and its previous position. The two differ while
    culling is frozen. The VSM's foliage refresh watches the same three.
 5. `RefreshPeriodFrames`, when set.
-6. Its last rebuild could not select the cascade's depth layer as the target
-   (`Framebuffer::AttachDepthTextureArrayLayer` returned false: a failed Vulkan attachment view, an
-   incomplete GL framebuffer). That frame the cascade draws every caster uncached and stores
-   nothing, so no unwritten layer is ever reused (`RebuildFailedMask` in the stats). The same rule
-   holds outside the cache: a view whose target was not selected records nothing, counts no draws in
-   the profiler or the groom tally, and gets no opaque copy. When a view's target was not selected in
-   the groom split's opaque half, the split publishes no opaque copy for that frame, and the grooms
-   use the light-exit receiver instead. A failure in the grooms-only half leaves the copy valid: the
-   opaque casters were drawn and copied before it.
+6. Its last rebuild was not recorded completely: the cascade's depth layer could not be selected
+   as the target (`Framebuffer::AttachDepthTextureArrayLayer` returned false: a failed Vulkan
+   attachment view, an incomplete GL framebuffer), or the backend threw recorded work away during
+   the rebuild region (`RenderCommand::GetRecordingFaultCount` rose: a draw Vulkan dropped because
+   its pipeline failed, an item whose secondary command buffer could not be completed). That frame
+   the cascade draws every caster uncached and stores nothing, so no unwritten layer is ever reused
+   (`RebuildFailedMask` in the stats). A fault is not attributed to an item, so it loses every
+   rebuild of that region.
+7. Its moving casters were not recorded completely in the main region, by the same two tests
+   (`MovingLostMask`). The restore had already removed last frame's moving casters, so the cascade
+   is invalidated and rebuilt on the next frame, even a `FarCascadeUpdatePeriod` hold frame.
+
+The same rule holds outside the cache: a view whose target was not selected records nothing, counts
+no draws in the profiler or the groom tally, and gets no opaque copy. When a view's target was not
+selected in the groom split's opaque half, the split publishes no opaque copy for that frame, and
+the grooms use the light-exit receiver instead. A failure in the grooms-only half leaves the copy
+valid: the opaque casters were drawn and copied before it.
 
 Piste clearing, building placement and forest transactions reach rule 3 or 4 through the revisions
 and caster lists they already change. No separate invalidation call exists.
@@ -119,9 +127,11 @@ and caster lists they already change. No separate invalidation call exists.
 - `OLO_FAULT_CSM_STATIC_CACHE_NO_INVALIDATION=1` ignores static edits: the negative control.
 - `OLO_FAULT_CSM_STATIC_REBUILD_TARGET_LOST=1` makes every static-layer rebuild draw nothing and
   report its target lost, as a failed attachment view does (rule 6).
+- `OLO_FAULT_CSM_MOVING_TARGET_LOST=1` does the same to every cached cascade's moving half in the
+  main region (rule 7).
 - `Renderer3D::GetCascadeCacheStats()` reports, for the last frame, how many cached cascades were
   rebuilt (and why), restored, reused or held, the texels copied, the static and moving mesh
-  casters, and the rebuilds that lost their target.
+  casters, and the rebuilds and moving halves that lost recorded work.
 - GPU brackets: `ShadowPass/Csm/StaticRebuild` (the redrawn static layers, caster classes nested)
   and `ShadowPass/Csm/CacheCopy`. With the cache on, `ShadowPass/Csm/<Class>` counts only the moving
   casters and the uncached cascade.

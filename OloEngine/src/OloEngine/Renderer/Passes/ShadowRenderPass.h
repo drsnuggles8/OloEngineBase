@@ -639,8 +639,12 @@ namespace OloEngine
         bool PrepareCachedCascades(const ShadowCasterShaders& shaders, bool recordingInstancedDraws, u32 instanceCapacity,
                                    bool keepEmptyViews);
         // After the main region: what each cached view's moving casters drew,
-        // which the next frame restores from the cache.
-        void FinishCachedCascades();
+        // which the next frame restores from the cache. `lostMask` (bit c):
+        // cascade c's moving casters were not all recorded (a target not
+        // selected, or a draw or item the backend threw away). Its live layer
+        // then holds neither last frame's moving casters, which the restore
+        // removed, nor this frame's, so the cascade is invalidated.
+        void FinishCachedCascades(u32 lostMask);
         // The texel rect of `cascade` this frame's moving casters can touch;
         // false when none reaches it. `whole` when one has no bounds.
         [[nodiscard]] bool DynamicTexelRect(const ActiveShadowView& view, u32& x, u32& y, u32& width, u32& height) const;
@@ -715,6 +719,10 @@ namespace OloEngine
         TArray64<VirtualGeometryShadow::ShadowCasterBounds> m_CsmVirtualBounds;
         TArray64<ActiveShadowView> m_CsmAllViews; // scratch: the region's views before the split
         CascadeShadowCache::Stats m_CascadeCacheStats;
+        // Bit c: cascade c's lost work was logged; cleared when it completes a
+        // frame, so a failure every frame (a pipeline that never builds) is
+        // said once, and each new one again.
+        u32 m_CascadeLossWarned = 0;
         // The foliage renderers this frame's Execute culled for, whose demand
         // the epilogue copies out (CaptureFoliageCullDemand).
         TArray<FoliageRenderer*> m_FoliageDemandCaptures;

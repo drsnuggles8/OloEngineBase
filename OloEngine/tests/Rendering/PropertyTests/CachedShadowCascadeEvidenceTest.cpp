@@ -193,6 +193,7 @@ namespace OloEngine::Tests
             Levers::SetCsmStaticCacheRebuildEveryFrame(m_RebuildWas);
             Levers::SetFaultCsmStaticCacheNoInvalidation(m_NoInvalidationWas);
             Levers::SetFaultCsmStaticRebuildTargetLost(m_TargetLostWas);
+            Levers::SetFaultCsmMovingTargetLost(m_MovingLostWas);
         }
 
         Entity AddPrimitive(const char* name, MeshPrimitive primitive, const glm::vec3& position, const glm::vec3& scale,
@@ -279,7 +280,12 @@ namespace OloEngine::Tests
             }
             outStats = Renderer3D::GetCascadeCacheStats();
             RestoreLevers();
+            CaptureFrame(tag, ArmName(arm), outPixels);
+        }
 
+        // The composited frame, top row first, written as evidence.
+        void CaptureFrame(const std::string& tag, const std::string& name, std::vector<u8>& outPixels)
+        {
             u32 width = 0;
             u32 height = 0;
             ASSERT_TRUE(ReadbackComposite(outPixels, width, height)) << "no composited frame for '" << tag << "'";
@@ -299,7 +305,7 @@ namespace OloEngine::Tests
             std::error_code ec;
             fs::create_directories(dir, ec);
             const std::string path =
-                (dir / (TestRenderBackend::EvidenceName("CachedShadowCascade") + tag + "_" + ArmName(arm) + ".png")).string();
+                (dir / (TestRenderBackend::EvidenceName("CachedShadowCascade") + tag + "_" + name + ".png")).string();
             ASSERT_NE(::stbi_write_png(path.c_str(), static_cast<int>(kWidth), static_cast<int>(kHeight), 4, outPixels.data(),
                                        static_cast<int>(rowBytes)),
                       0)
@@ -360,6 +366,7 @@ namespace OloEngine::Tests
         const bool m_RebuildWas = Levers::CsmStaticCacheRebuildEveryFrame();
         const bool m_NoInvalidationWas = Levers::FaultCsmStaticCacheNoInvalidation();
         const bool m_TargetLostWas = Levers::FaultCsmStaticRebuildTargetLost();
+        const bool m_MovingLostWas = Levers::FaultCsmMovingTargetLost();
     };
 
     TEST_F(CachedShadowCascadeEvidenceTest, ASteadyFrameFromTheCacheMatchesOneRedrawnWhole)
@@ -496,6 +503,73 @@ namespace OloEngine::Tests
                         EXPECT_EQ(next.RebuiltMask & stats.RebuildFailedMask, stats.RebuildFailedMask)
                             << "a cascade whose rebuild lost its target was kept, not rebuilt";
                     });
+        Time::ClearMockTime();
+    }
+
+    TEST_F(CachedShadowCascadeEvidenceTest, AMovingLayerWhoseTargetWasLostIsRebuiltOnTheNextFrame)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        // The last frame of the cached arm loses the main region's target for
+        // every cached cascade, after their restores removed last frame's
+        // moving casters: that frame is wrong by construction. The cascades
+        // must not keep it: the next frame rebuilds them and matches the
+        // rebuild-every-frame reference.
+        const auto loseMoving = []()
+        { Levers::SetFaultCsmMovingTargetLost(true); };
+        const struct
+        {
+            RenderingPath Path;
+            const char* Name;
+        } paths[] = { { RenderingPath::Forward, "Forward" },
+                      { RenderingPath::ForwardPlus, "ForwardPlus" },
+                      { RenderingPath::Deferred, "Deferred" } };
+        for (const auto& path : paths)
+        {
+            Renderer3D::GetRendererSettings().Path = path.Path;
+            Renderer3D::ApplyRendererSettings();
+            const std::string tag = std::string(path.Name) + "_MovingLost";
+            SCOPED_TRACE(tag);
+
+            std::vector<u8> reference;
+            CascadeShadowCache::Stats referenceStats;
+            ASSERT_NO_FATAL_FAILURE(RunArm(tag, Arm::RebuildEveryFrame, {}, reference, referenceStats));
+            // The reference one frame on, as the cached arm's next frame runs.
+            Levers::SetCsmStaticCache(Levers::Tristate::Unset);
+            Levers::SetCsmStaticCacheRebuildEveryFrame(true);
+            RunEditorFrames(MakeCamera(), 1);
+            RestoreLevers();
+            std::vector<u8> referenceNext;
+            ASSERT_NO_FATAL_FAILURE(CaptureFrame(tag, "RebuildEveryFrameNext", referenceNext));
+            std::vector<u8> lost;
+            CascadeShadowCache::Stats lostStats;
+            ASSERT_NO_FATAL_FAILURE(RunArm(tag, Arm::Cached, loseMoving, lost, lostStats));
+            EXPECT_EQ(lostStats.CachedCascades, 3u);
+            ASSERT_NE(lostStats.MovingLostMask, 0u) << "the fault lost no cached cascade's moving casters";
+
+            // The next frame, the fault gone, on the cached arm's levers.
+            Levers::SetCsmStaticCache(Levers::Tristate::Unset);
+            Levers::SetCsmStaticCacheRebuildEveryFrame(false);
+            Levers::SetFaultCsmStaticCacheNoInvalidation(false);
+            Levers::SetFaultCsmStaticRebuildTargetLost(false);
+            Levers::SetFaultCsmMovingTargetLost(false);
+            RunEditorFrames(MakeCamera(), 1);
+            const CascadeShadowCache::Stats next = Renderer3D::GetCascadeCacheStats();
+            RestoreLevers();
+            std::vector<u8> after;
+            ASSERT_NO_FATAL_FAILURE(CaptureFrame(tag, "NextFrame", after));
+
+            const FrameDiff lostDiff = Compare(lost, reference);
+            const FrameDiff nextDiff = Compare(after, referenceNext);
+            std::printf("[CachedShadowCascade] %s: lost mask 0x%x (lost frame %zu px off the reference), next frame "
+                        "rebuilt mask 0x%x, %zu px differ (max %u)\n",
+                        tag.c_str(), lostStats.MovingLostMask, lostDiff.Differing, next.RebuiltMask, nextDiff.Differing,
+                        nextDiff.MaxDelta);
+            EXPECT_EQ(next.MovingLostMask, 0u);
+            EXPECT_EQ(next.RebuiltMask & lostStats.MovingLostMask, lostStats.MovingLostMask)
+                << "a cascade whose moving casters were lost was kept, not rebuilt";
+            EXPECT_EQ(nextDiff.Differing, 0u) << "the frame after the loss does not match the reference";
+        }
         Time::ClearMockTime();
     }
 } // namespace OloEngine::Tests
