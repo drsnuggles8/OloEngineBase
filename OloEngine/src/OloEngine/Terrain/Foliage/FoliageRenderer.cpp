@@ -1752,6 +1752,8 @@ namespace OloEngine
     FFoliageMemoryBreakdown FoliageRenderer::GetMemoryBreakdown() const
     {
         FFoliageMemoryBreakdown out;
+        if (m_PlantParent)
+            out.InstanceBufferBytes += m_PlantParent->GetSize();
         for (const auto& data : m_Layers)
         {
             out.InstanceBufferBytes += static_cast<u64>(data.InstanceCapacity) * sizeof(FoliageInstanceData);
@@ -3853,8 +3855,8 @@ namespace OloEngine
         if (visibleChanged)
         {
             m_WindHistory.Reset();
-            // Instance motion has no previous placement/size endpoint. Break
-            // raster and upscaler history exactly when new pixels can appear,
+            // A rebuild can replace coverage or material as well as poses.
+            // Break raster and upscaler history when new pixels can appear,
             // in every view that draws these plants (ADR 0026).
             Renderer3D::InvalidateWorldTemporalHistories();
         }
@@ -3877,6 +3879,7 @@ namespace OloEngine
         }
         m_PublishedLayers = next.Input->Layers;
         m_PublishedRebuildSerial = next.Serial;
+        PreparePlantTables();
         m_RebuildLatencyMs = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - next.Started).count();
         // Drop the child's alias before scheduling retirement: otherwise a
         // fast retirement task could leave the child as the last CPU owner.
@@ -3991,6 +3994,7 @@ namespace OloEngine
                                                   static_cast<u32>(instances.Num()));
                 auto row = placement.m_Row;
                 row.RotationHeight.w = FoliageWindPhase(m_Canonical->Registry.GetRecords().Last().m_Id);
+                row.ColorAlpha.w = static_cast<f32>(instances.Num());
                 instances.Add(row);
             }
             m_Canonical->Registry.EndLayer();
@@ -4030,6 +4034,9 @@ namespace OloEngine
         }
 
         m_Canonical->Registry.EndGeneration();
+        for (auto& layer : m_Layers)
+            layer.CullLayer = {};
+        PreparePlantTables();
         const f32 nextCasterDistance = masks.Forest ? masks.Forest->CasterDistance : 0.0f;
         const bool visibleChanged = m_PublishedLayers != layers ||
                                     m_RequestedSource.ClearingRevision != terrainData.GetClearingRevision() ||
@@ -4064,6 +4071,8 @@ namespace OloEngine
 
     void FoliageRenderer::ClearInstances()
     {
+        m_PlantParent.Reset();
+        m_LastStagedFrame = ~0ull;
         const bool hadVisibleFoliage = GetTotalInstanceCount() != 0u || !m_Canopy.IsEmpty();
         m_Canopy = {};
         m_CanopyNeedsResync = false;
@@ -4123,6 +4132,54 @@ namespace OloEngine
             RefreshStreamingStats();
     }
 
+    void FoliageRenderer::PreparePlantTables()
+    {
+        if (m_Canonical->Registry.GetRecords().IsEmpty())
+        {
+            m_PlantParent.Reset();
+            return;
+        }
+        if (!m_PlantParent)
+            m_PlantParent = StorageBuffer::Create(sizeof(GPUScenePlantParent), ShaderBindingLayout::SSBO_INSTANCE_CULL_INPUT);
+        if (!m_PlantParent)
+            return;
+        // Direct rendering outside Scene has no extraction. Seed a stationary
+        // parent. Scene replaces it from the resolved record before replay.
+        const auto relative = MakeModelRelative(m_TerrainTransform, Renderer3D::GetRenderOrigin());
+        const GPUScenePlantParent parent{ relative, relative, glm::transpose(glm::inverse(relative)), {} };
+        m_PlantParent->SetData(&parent, sizeof(parent));
+        for (u32 i = 0; i < static_cast<u32>(m_Layers.Num()); ++i)
+        {
+            auto& layer = m_Layers[i];
+            if (layer.InstanceCount && !layer.CullLayer.IsValid())
+                m_Culler.BuildLayer(layer.CullLayer, m_Canonical->Registry, i, layer.InstanceCount, layer.BoundsProfile);
+        }
+    }
+
+    void FoliageRenderer::StageGPUScene(u64 owner)
+    {
+        if (m_Canonical->Registry.GetRecords().IsEmpty())
+            return;
+        if (!m_PlantParent)
+            PreparePlantTables();
+        if (!m_PlantParent)
+            return;
+        // Later views must use the same local endpoints. A reset, a missing
+        // physical frame or a new owner invalidates the prior generation.
+        const u64 frame = Renderer3D::GetPhysicalFrameSerial();
+        const u64 reset = Renderer3D::GetLastPoseHistoryResetFrame();
+        if (m_LastStagedFrame != frame)
+        {
+            if (m_LastStagedPublication != m_PublishedRebuildSerial && m_LastStagedFrame + 1u == frame &&
+                m_PoseResetGeneration == reset)
+                m_FirstPublicationFrame = frame;
+            m_LastStagedPublication = m_PublishedRebuildSerial;
+            m_LastStagedFrame = frame;
+            m_PoseResetGeneration = reset;
+        }
+        Renderer3D::ExtractGPUSceneFoliage(owner, m_TerrainTransform, m_PlantParent, m_FirstPublicationFrame == frame);
+    }
+
     void FoliageRenderer::Render(
         [[maybe_unused]] const Frustum& frustum,
         [[maybe_unused]] const glm::vec3& cameraPos,
@@ -4138,33 +4195,7 @@ namespace OloEngine
         shader->Bind();
         m_VisibleInstances = 0;
 
-        // Foliage's per-blade transforms come from its own instance VBO
-        // (a_PositionScale, a_RotationHeight) in TERRAIN-LOCAL space — the same
-        // space the terrain mesh is authored in, because GenerateInstances
-        // derives them straight from the heightfield (x/z in [0, WorldSize], y
-        // the raw sampled height, no base offset). The shaders read `u_Model`
-        // from the engine's ModelInstanceBuffer (binding 15). Upload the owning
-        // terrain's render-relative model matrix once so it (a) overrides
-        // whatever the previous DrawMesh wrote into the SSBO, (b) places the
-        // plants on their island, and (c) shifts them into render-relative
-        // space — camera-relative rendering (issue #429). The foliage shaders
-        // add u_RenderOrigin back for the world-anchored wind field.
-        //
-        // This used to upload plain identity, on the stated belief that the
-        // instance positions were already absolute world (issue #953). They are
-        // not, and no island in Drift sits at the origin, so all six islands'
-        // foliage was drawn in one heap over open water near (0,0,0) — read
-        // from the boat as a swarm of dark specks hanging in the sky.
-        if (auto instanceBuffer = Renderer3D::GetModelInstanceBuffer())
-        {
-            InstanceData bladeModel{};
-            bladeModel.EntityID = -1;
-            bladeModel.Transform = MakeModelRelative(m_TerrainTransform, Renderer3D::GetRenderOrigin());
-            bladeModel.PrevTransform = bladeModel.Transform;
-            const std::span<const InstanceData> one(&bladeModel, 1);
-            instanceBuffer->Upload(one);
-            instanceBuffer->Bind();
-        }
+        PreparePlantTables();
 
         // The main view's position, made render-relative exactly as
         // CommandDispatch makes it for the camera UBO — the hand-over between a
@@ -4178,6 +4209,10 @@ namespace OloEngine
             if (layer.InstanceCount == 0)
                 continue;
 
+            if (!m_PlantParent || !layer.CullLayer.IsValid())
+                continue;
+            m_PlantParent->Bind();
+            RenderCommand::BindStorageBuffer(19u, layer.CullLayer.LayerBuffer->GetRHIHandle());
             EnumerateLayerDraws(layer, draws);
             for (const auto& draw : draws)
             {
@@ -4488,23 +4523,6 @@ namespace OloEngine
 
         depthShader->Bind();
 
-        // Same render-relative model pattern as Render() (issue #429): the depth
-        // shader reads u_Model from the ModelInstanceBuffer and foliage's per-blade
-        // data is TERRAIN-LOCAL (see Render), so go through the owning terrain's
-        // transform and then -renderOrigin, to render the shadow caster in the
-        // same render-relative space as the shifted lightVP. Must stay identical
-        // to the main pass or the shadow detaches from the plant (issue #953).
-        if (auto instanceBuffer = Renderer3D::GetModelInstanceBuffer())
-        {
-            InstanceData bladeModel{};
-            bladeModel.EntityID = -1;
-            bladeModel.Transform = MakeModelRelative(m_TerrainTransform, Renderer3D::GetRenderOrigin());
-            bladeModel.PrevTransform = bladeModel.Transform;
-            const std::span<const InstanceData> one(&bladeModel, 1);
-            instanceBuffer->Upload(one);
-            instanceBuffer->Bind();
-        }
-
         // The SAME draw list the beauty pass walks (issue #1233, fourth
         // criterion): a shadow cast from a quad while the lit plant is a pine
         // passes every CPU test and reads downstream as a completely different
@@ -4521,6 +4539,10 @@ namespace OloEngine
             if (layer.InstanceCount == 0 || !layer.CastShadows)
                 continue;
 
+            if (!m_PlantParent || !layer.CullLayer.IsValid())
+                continue;
+            m_PlantParent->Bind();
+            RenderCommand::BindStorageBuffer(19u, layer.CullLayer.LayerBuffer->GetRHIHandle());
             EnumerateLayerDraws(layer, draws);
             const bool cardsOnly = LayerCastsCards(layer, cardCutover);
             const auto& shadowView = layer.CullViews[shadowSlot];
@@ -5129,6 +5151,10 @@ namespace OloEngine
 
                 FoliageLayerDrawInfo info;
                 info.LayerIndex = layerIndex;
+                if (m_PlantParent)
+                    info.PlantParent = m_PlantParent->GetRHIHandle();
+                if (layer.CullLayer.IsValid())
+                    info.PlantTable = layer.CullLayer.LayerBuffer->GetRHIHandle();
                 info.VertexArrayID = draw.VAO->GetRHIHandle();
                 info.BaseIndex = draw.BaseIndex;
                 info.IndexCount = draw.IndexCount;

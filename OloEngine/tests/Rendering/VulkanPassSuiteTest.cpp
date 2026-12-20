@@ -24,6 +24,7 @@
 // Initialize the HAL before gtest can introduce Windows Yield/MemoryBarrier macros.
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/GPUScene/GPUSceneFoliage.h"
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Renderer/Debug/RenderTargetCopyLedger.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
@@ -8790,10 +8791,12 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
         glm::vec4 ColorAlpha;
     };
     static_assert(sizeof(FoliageInstance) == 48, "V8 instance stride is 48 bytes");
+    // Reverse the source links and poison the culling positions. Reading
+    // either the compacted index or the VBO pose now fails the colour probes.
     const std::array<FoliageInstance, 3> instances{
-        FoliageInstance{ { -0.6f, -0.25f, 0.5f, 0.5f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f, 0.5f } },
-        FoliageInstance{ { 0.0f, -0.25f, 0.5f, 0.5f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.5f } },
-        FoliageInstance{ { 0.6f, -0.25f, 0.5f, 0.5f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.5f } },
+        FoliageInstance{ { 9.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f, 2.0f } },
+        FoliageInstance{ { 9.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 1.0f } },
+        FoliageInstance{ { 9.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f } },
     };
     auto instanceVB = VertexBuffer::Create(static_cast<u32>(sizeof(instances)));
     instanceVB->SetLayout({ { ShaderDataType::Float4, "a_PositionScale" },
@@ -8847,14 +8850,27 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     auto windUbo = UniformBuffer::Create(sizeof(windZeros), 15);
     windUbo->SetData(windZeros.data(), sizeof(windZeros));
 
-    // InstanceBlock_Vertex's SSBO 15: the shader indexes it by
-    // gl_InstanceIndex (the production path uploads ONE entry and relies on
-    // instance 0 — the impostor-card doc's known quirk), so give it three
-    // identity entries to keep every read in bounds and deterministic.
-    const std::array<InstanceData, 3> modelInstances{};
-    auto modelSSBO = StorageBuffer::Create(sizeof(modelInstances), 15);
-    modelSSBO->SetData(modelInstances.data(), sizeof(modelInstances));
-    modelSSBO->Bind();
+    const GPUScenePlantParent parent{};
+    auto parentBuffer = StorageBuffer::Create(sizeof(parent), 16);
+    parentBuffer->SetData(&parent, sizeof(parent));
+    parentBuffer->Bind();
+    // 12 header words, one group (8), three membership words, three records.
+    std::array<u32, 23 + 3 * sizeof(GPUScenePlant) / sizeof(u32)> table{};
+    table[0] = 1u;
+    table[1] = 3u;
+    table[2] = 8u;
+    for (u32 slot = 0; slot < 3u; ++slot)
+    {
+        GPUScenePlant plant{};
+        plant.PositionScale = { (1.0f - static_cast<f32>(slot)) * 0.6f, -0.25f, 0.5f, 0.5f };
+        plant.PreviousPositionScale = plant.PositionScale;
+        plant.RotationHeight = { 0.0f, 1.0f, 0.0f, 1.0f };
+        plant.Identity.x = slot + 1u;
+        std::memcpy(table.data() + 23u + slot * 16u, &plant, sizeof(plant));
+    }
+    auto plantBuffer = StorageBuffer::Create(sizeof(table), 19);
+    plantBuffer->SetData(table.data(), sizeof(table));
+    plantBuffer->Bind();
 
     auto whiteTexture = MakeSolidTexture(4, 255, 255, 255, 255);
     ASSERT_TRUE(whiteTexture);

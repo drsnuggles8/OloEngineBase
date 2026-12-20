@@ -187,16 +187,13 @@ TEST(FoliageImpostorPlacementTest, BothFoliageStagesPlaceInstancesThroughTheTerr
         const std::string vertex = StripComments(VertexStageOf(source));
         ASSERT_FALSE(vertex.empty()) << shader << " has no #type vertex stage";
 
-        const bool transformsStreamPosition = vertex.find("instances[0].Transform * vec4(a_PositionScale.xyz") != std::string::npos;
-        const bool transformsNamedPosition = vertex.find("instancePos = a_PositionScale.xyz") != std::string::npos &&
-                                             vertex.find("instances[0].Transform * vec4(instancePos") != std::string::npos;
-        EXPECT_TRUE(transformsStreamPosition || transformsNamedPosition)
-            << shader
-            << ": the vertex stage must turn the TERRAIN-LOCAL instance position into a world "
-               "position through instances[0].Transform (the owning terrain's transform, uploaded by "
-               "CommandDispatch::DrawFoliageLayer and already made render-relative by "
-               "UploadModelInstance). Without it the plants render at their island's local "
-               "coordinates — see issue #953.";
+        EXPECT_NE(vertex.find("plantMotion(sourceSlot)"), std::string::npos) << shader;
+        EXPECT_TRUE(vertex.find("plantParent.current * vec4(plant.positionScale.xyz") != std::string::npos ||
+                    vertex.find("plantParent.current * vec4(instancePos") != std::string::npos)
+            << shader << " must place the canonical terrain-local pivot through its owner (#953)";
+        EXPECT_NE(vertex.find("plant.previousModel * vec4(plant.previousPositionScale.xyz"), std::string::npos)
+            << shader << " must reproject from the same plant's prior placement";
+        EXPECT_EQ(vertex.find("instances[0]"), std::string::npos) << shader;
     }
 }
 
@@ -213,12 +210,8 @@ TEST(FoliageImpostorPlacementTest, ImpostorDoesNotTreatInstancePositionsAsAbsolu
         const std::string vertex = StripComments(VertexStageOf(ReadShader(program)));
         ASSERT_FALSE(vertex.empty());
 
-        EXPECT_EQ(vertex.find("a_PositionScale.xyz - u_RenderOrigin"), std::string::npos)
-            << "Foliage_Impostor.glsl is subtracting the render origin from the instance position "
-               "again. That treats a TERRAIN-LOCAL position as absolute world (issue #953). Reading "
-               "instances[0].Transform here is safe: foliage uploads one entry (OLO_INSTANCE_SINGLE) and reads it at 0 rather than "
-               "indexing by gl_InstanceIndex, which is the out-of-bounds hazard from issue #433 that "
-               "the original comment conflated this with.";
+        EXPECT_EQ(vertex.find("plant.positionScale.xyz - u_RenderOrigin"), std::string::npos)
+            << "A plant's pivot is terrain-local. The parent record already accounts for the render origin.";
     }
 }
 

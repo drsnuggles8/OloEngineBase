@@ -133,7 +133,7 @@ namespace OloEngine
         m_Previous.reserve(m_Records.Num());
         for (const auto& record : m_Records)
         {
-            m_Previous.emplace(record.m_Key, PreviousRecord{ record.m_Id, record.m_StateHash });
+            m_Previous.emplace(record.m_Key, PreviousRecord{ record.m_Id, record.m_StateHash, record.Pose() });
         }
 
         m_Records.Reset();
@@ -261,6 +261,8 @@ namespace OloEngine
         if (const auto it = m_Previous.find(key); it != m_Previous.end())
         {
             record.m_Id = it->second.m_Id;
+            record.m_Survived = true;
+            record.m_PreviousPose = it->second.m_Pose;
             if (it->second.m_StateHash != record.m_StateHash)
             {
                 ++m_LastDelta.m_Updated;
@@ -271,6 +273,7 @@ namespace OloEngine
         else
         {
             record.m_Id = m_NextId++;
+            record.m_PreviousPose = record.Pose();
             m_LastDelta.m_Added.Add(record.m_Id);
         }
 

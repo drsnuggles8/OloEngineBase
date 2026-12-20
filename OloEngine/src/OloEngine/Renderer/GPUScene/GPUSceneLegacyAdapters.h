@@ -124,12 +124,5 @@ namespace OloEngine::GPUSceneLegacyAdapters
                       "Goes when the records can hold curve geometry, which is what #1249 needs "
                       "anyway to bind grooms to skeletal and morph surfaces.",
         },
-        Adapter{
-            .m_File = "OloEngine/src/OloEngine/Terrain/Foliage/FoliageRenderer.cpp",
-            .m_Name = "Foliage instancing",
-            .m_UnsupportedCategory = GPUSceneUnsupportedCategory::Foliage,
-            .m_Exit = "Foliage instancing rides its own vertex stream (OLO_INSTANCE_SINGLE) and "
-                      "never indexes the instance SSBO per instance.",
-        },
     };
 } // namespace OloEngine::GPUSceneLegacyAdapters

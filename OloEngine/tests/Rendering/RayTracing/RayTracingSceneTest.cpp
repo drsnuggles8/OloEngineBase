@@ -552,6 +552,31 @@ namespace OloEngine::Tests
         EXPECT_TRUE(anyNonOpaque);
     }
 
+    TEST_F(RayTracingSceneFixture, TransformOnlyParentsRetainHistoryWithoutAddingTraceGeometry)
+    {
+        const GPUSceneInstanceKey key{ .m_EntityId = 2u };
+        for (u32 frame = 0; frame < 2; ++frame)
+        {
+            BeginFrame();
+            StageInstance(1, MakeGeometryKey(10, 20), MakeTraceableGeometry(), MakeMaterial());
+            GPUSceneInstanceInput parent{};
+            parent.m_WorldTransform[3].x = 4.0f + static_cast<f32>(frame);
+            parent.m_Flags = GPUSceneInstanceFlagTransformOnly;
+            parent.m_VisibilityMask = 0u;
+            m_GPUScene.ExtractInstance(key, parent);
+            EndFrame();
+            m_Scene.Update(m_GPUScene);
+
+            const auto* record = m_GPUScene.GetInstanceRecord(m_GPUScene.FindInstance(key));
+            ASSERT_NE(record, nullptr);
+            EXPECT_FLOAT_EQ(record->CurrentTransform.Row0.w, parent.m_WorldTransform[3].x);
+            EXPECT_FLOAT_EQ(record->PreviousTransform.Row0.w, 4.0f);
+            EXPECT_EQ(m_Scene.GetStats().Frame.InstancesSkipped, 0u);
+            EXPECT_EQ(m_Scene.GetStats().Resident.UnsupportedInstances, 0u);
+            EXPECT_EQ(m_Scene.GetStats().Resident.TlasInstances, 1u);
+        }
+    }
+
     TEST_F(RayTracingSceneFixture, UntraceableGeometryIsCountedNotDropped)
     {
         // "Unsupported: counted and reported, with the raster fallback

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/GPUScene/GPUSceneFoliage.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Terrain/Foliage/FoliageLayer.h"
@@ -267,6 +268,19 @@ namespace OloEngine
         f32 m_Scale = 1.0f;
         f32 m_Rotation = 0.0f; // Y-axis, radians
         f32 m_Height = 1.0f;
+
+        GPUScenePlantPose m_PreviousPose;
+        bool m_Survived = false;
+
+        [[nodiscard]] GPUScenePlantPose Pose() const
+        {
+            return { glm::vec4(m_Position, m_Scale), { m_Rotation, m_Height } };
+        }
+
+        [[nodiscard]] GPUScenePlant RasterRecord() const
+        {
+            return { Pose().PositionScale, m_PreviousPose.PositionScale, glm::vec4(m_Rotation, m_Height, m_PreviousPose.RotationHeight), { static_cast<u32>(m_Id), static_cast<u32>(m_Id >> 32u), m_Survived ? 1u : 0u, 0u } };
+        }
 
         // Terrain-local AABB for this one plant.
         BoundingBox m_LocalBounds;
@@ -568,7 +582,7 @@ namespace OloEngine
         FoliageRegistryDelta m_LastDelta;
 
         // ── Transient generation state ───────────────────────────────────
-        // Last generation's placement -> (id, state hash), and nothing else:
+        // Last generation's placement -> (id, state hash, local pose):
         // survival needs the id and "did it change" needs one hash, and a
         // foliage system can hold tens of thousands of records that would
         // otherwise be copied wholesale every regenerate.
@@ -576,6 +590,7 @@ namespace OloEngine
         {
             FoliageInstanceId m_Id = kInvalidFoliageInstanceId;
             u64 m_StateHash = 0;
+            GPUScenePlantPose m_Pose;
         };
         std::unordered_map<FoliagePlacementKey, PreviousRecord, FoliagePlacementKeyHash> m_Previous;
         bool m_Generating = false;

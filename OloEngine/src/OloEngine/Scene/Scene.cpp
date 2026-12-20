@@ -14274,16 +14274,6 @@ namespace OloEngine
         Renderer3D::ReportUnsupportedGPUScene(
             GPUSceneUnsupportedCategory::Terrain,
             static_cast<u32>(m_Registry.view<TerrainComponent>().size()));
-        // One tick per foliage SYSTEM, meaning "this system does not consume
-        // GPU Scene instance records" — still true, foliage rides its own
-        // vertex stream (see GPUSceneLegacyAdapters). What each system CONTAINS
-        // is reported per instance further down, once the foliage pass has run:
-        // GPUSceneFrameStats::m_Foliage distinguishes plants with canonical
-        // identity, and how they are represented, from the ones the raster path
-        // cannot draw (issue #1230).
-        Renderer3D::ReportUnsupportedGPUScene(
-            GPUSceneUnsupportedCategory::Foliage,
-            static_cast<u32>(m_Registry.view<FoliageComponent>().size()));
         // One tick per groom, meaning "this path does not consume GPU Scene
         // instance records" — a groom is curves, and the records have no
         // representation for one (issue #1246). Counted rather than silent so
@@ -15885,6 +15875,8 @@ namespace OloEngine
                         }
                     }
 
+                    foliage.m_Renderer->StageGPUScene(static_cast<u64>(m_Registry.get<IDComponent>(entity).ID));
+
                     // Publish this system's representation census (issue #1230).
                     // Reported every frame, not just on a rebuild: the registry
                     // holds its records between regenerations, and a diagnostic
@@ -16722,7 +16714,7 @@ namespace OloEngine
                             // (issue #1237), packed by FoliageRenderer.
                             layer.LodTransition0, layer.LodTransition1,
                             // The far card's normal lane (#1533).
-                            layer.CardNormalLane);
+                            layer.CardNormalLane, layer.PlantParent, layer.PlantTable);
                     }
                 }
             }

@@ -233,10 +233,16 @@ namespace OloEngine
         }
 
         // Tail: 8 uints of group AABB per group (min.xyz + pad, max.xyz + pad),
-        // then one group index per row.
+        // then one group index per row and GPU Scene's local records. The
+        // compute prefix stays unchanged. Raster consumes the immutable tail
+        // by source slot, including on an uncompacted draw.
+        const u64 bytes = sizeof(FoliageCullLayerHeader) + static_cast<u64>(groupCount) * 32u +
+                          static_cast<u64>(instanceCount) * (sizeof(u32) + sizeof(GPUScenePlant));
+        // The vertex stream represents source indices as exact float integers.
+        if (bytes > std::numeric_limits<u32>::max() || instanceCount > (1u << 24u))
+            return out;
         const u32 boundsWords = groupCount * 8u;
-        const u32 tailWords = boundsWords + instanceCount;
-        const u32 sizeBytes = static_cast<u32>(sizeof(FoliageCullLayerHeader)) + tailWords * 4u;
+        const u32 sizeBytes = static_cast<u32>(bytes);
 
         auto& scratch = out.Words;
         scratch.Init(0u, sizeBytes / 4u);
@@ -274,6 +280,15 @@ namespace OloEngine
             unionMax = glm::max(unionMax, box.Max);
         }
         std::memcpy(scratch.GetData() + tailBase + boundsWords, rowGroup.GetData(), instanceCount * sizeof(u32));
+
+        const u32 firstPlant = tailBase + boundsWords + instanceCount;
+        for (const auto& record : registry.GetRecords())
+        {
+            if (record.m_LayerIndex != layerIndex || record.m_BufferIndex >= instanceCount)
+                continue;
+            const auto plant = record.RasterRecord();
+            std::memcpy(scratch.GetData() + firstPlant + record.m_BufferIndex * (sizeof(plant) / sizeof(u32)), &plant, sizeof(plant));
+        }
 
         out.LocalBounds = BoundingBox(unionMin, unionMax);
         out.GroupCount = groupCount;

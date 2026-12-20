@@ -3,6 +3,7 @@
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 
+#include "OloEngine/Renderer/GPUScene/GPUSceneFoliage.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshSource.h"
@@ -226,6 +227,7 @@ namespace OloEngine
         // draw packets, so it is cleared here and nowhere else: a stale entry
         // would give this frame's draw another frame's, or another view's,
         // record.
+        s_Data.Frame.FoliageParents.Reset();
         s_Data.Frame.GPUSceneDrawLinks.Reset();
         s_Data.Frame.GPUSceneDrawLinksResolved = false;
         s_Data.Frame.GPUSceneLinkedDraws = 0;
@@ -543,6 +545,21 @@ namespace OloEngine
         return link;
     }
 
+    void Renderer3D::ExtractGPUSceneFoliage(u64 owner, const glm::mat4& world, const Ref<StorageBuffer>& parent, bool newPublication)
+    {
+        if (!s_Data.Frame.GPUSceneExtractionActive && !s_Data.PhysicalFrame.LinkingDraws)
+            return;
+
+        // Transform-only parent. The zero geometry key cannot name a mesh.
+        // Ray tracing has its own vegetation surfaces, never trace the parent.
+        const GPUSceneInstanceKey key{ .m_EntityId = owner };
+        if (s_Data.Frame.GPUSceneExtractionActive)
+            s_Data.SceneGPU.ExtractInstance(key, GPUSceneInstanceInput{ .m_WorldTransform = world, .m_VisibilityMask = 0u, .m_Flags = GPUSceneInstanceFlagTransformOnly });
+        const auto link = static_cast<u32>(s_Data.Frame.GPUSceneDrawLinks.Num());
+        s_Data.Frame.GPUSceneDrawLinks.Add(GPUSceneDrawLink{ .m_InstanceKey = key });
+        s_Data.Frame.FoliageParents.Add(FoliageParentUpload{ link, parent, newPublication });
+    }
+
     void Renderer3D::ResolveGPUSceneDrawLinks()
     {
         OLO_PROFILE_FUNCTION();
@@ -582,6 +599,17 @@ namespace OloEngine
             link.m_DeformationResetCause = record->DeformationResetCause;
             ++s_Data.Frame.GPUSceneLinkedDraws;
         }
+        for (const auto& upload : s_Data.Frame.FoliageParents)
+        {
+            const auto& link = s_Data.Frame.GPUSceneDrawLinks[upload.Link];
+            if (!link.m_Resolved)
+                continue;
+            const GPUScenePlantParent parent{
+                link.m_CurrentTransform, link.m_PreviousTransform, glm::transpose(glm::inverse(link.m_CurrentTransform)), { link.m_Instance.m_Index, link.m_Instance.m_Generation, upload.NewPublication ? 1u : 0u, 0u }
+            };
+            upload.Buffer->SetData(&parent, sizeof(parent));
+        }
+        s_Data.Frame.FoliageParents.Reset();
         s_Data.Frame.GPUSceneDrawLinksResolved = true;
     }
 
@@ -769,6 +797,7 @@ namespace OloEngine
         // acceleration structures naming storage nothing refills.
         s_Data.GroomSurfaces.Shutdown();
         s_Data.GroomSurfaces.SetEnabled(s_Data.SceneRT.IsAvailable());
+        s_Data.Frame.FoliageParents.Reset();
         s_Data.SceneGPU.Reset();
         s_Data.Frame.GPUSceneExtractionActive = false;
         // A reload or backend switch tombstones every record, so every link

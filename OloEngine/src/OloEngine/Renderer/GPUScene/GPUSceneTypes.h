@@ -128,6 +128,9 @@ namespace OloEngine
         // history was just thrown away, and those are opposite verdicts:
         // "no motion because it is rigid" versus "no velocity available".
         GPUSceneInstanceFlagAnimated = 1u << 1,
+        // A parent record owns motion but has no surface. Geometry consumers
+        // walk the children or their tracing proxies, never this slot.
+        GPUSceneInstanceFlagTransformOnly = 1u << 2,
     };
 
     enum GPUSceneGeometryFlag : u32
@@ -679,12 +682,8 @@ namespace OloEngine
 
     // Foliage representation census (issue #1230).
     //
-    // Foliage still rides its own vertex stream rather than consuming instance
-    // records (see GPUSceneLegacyAdapters), so before this it appeared in the
-    // diagnostics as a single "Foliage" unsupported tick per FoliageComponent
-    // — a placeholder that said nothing about how much foliage there was or
-    // what the renderer could actually do with it.
-    //
+    // Each terrain owns a transform-only instance. Its dense local table
+    // carries the individual plants through card, mesh and impostor draws.
     // These counts come from FoliageInstanceRegistry, which now gives every
     // plant a stable id, bounds, a material association and explicit
     // representation metadata. They are deliberately plain u32s rather than a
