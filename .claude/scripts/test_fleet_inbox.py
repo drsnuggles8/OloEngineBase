@@ -46,6 +46,12 @@ class InboxHookTest(unittest.TestCase):
         self.assertIsNone(hook.deliver({"cwd": r"C:\repos\OloEngine-some-task-1"}, self.inbox))
         self.assertTrue((self.inbox / "OloEngine-other-2.md").exists())
 
+    def test_posix_and_windows_cwd_both_name_the_worktree(self):
+        # Path(r"C:\...").name is the whole string on Linux; CI runs there (2026-12-20).
+        for n, cwd in enumerate(("/home/x/OloEngine-some-task-1", r"C:\repos\OloEngine-some-task-1", "C:/repos/OloEngine-some-task-1")):
+            self._post(f"message {n}")
+            self.assertIn(f"message {n}", hook.deliver({"cwd": cwd}, self.inbox), cwd)
+
 
 if __name__ == "__main__":
     unittest.main()
