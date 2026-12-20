@@ -2,6 +2,7 @@
 
 #include <span>
 #include "OloEngine/Core/DebugLevers.h"
+#include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Renderer/Upscaling/TemporalUpscalePolicy.h"
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Renderer/DisplayOutput.h"
@@ -6276,6 +6277,7 @@ namespace OloEngine
         // Shadow pass (renders before scene, doesn't need scene framebuffer dimensions)
         FrameCorePasses.Shadow = Ref<ShadowRenderPass>::Create();
         FrameCorePasses.Shadow->SetName("ShadowPass");
+        LaunchProgressChannel::Report({ "Preparing render passes", 0, 12 });
         FrameCorePasses.Shadow->Init(shadowPassSpec);
         FrameCorePasses.Shadow->SetShadowMap(data.Shadow.get());
 
@@ -6313,6 +6315,7 @@ namespace OloEngine
 
         FrameCorePasses.Scene = Ref<SceneRenderPass>::Create();
         FrameCorePasses.Scene->SetName("ScenePass");
+        LaunchProgressChannel::Report({ "Preparing render passes", 1, 12 });
         FrameCorePasses.Scene->Init(scenePassSpec);
         // Forward prepass as its own node (issue #1452): renders the Scene
         // pass's bucket into the Scene pass's target, so it owns neither.
@@ -6339,6 +6342,7 @@ namespace OloEngine
         // ScenePass's colour[0] so downstream passes stay path-agnostic.
         SceneCompositePasses.DeferredLighting = Ref<DeferredLightingPass>::Create();
         SceneCompositePasses.DeferredLighting->SetName("DeferredLightingPass");
+        LaunchProgressChannel::Report({ "Preparing render passes", 2, 12 });
         SceneCompositePasses.DeferredLighting->Init(scenePassSpec);
 
         // Graph-scheduled opaque-decal shim. Pulls the decal bucket into
@@ -6375,6 +6379,7 @@ namespace OloEngine
         // batches were routed to it.
         RenderStreamPasses.GPUOcclusion = Ref<GPUDrivenOcclusionPass>::Create();
         RenderStreamPasses.GPUOcclusion->SetName("GPUDrivenOcclusionPass");
+        LaunchProgressChannel::Report({ "Preparing render passes", 3, 12 });
         RenderStreamPasses.GPUOcclusion->Init(scenePassSpec);
         // Its forward-prepass share (issue #1452), in the core set beside the
         // scene prepass it follows.
@@ -6405,6 +6410,7 @@ namespace OloEngine
 
         RenderStreamPasses.Foliage = Ref<FoliageRenderPass>::Create();
         RenderStreamPasses.Foliage->SetName("FoliagePass");
+        LaunchProgressChannel::Report({ "Preparing render passes", 4, 12 });
         RenderStreamPasses.Foliage->Init(finalPassSpec);
         // Its forward-prepass share (issue #1474), in the core set beside the
         // scene and GPU-driven prepasses it follows.
@@ -6432,6 +6438,7 @@ namespace OloEngine
         // Virtualized geometry (issue #629): DAG-cut cull compute + hardware
         // MDI raster into the borrowed ScenePass G-Buffer. Deferred-path only.
         RenderStreamPasses.VirtualGeometry = Ref<VirtualGeometryPass>::Create();
+        LaunchProgressChannel::Report({ "Preparing render passes", 5, 12 });
         RenderStreamPasses.VirtualGeometry->Init(scenePassSpec);
         RenderStreamPasses.VirtualGeometry->SetScenePass(FrameCorePasses.Scene);
 
@@ -6459,6 +6466,7 @@ namespace OloEngine
 
         SceneCompositePasses.SSAO = Ref<SSAORenderPass>::Create();
         SceneCompositePasses.SSAO->SetName("SSAOPass");
+        LaunchProgressChannel::Report({ "Preparing render passes", 6, 12 });
         SceneCompositePasses.SSAO->Init(scenePassSpec);
         // Input binding deferred to per-frame handoff in EndScene().
         SceneCompositePasses.SSAO->SetSSAOUBO(data.PostProcessGPU.SSAO, &data.PostProcessGPU.SSAOData);
@@ -6477,6 +6485,7 @@ namespace OloEngine
 
         SceneCompositePasses.RayTracedShadow = Ref<RayTracedShadowPass>::Create();
         SceneCompositePasses.RayTracedShadow->SetName("RayTracedShadowPass");
+        LaunchProgressChannel::Report({ "Preparing render passes", 7, 12 });
         SceneCompositePasses.RayTracedShadow->Init(scenePassSpec);
         SceneCompositePasses.RayTracedShadow->SetRayTracingScene(&Renderer3D::GetRayTracingScene());
         SceneCompositePasses.RayTracedShadow->SetParamsUBO(data.PostProcessGPU.RayTracedShadow);
@@ -6520,6 +6529,7 @@ namespace OloEngine
 
         PostProcessPasses.SkinDiffusion = Ref<SkinDiffusionPass>::Create();
         PostProcessPasses.SkinDiffusion->SetName("SkinDiffusionPass");
+        LaunchProgressChannel::Report({ "Preparing render passes", 8, 12 });
         PostProcessPasses.SkinDiffusion->Init(scenePassSpec);
 
         PostProcessPasses.SSS = Ref<SSSRenderPass>::Create();
@@ -6543,6 +6553,7 @@ namespace OloEngine
         // Sits between SSSPass (or SceneColor) and BloomPass in dynamic mode.
         PostProcessPasses.AOApply = Ref<AOApplyRenderPass>::Create();
         PostProcessPasses.AOApply->SetName("AOApplyPass");
+        LaunchProgressChannel::Report({ "Preparing render passes", 9, 12 });
         PostProcessPasses.AOApply->Init(finalPassSpec);
 
         // Screen-space global illumination standalone pass.
@@ -6587,6 +6598,7 @@ namespace OloEngine
         // render-scale (always full viewport).
         PostProcessPasses.EASU = Ref<EASURenderPass>::Create();
         PostProcessPasses.EASU->SetName("EASUPass");
+        LaunchProgressChannel::Report({ "Preparing render passes", 10, 12 });
         PostProcessPasses.EASU->Init(finalPassSpec);
 
         // FSR2 temporal-upscale pass (#684). The Temporal alternative to EASU
@@ -6632,6 +6644,7 @@ namespace OloEngine
         // resolve + full-res composite. Sits between TAA and Precipitation.
         PostProcessPasses.Cloudscape = Ref<CloudscapeRenderPass>::Create();
         PostProcessPasses.Cloudscape->SetName("CloudscapePass");
+        LaunchProgressChannel::Report({ "Preparing render passes", 11, 12 });
         PostProcessPasses.Cloudscape->Init(finalPassSpec);
 
         // Surface weather response UBO (binding 54, issue #633): wetness +

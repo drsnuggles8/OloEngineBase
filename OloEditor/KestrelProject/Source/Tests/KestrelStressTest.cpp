@@ -7,6 +7,10 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "OloEngine/Build/GameBuildPipeline.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
+#include "OloEngine/Core/LaunchProgress.h"
+#include "OloEngine/Renderer/ShaderCachePaths.h"
+#include "OloEngine/Terrain/Foliage/ForestCanopy.h"
+#include <thread>
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Components.h"
@@ -99,6 +103,66 @@ namespace Kestrel::Tests
         glfwTerminate();
     }
 #endif
+
+    TEST(KestrelStress, LauncherProgressOnlyCountsReportedWorkOnTheGameThread)
+    {
+        LaunchProgressChannel channel;
+        auto* previous = LaunchProgressChannel::Active;
+        LaunchProgressChannel::Active = &channel;
+        LaunchProgressChannel::Report({ "Opening scene", 1, 4 });
+        std::jthread reader([&]()
+                            {
+            // A worker compiling an unrelated shader cannot advance the panel.
+            LaunchProgressChannel::Report({ "Worker", 4, 4 });
+            const auto snapshot = channel.Read();
+            EXPECT_STREQ(snapshot.Label, "Opening scene");
+            EXPECT_FLOAT_EQ(snapshot.Fraction(), 0.25f); });
+        reader.join();
+        LaunchProgressChannel::Report({ "Preparing terrain", 72, 80 });
+        EXPECT_FLOAT_EQ(channel.Read().Fraction(), 0.9f);
+        LaunchProgressChannel::Active = previous;
+        EXPECT_FLOAT_EQ((LaunchProgress{ "Empty", 0, 0 }.Fraction()), 0.0f);
+        EXPECT_FLOAT_EQ((LaunchProgress{ "Done", 7, 6 }.Fraction()), 1.0f);
+    }
+
+    TEST(KestrelStress, LauncherLooksUpOnlyTheExactDeviceTierAndStageInThePackage)
+    {
+        for (const auto* backend : { "opengl", "vulkan" })
+        {
+            const std::filesystem::path cache = std::filesystem::path("private/cache") / backend;
+            const auto baked = std::filesystem::path("assets/LaunchShaders") / backend;
+            const auto stage = "Terrain_PBR.glsl.0123456789abcdef.cached_vulkan14.vert";
+            EXPECT_EQ(ShaderCachePaths::PackagedPath(cache / stage), baked / stage);
+            EXPECT_NE(ShaderCachePaths::PackagedPath(cache / "Terrain_PBR.glsl.other.cached_vulkan14.vert"), baked / stage);
+        }
+    }
+
+    TEST(KestrelStress, LaunchHorizonPreservesCoverageAcrossEveryRowAndClearing)
+    {
+        // A 257-post horizon tile produces a 256-square canopy. A clearing
+        // crosses every job boundary. Adjacent columns must keep their trees.
+        TArray<f32> heights;
+        heights.Init(0.25f, 257 * 257);
+        const auto tile = TerrainData::FromCPUHeights(257, std::move(heights));
+        ASSERT_TRUE(tile);
+        TArray<FoliageLayer> layers;
+        FoliageLayer trees;
+        trees.Density = 0.1f;
+        trees.MinHeight = 12.0f;
+        trees.MaxHeight = 18.0f;
+        layers.Add(trees);
+        const ForestCorridor clearing{ { 128, 0 }, { 128, 256 }, 16 };
+        const auto image = ForestImage::FromHabitat(256, *tile, {}, { 256, 256, 1500 }, layers, {}, { &clearing, 1 });
+        ASSERT_EQ(image.Size, 256u);
+        for (u32 z = 0; z < image.Size; ++z)
+        {
+            const auto alpha = [&](u32 x)
+            { return image.Pixels[(z * image.Size + x) * 4 + 3]; };
+            EXPECT_EQ(alpha(128), 0);
+            EXPECT_GT(alpha(119), 0);
+            EXPECT_EQ(alpha(136), alpha(119));
+        }
+    }
 
     TEST(KestrelStress, TourDrawsLivePosesWithoutChangingTheSimulationScene)
     {

@@ -54,6 +54,15 @@ def parse_trace(log, started_us, backend, scenario):
         raise ValueError("launch milestones out of order")
     times = dict(events)
     summary = {key + "_ms": times[key] / 1000 for key in required}
+    # The native panel pumps independently of GLFW during driver calls.
+    # Preserve the old trace format for comparisons with the unmodified arm.
+    panels = re.findall(r"\[LaunchWindow\] paints=(\d+) longest_tick_ms=(\d+)", log)
+    if "splash_painted" in names:
+        if names.count("splash_painted") != 1 or names.index("splash_painted") > names.index("window_created"):
+            raise ValueError("unexpected startup panel order")
+        summary["splash_painted_ms"] = times["splash_painted"] / 1000
+    if panels:
+        summary["loading_windows"] = [{"paints": int(n), "longest_tick_ms": int(gap)} for n, gap in panels]
     if scenario != "menu":
         request = names.index(f"{scenario}_request")
         clicks = [t for name, t in events[names.index("menu_present") + 1:request]
@@ -61,6 +70,10 @@ def parse_trace(log, started_us, backend, scenario):
         if not clicks or names.count("new_request") + names.count("load_request") != 1:
             raise ValueError("need a single menu selection by mouse")
         loading = dict(events[request:names.index("playing_present")]).get("loading_present")
+        if "transition_painted" in names:
+            if names.count("transition_painted") != 1 or not request < names.index("transition_painted") < names.index("playing_present"):
+                raise ValueError("unexpected transition panel order")
+            summary["click_to_panel_ms"] = (times["transition_painted"] - clicks[-1]) / 1000
         summary["click_to_loading_ms"] = None if loading is None else (loading - clicks[-1]) / 1000
         summary["click_to_playing_ms"] = (times["playing_present"] - clicks[-1]) / 1000
     gaps = [(offset + int(t), int(gap)) for t, gap in
@@ -78,7 +91,7 @@ def print_table(label, result):
     for work in result["cumulative_work"]:
         print("Cumulative work (overlaps wall time)", work)
     for when, gap in result["pump_gaps_us"]:
-        print(f"Event pump gap of {gap / 1000:.3f} ms ending at {when / 1000:.3f} ms")
+        print(f"GLFW event pump gap of {gap / 1000:.3f} ms ending at {when / 1000:.3f} ms")
     print(json.dumps(result["summary"]))
 
 
@@ -107,6 +120,11 @@ def run_pair(package, output, backend, scenario, save, limit):
     metadata = {"backend": backend, "scenario": scenario, "command": command,
                 "exe_sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
                 "manifest": (install / "game.manifest").read_text(encoding="utf-8")}
+    staged = install / "assets" / "LaunchShaders" / backend.lower()
+    if staged.is_dir():
+        # Hash the cooked inputs independently of the mutable cache.
+        metadata["launch_shaders"] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                                      for p in sorted(staged.iterdir()) if p.is_file()}
     if save:
         metadata["save_sha256"] = hashlib.sha256(save.read_bytes()).hexdigest()
     (output / "run.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")

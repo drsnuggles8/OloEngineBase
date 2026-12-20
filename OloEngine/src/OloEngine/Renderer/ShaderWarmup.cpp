@@ -1,4 +1,5 @@
 #include "OloEnginePCH.h"
+#include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Renderer/ShaderWarmup.h"
 #include "OloEngine/Core/LaunchTimeline.h"
 #include "OloEngine/Renderer/ShaderLibrary.h"
@@ -305,6 +306,8 @@ void main()
 
         if (!s_BootShader || !s_BootShader->IsReady())
             return;
+        LaunchProgressChannel::Report({ phase == 3 ? "Linking shaders" : "Preparing shaders",
+                                        static_cast<u32>(current), static_cast<u32>(total) });
         PublishBootDraw();
 
         window->PollEvents();

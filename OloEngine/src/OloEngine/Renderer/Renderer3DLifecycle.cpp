@@ -1,4 +1,5 @@
 #include "OloEnginePCH.h"
+#include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Core/CVar.h"
 #include "OloEngine/Core/DebugLevers.h"
@@ -209,6 +210,7 @@ namespace OloEngine
                           std::min(s_Data.MaxMSAASamplesColor, s_Data.MaxMSAASamplesDepth));
         }
 
+        LaunchProgressChannel::Report({ "Building renderer", 0, 7 });
         FrameDataBufferManager::Init();
         FrameResourceManager::Get().Init();
 
@@ -563,6 +565,7 @@ namespace OloEngine
 
         RepublishCommandDispatchBindings();
 
+        LaunchProgressChannel::Report({ "Building renderer", 1, 7 });
         EnvironmentMap::InitializeIBLSystem(m_ShaderLibrary);
         OLO_CORE_INFO("IBL system initialized.");
 
@@ -614,11 +617,14 @@ namespace OloEngine
         // grid, brought up by the function that brings up every other view's
         // (ADR 0026): a view-owned object added there exists in every view,
         // and one added only here would exist in the main view alone.
+        LaunchProgressChannel::Report({ "Building renderer", 2, 7 });
         InitializeActiveViewGPU(fbWidth, fbHeight);
 
+        LaunchProgressChannel::Report({ "Building renderer", 3, 7 });
         ParticleBatchRenderer::Init();
 
         // Initialize wind system (3D wind-field volume)
+        LaunchProgressChannel::Report({ "Building renderer", 4, 7 });
         WindSystem::Init();
 
         // Initialize the water-disturbance (boat wake foam) field, issue #967.
@@ -635,6 +641,7 @@ namespace OloEngine
         WaterSpraySystem::Init();
 
         // Initialize snow accumulation & ejecta systems
+        LaunchProgressChannel::Report({ "Building renderer", 5, 7 });
         SnowAccumulationSystem::Init();
         SnowEjectaSystem::Init(s_Data.Scene.SnowEjecta.MaxParticles);
 
@@ -654,6 +661,7 @@ namespace OloEngine
         s_Data.Clock.FogTime = 0.0f;
 
         // Distance-impostor reflection probe arrays (issue #705)
+        LaunchProgressChannel::Report({ "Building renderer", 6, 7 });
         s_Data.ReflectionProbes.Init();
 
         // The bakes draw outside the frame graph and a scene can bake its sky

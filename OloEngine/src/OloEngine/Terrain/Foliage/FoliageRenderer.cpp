@@ -1,8 +1,10 @@
 #include "OloEnginePCH.h"
+#include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
 #include <limits>
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Task/Scheduler.h"
+#include "OloEngine/Task/ParallelFor.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/RHI/RHITypes.h"
 #include "OloEngine/Terrain/Foliage/FoliageWind.h"
@@ -3332,10 +3334,15 @@ namespace OloEngine
             if (sourcesMeasured)
                 m_CanopyReadbackRefusals = 0;
             pending = m_Canopy;
+            // Placement is seeded by layer and cell. Join before publishing
+            // the canopy or assigning identities in the original layer order.
+            LaunchProgressChannel::Report({ "Placing trees", 0, 2 });
             forestRows.SetNum(layers.Num());
-            for (i32 i = 0, count = layers.Num(); i < count; ++i)
-                FoliagePlacement::GenerateLayer(layers[i], static_cast<u32>(i), heights, terrainData.GetResolution(),
-                                                masks, worldSizeX, worldSizeZ, heightScale, forestRows[i]);
+            const u32 resolution = terrainData.GetResolution();
+            ParallelFor("ForestPlacement", static_cast<i32>(layers.Num()), [&](i32 i)
+                        { FoliagePlacement::GenerateLayer(layers[i], static_cast<u32>(i), heights, resolution,
+                                                          masks, worldSizeX, worldSizeZ, heightScale, forestRows[i]); });
+            LaunchProgressChannel::Report({ "Building canopy", 1, 2 });
             TArray<Ref<TerrainTile>> tiles;
             if (streamer)
                 streamer->GetReadyTiles(tiles);

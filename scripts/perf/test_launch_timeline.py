@@ -52,6 +52,27 @@ class LaunchTimelineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             launch.parse_trace(log, 1000000, "Vulkan", "new")
 
+    def test_native_panel_paints_are_distinct_from_hidden_glfw_presents(self):
+        log = TRACE.replace("[Launch] window_created", "[Launch] splash_painted us=9000\n[Launch] window_created") + """
+[LaunchWindow] paints=31 longest_tick_ms=20
+[Launch] mouse_release us=1100000
+[Launch] new_request us=1101000
+[Launch] transition_painted us=1112000
+[Launch] loading_present us=1133000
+[LaunchPump] us=2000000 gap_us=860000
+[LaunchWindow] paints=7 longest_tick_ms=27
+[Launch] playing_present us=2200000
+"""
+        parsed = launch.parse_trace(log, 1000000, "OpenGL", "new")
+        summary = parsed["summary"]
+        self.assertEqual(summary["splash_painted_ms"], 29)
+        self.assertEqual(summary["click_to_panel_ms"], 12)
+        self.assertEqual(summary["click_to_loading_ms"], 33)
+        self.assertEqual(summary["loading_windows"][1], {"paints": 7, "longest_tick_ms": 27})
+        self.assertEqual(parsed["pump_gaps_us"][-1][1], 860000)
+        with self.assertRaisesRegex(ValueError, "panel order"):
+            launch.parse_trace(log.replace("transition_painted", "splash_painted"), 1000000, "OpenGL", "new")
+
     def test_synchronous_switch_does_not_invent_a_loading_frame(self):
         log = TRACE + """
 [Launch] mouse_release us=1800000
@@ -81,6 +102,9 @@ class LaunchTimelineTest(unittest.TestCase):
             (package / "KESTREL.exe").write_bytes(b"fixture")
             (package / "game.manifest").write_text("fixture")
             (package / "Saves").mkdir()
+            shaders = package / "assets" / "LaunchShaders" / "opengl"
+            shaders.mkdir(parents=True)
+            (shaders / "stage").write_bytes(b"baked")
             calls = []
 
             def record(command, *, cwd, env, **kwargs):
@@ -102,6 +126,8 @@ class LaunchTimelineTest(unittest.TestCase):
             self.assertEqual(calls, ["cold.log", "warm.log"])
             self.assertIn("menu_present", table.getvalue())
             self.assertTrue((root / "out" / "warm.json").exists())
+            metadata = launch.json.loads((root / "out" / "run.json").read_text())
+            self.assertEqual(metadata["launch_shaders"], {"stage": launch.hashlib.sha256(b"baked").hexdigest()})
             self.assertTrue((package / "Saves").exists())
             with self.assertRaises(FileExistsError):
                 launch.run_pair(package, root / "out", "OpenGL", "menu", None, 1001)

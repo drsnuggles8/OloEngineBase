@@ -1,4 +1,5 @@
 #include "OloEnginePCH.h"
+#include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/BuildInfo.h"
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
@@ -270,6 +271,7 @@ namespace OloEngine
                     }
                 }
 
+                LaunchProgressChannel::Report({ "Starting services", 0, 5 });
                 LaunchTimeline::Mark("audio_begin");
                 if (!AudioEngine::Init())
                 {
@@ -298,6 +300,7 @@ namespace OloEngine
                 OLO_CORE_INFO("Running in headless mode — no window, renderer, or audio");
             }
 
+            LaunchProgressChannel::Report({ "Starting services", 1, 5 });
             LaunchTimeline::Mark("network_begin");
             if (!NetworkManager::Init())
             {
@@ -322,10 +325,13 @@ namespace OloEngine
                 SteamManager::Initialize();
             }
 
+            LaunchProgressChannel::Report({ "Starting services", 2, 5 });
             LaunchTimeline::Mark("mono_begin");
             ScriptEngine::Init(m_Specification.ShouldEnableMonoDebugging());
+            LaunchProgressChannel::Report({ "Starting services", 3, 5 });
             LaunchTimeline::Mark("mono_ready");
             LuaScriptEngine::Init();
+            LaunchProgressChannel::Report({ "Starting services", 4, 5 });
             LaunchTimeline::Mark("lua_ready");
         }
         catch (...)
