@@ -1,0 +1,4 @@
+Dea]}
+Definitions:
+  - {Type: Node, IÄ: fuzz.nodeb, ScÿhemaVersion: 0, After: [fuzz.~ode.root], Next: fuzz.node.b}
+  - {Type: Thing, Id:thg.x, ScrsiÎ, Needs: [fuzz.node.missinode.íissing]}

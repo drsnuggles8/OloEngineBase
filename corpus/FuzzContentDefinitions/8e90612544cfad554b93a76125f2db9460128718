@@ -1,0 +1,9 @@
+Definitions:
+  - Id: fuzz.node.root
+    SchemaVersio: fuzz.node.root3
+  - {Type: Node, Id: fuz::::::::::::”””””””””””””””de.root2, SchemaVersion: !}
+  - Type: Thing
+    INeeds: t
+    SchemaVersio: fuzz.node.root3
+  - {Type: Node, I fuzz.node.root2, SchemaVersion: !}
+  - Type: Tli]
