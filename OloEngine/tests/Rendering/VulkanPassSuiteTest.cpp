@@ -15143,6 +15143,79 @@ TEST_F(VulkanPassSuite, ADeformedStreamNoDispatchWroteIsNotTrusted)
     EXPECT_TRUE(cache.IsOutputTrusted());
 }
 
+// CodeRabbit on #2105: an entity drawing a source ANOTHER entity morphs (a
+// crowd member in the individual fallback, a second character) submits morph
+// hash 0 and the same palette every frame, while the morph pass rewrites the
+// vertices under it. Its deformed stream must be rebuilt on that write, once.
+// The unchanged frames before and after are the control: the cache skips a
+// surface whose pose and rest surface did not move, so the redeform is the
+// write's.
+TEST_F(VulkanPassSuite, AnotherEntitysMorphWriteRedeformsASharedSourcesStream)
+{
+    TArray<Vertex> vertices;
+    vertices.Add(Vertex({ 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, glm::vec2(0.0f)));
+    vertices.Add(Vertex({ 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, glm::vec2(1.0f, 0.0f)));
+    vertices.Add(Vertex({ 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, glm::vec2(0.0f, 1.0f)));
+    TArray<u32> indices;
+    indices.Add(0u);
+    indices.Add(1u);
+    indices.Add(2u);
+    auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+    BoneInfluence influence;
+    influence.SetBoneData(0, /*boneId=*/0, /*weight=*/1.0f);
+    for (u32 i = 0; i < 3u; ++i)
+        source->SetVertexBoneData(i, influence);
+    Submesh submesh;
+    submesh.m_IndexCount = 3;
+    submesh.m_VertexCount = 3;
+    submesh.m_IsRigged = true;
+    source->AddSubmesh(submesh);
+    source->SetSkeleton(Ref<Skeleton>::Create(static_cast<sizet>(1)));
+    source->Build();
+    ASSERT_TRUE(source->GetBoneInfluenceBuffer()) << "the rigged mesh built no influence buffer";
+
+    RayTracing::DeformedSurfaceCache cache;
+    cache.SetEnabled(true);
+    const RayTracing::DeformedSurfaceKey key{ .EntityId = 11u, .RestVertexBuffer = 1u };
+    const std::array<glm::mat4, 1> pose{ glm::mat4(1.0f) };
+    // One extraction and its recorded dispatches, as one frame: a queue left
+    // unrecorded would be rolled back and offered again, a redeform the test
+    // would then misread as the write's.
+    const auto frame = [&](u32& revision, u32& dispatched)
+    {
+        SubmitFrame(
+            [&]
+            {
+                cache.BeginFrame();
+                const RayTracing::DeformedSurfaceBinding binding = cache.Acquire(key, true, source, pose, /*morphStateHash=*/0u);
+                revision = binding.ContentRevision;
+                cache.EndFrame();
+                dispatched = cache.Dispatch();
+            });
+    };
+
+    u32 first = 0, firstDispatched = 0;
+    frame(first, firstDispatched);
+    ASSERT_EQ(firstDispatched, 1u) << "the first sight of the surface was not deformed";
+    u32 held = 0, heldDispatched = 0;
+    frame(held, heldDispatched);
+    ASSERT_EQ(heldDispatched, 0u) << "an unchanged surface was deformed again: the control cannot isolate the write";
+    ASSERT_EQ(held, first);
+
+    // Another entity's morph pass rewrote the shared source.
+    source->NoteMorphWrite();
+    u32 written = 0, writtenDispatched = 0;
+    frame(written, writtenDispatched);
+    EXPECT_EQ(writtenDispatched, 1u) << "the shared source's rewrite left the stale deformed stream in place";
+    EXPECT_GT(written, held);
+
+    u32 after = 0, afterDispatched = 0;
+    frame(after, afterDispatched);
+    EXPECT_EQ(afterDispatched, 0u) << "the write was taken as a change every frame after it";
+    EXPECT_EQ(after, written);
+    cache.Shutdown();
+}
+
 // The ray-traced groom proxy's vertices: a same-shape deformed coat publishes a
 // fresh vertex allocation per frame on Vulkan, so a BLAS build from an earlier
 // frame keeps the strands it was recorded with. GroomSurfaceCache itself is
