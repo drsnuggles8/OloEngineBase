@@ -1367,6 +1367,10 @@ namespace OloEngine
 
         // Transfer commands are illegal inside a dynamic-rendering scope.
         EndRenderingScope();
+        // An older clear still pending lands first, as GL cleared it at its
+        // glClear: else it would land after this one, over it (#2091). It
+        // drops its record before clearing, so this does not re-enter.
+        MaterializePendingClear();
 
         auto& registry = RHI::ResourceRegistry::Get();
         const u64 native = registry.ResolveNativeForBackend(texture);
@@ -1451,6 +1455,10 @@ namespace OloEngine
 
         // Transfer commands are illegal inside a dynamic-rendering scope.
         EndRenderingScope();
+        // An older clear still pending lands first, as GL cleared it at its
+        // glClear: else it would land after this one, over it (#2091). It
+        // drops its record before clearing, so this does not re-enter.
+        MaterializePendingClear();
         // Same shape as the float clear with a uint payload; share the
         // transition by delegating and then re-clearing would double-clear,
         // so the small duplication is deliberate.
@@ -2171,7 +2179,8 @@ namespace OloEngine
         PendingClear now{};
         CapturePendingClearTargets(*target, now);
         return now.ColorTargetCount == ctx.Pending.ColorTargetCount && now.ColorTargets == ctx.Pending.ColorTargets &&
-               now.DepthTarget == ctx.Pending.DepthTarget;
+               now.ColorNatives == ctx.Pending.ColorNatives && now.DepthTarget == ctx.Pending.DepthTarget &&
+               now.DepthNative == ctx.Pending.DepthNative;
     }
 
     void VulkanRendererAPI::CapturePendingClearTargets(const VulkanFramebuffer& fb, PendingClear& out) const
@@ -2185,7 +2194,9 @@ namespace OloEngine
         const bool identity = selection == nullptr || selection->DrawListCount == 0;
         const u32 count = std::min<u32>(identity ? fb.GetColorAttachmentCount() : selection->DrawListCount,
                                         static_cast<u32>(out.ColorTargets.size()));
+        auto& registry = RHI::ResourceRegistry::Get();
         out.ColorTargets = {};
+        out.ColorNatives = {};
         out.ColorTargetCount = 0;
         for (u32 i = 0; i < count; ++i)
         {
@@ -2194,9 +2205,12 @@ namespace OloEngine
             {
                 continue;
             }
-            out.ColorTargets[out.ColorTargetCount++] = fb.GetColorAttachmentHandle(attachment);
+            const RHI::ResourceHandle handle = fb.GetColorAttachmentHandle(attachment);
+            out.ColorNatives[out.ColorTargetCount] = registry.ResolveNativeForBackend(handle);
+            out.ColorTargets[out.ColorTargetCount++] = handle;
         }
         out.DepthTarget = fb.GetDepthAttachmentHandle();
+        out.DepthNative = out.DepthTarget.IsValid() ? registry.ResolveNativeForBackend(out.DepthTarget) : 0u;
     }
 
     void VulkanRendererAPI::RecordPendingClear(const bool color, const bool depth)
@@ -2221,8 +2235,10 @@ namespace OloEngine
         ctx.Pending.DepthArrayLayer = 0u;
         ctx.Pending.DepthArrayHandle = {};
         ctx.Pending.ColorTargets = {};
+        ctx.Pending.ColorNatives = {};
         ctx.Pending.ColorTargetCount = 0;
         ctx.Pending.DepthTarget = {};
+        ctx.Pending.DepthNative = 0;
         if (target != nullptr)
         {
             CapturePendingClearTargets(*target, ctx.Pending);
@@ -2281,9 +2297,15 @@ namespace OloEngine
         {
             // The images the request's draw-buffer selection named, captured
             // then: one swapped into a slot since is not what GL cleared.
+            // An image recreated under its handle since is not the one asked
+            // of, and the one asked of is gone: nothing to clear.
+            auto& registry = RHI::ResourceRegistry::Get();
             for (u32 i = 0; i < pending.ColorTargetCount; ++i)
             {
-                ClearTextureFloat(pending.ColorTargets[i], 0u, pending.ClearColor);
+                if (registry.ResolveNativeForBackend(pending.ColorTargets[i]) == pending.ColorNatives[i])
+                {
+                    ClearTextureFloat(pending.ColorTargets[i], 0u, pending.ClearColor);
+                }
             }
         }
         if (pending.Depth)
@@ -2343,7 +2365,9 @@ namespace OloEngine
                                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &range);
                 }
             }
-            else if (const RHI::ResourceHandle depthHandle = pending.DepthTarget; depthHandle.IsValid())
+            else if (const RHI::ResourceHandle depthHandle = pending.DepthTarget;
+                     depthHandle.IsValid() &&
+                     RHI::ResourceRegistry::Get().ResolveNativeForBackend(depthHandle) == pending.DepthNative)
             {
                 // ClearTextureFloat's depth path clears depth = color.r.
                 ClearTextureFloat(depthHandle, 0u, glm::vec4(pending.ClearDepth, 0.0f, 0.0f, 0.0f));

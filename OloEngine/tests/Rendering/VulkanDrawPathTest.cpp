@@ -2465,6 +2465,35 @@ TEST_F(VulkanDrawPath, APendingClearLandsOnTheAttachmentItWasRequestedAgainst)
     EXPECT_EQ(firstPixel(original), (std::array<u32, 4>{ 255u, 0u, 0u, 255u })) << "the clear missed the attachment it was asked of";
     EXPECT_EQ(firstPixel(swapped), (std::array<u32, 4>{ 0u, 255u, 0u, 255u })) << "the clear landed on the attachment swapped in after it";
     EXPECT_EQ(firstPixel(copied), (std::array<u32, 4>{ 0u, 255u, 0u, 255u })) << "the copy read a cleared image, not the swapped one";
+
+    // An explicit clear after Clear() comes after it, as on GL: Clear() red,
+    // clear the same attachment green, swap it out, copy it. The copy reads
+    // green: the older pending clear landed before the explicit one, not at
+    // the copy, over it.
+    targetVK->AttachExternalColorTexture(0, original);
+    SubmitFrame(api, [&]()
+                {
+        api.ClearTextureFloat(original->GetRHIHandle(), 0, glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
+        target->Bind();
+        api.SetViewport(0, 0, 16, 16);
+        api.SetClearColor({ 1.0f, 0.0f, 0.0f, 1.0f });
+        api.Clear();
+        api.ClearFramebufferColorAttachment(target->GetRHIHandle(), 0, glm::vec4(0.0f, 1.0f, 0.0f, 1.0f));
+        targetVK->AttachExternalColorTexture(0, swapped);
+        api.CopyImageSubData(original->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2D, copied->GetRHIHandle(),
+                             RendererAPI::TextureTargetType::Texture2D, 16, 16);
+        target->Unbind();
+        for (const auto& image : { original, swapped, copied })
+        {
+            RHI::Barrier toSampled{};
+            toSampled.Resource = image->GetRHIHandle();
+            toSampled.Before = RHI::Access::TransferWrite;
+            toSampled.After = RHI::Access::ShaderSampleRead;
+            api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &toSampled, 1 });
+        } });
+    targetVK->AttachExternalColorTexture(0, nullptr);
+    EXPECT_EQ(firstPixel(copied), (std::array<u32, 4>{ 0u, 255u, 0u, 255u }))
+        << "the pending clear landed after the explicit clear that followed it";
     EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u);
 }
 

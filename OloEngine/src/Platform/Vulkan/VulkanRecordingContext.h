@@ -266,6 +266,10 @@ namespace OloEngine
             std::array<RHI::ResourceHandle, 8> ColorTargets{};
             u32 ColorTargetCount = 0;
             RHI::ResourceHandle DepthTarget{};
+            // Their native images: a texture recreated under the same handle
+            // is another image, and the clear was not asked of it.
+            std::array<u64, 8> ColorNatives{};
+            u64 DepthNative = 0;
             glm::vec4 ClearColor{ 0.0f };
             f32 ClearDepth = 1.0f;
 
