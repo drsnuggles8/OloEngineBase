@@ -74,9 +74,16 @@ The lift controls in `LiftOff` show only the background.
 
 Compare `ComputeInstanceHistory_GL_Forward_HiZ_Reordered.png` with its
 `_Moved` and `_Held` frames. The left wall moved and stopped. Faint seams
-appear in held frames. Comparing Hi-Z on and off, held RGB RMSE was at most
-0.377 on the 0–255 scale. The five rows of eight blocks remained visible
+appear in held frames. The five rows of eight blocks remained visible
 in `ModelHistory_Vulkan_Deferred_Serial.png` and its `_Parallel` counterpart.
+
+To measure the held-frame difference, pair each
+`ComputeInstanceHistory_<backend>_<path>_HiZ_Held.png` with
+`ComputeInstanceHistory_<backend>_<path>_Held.png`. I used
+`System.Drawing.Bitmap.GetPixel` and pooled the squared RGB differences
+on the 0–255 scale across all pixels. Divide the sum by 256 × 256 × 3
+and take the square root. Forward and Forward+ each gave 0.007 on OpenGL
+and 0.376 on Vulkan. Deferred gave zero on both.
 
 At `9dfb3a527`, the OpenGL state-machine check found the expected step in
 zero of 40 packets on each branch because it read the packet fallback.
