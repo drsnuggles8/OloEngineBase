@@ -5590,7 +5590,8 @@ namespace OloEngine
                     }
                 }
             }
-            if (view.GrowList != 0u || view.GrowMesh != 0u)
+            const bool overflowGrow = view.GrowList != 0u || view.GrowMesh != 0u;
+            if (overflowGrow)
             {
                 listWanted = std::max(listWanted, FoliageGPUCuller::StreamCapacityFor(view.GrowList, layer.InstanceCount));
                 if (hasMeshPart)
@@ -5632,6 +5633,17 @@ namespace OloEngine
             }
             const auto stateAfter = view.Resources.State ? view.Resources.State->GetRHIHandle() : RHI::ResourceHandle{};
             const auto argsAfter = view.Resources.DrawArgs ? view.Resources.DrawArgs->GetRHIHandle() : RHI::ResourceHandle{};
+            // A shadow slot's State buffer replaced by any grow but an overflow
+            // one (counted when it was read back) takes with it a demand pair
+            // an earlier cull may have written and no readback has captured
+            // yet: a preemptive grow (#1911) for the next view culled into the
+            // slot, after a cached cascade's static layer overflowed it. So it
+            // counts as an overflow too, and the static foliage redraws (#2091).
+            if (!overflowGrow && slotIndex != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main) &&
+                stateBefore.IsValid() && stateBefore != stateAfter)
+            {
+                ++m_ShadowSlotOverflows;
+            }
             const bool rebuildArrays = recreated || (!view.CardVAO && !view.MeshVAO);
             if (rebuildArrays)
                 RebuildCulledVertexArrays(layer, slotIndex);

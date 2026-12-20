@@ -1135,21 +1135,19 @@ namespace OloEngine::Tests
             std::vector<u8> frame;
             ASSERT_NO_FATAL_FAILURE(SaveFrame(pose.Name, frame));
             const u32 changed = ChangedPixels(frame, offFrame);
-            // The survivor counts come from frames drawn uncached; the capture
-            // above stays cached. With the static cascade cache (#2091) the
-            // trees' shadows sit in the far cascades' static layers, so a
-            // steady cached frame culls none of them (StartView: 0 shadow
-            // survivors cached, 19,512 uncached).
-            const ScopedUncachedCascades uncached;
-            look(pose, 2);
-            const auto cull = VerifyCutFrameCullViews(
-                renderer.GetLayerCount(), FoliageShadowCullSlots(renderer),
-                [&](u32 layer, u32 slot)
-                { return renderer.IsCullViewActive(layer, slot); },
-                [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
-                { return renderer.ReadbackCull(layer, slot, rows); },
-                [&](u32 layer, u32 slot)
-                { return renderer.GetCullStreamCapacity(layer, slot); });
+            const auto inventory = [&]()
+            {
+                return VerifyCutFrameCullViews(
+                    renderer.GetLayerCount(), FoliageShadowCullSlots(renderer),
+                    [&](u32 layer, u32 slot)
+                    { return renderer.IsCullViewActive(layer, slot); },
+                    [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
+                    { return renderer.ReadbackCull(layer, slot, rows); },
+                    [&](u32 layer, u32 slot)
+                    { return renderer.GetCullStreamCapacity(layer, slot); });
+            };
+            // The captured frame, in its cache mode: its slots, drops and main survivors.
+            const auto cull = inventory();
             ASSERT_TRUE(cull.ReadbackSucceeded);
             EXPECT_FALSE(cull.Dropped) << pose.Name;
             std::cout << "[KestrelForest] " << PathName(GetParam()) << " " << pose.Name
@@ -1157,8 +1155,20 @@ namespace OloEngine::Tests
                       << " shadows=" << cull.ShadowSubmitted << '\n';
             EXPECT_GT(changed, 1000u) << pose.Name;
             EXPECT_GT(cull.MainSubmitted, 500u) << pose.Name;
-            if (minShadows > 0u)
-                EXPECT_GT(cull.ShadowSubmitted, minShadows) << pose.Name;
+            if (minShadows == 0u)
+                return;
+            // The shadow survivors from frames drawn uncached. With the static
+            // cascade cache (#2091) the trees' shadows sit in the far
+            // cascades' static layers, so a steady cached frame culls none of
+            // them (StartView: 0 cached, 19,512 uncached).
+            const ScopedUncachedCascades uncached;
+            look(pose, 2);
+            const auto uncachedCull = inventory();
+            ASSERT_TRUE(uncachedCull.ReadbackSucceeded);
+            EXPECT_FALSE(uncachedCull.Dropped) << pose.Name << " uncached";
+            std::cout << "[KestrelForest] " << PathName(GetParam()) << " " << pose.Name
+                      << " uncached shadows=" << uncachedCull.ShadowSubmitted << '\n';
+            EXPECT_GT(uncachedCull.ShadowSubmitted, minShadows) << pose.Name;
         };
 
         ASSERT_NO_FATAL_FAILURE(verifyView(startView, startOff, 100u));

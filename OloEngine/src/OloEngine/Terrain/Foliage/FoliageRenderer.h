@@ -781,7 +781,9 @@ namespace OloEngine
         // its static layer.
         [[nodiscard]] f32 GetShadowMaximumDisplacement() const;
         // How many times a shadow view's cull slot overflowed: each new or
-        // raised demand the readback reported (RaisePendingGrow). The frames
+        // raised demand the readback reported (RaisePendingGrow), and each
+        // other reallocation of a used slot, which may discard a demand not
+        // yet read back. The frames
         // before the grow it waits for drew that view's plants short (#1581),
         // so a cached cascade's static foliage redraws when this moves, once
         // per overflow: the redraw's cull applies the grow (#2091).
