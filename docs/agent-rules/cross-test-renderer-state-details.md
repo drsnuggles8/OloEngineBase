@@ -232,3 +232,14 @@ cases. The device-teardown window was where two of the four crashes stopped logg
 `[Vulkan] Pipeline cache saved`); the Debug logs also show the OBS capture layer
 (`VK_LAYER_OBS_HOOK`, an implicit layer with no enable switch) loading into every bare device, so a
 dump that names a module outside the engine points there rather than here.
+
+The implicit layers are now kept out too (#2122, owner decision 2026-12-20). `VK_LOADER_DEBUG=layer`
+showed the loader inserting `VK_LAYER_OBS_HOOK` (`graphics-hook64.dll`) as an instance and device
+layer for every bare device, alongside NVIDIA's own `VK_LAYER_NV_present` and `VK_LAYER_NV_optimus`;
+with `VK_LOADER_LAYERS_DISABLE=~implicit~` every implicit layer is force-disabled and the explicitly
+requested validation layer is still inserted. An alternating A/B of `VulkanDrawPath*` on one Debug
+binary crashed 1 of 18 runs with the layers loaded and 0 of 18 without: consistent with the layer,
+not proof of it. The layer's manifest warning (`Layer VK_LAYER_OBS_HOOK uses API version 1.3`) is
+printed while the loader scans manifests, so it appears even when the layer is disabled; it is no
+evidence of loading. `VulkanImplicitLayerIsolation` pins that the loader offers none of these
+layers to the test process.

@@ -583,6 +583,9 @@ add_executable(OloEngine-Tests
 		# zero-validation bar.
 		Rendering/VulkanResourceFactoryTest.cpp
 		Rendering/VulkanDeviceLifetimeTest.cpp
+		# The test main keeps implicit Vulkan layers (OBS capture, overlays) out
+		# of the test process (#2122).
+		Rendering/VulkanImplicitLayerIsolationTest.cpp
 		# #691 Phase 7 Stage 1.6a: the facade draw path on a REAL device — an
 		# unmodified GL-shaped pass body (FB bind, clear, shader bind, UBO
 		# bind, BindTexture, DrawIndexed) renders through VulkanBindingState,

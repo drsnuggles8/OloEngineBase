@@ -27,6 +27,8 @@
 #include "TestTempDir.h"
 #include "TestXmlOutputPath.h"
 
+#include <cstdlib>
+
 #ifdef _WIN32
 #include <process.h>
 #else
@@ -35,6 +37,26 @@
 
 namespace
 {
+    // The test process loads no implicit Vulkan layer: no capture or overlay
+    // tool installed on the machine hooks the devices the suites create. Every
+    // bare-device fixture brings a device up and down, and the OBS capture
+    // layer (VK_LAYER_OBS_HOOK, implicit, no enable switch) was loaded into
+    // each one; #2122's crash (a worker thread calling a null pointer right
+    // after a device was created) and the order-dependent crashes of #2102
+    // happened with it loaded. Before any Vulkan loader call; a value the
+    // runner set on purpose is kept. Windows only, where OBS, Steam, Epic and
+    // Nsight register theirs; the editor, the runtime and OBS are untouched.
+    void KeepImplicitVulkanLayersOut()
+    {
+#ifdef _WIN32
+        if (std::getenv("VK_LOADER_LAYERS_DISABLE") == nullptr)
+            (void)::_putenv_s("VK_LOADER_LAYERS_DISABLE", "~implicit~");
+        // OBS's own switch too, for a loader older than VK_LOADER_LAYERS_DISABLE.
+        if (std::getenv("DISABLE_VULKAN_OBS_CAPTURE") == nullptr)
+            (void)::_putenv_s("DISABLE_VULKAN_OBS_CAPTURE", "1");
+#endif
+    }
+
     [[nodiscard]] int CurrentProcessId()
     {
 #ifdef _WIN32
@@ -135,6 +157,8 @@ namespace
 
 int main(int argc, char** argv)
 {
+    KeepImplicitVulkanLayersOut();
+
     // Consume the `--olo-*` flags before gtest's parser sees them, so an
     // unknown one is OUR diagnostic rather than gtest silently leaving it as a
     // positional argument.
