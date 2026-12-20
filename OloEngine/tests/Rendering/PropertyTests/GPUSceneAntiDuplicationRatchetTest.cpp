@@ -191,6 +191,31 @@ namespace OloEngine::Tests
             bool m_IsControlBody = false;
         };
 
+        // The compound statement can follow attributes or a try keyword.
+        // Comments and quoted attribute arguments have already been masked.
+        [[nodiscard]] std::size_t BodyStart(const std::string& code, std::size_t after)
+        {
+            auto start = code.find_first_not_of(" \t\r\n\f\v", after);
+            while (start != std::string::npos && code.compare(start, 2, "[[") == 0)
+            {
+                const auto end = code.find("]]", start + 2);
+                if (end == std::string::npos)
+                {
+                    return end;
+                }
+                start = code.find_first_not_of(" \t\r\n\f\v", end + 2);
+            }
+            if (start != std::string::npos && code.compare(start, 3, "try") == 0)
+            {
+                const auto brace = code.find_first_not_of(" \t\r\n\f\v", start + 3);
+                if (brace != std::string::npos && code[brace] == '{')
+                {
+                    return brace;
+                }
+            }
+            return start;
+        }
+
         // One statement can finish several nested, unbraced controls. An
         // else belongs to the nearest if that has not already taken one.
         void FinishStatement(std::vector<PoseScope>& scopes, std::size_t elseBody)
@@ -257,7 +282,7 @@ namespace OloEngine::Tests
                 R"([{(),\[\]]|\b(?:InstanceData|DrawMeshCommand|auto)\b[\s*&]+(\w+)\s*(?=[,):;{=(]))"
                 R"(|\b(?:(\w+)\s*(?:\.|->)\s*)?(?:(InitializePlacement|SetStaticTransform)\s*(?=\()|[Tt]ransform\s*=(?!=)))"
                 R"(|\b(if|for|while|switch)\s*(?:constexpr\s*)?\()"
-                R"(|[};](?:\s*(else\b))?)"
+                R"(|[};](?:\s*(?:(else\b)|(catch\b)))?)"
             };
             static const std::regex kNextDeclarator{ R"([\s*&]*(\w+)\s*(?=[,;{=(]))" };
             std::vector<PoseScope> scopes(1);
@@ -265,7 +290,7 @@ namespace OloEngine::Tests
             {
                 const auto& event = *it;
                 const auto after = static_cast<std::size_t>(event.position() + event.length());
-                const auto elseBody = event[5].matched ? code.find_first_not_of(" \t\r\n", after) : std::string::npos;
+                const auto elseBody = event[5].matched ? BodyStart(code, after) : std::string::npos;
                 if (event[4].matched)
                 {
                     auto& header = scopes.emplace_back();
@@ -291,7 +316,7 @@ namespace OloEngine::Tests
                             }
                             if (scope.m_Control != Control::None && scope.m_ParenDepth == 0 && scope.m_BodyStart == std::string::npos)
                             {
-                                scope.m_BodyStart = code.find_first_not_of(" \t\r\n", after);
+                                scope.m_BodyStart = BodyStart(code, after);
                             }
                         }
                         continue;
@@ -319,11 +344,23 @@ namespace OloEngine::Tests
                         continue;
                     }
                     case '}':
+                        // A macro can hide a statement terminator. Never let
+                        // an unfinished control consume its enclosing brace.
+                        while (scopes.back().m_Control != Control::None)
+                        {
+                            scopes.pop_back();
+                        }
                         if (scopes.size() > 1)
                         {
-                            const bool endsBody = scope.m_IsControlBody;
+                            const bool endsBody = scopes.back().m_IsControlBody;
                             scopes.pop_back();
-                            if (endsBody)
+                            if (endsBody && event[6].matched)
+                            {
+                                // The catch parameter list precedes the next
+                                // body of the same try statement.
+                                scopes.back().m_BodyStart = std::string::npos;
+                            }
+                            else if (endsBody)
                             {
                                 FinishStatement(scopes, elseBody);
                             }
@@ -484,6 +521,11 @@ namespace OloEngine::Tests
         EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto* a = Get()) log(); else log(); a.Transform = next;", "Tracker.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("if (ready) a.InitializePlacement(); if (moved) a.Transform = next;", "Tracker.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto* a = Get()) if (ok) log(); else log(); else a->Transform = y;", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto* a = Get()) [[likely]] { log(); } a.Transform = next;", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("void f() { InstanceData a; a.InitializePlacement(); if (ok) [[likely]] { log(); } } void g() { a.Transform = next; }", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto* a = Get()) log(); else [[unlikely]] { log(); } a.Transform = next;", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto* a = Get()) try { log(); } catch (...) { a->Transform = y; }", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto* a = Get()) try { log(); } catch (...) {} a.Transform = next;", "Tracker.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; for (auto& a : items) { a.InitializePlacement(); } a.Transform = pose;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("auto* cmd = New(); if (auto* cmd = Get()) cmd->SetStaticTransform(pose); cmd->transform = next;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("for (auto& inst : batch) inst.InitializePlacement(); for (auto& inst : moved) inst.Transform = next;", "Loader.cpp"));
