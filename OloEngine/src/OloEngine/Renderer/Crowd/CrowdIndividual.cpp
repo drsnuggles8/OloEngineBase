@@ -144,11 +144,12 @@ namespace OloEngine
                                                             InstanceTint(member.Color), visibilityMask);
         const u32 link = Renderer3D::LinkCrowdRaster(surface, owner, member);
         const i32 entity = member.EntityID >= 0 ? member.EntityID : pickingID;
-        // DrawAnimatedMesh's unweighted route cannot carry the member's
-        // picking ID or link. Submit that rigid part directly.
+        // A pick ID can be shared by the whole crowd. The linked instance
+        // path preserves tint and picking without sharing a rigid draw's
+        // entity-keyed occlusion query or previous transform.
         if (!skinned)
         {
-            if (auto* packet = Renderer3D::DrawMesh(mesh, member.Transform, material, false, entity, nullptr, link))
+            if (auto* packet = Renderer3D::DrawMeshInstanced(mesh, { &member, 1 }, material, false, owner, { &link, 1 }))
                 Renderer3D::SubmitPacket(packet);
             if (const auto& vao = mesh->GetVertexArray(); vao && shadows && shadowCascadeMask != 0u && MaterialCastsShadows(material))
                 Renderer3D::AddMeshShadowCaster(vao->GetRHIHandle(), mesh->GetIndexCount(), mesh->GetBaseIndex(),

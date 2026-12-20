@@ -415,7 +415,9 @@ namespace OloEngine
         if (m_LastPoseHistoryResetFrame != resetFrame)
         {
             m_LastPoseHistoryResetFrame = resetFrame;
-            m_Owners.clear();
+            // The world already shifted the GPU Scene rows on a rebase,
+            // or forgot them on a reset. Retain the owner stamps so a
+            // rebase does not look like the arrival of a new population.
             m_Individual = CrowdIndividual{};
             // A reset invalidates previous poses and per-view LOD history. The
             // baked palettes, meshes and allocated culling buffers are still valid.

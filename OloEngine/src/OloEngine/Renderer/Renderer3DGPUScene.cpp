@@ -1138,10 +1138,9 @@ namespace OloEngine
         }
         s_Data.SceneGPU.ShiftOrigin(shift);
 
-        // Notify scene-owned pose-history consumers (e.g. CrowdRenderer::Owner)
-        // that previous world-space transforms crossed an origin rebase so they
-        // do not compute a shift-sized velocity on the next frame. Uses the
-        // same monotonic generation as PrepareFrame's PoseHistoryResetPending.
+        // Invalidate view-dependent pose sampling and LOD history. The
+        // GPU Scene already shifted crowd placements with the rest of the
+        // world, so their next velocity still includes real member motion.
         ++s_Data.PhysicalFrame.PoseHistoryResetGeneration;
 
         // The camera shifted by `+shift` with the world, so a point now at
