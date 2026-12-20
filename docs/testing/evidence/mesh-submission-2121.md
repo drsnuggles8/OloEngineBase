@@ -1,6 +1,6 @@
 # Mesh submission and motion (#2121)
 
-The 2026-12-20 run used an RTX 4090. Reordering
+The 2026-12-20 Release run at `e3f738582` used an RTX 4090. Reordering
 the instance data left both walls in place. Moving the left wall by 0.25 units produced
 motion on all six paths. Holding it still returned the peak velocity to the reorder level.
 
@@ -18,34 +18,51 @@ and requires at least two linked cull batches, counting the second wall. Both
 cases require zero unlinked draws and zero dispatch fallbacks. The compute case
 also requires zero fallback cull batches.
 
-The native lift grip moved 39.64 pixels against a prediction of 39.59 and had
+## Hi-Z and model history
+
+The compute peaks matched with Hi-Z off and on. Each captured frame handed
+two batches to the second cull with Hi-Z on and zero with it off. Both walls
+stayed visible, so the velocity measures phase-one motion. This test does
+not cover motion after disocclusion.
+
+On all six paths, serial and parallel submission each produced 40 unbatched
+model packets. Each packet resolved to the model's UUID and a distinct slot
+with a 0.25-unit step. Peak TAA velocity reached 0.037537 on both branches.
+On the next frame it fell to 0.000429 in serial and 0.000431 in parallel.
+The model test uses native resolution and one sample.
+
+## Lift matrix
+
+Each backend ran 60 lift configurations at 1920×1080 output. Forward and
+Forward+ ran 11 each at 1×. Deferred ran 38 across 1×, 2×, 4× and 8×.
+All requested sample counts ran. Station and overview used native 1×.
+The side view covered native and four upscale presets from Quality through
+Ultra Performance. At 1×, temporal requests ran temporally on OpenGL and
+fell back to spatial on Vulkan (`backendNotOpenGL`). With MSAA, both
+backends selected spatial for temporal requests (`msaaResolved`).
+
+In the native 1× side view the grip moved 39.64 pixels against a prediction of 39.59 and had
 zero held drift on every path. The single red member was visible on both backends.
 The tow moved at 1× and at 4× Deferred MSAA. The paused tow retained both strands
 at native resolution and on the Ultra Performance spatial and temporal requests.
-OpenGL selected temporal upscaling. Vulkan reported `backendNotOpenGL` and selected
-spatial upscaling. These runs used the default lift sweep.
 
 ## Reproduction and limits
 
-Run the windowless test host with the following filter on OpenGL and again with
-`--olo-rhi=vulkan`. Before the six new Hi-Z and model motion cases were added,
-28 tests passed on OpenGL and 26 on Vulkan.
-The two Vulkan skips exercise raw GL binding state and driver block names.
+From `OloEditor/`, run the windowless test host with `OLO_LIFT_MATRIX=1`
+and the following gtest filter on OpenGL and again with `--olo-rhi=vulkan`.
+OpenGL passed 34 tests. Vulkan passed 32 and skipped two OpenGL checks for
+raw binding state and driver block names.
 
 ```text
 AllPaths/InstancedRebaseVisualEvidence.*:InstancedRebaseRendererContract.*:LiftVisualEvidence.*:RendererOwnership.*
 ```
 
-With the added cases, expect 34 passes on OpenGL and 32 passes plus the two
-skips on Vulkan. The Hi-Z case checks phase-one motion and both handoffs to
-the second cull. The walls stay visible, so this gives no evidence about
-motion after disocclusion.
-
-Run this additional filter on OpenGL. Expect five passes after the packet
-assertion is corrected.
+Run these two additional filters separately on OpenGL. They passed five
+and seven tests respectively.
 
 ```text
 OccludedInstanceFieldScene.*:DeferredOccludedInstanceFieldScene.*:RendererStateMachineEvidence.MovingModelKeepsItsMotionHistoryOnBothSubmissionBranches:ParallelRecordingSceneEvidenceTest.*
+ModelComponentGPUSceneScene.*:GPUSceneRasterMigrationScene.*:AnimatedGPUSceneScene.*
 ```
 
 Inspect the PNGs in `OloEditor/assets/tests/visual/`. In
@@ -55,10 +72,14 @@ right while the blue and yellow wall stayed put. Compare the `_Reordered` and
 `_Held` frames. The matching `InstancedRebase` pairs kept all four colour bands.
 The lift controls in `LiftOff` show only the background.
 
-The OpenGL model, raster and animated suites passed seven checks. Both occlusion
-fixtures and the parallel recording fixture passed four more. One additional test,
-`RendererStateMachineEvidence.MovingModelKeepsItsMotionHistoryOnBothSubmissionBranches`,
-failed on both branches. It found the expected step in zero of 40 packets because
-it read the packet fallback. Dispatch takes the poses from the resolved draw link.
-Recheck the corrected link assertion and run the new model velocity and Hi-Z cases
-on the next grant. The table covers the original instance tests only.
+Compare `ComputeInstanceHistory_GL_Forward_HiZ_Reordered.png` with its
+`_Moved` and `_Held` frames. The left wall moved and stopped. Faint seams
+appear in held frames. Comparing Hi-Z on and off, held RGB RMSE was at most
+0.377 on the 0–255 scale. The five rows of eight blocks remained visible
+in `ModelHistory_Vulkan_Deferred_Serial.png` and its `_Parallel` counterpart.
+
+At `9dfb3a527`, the OpenGL state-machine check found the expected step in
+zero of 40 packets on each branch because it read the packet fallback.
+Dispatch takes the poses from the resolved draw link. The corrected
+`MovingModelKeepsItsMotionHistoryOnBothSubmissionBranches` checked those
+links and passed both alone and in the five-test run.
