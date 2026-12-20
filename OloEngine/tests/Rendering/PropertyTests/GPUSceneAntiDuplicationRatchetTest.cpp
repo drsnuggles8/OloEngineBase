@@ -37,6 +37,7 @@
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -83,55 +84,83 @@ namespace OloEngine::Tests
             return buffer.str();
         }
 
-        // Comments are not code: the adapters are discussed in several headers
-        // that assemble nothing, and this very file names the markers it looks
-        // for. Both comment forms go — a `/* ... */` block spanning a marker
-        // would otherwise fail the ratchet for a file that duplicates nothing,
-        // and that is the failure mode that gets a ratchet deleted.
-        //
-        // This is not a parser: a `//` inside a string literal still ends the
-        // line early. Acceptable here because the markers are assignment syntax,
-        // which does not appear inside string literals in this tree — and it is
-        // why the scan is deliberately narrow rather than "anything that
-        // mentions transforms".
-        [[nodiscard]] std::string StripComments(const std::string& source)
+        // Scan comments and literals together so a quote in a comment or a
+        // comment opener inside a string cannot hide the code after it.
+        [[nodiscard]] std::size_t LiteralEnd(const std::string& source, std::size_t start)
         {
-            std::string withoutBlocks;
-            withoutBlocks.reserve(source.size());
-            for (std::size_t i = 0; i < source.size();)
+            const char quote = source[start];
+            if (quote == '"' && start > 0 && source[start - 1] == 'R')
             {
-                if (source.compare(i, 2, "/*") == 0)
+                const auto open = source.find('(', start + 1);
+                if (open != std::string::npos && open - start <= 17)
                 {
-                    const std::size_t close = source.find("*/", i + 2);
-                    const std::size_t stop = close == std::string::npos ? source.size() : close + 2;
-                    // Newlines survive, so stripping a block cannot join two
-                    // lines into a marker that neither line contains.
-                    for (std::size_t j = i; j < stop; ++j)
-                    {
-                        if (source[j] == '\n')
-                        {
-                            withoutBlocks.push_back('\n');
-                        }
-                    }
-                    if (close == std::string::npos)
-                    {
-                        break;
-                    }
-                    i = stop;
-                    continue;
+                    const auto terminator = ")" + source.substr(start + 1, open - start - 1) + "\"";
+                    const auto close = source.find(terminator, open + 1);
+                    return close == std::string::npos ? source.size() : close + terminator.size();
                 }
-                withoutBlocks.push_back(source[i]);
-                ++i;
             }
 
-            std::string code;
-            code.reserve(withoutBlocks.size());
-            std::istringstream lines(withoutBlocks);
-            for (std::string line; std::getline(lines, line);)
+            for (std::size_t i = start + 1; i < source.size(); ++i)
             {
-                const auto comment = line.find("//");
-                code.append(comment == std::string::npos ? line : line.substr(0, comment));
-                code.push_back('\n');
+                if (source[i] == quote)
+                {
+                    return i + 1;
+                }
+                if (source[i] == '\\' && i + 1 < source.size())
+                {
+                    ++i;
+                }
+            }
+            return source.size();
+        }
+
+        [[nodiscard]] std::string StripCommentsAndLiterals(const std::string& source)
+        {
+            std::string code = source;
+            for (std::size_t i = 0; i < source.size();)
+            {
+                std::size_t stop;
+                if (source.compare(i, 2, "//") == 0)
+                {
+                    stop = source.find('\n', i + 2);
+                    while (stop != std::string::npos && source[stop - (source[stop - 1] == '\r' ? 2 : 1)] == '\\')
+                    {
+                        stop = source.find('\n', stop + 1);
+                    }
+                }
+                else if (source.compare(i, 2, "/*") == 0)
+                {
+                    const auto close = source.find("*/", i + 2);
+                    stop = close == std::string::npos ? source.size() : close + 2;
+                }
+                else if (std::isdigit(static_cast<unsigned char>(source[i])) &&
+                         (i == 0 || !std::isalnum(static_cast<unsigned char>(source[i - 1]))))
+                {
+                    // Skip numeric tokens so 1'000 and 0xff'ff cannot open
+                    // character literals. Leave the quote in u8'x' alone.
+                    do
+                    {
+                        ++i;
+                    } while (i < source.size() && (source[i] == '\'' || std::isalnum(static_cast<unsigned char>(source[i]))));
+                    continue;
+                }
+                else if (source[i] == '"' || source[i] == '\'')
+                {
+                    stop = LiteralEnd(source, i);
+                }
+                else
+                {
+                    ++i;
+                    continue;
+                }
+
+                for (; i < std::min(stop, source.size()); ++i)
+                {
+                    if (code[i] != '\n')
+                    {
+                        code[i] = ' ';
+                    }
+                }
             }
             return code;
         }
@@ -139,10 +168,44 @@ namespace OloEngine::Tests
         constexpr std::string_view kPlacementHeader = "OloEngine/src/OloEngine/Renderer/Instancing/InstanceData.h";
         constexpr std::string_view kCommandHeader = "OloEngine/src/OloEngine/Renderer/Commands/RenderCommand.h";
 
-        // A caller can turn a seed into history by changing the current
-        // pose afterwards. Track each simple receiver at its first seed's
-        // depth. Nested blocks and braced initializers balance without
-        // discarding outer seeds. Treat implicit member access and this-> alike.
+        struct PoseScope
+        {
+            std::map<std::string, bool> m_Receivers;
+            std::set<std::string> m_NestedSeeds;
+        };
+
+        // A seed belongs to the nearest declaration, even when the call is
+        // inside a conditional. A new declaration shadows the previous binding.
+        [[nodiscard]] bool SeedOrCheckPose(std::vector<PoseScope>& scopes, const std::string& receiver, bool seed)
+        {
+            for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope)
+            {
+                if (auto it = scope->m_Receivers.find(receiver); it != scope->m_Receivers.end())
+                {
+                    if (!seed)
+                    {
+                        return it->second;
+                    }
+                    it->second = true;
+                    return false;
+                }
+            }
+
+            // For a member or fragment without a visible declaration, match
+            // uses in enclosing or nested blocks, never unrelated siblings.
+            if (seed)
+            {
+                scopes.back().m_Receivers[receiver] = true;
+                for (auto& scope : scopes)
+                {
+                    scope.m_NestedSeeds.insert(receiver);
+                }
+            }
+            return !seed && scopes.back().m_NestedSeeds.contains(receiver);
+        }
+
+        // Recognize the simple declarations used by the two helpers' callers,
+        // including auto pointers and reference parameters. No alias analysis.
         [[nodiscard]] bool OverwritesInitializedPose(const std::string& code)
         {
             if (!code.contains("InitializePlacement") && !code.contains("SetStaticTransform"))
@@ -150,34 +213,39 @@ namespace OloEngine::Tests
                 return false;
             }
             static const std::regex kEvents{
-                R"([{}]|\b(?:(\w+)\s*(?:\.|->)\s*)?(?:(InitializePlacement|SetStaticTransform)\s*\(|[Tt]ransform\s*=(?!=)))"
+                R"([{};]|\b(?:(?:if|while|for)\s*\(\s*(?:const\s+)?)?(?:InstanceData|DrawMeshCommand|auto)\b[\s*&]+(\w+)\s*(?=[,):;{=(]))"
+                R"(|\b(?:(\w+)\s*(?:\.|->)\s*)?(?:(InitializePlacement|SetStaticTransform)\s*\(|[Tt]ransform\s*=(?!=)))"
             };
-            std::map<std::string, std::size_t> initialized;
-            std::size_t depth = 0;
+            std::vector<PoseScope> scopes(1);
+            // Parameters and range variables belong to the following body.
+            std::map<std::string, bool> pending;
             for (std::sregex_iterator it(code.begin(), code.end(), kEvents), end; it != end; ++it)
             {
                 const auto& event = *it;
-                if (*event[0].first == '{')
+                switch (*event[0].first)
                 {
-                    ++depth;
+                    case '{':
+                        scopes.emplace_back().m_Receivers.swap(pending);
+                        continue;
+                    case '}':
+                        if (scopes.size() > 1)
+                        {
+                            scopes.pop_back();
+                        }
+                        continue;
+                    case ';':
+                        pending.clear();
+                        continue;
+                }
+                if (event[1].matched)
+                {
+                    const bool inHeader = std::string_view(",):").contains(*event[0].second) || event.str().contains('(');
+                    auto& bindings = inHeader ? pending : scopes.back().m_Receivers;
+                    bindings[event[1].str()] = false;
                     continue;
                 }
-                if (*event[0].first == '}')
-                {
-                    std::erase_if(initialized, [depth](const auto& seed)
-                                  { return seed.second == depth; });
-                    if (depth > 0)
-                    {
-                        --depth;
-                    }
-                    continue;
-                }
-                const auto receiver = event[1].matched ? event[1].str() : "this";
-                if (event[2].matched)
-                {
-                    initialized.try_emplace(receiver, depth);
-                }
-                else if (initialized.contains(receiver))
+                const auto receiver = event[2].matched ? event[2].str() : "this";
+                if (SeedOrCheckPose(scopes, receiver, event[3].matched))
                 {
                     return true;
                 }
@@ -193,7 +261,7 @@ namespace OloEngine::Tests
         {
             // Copying current to previous can also start a rolling history
             // update. Exclude only the two complete initialization helpers.
-            auto code = StripComments(source);
+            auto code = StripCommentsAndLiterals(source);
             if (file == kPlacementHeader)
             {
                 static const std::regex kPlacement{
@@ -277,7 +345,33 @@ namespace OloEngine::Tests
         EXPECT_FALSE(DuplicatesTransformTruth("a.InitializePlacement(); b.Transform = pose;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("a.InitializePlacement(); if (a.Transform == pose) { return; }", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("{ a.InitializePlacement(); } { a.Transform = pose; }", "Loader.cpp"));
-        EXPECT_FALSE(DuplicatesTransformTruth("a.InitializePlacement(); { cmd->SetStaticTransform(pose); } cmd->transform = next;", "Loader.cpp"));
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, SeedsBelongToTheReceiverDeclaration)
+    {
+        EXPECT_TRUE(DuplicatesTransformTruth("{ a.InitializePlacement(); } a.Transform = next;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("a.InitializePlacement(); { cmd->SetStaticTransform(pose); } cmd->transform = next;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a{}; { a.InitializePlacement(); } { a.Transform = next; }", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("auto* cmd = New(); if (ok) { cmd->SetStaticTransform(pose); } cmd->transform = next;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("void f(InstanceData& a) { { a.InitializePlacement(); } { a.Transform = next; } }", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); { InstanceData a; } a.Transform = next;", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; { InstanceData a; a.InitializePlacement(); } a.Transform = next;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); { InstanceData a; a.Transform = pose; }", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("auto* cmd = New(); { auto* cmd = New(); cmd->SetStaticTransform(pose); } cmd->transform = next;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("auto* cmd = New(); if (auto* cmd = Get()) { cmd->SetStaticTransform(pose); } cmd->transform = next;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; for (auto& a : items) { a.InitializePlacement(); } a.Transform = pose;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("void f(InstanceData& a) { a.InitializePlacement(); } void g(InstanceData& a) { a.Transform = pose; }", "Loader.cpp"));
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, LiteralContentsAreNotCode)
+    {
+        EXPECT_TRUE(DuplicatesTransformTruth(R"(a.InitializePlacement(); log("}"); a.Transform = next;)", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth(R"(cmd->SetStaticTransform(pose); put('}'); cmd->transform = next;)", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth(R"(a.InitializePlacement(); log("\" // /* }"); a.Transform = next;)", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("auto n = 1'000; a.InitializePlacement(); a.Transform = next;", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth(R"(InstanceData a; { InstanceData a; a.InitializePlacement(); puts("{"); } a.Transform = x;)", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth(R"(log("a.PrevTransform = old;"); /* ' */ // ")", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth(R"(log(R"tag(" a.PrevTransform = old; } )tag");)", "Loader.cpp"));
     }
 
     TEST(GPUSceneAntiDuplicationRatchet, NewAndTransientGeometryStartsStationary)
