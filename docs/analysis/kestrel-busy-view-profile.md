@@ -147,30 +147,35 @@ head 1 vs head 2). Frame is `completedMs` p50; zones are median self time per fr
 | The largest of the other 17 (Submit3D::Lights) | 0.02 | 0.02 | 0.01 | 0.01 |
 | Scene::RenderRuntime (self) | 0.01 | 0.01 | 0.00 | 0.00 |
 
-| Full (20,000 guests) | Vulkan before | Vulkan after | OpenGL before | OpenGL after |
+| Full (20,000 requested, 21,313 active) | Vulkan before | Vulkan after | OpenGL before | OpenGL after |
 |---|---:|---:|---:|---:|
 | **Frame p50** (spread) | **987.6** | **929.0** (2.7) | **571.4** | **568.8** (2.3) |
-| FrameResources::BeginFrame | 0.01 | 0.01 | 0.01 | 0.01 |
+| FrameResources::BeginFrame | 0.00 | 0.00 | 0.01 | 0.01 |
 | Renderer3D::BeginScene | 22.09 | 22.55 | 15.29 | 15.48 |
 | Submit3D::Models | 21.11 | 0.02 | 11.26 | 0.00 |
 | Submit3D::ModelGate / ModelDraws / ModelRecords | | 0.06 / 5.13 / 2.72 | | 0.03 / 2.76 / 1.72 |
-| Submit3D::TerrainDraws / TerrainAndWater / FoliageDraws | 0.65 / 0.40 / 0.10 | 0.65 / 0.40 / 0.10 | 0.29 / 0.20 / 0.12 | 0.28 / 0.20 / 0.12 |
+| Submit3D::TerrainDraws / TerrainAndWater / FoliageDraws | 0.65 / 0.40 / 0.10 | 0.65 / 0.40 / 0.10 | 0.29 / 0.20 / 0.12 | 0.28 / 0.20 / 0.11 |
 | The largest of the other 17 (Submit3D::Lights) | 0.02 | 0.02 | 0.02 | 0.02 |
 | Scene::RenderRuntime (self) | 0.01 | 0.01 | 0.01 | 0.01 |
 
 The model submission drops from 21.1 to 7.6 ms on Vulkan and from 10.8 to 4.1 ms on OpenGL. On
 Vulkan NoCrowd the frame follows it: 13.8 ms faster, eight times the identical-arms spread. On
-OpenGL NoCrowd the frame does not move (+0.35 ms, about the spread): the CPU now finishes before
-the GPU, and the 6.7 ms it saves turn into frame-fence wait (0.26 to 8.19 ms). That frame is
-GPU-bound on the 4090. In the Full cells the simulation dominates; Vulkan gains 58.5 ms, more than
-the model zones explain. Zones this branch does not touch moved too (Shadow::BuildMeshBatches
+OpenGL NoCrowd the frame does not move (+0.35 ms, about the spread), and the frame-fence wait
+grows by 7.9 ms (0.26 to 8.19 ms) where the model submission saves 6.7: the CPU now waits on the
+GPU instead, which points to a GPU-bound frame on the 4090, though these cells do not time the GPU
+side to prove it. In the Full cells the crowd's render extraction dominates (240 to 400 ms of the
+frame; the simulation step is 0.09 to 0.16 ms); Vulkan gains 58.5 ms, more than the model zones
+explain. Zones this branch does not touch moved too (Shadow::BuildMeshBatches
 -18.0 ms and ShadowPass::Csm -8.7 ms on Vulkan, Shadow::BuildMeshBatches +4.8 ms on OpenGL), with
 no common sign across the backends, so the rest of the Full difference is not attributed here.
-The daytime cells before this run showed a 24 ms OpenGL fence wait: on the uncontended 4090 it is
-0.26 ms before the fix, so that wait came from the other load on the box. Captures:
-`build-cached/timing2088/<backend>-<run>-<arm>/` (the head binary's build id reads
+The daytime cells before this run showed a 24 ms OpenGL fence wait; uncontended it is 0.26 ms
+before the fix. The daytime runs shared the box with builds and another GPU client, which this
+comparison does not separate from any other difference between the two sessions. Captures:
+`build-cached/timing2088/<backend>-<run>-<arm>/`. The head binary's build id reads
 `27ecd94123-dirty`: it was linked with 28465e083's test-only edit uncommitted, and the engine
-sources are identical from 27ecd9412 to the branch head).
+sources are identical from 27ecd9412 to the branch head. `report-kestrel.py` refuses a dirty
+build id, so the head captures do not pass its validation; the numbers above come from the raw
+`frames.jsonl` of every cell (`completedMs` and the zone spans, the fields the report reads).
 
 The other 17 are Scene::Submit3D, Scene::Skybox, Scene::RuntimeUI, GameModule::PresentFrame,
 TimeOfDaySystem::Apply, VideoSystem::OnUpdate and Submit3D::Lights, ::FoliageInstancing,
