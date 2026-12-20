@@ -481,7 +481,7 @@ namespace OloEngine::Tests
         // its own step: one successful reload, one revision.
         const auto reload = []()
         {
-            const Ref<Shader> depth = Renderer3D::GetShaderLibrary().Get("ShadowDepth");
+            Ref<Shader> depth = Renderer3D::GetShaderLibrary().Get("ShadowDepth");
             ASSERT_TRUE(depth);
             const u64 revisionBefore = depth->GetReloadRevision();
             EXPECT_TRUE(depth->Reload()) << "the unchanged ShadowDepth.glsl did not rebuild";
