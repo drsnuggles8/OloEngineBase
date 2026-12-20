@@ -86,6 +86,12 @@ namespace OloEngine::Tests
             return buffer.str();
         }
 
+        // This is a heuristic token scanner, not a C++ parser. It masks comments
+        // and literals, checks cache calls and transform writes, and tracks simple
+        // InstanceData, DrawMeshCommand and auto declarations, structured bindings,
+        // control headers, function and lambda parameters, catches and constructor
+        // initializers. Macro expansion, alias resolution and type lookup are out of scope.
+
         // Scan comments and literals together so a quote in a comment or a
         // comment opener inside a string cannot hide the code after it.
         [[nodiscard]] std::size_t LiteralEnd(const std::string& source, std::size_t start)
@@ -186,6 +192,7 @@ namespace OloEngine::Tests
             // Index parameters by the depth of their body. A lambda may be
             // nested in a call, a default argument or a control condition.
             std::map<std::size_t, std::map<std::string, bool>> m_Parameters;
+            std::map<std::string, bool> m_ConstructorParameters;
             std::map<std::string, bool> m_RangeBindings;
             std::map<std::string, bool> m_HeaderBindings;
             Control m_Control = Control::None;
@@ -245,7 +252,7 @@ namespace OloEngine::Tests
         {
             for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope)
             {
-                for (auto* bindings : { &scope->m_Receivers, &scope->m_HeaderBindings })
+                for (auto* bindings : { &scope->m_ConstructorParameters, &scope->m_Receivers, &scope->m_HeaderBindings })
                 {
                     if (auto it = bindings->find(receiver); it != bindings->end())
                     {
@@ -300,6 +307,39 @@ namespace OloEngine::Tests
             }
         }
 
+        void FinishParameterList(PoseScope& scope, const std::string& code, std::size_t after)
+        {
+            const auto params = scope.m_Parameters.find(scope.m_ParenDepth);
+            if (params == scope.m_Parameters.end())
+            {
+                return;
+            }
+            const auto next = code.find_first_not_of(" \t\r\n\f\v", after);
+            if (next == std::string::npos || code[next] == '>' || code[next] == ',')
+            {
+                // A function type in a template argument has no body.
+                scope.m_Parameters.erase(params);
+            }
+            else if (code[next] == ':' && scope.m_ParenDepth == 0)
+            {
+                // Parameters are visible throughout the initializer list.
+                scope.m_ConstructorParameters = std::move(params->second);
+                scope.m_Parameters.erase(params);
+            }
+        }
+
+        [[nodiscard]] bool StartsConstructorBody(const PoseScope& scope, const std::string& code, std::size_t brace)
+        {
+            if (scope.m_ConstructorParameters.empty() || scope.m_ParenDepth != 0)
+            {
+                return false;
+            }
+            // A braced initializer follows a member or base name. Only the
+            // constructor body follows the last initializer's } or ).
+            const auto previous = code.find_last_not_of(" \t\r\n\f\v", brace - 1);
+            return previous != std::string::npos && (code[previous] == '}' || code[previous] == ')');
+        }
+
         // Recognize the simple declarations used by the two helpers' callers,
         // including auto pointers and reference parameters. No alias analysis.
         [[nodiscard]] bool OverwritesInitializedPose(const std::string& code)
@@ -345,6 +385,10 @@ namespace OloEngine::Tests
                             // Discard it when leaving its enclosing expression.
                             scope.m_Parameters.erase(scope.m_ParenDepth);
                             --scope.m_ParenDepth;
+                            if (*event[0].first == ')')
+                            {
+                                FinishParameterList(scope, code, after);
+                            }
                             if (scope.m_DeclarationDepth > scope.m_ParenDepth)
                             {
                                 scope.m_DeclarationDepth.reset();
@@ -382,7 +426,11 @@ namespace OloEngine::Tests
                     {
                         PoseScope body;
                         body.m_IsControlBody = scope.m_BodyStart == after - 1;
-                        if (auto params = scope.m_Parameters.extract(scope.m_ParenDepth))
+                        if (StartsConstructorBody(scope, code, after - 1))
+                        {
+                            body.m_Receivers.swap(scope.m_ConstructorParameters);
+                        }
+                        else if (auto params = scope.m_Parameters.extract(scope.m_ParenDepth))
                         {
                             body.m_Receivers = std::move(params.mapped());
                         }
@@ -582,7 +630,17 @@ namespace OloEngine::Tests
         EXPECT_TRUE(DuplicatesTransformTruth("if (auto* a = Get(); (a->InitializePlacement(), test([](auto* a) {}))) a->Transform = next;", "Tracker.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); Bind(Wrap<void(InstanceData a)>(fn), [&] { a.Transform = next; });", "Tracker.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); Bind(Wrap<void(InstanceData a)>(fn)) && run([&] { a.Transform = next; });", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); std::function<void(InstanceData a)> fn = [&](InstanceData b) { a.Transform = next; };", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData b; b.InitializePlacement(); std::function<void(InstanceData a)> fn = [&](InstanceData b) { b.Transform = pose; };", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); run([](InstanceData a, int n) { a.Transform = pose; });", "Loader.cpp"));
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, ConstructorParametersSpanInitializersAndBody)
+    {
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); struct S { S(InstanceData a) : m_x{a} { a.Transform = pose; } };", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); struct S { S(InstanceData a) : x{a.Transform = pose}, y(a) { a.Transform = pose; } };", "Loader.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("struct S { S(InstanceData a) : x{(a.InitializePlacement(), a)}, y{a} { a.Transform = next; } };", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); struct S { S(InstanceData a) : x{a} {} void f() { a.Transform = next; } };", "Tracker.cpp"));
     }
 
     TEST(GPUSceneAntiDuplicationRatchet, CatchParametersBelongToOneHandler)
