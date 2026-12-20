@@ -1,0 +1,137 @@
+#pragma once
+
+#include "OloEngine/Core/KeyCodes.h"
+#include "OloEngine/Project/GameModule/GameAppShell.h"
+#include "OloEngine/SaveGame/SaveGameManager.h"
+
+#include <chrono>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace OloEngine
+{
+    class Scene;
+} // namespace OloEngine
+
+// The in-game half of KESTREL's front end (issue #1759): the pause menu, and the scripted
+// checks a packaged build runs with --playtest-menu-roundtrip and --playtest-settings[-check].
+//
+// Pause menu. Esc that no panel or tool consumed (Input::ConsumeKeyPress, the hook the HUD and
+// the build mode call) opens it after the simulation tick that saw the press. It pauses the
+// scene, so the simulation, its clock and every script stop, and offers Resume, Settings,
+// Return to main menu and Quit. Return to main menu opens the launcher scene; the game scene is
+// stopped and released like any scene switch, so the next mode starts from its file.
+namespace Kestrel
+{
+    class PlaytestShell;
+    class SettingsScreen;
+    namespace Menu
+    {
+        class Ui;
+    } // namespace Menu
+
+    class MenuFlow
+    {
+      public:
+        enum class Choice : u8
+        {
+            None,
+            // What the launcher should do for a scripted check, as if clicked.
+            NewSandbox,
+            FirstDescent,
+            Continue,
+        };
+
+        // What Frame asks the shell to do.
+        struct Step
+        {
+            std::optional<OloEngine::GameAppShellRequest> Request;
+            Choice Choose = Choice::None;
+        };
+
+        void Start(const OloEngine::GameAppShellLaunch& launch);
+        // From the shell's SceneChanged: `started` is the new running scene.
+        void SceneStarted(OloEngine::Scene& started, bool onShell, bool onGame);
+        [[nodiscard]] Step Frame(OloEngine::Scene& running, bool onShell, bool onGame, SettingsScreen& settings);
+        // Draws the pause menu (or the settings opened from it) in the styled UI. True when it drew.
+        bool Draw(Menu::Ui& ui, bool onGame, SettingsScreen& settings);
+        // The shell refused to open the main menu this flow asked for. A player's return keeps
+        // the paused game, with the error on the pause menu, and answers true; a scripted check's
+        // answers false, so the shell's failure policy ends it.
+        [[nodiscard]] bool ReturnRefused();
+        // Esc and the other keys while paused. True when the key was the menu's.
+        bool KeyPressed(OloEngine::KeyCode key, OloEngine::Scene& running, bool onGame, SettingsScreen& settings);
+
+        [[nodiscard]] bool IsPaused() const
+        {
+            return m_Paused;
+        }
+        [[nodiscard]] bool IsScripted() const
+        {
+            return m_RoundTrip || m_SettingsChange || m_SettingsCheck || m_HoldPause || m_SaveLoad || m_SaveLoadCheck;
+        }
+
+      private:
+        enum class PauseAction : u8
+        {
+            None,
+            Resume,
+            Settings,
+            MainMenu,
+            Quit
+        };
+
+        void Pause(OloEngine::Scene& running);
+        void Resume(OloEngine::Scene& running);
+        [[nodiscard]] Step RoundTripFrame(OloEngine::Scene& running, bool onShell, bool onGame);
+        [[nodiscard]] Step SettingsFrame(bool onShell, SettingsScreen& settings);
+        [[nodiscard]] Step SaveLoadFrame(OloEngine::Scene& running, bool onShell, bool onGame);
+
+        PauseAction m_Requested = PauseAction::None;
+        bool m_Paused = false;
+        u64 m_PausedAt = 0;
+        u32 m_PausedFrames = 0;
+        // A return to the main menu is waiting for the shell; the error if it was refused.
+        bool m_Returning = false;
+        std::string m_ReturnError;
+
+        // --playtest-menu-roundtrip: New sandbox, First Descent, New sandbox, First Descent, each
+        // entered from the main menu and left through the pause menu.
+        bool m_RoundTrip = false;
+        u32 m_Entry = 0;
+        u32 m_Frames = 0;
+        std::vector<std::string> m_StartDigests;
+        std::vector<u64> m_StartEntities;
+        std::vector<u64> m_ShellEntities;
+        using WallClock = std::chrono::steady_clock;
+        WallClock::time_point m_Sampled{};
+        WallClock::time_point m_EscAt{};
+        bool m_EscReleased = false;
+        std::string m_RunningDigest;
+        std::string m_PausedDigest;
+        bool m_StateMoved = false;
+
+        // --playtest-page=pause: New sandbox, then Esc, and the pause menu stays open (captures).
+        bool m_HoldPause = false;
+
+        // --playtest-save-load: New sandbox, run, pause, quick-save, quit. --playtest-save-load-check:
+        // Continue from the main menu and log the loaded state for the harness to compare.
+        struct SaveOutcome
+        {
+            bool Done = false;
+            OloEngine::SaveLoadResult Result{};
+            std::string Slot;
+        };
+        bool m_SaveLoad = false;
+        bool m_SaveLoadCheck = false;
+        bool m_SaveQueued = false;
+        std::shared_ptr<SaveOutcome> m_SaveOutcome;
+
+        // --playtest-settings changes and saves; --playtest-settings-check reads them back.
+        bool m_SettingsChange = false;
+        bool m_SettingsCheck = false;
+        u32 m_SettingsFrames = 0;
+    };
+} // namespace Kestrel

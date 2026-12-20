@@ -636,6 +636,11 @@ namespace OloEngine
         {
             return Input::WasKeyReleasedSinceScriptTick(static_cast<KeyCode>(keycode));
         };
+        // A press this script acted on, which the game's front end then leaves alone (#1759).
+        inputTable["ConsumeKeyPress"] = [](u16 keycode)
+        {
+            Input::ConsumeKeyPress(static_cast<KeyCode>(keycode));
+        };
         inputTable["IsMouseButtonDown"] = [](u16 button)
         {
             return Input::IsMouseButtonPressed(button);

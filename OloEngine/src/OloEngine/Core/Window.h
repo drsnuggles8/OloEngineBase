@@ -1,10 +1,13 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/WindowMode.h"
+#include "OloEngine/Containers/Array.h"
 #include "OloEngine/Events/Event.h"
 #include "OloEngine/Renderer/GraphicsContext.h"
 
 #include <sstream>
+#include <string_view>
 #include <utility>
 
 namespace OloEngine
@@ -14,9 +17,15 @@ namespace OloEngine
         std::string Title;
         u32 Width;
         u32 Height;
+        // The mode the window is created in. Width/Height are the windowed size either way.
+        WindowMode Mode = WindowMode::Windowed;
+        // The video mode an ExclusiveFullscreen window asks the monitor for; a zero size is the
+        // desktop's mode (its rate too, unless RefreshRate names one).
+        VideoMode FullscreenMode{};
 
-        explicit WindowProps(std::string title = "OloEngine", const u32 width = 1280, const u32 height = 720)
-            : Title(std::move(title)), Width(width), Height(height)
+        explicit WindowProps(std::string title = "OloEngine", const u32 width = 1280, const u32 height = 720,
+                             const WindowMode mode = WindowMode::Windowed, const VideoMode fullscreenMode = {})
+            : Title(std::move(title)), Width(width), Height(height), Mode(mode), FullscreenMode(fullscreenMode)
         {
         }
     };
@@ -56,6 +65,23 @@ namespace OloEngine
         virtual void SetTitle(const std::string& title) = 0;
         // The title last set (or the one the window was created with).
         [[nodiscard]] virtual const std::string& GetTitle() const = 0;
+
+        // --- Display mode (issue #1759) ---
+        // Switch how the window occupies its monitor. Call it between frames (never while a
+        // backend is recording the frame). On Windows GLFW delivers the resize callbacks before
+        // it returns, so GetWidth/GetHeight hold the new size at once; on X11 the server reports
+        // the new size with the next event poll, so they hold it from the next frame. Returns
+        // false, with the reason logged, when the mode could not be applied; the window then
+        // keeps its previous mode.
+        virtual bool SetDisplayMode(const DisplayModeRequest& request) = 0;
+        [[nodiscard]] virtual WindowMode GetWindowMode() const = 0;
+        // The video modes of the monitor the window is on, largest first, duplicates removed.
+        [[nodiscard]] virtual TArray<VideoMode> GetVideoModes() const = 0;
+        // That monitor's desktop mode, also while the window holds it in an exclusive mode.
+        [[nodiscard]] virtual VideoMode GetDesktopMode() const = 0;
+        // That monitor's mode right now: the exclusive mode while the window holds one, else the
+        // desktop's.
+        [[nodiscard]] virtual VideoMode GetCurrentVideoMode() const = 0;
 
         static Scope<Window> Create(const WindowProps& props = WindowProps());
 

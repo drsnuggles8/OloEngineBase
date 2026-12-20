@@ -58,6 +58,8 @@ add_executable(OloEngine-Tests
 		FastRandomTest.cpp
 		RefTest.cpp
 		Core/BuildInfoTest.cpp
+		Core/KeyPressConsumeTest.cpp
+		Core/UserSettingsTest.cpp
 		Core/MonoDebuggerPolicyTest.cpp
 		Core/TestProcessOutputTest.cpp
 		# Guards the debug-lever registry, including the grep test that stops a
