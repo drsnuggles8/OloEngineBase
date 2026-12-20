@@ -275,6 +275,10 @@ writes the test's registry over the restored project's `AssetRegistry.oar`.
 `RestoreActive` swaps the asset manager before the project for that reason, and
 `ProjectIsolationRegistryProbe` fails if the listener holds the old one longer.
 
-What remains after a heavy test is bounded: the strand cache, texture pools and
-renderer targets evict when the next heavy scene arrives, and the floor between
-heavy suites stays near 1.7 GB.
+What remains after a heavy test is bounded: texture pools and renderer targets
+evict when the next heavy scene arrives, and the floor between heavy suites
+stays near 1.7 GB. The groom pass's strand cache, rest streams, coat bakes and
+scratch did not: their releases counted groom frames, so a coat test kept
+1-1.4 GB until a later test drew fur. Since #2108 the renderer's scene reset,
+which every `RendererAttachedTest` runs at set-up and teardown, drops all of it
+(`GroomWorldReleaseTest`).

@@ -1,0 +1,262 @@
+#include "OloEnginePCH.h"
+
+// OLO_TEST_LAYER: integration
+// =============================================================================
+// GroomWorldReleaseTest -- issue #2108, what a furred world leaves behind.
+//
+// The groom pass lives as long as the renderer, and before #2108 the scene
+// reset kept almost everything it had built from the world it drew: the strand
+// cache, the shared rest streams and coat bakes, the rest walks (each holding
+// its groom asset by Ref), the body bakes and the scratch the largest coat
+// grew. Their own releases are timed in groom frames, so once no later frame
+// drew fur, nothing released them. A coat test kept 1-1.4 GB after its
+// teardown, and a full single-process sweep crossed the 6 GB ceiling.
+//
+// The case draws a large coat, releases its world the way every
+// RendererAttachedTest teardown and every host's scene switch does (the scene
+// and its asset go, then Renderer3D::ResetSceneState), and checks that the
+// pass holds nothing, that nothing keeps the groom asset alive, and that the
+// process's resident set comes back near where it was before the coat was
+// built. A small coat drawn and released first takes the one-time costs (the
+// groom shaders, their pipelines, each pass's first frame) out of the
+// measurement.
+// =============================================================================
+
+#include "../../MemoryCeiling.h"
+#include "RendererAttachedTest.h"
+#include "RenderPropertyTest.h"
+#include "TestTempDir.h"
+
+#include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Groom/GroomAsset.h"
+#include "OloEngine/Groom/GroomBuilder.h"
+#include "OloEngine/Groom/GroomCooker.h"
+#include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/Passes/GroomRenderPass.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace OloEngine::Tests
+{
+    namespace
+    {
+        constexpr u32 kWidth = 640;
+        constexpr u32 kHeight = 360;
+        constexpr u64 kMiB = 1024ull * 1024ull;
+
+        // A hemisphere of strands over a unit sphere, grown as the strand
+        // evidence test grows its coat, at `strands` strands of `points` points.
+        Ref<GroomAsset> BuildHemisphereCoat(const char* name, u32 strands, u32 points)
+        {
+            GroomBuilder builder;
+            std::string reason;
+            u16 group = 0;
+            EXPECT_TRUE(builder.AddGroup("coat", group, reason)) << reason;
+            constexpr f32 kGoldenAngle = 2.39996323f;
+            std::vector<glm::vec3> curve;
+            std::vector<f32> widths;
+            for (u32 s = 0; s < strands; ++s)
+            {
+                const f32 t = (static_cast<f32>(s) + 0.5f) / static_cast<f32>(strands);
+                const f32 cosTheta = 1.0f - t;
+                const f32 sinTheta = std::sqrt(std::max(0.0f, 1.0f - (cosTheta * cosTheta)));
+                const f32 phi = kGoldenAngle * static_cast<f32>(s);
+                const glm::vec3 normal(sinTheta * std::cos(phi), cosTheta, sinTheta * std::sin(phi));
+                curve.clear();
+                widths.clear();
+                for (u32 p = 0; p < points; ++p)
+                {
+                    const f32 along = static_cast<f32>(p) / static_cast<f32>(points - 1u);
+                    glm::vec3 point = normal * (1.0f + (0.4f * along));
+                    point.y -= 0.3f * along * along;
+                    curve.push_back(point);
+                    widths.push_back(0.004f * (1.0f - (0.8f * along)));
+                }
+                GroomCurveInput input;
+                input.Points = curve;
+                input.Widths = widths;
+                input.RootUV = { std::fmod(phi / (2.0f * 3.14159265f), 1.0f), t };
+                input.GroupId = group;
+                input.IsGuide = (s % 25u) == 0u;
+                EXPECT_TRUE(builder.AddCurve(input, reason)) << reason;
+            }
+            builder.SetName(name);
+            Ref<GroomAsset> groom = builder.Build(reason);
+            EXPECT_TRUE(groom) << reason;
+            if (groom)
+            {
+                EXPECT_TRUE(GroomCooker::Canonicalize(*groom, reason)) << reason;
+            }
+            return groom;
+        }
+    } // namespace
+
+    class GroomWorldReleaseTest : public RendererAttachedTest
+    {
+      protected:
+        // Nothing here reads a GL object: the case runs in the Vulkan process too.
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        // The coats are memory-only assets, so the case needs a project with an
+        // asset manager; the project isolation listener puts back what was active.
+        void BuildScene() override
+        {
+            if (!Project::GetActive() || !Project::HasAssetManager())
+            {
+                std::error_code ec;
+                const std::filesystem::path projectDir = TempDir("project");
+                std::filesystem::create_directories(projectDir / "Assets", ec);
+                ASSERT_FALSE(ec) << "cannot create the temp project directory";
+                {
+                    std::ofstream proj(projectDir / "Release.oloproj");
+                    proj << "Project:\n"
+                            "  Name: GroomWorldRelease\n"
+                            "  StartScene: \"\"\n"
+                            "  AssetDirectory: \"Assets\"\n"
+                            "  ScriptModulePath: \"\"\n";
+                }
+                ASSERT_TRUE(Project::Load(projectDir / "Release.oloproj"));
+                auto assetManager = Ref<EditorAssetManager>::Create();
+                assetManager->Initialize(false);
+                Project::SetAssetManager(assetManager);
+            }
+            EnableRendering(kWidth, kHeight);
+        }
+
+        // A world of one body and one coat, drawn for `frames` frames. The coat's
+        // asset is held by the asset manager, the scene and m_CoatAsset.
+        void DrawCoat(const char* name, u32 strands, u32 points, u32 frames)
+        {
+            SetScene(Scene::Create());
+            EnableRendering(kWidth, kHeight);
+            Scene& scene = GetScene();
+            {
+                Entity light = scene.CreateEntity("Sun");
+                auto& dl = light.AddComponent<DirectionalLightComponent>();
+                dl.m_Direction = glm::normalize(glm::vec3(-0.35f, -0.7f, -0.6f));
+                dl.m_Intensity = 3.0f;
+            }
+            {
+                Entity body = scene.CreateEntity("Body");
+                body.GetComponent<TransformComponent>().Scale = glm::vec3(0.98f);
+                auto& mc = body.AddComponent<MeshComponent>();
+                mc.m_Primitive = MeshPrimitive::Sphere;
+                if (Ref<Mesh> mesh = MeshPrimitives::CreateSphere())
+                    mc.m_MeshSource = mesh->GetMeshSource();
+            }
+            {
+                Ref<GroomAsset> groom = BuildHemisphereCoat(name, strands, points);
+                ASSERT_TRUE(groom);
+                m_CoatAsset = groom;
+                m_CoatHandle = AssetManager::AddMemoryOnlyAsset<GroomAsset>(groom);
+                ASSERT_NE(static_cast<u64>(m_CoatHandle), 0u);
+                Entity coat = scene.CreateEntity("Coat");
+                auto& gc = coat.AddComponent<GroomComponent>();
+                gc.m_Groom = m_CoatHandle;
+                gc.m_ShowPreview = false;
+                gc.m_RenderStrands = true;
+                gc.m_MaxRenderStrands = strands;
+            }
+            RunEditorFrames(Camera(), frames);
+        }
+
+        // What a teardown and a host's scene switch do: the scene and its assets
+        // go, and the renderer's scene reset runs. Then a few frames of the
+        // empty world, as the next test or scene draws: a buffer released
+        // between frames is deleted by the backend only once the frames that
+        // may still read it have retired.
+        void ReleaseWorld()
+        {
+            SetScene(Scene::Create());
+            if (m_CoatHandle != 0)
+            {
+                AssetManager::RemoveAsset(m_CoatHandle);
+                m_CoatHandle = 0;
+            }
+            m_CoatAsset = nullptr;
+            Renderer3D::ResetSceneState();
+            EnableRendering(kWidth, kHeight);
+            RunEditorFrames(Camera(), 4u);
+        }
+
+        [[nodiscard]] static EditorCamera Camera()
+        {
+            EditorCamera camera(45.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 100.0f);
+            camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+            camera.SetPose(glm::vec3(0.0f, 0.6f, 4.0f), 0.0f, -0.12f);
+            return camera;
+        }
+
+        AssetHandle m_CoatHandle = 0;
+        Ref<GroomAsset> m_CoatAsset;
+    };
+
+    // #2108. Red before the fix: the pass kept the coat's strand cache and bake
+    // scratch after the reset, and the process kept the coat's resident set.
+    TEST_F(GroomWorldReleaseTest, ASceneResetGivesBackEverythingTheCoatBuilt)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        GroomRenderPass* pass = Renderer3D::GetGroomRenderPass();
+        ASSERT_NE(pass, nullptr);
+
+        // The one-time costs, out of the measurement.
+        ASSERT_NO_FATAL_FAILURE(DrawCoat("WarmUpCoat", 2000u, 8u, 4u));
+        ReleaseWorld();
+        const u64 before = CurrentResidentBytes();
+        if (before == 0u)
+            GTEST_SKIP() << "this platform cannot report the process's resident set";
+
+        ASSERT_NO_FATAL_FAILURE(DrawCoat("LargeCoat", 400000u, 16u, 8u));
+        const WeakRef<GroomAsset> asset = m_CoatAsset;
+        const u64 drawn = CurrentResidentBytes();
+        const GroomRenderStats::MemoryBreakdown held = pass->GetStats().Memory;
+        ASSERT_TRUE(pass->HoldsWorldCache()) << "the coat was not drawn: the pass built nothing to release";
+        ASSERT_GT(held.CpuBytes() + held.GpuBytes(), 0u) << "the coat was not drawn: the pass accounts nothing";
+
+        ReleaseWorld();
+        const u64 after = CurrentResidentBytes();
+        const GroomRenderStats::MemoryBreakdown left = pass->GetStats().Memory;
+
+        const auto mib = [](u64 bytes)
+        { return static_cast<f64>(bytes) / static_cast<f64>(kMiB); };
+        const u64 grown = drawn > before ? drawn - before : 0u;
+        const u64 kept = after > before ? after - before : 0u;
+        std::printf("[groom-release] resident %.0f MiB before the coat, %.0f MiB drawn (+%.0f), %.0f MiB after the reset "
+                    "(kept %.0f); the pass held %.1f MiB CPU and %.1f MiB GPU, and holds %.1f and %.1f\n",
+                    mib(before), mib(drawn), mib(grown), mib(after), mib(kept), mib(held.CpuBytes()),
+                    mib(held.GpuBytes()), mib(left.CpuBytes()), mib(left.GpuBytes()));
+        std::fflush(stdout);
+
+        // What the pass says it holds.
+        EXPECT_FALSE(pass->HoldsWorldCache()) << "the groom pass kept something it built from the released world";
+        EXPECT_EQ(left.CpuBytes(), 0u) << "the groom pass still accounts CPU memory for the released world";
+        EXPECT_EQ(left.GpuBytes(), 0u) << "the groom pass still accounts GPU memory for the released world";
+        EXPECT_EQ(pass->RetainedScratchBytes(), 0u) << "the groom pass kept the released coat's scratch";
+        EXPECT_FALSE(asset.IsValid()) << "something in the renderer still holds the released world's groom asset";
+
+        // What the process says. The control first: the coat must have grown the
+        // process, or a small "kept" proves nothing.
+        ASSERT_GT(grown, 128u * kMiB) << "the large coat grew the process by only " << mib(grown)
+                                      << " MiB: too little to measure a release against";
+        EXPECT_LT(kept, std::max<u64>(64u * kMiB, grown / 5u))
+            << "the process kept " << mib(kept) << " of the " << mib(grown) << " MiB the coat grew it by";
+    }
+} // namespace OloEngine::Tests
