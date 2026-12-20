@@ -15180,9 +15180,14 @@ TEST_F(VulkanPassSuite, AnotherEntitysMorphWriteRedeformsASharedSourcesStream)
     const std::array<glm::mat4, 1> pose{ glm::mat4(1.0f) };
     // One extraction and its recorded dispatches, as one frame: a queue left
     // unrecorded would be rolled back and offered again, a redeform the test
-    // would then misread as the write's.
+    // would then misread as the write's. Dispatch() counts what it handed the
+    // backend; the census counts what reached vkCmdDispatch (a failed
+    // pipeline drops a dispatch silently), and both must agree.
+    auto& api = static_cast<VulkanRendererAPI&>(RenderCommand::GetRendererAPI());
+    constexpr const char* kDeformShader = "SkeletalDeformToBuffer";
     const auto frame = [&](u32& revision, u32& dispatched)
     {
+        const auto before = api.GetComputeDispatchCensus()[kDeformShader];
         SubmitFrame(
             [&]
             {
@@ -15192,6 +15197,9 @@ TEST_F(VulkanPassSuite, AnotherEntitysMorphWriteRedeformsASharedSourcesStream)
                 cache.EndFrame();
                 dispatched = cache.Dispatch();
             });
+        const auto after = api.GetComputeDispatchCensus()[kDeformShader];
+        EXPECT_EQ(after.Recorded - before.Recorded, static_cast<u64>(dispatched)) << "a deformation dispatch never reached vkCmdDispatch";
+        EXPECT_EQ(after.Dropped, before.Dropped);
     };
 
     u32 first = 0, firstDispatched = 0;
