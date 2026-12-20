@@ -580,6 +580,7 @@ add_executable(OloEngine-Tests
 		# cache's keying + recycling, SSBO data paths. Same SKIP ladder +
 		# zero-validation bar.
 		Rendering/VulkanResourceFactoryTest.cpp
+		Rendering/VulkanDeviceLifetimeTest.cpp
 		# #691 Phase 7 Stage 1.6a: the facade draw path on a REAL device — an
 		# unmodified GL-shaped pass body (FB bind, clear, shader bind, UBO
 		# bind, BindTexture, DrawIndexed) renders through VulkanBindingState,

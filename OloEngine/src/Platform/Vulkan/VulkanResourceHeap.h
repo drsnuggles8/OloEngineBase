@@ -65,6 +65,11 @@ namespace OloEngine
         {
             return m_ReservedSlots;
         }
+        // The heap's buffer exists (EnsureCreated succeeded and no Release since).
+        [[nodiscard]] bool IsCreated() const
+        {
+            return m_Buffer != VK_NULL_HANDLE;
+        }
 
         // Write a SAMPLED_IMAGE descriptor into `slot` from a view
         // DESCRIPTION (no VkImageView object — the extension writes
@@ -143,7 +148,10 @@ namespace OloEngine
         VkDeviceSize m_ReservedRangeSize = 0;
         VkDeviceSize m_TotalSize = 0;
         u32 m_NextSlot = 0;
-        VkDevice m_OwningDevice = VK_NULL_HANDLE; ///< The device the cached buffer belongs to.
+        // The bring-up the cached buffer belongs to (VulkanDevice::GetGeneration),
+        // 0 for none. Not the VkDevice: a new device can get the old one's
+        // pointer, and the dead heap then passed for its own (#2102).
+        u64 m_OwningGeneration = 0;
     };
 } // namespace OloEngine
 

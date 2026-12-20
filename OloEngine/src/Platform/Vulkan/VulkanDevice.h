@@ -437,6 +437,15 @@ namespace OloEngine
         // through this.
         static VulkanDevice* Get();
 
+        // Which bring-up this is: a process-wide count, new on every Init.
+        // A VkDevice is a pointer the driver may hand out again once a
+        // device is destroyed, so a process-wide singleton that cached
+        // objects for "its" device compares this, never the handle (#2102).
+        [[nodiscard]] u64 GetGeneration() const
+        {
+            return m_Generation;
+        }
+
         // One immutable policy for uploads, descriptors, ImGui and graph barriers.
         [[nodiscard]] bool UsesUnifiedImageLayouts() const
         {
@@ -445,10 +454,15 @@ namespace OloEngine
         [[nodiscard]] VkImageLayout GetSampledImageLayout() const;
 
       private:
+        // Every process-wide singleton that holds objects of the live device
+        // gives them up here, in the order ~VulkanContext needs (#2102).
+        static void ReleaseProcessWideDeviceState();
+
         VkInstance m_Instance = VK_NULL_HANDLE;
         VkDebugUtilsMessengerEXT m_DebugMessenger = VK_NULL_HANDLE;
         VkPhysicalDevice m_PhysicalDevice = VK_NULL_HANDLE;
         VkDevice m_Device = VK_NULL_HANDLE;
+        u64 m_Generation = 0; ///< GetGeneration(); 0 until the first Init succeeds.
         u32 m_QueueFamily = 0;
         VkQueue m_Queue = VK_NULL_HANDLE;
         VmaAllocator m_Allocator = VK_NULL_HANDLE;

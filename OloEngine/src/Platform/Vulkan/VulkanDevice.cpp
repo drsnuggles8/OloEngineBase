@@ -11,7 +11,16 @@
 #include "Platform/Vulkan/VulkanSecondaryCommandPools.h"
 #include "Platform/Vulkan/VulkanDeferredReclaim.h"
 #include "Platform/Vulkan/VulkanResourceHeap.h"
+#include "Platform/Vulkan/VulkanDescriptorHeapBackend.h"
+#include "Platform/Vulkan/VulkanFrameArena.h"
+#include "Platform/Vulkan/VulkanPipelineBuilder.h"
+#include "Platform/Vulkan/VulkanPipelineCache.h"
+#include "Platform/Vulkan/VulkanPipelinePrecache.h"
+#include "Platform/Vulkan/VulkanRawResourceRegistries.h"
 #include "OloEngine/Renderer/RenderCommand.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/Shadow/VirtualShadowMap.h"
+#include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "Platform/Vulkan/VulkanBufferResources.h"
 #include "Platform/Vulkan/VulkanTransientResources.h"
 
@@ -59,6 +68,8 @@ namespace OloEngine
         // Shutdown. A plain pointer: single-threaded bring-up/teardown, and the
         // Init assert refuses a second live device.
         VulkanDevice* s_ActiveDevice = nullptr;
+        // GetGeneration's source: one more for every successful Init.
+        u64 s_LastGeneration = 0;
 
 #ifdef OLO_DEBUG
         // --- VK_EXT_device_address_binding_report (issue #1198) -------------
@@ -1569,7 +1580,50 @@ namespace OloEngine
                           VulkanQueueSelection::Describe(m_AsyncComputeUnavailableReason));
         }
 
+        m_Generation = ++s_LastGeneration;
         s_ActiveDevice = this;
+    }
+
+    void VulkanDevice::ReleaseProcessWideDeviceState()
+    {
+        // The process-wide singletons below are deliberately leaked and
+        // outlive every device. Each holds native objects of the device that
+        // made them, so each must give them up before that device goes, or
+        // the next device inherits dead handles. ~VulkanContext released all
+        // of them; each test fixture that owns a bare device released its own
+        // hand-picked subset (fourteen fixtures, fourteen different lists), so
+        // a fixture that skipped one left the next device's fixture a dead
+        // pipeline cache, heap or shader module (#2102). Every owner reaches
+        // Shutdown, so the list lives here, once. Each call is idempotent: an
+        // owner that already released something costs nothing here.
+        //
+        // The order is ~VulkanContext's: nothing may still create pipelines
+        // when they are released; raw facade entries and the engine heap's
+        // slots go before the resource heap whose slots they index; the
+        // frame arena and every dropped Ref enqueue into the reclaim drain
+        // that Shutdown runs right after this.
+        VulkanPipelinePrecache::Get().Stop();
+        VulkanPipelineBuilder::Get().ReleaseAll();
+        VulkanRawFramebufferRegistry::Get().ReleaseAll(); // framebuffers hold Refs to the textures
+        VulkanRawTextureRegistry::Get().ReleaseAll();
+        VulkanRawImageRegistry::Get().ReleaseAll();
+        // The engine heap is backend-neutral: retire it only when it is this
+        // backend's. A live GL renderer in the same process keeps its own.
+        if (RHI::DescriptorHeap::Get().GetBackend() == &VulkanDescriptorHeapBackend::Get())
+        {
+            RHI::DescriptorHeap::Get().Shutdown();
+        }
+        // The virtual shadow map's inert sampling buffers are created lazily
+        // on whichever device is current; this backend's set dies with it (a
+        // GL renderer's set stays). #1358 was the access violation they gave
+        // the next fixture.
+        Renderer3D::GetShadowMap().GetVirtualShadowMap().ReleaseInertSamplingBindings(RendererAPI::API::Vulkan);
+        VulkanResourceHeap::Get().Release(); // the slot cache and the sampler heap go with it
+        VulkanFrameArena::Get().ReleaseBuffers();
+        // Shader objects some static still holds become zombies without
+        // modules instead of handing this device's modules to the next one.
+        VulkanRootObjectRegistry::Get().ReleaseSurvivingShaderModules();
+        VulkanPipelineCache::Get().SaveAndDestroy();
     }
 
     void VulkanDevice::Shutdown()
@@ -1594,6 +1648,12 @@ namespace OloEngine
             // them here first also lets the reclaim drain below actually free
             // them. A no-op on OpenGL and when no API is installed.
             RenderCommand::ReleaseParallelRecordingResources();
+            // Init refuses a second live device, so the live one owns every
+            // process-wide singleton's device objects (#2102).
+            if (s_ActiveDevice == this)
+            {
+                ReleaseProcessWideDeviceState();
+            }
             // The BACKEND half: the per-(slot, worker) command pools (#806);
             // every owner — the context, the test fixtures — reaches this
             // Shutdown, so this is the one release point.

@@ -86,12 +86,14 @@ namespace OloEngine
         }
         if (m_Buffer != VK_NULL_HANDLE)
         {
-            if (m_OwningDevice == device->GetDevice())
+            if (m_OwningGeneration == device->GetGeneration())
             {
                 return true;
             }
-            OLO_CORE_WARN("VulkanSamplerHeap: cached heap belongs to a dead device (missed Release()) — "
-                          "dropping stale state and recreating");
+            // VulkanDevice::Shutdown releases this heap for every owner, so
+            // reaching here means a device went without its Shutdown.
+            OLO_CORE_ERROR("VulkanSamplerHeap: cached heap belongs to a dead device (it went without "
+                           "VulkanDevice::Shutdown) — dropping stale state and recreating");
             m_Buffer = VK_NULL_HANDLE;
             m_Allocation = VK_NULL_HANDLE;
             m_Mapped = nullptr;
@@ -162,7 +164,7 @@ namespace OloEngine
             m_BaseAddress = 0;
             return false;
         }
-        m_OwningDevice = device->GetDevice();
+        m_OwningGeneration = device->GetGeneration();
 
         // Query the placement's coherency once: descriptor writes into a
         // NON-coherent mapping must be flushed or the GPU can read stale
@@ -405,7 +407,7 @@ namespace OloEngine
         m_BaseAddress = 0;
         m_NextSlot = 0;
         m_SlotByHash.clear();
-        m_OwningDevice = VK_NULL_HANDLE;
+        m_OwningGeneration = 0;
     }
 } // namespace OloEngine
 

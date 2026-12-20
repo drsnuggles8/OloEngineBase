@@ -60,6 +60,12 @@ namespace OloEngine
         // still be alive.
         void SaveAndDestroy();
 
+        // The native cache exists: Handle() made it and no SaveAndDestroy since.
+        [[nodiscard]] bool HasNativeCache() const
+        {
+            return m_Cache != VK_NULL_HANDLE;
+        }
+
         // NOTE: §3(d)'s shader→pipeline reverse index lives in
         // VulkanPipelineBuilder (whose key→pipeline map must be invalidated in
         // the same act — a second owner here caused a double-destroy on the
