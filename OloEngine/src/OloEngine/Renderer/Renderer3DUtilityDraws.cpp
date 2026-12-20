@@ -114,8 +114,7 @@ namespace OloEngine
         cmd->meshHandle = s_Data.CubeMesh->GetHandle();
         cmd->vertexArrayID = vertexArrayID;
         cmd->indexCount = s_Data.CubeMesh->GetIndexCount();
-        cmd->transform = modelMatrix;
-        cmd->prevTransform = modelMatrix; // debug viz — no motion history
+        cmd->SetStaticTransform(modelMatrix);
         cmd->shaderHandle = activeShader->GetHandle();
 
         // Light cube material data — a default material. LightCube.glsl reads no

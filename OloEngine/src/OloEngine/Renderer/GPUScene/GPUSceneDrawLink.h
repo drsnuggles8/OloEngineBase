@@ -43,20 +43,6 @@ namespace OloEngine
         Link,
     };
 
-    // The CPU frame buffer carries either an already resolved reference
-    // (auto-batching), all zeros, or an index tagged with an invalid
-    // material slot and zero generations (explicit instancing). Preserve
-    // even a rejected request so dispatch can count the fallback.
-    [[nodiscard]] inline glm::uvec4 PendingGPUSceneRef(u32 link)
-    {
-        return glm::uvec4(link, 0u, GPUSceneDrawLinkNone, 0u);
-    }
-
-    [[nodiscard]] inline bool IsPendingGPUSceneRef(const glm::uvec4& ref)
-    {
-        return ref.y == 0u && ref.z == GPUSceneDrawLinkNone && ref.w == 0u;
-    }
-
     // One frame's link: the key staged at submit time, and — after
     // ResolveGPUSceneDrawLinks — the committed record it names.
     struct GPUSceneDrawLink

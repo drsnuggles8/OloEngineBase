@@ -11711,9 +11711,8 @@ TEST_F(VulkanPassSuite, AGroomCascadeCopiesItsOpaqueHalfIntoItsOwnArraysUpperLay
 // The INSTANCED skinned draw (#1031).
 //
 // Until #1031, DrawMeshInstancedCommand::isAnimatedMesh could never be true:
-// CommandBucket::BatchCommands skipped every animated draw, and the only other
-// writer (ConvertToInstanced, via the callerless TryMergeCommands) is dead
-// code. So "a skinned mesh drawn with instanceCount > 1" had never executed on
+// CommandBucket::BatchCommands skipped every animated draw, so a skinned
+// mesh with instanceCount > 1 had never executed on
 // ANY backend, and #1031 is what lights it up. It is verified on GL by
 // SkinnedCrowdBatchingVisualEvidenceTest; this is its Vulkan half, and Vulkan
 // is where the combination is least obviously safe, because the skinned
