@@ -464,6 +464,15 @@ namespace OloEngine
         {
             return m_MorphWritten;
         }
+        // How many times the morph pass has rewritten this source's vertices
+        // (each NoteMorphWrite). A deformed stream built from the source, for
+        // ANY entity drawing it, is stale once this moves: an entity without a
+        // morph of its own has no other signal that another one rewrote the
+        // rest surface under it (RayTracing::DeformedSurfaceCache).
+        [[nodiscard]] u64 GetMorphWriteRevision() const
+        {
+            return m_MorphWriteRevision;
+        }
         /// Submesh `index`'s stored box, with every position a morph wrote.
         [[nodiscard]] BoundingBox GetMorphedSubmeshBounds(u32 index) const;
 
@@ -667,6 +676,7 @@ namespace OloEngine
         TArray<Submesh> m_Submeshes;
         BoundingBox m_MorphWrittenBounds; // NoteMorphWrite: every position written
         bool m_MorphWritten = false;
+        u64 m_MorphWriteRevision = 0; // NoteMorphWrite calls
         TMap<u32, AssetHandle> m_Materials; // Material mapping for submeshes (asset-pack path)
         MeshImportSettings m_ImportSettings;
         TArray<Ref<Material>> m_ImportedMaterials; // Materials from the source file, by Submesh::m_MaterialIndex

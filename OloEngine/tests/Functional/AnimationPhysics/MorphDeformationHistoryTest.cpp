@@ -184,6 +184,29 @@ TEST_F(MorphDeformationHistoryTest, TheSourceRecordsTheBoundsOfWhatTheMorphWrote
     EXPECT_GE(mesh->GetShadowBoundingBox().Max.y, kSmileDelta.y - 1e-4f);
 }
 
+// Every entity drawing a morphed source reads its vertices, so a deformed
+// stream built from it (RayTracing::DeformedSurfaceCache) must learn of each
+// write, including one by ANOTHER entity (CodeRabbit on #2105: a crowd member
+// without its own morph). The source counts its writes; a held expression is
+// not rewritten, so it costs no redeform.
+TEST_F(MorphDeformationHistoryTest, TheSourceCountsEachMorphWriteAndNoHeldFrame)
+{
+    Ref<MeshSource> source = m_Entity.GetComponent<MeshComponent>().m_MeshSource;
+    EXPECT_EQ(source->GetMorphWriteRevision(), 0u);
+
+    Morph().SetWeight("Smile", 1.0f);
+    RunFrames(4);
+    const u64 smiled = source->GetMorphWriteRevision();
+    EXPECT_GT(smiled, 0u) << "the morph pass wrote the source without counting it";
+
+    RunFrames(4);
+    EXPECT_EQ(source->GetMorphWriteRevision(), smiled) << "a held expression counted as a write";
+
+    Morph().SetWeight("Smile", 0.5f);
+    RunFrames(2);
+    EXPECT_GT(source->GetMorphWriteRevision(), smiled) << "a changed weight rewrote the source without counting it";
+}
+
 TEST_F(MorphDeformationHistoryTest, HalfWeightScalesTheRestSpaceDelta)
 {
     Morph().SetWeight("Smile", 0.5f);

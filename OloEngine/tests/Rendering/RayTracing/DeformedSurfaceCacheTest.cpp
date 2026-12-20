@@ -184,6 +184,27 @@ namespace OloEngine::Tests
         EXPECT_EQ(RT::DeformedSurfaceCache::HashPalette({}), RT::DeformedSurfaceCache::HashPalette({}));
     }
 
+    // CodeRabbit on #2105: a crowd member (or any entity) drawing a source that
+    // ANOTHER entity morphs submits morph hash 0 every frame and a fixed
+    // palette, while the vertices under it change. The source's morph-write
+    // revision is what moves; the rest-surface hash must move with it.
+    TEST(DeformedSurfacePose, AnotherEntitysMorphWriteChangesTheRestSurfaceHash)
+    {
+        constexpr u64 noOwnMorph = 0;
+        // The control: the submission's own morph hash, which is all Acquire
+        // compared before, is the same across the write.
+        const u64 before = RT::DeformedSurfaceCache::RestSurfaceHash(noOwnMorph, 4);
+        const u64 after = RT::DeformedSurfaceCache::RestSurfaceHash(noOwnMorph, 5);
+        EXPECT_NE(before, after) << "a shared-source write left the deformed stream's key unchanged";
+        EXPECT_EQ(before, RT::DeformedSurfaceCache::RestSurfaceHash(noOwnMorph, 4)) << "an unchanged source must keep its stream";
+
+        // A source no morph ever wrote keeps exactly the old key, so every
+        // surface the morph pass never touched skips as it did.
+        EXPECT_EQ(RT::DeformedSurfaceCache::RestSurfaceHash(0x1234u, 0), 0x1234u);
+        // An own-morph change still counts on a written source.
+        EXPECT_NE(RT::DeformedSurfaceCache::RestSurfaceHash(0x1234u, 7), RT::DeformedSurfaceCache::RestSurfaceHash(0x4321u, 7));
+    }
+
     TEST(DeformedSurfaceCacheContract, ADisabledCacheOffersNothingAndCountsNothing)
     {
         // What keeps OpenGL byte-identical to its pre-#1229 self. The cache is

@@ -262,6 +262,19 @@ namespace OloEngine::RayTracing
         return true;
     }
 
+    u64 DeformedSurfaceCache::RestSurfaceHash(const u64 morphStateHash, const u64 sourceMorphWriteRevision)
+    {
+        if (sourceMorphWriteRevision == 0u)
+            return morphStateHash;
+        // splitmix64 of the revision, folded in: consecutive revisions land far
+        // apart, so no revision step cancels a morph-state change.
+        u64 z = sourceMorphWriteRevision + 0x9E3779B97F4A7C15ull;
+        z = (z ^ (z >> 30u)) * 0xBF58476D1CE4E5B9ull;
+        z = (z ^ (z >> 27u)) * 0x94D049BB133111EBull;
+        z ^= z >> 31u;
+        return morphStateHash ^ z;
+    }
+
     u64 DeformedSurfaceCache::HashPalette(std::span<const glm::mat4> palette)
     {
         // FNV-1a over the raw matrix bytes. Bytes, not floats, and that is the
@@ -445,9 +458,12 @@ namespace OloEngine::RayTracing
         // buffer that has never been written holds whatever the allocator left
         // in it, and a hash comparison alone cannot tell those apart.
         const u64 paletteHash = HashPalette(palette);
+        // The rest surface, not only this submission's morph: another entity
+        // morphing a shared source rewrites the vertices under this one.
+        const u64 restHash = RestSurfaceHash(morphStateHash, meshSource ? meshSource->GetMorphWriteRevision() : 0u);
         const bool vertexCountChanged = entry.VertexCount != vertexCount;
         const bool poseChanged = !entry.EverDeformed || entry.PaletteHash != paletteHash ||
-                                 entry.MorphStateHash != morphStateHash;
+                                 entry.MorphStateHash != restHash;
         binding.ContentRevision = entry.ContentRevision;
         if (!poseChanged && !vertexCountChanged)
         {
@@ -477,7 +493,7 @@ namespace OloEngine::RayTracing
 
         entry.VertexCount = vertexCount;
         entry.PaletteHash = paletteHash;
-        entry.MorphStateHash = morphStateHash;
+        entry.MorphStateHash = restHash;
         entry.EverDeformed = true;
         // Only here, where a dispatch was actually queued. This is what a
         // consumer compares to learn that the geometry under its acceleration

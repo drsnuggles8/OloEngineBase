@@ -467,6 +467,9 @@ namespace OloEngine
     }
     void MeshSource::NoteMorphWrite()
     {
+        // Counted before the bounds: a write whose positions are all
+        // non-finite still replaced what the source held.
+        ++m_MorphWriteRevision;
         bool any = m_MorphWritten;
         glm::vec3 min = m_MorphWrittenBounds.Min;
         glm::vec3 max = m_MorphWrittenBounds.Max;
