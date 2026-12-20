@@ -164,6 +164,24 @@ namespace OloEngine::Tests
             return stats.Held != 0u ? std::min(slots, ShadowMap::MAX_CSM_CASCADES - 1u) : slots;
         }
 
+        // The static cascade cache (#2091) off for a scope, restored after.
+        struct ScopedUncachedCascades
+        {
+            Levers::Tristate Was = Levers::CsmStaticCache();
+            ScopedUncachedCascades()
+            {
+                Levers::SetCsmStaticCache(Levers::Tristate::Off);
+            }
+            ~ScopedUncachedCascades()
+            {
+                Levers::SetCsmStaticCache(Was);
+            }
+            ScopedUncachedCascades(const ScopedUncachedCascades&) = delete;
+            ScopedUncachedCascades& operator=(const ScopedUncachedCascades&) = delete;
+            ScopedUncachedCascades(ScopedUncachedCascades&&) = delete;
+            ScopedUncachedCascades& operator=(ScopedUncachedCascades&&) = delete;
+        };
+
         struct SavedTileCanopy
         {
             i32 GridX = 0;
@@ -595,18 +613,7 @@ namespace OloEngine::Tests
             // after their draws. So the inventory runs uncached;
             // CachedShadowCascadeEvidenceTest and ShadowFamilyVisualEvidence's
             // foliage arms hold the cached cascades' foliage.
-            struct UncachedCascades
-            {
-                Levers::Tristate Was = Levers::CsmStaticCache();
-                UncachedCascades()
-                {
-                    Levers::SetCsmStaticCache(Levers::Tristate::Off);
-                }
-                ~UncachedCascades()
-                {
-                    Levers::SetCsmStaticCache(Was);
-                }
-            } uncached;
+            const ScopedUncachedCascades uncached;
             Look(kStrategyPoses[4], 8);
             u64 last = GPUReadbackStats::GetLatest().FrameIndex;
             u32 valid = 0, frames = 0, submitted = 0, shadows = 0, overflow = 0;
@@ -1128,6 +1135,13 @@ namespace OloEngine::Tests
             std::vector<u8> frame;
             ASSERT_NO_FATAL_FAILURE(SaveFrame(pose.Name, frame));
             const u32 changed = ChangedPixels(frame, offFrame);
+            // The survivor counts come from frames drawn uncached; the capture
+            // above stays cached. With the static cascade cache (#2091) the
+            // trees' shadows sit in the far cascades' static layers, so a
+            // steady cached frame culls none of them (StartView: 0 shadow
+            // survivors cached, 19,512 uncached).
+            const ScopedUncachedCascades uncached;
+            look(pose, 2);
             const auto cull = VerifyCutFrameCullViews(
                 renderer.GetLayerCount(), FoliageShadowCullSlots(renderer),
                 [&](u32 layer, u32 slot)
