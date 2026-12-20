@@ -820,6 +820,7 @@ namespace OloEngine
                         regionCachedMask |= 1u << view.Index;
                 }
                 const u64 regionFaultsBefore = RenderCommand::GetRecordingFaultCount();
+                m_CrowdCullFailed = false;
                 if (!m_ActiveViews.IsEmpty())
                 {
                     recordRegionForGrooms(ShadowPassType::CSM, ShadowMap::OpaqueCopy::Cascades, selectLayer,
@@ -857,7 +858,8 @@ namespace OloEngine
                 if (cachedCascades)
                 {
                     u32 lostMask = movingNotSelected.load(std::memory_order_relaxed);
-                    if (RenderCommand::GetRecordingFaultCount() != regionFaultsBefore)
+                    // A failed crowd cull drew no guest, like a dropped draw.
+                    if (RenderCommand::GetRecordingFaultCount() != regionFaultsBefore || m_CrowdCullFailed)
                         lostMask |= regionCachedMask;
                     FinishCachedCascades(lostMask);
                 }
@@ -1184,7 +1186,8 @@ namespace OloEngine
                 std::array<glm::mat4, CrowdShadowCaster::kMaxViews> views{};
                 for (u32 slot = 0; slot < count; ++slot)
                     views[slot] = m_ActiveViews[first + slot].LightVP;
-                CullCrowdViews(std::span<const glm::mat4>(views.data(), count));
+                if (!CullCrowdViews(std::span<const glm::mat4>(views.data(), count)))
+                    m_CrowdCullFailed = true;
             }
             const auto recordItem = [&](const u32 slot)
             {
@@ -2973,7 +2976,7 @@ namespace OloEngine
             }
             // The crowds cull this view into slot 0, as foliage does (#2085).
             if (!m_CrowdCasters.IsEmpty())
-                CullCrowdViews(std::span<const glm::mat4>(&worldVP, 1));
+                (void)CullCrowdViews(std::span<const glm::mat4>(&worldVP, 1));
             m_FoliageCardCutover = cutover;
             RenderCascadeOrFace(worldVP, local ? ShadowPassType::Atlas : ShadowPassType::CSM, view, &frustum,
                                 m_FamilyVsmShaders, m_ItemResources[0], nullptr, nullptr, 0, &vsm);
@@ -3009,16 +3012,24 @@ namespace OloEngine
             m_CrowdCasters.Add({ caster, worldBounds, key, cascadeMask });
     }
 
-    void ShadowRenderPass::CullCrowdViews(std::span<const glm::mat4> worldViewProjections)
+    bool ShadowRenderPass::CullCrowdViews(std::span<const glm::mat4> worldViewProjections)
     {
         const ShadowBrackets::Scope cullBracket(ShadowBrackets::kCrowdCull, !m_CrowdCasters.IsEmpty());
         OLO_PERF_SCOPE_AUTO("ShadowPass::CrowdCull");
         const glm::vec3 origin = Renderer3D::GetRenderOrigin();
+        bool allCulled = true;
         for (auto& caster : m_CrowdCasters)
         {
-            if (caster.caster)
-                (void)caster.caster->Cull(worldViewProjections, origin);
+            // A crowd with no parts or guests culls nothing and has nothing
+            // to cast; one with guests whose cull failed (Fail logs why)
+            // casts nothing this region.
+            if (caster.caster && !caster.caster->Cull(worldViewProjections, origin) && caster.caster->HasParts() &&
+                caster.caster->MemberCount() > 0u)
+            {
+                allCulled = false;
+            }
         }
+        return allCulled;
     }
 
     Ref<Shader> ShadowRenderPass::ReadyCrowdProgram(const Ref<Shader>& program, bool& warned)

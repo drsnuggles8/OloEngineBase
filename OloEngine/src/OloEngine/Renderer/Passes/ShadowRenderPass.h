@@ -659,7 +659,9 @@ namespace OloEngine
         // Culls every crowd caster against `count` world-space views into view
         // slots 0..count-1 (#2085). Render thread, before a region forks, like
         // the foliage culls.
-        void CullCrowdViews(std::span<const glm::mat4> worldViewProjections);
+        // False when a crowd with guests could not be culled: its Draw then
+        // casts nothing this region (m_CrowdCullFailed).
+        bool CullCrowdViews(std::span<const glm::mat4> worldViewProjections);
         // `program` when it is ready, else null (#2085). Warns once while it
         // FAILED; a program still compiling is not a failure.
         // `warned` is that program's own latch.
@@ -723,6 +725,9 @@ namespace OloEngine
         // frame, so a failure every frame (a pipeline that never builds) is
         // said once, and each new one again.
         u32 m_CascadeLossWarned = 0;
+        // Set by a region whose crowd cull failed (CullCrowdViews); the main
+        // CSM region clears it first and loses its cached cascades on it.
+        bool m_CrowdCullFailed = false;
         // The foliage renderers this frame's Execute culled for, whose demand
         // the epilogue copies out (CaptureFoliageCullDemand).
         TArray<FoliageRenderer*> m_FoliageDemandCaptures;

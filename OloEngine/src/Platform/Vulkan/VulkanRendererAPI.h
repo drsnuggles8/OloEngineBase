@@ -391,12 +391,12 @@ namespace OloEngine
             return m_Main.DroppedDraws;
         }
         // RendererAPI's monotonic count: the closed recordings' dropped draws
-        // and lost items, plus the current context's drops (a region's items
+        // and dispatches and lost items, plus the current context's drops (a region's items
         // are merged into it at the join; inside a whole-pass item, the
         // item's own). Outside a RecordParallel item body.
         [[nodiscard]] u64 GetRecordingFaultCount() const override
         {
-            return m_RetiredRecordingFaults + Ctx().DroppedDraws;
+            return m_RetiredRecordingFaults + Ctx().DroppedDraws + Ctx().DroppedDispatches;
         }
         [[nodiscard]] u32 GetGpuWrittenRootDrawsThisRecording() const
         {

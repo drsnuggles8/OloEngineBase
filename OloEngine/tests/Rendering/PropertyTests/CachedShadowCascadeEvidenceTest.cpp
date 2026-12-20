@@ -181,6 +181,8 @@ namespace OloEngine::Tests
         void TearDown() override
         {
             RestoreLevers();
+            // A case that stops at an assertion skips its own ClearMockTime.
+            Time::ClearMockTime();
             RendererAttachedTest::TearDown();
         }
 
@@ -534,9 +536,13 @@ namespace OloEngine::Tests
             std::vector<u8> reference;
             CascadeShadowCache::Stats referenceStats;
             ASSERT_NO_FATAL_FAILURE(RunArm(tag, Arm::RebuildEveryFrame, {}, reference, referenceStats));
-            // The reference one frame on, as the cached arm's next frame runs.
+            // The reference one frame on, as the cached arm's next frame runs:
+            // on the reference arm's levers, not the process's.
             Levers::SetCsmStaticCache(Levers::Tristate::Unset);
             Levers::SetCsmStaticCacheRebuildEveryFrame(true);
+            Levers::SetFaultCsmStaticCacheNoInvalidation(false);
+            Levers::SetFaultCsmStaticRebuildTargetLost(false);
+            Levers::SetFaultCsmMovingTargetLost(false);
             RunEditorFrames(MakeCamera(), 1);
             RestoreLevers();
             std::vector<u8> referenceNext;

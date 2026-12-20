@@ -389,6 +389,7 @@ namespace OloEngine
         // --- per-recording tallies -----------------------------------------
         u32 PreparedDraws = 0;
         u32 DroppedDraws = 0;
+        u32 DroppedDispatches = 0; ///< compute dispatches thrown away (GetRecordingFaultCount)
         f64 PipelineLookupMs = 0.0;
         u32 GpuWrittenRootDraws = 0;
         u32 ConditionallySkippedDraws = 0;
@@ -465,6 +466,7 @@ namespace OloEngine
             Pending = PendingClear{};
             PreparedDraws = 0;
             DroppedDraws = 0;
+            DroppedDispatches = 0;
             PipelineLookupMs = 0.0;
             GpuWrittenRootDraws = 0;
             ConditionallySkippedDraws = 0;

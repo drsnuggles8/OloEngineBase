@@ -292,7 +292,7 @@ namespace OloEngine
         // (VulkanRecordingContext::ResetForCommandBuffer) — an item context
         // starts from the same list at every fork. The closed recording's
         // dropped draws stay in GetRecordingFaultCount.
-        m_RetiredRecordingFaults += ctx.DroppedDraws;
+        m_RetiredRecordingFaults += ctx.DroppedDraws + ctx.DroppedDispatches;
         ctx.ResetForCommandBuffer(cmd);
         m_RecordingCompletion = std::make_shared<VulkanRecordingCompletion>();
         BindDescriptorHeaps(ctx);
@@ -3209,6 +3209,7 @@ namespace OloEngine
             {
                 OLO_CORE_WARN("[RHI/Vulkan] indexed draw without an index buffer — dropped");
             }
+            ++ctx.DroppedDraws;
             return false;
         }
         if (indexBuffer.Address != ctx.BoundIndexBufferAddress || indexBuffer.SizeBytes != ctx.BoundIndexBufferSize)
@@ -3818,6 +3819,7 @@ namespace OloEngine
         if (shader == nullptr || !shader->IsValid())
         {
             census(&ComputeDispatchCensusEntry::NoShader);
+            ++ctx.DroppedDispatches;
             static std::atomic<bool> s_Warned{ false };
             if (!s_Warned.exchange(true, std::memory_order_relaxed))
             {
@@ -3838,6 +3840,7 @@ namespace OloEngine
             // Silent before (#1171): a pipeline that fails to build dropped the
             // dispatch with no counter and no log.
             census(&ComputeDispatchCensusEntry::Dropped);
+            ++ctx.DroppedDispatches;
             return;
         }
 
@@ -3848,6 +3851,7 @@ namespace OloEngine
         {
             // Count root assembly failures per shader (#1171).
             census(&ComputeDispatchCensusEntry::Dropped);
+            ++ctx.DroppedDispatches;
             return;
         }
         census(&ComputeDispatchCensusEntry::Recorded);
@@ -3872,6 +3876,7 @@ namespace OloEngine
             {
                 OLO_CORE_WARN("[RHI/Vulkan] indirect dispatch with no valid compute shader bound - dropped");
             }
+            ++ctx.DroppedDispatches;
             return;
         }
 
@@ -3883,7 +3888,10 @@ namespace OloEngine
         const ResolvedIndirectBuffer args =
             ResolveIndirectBuffer(argsBuffer, "DispatchComputeIndirect(unresolvable args buffer)");
         if (args.Address == 0)
+        {
+            ++ctx.DroppedDispatches;
             return;
+        }
 
         // Dispatches are illegal inside a dynamic-rendering scope.
         EndRenderingScope();
@@ -3894,6 +3902,7 @@ namespace OloEngine
                                                             shader->GetName());
         if (pipeline == VK_NULL_HANDLE)
         {
+            ++ctx.DroppedDispatches;
             return;
         }
 
@@ -3902,12 +3911,14 @@ namespace OloEngine
         if (!AssembleAndPushRootData(layout, shader->GetName().c_str(), nullptr,
                                      /*commandOrderedBufferReads=*/false))
         {
+            ++ctx.DroppedDispatches;
             return;
         }
         if (offsetBytes + sizeof(VkDispatchIndirectCommand) > args.SizeBytes)
         {
             UnimplementedStub("DispatchComputeIndirect(args range too small for the command)",
                               StubKind::PreconditionFailure);
+            ++ctx.DroppedDispatches;
             return;
         }
         VkDispatchIndirect2InfoKHR info{};
@@ -8719,6 +8730,7 @@ namespace OloEngine
             secondaries.push_back(item.Cmd);
             main.PreparedDraws += item.PreparedDraws;
             main.DroppedDraws += item.DroppedDraws;
+            main.DroppedDispatches += item.DroppedDispatches;
             main.GpuWrittenRootDraws += item.GpuWrittenRootDraws;
             main.ConditionallySkippedDraws += item.ConditionallySkippedDraws;
             workerMs += item.RecordMs;

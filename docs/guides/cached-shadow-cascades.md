@@ -100,13 +100,14 @@ every static layer: the old ages counted towards the old threshold.
 6. Its last rebuild was not recorded completely: the cascade's depth layer could not be selected
    as the target (`Framebuffer::AttachDepthTextureArrayLayer` returned false: a failed Vulkan
    attachment view, an incomplete GL framebuffer), or the backend threw recorded work away during
-   the rebuild region (`RenderCommand::GetRecordingFaultCount` rose: a draw Vulkan dropped because
-   its pipeline failed, an item whose secondary command buffer could not be completed). That frame
+   the rebuild region (`RenderCommand::GetRecordingFaultCount` rose: a draw or compute dispatch
+   Vulkan dropped, for example because its pipeline failed or its index buffer was missing, or an
+   item whose secondary command buffer could not be completed). That frame
    the cascade draws every caster uncached and stores nothing, so no unwritten layer is ever reused
    (`RebuildFailedMask` in the stats). A fault is not attributed to an item, so it loses every
    rebuild of that region.
-7. Its moving casters were not recorded completely in the main region, by the same two tests
-   (`MovingLostMask`). The restore had already removed last frame's moving casters, so the cascade
+7. Its moving casters were not recorded completely in the main region, by the same two tests or
+   because a crowd with guests could not be culled (`MovingLostMask`). The restore had already removed last frame's moving casters, so the cascade
    is invalidated and rebuilt on the next frame, even a `FarCascadeUpdatePeriod` hold frame.
 
 The same rule holds outside the cache: a view whose target was not selected records nothing, counts
