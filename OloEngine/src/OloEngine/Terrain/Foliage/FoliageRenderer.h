@@ -1014,6 +1014,11 @@ namespace OloEngine
         // The program this renderer's impostor layers cast shadows with, or
         // null while it has none. Renderer3D::AddFoliageShadowCaster notes it
         // for the shadow pass's pipelines (#1669).
+        // The compute kernels the shadow views' culls bind (#2091).
+        [[nodiscard]] std::array<const ComputeShader*, 4> GetShadowCullPrograms() const
+        {
+            return m_Culler.GetViewCullPrograms();
+        }
         [[nodiscard]] const Ref<Shader>& GetImpostorDepthShader() const
         {
             return m_ImpostorDepthShader;

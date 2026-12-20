@@ -16,6 +16,7 @@
 
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Math/Math.h"
+#include "OloEngine/Renderer/ComputeShader.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Renderer/Shadow/CascadeShadowCache.h"
@@ -532,8 +533,54 @@ namespace
         std::string m_Name;
     };
 
+    // A GL-free cull kernel (the virtual-geometry cluster cull, the foliage
+    // cull): it picks what a static layer holds, so its reload counts too.
+    class ReloadableCullStub final : public ComputeShader
+    {
+      public:
+        bool NextReloadSucceeds = true;
+
+        void Bind() const override {}
+        void Unbind() const override {}
+        void SetInt(const std::string&, int) const override {}
+        void SetUint(const std::string&, u32) const override {}
+        void SetIntArray(const std::string&, int*, u32) const override {}
+        void SetFloat(const std::string&, f32) const override {}
+        void SetFloat2(const std::string&, const glm::vec2&) const override {}
+        void SetFloat3(const std::string&, const glm::vec3&) const override {}
+        void SetFloat4(const std::string&, const glm::vec4&) const override {}
+        void SetMat4(const std::string&, const glm::mat4&) const override {}
+        [[nodiscard]] bool IsValid() const override
+        {
+            return true;
+        }
+        [[nodiscard]] u32 GetRendererID() const override
+        {
+            return 2u;
+        }
+        [[nodiscard]] RHI::ResourceHandle GetRHIHandle() const override
+        {
+            return {};
+        }
+        [[nodiscard]] std::string GetName() const override
+        {
+            return "VirtualClusterCull";
+        }
+        [[nodiscard]] std::string GetFilePath() const override
+        {
+            return "VirtualClusterCull";
+        }
+        bool Reload() override
+        {
+            if (NextReloadSucceeds)
+                MarkReloadSucceeded();
+            return NextReloadSucceeds;
+        }
+    };
+
     // What ShadowRenderPass::StaticLayerProgramsReloaded reports for one program.
-    CSC::ProgramRevision Observed(const Ref<ReloadableDepthStub>& program)
+    template<typename Program>
+    CSC::ProgramRevision Observed(const Ref<Program>& program)
     {
         return { .Program = static_cast<u64>(reinterpret_cast<std::uintptr_t>(program.Raw())),
                  .Revision = program->GetReloadRevision() };
@@ -609,4 +656,24 @@ TEST(CascadeShadowCacheTest, AProgramReloadedWhileAbsentRedrawsWhenItReturns)
     EXPECT_EQ(revisions.Num(), 0);
     EXPECT_TRUE(mesh->Reload());
     EXPECT_FALSE(revisions.Observe(std::array{ Observed(mesh) }));
+}
+
+// A cull kernel's reload changes which casters a static layer holds (the
+// virtual cut, the surviving plants) without touching any draw program.
+TEST(CascadeShadowCacheTest, AReloadedCullKernelRedrawsTheStaticLayers)
+{
+    auto mesh = Ref<ReloadableDepthStub>::Create("ShadowDepth");
+    auto cull = Ref<ReloadableCullStub>::Create();
+    CSC::StaticProgramRevisions revisions;
+    EXPECT_FALSE(revisions.Observe(std::array{ Observed(mesh), Observed(cull) }));
+
+    cull->NextReloadSucceeds = false;
+    EXPECT_FALSE(cull->Reload());
+    EXPECT_FALSE(revisions.Observe(std::array{ Observed(mesh), Observed(cull) }));
+
+    cull->NextReloadSucceeds = true;
+    EXPECT_TRUE(cull->Reload());
+    EXPECT_EQ(cull->GetReloadRevision(), 1u);
+    EXPECT_TRUE(revisions.Observe(std::array{ Observed(mesh), Observed(cull) }));
+    EXPECT_FALSE(revisions.Observe(std::array{ Observed(mesh), Observed(cull) }));
 }

@@ -70,9 +70,10 @@ every static layer: the old ages counted towards the old threshold.
 
 1. The cascade's matrix changed (above), or the render origin moved, or a depth program a static
    layer draws with was hot-reloaded (mesh, voxel, terrain, foliage and its impostors, virtual
-   geometry). A reload keeps the shader's identity, so the pass compares each program's
-   `Shader::GetReloadRevision` with the one it last saw; a failed reload keeps the old program and
-   its revision, and the layers stay.
+   geometry), or a cull kernel that picks what it draws (the virtual-geometry cluster cull, the
+   foliage view cull). A reload keeps the program's identity, so the pass compares each one's
+   `GetReloadRevision` (`Shader` and `ComputeShader`) with the one it last saw; a failed reload
+   keeps the old program and its revision, and the layers stay.
 2. The cascade or the cache texture was recreated, or the cascade was not drawn cached last frame
    (the VSM had the sun, shadows were off, the cascade was skipped), or the frame sequence restarted
    (`Renderer3D::ResetFrameSequences`). A restart also forgets the matrices' hysteresis (latched

@@ -91,6 +91,11 @@ namespace OloEngine
         static constexpr u32 kKernelCount = 5;
         static u32 PreloadShaders();
         static void ReleaseSharedShaders();
+        // The kernels this culler binds for a view that is not a clip level
+        // (group, instance, scan, scatter; null before EnsureInitialised). A
+        // cached shadow cascade's static foliage is what they selected, so
+        // ShadowRenderPass watches their reload revisions (#2091).
+        [[nodiscard]] std::array<const ComputeShader*, 4> GetViewCullPrograms() const;
 
         // Drawable parts a layer may emit into one indirect args block: the flat
         // card plus the authored mesh's submeshes (#1233). A layer with more

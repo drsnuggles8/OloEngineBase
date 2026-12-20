@@ -29,6 +29,7 @@
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Renderer/Passes/GroomRenderPass.h"
 #include "OloEngine/Renderer/StorageBuffer.h"
+#include "OloEngine/Renderer/ComputeShader.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/VertexArray.h"
 
@@ -3689,7 +3690,7 @@ namespace OloEngine
     bool ShadowRenderPass::StaticLayerProgramsReloaded(const ShadowCasterShaders& shaders)
     {
         m_CsmCacheProgramScratch.Reset();
-        const auto add = [this](const Shader* program)
+        const auto add = [this](const auto* program)
         {
             if (program != nullptr)
                 m_CsmCacheProgramScratch.Add({ .Program = static_cast<u64>(reinterpret_cast<std::uintptr_t>(program)),
@@ -3700,8 +3701,12 @@ namespace OloEngine
         add(shaders.VoxelQuad.Raw());
         add(shaders.Terrain.Raw());
         add(VirtualGeometryShadow::CascadeDepthProgram());
+        // A compute reload changes what is drawn, not how: the cluster cull
+        // picks the virtual cut, the foliage cull the plants.
+        add(VirtualGeometryShadow::CascadeCullProgram());
         // The programs RenderCascadeOrFace's foliage block and
-        // FoliageRenderer::RenderShadows bind for a cascade.
+        // FoliageRenderer::RenderShadows bind for a cascade, and the cull
+        // RecordShadowRegion dispatched for it.
         for (const ShadowFoliageCaster& caster : m_FoliageCasters)
         {
             add(shaders.Foliage ? shaders.Foliage.Raw() : caster.depthShader.Raw());
@@ -3709,6 +3714,9 @@ namespace OloEngine
                 add(shaders.FoliageImpostor.Raw());
             else if (caster.renderer != nullptr)
                 add(caster.renderer->GetImpostorDepthShader().Raw());
+            if (caster.renderer != nullptr)
+                for (const ComputeShader* cull : caster.renderer->GetShadowCullPrograms())
+                    add(cull);
         }
         return m_CsmCachePrograms.Observe(std::span<const CascadeShadowCache::ProgramRevision>(
             m_CsmCacheProgramScratch.GetData(), static_cast<sizet>(m_CsmCacheProgramScratch.Num())));

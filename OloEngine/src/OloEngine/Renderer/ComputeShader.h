@@ -61,6 +61,14 @@ namespace OloEngine
         // (Vulkan does), so IsValid() alone cannot tell a failed reload apart.
         virtual bool Reload() = 0;
 
+        // Shader::GetReloadRevision's twin: resource identity survives a reload,
+        // so a history built from this program's output (a cached shadow layer
+        // drawn from its cull, #2091) watches this instead. Render thread.
+        [[nodiscard("Invalidate shader-dependent history when this revision changes")]] u64 GetReloadRevision() const noexcept
+        {
+            return m_ReloadRevision;
+        }
+
         // The backend's pipeline objects built from this shader (issue #607);
         // see ShaderPipelineState.h. OpenGL keeps the untracked default.
         [[nodiscard]] virtual ShaderPipelineState GetPipelineState() const
@@ -109,5 +117,16 @@ namespace OloEngine
         // file could not be read or compilation failed. This is the asynchronous
         // counterpart to the blocking Create(filepath).
         static void CreateFromFileAsync(std::string filepath, std::function<void(Ref<ComputeShader>)> onReady);
+
+      protected:
+        // Call only after a replacement program is live. A failed reload that
+        // keeps the previous program must leave its revision unchanged.
+        void MarkReloadSucceeded() noexcept
+        {
+            ++m_ReloadRevision;
+        }
+
+      private:
+        u64 m_ReloadRevision = 0;
     };
 } // namespace OloEngine

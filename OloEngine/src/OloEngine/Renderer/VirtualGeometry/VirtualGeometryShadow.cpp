@@ -182,6 +182,11 @@ namespace OloEngine::VirtualGeometryShadow
         return s_DepthShader.Raw();
     }
 
+    const ComputeShader* CascadeCullProgram()
+    {
+        return s_CullShader.Raw();
+    }
+
     void DeclareDraws(RGBuilder& builder, const DrawTargetSignature& cascadeTargets,
                       const DrawTargetSignature* vsmTargets)
     {

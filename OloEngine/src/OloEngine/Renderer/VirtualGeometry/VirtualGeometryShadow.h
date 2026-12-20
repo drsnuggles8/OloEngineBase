@@ -19,6 +19,7 @@
 namespace OloEngine
 {
     class RGBuilder;
+    class ComputeShader;
     class Shader;
 
     // @brief Virtual-geometry shadow casting (issue #629).
@@ -98,6 +99,9 @@ namespace OloEngine
         // virtual mesh loaded it. A cached cascade's static layer holds its
         // depth (#2091), so ShadowRenderPass watches its reload revision.
         [[nodiscard]] const Shader* CascadeDepthProgram();
+        // The cluster cull RenderCascade dispatches first: it picks the cut
+        // that depth program draws.
+        [[nodiscard]] const ComputeShader* CascadeCullProgram();
 
         // Renders this frame's virtual-mesh shadow casters into the Virtual
         // Shadow Map's pages (issue #1149), one cull + replay per supplied clip

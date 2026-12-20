@@ -73,6 +73,11 @@ namespace OloEngine
                ensure(s_CullKernels.GroupVsm, "assets/shaders/compute/FoliageGroupCullVsm.comp");
     }
 
+    std::array<const ComputeShader*, 4> FoliageGPUCuller::GetViewCullPrograms() const
+    {
+        return { m_GroupCullShader.Raw(), m_InstanceCullShader.Raw(), m_ScanCullBlocksShader.Raw(), m_ScatterCullShader.Raw() };
+    }
+
     void FoliageGPUCuller::ReleaseSharedShaders()
     {
         s_CullKernels = {};
