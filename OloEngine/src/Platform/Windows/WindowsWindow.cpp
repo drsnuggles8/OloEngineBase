@@ -89,9 +89,14 @@ namespace OloEngine
             }
 #endif
 
-            GLFWAPI::glfwWindowHint(GLFW_VISIBLE, props.Visible ? GLFW_TRUE : GLFW_FALSE);
+            // A window that starts fullscreen is created hidden and shown once it has its mode,
+            // so the player never sees it flash up windowed first (#1759).
+            const bool startsWindowed = props.Mode == WindowMode::Windowed;
+            if (!startsWindowed || !props.Visible)
+                GLFWAPI::glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
             m_Window = GLFWAPI::glfwCreateWindow(static_cast<int>(props.Width), static_cast<int>(props.Height), m_Data.Title.c_str(), nullptr, nullptr);
-            GLFWAPI::glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
+            if (!startsWindowed || !props.Visible)
+                GLFWAPI::glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
             if (!m_Window)
             {
                 if (0 == s_GLFWWindowCount)
@@ -120,6 +125,28 @@ namespace OloEngine
                 m_Data.Width = static_cast<u32>(createdWidth);
                 m_Data.Height = static_cast<u32>(createdHeight);
             }
+        }
+
+        m_Display.Windowed.Width = static_cast<int>(m_Data.Width);
+        m_Display.Windowed.Height = static_cast<int>(m_Data.Height);
+        if (props.Mode != WindowMode::Windowed)
+        {
+            // Exclusive fullscreen asks the monitor for the props' fullscreen mode (zero: the
+            // desktop's); borderless covers the monitor.
+            const DisplayModeRequest request{ props.Mode, props.FullscreenMode.Width, props.FullscreenMode.Height,
+                                              props.FullscreenMode.RefreshRate };
+            if (GLFWDisplay::Apply(m_Window, WindowMode::Windowed, m_Display, request))
+                m_Mode = props.Mode;
+            int width = 0;
+            int height = 0;
+            GLFWAPI::glfwGetWindowSize(m_Window, &width, &height);
+            if (width > 0 && height > 0)
+            {
+                m_Data.Width = static_cast<u32>(width);
+                m_Data.Height = static_cast<u32>(height);
+            }
+            if (props.Visible)
+                GLFWAPI::glfwShowWindow(m_Window);
         }
 
         // Enable dark title bar on Windows 10 1809+ / Windows 11
@@ -367,6 +394,33 @@ namespace OloEngine
         int height;
         glfwGetFramebufferSize(m_Window, &width, &height);
         return static_cast<u32>(height);
+    }
+
+    bool WindowsWindow::SetDisplayMode(const DisplayModeRequest& request)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        if (!GLFWDisplay::Apply(m_Window, m_Mode, m_Display, request))
+            return false;
+        m_Mode = request.Mode;
+        // The resize callback has updated Width/Height if the size changed; a mode change at the
+        // same size (borderless to exclusive at the desktop mode) leaves them as they are.
+        return true;
+    }
+
+    TArray<VideoMode> WindowsWindow::GetVideoModes() const
+    {
+        return GLFWDisplay::VideoModes(GLFWDisplay::MonitorOf(m_Window));
+    }
+
+    VideoMode WindowsWindow::GetDesktopMode() const
+    {
+        return GLFWDisplay::DesktopMode(m_Window, m_Display);
+    }
+
+    VideoMode WindowsWindow::GetCurrentVideoMode() const
+    {
+        return GLFWDisplay::CurrentMode(GLFWDisplay::MonitorOf(m_Window));
     }
 
 } // namespace OloEngine

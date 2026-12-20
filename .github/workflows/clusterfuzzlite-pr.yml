@@ -17,6 +17,7 @@ on:
       - 'OloEngine/src/OloEngine/Scene/**'
       - 'OloEngine/src/OloEngine/Serialization/**'
       - 'OloEngine/src/OloEngine/Core/InputAction*'
+      - 'OloEngine/src/OloEngine/Core/UserSettings*'
       - 'OloEngine/src/OloEngine/Content/**'
       - 'OloEngine/src/OloEngine/Terrain/Import/**'
       - 'OloEngine/src/OloEngine/Animation/**'

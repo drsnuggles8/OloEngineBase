@@ -4268,6 +4268,25 @@ namespace OloEngine
         }
     }
 
+    void Scene::SetPaused(const bool paused)
+    {
+        if (m_IsPaused && !paused)
+        {
+            // The first resumed frame may step before RenderRuntime runs the UI input, so the
+            // states the paused frames left are reset here, not only held from the next input.
+            // The click detection's last-frame snapshot is reset with them: a Pressed left there
+            // would read the first Hovered after the hold as a click.
+            for (const auto view = GetAllEntitiesWith<UIButtonComponent>(); const auto entity : view)
+            {
+                if (auto& button = view.get<UIButtonComponent>(entity); button.m_Interactable)
+                    button.m_State = UIButtonState::Normal;
+            }
+            m_UINavigation->ForgetButtonPresses();
+            m_UIButtonHold = UIButtonHold::UntilStepAndMouseUp;
+        }
+        m_IsPaused = paused;
+    }
+
     void Scene::OnUpdateRuntime(Timestep const ts)
     {
         {
@@ -6052,6 +6071,12 @@ namespace OloEngine
         // by RenderRuntime, frozen while paused (issue #452).
         GetGameplayScheduler().Execute(*this, ts);
         EndScriptInputTick();
+        // The scripts have seen this step's button states; a mouse button held through the
+        // resume still keeps them held until it is up (see SetPaused).
+        if (m_UIButtonHold == UIButtonHold::UntilStepAndMouseUp)
+            m_UIButtonHold = UIButtonHold::UntilMouseUp;
+        else if (m_UIButtonHold == UIButtonHold::UntilStep)
+            m_UIButtonHold = UIButtonHold::None;
 
         // The end of a step is where a trace recorder takes its checkpoints
         // (issue #1849, GameTrace.h): every system of the step has run.
@@ -7643,7 +7668,10 @@ namespace OloEngine
         // render state built from its simulation state, which it only reads. A
         // throttled frame renders nothing, so it builds nothing either.
         if (const auto* module = GameModuleHost::GetActive(); module && m_RenderingEnabled)
+        {
+            OLO_PERF_SCOPE_AUTO("GameModule::PresentFrame");
             module->PresentFrame(*this, ts.GetSeconds());
+        }
         // Advance video playback once per displayed frame at the display rate
         // (frozen while paused). This is a presentation concern moved out of the
         // fixed-step sim body so it runs exactly once per frame instead of 0..N
@@ -7652,6 +7680,7 @@ namespace OloEngine
         // timing here does not break determinism.
         if (!m_IsPaused)
         {
+            OLO_PERF_SCOPE_AUTO("VideoSystem::OnUpdate");
             VideoSystem::OnUpdate(this, static_cast<f32>(ts));
         }
 
@@ -7784,6 +7813,7 @@ namespace OloEngine
         restorePoses.Reset();
         if (interpolateThisFrame)
         {
+            OLO_PERF_SCOPE_AUTO("Scene::InterpolatePoses");
             if (mainCamera && !primaryCameraIsFlyCam)
             {
                 cameraTransform = GetInterpolatedLocalTransform(primaryCameraEntity);
@@ -7850,6 +7880,7 @@ namespace OloEngine
         m_UILayoutResolvedThisFrame = false;
         if (m_UIData->Enabled && m_ViewportWidth > 0 && m_ViewportHeight > 0)
         {
+            OLO_PERF_SCOPE_AUTO("Scene::RuntimeUI");
             Timer updateTimer;
             UILayoutSystem::ResolveLayout(*this, m_ViewportWidth, m_ViewportHeight, m_CameraViewProjection);
             const u32 refreshed = m_UIData->Update(*this);
@@ -7990,6 +8021,7 @@ namespace OloEngine
         // post-render reader this frame sees the exact simulation state (#502).
         if (!restorePoses.IsEmpty())
         {
+            OLO_PERF_SCOPE_AUTO("Scene::RestorePoses");
             for (const auto& [entity, pose] : restorePoses)
             {
                 if (auto* tc = m_Registry.try_get<TransformComponent>(entity))
@@ -10191,23 +10223,47 @@ namespace OloEngine
         Timer drawTimer;
         if (m_UIData->Measure)
             m_UIData->LastSample.Frame = GPUPassTimerPool::GetInstance().GetCurrentFrameNumber();
+        const bool hasViewport = m_ViewportWidth != 0 && m_ViewportHeight != 0;
+        // Only with a viewport: a 0 x 0 one would divide by zero.
+        const auto uiProjection = [this]
+        {
+            return glm::ortho(0.0f, static_cast<f32>(m_ViewportWidth), static_cast<f32>(m_ViewportHeight), 0.0f, -1.0f, 1.0f);
+        };
+        const auto beginUIState = []
+        {
+            // UI always renders on top of the scene — disable depth testing
+            RenderCommand::SetDepthTest(false);
+            RenderCommand::SetDepthMask(false);
+            RenderCommand::SetBlendState(true);
+            RenderCommand::SetBlendFunc(RHI::BlendFactor::SrcAlpha, RHI::BlendFactor::OneMinusSrcAlpha);
+        };
+        const auto endUIState = []
+        {
+            RenderCommand::SetDepthTest(true);
+            RenderCommand::SetDepthMask(true);
+        };
         if (!m_UIData->Enabled)
         {
             m_UIData->LastSample.DrawMs = m_UIData->LastSample.UpdateMs = 0;
             m_UIData->LastSample.Refreshed = 0;
+            // The scene's own UI is off; the owner's screen overlay (a game's menus) still draws.
+            if (m_UIOverlay && hasViewport)
+            {
+                beginUIState();
+                UIRenderer::BeginScene(uiProjection());
+                m_UIOverlay(m_ViewportWidth, m_ViewportHeight);
+                UIRenderer::EndScene();
+                endUIState();
+            }
             return;
         }
-        if (m_ViewportWidth == 0 || m_ViewportHeight == 0)
+        if (!hasViewport)
         {
             OLO_CORE_WARN("RenderUIOverlay: viewport is {}x{} — skipping", m_ViewportWidth, m_ViewportHeight);
             return;
         }
 
-        // UI always renders on top of the scene — disable depth testing
-        RenderCommand::SetDepthTest(false);
-        RenderCommand::SetDepthMask(false);
-        RenderCommand::SetBlendState(true);
-        RenderCommand::SetBlendFunc(RHI::BlendFactor::SrcAlpha, RHI::BlendFactor::OneMinusSrcAlpha);
+        beginUIState();
 
         if (!m_UILayoutResolvedThisFrame)
         {
@@ -10217,10 +10273,7 @@ namespace OloEngine
             m_UIData->Update(*this, UIDataLayer::Pass::Preview);
         }
 
-        glm::mat4 uiProjection = glm::ortho(0.0f, static_cast<f32>(m_ViewportWidth),
-                                            static_cast<f32>(m_ViewportHeight), 0.0f,
-                                            -1.0f, 1.0f);
-        UIRenderer::BeginScene(uiProjection);
+        UIRenderer::BeginScene(uiProjection());
 
         // Canvas sort order, then hierarchy order inside each canvas (#2077).
         TArray<entt::entity> uiEntities;
@@ -10524,7 +10577,7 @@ namespace OloEngine
             // batch first so deterministic Quad -> ... -> Text painter's order in
             // Renderer2D::Flush() cannot draw queued HUD text over the fullscreen video.
             UIRenderer::EndScene();
-            UIRenderer::BeginScene(uiProjection);
+            UIRenderer::BeginScene(uiProjection());
 
             const f32 vw = static_cast<f32>(m_ViewportWidth);
             const f32 vh = static_cast<f32>(m_ViewportHeight);
@@ -10543,11 +10596,14 @@ namespace OloEngine
             }
         }
 
+        // The owner's screen overlay (a game's menus) goes over everything the scene drew.
+        if (m_UIOverlay)
+            m_UIOverlay(m_ViewportWidth, m_ViewportHeight);
+
         UIRenderer::EndScene();
 
         // Restore depth state
-        RenderCommand::SetDepthTest(true);
-        RenderCommand::SetDepthMask(true);
+        endUIState();
         if (m_UIData->Measure)
             m_UIData->LastSample.DrawMs = drawTimer.ElapsedMillis();
     }
@@ -14220,6 +14276,7 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
+        OLO_PERF_SCOPE_AUTO("Scene::Submit3D");
         const auto& streaming = m_StreamingSettings;
         const bool representationStreaming = IsRepresentationStreamingEnabled(streaming);
         auto& representationBudget = RepresentationStreaming::Get();
@@ -14334,6 +14391,7 @@ namespace OloEngine
         glm::vec3 directionalLightDir(0.0f, -1.0f, 0.0f);
         bool hasDirectionalShadow = false;
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::Lights");
             UBOStructures::MultiLightUBO multiLightData{};
             i32 lightIndex = 0;
             // Hybrid ray-traced shadow candidates (issue #1056), gathered
@@ -15296,6 +15354,7 @@ namespace OloEngine
 
         // Collect local fog volumes and upload to GPU
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::FogVolumes");
             FogVolumesUBOData fogVolumes{};
 
             struct VolumeEntry
@@ -15371,6 +15430,7 @@ namespace OloEngine
 
         // Initialize terrain chunks if needed and set up terrain rendering
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::TerrainAndWater");
             ++m_TerrainFrameCounter;
 
             auto terrainView = m_Registry.view<TransformComponent, TerrainComponent>();
@@ -15788,6 +15848,7 @@ namespace OloEngine
 
             // ── Foliage instancing ──
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::FoliageInstancing");
                 auto foliageView = m_Registry.view<TransformComponent, TerrainComponent, FoliageComponent>();
                 for (auto entity : foliageView)
                 {
@@ -15963,6 +16024,7 @@ namespace OloEngine
             // wind rides — so Time::SetMockTime freezes the bend and a capture
             // can advance it by an exact number of seconds.
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::FoliageInteraction");
                 OLO_PROFILE_SCOPE("Scene::FoliageInteractionField");
                 TArray<FoliageInteractionSource> influences;
                 auto influenceView = m_Registry.view<TransformComponent, FoliageInteractionComponent>();
@@ -15996,6 +16058,7 @@ namespace OloEngine
                                                     animationTime - prevAnimationTime);
             }
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::TerrainDraws");
                 auto terrainShader = Renderer3D::GetTerrainPBRShader();
                 auto voxelShader = Renderer3D::GetVoxelPBRShader();
                 auto voxelQuadShader = Renderer3D::GetVoxelGreedyPBRShader();
@@ -16639,6 +16702,7 @@ namespace OloEngine
 
             // Submit foliage layer draw commands to the FoliageRenderPass command bucket
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::FoliageDraws");
                 auto foliageRenderView = m_Registry.view<TransformComponent, TerrainComponent, FoliageComponent>();
                 for (auto foliageEntity : foliageRenderView)
                 {
@@ -16729,6 +16793,7 @@ namespace OloEngine
 
             // Submit water surface draw commands to the WaterRenderPass command bucket
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::Water");
                 // Planar reflections use a single global reflection plane per
                 // frame (first slice). Track the largest reflective water surface
                 // as the dominant plane and forward it to
@@ -17631,6 +17696,7 @@ namespace OloEngine
             // Auto resolves to whenever a renderer exists).
             if (m_FluidWorld && m_FluidWorld->GetInstanceCount() > 0)
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::Fluids");
                 auto fluidView = m_Registry.view<TransformComponent, FluidComponent, IDComponent>();
                 for (auto entity : fluidView)
                 {
@@ -17678,6 +17744,7 @@ namespace OloEngine
             // reflection / refraction owns the look — fogging there would wrongly
             // darken the sky reflection seen from above.
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::UnderwaterFog");
                 UnderwaterFogState underwater{};
                 f32 bestSurfaceDist = std::numeric_limits<f32>::max();
                 // Refraction (§7.2) + caustics (§7.1) params from the winning water
@@ -17942,6 +18009,7 @@ namespace OloEngine
 
             // Submit decal draw commands to the DecalRenderPass command bucket
             {
+                OLO_PERF_SCOPE_AUTO("Submit3D::Decals");
                 // A terrain overlay's box follows its terrain's heights (idempotent: a
                 // second view in the frame finds nothing to change).
                 RefreshTerrainOverlays(*this);
@@ -18024,6 +18092,7 @@ namespace OloEngine
 
         // Draw mesh entities (skip animated entities - they're rendered separately)
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::Meshes");
             auto view = m_Registry.view<TransformComponent, MeshComponent>();
             for (auto entity : view)
             {
@@ -18179,6 +18248,7 @@ namespace OloEngine
             // The master switch (RendererSettings::VirtualGeometryEnabled). When off, this loop
             // still runs — it falls each entity back to the classic mesh path rather than
             // skipping it, so the scene looks the same and only the renderer differs.
+            OLO_PERF_SCOPE_AUTO("Submit3D::VirtualGeometry");
             const bool virtualGeometryEnabled = Renderer3D::GetRendererSettings().VirtualGeometryEnabled;
 
             // Issue #864: count what this loop actually managed to submit, so a scene that
@@ -18402,6 +18472,7 @@ namespace OloEngine
         // readback order can be uploaded directly.
         if (!m_ClothRuntime.empty())
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::Cloth");
             for (auto& [entityID, state] : m_ClothRuntime)
             {
                 // Use the cloth entity's authored MaterialComponent if present, else the
@@ -18504,6 +18575,7 @@ namespace OloEngine
         // Per-instance Color/Custom/EntityID survive to the shader via the
         // InstanceData overload of Renderer3D::DrawMeshInstanced.
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::InstancedMeshes");
             auto view = m_Registry.view<InstancedMeshComponent>();
             // Reuse one list for all linked submeshes in this view. Default
             // batches keep the Renderer3DMeshSubmission legacy path because
@@ -18746,82 +18818,135 @@ namespace OloEngine
 
         // Draw model entities (full models with materials from file)
         {
-            auto view = m_Registry.view<TransformComponent, ModelComponent>();
-            for (auto entity : view)
+            OLO_PERF_SCOPE_AUTO("Submit3D::Models");
+
+            // Three passes over the model entities, each its own CPU-ring zone
+            // (#2088): gather and gate, draw, then stage the records and
+            // casters. One interleaved loop read as 20 ms of Submit3D::Models
+            // self time in the KESTREL stress scene's 945 lift and building
+            // models, with nothing to say which part was which.
+            //
+            // The split changes no output. Every model's draws still go to
+            // Model::DrawParallel on their own, so each picks the serial or
+            // the worker branch of SubmitMeshesParallel by its own mesh count
+            // exactly as before, and the records and casters keep their entity
+            // order. The draw pass and the record pass write separate
+            // consumers (the command buckets, against the GPU Scene staging,
+            // the DDGI capture and the shadow caster list) and neither reads
+            // what the other writes. Nothing between the passes adds or
+            // removes a component, so the ModelComponent pointers stay valid.
+            struct ModelSubmission
             {
-                const auto& model = view.get<ModelComponent>(entity);
-
-                if (!model.m_Model || !model.m_Visible)
+                entt::entity Entity;
+                const ModelComponent* Model;
+                const Material* OverrideMaterial;
+                glm::mat4 Transform;
+                u64 StableEntityId;
+                const MaterialOverrideCache* MaterialPatches;
+            };
+            TArray<ModelSubmission> modelSubmissions;
+            {
+                OLO_PERF_SCOPE_AUTO("Submit3D::ModelGate");
+                auto view = m_Registry.view<TransformComponent, ModelComponent>();
+                modelSubmissions.Reserve(static_cast<i32>(view.size_hint()));
+                for (auto entity : view)
                 {
-                    continue;
-                }
+                    const auto& model = view.get<ModelComponent>(entity);
 
-                // Same precedence as every other mesh path: MaterialComponent override ->
-                // the material each submesh was imported with -> engine default. The model
-                // used to ignore an authored MaterialComponent entirely (#629).
-                const Material* overrideMaterial = m_Registry.all_of<MaterialComponent>(entity)
-                                                       ? &m_Registry.get<MaterialComponent>(entity).m_Material
-                                                       : nullptr;
-
-                // Pass entity ID for mouse picking support
-                const auto modelTransform = GetWorldTransform(entity);
-                const u64 stableEntityId = GetStableGPUSceneEntityId(m_Registry, entity);
-
-                // Baked lightmap regions, one per model mesh (issue #867). The
-                // sub-key is recovered with the SAME scan the bake gather used
-                // (LightmapSubKeyForModelMesh) — the first mesh index sharing
-                // this mesh's MeshSource — so a warm .omesh model, whose meshes
-                // are all views into one combined source, asks for sub-key 0 on
-                // every mesh and gets the single region the bake wrote.
-                //
-                // Left empty (and therefore free) unless the entity is actually
-                // lightmap-static and the resolved bake covers it.
-                std::function<glm::vec4(sizet)> lightmapRegionForMesh;
-                if (model.m_LightmapStatic && m_LightmapRuntime && m_Registry.all_of<IDComponent>(entity))
-                {
-                    if (const UUID uuid = m_Registry.get<IDComponent>(entity).ID;
-                        m_LightmapRuntime->HasAnyRegionForEntity(uuid))
+                    if (!model.m_Model || !model.m_Visible)
                     {
-                        const Model& sourceModel = *model.m_Model;
-                        lightmapRegionForMesh = [this, uuid, &sourceModel](sizet meshIndex)
-                        {
-                            return m_LightmapRuntime->GetScaleOffset(
-                                uuid, LightmapSubKeyForModelMesh(sourceModel, meshIndex));
-                        };
-                    }
-                }
-
-                // The entity's patches of the MODEL's material table (issue
-                // #1533): the table the draw and the staging loop below both
-                // resolve against.
-                const MaterialOverrideCache* materialPatches =
-                    PrepareMaterialOverrides(entity, model.m_Model->GetMaterials());
-
-                // The skip-while-compiling gate (issue #1651), over every mesh
-                // of the model and ahead of its draws, its records and its
-                // casters: the model is in the frame whole or not at all. The
-                // material of each mesh is resolved exactly as the loop below
-                // (and Model::DrawParallel) resolves it.
-                {
-                    Renderer3D::MeshPipelineGate gate(static_cast<i32>(std::to_underlying(entity)), /*skinned=*/false);
-                    const auto& gateMaterials = model.m_Model->GetMaterials();
-                    for (const auto& gateMesh : model.m_Model->GetMeshes())
-                    {
-                        if (!gateMesh)
-                            continue;
-                        const u32 slot = gateMesh->GetSubmesh().m_MaterialIndex;
-                        const Material* imported =
-                            (slot < gateMaterials.size() && gateMaterials[slot]) ? gateMaterials[slot].get() : nullptr;
-                        gate.Require(ResolveSubmeshMaterial(overrideMaterial, ResolveMaterialPatch(materialPatches, imported),
-                                                            imported, GetDefaultMaterial()));
-                    }
-                    if (gate.ShouldSkip())
                         continue;
-                }
+                    }
 
-                model.m_Model->DrawParallel(modelTransform, overrideMaterial, GetDefaultMaterial(),
-                                            static_cast<int>(std::to_underlying(entity)),
-                                            lightmapRegionForMesh, materialPatches);
+                    // Same precedence as every other mesh path: MaterialComponent override ->
+                    // the material each submesh was imported with -> engine default. The model
+                    // used to ignore an authored MaterialComponent entirely (#629).
+                    const Material* overrideMaterial = m_Registry.all_of<MaterialComponent>(entity)
+                                                           ? &m_Registry.get<MaterialComponent>(entity).m_Material
+                                                           : nullptr;
+
+                    const auto modelTransform = GetWorldTransform(entity);
+                    const u64 stableEntityId = GetStableGPUSceneEntityId(m_Registry, entity);
+
+                    // The entity's patches of the MODEL's material table (issue
+                    // #1533): the table the draw and the record pass below both
+                    // resolve against.
+                    const MaterialOverrideCache* materialPatches =
+                        PrepareMaterialOverrides(entity, model.m_Model->GetMaterials());
+
+                    // The skip-while-compiling gate (issue #1651), over every mesh
+                    // of the model and ahead of its draws, its records and its
+                    // casters: the model is in the frame whole or not at all. The
+                    // material of each mesh is resolved exactly as the record pass
+                    // (and Model::DrawParallel) resolves it.
+                    {
+                        Renderer3D::MeshPipelineGate gate(static_cast<i32>(std::to_underlying(entity)), /*skinned=*/false);
+                        const auto& gateMaterials = model.m_Model->GetMaterials();
+                        for (const auto& gateMesh : model.m_Model->GetMeshes())
+                        {
+                            if (!gateMesh)
+                                continue;
+                            const u32 slot = gateMesh->GetSubmesh().m_MaterialIndex;
+                            const Material* imported =
+                                (slot < gateMaterials.size() && gateMaterials[slot]) ? gateMaterials[slot].get() : nullptr;
+                            gate.Require(ResolveSubmeshMaterial(overrideMaterial, ResolveMaterialPatch(materialPatches, imported),
+                                                                imported, GetDefaultMaterial()));
+                        }
+                        if (gate.ShouldSkip())
+                            continue;
+                    }
+
+                    modelSubmissions.Add(ModelSubmission{ entity, &model, overrideMaterial, modelTransform, stableEntityId,
+                                                          materialPatches });
+                }
+            }
+
+            {
+                OLO_PERF_SCOPE_AUTO("Submit3D::ModelDraws");
+                for (const ModelSubmission& submission : modelSubmissions)
+                {
+                    const entt::entity entity = submission.Entity;
+                    const ModelComponent& model = *submission.Model;
+
+                    // Baked lightmap regions, one per model mesh (issue #867). The
+                    // sub-key is recovered with the SAME scan the bake gather used
+                    // (LightmapSubKeyForModelMesh) — the first mesh index sharing
+                    // this mesh's MeshSource — so a warm .omesh model, whose meshes
+                    // are all views into one combined source, asks for sub-key 0 on
+                    // every mesh and gets the single region the bake wrote.
+                    //
+                    // Left empty (and therefore free) unless the entity is actually
+                    // lightmap-static and the resolved bake covers it.
+                    std::function<glm::vec4(sizet)> lightmapRegionForMesh;
+                    if (model.m_LightmapStatic && m_LightmapRuntime && m_Registry.all_of<IDComponent>(entity))
+                    {
+                        if (const UUID uuid = m_Registry.get<IDComponent>(entity).ID;
+                            m_LightmapRuntime->HasAnyRegionForEntity(uuid))
+                        {
+                            const Model& sourceModel = *model.m_Model;
+                            lightmapRegionForMesh = [this, uuid, &sourceModel](sizet meshIndex)
+                            {
+                                return m_LightmapRuntime->GetScaleOffset(
+                                    uuid, LightmapSubKeyForModelMesh(sourceModel, meshIndex));
+                            };
+                        }
+                    }
+
+                    // Pass entity ID for mouse picking support
+                    model.m_Model->DrawParallel(submission.Transform, submission.OverrideMaterial, GetDefaultMaterial(),
+                                                static_cast<int>(std::to_underlying(entity)),
+                                                lightmapRegionForMesh, submission.MaterialPatches);
+                }
+            }
+
+            OLO_PERF_SCOPE_AUTO("Submit3D::ModelRecords");
+            for (const ModelSubmission& submission : modelSubmissions)
+            {
+                const ModelComponent& model = *submission.Model;
+                const Material* overrideMaterial = submission.OverrideMaterial;
+                const glm::mat4& modelTransform = submission.Transform;
+                const u64 stableEntityId = submission.StableEntityId;
+                const MaterialOverrideCache* materialPatches = submission.MaterialPatches;
 
                 // ONE pass over the model's meshes, feeding three consumers:
                 // the canonical GPU Scene records, the DDGI capture, and the
@@ -18917,6 +19042,7 @@ namespace OloEngine
         if (m_CrowdRenderer)
             m_CrowdRenderer->FinishView();
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::Animated");
             const auto submitStart = std::chrono::steady_clock::now();
             u32 animatedPackets = 0;
             auto view = m_Registry.view<TransformComponent, MeshComponent, SkeletonComponent>();
@@ -19166,6 +19292,7 @@ namespace OloEngine
 
         // Draw tile renderer entities (grid of instanced mesh tiles)
         {
+            OLO_PERF_SCOPE_AUTO("Submit3D::Tiles");
             auto view = m_Registry.view<TransformComponent, TileRendererComponent>();
             for (auto entity : view)
             {
@@ -19941,22 +20068,31 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         Renderer3D::SetWindPaused(m_IsPaused);
-        // Before BeginScene: that is where the frame's jitter is decided (#1429).
-        Renderer3D::RequestSceneTemporalResolve(CountGroomsNeedingTemporalResolve());
-        Renderer3D::BeginScene(camera, cameraTransform);
-        Renderer3D::BeginGPUSceneExtraction(GetGPUSceneOwnerToken());
+        {
+            OLO_PERF_SCOPE_AUTO("Renderer3D::BeginScene");
+            // Before BeginScene: that is where the frame's jitter is decided (#1429).
+            Renderer3D::RequestSceneTemporalResolve(CountGroomsNeedingTemporalResolve());
+            Renderer3D::BeginScene(camera, cameraTransform);
+            Renderer3D::BeginGPUSceneExtraction(GetGPUSceneOwnerToken());
+        }
 
         glm::vec3 cameraPosition = glm::vec3(cameraTransform[3]);
         glm::mat4 viewMatrix = glm::inverse(cameraTransform);
         Renderer3D::SetCameraClipPlanes(cameraNearClip, cameraFarClip);
 
-        // Time-of-day drive (issue #633): ephemeris → directional light before
-        // the sky bake + light gather (see the editor-path overload above).
-        TimeOfDaySystem::Apply(*this);
+        {
+            OLO_PERF_SCOPE_AUTO("TimeOfDaySystem::Apply");
+            // Time-of-day drive (issue #633): ephemeris → directional light before
+            // the sky bake + light gather (see the editor-path overload above).
+            TimeOfDaySystem::Apply(*this);
+        }
 
-        // Render skybox from EnvironmentMapComponent (first one found)
-        LoadAndRenderSkybox();
-        ApplyReflectionProbeOverride(cameraPosition);
+        {
+            OLO_PERF_SCOPE_AUTO("Scene::Skybox");
+            // Render skybox from EnvironmentMapComponent (first one found)
+            LoadAndRenderSkybox();
+            ApplyReflectionProbeOverride(cameraPosition);
+        }
 
         ProcessScene3DSharedLogic(
             viewMatrix,

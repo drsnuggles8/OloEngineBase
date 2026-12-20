@@ -171,7 +171,8 @@ namespace OloEngine
                 // (build-trees-and-windows-asan.md §4b, issue #1193). Capture, clean up, rethrow.
                 std::exception_ptr backendFailure;
                 std::string backendFailureWhat;
-                WindowProps props(m_Specification.Name);
+                WindowProps props(m_Specification.Name, m_Specification.InitialWindowWidth, m_Specification.InitialWindowHeight,
+                                  m_Specification.InitialWindowMode, m_Specification.InitialFullscreenMode);
                 props.Visible = !m_Specification.HideWindow;
                 try
                 {

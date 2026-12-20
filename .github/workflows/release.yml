@@ -129,6 +129,11 @@ jobs:
           # software-renderer guard is separate from the 3 s RTX 4090 target.
           python scripts/perf/launch_timeline.py "$evidence/smoke/install" "$evidence/launch" --backend opengl --warm-limit-ms 30000
           exit $LASTEXITCODE
+      - name: Verify settings persist and a corrupt settings file falls back, with software OpenGL
+        shell: pwsh
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'kestrel-evidence'
+          ./scripts/steam/Test-KestrelPlaytest.ps1 -PackagePath $env:OLO_KESTREL_PACKAGE -EvidenceDirectory "$evidence/settings" -Backend OpenGL -Settings -SoftwareOpenGLDirectory "$env:RUNNER_TEMP/mesa3d/x64"
       - name: Verify graphical launch and benchmark report with software OpenGL
         shell: pwsh
         run: |
@@ -148,6 +153,8 @@ jobs:
             ${{ runner.temp }}/kestrel-evidence/launch/*.log
             ${{ runner.temp }}/kestrel-evidence/launch/*.json
             ${{ runner.temp }}/kestrel-evidence/launch/*.start
+            ${{ runner.temp }}/kestrel-evidence/settings/*.log
+            ${{ runner.temp }}/kestrel-evidence/settings/Settings.yaml
             ${{ runner.temp }}/kestrel-evidence/benchmark/launch.log
             ${{ runner.temp }}/kestrel-evidence/benchmark/session.json
             ${{ runner.temp }}/kestrel-evidence/benchmark/benchmark.json

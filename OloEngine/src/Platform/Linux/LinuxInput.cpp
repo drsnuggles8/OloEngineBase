@@ -234,7 +234,17 @@ namespace OloEngine
 
     void Input::EndScriptTick()
     {
+        // Update() latches raw edges also while an overlay captures the keys; the scripts never
+        // saw those, so they are not the front end's either.
+        RecordTickPresses(s_PressedSinceScriptTick, ScopedGameplayInputCapture::IsActive());
         s_ScriptTextLength = 0;
+        std::memset(s_PressedSinceScriptTick, 0, sizeof(s_PressedSinceScriptTick));
+        std::memset(s_ReleasedSinceScriptTick, 0, sizeof(s_ReleasedSinceScriptTick));
+    }
+
+    void Input::DiscardPendingKeyPresses()
+    {
+        ForgetTickPresses();
         std::memset(s_PressedSinceScriptTick, 0, sizeof(s_PressedSinceScriptTick));
         std::memset(s_ReleasedSinceScriptTick, 0, sizeof(s_ReleasedSinceScriptTick));
     }

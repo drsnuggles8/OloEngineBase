@@ -2,28 +2,14 @@
 
 layout(local_size_x = 128) in;
 
-// std430 twin of InstanceData. StableID is two words on both backends,
-// including hardware without shaderInt64.
-struct Member
-{
-    mat4 Transform;
-    mat4 Normal;
-    mat4 PrevTransform;
-    vec4 Color;
-    int EntityID;
-    float Custom;
-    uvec2 StableID;
-    vec4 LightmapScaleOffset;
-    uvec4 GPUSceneRef;
-    uvec4 CrowdPose;
-};
+#include "../include/CrowdCullCommon.glsl"
 
 // One invocation emits at most one record. Each output has InputCount or
 // more prefix slots, with its read-only palette atlas beyond that prefix.
-layout(std430, binding = 16) readonly buffer CrowdMembers { Member members[]; };
-layout(std430, binding = 15) writeonly buffer CrowdNear { Member nearMembers[]; };
-layout(std430, binding = 21) writeonly buffer CrowdMid { Member midMembers[]; };
-layout(std430, binding = 22) writeonly buffer CrowdFar { Member farMembers[]; };
+layout(std430, binding = 16) readonly buffer CrowdMembers { OloCrowdMember members[]; };
+layout(std430, binding = 15) writeonly buffer CrowdNear { OloCrowdMember nearMembers[]; };
+layout(std430, binding = 21) writeonly buffer CrowdMid { OloCrowdMember midMembers[]; };
+layout(std430, binding = 22) writeonly buffer CrowdFar { OloCrowdMember farMembers[]; };
 // Only the second word of each DrawElementsIndirectCommand changes.
 layout(std430, binding = 17) buffer CrowdNearArgs { uint indexCount; uint instanceCount; } nearArgs;
 layout(std430, binding = 23) buffer CrowdMidArgs { uint indexCount; uint instanceCount; } midArgs;
@@ -51,15 +37,9 @@ bool outsideFrustum(mat4 model)
 {
     if (u_Origin.w < 0.5)
         return false;
-    vec3 center = (model * vec4(u_AnimatedSphere.xyz, 1.0)).xyz;
-    // Project the transformed sphere onto each plane. The resulting support
-    // radius stays conservative for a sheared as well as a scaled placement.
-    mat3 worldToPlane = transpose(mat3(model));
     for (int i = 0; i < 6; ++i)
     {
-        vec4 plane = u_Planes[i];
-        float extent = u_AnimatedSphere.w * length(worldToPlane * plane.xyz);
-        if (dot(plane, vec4(center, 1.0)) < -extent)
+        if (oloCrowdSphereBehindPlane(model, u_AnimatedSphere, u_Planes[i]))
             return true;
     }
     return false;
@@ -80,26 +60,13 @@ uint classify(mat4 model, uint previous)
 
 uvec2 samplePose(float cycles, uint tier, bool loop, uint drawTier)
 {
-    float phase = loop ? fract(cycles) : clamp(cycles, 0.0, 1.0);
-    uint recordsPerFrame = (u_Layout.w + 2u) / 3u;
-    uint intervals = tier == 0u ? u_Layout.z - 1u : u_CoarseIntervals;
-    uint start = u_Layout.y;
-    if (tier != 0u)
-        start += u_Layout.z * recordsPerFrame; // contiguous coarse samples after the full clip
-    float scaled = phase * float(intervals);
-    uint frame = uint(scaled);
-    uint weight = uint(round(fract(scaled) * 65535.0));
-    // At a handover the previous tier may have used the other sampling rate.
-    // Resolve it through the bone palette on this draw's actual topology.
-    uint vertexStride = u_VertexFrameStrides[drawTier];
-    if (vertexStride != 0u && ((tier == 0u) == (drawTier == 0u)))
-    {
-        uint vertexBase = u_Layout.y + (u_Layout.z + u_CoarseIntervals + 1u) * recordsPerFrame;
-        return uvec2((vertexBase + frame * vertexStride + 1u) | 0x80000000u, weight);
-    }
-    // At the held end phase is exactly one and weight is zero. The vertex
-    // stage reads the terminal frame alone, without advancing past the tail.
-    return uvec2(start + frame * recordsPerFrame + 1u, weight);
+    OloCrowdPalette palette;
+    palette.Start = u_Layout.y;
+    palette.FrameCount = u_Layout.z;
+    palette.BoneCount = u_Layout.w;
+    palette.CoarseIntervals = u_CoarseIntervals;
+    palette.VertexFrameStrides = u_VertexFrameStrides;
+    return oloCrowdSamplePose(palette, cycles, tier, loop, drawTier);
 }
 
 void main()
@@ -107,7 +74,7 @@ void main()
     uint row = gl_GlobalInvocationID.x;
     if (row >= u_Layout.x) return;
 
-    Member m = members[row];
+    OloCrowdMember m = members[row];
     m.Transform[3].xyz -= u_Origin.xyz;
     m.PrevTransform[3].xyz -= u_Origin.xyz;
     uvec4 last = uvec4(0u);

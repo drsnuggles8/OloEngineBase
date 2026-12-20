@@ -7,6 +7,7 @@
 #include "OloEngine/Core/LayerStack.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Core/Timestep.h"
+#include "OloEngine/Core/WindowMode.h"
 #include "OloEngine/Events/Event.h"
 #include "OloEngine/Events/ApplicationEvent.h"
 #include "OloEngine/Renderer/RendererTypes.h"
@@ -71,6 +72,15 @@ namespace OloEngine
         RendererType PreferredRenderer = RendererType::Renderer2D;
         bool IsHeadless = false;
         bool IsEditor = false;
+        // How the window is created (issue #1759). OloRuntime sets these from the player's
+        // settings so a fullscreen game never opens as a window first; the editor keeps the
+        // windowed default.
+        WindowMode InitialWindowMode = WindowMode::Windowed;
+        u32 InitialWindowWidth = 1280;
+        u32 InitialWindowHeight = 720;
+        // The video mode an ExclusiveFullscreen start asks for (WindowProps::FullscreenMode):
+        // a zero size is the desktop's mode.
+        VideoMode InitialFullscreenMode{};
         u32 HeadlessTickRate = 60; // Hz — only used when IsHeadless == true
 
         // When > 0, the app runs in launch-smoke-test mode: it performs full

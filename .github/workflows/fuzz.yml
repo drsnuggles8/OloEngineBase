@@ -389,9 +389,10 @@ jobs:
             @{ Name = 'FuzzSceneYaml';        Corpus = 'scene_yaml'        },
             @{ Name = 'FuzzAssimpMesh';       Corpus = 'assimp_mesh'       },
             @{ Name = 'FuzzSpirvCross';       Corpus = 'spirv_cross'       },
-            @{ Name = 'FuzzGeoTiff';          Corpus = 'geotiff'           }
+            @{ Name = 'FuzzGeoTiff';          Corpus = 'geotiff'           },
+            @{ Name = 'FuzzUserSettingsYaml'; Corpus = 'user_settings_yaml' }
           )
-          # Don't bail on the first harness failure — run all 8 and report a
+          # Don't bail on the first harness failure — run all of them and report a
           # summary so one broken corpus doesn't hide the state of the others.
           # Any non-zero exit (libFuzzer crashing on an input, ASan/UBSan
           # aborting, a sanitiser startup failure, etc.) gates CI. Bugs
