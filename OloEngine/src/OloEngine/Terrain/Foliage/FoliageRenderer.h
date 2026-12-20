@@ -780,18 +780,15 @@ namespace OloEngine
         // directional cascade whose texel is at least this keeps the foliage in
         // its static layer.
         [[nodiscard]] f32 GetShadowMaximumDisplacement() const;
-        // How many times a shadow view's cull slot has grown: the frames before
-        // each grow drew that view's plants short (#1581), so a cached cascade
-        // drawn then is redrawn when this moves (#2091).
-        [[nodiscard]] u64 GetShadowSlotGrows() const
+        // How many times a shadow view's cull slot overflowed: each new or
+        // raised demand the readback reported (RaisePendingGrow). The frames
+        // before the grow it waits for drew that view's plants short (#1581),
+        // so a cached cascade's static foliage redraws when this moves, once
+        // per overflow: the redraw's cull applies the grow (#2091).
+        [[nodiscard]] u64 GetShadowSlotOverflows() const
         {
-            return m_ShadowSlotGrows;
+            return m_ShadowSlotOverflows;
         }
-        // Whether a shadow view's cull slot overflowed by its read-back demand
-        // and waits for its next cull to grow. A cached cascade must redraw
-        // then: a frame that reuses every static layer culls no shadow slot,
-        // so the grow (and GetShadowSlotGrows) would never come (#2091).
-        [[nodiscard]] bool HasPendingShadowSlotGrow() const;
 
         // MakeCullInputs for one directional clip level, with what the group
         // pass needs to reject groups over no dirty page (#1580).
@@ -1285,7 +1282,7 @@ namespace OloEngine
         // CollectVsmInvalidations redraws every clip level once, so pages drawn
         // while the slot overflowed are not kept by the cache (#1580, #1581).
         mutable bool m_VsmRefreshAfterShadowGrow = false;
-        u64 m_ShadowSlotGrows = 0;
+        u64 m_ShadowSlotOverflows = 0;
         u32 m_VisibleInstances = 0;
         Ref<Shader> m_ImpostorDepthShader;
         FoliageWindHistory m_WindHistory;

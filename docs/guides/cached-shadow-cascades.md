@@ -90,8 +90,9 @@ every static layer: the old ages counted towards the old threshold.
    place: the scene then submits no previous palette), counts as moved (`FrameInstance::PoseMoved`),
    as it does for the VSM: its padded bounds can stay bit-identical while a bone swings.
 4. The static foliage's signature changed: a renderer's shadow revision (regeneration, edited layer,
-   removed plants), a cull-slot grow (#1581) or one pending (an overflow the readback reported: the
-   redraw is the shadow cull that applies it), or one of the main view's eyes moved: the culling
+   removed plants), a shadow cull slot's overflow the readback reported (#1581; each new or raised
+   one, also while another slot's grow still waits: the redraw is the shadow cull that applies the
+   grow), or one of the main view's eyes moved: the culling
    eye picks the density fades and impostor hand-overs, and the depth draw faces the cards and
    blends mesh coverage from the drawing eye and its previous position. The two differ while
    culling is frozen. The VSM's foliage refresh watches the same three.

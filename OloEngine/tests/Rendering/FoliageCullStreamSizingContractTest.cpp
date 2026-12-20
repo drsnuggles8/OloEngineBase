@@ -32,6 +32,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -292,5 +293,51 @@ namespace OloEngine::Tests
         auto brokenDistance = base;
         brokenDistance.MaxDistance = nan;
         EXPECT_TRUE(FoliageGPUCuller::SizingViewMoved(base, brokenDistance));
+    }
+
+    // Every new or raised overflow is one raise (#2091): FoliageRenderer counts
+    // a shadow slot's raises, and the cached cascades' static foliage redraws
+    // on each. A second slot overflowing while the first still waits for its
+    // grow is a raise of its own; the same demand read back again (the pair is
+    // a running maximum) and a capture from before a grow are not.
+    TEST(FoliageCullStreamSizing, EachNewOverflowRaisesItsSlotsPendingGrowOnce)
+    {
+        struct Slot
+        {
+            u32 GrowList = 0;
+            u32 GrowMesh = 0;
+            u32 ListCapacity = 1024;
+            u32 MeshCapacity = 256;
+        };
+        std::array<Slot, 2> slots{};
+        u32 raises = 0;
+        const auto poll = [&](const u32 slot, const FoliageCullDemand demand)
+        {
+            Slot& s = slots[slot];
+            if (RaisePendingGrow(s.GrowList, s.GrowMesh, demand, s.ListCapacity, s.MeshCapacity))
+                ++raises;
+        };
+
+        poll(0, { .List = 1500, .Mesh = 0 });
+        EXPECT_EQ(raises, 1u);
+        EXPECT_EQ(slots[0].GrowList, 1500u);
+        poll(0, { .List = 1500, .Mesh = 0 }); // read back again while pending
+        EXPECT_EQ(raises, 1u);
+        poll(1, { .List = 0, .Mesh = 300 }); // another slot, the first still pending
+        EXPECT_EQ(raises, 2u);
+        EXPECT_EQ(slots[1].GrowMesh, 300u);
+        poll(0, { .List = 1800, .Mesh = 0 }); // the first slot overflowed further
+        EXPECT_EQ(raises, 3u);
+        EXPECT_EQ(slots[0].GrowList, 1800u);
+        poll(0, { .List = 900, .Mesh = 100 }); // within capacity: no overflow
+        EXPECT_EQ(raises, 3u);
+
+        // The first slot grows (FoliageRenderer clears its pending demand); a
+        // capture taken before the grow carries the old demand, which the grown
+        // slot holds.
+        slots[0] = { .GrowList = 0, .GrowMesh = 0, .ListCapacity = 2700, .MeshCapacity = 256 };
+        poll(0, { .List = 1800, .Mesh = 0 });
+        EXPECT_EQ(raises, 3u);
+        EXPECT_EQ(slots[0].GrowList, 0u);
     }
 } // namespace OloEngine::Tests

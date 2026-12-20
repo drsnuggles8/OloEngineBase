@@ -4344,22 +4344,6 @@ namespace OloEngine
         return h;
     }
 
-    bool FoliageRenderer::HasPendingShadowSlotGrow() const
-    {
-        for (const auto& layer : m_Layers)
-        {
-            for (u32 slot = 0; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
-            {
-                if (slot == static_cast<u32>(FoliageGPUCuller::ViewSlot::Main))
-                    continue;
-                const auto& view = layer.CullViews[slot];
-                if (view.GrowList != 0u || view.GrowMesh != 0u)
-                    return true;
-            }
-        }
-        return false;
-    }
-
     f32 FoliageRenderer::GetShadowMaximumDisplacement() const
     {
         // The same declared bounds CollectVsmInvalidations reads, in world
@@ -5378,14 +5362,18 @@ namespace OloEngine
             const i32 layerIndex = entry / slotCount;
             if (layerIndex >= m_Layers.Num() || (demand.List == 0u && demand.Mesh == 0u))
                 continue;
-            auto& view = m_Layers[layerIndex].CullViews[static_cast<u32>(entry % slotCount)];
-            // Compared with the slot's CURRENT capacity: a capture taken before
-            // a grow carries the old buffer's demand, which the grown slot
-            // already holds.
-            if (demand.List > view.Resources.ListCapacity)
-                view.GrowList = std::max(view.GrowList, demand.List);
-            if (demand.Mesh > view.Resources.MeshCapacity)
-                view.GrowMesh = std::max(view.GrowMesh, demand.Mesh);
+            const auto slot = static_cast<u32>(entry % slotCount);
+            auto& view = m_Layers[layerIndex].CullViews[slot];
+            // Compared with the slot's CURRENT capacity (RaisePendingGrow).
+            // Every raise of a shadow slot's pending grow is counted: the
+            // cached cascades' static foliage redraws on each (#2091), also
+            // on one in another slot while an earlier grow still waits.
+            if (RaisePendingGrow(view.GrowList, view.GrowMesh, demand, view.Resources.ListCapacity,
+                                 view.Resources.MeshCapacity) &&
+                slot != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main))
+            {
+                ++m_ShadowSlotOverflows;
+            }
         }
     }
 
@@ -5623,9 +5611,9 @@ namespace OloEngine
                 // levels keep such pages. Redraw every level once.
                 if (slotIndex != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main))
                 {
+                    // (The cached cascades' static layers redrew when the
+                    // overflow was read back: m_ShadowSlotOverflows, #2091.)
                     m_VsmRefreshAfterShadowGrow = true;
-                    // ...and so do the cached cascades' static layers (#2091).
-                    ++m_ShadowSlotGrows;
                 }
             }
             const auto capacityStart = std::chrono::steady_clock::now();

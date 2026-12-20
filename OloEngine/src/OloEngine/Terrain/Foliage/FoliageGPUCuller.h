@@ -640,6 +640,29 @@ namespace OloEngine
     };
     static_assert(sizeof(FoliageCullDemand) == 8, "a demand pair is copied as two packed uints");
 
+    // Raises a slot's pending grow to a read-back demand its current capacity
+    // cannot hold (#1581). True when the pending grow rose: a new overflow,
+    // whose frames drew the slot short. A capture taken before a grow carries
+    // the old buffer's demand, which the grown slot already holds, and a
+    // demand already pending (the pair is a running maximum, read back again
+    // every poll) raises nothing.
+    [[nodiscard]] inline bool RaisePendingGrow(u32& growList, u32& growMesh, const FoliageCullDemand& demand,
+                                               const u32 listCapacity, const u32 meshCapacity)
+    {
+        bool raised = false;
+        if (demand.List > listCapacity && demand.List > growList)
+        {
+            growList = demand.List;
+            raised = true;
+        }
+        if (demand.Mesh > meshCapacity && demand.Mesh > growMesh)
+        {
+            growMesh = demand.Mesh;
+            raised = true;
+        }
+        return raised;
+    }
+
     // The non-stalling way a slot learns it overflowed (#1581).
     //
     // A fenced ring of tiny GPU -> CPU copies, the same shape as

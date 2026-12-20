@@ -3060,11 +3060,12 @@ namespace OloEngine
                     if ((cachedMask & (1u << cascade)) != 0u && texel > 0.0f && texel >= displacement)
                         mask |= static_cast<u8>(1u << cascade);
                 }
-                // A pending grow counts as the grow it becomes: the redraw it
-                // forces is the shadow cull that applies it, and the count
-                // after that grow equals this one, so it costs one rebuild.
-                const u64 grows = caster.renderer->GetShadowSlotGrows() + (caster.renderer->HasPendingShadowSlotGrow() ? 1u : 0u);
-                revision = caster.renderer->GetShadowRevision() ^ (grows * 0x9e3779b97f4a7c15ull);
+                // Each shadow-slot overflow the readback reports, also one in
+                // another slot while an earlier grow still waits: the redraw
+                // it forces is the shadow cull that applies the grow, so one
+                // rebuild per overflow.
+                revision = caster.renderer->GetShadowRevision() ^
+                           (caster.renderer->GetShadowSlotOverflows() * 0x9e3779b97f4a7c15ull);
             }
             m_FoliageStaticCascades[i] = mask;
             m_FoliageRevisions[i] = revision;
