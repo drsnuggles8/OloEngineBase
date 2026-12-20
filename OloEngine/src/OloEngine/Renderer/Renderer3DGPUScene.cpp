@@ -1077,11 +1077,10 @@ namespace OloEngine
         // that state too (#1689): a host publishes the incoming scene's after
         // this, and a scene that never publishes fog draws none.
         //
-        // Not the view (a scene change is not a camera reset), not the frame
+        // Not the view (a scene change is not a camera reset) and not the frame
         // clock (visible content being replaced does not restart sampling
-        // sequences or time), and not the GPU Scene records, which
-        // ResetGPUScene owns because an asset reload needs them dropped
-        // without a scene change.
+        // sequences or time). The GPU Scene records go through ResetGPUScene
+        // at the end, which an asset reload also calls without a scene change.
         //
         // RendererSceneState() and not {}: the struct is an aggregate, so {}
         // is aggregate initialisation and leaves the temporary's padding
@@ -1118,7 +1117,25 @@ namespace OloEngine
         // and each view has its own.
         ForEachView([]()
                     { StopObservingDecalVisibility(); });
-        InvalidateTemporalHistories(TemporalHistoryInvalidationCause::SceneReset);
+        // The last frame's groom submissions (#2108). They are recycled at the
+        // next BeginScene, and each holds its groom asset, its binding and its
+        // simulation buffers by Ref: a world followed by no frame (the end of a
+        // test sweep, an editor stop with the viewport hidden) kept them all.
+        // The root-transform pool is the same frame's arrays. The groom pass
+        // only views the list, and its DropWorldCache above let go of the view.
+        s_Data.Frame.GroomStrandRequests.Reset();
+        s_Data.GroomRootTransformPool.Reset();
+        // The GPU Scene records and the ray-traced vegetation and groom proxies
+        // built over them (#2108), as an asset reload drops them, and the
+        // temporal histories with them. The proxies are keyed by entity id
+        // (the groom's also by asset handle, which a shipped asset keeps), and
+        // entity ids restart in every world, so the next world's animal was
+        // handed the previous world's ribbons, deformation and rest stream --
+        // which held the previous world's groom asset by Ref -- until a frame
+        // without that id retired them. They exist only where ray tracing does
+        // (the Vulkan backend). Not the proxies alone: their buffers are what
+        // the records' BLASes were built over.
+        ResetGPUScene();
     }
 
     bool Renderer3D::HoldsWorldCache()

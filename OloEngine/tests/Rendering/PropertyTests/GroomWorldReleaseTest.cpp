@@ -14,12 +14,15 @@
 //
 // The case draws a large coat, releases its world the way every
 // RendererAttachedTest teardown and every host's scene switch does (the scene
-// and its asset go, then Renderer3D::ResetSceneState), and checks that the
-// pass holds nothing, that nothing keeps the groom asset alive, and that the
-// process's resident set comes back near where it was before the coat was
-// built. A small coat drawn and released first takes the one-time costs (the
-// groom shaders, their pipelines, each pass's first frame) out of the
-// measurement.
+// and its asset go, then Renderer3D::ResetSceneState), and checks, before any
+// further frame, that the pass holds nothing and that nothing in the renderer
+// keeps the groom asset alive: a frame would recycle the last frame's groom
+// requests and retire the ray-traced proxies, and so hide what a world that
+// is followed by no frame keeps. Then, after a few empty frames (deferred GPU
+// deletes wait for them), that the process's resident set comes back near
+// where it was before the coat was built. A small coat drawn and released
+// first takes the one-time costs (the groom shaders, their pipelines, each
+// pass's first frame) out of the measurement.
 // =============================================================================
 
 #include "../../MemoryCeiling.h"
@@ -179,10 +182,7 @@ namespace OloEngine::Tests
         }
 
         // What a teardown and a host's scene switch do: the scene and its assets
-        // go, and the renderer's scene reset runs. Then a few frames of the
-        // empty world, as the next test or scene draws: a buffer released
-        // between frames is deleted by the backend only once the frames that
-        // may still read it have retired.
+        // go, and the renderer's scene reset runs. No frame follows.
         void ReleaseWorld()
         {
             SetScene(Scene::Create());
@@ -193,6 +193,13 @@ namespace OloEngine::Tests
             }
             m_CoatAsset = nullptr;
             Renderer3D::ResetSceneState();
+        }
+
+        // A few frames of the empty world, as the next test or scene draws: a
+        // buffer released between frames is deleted by the backend only once
+        // the frames that may still read it have retired.
+        void DrawEmptyWorld()
+        {
             EnableRendering(kWidth, kHeight);
             RunEditorFrames(Camera(), 4u);
         }
@@ -220,6 +227,7 @@ namespace OloEngine::Tests
         // The one-time costs, out of the measurement.
         ASSERT_NO_FATAL_FAILURE(DrawCoat("WarmUpCoat", 2000u, 8u, 4u));
         ReleaseWorld();
+        DrawEmptyWorld();
         const u64 before = CurrentResidentBytes();
         if (before == 0u)
             GTEST_SKIP() << "this platform cannot report the process's resident set";
@@ -232,25 +240,30 @@ namespace OloEngine::Tests
         ASSERT_GT(held.CpuBytes() + held.GpuBytes(), 0u) << "the coat was not drawn: the pass accounts nothing";
 
         ReleaseWorld();
-        const u64 after = CurrentResidentBytes();
+        // What the renderer holds once the world is gone, before a frame
+        // recycles or retires anything.
         const GroomRenderStats::MemoryBreakdown left = pass->GetStats().Memory;
+        EXPECT_FALSE(pass->HoldsWorldCache()) << "the groom pass kept something it built from the released world";
+        EXPECT_EQ(left.CpuBytes(), 0u) << "the groom pass still accounts CPU memory for the released world";
+        EXPECT_EQ(left.GpuBytes(), 0u) << "the groom pass still accounts GPU memory for the released world";
+        EXPECT_EQ(pass->RetainedScratchBytes(), 0u) << "the groom pass kept the released coat's scratch";
+        EXPECT_TRUE(Renderer3D::GetGroomStrandRequests().IsEmpty())
+            << "the reset kept the released world's last groom submissions";
+        EXPECT_FALSE(asset.IsValid()) << "something in the renderer still holds the released world's groom asset";
+
+        DrawEmptyWorld();
+        const u64 after = CurrentResidentBytes();
 
         const auto mib = [](u64 bytes)
         { return static_cast<f64>(bytes) / static_cast<f64>(kMiB); };
         const u64 grown = drawn > before ? drawn - before : 0u;
         const u64 kept = after > before ? after - before : 0u;
         std::printf("[groom-release] resident %.0f MiB before the coat, %.0f MiB drawn (+%.0f), %.0f MiB after the reset "
-                    "(kept %.0f); the pass held %.1f MiB CPU and %.1f MiB GPU, and holds %.1f and %.1f\n",
+                    "and four empty frames (kept %.0f); the pass held %.1f MiB CPU and %.1f MiB GPU, and holds %.1f and "
+                    "%.1f\n",
                     mib(before), mib(drawn), mib(grown), mib(after), mib(kept), mib(held.CpuBytes()),
                     mib(held.GpuBytes()), mib(left.CpuBytes()), mib(left.GpuBytes()));
         std::fflush(stdout);
-
-        // What the pass says it holds.
-        EXPECT_FALSE(pass->HoldsWorldCache()) << "the groom pass kept something it built from the released world";
-        EXPECT_EQ(left.CpuBytes(), 0u) << "the groom pass still accounts CPU memory for the released world";
-        EXPECT_EQ(left.GpuBytes(), 0u) << "the groom pass still accounts GPU memory for the released world";
-        EXPECT_EQ(pass->RetainedScratchBytes(), 0u) << "the groom pass kept the released coat's scratch";
-        EXPECT_FALSE(asset.IsValid()) << "something in the renderer still holds the released world's groom asset";
 
         // What the process says. The control first: the coat must have grown the
         // process, or a small "kept" proves nothing.
