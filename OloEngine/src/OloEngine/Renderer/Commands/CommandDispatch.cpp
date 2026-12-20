@@ -1721,32 +1721,12 @@ namespace OloEngine
             inst.Color = color;
             inst.Custom = custom;
 
-            if (gpuSceneLink && gpuSceneLink->m_Resolved)
+            const auto source = ApplyInstanceMotion(inst, modelData.Model, modelData.PrevModel, origin,
+                                                    gpuSceneLink != nullptr, gpuSceneLink);
+            if (source == InstanceMotionSource::Linked)
             {
-                // The migrated path (issue #994). The record's transforms are
-                // ALREADY render-relative — GPUScene encoded them with the same
-                // origin this frame set — so they are used as they are; shifting
-                // them again would double the offset and put the mesh at twice
-                // the distance from the camera.
-                //
-                // The previous transform matters more than the current one. The
-                // per-entity cache below is keyed on entity id and is written on
-                // every DrawMesh call, so a multi-submesh mesh overwrote its own
-                // history between submeshes and submeshes 1..N-1 reported zero
-                // velocity. The instance record's history is per (entity,
-                // geometry, submesh) — the same identity a future TLAS/ReSTIR
-                // consumer resolves — so motion vectors and the RT contract now
-                // read one truth.
-                inst.Transform = gpuSceneLink->m_CurrentTransform;
-                inst.PrevTransform = gpuSceneLink->m_PreviousTransform;
-                inst.GPUSceneRef = gpuSceneLink->Ref();
-                // The material half of the link is only honest while the
-                // canonical material table is the current occupant of its
-                // aliased slot. Without the bind the shader would resolve the
-                // slot against whatever else is there, so the material lanes
-                // are zeroed — generation zero is "no link" — and the draw
-                // reads the per-draw material UBO exactly as before. The
-                // transform half needs no binding and stays.
+                // Slot 17 is shared. Only expose the material when its table
+                // is bound. Transform history is independent of that binding.
                 if (!gpuSceneMaterialsBound)
                 {
                     inst.GPUSceneRef.z = 0u;
@@ -1754,22 +1734,8 @@ namespace OloEngine
                 }
                 ++Data().Tally.GPUSceneConsumedDraws;
             }
-            else
-            {
-                if (gpuSceneLink)
-                {
-                    // A link that was carried but did not resolve: the record
-                    // was rejected at extraction or retired before the commit.
-                    ++Data().Tally.GPUSceneFallbackDraws;
-                }
-                // Camera-relative (issue #429): shift the world transform (and
-                // its previous-frame counterpart, for motion vectors) into
-                // render-relative space before upload. This is the legacy
-                // adapter half of the choke point — every path that has no
-                // canonical link yet (GPUSceneLegacyAdapters.h) lands here.
-                inst.Transform = MakeModelRelative(modelData.Model, origin);
-                inst.PrevTransform = MakeModelRelative(modelData.PrevModel, origin);
-            }
+            else if (source == InstanceMotionSource::Fallback)
+                ++Data().Tally.GPUSceneFallbackDraws;
 
             return inst;
         }
@@ -1835,11 +1801,9 @@ namespace OloEngine
             s_FrameData.ForwardPlus->PublishBuffers();
         }
 
-        // The motion-blur matrices the G-Buffer programs, the deferred
-        // lighting pass and the virtual-geometry G-Buffer stage read at
-        // UBO_USER_1. That binding is pass-scoped: it has other tenants (the
-        // Gaussian-splat sort block) and no frame owner, so the reader binds.
-        // Here, before any fork, so every recording item inherits it (#1687).
+        // Deferred lighting reconstructs world positions with the motion-blur
+        // matrices at UBO_USER_1. Gaussian splat sorting shares that slot.
+        // Bind before the fork so every recording item inherits it (#1687).
         Renderer3D::BindMotionMatrices();
 
         // The VSM's sampling stand-ins are per backend (#1655) and a recording
@@ -2772,9 +2736,9 @@ namespace OloEngine
     }
 
     InstanceMotionSource ApplyInstanceMotion(InstanceData& instance, const glm::mat4& current, const glm::mat4& previous,
-                                             const glm::vec3& origin, const glm::uvec4& reference, const GPUSceneDrawLink* link)
+                                             const glm::vec3& origin, bool requested, const GPUSceneDrawLink* link)
     {
-        // Explicit batches are built before extraction commits. Both
+        // Each source resolves at replay, including auto-batches. Both
         // transforms on a resolved link are already render-relative.
         if (link && link->m_Resolved)
         {
@@ -2783,18 +2747,10 @@ namespace OloEngine
             instance.GPUSceneRef = link->Ref();
             return InstanceMotionSource::Linked;
         }
-        // Auto-batching copies resolved transforms after the commit.
-        if (reference.w != GPUSceneDrawRefUnlinked)
-        {
-            instance.Transform = current;
-            instance.PrevTransform = previous;
-            instance.GPUSceneRef = reference;
-            return InstanceMotionSource::Batched;
-        }
         instance.Transform = MakeModelRelative(current, origin);
         instance.PrevTransform = MakeModelRelative(previous, origin);
         instance.GPUSceneRef = glm::uvec4(GPUSceneDrawRefUnlinked);
-        return IsPendingGPUSceneRef(reference) ? InstanceMotionSource::Fallback : InstanceMotionSource::Unlinked;
+        return requested ? InstanceMotionSource::Fallback : InstanceMotionSource::Unlinked;
     }
 
     void CommandDispatch::DrawMeshInstanced(const void* data, RendererAPI& api)
@@ -3000,10 +2956,10 @@ namespace OloEngine
         const glm::vec4* lightmapRegions = nullptr;
         if (cmd->lightmapRegionBufferOffset != UINT32_MAX)
             lightmapRegions = frameBuffer.GetColorPtr(cmd->lightmapRegionBufferOffset);
-        const glm::uvec4* gpuSceneRefs = nullptr;
-        if (cmd->gpuSceneRefBufferOffset != UINT32_MAX)
-            gpuSceneRefs = frameBuffer.GetGPUSceneRefPtr(cmd->gpuSceneRefBufferOffset);
-        const bool gpuSceneMaterialsBound = gpuSceneRefs && BindGPUSceneMaterialsIfNeeded();
+        const u32* drawLinks = nullptr;
+        if (cmd->gpuSceneLinkBufferOffset != UINT32_MAX)
+            drawLinks = frameBuffer.GetGPUSceneLinkPtr(cmd->gpuSceneLinkBufferOffset);
+        const bool gpuSceneMaterialsBound = drawLinks && BindGPUSceneMaterialsIfNeeded();
 
         if (transforms && Data().Uploads.ModelInstanceBuffer)
         {
@@ -3016,10 +2972,7 @@ namespace OloEngine
             if (scratch.size() < instanceCount)
                 scratch.resize(instanceCount);
 
-            // Camera-relative (issue #429): shift every instance's world
-            // transform (and its prev-frame transform) into render-relative
-            // space. The normal matrix is translation-invariant, so it is still
-            // derived from the world transform. No-op when origin is (0,0,0).
+            // Only unlinked transforms still need the render-origin shift.
             const glm::vec3 origin = Data().View.RenderOrigin;
             bool consumedLink = false;
             bool missingLink = false;
@@ -3034,12 +2987,13 @@ namespace OloEngine
                 // batch-vs-nobatch pair (#1349).
                 InstanceData& inst = scratch[i];
                 inst = InstanceData{};
-                const glm::uvec4 ref = gpuSceneRefs ? gpuSceneRefs[i] : glm::uvec4(GPUSceneDrawRefUnlinked);
-                const auto* link = IsPendingGPUSceneRef(ref) ? Renderer3D::GetGPUSceneDrawLink(ref.x) : nullptr;
-                const auto source = ApplyInstanceMotion(inst, transforms[i], prevTransforms[i], origin, ref, link);
+                const u32 index = drawLinks ? drawLinks[i] : GPUSceneDrawLinkNone;
+                const bool requested = cmd->requiresGPUSceneLinks || index != GPUSceneDrawLinkNone;
+                const auto* link = index == GPUSceneDrawLinkNone ? nullptr : Renderer3D::GetGPUSceneDrawLink(index);
+                const auto source = ApplyInstanceMotion(inst, transforms[i], prevTransforms[i], origin, requested, link);
                 consumedLink |= source == InstanceMotionSource::Linked;
                 missingLink |= source == InstanceMotionSource::Fallback;
-                inst.Normal = glm::transpose(glm::inverse(transforms[i]));
+                inst.Normal = glm::transpose(glm::inverse(inst.Transform));
                 // Per-source EntityID survives the N-into-1 batch collapse via
                 // FrameDataBuffer's EntityID stream — CommandBucket::BatchCommands
                 // writes one entry per source DrawMeshCommand, and the fragment

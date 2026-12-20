@@ -6,9 +6,12 @@
 #include <memory>
 #include <array>
 #include <span>
+#include <optional>
 
 namespace OloEngine
 {
+    struct InstanceData;
+
     // The GL 4.6 SSBO namespace is full (ShaderBindingLayout.h, SSBO_GPU_STATS).
     // GPU Scene therefore aliases pass-local slots and is bound only
     // immediately before a consumer; it is never a global sticky binding.
@@ -77,6 +80,11 @@ namespace OloEngine
         void BeginExtraction(u64 ownerToken, const glm::vec3& renderOrigin);
         void ExtractGeometry(const GPUSceneGeometryKey& key, const GPUSceneGeometryInput& input);
         void ExtractInstance(const GPUSceneInstanceKey& key, const GPUSceneInstanceInput& input);
+        // Each member selects a rigid geometry (e.g. a posed crowd proxy).
+        // Missing or out-of-range indices are counted per affected row.
+        void ExtractRigidInstances(u64 owner, const GPUSceneMaterialKey& material, u32 visibilityMask,
+                                   std::span<const InstanceData> members, std::span<const u32> proxyIndices,
+                                   std::span<const std::optional<GPUSceneGeometryKey>> geometry);
         // Materials commit before instances, so an instance staged with a
         // material key resolves the canonical slot in the same frame.
         void ExtractMaterial(const GPUSceneMaterialKey& key, const GPUSceneMaterialInput& input);

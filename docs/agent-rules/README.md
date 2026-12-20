@@ -305,6 +305,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [automation-event-bus.md](automation-event-bus.md): an event carries identities, never a read's content, and only a mutating command publishes its completion.
 - [claude-code-mods.md](claude-code-mods.md): an agent-process rule broken more than once is held by a Claude Code mod in `.claude/mods/`, not by another memory note.
 - [codex-hook-adapter.md](codex-hook-adapter.md): Codex workers get the mods' guards through one Codex command hook, installed from the base checkout and trusted once by the owner, never through a plugin registration.
+- [fleet-inbox.md](fleet-inbox.md): the orchestrator reaches a running Codex or agy worker by writing its inbox file; `install-fleet-inbox.ps1` sets up the hook once per machine.
 
 ## Concurrency and memory
 

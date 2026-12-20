@@ -3,6 +3,7 @@
 #include "OloEnginePCH.h"
 
 #include "OloEngine/Containers/Array.h"
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/DDGI/DDGICommon.h"
 #include "OloEngine/Renderer/Vertex.h"
@@ -294,33 +295,26 @@ namespace OloEngine::Tests
         auto relative = current;
         relative[3] -= glm::vec4(origin, 0);
         InstanceData instance;
-        const auto pending = PendingGPUSceneRef(0);
-        EXPECT_TRUE(IsPendingGPUSceneRef(pending));
-        EXPECT_EQ(pending.x, 0u);
         GPUSceneDrawLink link{};
         link.m_Resolved = true;
         link.m_Instance = { 3, 1 };
         link.m_Material = { 4, 2 };
         link.m_CurrentTransform = current;
         link.m_PreviousTransform = previous;
-        EXPECT_EQ(ApplyInstanceMotion(instance, previous, previous, origin, pending, &link), InstanceMotionSource::Linked);
+        EXPECT_EQ(ApplyInstanceMotion(instance, previous, previous, origin, true, &link), InstanceMotionSource::Linked);
         CheckFrame(instance.Transform, current);
         CheckFrame(instance.PrevTransform, previous);
-        EXPECT_FALSE(IsPendingGPUSceneRef(instance.GPUSceneRef));
-        EXPECT_EQ(instance.GPUSceneRef.x, 3u);
-        EXPECT_EQ(ApplyInstanceMotion(instance, current, previous, origin, link.Ref(), nullptr), InstanceMotionSource::Batched);
-        CheckFrame(instance.Transform, current);
-        CheckFrame(instance.PrevTransform, previous);
+        EXPECT_TRUE(Math::BitwiseEqual(instance.GPUSceneRef, link.Ref()));
 
         link.m_Resolved = false;
-        EXPECT_EQ(ApplyInstanceMotion(instance, current, current, origin, pending, &link), InstanceMotionSource::Fallback);
+        EXPECT_EQ(ApplyInstanceMotion(instance, current, current, origin, true, &link), InstanceMotionSource::Fallback);
         CheckFrame(instance.Transform, relative);
         CheckFrame(instance.PrevTransform, relative);
         EXPECT_EQ(instance.GPUSceneRef.w, GPUSceneDrawRefUnlinked);
-        EXPECT_EQ(ApplyInstanceMotion(instance, current, current, origin, PendingGPUSceneRef(GPUSceneDrawLinkNone), nullptr),
+        EXPECT_EQ(ApplyInstanceMotion(instance, current, current, origin, true, nullptr),
                   InstanceMotionSource::Fallback);
         CheckFrame(instance.PrevTransform, relative);
-        EXPECT_EQ(ApplyInstanceMotion(instance, current, previous, origin, glm::uvec4(0u), nullptr), InstanceMotionSource::Unlinked);
+        EXPECT_EQ(ApplyInstanceMotion(instance, current, previous, origin, false, nullptr), InstanceMotionSource::Unlinked);
         CheckFrame(instance.Transform, relative);
         EXPECT_LT(glm::distance(instance.PrevTransform[3], previous[3] - glm::vec4(origin, 0)), kPositionError);
     }

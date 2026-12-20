@@ -87,25 +87,8 @@ layout(std430, binding = 40) readonly buffer VirtualSwList {
 
 layout(std430, binding = 41) readonly buffer VirtualVisbuffer { uvec2 pixels[]; }; // .x payload, .y depth bits
 
-layout(std140, binding = 0) uniform CameraMatrices {
-    mat4 u_ViewProjection;
-    mat4 u_View;
-    mat4 u_Projection;
-    vec3 u_CameraPosition;
-    float _padding0;
-    mat4 _cameraPrevViewProjection;
-    vec3 _cameraRenderOrigin;
-    float _cameraLightingTap;
-    mat4 _cameraProjectionForReconstruction;
-    vec4 _cameraScreenSpaceAOParams;
-    vec4 u_JitterUV; // the TAA jitter offsets, for the velocity (#1552)
-};
-#include "include/ScreenVelocity.glsl"
-
-layout(std140, binding = 8) uniform MotionBlurMatrices {
-    mat4 u_InverseViewProjection;
-    mat4 u_PrevViewProjection;
-};
+// PrevTransform uses the same render origin as the current pose.
+#include "include/CameraCommon.glsl"
 
 // Per-draw info (binding 49 = UBO_VIRTUAL_DRAW): which instance this resolve
 // draw shades, plus the visibility-buffer dimensions.

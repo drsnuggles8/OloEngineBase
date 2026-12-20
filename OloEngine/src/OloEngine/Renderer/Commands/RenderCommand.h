@@ -698,6 +698,13 @@ namespace OloEngine
         // first-frame objects so velocity is zero.
         glm::mat4 prevTransform;
 
+        // Only for transient debug geometry without a scene identity.
+        void SetStaticTransform(const glm::mat4& model)
+        {
+            transform = model;
+            this->prevTransform = this->transform;
+        }
+
         // Entity ID for picking (editor support)
         i32 entityID = -1;
 
@@ -750,10 +757,7 @@ namespace OloEngine
         // and `prevTransform` above. See GPUScene/GPUSceneDrawLink.h for why
         // this is an index and not the slot itself.
         //
-        // CommandBucket auto-batching does NOT carry it: a batched draw is one
-        // instanced call over N sources, and there is no per-instance lane for
-        // the link yet, so batching falls back to the legacy adapter path
-        // (GPUSceneLegacyAdapters.h names it) and the profiler counts it.
+        // Auto-batching copies the index into the per-source frame stream.
         u32 gpuSceneDrawLink = GPUSceneDrawLinkNone;
     };
 
@@ -820,7 +824,11 @@ namespace OloEngine
         // other than the default (DrawMeshCommand::color / custom).
         u32 colorBufferOffset = UINT32_MAX;
         u32 customBufferOffset = UINT32_MAX;
-        u32 gpuSceneRefBufferOffset = UINT32_MAX;
+
+        // Explicit placements request a link for every source, including
+        // rejected ones. Auto-batches can also contain unlinked debug draws.
+        u32 gpuSceneLinkBufferOffset = UINT32_MAX;
+        bool requiresGPUSceneLinks = false;
 
         // Per-instance vec4 lightmap atlas regions (issue #439), riding the
         // same generic vec4 stream as Colors under their own offset. UINT32_MAX
