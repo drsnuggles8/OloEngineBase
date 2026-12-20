@@ -160,16 +160,17 @@ Adding an entry is the deliberate act; ask first whether the path can take a lin
 
 Keep the link with its placement through CPU culling and batching. Project the previous pose
 with `u_PrevViewProjection` from `CameraCommon.glsl`. Both use the current render origin.
-The absolute previous matrix in `MotionBlurMatrices` gave a peak velocity of 65504 on all three
-Deferred captures on both backends, even when the placements stood still.
+At `20a9d35af`, the absolute previous matrix in `MotionBlurMatrices` gave a peak velocity of
+65504 on all three Deferred captures on both backends, even when the placements stood still.
+The failure reproduced both in the full rebase suite and in isolation.
 
 Run `OloEngine-Tests --gtest_filter=AllPaths/InstancedRebaseVisualEvidence.*` from the repository
 root, then repeat with `--olo-rhi=vulkan`. In `ReorderedPlacementsKeepMotionByStableIdentity`,
 the test reverses the order of the left wall's 64 placements at world X = 50 km, moves them
-0.25 units right, then holds them still.
-The right wall stays put. Inspect `InstanceHistory_<backend>_<path>_{Reordered,Moved,Held}.png`
-under `OloEditor/assets/tests/visual/`. The separate rebase case compares both walls before and
-after shifting the world origin.
+0.25 units right, then holds them still. The right wall stays put.
+Inspect `InstanceHistory_{GL,Vulkan}_{Forward,ForwardPlus,Deferred}_{Reordered,Moved,Held}.png`
+under `OloEditor/assets/tests/visual/`, including `InstanceHistory_GL_Deferred_Held.png`.
+The separate rebase case compares both walls before and after shifting the world origin.
 
 At `f24cecc1b` on an RTX 4090, all six backend and path combinations gave the same peak
 absolute UV velocity component in the sampled region with TAA enabled. Reordering gave
