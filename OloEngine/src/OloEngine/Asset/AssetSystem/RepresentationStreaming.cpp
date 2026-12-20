@@ -128,6 +128,11 @@ namespace OloEngine
         m_Failed.erase(key);
     }
 
+    void FRepresentationLoadQueue::ClearFailures()
+    {
+        m_Failed.clear();
+    }
+
     void FRepresentationLoadQueue::RetrieveCompleted(TArray<FCompletedRepresentationLoad>& outCompleted)
     {
         ReapAbandoned();

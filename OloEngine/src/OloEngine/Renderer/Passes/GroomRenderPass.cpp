@@ -4178,9 +4178,17 @@ namespace OloEngine
         // configuration (budget, rebake policy, the GPU-deformation lever), the
         // shaders, buffers and placeholders, and the frame clock.
         //
+        // The frame's request list, which the pass only views: the reset drops
+        // the list itself (Renderer3D::ResetSceneState).
+        m_Requests = {};
         // Loads first: a worker still preparing for the old world delivers
-        // nowhere, and its staging is given back when it returns.
+        // nowhere, and its staging is given back when it returns. Its failures
+        // go too: a preparation key mixes the groom's and binding's addresses
+        // and the coat's settings, so the next world's coat can carry the same
+        // key, and a key listed as failed is never asked for again -- a
+        // transient failure would keep that coat on its fallback for good.
         m_StreamingLoads.CancelAll();
+        m_StreamingLoads.ClearFailures();
         ReleaseRestPreparations(); // and the coat preparations and donors
         for (auto& [key, entry] : m_Cache)
         {
@@ -4200,8 +4208,20 @@ namespace OloEngine
         std::unordered_map<u64, FStreamingDetail>().swap(m_StreamingDetails);
         m_StreamingBaseAssets.clear();
         m_StreamingBaseBindings.clear();
-        m_StreamingStats.OptionalGpuBytes = 0;
-        m_StreamingStats.FloorGpuBytes = 0;
+        // What the streaming stats said of the old world's coats: requested,
+        // pending and drawn, their CPU and GPU bytes. The running totals stay,
+        // as BeginStreamingFrame keeps them. The frame stamp is forgotten, so
+        // the next world's first streaming frame starts afresh even when its
+        // frame index is the one the old world last used (a test's set-up
+        // restarts the frame sequence).
+        {
+            const u64 cancelled = m_StreamingStats.Cancelled;
+            const u64 evictions = m_StreamingStats.Evictions;
+            m_StreamingStats = {};
+            m_StreamingStats.Cancelled = cancelled;
+            m_StreamingStats.Evictions = evictions;
+        }
+        m_StreamingFrame = kNoStreamingFrame;
         std::unordered_map<u64, Ref<GroomRestStream>>().swap(m_RestStreams);
         m_RefusedRestStreams.clear();
         // Reset, not Empty: in TArray, Empty keeps the allocation.
@@ -4273,7 +4293,8 @@ namespace OloEngine
                static_cast<u64>(m_CpuRootScratch.GetAllocatedSize()) + m_CasterPoseScratch.RetainedBytes() +
                m_CpuSkinScratch.RetainedBytes() + capacityBytes(m_CoatSegments) + capacityBytes(m_RestCentrelines) +
                capacityBytes(m_CoatVolumeScratch.Density) + capacityBytes(m_CoatVolumeScratch.Direction) +
-               capacityBytes(m_CoatVolumeScratch.Body) + capacityBytes(m_CoatPackHalf) + capacityBytes(m_CoatPackFloat);
+               capacityBytes(m_CoatVolumeScratch.Body) + capacityBytes(m_CoatPackHalf) + capacityBytes(m_CoatPackFloat) +
+               m_GuideExpansion.GetCpuBytes();
     }
 
     void GroomRenderPass::Execute(RGCommandContext& context)

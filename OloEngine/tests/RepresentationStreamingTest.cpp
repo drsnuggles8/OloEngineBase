@@ -266,6 +266,38 @@ TEST_F(RepresentationStreamingTest, UnknownAndUnderestimatedPreparationDoNotPubl
     EXPECT_EQ(queue.GetStats().StagingBytes, 0u);
 }
 
+// #2108: a world reset forgets the failures, because the next world's content
+// can carry the same key and a failed key is never requested again.
+TEST_F(RepresentationStreamingTest, ForgettingTheFailuresLetsAFailedKeyBeRequestedAgain)
+{
+    FRepresentationLoadQueue queue;
+    ASSERT_EQ(queue.Request(7, Descriptor(1), []() -> Ref<FRepresentationPayload>
+                            { return Ref<TestRepresentationPayload>::Create(7); }),
+              ERepresentationRequestResult::Queued);
+    TArray<FCompletedRepresentationLoad> results;
+    ASSERT_TRUE(Until([&]
+                      {
+                          queue.RetrieveCompleted(results);
+                          return results.Num() == 1; }));
+    ASSERT_TRUE(queue.HasFailed(7));
+
+    queue.ClearFailures();
+    EXPECT_FALSE(queue.HasFailed(7));
+    results.Reset();
+    ASSERT_EQ(queue.Request(7, Descriptor(), []() -> Ref<FRepresentationPayload>
+                            { return Ref<TestRepresentationPayload>::Create(7); }),
+              ERepresentationRequestResult::Queued);
+    ASSERT_TRUE(Until([&]
+                      {
+                          queue.RetrieveCompleted(results);
+                          return results.Num() == 1; }));
+    EXPECT_TRUE(results[0].Payload);
+    const u64 ticket = results[0].StagingTicket;
+    results.Reset();
+    queue.ReleaseStaging(ticket);
+    EXPECT_EQ(queue.GetStats().StagingBytes, 0u);
+}
+
 TEST_F(RepresentationStreamingTest, EvictionAndReloadKeepTheContentIdentity)
 {
     FRepresentationLoadQueue queue;

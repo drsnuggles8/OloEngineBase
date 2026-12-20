@@ -373,6 +373,50 @@ TEST_F(GroomStreamingTest, DeferredSharedIntegrationRequiresTheCurrentFramesUplo
     EXPECT_EQ(budget.GetStats().UploadedBytesThisFrame, admittedBytes) << "shadow and beauty must share one transfer admission";
 }
 
+// #2108: the streaming figures describe the world being drawn. A world reset
+// gave back the old world's loads and assets but left its requests, pending
+// loads and CPU bytes in the stats, and the next world's first frame, at the
+// frame index a test's set-up restarts, did not begin a frame that cleared them.
+TEST_F(GroomStreamingTest, AWorldResetForgetsTheOldWorldsStreamingFigures)
+{
+    Tasks::FTaskEvent gate("GroomStreamingWorldReset");
+    auto& budget = RepresentationStreaming::Get();
+    budget.BeginFrame(1, 8u * 1024u * 1024u, 8u * 1024u * 1024u);
+    GroomRenderPass pass;
+    pass.SetStreamingStartGate(gate);
+    pass.BeginStreamingFrame(1, true, 24);
+    auto request = Request();
+    pass.ResolveStreamingRequest(request);
+    ASSERT_TRUE(request.StreamingPending);
+    const FGroomStreamingStats drawn = pass.GetStreamingStats();
+    ASSERT_EQ(drawn.Requested, 1u);
+    ASSERT_EQ(drawn.Pending, 1u);
+    ASSERT_GT(drawn.BaseCpuBytes, 0u);
+
+    pass.DropWorldCache();
+    const FGroomStreamingStats reset = pass.GetStreamingStats();
+    EXPECT_EQ(reset.Requested, 0u);
+    EXPECT_EQ(reset.Pending, 0u);
+    EXPECT_EQ(reset.DetailDraws, 0u);
+    EXPECT_EQ(reset.FallbackDraws, 0u);
+    EXPECT_EQ(reset.BaseCpuBytes, 0u);
+    EXPECT_EQ(reset.FloorGpuBytes, 0u);
+    EXPECT_EQ(reset.OptionalGpuBytes, 0u);
+    EXPECT_EQ(budget.GetStats().StagingCpuBytes, 0u);
+
+    // The next world's first frame, at the same frame index, counts its own
+    // coat once.
+    budget.BeginFrame(1, 8u * 1024u * 1024u, 8u * 1024u * 1024u);
+    pass.BeginStreamingFrame(1, true, 24);
+    auto next = Request();
+    pass.ResolveStreamingRequest(next);
+    EXPECT_EQ(pass.GetStreamingStats().Requested, 1u);
+    EXPECT_EQ(pass.GetStreamingStats().BaseCpuBytes, drawn.BaseCpuBytes);
+
+    pass.DropWorldCache();
+    gate.Trigger();
+}
+
 TEST_F(GroomStreamingTest, StagingPressureLeavesAnExplicitFloorWithoutStartingWork)
 {
     auto& budget = RepresentationStreaming::Get();

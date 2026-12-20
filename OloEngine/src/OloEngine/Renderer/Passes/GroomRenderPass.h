@@ -1471,6 +1471,9 @@ namespace OloEngine
         std::unordered_map<const GroomAsset*, Ref<GroomAsset>> m_StreamingBaseAssets;
         std::unordered_map<const GroomBindingAsset*, Ref<GroomBindingAsset>> m_StreamingBaseBindings;
         FGroomStreamingStats m_StreamingStats;
+        /// No frame has begun streaming since the last world reset: the next
+        /// BeginStreamingFrame starts a frame whatever its index.
+        static constexpr u64 kNoStreamingFrame = std::numeric_limits<u64>::max();
         u64 m_StreamingFrame = 0;
         u32 m_StreamingFallbackStrands = 256;
         bool m_StreamingEnabled = false;
