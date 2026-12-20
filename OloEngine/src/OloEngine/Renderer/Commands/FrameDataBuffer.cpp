@@ -15,13 +15,13 @@ namespace OloEngine
         m_EntityIDs.SetNum(static_cast<i64>(entityIDCapacity), EAllowShrinking::No);
         m_Colors.SetNum(static_cast<i64>(DEFAULT_COLOR_CAPACITY), EAllowShrinking::No);
         m_Customs.SetNum(static_cast<i64>(DEFAULT_CUSTOM_CAPACITY), EAllowShrinking::No);
-        m_GPUSceneRefs.SetNum(static_cast<i64>(DEFAULT_GPU_SCENE_REF_CAPACITY), EAllowShrinking::No);
+        m_GPUSceneLinks.SetNum(static_cast<i64>(DEFAULT_GPU_SCENE_LINK_CAPACITY), EAllowShrinking::No);
         m_BoneMatrixOffset = 0;
         m_TransformOffset = 0;
         m_EntityIDOffset = 0;
         m_ColorOffset = 0;
         m_CustomOffset = 0;
-        m_GPUSceneRefOffset = 0;
+        m_GPUSceneLinkOffset = 0;
         m_MaterialData.SetNum(static_cast<i64>(MAX_MATERIAL_DATA_PER_FRAME), EAllowShrinking::No);
     }
 
@@ -60,10 +60,10 @@ namespace OloEngine
             m_CustomOverflowLogged = false;
         }
         {
-            TUniqueLock<FMutex> gpuSceneRefLock(m_GPUSceneRefMutex);
-            m_GPUSceneRefOffset = 0;
-            m_PublishedGPUSceneRefs = 0;
-            m_GPUSceneRefOverflowLogged = false;
+            TUniqueLock<FMutex> gpuSceneLinkLock(m_GPUSceneLinkMutex);
+            m_GPUSceneLinkOffset = 0;
+            m_PublishedGPUSceneLinks = 0;
+            m_GPUSceneLinkOverflowLogged = false;
         }
 
         // Reset parallel submission state
@@ -117,8 +117,8 @@ namespace OloEngine
             m_PublishedCustoms = m_CustomOffset;
         }
         {
-            TUniqueLock<FMutex> lock(m_GPUSceneRefMutex);
-            m_PublishedGPUSceneRefs = m_GPUSceneRefOffset;
+            TUniqueLock<FMutex> lock(m_GPUSceneLinkMutex);
+            m_PublishedGPUSceneLinks = m_GPUSceneLinkOffset;
         }
     }
 
@@ -396,40 +396,41 @@ namespace OloEngine
         std::memcpy(&m_Customs[offset], data, count * sizeof(f32));
     }
 
-    u32 FrameDataBuffer::AllocateGPUSceneRefs(u32 count)
+    u32 FrameDataBuffer::AllocateGPUSceneLinks(u32 count)
     {
-        TUniqueLock<FMutex> lock(m_GPUSceneRefMutex);
-        const u32 offset = m_GPUSceneRefOffset;
-        if (count > static_cast<u32>(static_cast<sizet>(m_GPUSceneRefs.Num())) - offset)
+        TUniqueLock<FMutex> lock(m_GPUSceneLinkMutex);
+        const u32 offset = m_GPUSceneLinkOffset;
+        if (count > static_cast<u32>(static_cast<sizet>(m_GPUSceneLinks.Num())) - offset)
         {
-            if (!m_GPUSceneRefOverflowLogged)
+            if (!m_GPUSceneLinkOverflowLogged)
             {
-                OLO_CORE_ERROR("FrameDataBuffer: GPU Scene reference buffer overflow! Requested {} at offset {}, capacity {}. Subsequent overflows this frame will be silent.", count, offset, static_cast<sizet>(m_GPUSceneRefs.Num()));
-                m_GPUSceneRefOverflowLogged = true;
+                OLO_CORE_ERROR("FrameDataBuffer: GPU Scene link buffer overflow! Requested {} at offset {}, capacity {}. Subsequent overflows this frame will be silent.", count, offset, static_cast<sizet>(m_GPUSceneLinks.Num()));
+                m_GPUSceneLinkOverflowLogged = true;
             }
             return UINT32_MAX;
         }
-        m_GPUSceneRefOffset = offset + count;
+        m_GPUSceneLinkOffset = offset + count;
         return offset;
     }
 
-    const glm::uvec4* FrameDataBuffer::GetGPUSceneRefPtr(u32 offset) const
+    const u32* FrameDataBuffer::GetGPUSceneLinkPtr(u32 offset) const
     {
-        TUniqueLock<FMutex> lock(m_GPUSceneRefMutex);
-        return offset < static_cast<sizet>(m_GPUSceneRefs.Num()) ? &m_GPUSceneRefs[offset] : nullptr;
+        TUniqueLock<FMutex> lock(m_GPUSceneLinkMutex);
+        return offset < m_GPUSceneLinkOffset ? &m_GPUSceneLinks[offset] : nullptr;
     }
 
-    void FrameDataBuffer::WriteGPUSceneRefs(u32 offset, const glm::uvec4* data, u32 count)
+    void FrameDataBuffer::WriteGPUSceneLinks(u32 offset, const u32* data, u32 count)
     {
-        TUniqueLock<FMutex> lock(m_GPUSceneRefMutex);
-        if (RefusePublishedWrite(offset, m_PublishedGPUSceneRefs, "FrameDataBuffer::WriteGPUSceneRefs"))
+        TUniqueLock<FMutex> lock(m_GPUSceneLinkMutex);
+        if (RefusePublishedWrite(offset, m_PublishedGPUSceneLinks, "FrameDataBuffer::WriteGPUSceneLinks"))
             return;
-        if (offset + count > static_cast<sizet>(m_GPUSceneRefs.Num()))
+        if (offset > m_GPUSceneLinkOffset || count > m_GPUSceneLinkOffset - offset)
         {
-            OLO_CORE_ERROR("FrameDataBuffer: WriteGPUSceneRefs out of bounds: offset={}, count={}, capacity={}", offset, count, static_cast<sizet>(m_GPUSceneRefs.Num()));
+            OLO_CORE_ERROR("FrameDataBuffer: WriteGPUSceneLinks out of bounds: offset={}, count={}, allocated={}", offset, count, m_GPUSceneLinkOffset);
             return;
         }
-        std::memcpy(&m_GPUSceneRefs[offset], data, count * sizeof(glm::uvec4));
+        if (count != 0)
+            std::memcpy(&m_GPUSceneLinks[offset], data, count * sizeof(u32));
     }
 
     // ========================================================================

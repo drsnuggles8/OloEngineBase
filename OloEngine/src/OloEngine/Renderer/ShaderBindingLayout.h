@@ -41,8 +41,8 @@ namespace OloEngine
             glm::mat4 Projection;
             glm::vec3 Position;
             f32 Pad0;
-            // Previous-frame view-projection for forward-path velocity
-            // reconstruction in PBR_MultiLight / PBR_MultiLight_Skinned.
+            // Forward and deferred velocity writers project PrevTransform
+            // with this matrix. Both use the current frame's render origin.
             // Equals ViewProjection on the first frame so velocity is zero
             // on static pixels. Shaders that do not need it declare a
             // CameraMatrices block that stops at `_padding0` (the GLSL

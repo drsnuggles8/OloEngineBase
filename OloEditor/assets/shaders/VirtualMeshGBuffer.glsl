@@ -22,7 +22,7 @@
 // each command's BaseInstance) — used only by the debug visualization.
 #extension GL_ARB_shader_draw_parameters : require
 
-// Structs, camera/motion-blur/draw-info blocks, the vertex/instance SSBOs and
+// Structs, camera/draw-info blocks, the vertex/instance SSBOs and
 // the per-vertex transform math all live in the include: it is shared VERBATIM
 // with VirtualMeshletGBuffer.glsl's mesh stage (issue #813) so the two
 // hardware raster pipelines cannot drift. Edit the include, never a copy here.
