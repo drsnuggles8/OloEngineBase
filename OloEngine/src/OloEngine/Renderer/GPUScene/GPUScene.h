@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Renderer/GPUScene/GPUSceneTypes.h"
+#include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 
 #include <memory>
@@ -10,7 +11,24 @@
 
 namespace OloEngine
 {
-    struct InstanceData;
+    // One dense raster range per crowd owner. The record key is (owner,
+    // StableID). All parts, clips and tiers share the same world pose. This
+    // range commits before the camera cull, which copies StableID and both
+    // matrices into each surviving tier. Ray geometry commits separately.
+    class GPUSceneCrowdRange
+    {
+      public:
+        [[nodiscard]] std::span<const InstanceData> Commit(u64 serial, std::span<const InstanceData> placements,
+                                                           sizet inlineCount, u64 assetNamespace, i32 pickingID);
+        [[nodiscard]] u64 Serial() const
+        {
+            return m_Serial;
+        }
+
+      private:
+        u64 m_Serial = std::numeric_limits<u64>::max();
+        TArray<InstanceData> m_Records;
+    };
 
     // The GL 4.6 SSBO namespace is full (ShaderBindingLayout.h, SSBO_GPU_STATS).
     // GPU Scene therefore aliases pass-local slots and is bound only

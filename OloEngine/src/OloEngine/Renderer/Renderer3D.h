@@ -889,6 +889,8 @@ namespace OloEngine
                                                 std::span<const u32> drawLinks = {});
         static bool SubmitCrowdTiers(const std::array<Ref<Mesh>, 3>& meshes, const Material& material,
                                      u32 memberCount, const CrowdCull& cull);
+        // Link a conventional skinned draw to its already committed crowd row.
+        static u32 LinkCrowdRaster(u32 surface, u64 owner, const InstanceData& member);
         // A rigid ray proxy per occupied tier and pose. The member order is
         // also the order of the path tracer's emissive triangle gather.
         static void ExtractGPUSceneCrowdPart(u64 owner, u32 part, const GPUSceneMaterialKey& material, u32 visibilityMask,

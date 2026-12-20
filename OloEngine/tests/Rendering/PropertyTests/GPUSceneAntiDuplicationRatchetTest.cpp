@@ -173,6 +173,7 @@ namespace OloEngine::Tests
             return code;
         }
 
+        constexpr std::string_view kSceneSource = "OloEngine/src/OloEngine/Renderer/GPUScene/GPUScene.cpp";
         constexpr std::string_view kPlacementHeader = "OloEngine/src/OloEngine/Renderer/Instancing/InstanceData.h";
         constexpr std::string_view kCommandHeader = "OloEngine/src/OloEngine/Renderer/Commands/RenderCommand.h";
 
@@ -493,7 +494,18 @@ namespace OloEngine::Tests
             // Copying current to previous can also start a rolling history
             // update. Exclude only the two complete initialization helpers.
             auto code = StripCommentsAndLiterals(source);
-            if (file == kPlacementHeader)
+            // The canonical placement record itself lives in the cull
+            // input stream. Permit exactly its commit, once in GPUScene.
+            if (file == kSceneSource)
+            {
+                static const std::regex kCommit{
+                    R"(\brecord = placements\[row\];\s*record\.StableID = stableID;\s*)"
+                    R"(record\.Normal = glm::transpose\(glm::inverse\(record\.Transform\)\);\s*)"
+                    R"(record\.PrevTransform = previous;)"
+                };
+                code = std::regex_replace(code, kCommit, "", std::regex_constants::format_first_only);
+            }
+            else if (file == kPlacementHeader)
             {
                 static const std::regex kPlacement{
                     R"(\bvoid InitializePlacement\(\)\s*\{\s*Normal = glm::transpose\(glm::inverse\(Transform\)\);\s*)"
@@ -540,6 +552,17 @@ namespace OloEngine::Tests
             return duplicating;
         }
     } // namespace
+
+    TEST(GPUSceneAntiDuplicationRatchet, OnlyOneCanonicalCrowdCommitIsAllowed)
+    {
+        const std::string commit = "record = placements[row]; record.StableID = stableID; "
+                                   "record.Normal = glm::transpose(glm::inverse(record.Transform)); "
+                                   "record.PrevTransform = previous;";
+        EXPECT_FALSE(DuplicatesTransformTruth(commit, kSceneSource));
+        EXPECT_TRUE(DuplicatesTransformTruth(commit, "CrowdRenderer.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth(commit + commit, kSceneSource));
+        EXPECT_TRUE(DuplicatesTransformTruth(commit + "record.PrevTransform = next;", kSceneSource));
+    }
 
     TEST(GPUSceneAntiDuplicationRatchet, OnlyExactSelfSeedsAreInitialization)
     {

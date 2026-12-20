@@ -16,6 +16,7 @@
 
 namespace OloEngine
 {
+    class GPUSceneCrowdRange;
     class MaterialOverrideCache;
     struct CrowdDrawState
     {
@@ -63,8 +64,7 @@ namespace OloEngine
 
       private:
         struct Batch;
-        struct Owner;
-        std::unordered_map<u64, std::unique_ptr<Owner>> m_Owners;
+        std::unordered_map<u64, std::unique_ptr<GPUSceneCrowdRange>> m_Owners;
         CrowdIndividual m_Individual;
         u64 m_LastPoseHistoryResetFrame = 0;
         std::map<std::pair<u64, i32>, std::unique_ptr<Batch>> m_Batches;

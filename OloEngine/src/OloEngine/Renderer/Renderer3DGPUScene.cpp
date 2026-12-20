@@ -605,6 +605,18 @@ namespace OloEngine
         return link;
     }
 
+    u32 Renderer3D::LinkCrowdRaster(u32 surface, u64 owner, const InstanceData& member)
+    {
+        auto& links = s_Data.Frame.GPUSceneDrawLinks;
+        if (surface == GPUSceneDrawLinkNone)
+        {
+            surface = static_cast<u32>(links.Num());
+            links.Add(GPUSceneDrawLink{});
+        }
+        links[surface].ResolveCrowdRaster(owner, member, s_Data.View.RenderOrigin);
+        return surface;
+    }
+
     void Renderer3D::ResolveGPUSceneDrawLinks()
     {
         OLO_PROFILE_FUNCTION();
@@ -613,11 +625,18 @@ namespace OloEngine
         s_Data.Frame.GPUSceneUnlinkedDraws = 0;
         for (GPUSceneDrawLink& link : s_Data.Frame.GPUSceneDrawLinks)
         {
-            link.m_Resolved = false;
+            link.m_Resolved = link.m_CrowdRaster;
             const GPUSceneHandle instance = s_Data.SceneGPU.FindInstance(link.m_InstanceKey);
             const GPUSceneInstance* record = s_Data.SceneGPU.GetInstanceRecord(instance);
             if (!record)
             {
+                if (link.m_CrowdRaster)
+                {
+                    // A missing deformed surface only denies the material
+                    // reference. The raster row is already committed.
+                    ++s_Data.Frame.GPUSceneLinkedDraws;
+                    continue;
+                }
                 // Staged but not committed, or retired in the same frame. The
                 // draw keeps the data it assembled itself; it is counted so a
                 // path that stops consuming records is visible in the profiler
@@ -633,8 +652,11 @@ namespace OloEngine
             // reject a slot whose record was replaced under it.
             link.m_Material = GPUSceneHandle{ .m_Index = record->MaterialIndex,
                                               .m_Generation = record->MaterialGeneration };
-            link.m_CurrentTransform = DecodeGPUSceneTransform(record->CurrentTransform);
-            link.m_PreviousTransform = DecodeGPUSceneTransform(record->PreviousTransform);
+            if (!link.m_CrowdRaster)
+            {
+                link.m_CurrentTransform = DecodeGPUSceneTransform(record->CurrentTransform);
+                link.m_PreviousTransform = DecodeGPUSceneTransform(record->PreviousTransform);
+            }
             // Issue #1228: the deformation verdict travels with the record, so
             // a raster consumer and a debug view read one answer instead of
             // each re-deriving it from the skeleton they happen to hold.

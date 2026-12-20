@@ -128,45 +128,6 @@ namespace OloEngine
         }
     } // namespace
 
-    struct CrowdRenderer::Owner
-    {
-        u64 Serial = std::numeric_limits<u64>::max();
-        std::unordered_map<u64, glm::mat4> Transforms, PreviousTransforms;
-        TArray<InstanceData> Members;
-
-        std::span<const InstanceData> Prepare(std::span<const InstanceData> placements, sizet inlineCount, i32 pickingID)
-        {
-            const u64 frame = Renderer3D::GetPhysicalFrameSerial();
-            if (Serial != frame)
-            {
-                const bool continuous = Serial != std::numeric_limits<u64>::max() && frame == Serial + 1;
-                Serial = frame;
-                PreviousTransforms.swap(Transforms);
-                Transforms.clear();
-                Members.Reset();
-                Members.Reserve(placements.size());
-                for (sizet i = 0; i < placements.size(); ++i)
-                {
-                    InstanceData member = placements[i];
-                    if (i >= inlineCount)
-                        member.StableID |= InstancedMeshComponent::AssetStableIDNamespace;
-                    if (member.EntityID < 0)
-                        member.EntityID = pickingID;
-                    member.Normal = glm::transpose(glm::inverse(member.Transform));
-                    const auto old = PreviousTransforms.find(member.StableID);
-                    const bool hasPrevious = continuous && old != PreviousTransforms.end();
-                    member.PrevTransform = hasPrevious ? old->second : member.Transform;
-                    // A member moving to a new clip needs fresh bone history
-                    // but its world transform still belongs to the same actor.
-                    member.CrowdPose.y = hasPrevious ? 1u : 0u;
-                    Transforms.emplace(member.StableID, member.Transform);
-                    Members.Add(member);
-                }
-            }
-            return { Members.GetData(), static_cast<sizet>(Members.Num()) };
-        }
-    };
-
     struct CrowdRenderer::Batch
     {
         Ref<AnimationClip> Clip;
@@ -403,7 +364,7 @@ namespace OloEngine
         const auto serial = Renderer3D::GetPhysicalFrameSerial();
         m_Individual.FinishFrame(serial);
         std::erase_if(m_Owners, [serial](const auto& owner)
-                      { return owner.second->Serial != serial; });
+                      { return owner.second->Serial() != serial; });
         // A clip batch lives as long as its owner, not only while its clip has
         // members: per-member clips (InstanceData::GetCrowdClipIndex) empty and
         // refill a clip's group all the time, and rebuilding a batch bakes the
@@ -464,8 +425,9 @@ namespace OloEngine
         }
         auto& motion = m_Owners[owner];
         if (!motion)
-            motion = std::make_unique<Owner>();
-        placements = motion->Prepare(placements, inlineCount, pickingID);
+            motion = std::make_unique<GPUSceneCrowdRange>();
+        placements = motion->Commit(Renderer3D::GetPhysicalFrameSerial(), placements, inlineCount,
+                                    InstancedMeshComponent::AssetStableIDNamespace, pickingID);
         RendererProfiler::GetInstance().RecordCrowdMembers(static_cast<u32>(placements.size()));
         if (std::ranges::none_of(placements, [](const InstanceData& m)
                                  { return m.GetCrowdClipIndex() >= 0; }))

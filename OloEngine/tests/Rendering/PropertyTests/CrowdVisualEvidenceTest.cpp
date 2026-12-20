@@ -9,6 +9,10 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Commands/CommandDispatch.h"
+#include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/GBuffer.h"
+#include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Renderer/Crowd/CrowdLod.h"
 #include "OloEngine/Renderer/Crowd/CrowdRenderer.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
@@ -775,6 +779,101 @@ namespace OloEngine::Tests
         Frame nearResult;
         ASSERT_TRUE(ReadbackComposite(nearResult.Pixels, nearResult.Width, nearResult.Height));
         WriteCrowdFrame(nearResult, "Crowd", "Kestrel5000Near");
+    }
+
+    TEST_F(CrowdVisualEvidence, AtlasAndIndividualReplayKeepMemberMotionAndPicking)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& animation = Owner.GetComponent<AnimationStateComponent>();
+        animation.m_IsPlaying = false;
+        auto& batch = Owner.GetComponent<InstancedMeshComponent>();
+        batch.CastShadows = false;
+        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
+        camera.SetViewportSize(640, 360);
+        camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
+        for (auto path : kRenderingPaths)
+        {
+            const bool deferred = path == RenderingPath::Deferred;
+            const std::string name = ToToken(path);
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::GetPostProcessSettings().TAAEnabled = true;
+            Renderer3D::ApplyRendererSettings();
+            animation.m_RootMotion = false;
+            batch.Instances = Placements;
+            constexpr i32 pick = 707;
+            batch.Instances[2].EntityID = pick;
+            batch.InvalidateMergedCache();
+            RunEditorFrames(camera, 4);
+
+            const auto check = [&](const std::string& phase, bool moving)
+            {
+                SCOPED_TRACE(name + phase);
+                RunEditorFrames(camera, 1);
+                RHI::ResourceHandle ids, motion;
+                if (deferred)
+                {
+                    auto* pass = static_cast<SceneRenderPass*>(Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry));
+                    ASSERT_TRUE(pass && pass->GetGBuffer());
+                    ids = pass->GetGBuffer()->GetColorAttachmentHandle(GBuffer::EntityID);
+                    motion = pass->GetGBuffer()->GetColorAttachmentHandle(GBuffer::Velocity);
+                }
+                else
+                {
+                    auto fb = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+                    ASSERT_TRUE(fb);
+                    ids = fb->GetColorAttachmentHandle(1);
+                    motion = fb->GetColorAttachmentHandle(3);
+                }
+                ASSERT_TRUE(ids.IsValid() && motion.IsValid());
+                std::vector<i32> picks(640u * 360u);
+                std::vector<f32> velocity;
+                ReadbackR32Int(ids, 640, 360, picks);
+                ReadbackRgbaFloat(motion, 640, 360, velocity);
+                ASSERT_EQ(velocity.size(), picks.size() * 4u);
+                u32 pixels = 0;
+                f32 peak = 0.0f;
+                for (sizet i = 0; i < picks.size(); ++i)
+                {
+                    if (picks[i] != pick)
+                        continue;
+                    ++pixels;
+                    ASSERT_TRUE(std::isfinite(velocity[4u * i]));
+                    peak = std::max(peak, std::abs(velocity[4u * i]));
+                }
+                std::cout << "[ CROWD ] " << name << phase << " picked=" << pixels << " peakX=" << peak << '\n';
+                EXPECT_GT(pixels, 10u);
+                if (moving)
+                {
+                    EXPECT_GT(peak, 0.005f);
+                }
+                else
+                {
+                    EXPECT_LT(peak, 0.002f);
+                }
+                EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
+                if (animation.m_RootMotion)
+                {
+                    EXPECT_GE(Renderer3D::GetGPUSceneLinkedDrawCount(), static_cast<u32>(batch.Instances.Num()));
+                    EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);
+                }
+                Frame image;
+                ASSERT_TRUE(ReadbackComposite(image.Pixels, image.Width, image.Height));
+                WriteCrowdFrame(image, "CrowdHistory", name + phase);
+            };
+            // Change the draw route, order and position in the very same
+            // frame. The newly acquired surface has no geometry history.
+            std::swap(batch.Instances[2], batch.Instances[3]);
+            animation.m_RootMotion = true;
+            batch.Instances[3].Transform[3].x += 0.4f;
+            batch.InvalidateMergedCache();
+            ASSERT_NO_FATAL_FAILURE(check("IndividualMoved", true));
+            ASSERT_NO_FATAL_FAILURE(check("IndividualHeld", false));
+            animation.m_RootMotion = false;
+            batch.Instances[3].Transform[3].x -= 0.4f;
+            batch.InvalidateMergedCache();
+            ASSERT_NO_FATAL_FAILURE(check("AtlasMoved", true));
+            ASSERT_NO_FATAL_FAILURE(check("AtlasHeld", false));
+        }
     }
 
     TEST_F(CrowdVisualEvidence, ResetFrameSequencesDropsCrowdMotionForOneFrame)

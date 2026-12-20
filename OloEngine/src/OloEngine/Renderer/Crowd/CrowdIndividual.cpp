@@ -102,9 +102,6 @@ namespace OloEngine
         }
         if (continuous)
             result.Pose->AdvanceBoneHistory();
-        const auto& previousModel = member.CrowdPose.y != 0u ? member.PrevTransform : member.Transform;
-        result.PreviousTransform = continuous ? result.Transform : previousModel;
-        result.Transform = member.Transform;
         SampleAtPhase(*result.Pose, *rig, animation, member.Custom);
         if (!continuous)
         {
@@ -139,19 +136,18 @@ namespace OloEngine
             .m_BoneCount = static_cast<u32>(pose.m_FinalBoneMatrices.size()),
             .m_MorphStateHash = morphStateHash,
         };
-        const u32 link = Renderer3D::ExtractGPUSceneMesh(owner, member.StableID, mesh->GetMeshSource(), mesh->GetSubmeshIndex(),
-                                                         sample.Transform, key, GPUSceneDrawLinkRequest::Link, animated,
-                                                         InstanceTint(member.Color), visibilityMask);
-        InstanceData instance = member;
-        instance.PrevTransform = sample.PreviousTransform;
+        const u32 surface = Renderer3D::ExtractGPUSceneMesh(owner, member.StableID, mesh->GetMeshSource(), mesh->GetSubmeshIndex(),
+                                                            member.Transform, key, GPUSceneDrawLinkRequest::Link, animated,
+                                                            InstanceTint(member.Color), visibilityMask);
+        const u32 link = Renderer3D::LinkCrowdRaster(surface, owner, member);
         const std::span<const glm::mat4> previous = pose.HasBoneHistory() ? std::span<const glm::mat4>{ pose.m_PrevFinalBoneMatrices }
                                                                           : std::span<const glm::mat4>{};
-        auto* packet = Renderer3D::DrawAnimatedMesh(mesh, sample.Transform, material, pose.m_FinalBoneMatrices, previous, false,
-                                                    member.EntityID >= 0 ? member.EntityID : pickingID, link, &instance);
+        auto* packet = Renderer3D::DrawAnimatedMesh(mesh, member.Transform, material, pose.m_FinalBoneMatrices, previous, false,
+                                                    member.EntityID >= 0 ? member.EntityID : pickingID, link, &member);
         if (packet)
             Renderer3D::SubmitPacket(packet);
         if (shadows && shadowCascadeMask != 0u && MaterialCastsShadows(material))
-            SubmitShadow(mesh, sample.Transform, pose.m_FinalBoneMatrices, packet, shadowCascadeMask);
+            SubmitShadow(mesh, member.Transform, pose.m_FinalBoneMatrices, packet, shadowCascadeMask);
     }
 
     void CrowdIndividual::Remove(u64 owner)
