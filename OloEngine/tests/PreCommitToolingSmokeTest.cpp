@@ -29,6 +29,7 @@
 #include "OloEnginePCH.h"
 
 #include <gtest/gtest.h>
+#include "TestTempDir.h"
 
 #include <algorithm>
 #include <array>
@@ -148,12 +149,18 @@ namespace OloEngine::Tests
         };
         std::vector<Failure> failures;
 
+        // The bytecode goes under this case's own temp dir, not the shared
+        // scripts/__pycache__: three test processes compiling the same script
+        // at once replaced the same .pyc and one py_compile failed in each
+        // (#2102's concurrent prefix runs).
+        const fs::path bytecode = TempDir("pycache");
         for (const auto& path : scripts)
         {
             // py_compile parses to bytecode without execution. Returns
             // 0 on success, non-zero on syntax error.
             std::ostringstream cmd;
-            cmd << python << " -m py_compile \"" << path.generic_string() << "\"";
+            cmd << python << " -X pycache_prefix=\"" << bytecode.generic_string() << "\" -m py_compile \""
+                << path.generic_string() << "\"";
 #ifdef _WIN32
             cmd << " >NUL 2>&1";
 #else
