@@ -5,6 +5,7 @@
 
 #include "OloEngine/Renderer/Crowd/CrowdCull.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshSource.h"
@@ -605,15 +606,29 @@ namespace OloEngine
         return link;
     }
 
+    std::span<const InstanceData> Renderer3D::CommitCrowdRaster(u64 owner, std::span<const InstanceData> placements,
+                                                                sizet inlineCount, i32 pickingID, bool reset)
+    {
+        if (!s_Data.Frame.GPUSceneExtractionActive && !s_Data.PhysicalFrame.LinkingDraws)
+            return {};
+        return s_Data.SceneGPU.CommitCrowdRaster(owner, GetPhysicalFrameSerial(), placements, inlineCount,
+                                                 InstancedMeshComponent::AssetStableIDNamespace, pickingID, reset);
+    }
+
     u32 Renderer3D::LinkCrowdRaster(u32 surface, u64 owner, const InstanceData& member)
     {
+        if (!s_Data.Frame.GPUSceneExtractionActive && !s_Data.PhysicalFrame.LinkingDraws)
+            return GPUSceneDrawLinkNone;
         auto& links = s_Data.Frame.GPUSceneDrawLinks;
         if (surface == GPUSceneDrawLinkNone)
         {
             surface = static_cast<u32>(links.Num());
             links.Add(GPUSceneDrawLink{});
         }
-        links[surface].ResolveCrowdRaster(owner, member, s_Data.View.RenderOrigin);
+        auto& link = links[surface];
+        link.m_InstanceKey.m_EntityId = owner;
+        link.m_InstanceKey.m_InstanceId = member.StableID;
+        link.m_CrowdRow = member.GPUSceneRef.x;
         return surface;
     }
 
@@ -625,12 +640,23 @@ namespace OloEngine
         s_Data.Frame.GPUSceneUnlinkedDraws = 0;
         for (GPUSceneDrawLink& link : s_Data.Frame.GPUSceneDrawLinks)
         {
-            link.m_Resolved = link.m_CrowdRaster;
+            link.m_Resolved = false;
+            if (link.m_CrowdRow)
+            {
+                const auto* member = s_Data.SceneGPU.FindCrowdRaster(link.m_InstanceKey.m_EntityId,
+                                                                     link.m_InstanceKey.m_InstanceId, link.m_CrowdRow);
+                if (!member)
+                {
+                    ++s_Data.Frame.GPUSceneUnlinkedDraws;
+                    continue;
+                }
+                link.ResolveCrowdRaster(link.m_InstanceKey.m_EntityId, *member, s_Data.View.RenderOrigin);
+            }
             const GPUSceneHandle instance = s_Data.SceneGPU.FindInstance(link.m_InstanceKey);
             const GPUSceneInstance* record = s_Data.SceneGPU.GetInstanceRecord(instance);
             if (!record)
             {
-                if (link.m_CrowdRaster)
+                if (link.m_CrowdRow)
                 {
                     // A missing deformed surface only denies the material
                     // reference. The raster row is already committed.
@@ -652,7 +678,7 @@ namespace OloEngine
             // reject a slot whose record was replaced under it.
             link.m_Material = GPUSceneHandle{ .m_Index = record->MaterialIndex,
                                               .m_Generation = record->MaterialGeneration };
-            if (!link.m_CrowdRaster)
+            if (!link.m_CrowdRow)
             {
                 link.m_CurrentTransform = DecodeGPUSceneTransform(record->CurrentTransform);
                 link.m_PreviousTransform = DecodeGPUSceneTransform(record->PreviousTransform);

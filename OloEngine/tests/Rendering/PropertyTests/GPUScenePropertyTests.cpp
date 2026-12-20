@@ -72,6 +72,48 @@ namespace OloEngine::Tests
         EXPECT_EQ(gap[0].CrowdPose.y, 0u);
     }
 
+    TEST(GPUScene, CrowdLinksValidateOwnerRowIdentityAndWorldLifetime)
+    {
+        GPUScene scene;
+        std::array<InstanceData, 2> input{};
+        input[0].StableID = 9;
+        input[1].StableID = 19;
+        input[0].Transform[3].x = 40.0f;
+        const auto commit = [&](u64 serial)
+        { return scene.CommitCrowdRaster(11, serial, input, 2, 0, 7, false); };
+        scene.BeginExtraction(1, {});
+        const auto first = commit(10);
+        const auto row = first[0].GPUSceneRef.x;
+        ASSERT_EQ(row, 1u);
+        EXPECT_EQ(first[0].GPUSceneRef.y, GPUSceneDrawRefUnlinked);
+        (void)scene.EndExtraction();
+        EXPECT_EQ(scene.FindCrowdRaster(11, 9, row), &first[0]);
+        EXPECT_FALSE(scene.FindCrowdRaster(11, 19, row));
+        EXPECT_FALSE(scene.FindCrowdRaster(12, 9, row));
+        EXPECT_FALSE(scene.FindCrowdRaster(11, 9, 0));
+        EXPECT_FALSE(scene.FindCrowdRaster(11, 9, 3));
+        scene.ShiftOrigin({ -20.0f, 0.0f, 0.0f });
+        scene.BeginExtraction(1, {});
+        EXPECT_FALSE(scene.FindCrowdRaster(11, 9, row));
+        input[0].Transform[3].x = 23.0f;
+        std::swap(input[0], input[1]);
+        const auto second = commit(11);
+        EXPECT_FLOAT_EQ(second[1].PrevTransform[3].x, 20.0f);
+        EXPECT_FALSE(scene.FindCrowdRaster(11, 9, row));
+        EXPECT_EQ(scene.FindCrowdRaster(11, 9, second[1].GPUSceneRef.x), &second[1]);
+        (void)scene.EndExtraction();
+        scene.ForgetMotionHistory();
+        scene.BeginExtraction(1, {});
+        input[1].Transform[3].x = 25.0f;
+        EXPECT_FLOAT_EQ(commit(12)[1].PrevTransform[3].x, 25.0f);
+        (void)scene.EndExtraction();
+        scene.BeginExtraction(2, {});
+        input[1].Transform[3].x = 30.0f;
+        EXPECT_FLOAT_EQ(commit(13)[1].PrevTransform[3].x, 30.0f);
+        scene.Reset();
+        EXPECT_FALSE(scene.FindCrowdRaster(11, 9, 2));
+    }
+
     TEST(GPUScene, CrowdRangeMergesScalarAndBulkAndCoalescesAcrossWords)
     {
         GPUScene scene;

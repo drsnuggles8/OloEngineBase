@@ -89,7 +89,7 @@ namespace OloEngine
 
             void Clear()
             {
-                m_Words.Reset();
+                m_Words.Empty();
             }
 
           private:
@@ -236,8 +236,7 @@ namespace OloEngine
                     while (old < m_Live.Num())
                         retire(m_Live[old++].m_Handle.m_Index);
                     m_Pending.SetNum(out, EAllowShrinking::No);
-                    m_Live.Reset();
-                    m_Live.Reserve(out);
+                    m_Live.Empty(out);
                 }
             };
             static constexpr bool kInstances = std::is_same_v<Record, GPUSceneInstance>;
@@ -448,7 +447,7 @@ namespace OloEngine
                             commit(member, row.m_Entry);
                             entry.m_Live.Add(typename InstanceRange::Live{ row.m_ID, row.m_Entry.m_Handle });
                         }
-                        entry.m_Pending.Reset();
+                        entry.m_Pending.Empty();
                     }
                     else
                         commit(key, entry);
@@ -640,6 +639,12 @@ namespace OloEngine
         glm::vec3 m_RenderOrigin{ 0.0f };
         bool m_Extracting = false;
         bool m_ForgetMotionHistory = false;
+        struct Crowd
+        {
+            GPUSceneCrowdRange m_Range;
+            u64 m_LastFrame = 0;
+        };
+        std::unordered_map<u64, Crowd> m_Crowds;
         std::chrono::steady_clock::time_point m_ExtractionStart;
 
         RecordTable<GPUSceneGeometryKey, GPUSceneGeometryInput, GPUSceneGeometry> m_Geometries;
@@ -830,7 +835,9 @@ namespace OloEngine
                 record.StableID = stableID;
                 record.Normal = glm::transpose(glm::inverse(record.Transform));
                 record.PrevTransform = previous;
-                record.GPUSceneRef = glm::uvec4(GPUSceneDrawRefUnlinked);
+                // An owner-local row plus one. Generation zero keeps this
+                // distinct from a ray instance or material in global storage.
+                record.GPUSceneRef = glm::uvec4(static_cast<u32>(row) + 1u, 0u, 0u, 0u);
                 record.CrowdPose.y = known ? 1u : 0u;
                 if (record.EntityID < 0)
                     record.EntityID = pickingID;
@@ -838,6 +845,28 @@ namespace OloEngine
             m_Serial = serial;
         }
         return { m_Records.GetData(), static_cast<sizet>(m_Records.Num()) };
+    }
+
+    std::span<const InstanceData> GPUScene::CommitCrowdRaster(u64 owner, u64 serial, std::span<const InstanceData> placements,
+                                                              sizet inlineCount, u64 assetNamespace, i32 pickingID, bool reset)
+    {
+        auto& crowd = m_Impl->m_Crowds[owner];
+        if (reset)
+            crowd.m_Range = {};
+        crowd.m_LastFrame = m_Impl->m_FrameNumber;
+        return crowd.m_Range.Commit(serial, placements, inlineCount, assetNamespace, pickingID);
+    }
+
+    const InstanceData* GPUScene::FindCrowdRaster(u64 owner, u64 stableID, u32 rowPlusOne) const
+    {
+        const auto it = m_Impl->m_Crowds.find(owner);
+        if (it == m_Impl->m_Crowds.end() || it->second.m_LastFrame != m_Impl->m_FrameNumber)
+            return nullptr;
+        const auto& records = it->second.m_Range.m_Records;
+        if (!rowPlusOne || rowPlusOne > static_cast<u32>(records.Num()))
+            return nullptr;
+        const auto& record = records[static_cast<i32>(rowPlusOne - 1u)];
+        return record.StableID == stableID ? &record : nullptr;
     }
 
     GPUScene::GPUScene()
@@ -953,6 +982,7 @@ namespace OloEngine
     void GPUScene::ForgetMotionHistory()
     {
         m_Impl->m_ForgetMotionHistory = true;
+        m_Impl->m_Crowds.clear();
     }
 
     bool GPUScene::HasOwner(u64 ownerToken) const
@@ -963,6 +993,9 @@ namespace OloEngine
     void GPUScene::ShiftOrigin(const glm::vec3& shift)
     {
         const glm::vec4 offset(shift, 0.0f);
+        for (auto& [owner, crowd] : m_Impl->m_Crowds)
+            for (auto& record : crowd.m_Range.m_Records)
+                record.Transform[3] += offset;
         for (auto& slot : m_Impl->m_Instances.m_Slots)
         {
             if (slot.m_Live)
@@ -1005,6 +1038,10 @@ namespace OloEngine
 
         const u64 frameNumber = impl.m_FrameNumber;
         auto prune = ScopedHeadlessProfiler::Zone("GPUScene::RemoveUnstaged");
+        // Another view may still submit last frame's owner for the first
+        // time this frame. Retain its storage without publishing stale rows.
+        std::erase_if(impl.m_Crowds, [frameNumber](const auto& pair)
+                      { return frameNumber - pair.second.m_LastFrame > 1u; });
         impl.ForEachTable([frameNumber](auto& table)
                           { table.RemoveUnstaged(frameNumber); });
         prune.reset();
@@ -1451,6 +1488,7 @@ namespace OloEngine
                           { table.ResetLive(frameNumber); });
         impl.RefreshLiveLightSlots();
 
+        impl.m_Crowds.clear();
         impl.m_OwnerToken = 0;
         impl.m_HasOwner = false;
         impl.m_Extracting = false;

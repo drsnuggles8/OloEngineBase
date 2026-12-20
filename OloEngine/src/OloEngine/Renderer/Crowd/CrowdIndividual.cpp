@@ -8,6 +8,7 @@
 #include "OloEngine/Renderer/Commands/RenderCommand.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneTypes.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/SubmeshMaterialResolve.h"
 
 #include <algorithm>
@@ -127,8 +128,10 @@ namespace OloEngine
             return;
         const auto& sample = Evaluate(owner, member, rig, animation, Renderer3D::GetPhysicalFrameSerial());
         const Skeleton& pose = *sample.Pose;
+        const auto& source = mesh->GetMeshSource();
+        const bool skinned = source && source->HasBoneInfluences();
         const GPUSceneAnimatedSurface animated{
-            .m_IsAnimated = true,
+            .m_IsAnimated = skinned,
             .m_DeformationRevision = pose.m_DeformationRevision,
             .m_PrevDeformationRevision = pose.m_PrevDeformationRevision,
             .m_ResetCause = pose.m_DeformationResetCause,
@@ -136,14 +139,27 @@ namespace OloEngine
             .m_BoneCount = static_cast<u32>(pose.m_FinalBoneMatrices.size()),
             .m_MorphStateHash = morphStateHash,
         };
-        const u32 surface = Renderer3D::ExtractGPUSceneMesh(owner, member.StableID, mesh->GetMeshSource(), mesh->GetSubmeshIndex(),
-                                                            member.Transform, key, GPUSceneDrawLinkRequest::Link, animated,
+        const u32 surface = Renderer3D::ExtractGPUSceneMesh(owner, member.StableID, source, mesh->GetSubmeshIndex(),
+                                                            member.Transform, key, GPUSceneDrawLinkRequest::Link, skinned ? animated : GPUSceneAnimatedSurface{},
                                                             InstanceTint(member.Color), visibilityMask);
         const u32 link = Renderer3D::LinkCrowdRaster(surface, owner, member);
+        const i32 entity = member.EntityID >= 0 ? member.EntityID : pickingID;
+        // DrawAnimatedMesh's unweighted route cannot carry the member's
+        // picking ID or link. Submit that rigid part directly.
+        if (!skinned)
+        {
+            if (auto* packet = Renderer3D::DrawMesh(mesh, member.Transform, material, false, entity, nullptr, link))
+                Renderer3D::SubmitPacket(packet);
+            if (const auto& vao = mesh->GetVertexArray(); vao && shadows && shadowCascadeMask != 0u && MaterialCastsShadows(material))
+                Renderer3D::AddMeshShadowCaster(vao->GetRHIHandle(), mesh->GetIndexCount(), mesh->GetBaseIndex(),
+                                                member.Transform, {}, mesh->GetTransformedBoundingBox(member.Transform),
+                                                material.GetFlag(MaterialFlag::TwoSided), shadowCascadeMask);
+            return;
+        }
         const std::span<const glm::mat4> previous = pose.HasBoneHistory() ? std::span<const glm::mat4>{ pose.m_PrevFinalBoneMatrices }
                                                                           : std::span<const glm::mat4>{};
         auto* packet = Renderer3D::DrawAnimatedMesh(mesh, member.Transform, material, pose.m_FinalBoneMatrices, previous, false,
-                                                    member.EntityID >= 0 ? member.EntityID : pickingID, link, &member);
+                                                    entity, link, &member);
         if (packet)
             Renderer3D::SubmitPacket(packet);
         if (shadows && shadowCascadeMask != 0u && MaterialCastsShadows(material))

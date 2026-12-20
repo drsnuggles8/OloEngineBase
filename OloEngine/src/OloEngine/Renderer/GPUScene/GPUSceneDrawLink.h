@@ -62,15 +62,15 @@ namespace OloEngine
 
         // Crowd ranges commit before culling. Their (owner, StableID) is
         // independent of the optional ray surface and its changing geometry.
-        // Snapshot the committed row while the clip group is still alive.
-        bool m_CrowdRaster = false;
+        // Carry the owner-local row plus one through the frame link table.
+        u32 m_CrowdRow = 0;
         void ResolveCrowdRaster(u64 owner, const InstanceData& member, const glm::vec3& origin)
         {
             m_InstanceKey.m_EntityId = owner;
             m_InstanceKey.m_InstanceId = member.StableID;
             m_CurrentTransform = MakeModelRelative(member.Transform, origin);
             m_PreviousTransform = MakeModelRelative(member.PrevTransform, origin);
-            m_CrowdRaster = true;
+            m_CrowdRow = member.GPUSceneRef.x;
             m_Resolved = true;
         }
 

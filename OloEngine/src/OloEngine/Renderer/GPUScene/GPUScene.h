@@ -20,12 +20,9 @@ namespace OloEngine
       public:
         [[nodiscard]] std::span<const InstanceData> Commit(u64 serial, std::span<const InstanceData> placements,
                                                            sizet inlineCount, u64 assetNamespace, i32 pickingID);
-        [[nodiscard]] u64 Serial() const
-        {
-            return m_Serial;
-        }
 
       private:
+        friend class GPUScene;
         u64 m_Serial = std::numeric_limits<u64>::max();
         TArray<InstanceData> m_Records;
     };
@@ -98,6 +95,11 @@ namespace OloEngine
         void BeginExtraction(u64 ownerToken, const glm::vec3& renderOrigin);
         void ExtractGeometry(const GPUSceneGeometryKey& key, const GPUSceneGeometryInput& input);
         void ExtractInstance(const GPUSceneInstanceKey& key, const GPUSceneInstanceInput& input);
+        // The frame-local owner row is checked against the member's full ID
+        // at replay. It never names a global geometry or material slot.
+        [[nodiscard]] std::span<const InstanceData> CommitCrowdRaster(u64 owner, u64 serial, std::span<const InstanceData> placements,
+                                                                      sizet inlineCount, u64 assetNamespace, i32 pickingID, bool reset);
+        [[nodiscard]] const InstanceData* FindCrowdRaster(u64 owner, u64 stableID, u32 rowPlusOne) const;
         // Each member selects a rigid geometry (e.g. a posed crowd proxy).
         // Missing or out-of-range indices are counted per affected row.
         void ExtractRigidInstances(u64 owner, const GPUSceneMaterialKey& material, u32 visibilityMask,

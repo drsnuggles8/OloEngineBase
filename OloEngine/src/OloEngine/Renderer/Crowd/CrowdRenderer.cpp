@@ -364,7 +364,7 @@ namespace OloEngine
         const auto serial = Renderer3D::GetPhysicalFrameSerial();
         m_Individual.FinishFrame(serial);
         std::erase_if(m_Owners, [serial](const auto& owner)
-                      { return owner.second->Serial() != serial; });
+                      { return owner.second != serial; });
         // A clip batch lives as long as its owner, not only while its clip has
         // members: per-member clips (InstanceData::GetCrowdClipIndex) empty and
         // refill a clip's group all the time, and rebuilding a batch bakes the
@@ -423,11 +423,14 @@ namespace OloEngine
                 if (entry.second)
                     entry.second->Serial = std::numeric_limits<u64>::max();
         }
-        auto& motion = m_Owners[owner];
-        if (!motion)
-            motion = std::make_unique<GPUSceneCrowdRange>();
-        placements = motion->Commit(Renderer3D::GetPhysicalFrameSerial(), placements, inlineCount,
-                                    InstancedMeshComponent::AssetStableIDNamespace, pickingID);
+        const auto [it, fresh] = m_Owners.insert_or_assign(owner, Renderer3D::GetPhysicalFrameSerial());
+        // A foreign scene in a later view cannot mutate this world's GPU
+        // Scene. Draw its placements stationary without retaining history.
+        GPUSceneCrowdRange transient;
+        const auto committed = Renderer3D::CommitCrowdRaster(owner, placements, inlineCount, pickingID, fresh);
+        placements = committed.empty() ? transient.Commit(it->second, placements, inlineCount,
+                                                          InstancedMeshComponent::AssetStableIDNamespace, pickingID)
+                                       : committed;
         RendererProfiler::GetInstance().RecordCrowdMembers(static_cast<u32>(placements.size()));
         if (std::ranges::none_of(placements, [](const InstanceData& m)
                                  { return m.GetCrowdClipIndex() >= 0; }))

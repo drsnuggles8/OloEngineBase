@@ -57,7 +57,10 @@ namespace OloEngine
         // generation before it reads the slot, exactly as GPUSceneTypes.h
         // requires of any handle held across a frame boundary.
         //
-        // A zero generation means "this draw carries no canonical link" — a
+        // Crowd culling precedes the global commit. Its owner-local raster
+        // link uses x = row + 1 and StableID, with both generations zero.
+        // The shader must never interpret that row as a global slot.
+        // A zero generation means "this draw carries no global link" — a
         // legacy adapter submitted it (GPUSceneLegacyAdapters.h) or its record
         // was retired between extraction and dispatch. Every consumer must then
         // fall back to the per-draw UBO it read before; unsupported geometry
