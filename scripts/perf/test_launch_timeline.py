@@ -81,6 +81,8 @@ class LaunchTimelineTest(unittest.TestCase):
         self.assertEqual(result["loading_frames"][-1], (1985000, 1, 4, "Preparing scene"))
         self.assertEqual(summary["longest_loading_gap_ms"], 450)
         self.assertEqual(summary["loading_frame_count"], 4)
+        later = log + "[LaunchProgress] us=10000000 completed=1 total=2 phase=Returning to menu\n"
+        self.assertEqual(launch.parse_trace(later, 1000000, "OpenGL", "new")["summary"]["longest_loading_gap_ms"], 450)
 
     def test_native_panel_paints_are_distinct_from_hidden_glfw_presents(self):
         log = TRACE.replace("[Launch] window_created", "[Launch] splash_painted us=9000\n[Launch] window_created") + """

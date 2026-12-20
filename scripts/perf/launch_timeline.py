@@ -93,7 +93,8 @@ def parse_trace(log, started_us, backend, scenario):
         transition = []
         if scenario != "menu":
             start = times[f"{scenario}_request"]
-            transition = [start] + [t for t, *_ in frames if t >= start] + [times["playing_present"]]
+            end = times["playing_present"]
+            transition = [start] + [t for t, *_ in frames if start <= t <= end] + [end]
         summary["longest_loading_gap_ms"] = max(
             (b - a for phase in (startup, transition) for a, b in zip(phase, phase[1:])), default=0) / 1000
     gaps = [(offset + int(t), int(gap)) for t, gap in

@@ -130,6 +130,13 @@ namespace OloEngine
                 return;
             const auto commandLine = Application::Get().GetSpecification().CommandLineArgs;
             const bool verifyPackage = commandLine.Contains("--verify-package");
+            if (!verifyPackage && !m_Loading)
+            {
+                // Projects without an app shell keep their initial clear.
+                RenderCommand::SetClearColor({ 0.1f, 0.1f, 0.1f, 1.0f });
+                RenderCommand::Clear();
+                Application::Get().GetWindow().SwapBuffers();
+            }
             const auto launch = ParseProjectLaunchArguments(commandLine.Count, commandLine.Args);
             if (!launch.MissingValueFor.empty())
             {

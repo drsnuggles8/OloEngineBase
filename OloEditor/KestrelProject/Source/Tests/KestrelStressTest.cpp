@@ -152,20 +152,27 @@ namespace Kestrel::Tests
         auto* previous = LaunchProgressChannel::Active;
         int draws = 0;
         {
-            LaunchProgressChannel channel;
+            LaunchProgressChannel::Clock::time_point now{};
+            LaunchProgressChannel channel([&]()
+                                          { return now; });
             LaunchProgressChannel::Active = &channel;
             channel.Present = [&]()
             {
                 ++draws;
                 LaunchProgressChannel::Pulse();
+                now += std::chrono::milliseconds(20);
             };
             LaunchProgressChannel::Report({ "Opening scene", 1, 4 });
+            LaunchProgressChannel::Pulse(); // The slow present did not consume the next work slice.
             EXPECT_EQ(draws, 1);
+            now += std::chrono::milliseconds(16);
+            LaunchProgressChannel::Pulse();
+            EXPECT_EQ(draws, 2);
             EXPECT_FLOAT_EQ(channel.Read().Fraction(), 0.25f);
         }
         EXPECT_EQ(LaunchProgressChannel::Active, nullptr);
         LaunchProgressChannel::Pulse();
-        EXPECT_EQ(draws, 1);
+        EXPECT_EQ(draws, 2);
         LaunchProgressChannel::Active = previous;
     }
 

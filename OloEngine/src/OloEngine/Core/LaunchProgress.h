@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <chrono>
 #include <functional>
+#include <utility>
 
 namespace OloEngine
 {
@@ -25,6 +26,12 @@ namespace OloEngine
       public:
         inline static thread_local LaunchProgressChannel* Active = nullptr;
         std::function<void()> Present;
+        using Clock = std::chrono::steady_clock;
+
+        explicit LaunchProgressChannel(std::function<Clock::time_point()> now = Clock::now)
+            : m_Now(std::move(now)) {}
+        LaunchProgressChannel(const LaunchProgressChannel&) = delete;
+        LaunchProgressChannel& operator=(const LaunchProgressChannel&) = delete;
 
         ~LaunchProgressChannel()
         {
@@ -48,10 +55,9 @@ namespace OloEngine
             if (!Active || !Active->Present || Active->m_Presenting)
                 return;
             auto& channel = *Active;
-            const auto now = std::chrono::steady_clock::now();
+            const auto now = channel.m_Now();
             if (now < channel.m_NextFrame)
                 return;
-            channel.m_NextFrame = now + std::chrono::milliseconds(16);
             struct Reset
             {
                 bool& Flag;
@@ -62,6 +68,9 @@ namespace OloEngine
             } reset{ channel.m_Presenting };
             channel.m_Presenting = true;
             channel.Present();
+            // A vsync-bound swap can itself exceed a slice. Always give
+            // the next batch a full slice of work after it returns.
+            channel.m_NextFrame = channel.m_Now() + std::chrono::milliseconds(16);
         }
 
         [[nodiscard]] LaunchProgress Read() const
@@ -70,7 +79,8 @@ namespace OloEngine
         }
 
       private:
-        std::chrono::steady_clock::time_point m_NextFrame{};
+        std::function<Clock::time_point()> m_Now;
+        Clock::time_point m_NextFrame{};
         LaunchProgress m_Progress;
         bool m_Presenting = false;
     };
