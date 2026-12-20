@@ -138,6 +138,40 @@ namespace OloEngine::Tests
         constexpr std::string_view kPlacementHeader = "OloEngine/src/OloEngine/Renderer/Instancing/InstanceData.h";
         constexpr std::string_view kCommandHeader = "OloEngine/src/OloEngine/Renderer/Commands/RenderCommand.h";
 
+        // A caller can turn a seed into history by changing the current
+        // pose afterwards. Track simple receivers up to the next closing
+        // brace, treating implicit member access and this-> alike.
+        [[nodiscard]] bool OverwritesInitializedPose(const std::string& code)
+        {
+            if (!code.contains("InitializePlacement") && !code.contains("SetStaticTransform"))
+            {
+                return false;
+            }
+            static const std::regex kEvents{
+                R"(\}|\b(?:(\w+)\s*(?:\.|->)\s*)?(?:(InitializePlacement|SetStaticTransform)\s*\(|[Tt]ransform\s*=[^=]))"
+            };
+            std::set<std::string> initialized;
+            for (std::sregex_iterator it(code.begin(), code.end(), kEvents), end; it != end; ++it)
+            {
+                const auto& event = *it;
+                if (*event[0].first == '}')
+                {
+                    initialized.clear();
+                    continue;
+                }
+                const auto receiver = event[1].matched ? event[1].str() : "this";
+                if (event[2].matched)
+                {
+                    initialized.insert(receiver);
+                }
+                else if (initialized.contains(receiver))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         // The mechanisms that carry previous-frame transform truth outside the
         // GPU Scene. `GetAndRecordPrevTransform` and its instanced sibling are
         // the per-entity cache; the assignment forms catch a path that writes a
@@ -166,7 +200,7 @@ namespace OloEngine::Tests
             static const std::regex kMarkers{
                 R"(GetAndRecordPrev(?:Transform|InstanceTransforms)|(?:\.|->)[Pp]rev[Tt]ransform\s*=[^=])"
             };
-            return std::regex_search(code, kMarkers);
+            return std::regex_search(code, kMarkers) || OverwritesInitializedPose(code);
         }
 
         [[nodiscard]] std::set<std::string> ScanEngineSources(const fs::path& root)
@@ -214,6 +248,17 @@ namespace OloEngine::Tests
         EXPECT_TRUE(DuplicatesTransformTruth(draw + "cmd->prevTransform = old;", kCommandHeader));
         EXPECT_TRUE(DuplicatesTransformTruth("inst.PrevTransform = inst.Transform;", kPlacementHeader));
         EXPECT_TRUE(DuplicatesTransformTruth("GetAndRecordPrevInstanceTransforms(key, poses);", kCommandHeader));
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, InitializingThenChangingTheSamePoseKeepsHistory)
+    {
+        EXPECT_TRUE(DuplicatesTransformTruth("cmd->SetStaticTransform(previous); cmd->transform = current;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("inst.InitializePlacement(); inst.Color = tint; inst.Transform = next;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InitializePlacement(); Transform = next;", kPlacementHeader));
+        EXPECT_TRUE(DuplicatesTransformTruth("SetStaticTransform(previous); this->transform = next;", kCommandHeader));
+        EXPECT_FALSE(DuplicatesTransformTruth("inst.Transform = pose; inst.InitializePlacement();", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("a.InitializePlacement(); b.Transform = pose;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("{ a.InitializePlacement(); } { a.Transform = pose; }", "Loader.cpp"));
     }
 
     TEST(GPUSceneAntiDuplicationRatchet, NewAndTransientGeometryStartsStationary)
