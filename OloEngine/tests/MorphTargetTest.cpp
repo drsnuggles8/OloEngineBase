@@ -684,6 +684,24 @@ TEST(MorphTargetSetTest, MaxDisplacementIsTheAdditiveWorstCase)
     EXPECT_FLOAT_EQ(set->GetMaxDisplacement(), 17.0f);
 }
 
+TEST(MorphTargetSetTest, MaxDisplacementSumsTheSparseEntriesOfOneVertex)
+{
+    // MorphTargetEvaluator adds every sparse entry, so two entries for vertex 0
+    // move it by 0.4 + 0.4 = 0.8 at full weight. The bound must say 0.8, not the
+    // largest single entry (#2091: the cached shadow cascades pad a caster's
+    // box by it, and so does the culling expansion).
+    MorphTarget sparse;
+    sparse.Name = "Brow";
+    sparse.IsSparse = true;
+    sparse.SparseVertices.push_back({ 0u, { glm::vec3(0.0f, 0.4f, 0.0f), glm::vec3(0.0f), glm::vec3(0.0f) } });
+    sparse.SparseVertices.push_back({ 0u, { glm::vec3(0.0f, 0.4f, 0.0f), glm::vec3(0.0f), glm::vec3(0.0f) } });
+    sparse.SparseVertices.push_back({ 1u, { glm::vec3(0.5f, 0.0f, 0.0f), glm::vec3(0.0f), glm::vec3(0.0f) } });
+
+    auto set = Ref<MorphTargetSet>::Create();
+    set->AddTarget(sparse);
+    EXPECT_FLOAT_EQ(set->GetMaxDisplacement(), 0.8f);
+}
+
 TEST(MorphTargetSetTest, MaxDisplacementCoversSparseTargets)
 {
     MorphTarget sparse;

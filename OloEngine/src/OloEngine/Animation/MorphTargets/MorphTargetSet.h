@@ -185,11 +185,19 @@ namespace OloEngine
                 f32 targetMax = 0.0f;
                 if (target.IsSparse)
                 {
+                    // The evaluator ADDS every entry, and an imported sparse
+                    // target may name one vertex twice: that vertex moves by
+                    // the sum of its entries, not the largest one.
+                    std::unordered_map<u32, f32> perVertex;
                     for (const auto& entry : target.SparseVertices)
                     {
                         if (entry.VertexIndex >= meshVertexCount)
                             return ECompatibility::SparseIndexOutOfRange;
-                        accumulate(entry.Delta.DeltaPosition, targetMax);
+                        f32 entryLength = 0.0f;
+                        accumulate(entry.Delta.DeltaPosition, entryLength);
+                        f32& vertexSum = perVertex[entry.VertexIndex];
+                        vertexSum += entryLength;
+                        targetMax = std::max(targetMax, vertexSum);
                     }
                 }
                 else
