@@ -96,13 +96,6 @@ namespace OloEngine::GPUSceneLegacyAdapters
                       "when every submission path carries a link.",
         },
         Adapter{
-            .m_File = "OloEngine/src/OloEngine/Renderer/Instancing/GPUFrustumCuller.cpp",
-            .m_Name = "GPU per-instance frustum cull",
-            .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "The cull compute rewrites the InstanceData stream, so it must preserve the "
-                      "link lane once instanced draws carry one.",
-        },
-        Adapter{
             .m_File = "OloEngine/src/OloEngine/Renderer/Passes/ShadowRenderPass.cpp",
             .m_Name = "Shadow caster submission",
             .m_UnsupportedCategory = std::nullopt,

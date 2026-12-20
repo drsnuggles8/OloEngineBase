@@ -866,7 +866,8 @@ layout(std140, binding = 3) uniform TintBlock {
 layout(location = 0) out vec4 o_Color;
 void main()
 {
-    o_Color = outputInstances[0].Color * u_Tint;
+    bool linked = all(equal(outputInstances[0].GPUSceneRef, uvec4(19u, 7u, 43u, 3u)));
+    o_Color = linked ? outputInstances[0].Color * u_Tint : vec4(1.0, 0.0, 0.0, 1.0);
 }
 )";
 
@@ -891,6 +892,7 @@ void main()
     ASSERT_TRUE(stats && camera && tint);
 
     InstanceData visible;
+    visible.GPUSceneRef = { 19u, 7u, 43u, 3u };
     visible.Color = { 0.0f, 1.0f, 0.0f, 1.0f };
     const std::array<u32, 36> disabledStats{};
     stats->SetData(disabledStats.data(), static_cast<u32>(sizeof(disabledStats)));

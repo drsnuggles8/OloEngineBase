@@ -17,6 +17,7 @@
 
 #include "OloEngine/Renderer/Instancing/GPUFrustumCuller.h"
 
+#include <array>
 #include <gtest/gtest.h>
 
 using namespace OloEngine;
@@ -65,3 +66,28 @@ TEST(GPUCullRoutingContract, TwoPhaseOcclusionStaysOffWhenHiZIsOffOrTheCullingCa
 // The decisions are constexpr: the same answers hold at compile time.
 static_assert(!GPUCullRouting::UseGPUCull(true, false, 1u << 20, kThreshold));
 static_assert(!GPUCullRouting::UseTwoPhaseOcclusion(true, false, false));
+
+TEST(GPUCullRoutingContract, MixedBatchRebasesOnlyWorldSpaceInstances)
+{
+    std::array<InstanceData, 3> input{};
+    input[0].GPUSceneRef = { 12u, 3u, 42u, 5u };
+    input[1].GPUSceneRef = { 0u, 0u, 42u, 5u };
+    input[2].GPUSceneRef = { 0u, 7u, 0u, 0u };
+    for (auto& instance : input)
+    {
+        instance.Transform[3] = { 83.0f, 27.0f, 15.0f, 1.0f };
+        instance.PrevTransform[3] = { 81.0f, 22.0f, 14.0f, 1.0f };
+    }
+    const auto original = input;
+    GPUFrustumCuller::PrepareCullInput(input, { 80.0f, 20.0f, 10.0f });
+    for (sizet i = 0; i < input.size(); ++i)
+    {
+        EXPECT_TRUE(glm::all(glm::equal(input[i].GPUSceneRef, original[i].GPUSceneRef)));
+        const auto shift = i == 1 ? glm::vec4(80.0f, 20.0f, 10.0f, 0.0f) : glm::vec4(0.0f);
+        for (i32 axis = 0; axis < 4; ++axis)
+        {
+            EXPECT_FLOAT_EQ(input[i].Transform[3][axis], original[i].Transform[3][axis] - shift[axis]);
+            EXPECT_FLOAT_EQ(input[i].PrevTransform[3][axis], original[i].PrevTransform[3][axis] - shift[axis]);
+        }
+    }
+}

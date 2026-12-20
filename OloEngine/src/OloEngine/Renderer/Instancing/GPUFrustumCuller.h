@@ -75,6 +75,11 @@ namespace OloEngine
     class GPUFrustumCuller : public RefCounted
     {
       public:
+        // A resolved instance link supplies render-relative motion at replay.
+        // Unlinked inputs still arrive in world space. Only their translations
+        // change here, never the pose history or identity of either kind.
+        static void PrepareCullInput(std::span<InstanceData> instances, const glm::vec3& origin);
+
         // Result returned by `Cull()` — the dispatcher binds these and calls
         // `DrawBoundElementsIndirect(IndirectBufferID)`.
         struct CullResult
