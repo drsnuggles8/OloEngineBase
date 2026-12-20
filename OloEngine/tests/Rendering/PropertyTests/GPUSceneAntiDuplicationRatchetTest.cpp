@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -139,8 +140,9 @@ namespace OloEngine::Tests
         constexpr std::string_view kCommandHeader = "OloEngine/src/OloEngine/Renderer/Commands/RenderCommand.h";
 
         // A caller can turn a seed into history by changing the current
-        // pose afterwards. Track simple receivers up to the next closing
-        // brace, treating implicit member access and this-> alike.
+        // pose afterwards. Track each simple receiver at its first seed's
+        // depth. Nested blocks and braced initializers balance without
+        // discarding outer seeds. Treat implicit member access and this-> alike.
         [[nodiscard]] bool OverwritesInitializedPose(const std::string& code)
         {
             if (!code.contains("InitializePlacement") && !code.contains("SetStaticTransform"))
@@ -148,21 +150,32 @@ namespace OloEngine::Tests
                 return false;
             }
             static const std::regex kEvents{
-                R"(\}|\b(?:(\w+)\s*(?:\.|->)\s*)?(?:(InitializePlacement|SetStaticTransform)\s*\(|[Tt]ransform\s*=[^=]))"
+                R"([{}]|\b(?:(\w+)\s*(?:\.|->)\s*)?(?:(InitializePlacement|SetStaticTransform)\s*\(|[Tt]ransform\s*=(?!=)))"
             };
-            std::set<std::string> initialized;
+            std::map<std::string, std::size_t> initialized;
+            std::size_t depth = 0;
             for (std::sregex_iterator it(code.begin(), code.end(), kEvents), end; it != end; ++it)
             {
                 const auto& event = *it;
+                if (*event[0].first == '{')
+                {
+                    ++depth;
+                    continue;
+                }
                 if (*event[0].first == '}')
                 {
-                    initialized.clear();
+                    std::erase_if(initialized, [depth](const auto& seed)
+                                  { return seed.second == depth; });
+                    if (depth > 0)
+                    {
+                        --depth;
+                    }
                     continue;
                 }
                 const auto receiver = event[1].matched ? event[1].str() : "this";
                 if (event[2].matched)
                 {
-                    initialized.insert(receiver);
+                    initialized.try_emplace(receiver, depth);
                 }
                 else if (initialized.contains(receiver))
                 {
@@ -254,11 +267,17 @@ namespace OloEngine::Tests
     {
         EXPECT_TRUE(DuplicatesTransformTruth("cmd->SetStaticTransform(previous); cmd->transform = current;", "Tracker.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("inst.InitializePlacement(); inst.Color = tint; inst.Transform = next;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("inst.InitializePlacement(); inst.Color = glm::vec4{1.0f}; inst.Transform = next;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("cmd->SetStaticTransform(glm::mat4{1.0f}); cmd->transform = current;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("inst.InitializePlacement(); { other.Transform ={}; } inst.Transform = next;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("a.InitializePlacement(); { a.InitializePlacement(); } a.Transform = next;", "Tracker.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("InitializePlacement(); Transform = next;", kPlacementHeader));
         EXPECT_TRUE(DuplicatesTransformTruth("SetStaticTransform(previous); this->transform = next;", kCommandHeader));
         EXPECT_FALSE(DuplicatesTransformTruth("inst.Transform = pose; inst.InitializePlacement();", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("a.InitializePlacement(); b.Transform = pose;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("a.InitializePlacement(); if (a.Transform == pose) { return; }", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("{ a.InitializePlacement(); } { a.Transform = pose; }", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("a.InitializePlacement(); { cmd->SetStaticTransform(pose); } cmd->transform = next;", "Loader.cpp"));
     }
 
     TEST(GPUSceneAntiDuplicationRatchet, NewAndTransientGeometryStartsStationary)
