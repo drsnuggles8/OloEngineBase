@@ -449,6 +449,24 @@ namespace OloEngine
         void CalculateSubmeshBounds(); // Calculate individual submesh bounds
         void Build();                  // Build GPU resources
 
+        // THE MORPH PASS'S RECORD (#2091). The morph pass rewrites this
+        // source's vertex buffer in place, under the same VAO, and leaves the
+        // stored submesh boxes alone; every entity drawing the source draws
+        // the result, and two morphing entities can compound it. A caster's
+        // shadow bounds and static classification cannot predict that, so the
+        // pass records what it wrote: NoteMorphWrite (after each write) grows
+        // one box by every position the source now holds, never shrinking.
+        // One box for the whole source, not one per submesh: the merged shadow
+        // index buffer can draw a vertex of another submesh's range (position
+        // welding), and per-index records would outlive a SetSubmeshes.
+        void NoteMorphWrite();
+        [[nodiscard]] bool IsMorphWritten() const
+        {
+            return m_MorphWritten;
+        }
+        /// Submesh `index`'s stored box, with every position a morph wrote.
+        [[nodiscard]] BoundingBox GetMorphedSubmeshBounds(u32 index) const;
+
         // GPU resource accessors (with lazy initialization)
         //
         // GetVertexArray deliberately does NOT assert on an unbuilt source (issue #694).
@@ -647,6 +665,8 @@ namespace OloEngine
         TArray<Vertex> m_Vertices;
         TArray<u32> m_Indices;
         TArray<Submesh> m_Submeshes;
+        BoundingBox m_MorphWrittenBounds; // NoteMorphWrite: every position written
+        bool m_MorphWritten = false;
         TMap<u32, AssetHandle> m_Materials; // Material mapping for submeshes (asset-pack path)
         MeshImportSettings m_ImportSettings;
         TArray<Ref<Material>> m_ImportedMaterials; // Materials from the source file, by Submesh::m_MaterialIndex

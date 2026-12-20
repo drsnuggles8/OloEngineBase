@@ -80,14 +80,16 @@ namespace OloEngine
                 arena.WriteBoneMatrices(offset, bones.data(), count);
             }
             // A morph rewrites the source's rest vertices without its box
-            // (CrowdRenderer routes morphing crowds here): pad by the set's
-            // bound before posing, so the cached cascades restore it (#2091).
+            // (CrowdRenderer routes morphing crowds here): start from the
+            // source's record of what it wrote (any set, the component's
+            // too), padded by the set's bound before posing, so the cached
+            // cascades restore it (#2091).
             const Ref<MeshSource> source = mesh->GetMeshSource();
             const f32 morphDisplacement =
                 (source && source->HasMorphTargets()) ? source->GetMorphTargets()->GetMaxDisplacement() : 0.0f;
             Renderer3D::AddSkinnedShadowCaster(vao->GetRHIHandle(), mesh->GetIndexCount(), mesh->GetBaseIndex(),
                                                transform, offset, count,
-                                               SkinnedPoseBounds(MorphPaddedBounds(mesh->GetBoundingBox(), morphDisplacement),
+                                               SkinnedPoseBounds(MorphPaddedBounds(mesh->GetShadowBoundingBox(), morphDisplacement),
                                                                  transform, bones),
                                                shadowCascadeMask);
         }
