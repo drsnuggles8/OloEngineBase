@@ -768,6 +768,7 @@ TEST_F(CommandBucketBatchTest, SkinnedMeshesSharingAPoseCollapseIntoOneDraw)
         cmd.vertexArrayID = TestHandle(100u);
         cmd.renderStateIndex = 0;
         cmd.materialDataIndex = 0;
+        cmd.gpuSceneDrawLink = kCount - 1u - i;
         cmd.isAnimatedMesh = true;
         cmd.boneBufferOffset = boneOffset;
         cmd.prevBoneBufferOffset = prevOffset;
@@ -789,6 +790,14 @@ TEST_F(CommandBucketBatchTest, SkinnedMeshesSharingAPoseCollapseIntoOneDraw)
     EXPECT_TRUE(icmd->isAnimatedMesh);
     EXPECT_EQ(icmd->instanceCount, kCount);
     EXPECT_EQ(icmd->boneCountPerInstance, kTestBoneCount);
+
+    // Pose sharing must not collapse per-actor transform history.
+    const auto* links = frameBuffer.GetGPUSceneLinkPtr(icmd->gpuSceneLinkBufferOffset);
+    const auto* ids = frameBuffer.GetEntityIDPtr(icmd->entityIDBufferOffset);
+    ASSERT_NE(links, nullptr);
+    ASSERT_NE(ids, nullptr);
+    for (u32 i = 0; i < kCount; ++i)
+        EXPECT_EQ(links[i], kCount - 1u - static_cast<u32>(ids[i]));
 
     // The previous palette must travel with the current one. Without it the
     // dispatcher aliases prev to current and the batch emits zero skeletal
@@ -1345,10 +1354,9 @@ TEST_F(CommandBucketBatchTest, BatchedEntityIDAndPrevTransformSurviveCollapse)
     }
 }
 
-// GPU Scene references are per source, not per batch. A batch with no resolved
-// sources still needs an explicit unlinked lane: dispatch uses it to select the
-// legacy fallback for each instance rather than reading stale instance data.
-TEST_F(CommandBucketBatchTest, BatchedGPUSceneRefsRemainPerInstance)
+// Batch construction must preserve indices even when the link table has
+// not resolved. A rejected request and a draw without a request differ.
+TEST_F(CommandBucketBatchTest, BatchedGPUSceneLinksRemainPerInstance)
 {
     CommandBucketConfig config;
     config.EnableSorting = true;
@@ -1383,14 +1391,15 @@ TEST_F(CommandBucketBatchTest, BatchedGPUSceneRefsRemainPerInstance)
     const auto* cmd = bucket.GetSortedCommands()[0]->GetCommandData<DrawMeshInstancedCommand>();
     ASSERT_NE(cmd, nullptr);
     ASSERT_EQ(cmd->instanceCount, kCount);
-    ASSERT_NE(cmd->gpuSceneRefBufferOffset, UINT32_MAX);
-
-    const glm::uvec4* refs = FrameDataBufferManager::Get().GetGPUSceneRefPtr(cmd->gpuSceneRefBufferOffset);
-    ASSERT_NE(refs, nullptr);
+    ASSERT_NE(cmd->gpuSceneLinkBufferOffset, UINT32_MAX);
+    EXPECT_FALSE(cmd->requiresGPUSceneLinks);
+    const auto& buffer = FrameDataBufferManager::Get();
+    const auto* links = buffer.GetGPUSceneLinkPtr(cmd->gpuSceneLinkBufferOffset);
+    const auto* ids = buffer.GetEntityIDPtr(cmd->entityIDBufferOffset);
+    ASSERT_NE(links, nullptr);
+    ASSERT_NE(ids, nullptr);
     for (u32 i = 0; i < kCount; ++i)
-    {
-        EXPECT_EQ(refs[i].w, GPUSceneDrawRefUnlinked) << "instance " << i;
-    }
+        EXPECT_EQ(links[i], ids[i] == 3 ? 1000u : GPUSceneDrawLinkNone);
 }
 
 TEST_F(CommandBucketBatchTest, IdentityColorAndCustomSkipParallelStreamAllocation)
