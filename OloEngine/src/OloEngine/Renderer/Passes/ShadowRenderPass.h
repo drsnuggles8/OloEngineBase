@@ -713,6 +713,9 @@ namespace OloEngine
         // Hand the items' tallies to RendererProfiler in item order, then clear
         // them. Render thread, after the join.
         void ReplayProfilerTallies(ShadowPassType type, bool recording);
+        // Whether every item of the last RecordShadowRegion selected its
+        // target. Render thread, after the join.
+        [[nodiscard]] bool AllItemTargetsSelected() const;
 
         ShadowMap* m_ShadowMap = nullptr;
         Ref<Framebuffer> m_ShadowFramebuffer; // Depth-only FBO for shadow rendering
@@ -767,6 +770,9 @@ namespace OloEngine
         TArray64<ItemResources> m_ItemResources;
         TArray64<VirtualGeometryShadow::ViewResources> m_VirtualItemResources;
         TArray64<ItemProfilerTally> m_ItemTallies;
+        // 1 where the last region's item selected its target, 0 where it
+        // recorded nothing (a failed attach). Item i writes element i only.
+        TArray64<u8> m_ItemTargetSelected;
         TArray64<ActiveShadowView> m_ActiveViews; // the current region's items, in item order
 
         // ---- Virtual geometry into the Virtual Shadow Map (issue #1149) ------

@@ -645,10 +645,16 @@ namespace OloEngine
             {
                 RecordShadowRegion(type, casterShaders, recordingInstancedDraws, itemInstanceCapacity, selectTarget,
                                    clearPerItem, ShadowCasterFilter::NoGrooms);
+                // A view whose target was not selected drew no opaque casters:
+                // copyToOpaque skips it, and its opaque texels still hold an
+                // earlier frame's. One flag covers the whole array, so such a
+                // frame publishes no copy and the grooms keep the light-exit
+                // receiver, as on the frame the opaque layers are added.
+                const bool opaqueComplete = AllItemTargetsSelected();
                 copyToOpaque();
                 RecordShadowRegion(type, casterShaders, recordingInstancedDraws, itemInstanceCapacity, selectTarget,
                                    /*clearPerItem=*/false, ShadowCasterFilter::GroomsOnly);
-                m_ShadowMap->SetOpaqueCopyWritten(which, true);
+                m_ShadowMap->SetOpaqueCopyWritten(which, opaqueComplete);
                 return;
             }
             RecordShadowRegion(type, casterShaders, recordingInstancedDraws, itemInstanceCapacity, selectTarget,
@@ -775,8 +781,13 @@ namespace OloEngine
                                           {
                                               // Into the same array's opaque layers (#1533,
                                               // ShadowMap::OPAQUE_CSM_LAYER_BASE).
-                                              for (const ActiveShadowView& view : m_ActiveViews)
+                                              for (i64 item = 0; item < m_ActiveViews.Num(); ++item)
                                               {
+                                                  const ActiveShadowView& view = m_ActiveViews[item];
+                                                  if (m_ItemTargetSelected[item] == 0u)
+                                                  {
+                                                      continue;
+                                                  }
                                                   u32 x = 0;
                                                   u32 y = 0;
                                                   u32 width = 0;
@@ -867,8 +878,13 @@ namespace OloEngine
                                       [&]()
                                       {
                                           // Into the atlas array's opaque layer (#1533).
-                                          for (const ActiveShadowView& view : m_ActiveViews)
+                                          for (i64 item = 0; item < m_ActiveViews.Num(); ++item)
                                           {
+                                              const ActiveShadowView& view = m_ActiveViews[item];
+                                              if (m_ItemTargetSelected[item] == 0u)
+                                              {
+                                                  continue;
+                                              }
                                               const auto& tile = m_ShadowMap->GetAtlasEntryRect(view.Index);
                                               u32 x = 0;
                                               u32 y = 0;
@@ -931,6 +947,10 @@ namespace OloEngine
         const auto activeCount = static_cast<u32>(m_ActiveViews.Num());
         m_CasterFilter = filter;
         EnsureItemResources(activeCount, instanceCapacity);
+        // Sized and zeroed before the fork; each item writes only its own.
+        m_ItemTargetSelected.SetNum(static_cast<i64>(activeCount), EAllowShrinking::No);
+        for (u8& selected : m_ItemTargetSelected)
+            selected = 0u;
         // Every terrain view samples the same snow image. Its first use (and
         // a compute update) may leave a non-sampled layout, so transition on
         // the primary before the workers inherit their frozen layout state.
@@ -1014,58 +1034,6 @@ namespace OloEngine
                 }
             }
         };
-        // THE GROOM DRAW TALLY, counted HERE and not inside recordItem: the
-        // region forks, so an item incrementing a shared counter would race its
-        // siblings. The same cull test the items will run, on the render
-        // thread, over a handful of casters -- so the number is exact rather
-        // than an upper bound, which matters because a ZERO next to a non-zero
-        // GroomsCasting is what detects a family that never reached this
-        // technique (virtual-geometry-into-a-second-shadow-technique.md).
-        // GATED ON THE SHADER, because RenderCascadeOrFace is. A tally that
-        // counted draws the recording will not issue would make the INFO line,
-        // the panel and the "this technique drew none of it" detector all
-        // report a wired family when the shader failed to resolve -- which is
-        // the single thing these three counters exist to detect.
-        if (m_GroomPass != nullptr && !m_GroomCasters.IsEmpty() && shaders.Groom && filter != ShadowCasterFilter::NoGrooms)
-        {
-            u32 groomDraws = 0;
-            u64 segmentsCast = 0;
-            u64 segmentsWhole = 0;
-            const ShadowMap& groomShadowMap = Renderer3D::GetShadowMap();
-            for (u32 item = 0; item < activeCount; ++item)
-            {
-                const ActiveShadowView& view = m_ActiveViews[item];
-                // The resolution RenderCascadeOrFace hands the widening.
-                const f32 resolution = static_cast<f32>(type == ShadowPassType::CSM
-                                                            ? groomShadowMap.GetResolution()
-                                                            : groomShadowMap.GetAtlasEntryRect(view.Index).Size);
-                for (const auto& caster : m_GroomCasters)
-                {
-                    if (caster.vaoID.IsValid() && caster.indexCount > 0u &&
-                        !ShouldCull(caster.WorldBounds, view.CullFrustum))
-                    {
-                        ++groomDraws;
-                        // Six indices a segment. The world-space matrix with a
-                        // zero origin is the same map the draw makes with the
-                        // render-relative one.
-                        segmentsCast += GroomCasterViewIndexCount(caster, view.LightVP, glm::vec3(0.0f), resolution) / 6u;
-                        segmentsWhole += caster.indexCount / 6u;
-                    }
-                }
-            }
-            GroomShadowCasterStats& groomStats = m_GroomPass->MutableSceneShadowStats();
-            groomStats.SegmentsCast += segmentsCast;
-            groomStats.SegmentsWhole += segmentsWhole;
-            if (type == ShadowPassType::CSM)
-            {
-                groomStats.CascadeDraws += groomDraws;
-            }
-            else
-            {
-                groomStats.AtlasDraws += groomDraws;
-            }
-        }
-
         // THE REGION IN BATCHES OF THE FOLIAGE CULL'S SHADOW SLOTS (#1590). The
         // cull has FoliageGPUCuller::kMaxShadowViews of them, and a view past
         // the last drew every generated plant on the island, uncompacted: a
@@ -1150,11 +1118,21 @@ namespace OloEngine
             {
                 const u32 item = first + slot;
                 const ActiveShadowView& view = m_ActiveViews[item];
+                // Reset before the selection can fail: a reused item keeps an
+                // earlier region's tally, which ReplayProfilerTallies would
+                // report for an item that drew nothing.
+                if (recordingInstancedDraws)
+                {
+                    m_ItemTallies[item].InstancedDraws.Reset();
+                    m_ItemTallies[item].TerrainDraws = 0;
+                }
                 // A target that could not be selected records nothing: its
                 // clear and draws would land in whatever the framebuffer falls
                 // back to (Vulkan: its own depth image, shared by every item
                 // that failed), not in the view's layer.
-                if (!selectTarget(view))
+                const bool selected = selectTarget(view);
+                m_ItemTargetSelected[item] = selected ? 1u : 0u;
+                if (!selected)
                     return;
                 if (clearPerItem && view.Clear)
                     RenderCommand::ClearDepthOnly();
@@ -1174,6 +1152,62 @@ namespace OloEngine
             // inline path: the same items, ascending, on the render thread.
             RenderCommand::RecordParallelRegion(count, recordItem, instanceCapacity, hint);
         }
+
+        // THE GROOM DRAW TALLY, counted HERE, after the join, and not inside
+        // recordItem: the region forks, so an item incrementing a shared
+        // counter would race its siblings. An item whose target was not
+        // selected drew nothing and counts nothing. The same cull test the items will run, on the render
+        // thread, over a handful of casters -- so the number is exact rather
+        // than an upper bound, which matters because a ZERO next to a non-zero
+        // GroomsCasting is what detects a family that never reached this
+        // technique (virtual-geometry-into-a-second-shadow-technique.md).
+        // GATED ON THE SHADER, because RenderCascadeOrFace is. A tally that
+        // counted draws the recording will not issue would make the INFO line,
+        // the panel and the "this technique drew none of it" detector all
+        // report a wired family when the shader failed to resolve -- which is
+        // the single thing these three counters exist to detect.
+        if (m_GroomPass != nullptr && !m_GroomCasters.IsEmpty() && shaders.Groom && filter != ShadowCasterFilter::NoGrooms)
+        {
+            u32 groomDraws = 0;
+            u64 segmentsCast = 0;
+            u64 segmentsWhole = 0;
+            const ShadowMap& groomShadowMap = Renderer3D::GetShadowMap();
+            for (u32 item = 0; item < activeCount; ++item)
+            {
+                if (m_ItemTargetSelected[item] == 0u)
+                    continue;
+                const ActiveShadowView& view = m_ActiveViews[item];
+                // The resolution RenderCascadeOrFace hands the widening.
+                const f32 resolution = static_cast<f32>(type == ShadowPassType::CSM
+                                                            ? groomShadowMap.GetResolution()
+                                                            : groomShadowMap.GetAtlasEntryRect(view.Index).Size);
+                for (const auto& caster : m_GroomCasters)
+                {
+                    if (caster.vaoID.IsValid() && caster.indexCount > 0u &&
+                        !ShouldCull(caster.WorldBounds, view.CullFrustum))
+                    {
+                        ++groomDraws;
+                        // Six indices a segment. The world-space matrix with a
+                        // zero origin is the same map the draw makes with the
+                        // render-relative one.
+                        segmentsCast += GroomCasterViewIndexCount(caster, view.LightVP, glm::vec3(0.0f), resolution) / 6u;
+                        segmentsWhole += caster.indexCount / 6u;
+                    }
+                }
+            }
+            GroomShadowCasterStats& groomStats = m_GroomPass->MutableSceneShadowStats();
+            groomStats.SegmentsCast += segmentsCast;
+            groomStats.SegmentsWhole += segmentsWhole;
+            if (type == ShadowPassType::CSM)
+            {
+                groomStats.CascadeDraws += groomDraws;
+            }
+            else
+            {
+                groomStats.AtlasDraws += groomDraws;
+            }
+        }
+
         ReplayProfilerTallies(type, recordingInstancedDraws);
         m_CasterFilter = ShadowCasterFilter::All;
     }
@@ -1219,6 +1253,12 @@ namespace OloEngine
         {
             m_ItemTallies.SetNum(static_cast<i64>(m_ItemResources.Num()), EAllowShrinking::No);
         }
+    }
+
+    bool ShadowRenderPass::AllItemTargetsSelected() const
+    {
+        return std::ranges::all_of(m_ItemTargetSelected, [](const u8 selected)
+                                   { return selected != 0u; });
     }
 
     void ShadowRenderPass::ReplayProfilerTallies(ShadowPassType type, bool recording)
@@ -2909,6 +2949,7 @@ namespace OloEngine
         // the next Execute recreate what it needs (render thread, before the fork).
         m_ItemResources.Reset();
         m_ItemTallies.Reset();
+        m_ItemTargetSelected.Reset();
         m_ActiveViews.Reset();
         // The groom caster list points at VAOs and deformation buffers owned by
         // GroomRenderPass, which resets on the same pipeline reset.
