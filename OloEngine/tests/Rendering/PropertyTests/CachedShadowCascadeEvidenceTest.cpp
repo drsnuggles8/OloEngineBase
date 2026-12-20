@@ -250,6 +250,11 @@ namespace OloEngine::Tests
         {
             ResetSubjects();
             m_Arm = arm;
+            // No fault from the process's environment: an arm applies its own
+            // (the negative control, a case's lastFrame) before its last frame.
+            Levers::SetFaultCsmStaticCacheNoInvalidation(false);
+            Levers::SetFaultCsmStaticRebuildTargetLost(false);
+            Levers::SetFaultCsmMovingTargetLost(false);
             ShadowSettings settings = Renderer3D::GetShadowMap().GetSettings();
             settings.Enabled = true;
             settings.CascadeCache.Enabled = true;

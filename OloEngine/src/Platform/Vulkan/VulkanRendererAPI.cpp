@@ -3808,6 +3808,7 @@ namespace OloEngine
         if (ctx.Cmd == VK_NULL_HANDLE)
         {
             census(&ComputeDispatchCensusEntry::NoBracket);
+            ++ctx.DroppedDispatches;
             UnimplementedStub("DispatchCompute(outside recording bracket)", StubKind::OutsideRecording);
             return;
         }
@@ -3864,6 +3865,7 @@ namespace OloEngine
         auto& ctx = Ctx();
         if (ctx.Cmd == VK_NULL_HANDLE)
         {
+            ++ctx.DroppedDispatches;
             UnimplementedStub("DispatchComputeIndirect(outside recording bracket)", StubKind::OutsideRecording);
             return;
         }
