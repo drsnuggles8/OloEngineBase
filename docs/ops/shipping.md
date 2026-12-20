@@ -14,6 +14,7 @@ scheduling.
 
 - [Depot layout](#depot-layout)
 - [Build identity](#build-identity)
+- [Player settings](#player-settings)
 - [Installer decision](#installer-decision)
 - [steamcmd upload automation](#steamcmd-upload-automation)
 - [Doing a real publish](#doing-a-real-publish)
@@ -148,6 +149,32 @@ alone — no in-game overlay was added, since neither the acceptance criteria no
 UI called for one; the log line is the "readable at runtime" the issue asked for. A future debug
 overlay can call `BuildInfo::GetBuildId()` directly if one is added later.
 
+## Player settings
+
+A shipped game opens **borderless fullscreen** at the desktop's resolution (#1759). Its player's
+display, graphics, audio and interface choices live in one file per game and user, outside the
+install directory: `%LOCALAPPDATA%\<Game.Name>\Settings.yaml` on Windows,
+`$XDG_CONFIG_HOME/<Game.Name>/Settings.yaml` (or `~/.config/...`) elsewhere, where `<Game.Name>`
+is the manifest's game name. [UserSettings.h](../../OloEngine/src/OloEngine/Core/UserSettings.h)
+defines the file. `OloRuntime` reads it before the window exists, so the window opens in the
+player's mode; an exclusive mode opens at the saved video mode, refresh rate included, or at the
+desktop's mode when none is saved. It applies the quality preset, master volume and vertical sync. A game's front end
+edits the settings and saves them; a change applies at the top of the next frame.
+
+- No file is the first launch: the defaults, and the project's own quality tier (shown as Custom
+  when the project changed any value of a named preset, so it reads back the same after a save and
+  a player's pick of the named preset is that preset).
+- A file that cannot be read (or not even looked up) is logged as an error and copied to
+  `Settings.yaml.unreadable` (`.unreadable.2` and on when an earlier copy is there, never over
+  it), and the game runs on the defaults. The file itself stays as it is until the next save
+  replaces it; a launch before that reads it again and keeps one more copy. While no copy can be
+  made, saving is refused, so the only copy is never replaced. Every save checks the file as it
+  is then: one that became unreadable while the game ran is copied aside first. One bad value is reported and replaced by its default; the rest of the
+  file is kept.
+- `--windowed`, `--borderless` and `--fullscreen` (exclusive) choose the window mode for one
+  session. Applying other settings in the game's menu saves the mode the flag overrode; a mode
+  the player picks in Settings is saved from then on.
+
 ## Installer decision
 
 **No installer.** Steam's client handles install, update, verify-integrity and uninstall for
@@ -279,7 +306,7 @@ beside the game folder. The dry run uses placeholder App and Depot IDs.
 
 The manually dispatched `release.yml` workflow cooks the same package and runs
 the clean-profile check in a Windows Server container with the candidate
-and test script mounted, then runs the software OpenGL launcher and credits check
+and test script mounted, then runs the software OpenGL launcher and credits check, the settings check (`-Settings`)
 and the benchmark. Its evidence artifact contains the manifest, cook log,
 clean launch log, software OpenGL logs and reports and Steam dry-run output. The package
 stays on the runner.
@@ -292,19 +319,57 @@ entry of the packaged `Credits.yaml` without scrolling, and requires the same co
 log, the launcher and the report. Headless verification opens no world, so it loads no
 content and checks no fingerprint.
 
+Two more graphical checks cover the front end (#1759). `-MenuRoundTrip` enters New sandbox,
+First Descent lab, New sandbox and First Descent lab from the main menu, presses Esc in each,
+checks that the game's state digest changes while it runs and holds while the pause menu is open, and leaves through
+**Return to main menu**. It fails unless every entry starts from the same state digest and
+entity count, and the main menu has the same entity count each time: nothing may leak from
+one game into the next. `-Settings` launches three times on one clean profile. The first launch
+changes the window mode and size, vertical sync, the graphics preset and the master volume, and
+applies them. It does not change the UI theme (its save is the unit-tested
+`UserSettings::SaveInterface` path) and the Controls tab has nothing to change. The second must read the same values back and open
+in them. The third starts from a corrupt `Settings.yaml` and must log the error, keep the file as
+`Settings.yaml.unreadable` and open with the defaults. `-SaveLoad` starts a new sandbox from the
+main menu, lets it run, pauses it and quick-saves; a second launch chooses **Continue** and must
+start from the same simulated second and state digest.
+
 The launcher is KESTREL's code: it lives in the game module
 (`OloEditor/KestrelProject/Source/Kestrel/Playtest/`) and `OloRuntime` runs it as the module's
 [app shell](../guides/native-game-module.md#app-shell) whenever the start scene is
 `Scenes/KestrelShell.olo`.
 
-Start `KESTREL.exe` from the installed game directory. Choose **New sandbox**
-to open the current KESTREL start scene. Press **F5** in the sandbox to quick-save.
-**Continue** lists the saves the game's existing loader can enumerate from the
-installation's `Saves` folder and
-keeps the launcher open if a restore fails. **Credits** displays every entry of
+Start `KESTREL.exe` from the installed game directory. It opens borderless fullscreen at the
+desktop's resolution (the owner's CP1 decision on #1759) on the main menu. Choose **New sandbox**
+to open the current KESTREL start scene, or **First Descent lab** for the same scene at 1950's
+first morning with test operators. Press **F5** in the game to quick-save. **Continue** loads the
+newest save this build can read. **Load** lists every save the game's loader can enumerate from
+the installation's `Saves` folder, says why one cannot be loaded, and keeps the menu open if a
+restore fails.
+
+**Settings** has five tabs: Graphics (preset and options), Display (borderless fullscreen,
+windowed or exclusive fullscreen, the window size or video mode, and vertical sync), Audio
+(master volume), Controls (the key reference; rebinding is #2083) and Interface (the UI theme:
+Glacier Instrument, Alpine Enamel or Timber & Brass, the same setting as the HUD's Theme popover).
+The menus are drawn in the chosen theme and work with the mouse or the keyboard (Up, Down or Tab
+to move, Enter or Space to choose, Left and Right to change a value, Page Up and Page Down to
+scroll a long page such as Controls). **Apply** takes effect at once and saves the choice per user in
+`%LOCALAPPDATA%\KESTREL\Settings.yaml` ([UserSettings.h](../../OloEngine/src/OloEngine/Core/UserSettings.h)). Game scripts read and write the UI theme
+through the engine's C# `PlayerSettings` (`UiTheme`, `SaveUiTheme`, which saves the theme alone, and
+`Revision`).
+A settings file that cannot be read is logged and kept as `Settings.yaml.unreadable`, the game runs
+on the defaults until a save replaces the file, and the Settings screen says so; it also says when the window refused a display
+mode (the choice stays saved for the next launch) and keeps **Apply** available after a failed
+save. `--windowed`, `--borderless` and `--fullscreen`
+choose the window mode for one session.
+
+**Esc** in the game closes the open panel or cancels the tool first. With nothing open it pauses the
+game, simulation and clock included, on a menu with **Resume**, **Settings**, **Return to main
+menu** and **Quit to desktop**. Returning to the main menu releases the game's scene, so the next
+mode starts from its file without a restart; if the main menu cannot be opened, the game stays
+paused behind the menu with the error on it. **Credits** displays every entry of
 `Assets/Credits/Credits.yaml` word for word: the Copernicus GLO-30 terrain notice and
 disclaimer, and the GeoSphere Austria climate notices, each with its source and licence URL.
-The launcher's header shows the build ID, the commit and the content fingerprint of the
+The main menu's footer shows the build ID, the commit and the content fingerprint of the
 running world; the log carries the same fingerprint on its `[GameContent]` and
 `[Playtest] Content fingerprint:` lines.
 Choose **Feedback (F8)** in the launcher or press **F8** in the sandbox. The

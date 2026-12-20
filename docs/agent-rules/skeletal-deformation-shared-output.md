@@ -20,6 +20,8 @@ one skeleton therefore draw whichever pose ran last. Verify this by advancing on
 actor and reading both palettes. `AnimatedModelDedup.SharedSourcePathReusesModelButKeepsPlaybackStateIndependent`
 exercises that case. The crowd renderer shares immutable clip samples in the instance
 buffer and stores each member's current and previous sample addresses separately.
+A draw whose instance record is not the member's (the crowd shadow casters, #2085) defines
+`OLO_CROWD_INSTANCE_POSE` before the include, so it still skins through the same producer.
 
 ## What stayed green
 

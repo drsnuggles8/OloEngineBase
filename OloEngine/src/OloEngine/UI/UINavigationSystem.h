@@ -111,6 +111,10 @@ namespace OloEngine
                 it->second(value);
         }
 
+        // Forget that a button was last seen Pressed, so the next Hovered is no click
+        // (Scene::SetPaused on a resume).
+        void ForgetButtonPresses();
+
         // Drop all focus, delegates and change-detection snapshots.
         void Clear()
         {

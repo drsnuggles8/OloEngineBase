@@ -4,12 +4,14 @@
 #include "OloEngine/Renderer/Crowd/CrowdCull.h"
 #include "OloEngine/Renderer/Crowd/CrowdIndividual.h"
 #include "OloEngine/Renderer/Crowd/CrowdLod.h"
+#include "OloEngine/Renderer/Crowd/CrowdShadowCaster.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneTypes.h"
 
 #include <memory>
 #include <optional>
 #include <map>
+#include <string>
 #include <unordered_map>
 
 namespace OloEngine
@@ -41,6 +43,21 @@ namespace OloEngine
         // Clip batches built (clip baked, LOD tiers and shadow proxies made) by
         // every crowd renderer since the process started. Diagnostic.
         [[nodiscard]] static u64 GetBatchBuildCount();
+        // The cull kernels every crowd renderer shares. Renderer3D::Init
+        // creates them (pso-pass-declarations rule 16, #1901) so the packaged
+        // runtime's scene pipeline gate waits for them; a renderer used
+        // without Renderer3D creates them on first use. Returns how many of
+        // kKernelCount are valid.
+        static constexpr u32 kKernelCount = 2;
+        static u32 PreloadShaders();
+        static void ReleaseSharedShaders();
+        // A shared kernel that is not valid (its source was missing or did not
+        // compile) is created again at most this many physical frames apart,
+        // and at a renderer's next submission after ReleaseSharedShaders.
+        static constexpr u64 kKernelRetryFrames = 60;
+        // Tests: the source CrowdShadowCull.comp is created from, to stand in
+        // for a source that is missing. Empty restores the shipped one.
+        static void SetShadowCullSourceForTesting(std::string path);
         ~CrowdRenderer();
         CrowdRenderer();
 
@@ -49,7 +66,6 @@ namespace OloEngine
         struct Owner;
         std::unordered_map<u64, std::unique_ptr<Owner>> m_Owners;
         CrowdIndividual m_Individual;
-        Ref<ComputeShader> m_CullShader; // shared by every culler (CrowdCull)
         u64 m_LastPoseHistoryResetFrame = 0;
         std::map<std::pair<u64, i32>, std::unique_ptr<Batch>> m_Batches;
         bool SubmitGroup(u64 owner, i32 clipIndex, i32 pickingID, const Ref<MeshSource>& source, const Ref<Skeleton>& rig,

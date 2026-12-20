@@ -96,7 +96,7 @@ sum means the self times of the zones the fix removes, which may overstate.
 | # | Fix | Expected | Risk | Size |
 |---|---|---|---|---|
 | 1 | [#2085](https://github.com/drsnuggles8/OloEngineBase/issues/2085): draw guest shadows from the crowd's GPU cull per cascade, not the CPU caster list | up to −537 / −323, measured upper bound | medium: shadow parity on CSM and VSM, both backends | effort 5 |
-| 2 | [#2086](https://github.com/drsnuggles8/OloEngineBase/issues/2086), interim: guests cast shadows only into cascades 0–1 | −466 / −250 p95, measured (AllGuestShadowCascades probe, 2 AB/BA pairs, A/A −4.5 / +7.3; #2086 comment) | visual: far guest shadows vanish; at Close and `station` the frames differ about as much as two A/A frames, in foliage and weather pixels, not guest shadows | effort 2, done as the interim in #2086 |
+| 2 | [#2086](https://github.com/drsnuggles8/OloEngineBase/issues/2086), interim: guests cast shadows only into cascades 0–1 | −466 / −250 p95, measured (AllGuestShadowCascades probe, 2 AB/BA pairs, A/A −4.5 / +7.3; #2086 comment) | visual: far guest shadows vanish; at Close and `station` the frames differ about as much as two A/A frames, in foliage and weather pixels, not guest shadows | effort 2, done as the interim in #2086; ended by #2085, whose GPU path casts guests into every cascade (`ShadowCascadeMask` stays, default all four) |
 | 3 | [#2087](https://github.com/drsnuggles8/OloEngineBase/issues/2087): keep crowd members out of the per-frame GPU Scene instance table | about −310 / −170 at Close and Mountain, zone sum with guest shadows off, including the Vulkan TLAS walk | medium-high: ray tracing, motion vectors, picking | effort 5 |
 | 4 | [#2088](https://github.com/drsnuggles8/OloEngineBase/issues/2088): find the 23 / 12 ms Scene::RenderRuntime self time left without guests | up to −23 / −12, zone sum | low | effort 2 |
 | 5 | Lifts and forest | −24 / −35 and −15 / −10, measured | low | not filed; below the A/A spread's order |
@@ -280,7 +280,7 @@ downstream effects. Never add its delta to the delta of another removal.
 | Full | Identical arms for noise |
 | NoCrowd | Skip guest mapping and drawing while the world advances |
 | NoGuestShadows | Clear shadow casting on the crowd owners, keeping guest rendering |
-| AllGuestShadowCascades | Let guests cast into all four cascades again, undoing #2086's 0–1 limit |
+| AllGuestShadowCascades | Let guests cast into all four cascades again, undoing #2086's 0–1 limit; since #2085 removed that limit, the same as Full on a build that has it |
 | NoForest | Remove all foliage, including its shadow work |
 | NoLifts | Omit the lift models and carrier presentation |
 | NoShadows | Disable shadow maps |

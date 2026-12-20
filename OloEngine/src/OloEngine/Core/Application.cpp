@@ -171,7 +171,9 @@ namespace OloEngine
                 std::string backendFailureWhat;
                 try
                 {
-                    m_Window = Window::Create(WindowProps(m_Specification.Name));
+                    m_Window = Window::Create(WindowProps(m_Specification.Name, m_Specification.InitialWindowWidth,
+                                                          m_Specification.InitialWindowHeight, m_Specification.InitialWindowMode,
+                                                          m_Specification.InitialFullscreenMode));
                 }
                 catch (const std::exception& e)
                 {
@@ -206,7 +208,9 @@ namespace OloEngine
                     RendererAPI::SetAPI(RendererAPI::API::OpenGL);
                     RenderCommand::RecreateForSelectedBackend();
                     glOnlyTooling = true;
-                    m_Window = Window::Create(WindowProps(m_Specification.Name));
+                    m_Window = Window::Create(WindowProps(m_Specification.Name, m_Specification.InitialWindowWidth,
+                                                          m_Specification.InitialWindowHeight, m_Specification.InitialWindowMode,
+                                                          m_Specification.InitialFullscreenMode));
                 }
                 m_Window->SetEventCallback(OLO_BIND_EVENT_FN(Application::OnEvent));
 

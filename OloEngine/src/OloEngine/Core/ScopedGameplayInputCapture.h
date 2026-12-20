@@ -6,20 +6,23 @@
 namespace OloEngine
 {
     // An overlay can consume polled keyboard and mouse controls while simulation
-    // continues. Window events still reach the overlay's UI backend.
+    // continues. Window events still reach the overlay's UI backend. Taking and returning the
+    // keys discards the pending presses rather than publishing them (Input::
+    // DiscardPendingKeyPresses), so a key used in the overlay never reaches a script tick or the
+    // game's front end.
     class ScopedGameplayInputCapture
     {
       public:
         ScopedGameplayInputCapture()
         {
             ++s_Count;
-            Input::EndScriptTick();
+            Input::DiscardPendingKeyPresses();
         }
 
         ~ScopedGameplayInputCapture()
         {
             --s_Count;
-            Input::EndScriptTick();
+            Input::DiscardPendingKeyPresses();
         }
 
         ScopedGameplayInputCapture(const ScopedGameplayInputCapture&) = delete;

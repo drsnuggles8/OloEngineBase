@@ -158,14 +158,6 @@ namespace Kestrel.UI
             return opened;
         }
 
-        public void ConsumeClicks()
-        {
-            m_OpenClick?.Poll(false);
-            m_CloseClick?.Poll(false);
-            for (int i = 0; i < OptionCount; ++i)
-                m_OptionClicks[i]?.Poll(false);
-        }
-
         public void ApplyStyle()
         {
             KestrelChrome.Card(m_Panel?.GetComponent<UIPanelComponent>());
