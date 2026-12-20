@@ -476,13 +476,20 @@ namespace OloEngine::Tests
                         EXPECT_EQ(stats.RebuiltMask & stats.RebuildFailedMask, 0u);
 
                         // The next frame, the fault gone, rebuilds every lost
-                        // cascade instead of reusing what it never drew.
+                        // cascade instead of reusing what it never drew. It
+                        // runs on the cached arm's levers, not the process's
+                        // (RunArm restored those).
                         std::vector<u8> again;
                         CascadeShadowCache::Stats againStats;
                         RunArm(tag, Arm::Cached, edit, again, againStats);
                         ASSERT_EQ(againStats.RebuildFailedMask, stats.RebuildFailedMask);
+                        Levers::SetCsmStaticCache(Levers::Tristate::Unset);
+                        Levers::SetCsmStaticCacheRebuildEveryFrame(false);
+                        Levers::SetFaultCsmStaticCacheNoInvalidation(false);
+                        Levers::SetFaultCsmStaticRebuildTargetLost(false);
                         RunEditorFrames(MakeCamera(), 1);
                         const CascadeShadowCache::Stats next = Renderer3D::GetCascadeCacheStats();
+                        RestoreLevers();
                         std::printf("[CachedShadowCascade] %s: lost mask 0x%x, next frame rebuilt mask 0x%x\n", tag.c_str(),
                                     stats.RebuildFailedMask, next.RebuiltMask);
                         EXPECT_EQ(next.RebuildFailedMask, 0u);

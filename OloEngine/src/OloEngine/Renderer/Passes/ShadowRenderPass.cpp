@@ -638,7 +638,7 @@ namespace OloEngine
             !m_GroomCasters.IsEmpty() && m_HasGroomReceivers && !Levers::FaultGroomShadowAtCoatExit();
         const auto recordRegionForGrooms =
             [&](const ShadowPassType type, const ShadowMap::OpaqueCopy which,
-                const std::function<void(const ActiveShadowView&)>& selectTarget, const bool clearPerItem,
+                const std::function<bool(const ActiveShadowView&)>& selectTarget, const bool clearPerItem,
                 const std::function<void()>& copyToOpaque)
         {
             if (splitForGrooms && casterShaders.Groom && m_ShadowMap->EnsureOpaqueCopy(which))
@@ -746,7 +746,7 @@ namespace OloEngine
                     // Inline, this is the attach / clear / draw sequence the
                     // sequential loop ran per cascade. Classic, terrain,
                     // foliage and virtual geometry share this item's layer.
-                    m_ShadowFramebuffer->AttachDepthTextureArrayLayer(csmArray->GetRHIHandle(), view.Index);
+                    return m_ShadowFramebuffer->AttachDepthTextureArrayLayer(csmArray->GetRHIHandle(), view.Index);
                 };
                 // ONLY THE RECEIVERS' TEXELS of each cascade: a strand samples
                 // where its own coat projects, so the rest of a layer is never
@@ -844,6 +844,7 @@ namespace OloEngine
                     // item narrows it to its own tile.
                     const auto& rect = m_ShadowMap->GetAtlasEntryRect(view.Index);
                     RenderCommand::SetViewport(rect.X, rect.Y, rect.Size, rect.Size);
+                    return true;
                 };
                 // Per entry, the receivers' texels inside its tile. The tile's
                 // rect is in the same texel space the sampling reads it in
@@ -914,7 +915,7 @@ namespace OloEngine
     void ShadowRenderPass::RecordShadowRegion(const ShadowPassType type, const ShadowCasterShaders& shaders,
                                               const bool recordingInstancedDraws,
                                               const u32 instanceCapacity,
-                                              const std::function<void(const ActiveShadowView&)>& selectTarget,
+                                              const std::function<bool(const ActiveShadowView&)>& selectTarget,
                                               const bool clearPerItem,
                                               const ShadowCasterFilter filter)
     {
@@ -1140,7 +1141,12 @@ namespace OloEngine
             {
                 const u32 item = first + slot;
                 const ActiveShadowView& view = m_ActiveViews[item];
-                selectTarget(view);
+                // A target that could not be selected records nothing: its
+                // clear and draws would land in whatever the framebuffer falls
+                // back to (Vulkan: its own depth image, shared by every item
+                // that failed), not in the view's layer.
+                if (!selectTarget(view))
+                    return;
                 if (clearPerItem && view.Clear)
                     RenderCommand::ClearDepthOnly();
                 RenderCascadeOrFace(view.LightVP, type, view.Index, &view.CullFrustum, shaders, m_ItemResources[item],
@@ -3294,8 +3300,10 @@ namespace OloEngine
             {
                 const auto selectStaticLayer = [&](const ActiveShadowView& view)
                 {
-                    if (!m_ShadowFramebuffer->AttachDepthTextureArrayLayer(live->GetRHIHandle(), view.Index))
-                        notSelected.fetch_or(1u << view.Index, std::memory_order_relaxed);
+                    if (m_ShadowFramebuffer->AttachDepthTextureArrayLayer(live->GetRHIHandle(), view.Index))
+                        return true;
+                    notSelected.fetch_or(1u << view.Index, std::memory_order_relaxed);
+                    return false;
                 };
                 RecordShadowRegion(ShadowPassType::CSM, shaders, recordingInstancedDraws, instanceCapacity,
                                    selectStaticLayer, /*clearPerItem=*/true, ShadowCasterFilter::NoGrooms);

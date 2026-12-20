@@ -707,7 +707,7 @@ namespace OloEngine
 
         void RecordShadowRegion(ShadowPassType type, const ShadowCasterShaders& shaders, bool recordingInstancedDraws,
                                 u32 instanceCapacity,
-                                const std::function<void(const ActiveShadowView&)>& selectTarget,
+                                const std::function<bool(const ActiveShadowView&)>& selectTarget,
                                 bool clearPerItem, ShadowCasterFilter filter = ShadowCasterFilter::All);
 
         // Hand the items' tallies to RendererProfiler in item order, then clear
