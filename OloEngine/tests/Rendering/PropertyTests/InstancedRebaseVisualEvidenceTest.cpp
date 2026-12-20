@@ -32,6 +32,7 @@
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Asset/AssetTypes.h"
 #include "OloEngine/Asset/InstancePlacementAsset.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Framebuffer.h"
@@ -41,6 +42,7 @@
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/Model.h"
 #include "OloEngine/Renderer/Passes/SceneRenderPass.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -358,7 +360,7 @@ namespace OloEngine::Tests
         {
             return GetParam();
         }
-        void CheckReorderedMotion(bool compute);
+        void CheckReorderedMotion(bool compute, bool hiZ = false);
     };
 
     class InstancedRebaseRendererContract : public InstancedRebaseFixtureBase
@@ -439,13 +441,14 @@ namespace OloEngine::Tests
         EXPECT_NEAR(asset0After.z, authoredAsset0.z, 1e-3f);
     }
 
-    void InstancedRebaseVisualEvidence::CheckReorderedMotion(bool compute)
+    void InstancedRebaseVisualEvidence::CheckReorderedMotion(bool compute, bool hiZ)
     {
         OLO_ENSURE_GPU_OR_SKIP();
         ScopedMockTime mockTime(kCaptureTime);
         auto& post = Renderer3D::GetPostProcessSettings();
         post.TAAEnabled = true;
         post.Upscale = UpscaleMode::Off;
+        Renderer3D::GetRendererSettings().HZBOcclusionCullingEnabled = hiZ;
         Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1;
         Renderer3D::ApplyRendererSettings();
         auto& batch = m_InlineEntity.GetComponent<InstancedMeshComponent>();
@@ -460,7 +463,9 @@ namespace OloEngine::Tests
         }
         RunFrames(4);
         ASSERT_TRUE(Renderer3D::IsEngineTAAWanted());
-        const auto name = TestRenderBackend::EvidenceName(compute ? "ComputeInstanceHistory" : "InstanceHistory") + PathName(GetParam());
+        ASSERT_EQ(Renderer3D::GetRetainedOcclusionHZB().IsUsable(), hiZ);
+        const auto name = TestRenderBackend::EvidenceName(compute ? "ComputeInstanceHistory" : "InstanceHistory") +
+                          PathName(GetParam()) + (hiZ ? "_HiZ" : "");
         const auto capture = [&](const char* suffix, f32& peak)
         {
             RunFrames(1);
@@ -510,6 +515,73 @@ namespace OloEngine::Tests
     TEST_P(InstancedRebaseVisualEvidence, ComputeCompactionKeepsReorderedPlacementMotion)
     {
         CheckReorderedMotion(true);
+    }
+
+    TEST_P(InstancedRebaseVisualEvidence, HiZCompactionKeepsReorderedPlacementMotion)
+    {
+        CheckReorderedMotion(true, true);
+    }
+
+    TEST_P(InstancedRebaseVisualEvidence, ModelMotionReachesVelocityOnBothSubmissionBranches)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ScopedMockTime mockTime(kCaptureTime);
+        auto& post = Renderer3D::GetPostProcessSettings();
+        post.TAAEnabled = true;
+        post.Upscale = UpscaleMode::Off;
+        Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1;
+        Renderer3D::ApplyRendererSettings();
+
+        // The two walls stay still. Only the forty-submesh model in front
+        // of them can contribute a step to the velocity attachment.
+        const auto path = (std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "assets/tests/state-machine/MultiMeshField40.gltf").string();
+        const auto model = Ref<Model>::Create(path);
+        ASSERT_TRUE(model);
+        ASSERT_EQ(model->GetMeshCount(), 40u);
+        Entity field = GetScene().CreateEntity("MovingField");
+        field.AddComponent<ModelComponent>(model, path);
+        auto& transform = field.GetComponent<TransformComponent>();
+        transform.SetRotationEuler({ glm::radians(90.0f), 0.0f, 0.0f });
+        transform.Scale = glm::vec3(0.75f);
+        struct RestoreSubmission
+        {
+            bool Serial = Levers::SerialMeshSubmission();
+            ~RestoreSubmission()
+            {
+                Levers::SetSerialMeshSubmission(Serial);
+            }
+        } restore;
+
+        for (const bool serial : { false, true })
+        {
+            const auto name = TestRenderBackend::EvidenceName("ModelHistory") + PathName(GetParam()) +
+                              (serial ? "_Serial" : "_Parallel");
+            SCOPED_TRACE(name);
+            Levers::SetSerialMeshSubmission(serial);
+            transform.Translation = kFarCenter + glm::vec3(0.0f, 0.0f, 2.0f);
+            RunFrames(4);
+            ASSERT_TRUE(Renderer3D::IsEngineTAAWanted());
+            transform.Translation.x += 0.25f;
+            RunFrames(1);
+            EXPECT_EQ(Renderer3D::GetStats().ParallelSubmittedMeshes, serial ? 0u : 40u);
+            EXPECT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
+            EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
+            f32 moved = 0, held = 0;
+            ASSERT_NO_FATAL_FAILURE(ReadVelocityPeak(moved));
+            std::vector<u8> pixels;
+            u32 width = 0, height = 0;
+            ASSERT_TRUE(ReadbackComposite(pixels, width, height));
+            ASSERT_EQ(width, kSize);
+            ASSERT_EQ(height, kSize);
+            ASSERT_EQ(pixels.size(), static_cast<sizet>(kSize) * kSize * 4u);
+            WriteEvidence(name, pixels);
+            RunFrames(1);
+            ASSERT_NO_FATAL_FAILURE(ReadVelocityPeak(held));
+            OLO_CORE_INFO("{} TAA peak velocity moved={} held={}", name, moved, held);
+            EXPECT_GT(moved, 0.01f);
+            EXPECT_LT(moved, 0.1f);
+            EXPECT_LT(held, 1.0e-3f);
+        }
     }
 
     INSTANTIATE_TEST_SUITE_P(

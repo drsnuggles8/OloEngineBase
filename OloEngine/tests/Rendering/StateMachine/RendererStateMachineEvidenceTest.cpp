@@ -40,6 +40,7 @@
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Renderer/Commands/CommandBucket.h"
 #include "OloEngine/Renderer/Debug/RenderGraphDebugRuntime.h"
+#include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/Passes/CommandBufferRenderPass.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderGraph.h"
@@ -347,7 +348,7 @@ namespace OloEngine::Tests::StateMachine
         constexpr f32 kStep = 0.25f;
 
         // The bucket's own batching would fold these DrawMesh packets into
-        // instanced draws with the twin model; the history lives on DrawMesh.
+        // instanced draws with the twin model. Inspect every original link.
         CommandBucket* bucket = nullptr;
         if (auto* geometry = Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry))
             bucket = &geometry->GetCommandBucket();
@@ -380,15 +381,22 @@ namespace OloEngine::Tests::StateMachine
                 if (cmd->entityID != fieldId)
                     continue;
                 ++packets;
-                // Scale 1.2 does not touch the translation column, so the
-                // frame-to-frame step shows up there unscaled.
-                const f32 step = cmd->transform[3].x - cmd->prevTransform[3].x;
+                // Dispatch takes both poses from the committed link. The
+                // packet's fallback transform has no history for linked draws.
+                const auto* link = Renderer3D::GetGPUSceneDrawLink(cmd->gpuSceneDrawLink);
+                if (!link || !link->m_Resolved)
+                {
+                    ADD_FAILURE() << "MeshField packet has no resolved draw link";
+                    continue;
+                }
+                EXPECT_EQ(link->m_InstanceKey.m_EntityId, static_cast<u64>(field.GetUUID()));
+                const f32 step = link->m_CurrentTransform[3].x - link->m_PreviousTransform[3].x;
                 if (std::abs(step - kStep) < 1e-4f)
                     ++moving;
             }
             EXPECT_GE(packets, 32u) << "fewer MeshField packets than the parallel threshold";
             EXPECT_EQ(moving, packets) << moving << " of " << packets
-                                       << " MeshField packets carry the model's step in their previous transform";
+                                       << " MeshField packets link to the model's step";
         }
         Levers::SetSerialMeshSubmission(savedSerial);
         translation = home;
