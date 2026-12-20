@@ -241,6 +241,25 @@ namespace OloEngine::Tests
         EXPECT_EQ(named.ShadowResolution, GetPresetSettings(QualityPreset::Low).ShadowResolution) << "a named preset is that preset";
     }
 
+    // #1759 review: a project's High with a lower shadow resolution (a value the player's options
+    // do not show) is Custom to the player. Left alone it is the project's tier; an explicit pick of
+    // High is the canonical High.
+    TEST(UserSettingsTest, PickingANamedPresetIsThatPresetOverAProjectTierThatDiffersOnlyInHiddenValues)
+    {
+        EXPECT_EQ(UserGraphicsSettings::FromTier(QualityTieringSettings{}).Preset, QualityPreset::High)
+            << "a project that authors no tier is shown as High";
+        QualityTieringSettings project = GetPresetSettings(QualityPreset::High);
+        project.ShadowResolution = 1024;
+        const auto shown = UserGraphicsSettings::FromTier(project);
+        EXPECT_EQ(shown.Preset, QualityPreset::Custom);
+        EXPECT_EQ(shown.Resolve(project).ShadowResolution, 1024u) << "untouched: the project's tier";
+
+        auto picked = shown;
+        picked.SelectPreset(QualityPreset::High);
+        EXPECT_EQ(picked.Resolve(project).ShadowResolution, GetPresetSettings(QualityPreset::High).ShadowResolution)
+            << "an explicit High is the canonical High";
+    }
+
     TEST(UserSettingsTest, ANamedPresetResolvesToThatTier)
     {
         for (const auto preset : { QualityPreset::Low, QualityPreset::Medium, QualityPreset::High, QualityPreset::Ultra })

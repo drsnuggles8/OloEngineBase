@@ -162,7 +162,8 @@ desktop's mode when none is saved. It applies the quality preset, master volume 
 edits the settings and saves them; a change applies at the top of the next frame.
 
 - No file is the first launch: the defaults, and the project's own quality tier (shown as Custom
-  when the project changed a named preset's options, so it reads back the same after a save).
+  when the project changed any value of a named preset, so it reads back the same after a save and
+  a player's pick of the named preset is that preset).
 - A file that cannot be read (or not even looked up) is logged as an error and copied to
   `Settings.yaml.unreadable` (`.unreadable.2` and on when an earlier copy is there, never over
   it), and the game runs on the defaults. The file itself stays as it is until the next save

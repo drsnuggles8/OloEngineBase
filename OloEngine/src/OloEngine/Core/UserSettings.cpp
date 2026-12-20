@@ -5,6 +5,7 @@
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Project/ProjectSerializer.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -166,6 +167,20 @@ namespace OloEngine
             graphics.GlobalIllumination = tier.DDGIEnabled;
             return graphics;
         }
+
+        // Whether `tier` is its named preset exactly, every value (a shadow resolution the
+        // player's options do not show included). Compared in the project file's own form of a
+        // tier, so every field counts and no float is compared with ==.
+        [[nodiscard]] bool IsPresetExactly(const QualityTieringSettings& tier)
+        {
+            const auto text = [](const QualityTieringSettings& t)
+            {
+                YAML::Emitter out;
+                SerializeQualityTiering(out, t);
+                return std::string(out.c_str());
+            };
+            return text(tier) == text(GetPresetSettings(tier.Preset));
+        }
     } // namespace
 
     void UserGraphicsSettings::SelectPreset(const QualityPreset preset)
@@ -178,10 +193,11 @@ namespace OloEngine
     UserGraphicsSettings UserGraphicsSettings::FromTier(const QualityTieringSettings& tier)
     {
         UserGraphicsSettings graphics = OptionsOf(tier);
-        // A named tier whose options differ from that preset's own (a project's "High without
-        // shadows") is shown and saved as Custom: a saved named preset reads back as the preset's
-        // own options, so this choice would not survive a relaunch under its name.
-        if (graphics.Preset != QualityPreset::Custom && !(OptionsOf(GetPresetSettings(graphics.Preset)) == graphics))
+        // A named tier that is not exactly that preset (a project's "High without shadows", or
+        // High with a lower shadow resolution) is shown and saved as Custom. Under its name it would
+        // read back as the preset's own options, and a player's explicit pick of the preset could
+        // not be told from the untouched setting, which keeps the project's tier.
+        if (graphics.Preset != QualityPreset::Custom && !IsPresetExactly(tier))
             graphics.Preset = QualityPreset::Custom;
         return graphics;
     }

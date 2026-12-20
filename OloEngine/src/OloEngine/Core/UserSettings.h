@@ -75,8 +75,9 @@ namespace OloEngine
         // Resolve for a project whose tier is the High preset.
         [[nodiscard]] QualityTieringSettings Resolve() const;
         // A tier as the player's setting: its preset and the options it sets, or Custom for a named
-        // tier whose options differ from that preset's own (a saved named preset reads back as the
-        // preset). How a first launch shows the project's own tier.
+        // tier that is not exactly that preset (any value differs, shown as an option or not), so a
+        // pick of the named preset is the canonical preset. How a first launch shows the project's
+        // own tier.
         [[nodiscard]] static UserGraphicsSettings FromTier(const QualityTieringSettings& tier);
 
         [[nodiscard]] bool operator==(const UserGraphicsSettings&) const = default;
