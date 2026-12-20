@@ -207,6 +207,14 @@ namespace Kestrel.UI
                    "an unknown duration shows done only when no time is left");
         }
 
+        public static void ChangeGrooming()
+        {
+            var service = new SnowServiceView();
+            Expect(service.Refresh() && service.HasOrder(1), "Piste order was not published");
+            Expect(service.OrderLabel(1).StartsWith("Normal"), "Expected normal service");
+            Expect(service.Cycle(1).Accepted, "Priority command was refused");
+        }
+
         private static void Expect(bool condition, string what)
         {
             if (!condition)

@@ -134,8 +134,11 @@ namespace Kestrel.UI
                 1 => "menu=False lift=False research=True theme=False advance=False overlay=Slope",
                 2 => "menu=False lift=False research=False theme=True advance=False overlay=None",
                 3 => "menu=False lift=False research=False theme=False advance=True overlay=None",
-                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-3; the pause menu is the app shell's (#1759)")
+                4 => "menu=False lift=True research=False theme=False advance=False overlay=None",
+                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-4; the pause menu is the app shell's (#1759)")
             };
+            if (stage == 4 && !hud.ShowsGroomingOrder())
+                throw new InvalidOperationException("The selected piste has no grooming control or shift report");
             string actual = hud.OpenPanels();
             if (actual != expected)
                 throw new InvalidOperationException($"Visual stage {stage} diverged: {actual}, expected {expected}");

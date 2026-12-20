@@ -1,0 +1,371 @@
+// OLO_TEST_LAYER: Functional
+#include "OloEnginePCH.h"
+
+#include "KestrelConstructionTestSupport.h"
+#include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Snow/KestrelSnowOperations.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
+#include "Kestrel/Weather/KestrelMicroclimate.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
+
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
+#endif
+#include "OloEngine/Serialization/Archive.h"
+
+#include <gtest/gtest.h>
+
+#include <fstream>
+#include <limits>
+#include <string_view>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    namespace
+    {
+        using namespace ConstructionFixture;
+        using namespace OloEngine;
+
+        void StartMountain(Scene& scene, i32 year = 1950, f32 grade = 0.0f, f32 width = 256.0f)
+        {
+            Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Mountain");
+            auto& surface = terrain.AddComponent<TerrainComponent>();
+            surface.m_WorldSizeX = width;
+            if (grade > 0.0f)
+            {
+                const auto path = FreshTempDir("NightShift") / "slope.pgm";
+                std::ofstream(path, std::ios::binary) << "P5\n2 2\n255\n"
+                                                      << '\xff' << '\0' << '\xff' << '\0';
+                surface.m_HeightmapPath = path.string();
+                surface.m_HeightScale = grade * width;
+            }
+            terrain.AddComponent<KestrelGeoReferenceComponent>(KestrelGeoReferenceComponent{ 47.36f, 12.68f, 800.0f, 180.0f, true, {} });
+            terrain.AddComponent<KestrelWeatherComponent>();
+            auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kTerrainId;
+            site.OpeningCapital = 100'000;
+            Clock::Ensure(scene).StartYear = year;
+            scene.PrepareNewGameWorld({});
+            auto& clock = Clock::Ensure(scene);
+            clock.Pacing.Speed = 0;
+            clock.StepBudgetMicroseconds = 0;
+            clock.DriveTimeOfDay = false;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            ASSERT_NE(Snow::Find(scene), nullptr);
+        }
+
+        void Trail(Scene& scene, u64 id, f32 x)
+        {
+            Apply(scene, C::kPlace, Shaped(scene, C::Kind::Trail, "kestrel.work.trail", { { x, 30 }, { x, 60 } }, 3.0f));
+            Apply(scene, C::kOpen, C::ObjectCommand{ id });
+        }
+
+        void ResearchNode(Scene& scene, std::string_view node)
+        {
+            const auto key = ContentRef::FromId(node);
+            const auto* definition = GameModuleHost::GetActiveContent()->Database->Find(key);
+            ASSERT_NE(definition, nullptr);
+            Apply(scene, Research::kResearchCommand, Research::ResearchCommand{ key, definition->GetInteger("ResearchCost").value() });
+        }
+
+        void BuildGun(Scene& scene, f32 reservoirX = 100.0f)
+        {
+            ResearchNode(scene, "kestrel.tech.roller_packing");
+            ResearchNode(scene, "kestrel.tech.snow_guns");
+            Trail(scene, 1, 60);
+            Apply(scene, C::kPlace, Request(reservoirX, "kestrel.building.reservoir"));
+            Apply(scene, C::kPlace, Request(80, "kestrel.building.snow_gun"));
+            for (u64 id : { 2u, 3u })
+                Apply(scene, C::kTest, C::ObjectCommand{ id });
+            AdvanceTo(scene, 60);
+            for (u64 id : { 2u, 3u })
+                Apply(scene, C::kOpen, C::ObjectCommand{ id });
+        }
+
+        void WeatherHour(Scene& scene, f32 temperature, f32 rain, u8 start)
+        {
+            auto& day = Weather::Find(scene)->Today;
+            day.Station = day.Summit = { temperature, rain, 0.0f, 0.95f, 0.95f, 0, 0.0f };
+            day.PrecipitationStartHour = start;
+            day.PrecipitationHours = 1;
+        }
+
+        Snow::Field& Mountain(Scene& scene)
+        {
+            return Simulation::WorldEntity(scene).GetComponent<KestrelSnowpackComponent>().Mountain;
+        }
+
+        glm::ivec2 Address(Scene& scene, f32 x, f32 z)
+        {
+            const auto uv = Weather::TerrainUV(*Weather::Find(scene)->Microclimate, { x, z });
+            EXPECT_TRUE(uv);
+            return glm::ivec2(uv.value() * static_cast<f32>(Snow::kResolution));
+        }
+
+        Snow::Quality QualityAt(Scene& scene, glm::ivec2 cell)
+        {
+            const auto& field = Mountain(scene);
+            const auto index = field.Grid.Index(cell.x, cell.y);
+            return Snow::Classify(field.Grid[index].Snow, field.Wear[index]);
+        }
+
+        i64 Expense(Scene& scene, Ledger::Account account)
+        {
+            return Ledger::Balance(*Ledger::FindBook(*Ledger::Find(scene), C::kBook), account);
+        }
+    } // namespace
+
+    using KestrelSnowOperations = KestrelSceneTest;
+
+    TEST(KestrelSnowGun, OutputFollowsWetBulbNotDryBulb)
+    {
+        Climate::Conditions air;
+        air.TemperatureC = -1;
+        air.RelativeHumidity = 1;
+        EXPECT_NEAR(Climate::WetBulbC(air, 85), -1.0f, 0.001f);
+        EXPECT_EQ(Snow::OutputPermille(Climate::WetBulbC(air, 85)), 0);
+        air.RelativeHumidity = 0.2f;
+        EXPECT_GT(Snow::OutputPermille(Climate::WetBulbC(air, 85)), 0);
+        EXPECT_EQ(Snow::OutputPermille(-2.0f), 0);
+        EXPECT_EQ(Snow::OutputPermille(-5.0f), 500);
+        EXPECT_EQ(Snow::OutputPermille(-12.0f), 1000);
+        EXPECT_EQ(Snow::OutputPermille(std::numeric_limits<f32>::quiet_NaN()), 0);
+    }
+
+    TEST_F(KestrelSnowOperations, BootCrewHonoursPriorityHoursAndPowderExclusionsAtClosing)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene));
+        auto& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(Trail(scene, 1, 30));
+        ASSERT_NO_FATAL_FAILURE(Trail(scene, 2, 60));
+        ASSERT_NO_FATAL_FAILURE(Trail(scene, 3, 90));
+        EXPECT_FALSE(Submit(scene, C::kPlace, Request(120, "kestrel.building.snow_gun")).Accepted);
+        EXPECT_FALSE(Submit(scene, C::kPlace, Request(120, "kestrel.building.groomer_depot")).Accepted);
+        EXPECT_FALSE(Submit(scene, Snow::kSetGrooming, Snow::GroomingCommand{ 4, Snow::Priority::First }).Accepted);
+        EXPECT_FALSE(Submit(scene, Snow::kSetGrooming, Snow::GroomingCommand{ 1, Snow::Priority::First, 1 }).Accepted);
+        Apply(scene, Snow::kSetGrooming, Snow::GroomingCommand{ 2, Snow::Priority::First });
+        Apply(scene, Snow::kSetGrooming, Snow::GroomingCommand{ 3, Snow::Priority::Natural });
+        AdvanceTo(scene, 16 * 3600);
+        auto& field = Mountain(scene);
+        for (i32 i = 0; i < field.Grid.Size(); ++i)
+            field.Grid[i].Snow = { .Fresh = 60'000 };
+        for (f32 x : { 30.0f, 60.0f, 90.0f })
+        {
+            const auto cell = Address(scene, x, 30);
+            ASSERT_EQ(QualityAt(scene, cell), Snow::Quality::Powder);
+            ASSERT_TRUE(Snow::RecordTraffic(scene, { cell.x, cell.y, 100, 10, 1 }));
+            EXPECT_EQ(QualityAt(scene, cell), Snow::Quality::Crud);
+        }
+        const auto before = field.Grid.IntegratedMass();
+        AdvanceTo(scene, 16 * 3600 + 1800);
+        EXPECT_EQ(field.Grid.IntegratedMass(), before);
+        ASSERT_EQ(field.Operations.Num(), 3);
+        EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::NoShift);
+        EXPECT_EQ(field.Operations[1].Units, 16);
+        EXPECT_EQ(field.Operations[2].Result, Snow::Outcome::Natural);
+        EXPECT_EQ(QualityAt(scene, Address(scene, 60, 30)), Snow::Quality::Packed);
+        EXPECT_EQ(QualityAt(scene, Address(scene, 30, 30)), Snow::Quality::Crud);
+        EXPECT_EQ(QualityAt(scene, Address(scene, 90, 30)), Snow::Quality::Crud);
+        EXPECT_EQ(Expense(scene, Ledger::Account::Grooming), 16 * 90);
+        const auto priorities = scene.GetGameState().Views.GetColumn<u32>(Snow::kOperationsView, "Priority");
+        ASSERT_EQ(priorities.size(), 3u);
+        EXPECT_EQ(priorities[1], 2u);
+        EXPECT_EQ(priorities[2], 0u);
+    }
+
+    TEST_F(KestrelSnowOperations, RainFundsOnlyOneInventoryAndColdProductionSurvivesReload)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene, 1963));
+        auto& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(BuildGun(scene));
+        auto& field = Mountain(scene);
+        WeatherHour(scene, -20, 0, 0);
+        AdvanceTo(scene, 3600);
+        ASSERT_EQ(field.Operations.Num(), 3);
+        EXPECT_EQ(field.Operations[2].Result, Snow::Outcome::Dry);
+        EXPECT_EQ(Expense(scene, Ledger::Account::Snowmaking), 0);
+        WeatherHour(scene, 18, 30, 1);
+        AdvanceTo(scene, 7200);
+        EXPECT_EQ(field.Operations[2].Result, Snow::Outcome::Warm);
+        const auto water = field.Operations[1].Water;
+        ASSERT_GT(water, 0u);
+        EXPECT_EQ(field.Grid.IntegratedMass(), 0);
+        EXPECT_EQ(Expense(scene, Ledger::Account::Snowmaking), 0);
+        Apply(scene, Snow::kSetGrooming, Snow::GroomingCommand{ 1, Snow::Priority::Natural });
+        const auto save = SaveGameSerializer::CaptureSceneState(scene);
+        ASSERT_FALSE(save.empty());
+        auto other = Scene::Create();
+        other->SetRenderingEnabled(false);
+        other->PinGameContent();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*other, save));
+        EXPECT_EQ(StateDigest::Compute(*other), StateDigest::Compute(scene));
+        for (auto* world : { &scene, other.Raw() })
+        {
+            WeatherHour(*world, -20, 0, 2);
+            AdvanceTo(*world, 10800);
+            auto& resumed = Mountain(*world);
+            ASSERT_EQ(resumed.Operations.Num(), 3);
+            EXPECT_EQ(resumed.Operations[0].Order, Snow::Priority::Natural);
+            EXPECT_EQ(resumed.Operations[2].Result, Snow::Outcome::Producing);
+            EXPECT_LT(resumed.Operations[1].Water, water);
+            // 256 m terrain / 160 addresses = 2.56 m² per fine cell.
+            EXPECT_EQ(water - resumed.Operations[1].Water, resumed.Grid.IntegratedMass() * 2560);
+            EXPECT_GT(Expense(*world, Ledger::Account::Snowmaking), 0);
+            EXPECT_EQ(Expense(*world, Ledger::Account::Snowmaking), resumed.Operations[2].Cost);
+            EXPECT_EQ(QualityAt(*world, Address(*world, 60, 30)), Snow::Quality::Packed);
+        }
+        EXPECT_EQ(StateDigest::Compute(*other), StateDigest::Compute(scene));
+        ++Mountain(*other).Operations[1].Water;
+        EXPECT_NE(StateDigest::Compute(*other), StateDigest::Compute(scene));
+        Apply(scene, C::kClose, C::ObjectCommand{ 2 });
+        const auto cost = Expense(scene, Ledger::Account::Snowmaking);
+        AdvanceTo(scene, 14400);
+        EXPECT_EQ(field.Operations[2].Result, Snow::Outcome::NoCoverage);
+        EXPECT_EQ(Expense(scene, Ledger::Account::Snowmaking), cost);
+    }
+
+    TEST_F(KestrelSnowOperations, OnlyTheResearchedMachineCanPackAFiftyPercentSlope)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene, 1963, 0.50f));
+        auto& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(Trail(scene, 1, 128));
+        auto& field = Mountain(scene);
+        for (i32 i = 0; i < field.Grid.Size(); ++i)
+            field.Grid[i].Snow = { .Fresh = 20'000 };
+        const auto shift = [&]()
+        {
+            Snow::Groom(scene, field, CalendarConfig{}, 16 * 3600 + 1800);
+        };
+        shift();
+        ASSERT_EQ(field.Operations.Num(), 1);
+        EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::Steep);
+        ResearchNode(scene, "kestrel.tech.roller_packing");
+        shift();
+        EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::Steep);
+        EXPECT_EQ(Expense(scene, Ledger::Account::Grooming), 0);
+        ResearchNode(scene, "kestrel.tech.machine_grooming");
+        shift();
+        ASSERT_EQ(field.Operations.Num(), 1);
+        EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::Packed);
+        EXPECT_GT(field.Operations[0].Units, 0);
+        EXPECT_EQ(Expense(scene, Ledger::Account::Grooming), field.Operations[0].Units * 35);
+        EXPECT_EQ(QualityAt(scene, Address(scene, 128, 30)), Snow::Quality::Packed);
+    }
+
+    TEST_F(KestrelSnowOperations, OnlyAnOpenDepotAddsASecondRollerCrew)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene, 1963));
+        auto& scene = *m_Scene;
+        ResearchNode(scene, "kestrel.tech.roller_packing");
+        Apply(scene, C::kPlace, Shaped(scene, C::Kind::Trail, "kestrel.work.trail", { { 60, 30 }, { 60, 180 } }, 3.0f));
+        Apply(scene, C::kOpen, C::ObjectCommand{ 1 });
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kPlace, Request(80, "kestrel.building.groomer_depot")));
+        Apply(scene, C::kTest, C::ObjectCommand{ 2 });
+        AdvanceTo(scene, 60);
+        auto& field = Mountain(scene);
+        const auto shift = [&](i32 crews)
+        {
+            for (i32 i = 0; i < field.Grid.Size(); ++i)
+                field.Grid[i].Snow = { .Fresh = 20'000 };
+            Snow::Groom(scene, field, CalendarConfig{}, 16 * 3600 + 1800);
+            ASSERT_EQ(field.Operations.Num(), 2);
+            EXPECT_EQ(field.Operations[0].Units, crews * 8 * 8);
+            EXPECT_EQ(field.Operations[1].Units, (crews - 1) * 8);
+        };
+        shift(1);
+        Apply(scene, C::kOpen, C::ObjectCommand{ 2 });
+        shift(2);
+        Apply(scene, C::kClose, C::ObjectCommand{ 2 });
+        shift(1);
+    }
+
+    TEST_F(KestrelSnowOperations, OutOfRangeReservoirCannotSupplyAnOpenGun)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene, 1963, 0, 1024));
+        auto& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(BuildGun(scene, 700));
+        WeatherHour(scene, 15, 20, 0);
+        AdvanceTo(scene, 3600);
+        WeatherHour(scene, -20, 0, 1);
+        AdvanceTo(scene, 7200);
+        const auto& field = Mountain(scene);
+        ASSERT_EQ(field.Operations.Num(), 3);
+        EXPECT_GT(field.Operations[1].Water, 0u);
+        EXPECT_EQ(field.Operations[2].Result, Snow::Outcome::NoCoverage);
+        EXPECT_EQ(field.Grid.IntegratedMass(), 0);
+        EXPECT_EQ(Expense(scene, Ledger::Account::Snowmaking), 0);
+    }
+
+    TEST_F(KestrelSnowOperations, FailedPaymentLeavesInventoryAndSurfaceUntouched)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene, 1963));
+        auto& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(BuildGun(scene));
+        WeatherHour(scene, 15, 20, 0);
+        AdvanceTo(scene, 3600);
+        auto& field = Mountain(scene);
+        ASSERT_EQ(field.Operations.Num(), 3);
+        const auto full = field.Operations[1].Water;
+        ASSERT_GT(full, 0u);
+        ASSERT_EQ(Ledger::RecordExpense(*Ledger::Find(scene), C::kBook, { 1963, 1 }, Ledger::ExpenseCategory::OtherExpense, Cash(scene)),
+                  Ledger::PostingError::None);
+        WeatherHour(scene, -20, 0, 1);
+        AdvanceTo(scene, 7200);
+        EXPECT_EQ(field.Operations[2].Result, Snow::Outcome::NoFunds);
+        EXPECT_EQ(field.Operations[1].Water, full);
+        EXPECT_EQ(field.Grid.IntegratedMass(), 0);
+        EXPECT_EQ(Expense(scene, Ledger::Account::Snowmaking), 0);
+        for (i32 i = 0; i < field.Grid.Size(); ++i)
+            field.Grid[i].Snow = { .Fresh = 20'000 };
+        Snow::Groom(scene, field, CalendarConfig{}, 16 * 3600 + 1800);
+        EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::NoFunds);
+        EXPECT_EQ(QualityAt(scene, Address(scene, 60, 30)), Snow::Quality::Powder);
+        EXPECT_EQ(Expense(scene, Ledger::Account::Grooming), 0);
+    }
+
+    TEST_F(KestrelSnowOperations, CorruptStockCannotReplaceTheLiveBlock)
+    {
+        const auto* info = GameModuleHost::FindActiveComponent("KestrelSnowpackComponent");
+        ASSERT_TRUE(info);
+        KestrelSnowpackComponent source;
+        source.Mountain.Operations.Add(Snow::Operation{ .Id = 1, .Kind = Snow::Service::Reservoir, .Water = Snow::kTankMg });
+        std::vector<u8> bytes;
+        FMemoryWriter writer(bytes);
+        info->SerializeSaveGame(writer, &source);
+        ASSERT_FALSE(writer.IsError());
+        // Header, 9 words per column, count, id, asset, service, order and result.
+        const sizet offset = (2 + 9 * Snow::kSectors + 1 + 4 + 3) * sizeof(u32);
+        ASSERT_GT(bytes.size(), offset + sizeof(u64));
+        bytes[offset + sizeof(u64) - 1] = 0xff;
+        FMemoryReader invalid(bytes);
+        info->SerializeSaveGame(invalid, &source);
+        EXPECT_TRUE(invalid.IsError());
+        ASSERT_EQ(source.Mountain.Operations.Num(), 1);
+        EXPECT_EQ(source.Mountain.Operations[0].Water, Snow::kTankMg);
+    }
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    using KestrelSnowScript = KestrelScriptTest;
+
+    TEST_F(KestrelSnowScript, HudReadsThePisteAndQueuesItsPolicyThroughTheJournal)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene));
+        ASSERT_NO_FATAL_FAILURE(Trail(*m_Scene, 1, 60));
+        ScriptClass checks("Kestrel.UI", "HudSeamChecks");
+        auto* method = checks.GetMethod("ChangeGrooming", 0);
+        ASSERT_NE(method, nullptr);
+        bool threw = false;
+        (void)checks.InvokeMethod(nullptr, method, nullptr, &threw);
+        ASSERT_FALSE(threw);
+        EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 1u);
+        RunFrames(1, 0.0f);
+        const auto& orders = Mountain(*m_Scene).Operations;
+        ASSERT_EQ(orders.Num(), 1);
+        EXPECT_EQ(orders[0].Order, Snow::Priority::First);
+    }
+#endif
+} // namespace Kestrel::Tests

@@ -4,6 +4,7 @@
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 
 #include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
 #include "Kestrel/Weather/KestrelMicroclimate.h"
@@ -27,13 +28,14 @@ namespace Kestrel::Snow
     {
         constexpr u64 kHour = 3600;
 
-        Field* Writable(Scene& scene)
+        void OnEvent(Scene& scene, const CalendarConfig& config, ClockState&, const ClockEvent& event)
         {
-            return const_cast<Field*>(Find(scene));
-        }
-
-        void StartDay(Scene& scene, const CalendarConfig&, ClockState&, const ClockEvent& event)
-        {
+            if (event.Class == ClockEventClass::LiftsClose && event.Sequence == 0)
+            {
+                if (auto* field = Find(scene))
+                    Groom(scene, *field, config, event.Due);
+                return;
+            }
             if (event.Class != ClockEventClass::Day || event.Sequence != 0 || Find(scene))
                 return;
             // Flat climate fixtures deliberately have no mountain. Weather has
@@ -54,7 +56,7 @@ namespace Kestrel::Snow
 
         void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
         {
-            auto* field = Writable(scene);
+            auto* field = Find(scene);
             const auto* weather = Weather::Find(scene);
             const auto geo = GeoReference::Find(scene);
             if (!field || !weather || !geo || !weather->Normals || !weather->Microclimate || weather->DayStart == kNoWeatherDay)
@@ -64,7 +66,7 @@ namespace Kestrel::Snow
             const auto date = Calendar::DateOf(start, config);
             const auto first = static_cast<u32>(start % kSecondsPerDay);
             for (u32 bin = first / kHour; bin < (first + seconds) / kHour; ++bin)
-                Step(*field, *weather, *geo, date, bin);
+                OperateHour(scene, *field, *weather, *geo, date, bin);
         }
 
         // Recompute after a same-day edit as well as a midnight transition.
@@ -212,6 +214,11 @@ namespace Kestrel::Snow
         return true;
     }
 
+    Field* Find(Scene& scene)
+    {
+        return const_cast<Field*>(Find(static_cast<const Scene&>(scene)));
+    }
+
     const Field* Find(const Scene& scene)
     {
         const Field* selected = nullptr;
@@ -353,13 +360,13 @@ namespace Kestrel::Snow
 
     bool RecordTraffic(Scene& scene, const Traffic& input)
     {
-        Field* field = Writable(scene);
+        Field* field = Find(scene);
         return field && RecordTraffic(*field, input);
     }
 
     Clock::SceneListener ClockListener()
     {
         static constexpr std::array writes{ kChannel };
-        return { .Name = "Snowpack", .Writes = writes, .RngDomains = {}, .NextTick = &NextTick, .Tick = &Tick, .Event = &StartDay };
+        return { .Name = "Snowpack", .Writes = writes, .RngDomains = {}, .NextTick = &NextTick, .Tick = &Tick, .Event = &OnEvent };
     }
 } // namespace Kestrel::Snow

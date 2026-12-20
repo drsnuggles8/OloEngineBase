@@ -98,6 +98,8 @@ olo_add_game_module(Kestrel
         Kestrel/Simulation/KestrelStateDigest.h
         Kestrel/Simulation/KestrelWorld.cpp
         Kestrel/Simulation/KestrelWorld.h
+        Kestrel/Snow/KestrelSnowOperations.cpp
+        Kestrel/Snow/KestrelSnowOperations.h
         Kestrel/Snow/KestrelSnowpack.cpp
         Kestrel/Snow/KestrelSnowpack.h
         Kestrel/Snow/KestrelSnowpackComponent.h
@@ -160,6 +162,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelStyledMenuTest.cpp
         Tests/KestrelClockCostTest.cpp
         Tests/KestrelWeatherTest.cpp
+        Tests/KestrelSnowOperationsTest.cpp
         Tests/KestrelSnowpackTest.cpp
         Tests/KestrelSnowpackBenchmark.cpp
         Tests/KestrelResearchTest.cpp

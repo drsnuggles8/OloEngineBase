@@ -25,8 +25,8 @@ The slice tree, with placeholder costs:
 | Branch | Nodes (year, cost) | Unlocks |
 |---|---|---|
 | Lifts | Rope tows (1950, free) → T-bar lifts (1950, 5,000) → Single chairlifts (1955, 15,000) → Double chairlifts (1958, 25,000) | the lift type of the same name |
-| Grooming | Boot packing (1950, free) → Snow rollers (1952, 3,000) → Machine grooming (1962, 20,000) | nothing yet: grooming is #1738 |
-| Snowmaking | Snow guns (1963, 30,000), after Snow rollers | nothing yet: snowmaking is #1738 |
+| Grooming | Boot packing (1950, free) → Snow rollers (1952, 3,000) → Machine grooming (1962, 20,000) | one boot crew, faster and steeper passes, depots from rollers onward ([#1738](snowpack.md#night-shifts-and-snow-guns)) |
+| Snowmaking | Snow guns (1963, 30,000), after Snow rollers | reservoirs and snow guns |
 | Services | Ski school (1950, 1,500); Mountain first aid (1950, 800) | the Ski school and First-aid hut buildings |
 
 ## Statuses
@@ -101,6 +101,5 @@ approach only.
 - **Research points**: the slice pays research from cash. Points from staff or operating experience
   ([P-05](progression-and-research.md#p-05), EXP-08) wait for staff (#1750) and the owner's pacing call.
 - **Pacing and costs**: every year and cost above is a placeholder for the owner's balancing pass.
-- **What grooming and snowmaking nodes unlock**: their systems do not exist yet.
 - **Manufacturer partnerships and early adoption** ([P-06](progression-and-research.md#p-06)).
 - **Era locking beyond the slice** (EXP-20).

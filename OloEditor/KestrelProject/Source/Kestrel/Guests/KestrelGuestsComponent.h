@@ -141,7 +141,8 @@ namespace Kestrel::Guests
         u8 Rank = 0;      // the published difficulty, 1 (easiest) to 3; 0 for a lift
         bool Ski = true;
         u8 AssessedRank = 0; // physical difficulty, independent of advertising
-        f32 SnowX = 0;       // midpoint of the corridor's central samples, absolute metres
+        i32 SnowWidthMetres = 1;
+        f32 SnowX = 0; // midpoint of the corridor's central samples, absolute metres
         f32 SnowZ = 0;
     };
 

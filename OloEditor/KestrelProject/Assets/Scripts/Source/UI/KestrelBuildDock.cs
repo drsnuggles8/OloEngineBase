@@ -387,7 +387,7 @@ namespace Kestrel.UI
                     continue;
                 BuildMenuRow row = m_Shown[index];
                 bool route = m_Tab == BuildMenuTab.Built && ulong.TryParse(row.Id, out ulong id) &&
-                             m_BuildMode?.Construction.IsRouteAsset(id) == true;
+                             m_BuildMode?.Construction.HasActions(id) == true;
                 bool interactable = row.Enabled && (m_Tab != BuildMenuTab.Built || route);
                 bool activeHighlight = row.Selected && interactable;
                 bool disabledRow = !row.Enabled && m_Tab != BuildMenuTab.Built;
