@@ -1,6 +1,6 @@
 # Mesh submission and motion (#2121)
 
-The Release test host at `9dfb3a527` ran on an RTX 4090 on 2026-12-20. Reordering
+The 2026-12-20 run used an RTX 4090. Reordering
 the instance data left both walls in place. Moving the left wall by 0.25 units produced
 motion on all six paths. Holding it still returned the peak velocity to the reorder level.
 
@@ -28,7 +28,8 @@ spatial upscaling. These runs used the default lift sweep.
 ## Reproduction and limits
 
 Run the windowless test host with the following filter on OpenGL and again with
-`--olo-rhi=vulkan`. In the original run 28 tests passed on OpenGL and 26 on Vulkan.
+`--olo-rhi=vulkan`. Before the six new Hi-Z and model motion cases were added,
+28 tests passed on OpenGL and 26 on Vulkan.
 The two Vulkan skips exercise raw GL binding state and driver block names.
 
 ```text

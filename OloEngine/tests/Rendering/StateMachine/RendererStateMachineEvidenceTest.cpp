@@ -324,12 +324,10 @@ namespace OloEngine::Tests::StateMachine
         ExpectOwnedRowsExercised("RendererStateMachineEvidence.TemporalBeautyMatchesInDistribution");
     }
 
-    // serial-vs-parallel.gl compares images, and none of the tracked targets
-    // holds velocity, so a branch that dropped a moving model's motion history
-    // held there. Model::DrawParallel supplies no history: DrawMesh (the serial
-    // branch) looked it up, the parallel workers aliased prev = current, and a
-    // moving model had velocity below the 32-mesh threshold and none above it.
-    // This pins the packets themselves, on both branches.
+    // The serial-vs-parallel.gl image comparison omits velocity. Check each
+    // MeshField packet's resolved draw link on both branches so the worker
+    // threshold cannot silently turn a moving model's previous pose into
+    // its current pose.
     TEST_F(RendererStateMachineEvidence, MovingModelKeepsItsMotionHistoryOnBothSubmissionBranches)
     {
         OLO_ENSURE_GPU_OR_SKIP();

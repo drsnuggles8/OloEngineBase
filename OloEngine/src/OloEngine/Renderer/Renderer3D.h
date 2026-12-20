@@ -249,6 +249,9 @@ namespace OloEngine
             u32 GPUCulledInstanceBatches = 0;
             u32 LinkedCullBatches = 0;
             u32 FallbackCullBatches = 0;
+            // Batches handed to the second cull with this frame's depth.
+            // A retained pyramid alone does not prove a two-phase route.
+            u32 OcclusionPhase2Batches = 0;
             TArray64<u32> ObjectsPerLODLevel;
 
             void Reset()
@@ -268,6 +271,7 @@ namespace OloEngine
                 GPUCulledInstanceBatches = 0;
                 LinkedCullBatches = 0;
                 FallbackCullBatches = 0;
+                OcclusionPhase2Batches = 0;
                 ObjectsPerLODLevel.Reset();
             }
         };

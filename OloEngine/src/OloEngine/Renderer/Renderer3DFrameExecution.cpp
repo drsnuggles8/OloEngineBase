@@ -231,7 +231,10 @@ namespace OloEngine
                                              const GPUFrustumCuller::HZBOcclusionInputs& currentHZB)
     {
         if (s_Data.GPUFrustumCuller)
+        {
+            ++s_Data.Frame.Stats.OcclusionPhase2Batches;
             s_Data.GPUFrustumCuller->DispatchPhase2(cull, currentHZB);
+        }
     }
 
     GPUDrivenOcclusionPass* Renderer3D::GetGPUOcclusionPass()

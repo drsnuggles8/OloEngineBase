@@ -38,6 +38,7 @@
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Renderer/GBuffer.h"
+#include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/Mesh.h"
@@ -471,6 +472,7 @@ namespace OloEngine::Tests
             RunFrames(1);
             EXPECT_GE(Renderer3D::GetGPUSceneLinkedDrawCount(), static_cast<u32>(batch.Instances.Num()));
             EXPECT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
+            EXPECT_EQ(Renderer3D::GetStats().OcclusionPhase2Batches, hiZ ? 2u : 0u);
             if (compute)
             {
                 EXPECT_GE(Renderer3D::GetStats().LinkedCullBatches, 2u);
@@ -564,8 +566,20 @@ namespace OloEngine::Tests
             transform.Translation.x += 0.25f;
             RunFrames(1);
             EXPECT_EQ(Renderer3D::GetStats().ParallelSubmittedMeshes, serial ? 0u : 40u);
-            EXPECT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
+            ASSERT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
             EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
+            // A peak alone could come from just one surviving submesh.
+            std::unordered_set<u32> modelSlots;
+            for (u32 i = 0; i < Renderer3D::GetGPUSceneLinkedDrawCount(); ++i)
+            {
+                const auto* link = Renderer3D::GetGPUSceneDrawLink(i);
+                ASSERT_TRUE(link && link->m_Resolved);
+                if (link->m_InstanceKey.m_EntityId != static_cast<u64>(field.GetUUID()))
+                    continue;
+                modelSlots.insert(link->m_Instance.m_Index);
+                EXPECT_NEAR(link->m_CurrentTransform[3].x - link->m_PreviousTransform[3].x, 0.25f, 1.0e-4f);
+            }
+            EXPECT_EQ(modelSlots.size(), model->GetMeshCount());
             f32 moved = 0, held = 0;
             ASSERT_NO_FATAL_FAILURE(ReadVelocityPeak(moved));
             std::vector<u8> pixels;
