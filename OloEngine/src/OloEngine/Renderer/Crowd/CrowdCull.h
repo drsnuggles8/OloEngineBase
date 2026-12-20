@@ -13,6 +13,8 @@ namespace OloEngine
 {
     struct CrowdVertexFrames;
     inline constexpr u32 CrowdCoarseIntervals = 8;
+    // Mid and far ray proxies, with both clip endpoints in each tier.
+    inline constexpr u32 CrowdProxyCount = 2 * (CrowdCoarseIntervals + 1);
 
     // Shared samples for the compacted draw's atlas and the posed shadow
     // meshes. Both endpoints are included, even on a two-frame source clip.
@@ -37,6 +39,13 @@ namespace OloEngine
             : m_Shader(std::move(shader))
         {
         }
+        // The renderer's shared kernel after it was created again (a retry, a
+        // renderer re-init); the buffers and history stay.
+        void SetShader(const Ref<ComputeShader>& shader)
+        {
+            if (m_Shader != shader)
+                m_Shader = shader;
+        }
 
         // Clocks and InstanceData::Custom offsets are in cycles. Near interpolates
         // the full clip. Mid and far interpolate the eight intervals of a
@@ -52,6 +61,26 @@ namespace OloEngine
         [[nodiscard]] RHI::ResourceHandle Indirect(u32 tier) const
         {
             return m_Indirect[tier]->GetRHIHandle();
+        }
+        // What a successful Dispatch leaves for the crowd's shadow views
+        // (CrowdShadowCaster, #2085) until the next one: the members as
+        // uploaded, this frame's tier per row (uvec4 StableID, tier, phase
+        // offset), and the palette layout each output's tail uses.
+        [[nodiscard]] RHI::ResourceHandle Members() const
+        {
+            return m_Input ? m_Input->GetRHIHandle() : RHI::ResourceHandle{};
+        }
+        [[nodiscard]] RHI::ResourceHandle Tiers() const
+        {
+            return m_PreviousHistory ? m_PreviousHistory->GetRHIHandle() : RHI::ResourceHandle{};
+        }
+        [[nodiscard]] u32 PaletteStart() const
+        {
+            return m_Capacity;
+        }
+        [[nodiscard]] glm::uvec4 VertexFrameStrides() const
+        {
+            return m_VertexFrameStrides;
         }
 
       private:

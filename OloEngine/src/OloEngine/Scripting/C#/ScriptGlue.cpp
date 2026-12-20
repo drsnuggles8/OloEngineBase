@@ -10,6 +10,7 @@
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/UTF8.h"
+#include "OloEngine/Core/UserSettings.h"
 #include "OloEngine/Core/InputActionManager.h"
 #include "OloEngine/Core/Gamepad.h"
 #include "OloEngine/Core/GamepadManager.h"
@@ -2496,6 +2497,11 @@ namespace OloEngine
         return Input::WasKeyPressedSinceScriptTick(keycode);
     }
 
+    static void Input_ConsumeKeyPress(KeyCode keycode)
+    {
+        Input::ConsumeKeyPress(keycode);
+    }
+
     static bool Input_IsKeyJustReleased(KeyCode keycode)
     {
         return Input::WasKeyReleasedSinceScriptTick(keycode);
@@ -4090,6 +4096,54 @@ namespace OloEngine
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////
+    // PlayerSettings (UserSettings' interface settings, #1759) ////////////////////////////////
+    ///////////////////////////////////////////////////////////////////////////////////////////
+
+    static u32 UserSettings_GetInterfaceRevision()
+    {
+        return UserSettings::InterfaceRevision();
+    }
+
+    static MonoString* UserSettings_GetInterfaceTheme()
+    {
+        return ScriptEngine::CreateString(UserSettings::Get().Interface.Theme.c_str());
+    }
+
+    static bool UserSettings_SaveInterfaceTheme(MonoString* theme)
+    {
+        if (theme)
+        {
+            // A NUL would end the converted key early and save another theme than asked for.
+            const mono_unichar2* chars = mono_string_chars(theme);
+            const i32 length = mono_string_length(theme);
+            for (i32 i = 0; i < length; ++i)
+            {
+                if (chars[i] == 0)
+                {
+                    OLO_CORE_ERROR("[ScriptGlue] PlayerSettings.SaveUiTheme: a theme key cannot contain a NUL character");
+                    return false;
+                }
+            }
+        }
+        const std::string key = theme ? Utils::MonoStringToString(theme) : std::string{};
+        if (key.size() > 64)
+        {
+            OLO_CORE_ERROR("[ScriptGlue] PlayerSettings.SaveUiTheme: a theme key is at most 64 characters");
+            return false;
+        }
+        if (!UserSettings::IsInstalled())
+        {
+            // Only OloRuntime keeps player settings. Elsewhere (the editor's Play mode) a script's
+            // choice lasts as long as the script keeps it; there is nothing to store, so nothing failed.
+            OLO_CORE_INFO("[ScriptGlue] PlayerSettings.SaveUiTheme('{}'): this host keeps no player settings", key);
+            return true;
+        }
+        auto ui = UserSettings::Get().Interface;
+        ui.Theme = key;
+        return UserSettings::SaveInterface(ui);
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////
     // Scene //////////////////////////////////////////////////////////////////////////////////
     ///////////////////////////////////////////////////////////////////////////////////////////
 
@@ -4919,6 +4973,7 @@ namespace OloEngine
 
         OLO_ADD_INTERNAL_CALL(Input_IsKeyDown);
         OLO_ADD_INTERNAL_CALL(Input_IsKeyJustPressed);
+        OLO_ADD_INTERNAL_CALL(Input_ConsumeKeyPress);
         OLO_ADD_INTERNAL_CALL(Input_GetTypedText);
         OLO_ADD_INTERNAL_CALL(Input_IsKeyJustReleased);
 
@@ -5346,6 +5401,9 @@ namespace OloEngine
         OLO_ADD_INTERNAL_CALL(Application_GetTimeScale);
         OLO_ADD_INTERNAL_CALL(Application_SetTimeScale);
         OLO_ADD_INTERNAL_CALL(Application_QuitGame);
+        OLO_ADD_INTERNAL_CALL(UserSettings_GetInterfaceRevision);
+        OLO_ADD_INTERNAL_CALL(UserSettings_GetInterfaceTheme);
+        OLO_ADD_INTERNAL_CALL(UserSettings_SaveInterfaceTheme);
 
         ///////////////////////////////////////////////////////////////
         // Scene //////////////////////////////////////////////////////

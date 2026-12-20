@@ -107,7 +107,13 @@ All interactive widgets have an `m_Interactable` flag. Set to `false` to disable
 
 **UIButtonComponent** — Clickable button with state-based coloring.
 - `m_NormalColor`, `m_HoveredColor`, `m_PressedColor`, `m_DisabledColor`
-- `m_State` — Runtime read-only: `Normal`, `Hovered`, `Pressed`, `Disabled`
+- `m_State` — Runtime read-only: `Normal`, `Hovered`, `Pressed`, `Disabled`. From a resume
+  (`Scene::SetPaused(false)`) until a simulation step has run and the mouse button has been up
+  since the resume, in either order, every interactable button reads `Normal`
+  (`Scene::HoldsUIButtons`; a frame under a `ScopedGameplayInputCapture` is no mouse-up). A script that reads a click as `Pressed` on one step and `Hovered` on
+  the next never takes a release made while the scene was paused for a click, a press held through
+  the resume needs a fresh press, and the `OnClick` delegates' last-frame snapshot forgets a
+  `Pressed` at the resume.
 
 **UISliderComponent** — Draggable value slider.
 - `m_Value`, `m_MinValue`, `m_MaxValue`

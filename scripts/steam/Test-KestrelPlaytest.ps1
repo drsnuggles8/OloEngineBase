@@ -15,6 +15,15 @@ param(
 
     [switch]$FirstDescent,
 
+    # Main menu -> game -> pause -> main menu -> the other mode, twice (#1759).
+    [switch]$MenuRoundTrip,
+
+    # Settings change, save, read back on relaunch, and a corrupt file's loud fallback (#1759).
+    [switch]$Settings,
+
+    # New sandbox, quick save and quit; relaunch, Continue, and the same world (#1759).
+    [switch]$SaveLoad,
+
     [ValidatePattern('^[0-9a-fA-F]{64}$')]
     [string]$ExpectedSha256
 )
@@ -34,6 +43,10 @@ if ($Benchmark -and $Backend -eq 'Headless') {
 }
 if ($FirstDescent -and ($Backend -eq 'Headless' -or $Benchmark)) {
     throw 'FirstDescent needs a graphics backend and runs separately from the benchmark.'
+}
+$menuChecks = @($MenuRoundTrip, $Settings, $SaveLoad) | Where-Object { $_ }
+if ($menuChecks.Count -gt 0 -and ($Backend -eq 'Headless' -or $Benchmark -or $FirstDescent -or $menuChecks.Count -gt 1)) {
+    throw 'MenuRoundTrip, Settings and SaveLoad each need a graphics backend and run on their own.'
 }
 if ($SoftwareOpenGLDirectory -and $Backend -ne 'OpenGL') {
     throw 'SoftwareOpenGLDirectory applies only to the OpenGL check.'
@@ -95,107 +108,145 @@ foreach ($subdir in @('Local', 'Roaming', 'Temp')) {
     New-Item -ItemType Directory -Path (Join-Path $profile $subdir) | Out-Null
 }
 
-$start = New-Object Diagnostics.ProcessStartInfo
-$mapBenchmarkShare = $false
-$start.FileName = Join-Path $isolated 'KESTREL.exe'
-$start.WorkingDirectory = $isolated
-$start.UseShellExecute = $false
-$start.CreateNoWindow = $true
-$start.EnvironmentVariables.Clear()
-$start.EnvironmentVariables['SystemRoot'] = $env:SystemRoot
-$start.EnvironmentVariables['WINDIR'] = $env:SystemRoot
-$start.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
-$start.EnvironmentVariables['USERPROFILE'] = $profile
-$start.EnvironmentVariables['LOCALAPPDATA'] = Join-Path $profile 'Local'
-$start.EnvironmentVariables['APPDATA'] = Join-Path $profile 'Roaming'
-$start.EnvironmentVariables['TEMP'] = Join-Path $profile 'Temp'
-$start.EnvironmentVariables['TMP'] = $start.EnvironmentVariables['TEMP']
-if ($SoftwareOpenGLDirectory) {
-    # Mesa's Windows WGL build also offers D3D12. Force the software driver.
-    $start.EnvironmentVariables['GALLIUM_DRIVER'] = 'llvmpipe'
-}
-$marker = '[Runtime] Package verified: KestrelShell.olo'
-if ($Backend -eq 'Headless') {
-    $start.Arguments = '--verify-package'
-} elseif ($FirstDescent) {
-    $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-cp1"
-    $marker = '[Playtest] First Descent rendered and exiting'
-} elseif ($Benchmark) {
-    if ($Backend -eq 'OpenGL' -and (Test-Path -LiteralPath "$isolated/RunBenchmark.cmd")) {
+# One launch of the isolated install, with this script's clean profile. Every launch shares the
+# profile, so a later launch sees what an earlier one saved (the -Settings check relies on it).
+# -BenchmarkCmd starts the package's RunBenchmark.cmd through cmd.exe instead of KESTREL.exe.
+function Invoke-Kestrel([string]$Arguments, [string]$Label, [switch]$BenchmarkCmd) {
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = Join-Path $isolated 'KESTREL.exe'
+    $start.WorkingDirectory = $isolated
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.EnvironmentVariables.Clear()
+    $start.EnvironmentVariables['SystemRoot'] = $env:SystemRoot
+    $start.EnvironmentVariables['WINDIR'] = $env:SystemRoot
+    $start.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
+    $start.EnvironmentVariables['USERPROFILE'] = $profile
+    $start.EnvironmentVariables['LOCALAPPDATA'] = Join-Path $profile 'Local'
+    $start.EnvironmentVariables['APPDATA'] = Join-Path $profile 'Roaming'
+    $start.EnvironmentVariables['TEMP'] = Join-Path $profile 'Temp'
+    $start.EnvironmentVariables['TMP'] = $start.EnvironmentVariables['TEMP']
+    if ($SoftwareOpenGLDirectory) {
+        # Mesa's Windows WGL build also offers D3D12. Force the software driver.
+        $start.EnvironmentVariables['GALLIUM_DRIVER'] = 'llvmpipe'
+    }
+    $start.Arguments = $Arguments
+    $mapBenchmarkShare = $false
+    if ($BenchmarkCmd) {
         # With /cmd.exe in the shell path, cmd interprets /c and creates a directory named .exe.
         $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
         $mapBenchmarkShare = $isolated.StartsWith('\\')
         $start.Arguments = '/d /e:on /v:off /c .\RunBenchmark.cmd'
         $start.EnvironmentVariables['PATH'] += ";$env:SystemRoot\System32\WindowsPowerShell\v1.0"
-    } else {
-        $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-benchmark"
     }
+    $process = $null
+    $mappedDrive = $null
+    try {
+        if ($mapBenchmarkShare) {
+            # cmd cannot start in a UNC directory. Own the temporary drive here so a timeout
+            # that kills cmd before its popd cannot strand the mapping.
+            $network = New-Object -ComObject WScript.Network
+            $used = [Environment]::GetLogicalDrives()
+            foreach ($letter in ([int][char]'Z')..([int][char]'D')) {
+                $drive = "$([char]$letter):"
+                if ("$drive\" -in $used) { continue }
+                try {
+                    $network.MapNetworkDrive($drive, $isolated, $false)
+                } catch {
+                    # A concurrent or remembered mapping can reserve a letter absent from GetLogicalDrives.
+                    $mappingError = $_.Exception.GetBaseException().HResult -band 0xffff
+                    if ($mappingError -in 85, 1202) { continue }
+                    throw
+                }
+                $mappedDrive = $drive
+                $start.WorkingDirectory = "$drive\"
+                break
+            }
+            if (!$mappedDrive) { throw "No free drive letter for $isolated." }
+        }
+        $process = [Diagnostics.Process]::Start($start)
+        # The cold shader cache builds before the bounded tour.
+        $timeoutMs = if ($Benchmark) { 900000 } else { 360000 }
+        if (-not $process.WaitForExit($timeoutMs)) {
+            # Windows PowerShell 5.1 lacks Kill(true). The OpenGL launcher
+            # waits in cmd.exe with KESTREL.exe running underneath it.
+            & "$env:SystemRoot\System32\taskkill.exe" /PID $process.Id /T /F
+            if ($LASTEXITCODE -ne 0 -or -not $process.WaitForExit(10000)) {
+                throw "Timed out and could not confirm process tree termination for PID $($process.Id) ($Label)."
+            }
+            throw "The packaged runtime timed out ($Label)."
+        }
+        if ($process.ExitCode -ne 0) {
+            throw "The packaged runtime exited with $($process.ExitCode) ($Label)."
+        }
+    } finally {
+        if ($process) { $process.Dispose() }
+        try {
+            $log = Join-Path $isolated 'OloEngine.log'
+            if (Test-Path -LiteralPath $log -PathType Leaf) {
+                Copy-Item -LiteralPath $log -Destination (Join-Path $evidence "$Label.log")
+            }
+        } finally {
+            if ($mappedDrive) {
+                try {
+                    $network.RemoveNetworkDrive($mappedDrive, $false, $false)
+                } catch {
+                    Write-Warning "Could not release benchmark drive $mappedDrive for $isolated. $_"
+                }
+            }
+        }
+    }
+    return Get-Content -LiteralPath (Join-Path $evidence "$Label.log") -Raw -Encoding UTF8
+}
+
+$rhi = "--rhi=$($Backend.ToLowerInvariant())"
+$marker = '[Runtime] Package verified: KestrelShell.olo'
+$benchmarkCmd = $false
+if ($Backend -eq 'Headless') {
+    $arguments = '--verify-package'
+} elseif ($FirstDescent) {
+    $arguments = "$rhi --playtest-cp1"
+    $marker = '[Playtest] First Descent rendered and exiting'
+} elseif ($Benchmark) {
+    # The OpenGL package starts the benchmark through its RunBenchmark.cmd when it ships one.
+    $benchmarkCmd = $Backend -eq 'OpenGL' -and (Test-Path -LiteralPath "$isolated/RunBenchmark.cmd")
+    $arguments = "$rhi --playtest-benchmark"
     $marker = '[Playtest] Start view complete, opening KestrelStress'
+} elseif ($MenuRoundTrip) {
+    # New sandbox, First Descent lab, twice: each entered from the main menu, paused with Esc and
+    # left through the pause menu's Return to main menu (#1759).
+    $arguments = "$rhi --playtest-menu-roundtrip"
+    $marker = '[Menu] Round trip passed'
+} elseif ($Settings) {
+    # Change and save settings, then read them back in a second launch (#1759).
+    $arguments = "$rhi --playtest-settings-check"
+    $marker = '[Menu] Settings read back from'
+    $changed = Invoke-Kestrel "$rhi --playtest-settings" 'settings-change'
+    if (-not $changed.Contains('[Menu] Settings changed, applied and saved to')) {
+        throw 'The first launch did not change and save the settings.'
+    }
+    $settingsFile = Join-Path $profile 'Local/KESTREL/Settings.yaml'
+    if (-not (Test-Path -LiteralPath $settingsFile -PathType Leaf)) {
+        throw "No settings file at $settingsFile."
+    }
+    Copy-Item -LiteralPath $settingsFile -Destination (Join-Path $evidence 'Settings.yaml')
+} elseif ($SaveLoad) {
+    # The first launch saves a running sandbox; the checked launch continues it (#1759).
+    $arguments = "$rhi --playtest-save-load-check"
+    $marker = '[Menu] Continued at second'
+    $saved = Invoke-Kestrel "$rhi --playtest-save-load" 'save'
+    $savedLine = [regex]::Match($saved, '\[Menu\] Saved (?<slot>\S+) at second (?<second>\d+): state (?<state>\S+)')
+    if (-not $savedLine.Success) {
+        throw 'The first launch did not save the sandbox.'
+    }
 } else {
     # The smoke opens on the Credits page, so the shipped licence notices are drawn.
-    $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-smoke --playtest-credits"
+    $arguments = "$rhi --playtest-smoke --playtest-credits"
     $marker = '[Playtest] Launcher rendered and exiting'
 }
 
-$process = $null
-$mappedDrive = $null
-try {
-    if ($mapBenchmarkShare) {
-        # cmd cannot start in a UNC directory. Own the temporary drive here so a timeout
-        # that kills cmd before its popd cannot strand the mapping.
-        $network = New-Object -ComObject WScript.Network
-        $used = [Environment]::GetLogicalDrives()
-        foreach ($letter in ([int][char]'Z')..([int][char]'D')) {
-            $drive = "$([char]$letter):"
-            if ("$drive\" -in $used) { continue }
-            try {
-                $network.MapNetworkDrive($drive, $isolated, $false)
-            } catch {
-                # A concurrent or remembered mapping can reserve a letter absent from GetLogicalDrives.
-                $mappingError = $_.Exception.GetBaseException().HResult -band 0xffff
-                if ($mappingError -in 85, 1202) { continue }
-                throw
-            }
-            $mappedDrive = $drive
-            $start.WorkingDirectory = "$drive\"
-            break
-        }
-        if (!$mappedDrive) { throw "No free drive letter for $isolated." }
-    }
-    $process = [Diagnostics.Process]::Start($start)
-    # The cold shader cache builds before the bounded tour.
-    $timeoutMs = if ($Benchmark) { 900000 } else { 360000 }
-    if (-not $process.WaitForExit($timeoutMs)) {
-        # Windows PowerShell 5.1 lacks Kill(true). The OpenGL launcher
-        # waits in cmd.exe with KESTREL.exe running underneath it.
-        & "$env:SystemRoot\System32\taskkill.exe" /PID $process.Id /T /F
-        if ($LASTEXITCODE -ne 0 -or -not $process.WaitForExit(10000)) {
-            throw "Timed out and could not confirm process tree termination for PID $($process.Id)."
-        }
-        throw 'The packaged runtime timed out.'
-    }
-    if ($process.ExitCode -ne 0) {
-        throw "The packaged runtime exited with $($process.ExitCode)."
-    }
-} finally {
-    if ($process) { $process.Dispose() }
-    try {
-        $log = Join-Path $isolated 'OloEngine.log'
-        if (Test-Path -LiteralPath $log -PathType Leaf) {
-            Copy-Item -LiteralPath $log -Destination (Join-Path $evidence 'launch.log')
-        }
-    } finally {
-        if ($mappedDrive) {
-            try {
-                $network.RemoveNetworkDrive($mappedDrive, $false, $false)
-            } catch {
-                Write-Warning "Could not release benchmark drive $mappedDrive for $isolated. $_"
-            }
-        }
-    }
-}
+$logText = Invoke-Kestrel $arguments 'launch' -BenchmarkCmd:$benchmarkCmd
 
-$logText = Get-Content -LiteralPath (Join-Path $evidence 'launch.log') -Raw -Encoding UTF8
 $appName = if ($Backend -eq 'Headless') { 'OloEngine Game' } else { 'KESTREL' }
 $appBuild = [regex]::Match($logText, "\[$([regex]::Escape($appName))\] Build: (?<id>[^\r\n]+)")
 if (-not $appBuild.Success -or $appBuild.Groups['id'].Value -cne $buildId) {
@@ -222,7 +273,7 @@ if ($Backend -ne 'Headless') {
         throw 'The packaged runtime did not log the KESTREL content fingerprint.'
     }
     $fingerprint = $content.Groups['fp'].Value
-    if (-not $Benchmark -and -not $FirstDescent) {
+    if (-not $Benchmark -and -not $FirstDescent -and $menuChecks.Count -eq 0) {
         $creditsFile = Join-Path $isolated 'Assets/Credits/Credits.yaml'
         # Only Attributions are shown. Assets also has Notice keys (licence file paths).
         $credits = Get-Content -LiteralPath $creditsFile -Raw
@@ -247,11 +298,15 @@ if ($Backend -ne 'Headless') {
     }
     foreach ($mode in $modes) {
         $files = @(Get-ChildItem -LiteralPath $reports -Filter "$mode-*.json")
-        if ($files.Count -ne 1) { throw "Expected one $mode report." }
-        $report = Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
-        if (-not $logText.Contains("[Playtest] Wrote $($files[0].FullName)")) {
+        # A -Settings run launches twice before this check, each writing its session report.
+        $expectedReports = if (($Settings -or $SaveLoad) -and $mode -eq 'session') { 2 } else { 1 }
+        if ($files.Count -ne $expectedReports) { throw "Expected $expectedReports $mode report(s), found $($files.Count)." }
+        # The checked launch's own report: the one its log names by absolute path.
+        $written = @($files | Where-Object { $logText.Contains("[Playtest] Wrote $($_.FullName)") })
+        if ($written.Count -ne 1) {
             throw "Missing absolute path for the $mode report."
         }
+        $report = Get-Content -LiteralPath $written[0].FullName -Raw | ConvertFrom-Json
         $fields = @(
             'schemaVersion', 'mode', 'buildId', 'commit', 'contentFingerprint', 'gpu', 'driver',
             'backend', 'preset', 'renderingPath', 'resolution', 'peakProcessLifetimeRamBytes'
@@ -298,7 +353,28 @@ if ($Backend -ne 'Headless') {
         if ($SoftwareOpenGLDirectory -and $report.gpu -notmatch '^llvmpipe\b') {
             throw "The $mode report did not identify Mesa's llvmpipe software renderer."
         }
-        Copy-Item -LiteralPath $files[0].FullName -Destination (Join-Path $evidence "$mode.json")
+        Copy-Item -LiteralPath $written[0].FullName -Destination (Join-Path $evidence "$mode.json")
+    }
+}
+
+if ($SaveLoad) {
+    $loaded = [regex]::Match($logText, '\[Menu\] Continued at second (?<second>\d+): state (?<state>\S+)')
+    if (-not $loaded.Success -or $loaded.Groups['second'].Value -ne $savedLine.Groups['second'].Value -or
+        $loaded.Groups['state'].Value -cne $savedLine.Groups['state'].Value) {
+        throw "Continue did not restore the saved world: saved second $($savedLine.Groups['second'].Value) state $($savedLine.Groups['state'].Value), loaded $($loaded.Value)."
+    }
+}
+
+if ($Settings) {
+    # A settings file nobody can read: the launch must say so, keep the file and use the defaults,
+    # which open borderless fullscreen.
+    $settingsFile = Join-Path $profile 'Local/KESTREL/Settings.yaml'
+    Set-Content -LiteralPath $settingsFile -Value 'UserSettings: [SchemaVersion: 1, Display: {Mode: Windowed' -Encoding ascii
+    $corrupt = Invoke-Kestrel "$rhi --playtest-smoke" 'settings-corrupt'
+    if (-not ($corrupt -match '\[Settings\] .*Settings\.yaml could not be read: .*Using the defaults') -or
+        -not $corrupt.Contains('[Settings] Borderless') -or
+        -not (Test-Path -LiteralPath "$settingsFile.unreadable" -PathType Leaf)) {
+        throw 'A corrupt settings file did not fall back loudly to the defaults and keep the file.'
     }
 }
 

@@ -7,7 +7,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Element | What it shows | Input |
 | --- | --- | --- |
 | HUD bar, top left | A clock icon with the date and the time in the accent, a weather icon with the forecast, then `FUNDS`, `GUESTS` and `RATING` in small caps over their values; the bar grows with its readouts. A value the simulation has not published reads `unavailable` (`Funds unavailable`), never a default such as 0 | Each indicator switches off with the `ShowDate` … `ShowRating` fields on the script |
-| **Theme** button & popover, top bar (beside **Research**) | Live switcher for the three approved UI themes (#2071): **Glacier Instrument** (default), **Alpine Enamel**, and **Timber & Brass**, each marked with `>` when active so state is never colour-only. Persists to player preferences (`config/kestrel-preferences.yaml`, separate from save games); `#1759` will move this control into Settings | Click **Theme** to open or close; click a preset to restyle every panel at once with no restart; **x** or Esc closes |
+| **Theme** button & popover, top bar (beside **Research**) | Live switcher for the three approved UI themes (#2071): **Glacier Instrument** (default), **Alpine Enamel**, and **Timber & Brass**, each marked with `>` when active so state is never colour-only. Changes the player's theme setting, the same one as **Settings > Interface > UI theme** (`UserSettings` `Interface.Theme`, per user, never in save games) | Click **Theme** to open or close; click a preset to restyle every panel at once with no restart; **x** or Esc closes |
 | Speed controls, top right | A lamp (green running, amber paused) and the clock state in words (`Speed 2`, `Paused`, `Stopped: <reason>`), then a segmented track of pause and speeds 1–5 with the running one filled and underlined | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
 | **Advance** button on the speed panel; its dialog left of the status feed | Advance to a target: **Next morning**, **In a week**, **Ski season opens** or **Chosen date** (with day, month and year steps), and the stop conditions as `[x]`/`[ ]` text, one per clock event class. Morning is when the lifts open. The chosen target is marked `>` in its text, and reopening keeps the ticked conditions. The status line names the plan, or why it cannot run | **Advance** opens and closes the dialog; **Go** sends one `Kestrel.AdvanceTo` at the maximum rate and closes it; **Cancel** or Esc closes it. The clock names the stop's cause (`Stopped: lifts closed`, `Stopped: target reached`) |
 | Status feed, bottom centre | Speed and advance refusals with the clock's reason (`Advance refused: …`), the lifts' operation (`Lifts 3 of 4 running, 2,140 riders/h of 2,860, longest queue 312 at T-bar 1002 (24 min)`) or that lifts are unavailable, and whether notifications are | Status rows are informational |
@@ -20,6 +20,40 @@ Choose a named run on **Built** to see its Piste panel. It shows the lifecycle, 
 
 Status is never told by colour alone: every badge has a glyph and a text label, every state tile its
 word, the active speed is underlined and named, and every overlay class has a pattern and a label.
+
+## Main menu, settings and pause menu
+
+The front end around the game is the module's app shell in `Source/Kestrel/Playtest/` (#1759): the
+main menu with its Credits and Load pages (`PlaytestShell`), the Settings screen (`SettingsScreen`)
+and the pause menu (`MenuFlow`). They are drawn in the game's styled UI, not ImGui: `StyledMenu`
+(`Menu::Ui`) is an immediate-mode kit of the same rounded, bordered, shadowed cards and controls as
+`KestrelChrome` ([ui-shapes.md](ui-shapes.md)), in the active theme's colours and fonts. The shell
+records a screen each frame in its `Draw` hook and the runtime draws it in the running scene's UI
+pass (`GameAppShellHooks::DrawOverlay`, `Scene::SetUIOverlay`), over any scene and while a paused
+scene runs no scripts. Nothing is added to the scene, so the menus never reach a save or a state
+digest. While a screen with controls is up the shell holds a `ScopedGameplayInputCapture`, so the
+game under it sees no click, key or wheel, and the screens read the mouse as events
+(`GameAppShellHooks::MouseEvent`): a click between two frames still counts. Up, Down and Tab move a
+focus ring over the controls, Enter or Space activates the focused one, and Left and Right step a
+stepper, a switch, the volume slider or the tabs. Controls grow with the player's UI text scale; a
+screen taller than the window is drawn smaller to fit.
+
+The menus' theme tokens (`MenuTheme`) mirror `KestrelThemePresets` token for token;
+`KestrelMenuThemeScript.EveryMenuTokenIsKestrelThemePresetsValue` reads the C# presets and fails on any
+difference, so a theme edit in `KestrelTheme.cs` must be made in `MenuTheme.cpp` too. The player's
+theme is one setting, `UserSettings` `Interface.Theme`: the Settings screen's Interface tab and the
+HUD's Theme popover both change it (the HUD through the engine's C# `PlayerSettings.SaveUiTheme`,
+which saves the theme alone), and the HUD follows a change made in Settings on its next update
+(`PlayerSettings.Revision`).
+What each screen offers and where settings are kept:
+[shipping.md](../ops/shipping.md#kestrel-playtest-candidate).
+
+Esc is layered. A HUD panel or build tool that acts on Esc consumes the press
+(`Input.ConsumeKeyPress(KeyCode.Escape)`, [input-action-maps.md](input-action-maps.md)); the pause
+menu opens only on an Esc that nothing consumed. `KestrelHud` consumes it when it closes the build
+menu, research, the theme switcher, the advance dialog or the selection's panel, one per press, and `StrategyBuildMode`
+when a tool or the piste name field was active at the start of the step. A new panel that closes on
+Esc must consume it too. The pause menu is the shell's alone; the HUD has none of its own.
 
 ## Build menu and map overlays
 
@@ -122,7 +156,7 @@ controls and Runs overlay in Play and in the cooked Windows build.
 
 `KestrelTheme` and `KestrelThemePresets` define one central token set (surface, border, ink, accent, Closed/Test/Open state colours with soft and border variants, bundled font paths, typography sizes, and layout metrics) with three built-in presets approved in `#2071`: **Glacier Instrument** (default), **Alpine Enamel** (light porcelain), and **Timber & Brass** (dark smoked timber with brass accent). `KestrelStyle` reads from the active theme instead of literal colours; every KESTREL panel (HUD bar, speed controls, Advance dialog, Build dock, Build menu, Overlay legend, Info/Lift panel, Research panel, Theme popover, and Build readout) watches `KestrelStyle.Version` and restyles live with no restart when the player switches themes.
 
-The chosen theme is persisted in player preferences (`config/kestrel-preferences.yaml` via `KestrelThemePreferences`), never in save games or scene YAML. All three presets use bundled engine fonts under `OloEditor/assets/fonts/` (`OpenSans` and `Roboto` under Apache 2.0, plus `Caladea` transitional serif under SIL OFL 1.1 for Timber & Brass display headings), applied at runtime through `UITextComponent.SetFont`. `ThemeChecks` (run alongside `HudSeamChecks`) checks token completeness, contrast, live swaps, and preference round-trips. The canvas uses `ScaleWithScreenSize` at a 1280×720 reference, so the HUD is 1.5× at 1080p and 2× at 1440p.
+The chosen theme is the player's setting (`UserSettings` `Interface.Theme`, read and written through `KestrelThemePreferences`), never in save games or scene YAML; a check that must not touch it passes `KestrelThemePreferences` a file path instead. All three presets use bundled engine fonts under `OloEditor/assets/fonts/` (`OpenSans` and `Roboto` under Apache 2.0, plus `Caladea` transitional serif under SIL OFL 1.1 for Timber & Brass display headings), applied at runtime through `UITextComponent.SetFont`. `ThemeChecks` (run alongside `HudSeamChecks`) checks token completeness, contrast, live swaps, and preference round-trips. The canvas uses `ScaleWithScreenSize` at a 1280×720 reference, so the HUD is 1.5× at 1080p and 2× at 1440p.
 
 `KestrelChrome` turns the theme into shapes on the engine's styled primitives ([ui-shapes.md](ui-shapes.md)):
 floating panels are rounded, bordered, gradient cards with a drop shadow; inner cards, tabs, rows and

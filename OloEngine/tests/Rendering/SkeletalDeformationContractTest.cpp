@@ -116,6 +116,12 @@ namespace OloEngine::Tests
             // raster draws, which is the exact defect #1226 removed, now
             // reachable across backends rather than across passes.
             std::string_view{ "compute/SkeletalDeformToBuffer.comp" },
+            // Crowd guests' shadows (#2085). A shadow draw's instance is a
+            // row of the shadow cull, not the member's record, so the pair
+            // define OLO_CROWD_INSTANCE_POSE to the pose that cull wrote; the
+            // skinning, bone palette and baked vertex frames are the producer's.
+            std::string_view{ "CrowdShadowDepth.glsl" },
+            std::string_view{ "VSM_CrowdShadowDepth.glsl" },
         };
 
         // Every file a shader pulls in, transitively — what the preprocessor
