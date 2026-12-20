@@ -434,6 +434,12 @@ namespace OloEngine::RayTracing
 
                 const GPUSceneGeometry* geometry =
                     scene.GetLiveGeometryRecordBySlot(instance->GeometryIndex, instance->GeometryGeneration);
+                // Raster source topology has its own proxy coverage counters.
+                // Counting it as a rejected BLAS would double-count the part.
+                if (geometry && (geometry->Flags & (GPUSceneGeometryFlagVirtualTriangles | GPUSceneGeometryFlagCurves)) != 0u)
+                {
+                    continue;
+                }
                 const GPUSceneMaterial* material =
                     scene.GetLiveMaterialRecordBySlot(instance->MaterialIndex, instance->MaterialGeneration);
 

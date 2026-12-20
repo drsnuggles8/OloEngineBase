@@ -185,7 +185,7 @@ namespace OloEngine
     {
         AssetHandle Mesh = 0;
         glm::mat4 Transform{ 1.0f }; // absolute world transform (origin shift applied at upload)
-        glm::mat4 PrevTransform{ 1.0f };
+        TArray<u32> PartDrawLinks;   // parallel to MaterialDataIndices, including rejected parts
         i32 EntityID = -1;
         f32 ErrorThresholdPixels = 1.0f;
         // One FrameDataBufferManager material slot PER PART (a multi-submesh mesh is one DAG
@@ -238,7 +238,7 @@ namespace OloEngine
         static constexpr bool Value =
             TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::Mesh)>::Value &&
             TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::Transform)>::Value &&
-            TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::PrevTransform)>::Value &&
+            TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::PartDrawLinks)>::Value &&
             TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::EntityID)>::Value &&
             TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::ErrorThresholdPixels)>::Value &&
             TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::MaterialDataIndices)>::Value &&

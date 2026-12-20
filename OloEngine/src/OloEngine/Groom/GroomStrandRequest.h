@@ -25,6 +25,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Groom/GroomBinding.h"
+#include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Groom/GroomDeformation.h"
 #include "OloEngine/Groom/GroomGuideInfluence.h"
 #include "OloEngine/Groom/GroomGuideSimulation.h"
@@ -74,12 +75,10 @@ namespace OloEngine
         /// where the registry knows nothing about the asset.
         AssetHandle Handle = 0;
 
-        /// Composed world transform, and the same from last frame. The
-        /// previous one drives the velocity buffer; it aliases the current one
-        /// on an entity's first frame, so velocity starts at zero rather than
-        /// undefined.
+        /// Absolute input to binding, simulation and RT proxy extraction.
+        /// The draw consumes both model matrices from the resolved curve link.
         glm::mat4 Transform{ 1.0f };
-        glm::mat4 PreviousTransform{ 1.0f };
+        u32 DrawLink = GPUSceneDrawLinkNone;
 
         /// Neutral albedo, used when this groom carries NO fibre material —
         /// #1246's unlit coat, which is still what a groom without a
@@ -543,7 +542,7 @@ namespace OloEngine
         static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::Groom)> &&
                                       TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::Handle)> &&
                                       TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::Transform)> &&
-                                      TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::PreviousTransform)> &&
+                                      TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::DrawLink)> &&
                                       TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::Color)> &&
                                       TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::Lit)> &&
                                       TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::Fibre)> &&

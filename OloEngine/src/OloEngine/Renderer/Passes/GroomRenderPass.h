@@ -102,6 +102,9 @@ namespace OloEngine
         bool TemporalResolveActive = false;
         /// The OIT accumulation and revealage targets exist this frame.
         bool OITTargetsAvailable = false;
+        // The same lifetime as SetRequests. Both LOD tiers share a link.
+        std::span<const GPUSceneDrawLink> DrawLinks;
+        glm::vec3 OriginDelta{ 0.0f };
     };
 
     // When the "strand cache over budget" warning is worth a log line (#1431).
