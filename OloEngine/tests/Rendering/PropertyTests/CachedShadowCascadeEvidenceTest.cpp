@@ -470,9 +470,10 @@ namespace OloEngine::Tests
 
     // A hot reload keeps the shader's identity, so nothing else the cache
     // compares moves: the mesh depth program reloaded (the file unchanged, as
-    // Refresh All does) must still redraw every cached static layer, once,
-    // for that reason (CodeRabbit on #2105). The frame before is the control:
-    // nothing rebuilt.
+    // Refresh All does) must still redraw every cached static layer, for that
+    // reason (CodeRabbit on #2105). The frame before is the control: nothing
+    // rebuilt. That a reload redraws only once is the tracker's contract,
+    // CascadeShadowCacheTest.ARefreshAllReloadRedrawsTheStaticLayersOnce.
     TEST_F(CachedShadowCascadeEvidenceTest, AReloadedDepthProgramRedrawsTheCachedCascades)
     {
         OLO_ENSURE_GPU_OR_SKIP();
