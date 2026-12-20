@@ -356,6 +356,13 @@ namespace OloEngine
                                           : GL_DEPTH_STENCIL_ATTACHMENT;
 
         const auto texture = Utils::ResolveNativeAs(textureArray, RHI::ResourceKind::Texture);
+        if (texture == 0)
+        {
+            // Attaching name 0 would detach the current image, and the layer
+            // query below is invalid on a detached attachment.
+            OLO_CORE_ERROR("OpenGLFramebuffer::AttachDepthTextureArrayLayer: unresolvable texture-array handle");
+            return false;
+        }
         glNamedFramebufferTextureLayer(
             m_RendererID,
             attachmentType,
@@ -372,7 +379,7 @@ namespace OloEngine
                                                    &attachedName);
         glGetNamedFramebufferAttachmentParameteriv(m_RendererID, attachmentType, GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LAYER,
                                                    &attachedLayer);
-        if (texture == 0 || static_cast<GLuint>(attachedName) != texture || attachedLayer != static_cast<GLint>(layer))
+        if (static_cast<GLuint>(attachedName) != texture || attachedLayer != static_cast<GLint>(layer))
         {
             OLO_CORE_ERROR("OpenGLFramebuffer::AttachDepthTextureArrayLayer: texture {} layer {} not attached "
                            "(attached: texture {} layer {})",

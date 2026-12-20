@@ -809,11 +809,14 @@ namespace OloEngine
         if (const auto& atlas = m_ShadowMap->GetAtlasTextureArray();
             atlas && m_ShadowMap->GetAtlasEntryCount() > 0)
         {
-            m_ShadowFramebuffer->AttachDepthTextureArrayLayer(atlas->GetRHIHandle(), 0);
+            // Not attached: no clear and no tile is drawn (selectTile), so
+            // nothing lands in the framebuffer's fallback target.
+            bool atlasAttached = m_ShadowFramebuffer->AttachDepthTextureArrayLayer(atlas->GetRHIHandle(), 0);
             // glClear honours the scissor box (not the viewport) — force it
             // off so the whole-atlas clear can't be clipped by leaked state.
             RenderCommand::DisableScissorTest();
-            RenderCommand::ClearDepthOnly();
+            if (atlasAttached)
+                RenderCommand::ClearDepthOnly();
             // The attach and the clear stay BEFORE the fork, unlike the CSM
             // region's: every entry is a tile of this one layer, and the fork
             // materialises the pending clear on the primary and pre-transitions
@@ -834,14 +837,19 @@ namespace OloEngine
                 m_ActiveViews.Add({ entry, lightVP, Frustum(lightVP) });
             }
 
-            if (!m_ActiveViews.IsEmpty())
+            // An atlas that could not be attached runs neither half: the groom
+            // split would copy an uncleared layer and then draw over it.
+            if (atlasAttached && !m_ActiveViews.IsEmpty())
             {
                 resolveCasterShaders();
                 const auto selectTile = [&](const ActiveShadowView& view)
                 {
                     // The viewport is per item: the fork seeds every item with
                     // the full-atlas viewport the prologue set (rule 4) and the
-                    // item narrows it to its own tile.
+                    // item narrows it to its own tile. Written only between
+                    // the regions, on the render thread.
+                    if (!atlasAttached)
+                        return false;
                     const auto& rect = m_ShadowMap->GetAtlasEntryRect(view.Index);
                     RenderCommand::SetViewport(rect.X, rect.Y, rect.Size, rect.Size);
                     return true;
@@ -878,7 +886,8 @@ namespace OloEngine
                                                   static_cast<i32>(y), static_cast<i32>(ShadowMap::OPAQUE_ATLAS_LAYER),
                                                   width, height);
                                           }
-                                          m_ShadowFramebuffer->AttachDepthTextureArrayLayer(atlas->GetRHIHandle(), 0);
+                                          atlasAttached =
+                                              m_ShadowFramebuffer->AttachDepthTextureArrayLayer(atlas->GetRHIHandle(), 0);
                                       });
             }
         }
