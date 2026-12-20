@@ -33,6 +33,11 @@ namespace OloEngine
 
         [[nodiscard("Store this!")]] static AudioEngineInternal GetEngine();
 
+        // The engine's master volume, 0 silent .. 1 full (the player's setting, #1759). Clamped;
+        // a non-finite value is refused and logged. A no-op before Init.
+        static void SetMasterVolume(f32 volume);
+        [[nodiscard]] static f32 GetMasterVolume();
+
         // Master reverb bus
         [[nodiscard("Store this!")]] static Audio::DSP::Reverb* GetMasterReverb();
         static void SetMasterReverbParameter(Audio::DSP::ReverbParameter parameter, float value);

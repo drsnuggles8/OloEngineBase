@@ -2,13 +2,20 @@
 
 #include "PlaytestShell.h"
 #include "PlaytestFeedback.h"
+#include "Kestrel/Playtest/MenuFlow.h"
+#include "Kestrel/Playtest/StyledMenu.h"
 
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Core/FrameTimeTail.h"
+#include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/KeyCodes.h"
+#include "OloEngine/Core/MouseCodes.h"
+#include "OloEngine/Events/MouseEvent.h"
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Core/ScopedGameplayInputCapture.h"
+#include "OloEngine/Core/UserSettings.h"
 #include "OloEngine/Memory/GenericPlatformMemory.h"
 #include "OloEngine/Project/GameModule/GameAppShell.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
@@ -36,12 +43,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <numeric>
 #include <optional>
 #include <utility>
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
-#include <imgui.h>
 #include <nlohmann/json.hpp>
 #include <random>
 #include <yaml-cpp/yaml.h>
@@ -210,15 +217,14 @@ namespace Kestrel
         }
     }
 
-    void PlaytestShell::DrawProgress() const
+    void PlaytestShell::DrawProgress(Menu::Ui& ui) const
     {
         const bool start = m_BenchmarkResult == BenchmarkResult::StartView;
         const auto steps = start ? m_StartView.Steps : m_BusiestView.Steps;
-        ImGui::SetNextWindowPos({ 16, 94 }, ImGuiCond_Always);
-        ImGui::Begin("Slice Valley", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration);
-        ImGui::Text("Benchmark   %s   %u / %u", start ? "1/2 Start view" : "2/2 Busiest view",
-                    steps > BenchmarkPass::Warmup ? steps - BenchmarkPass::Warmup : 0u, Stress::PassFrames);
-        ImGui::End();
+        ui.BeginWindow("Benchmark", 560.0f);
+        ui.Text(std::format("Benchmark   {}   {} / {}", start ? "1/2 Start view" : "2/2 Busiest view",
+                            steps > BenchmarkPass::Warmup ? steps - BenchmarkPass::Warmup : 0u, Stress::PassFrames));
+        ui.EndWindow();
     }
 
     void PlaytestShell::Finish()
@@ -354,128 +360,179 @@ namespace Kestrel
         }
     }
 
-    PlaytestShell::Choice PlaytestShell::Draw()
+    PlaytestShell::Choice PlaytestShell::Draw(Menu::Ui& ui)
     {
-        const auto* viewport = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Always, { 0.5f, 0.5f });
-        // The Credits page is wider and uses the window's height, so every licence notice
-        // fits the default 1280x720 window without scrolling.
-        const f32 width = m_ShowCredits ? 860.0f : 620.0f;
-        const f32 height = m_ShowCredits ? viewport->WorkSize.y * 0.94f : 550.0f;
-        ImGui::SetNextWindowSize({ std::min(width, viewport->WorkSize.x), std::min(height, viewport->WorkSize.y) });
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 24.0f, 20.0f });
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { 10.0f, 10.0f });
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, { 0.06f, 0.09f, 0.13f, 1.0f });
-        constexpr auto flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
-                               ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
-
-        Choice choice = Choice::None;
-        if (ImGui::Begin("##KestrelPlaytest", nullptr, flags))
+        if (m_Settings.IsOpen())
         {
-            ImGui::PushFont(nullptr, 25.0f);
-            ImGui::TextUnformatted("KESTREL Playtest");
-            ImGui::PopFont();
-            ImGui::TextWrapped("Build %s", m_BuildId.c_str());
-            ImGui::TextWrapped("Commit %s", m_Commit.c_str());
-            ImGui::TextWrapped("Content %s", m_Fingerprint.empty() ? "unavailable" : m_Fingerprint.c_str());
-            ImGui::Separator();
-
-            if (m_ShowCredits)
-            {
-                if (ImGui::Button("Back"))
-                    m_ShowCredits = false;
-                if (m_Credits.empty())
-                    ImGui::TextWrapped("The credits could not be read. See OloEngine.log for details.");
-                for (const auto& credit : m_Credits)
-                {
-                    ImGui::TextWrapped("%s", credit.Notice.c_str());
-                    if (!credit.Disclaimer.empty())
-                        ImGui::TextWrapped("%s", credit.Disclaimer.c_str());
-                    if (!credit.SourceUrl.empty())
-                        ImGui::TextWrapped("Source: %s", credit.SourceUrl.c_str());
-                    if (!credit.LicenceUrl.empty())
-                        ImGui::TextWrapped("Licence: %s", credit.LicenceUrl.c_str());
-                    ImGui::Separator();
-                }
-                // The scroll range comes from the previous frame's layout, so report on the second frame.
-                if (++m_CreditsFrames == 2)
-                    OLO_CORE_INFO("[Playtest] Credits page shows {} entries, {}", m_Credits.size(),
-                                  ImGui::GetScrollMaxY() > 0.5f ? "scrolling" : "all visible");
-            }
-            else if (m_ShowSaves)
-            {
-                if (ImGui::Button("Back"))
-                    m_ShowSaves = false;
-                if (m_LoadError)
-                {
-                    // The manager's reason names the versions and where the save was
-                    // copied (#1755); the generic line covers a failure it did not see.
-                    const std::string& reason = SaveGameManager::GetLastLoadFailure().Message;
-                    ImGui::TextWrapped("%s Choose another save or start a new sandbox.",
-                                       reason.empty() ? "This save could not be restored." : reason.c_str());
-                }
-                if (m_Saves.empty())
-                    ImGui::TextWrapped("No readable saves found. Start a new sandbox or place a supported save in the Saves folder.");
-                for (const auto& save : m_Saves)
-                {
-                    const auto slot = save.FilePath.stem().string();
-                    ImGui::PushID(slot.c_str());
-                    if (ImGui::Button("Load"))
-                    {
-                        m_SaveSlot = slot;
-                        choice = Choice::Continue;
-                    }
-                    ImGui::SameLine();
-                    const char* name = save.Metadata.DisplayName.empty() ? slot.c_str() : save.Metadata.DisplayName.c_str();
-                    if (save.Compatible)
-                        ImGui::TextWrapped("%s", name);
-                    else
-                        ImGui::TextWrapped("%s: cannot be loaded (%s)", name, save.IncompatibleReason.c_str());
-                    ImGui::PopID();
-                }
-            }
-            else
-            {
-                constexpr ImVec2 buttonSize{ 220.0f, 34.0f };
-                if (ImGui::Button("First Descent lab", buttonSize))
-                    choice = Choice::FirstDescent;
-                ImGui::SameLine();
-                ImGui::TextUnformatted("1950   /   Test operators provided");
-                if (ImGui::Button("New sandbox", buttonSize))
-                    choice = Choice::NewSandbox;
-                ImGui::SameLine();
-                ImGui::TextUnformatted("F5 to quick-save in game");
-                if (m_LoadError)
-                    ImGui::TextWrapped("The sandbox could not be started. See OloEngine.log for details.");
-                if (ImGui::Button("Continue", buttonSize))
-                {
-                    m_Saves = SaveGameManager::EnumerateSaves();
-                    m_ShowSaves = true;
-                    m_LoadError = false;
-                }
-                if (ImGui::Button("Benchmark", buttonSize))
-                    choice = Choice::Benchmark;
-                if (m_BenchmarkResult == BenchmarkResult::Completed)
-                {
-                    ImGui::SameLine();
-                    if (ImGui::Button("Open folder", buttonSize))
-                        FileDialogs::ShowInFileManager(m_ReportPath);
-                    ImGui::TextWrapped("Benchmark finished. Report saved to %s", m_ReportText.c_str());
-                }
-                if (m_BenchmarkResult == BenchmarkResult::ReportFailed)
-                    ImGui::TextWrapped("Benchmark failed. Keep the window at 1920x1080 and check OloEngine.log for details.");
-                if (ImGui::Button("Credits", buttonSize))
-                    m_ShowCredits = true;
-                if (ImGui::Button("Feedback (F8)", buttonSize))
-                    choice = Choice::Feedback;
-                if (ImGui::Button("Quit", buttonSize))
-                    choice = Choice::Quit;
-            }
+            m_Settings.Draw(ui, /*overGame=*/false);
+            return Choice::None;
         }
-        ImGui::End();
-        ImGui::PopStyleColor();
-        ImGui::PopStyleVar(2);
+        Choice choice = Choice::None;
+        if (m_ShowCredits)
+        {
+            // The Credits page uses the screen's height and scrolls when the notices do not fit.
+            ui.BeginWindow("Credits", 1280.0f, /*fillHeight=*/true);
+            ui.Title("Credits");
+            ui.BeginRow(4);
+            if (ui.Button("Back"))
+                m_ShowCredits = false;
+            ui.EndRow();
+            ui.BeginScroll("Notices");
+            if (m_Credits.empty())
+                ui.Text("The credits could not be read. See OloEngine.log for details.");
+            for (const auto& credit : m_Credits)
+            {
+                ui.Text(credit.Notice);
+                if (!credit.Disclaimer.empty())
+                    ui.Note(credit.Disclaimer);
+                if (!credit.SourceUrl.empty())
+                    ui.Note("Source: " + credit.SourceUrl);
+                if (!credit.LicenceUrl.empty())
+                    ui.Note("Licence: " + credit.LicenceUrl);
+                ui.Separator();
+            }
+            ui.EndScroll();
+            ui.EndWindow();
+            // The scroll range comes from the previous frame's layout, so report on the second frame.
+            if (++m_CreditsFrames == 2)
+                OLO_CORE_INFO("[Playtest] Credits page shows {} entries, {}", m_Credits.size(), ui.LastScrollOverflowed() ? "scrolling" : "all visible");
+            return choice;
+        }
+        if (m_ShowSaves)
+        {
+            ui.BeginWindow("Load", 900.0f);
+            ui.Title("Load");
+            ui.BeginRow(4);
+            if (ui.Button("Back"))
+                m_ShowSaves = false;
+            ui.EndRow();
+            if (m_LoadError)
+            {
+                // The manager's reason names the versions and where the save was
+                // copied (#1755); the generic line covers a failure it did not see.
+                const std::string& reason = SaveGameManager::GetLastLoadFailure().Message;
+                ui.Warning(std::format("{} Choose another save or start a new sandbox.",
+                                       reason.empty() ? std::string_view("This save could not be restored.") : std::string_view(reason)));
+            }
+            ui.BeginScroll("Saves", 560.0f);
+            if (m_Saves.empty())
+                ui.Text("No readable saves found. Start a new sandbox or place a supported save in the Saves folder.");
+            for (const auto& save : m_Saves)
+            {
+                const auto slot = save.FilePath.stem().string();
+                const std::string& name = save.Metadata.DisplayName.empty() ? slot : save.Metadata.DisplayName;
+                if (!save.Compatible)
+                {
+                    (void)ui.Button(name + ": cannot be loaded", false);
+                    ui.Note(save.IncompatibleReason);
+                    continue;
+                }
+                if (ui.Button("Load " + name))
+                {
+                    m_SaveSlot = slot;
+                    choice = Choice::Continue;
+                }
+            }
+            ui.EndScroll();
+            ui.EndWindow();
+            return choice;
+        }
+
+        ui.BeginWindow("Main", 620.0f);
+        ui.Title("KESTREL", 1.6f);
+        ui.Caps("Vertical slice playtest");
+        ui.Spacing();
+        if (ui.Button("New sandbox", true, /*primary=*/true))
+            choice = Choice::NewSandbox;
+        if (ui.Button("First Descent lab"))
+            choice = Choice::FirstDescent;
+        ui.Note("The lab starts in 1950 with test operators provided. F5 quick-saves in game.");
+        if (m_LoadError)
+            ui.Warning("The game could not be started. See OloEngine.log for details.");
+        if (ui.Button("Continue", m_Newest.has_value()) && m_Newest)
+        {
+            m_SaveSlot = m_Newest->FilePath.stem().string();
+            choice = Choice::Continue;
+        }
+        if (m_Newest)
+        {
+            const auto& name = m_Newest->Metadata.DisplayName;
+            ui.Note("Newest save: " + (name.empty() ? m_Newest->FilePath.stem().string() : name));
+        }
+        if (ui.Button("Load"))
+        {
+            m_Saves = SaveGameManager::EnumerateSaves();
+            m_ShowSaves = true;
+            m_LoadError = false;
+        }
+        if (ui.Button("Settings"))
+            m_Settings.Open();
+        if (ui.Button("Credits"))
+            m_ShowCredits = true;
+        if (ui.Button("Quit"))
+            choice = Choice::Quit;
+
+        ui.Spacing();
+        ui.Separator();
+        ui.Caps("Playtest tools");
+        ui.BeginRow(2);
+        if (ui.Button("Benchmark"))
+            choice = Choice::Benchmark;
+        if (ui.Button("Feedback (F8)"))
+            choice = Choice::Feedback;
+        ui.EndRow();
+        if (m_BenchmarkResult == BenchmarkResult::Completed)
+        {
+            ui.BeginRow(2);
+            if (ui.Button("Open folder"))
+                FileDialogs::ShowInFileManager(m_ReportPath);
+            ui.EndRow();
+            ui.Note("Benchmark finished. Report saved to:");
+            ui.Note(m_ReportText);
+        }
+        if (m_BenchmarkResult == BenchmarkResult::ReportFailed)
+            ui.Warning("Benchmark failed. Keep the window at 1920x1080 and check OloEngine.log for details.");
+        ui.Note(std::format("Build {}  |  commit {}  |  content {}", m_BuildId, m_Commit, m_Fingerprint.empty() ? "unavailable" : m_Fingerprint));
+        ui.EndWindow();
         return choice;
+    }
+
+    void PlaytestShell::LeftLauncher()
+    {
+        m_ShowSaves = false;
+        m_ShowCredits = false;
+        m_LoadError = false;
+    }
+
+    void PlaytestShell::RefreshSaves()
+    {
+        m_Newest.reset();
+        for (auto& save : SaveGameManager::EnumerateSaves())
+        {
+            if (save.Compatible && (!m_Newest || save.Metadata.TimestampUTC > m_Newest->Metadata.TimestampUTC))
+                m_Newest = std::move(save);
+        }
+    }
+
+    bool PlaytestShell::SelectNewestSave()
+    {
+        if (!m_Newest)
+            return false;
+        m_SaveSlot = m_Newest->FilePath.stem().string();
+        return true;
+    }
+
+    bool PlaytestShell::OnEscape()
+    {
+        if (m_Settings.IsOpen())
+            m_Settings.OnEscape();
+        else if (m_ShowCredits)
+            m_ShowCredits = false;
+        else if (m_ShowSaves)
+            m_ShowSaves = false;
+        else
+            return false;
+        return true;
     }
 
     void PlaytestShell::ShowLoadError()
@@ -485,6 +542,21 @@ namespace Kestrel
 
     void BenchmarkWindow::Enter(GLFWwindow* window)
     {
+        // An exclusive full-screen window (#1759) would take the size below as a new monitor
+        // mode. Leave the monitor first, which gives it back its desktop mode, and take the
+        // exclusive mode back in Restore.
+        m_Monitor = glfwGetWindowMonitor(window);
+        if (m_Monitor)
+        {
+            // A full-screen window's size is its mode; the rate needs the monitor's answer.
+            glfwGetWindowSize(window, &m_ModeWidth, &m_ModeHeight);
+            const GLFWvidmode* mode = glfwGetVideoMode(m_Monitor);
+            m_ModeRefresh = mode ? mode->refreshRate : GLFW_DONT_CARE;
+            int monitorX = 0;
+            int monitorY = 0;
+            glfwGetMonitorPos(m_Monitor, &monitorX, &monitorY);
+            glfwSetWindowMonitor(window, nullptr, monitorX, monitorY, Stress::Width, Stress::Height, GLFW_DONT_CARE);
+        }
         m_Maximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE;
         if (m_Maximized)
             glfwRestoreWindow(window);
@@ -517,6 +589,15 @@ namespace Kestrel
         glfwSetWindowSize(window, m_Width, m_Height);
         if (m_Maximized)
             glfwMaximizeWindow(window);
+        if (!m_Monitor)
+            return;
+        // A monitor unplugged during the benchmark is gone, and so is its handle.
+        int count = 0;
+        GLFWmonitor** monitors = glfwGetMonitors(&count);
+        if (std::find(monitors, monitors + count, m_Monitor) != monitors + count)
+            glfwSetWindowMonitor(window, m_Monitor, 0, 0, m_ModeWidth, m_ModeHeight, m_ModeRefresh);
+        else
+            OLO_CORE_WARN("[Playtest] The benchmark's full-screen monitor is gone; the window stays windowed");
     }
 
     // ── The module's app shell (GameAppShell.h, issue #1983) ───────────────
@@ -527,6 +608,12 @@ namespace Kestrel
         struct PlaytestSession
         {
             PlaytestShell Shell;
+            MenuFlow Menu;
+            // The styled screens: recorded in PlaytestDraw, drawn in each scene's UI pass.
+            Kestrel::Menu::Ui Screens;
+            // Held while a screen with controls is up: the game under it sees no polled click,
+            // key or wheel (the wheel would otherwise zoom the camera on resume).
+            std::optional<ScopedGameplayInputCapture> ScreenCapture;
             std::optional<BenchmarkWindow> PreviousWindow;
             std::unique_ptr<FeedbackPanel> Feedback;
             // What the launcher drew last frame; the next Frame acts on it.
@@ -587,23 +674,44 @@ namespace Kestrel
                 return GameAppShellStart::Inactive;
 
             auto& session = s_Session.emplace();
+            session.Screens.LoadFonts();
             session.Shell.Start(std::string(launch.BuildId), std::string(launch.Commit),
                                 Project::GetAssetDirectory() / "Credits" / "Credits.yaml");
             session.Feedback = CreatePlaytestFeedback();
+            session.Menu.Start(launch);
+            session.Shell.RefreshSaves();
             session.Smoke = launch.HasArgument("--playtest-smoke");
             session.SmokeDescent = launch.HasArgument("--playtest-cp1");
             session.Benchmark = launch.HasArgument("--playtest-benchmark");
             if (launch.HasArgument("--playtest-credits"))
                 session.Shell.ShowCredits();
+            // --playtest-page=<screen> opens the launcher on one screen, for captures (#1759):
+            // credits, load, settings-<graphics|display|audio|controls|interface>. The pause
+            // menu is MenuFlow's (--playtest-page=pause).
+            for (const auto argument : launch.Arguments)
+            {
+                constexpr std::string_view prefix = "--playtest-page=";
+                if (!argument.starts_with(prefix))
+                    continue;
+                const auto page = argument.substr(prefix.size());
+                if (page == "credits")
+                    session.Shell.ShowCredits();
+                else if (page == "load")
+                    session.Shell.ShowSaves();
+                else if (page.starts_with("settings-") && SettingsScreen::TabNamed(page.substr(9)))
+                    session.Shell.Settings().Open(SettingsScreen::TabNamed(page.substr(9)));
+                else if (page != "pause" && page != "main")
+                    OLO_CORE_WARN("[Menu] Unknown --playtest-page {}", page);
+            }
             return GameAppShellStart::Active;
         }
 
-        void PlaytestSceneChanged(const std::filesystem::path& scene, bool opened)
+        void PlaytestSceneChanged(const std::filesystem::path& scene, Scene* started)
         {
             if (!s_Session)
                 return;
             s_Session->Opening = false;
-            if (!opened)
+            if (!started)
             {
                 // Only a scene the launcher asked for is reported refused.
                 if (s_Session->Shell.BenchmarkActive())
@@ -616,6 +724,10 @@ namespace Kestrel
                     }
                     return;
                 }
+                // A player's return from the pause menu keeps the paused game; only the
+                // benchmark's and the scripted checks' returns end the client.
+                if (IsScene(scene, PlaytestShell::ShellScene) && s_Session->Menu.ReturnRefused())
+                    return;
                 if (IsScene(scene, PlaytestShell::ShellScene))
                 {
                     s_Session->LauncherFailed = true;
@@ -629,6 +741,11 @@ namespace Kestrel
             s_Session->OnStress = IsScene(scene, Stress::ScenePath);
             s_Session->OnShell = IsScene(scene, PlaytestShell::ShellScene);
             s_Session->OnSandbox = IsScene(scene, PlaytestShell::SandboxScene);
+            if (s_Session->OnShell)
+                s_Session->Shell.RefreshSaves();
+            else
+                s_Session->Shell.LeftLauncher();
+            s_Session->Menu.SceneStarted(*started, s_Session->OnShell, s_Session->OnSandbox);
         }
 
         GameAppShellRequest PlaytestFrame(Scene& running)
@@ -639,7 +756,9 @@ namespace Kestrel
             session.Shell.OnFrame(running);
             using Choice = PlaytestShell::Choice;
             using Result = PlaytestShell::BenchmarkResult;
-            const auto choice = std::exchange(session.LastChoice, Choice::None);
+            auto choice = std::exchange(session.LastChoice, Choice::None);
+            // An Esc pressed while a scene opens is dropped by MenuFlow::SceneStarted, so it never
+            // pauses the scene that opens.
             if (session.Opening)
                 return {};
             if (choice == Choice::Benchmark)
@@ -683,6 +802,20 @@ namespace Kestrel
                 session.Opening = true;
                 return GameAppShellRequest::Open(PlaytestShell::ShellScene);
             }
+            // The pause menu, and the scripted menu checks, which choose like a click would.
+            const auto menu = session.Menu.Frame(running, session.OnShell, session.OnSandbox, session.Shell.Settings());
+            if (menu.Request)
+                return *menu.Request;
+            if (menu.Choose == MenuFlow::Choice::NewSandbox)
+                choice = Choice::NewSandbox;
+            else if (menu.Choose == MenuFlow::Choice::FirstDescent)
+                choice = Choice::FirstDescent;
+            else if (menu.Choose == MenuFlow::Choice::Continue)
+            {
+                if (!session.Shell.SelectNewestSave())
+                    return GameAppShellRequest::Fail("[Menu] Continue found no save this build can load");
+                choice = Choice::Continue;
+            }
             const auto benchmark = session.Shell.GetBenchmarkResult();
             if (session.Benchmark && benchmark == Result::ReportFailed)
                 return GameAppShellRequest::Fail("[Playtest] Benchmark failed. See OloEngine.log for details.");
@@ -723,30 +856,26 @@ namespace Kestrel
             return {};
         }
 
-        void PlaytestDraw()
+        void DrawScreens(PlaytestSession& session)
         {
-            if (!s_Session)
-                return;
-            auto& session = *s_Session;
             if (session.Shell.BenchmarkActive())
             {
-                session.Shell.DrawProgress();
+                session.Shell.DrawProgress(session.Screens);
                 return;
             }
             if (!session.OnShell)
             {
                 if (session.OnSandbox && session.SmokeDescent)
                     ++session.DescentFrames;
-                session.Feedback->Draw(session.Shell.BuildId(), session.Shell.ContentFingerprint());
+                (void)session.Menu.Draw(session.Screens, session.OnSandbox, session.Shell.Settings());
                 return;
             }
             if (session.Benchmark && session.LauncherFrames == 0)
                 session.LastChoice = PlaytestShell::Choice::Benchmark;
             else if (!session.Opening)
-                session.LastChoice = session.Shell.Draw();
+                session.LastChoice = session.Shell.Draw(session.Screens);
             if (session.LastChoice == PlaytestShell::Choice::Feedback)
                 session.Feedback->Open();
-            session.Feedback->Draw(session.Shell.BuildId(), session.Shell.ContentFingerprint());
             ++session.LauncherFrames;
             if (session.LauncherFrames == SmokeTestTickCount && session.SmokeDescent)
                 session.LastChoice = PlaytestShell::Choice::FirstDescent;
@@ -755,6 +884,92 @@ namespace Kestrel
                 OLO_CORE_INFO("[Playtest] Launcher rendered and exiting");
                 session.LastChoice = PlaytestShell::Choice::Quit;
             }
+        }
+
+        // The cursor in framebuffer pixels, read from the window itself: Input hides it while
+        // the screens capture gameplay input.
+        [[nodiscard]] glm::vec2 CursorPosition()
+        {
+            auto& window = Application::Get().GetWindow();
+            auto* native = static_cast<GLFWwindow*>(window.GetNativeWindow());
+            f64 x = 0.0;
+            f64 y = 0.0;
+            if (native)
+                glfwGetCursorPos(native, &x, &y);
+            // Window coordinates to framebuffer pixels (they differ under display scaling).
+            const f32 sx = window.GetWidth() > 0 ? static_cast<f32>(window.GetFramebufferWidth()) / static_cast<f32>(window.GetWidth()) : 1.0f;
+            const f32 sy = window.GetHeight() > 0 ? static_cast<f32>(window.GetFramebufferHeight()) / static_cast<f32>(window.GetHeight()) : 1.0f;
+            return { static_cast<f32>(x) * sx, static_cast<f32>(y) * sy };
+        }
+
+        void PlaytestDraw()
+        {
+            if (!s_Session)
+                return;
+            auto& session = *s_Session;
+            const auto& window = Application::Get().GetWindow();
+            // Every frame, with or without a screen, so a mouse button held before a screen opened
+            // never reads as a click on it. The feedback form (ImGui) keeps the mouse while open.
+            const bool input = !session.Feedback->IsOpen();
+            session.Screens.Begin(window.GetFramebufferWidth(), window.GetFramebufferHeight(),
+                                  Kestrel::Menu::ThemeFor(UserSettings::Get().Interface.Theme), input, CursorPosition());
+            DrawScreens(session);
+            session.Screens.End();
+            // Held while a screen with controls is up, the feedback form open over it included: a
+            // gap when the form closes would let the wheel reach the camera.
+            if (session.Screens.WantsInput())
+            {
+                if (!session.ScreenCapture)
+                    session.ScreenCapture.emplace();
+            }
+            else
+            {
+                session.ScreenCapture.reset();
+            }
+            session.Feedback->Draw(session.Shell.BuildId(), session.Shell.ContentFingerprint());
+        }
+
+        bool PlaytestMouseEvent(Event& event)
+        {
+            if (!s_Session)
+                return false;
+            auto& session = *s_Session;
+            auto& screens = session.Screens;
+            const bool owned = screens.WantsInput() && !session.Feedback->IsOpen();
+            bool handled = false;
+            EventDispatcher dispatcher(event);
+            dispatcher.Dispatch<MouseButtonPressedEvent>([&](const MouseButtonPressedEvent& e)
+                                                         {
+                if (owned && e.GetMouseButton() == Mouse::ButtonLeft)
+                {
+                    screens.OnMouseButton(true, CursorPosition());
+                    handled = true;
+                }
+                return handled; });
+            // A release always reaches the screens, so a press held while a screen closed ends.
+            dispatcher.Dispatch<MouseButtonReleasedEvent>([&](const MouseButtonReleasedEvent& e)
+                                                          {
+                if (e.GetMouseButton() == Mouse::ButtonLeft)
+                {
+                    screens.OnMouseButton(false, CursorPosition());
+                    handled = owned;
+                }
+                return handled; });
+            dispatcher.Dispatch<MouseScrolledEvent>([&](const MouseScrolledEvent& e)
+                                                    {
+                if (owned)
+                {
+                    screens.OnScroll(e.GetYOffset(), CursorPosition());
+                    handled = true;
+                }
+                return handled; });
+            return handled;
+        }
+
+        void PlaytestDrawOverlay(const u32 width, const u32 height)
+        {
+            if (s_Session)
+                s_Session->Screens.Render(width, height);
         }
 
         bool PlaytestKeyPressed(KeyCode key, Scene& running)
@@ -767,6 +982,14 @@ namespace Kestrel
                 return true;
             }
             if (s_Session && s_Session->Feedback->IsOpen())
+                return true;
+            // Up / Down / Tab / Enter / Space / Left / Right on a screen with controls (Esc keeps
+            // its layered meaning below).
+            if (s_Session && s_Session->Screens.OnKey(key))
+                return true;
+            if (s_Session && s_Session->Menu.KeyPressed(key, running, s_Session->OnSandbox, s_Session->Shell.Settings()))
+                return true;
+            if (s_Session && key == Key::Escape && s_Session->OnShell && s_Session->Shell.OnEscape())
                 return true;
             if (!s_Session || key != Key::F5 || !s_Session->OnSandbox)
                 return false;
@@ -787,6 +1010,7 @@ namespace Kestrel
         {
             if (!s_Session)
                 return;
+            s_Session->ScreenCapture.reset();
             if (!s_Session->Benchmark)
                 s_Session->Shell.Finish();
             s_Session.reset();
@@ -800,6 +1024,8 @@ namespace Kestrel
         hooks.SceneChanged = &PlaytestSceneChanged;
         hooks.Frame = &PlaytestFrame;
         hooks.Draw = &PlaytestDraw;
+        hooks.DrawOverlay = &PlaytestDrawOverlay;
+        hooks.MouseEvent = &PlaytestMouseEvent;
         hooks.KeyPressed = &PlaytestKeyPressed;
         hooks.Close = &ClosePlaytest;
         registry.SetAppShell(hooks);

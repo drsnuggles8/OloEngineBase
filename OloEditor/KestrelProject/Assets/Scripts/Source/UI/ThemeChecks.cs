@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using OloEngine;
 
@@ -41,13 +42,73 @@ namespace Kestrel.UI
             KestrelStyle.SetTheme((KestrelThemeId)id);
         }
 
+        /// <summary>The theme KestrelStyle draws with now, for native tests.</summary>
+        public static int ActiveThemeId() => (int)KestrelStyle.ActiveId;
+
+        /// <summary>The HUD popover's save of a theme to the player's settings, for native tests.</summary>
+        public static bool SaveThemeToSettings(int id) => KestrelThemePreferences.Save((KestrelThemeId)id);
+
+        /// <summary>
+        /// The tokens the app shell's menus mirror natively (Kestrel/Playtest/MenuTheme.cpp, #1759),
+        /// for KestrelMenuThemeTest to compare token for token: "Name=v[,v...];" with each float in
+        /// round-trip form, and the strings as they are.
+        /// </summary>
+        public static string DescribeMenuTokens(int id)
+        {
+            KestrelTheme t = KestrelThemePresets.Get((KestrelThemeId)id);
+            var text = new StringBuilder();
+            void Text(string name, string value) => text.Append(name).Append('=').Append(value).Append(';');
+            void Number(string name, float value) => Text(name, value.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+            void Colour(string name, Vector4 c) => Text(name, string.Join(",", new[] { c.X, c.Y, c.Z, c.W }.Select(v => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture))));
+            Text("Key", t.Key);
+            Text("IdName", t.Id.ToString());
+            Text("DisplayName", t.DisplayName);
+            Text("Summary", t.Summary);
+            Text("IsLight", t.IsLight ? "1" : "0");
+            Colour("Surface", t.Surface);
+            Colour("SurfaceRaised", t.SurfaceRaised);
+            Colour("SurfaceInset", t.SurfaceInset);
+            Colour("Hover", t.Hover);
+            Colour("Pressed", t.Pressed);
+            Colour("ActiveFill", t.ActiveFill);
+            Colour("ActiveBorder", t.ActiveBorder);
+            Colour("DisabledFill", t.DisabledFill);
+            Colour("Border", t.Border);
+            Colour("BorderSubtle", t.BorderSubtle);
+            Colour("BorderStrong", t.BorderStrong);
+            Colour("Text", t.Text);
+            Colour("TextMuted", t.TextMuted);
+            Colour("TextDisabled", t.TextDisabled);
+            Colour("TextInverse", t.TextInverse);
+            Colour("ActiveText", t.ActiveText);
+            Colour("Accent", t.Accent);
+            Colour("AccentHover", t.AccentHover);
+            Colour("AccentSoft", t.AccentSoft);
+            Colour("StateTestSoft", t.StateTestSoft);
+            Colour("StateTestBorder", t.StateTestBorder);
+            Colour("StateTestText", t.StateTestText);
+            Text("DisplayFont", t.DisplayFont);
+            Text("BodyFont", t.BodyFont);
+            Number("HeadingSize", t.HeadingSize);
+            Number("BodySize", t.BodySize);
+            Number("MicroLabelSize", t.MicroLabelSize);
+            Number("MicroLabelTracking", t.MicroLabelTracking);
+            Number("PanelRadius", t.PanelRadius);
+            Number("ControlRadius", t.ControlRadius);
+            Number("BorderWidth", t.BorderWidth);
+            Number("PanelPadding", t.PanelPadding);
+            Number("SectionGap", t.SectionGap);
+            Number("RowGap", t.RowGap);
+            return text.ToString();
+        }
+
         private sealed class SceneLookup : Entity
         {
             public Entity Find(string name) => FindEntityByName(name);
         }
 
         /// <summary>Helper invoked by the visual evidence test: applies a theme and puts the HUD in one
-        /// of its stages (KestrelHud.SetVisualStage: 0 mockup view, 1 Research + legend, 2 Theme, 3 Advance, 4 pause).</summary>
+        /// of its stages (KestrelHud.SetVisualStage: 0 mockup view, 1 Research + legend, 2 Theme, 3 Advance).</summary>
         public static void PrepareVisualStage(ulong liftConstructionId, int themeId, int stage)
         {
             KestrelStyle.SetTheme((KestrelThemeId)themeId);
@@ -69,11 +130,11 @@ namespace Kestrel.UI
                 throw new InvalidOperationException($"Visual stage {stage}: hudBound={hud != null}, dockBound={dock != null}");
             string expected = stage switch
             {
-                0 => "menu=True lift=True research=False theme=False advance=False paused=False overlay=None",
-                1 => "menu=False lift=False research=True theme=False advance=False paused=False overlay=Slope",
-                2 => "menu=False lift=False research=False theme=True advance=False paused=False overlay=None",
-                3 => "menu=False lift=False research=False theme=False advance=True paused=False overlay=None",
-                _ => "menu=False lift=False research=False theme=False advance=False paused=True overlay=None"
+                0 => "menu=True lift=True research=False theme=False advance=False overlay=None",
+                1 => "menu=False lift=False research=True theme=False advance=False overlay=Slope",
+                2 => "menu=False lift=False research=False theme=True advance=False overlay=None",
+                3 => "menu=False lift=False research=False theme=False advance=True overlay=None",
+                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-3; the pause menu is the app shell's (#1759)")
             };
             string actual = hud.OpenPanels();
             if (actual != expected)

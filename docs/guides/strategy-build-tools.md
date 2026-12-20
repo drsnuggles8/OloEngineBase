@@ -28,7 +28,7 @@ Open **Runs** to inspect the named piste. To branch, press **T** again and move 
 
 Select a piste on the ground or in **Build → Built**. Choose **Open** (Ctrl+G) without a test or **Close** (Ctrl+L). On a closed piste, **Edit piste** restores its sketch. X selects a point, click inserts after it, Shift-click moves it and Delete removes it. Enter buys the replacement. Esc discards the sketch. Before first opening use **Undo build**. After opening, **Demolish** (Ctrl+Delete) is paid and closing never restores the refund.
 
-On a lift, choose **Test**, watch the simulated time remaining, then choose **Open return piste** for each closed section and **Open** for the lift. The test costs money. Ctrl+T, Ctrl+G and Ctrl+L remain shortcuts. Esc cancels the tool or closes the active panel. With neither active it pauses the clock and offers Resume or Quit to desktop.
+On a lift, choose **Test**, watch the simulated time remaining, then choose **Open return piste** for each closed section and **Open** for the lift. The test costs money. Ctrl+T, Ctrl+G and Ctrl+L remain shortcuts. Esc cancels the tool or closes the active panel. With neither active, the packaged game opens its pause menu ([shipping.md](../ops/shipping.md#kestrel-playtest-candidate)); Editor Play has no pause menu, so there that Esc does nothing.
 
 On a forested test parcel, give the tree layers `ExclusionSplatmapChannel: 7` and supply a CPU splatmap. The trail mask is combined with the painted weights in the scene's foliage snapshot. Undo regenerates the trees from the remaining designs. The full mountain forest and earthworks are separate tasks (#1734, #1855).
 

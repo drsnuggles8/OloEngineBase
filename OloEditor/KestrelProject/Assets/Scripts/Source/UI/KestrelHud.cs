@@ -70,18 +70,17 @@ namespace Kestrel.UI
         private Entity m_Bar, m_Speed, m_FeedRoot, m_LiftPanel, m_LiftDetail, m_SpeedMarker;
         private ResearchPanel m_Research; // #1752
         private ThemePanel m_Theme; // #2071
+        // The player's theme setting as last seen: Settings can change it while the game is paused (#1759).
+        private KestrelThemeId m_SettingsTheme;
+        private uint m_SettingsRevision;
         private int m_StyledVersion = -1;
         private UITextComponent m_Indicators, m_Clock, m_LiftTitle, m_LiftSubtitle, m_LiftSummary, m_LiftDetailText,
                                 m_LiftGlyph, m_LiftDetailsLabel;
         private UIPanelComponent m_LiftBadge;
         private ButtonClick m_LiftClose, m_LiftDetails;
         private UIRectTransformComponent m_LiftPanelRect, m_LiftDetailsRect;
-        internal bool PausedByMenu { get; private set; }
-        private Entity m_PauseMenu, m_Notice, m_Hover;
+        private Entity m_Notice, m_Hover;
         private UITextComponent m_NoticeText, m_HoverText;
-        private ButtonClick m_Resume, m_Quit;
-        private bool m_PauseWaitRelease;
-        private SimSpeed m_ResumeSpeed;
         private float m_NoticeTime;
         private ulong m_Return, m_HoverId;
         private ulong m_ReturnLift;
@@ -156,45 +155,30 @@ namespace Kestrel.UI
 
         private void BindActions()
         {
-            m_PauseMenu = FindEntityByName("Pause Menu");
             m_Notice = FindEntityByName("Route Notice");
             m_NoticeText = Text("Route Notice Text");
             m_Hover = FindEntityByName("Run Hover");
             m_HoverText = Text("Run Hover Text");
-            KestrelStyle.PanelSizes(m_PauseMenu, m_Notice, m_Hover);
+            KestrelStyle.PanelSizes(m_Notice, m_Hover);
             KestrelStyle.ActionLabel(m_NoticeText);
             KestrelStyle.ActionLabel(m_HoverText);
-            KestrelStyle.ActionLabel(Text("Pause Title"));
-            foreach (var panel in new[] { m_PauseMenu, m_Notice, m_Hover })
+            foreach (var panel in new[] { m_Notice, m_Hover })
             {
                 KestrelStyle.Panel(panel?.GetComponent<UIPanelComponent>(), KestrelStyle.SurfaceRaised);
                 m_Visibility.SetShown(panel, false);
             }
-            foreach (string key in new[] { "Close", "Test", "Open", "Return", "Edit", "Remove", "Resume", "Quit Game" })
+            foreach (string key in new[] { "Close", "Test", "Open", "Return", "Edit", "Remove" })
             {
-                bool route = key != "Resume" && key != "Quit Game";
-                string name = route ? "Route " + key : key;
+                string name = "Route " + key;
                 var entity = FindEntityByName(name);
                 var button = entity?.GetComponent<UIButtonComponent>();
                 KestrelStyle.Button(button);
                 var label = Text(name + " Label");
                 KestrelStyle.ActionLabel(label);
-                if (!route)
-                {
-                    KestrelStyle.RouteWidget(entity, key);
-                    KestrelStyle.RouteWidget(label?.Entity, key);
-                }
                 var click = new ButtonClick(entity);
-                if (route)
-                {
-                    m_Actions.Add(key, (entity, click, button, label));
-                    m_ActionParts[key] = (FindEntityByName(name + " Lamp")?.GetComponent<UIImageComponent>(), Text(name + " Key"));
-                    StyleRouteAction(key, null);
-                }
-                else if (key == "Resume")
-                    m_Resume = click;
-                else
-                    m_Quit = click;
+                m_Actions.Add(key, (entity, click, button, label));
+                m_ActionParts[key] = (FindEntityByName(name + " Lamp")?.GetComponent<UIImageComponent>(), Text(name + " Key"));
+                StyleRouteAction(key, null);
             }
         }
 
@@ -419,7 +403,8 @@ namespace Kestrel.UI
             SetText(Text("Advance Go Label"), "Go");
             SetText(Text("Advance Cancel Label"), "Cancel");
 
-            KestrelStyle.LoadSavedTheme();
+            m_SettingsRevision = KestrelThemePreferences.Revision;
+            m_SettingsTheme = KestrelStyle.LoadSavedTheme();
 
             m_Research = new ResearchPanel(FindEntityByName, () => m_View.ClockAvailable ? m_View.Date.Year : (int?)null, () => m_View.Money);
             m_Theme = new ThemePanel(FindEntityByName);
@@ -430,35 +415,11 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_AdvanceDialog, false);
         }
 
-        private void OpenPauseMenu(bool mouseDown)
-        {
-            m_ResumeSpeed = m_View.Speed;
-            m_Commands.RequestSpeed(SimSpeed.Paused);
-            PausedByMenu = true;
-            m_PauseWaitRelease = mouseDown;
-            m_Visibility.SetShown(m_PauseMenu, true);
-            m_Visibility.SetShown(m_Hover, false);
-            m_HoverId = 0;
-            ConsumePausedClicks();
-        }
-
-        private void ClosePauseMenu()
-        {
-            if (!PausedByMenu)
-                return;
-            PausedByMenu = false;
-            m_PauseWaitRelease = false;
-            m_Visibility.SetShown(m_PauseMenu, false);
-            if (m_ResumeSpeed != SimSpeed.Paused)
-                m_Commands.RequestSpeed(m_ResumeSpeed);
-        }
-
         /// <summary>Puts the HUD in one of the visual evidence stages (#2071), closing everything else:
         /// 0 the mockup view (Build menu on Lifts and a selected lift), 1 Research with an overlay legend,
-        /// 2 the Theme popover, 3 the Advance dialog, 4 the pause menu. Presentation only.</summary>
+        /// 2 the Theme popover, 3 the Advance dialog. The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
         {
-            ClosePauseMenu();
             FindDock();
             m_Dock?.SetMenuOpen(false);
             m_Dock?.SetOverlay(MapOverlay.None);
@@ -487,9 +448,6 @@ namespace Kestrel.UI
                     if (m_View.ClockAvailable)
                         m_Advance.Open(m_View);
                     break;
-                case 4:
-                    OpenPauseMenu(false);
-                    break;
             }
             // The panels were opened here, not by a click: do not let the next tick treat them as new.
             m_MenuWasOpen = m_Dock?.IsMenuOpen ?? false;
@@ -499,17 +457,8 @@ namespace Kestrel.UI
         /// <summary>Which panels are open, for the visual evidence test to check a stage before capturing it.</summary>
         internal string OpenPanels() =>
             $"menu={m_Dock?.IsMenuOpen} lift={m_Visibility.IsShown(m_LiftPanel)} research={m_Research.IsOpen} theme={m_Theme.IsOpen} " +
-            $"advance={m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog)} paused={PausedByMenu && m_Visibility.IsShown(m_PauseMenu)} " +
+            $"advance={m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog)} " +
             $"overlay={m_Dock?.ActiveOverlay}" + (!m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog) ? " advance-widget-left-shown" : "");
-
-        internal static bool PauseClicksEnabled(ref bool waitRelease, bool mouseDown, bool buttonPressed)
-        {
-            if (!waitRelease)
-                return true;
-            if (!mouseDown && !buttonPressed)
-                waitRelease = false;
-            return false;
-        }
 
         private void OnUpdate(float dt)
         {
@@ -520,28 +469,31 @@ namespace Kestrel.UI
             Vector2 viewport = Input.GetWindowSize();
 
             ++m_UpdateCount;
+            // A theme chosen in Settings (or anywhere else that changed the player's setting)
+            // restyles the HUD; a theme set without the setting (the evidence stages) stays. One
+            // number a frame; the theme is read only when it moved.
+            uint revision = KestrelThemePreferences.Revision;
+            if (revision != m_SettingsRevision)
+            {
+                m_SettingsRevision = revision;
+                KestrelThemeId setting = KestrelThemePreferences.Load();
+                if (setting != m_SettingsTheme)
+                {
+                    m_SettingsTheme = setting;
+                    KestrelStyle.SetTheme(setting);
+                }
+            }
             m_Resort.Refresh();
             UpdateTests(dt);
-            bool escape = Input.IsKeyJustPressed(KeyCode.Escape);
-            if (!PausedByMenu)
-            {
-                m_Quit?.Poll(false);
-                m_Resume?.Poll(false);
-            }
-            if (PausedByMenu)
-            {
-                ConsumePausedClicks();
-                bool buttonPressed = m_Quit?.IsPressed == true || m_Resume?.IsPressed == true;
-                bool clicksEnabled = PauseClicksEnabled(ref m_PauseWaitRelease, Input.IsMouseButtonDown(0), buttonPressed);
-                if (m_Quit?.Poll(clicksEnabled) == true)
-                    GameApplication.Quit();
-                if (m_Resume?.Poll(clicksEnabled) == true || escape)
-                    ClosePauseMenu();
-                return;
-            }
             FindDock();
-            if (escape && !BuildToolWasActiveAtTickStart())
+            // Esc closes one thing at a time: the build menu, research, the theme switcher, the advance dialog,
+            // then the selection. A build tool cancels first (StrategyBuildMode), read from
+            // before this tick so the answer does not depend on which script ran first. An
+            // Esc that closes something here is consumed; one that closes nothing reaches
+            // the app shell, which opens the pause menu (#1759, #2068).
+            if (Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolWasActiveAtTickStart())
             {
+                bool closed = true;
                 if (m_Dock?.IsMenuOpen == true)
                     m_Dock.SetMenuOpen(false);
                 else if (m_Research.IsOpen)
@@ -553,10 +505,9 @@ namespace Kestrel.UI
                 else if (m_SelectedLift >= 0 || m_SelectedBuilding != 0)
                     Select(-1, 0);
                 else
-                {
-                    OpenPauseMenu(Input.IsMouseButtonDown(0));
-                    return;
-                }
+                    closed = false;
+                if (closed)
+                    Input.ConsumeKeyPress(KeyCode.Escape);
             }
             UpdateHover(cursor, viewport);
             // One contextual panel at a time: opening research, the theme switcher,
@@ -1321,16 +1272,10 @@ namespace Kestrel.UI
                 KestrelChrome.Small(Text($"Advance Date Label {i}"), muted: false);
             }
 
-            foreach (var panel in new[] { m_PauseMenu, m_Notice, m_Hover })
+            foreach (var panel in new[] { m_Notice, m_Hover })
                 KestrelChrome.Card(panel?.GetComponent<UIPanelComponent>());
             KestrelChrome.Body(m_NoticeText);
             KestrelChrome.Body(m_HoverText);
-            KestrelChrome.Title(Text("Pause Title"));
-            foreach (string name in new[] { "Resume", "Quit Game" })
-            {
-                KestrelChrome.Control(FindEntityByName(name)?.GetComponent<UIButtonComponent>());
-                KestrelChrome.Strong(Text(name + " Label"));
-            }
             foreach (var pair in m_Actions)
                 StyleRouteAction(pair.Key, SelectedBuildingId != 0 ? m_View?.FindBuilding(SelectedBuildingId) : null);
 
@@ -1396,29 +1341,6 @@ namespace Kestrel.UI
             }
             tone = BadgeTone.Neutral;
             return false;
-        }
-
-        private void ConsumePausedClicks()
-        {
-            for (int i = 0; i < m_SpeedClicks.Length; ++i)
-                m_SpeedClicks[i]?.Poll(false);
-            for (int i = 0; i < m_FeedClicks.Length; ++i)
-                m_FeedClicks[i]?.Poll(false);
-            m_LiftClose?.Poll(false);
-            m_LiftDetails?.Poll(false);
-            m_AdvanceOpen?.Poll(false);
-            m_AdvanceGo?.Poll(false);
-            m_AdvanceCancel?.Poll(false);
-            for (int i = 0; i < m_AdvanceTargetClicks.Length; ++i)
-                m_AdvanceTargetClicks[i]?.Poll(false);
-            for (int i = 0; i < m_AdvanceStopClicks.Length; ++i)
-                m_AdvanceStopClicks[i]?.Poll(false);
-            for (int i = 0; i < m_AdvanceDateClicks.Length; ++i)
-                m_AdvanceDateClicks[i]?.Poll(false);
-            foreach (var pair in m_Actions)
-                pair.Value.Click?.Poll(false);
-            m_Research?.ConsumeClicks();
-            m_Theme?.ConsumeClicks();
         }
 
         private UITextComponent Text(string name) => FindEntityByName(name)?.GetComponent<UITextComponent>();

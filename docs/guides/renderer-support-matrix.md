@@ -38,6 +38,7 @@ Forward, Forward+ or Deferred receiver path.
 | Foliage cards, authored meshes and impostors | Yes | Yes | Yes |
 | Virtual geometry | Yes | Yes | Unsupported |
 | Groom ribbons | Yes | Yes | Yes (#1592) |
+| Crowd guests, culled per shadow view on the GPU | Yes (#2085) | Yes (#2085) | Yes (#2085) |
 
 Terrain, voxel and foliage VSM depth wrappers use the same deformation, alpha
 discard and LOD bodies as their CSM/atlas shaders. Shadow extraction includes
@@ -45,6 +46,17 @@ offscreen terrain chunks, with shadow-view culling. Cached footprints cover
 creation, movement, height/geometry changes and removal; moving foliage dirties
 its conservative footprint. Pending GPU height edits use unknown bounds and
 conservative invalidation until the CPU mirror is synchronized.
+
+Crowd guests (`CrowdRenderer`) never enter the CPU mesh caster lists (#2085).
+Each crowd batch is one `CrowdShadowCaster`: `CrowdShadowCull.comp` tests the
+members the camera's crowd cull uploaded against up to four shadow views per
+dispatch and writes indirect draws per body part. Near and mid guests cast with
+the mid geometry and far guests with the far geometry, posed at their own phase
+of the coarse clip through `SkeletalDeformation.glsl`. The tier is the camera
+cull's for this frame. A batch's VSM footprint is the union of its guests'
+envelopes and is invalidated every frame. `CrowdCullTest.ShadowViewsCullEachMemberAtItsCameraTier`
+pins the cull, and `CrowdVisualEvidence.GuestShadows*` measures the shadows
+against a no-guest-shadow control on every path, CSM and VSM.
 
 `ShadowFamilyCache` CPU tests pin identity, invalidation and removal.
 `ShadowFamilyVisualEvidence` measures isolated-family contribution and world

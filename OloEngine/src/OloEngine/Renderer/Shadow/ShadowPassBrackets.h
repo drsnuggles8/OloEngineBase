@@ -45,6 +45,8 @@ namespace OloEngine::ShadowBrackets
     inline constexpr const char* kTerrainCasters = "TerrainCasters";
     inline constexpr const char* kFoliageCull = "FoliageCull";
     inline constexpr const char* kFoliageCasters = "FoliageCasters";
+    inline constexpr const char* kCrowdCull = "CrowdCull";       // the guests' per-view GPU cull (#2085)
+    inline constexpr const char* kCrowdCasters = "CrowdCasters"; // the guests' indirect shadow draws (#2085)
     inline constexpr const char* kVirtualGeometry = "VirtualGeometry";
 
     // One GPU bracket for a scope, or none inside a parallel item or when

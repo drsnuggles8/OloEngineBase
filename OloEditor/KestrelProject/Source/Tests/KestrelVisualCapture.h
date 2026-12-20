@@ -1,0 +1,206 @@
+#pragma once
+
+// The windowless 1920x1080 render host of KESTREL's visual evidence tests (#2071, #1759): an
+// OpenGL context on a hidden 1x1 GLFW window, or a windowless Vulkan context, and a read of the
+// UI composite into a PNG. Nothing is shown on screen and no display mode, monitor or window size
+// is touched: the frames render into the renderer's own targets. One device per test process
+// (run each test that uses it in its own process, as its env gate says).
+
+#include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/Ref.h"
+#include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/GraphicsContext.h"
+#include "OloEngine/Renderer/Renderer.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
+#include "OloEngine/Task/Scheduler.h"
+
+#include <GLFW/glfw3.h>
+#include <gtest/gtest.h>
+#include <stb_image/stb_image_write.h>
+
+#if OLO_WITH_VULKAN
+#include "../../../../OloEngine/tests/Rendering/VulkanTestSupport.h"
+#endif
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <optional>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    inline constexpr u32 kCaptureWidth = 1920;
+    inline constexpr u32 kCaptureHeight = 1080;
+
+    struct VisualCaptureDevice
+    {
+#if OLO_WITH_VULKAN
+        using Selection = OloEngine::Tests::ScopedVulkanRenderCommandSelection;
+        std::optional<Selection> Backend;
+
+        void SelectVulkan()
+        {
+            ASSERT_EQ(OloEngine::RendererAPI::GetAPI(), OloEngine::RendererAPI::API::OpenGL);
+            Backend.emplace(Selection::BeforeFirstContext{});
+        }
+#endif
+        GLFWwindow* Window = nullptr;
+        OloEngine::Scope<OloEngine::GraphicsContext> Context;
+        OloEngine::Ref<OloEngine::EditorAssetManager> Assets;
+        OloEngine::Ref<OloEngine::AssetManagerBase> PrevAssets;
+        bool Started = false;
+
+        VisualCaptureDevice() = default;
+        VisualCaptureDevice(const VisualCaptureDevice&) = delete;
+        VisualCaptureDevice& operator=(const VisualCaptureDevice&) = delete;
+
+        void Start(const bool vulkan, const char* title)
+        {
+            using namespace OloEngine;
+            if (vulkan)
+            {
+#if OLO_WITH_VULKAN
+                ASSERT_NO_FATAL_FAILURE(SelectVulkan());
+                Context = GraphicsContext::CreateWindowless(kCaptureWidth, kCaptureHeight);
+#else
+                FAIL() << "Vulkan visual capture requested in a build without Vulkan";
+#endif
+            }
+            else
+            {
+                ASSERT_TRUE(glfwInit());
+                // Hidden: the context needs a window, nobody sees it.
+                glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+                glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+                glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
+                glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+                Window = glfwCreateWindow(1, 1, title, nullptr, nullptr);
+                ASSERT_NE(Window, nullptr);
+                Context = GraphicsContext::Create(Window);
+            }
+            ASSERT_TRUE(Context);
+            Context->Init();
+            Renderer::Init(RendererType::Renderer3D);
+            Started = true;
+            LowLevelTasks::FScheduler::Get().StartWorkers();
+            Renderer3D::ResetSceneState();
+            PrevAssets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+            Assets = Ref<EditorAssetManager>::Create();
+            Assets->InitializeReadOnly();
+            Project::SetAssetManager(Assets);
+        }
+
+        ~VisualCaptureDevice()
+        {
+            using namespace OloEngine;
+            if (Assets)
+            {
+                Assets->UnloadLoadedAssets();
+                Assets->Shutdown();
+                Project::RestoreActive(Project::GetActive(), PrevAssets);
+                PrevAssets.Reset();
+                Assets.Reset();
+            }
+            if (Started)
+            {
+                LowLevelTasks::FScheduler::Get().StopWorkers();
+                Renderer::Shutdown();
+            }
+            Context.reset();
+            if (Window)
+            {
+                glfwDestroyWindow(Window);
+                glfwTerminate();
+            }
+        }
+
+        // One frame: `draw` updates and renders the scene (Vulkan records it inside the context's
+        // frame).
+        template<typename F>
+        void Frame(F&& draw)
+        {
+            if (!Context->DrivesFrameRendering())
+                return draw();
+            bool completed = false;
+            Context->SetFrameRenderCallback([&](const OloEngine::GraphicsContext::FrameRenderTarget&)
+                                            {
+                draw();
+                completed = true;
+                return true; });
+            Context->SwapBuffers();
+            Context->SetFrameRenderCallback({});
+            ASSERT_TRUE(completed);
+        }
+    };
+
+    // Reads the UI composite (the frame as the player sees it) and writes it to `file`; returns
+    // its RGBA rows top-down, or nothing when the frame could not be read (no PNG is written then,
+    // so a good screenshot is never overwritten by bytes that are not the frame).
+    inline std::vector<u8> CaptureUIComposite(const std::filesystem::path& file)
+    {
+        using namespace OloEngine;
+        const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
+        EXPECT_TRUE(target);
+        if (!target)
+            return {};
+        EXPECT_EQ(target->GetSpecification().Width, kCaptureWidth);
+        EXPECT_EQ(target->GetSpecification().Height, kCaptureHeight);
+        if (target->GetSpecification().Width != kCaptureWidth || target->GetSpecification().Height != kCaptureHeight)
+            return {};
+        constexpr u32 row = kCaptureWidth * 4;
+        std::vector<u8> pixels(static_cast<sizet>(row) * kCaptureHeight);
+        const bool read = RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(0), 0, RHI::Format::RGBA8UNorm, pixels.size(), pixels.data());
+        EXPECT_TRUE(read);
+        if (!read)
+            return {};
+        if (RHI::RenderTargetRowsAreBottomUp())
+        {
+            for (u32 y = 0; y < kCaptureHeight / 2; ++y)
+                std::swap_ranges(pixels.data() + static_cast<sizet>(row) * y, pixels.data() + static_cast<sizet>(row) * (y + 1),
+                                 pixels.data() + static_cast<sizet>(row) * (kCaptureHeight - 1 - y));
+        }
+        std::filesystem::create_directories(file.parent_path());
+        EXPECT_NE(stbi_write_png(file.string().c_str(), kCaptureWidth, kCaptureHeight, 4, pixels.data(), row), 0);
+        return pixels;
+    }
+
+    // Pixels whose largest channel differs by more than 2, between two captures of one size.
+    inline u64 DifferingPixels(const std::vector<u8>& a, const std::vector<u8>& b)
+    {
+        if (a.size() != b.size())
+            return 0;
+        u64 count = 0;
+        for (sizet i = 0; i + 3 < a.size(); i += 4)
+        {
+            int m = 0;
+            for (sizet c = 0; c < 3; ++c)
+                m = std::max(m, std::abs(static_cast<int>(a[i + c]) - static_cast<int>(b[i + c])));
+            if (m > 2)
+                ++count;
+        }
+        return count;
+    }
+
+    // Mean Rec. 709 luminance of a capture's pixels in [x0, x1) x [y0, y1).
+    inline f64 MeanLuminance(const std::vector<u8>& pixels, const u32 x0, const u32 y0, const u32 x1, const u32 y1)
+    {
+        if (pixels.size() < static_cast<sizet>(kCaptureWidth) * kCaptureHeight * 4)
+            return 0.0;
+        f64 sum = 0.0;
+        u64 count = 0;
+        for (u32 y = y0; y < y1; ++y)
+        {
+            for (u32 x = x0; x < x1; ++x)
+            {
+                const sizet idx = (static_cast<sizet>(y) * kCaptureWidth + x) * 4;
+                sum += 0.2126 * pixels[idx] + 0.7152 * pixels[idx + 1] + 0.0722 * pixels[idx + 2];
+                ++count;
+            }
+        }
+        return count > 0 ? sum / static_cast<f64>(count) : 0.0;
+    }
+} // namespace Kestrel::Tests
