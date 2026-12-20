@@ -4,7 +4,6 @@
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 
 #include "OloEngine/Renderer/CameraRelative.h"
-#include "OloEngine/Renderer/Crowd/CrowdCull.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "OloEngine/Renderer/Commands/FrameResourceManager.h"
 #include "OloEngine/Renderer/StorageBuffer.h"
@@ -706,21 +705,23 @@ namespace OloEngine
         m_Impl->m_Instances.Stage(key, input);
     }
 
-    void GPUScene::ExtractCrowdInstances(u64 owner, const GPUSceneMaterialKey& material, u32 visibilityMask,
+    void GPUScene::ExtractRigidInstances(u64 owner, const GPUSceneMaterialKey& material, u32 visibilityMask,
                                          std::span<const InstanceData> members, std::span<const u32> proxyIndices,
                                          std::span<const std::optional<GPUSceneGeometryKey>> geometry)
     {
-        OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ExtractCrowdInstances requires BeginExtraction");
-        // Walk each persistent (owner, tier, pose, part) range in parallel.
+        OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ExtractRigidInstances requires BeginExtraction");
+        // Walk interleaved (owner, geometry) ranges in member-ID order.
         // On ordered streams the next member usually occupies the very next
         // node. Reordering, arrivals and departures fall back to a key lookup.
         auto& entries = m_Impl->m_Instances.m_Entries;
-        std::array<decltype(entries.begin()), CrowdProxyCount> next;
+        // Hints only. Larger palettes still stage every valid row without
+        // allocating an iterator for every possible geometry each frame.
+        std::array<decltype(entries.begin()), 32> next;
         next.fill(entries.end());
         for (sizet row = 0; row < members.size(); ++row)
         {
             if (row >= proxyIndices.size() || proxyIndices[row] >= geometry.size() ||
-                proxyIndices[row] >= next.size() || !geometry[proxyIndices[row]])
+                !geometry[proxyIndices[row]])
             {
                 ReportUnsupported(GPUSceneUnsupportedCategory::NotExtractable);
                 continue;
@@ -728,14 +729,15 @@ namespace OloEngine
             const auto& member = members[row];
             const u32 proxy = proxyIndices[row];
             const GPUSceneInstanceKey key{ owner, *geometry[proxy], member.StableID };
-            auto& cursor = next[proxy];
+            auto cursor = proxy < next.size() ? next[proxy] : entries.end();
             if (cursor == entries.end() || cursor->first != key)
                 cursor = entries.try_emplace(cursor, key);
             cursor->second.Stage({ .m_WorldTransform = member.Transform,
                                    .m_Material = material,
                                    .m_VisibilityMask = visibilityMask,
                                    .m_Tint = InstanceTint(member.Color) });
-            ++cursor;
+            if (proxy < next.size())
+                next[proxy] = ++cursor;
         }
     }
 

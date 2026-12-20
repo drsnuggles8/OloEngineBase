@@ -38,7 +38,7 @@ namespace OloEngine::Tests
                 for (const auto& proxy : proxies)
                     scene->ExtractGeometry(*proxy, {});
             }
-            bulk.ExtractCrowdInstances(7, material, 5, members, indices, proxies);
+            bulk.ExtractRigidInstances(7, material, 5, members, indices, proxies);
             for (sizet row = 0; row < members.size(); ++row)
             {
                 const auto& member = members[row];
@@ -83,6 +83,25 @@ namespace OloEngine::Tests
         EXPECT_FALSE(bulk.IsInstanceHandleLive(retired));
     }
 
+    TEST(GPUScene, RigidRangeHintsDoNotLimitTheGeometryPalette)
+    {
+        GPUScene scene;
+        std::array<std::optional<GPUSceneGeometryKey>, 65> geometry{};
+        geometry.back() = GPUSceneGeometryKey{ 1, 2, 0 };
+        std::array<InstanceData, 2> members{};
+        members[0].StableID = members[1].StableID = 17;
+        members[1].Transform[3].x = 42.0f;
+        const std::array<u32, 2> indices{ 64, 64 };
+        scene.BeginExtraction(1, {});
+        scene.ExtractRigidInstances(7, {}, 5, members, indices, geometry);
+        const auto update = scene.EndExtraction();
+        EXPECT_EQ(update.m_Stats.m_UnsupportedTotal, 0u);
+        EXPECT_EQ(update.m_Stats.m_Instances.m_Live, 1u);
+        const auto* record = scene.GetInstanceRecord(scene.FindInstance({ 7, *geometry.back(), 17 }));
+        ASSERT_NE(record, nullptr);
+        EXPECT_FLOAT_EQ(record->CurrentTransform.Row0.w, 42.0f);
+    }
+
     TEST(GPUScene, CrowdRejectsMissingProxiesAndResetDiscardsUncommittedRows)
     {
         GPUScene scene;
@@ -92,7 +111,7 @@ namespace OloEngine::Tests
         members[0].StableID = 9;
         const std::array<u32, 3> indices{ 0, 1, 99 };
         scene.BeginExtraction(1, {});
-        scene.ExtractCrowdInstances(3, {}, 7, members, indices, proxies);
+        scene.ExtractRigidInstances(3, {}, 7, members, indices, proxies);
         EXPECT_FALSE(scene.FindInstance({ 3, key, 9 }).IsValid());
         const auto update = scene.EndExtraction();
         EXPECT_EQ(update.m_Stats.m_UnsupportedCounts[static_cast<sizet>(GPUSceneUnsupportedCategory::NotExtractable)], 3u);
@@ -100,7 +119,7 @@ namespace OloEngine::Tests
         const auto first = scene.FindInstance({ 3, key, 9 });
         ASSERT_TRUE(first.IsValid());
         scene.BeginExtraction(1, {});
-        scene.ExtractCrowdInstances(4, {}, 7, members, indices, proxies);
+        scene.ExtractRigidInstances(4, {}, 7, members, indices, proxies);
         scene.Reset();
         EXPECT_FALSE(scene.IsInstanceHandleLive(first));
         EXPECT_FALSE(scene.FindInstance({ 4, key, 9 }).IsValid());

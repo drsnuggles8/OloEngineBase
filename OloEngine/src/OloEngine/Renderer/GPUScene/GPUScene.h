@@ -80,9 +80,9 @@ namespace OloEngine
         void BeginExtraction(u64 ownerToken, const glm::vec3& renderOrigin);
         void ExtractGeometry(const GPUSceneGeometryKey& key, const GPUSceneGeometryInput& input);
         void ExtractInstance(const GPUSceneInstanceKey& key, const GPUSceneInstanceInput& input);
-        // One rigid part of a clip group. Each member selects the posed
-        // geometry for its tier. A missing proxy is counted per affected row.
-        void ExtractCrowdInstances(u64 owner, const GPUSceneMaterialKey& material, u32 visibilityMask,
+        // Each member selects a rigid geometry (e.g. a posed crowd proxy).
+        // Missing or out-of-range indices are counted per affected row.
+        void ExtractRigidInstances(u64 owner, const GPUSceneMaterialKey& material, u32 visibilityMask,
                                    std::span<const InstanceData> members, std::span<const u32> proxyIndices,
                                    std::span<const std::optional<GPUSceneGeometryKey>> geometry);
         // Materials commit before instances, so an instance staged with a

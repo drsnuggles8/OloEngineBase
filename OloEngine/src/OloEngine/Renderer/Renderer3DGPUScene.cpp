@@ -439,7 +439,7 @@ namespace OloEngine
             if (gathering && geometry[index])
                 s_Data.PathTracerEmissive.QueueSubmesh(proxies[index], part, members[row].Transform, material);
         }
-        scene.ExtractCrowdInstances(owner, material, visibilityMask, members, proxyIndices, geometry);
+        scene.ExtractRigidInstances(owner, material, visibilityMask, members, proxyIndices, geometry);
     }
 
     u32 Renderer3D::ExtractGPUSceneMesh(u64 stableEntityId, u64 stableInstanceId,
