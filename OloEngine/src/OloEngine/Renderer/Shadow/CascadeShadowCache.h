@@ -304,6 +304,12 @@ namespace OloEngine
             // Bit c: cascade c was rebuilt, and why (the first reason found).
             u32 RebuiltMask = 0;
             std::array<const char*, 4> RebuildReason{};
+            // Bit c: cascade c's rebuild could not select its depth layer
+            // (Framebuffer::AttachDepthTextureArrayLayer failed). It is not in
+            // RebuiltMask: it drew everything uncached this frame, kept
+            // nothing, and rebuilds on the next. Still counted in
+            // CachedCascades.
+            u32 RebuildFailedMask = 0;
         };
     } // namespace CascadeShadowCache
 } // namespace OloEngine

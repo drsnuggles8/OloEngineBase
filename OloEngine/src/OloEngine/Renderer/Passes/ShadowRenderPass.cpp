@@ -33,6 +33,7 @@
 #include "OloEngine/Renderer/VertexArray.h"
 
 #include <algorithm>
+#include <atomic>
 #include <unordered_set>
 #include <optional>
 #include <cmath>
@@ -763,8 +764,8 @@ namespace OloEngine
                 if (const u32 cachedMask = m_ShadowMap->GetCachedCascadeMask(); cachedMask != 0u)
                 {
                     ClassifyCascadeCasters(cachedMask);
-                    cachedCascades = PrepareCachedCascades(casterShaders, recordingInstancedDraws, itemInstanceCapacity,
-                                                           selectLayer, splitForGrooms);
+                    cachedCascades =
+                        PrepareCachedCascades(casterShaders, recordingInstancedDraws, itemInstanceCapacity, splitForGrooms);
                 }
                 if (!m_ActiveViews.IsEmpty())
                 {
@@ -3168,9 +3169,7 @@ namespace OloEngine
     }
 
     bool ShadowRenderPass::PrepareCachedCascades(const ShadowCasterShaders& shaders, const bool recordingInstancedDraws,
-                                                 const u32 instanceCapacity,
-                                                 const std::function<void(const ActiveShadowView&)>& selectTarget,
-                                                 const bool keepEmptyViews)
+                                                 const u32 instanceCapacity, const bool keepEmptyViews)
     {
         OLO_PROFILE_FUNCTION();
         namespace CSC = CascadeShadowCache;
@@ -3281,8 +3280,44 @@ namespace OloEngine
         {
             const ShadowBrackets::Scope bracket(ShadowBrackets::kCsmStaticRebuild);
             OLO_PERF_SCOPE_AUTO("ShadowPass::CsmStaticRebuild");
-            RecordShadowRegion(ShadowPassType::CSM, shaders, recordingInstancedDraws, instanceCapacity, selectTarget,
-                               /*clearPerItem=*/true, ShadowCasterFilter::NoGrooms);
+            // A layer the attach could not select (a failed Vulkan view, an
+            // incomplete GL framebuffer) was never drawn: copying it would
+            // keep unwritten depth until the next invalidation. The items may
+            // record on workers, each with its own cascade bit.
+            std::atomic<u32> notSelected{ 0u };
+            if (Levers::FaultCsmStaticRebuildTargetLost())
+            {
+                for (const ActiveShadowView& view : m_ActiveViews)
+                    notSelected.fetch_or(1u << view.Index, std::memory_order_relaxed);
+            }
+            else
+            {
+                const auto selectStaticLayer = [&](const ActiveShadowView& view)
+                {
+                    if (!m_ShadowFramebuffer->AttachDepthTextureArrayLayer(live->GetRHIHandle(), view.Index))
+                        notSelected.fetch_or(1u << view.Index, std::memory_order_relaxed);
+                };
+                RecordShadowRegion(ShadowPassType::CSM, shaders, recordingInstancedDraws, instanceCapacity,
+                                   selectStaticLayer, /*clearPerItem=*/true, ShadowCasterFilter::NoGrooms);
+            }
+            // Such a cascade draws every caster into its live layer, cleared,
+            // in the main region (as uncached), and is invalid, so the next
+            // frame's first-frame rebuild retries the attach.
+            const u32 lost = notSelected.load(std::memory_order_relaxed);
+            for (ActiveShadowView& view : m_CsmAllViews)
+            {
+                if (((lost >> view.Index) & 1u) == 0u)
+                    continue;
+                CachedCascade& cascade = m_CachedCascades[view.Index];
+                cascade = CachedCascade{};
+                view.Layer = ShadowCacheLayer::All;
+                view.Clear = true;
+                m_CascadeCacheStats.RebuiltMask &= ~(1u << view.Index);
+                m_CascadeCacheStats.RebuildFailedMask |= 1u << view.Index;
+                OLO_CORE_WARN("ShadowRenderPass: cached cascade {}'s static layer could not be selected as the "
+                              "target; drawn uncached this frame, rebuilt next frame",
+                              view.Index);
+            }
         }
 
         // THE COPIES: a rebuilt layer into the cache; a reused one back over

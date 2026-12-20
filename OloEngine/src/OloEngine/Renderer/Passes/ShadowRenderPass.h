@@ -602,10 +602,13 @@ namespace OloEngine
         // Decides every active cached view's Action, records the static layers
         // that must be rebuilt (a region of their own, then a copy into the
         // cache), restores the others' dirty texels from the cache, and leaves
-        // m_ActiveViews as the views the main region draws. Returns false when
-        // no view is cached (the region then runs exactly as before #2091).
+        // m_ActiveViews as the views the main region draws. A rebuild whose
+        // layer could not be selected as the target keeps nothing: that
+        // cascade draws uncached in the main region and rebuilds next frame.
+        // Returns false when no view is cached (the region then runs exactly
+        // as before #2091).
         bool PrepareCachedCascades(const ShadowCasterShaders& shaders, bool recordingInstancedDraws, u32 instanceCapacity,
-                                   const std::function<void(const ActiveShadowView&)>& selectTarget, bool keepEmptyViews);
+                                   bool keepEmptyViews);
         // After the main region: what each cached view's moving casters drew,
         // which the next frame restores from the cache.
         void FinishCachedCascades();

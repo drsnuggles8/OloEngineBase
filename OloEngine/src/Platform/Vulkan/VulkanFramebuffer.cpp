@@ -506,7 +506,7 @@ namespace OloEngine
         return m_DepthAttachment ? m_DepthAttachment->GetRHIHandle() : RHI::ResourceHandle{};
     }
 
-    void VulkanFramebuffer::AttachDepthTextureArrayLayer(RHI::ResourceHandle textureArray, u32 layer)
+    bool VulkanFramebuffer::AttachDepthTextureArrayLayer(RHI::ResourceHandle textureArray, u32 layer)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -531,7 +531,7 @@ namespace OloEngine
         if (device == nullptr || vk == nullptr)
         {
             OLO_CORE_ERROR("VulkanFramebuffer::AttachDepthTextureArrayLayer: no live device or Vulkan API");
-            return;
+            return false;
         }
 
         const u64 native = RHI::ResourceRegistry::Get().ResolveNativeForBackend(textureArray);
@@ -539,7 +539,7 @@ namespace OloEngine
         {
             OLO_CORE_ERROR("VulkanFramebuffer::AttachDepthTextureArrayLayer: unresolvable texture-array handle");
             publish(Selection{});
-            return;
+            return false;
         }
         const auto image = reinterpret_cast<VkImage>(native);
         const auto* info = VulkanImageInfoRegistry::Get().Lookup(image);
@@ -547,14 +547,14 @@ namespace OloEngine
         {
             OLO_CORE_ERROR("VulkanFramebuffer::AttachDepthTextureArrayLayer: image not in the info registry");
             publish(Selection{});
-            return;
+            return false;
         }
         if (layer >= std::max(info->ArrayLayers, 1u))
         {
             OLO_CORE_ERROR("VulkanFramebuffer::AttachDepthTextureArrayLayer: layer {} >= arrayLayers {}", layer,
                            info->ArrayLayers);
             publish(Selection{});
-            return;
+            return false;
         }
         if (!info->HasDepth)
         {
@@ -565,7 +565,7 @@ namespace OloEngine
             // alternative is a validation error at submit, far from here.
             OLO_CORE_ERROR("VulkanFramebuffer::AttachDepthTextureArrayLayer: image has no depth aspect");
             publish(Selection{});
-            return;
+            return false;
         }
 
         // The key carries the whole (image, layer) pair, so a hit IS this
@@ -604,7 +604,7 @@ namespace OloEngine
                     OLO_CORE_ERROR("VulkanFramebuffer::AttachDepthTextureArrayLayer: view creation failed (layer {})",
                                    layer);
                     publish(Selection{});
-                    return;
+                    return false;
                 }
                 m_DepthArrayViews.emplace(cacheKey, view);
             }
@@ -618,6 +618,7 @@ namespace OloEngine
         selection.Handle = textureArray;
         selection.Layer = layer;
         publish(selection);
+        return true;
     }
 
     Ref<VulkanTexture2D> VulkanFramebuffer::GetColorAttachmentImage(u32 index) const

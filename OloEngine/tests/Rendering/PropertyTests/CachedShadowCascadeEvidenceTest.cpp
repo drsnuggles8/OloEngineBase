@@ -17,6 +17,10 @@
 //     destroyed -- a building moved, a clearing cut -- and the frame that
 //     shows it must already match: invalidated within one frame.
 //   * Sun:    on the last frame the sun steps 2 degrees.
+//   * TargetLost: the edit, and the cached arm's rebuilds lose their depth
+//     target (OLO_FAULT_CSM_STATIC_REBUILD_TARGET_LOST, as a failed Vulkan
+//     attachment view): those cascades must draw uncached that frame, still
+//     matching, and rebuild on the next instead of keeping the lost layer.
 //
 // THE NEGATIVE CONTROL, OLO_FAULT_CSM_STATIC_CACHE_NO_INVALIDATION, keeps the
 // static layers through the edit: the old tower and the destroyed block stay
@@ -188,6 +192,7 @@ namespace OloEngine::Tests
             Levers::SetCsmStaticCache(m_CacheWas);
             Levers::SetCsmStaticCacheRebuildEveryFrame(m_RebuildWas);
             Levers::SetFaultCsmStaticCacheNoInvalidation(m_NoInvalidationWas);
+            Levers::SetFaultCsmStaticRebuildTargetLost(m_TargetLostWas);
         }
 
         Entity AddPrimitive(const char* name, MeshPrimitive primitive, const glm::vec3& position, const glm::vec3& scale,
@@ -241,6 +246,7 @@ namespace OloEngine::Tests
                     std::vector<u8>& outPixels, CascadeShadowCache::Stats& outStats)
         {
             ResetSubjects();
+            m_Arm = arm;
             ShadowSettings settings = Renderer3D::GetShadowMap().GetSettings();
             settings.Enabled = true;
             settings.CascadeCache.Enabled = true;
@@ -349,9 +355,11 @@ namespace OloEngine::Tests
         Entity m_Block;
         Entity m_Mover;
         CascadeShadowCache::Stats m_StatsBeforeLast;
+        Arm m_Arm = Arm::Cached;
         const Levers::Tristate m_CacheWas = Levers::CsmStaticCache();
         const bool m_RebuildWas = Levers::CsmStaticCacheRebuildEveryFrame();
         const bool m_NoInvalidationWas = Levers::FaultCsmStaticCacheNoInvalidation();
+        const bool m_TargetLostWas = Levers::FaultCsmStaticRebuildTargetLost();
     };
 
     TEST_F(CachedShadowCascadeEvidenceTest, ASteadyFrameFromTheCacheMatchesOneRedrawnWhole)
@@ -440,6 +448,46 @@ namespace OloEngine::Tests
                     {
                         EXPECT_EQ(beforeLast.Rebuilt, 0u);
                         EXPECT_EQ(stats.Rebuilt, stats.CachedCascades) << "a sun step moves every cached cascade";
+                    });
+        Time::ClearMockTime();
+    }
+
+    TEST_F(CachedShadowCascadeEvidenceTest, ARebuildWhoseTargetWasLostKeepsNothingAndRetries)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        // The edit makes the cascades the tower meets rebuild; the fault then
+        // loses those rebuilds' depth target in the cached arm only, so the
+        // rebuild-every-frame arm stays the reference.
+        const auto edit = [this]()
+        {
+            m_Tower.GetComponent<TransformComponent>().Translation = kTowerMoved;
+            Levers::SetFaultCsmStaticRebuildTargetLost(m_Arm == Arm::Cached);
+        };
+        ForEachPath("TargetLost", edit,
+                    [&](const std::string& tag, const std::vector<u8>&, const CascadeShadowCache::Stats& stats,
+                        const CascadeShadowCache::Stats& beforeLast)
+                    {
+                        // The frame matched the reference (ForEachPath): the
+                        // lost cascades drew uncached, not from a stale layer.
+                        EXPECT_EQ(beforeLast.Rebuilt, 0u);
+                        EXPECT_NE(stats.RebuildFailedMask, 0u) << "the edit's rebuilds lost no target";
+                        EXPECT_EQ(stats.Rebuilt, 0u) << "a rebuild whose target was lost was stored";
+                        EXPECT_EQ(stats.RebuiltMask & stats.RebuildFailedMask, 0u);
+
+                        // The next frame, the fault gone, rebuilds every lost
+                        // cascade instead of reusing what it never drew.
+                        std::vector<u8> again;
+                        CascadeShadowCache::Stats againStats;
+                        RunArm(tag, Arm::Cached, edit, again, againStats);
+                        ASSERT_EQ(againStats.RebuildFailedMask, stats.RebuildFailedMask);
+                        RunEditorFrames(MakeCamera(), 1);
+                        const CascadeShadowCache::Stats next = Renderer3D::GetCascadeCacheStats();
+                        std::printf("[CachedShadowCascade] %s: lost mask 0x%x, next frame rebuilt mask 0x%x\n", tag.c_str(),
+                                    stats.RebuildFailedMask, next.RebuiltMask);
+                        EXPECT_EQ(next.RebuildFailedMask, 0u);
+                        EXPECT_EQ(next.RebuiltMask & stats.RebuildFailedMask, stats.RebuildFailedMask)
+                            << "a cascade whose rebuild lost its target was kept, not rebuilt";
                     });
         Time::ClearMockTime();
     }

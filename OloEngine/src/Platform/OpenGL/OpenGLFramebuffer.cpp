@@ -347,7 +347,7 @@ namespace OloEngine
         glClearBufferfv(GL_COLOR, static_cast<GLint>(attachmentIndex), glm::value_ptr(value));
     }
 
-    void OpenGLFramebuffer::AttachDepthTextureArrayLayer(RHI::ResourceHandle textureArray, u32 layer)
+    bool OpenGLFramebuffer::AttachDepthTextureArrayLayer(RHI::ResourceHandle textureArray, u32 layer)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -362,9 +362,9 @@ namespace OloEngine
             0, // mip level
             static_cast<GLint>(layer));
 
-        OLO_CORE_ASSERT(
-            glCheckNamedFramebufferStatus(m_RendererID, GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
-            "Framebuffer incomplete after attaching depth texture array layer {}", layer);
+        const bool complete = glCheckNamedFramebufferStatus(m_RendererID, GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        OLO_CORE_ASSERT(complete, "Framebuffer incomplete after attaching depth texture array layer {}", layer);
+        return complete;
     }
 
     void OpenGLFramebuffer::ClearAllAttachments(const glm::vec4& clearColor, int entityIdClear)

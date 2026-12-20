@@ -330,7 +330,10 @@ class StubFramebuffer : public Framebuffer
     {
         return {};
     }
-    void AttachDepthTextureArrayLayer(RHI::ResourceHandle /*textureArray*/, u32 /*layer*/) override {}
+    bool AttachDepthTextureArrayLayer(RHI::ResourceHandle /*textureArray*/, u32 /*layer*/) override
+    {
+        return true;
+    }
 
   private:
     u32 m_RendererID = 0;

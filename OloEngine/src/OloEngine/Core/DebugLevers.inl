@@ -204,6 +204,11 @@ OLO_LEVER_EXACT(FaultCsmStaticCacheNoInvalidation, "OLO_FAULT_CSM_STATIC_CACHE_N
                 "FAULT (#2091 negative control): a cached cascade is redrawn only when its matrix or its textures "
                 "change, never for a static edit (a moved, added or removed caster, a terrain, foliage or voxel "
                 "revision). CachedShadowCascadeEvidenceTest's edit cases prove they see the stale shadow it leaves.")
+OLO_LEVER_EXACT(FaultCsmStaticRebuildTargetLost, "OLO_FAULT_CSM_STATIC_REBUILD_TARGET_LOST",
+                "FAULT (#2091): a cached cascade's static-layer rebuild draws nothing and reports its depth layer as "
+                "not selected, as a failed Vulkan attachment view does. The cascade must then draw uncached that "
+                "frame and rebuild on the next, never keep the unwritten layer; CachedShadowCascadeEvidenceTest's "
+                "lost-target case checks both.")
 OLO_LEVER_EXACT(NoShadowPassBrackets, "OLO_NO_SHADOWPASS_BRACKETS",
                 "Open no ShadowPass family or caster-class GPU bracket (ShadowBrackets::Scope, #1590); the pass's "
                 "own bracket stays. The A/B lever for what the brackets cost: a VSM frame opens a class bracket "

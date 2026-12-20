@@ -97,6 +97,10 @@ every static layer: the old ages counted towards the old threshold.
    blends mesh coverage from the drawing eye and its previous position. The two differ while
    culling is frozen. The VSM's foliage refresh watches the same three.
 5. `RefreshPeriodFrames`, when set.
+6. Its last rebuild could not select the cascade's depth layer as the target
+   (`Framebuffer::AttachDepthTextureArrayLayer` returned false: a failed Vulkan attachment view, an
+   incomplete GL framebuffer). That frame the cascade draws every caster uncached and stores
+   nothing, so no unwritten layer is ever reused (`RebuildFailedMask` in the stats).
 
 Piste clearing, building placement and forest transactions reach rule 3 or 4 through the revisions
 and caster lists they already change. No separate invalidation call exists.
@@ -108,9 +112,11 @@ and caster lists they already change. No separate invalidation call exists.
   every static layer every frame: the A/B control. A steady frame must be byte-identical to the
   cached one.
 - `OLO_FAULT_CSM_STATIC_CACHE_NO_INVALIDATION=1` ignores static edits: the negative control.
+- `OLO_FAULT_CSM_STATIC_REBUILD_TARGET_LOST=1` makes every static-layer rebuild draw nothing and
+  report its target lost, as a failed attachment view does (rule 6).
 - `Renderer3D::GetCascadeCacheStats()` reports, for the last frame, how many cached cascades were
-  rebuilt (and why), restored, reused or held, the texels copied, and the static and moving mesh
-  casters.
+  rebuilt (and why), restored, reused or held, the texels copied, the static and moving mesh
+  casters, and the rebuilds that lost their target.
 - GPU brackets: `ShadowPass/Csm/StaticRebuild` (the redrawn static layers, caster classes nested)
   and `ShadowPass/Csm/CacheCopy`. With the cache on, `ShadowPass/Csm/<Class>` counts only the moving
   casters and the uncached cascade.
