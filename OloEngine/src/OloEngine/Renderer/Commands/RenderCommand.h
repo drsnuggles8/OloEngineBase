@@ -692,13 +692,12 @@ namespace OloEngine
         u32 indexCount;
         u32 baseIndex = 0; // Starting index offset in shared index buffer (for multi-submesh MeshSources)
         glm::mat4 transform;
-        // Previous-frame world transform for per-object motion-vector
-        // generation in the G-Buffer path. Renderer3D fills this from a
-        // per-entity cache on submission; equals `transform` for static /
-        // first-frame objects so velocity is zero.
+        // Fallback world pose. Submission aliases it to the current transform
+        // unless a member supplies its own history. For a resolved GPU Scene
+        // draw, dispatch takes both poses from gpuSceneDrawLink instead.
         glm::mat4 prevTransform;
 
-        // Only for transient debug geometry without a scene identity.
+        // Initialise the packet with zero fallback motion.
         void SetStaticTransform(const glm::mat4& model)
         {
             transform = model;

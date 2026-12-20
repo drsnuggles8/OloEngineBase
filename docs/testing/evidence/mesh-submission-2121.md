@@ -36,6 +36,18 @@ The two Vulkan skips exercise raw GL binding state and driver block names.
 AllPaths/InstancedRebaseVisualEvidence.*:InstancedRebaseRendererContract.*:LiftVisualEvidence.*:RendererOwnership.*
 ```
 
+With the added cases, expect 34 passes on OpenGL and 32 passes plus the two
+skips on Vulkan. The Hi-Z case checks phase-one motion and both handoffs to
+the second cull. The walls stay visible, so this gives no evidence about
+motion after disocclusion.
+
+Run this additional filter on OpenGL. Expect five passes after the packet
+assertion is corrected.
+
+```text
+OccludedInstanceFieldScene.*:DeferredOccludedInstanceFieldScene.*:RendererStateMachineEvidence.MovingModelKeepsItsMotionHistoryOnBothSubmissionBranches:ParallelRecordingSceneEvidenceTest.*
+```
+
 Inspect the PNGs in `OloEditor/assets/tests/visual/`. In
 `ComputeInstanceHistory_GL_Forward_Moved.png` and
 `ComputeInstanceHistory_Vulkan_Deferred_Moved.png`, the red and green wall shifted

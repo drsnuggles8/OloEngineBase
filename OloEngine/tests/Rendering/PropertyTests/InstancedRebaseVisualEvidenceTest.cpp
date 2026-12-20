@@ -34,6 +34,7 @@
 #include "OloEngine/Asset/InstancePlacementAsset.h"
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/Commands/CommandBucket.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Frustum.h"
@@ -519,7 +520,9 @@ namespace OloEngine::Tests
         CheckReorderedMotion(true);
     }
 
-    TEST_P(InstancedRebaseVisualEvidence, HiZCompactionKeepsReorderedPlacementMotion)
+    // Both walls stay visible. This exercises phase-one motion with Hi-Z
+    // and checks the phase-two handoff, without requiring disocclusion.
+    TEST_P(InstancedRebaseVisualEvidence, HiZPhaseOneKeepsReorderedPlacementMotion)
     {
         CheckReorderedMotion(true, true);
     }
@@ -545,14 +548,24 @@ namespace OloEngine::Tests
         auto& transform = field.GetComponent<TransformComponent>();
         transform.SetRotationEuler({ glm::radians(90.0f), 0.0f, 0.0f });
         transform.Scale = glm::vec3(0.75f);
+        const auto fieldId = static_cast<i32>(std::to_underlying(static_cast<entt::entity>(field)));
+        auto* geometry = Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry);
+        ASSERT_NE(geometry, nullptr);
+        auto& bucket = geometry->GetCommandBucket();
         struct RestoreSubmission
         {
+            CommandBucket& Bucket;
+            CommandBucketConfig Config;
             bool Serial = Levers::SerialMeshSubmission();
             ~RestoreSubmission()
             {
+                Bucket.SetConfig(Config);
                 Levers::SetSerialMeshSubmission(Serial);
             }
-        } restore;
+        } restore{ bucket, bucket.GetConfig() };
+        auto config = restore.Config;
+        config.EnableBatching = false;
+        bucket.SetConfig(config);
 
         for (const bool serial : { false, true })
         {
@@ -568,17 +581,25 @@ namespace OloEngine::Tests
             EXPECT_EQ(Renderer3D::GetStats().ParallelSubmittedMeshes, serial ? 0u : 40u);
             ASSERT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
             EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
-            // A peak alone could come from just one surviving submesh.
+            // A peak alone could come from just one surviving submesh. Walk
+            // actual packets so a staged link lost at submission fails too.
             std::unordered_set<u32> modelSlots;
-            for (u32 i = 0; i < Renderer3D::GetGPUSceneLinkedDrawCount(); ++i)
+            u32 packets = 0;
+            for (const CommandPacket* packet : bucket.GetSortedCommands())
             {
-                const auto* link = Renderer3D::GetGPUSceneDrawLink(i);
-                ASSERT_TRUE(link && link->m_Resolved);
-                if (link->m_InstanceKey.m_EntityId != static_cast<u64>(field.GetUUID()))
+                if (!packet || packet->GetCommandType() != CommandType::DrawMesh)
                     continue;
+                const auto* cmd = packet->GetCommandData<DrawMeshCommand>();
+                if (cmd->entityID != fieldId)
+                    continue;
+                ++packets;
+                const auto* link = Renderer3D::GetGPUSceneDrawLink(cmd->gpuSceneDrawLink);
+                ASSERT_TRUE(link && link->m_Resolved);
+                EXPECT_EQ(link->m_InstanceKey.m_EntityId, static_cast<u64>(field.GetUUID()));
                 modelSlots.insert(link->m_Instance.m_Index);
                 EXPECT_NEAR(link->m_CurrentTransform[3].x - link->m_PreviousTransform[3].x, 0.25f, 1.0e-4f);
             }
+            EXPECT_EQ(packets, model->GetMeshCount());
             EXPECT_EQ(modelSlots.size(), model->GetMeshCount());
             f32 moved = 0, held = 0;
             ASSERT_NO_FATAL_FAILURE(ReadVelocityPeak(moved));
