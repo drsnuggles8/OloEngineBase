@@ -44,7 +44,15 @@ namespace OloEngine
 
     bool VulkanBufferRanges::CanPool(VkDeviceSize size, VkDeviceSize alignment)
     {
-        return size > 0 && size <= PageBytes / 2 && std::has_single_bit(alignment) && alignment <= PageBytes / 2;
+        if (size == 0 || size > PageBytes / 2 || !std::has_single_bit(alignment) || alignment > PageBytes / 2)
+            return false;
+
+        // Streaming charges physical bytes per resource. A shared page would charge
+        // its first tenant for every slice and hide pending frees from the budget.
+        // Enabling streaming mid-scene also retires eager GroomRenderPass buffers.
+        const auto owner = RendererMemoryOwnerScope::Current().Owner;
+        return owner != "Foliage streaming detail" && owner != "Groom streaming detail" &&
+               owner != "Groom streaming floor" && owner != "GroomRenderPass";
     }
 
     VulkanBufferRanges::Range VulkanBufferRanges::Allocate(VkDeviceSize size, VkDeviceSize alignment)
@@ -206,10 +214,7 @@ namespace OloEngine
         BufferBacking backing;
         VulkanBufferPage* selected = nullptr;
         VulkanBufferRanges::Range range;
-        // Streaming detail is admitted and evicted against an exact physical
-        // per-mesh budget. It must not be charged for unrelated live slices.
-        if (VulkanBufferRanges::CanPool(size, alignment) && !Levers::VulkanDedicatedBuffers() &&
-            RendererMemoryOwnerScope::Current().Owner != "Foliage streaming detail")
+        if (VulkanBufferRanges::CanPool(size, alignment) && !Levers::VulkanDedicatedBuffers())
         {
             auto& pages = BufferPages();
             for (auto* page : pages)

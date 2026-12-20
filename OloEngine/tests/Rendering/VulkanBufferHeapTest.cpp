@@ -6,6 +6,7 @@
 
 #if OLO_WITH_VULKAN
 
+#include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 #include "Platform/Vulkan/VulkanBufferHeap.h"
 
 #include <cstdint>
@@ -76,6 +77,29 @@ namespace
         EXPECT_EQ(page.Allocate(63, 16).Token, VK_NULL_HANDLE);
         EXPECT_EQ(page.Allocate(std::numeric_limits<VkDeviceSize>::max(), 16).Token, VK_NULL_HANDLE);
         EXPECT_TRUE(page.Empty());
+    }
+
+    TEST(VulkanBufferHeap, StreamingBudgetsRequireIndividualBacking)
+    {
+        constexpr VkDeviceSize bytes = 64 * 1024;
+        constexpr VkDeviceSize alignment = 256;
+        const RendererMemoryOwnerScope ordinary("OtherPass", MemoryLifetime::PassOwned);
+        EXPECT_TRUE(VulkanBufferRanges::CanPool(bytes, alignment));
+        {
+            const RendererMemoryOwnerScope eager("GroomRenderPass", MemoryLifetime::PassOwned);
+            EXPECT_FALSE(VulkanBufferRanges::CanPool(bytes, alignment));
+            for (const auto* owner : { "Groom streaming detail", "Groom streaming floor" })
+            {
+                SCOPED_TRACE(owner);
+                const RendererMemoryOwnerScope streaming(owner, MemoryLifetime::Persistent);
+                EXPECT_FALSE(VulkanBufferRanges::CanPool(bytes, alignment));
+            }
+        }
+        {
+            const RendererMemoryOwnerScope foliage("Foliage streaming detail", MemoryLifetime::Asset);
+            EXPECT_FALSE(VulkanBufferRanges::CanPool(bytes, alignment));
+        }
+        EXPECT_TRUE(VulkanBufferRanges::CanPool(bytes, alignment));
     }
 
     TEST(VulkanBufferHeap, WholeAndRangedFillsStopBeforeTheNextSlice)
