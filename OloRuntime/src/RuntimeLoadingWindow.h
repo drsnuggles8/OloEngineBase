@@ -42,6 +42,14 @@ namespace OloEngine
             if (window && (glfwGetWindowMonitor(window) || !glfwGetWindowAttrib(window, GLFW_VISIBLE)))
                 return false;
 
+            // The first HWND fixes the process default. Match GLFW's
+            // per-monitor mode before the panel can create that HWND.
+            // If awareness is already set, respect it. On an incompatible
+            // host let GLFW initialize normally without an earlier window.
+            if (!window && !SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) &&
+                GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext()) != DPI_AWARENESS_PER_MONITOR_AWARE)
+                return false;
+
             m_Cancelled = false;
             std::promise<HWND> ready;
             auto painted = ready.get_future();
@@ -61,7 +69,7 @@ namespace OloEngine
 
         [[nodiscard]] LaunchProgress Read() const
         {
-            return m_Channel.Read();
+            return Cancelled() ? LaunchProgress{ "Closing...", 0, 0 } : m_Channel.Read();
         }
 
         [[nodiscard]] bool Cancelled() const
@@ -142,8 +150,11 @@ namespace OloEngine
             SetTextColor(dc, RGB(235, 244, 249));
             const auto old = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
             char line[160]{};
-            std::snprintf(line, sizeof(line), "%s    %llu / %llu", progress.Label,
-                          static_cast<unsigned long long>(progress.Completed), static_cast<unsigned long long>(progress.Total));
+            if (progress.Total)
+                std::snprintf(line, sizeof(line), "%s    %llu / %llu", progress.Label,
+                              static_cast<unsigned long long>(progress.Completed), static_cast<unsigned long long>(progress.Total));
+            else
+                std::snprintf(line, sizeof(line), "%s", progress.Label);
             RECT text{ 32, 24, client.right - 32, client.bottom / 2 };
             DrawTextA(dc, line, -1, &text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
             SelectObject(dc, old);
@@ -167,7 +178,9 @@ namespace OloEngine
             if (self && message == WM_CLOSE)
             {
                 self->m_Cancelled = true;
-                ShowWindow(hwnd, SW_HIDE);
+                // A driver call cannot be interrupted. Keep the panel
+                // responsive and acknowledge close until the next safe exit.
+                self->Tick(hwnd);
                 return 0;
             }
             if (self && message == WM_PAINT)

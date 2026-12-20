@@ -63,6 +63,8 @@ namespace OloEngine
 
         void OnAttach() override
         {
+            if (CloseIfCancelled())
+                return;
             // Show a loading screen immediately so the user doesn't see a blank white window
             // while assets/shaders/scenes are being loaded.
             const auto commandLine = Application::Get().GetSpecification().CommandLineArgs;
@@ -265,6 +267,8 @@ namespace OloEngine
                 return;
             }
 
+            if (CloseIfCancelled())
+                return;
             // Determine rendering mode from manifest
             m_Is3DMode = ReadIs3DModeFromManifest(manifest);
 
@@ -280,6 +284,8 @@ namespace OloEngine
                     LaunchTimeline::Mark("renderer3d_begin");
                     Renderer3D::Init(&Application::Get().GetWindow());
                     LaunchTimeline::Mark("renderer3d_ready");
+                    if (CloseIfCancelled())
+                        return;
                 }
 
                 // A packaged game prefers a mesh that appears a frame or two
@@ -459,11 +465,8 @@ namespace OloEngine
         void OnUpdate(Timestep const ts) override
         {
             m_ShellFrameUpdated = false;
-            if (m_Loading && m_Loading->Cancelled())
-            {
-                Application::Get().Close();
+            if (CloseIfCancelled())
                 return;
-            }
             // Integrate any assets the runtime asset thread finished loading in the
             // background. Done before the early-out so async loads still complete while
             // no scene is active (e.g. during a load transition).
@@ -506,10 +509,8 @@ namespace OloEngine
                 }
             }
 
-            if (!m_ActiveScene)
-            {
+            if (CloseIfCancelled() || !m_ActiveScene)
                 return;
-            }
 
             // Handle window resize
             const auto& window = Application::Get().GetWindow();
@@ -642,6 +643,8 @@ namespace OloEngine
 
         void OnImGuiRender() override
         {
+            if (CloseIfCancelled())
+                return;
             const bool waiting = m_Selection || (m_PendingScene && (m_Transition || !m_ActiveScene));
             if (!waiting && m_ActiveScene && !m_PendingScene)
             {
@@ -706,6 +709,14 @@ namespace OloEngine
         std::unique_ptr<RuntimeLoadingWindow> m_Loading;
         bool m_Transition = false;
         LaunchProgress m_GateProgress;
+
+        [[nodiscard]] bool CloseIfCancelled() const
+        {
+            if (!m_Loading || !m_Loading->Cancelled())
+                return false;
+            Application::Get().Close();
+            return true;
+        }
 
         void FinishLoading()
         {
