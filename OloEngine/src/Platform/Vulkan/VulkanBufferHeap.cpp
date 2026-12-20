@@ -195,8 +195,8 @@ namespace OloEngine
     void VulkanBufferSlice::Create(VkDeviceSize size, VkBufferUsageFlags usage, bool hostWrite, const char* name)
     {
         auto* device = VulkanDevice::Get();
-        if (!device || View.Buffer != VK_NULL_HANDLE)
-            throw std::runtime_error("Vulkan buffer slice requires a live device and an empty lease");
+        if (!device)
+            throw std::runtime_error("Vulkan buffer slice requires a live device");
 
         const auto allocator = device->GetAllocator();
         const VkPhysicalDeviceProperties* properties = nullptr;
@@ -204,13 +204,14 @@ namespace OloEngine
         const auto alignment = VulkanBufferRanges::Alignment(properties->limits, usage);
         ++s_BufferHeapStats.Requests;
         BufferBacking backing;
+        VulkanBufferPage* selected = nullptr;
+        VulkanBufferRanges::Range range;
         // Streaming detail is admitted and evicted against an exact physical
         // per-mesh budget. It must not be charged for unrelated live slices.
         if (VulkanBufferRanges::CanPool(size, alignment) && !Levers::VulkanDedicatedBuffers() &&
             RendererMemoryOwnerScope::Current().Owner != "Foliage streaming detail")
         {
             auto& pages = BufferPages();
-            VulkanBufferRanges::Range range;
             for (auto* page : pages)
             {
                 if (page->Allocator != allocator || page->Usage != usage || page->HostWrite != hostWrite)
@@ -218,12 +219,12 @@ namespace OloEngine
                 range = page->Ranges.Allocate(size, alignment);
                 if (range.Token)
                 {
-                    m_Page = page;
+                    selected = page;
                     break;
                 }
             }
 
-            if (!m_Page)
+            if (!selected)
             {
                 auto page = std::make_unique<VulkanBufferPage>();
                 page->Allocator = allocator;
@@ -240,8 +241,8 @@ namespace OloEngine
                     range = page->Ranges.Allocate(size, alignment);
                     if (range.Token)
                     {
-                        m_Page = page.release();
-                        pages.Add(m_Page);
+                        selected = page.release();
+                        pages.Add(selected);
                     }
                     else
                         TrackedVmaDestroyBuffer(allocator, page->Backing.Buffer, page->Backing.Allocation);
@@ -249,15 +250,11 @@ namespace OloEngine
                 else if (result != VK_ERROR_OUT_OF_DEVICE_MEMORY && result != VK_ERROR_OUT_OF_HOST_MEMORY)
                     throw std::runtime_error("Vulkan buffer heap creation failed: " + std::to_string(result));
             }
-            if (m_Page)
-            {
-                backing = m_Page->Backing;
-                m_Token = range.Token;
-                View.Offset = range.Offset;
-            }
+            if (selected)
+                backing = selected->Backing;
         }
 
-        if (!m_Page)
+        if (!selected)
         {
             const VkResult result = CreateBacking(*device, std::max<VkDeviceSize>(size, 1), usage, hostWrite, name, backing);
             if (result != VK_SUCCESS)
@@ -265,6 +262,12 @@ namespace OloEngine
             ++s_BufferHeapStats.Dedicated;
         }
 
+        // A failed resize must leave the registered handle, its size and its
+        // old GPU bytes usable. Only retire after acquiring a replacement.
+        Reset();
+        m_Page = selected;
+        m_Token = range.Token;
+        View.Offset = range.Offset;
         View.Buffer = backing.Buffer;
         View.Size = std::max<VkDeviceSize>(size, 1);
         Allocation = backing.Allocation;

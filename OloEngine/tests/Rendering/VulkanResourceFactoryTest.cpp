@@ -168,6 +168,27 @@ class VulkanResourceFactory : public ::testing::Test
     std::unique_ptr<VulkanDevice> m_Device;
 };
 
+TEST_F(VulkanResourceFactory, FailedResizeKeepsPreviouslyPublishedStorage)
+{
+    ScopedVulkanApiSelection vulkanApi;
+    auto buffer = StorageBuffer::Create(sizeof(u32), StorageBuffer::kNoBinding);
+    ASSERT_TRUE(buffer);
+    const auto identity = buffer->GetRHIHandle();
+    const auto before = ResolveVulkanBufferView(identity);
+    const u32 value = 0x1234abcdu;
+    buffer->SetData(&value, sizeof(value));
+
+    // An oversize request needs a fresh backing even if a page has space.
+    FailBufferBackingsForTesting(1);
+    EXPECT_THROW(buffer->Resize(VulkanBufferRanges::PageBytes), std::runtime_error);
+    EXPECT_EQ(buffer->GetSize(), sizeof(value));
+    EXPECT_EQ(buffer->GetRHIHandle(), identity);
+    EXPECT_EQ(ResolveVulkanBufferView(identity).Address, before.Address);
+    u32 actual = 0;
+    ASSERT_TRUE(buffer->GetData(&actual, sizeof(actual)));
+    EXPECT_EQ(actual, value);
+}
+
 TEST_F(VulkanResourceFactory, HeapAllocationFailureRetriesOnlyTheRequestedBytes)
 {
     ScopedVulkanApiSelection vulkanApi;

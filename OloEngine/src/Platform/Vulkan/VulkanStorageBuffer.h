@@ -183,7 +183,7 @@ namespace OloEngine
             return m_Usage == StorageBufferUsage::DynamicCopy || m_Usage == StorageBufferUsage::StreamCommandOrdered;
         }
         [[nodiscard]] bool GpuWroteThisFrame() const;
-        void CreateBuffer();
+        void CreateBuffer(u32 size);
         void ReleaseBuffer();
         // Copies the WHOLE buffer — the just-written range, with every byte
         // it does not define sourced from the live snapshot or the mapped

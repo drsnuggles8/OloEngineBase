@@ -41,7 +41,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
         OLO_CORE_ASSERT(VulkanDevice::Get() != nullptr, "VulkanStorageBuffer requires a live VulkanDevice");
 
-        CreateBuffer();
+        CreateBuffer(size);
         VulkanUpload::TrackLive(this, "VulkanStorageBuffer");
     }
 
@@ -77,7 +77,7 @@ namespace OloEngine
         }
     }
 
-    void VulkanStorageBuffer::CreateBuffer()
+    void VulkanStorageBuffer::CreateBuffer(u32 size)
     {
         auto* device = VulkanDevice::Get();
         OLO_CORE_ASSERT(device != nullptr, "VulkanStorageBuffer::CreateBuffer requires a live VulkanDevice");
@@ -111,11 +111,13 @@ namespace OloEngine
         // class name alone does not identify anything -- every storage buffer in
         // the engine reports it -- so carry the binding point and size, which
         // together name the tenant via ShaderBindingLayout.
-        m_DebugAllocationName = "VulkanStorageBuffer(binding=" +
-                                (m_Binding == StorageBuffer::kNoBinding ? std::string("none")
-                                                                        : std::to_string(m_Binding)) +
-                                ", " + std::to_string(m_Size) + "B)";
-        m_Slice.Create(m_Size, usage, !IsTransferWritten(), m_DebugAllocationName.c_str());
+        auto name = "VulkanStorageBuffer(binding=" +
+                    (m_Binding == StorageBuffer::kNoBinding ? std::string("none")
+                                                            : std::to_string(m_Binding)) +
+                    ", " + std::to_string(size) + "B)";
+        m_Slice.Create(size, usage, !IsTransferWritten(), name.c_str());
+        m_Size = size;
+        m_DebugAllocationName.swap(name);
 
         m_RHIHandle.Sync(RHI::ResourceKind::Buffer, VulkanUpload::VkHandleToU64(m_Slice.View.Buffer), RHI::Backend::Vulkan);
         // Root-object registration so the dispatch path can resolve a
@@ -788,12 +790,8 @@ namespace OloEngine
             return;
         }
 
-        // Same contract as the GL twin: Resize invalidates existing data.
-        ReleaseBuffer();
-        m_Size = newSize;
-        // Sync inside CreateBuffer PRESERVES the identity — same object, new
-        // storage.
-        CreateBuffer();
+        // CreateBuffer preserves the handle and publishes only after allocation.
+        CreateBuffer(newSize);
         // Resize invalidates content; a stale snapshot must not outlive it.
         InvalidateSnapshot();
     }
