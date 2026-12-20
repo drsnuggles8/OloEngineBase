@@ -309,13 +309,13 @@ namespace OloEngine::Tests
                 return false;
             }
             static const std::regex kEvents{
-                R"([{(),\[\]]|\b(?:InstanceData|DrawMeshCommand|auto)\b(?:\s+(?:const|volatile)\b)*[\s*&]+(\w+)\s*(?=[,):;{=(]))"
+                R"([{(),\[\]]|\b(?:InstanceData|DrawMeshCommand|auto)\b[\s*&]+(?:(?:const|volatile)\b[\s*&]+)*(\w+)\s*(?=[,):;{=(]))"
                 R"(|\b(?:(\w+)\s*(?:\.|->)\s*)?(?:(InitializePlacement|SetStaticTransform)\s*(?=\()|[Tt]ransform\s*=(?!=)))"
                 R"(|\b(if|for|while|switch)\s*(?:constexpr\s*)?\()"
                 R"(|[};](?:\s*(?:(else\b)|(catch\b)))?)"
                 R"(|\bauto\b(?:\s+(?:const|volatile)\b)*[\s&]*\[\s*(\w+(?:\s*,\s*\w+)*)\s*\]\s*(?=[:={(]))"
             };
-            static const std::regex kNextDeclarator{ R"([\s*&]*(\w+)\s*(?=[,;{=(]))" };
+            static const std::regex kNextDeclarator{ R"([\s*&]*(?:(?:const|volatile)\b[\s*&]+)*(\w+)\s*(?=[,;{=(]))" };
             std::vector<PoseScope> scopes(1);
             for (std::sregex_iterator it(code.begin(), code.end(), kEvents), end; it != end; ++it)
             {
@@ -341,6 +341,9 @@ namespace OloEngine::Tests
                     case ']':
                         if (scope.m_ParenDepth > 0)
                         {
+                            // A parameter named in a function type has no body.
+                            // Discard it when leaving its enclosing expression.
+                            scope.m_Parameters.erase(scope.m_ParenDepth);
                             --scope.m_ParenDepth;
                             if (scope.m_DeclarationDepth > scope.m_ParenDepth)
                             {
@@ -359,6 +362,12 @@ namespace OloEngine::Tests
                         continue;
                     case ',':
                     {
+                        // A later argument's lambda cannot own a parameter
+                        // from this argument. Keep the enclosing list intact.
+                        if (scope.m_ParenDepth > 0)
+                        {
+                            scope.m_Parameters.erase(scope.m_ParenDepth);
+                        }
                         // Only a comma at the declaration's own depth starts
                         // another declarator. Ignore arguments and subscripts.
                         std::smatch next;
@@ -560,6 +569,8 @@ namespace OloEngine::Tests
         EXPECT_FALSE(DuplicatesTransformTruth("auto* cmd = New(); if (auto* cmd = Get()) cmd->SetStaticTransform(pose); cmd->transform = next;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("for (auto& inst : batch) inst.InitializePlacement(); for (auto& inst : moved) inst.Transform = next;", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("void f(InstanceData& a) { a.InitializePlacement(); } void g(InstanceData& a) { a.Transform = pose; }", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("auto* const cmd = New(); { auto* const cmd = New(); cmd->SetStaticTransform(pose); } cmd->transform = next;", "Loader.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); while (auto* const a = Get()) a->Transform = pose;", "Loader.cpp"));
     }
 
     TEST(GPUSceneAntiDuplicationRatchet, LambdaParametersBelongToTheirBody)
@@ -569,6 +580,9 @@ namespace OloEngine::Tests
         EXPECT_FALSE(DuplicatesTransformTruth("DrawMeshCommand c; run([](DrawMeshCommand c = DrawMeshCommand{}) { c.SetStaticTransform(pose); }); c.transform = next;", "Loader.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("if (auto* a = Get(); test([](auto* a) { a->InitializePlacement(); a->Transform = next; })) log();", "Tracker.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("if (auto* a = Get(); (a->InitializePlacement(), test([](auto* a) {}))) a->Transform = next;", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); Bind(Wrap<void(InstanceData a)>(fn), [&] { a.Transform = next; });", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); Bind(Wrap<void(InstanceData a)>(fn)) && run([&] { a.Transform = next; });", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); run([](InstanceData a, int n) { a.Transform = pose; });", "Loader.cpp"));
     }
 
     TEST(GPUSceneAntiDuplicationRatchet, CatchParametersBelongToOneHandler)
@@ -584,9 +598,10 @@ namespace OloEngine::Tests
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); for (InstanceData a{}; ok; step()) a.Transform = pose;", "Loader.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); for (auto a = Get(); ok; step()) { log(); } a.Transform = next;", "Tracker.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("for (auto a = Get(); (a.InitializePlacement(), ok); step()) a.Transform = next;", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); for (InstanceData *p = Get(), *const a = Get(); ok; step()) a->Transform = pose;", "Loader.cpp"));
     }
 
-    TEST(GPUSceneAntiDuplicationRatchet, IfInitBindingsIncludeTheElseBranch)
+    TEST(GPUSceneAntiDuplicationRatchet, OnlyIfHeaderBindingsExtendIntoElse)
     {
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto a = Get(); ok) log(); else a.Transform = pose;", "Loader.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); if (auto a = Get(); ok) log(); else log(); a.Transform = next;", "Tracker.cpp"));
@@ -604,6 +619,7 @@ namespace OloEngine::Tests
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); { auto& [key, a] = pair; a.Transform = pose; }", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("DrawMeshCommand c; if (auto [c, ok] = Get(); ok) c.SetStaticTransform(pose); c.transform = next;", "Loader.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("auto&& [a, b] = pair; { b.InitializePlacement(); } { b.Transform = next; }", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); for (auto [key, a] = Get(); ok; step()) a.Transform = pose;", "Loader.cpp"));
     }
 
     TEST(GPUSceneAntiDuplicationRatchet, RangeBindingsStartAfterTheRangeExpression)
