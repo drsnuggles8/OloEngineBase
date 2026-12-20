@@ -135,25 +135,38 @@ namespace OloEngine::Tests
             return code;
         }
 
+        constexpr std::string_view kPlacementHeader = "OloEngine/src/OloEngine/Renderer/Instancing/InstanceData.h";
+        constexpr std::string_view kCommandHeader = "OloEngine/src/OloEngine/Renderer/Commands/RenderCommand.h";
+
         // The mechanisms that carry previous-frame transform truth outside the
         // GPU Scene. `GetAndRecordPrevTransform` and its instanced sibling are
         // the per-entity cache; the assignment forms catch a path that writes a
         // previous-frame lane directly, whatever it names the variable.
-        [[nodiscard]] bool DuplicatesTransformTruth(const std::string& source)
+        [[nodiscard]] bool DuplicatesTransformTruth(const std::string& source, std::string_view file)
         {
-            // Match the exact self-seeds first, then continue scanning. A
-            // different source, extra expression or second write still fails.
-            static const std::regex kMarkers{
-                R"(\bthis->(?:PrevTransform\s*=\s*this->Transform|prevTransform\s*=\s*this->transform)\s*;|)"
-                R"((GetAndRecordPrev(?:Transform|InstanceTransforms)|(?:\.|->)[Pp]rev[Tt]ransform\s*=[^=]))"
-            };
-            const auto code = StripComments(source);
-            for (std::sregex_iterator it(code.begin(), code.end(), kMarkers), end; it != end; ++it)
+            // Copying current to previous can also start a rolling history
+            // update. Exclude only the two complete initialization helpers.
+            auto code = StripComments(source);
+            if (file == kPlacementHeader)
             {
-                if ((*it)[1].matched)
-                    return true;
+                static const std::regex kPlacement{
+                    R"(\bvoid InitializePlacement\(\)\s*\{\s*Normal = glm::transpose\(glm::inverse\(Transform\)\);\s*)"
+                    R"(this->PrevTransform = this->Transform;\s*\})"
+                };
+                code = std::regex_replace(code, kPlacement, "", std::regex_constants::format_first_only);
             }
-            return false;
+            else if (file == kCommandHeader)
+            {
+                static const std::regex kStaticDraw{
+                    R"(\bvoid SetStaticTransform\(const glm::mat4& model\)\s*\{\s*transform = model;\s*)"
+                    R"(this->prevTransform = this->transform;\s*\})"
+                };
+                code = std::regex_replace(code, kStaticDraw, "", std::regex_constants::format_first_only);
+            }
+            static const std::regex kMarkers{
+                R"(GetAndRecordPrev(?:Transform|InstanceTransforms)|(?:\.|->)[Pp]rev[Tt]ransform\s*=[^=])"
+            };
+            return std::regex_search(code, kMarkers);
         }
 
         [[nodiscard]] std::set<std::string> ScanEngineSources(const fs::path& root)
@@ -172,9 +185,10 @@ namespace OloEngine::Tests
                 {
                     continue;
                 }
-                if (DuplicatesTransformTruth(ReadWholeFile(path)))
+                const auto file = path.lexically_relative(root).generic_string();
+                if (DuplicatesTransformTruth(ReadWholeFile(path), file))
                 {
-                    duplicating.insert(fs::relative(path, root).generic_string());
+                    duplicating.insert(file);
                 }
             }
             return duplicating;
@@ -183,14 +197,23 @@ namespace OloEngine::Tests
 
     TEST(GPUSceneAntiDuplicationRatchet, OnlyExactSelfSeedsAreInitialization)
     {
-        EXPECT_FALSE(DuplicatesTransformTruth("this->PrevTransform = this->Transform;"));
-        EXPECT_FALSE(DuplicatesTransformTruth("this->prevTransform = this->transform;"));
-        EXPECT_TRUE(DuplicatesTransformTruth("otherthis->PrevTransform = this->Transform;"));
-        EXPECT_TRUE(DuplicatesTransformTruth("this->PrevTransform = other->Transform;"));
-        EXPECT_TRUE(DuplicatesTransformTruth("this->PrevTransform = this->Transform * delta;"));
-        EXPECT_TRUE(DuplicatesTransformTruth("this->prevTransform = this->transform; cmd->prevTransform = old;"));
-        EXPECT_TRUE(DuplicatesTransformTruth("inst.PrevTransform = inst.Transform;"));
-        EXPECT_TRUE(DuplicatesTransformTruth("GetAndRecordPrevInstanceTransforms(key, poses);"));
+        const std::string placement = "void InitializePlacement() { Normal = glm::transpose(glm::inverse(Transform)); "
+                                      "this->PrevTransform = this->Transform; }";
+        const std::string draw = "void SetStaticTransform(const glm::mat4& model) { transform = model; "
+                                 "this->prevTransform = this->transform; }";
+        EXPECT_FALSE(DuplicatesTransformTruth(placement, kPlacementHeader));
+        EXPECT_FALSE(DuplicatesTransformTruth(draw, kCommandHeader));
+        EXPECT_TRUE(DuplicatesTransformTruth(placement, "Tracker.h"));
+        EXPECT_TRUE(DuplicatesTransformTruth(draw, "Tracker.h"));
+        EXPECT_TRUE(DuplicatesTransformTruth("this->PrevTransform = this->Transform; this->Transform = next;", "Tracker.h"));
+        EXPECT_TRUE(DuplicatesTransformTruth(placement + "this->PrevTransform = this->Transform; this->Transform = next;", kPlacementHeader));
+        EXPECT_TRUE(DuplicatesTransformTruth(draw + "this->prevTransform = this->transform; this->transform = next;", kCommandHeader));
+        EXPECT_TRUE(DuplicatesTransformTruth("otherthis->PrevTransform = this->Transform;", kPlacementHeader));
+        EXPECT_TRUE(DuplicatesTransformTruth("this->PrevTransform = other->Transform;", kPlacementHeader));
+        EXPECT_TRUE(DuplicatesTransformTruth("this->PrevTransform = this->Transform * delta;", kPlacementHeader));
+        EXPECT_TRUE(DuplicatesTransformTruth(draw + "cmd->prevTransform = old;", kCommandHeader));
+        EXPECT_TRUE(DuplicatesTransformTruth("inst.PrevTransform = inst.Transform;", kPlacementHeader));
+        EXPECT_TRUE(DuplicatesTransformTruth("GetAndRecordPrevInstanceTransforms(key, poses);", kCommandHeader));
     }
 
     TEST(GPUSceneAntiDuplicationRatchet, NewAndTransientGeometryStartsStationary)
