@@ -516,10 +516,12 @@ namespace OloEngine::Tests
     {
         OLO_ENSURE_GPU_OR_SKIP();
         // A cold load: the fixture's set-up reset dropped every coat an earlier
-        // case built (#2108), and BuildScene draws nothing.
+        // case built (#2108), and BuildScene draws nothing. Not fatal: the
+        // load still runs, so a build that keeps the coats (#2108's negative
+        // control) still reports what the case's load costs in resident set.
         GroomRenderPass* pass = Renderer3D::GetGroomRenderPass();
         ASSERT_NE(pass, nullptr);
-        ASSERT_FALSE(pass->HoldsWorldCache()) << "an earlier case's coats are still cached: the load is not cold";
+        EXPECT_FALSE(pass->HoldsWorldCache()) << "an earlier case's coats are still cached: the load is not cold";
         ASSERT_NO_FATAL_FAILURE(Load(1u));
         // From the camera that frames the herd: a coat no view can reach is
         // never requested, so the overview the load warms up with sees none.
