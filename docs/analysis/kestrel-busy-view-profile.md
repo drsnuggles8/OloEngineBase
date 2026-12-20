@@ -96,7 +96,7 @@ sum means the self times of the zones the fix removes, which may overstate.
 | # | Fix | Expected | Risk | Size |
 |---|---|---|---|---|
 | 1 | [#2085](https://github.com/drsnuggles8/OloEngineBase/issues/2085): draw guest shadows from the crowd's GPU cull per cascade, not the CPU caster list | up to −537 / −323, measured upper bound | medium: shadow parity on CSM and VSM, both backends | effort 5 |
-| 2 | [#2086](https://github.com/drsnuggles8/OloEngineBase/issues/2086), interim: guests cast shadows only into cascades 0–1 | −466 / −250 p95, measured (AllGuestShadowCascades probe, 2 AB/BA pairs, A/A −4.5 / +7.3; #2086 comment) | visual: far guest shadows vanish; at Close and `station` the frames differ about as much as two A/A frames, in foliage and weather pixels, not guest shadows | effort 2, done as the interim in #2086 |
+| 2 | [#2086](https://github.com/drsnuggles8/OloEngineBase/issues/2086), interim: guests cast shadows only into cascades 0–1 | −466 / −250 p95, measured (AllGuestShadowCascades probe, 2 AB/BA pairs, A/A −4.5 / +7.3; #2086 comment) | visual: far guest shadows vanish; at Close and `station` the frames differ about as much as two A/A frames, in foliage and weather pixels, not guest shadows | effort 2, done as the interim in #2086; ended by #2085, whose GPU path casts guests into every cascade (`ShadowCascadeMask` stays, default all four) |
 | 3 | [#2087](https://github.com/drsnuggles8/OloEngineBase/issues/2087): keep crowd members out of the per-frame GPU Scene instance table | about −310 / −170 at Close and Mountain, zone sum with guest shadows off, including the Vulkan TLAS walk | medium-high: ray tracing, motion vectors, picking | effort 5 |
 | 4 | [#2088](https://github.com/drsnuggles8/OloEngineBase/issues/2088): find the 23 / 12 ms Scene::RenderRuntime self time left without guests | up to −23 / −12, zone sum | low | effort 2 |
 | 5 | Lifts and forest | −24 / −35 and −15 / −10, measured | low | not filed; below the A/A spread's order |
@@ -104,6 +104,94 @@ sum means the self times of the zones the fix removes, which may overstate.
 Not worth doing: a lower shadow resolution (measured no effect), and simulation work at speed 1.
 #1928 (GPU-built crowd transforms) overlaps fix 3. None of these is a quick, safe change: each
 changes what the screen shows or the crowd's engine architecture, so none landed here.
+
+### What fix 4 found (#2088)
+
+Every untimed section of Scene::RenderRuntime now opens a CPU-ring zone, and so does each top-level
+block of the 3D submission (Submit3D::Lights, ::TerrainAndWater, ::Models and the rest). With
+them, no zone under Scene::RenderRuntime keeps more than 1 ms of self time it cannot name. The
+23 / 12 ms had two causes:
+
+- **Submit3D::Models**, about 19 / 11 ms. `Model::DrawParallel` copied each mesh's resolved
+  `Material` into `MeshSubmitDesc` by value, twice per mesh, for 945 lift and building models with
+  3,717 meshes: about 10 / 6 ms of copies and their destruction. The descriptor now borrows the
+  material. What is left is split into Submit3D::ModelGate, ::ModelDraws (a serial `DrawMesh` per
+  mesh) and ::ModelRecords (GPU Scene records and casters per mesh). Batching the draws onto the
+  submission workers needs the worker branch to match `DrawMesh` first: it skips occlusion
+  culling and the debug route ([#2106](https://github.com/drsnuggles8/OloEngineBase/issues/2106)).
+- **The frame-fence wait** in `FrameResourceManager::BeginFrame`, which blocks when the GPU is
+  behind. It had no zone, so it read as Renderer3D::BeginScene's and, before that, as
+  Scene::RenderRuntime's own time. It is GPU time, not CPU work, and is now
+  FrameResources::BeginFrame.
+
+RTX 4090 timing A/B, 2026-12-20 00:55-01:47, uncontended (a GPU timing grant, no builds): Close,
+Forward, native, 60 frames per cell, ABBA per backend (base, head, head, base), each run one
+`capture-amd-kestrel.py --campaign probes --arm NoCrowd` campaign of four cells (Full and NoCrowd,
+AB and BA). Before is 99ce6d2a1 (the zones without the material fix), after the branch head's
+engine. Each value is the mean of the two runs per arm; each run's value is the mean of its two
+cells' per-frame medians. "Spread" is the larger identical-arms difference (base 1 vs base 2,
+head 1 vs head 2). Frame is `completedMs` p50; zones are median self time per frame, in ms.
+
+| NoCrowd | Vulkan before | Vulkan after | OpenGL before | OpenGL after |
+|---|---:|---:|---:|---:|
+| **Frame p50** (spread) | **32.86** | **19.02** (1.78) | **18.07** | **18.43** (0.29) |
+| FrameResources::BeginFrame (frame-fence wait) | 0.00 | 0.00 | 0.26 | 8.19 |
+| Renderer3D::BeginScene | 0.40 | 0.43 | 0.23 | 0.26 |
+| Submit3D::Models (one zone before the split) | 21.13 | 0.00 | 10.84 | 0.00 |
+| Submit3D::ModelGate | | 0.05 | | 0.03 |
+| Submit3D::ModelDraws | | 5.14 | | 2.70 |
+| Submit3D::ModelRecords | | 2.37 | | 1.39 |
+| Submit3D::TerrainDraws | 0.51 | 0.50 | 0.21 | 0.23 |
+| Submit3D::TerrainAndWater | 0.58 | 0.44 | 0.12 | 0.13 |
+| Submit3D::FoliageDraws | 0.09 | 0.09 | 0.09 | 0.09 |
+| The largest of the other 17 (Submit3D::Lights) | 0.02 | 0.02 | 0.01 | 0.01 |
+| Scene::RenderRuntime (self) | 0.01 | 0.01 | 0.00 | 0.00 |
+
+| Full (20,000 requested, 21,313 active) | Vulkan before | Vulkan after | OpenGL before | OpenGL after |
+|---|---:|---:|---:|---:|
+| **Frame p50** (spread) | **987.6** | **929.0** (2.7) | **571.4** | **568.8** (2.3) |
+| FrameResources::BeginFrame | 0.00 | 0.00 | 0.01 | 0.01 |
+| Renderer3D::BeginScene | 22.09 | 22.55 | 15.29 | 15.48 |
+| Submit3D::Models | 21.11 | 0.02 | 11.26 | 0.00 |
+| Submit3D::ModelGate / ModelDraws / ModelRecords | | 0.06 / 5.13 / 2.72 | | 0.03 / 2.76 / 1.72 |
+| Submit3D::TerrainDraws / TerrainAndWater / FoliageDraws | 0.65 / 0.40 / 0.10 | 0.65 / 0.40 / 0.10 | 0.29 / 0.20 / 0.12 | 0.28 / 0.20 / 0.11 |
+| The largest of the other 17 (Submit3D::Lights) | 0.02 | 0.02 | 0.02 | 0.02 |
+| Scene::RenderRuntime (self) | 0.01 | 0.01 | 0.01 | 0.01 |
+
+The model submission drops from 21.1 to 7.6 ms on Vulkan and from 10.8 to 4.1 ms on OpenGL. On
+Vulkan NoCrowd the frame follows it: 13.8 ms faster, eight times the identical-arms spread. On
+OpenGL NoCrowd the frame does not move (+0.35 ms, about the spread), and the frame-fence wait
+grows by 7.9 ms (0.26 to 8.19 ms) where the model submission saves 6.7: the CPU now waits on the
+GPU instead, which points to a GPU-bound frame on the 4090. The cells' OpenGL GPU timestamps
+include CPU submission gaps, so they cannot prove the GPU is saturated. The Full cells are
+dominated by render-side work the guests add (Full minus NoCrowd is about 550 ms on OpenGL and
+950 ms on Vulkan; the simulation step is 0.09 to 0.16 ms); Vulkan gains 58.5 ms there, more than
+the model zones explain. Zones this branch does not touch moved too (Shadow::BuildMeshBatches
+-18.0 ms and ShadowPass::Csm -8.7 ms on Vulkan, Shadow::BuildMeshBatches +4.8 ms on OpenGL), with
+no common sign across the backends, so the rest of the Full difference is not attributed here.
+The daytime cells before this run showed a 24 ms OpenGL fence wait; uncontended it is 0.26 ms
+before the fix. The daytime runs shared the box with builds and another GPU client, which this
+comparison does not separate from any other difference between the two sessions. Captures:
+`build-cached/timing2088/<backend>-<run>-<arm>/`. The head binary's build id reads
+`27ecd94123-dirty`: it was linked with 28465e083's test-only edit uncommitted, and the engine
+sources are identical from 27ecd9412 to the branch head. `report-kestrel.py` refuses a dirty
+build id, so the head captures do not pass its validation; the numbers above come from the raw
+`frames.jsonl` of every cell (`completedMs` and the zone spans, the fields the report reads).
+
+The other 17 are Scene::Submit3D, Scene::Skybox, Scene::RuntimeUI, GameModule::PresentFrame,
+TimeOfDaySystem::Apply, VideoSystem::OnUpdate and Submit3D::Lights, ::FoliageInstancing,
+::FoliageInteraction, ::Animated, ::Decals, ::FogVolumes, ::InstancedMeshes, ::Meshes, ::Tiles,
+::UnderwaterFog, ::Water. Five more zones never opened in these Forward cells. Submit3D::Cloth
+and ::Fluids open only for cloth or fluid content, which the scene has none of.
+Scene::InterpolatePoses and ::RestorePoses open only on a frame that blends render poses between
+ticks, and the capture's frames do not. Submit3D::VirtualGeometry opens only on Deferred: it ran
+in every frame of the Deferred cells, at a median of 0.00 ms.
+
+The simulation digest and the shadow caster counts are identical before and after on every path
+and backend. The stress frame is not pixel-deterministic (snow grain, wind-swayed trees and
+snowflakes differ between two runs of one binary), so its PNG A/B sits inside the identical-arms
+spread; the deterministic model evidence (SubmeshMaterialParity's Model frames, the renderer
+state-machine harness on all three paths, ParallelRecording) is byte-identical before and after.
 
 ### Limits of this capture
 
@@ -280,7 +368,7 @@ downstream effects. Never add its delta to the delta of another removal.
 | Full | Identical arms for noise |
 | NoCrowd | Skip guest mapping and drawing while the world advances |
 | NoGuestShadows | Clear shadow casting on the crowd owners, keeping guest rendering |
-| AllGuestShadowCascades | Let guests cast into all four cascades again, undoing #2086's 0–1 limit |
+| AllGuestShadowCascades | Let guests cast into all four cascades again, undoing #2086's 0–1 limit; since #2085 removed that limit, the same as Full on a build that has it |
 | NoForest | Remove all foliage, including its shadow work |
 | NoLifts | Omit the lift models and carrier presentation |
 | NoShadows | Disable shadow maps |

@@ -7,7 +7,7 @@
 // operator= are hand-written — each default-constructs a fresh base identity and then copies
 // the derived fields one by one. That hand-maintained field list is exactly what dropped
 // m_AlphaMode + m_AlphaCutoff (an alpha-masked material copied back OPAQUE, so Model::DrawParallel
-// — which copies the material by value into MeshSubmitDesc::MaterialData — cut a leaf out on one
+// — which copied the material by value into MeshSubmitDesc::MaterialData until #2088 — cut a leaf out on one
 // path and rendered a solid card on another). Material::Copy was a THIRD list that had drifted
 // even further (it also dropped every PBR factor and the IBL maps); it now delegates to the copy
 // constructor, so the two remaining lists are the copy ctor and operator=.
@@ -59,8 +59,8 @@ namespace
         // path that drops it silently reverts a v2 material to Legacy.
 
         // Physical transmission / IOR / volume (issue #970) — the same
-        // drop-on-copy hazard class: a glass material copied by value into
-        // MeshSubmitDesc::MaterialData would come back SOLID if any of these
+        // drop-on-copy hazard class: a glass material copied by value (as
+        // MeshSubmitDesc::MaterialData was until #2088) would come back SOLID if any of these
         // five went missing from the hand-written field lists.
         m->SetTransmissionFactor(0.75f);
         m->SetIOR(1.75f);
@@ -69,7 +69,7 @@ namespace
         m->SetAttenuationDistance(2.5f);
 
         // Material kind + skin profile (issue #1231) — the same hazard class
-        // again: a head copied by value into MeshSubmitDesc::MaterialData that
+        // again: a head copied by value (the old MeshSubmitDesc::MaterialData) that
         // lost its kind would shade as a generic dielectric on one path only.
         m->SetMaterialKind(MaterialKind::Skin);
         m->SetSkinProfileHandle(0x1231'0000'0000'0007ull);

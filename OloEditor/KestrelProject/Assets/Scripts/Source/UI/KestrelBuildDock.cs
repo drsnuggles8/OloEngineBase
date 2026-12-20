@@ -71,7 +71,6 @@ namespace Kestrel.UI
         private string m_LiftProblem;
         private ulong m_LiftRevision = ulong.MaxValue;
         private Entity m_MapTools;
-        private KestrelHud m_Hud;
         private BuildMenuTab m_Tab = BuildMenuTab.Lifts;
         private bool m_MenuOpen;
         private BuildMenuRow[] m_Shown = Array.Empty<BuildMenuRow>();
@@ -187,19 +186,13 @@ namespace Kestrel.UI
             // Retried while missing (its script may start after this one), but at most
             // once a second: a scene without one must not pay a name search every frame.
             m_SinceLookUp += dt;
-            if ((m_BuildMode == null || m_Hud == null) && m_SinceLookUp >= LookUpSeconds)
+            if (m_BuildMode == null && m_SinceLookUp >= LookUpSeconds)
             {
                 m_SinceLookUp = 0;
-                m_BuildMode ??= FindEntityByName("Strategy Camera")?.As<StrategyBuildMode>();
-                m_Hud ??= FindEntityByName("Kestrel HUD")?.As<KestrelHud>();
+                m_BuildMode = FindEntityByName("Strategy Camera")?.As<StrategyBuildMode>();
             }
             m_Resort.Refresh();
 
-            if (m_Hud?.PausedByMenu == true)
-            {
-                ConsumeClicks();
-                return;
-            }
             if (m_BuildClick.Poll())
                 SetMenuOpen(!m_MenuOpen);
             if (m_MenuCloseClick.Poll() && m_MenuOpen)
@@ -274,21 +267,6 @@ namespace Kestrel.UI
                 m_PresentedLegend = m_Overlays.Version;
                 PresentLegend();
             }
-        }
-
-        private void ConsumeClicks()
-        {
-            m_BuildClick?.Poll(false);
-            m_MenuCloseClick?.Poll(false);
-            m_SlopeClick?.Poll(false);
-            m_RunsClick?.Poll(false);
-            m_DepthClick?.Poll(false);
-            m_QualityClick?.Poll(false);
-            m_NotesMoreClick?.Poll(false);
-            for (int i = 0; i < m_TabClicks.Length; ++i)
-                m_TabClicks[i]?.Poll(false);
-            for (int i = 0; i < m_RowClicks.Length; ++i)
-                m_RowClicks[i]?.Poll(false);
         }
 
         /// <summary>True when the pointer is over the dock or an open panel, so a click there

@@ -86,16 +86,13 @@ namespace Kestrel.UI
                 "Return" => 182,
                 "Edit" => 182,
                 "Remove" => 126,
-                "Resume" => 220,
-                "Quit Game" => 220,
                 _ => 100
             };
-            Size(entity, width, key == "Resume" || key == "Quit Game" ? 38 : ActionHeight);
+            Size(entity, width, ActionHeight);
         }
 
-        public static void PanelSizes(Entity pause, Entity notice, Entity hover)
+        public static void PanelSizes(Entity notice, Entity hover)
         {
-            Size(pause, 252, 160);
             Size(notice, 428, 32);
             Size(hover, HoverWidth, HoverHeight);
         }

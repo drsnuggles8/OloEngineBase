@@ -145,17 +145,6 @@ namespace Kestrel
 
         public bool IsBound => m_Panel != null && m_Open.IsBound;
 
-        public void ConsumeClicks()
-        {
-            m_Open?.Poll(false);
-            m_Close?.Poll(false);
-            m_Research?.Poll(false);
-            m_PreviousPage?.Poll(false);
-            m_NextPage?.Poll(false);
-            for (int i = 0; i < Rows; ++i)
-                m_RowClicks[i]?.Poll(false);
-        }
-
         public void Close()
         {
             IsOpen = false;

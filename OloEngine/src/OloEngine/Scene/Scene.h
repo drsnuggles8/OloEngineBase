@@ -454,6 +454,22 @@ namespace OloEngine
             return m_ViewportOffset;
         }
 
+        // A screen overlay the owner of a running scene draws on top of its UI: OloRuntime
+        // gives each scene it starts the app shell's DrawOverlay hook (GameAppShell.h), which
+        // draws the game's menus over whichever scene runs, paused or not (#1759). Called once
+        // per rendered frame inside the UI pass, after the scene's own UI and any fullscreen
+        // video, with UIRenderer's scene begun at framebuffer pixels (0,0 top left). It must
+        // only draw: no entity, scene or GPU resource is created or changed there.
+        using UIOverlayFn = void (*)(u32 width, u32 height);
+        void SetUIOverlay(UIOverlayFn overlay)
+        {
+            m_UIOverlay = overlay;
+        }
+        [[nodiscard]] UIOverlayFn GetUIOverlay() const
+        {
+            return m_UIOverlay;
+        }
+
         [[nodiscard]] Entity DuplicateEntity(Entity entity);
 
         [[nodiscard("Store this!")]] Entity FindEntityByName(std::string_view name);
@@ -528,9 +544,25 @@ namespace OloEngine
             return m_IsPaused;
         }
 
-        void SetPaused(bool paused)
+        // Scripts track a button's click as its state from one step to the next, and no step
+        // runs while paused: a press before the pause and a release during it would read as a
+        // click on the first step after it. So a resume sets every interactable button Normal,
+        // and the UI input holds them there until a step has run and the mouse button is up:
+        // a button held through the resume needs a fresh press to click (issue #1759).
+        void SetPaused(bool paused);
+        // True from a resume until a simulation step has run and the UI input has seen the
+        // mouse button up since the resume, in either order (see SetPaused).
+        [[nodiscard]] bool HoldsUIButtons() const
         {
-            m_IsPaused = paused;
+            return m_UIButtonHold != UIButtonHold::None;
+        }
+        // The UI input reports the mouse button up this frame (see SetPaused).
+        void NoteUIMouseUp()
+        {
+            if (m_UIButtonHold == UIButtonHold::UntilStepAndMouseUp)
+                m_UIButtonHold = UIButtonHold::UntilStep;
+            else if (m_UIButtonHold == UIButtonHold::UntilMouseUp)
+                m_UIButtonHold = UIButtonHold::None;
         }
 
         [[nodiscard("Store this!")]] bool GetPendingReload() const
@@ -1784,6 +1816,7 @@ namespace OloEngine
         u32 m_ViewportWidth = 0;
         u32 m_ViewportHeight = 0;
         glm::vec2 m_ViewportOffset{ 0.0f, 0.0f };
+        UIOverlayFn m_UIOverlay = nullptr;
         glm::mat4 m_CameraViewProjection{ 1.0f }; // Cached for UI world-anchor projection
         struct RuntimeCameraView
         {
@@ -1871,8 +1904,18 @@ namespace OloEngine
         // Animation clock for water/foliage/wind. NOT the wall clock: it stops
         // while the scene is paused. See ProcessScene3DSharedLogic.
         f32 m_AnimationClock = 0.0f;
-        f32 m_AnimationClockWall = -1.0f;                       // last wall-clock sample, -1 = unseeded
-        bool m_PreviousMouseButtonDown = false;                 // Track mouse state for UI input
+        f32 m_AnimationClockWall = -1.0f;       // last wall-clock sample, -1 = unseeded
+        bool m_PreviousMouseButtonDown = false; // Track mouse state for UI input
+        // See SetPaused: a resume holds the buttons until a step has run and the mouse has been
+        // up; the two may come in either order.
+        enum class UIButtonHold : u8
+        {
+            None,
+            UntilStepAndMouseUp,
+            UntilStep,   // the mouse has been up since the resume
+            UntilMouseUp // a step has run since the resume
+        };
+        UIButtonHold m_UIButtonHold = UIButtonHold::None;
         bool m_UILayoutResolvedThisFrame = false;               // Guard against double ResolveLayout per frame
         glm::vec2 m_RuntimeCameraLastMouse{ 0.0f, 0.0f };       // FPS fly-camera mouse tracking
         SkeletonVisualizationSettings m_SkeletonVisualization;  // Editor skeleton visualization

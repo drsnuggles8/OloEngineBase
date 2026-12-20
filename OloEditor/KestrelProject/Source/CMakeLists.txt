@@ -9,15 +9,22 @@
 # OloHeaderTool into Generated/ and Assets/Scripts/Source/Generated/. Every file here is game
 # code under the KESTREL license (../LICENSE); anything another game could use belongs in
 # OloEngine/ instead (docs/guides/native-game-module.md).
-# The playtest launcher, the module's app shell in OloRuntime (issue #1983), ships only in the
-# Windows playtest package (scripts/steam), so it is built only there.
+# The playtest launcher, the module's app shell in OloRuntime (issue #1983) with its main menu,
+# settings and pause menu (#1759), ships only in the Windows package (scripts/steam), so it is
+# built only there.
 set(_kestrel_windows_sources)
 if(WIN32)
     list(APPEND _kestrel_windows_sources
+        Kestrel/Playtest/MenuFlow.cpp
+        Kestrel/Playtest/MenuFlow.h
         Kestrel/Playtest/PlaytestFeedback.cpp
         Kestrel/Playtest/PlaytestFeedback.h
         Kestrel/Playtest/PlaytestShell.cpp
-        Kestrel/Playtest/PlaytestShell.h)
+        Kestrel/Playtest/PlaytestShell.h
+        Kestrel/Playtest/SettingsScreen.cpp
+        Kestrel/Playtest/SettingsScreen.h
+        Kestrel/Playtest/StyledMenu.cpp
+        Kestrel/Playtest/StyledMenu.h)
 endif()
 
 olo_add_game_module(Kestrel
@@ -64,6 +71,8 @@ olo_add_game_module(Kestrel
         Kestrel/Network/KestrelTrailTool.cpp
         Kestrel/Playtest/KestrelStress.cpp
         Kestrel/Playtest/KestrelStress.h
+        Kestrel/Playtest/MenuTheme.cpp
+        Kestrel/Playtest/MenuTheme.h
         Kestrel/Presentation/GuestCrowd.cpp
         Kestrel/Presentation/GuestCrowd.h
         Kestrel/Presentation/LiftVisuals.cpp
@@ -147,6 +156,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelCalendarTest.cpp
         Tests/KestrelClockTest.cpp
         Tests/KestrelClockSceneTest.cpp
+        Tests/KestrelMenuThemeTest.cpp
+        Tests/KestrelStyledMenuTest.cpp
         Tests/KestrelClockCostTest.cpp
         Tests/KestrelWeatherTest.cpp
         Tests/KestrelSnowpackTest.cpp
@@ -158,6 +169,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelLiftToolTest.cpp
         Tests/KestrelLiftsScaleTest.cpp
         Tests/KestrelUiThemeVisualEvidenceTest.cpp
+        Tests/KestrelMenuVisualEvidenceTest.cpp
+        Tests/KestrelVisualCapture.h
 )
 
 # A dedicated process selects just the requested evidence cell. Ordinary engine
