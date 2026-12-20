@@ -134,6 +134,7 @@ namespace OloEngine
             // Finish those too so their program binaries actually get saved.
             auto& registry = ShaderRegistry::Get();
             for (const auto& name : registry.GetAllNames())
+            {
                 for (auto& shader : registry.FindShaders(name))
                 {
                     shader->EnsureLinked();
@@ -143,6 +144,15 @@ namespace OloEngine
                         return app.release();
                     }
                 }
+                for (const auto& shader : registry.FindComputeShaders(name))
+                {
+                    if (!shader->IsValid())
+                    {
+                        app->CloseWithFailure("Launch compute shader failed to compile: " + name);
+                        return app.release();
+                    }
+                }
+            }
             app->Close();
             return app.release();
         }

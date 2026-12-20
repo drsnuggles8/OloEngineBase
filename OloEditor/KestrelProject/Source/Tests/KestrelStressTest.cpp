@@ -147,6 +147,30 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ((LaunchProgress{ "Done", 7, 6 }.Fraction()), 1.0f);
     }
 
+    TEST(KestrelStress, LauncherKeepsBootFrameUntilPresenterIsReady)
+    {
+        auto* previous = LaunchProgressChannel::Active;
+        LaunchProgressChannel channel([]()
+                                      { return LaunchProgressChannel::Clock::time_point{}; });
+        LaunchProgressChannel::Active = &channel;
+        bool attached = false;
+        int pumps = 0;
+        channel.Present = [&]()
+        { ++pumps; };
+        channel.PresenterReady = [&]()
+        { return attached; };
+        LaunchProgressChannel::Report({ "Preparing shaders", 1, 4 });
+        EXPECT_EQ(pumps, 1);
+        EXPECT_FALSE(LaunchProgressChannel::HasReadyPresenter());
+        attached = true;
+        LaunchProgressChannel::Report({ "Preparing shaders", 2, 4 });
+        EXPECT_EQ(pumps, 1);
+        EXPECT_TRUE(LaunchProgressChannel::HasReadyPresenter());
+        channel.Present = nullptr;
+        EXPECT_FALSE(LaunchProgressChannel::HasReadyPresenter());
+        LaunchProgressChannel::Active = previous;
+    }
+
     TEST(KestrelStress, LauncherPresentationCannotReenterOrOutliveItsChannel)
     {
         auto* previous = LaunchProgressChannel::Active;

@@ -15,7 +15,7 @@
 namespace OloEngine
 {
     // One presenter, always on the game/context thread. During Application
-    // construction the native painter owns the window. Once ImGui is attached
+    // construction the native painter and boot shader cover startup. Once ImGui is attached
     // we can draw even before a scene or render graph exists.
     class RuntimeLoadingScreen
     {
@@ -29,6 +29,11 @@ namespace OloEngine
             }
             m_Channel.Present = [this]()
             { Present(); };
+            m_Channel.PresenterReady = []()
+            {
+                auto* app = Application::TryGet();
+                return app && app->GetImGuiLayer();
+            };
             LaunchProgressChannel::Active = &m_Channel;
         }
 

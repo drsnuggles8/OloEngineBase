@@ -306,12 +306,13 @@ void main()
 
         LaunchProgressChannel::Report({ phase == 3 ? "Linking shaders" : "Preparing shaders",
                                         static_cast<u32>(current), static_cast<u32>(total) });
-        if ((LaunchProgressChannel::Active && LaunchProgressChannel::Active->Present) ||
-            !s_BootShader || !s_BootShader->IsReady())
+        if (LaunchProgressChannel::HasReadyPresenter() || !s_BootShader || !s_BootShader->IsReady())
             return;
         PublishBootDraw();
 
-        window->PollEvents();
+        // While loading, the callback pumps with resize dispatch deferred.
+        if (!LaunchProgressChannel::Active || !LaunchProgressChannel::Active->Present)
+            window->PollEvents();
         window->SetTitle("OloEngine — Loading " + std::string(label) + " (" +
                          std::to_string(static_cast<int>(progress * 100.0f)) + "%)");
 

@@ -26,6 +26,7 @@ namespace OloEngine
       public:
         inline static thread_local LaunchProgressChannel* Active = nullptr;
         std::function<void()> Present;
+        std::function<bool()> PresenterReady;
         using Clock = std::chrono::steady_clock;
 
         explicit LaunchProgressChannel(std::function<Clock::time_point()> now = Clock::now)
@@ -37,6 +38,13 @@ namespace OloEngine
         {
             if (Active == this)
                 Active = nullptr;
+        }
+
+        // The callback can pump events before it owns the display. Readiness
+        // is independent of whether the 16 ms interval allows a draw this tick.
+        [[nodiscard]] static bool HasReadyPresenter()
+        {
+            return Active && Active->Present && Active->PresenterReady && Active->PresenterReady();
         }
 
         static void Report(LaunchProgress progress)
