@@ -889,6 +889,11 @@ namespace OloEngine
                                                 std::span<const u32> drawLinks = {});
         static bool SubmitCrowdTiers(const std::array<Ref<Mesh>, 3>& meshes, const Material& material,
                                      u32 memberCount, const CrowdCull& cull);
+        // A rigid ray proxy per occupied tier and pose. The member order is
+        // also the order of the path tracer's emissive triangle gather.
+        static void ExtractGPUSceneCrowdPart(u64 owner, u32 part, const GPUSceneMaterialKey& material, u32 visibilityMask,
+                                             std::span<const InstanceData> members, std::span<const u32> proxyIndices,
+                                             std::span<const Ref<MeshSource>> proxies);
         static CommandPacket* DrawLightCube(const glm::mat4& modelMatrix);
         static CommandPacket* DrawCube(const glm::mat4& modelMatrix, const Material& material, bool isStatic = true);
         static CommandPacket* DrawSkybox(const Ref<TextureCubemap>& skyboxTexture);
