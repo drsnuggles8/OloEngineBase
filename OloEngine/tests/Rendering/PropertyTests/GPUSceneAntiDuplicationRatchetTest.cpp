@@ -315,9 +315,9 @@ namespace OloEngine::Tests
                 return;
             }
             const auto next = code.find_first_not_of(" \t\r\n\f\v", after);
-            if (next == std::string::npos || code[next] == '>' || code[next] == ',')
+            if (next == std::string::npos || code[next] == '>' || code[next] == ',' || code[next] == '=')
             {
-                // A function type in a template argument has no body.
+                // A function type before a template delimiter or initializer has no body.
                 scope.m_Parameters.erase(params);
             }
             else if (code[next] == ':' && scope.m_ParenDepth == 0)
@@ -335,8 +335,8 @@ namespace OloEngine::Tests
                 return false;
             }
             // A braced initializer follows a member or base name. Only the
-            // constructor body follows the last initializer's } or ).
-            const auto previous = code.find_last_not_of(" \t\r\n\f\v", brace - 1);
+            // body follows the final } or ), possibly with a trailing ellipsis.
+            const auto previous = code.find_last_not_of(" \t\r\n\f\v.", brace - 1);
             return previous != std::string::npos && (code[previous] == '}' || code[previous] == ')');
         }
 
@@ -631,6 +631,7 @@ namespace OloEngine::Tests
         EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); Bind(Wrap<void(InstanceData a)>(fn), [&] { a.Transform = next; });", "Tracker.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); Bind(Wrap<void(InstanceData a)>(fn)) && run([&] { a.Transform = next; });", "Tracker.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); std::function<void(InstanceData a)> fn = [&](InstanceData b) { a.Transform = next; };", "Tracker.cpp"));
+        EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; void f() { a.InitializePlacement(); void (*fn)(InstanceData a) = [](InstanceData b) { a.Transform = next; }; }", "Tracker.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData b; b.InitializePlacement(); std::function<void(InstanceData a)> fn = [&](InstanceData b) { b.Transform = pose; };", "Loader.cpp"));
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); run([](InstanceData a, int n) { a.Transform = pose; });", "Loader.cpp"));
     }
@@ -641,6 +642,7 @@ namespace OloEngine::Tests
         EXPECT_FALSE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); struct S { S(InstanceData a) : x{a.Transform = pose}, y(a) { a.Transform = pose; } };", "Loader.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("struct S { S(InstanceData a) : x{(a.InitializePlacement(), a)}, y{a} { a.Transform = next; } };", "Tracker.cpp"));
         EXPECT_TRUE(DuplicatesTransformTruth("InstanceData a; a.InitializePlacement(); struct S { S(InstanceData a) : x{a} {} void f() { a.Transform = next; } };", "Tracker.cpp"));
+        EXPECT_FALSE(DuplicatesTransformTruth("template<class... B> struct S : B... { S(InstanceData a) : B(a)... {} void f() { a.InitializePlacement(); } void g() { a.Transform = pose; } };", "Loader.cpp"));
     }
 
     TEST(GPUSceneAntiDuplicationRatchet, CatchParametersBelongToOneHandler)
