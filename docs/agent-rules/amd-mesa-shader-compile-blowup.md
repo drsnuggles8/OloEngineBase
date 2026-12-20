@@ -93,11 +93,12 @@ compiled every variant, so the front end is not where it grows.
   columns say which a retainer is: live allocations, or freed memory the allocator kept. On
   Windows the heap columns come from the process heap's `HeapSummary` and nothing is released.
   `tracked_cpu_mb` and `tracked_gpu_mb` are what the renderer's memory tracker counts as live.
-  Resident growth that neither the heap nor the tracker shows is outside both, not proven to be
-  the driver's: driver allocations, memory-mapped files, thread stacks, and libraries with their
-  own OS allocator (oneTBB's, which USD links) all land there. The engine's own allocator
-  (`FMallocAnsi`, `_aligned_malloc`) is in the heap column on Windows. Compare the case's GL and
-  `--olo-rhi=vulkan` runs: growth from engine code shows on both backends (#2108).
+  These columns are clues, not an attribution. Resident growth that neither the heap nor the
+  tracker shows is unattributed: driver allocations, memory-mapped files, thread stacks, libraries
+  with their own OS allocator (oneTBB's, which USD links) and already-allocated pages becoming
+  resident all land there. The engine's own allocator (`FMallocAnsi`, `_aligned_malloc`) is in the
+  heap column on Windows. A difference between the case's GL and `--olo-rhi=vulkan` runs narrows
+  the search but proves nothing alone: some engine paths run on one backend only (#2108).
 
 ## Reading a CI OOM kill
 
