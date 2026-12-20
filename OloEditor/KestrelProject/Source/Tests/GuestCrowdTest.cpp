@@ -281,6 +281,17 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*scene), digest) << "presenting changes no simulation state";
         EXPECT_EQ(guests->Revision, revision);
 
+        // KESTREL guest crowd owners cast shadows into every CSM cascade: #2086's
+        // interim 0-1 limit ended with the GPU crowd shadow path (#2085).
+        u32 crowdOwners = 0;
+        for (const auto entity : scene->GetAllEntitiesWith<CrowdAnimationComponent>())
+        {
+            const auto& crowdAnim = scene->GetAllEntitiesWith<CrowdAnimationComponent>().get<CrowdAnimationComponent>(entity);
+            EXPECT_EQ(crowdAnim.m_ShadowCascadeMask, 0xFu);
+            ++crowdOwners;
+        }
+        EXPECT_EQ(crowdOwners, GC::kBodyCount);
+
         // Every guest outdoors is drawn, once, with its serial as its identity.
         const auto members = GC::Members(*scene);
         std::set<u64> ids;

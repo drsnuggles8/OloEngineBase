@@ -92,6 +92,14 @@ layout(std140, binding = 31) uniform OloPrevBoneMatrices
 #define OLO_CROWD_VERTEX_FRAMES
 const uint OLO_CROWD_VERTEX_ADDRESS = 0x80000000u;
 
+// Where this draw's crowd pose comes from. An instanced draw reads its own
+// instance record; the crowd shadow casters (CrowdShadowDepth.glsl, #2085)
+// define it first, to the pose their shadow cull wrote for the member, and
+// keep the clip's palette at binding 15 as every other crowd draw does.
+#ifndef OLO_CROWD_INSTANCE_POSE
+#define OLO_CROWD_INSTANCE_POSE instances[gl_InstanceIndex].CrowdPose
+#endif
+
 // Vertex-space samples are packed four per record. The header locates this
 // submesh's first vertex and next frame. Both raster passes use this lookup
 // for positions, including the non-unit homogeneous w of an unnormalized skin.
@@ -132,17 +140,17 @@ mat4 OloCrowdBone(uint addressPlusOne, uint weight, uint boneCount, uint bone)
 
 mat4 OloDrawBone(int bone)
 {
-    uvec4 pose = instances[gl_InstanceIndex].CrowdPose;
+    uvec4 pose = OLO_CROWD_INSTANCE_POSE;
     if (pose.x == 0u) return u_BoneTransforms[bone];
     return OloCrowdBone(pose.x, pose.z & 0xffffu, pose.w, uint(bone));
 }
 #define OLO_DEFORM_BONE(i) OloDrawBone(i)
-#define OLO_DEFORM_BONE_COUNT (instances[gl_InstanceIndex].CrowdPose.x == 0u ? uint(OLO_MAX_BONES) : instances[gl_InstanceIndex].CrowdPose.w)
+#define OLO_DEFORM_BONE_COUNT (OLO_CROWD_INSTANCE_POSE.x == 0u ? uint(OLO_MAX_BONES) : OLO_CROWD_INSTANCE_POSE.w)
 
 #ifdef OLO_DEFORM_WANT_PREV
 mat4 OloDrawPrevBone(int bone)
 {
-    uvec4 pose = instances[gl_InstanceIndex].CrowdPose;
+    uvec4 pose = OLO_CROWD_INSTANCE_POSE;
     if (pose.x == 0u) return u_PrevBoneTransforms[bone];
     if (pose.y == 0u) return OloCrowdBone(pose.x, pose.z & 0xffffu, pose.w, uint(bone));
     return OloCrowdBone(pose.y, pose.z >> 16u, pose.w, uint(bone));
@@ -252,7 +260,7 @@ mat4 OloSkinMatrixPrev(ivec4 boneIDs, vec4 boneWeights)
 vec4 OloDeformSkinnedPosition(vec3 restPosition, ivec4 boneIDs, vec4 boneWeights)
 {
 #ifdef OLO_CROWD_VERTEX_FRAMES
-    uvec4 pose = instances[gl_InstanceIndex].CrowdPose;
+    uvec4 pose = OLO_CROWD_INSTANCE_POSE;
     if ((pose.x & OLO_CROWD_VERTEX_ADDRESS) != 0u)
         return OloCrowdVertexSample(pose.x, pose.z & 0xffffu, false);
 #endif
@@ -264,7 +272,7 @@ vec4 OloDeformSkinnedPosition(vec3 restPosition, ivec4 boneIDs, vec4 boneWeights
 OloDeformedSurface OloDeformSkinnedVertex(vec3 restPosition, vec3 restNormal, ivec4 boneIDs, vec4 boneWeights)
 {
 #ifdef OLO_CROWD_VERTEX_FRAMES
-    uvec4 pose = instances[gl_InstanceIndex].CrowdPose;
+    uvec4 pose = OLO_CROWD_INSTANCE_POSE;
     if ((pose.x & OLO_CROWD_VERTEX_ADDRESS) != 0u)
     {
         OloDeformedSurface sampled;

@@ -356,6 +356,31 @@ class CampaignTest(unittest.TestCase):
             pair = list(schedule("arms", backend, 2, 120, "cuts", "Terrain"))
             self.assertEqual([cell["arm"] for cell in pair], ["Full", "Terrain", "Terrain", "Full"])
 
+    def test_probe_reaches_near_pose_and_tour_with_a_matching_full_side(self):
+        script = Path(__file__).with_name("capture-amd-kestrel.py")
+        schedule = runpy.run_path(str(script))["schedule_cells"]
+        for campaign, pose in (("visual", "station"), ("tour", None)):
+            plain = list(schedule(campaign, "vulkan", 2, 30, pose, None))
+            full = list(schedule(campaign, "vulkan", 2, 30, pose, None, "Full"))
+            change = list(schedule(campaign, "vulkan", 2, 30, pose, None, "AllGuestShadowCascades"))
+            self.assertTrue(change)
+            self.assertEqual(full, [dict(cell, probe="Full") for cell in plain])
+            self.assertEqual(change, [dict(cell, probe="AllGuestShadowCascades") for cell in plain])
+        removed = list(schedule("tour", "opengl", 2, 30, None, None, "NoCrowd"))
+        self.assertEqual([(cell["arm"], cell["probe"]) for cell in removed], [("NoCrowd", "NoCrowd")])
+        for argv, valid in ((["--campaign", "tour", "--probe", "AllGuestShadowCascades"], True),
+                            (["--campaign", "visual", "--pose", "station", "--probe", "Full"], True),
+                            (["--campaign", "visual", "--pose", "station", "--path", "Deferred", "--mode", "msaa4",
+                              "--probe", "Full"], True),
+                            (["--campaign", "visual", "--path", "Forward", "--mode", "msaa4"], False),
+                            (["--campaign", "probes", "--probe", "Full"], False),
+                            (["--campaign", "visual", "--arm", "NoUI", "--probe", "Full"], False),
+                            (["--campaign", "visual", "--frames", "513", "--probe", "Full"], False)):
+            with self.subTest(argv=argv):
+                result = subprocess.run([sys.executable, str(script), "--plan-only", *argv],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0 if valid else 2, result.stderr)
+
     def test_population_ladder_is_paired_in_fresh_process_order(self):
         capture = runpy.run_path(str(Path(__file__).with_name("capture-amd-kestrel.py")))
         ladder = list(capture["cells"]("ladder", "opengl", 2, 120))

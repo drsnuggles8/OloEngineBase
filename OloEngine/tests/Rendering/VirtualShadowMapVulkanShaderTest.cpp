@@ -198,7 +198,7 @@ namespace OloEngine::Tests
                            .Message = module.GetErrorMessage() };
         }
 
-        constexpr std::array<std::string_view, 20> kVsmShaders{ {
+        constexpr std::array<std::string_view, 21> kVsmShaders{ {
             "VSM_Depth.glsl",
             "VSM_DepthSkinned.glsl",
             // The LOCAL-light rasters (issue #703). Their OLO_VULKAN branches are
@@ -218,6 +218,9 @@ namespace OloEngine::Tests
             "VSM_Terrain_VoxelGreedyDepth.glsl",
             "VSM_Foliage_Depth.glsl",
             "VSM_Foliage_Impostor_Depth.glsl",
+            // The crowd guests (#2085): a skinned vertex pull over the camera
+            // cull's palette, wrapped in the family raster.
+            "VSM_CrowdShadowDepth.glsl",
             "compute/VSM_AllocatePages.comp",
             "compute/VSM_BuildHPB.comp",
             "compute/VSM_ClearDirtyPages.comp",
@@ -310,12 +313,12 @@ void main() {}
         }
 
         // The harness must have compiled EXACTLY the expected stage set: the TEN
-        // compute kernels are one stage each and the NINE ordinary graphics shaders are two
+        // compute kernels are one stage each and the TEN ordinary graphics shaders are two
         // each (issue #703 added VSM_CullLocalCasters and the two local rasters;
-        // issue #1149 added VSM_VirtualMeshDepth). A >= floor would let a broken
+        // issue #1149 added VSM_VirtualMeshDepth, #2085 VSM_CrowdShadowDepth). A >= floor would let a broken
         // #type splitter silently drop a fragment stage — which is precisely the
         // stage carrying the y-flip this file exists to keep parsed.
-        constexpr u32 kExpectedStages = 10u + 9u * 2u + 4u; // terrain has VS/TCS/TES/FS
+        constexpr u32 kExpectedStages = 10u + 10u * 2u + 4u; // terrain has VS/TCS/TES/FS
         EXPECT_EQ(stagesCompiled, kExpectedStages)
             << "compiled " << stagesCompiled << " stages from " << kVsmShaders.size()
             << " shaders (expected " << kExpectedStages

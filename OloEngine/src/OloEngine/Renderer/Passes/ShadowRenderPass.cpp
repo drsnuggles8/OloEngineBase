@@ -184,6 +184,9 @@ namespace OloEngine
             builder.DeclareDraw(targets, terrainDepth, terrainPatches);
             builder.DeclareDraw(targets, shaderLibrary.Get("GroomStrandDepth"));
             builder.DeclareDraw(targets, shaderLibrary.Get("GroomStrandDepthCrossFade"));
+            // Crowds pass the skinned gate (Scene.cpp), so they wait for
+            // their shadow programs too (pso-pass-declarations rules 6-7).
+            builder.DeclareDraw(targets, m_CrowdDepthShader, forSkinned);
             // A foliage layer hands its own depth program with its caster
             // (Renderer3D::AddFoliageShadowCaster notes it).
             builder.DeclareContentDraws(targets, DrawContentLane::ShadowCaster);
@@ -204,6 +207,7 @@ namespace OloEngine
             builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.VoxelQuad);
             builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.Foliage);
             builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.FoliageImpostor);
+            builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.Crowd, forSkinned);
             if (const RHI::ResourceHandle cascades = m_ShadowMap->GetCSMHandle(); cascades.IsValid())
             {
                 VirtualGeometryShadow::DeclareDraws(builder, DrawTargetSignature{}.WithDepthTexture(cascades),
@@ -247,6 +251,10 @@ namespace OloEngine
         m_FamilyVsmShaders.VoxelQuad = Shader::Create("assets/shaders/VSM_Terrain_VoxelGreedyDepth.glsl");
         m_FamilyVsmShaders.Foliage = Shader::Create("assets/shaders/VSM_Foliage_Depth.glsl");
         m_FamilyVsmShaders.FoliageImpostor = Shader::Create("assets/shaders/VSM_Foliage_Impostor_Depth.glsl");
+        // The crowd caster family (#2085): its cascade/atlas program and its
+        // Virtual Shadow Map twin share one vertex stage.
+        m_CrowdDepthShader = Shader::Create("assets/shaders/CrowdShadowDepth.glsl");
+        m_FamilyVsmShaders.Crowd = Shader::Create("assets/shaders/VSM_CrowdShadowDepth.glsl");
         m_GroomVsmParamsUBO = UniformBuffer::Create(UBOStructures::GroomShadowParamsUBO::GetSize(),
                                                     ShaderBindingLayout::UBO_USER_0, "GroomShadowParams");
     }
@@ -311,6 +319,8 @@ namespace OloEngine
         {
             // Clear caster lists for next frame
             m_TerrainCastersLastFrame = static_cast<u32>(m_TerrainCasters.Num());
+            m_CrowdCastersLastFrame = static_cast<u32>(m_CrowdCasters.Num());
+            m_CrowdCasters.Reset();
             m_MeshCasters.Reset();
             m_SkinnedCasters.Reset();
             m_TerrainCasters.Reset();
@@ -327,6 +337,14 @@ namespace OloEngine
         }
 
         const u32 resolution = m_ShadowMap->GetResolution();
+
+        // The crowd programs (#2085): a FAILED one is said once and loudly,
+        // because every guest then casts no shadow in that technique.
+        if (!m_CrowdCasters.IsEmpty())
+        {
+            if (m_ShadowMap->IsVirtualShadowMapActive())
+                (void)ReadyCrowdProgram(m_FamilyVsmShaders.Crowd, m_WarnedCrowdVsmProgram);
+        }
 
         // The CSM resolution is scene-driven (ShadowMap::SetSettings recreates
         // the textures on load), but nothing resized THIS framebuffer with it —
@@ -479,7 +497,8 @@ namespace OloEngine
                 WarnIfGroomVsmProgramFailed();
             }
             VirtualShadowMap::ExternalCasterRenderer renderVirtualCasters;
-            const bool familyViewsToDraw = !m_TerrainCasters.IsEmpty() || !m_VoxelCasters.IsEmpty() || !m_FoliageCasters.IsEmpty();
+            const bool familyViewsToDraw = !m_TerrainCasters.IsEmpty() || !m_VoxelCasters.IsEmpty() || !m_FoliageCasters.IsEmpty() ||
+                                           !m_CrowdCasters.IsEmpty();
             if (familyViewsToDraw)
                 EnsureItemResources(1, 64);
             if (virtualLevelsToDraw || groomLevelsToDraw || familyViewsToDraw)
@@ -565,6 +584,7 @@ namespace OloEngine
             }
             casterShaders.Voxel = Renderer3D::GetVoxelDepthShader();
             casterShaders.VoxelQuad = Renderer3D::GetVoxelGreedyDepthShader();
+            casterShaders.Crowd = m_CrowdCasters.IsEmpty() ? nullptr : ReadyCrowdProgram(m_CrowdDepthShader, m_WarnedCrowdProgram);
             if (!m_TerrainCasters.IsEmpty())
             {
                 casterShaders.Terrain = Renderer3D::GetShaderLibrary().Get("Terrain_Depth");
@@ -684,12 +704,13 @@ namespace OloEngine
                 // an attach and a depth clear.
                 if (!hasUnbounded && !cascadesAreSampled)
                 {
+                    const u8 cascadeBit = cascade < 8u ? static_cast<u8>(1u << cascade) : 0u;
                     const bool anyMesh = std::ranges::any_of(m_MeshCasters,
                                                              [&](const ShadowMeshCaster& c)
-                                                             { return !ShouldCull(c.WorldBounds, cascadeFrustum); });
+                                                             { return (c.cascadeMask & cascadeBit) != 0u && !ShouldCull(c.WorldBounds, cascadeFrustum); });
                     const bool anySkinned = !anyMesh && std::ranges::any_of(m_SkinnedCasters,
                                                                             [&](const ShadowSkinnedCaster& c)
-                                                                            { return !ShouldCull(c.WorldBounds, cascadeFrustum); });
+                                                                            { return (c.cascadeMask & cascadeBit) != 0u && !ShouldCull(c.WorldBounds, cascadeFrustum); });
                     // GROOMS ARE BOUNDED CASTERS (#1323), so they belong in
                     // this test rather than in the unbounded set above: the
                     // strand build publishes the box the emitted centrelines
@@ -701,7 +722,12 @@ namespace OloEngine
                                           std::ranges::any_of(m_GroomCasters,
                                                               [&](const ShadowGroomCaster& c)
                                                               { return !ShouldCull(c.WorldBounds, cascadeFrustum); });
-                    if (!anyMesh && !anySkinned && !anyGroom)
+                    // Crowds are bounded too (#2085): the union of their guests' envelopes.
+                    const bool anyCrowd = !anyMesh && !anySkinned && !anyGroom &&
+                                          std::ranges::any_of(m_CrowdCasters,
+                                                              [&](const ShadowCrowdCaster& c)
+                                                              { return (c.cascadeMask & cascadeBit) != 0u && !ShouldCull(c.WorldBounds, cascadeFrustum); });
+                    if (!anyMesh && !anySkinned && !anyGroom && !anyCrowd)
                         continue; // No work for this cascade — skip all GL state changes
                 }
 
@@ -861,6 +887,8 @@ namespace OloEngine
 
         // Clear caster lists for next frame (vectors keep their allocation)
         m_TerrainCastersLastFrame = static_cast<u32>(m_TerrainCasters.Num());
+        m_CrowdCastersLastFrame = static_cast<u32>(m_CrowdCasters.Num());
+        m_CrowdCasters.Reset();
         m_MeshCasters.Reset();
         m_SkinnedCasters.Reset();
         m_TerrainCasters.Reset();
@@ -1012,9 +1040,14 @@ namespace OloEngine
         // slots only after its draws (the barrier VSM's sequential views take).
         // Without foliage the region stays one batch, as it always was.
         // Levers::FaultShadowFoliageCullCap restores the single batch.
-        const u32 batchSize = (cullsFoliage && !Levers::FaultShadowFoliageCullCap())
-                                  ? FoliageGPUCuller::kMaxShadowViews
-                                  : std::max(activeCount, 1u);
+        // The crowd casters' culls (#2085) have CrowdShadowCaster::kMaxViews
+        // view slots, so a region with crowds is batched by those too.
+        const bool cullsCrowds = filter != ShadowCasterFilter::GroomsOnly && !m_CrowdCasters.IsEmpty();
+        u32 batchSize = (cullsFoliage && !Levers::FaultShadowFoliageCullCap())
+                            ? FoliageGPUCuller::kMaxShadowViews
+                            : std::max(activeCount, 1u);
+        if (cullsCrowds)
+            batchSize = std::min(batchSize, CrowdShadowCaster::kMaxViews);
         // The fork policy (#1340). A batch's work is the caster draws its
         // items will record: view x caster pairs that survive the same CPU
         // frustum test the items run (mesh and skinned casters), plus every
@@ -1036,7 +1069,9 @@ namespace OloEngine
             const bool opaque = filter != ShadowCasterFilter::GroomsOnly;
             const bool grooms = filter != ShadowCasterFilter::NoGrooms;
             const u64 unculled =
-                (static_cast<u64>(opaque ? m_TerrainCasters.Num() + m_VoxelCasters.Num() + m_FoliageCasters.Num() : 0) +
+                (static_cast<u64>(opaque ? m_TerrainCasters.Num() + m_VoxelCasters.Num() + m_FoliageCasters.Num() +
+                                               m_CrowdCasters.Num()
+                                         : 0) +
                  static_cast<u64>(grooms ? m_GroomCasters.Num() : 0)) *
                 viewCount;
             u64 work = unculled;
@@ -1046,10 +1081,15 @@ namespace OloEngine
                 for (u32 v = firstView; v < firstView + viewCount; ++v)
                 {
                     const Frustum& frustum = m_ActiveViews[v].CullFrustum;
+                    const u8 cascadeBit = (type == ShadowPassType::CSM && m_ActiveViews[v].Index < 8u)
+                                              ? static_cast<u8>(1u << m_ActiveViews[v].Index)
+                                              : 0u;
                     for (const auto& caster : casters)
                     {
                         if (work >= cap || tests >= kShadowWorkTestCap)
                             return false;
+                        if (type == ShadowPassType::CSM && (caster.cascadeMask & cascadeBit) == 0u)
+                            continue;
                         ++tests;
                         if (!ShouldCull(caster.WorldBounds, frustum))
                             ++work;
@@ -1077,6 +1117,13 @@ namespace OloEngine
                                              MemoryBarrierFlags::VertexAttribArray);
             }
             cullFoliageViews(first, count);
+            if (cullsCrowds)
+            {
+                std::array<glm::mat4, CrowdShadowCaster::kMaxViews> views{};
+                for (u32 slot = 0; slot < count; ++slot)
+                    views[slot] = m_ActiveViews[first + slot].LightVP;
+                CullCrowdViews(std::span<const glm::mat4>(views.data(), count));
+            }
             const auto recordItem = [&](const u32 slot)
             {
                 const u32 item = first + slot;
@@ -1128,6 +1175,9 @@ namespace OloEngine
             resources.Groom = UniformBuffer::Create(
                 UBOStructures::GroomShadowParamsUBO::GetSize(),
                 ShaderBindingLayout::UBO_USER_0, "GroomShadowParams");
+            // The crowd shadow draw in flight (#2085), per item for the same reason.
+            resources.Crowd = UniformBuffer::Create(sizeof(CrowdShadowCaster::DrawParams),
+                                                    CrowdShadowCaster::kDrawParamsBinding, "CrowdShadowDraw");
             // Sized HERE, on the render thread: an item may not grow its buffer
             // (StorageBuffer::Resize creates and reclaims GPU memory — amendment
             // (92) rule 7), so the capacity covers the largest batch any item can
@@ -1290,8 +1340,13 @@ namespace OloEngine
                 auto buildBatches = ScopedHeadlessProfiler::Zone("Shadow::BuildMeshBatches");
                 batches.Reset();
 
+                const u8 cascadeBit = (type == ShadowPassType::CSM && layerOrLight < 8u)
+                                          ? static_cast<u8>(1u << layerOrLight)
+                                          : 0u;
                 for (const auto& caster : m_MeshCasters)
                 {
+                    if (type == ShadowPassType::CSM && (caster.cascadeMask & cascadeBit) == 0u)
+                        continue;
                     if (cullFrustum && ShouldCull(caster.WorldBounds, *cullFrustum))
                         continue;
 
@@ -1397,8 +1452,13 @@ namespace OloEngine
                 Ref<UniformBuffer>& animUBO = resources.Animation;
                 animUBO->Bind();
 
+                const u8 cascadeBit = (type == ShadowPassType::CSM && layerOrLight < 8u)
+                                          ? static_cast<u8>(1u << layerOrLight)
+                                          : 0u;
                 for (const auto& caster : m_SkinnedCasters)
                 {
+                    if (type == ShadowPassType::CSM && (caster.cascadeMask & cascadeBit) == 0u)
+                        continue;
                     if (cullFrustum && ShouldCull(caster.WorldBounds, *cullFrustum))
                         continue;
                     uploadShadowModelUBO(caster.transform);
@@ -1420,6 +1480,38 @@ namespace OloEngine
                     }
 
                     RenderCommand::DrawIndexedRaw(caster.vaoID, caster.indexCount, caster.baseIndex);
+                }
+            }
+        }
+
+        // ── Crowds (#2085) ──
+        // The guests of each crowd batch, from the rows the region's cull
+        // wrote into this view's slot. Binds and draws only, so it records in
+        // the parallel half. The program bind comes first and the VSM pool
+        // image after it (BindPhysicalPoolImage forks on the bound program).
+        if (drawOpaque && !m_CrowdCasters.IsEmpty())
+        {
+            const Ref<Shader>& crowdShader = shaders.Crowd;
+            const bool drawCrowds = crowdShader && crowdShader->IsReady() && resources.Crowd;
+            const ShadowBrackets::Scope bracket(ShadowBrackets::kCrowdCasters, drawCrowds);
+            if (drawCrowds)
+            {
+                crowdShader->Bind();
+                if (familyVsm)
+                    familyVsm->BindPhysicalPoolImage();
+                // A crowd's ShadowCascadeMask (#2086) leaves out CSM cascades;
+                // its cull still fills the slot, which nothing then reads. The
+                // VSM family route also draws as CSM, with a clip level (0-15)
+                // for layerOrLight: the mask does not apply there.
+                const bool csmCascade = type == ShadowPassType::CSM && !familyVsm;
+                const u8 cascadeBit = (csmCascade && layerOrLight < 8u) ? static_cast<u8>(1u << layerOrLight) : 0u;
+                for (const auto& caster : m_CrowdCasters)
+                {
+                    if (!caster.caster || (cullFrustum && ShouldCull(caster.WorldBounds, *cullFrustum)))
+                        continue;
+                    if (csmCascade && (caster.cascadeMask & cascadeBit) == 0u)
+                        continue;
+                    (void)caster.caster->Draw(shadowViewIndex, *resources.Crowd);
                 }
             }
         }
@@ -2495,15 +2587,17 @@ namespace OloEngine
 
     // Shadow caster submission methods
     void ShadowRenderPass::AddMeshCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
-                                         RHI::ResourceHandle shadowVaoID, const BoundingBox& worldBounds, bool twoSided)
+                                         RHI::ResourceHandle shadowVaoID, const BoundingBox& worldBounds, bool twoSided,
+                                         u8 cascadeMask)
     {
-        m_MeshCasters.Add({ vaoID, indexCount, baseIndex, transform, shadowVaoID, worldBounds, twoSided });
+        m_MeshCasters.Add({ vaoID, indexCount, baseIndex, transform, shadowVaoID, worldBounds, twoSided, cascadeMask });
     }
 
     void ShadowRenderPass::AddSkinnedCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
-                                            u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds)
+                                            u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds,
+                                            u8 cascadeMask)
     {
-        m_SkinnedCasters.Add({ vaoID, indexCount, baseIndex, transform, boneBufferOffset, boneCount, worldBounds });
+        m_SkinnedCasters.Add({ vaoID, indexCount, baseIndex, transform, boneBufferOffset, boneCount, worldBounds, cascadeMask });
     }
 
     void ShadowRenderPass::SubmitFamilyDynamicInvalidations(VirtualShadowMap& vsm)
@@ -2571,6 +2665,16 @@ namespace OloEngine
                              revision, foliageMode == FSI::Mode::EveryFrame });
         }
         m_FamilyCaches[2].Update({ footprints.GetData(), static_cast<sizet>(footprints.Num()) }, invalidate);
+        footprints.Reset();
+        // CROWDS (#2085): every guest animates, and most walk, so a batch's
+        // footprint (the union of its guests' envelopes) is re-rendered every
+        // frame, and the footprint it left is retired when it moves or goes.
+        for (const auto& caster : m_CrowdCasters)
+        {
+            if (caster.caster)
+                footprints.Add({ caster.key, caster.WorldBounds, glm::mat4(1.0f), 0u, true });
+        }
+        m_FamilyCaches[3].Update({ footprints.GetData(), static_cast<sizet>(footprints.Num()) }, invalidate);
 
         const glm::vec3 eye = Renderer3D::GetCullViewPosition();
         const bool eyeMoved = !m_FoliageVsmEyeValid || !Math::BitwiseEqual(eye, m_FoliageVsmEye);
@@ -2639,6 +2743,8 @@ namespace OloEngine
                     include(foliageBounds);
             }
         }
+        for (const auto& caster : m_CrowdCasters)
+            include(caster.WorldBounds);
         if (!unbounded && bounds.Min.x >= std::numeric_limits<f32>::max())
             return 0;
         u32 drawn = 0;
@@ -2692,6 +2798,9 @@ namespace OloEngine
                     caster.renderer->DispatchShadowViewCulling(0, inputs);
                 }
             }
+            // The crowds cull this view into slot 0, as foliage does (#2085).
+            if (!m_CrowdCasters.IsEmpty())
+                CullCrowdViews(std::span<const glm::mat4>(&worldVP, 1));
             m_FoliageCardCutover = cutover;
             RenderCascadeOrFace(worldVP, local ? ShadowPassType::Atlas : ShadowPassType::CSM, view, &frustum,
                                 m_FamilyVsmShaders, m_ItemResources[0], nullptr, nullptr, 0, &vsm);
@@ -2718,6 +2827,47 @@ namespace OloEngine
                                           u32 instanceCount, const ShadowCasterFootprint& footprint)
     {
         m_VoxelCasters.Add({ vaoID, indexCount, instanceCount, transform, footprint.Bounds, footprint.Revision, footprint.Key });
+    }
+
+    void ShadowRenderPass::AddCrowdCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key,
+                                          u8 cascadeMask)
+    {
+        if (caster && caster->HasParts() && cascadeMask != 0u)
+            m_CrowdCasters.Add({ caster, worldBounds, key, cascadeMask });
+    }
+
+    void ShadowRenderPass::CullCrowdViews(std::span<const glm::mat4> worldViewProjections)
+    {
+        const ShadowBrackets::Scope cullBracket(ShadowBrackets::kCrowdCull, !m_CrowdCasters.IsEmpty());
+        OLO_PERF_SCOPE_AUTO("ShadowPass::CrowdCull");
+        const glm::vec3 origin = Renderer3D::GetRenderOrigin();
+        for (auto& caster : m_CrowdCasters)
+        {
+            if (caster.caster)
+                (void)caster.caster->Cull(worldViewProjections, origin);
+        }
+    }
+
+    Ref<Shader> ShadowRenderPass::ReadyCrowdProgram(const Ref<Shader>& program, bool& warned)
+    {
+        const bool failed = !program || program->GetCompilationStatus() == ShaderCompilationStatus::Failed;
+        if (!failed)
+        {
+            if (!program->IsReady())
+                return nullptr; // still compiling: the guests cast once it is ready
+            warned = false;
+            return program;
+        }
+        if (!warned)
+        {
+            // Once per failure: no guest casts a shadow in this technique, and
+            // the frame shows no other sign of why.
+            warned = true;
+            OLO_CORE_WARN("ShadowRenderPass: the crowd shadow caster program '{}' failed to build, so no crowd guest casts a "
+                          "shadow; see the shader log above",
+                          program ? program->GetName() : std::string("CrowdShadowDepth"));
+        }
+        return nullptr;
     }
 
     void ShadowRenderPass::AddFoliageCaster(FoliageRenderer* renderer, const Ref<Shader>& depthShader, f32 time)
@@ -2787,6 +2937,7 @@ namespace OloEngine
         m_GroomCasters.Reset();
         m_PrevGroomCasters.clear();
         m_FoliageDemandCaptures.Reset();
+        m_CrowdCasters.Reset();
         if (m_FramebufferSpec.Width > 0 && m_FramebufferSpec.Height > 0)
         {
             Init(m_FramebufferSpec);

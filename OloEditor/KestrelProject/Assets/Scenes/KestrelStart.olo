@@ -71,30 +71,37 @@ Entities:
           MinAltitude: -500
           MaxAltitude: 1080
           AltitudeFeather: 165
-          MinHeight: 13
-          MaxHeight: 22
+          ClumpScale: 45
+          ClumpScaleInfluence: 0.30
+          MinHeight: 11
+          MaxHeight: 24
           GroundOffset: -0.45
-          MinScale: 0.84
-          MaxScale: 1.16
-          ViewDistance: 105
-          FadeStartDistance: 36
+          MinScale: 0.80
+          MaxScale: 1.22
+          ViewDistance: 1400
+          FadeStartDistance: 900
+          LodTransitionSpread: 12
           LodStochasticCoverage: true
           UseDensityLod: true
-          DensityLodStartDistance: 32
-          DensityLodEndDistance: 84
-          DensityLodMinFraction: 0.18
-          DensityLodFadeFraction: 0.12
-          DensityLodMaxScale: 1.0
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 1350
+          DensityLodMinFraction: 0.35
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
           UseAuthoredMesh: true
-          MeshViewDistance: 40
-          MeshFadeStartDistance: 28
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
           WindStrength: 0.12
           WindStiffness: 0.85
-          BaseColor: [0.055, 0.151, 0.075]
-          Roughness: 0.86
+          BaseColor: [1, 1, 1]
+          Roughness: 0.84
+          TransmissionStrength: 0.14
+          TransmissionColor: [0.18, 0.36, 0.14]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
           UseImpostor: true
-          ImpostorStartDistance: 76
-          ImpostorTransitionBand: 24
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
           ImpostorFramesPerAxis: 8
           ImpostorAtlasResolution: 1024
           CastShadows: true
@@ -107,30 +114,37 @@ Entities:
           MinAltitude: -500
           MaxAltitude: 1230
           AltitudeFeather: 165
-          MinHeight: 12
-          MaxHeight: 20
+          ClumpScale: 45
+          ClumpScaleInfluence: 0.25
+          MinHeight: 10
+          MaxHeight: 22
           GroundOffset: -0.45
-          MinScale: 0.84
-          MaxScale: 1.16
-          ViewDistance: 105
-          FadeStartDistance: 36
+          MinScale: 0.80
+          MaxScale: 1.20
+          ViewDistance: 1400
+          FadeStartDistance: 900
+          LodTransitionSpread: 12
           LodStochasticCoverage: true
           UseDensityLod: true
-          DensityLodStartDistance: 32
-          DensityLodEndDistance: 84
-          DensityLodMinFraction: 0.18
-          DensityLodFadeFraction: 0.12
-          DensityLodMaxScale: 1.0
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 1350
+          DensityLodMinFraction: 0.35
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
           UseAuthoredMesh: true
-          MeshViewDistance: 40
-          MeshFadeStartDistance: 28
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
           WindStrength: 0.12
           WindStiffness: 0.85
-          BaseColor: [0.152, 0.268, 0.084]
-          Roughness: 0.86
+          BaseColor: [1, 1, 1]
+          Roughness: 0.84
+          TransmissionStrength: 0.14
+          TransmissionColor: [0.28, 0.38, 0.14]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
           UseImpostor: true
-          ImpostorStartDistance: 76
-          ImpostorTransitionBand: 24
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
           ImpostorFramesPerAxis: 8
           ImpostorAtlasResolution: 1024
           CastShadows: true
@@ -143,30 +157,37 @@ Entities:
           MinAltitude: -500
           MaxAltitude: 1300
           AltitudeFeather: 165
-          MinHeight: 9
-          MaxHeight: 16
+          ClumpScale: 40
+          ClumpScaleInfluence: 0.25
+          MinHeight: 8
+          MaxHeight: 18
           GroundOffset: -0.45
-          MinScale: 0.84
-          MaxScale: 1.16
-          ViewDistance: 105
-          FadeStartDistance: 36
+          MinScale: 0.82
+          MaxScale: 1.22
+          ViewDistance: 1400
+          FadeStartDistance: 900
+          LodTransitionSpread: 12
           LodStochasticCoverage: true
           UseDensityLod: true
-          DensityLodStartDistance: 32
-          DensityLodEndDistance: 84
-          DensityLodMinFraction: 0.18
-          DensityLodFadeFraction: 0.12
-          DensityLodMaxScale: 1.0
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 1350
+          DensityLodMinFraction: 0.35
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
           UseAuthoredMesh: true
-          MeshViewDistance: 40
-          MeshFadeStartDistance: 28
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
           WindStrength: 0.12
           WindStiffness: 0.85
-          BaseColor: [0.070, 0.185, 0.124]
-          Roughness: 0.86
+          BaseColor: [1, 1, 1]
+          Roughness: 0.84
+          TransmissionStrength: 0.14
+          TransmissionColor: [0.16, 0.36, 0.22]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
           UseImpostor: true
-          ImpostorStartDistance: 76
-          ImpostorTransitionBand: 24
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
           ImpostorFramesPerAxis: 8
           ImpostorAtlasResolution: 1024
           CastShadows: true
@@ -321,7 +342,6 @@ Entities:
         - 173000000001202
         - 173000000001302
         - 173000000001050
-        - 173800000000020
     UICanvasComponent:
       RenderMode: 0
       ScaleMode: 1
@@ -3142,112 +3162,6 @@ Entities:
       Pivot: [0, 0]
     UITextComponent:
       Text: "Edit"
-      FontSize: 14
-      Color: [1, 1, 1, 1]
-      Alignment: 4
-  - Entity: 173800000000020
-    TagComponent:
-      Tag: Pause Menu
-    RelationshipComponent:
-      ParentHandle: 173000000001001
-      Children:
-        - 173800000000021
-        - 173800000000022
-        - 173800000000024
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [514, 280]
-      SizeDelta: [252, 160]
-      Pivot: [0, 0]
-    UIPanelComponent:
-      BackgroundColor: [0.045, 0.06, 0.075, 0.92]
-  - Entity: 173800000000021
-    TagComponent:
-      Tag: Pause Title
-    RelationshipComponent:
-      ParentHandle: 173800000000020
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 10]
-      SizeDelta: [228, 32]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: "Paused"
-      FontSize: 14
-      Color: [1, 1, 1, 1]
-      Alignment: 4
-  - Entity: 173800000000022
-    TagComponent:
-      Tag: Resume
-    RelationshipComponent:
-      ParentHandle: 173800000000020
-      Children:
-        - 173800000000023
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [16, 50]
-      SizeDelta: [220, 38]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.09, 0.115, 0.135, 0.9]
-      HoveredColor: [0.16, 0.21, 0.24, 0.95]
-      PressedColor: [0.26, 0.33, 0.37, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173800000000023
-    TagComponent:
-      Tag: Resume Label
-    RelationshipComponent:
-      ParentHandle: 173800000000022
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [220, 38]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: "Resume"
-      FontSize: 14
-      Color: [1, 1, 1, 1]
-      Alignment: 4
-  - Entity: 173800000000024
-    TagComponent:
-      Tag: Quit Game
-    RelationshipComponent:
-      ParentHandle: 173800000000020
-      Children:
-        - 173800000000025
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [16, 102]
-      SizeDelta: [220, 38]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.09, 0.115, 0.135, 0.9]
-      HoveredColor: [0.16, 0.21, 0.24, 0.95]
-      PressedColor: [0.26, 0.33, 0.37, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173800000000025
-    TagComponent:
-      Tag: Quit Game Label
-    RelationshipComponent:
-      ParentHandle: 173800000000024
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [220, 38]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: "Quit to desktop"
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 4

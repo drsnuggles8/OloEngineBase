@@ -333,7 +333,7 @@ namespace OloEngine
             return;
         }
 
-        InvalidateImpl(identityPath.empty() ? path : identityPath, static_cast<u32>(width), static_cast<u32>(height), data, static_cast<u32>(channels));
+        (void)InvalidateImpl(identityPath.empty() ? path : identityPath, static_cast<u32>(width), static_cast<u32>(height), data, static_cast<u32>(channels));
 
         ::stbi_image_free(data);
     }
@@ -345,7 +345,7 @@ namespace OloEngine
         m_Specification.SRGB = srgb;
         m_Specification.GenerateMips = generateMips;
         m_AlphaCoverageCutoff = preserveAlphaCoverage ? 0.5f : 0.0f;
-        InvalidateImpl(identityPath, image.Width, image.Height, image.Pixels.GetData(), image.Channels);
+        (void)InvalidateImpl(identityPath, image.Width, image.Height, image.Pixels.GetData(), image.Channels);
     }
 
     bool OpenGLTexture2D::Reload()
@@ -398,10 +398,10 @@ namespace OloEngine
         // InvalidateImpl tears down the previous GL texture (its re-entrancy guard) and
         // uploads the new data onto this same object. m_RendererID changes, but the
         // Ref<Texture2D> does not — every consumer picks up the new pixels on next bind.
-        InvalidateImpl(m_Path.ToView(), static_cast<u32>(width), static_cast<u32>(height), data, static_cast<u32>(channels));
+        const bool reloaded = InvalidateImpl(m_Path.ToView(), static_cast<u32>(width), static_cast<u32>(height), data, static_cast<u32>(channels));
 
         ::stbi_image_free(data);
-        return true;
+        return reloaded;
     }
 
     OpenGLTexture2D::OpenGLTexture2D(const CompressedTextureImage& image)
@@ -744,6 +744,23 @@ namespace OloEngine
         m_IsLoaded = true;
     }
 
+    bool OpenGLTexture2D::HasImmutableStorage() const
+    {
+        if (m_RendererID == 0u || !m_RHIHandle.Get().IsValid())
+        {
+            return false;
+        }
+        GLint immutable = GL_FALSE;
+        glGetTextureParameteriv(m_RendererID, GL_TEXTURE_IMMUTABLE_FORMAT, &immutable);
+        bool ok = (immutable == GL_TRUE);
+        for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
+        {
+            OLO_CORE_ERROR("OpenGLTexture2D: storage check failed with GL error {}", error);
+            ok = false;
+        }
+        return ok;
+    }
+
     bool OpenGLTexture2D::TrySetData(void* const data, const u32 size)
     {
         // Attribute errors to this upload, without silently swallowing an earlier
@@ -752,10 +769,7 @@ namespace OloEngine
             OLO_CORE_WARN("OpenGLTexture2D: GL error {} preceded a checked upload", error);
         // glTextureStorage2D that ran out of memory leaves a texture with no immutable
         // storage, and its error was raised at creation: ask the texture itself.
-        GLint immutable = GL_FALSE;
-        if (m_RendererID != 0u)
-            glGetTextureParameteriv(m_RendererID, GL_TEXTURE_IMMUTABLE_FORMAT, &immutable);
-        if (m_RendererID == 0u || immutable == GL_FALSE || !m_RHIHandle.Get().IsValid())
+        if (!HasImmutableStorage())
         {
             OLO_CORE_ERROR("OpenGLTexture2D: checked upload to a texture without storage");
             return false;
@@ -766,8 +780,7 @@ namespace OloEngine
             OLO_CORE_ERROR("OpenGLTexture2D: checked upload refused (no data, a compressed format or a multisample texture)");
             return false;
         }
-        SetData(data, size);
-        bool succeeded = true;
+        bool succeeded = SetDataImpl(data, size);
         for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
         {
             OLO_CORE_ERROR("OpenGLTexture2D: checked upload failed with GL error {}", error);
@@ -778,18 +791,23 @@ namespace OloEngine
 
     void OpenGLTexture2D::SetData(void* const data, const u32 size)
     {
+        (void)SetDataImpl(data, size);
+    }
+
+    bool OpenGLTexture2D::SetDataImpl(void* const data, const u32 size)
+    {
         OLO_PROFILE_FUNCTION();
 
         if (IsCompressedFormat(m_Specification.Format))
         {
             OLO_CORE_ERROR("OpenGLTexture2D::SetData: not supported for block-compressed textures (upload via the CompressedTextureImage ctor)");
-            return;
+            return false;
         }
 
         if (m_Specification.Samples > 1u)
         {
             OLO_CORE_ERROR("OpenGLTexture2D::SetData: multisample textures do not support data uploads");
-            return;
+            return false;
         }
 
         // Calculate bytes per pixel based on the texture's image format
@@ -878,6 +896,9 @@ namespace OloEngine
         // error at all: the upload simply succeeds with the wrong pixels.
         const Utils::GLUnpackAlignmentScope unpackAlignment;
 
+        for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
+            OLO_CORE_WARN("OpenGLTexture2D: GL error {} preceded SetData", error);
+
         // Streaming path: route the upload through a double-buffered PBO ring so the
         // CPU copy and the GPU DMA overlap instead of stalling the render thread.
         bool uploadedViaPbo = false;
@@ -920,7 +941,22 @@ namespace OloEngine
             glTextureSubImage2D(m_RendererID, 0, 0, 0, static_cast<int>(m_Width), static_cast<int>(m_Height), m_DataFormat, dataType, data);
         }
 
-        PopulateMipChain(data);
+        bool baseUploadOk = true;
+        for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
+        {
+            OLO_CORE_ERROR("OpenGLTexture2D: base level upload failed with GL error {}", error);
+            baseUploadOk = false;
+        }
+        if (!baseUploadOk)
+        {
+            return false;
+        }
+
+        if (m_MipLevels > 1u)
+        {
+            return PopulateMipChain(data);
+        }
+        return true;
     }
 
     bool OpenGLTexture2D::UsesAlphaCoverageChain() const
@@ -929,11 +965,25 @@ namespace OloEngine
                m_Specification.Format == ImageFormat::RGBA8;
     }
 
-    void OpenGLTexture2D::PopulateMipChain(const void* level0)
+    bool OpenGLTexture2D::PopulateMipChain(const void* level0)
     {
-        if (m_MipLevels <= 1u || m_RendererID == 0u)
+        if (m_RendererID == 0u || !m_RHIHandle.Get().IsValid())
         {
-            return;
+            return false;
+        }
+
+        for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
+            OLO_CORE_WARN("OpenGLTexture2D: GL error {} preceded mip generation", error);
+
+        if (!HasImmutableStorage())
+        {
+            OLO_CORE_ERROR("OpenGLTexture2D: mip generation refused for a texture without storage");
+            return false;
+        }
+
+        if (m_MipLevels <= 1u)
+        {
+            return true;
         }
 
         if (UsesAlphaCoverageChain() && level0 != nullptr)
@@ -957,30 +1007,73 @@ namespace OloEngine
         }
         else
         {
+            if (IsIntegerFormat(m_Specification.Format))
+            {
+                // OpenGL 4.6 §8.14.4 forbids glGenerateTextureMipmap on integer formats
+                // (GL_INVALID_OPERATION); some drivers silently ignore it, so reject
+                // explicitly for cross-driver consistency.
+                OLO_CORE_ERROR("OpenGLTexture2D: mip generation is not supported for integer format {}",
+                               static_cast<u32>(m_Specification.Format));
+                return false;
+            }
             glGenerateTextureMipmap(m_RendererID);
         }
-        m_MipsPopulated = true;
+
+        bool succeeded = true;
+        for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
+        {
+            OLO_CORE_ERROR("OpenGLTexture2D: mip generation failed with GL error {}", error);
+            succeeded = false;
+        }
+        if (!succeeded)
+        {
+            return false;
+        }
+
         // Until a chain exists the sampler is left on a non-mipped min filter, and
         // leaving it there would sample level 0 for every footprint — the chain
         // would be correct and unused.
         glTextureParameteri(m_RendererID, GL_TEXTURE_MIN_FILTER,
                             SelectMinFilter(IsIntegerFormat(m_Specification.Format), true));
+        for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
+        {
+            OLO_CORE_ERROR("OpenGLTexture2D: enabling mip filter failed with GL error {}", error);
+            succeeded = false;
+        }
+        if (!succeeded)
+        {
+            return false;
+        }
+
+        m_MipsPopulated = true;
+        return true;
     }
 
-    void OpenGLTexture2D::RegenerateMips()
+    bool OpenGLTexture2D::RegenerateMips()
     {
         OLO_PROFILE_FUNCTION();
 
-        if (m_MipLevels <= 1u || m_RendererID == 0u)
+        if (m_RendererID == 0u || !m_RHIHandle.Get().IsValid())
         {
-            return;
+            return false;
+        }
+        for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
+            OLO_CORE_WARN("OpenGLTexture2D: GL error {} preceded RegenerateMips", error);
+        if (!HasImmutableStorage())
+        {
+            OLO_CORE_ERROR("OpenGLTexture2D::RegenerateMips: texture '{}' has no immutable storage", m_Path.ToView());
+            return false;
+        }
+        if (m_MipLevels <= 1u)
+        {
+            return true;
         }
         // A cooked texture's chain is the one it is meant to have (#1453: a
         // cutout's is coverage-preserving and capped), and on the no-BPTC
         // fallback a regenerated chain would replace it with the box chain.
         if (IsCompressedFormat(m_Specification.Format))
         {
-            return;
+            return true;
         }
 
         // The alpha-tested chain is derived from level 0 on the CPU, so a writer
@@ -989,14 +1082,13 @@ namespace OloEngine
         {
             if (TArray64<u8> level0; GetData(level0, 0))
             {
-                PopulateMipChain(level0.GetData());
-                return;
+                return PopulateMipChain(level0.GetData());
             }
             OLO_CORE_ERROR("OpenGLTexture2D::RegenerateMips: could not read back level 0 of '{}'; the chain falls "
                            "back to a plain box filter and will thin under its alpha test",
                            m_Path.ToView());
         }
-        PopulateMipChain(nullptr);
+        return PopulateMipChain(nullptr);
     }
 
     bool OpenGLTexture2D::TryReplaceAlphaCoveragePixels(const void* data, u32 size, f32 cutoff)
@@ -1012,8 +1104,8 @@ namespace OloEngine
             OLO_CORE_WARN("OpenGLTexture2D: GL error {} preceded a checked alpha upload", error);
         m_AlphaCoverageCutoff = AlphaCoverageMips::SanitizeCutoff(cutoff);
         const FString path = m_Path;
-        InvalidateImpl(path.ToView(), m_Width, m_Height, data, channels);
-        bool succeeded = m_RendererID != 0u && m_RHIHandle.Get().IsValid();
+        bool succeeded = InvalidateImpl(path.ToView(), m_Width, m_Height, data, channels) &&
+                         m_RendererID != 0u && m_RHIHandle.Get().IsValid();
         for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
         {
             OLO_CORE_ERROR("OpenGLTexture2D: checked alpha upload failed with GL error {}", error);
@@ -1071,7 +1163,7 @@ namespace OloEngine
             return;
         }
         const FString path = m_Path;
-        InvalidateImpl(path.ToView(), m_Width, m_Height, level0.GetData(), 4u);
+        (void)InvalidateImpl(path.ToView(), m_Width, m_Height, level0.GetData(), 4u);
     }
 
     void OpenGLTexture2D::SubImage(u32 x, u32 y, u32 width, u32 height, const void* data, [[maybe_unused]] u32 dataSize)
@@ -1150,10 +1242,10 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        InvalidateImpl(path, width, height, data, channels);
+        (void)InvalidateImpl(path, width, height, data, channels);
     }
 
-    void OpenGLTexture2D::InvalidateImpl(std::string_view pathView, u32 width, u32 height, const void* data, u32 channels)
+    bool OpenGLTexture2D::InvalidateImpl(std::string_view pathView, u32 width, u32 height, const void* data, u32 channels)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -1207,7 +1299,8 @@ namespace OloEngine
                 break;
             default:
                 OLO_CORE_ERROR("Texture channel count is not within (1-4) range. Channel count: {}", channels);
-                return;
+                m_IsLoaded = false;
+                return false;
         }
 
         m_InternalFormat = internalFormat;
@@ -1260,6 +1353,9 @@ namespace OloEngine
         }
         m_MipsPopulated = false;
 
+        for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
+            OLO_CORE_WARN("OpenGLTexture2D: GL error {} preceded InvalidateImpl", error);
+
         glCreateTextures(GL_TEXTURE_2D, 1, &m_RendererID);
         m_RHIHandle.Sync(RHI::ResourceKind::Texture, m_RendererID, RHI::Backend::OpenGL);
         glTextureStorage2D(m_RendererID, static_cast<GLsizei>(m_MipLevels), internalFormat, static_cast<int>(m_Width),
@@ -1305,7 +1401,25 @@ namespace OloEngine
         // texture (SetAlphaCoverageCutoff, kept across Reload) gets its
         // coverage-preserving chain straight from the decoded pixels.
         glTextureParameteri(m_RendererID, GL_TEXTURE_MIN_FILTER, SelectMinFilter(false, false));
-        PopulateMipChain(data);
+
+        bool uploadOk = true;
+        for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
+        {
+            OLO_CORE_ERROR("OpenGLTexture2D::InvalidateImpl: upload failed with GL error {}", error);
+            uploadOk = false;
+        }
+        if (!uploadOk)
+        {
+            m_IsLoaded = false;
+            return false;
+        }
+        if (m_MipLevels > 1u && !PopulateMipChain(data))
+        {
+            // Level 0 uploaded cleanly and still samples with its non-mipped
+            // filter; report failure without marking the texture unloaded.
+            return false;
+        }
+        return true;
     }
     void OpenGLTexture2D::Bind(const u32 slot) const
     {

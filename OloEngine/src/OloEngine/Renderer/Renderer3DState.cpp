@@ -26,21 +26,38 @@ namespace OloEngine
     }
 
     void Renderer3D::AddMeshShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
-                                         RHI::ResourceHandle shadowVaoID, const BoundingBox& worldBounds, bool twoSided)
+                                         RHI::ResourceHandle shadowVaoID, const BoundingBox& worldBounds, bool twoSided,
+                                         u8 cascadeMask)
     {
         if (auto shadowPass = s_Data.Pipeline->FrameCorePasses.Shadow; shadowPass)
         {
-            shadowPass->AddMeshCaster(vaoID, indexCount, baseIndex, transform, shadowVaoID, worldBounds, twoSided);
+            shadowPass->AddMeshCaster(vaoID, indexCount, baseIndex, transform, shadowVaoID, worldBounds, twoSided, cascadeMask);
         }
     }
 
     void Renderer3D::AddSkinnedShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
-                                            u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds)
+                                            u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds,
+                                            u8 cascadeMask)
     {
         if (auto shadowPass = s_Data.Pipeline->FrameCorePasses.Shadow; shadowPass)
         {
-            shadowPass->AddSkinnedCaster(vaoID, indexCount, baseIndex, transform, boneBufferOffset, boneCount, worldBounds);
+            shadowPass->AddSkinnedCaster(vaoID, indexCount, baseIndex, transform, boneBufferOffset, boneCount, worldBounds, cascadeMask);
         }
+    }
+
+    void Renderer3D::AddCrowdShadowCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key,
+                                          u8 cascadeMask)
+    {
+        if (auto shadowPass = s_Data.Pipeline->FrameCorePasses.Shadow; shadowPass)
+        {
+            shadowPass->AddCrowdCaster(caster, worldBounds, key, cascadeMask);
+        }
+    }
+
+    u32 Renderer3D::GetCrowdShadowCasterCountLastFrame()
+    {
+        const auto shadowPass = s_Data.Pipeline ? s_Data.Pipeline->FrameCorePasses.Shadow : nullptr;
+        return shadowPass ? shadowPass->GetCrowdCasterCountLastFrame() : 0u;
     }
 
     void Renderer3D::AddTerrainShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,

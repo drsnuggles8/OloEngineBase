@@ -11,6 +11,7 @@ layout(location = 5) in float v_Rotation;
 layout(location = 7) in float v_Radius;
 #include "FoliageParams.glsl"
 // Match the colour pass's atlas view, regardless of which light casts this map.
+#define OLO_FOLIAGE_SHADOW 1
 #define u_CameraPosition u_MeshViewPos.xyz
 #include "FoliageImpostorSampling.glsl"
 void main() { ImpostorSample surface = SampleImpostorCard();

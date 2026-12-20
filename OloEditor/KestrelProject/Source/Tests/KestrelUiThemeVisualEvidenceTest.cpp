@@ -2,15 +2,16 @@
 
 // Headless 1920x1080 visual evidence capture for all three KESTREL UI themes (#2071).
 // Run in its own process with OLO_KESTREL_THEME_VISUAL=gl or OLO_KESTREL_THEME_VISUAL=vulkan.
-// Writes PNGs into git-ignored OloEditor/assets/tests/visual/: five stages per theme
+// Writes PNGs into git-ignored OloEditor/assets/tests/visual/: four stages per theme
 // (the mockup view with the Build menu and a testing lift, Research with an overlay
-// legend, the Theme popover, the Advance dialog and the pause menu), so every KESTREL
-// panel is captured in Glacier Instrument, Alpine Enamel and Timber & Brass. Asserts
+// legend, the Theme popover and the Advance dialog), so every HUD panel is captured
+// (the pause menu is the app shell's: KestrelMenuVisualEvidenceTest, #1759) in Glacier Instrument, Alpine Enamel and Timber & Brass. Asserts
 // the themes differ measurably and the top bar's polarity on KestrelStart.olo.
 
 #include "OloEnginePCH.h"
 
 #include "KestrelTestSupport.h"
+#include "KestrelVisualCapture.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -18,30 +19,18 @@
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
-#include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Font.h"
-#include "OloEngine/Renderer/Framebuffer.h"
-#include "OloEngine/Renderer/GraphicsContext.h"
-#include "OloEngine/Renderer/Renderer.h"
 #include "OloEngine/Renderer/Renderer3D.h"
-#include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
-#include "OloEngine/Task/Scheduler.h"
 
-#include <GLFW/glfw3.h>
 #include <gtest/gtest.h>
-#include <stb_image/stb_image_write.h>
-
-#if OLO_WITH_VULKAN
-#include "../../../../OloEngine/tests/Rendering/VulkanTestSupport.h"
-#endif
 
 #include <algorithm>
 #include <array>
@@ -59,127 +48,8 @@ namespace Kestrel::Tests
     {
         using namespace OloEngine;
 
-        constexpr u32 kWidth = 1920;
-        constexpr u32 kHeight = 1080;
-
-        struct ThemeRenderDevice
-        {
-#if OLO_WITH_VULKAN
-            using Selection = OloEngine::Tests::ScopedVulkanRenderCommandSelection;
-            std::optional<Selection> Backend;
-
-            void SelectVulkan()
-            {
-                ASSERT_EQ(RendererAPI::GetAPI(), RendererAPI::API::OpenGL);
-                Backend.emplace(Selection::BeforeFirstContext{});
-            }
-#endif
-            GLFWwindow* Window = nullptr;
-            Scope<GraphicsContext> Context;
-            Ref<EditorAssetManager> Assets;
-            Ref<AssetManagerBase> PrevAssets;
-            bool Started = false;
-
-            void Start(bool vulkan)
-            {
-                if (vulkan)
-                {
-#if OLO_WITH_VULKAN
-                    ASSERT_NO_FATAL_FAILURE(SelectVulkan());
-                    Context = GraphicsContext::CreateWindowless(kWidth, kHeight);
-#else
-                    FAIL() << "Vulkan visual capture requested in a build without Vulkan";
-#endif
-                }
-                else
-                {
-                    ASSERT_TRUE(glfwInit());
-                    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-                    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-                    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
-                    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-                    Window = glfwCreateWindow(1, 1, "KESTREL UI theme capture", nullptr, nullptr);
-                    ASSERT_NE(Window, nullptr);
-                    Context = GraphicsContext::Create(Window);
-                }
-                ASSERT_TRUE(Context);
-                Context->Init();
-                Renderer::Init(RendererType::Renderer3D);
-                Started = true;
-                LowLevelTasks::FScheduler::Get().StartWorkers();
-                Renderer3D::ResetSceneState();
-                PrevAssets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
-                Assets = Ref<EditorAssetManager>::Create();
-                Assets->InitializeReadOnly();
-                Project::SetAssetManager(Assets);
-            }
-
-            ~ThemeRenderDevice()
-            {
-                if (Assets)
-                {
-                    Assets->UnloadLoadedAssets();
-                    Assets->Shutdown();
-                    Project::RestoreActive(Project::GetActive(), PrevAssets);
-                    PrevAssets.Reset();
-                    Assets.Reset();
-                }
-                if (Started)
-                {
-                    LowLevelTasks::FScheduler::Get().StopWorkers();
-                    Renderer::Shutdown();
-                }
-                Context.reset();
-                if (Window)
-                {
-                    glfwDestroyWindow(Window);
-                    glfwTerminate();
-                }
-            }
-
-            template<typename F>
-            void Frame(F&& draw)
-            {
-                if (!Context->DrivesFrameRendering())
-                    return draw();
-                bool completed = false;
-                Context->SetFrameRenderCallback([&](const GraphicsContext::FrameRenderTarget&)
-                                                {
-                    draw();
-                    completed = true;
-                    return true; });
-                Context->SwapBuffers();
-                Context->SetFrameRenderCallback({});
-                ASSERT_TRUE(completed);
-            }
-        };
-
-        std::vector<u8> CaptureUIComposite(const std::filesystem::path& file)
-        {
-            const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
-            EXPECT_TRUE(target);
-            if (!target)
-                return {};
-            EXPECT_EQ(target->GetSpecification().Width, kWidth);
-            EXPECT_EQ(target->GetSpecification().Height, kHeight);
-            if (target->GetSpecification().Width != kWidth || target->GetSpecification().Height != kHeight)
-                return {};
-            constexpr u32 row = kWidth * 4;
-            std::vector<u8> pixels(row * kHeight);
-            const bool read = RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(0), 0, RHI::Format::RGBA8UNorm, pixels.size(), pixels.data());
-            EXPECT_TRUE(read);
-            // Never overwrite a good screenshot with bytes that are not the frame.
-            if (!read)
-                return {};
-            if (RHI::RenderTargetRowsAreBottomUp())
-            {
-                for (u32 y = 0; y < kHeight / 2; ++y)
-                    std::swap_ranges(pixels.data() + row * y, pixels.data() + row * (y + 1), pixels.data() + row * (kHeight - 1 - y));
-            }
-            std::filesystem::create_directories(file.parent_path());
-            EXPECT_NE(stbi_write_png(file.string().c_str(), kWidth, kHeight, 4, pixels.data(), row), 0);
-            return pixels;
-        }
+        constexpr u32 kWidth = kCaptureWidth;
+        constexpr u32 kHeight = kCaptureHeight;
 
         struct FrameMetrics
         {
@@ -271,8 +141,8 @@ namespace Kestrel::Tests
                 }
             } restoreCwd{ prevCwd };
 
-            ThemeRenderDevice device;
-            ASSERT_NO_FATAL_FAILURE(device.Start(vulkan));
+            VisualCaptureDevice device;
+            ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL UI theme capture"));
 
             ASSERT_NE(Project::GetActive(), nullptr) << "KestrelTestMain must have Kestrel.oloproj mounted";
             ASSERT_TRUE(std::filesystem::is_regular_file("Resources/Scripts/OloEngine-ScriptCore.dll"));
@@ -350,12 +220,12 @@ namespace Kestrel::Tests
                 i32 Id;
                 const char* Name;
             };
-            constexpr std::array<StageCase, 5> kStages = { {
+            // The pause menu is the app shell's (#1759): KestrelMenuVisualEvidenceTest captures it.
+            constexpr std::array<StageCase, 4> kStages = { {
                 { 0, "BuildAndLift" },
                 { 1, "ResearchAndLegend" },
                 { 2, "ThemePopover" },
                 { 3, "AdvanceDialog" },
-                { 4, "PauseMenu" },
             } };
 
             std::array<std::vector<u8>, 3> captures;
@@ -413,7 +283,7 @@ namespace Kestrel::Tests
             {
                 u64 idArg = liftId;
                 i32 themeArg = 0;
-                i32 stageArg = 2; // Theme popover only: closes the menu, the lift and the pause menu
+                i32 stageArg = 2; // Theme popover only: closes the menu and the lift
                 void* args[3] = { &idArg, &themeArg, &stageArg };
                 bool threw = false;
                 (void)themeChecks.InvokeMethod(nullptr, prepareStage, args, &threw);

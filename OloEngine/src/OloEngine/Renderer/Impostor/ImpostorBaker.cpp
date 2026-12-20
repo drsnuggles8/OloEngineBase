@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Impostor/ImpostorBaker.h"
+#include "OloEngine/Renderer/Impostor/ImpostorBudget.h"
 #include "OloEngine/Renderer/Impostor/OctahedralImpostor.h"
 
 #include "OloEngine/Memory/AlignmentTemplates.h"
@@ -22,6 +23,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <bit>
 #include <cmath>
 
 namespace OloEngine
@@ -39,6 +42,21 @@ namespace OloEngine
         static_assert(sizeof(ImpostorBakeUBO) == 112, "ImpostorBakeUBO must match GLSL std140 (112 bytes)");
 
         Ref<Texture2D> s_WhiteFallback;
+        std::atomic<u32> s_FailNextMipRegenForTesting{ 0u };
+
+        bool ConsumeMipRegenFailureForTesting()
+        {
+            u32 remaining = s_FailNextMipRegenForTesting.load(std::memory_order_relaxed);
+            while (remaining > 0u)
+            {
+                if (s_FailNextMipRegenForTesting.compare_exchange_weak(
+                        remaining, remaining - 1u, std::memory_order_acq_rel, std::memory_order_relaxed))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         Ref<Texture2D> GetWhiteFallback()
         {
@@ -68,8 +86,8 @@ namespace OloEngine
         // power-of-two region here before it is allowed to allocate GPU
         // textures, so N foliage layers can no longer demand N unbounded
         // full-resolution atlases with nothing to stop them.
-        constexpr u32 kBudgetAtlasSize = 8192;
-        constexpr u32 kBudgetMinTile = 32;
+        constexpr u32 kBudgetAtlasSize = ImpostorBudgetPool::kDefaultAtlasSize;
+        constexpr u32 kBudgetMinTile = ImpostorBudgetPool::kDefaultMinTile;
 
         // Single-threaded by design, same as every other renderer-owned static
         // here (s_WhiteFallback above, the GL context itself): Bake()/Free()/
@@ -78,19 +96,20 @@ namespace OloEngine
         // no internal synchronization, so that assumption is load-bearing —
         // it must stay true for every future caller, not just the current
         // ones (FoliageRenderer's ctor/dtor and UpdateImpostorAtlas).
-        AtlasAllocator& GetBudgetAllocator()
+        ImpostorBudgetPool& GetBudgetPool()
         {
-            static AtlasAllocator s_Budget(kBudgetAtlasSize, kBudgetMinTile);
+            static ImpostorBudgetPool s_Budget(kBudgetAtlasSize, kBudgetMinTile);
             return s_Budget;
         }
 
-        Ref<Texture2D> CreateAtlasTexture(u32 size)
+        Ref<Texture2D> CreateAtlasTexture(u32 size, u32 mipLevels)
         {
             TextureSpecification spec;
             spec.Width = size;
             spec.Height = size;
             spec.Format = ImageFormat::RGBA8;
-            spec.GenerateMips = false; // single mip — mip chains bleed across tile borders
+            spec.GenerateMips = mipLevels > 1u;
+            spec.MipLevels = mipLevels;
             spec.SRGB = false;
             return Texture2D::Create(spec);
         }
@@ -98,6 +117,7 @@ namespace OloEngine
 
     void ImpostorBaker::Shutdown()
     {
+        s_FailNextMipRegenForTesting.store(0u, std::memory_order_relaxed);
         s_WhiteFallback.Reset();
 
         // Deliberately NOT GetBudgetAllocator().Reset(): unlike s_WhiteFallback
@@ -112,17 +132,45 @@ namespace OloEngine
         // documented contract is already "call Free() before letting an
         // ImpostorAtlas go" (issue #718) — asserting it held is louder and
         // safer than quietly reassigning still-live claims.
-        OLO_CORE_ASSERT(GetBudgetAllocator().LiveAllocationCount() == 0,
+        OLO_CORE_ASSERT(GetBudgetPool().LiveAllocationCount() == 0 && !GetBudgetPool().HasMipNodes(),
                         "ImpostorBaker::Shutdown: {} impostor VRAM budget claim(s) still live — "
                         "every ImpostorAtlas must be freed via ImpostorBaker::Free before shutdown",
-                        GetBudgetAllocator().LiveAllocationCount());
+                        GetBudgetPool().LiveAllocationCount());
     }
+
+    void ImpostorBaker::ComputeBudgetTileSizes(u32 framesPerAxis, u32 atlasResolution, TArray<u32>& outTileSizes)
+    {
+        u32 N = 0;
+        u32 tileRes = 0;
+        u32 atlasSize = 0;
+        u32 mipLevels = 0;
+        ImpostorBudgetPool::ComputeNormalizedBakeLayout(framesPerAxis, atlasResolution, N, tileRes, atlasSize, mipLevels);
+        ImpostorBudgetPool::FillBudgetTileSizes(atlasSize, mipLevels, kBudgetMinTile, kBudgetAtlasSize, outTileSizes);
+    }
+
+    f32 ImpostorBaker::GetBudgetOccupancy()
+    {
+        return GetBudgetPool().Occupancy();
+    }
+
+    namespace ImpostorBakerTestHooks
+    {
+        void SetFailNextMipGeneration(u32 count)
+        {
+            s_FailNextMipRegenForTesting.store(count, std::memory_order_relaxed);
+        }
+
+        u32 GetPendingFailNextMipGeneration()
+        {
+            return s_FailNextMipRegenForTesting.load(std::memory_order_relaxed);
+        }
+    } // namespace ImpostorBakerTestHooks
 
     void ImpostorBaker::Free(ImpostorAtlas& atlas)
     {
         if (atlas.BudgetNode != AtlasAllocator::kInvalidNode)
         {
-            GetBudgetAllocator().Free(atlas.BudgetNode);
+            GetBudgetPool().Free(atlas.BudgetNode);
             atlas.BudgetNode = AtlasAllocator::kInvalidNode;
         }
     }
@@ -195,10 +243,11 @@ namespace OloEngine
             return atlas;
         }
 
-        const u32 N = std::clamp(framesPerAxis, 2u, 32u);
-        const u32 requestedRes = std::clamp(atlasResolution, N * 16u, 4096u);
-        const u32 tileRes = std::max(requestedRes / N, 16u);
-        const u32 atlasSize = tileRes * N; // exact multiple of N so tiles divide evenly
+        u32 N = 0;
+        u32 tileRes = 0;
+        u32 atlasSize = 0;
+        u32 mipLevels = 0;
+        ImpostorBudgetPool::ComputeNormalizedBakeLayout(framesPerAxis, atlasResolution, N, tileRes, atlasSize, mipLevels);
 
         auto bakeShader = Renderer3D::GetShaderLibrary().Get("Impostor_Bake");
         if (!bakeShader)
@@ -207,23 +256,32 @@ namespace OloEngine
             return atlas;
         }
 
-        // Reserve this bake's footprint against the shared VRAM budget (issue
-        // #718) before creating any GPU resources — as late as possible, so a
-        // failure past this point (none currently exist, but future ones
-        // would) can free it via ImpostorBaker::Free rather than leaking it.
-        // Rounds up to the allocator's power-of-two granularity; the actual
-        // textures stay exactly atlasSize (never rounded up), so this can
-        // over-reserve slightly but never under-reserves.
-        const u32 budgetSize = std::min(RoundUpToPowerOfTwo(std::max(atlasSize, kBudgetMinTile)), kBudgetAtlasSize);
-        const u32 budgetNode = GetBudgetAllocator().Allocate(budgetSize);
-        if (budgetNode == AtlasAllocator::kInvalidNode)
+        // Reserve this bake's FULL mip-chain footprint against the shared VRAM
+        // budget (issue #718) before creating any GPU resources — as late as
+        // possible, rolling back cleanly if any mip reservation fails. Each mip
+        // level reserves a power-of-two square region >= its actual texel count
+        // so the combined Albedo+NormalDepth RGBA8 mip chains can never exceed
+        // the 8192x8192 pair (512 MiB) budget ceiling.
+        auto& budget = GetBudgetPool();
+        const u32 primaryBudgetNode = budget.Reserve(atlasSize, mipLevels);
+        if (primaryBudgetNode == AtlasAllocator::kInvalidNode)
         {
             OLO_CORE_WARN("ImpostorBaker::Bake: shared impostor VRAM budget exhausted "
-                          "(wanted {}x{}, {:.0f}% already committed) — skipping this bake",
-                          atlasSize, atlasSize, GetBudgetAllocator().Occupancy() * 100.0f);
+                          "(wanted {}x{} with {} mips, {:.0f}% already committed) — skipping this bake",
+                          atlasSize, atlasSize, mipLevels, budget.Occupancy() * 100.0f);
             return atlas;
         }
-        atlas.BudgetNode = budgetNode;
+        atlas.BudgetNode = primaryBudgetNode;
+        struct BudgetRollbackGuard
+        {
+            ImpostorAtlas& Atlas;
+            bool Committed = false;
+            ~BudgetRollbackGuard()
+            {
+                if (!Committed)
+                    ImpostorBaker::Free(Atlas);
+            }
+        } budgetGuard{ atlas };
 
         const glm::vec3 center = (bounds.Min + bounds.Max) * 0.5f;
         const f32 radius = std::max(glm::length(bounds.Max - center), 1e-3f);
@@ -314,9 +372,18 @@ namespace OloEngine
         if (wasStencil)
             RenderCommand::EnableStencilTest();
 
-        // Copy the two color attachments into persistent atlas textures.
-        atlas.Albedo = CreateAtlasTexture(atlasSize);
-        atlas.NormalDepth = CreateAtlasTexture(atlasSize);
+        // Copy the two color attachments into persistent atlas textures and
+        // build tile-safe mip levels (premultiplied in Impostor_Bake.glsl so
+        // silhouette edges stay free of dark halos and corrupted normals).
+        atlas.Albedo = CreateAtlasTexture(atlasSize, mipLevels);
+        atlas.NormalDepth = CreateAtlasTexture(atlasSize, mipLevels);
+        if (!atlas.Albedo || !atlas.NormalDepth ||
+            !atlas.Albedo->GetRHIHandle().IsValid() || !atlas.NormalDepth->GetRHIHandle().IsValid())
+        {
+            OLO_CORE_ERROR("ImpostorBaker::Bake: failed to allocate {}x{} atlas textures ({} mips)",
+                           atlasSize, atlasSize, mipLevels);
+            return {};
+        }
 
         RenderCommand::CopyImageSubDataFull(
             framebuffer->GetColorAttachmentHandle(0), RendererAPI::TextureTargetType::Texture2D, 0, 0,
@@ -327,10 +394,27 @@ namespace OloEngine
             atlas.NormalDepth->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2D, 0, 0,
             atlasSize, atlasSize);
 
+        RenderCommand::SetTextureWrap(atlas.Albedo->GetRHIHandle(), RHI::AddressMode::ClampToEdge);
+        RenderCommand::SetTextureWrap(atlas.NormalDepth->GetRHIHandle(), RHI::AddressMode::ClampToEdge);
+        if (mipLevels > 1u)
+        {
+            const bool albedoMipsOk = !ConsumeMipRegenFailureForTesting() && atlas.Albedo->RegenerateMips();
+            const bool normalDepthMipsOk =
+                albedoMipsOk && !ConsumeMipRegenFailureForTesting() && atlas.NormalDepth->RegenerateMips();
+            if (!normalDepthMipsOk)
+            {
+                OLO_CORE_ERROR("ImpostorBaker::Bake: mip chain generation failed for {}x{} atlas ({} mips) — "
+                               "rejecting partial atlas",
+                               atlasSize, atlasSize, mipLevels);
+                return {};
+            }
+        }
+
         atlas.FramesPerAxis = N;
         atlas.Hemi = hemi;
         atlas.Radius = radius;
         atlas.Center = center;
+        budgetGuard.Committed = true;
 
         OLO_CORE_INFO("ImpostorBaker: baked {}x{} octahedral atlas ({} tiles @ {}px, radius {:.2f})",
                       N, N, N * N, tileRes, radius);

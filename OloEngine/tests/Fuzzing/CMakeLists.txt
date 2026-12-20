@@ -90,6 +90,11 @@ olo_add_fuzzer(FuzzInputActionYaml
     CORPUS corpus/input_action_yaml
 )
 
+olo_add_fuzzer(FuzzUserSettingsYaml
+    SOURCES FuzzUserSettingsYaml.cpp
+    CORPUS corpus/user_settings_yaml
+)
+
 olo_add_fuzzer(FuzzContentDefinitions
     SOURCES FuzzContentDefinitions.cpp
     CORPUS corpus/content_definitions
@@ -125,6 +130,7 @@ add_custom_target(OloEngine-FuzzSmoke
     DEPENDS FuzzAnimationBinary-smoke FuzzMeshBinary-smoke FuzzInputActionYaml-smoke
             FuzzContentDefinitions-smoke FuzzImageDecoder-smoke FuzzSceneYaml-smoke
             FuzzAssimpMesh-smoke FuzzSpirvCross-smoke FuzzGeoTiff-smoke
+            FuzzUserSettingsYaml-smoke
 )
 
 # Build-only aggregate — compiles every harness without running them. Handy
@@ -134,4 +140,5 @@ add_custom_target(OloEngine-Fuzz
     DEPENDS FuzzAnimationBinary FuzzMeshBinary FuzzInputActionYaml
             FuzzContentDefinitions FuzzImageDecoder FuzzSceneYaml
             FuzzAssimpMesh FuzzSpirvCross FuzzGeoTiff
+            FuzzUserSettingsYaml
 )

@@ -333,6 +333,8 @@ OLO_ADD_INTERNAL_CALL(CrowdAnimationComponent_GetFarPixels);
 OLO_ADD_INTERNAL_CALL(CrowdAnimationComponent_SetFarPixels);
 OLO_ADD_INTERNAL_CALL(CrowdAnimationComponent_GetHysteresis);
 OLO_ADD_INTERNAL_CALL(CrowdAnimationComponent_SetHysteresis);
+OLO_ADD_INTERNAL_CALL(CrowdAnimationComponent_GetShadowCascadeMask);
+OLO_ADD_INTERNAL_CALL(CrowdAnimationComponent_SetShadowCascadeMask);
 
 // DestructibleComponent
 OLO_ADD_INTERNAL_CALL(DestructibleComponent_GetHealth);

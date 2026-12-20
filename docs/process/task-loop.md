@@ -33,13 +33,18 @@ every few minutes, and that starts the next session when its event happens.
 | stage | starts from | model | ends when (its goal's exit condition) |
 |---|---|---|---|
 | **A** implement + verify | `HANDOVER.md` | HANDOVER's bold model line | committed, not pushed; build and suite green; every matrix cell run or owed with a fact; `STATE.md` written |
-| **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → Codex, else agy; Codex or agy work → Claude), read-only | its answer, the findings file, is in `FINDINGS.md` |
+| **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → Codex, else agy; Codex or agy work → Claude), read-only; when every other one is over its line or not installed, a **fresh session on A's provider** (owner, 2026-12-18), never the implementer's | its answer, the findings file, is in `FINDINGS.md`; a same-provider review opens it with the line that says so (fleet.py adds the line when the reviewer left it out, and holds the review back from FINDINGS.md and C until it can) |
 | **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, the fix diff reviewed before the push (5c), pushed, PR open with the full body |
 | **D** one event | `STATE.md` + the event in its goal | short; the provider `STATE.md`'s `provider:` names (agy's Opus pool fits), else the last hand `launch --provider` of A, C or D, else A's; A's while the named one is over its quota line or not installed | Handle the event and review any fix diff yourself and with another model (5c). For a GPU round before the PR exists, commit without pushing. Otherwise push fixes once and keep the PR body current. |
 
-A Gemini model (agy) runs at effort medium at most, review fallback included: a `-high` or
-`-xhigh` from `HANDOVER.md` or `--model`, and an `--effort` above medium, are lowered to medium at
-launch, with a printed note (owner, 2026-12-18).
+Every model comes from the roster, `.claude/fleet/models.json`
+([model-guidelines.md](model-guidelines.md)): the providers' defaults, agy's fix and review models,
+B's provider order and each model's effort cap. A Gemini model (agy) runs at effort medium at
+most and Codex at high, review fallback included: a higher effort in the model id or from
+`HANDOVER.md`, `--model`, `--effort` or `STATE.md` is lowered to the cap at launch, with a printed
+note (owner, 2026-12-18); a Claude or Codex launch with no effort gets the roster's default. A
+model the roster does not list, or a stopped one, is refused; a trial model runs only when named
+by hand, so an automatic stage does not inherit one from A.
 
 Which rules each stage runs:
 
@@ -160,8 +165,12 @@ The B runner writes a unique success marker only on exit zero. A partial file al
 advances C. When a review predates the marker requirement, dispatch requests a fresh B for
 that head. If that attempt fails, inspect the log before relaunching B.
 
-The dispatcher launches B after A (never on A's provider: a hand-run `launch --stage B
---provider` naming it is refused), C once the B run for the current head has written its findings
+The dispatcher launches B after A on another provider (a hand-run `launch --stage B --provider`
+naming A's is refused). When every other provider is over its quota line (Claude also over the
+review line) or not installed, B runs as a fresh session on A's provider instead of deferring,
+while that one is installed and under its quota line (owner, 2026-12-18): its goal names what was
+passed over and why, its findings file opens with `Cross-provider review replaced: ...`, and its
+ledger run carries `review_replaced`. Stage C copies that line into the PR body's review guide. C once the B run for the current head has written its findings
 (copied to `FINDINGS.md`; a `next: C` at a head no review wrote findings for, after a GPU round
 committed, starts B for that head first), and one D per **new** event. A worktree whose `STATE.md`
 names a PR the fleet view does not have open (a view read before the PR opened), or another PR
@@ -187,7 +196,17 @@ than the one the view shows for the branch (a replacement PR), is reported, not 
   After two consecutive closing attempts at one head, dispatch reports the deferral for inspection.
   Other events can still launch D.
 
-Several events at once go to one D session (5c: one push). **While dispatch is active, operators
+Several events at once go to one D session (5c: one push), up to about 1500 characters of event
+text: a GPU grant always goes, and an event that does not fit stays unhandled and gets the next
+round. **Every goal fits Claude Code's 4000-character `/goal` limit.** A launch whose goal is longer
+is refused before any session starts (a GPU round's grant goes back to the queue), and a launched
+Claude session whose transcript shows its `/goal` refused is reported `NEEDS A LOOK`: by the launch
+(exit 6), which waits for the transcript's answer, or by the dispatcher's next pass when the answer
+came later (after a startup dialog). It runs idle until stopped. The length is counted as Claude
+Code counts it, in UTF-16 units. Long instructions belong in this document, with the event naming the
+section, as a GPU round's does ([The GPU grant round](#the-gpu-grant-round)). On 2026-12-18/19 a
+6450-character grant goal was refused four times and each round sat idle under its grant.
+**While dispatch is active, operators
 must use `fleet.py state <slug> --set status=blocked` or the corresponding `--set` for other
 header changes.** It takes the same `dispatch.lock` as the B-to-C advance and launch. An edit
 that gets the lock second takes effect after the pass and cannot cancel a session already started.
@@ -461,8 +480,10 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   queued: run `gpu status` later. You become the holder when the claim ahead of you releases. At
   night a timing claim goes ahead of queued correctness claims.
 - **In a stage session, queue the claim without `--wait`** (with `--not-before` and `--ready` for a timing run),
-  write `holds: gpu pc <kind>` and the cells to run into `STATE.md`, and stop. The dispatcher starts
-  a stage D session with the grant as its event; that session runs the cells and releases. Before
+  write `holds: gpu pc <kind>` and the cells to run into `STATE.md`, and stop. A stage session
+  never waits for a grant, however close it looks: the grant starts its own round. The dispatcher starts
+  a stage D session with the grant as its event; that session runs the cells and releases, following
+  [The GPU grant round](#the-gpu-grant-round). Before
   the launch the dispatcher re-reads the claim from the ledger, and the session's first step is
   `gpu ack <claim> --grant <grant>` followed by `gpu status --no-ack`. Each acquisition gets a
   unique grant ID. The ack checks that ID under the ledger lock. Use `--no-ack` for every status
@@ -514,6 +535,37 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   acknowledges it (or `gpu ack <slug>`), except for `status --no-ack` and grant-scoped commands. Only
   a successful scoped ack or extension acknowledges its own grant. A promotion unacknowledged for 10 min becomes a
   `gpu-unacked` row for the orchestrator.
+- **A grant goes only to a worktree that will use it** (#2100). The ledger promotes a queued
+  claim only when its worktree has a live session, or when the dispatcher can start the grant's
+  stage D round in the same pass (`holds:` a GPU claim of this claim's kind, a stage that handed
+  over `done` and is not blocked or interrupted, not held, D's provider installed, under its quota
+  line and with a model the roster allows, one grant per worktree, Claude capacity free, counted per
+  round, so two sessionless sharers never get grants for one free worker slot). The claim a
+  `gpu claim` command makes is its caller's own and needs neither, even where the session list
+  cannot be read (a runner with no `claude`); a `--for` side claim is its worktree's. A claim made
+  by hand under a name that is no worktree is promoted by its own `gpu claim --wait` poll, or by
+  any pass while its `--pid` process runs; without either, nothing shows anyone will use it. If a
+  round's launch is refused before any worker starts, its grant goes straight back to the head of
+  the queue (`gpu-requeued`); a launch deferred because STATE.md changed meanwhile gives it back
+  at the head of the queue too, without the requeue mark, so the next pass promotes it first again if its
+  round can still start. A claim
+  passed over keeps its place, and the watcher logs `gpu-not-promoted <slug>` with the reason. The
+  watcher also frees a grant nobody uses: a promotion unacknowledged for 15 min, with no GPU process
+  of its worktree running, goes back to the head of the queue behind every claim ready to run, for
+  the second place of a shared box too (`gpu-requeued`), and a holder 10 min past its max whose
+  worktree runs no GPU process, live session or not, or that has no worktree at all and no
+  `--pid` (a removed worktree, a claim made by hand under another name), is released
+  (`gpu-reclaimed`). A GPU process still running keeps the grant: releasing would stop nothing,
+  and the next holder's run would overlap it, so its `gpu-overdue` row asks a person instead. On 2026-12-18
+  the box sat idle under a grant three times: #1759's 180-min grant went to a worktree whose D was
+  deferred for Claude capacity, #2086's session went idle holding a 45-min grant that ran 46 min
+  over, and #2070 and #2075 planned to wait for hours in a session for a queued grant.
+- **Run GPU tests only under your own grant (or as the short correctness run below, which needs
+  none), and stop them when it is released.** **Stop only the
+  processes your own commands started, by their PID**, never by image name (`taskkill /IM`,
+  `Stop-Process -Name`, `pkill`): other worktrees run the same binaries. On 2026-12-18 #2085 killed
+  every `OloEngine-Tests.exe` on the box and ended #2091's sweep, which was itself running after
+  its own grant had been released.
 - **One holder at a time** (two only when both claims are `--shareable`). Release as soon as you
   finish. To run longer, `gpu extend <slug> --minutes N` (or claim again): the new minutes count
   from now. A claim held past its minutes becomes a `gpu-overdue` row for the orchestrator.
@@ -529,6 +581,69 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
 - **A short correctness run may skip the claim** when it takes under ~15 min and no
   `OloEngine-Tests`, `OloEditor` or `OloRuntime` process runs. A full sweep or anything longer
   claims.
+
+### The GPU grant round
+
+A stage D session whose event says a GPU claim is granted follows this section. The event names the
+claim `<claim>`, the grant `<grant>` and the round's ack, release and requeue commands, filled in:
+run those as the event prints them (the requeue already carries `--for`, `--kind`, `--ready` and
+`--after-grant`). The branches live here, not in the
+event, because Claude Code refuses a `/goal` over 4000 characters, and on 2026-12-18/19 four grant
+rounds (#2086 three times, #1759 once) started idle with a 6450-character goal while the box sat
+unused under their grants.
+
+Run the ack, then `fleet.py gpu status --no-ack`, and take the first branch, in this order, that
+matches. A reservation reported by the ack ends the GPU part as in (c). "The line" is `<claim>`'s own
+line in that status.
+
+- **(a)** The status does not list `<claim>` itself as holding (the box moved on after the dispatcher
+  read it; another claim of this worktree does not count): run no cell; queue the claim again.
+- **(b)** The status lists `<claim>` as holding, but the line does not read `grant <grant>` (it was
+  released and granted again), the ack failed, or the line names another kind than `holds:` (a
+  renewal as another kind, which the dispatcher reports): run no cell, and neither release nor queue
+  it again: that grant starts its own round once it is usable.
+- **(c)** The ack exits 0, the line reads `grant <grant>` and says `reserved between runs` (a `gpu
+  release --hold-for` kept the box for a chain's next run): run no cell, and release, extend or queue
+  nothing: the reservation is not this round's; say so in `STATE.md`.
+- **(d)** As (c) but the line says `WAITING`, or `gpu status --no-ack` warns that it cannot tell
+  whether builds still run: run no cell; release at once and queue the claim again.
+- **(e)** As (c) with none of these, and less time left than the cells need: `fleet.py gpu extend
+  <claim> --grant <grant> --minutes N`. Exit 0:
+  read `gpu status --no-ack` again and take the branch it matches now; (e) a second time runs no cell,
+  releases at once and queues the claim again. Exit 4 (refused): run no cell, release at once, queue
+  the claim again. Exit 1, the extension left the claim untouched: run no cell; if its message says
+  reserved between runs, queue nothing, as in (c); otherwise (the claim is gone, or holds under
+  another grant) queue the claim again.
+- **(f)** As (c) with none of these, and the time the cells need: run the GPU cells `STATE.md` owes,
+  then release at once and write `holds: none`.
+
+Around every branch:
+
+- **Handle the round's other events in every branch.** A claim this round still holds under its own
+  grant, not reserved, and cannot use is released at once, before the other work, so it holds no
+  build or claim off; never left held to the end, where a re-claim would renew it under a grant
+  already handled and no round would come.
+- **Queuing the claim again is the round's last step**, with the event's requeue command, which
+  carries `--after-grant <grant>` and no `--wait`, so its grant starts the next round. Exit 4 (a
+  timing run that no longer fits before 08:00): add `--not-before 23:00`. Exit 1: read its message;
+  the slug still holds this grant, then release and queue again; it holds under another grant or is
+  reserved between runs, then queue nothing, that grant or chain has its own round. With no matching
+  release, stop requeuing and report it in `STATE.md`.
+- **Every extend and release of the round carries `--grant <grant>`**, so none touches a replacement
+  grant of the same slug. Any `--grant` command that exits 1 because the claim is reserved between
+  runs ends the round's GPU part as (c) does: no cell, nothing queued.
+- **After any branch that ran no cell**, keep `holds:` and leave the cells owed.
+- **A timing grant is for measuring only:** compile and link nothing while it holds. Before (f) runs
+  a cell, `fleet.py gpu ready` on the binaries the line names after `measures` must exit 0, and the
+  first measurement starts within 2 minutes of the ack. If it exits 1, a cell needs a binary the claim
+  did not name, or the measurement cannot start in time: run no cell, release at once, build and
+  verify the binaries after the release, then queue the claim again as the last step with `--ready`
+  naming them. A requeue refused (exit 1) because a `--ready` binary is older than a file changed
+  after it was built is the same case.
+- **A grant that interrupted stage B or C** (the event names the `next:` to write) ends the round with
+  `stage: D`, `status: done`, `holds:` as above, the new head and that `next:`. With a PR, push what
+  the round committed, once, and update the PR body's matrix rows for the cells that ran. Before the
+  PR, commit the evidence but push nothing.
 
 ## Phase 3 — Self-review your own diff
 
@@ -620,6 +735,10 @@ End the body with these sections:
 **Least confident about** — <what you'd want a second opinion on, or "nothing" and why>
 ```
 
+When `FINDINGS.md` opens with `Cross-provider review replaced: ...` (stage B ran on A's provider
+because every other one was over its line), the review guide repeats that line, so a reader knows
+the branch had no second model family's review before CodeRabbit.
+
 "Least confident" is for uncertainty about work that is done. Unrun work belongs in the matrix with
 a factual reason, or it gets run.
 
@@ -680,9 +799,19 @@ C, every D, and a whole-loop session answering CodeRabbit) reviews only its own 
 
 1. Itself, against [REVIEW.md](../../REVIEW.md) and the categories CodeRabbit raised on this PR.
 2. Then one read-only review of that diff by **another model family** than the one that wrote the
-   fix, with the diff and the findings it answers as the prompt. An Opus fix (Claude Code, or agy's
-   Opus pool, which agy fix stages use) goes to `codex exec -s read-only` or
-   `agy --mode plan --model gemini-4-neon-medium`; a Codex or Gemini fix goes to Claude in plan mode.
+   fix, with the diff and the findings it answers as the prompt. Write that prompt to
+   `<dir>/<name>.goal.txt` and run `fleet.py fix-reviewer --author <provider> [--model <agy model>]
+   --prompt <file>` in the worktree (`--model` is required with `--author agy`: agy runs both
+   Claude and Gemini). It picks another family (an Opus fix, Claude Code or agy's
+   Opus pool, goes to Codex or agy's Neon; a Codex or Gemini fix to Claude, which runs with read
+   tools only), never a pool at or over its quota line (owner, 2026-12-19) or whose meter has no
+   reading (one with neither window read counts as none: an empty Codex meter once passed as
+   under its line while Codex stood at 100 %), and with every one
+   over, a fresh session on the fix's own provider, as for stage B. It runs that review read-only,
+   writes `<name>.findings.md` beside the prompt and checks that HEAD and the content of every
+   modified, untracked and ignored file `git status` lists are unchanged (`--dry-run` only says who
+   and how). Exit 1: no pool can take it, or the review failed; do not
+   push, and say so in `STATE.md`.
 
 Fix what is valid, re-run the tests the fixes touch, then push. A round that commits nothing (a
 rebuttal-only review round, a re-run, the closing gate) has no fix diff and skips this. Record the result in `STATE.md`

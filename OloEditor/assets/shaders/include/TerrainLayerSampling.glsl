@@ -236,7 +236,8 @@ void oloTerrainBlendLayers(OloTerrainLayerCoords c, vec3 worldNormal, float view
 // The macro map, applied to the surface the layer blend or the virtual-texture
 // resolve produced. Does nothing — to the bit — when the terrain has none:
 // u_TerrainMacroParams.x is a UBO value, so the branch is uniform over the draw.
-void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, inout vec3 albedo, inout float roughness)
+void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 normalMatrix, inout vec3 albedo,
+                             inout vec3 normal, inout float roughness, inout float ao)
 {
     // Negative mode is a generated canopy. Its premultiplied mip chain
     // preserves small crowns and clearings as the ground footprint grows.
@@ -248,12 +249,33 @@ void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, inout 
                          smoothstep(u_TerrainMacroParams.y, u_TerrainMacroParams.z, viewDistance));
         // Resolve the crown edge only while a texture cell covers
         // multiple pixels. Further out preserve the filtered area.
-        float cell = max(length(c.TopDx), length(c.TopDy)) * float(textureSize(u_TerrainMacroMap, 0).x);
+        float mapSize = float(textureSize(u_TerrainMacroMap, 0).x);
+        float cell = max(length(c.TopDx), length(c.TopDy)) * mapSize;
         float detail = (1.0 - u_TerrainMacroParams.w) * (1.0 - smoothstep(0.25, 1.0, cell));
-        float cover = mix(forest.a, smoothstep(0.31, 0.65, forest.a), detail);
+        float cover = mix(forest.a, smoothstep(0.28, 0.64, forest.a), detail);
+        float blend = cover * fade;
         vec3 crowns = forest.rgb * (cover / max(forest.a, 0.0001));
-        albedo = albedo * (1.0 - cover * fade) + crowns * fade;
-        roughness = mix(roughness, 0.87, cover * fade);
+        // Perturb the shading normal from the canopy coverage gradient so
+        // distant conifer clusters catch directional alpine light instead of
+        // reading as flat paint on the ground. Ramp smoothly from zero at the
+        // 0.01 cutoff (preserving tap-skipping below it), transform the
+        // terrain-UV gradient through the terrain normal matrix, and divide by
+        // the normal matrix's Y column length so uniform terrain scaling keeps
+        // the base normal and relief on the same scale.
+        if (blend > 0.01 && u_TerrainMacroParams.w < 0.5)
+        {
+            float stepUV = max(1.0 / max(mapSize, 1.0), max(length(c.TopDx), length(c.TopDy)));
+            float covX = textureGrad(u_TerrainMacroMap, c.P.Top + vec2(stepUV, 0.0), c.TopDx, c.TopDy).a;
+            float covZ = textureGrad(u_TerrainMacroMap, c.P.Top + vec2(0.0, stepUV), c.TopDx, c.TopDy).a;
+            float reliefStrength = smoothstep(0.01, 0.25, blend) * fade;
+            vec3 localRelief = vec3(-(covX - forest.a), 0.0, -(covZ - forest.a)) * (1.6 * reliefStrength);
+            float normalScale = length(normalMatrix[1]);
+            if (normalScale > 1e-8)
+                normal = normalize(normal + (normalMatrix * localRelief) / normalScale);
+        }
+        albedo = albedo * (1.0 - blend) + crowns * fade;
+        roughness = mix(roughness, 0.88, blend);
+        ao *= mix(1.0, 0.62, blend);
     }
     else if (u_TerrainMacroParams.x > 0.5)
     {

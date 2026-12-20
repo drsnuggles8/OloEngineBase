@@ -30,6 +30,7 @@
 #include "TestRenderBackend.h"
 
 #include "OloEngine/Renderer/Impostor/ImpostorBaker.h"
+#include "OloEngine/Renderer/Impostor/ImpostorBudget.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/Texture.h"
@@ -45,6 +46,9 @@
 #include "OloEngine/Terrain/TerrainGenerator.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Utils/PlatformUtils.h"
+#if OLO_WITH_VULKAN
+#include "Platform/Vulkan/VulkanOneShot.h"
+#endif
 
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
@@ -117,6 +121,7 @@ namespace OloEngine::Tests
 
         constexpr u32 N = 8;
         constexpr u32 kAtlasRes = 512; // 64px tiles — cheap, still clearly view-dependent
+        const f32 occupancyBefore = ImpostorBaker::GetBudgetOccupancy();
         ImpostorAtlas atlas;
         const auto bake = [&atlas, &cone]()
         {
@@ -153,6 +158,11 @@ namespace OloEngine::Tests
         ASSERT_TRUE(atlas.IsValid()) << "impostor bake produced an invalid atlas";
         EXPECT_EQ(atlas.FramesPerAxis, N);
         EXPECT_GT(atlas.Radius, 0.0f);
+        EXPECT_GT(atlas.Albedo->GetMipLevelCount(), 1u) << "power-of-two impostor albedo tiles should have tile-safe mips";
+        EXPECT_GT(atlas.NormalDepth->GetMipLevelCount(), 1u) << "power-of-two impostor normal/depth tiles should have tile-safe mips";
+        // Shared budget reservation must cover the full mip chain, strictly exceeding mip-0 alone.
+        const f32 baseOnlyFraction = static_cast<f32>(kAtlasRes * kAtlasRes) / (8192.0f * 8192.0f);
+        EXPECT_GT(ImpostorBaker::GetBudgetOccupancy() - occupancyBefore, baseOnlyFraction);
 
         const u32 size = atlas.Albedo->GetWidth();
         ASSERT_EQ(atlas.Albedo->GetHeight(), size);
@@ -161,15 +171,30 @@ namespace OloEngine::Tests
 
         TArray64<u8> albedo;
         ASSERT_TRUE(atlas.Albedo->GetData(albedo)) << "albedo atlas readback failed";
-        ASSERT_EQ(albedo.Num(), static_cast<std::size_t>(size) * size * 4u);
+        ASSERT_EQ(albedo.Num(), static_cast<i64>(size) * static_cast<i64>(size) * 4);
 
         TArray64<u8> normalDepth;
         ASSERT_TRUE(atlas.NormalDepth->GetData(normalDepth)) << "normal/depth atlas readback failed";
+        ASSERT_EQ(normalDepth.Num(), albedo.Num()) << "normal/depth readback size differs from albedo";
+
+        // Premultiplied-alpha invariant: empty pixels carry zero RGB/normal-depth so bilinear
+        // and mip filtering cannot bleed dark halos or (-1,-1,-1) normals into silhouette edges.
+        std::size_t nonZeroTransparent = 0;
+        for (i64 i = 0; i + 3 < albedo.Num(); i += 4)
+        {
+            if (albedo[i + 3] == 0u &&
+                (albedo[i + 0] != 0u || albedo[i + 1] != 0u || albedo[i + 2] != 0u ||
+                 normalDepth[i + 0] != 0u || normalDepth[i + 1] != 0u || normalDepth[i + 2] != 0u || normalDepth[i + 3] != 0u))
+            {
+                ++nonZeroTransparent;
+            }
+        }
+        EXPECT_EQ(nonZeroTransparent, 0u);
 
         // (1) Real coverage — the bake rasterised the mesh, not an empty atlas.
         auto coverageAt = [&](u32 px, u32 py) -> bool
         {
-            const std::size_t idx = (static_cast<std::size_t>(py) * size + px) * 4u + 3u; // alpha
+            const i64 idx = (static_cast<i64>(py) * static_cast<i64>(size) + static_cast<i64>(px)) * 4 + 3; // alpha
             return albedo[idx] > 40u;
         };
         std::size_t totalCovered = 0;
@@ -207,6 +232,157 @@ namespace OloEngine::Tests
             WriteAtlasPng("Impostor_cone_albedo.png", albedo, size);
             WriteAtlasPng("Impostor_cone_normaldepth.png", normalDepth, size);
         }
+
+        ImpostorBaker::Free(atlas);
+        EXPECT_NEAR(ImpostorBaker::GetBudgetOccupancy(), occupancyBefore, 1e-6f);
+    }
+
+    TEST(ImpostorBakerBudgetTest, MipChainReservationStaysWithinShared512MiBCeiling)
+    {
+        u32 N = 0;
+        u32 tileRes = 0;
+        u32 atlasSize = 0;
+        u32 mipLevels = 0;
+        ImpostorBudgetPool::ComputeNormalizedBakeLayout(8u, 4096u, N, tileRes, atlasSize, mipLevels);
+        ASSERT_EQ(atlasSize, 4096u);
+        ASSERT_GT(mipLevels, 1u);
+
+        // Actual RGBA8 pair mip chain for 4096x4096 (7 mips: 4096..64) is ~170.6 MiB.
+        // Three pairs (~511.98 MiB) fit within the 8192x8192 (512 MiB) budget;
+        // a fourth (~682.6 MiB) must fail and roll back cleanly without leaking nodes.
+        ImpostorBudgetPool pool(8192u, 32u);
+        const u32 n0 = pool.Reserve(atlasSize, mipLevels);
+        const u32 n1 = pool.Reserve(atlasSize, mipLevels);
+        const u32 n2 = pool.Reserve(atlasSize, mipLevels);
+        ASSERT_NE(n0, AtlasAllocator::kInvalidNode);
+        ASSERT_NE(n1, AtlasAllocator::kInvalidNode);
+        ASSERT_NE(n2, AtlasAllocator::kInvalidNode);
+
+        const u32 liveBefore4th = pool.LiveAllocationCount();
+        const f32 occBefore4th = pool.Occupancy();
+        EXPECT_EQ(pool.Reserve(atlasSize, mipLevels), AtlasAllocator::kInvalidNode)
+            << "4x 4096^2 mipmapped atlases (~683 MiB) must not fit in the 512 MiB budget";
+        EXPECT_EQ(pool.LiveAllocationCount(), liveBefore4th)
+            << "failed reservation must roll back every partial mip allocation";
+        EXPECT_NEAR(pool.Occupancy(), occBefore4th, 1e-6f);
+
+        pool.Free(n0);
+        pool.Free(n1);
+        pool.Free(n2);
+        EXPECT_EQ(pool.LiveAllocationCount(), 0u);
+        EXPECT_FALSE(pool.HasMipNodes());
+        EXPECT_NEAR(pool.Occupancy(), 0.0f, 1e-6f);
+
+        // Zero-mip request must fail cleanly without touching allocator state.
+        EXPECT_EQ(pool.Reserve(atlasSize, 0u), AtlasAllocator::kInvalidNode);
+        EXPECT_EQ(pool.LiveAllocationCount(), 0u);
+        EXPECT_FALSE(pool.HasMipNodes());
+        EXPECT_NEAR(pool.Occupancy(), 0.0f, 1e-6f);
+    }
+
+    TEST_F(ImpostorBakeEvidenceTest, FailedMipGenerationRejectsPartialAtlasAndReleasesBudget)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        Ref<Mesh> cone = MeshPrimitives::CreateCone(1.0f, 2.0f, 24);
+        ASSERT_TRUE(cone);
+
+        struct FailGuard
+        {
+            ~FailGuard()
+            {
+                ImpostorBakerTestHooks::SetFailNextMipGeneration(0u);
+#if OLO_WITH_VULKAN
+                if (TestRenderBackend::IsVulkanProcess())
+                    VulkanOneShot::SetFailNextSubmitsForTesting(0u);
+#endif
+            }
+        } failGuard;
+
+        const auto runBake = [&](ImpostorAtlas& out)
+        {
+            const auto bake = [&]()
+            {
+                out = ImpostorBaker::Bake(cone, /*albedoTexture=*/nullptr, glm::vec3(0.25f, 0.55f, 0.15f),
+                                          8u, 512u, /*hemi=*/true, /*alphaCutoff=*/0.5f);
+            };
+            if (TestRenderBackend::IsVulkanProcess())
+                RunInFrame(bake);
+            else
+                bake();
+        };
+
+        const f32 occupancyBefore = ImpostorBaker::GetBudgetOccupancy();
+
+        // Positive control: the same bake without failure succeeds inside a valid frame,
+        // populates multi-level mip chains, and raises shared budget occupancy.
+        ImpostorAtlas control;
+        runBake(control);
+        struct ControlGuard
+        {
+            ImpostorAtlas& Atlas;
+            ~ControlGuard()
+            {
+                ImpostorBaker::Free(Atlas);
+            }
+        } controlGuard{ control };
+        ASSERT_TRUE(control.IsValid());
+        ASSERT_NE(control.BudgetNode, AtlasAllocator::kInvalidNode);
+        EXPECT_GT(control.Albedo->GetMipLevelCount(), 1u);
+        EXPECT_GT(control.NormalDepth->GetMipLevelCount(), 1u);
+        EXPECT_GT(ImpostorBaker::GetBudgetOccupancy(), occupancyBefore);
+
+#if OLO_WITH_VULKAN
+        // On Vulkan, verify the real outside-frame VulkanOneShot::Submit failure path on
+        // Texture2D::RegenerateMips() returns false cleanly without dropping frame calls.
+        if (TestRenderBackend::IsVulkanProcess())
+        {
+            VulkanOneShot::SetFailNextSubmitsForTesting(1u);
+            EXPECT_FALSE(control.NormalDepth->RegenerateMips());
+            EXPECT_EQ(VulkanOneShot::GetPendingFailNextSubmitsForTesting(), 0u);
+        }
+#endif
+        if (!TestRenderBackend::IsVulkanProcess())
+        {
+            // On OpenGL, verify RegenerateMips() returns false both when a texture has no
+            // immutable storage (glTextureStorage2D failed at creation) and when
+            // glGenerateTextureMipmap raises a GL error (integer texture format).
+            // Scope both probe textures so their RendererMemoryTracker records are
+            // released before the budget occupancy assertion below.
+            {
+                TextureSpecification noStorageSpec;
+                noStorageSpec.Width = 1u << 20u;
+                noStorageSpec.Height = 1u << 20u;
+                noStorageSpec.Format = ImageFormat::RGBA8;
+                noStorageSpec.GenerateMips = true;
+                auto noStorageTex = Texture2D::Create(noStorageSpec);
+                ASSERT_TRUE(noStorageTex);
+                EXPECT_FALSE(noStorageTex->RegenerateMips());
+            }
+            {
+                TextureSpecification integerSpec;
+                integerSpec.Width = 8u;
+                integerSpec.Height = 8u;
+                integerSpec.Format = ImageFormat::R32UI;
+                integerSpec.GenerateMips = true;
+                auto integerTex = Texture2D::Create(integerSpec);
+                ASSERT_TRUE(integerTex);
+                EXPECT_FALSE(integerTex->RegenerateMips());
+            }
+        }
+
+        ImpostorBaker::Free(control);
+        ASSERT_NEAR(ImpostorBaker::GetBudgetOccupancy(), occupancyBefore, 1e-6f);
+
+        // Negative control: when mip generation fails inside Bake(), the partial atlas is
+        // rejected and its shared VRAM budget reservation is rolled back cleanly.
+        ImpostorBakerTestHooks::SetFailNextMipGeneration(1u);
+        ImpostorAtlas atlas;
+        runBake(atlas);
+        EXPECT_EQ(ImpostorBakerTestHooks::GetPendingFailNextMipGeneration(), 0u);
+        EXPECT_FALSE(atlas.IsValid());
+        EXPECT_EQ(atlas.BudgetNode, AtlasAllocator::kInvalidNode);
+        EXPECT_NEAR(ImpostorBaker::GetBudgetOccupancy(), occupancyBefore, 1e-6f);
     }
 
     // The bake draws with culling off and hands its caller back the cull state it

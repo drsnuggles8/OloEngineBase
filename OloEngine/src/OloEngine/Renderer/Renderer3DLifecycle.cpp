@@ -6,6 +6,7 @@
 #include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Terrain/TerrainGPUQuadtree.h"
 #include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
+#include "OloEngine/Renderer/Crowd/CrowdRenderer.h"
 #include "OloEngine/Renderer/Renderer3DInternal.h"
 
 // Raw GL below is part of the issue #691 step-2 sweep backlog; the
@@ -334,7 +335,7 @@ namespace OloEngine
 
         // The compute kernels systems create on first use (the cloud noise
         // bake, the cloud and volumetric shadow generators, the GPU terrain
-        // LOD kernels, the foliage cull kernels) are created now (#1901): a kernel created in the frame
+        // LOD kernels, the foliage and crowd cull kernels) are created now (#1901): a kernel created in the frame
         // that dispatches it compiles its pipeline on the draw thread, after
         // the packaged runtime's scene pipeline gate has opened. Created here,
         // the precache workers compile them while a scene loads and the gate
@@ -342,7 +343,8 @@ namespace OloEngine
         // is armed (DeformedSurfaceCache::SetEnabled).
         {
             // One each for the three singletons, plus the shared sets.
-            constexpr u32 kPreloadedKernels = 3u + TerrainGPUQuadtree::kKernelCount + FoliageGPUCuller::kKernelCount;
+            constexpr u32 kPreloadedKernels =
+                3u + TerrainGPUQuadtree::kKernelCount + FoliageGPUCuller::kKernelCount + CrowdRenderer::kKernelCount;
             const auto preloadStart = std::chrono::steady_clock::now();
             u32 valid = 0;
             valid += CloudNoise::PreloadShader() ? 1u : 0u;
@@ -350,6 +352,7 @@ namespace OloEngine
             valid += VolumetricShadowMap::PreloadShader() ? 1u : 0u;
             valid += TerrainGPUQuadtree::PreloadShaders();
             valid += FoliageGPUCuller::PreloadShaders();
+            valid += CrowdRenderer::PreloadShaders();
             const f64 preloadMs =
                 std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - preloadStart).count();
             if (valid == kPreloadedKernels)
@@ -916,6 +919,7 @@ namespace OloEngine
         TerrainGPUQuadtree::ReleaseSharedPatchMesh();
         TerrainGPUQuadtree::ReleaseSharedShaders();
         FoliageGPUCuller::ReleaseSharedShaders();
+        CrowdRenderer::ReleaseSharedShaders();
 
         // Release the virtualized-geometry GPU pools (#629) while GL is alive.
         VirtualMeshRegistry::Get().Shutdown();

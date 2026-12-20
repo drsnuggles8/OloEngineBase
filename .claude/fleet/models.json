@@ -1,0 +1,845 @@
+{
+  "version": 1,
+  "updated": "2026-12-19",
+  "about": "The fleet's model roster (#2099): fleet_roster.py parses it, fleet_stages.py and fleet.py read every model choice from it. Edit by hand for status, caps and defaults; `fleet.py usage --models --write` rewrites only the `usage` blocks. The owner approves every status change. Rules, sources and the trial procedure: docs/process/model-guidelines.md.",
+  "meters": {
+    "claude": "the owner's Claude plan: every Claude Code session, the orchestrator included",
+    "codex": "the owner's ChatGPT plan, Codex CLI",
+    "agy-gemini": "Antigravity's 'Gemini Models' pool: every gemini-* model in agy",
+    "agy-claude": "Antigravity's 'Claude and GPT models' pool, separate from the owner's Claude plan"
+  },
+  "defaults": {
+    "claude": {
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "codex": {
+      "model": "gpt-6.3-astra",
+      "effort": "high"
+    },
+    "agy": {
+      "fix": "claude-opus-5-5-medium",
+      "review": "gemini-4-neon-medium",
+      "engine_review": "claude-opus-5-5-high"
+    }
+  },
+  "review": {
+    "order": {
+      "claude": [
+        "codex",
+        "agy"
+      ],
+      "codex": [
+        "claude",
+        "agy"
+      ],
+      "agy": [
+        "claude",
+        "codex"
+      ]
+    },
+    "claude_weekly_max": 70
+  },
+  "models": [
+    {
+      "id": "claude-opus-5-5",
+      "provider": "claude",
+      "name": "Opus 5.5",
+      "meter": "claude",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "effort_cap": "max",
+      "status": "approved",
+      "since": "2026-12-14",
+      "reason": "the workhorse for stages A, C and D (owner, 2026-12-14)",
+      "stages": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "work": [
+        "implement",
+        "review",
+        "fix",
+        "ui",
+        "engine",
+        "docs"
+      ],
+      "guidelines": [
+        {
+          "rule": "Opus 5.5 is the default for agentic coding work.",
+          "source": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+          "read": "2026-12-18"
+        },
+        {
+          "rule": "Default effort is medium; xhigh and max only where a quality gain was measured.",
+          "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5",
+          "read": "2026-12-18"
+        },
+        {
+          "rule": "high for bug fixes and work where verification matters; max is prone to overthinking.",
+          "source": "https://code.claude.com/docs/en/model-config",
+          "read": "2026-12-18"
+        },
+        {
+          "rule": "xhigh suits agentic coding runs over 30 minutes with token budgets in the millions.",
+          "source": "https://platform.claude.com/docs/en/build-with-claude/effort",
+          "read": "2026-12-18"
+        }
+      ],
+      "usage": {
+        "measured": "2026-12-18",
+        "source": "fleet.py usage --models (the ledger's stage runs)",
+        "by_effort": {
+          "high": {
+            "samples": 29,
+            "wall_h": 59.23,
+            "pct_per_hour": 1.01,
+            "solo_samples": 10,
+            "solo_pct_per_hour": 0.9,
+            "stages": {
+              "A": {
+                "runs": 1,
+                "pct_per_run": 2.0,
+                "wall_h_per_run": 0.84
+              },
+              "B": {
+                "runs": 2,
+                "pct_per_run": 0.5,
+                "wall_h_per_run": 0.13
+              },
+              "C": {
+                "runs": 4,
+                "pct_per_run": 4.0,
+                "wall_h_per_run": 4.9
+              },
+              "D": {
+                "runs": 22,
+                "pct_per_run": 1.86,
+                "wall_h_per_run": 1.75
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "provider": "claude",
+      "name": "Sonnet 5.5",
+      "meter": "claude",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "effort_cap": "max",
+      "status": "approved",
+      "since": "2026-12-18",
+      "reason": "launchable before the roster existed; no fleet default uses it",
+      "stages": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "work": [
+        "implement",
+        "review",
+        "fix",
+        "docs"
+      ],
+      "guidelines": [
+        {
+          "rule": "Sonnet 5.5 suits well-scoped fixes; most workloads start on Opus 5.5.",
+          "source": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+          "read": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "provider": "claude",
+      "name": "Haiku 5.5",
+      "meter": "claude",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "effort_cap": "max",
+      "status": "approved",
+      "since": "2026-12-18",
+      "reason": "launchable before the roster existed; no fleet default uses it",
+      "stages": [
+        "B",
+        "D"
+      ],
+      "work": [
+        "review",
+        "docs"
+      ],
+      "guidelines": [
+        {
+          "rule": "Haiku 5.5 is for subagent tasks, not the main agentic loop.",
+          "source": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+          "read": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "id": "claude-fable-5-2",
+      "provider": "claude",
+      "name": "Fable 5.2",
+      "meter": "claude",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "effort_cap": "max",
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "owner, 2026-12-19: their usage is too high, the same problem as Carbon; no Fable in the fleet since #2099's handover (it weighs 3 against the Claude capacity cap)",
+      "stages": [],
+      "work": [],
+      "guidelines": [
+        {
+          "rule": "Fable 5.2 is the escalation when Opus 5.5 at xhigh or max still falls short.",
+          "source": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+          "read": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "id": "claude-opus-5",
+      "provider": "claude",
+      "name": "Opus 5",
+      "meter": "claude",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "older generation than the 5.5 models: listed so `models --check` knows it, never launched",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "claude-sonnet-5",
+      "provider": "claude",
+      "name": "Sonnet 5",
+      "meter": "claude",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "older generation than the 5.5 models: listed so `models --check` knows it, never launched",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "claude-fable-5",
+      "provider": "claude",
+      "name": "Fable 5",
+      "meter": "claude",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "older generation than the 5.5 models: listed so `models --check` knows it, never launched",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "claude-fable-5-1",
+      "provider": "claude",
+      "name": "Fable 5.1",
+      "meter": "claude",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "older generation than the 5.5 models: listed so `models --check` knows it, never launched",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "claude-mythos-5-2",
+      "provider": "claude",
+      "name": "Mythos 5.2",
+      "meter": "claude",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-19",
+      "reason": "owner, 2026-12-19: their usage is too high, the same problem as Carbon (listed on Anthropic's models page, found by `models --check` on 2026-12-18; never launched)",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "claude-mythos-5-1",
+      "provider": "claude",
+      "name": "Mythos 5.1",
+      "meter": "claude",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-19",
+      "reason": "owner, 2026-12-19: their usage is too high, the same problem as Carbon (listed on Anthropic's models page, found by `models --check` on 2026-12-18; never launched)",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "claude-mythos-5",
+      "provider": "claude",
+      "name": "Mythos 5",
+      "meter": "claude",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-19",
+      "reason": "owner, 2026-12-19: their usage is too high, the same problem as Carbon (listed on Anthropic's models page, found by `models --check` on 2026-12-18; never launched)",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "provider": "codex",
+      "name": "GPT-6.3 Astra",
+      "meter": "codex",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "effort_cap": "high",
+      "status": "approved",
+      "since": "2026-12-14",
+      "reason": "Codex's worker and Claude work's first reviewer; effort high, never xhigh (owner rule, recorded in #2099's handover)",
+      "stages": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "work": [
+        "implement",
+        "review",
+        "fix",
+        "engine",
+        "docs"
+      ],
+      "guidelines": [
+        {
+          "rule": "Astra is for demanding work across code, apps or research.",
+          "source": "https://learn.chatgpt.com/docs/models",
+          "read": "2026-12-18"
+        },
+        {
+          "rule": "High and Extra High suit difficult multi-step work; most tasks do not need Max or Ultra.",
+          "source": "https://learn.chatgpt.com/docs/models",
+          "read": "2026-12-18"
+        },
+        {
+          "rule": "Extra High for long, agentic, reasoning-heavy tasks.",
+          "source": "https://learn.chatgpt.com/guides/best-practices",
+          "read": "2026-12-18"
+        },
+        {
+          "rule": "`codex exec` runs read-only by default: grant the least permission needed.",
+          "source": "https://learn.chatgpt.com/docs/non-interactive-mode",
+          "read": "2026-12-18"
+        }
+      ],
+      "usage": {
+        "seed": {
+          "text": "~0.5 % of the weekly Codex meter per worker-hour (owner's usage snapshot, seeded by #2099)",
+          "date": "2026-12-18"
+        },
+        "measured": "2026-12-18",
+        "source": "fleet.py usage --models (the ledger's stage runs)",
+        "by_effort": {
+          "high": {
+            "samples": 77,
+            "wall_h": 47.48,
+            "pct_per_hour": 2.32,
+            "solo_samples": 23,
+            "solo_pct_per_hour": 2.31,
+            "stages": {
+              "A": {
+                "runs": 6,
+                "pct_per_run": 2.17,
+                "wall_h_per_run": 1.47
+              },
+              "B": {
+                "runs": 6,
+                "pct_per_run": 1.67,
+                "wall_h_per_run": 0.14
+              },
+              "C": {
+                "runs": 3,
+                "pct_per_run": 1.0,
+                "wall_h_per_run": 0.46
+              },
+              "D": {
+                "runs": 62,
+                "pct_per_run": 1.35,
+                "wall_h_per_run": 0.59
+              }
+            }
+          },
+          "xhigh": {
+            "samples": 18,
+            "wall_h": 22.96,
+            "pct_per_hour": 5.01,
+            "solo_samples": 2,
+            "solo_pct_per_hour": 2.37,
+            "stages": {
+              "A": {
+                "runs": 4,
+                "pct_per_run": 17.25,
+                "wall_h_per_run": 3.41
+              },
+              "C": {
+                "runs": 6,
+                "pct_per_run": 3.83,
+                "wall_h_per_run": 0.43
+              },
+              "D": {
+                "runs": 8,
+                "pct_per_run": 2.88,
+                "wall_h_per_run": 0.84
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "provider": "codex",
+      "name": "GPT-6.2 Sol",
+      "meter": "codex",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "effort_cap": "high",
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "owner rule, recorded in #2099's handover: no Sol 6.2",
+      "stages": [],
+      "work": [],
+      "guidelines": [
+        {
+          "rule": "OpenAI recommends starting most tasks on GPT-6.2 Sol (contradicts the owner's rule; listed for the owner in model-guidelines.md).",
+          "source": "https://learn.chatgpt.com/guides/best-practices",
+          "read": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "provider": "codex",
+      "name": "GPT-6.2 Astra",
+      "meter": "codex",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "older generation than gpt-6.3-astra: listed so `models --check` knows it, never launched",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "provider": "codex",
+      "name": "GPT-6.1 Terra",
+      "meter": "codex",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "older generation than gpt-6.3-astra: listed so `models --check` knows it, never launched",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "provider": "codex",
+      "name": "GPT-6.1 Sol",
+      "meter": "codex",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "older generation than gpt-6.3-astra: listed so `models --check` knows it, never launched",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "gpt-6-astra",
+      "provider": "codex",
+      "name": "GPT-6 Astra",
+      "meter": "codex",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "older generation than gpt-6.3-astra: listed so `models --check` knows it, never launched",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "gpt-6-sol",
+      "provider": "codex",
+      "name": "GPT-6 Sol",
+      "meter": "codex",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "older generation than gpt-6.3-astra: listed so `models --check` knows it, never launched",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "gpt-6-luna",
+      "provider": "codex",
+      "name": "GPT-6 Luna",
+      "meter": "codex",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "older generation than gpt-6.3-astra: listed so `models --check` knows it, never launched",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "provider": "codex",
+      "name": "GPT-5.6 Luna",
+      "meter": "codex",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "older generation than gpt-6.3-astra: listed so `models --check` knows it, never launched",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "gemini-4-neon",
+      "provider": "agy",
+      "name": "Gemini Neon",
+      "meter": "agy-gemini",
+      "effort_in_id": true,
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "effort_cap": "medium",
+      "status": "approved",
+      "since": "2026-12-18",
+      "reason": "reviews non-engine work; effort medium at most (owner, 2026-12-18: \"definitely not higher than that\")",
+      "stages": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "work": [
+        "review",
+        "implement",
+        "fix",
+        "docs",
+        "ui"
+      ],
+      "guidelines": [
+        {
+          "rule": "Neon is for complex software engineering; its default thinking level is high.",
+          "source": "https://aistudio.google.com/docs/whats-new-gemini-4-neon",
+          "read": "2026-12-18"
+        },
+        {
+          "rule": "Start complex tasks at high, xhigh only where high falls short; medium is the interactive, latency-sensitive tier (contradicts the owner's cap; listed in model-guidelines.md).",
+          "source": "https://aistudio.google.com/docs/thinking",
+          "read": "2026-12-18"
+        }
+      ],
+      "usage": {
+        "measured": "2026-12-18",
+        "source": "fleet.py usage --models (the ledger's stage runs)",
+        "by_effort": {
+          "high": {
+            "samples": 31,
+            "wall_h": 22.86,
+            "pct_per_hour": 2.1,
+            "solo_samples": 11,
+            "solo_pct_per_hour": 1.73,
+            "stages": {
+              "A": {
+                "runs": 5,
+                "pct_per_run": 3.2,
+                "wall_h_per_run": 1.5
+              },
+              "B": {
+                "runs": 6,
+                "pct_per_run": 1.0,
+                "wall_h_per_run": 0.22
+              },
+              "C": {
+                "runs": 4,
+                "pct_per_run": 2.25,
+                "wall_h_per_run": 0.74
+              },
+              "D": {
+                "runs": 16,
+                "pct_per_run": 1.06,
+                "wall_h_per_run": 0.69
+              }
+            }
+          },
+          "medium": {
+            "samples": 9,
+            "wall_h": 13.72,
+            "pct_per_hour": 0.8,
+            "solo_samples": 0,
+            "solo_pct_per_hour": null,
+            "stages": {
+              "A": {
+                "runs": 1,
+                "pct_per_run": 3.0,
+                "wall_h_per_run": 3.75
+              },
+              "B": {
+                "runs": 1,
+                "pct_per_run": 0.0,
+                "wall_h_per_run": 0.11
+              },
+              "D": {
+                "runs": 7,
+                "pct_per_run": 1.14,
+                "wall_h_per_run": 1.41
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "gemini-4-carbon",
+      "provider": "agy",
+      "name": "Gemini Carbon",
+      "meter": "agy-gemini",
+      "effort_in_id": true,
+      "efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "effort_cap": "medium",
+      "status": "stopped",
+      "since": "2026-12-15",
+      "reason": "agy answered 404 for Carbon on 2026-12-15; stopped by the owner since",
+      "stages": [],
+      "work": [],
+      "guidelines": [
+        {
+          "rule": "Carbon is built for long-horizon asynchronous work and deep verification, not for speed.",
+          "source": "https://aistudio.google.com/docs/choosing-a-model",
+          "read": "2026-12-18"
+        }
+      ],
+      "usage": {
+        "seed": {
+          "text": "~3.5-4 % of the weekly Gemini pool per job-hour at effort high (owner's usage snapshot, seeded by #2099)",
+          "date": "2026-12-18"
+        },
+        "measured": "2026-12-18",
+        "source": "fleet.py usage --models (the ledger's stage runs)",
+        "by_effort": {}
+      }
+    },
+    {
+      "id": "gemini-helium",
+      "provider": "agy",
+      "name": "Gemini Helium",
+      "meter": "agy-gemini",
+      "effort_in_id": true,
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "effort_cap": "medium",
+      "status": "trial",
+      "since": "2026-12-18",
+      "reason": "new in agy 2026-12-18; first trial candidate (model-guidelines.md, trial procedure), after the Gemini pool resets Mon 2026-12-21 11:48",
+      "stages": [
+        "B"
+      ],
+      "work": [
+        "review"
+      ],
+      "guidelines": [
+        {
+          "rule": "Helium is built for focused execution, high-frequency coding workflows and parallel subagent tasks.",
+          "source": "https://antigravity.google/docs/models",
+          "read": "2026-12-18"
+        },
+        {
+          "rule": "Helium matches Hydrogen's top intelligence score at High while using over 40% fewer output tokens.",
+          "source": "https://antigravity.google/blog/gemini-helium-in-google-antigravity/",
+          "read": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "provider": "agy",
+      "name": "Gemini Hydrogen",
+      "meter": "agy-gemini",
+      "effort_in_id": true,
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "effort_cap": "medium",
+      "status": "trial",
+      "since": "2026-12-18",
+      "reason": "listed by agy; second trial candidate after Helium",
+      "stages": [
+        "B"
+      ],
+      "work": [
+        "review"
+      ],
+      "guidelines": [
+        {
+          "rule": "Start Hydrogen at high for complex tasks (the thinking-level guide covers Neon, Hydrogen and Helium).",
+          "source": "https://aistudio.google.com/docs/thinking",
+          "read": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "id": "gemini-pro-orchestrator",
+      "provider": "agy",
+      "name": "Orchestrator (Carbon)",
+      "meter": "agy-gemini",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "an agy planner-plus-executor mode on Carbon, not one worker model: listed so `models --check` knows it",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "gemini-pro-orchestrator-neon",
+      "provider": "agy",
+      "name": "Orchestrator (Neon)",
+      "meter": "agy-gemini",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-18",
+      "reason": "an agy planner-plus-executor mode on Neon, not one worker model: listed so `models --check` knows it",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "claude-opus-5-5",
+      "provider": "agy",
+      "name": "Opus 5.5 (agy)",
+      "meter": "agy-claude",
+      "effort_in_id": true,
+      "efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "effort_cap": "high",
+      "status": "approved",
+      "since": "2026-12-14",
+      "reason": "agy's own Claude pool: fixes at medium, reviews of engine and renderer work at high",
+      "stages": [
+        "B",
+        "C",
+        "D"
+      ],
+      "work": [
+        "review",
+        "fix",
+        "engine"
+      ],
+      "guidelines": [
+        {
+          "rule": "Opus 5.5 catches more bugs in code review than Opus 5, with fewer false alarms.",
+          "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5",
+          "read": "2026-12-18"
+        }
+      ],
+      "usage": {
+        "measured": "2026-12-18",
+        "source": "fleet.py usage --models (the ledger's stage runs)",
+        "by_effort": {
+          "high": {
+            "samples": 5,
+            "wall_h": 0.59,
+            "pct_per_hour": 23.54,
+            "solo_samples": 3,
+            "solo_pct_per_hour": 32.9,
+            "stages": {
+              "B": {
+                "runs": 5,
+                "pct_per_run": 2.8,
+                "wall_h_per_run": 0.12
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "provider": "agy",
+      "name": "Sonnet 5.5 (agy)",
+      "meter": "agy-claude",
+      "effort_in_id": true,
+      "efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "effort_cap": "high",
+      "status": "approved",
+      "since": "2026-12-18",
+      "reason": "launchable before the roster existed; no fleet default uses it",
+      "stages": [
+        "B",
+        "C",
+        "D"
+      ],
+      "work": [
+        "review",
+        "fix"
+      ],
+      "guidelines": [
+        {
+          "rule": "Sonnet 5.5 suits well-scoped fixes; most workloads start on Opus 5.5.",
+          "source": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+          "read": "2026-12-18"
+        }
+      ]
+    }
+  ]
+}

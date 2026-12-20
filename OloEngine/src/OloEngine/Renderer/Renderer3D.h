@@ -87,6 +87,7 @@ namespace OloEngine
     class Framebuffer;
     class GPUDrivenOcclusionPass;
     class CrowdCull;
+    class CrowdShadowCaster;
     class DeferredGPUOcclusionPass;
     class DDGIProbeUpdatePass;
     class RayTracedShadowPass;
@@ -1801,10 +1802,21 @@ namespace OloEngine
 
         static void AddMeshShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                         RHI::ResourceHandle shadowVaoID = {}, const BoundingBox& worldBounds = NoBounds,
-                                        bool twoSided = false);
+                                        bool twoSided = false, u8 cascadeMask = 0xFFu);
 
         static void AddSkinnedShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
-                                           u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds);
+                                           u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds,
+                                           u8 cascadeMask = 0xFFu);
+
+        // A crowd batch's guests as one GPU-culled caster (#2085): the shadow
+        // pass culls them per view on the GPU, so no guest enters the CPU
+        // mesh caster list. `worldBounds` bounds every guest's posed envelope;
+        // `key` names the batch across frames; `cascadeMask` limits its CSM
+        // cascades (bit i = cascade i, #2086), the atlas and VSM ignore it.
+        static void AddCrowdShadowCaster(const Ref<CrowdShadowCaster>& caster, const BoundingBox& worldBounds, u64 key,
+                                         u8 cascadeMask = 0xFFu);
+        // Crowd casters the shadow pass was handed last frame (#2085).
+        [[nodiscard]] static u32 GetCrowdShadowCasterCountLastFrame();
 
         static void AddTerrainShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
                                            const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,

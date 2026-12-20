@@ -4268,6 +4268,25 @@ namespace OloEngine
         }
     }
 
+    void Scene::SetPaused(const bool paused)
+    {
+        if (m_IsPaused && !paused)
+        {
+            // The first resumed frame may step before RenderRuntime runs the UI input, so the
+            // states the paused frames left are reset here, not only held from the next input.
+            // The click detection's last-frame snapshot is reset with them: a Pressed left there
+            // would read the first Hovered after the hold as a click.
+            for (const auto view = GetAllEntitiesWith<UIButtonComponent>(); const auto entity : view)
+            {
+                if (auto& button = view.get<UIButtonComponent>(entity); button.m_Interactable)
+                    button.m_State = UIButtonState::Normal;
+            }
+            m_UINavigation->ForgetButtonPresses();
+            m_UIButtonHold = UIButtonHold::UntilStepAndMouseUp;
+        }
+        m_IsPaused = paused;
+    }
+
     void Scene::OnUpdateRuntime(Timestep const ts)
     {
         {
@@ -6052,6 +6071,12 @@ namespace OloEngine
         // by RenderRuntime, frozen while paused (issue #452).
         GetGameplayScheduler().Execute(*this, ts);
         EndScriptInputTick();
+        // The scripts have seen this step's button states; a mouse button held through the
+        // resume still keeps them held until it is up (see SetPaused).
+        if (m_UIButtonHold == UIButtonHold::UntilStepAndMouseUp)
+            m_UIButtonHold = UIButtonHold::UntilMouseUp;
+        else if (m_UIButtonHold == UIButtonHold::UntilStep)
+            m_UIButtonHold = UIButtonHold::None;
 
         // The end of a step is where a trace recorder takes its checkpoints
         // (issue #1849, GameTrace.h): every system of the step has run.
@@ -10198,23 +10223,47 @@ namespace OloEngine
         Timer drawTimer;
         if (m_UIData->Measure)
             m_UIData->LastSample.Frame = GPUPassTimerPool::GetInstance().GetCurrentFrameNumber();
+        const bool hasViewport = m_ViewportWidth != 0 && m_ViewportHeight != 0;
+        // Only with a viewport: a 0 x 0 one would divide by zero.
+        const auto uiProjection = [this]
+        {
+            return glm::ortho(0.0f, static_cast<f32>(m_ViewportWidth), static_cast<f32>(m_ViewportHeight), 0.0f, -1.0f, 1.0f);
+        };
+        const auto beginUIState = []
+        {
+            // UI always renders on top of the scene — disable depth testing
+            RenderCommand::SetDepthTest(false);
+            RenderCommand::SetDepthMask(false);
+            RenderCommand::SetBlendState(true);
+            RenderCommand::SetBlendFunc(RHI::BlendFactor::SrcAlpha, RHI::BlendFactor::OneMinusSrcAlpha);
+        };
+        const auto endUIState = []
+        {
+            RenderCommand::SetDepthTest(true);
+            RenderCommand::SetDepthMask(true);
+        };
         if (!m_UIData->Enabled)
         {
             m_UIData->LastSample.DrawMs = m_UIData->LastSample.UpdateMs = 0;
             m_UIData->LastSample.Refreshed = 0;
+            // The scene's own UI is off; the owner's screen overlay (a game's menus) still draws.
+            if (m_UIOverlay && hasViewport)
+            {
+                beginUIState();
+                UIRenderer::BeginScene(uiProjection());
+                m_UIOverlay(m_ViewportWidth, m_ViewportHeight);
+                UIRenderer::EndScene();
+                endUIState();
+            }
             return;
         }
-        if (m_ViewportWidth == 0 || m_ViewportHeight == 0)
+        if (!hasViewport)
         {
             OLO_CORE_WARN("RenderUIOverlay: viewport is {}x{} — skipping", m_ViewportWidth, m_ViewportHeight);
             return;
         }
 
-        // UI always renders on top of the scene — disable depth testing
-        RenderCommand::SetDepthTest(false);
-        RenderCommand::SetDepthMask(false);
-        RenderCommand::SetBlendState(true);
-        RenderCommand::SetBlendFunc(RHI::BlendFactor::SrcAlpha, RHI::BlendFactor::OneMinusSrcAlpha);
+        beginUIState();
 
         if (!m_UILayoutResolvedThisFrame)
         {
@@ -10224,10 +10273,7 @@ namespace OloEngine
             m_UIData->Update(*this, UIDataLayer::Pass::Preview);
         }
 
-        glm::mat4 uiProjection = glm::ortho(0.0f, static_cast<f32>(m_ViewportWidth),
-                                            static_cast<f32>(m_ViewportHeight), 0.0f,
-                                            -1.0f, 1.0f);
-        UIRenderer::BeginScene(uiProjection);
+        UIRenderer::BeginScene(uiProjection());
 
         // Canvas sort order, then hierarchy order inside each canvas (#2077).
         TArray<entt::entity> uiEntities;
@@ -10531,7 +10577,7 @@ namespace OloEngine
             // batch first so deterministic Quad -> ... -> Text painter's order in
             // Renderer2D::Flush() cannot draw queued HUD text over the fullscreen video.
             UIRenderer::EndScene();
-            UIRenderer::BeginScene(uiProjection);
+            UIRenderer::BeginScene(uiProjection());
 
             const f32 vw = static_cast<f32>(m_ViewportWidth);
             const f32 vh = static_cast<f32>(m_ViewportHeight);
@@ -10550,11 +10596,14 @@ namespace OloEngine
             }
         }
 
+        // The owner's screen overlay (a game's menus) goes over everything the scene drew.
+        if (m_UIOverlay)
+            m_UIOverlay(m_ViewportWidth, m_ViewportHeight);
+
         UIRenderer::EndScene();
 
         // Restore depth state
-        RenderCommand::SetDepthTest(true);
-        RenderCommand::SetDepthMask(true);
+        endUIState();
         if (m_UIData->Measure)
             m_UIData->LastSample.DrawMs = drawTimer.ElapsedMillis();
     }
@@ -15882,6 +15931,18 @@ namespace OloEngine
                             // Reconcile representation census/bounds without clearing
                             // the registry that owns canonical plant IDs.
                             foliage.m_Renderer->RefreshStreamingRepresentations(foliage.m_Layers);
+                        }
+                        if (foliage.m_Renderer->NeedsCanopyResync() && terrain.m_TerrainData)
+                        {
+                            if (foliage.m_Renderer->SyncCanopyIfNeeded(
+                                    foliage.m_Layers,
+                                    *terrain.m_TerrainData,
+                                    terrain.m_Material.get(),
+                                    terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
+                                    terrain.m_StreamingEnabled ? nullptr : terrain.m_Streamer.get()))
+                            {
+                                Renderer3D::InvalidateWorldTemporalHistories();
+                            }
                         }
                     }
 

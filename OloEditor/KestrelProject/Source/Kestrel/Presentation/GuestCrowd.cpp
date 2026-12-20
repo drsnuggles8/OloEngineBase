@@ -406,6 +406,9 @@ namespace Kestrel::GuestCrowd
                 state.Owners[body] = owner.GetUUID();
                 // The far tier's box splats turn a skier's long skis into a brown
                 // tent: keep the mid tier down to a few pixels (#1863 captures).
+                // Guests cast into every CSM cascade (the default mask): #2086's
+                // interim limit to cascades 0-1 ended with the GPU crowd
+                // shadow path (#2085).
                 auto& tiers = owner.AddComponent<CrowdAnimationComponent>();
                 tiers.m_NearPixels = kNearPixels;
                 tiers.m_FarPixels = kFarPixels;

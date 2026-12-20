@@ -30,6 +30,15 @@ namespace OloEngine::Tests::BusyView
             owners.get<InstancedMeshComponent>(entity).CastShadows = false;
     }
 
+    inline void EnableAllGuestShadowCascades(Scene& scene)
+    {
+        auto owners = scene.GetAllEntitiesWith<CrowdAnimationComponent>();
+        if (owners.begin() == owners.end())
+            throw std::runtime_error("no crowd render owners");
+        for (auto entity : owners)
+            owners.get<CrowdAnimationComponent>(entity).m_ShadowCascadeMask = 0xFu;
+    }
+
     // Serialize only after the last interval. Keep nested spans and repeated
     // names, so a report can compute self time without summing parent times.
     inline void AttachTrace(PerformanceProfiler& profiler, Json& frames)

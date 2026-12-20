@@ -76,30 +76,37 @@ Entities:
           MinAltitude: -500
           MaxAltitude: 1080
           AltitudeFeather: 165
-          MinHeight: 13
-          MaxHeight: 22
+          ClumpScale: 45
+          ClumpScaleInfluence: 0.30
+          MinHeight: 11
+          MaxHeight: 24
           GroundOffset: -0.45
-          MinScale: 0.84
-          MaxScale: 1.16
-          ViewDistance: 105
-          FadeStartDistance: 36
+          MinScale: 0.80
+          MaxScale: 1.22
+          ViewDistance: 1400
+          FadeStartDistance: 900
+          LodTransitionSpread: 12
           LodStochasticCoverage: true
           UseDensityLod: true
-          DensityLodStartDistance: 32
-          DensityLodEndDistance: 84
-          DensityLodMinFraction: 0.18
-          DensityLodFadeFraction: 0.12
-          DensityLodMaxScale: 1.0
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 1350
+          DensityLodMinFraction: 0.35
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
           UseAuthoredMesh: true
-          MeshViewDistance: 40
-          MeshFadeStartDistance: 28
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
           WindStrength: 0.12
           WindStiffness: 0.85
-          BaseColor: [0.055, 0.151, 0.075]
-          Roughness: 0.86
+          BaseColor: [1, 1, 1]
+          Roughness: 0.84
+          TransmissionStrength: 0.14
+          TransmissionColor: [0.18, 0.36, 0.14]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
           UseImpostor: true
-          ImpostorStartDistance: 76
-          ImpostorTransitionBand: 24
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
           ImpostorFramesPerAxis: 8
           ImpostorAtlasResolution: 1024
           CastShadows: true
@@ -112,30 +119,37 @@ Entities:
           MinAltitude: -500
           MaxAltitude: 1230
           AltitudeFeather: 165
-          MinHeight: 12
-          MaxHeight: 20
+          ClumpScale: 45
+          ClumpScaleInfluence: 0.25
+          MinHeight: 10
+          MaxHeight: 22
           GroundOffset: -0.45
-          MinScale: 0.84
-          MaxScale: 1.16
-          ViewDistance: 105
-          FadeStartDistance: 36
+          MinScale: 0.80
+          MaxScale: 1.20
+          ViewDistance: 1400
+          FadeStartDistance: 900
+          LodTransitionSpread: 12
           LodStochasticCoverage: true
           UseDensityLod: true
-          DensityLodStartDistance: 32
-          DensityLodEndDistance: 84
-          DensityLodMinFraction: 0.18
-          DensityLodFadeFraction: 0.12
-          DensityLodMaxScale: 1.0
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 1350
+          DensityLodMinFraction: 0.35
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
           UseAuthoredMesh: true
-          MeshViewDistance: 40
-          MeshFadeStartDistance: 28
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
           WindStrength: 0.12
           WindStiffness: 0.85
-          BaseColor: [0.152, 0.268, 0.084]
-          Roughness: 0.86
+          BaseColor: [1, 1, 1]
+          Roughness: 0.84
+          TransmissionStrength: 0.14
+          TransmissionColor: [0.28, 0.38, 0.14]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
           UseImpostor: true
-          ImpostorStartDistance: 76
-          ImpostorTransitionBand: 24
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
           ImpostorFramesPerAxis: 8
           ImpostorAtlasResolution: 1024
           CastShadows: true
@@ -148,30 +162,37 @@ Entities:
           MinAltitude: -500
           MaxAltitude: 1300
           AltitudeFeather: 165
-          MinHeight: 9
-          MaxHeight: 16
+          ClumpScale: 40
+          ClumpScaleInfluence: 0.25
+          MinHeight: 8
+          MaxHeight: 18
           GroundOffset: -0.45
-          MinScale: 0.84
-          MaxScale: 1.16
-          ViewDistance: 105
-          FadeStartDistance: 36
+          MinScale: 0.82
+          MaxScale: 1.22
+          ViewDistance: 1400
+          FadeStartDistance: 900
+          LodTransitionSpread: 12
           LodStochasticCoverage: true
           UseDensityLod: true
-          DensityLodStartDistance: 32
-          DensityLodEndDistance: 84
-          DensityLodMinFraction: 0.18
-          DensityLodFadeFraction: 0.12
-          DensityLodMaxScale: 1.0
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 1350
+          DensityLodMinFraction: 0.35
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
           UseAuthoredMesh: true
-          MeshViewDistance: 40
-          MeshFadeStartDistance: 28
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
           WindStrength: 0.12
           WindStiffness: 0.85
-          BaseColor: [0.070, 0.185, 0.124]
-          Roughness: 0.86
+          BaseColor: [1, 1, 1]
+          Roughness: 0.84
+          TransmissionStrength: 0.14
+          TransmissionColor: [0.16, 0.36, 0.22]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
           UseImpostor: true
-          ImpostorStartDistance: 76
-          ImpostorTransitionBand: 24
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
           ImpostorFramesPerAxis: 8
           ImpostorAtlasResolution: 1024
           CastShadows: true

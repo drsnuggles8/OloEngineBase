@@ -3147,13 +3147,14 @@ namespace OloEngine
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, CrowdAnimationComponent& c)
     {
-        ar << c.m_NearPixels << c.m_FarPixels << c.m_Hysteresis;
+        ar << c.m_NearPixels << c.m_FarPixels << c.m_Hysteresis << c.m_ShadowCascadeMask;
         if (ar.IsLoading())
         {
             const CrowdAnimationComponent defaults;
             c.m_NearPixels = std::isfinite(c.m_NearPixels) ? std::clamp(c.m_NearPixels, 1.0f, 4096.0f) : defaults.m_NearPixels;
             c.m_FarPixels = std::isfinite(c.m_FarPixels) ? std::clamp(c.m_FarPixels, 1.0f, 4096.0f) : defaults.m_FarPixels;
             c.m_Hysteresis = std::isfinite(c.m_Hysteresis) ? std::clamp(c.m_Hysteresis, 0.0f, 0.45f) : defaults.m_Hysteresis;
+            c.m_ShadowCascadeMask = std::clamp(c.m_ShadowCascadeMask, 0u, 15u);
         }
     }
 
