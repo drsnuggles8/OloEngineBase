@@ -11303,14 +11303,26 @@ namespace OloEngine
         return hash | 1u; // never 0, which is "no morph"
     }
 
-    // How far, in object space, the entity's morph targets can move a vertex of
-    // its mesh (MorphTargetSet::GetMaxDisplacement), or 0 without a morph set.
-    // The morph pass writes the deformed positions into the vertex buffer and
-    // leaves the stored box alone, so a shadow caster's box is padded by it
-    // (MorphPaddedBounds, #2091).
-    [[nodiscard]] static f32 MorphDisplacementOf(const MorphTargetComponent* morph)
+    // Whether a morph target set can rewrite `source`'s vertices, and how far,
+    // in object space, it can move one (MorphTargetSet::GetMaxDisplacement; 0
+    // without a set). The morph pass writes the deformed positions into the
+    // SOURCE's vertex buffer, which every entity drawing that source shares,
+    // and leaves the stored box alone. So the source decides, not the entity:
+    // an entity with no morph component draws another's expression too. A
+    // shadow caster's box is padded by the bound (MorphPaddedBounds), and its
+    // mesh is never a static caster (#2091). The entity's own set counts too.
+    [[nodiscard]] static bool MorphDeforms(const MeshSource* source, const MorphTargetComponent* morph)
     {
-        return (morph != nullptr && morph->MorphTargets) ? morph->MorphTargets->GetMaxDisplacement() : 0.0f;
+        return (source != nullptr && source->HasMorphTargets()) || (morph != nullptr && morph->MorphTargets);
+    }
+    [[nodiscard]] static f32 MorphDisplacementOf(const MeshSource* source, const MorphTargetComponent* morph)
+    {
+        f32 bound = 0.0f;
+        if (source != nullptr && source->HasMorphTargets())
+            bound = std::max(bound, source->GetMorphTargets()->GetMaxDisplacement());
+        if (morph != nullptr && morph->MorphTargets)
+            bound = std::max(bound, morph->MorphTargets->GetMaxDisplacement());
+        return bound;
     }
 
     // THE EXPRESSION-DRIVEN PORE BAND (issue #1243), stamped onto a per-draw
@@ -11554,7 +11566,8 @@ namespace OloEngine
                                 Renderer3D::AddSkinnedShadowCaster(
                                     skinnedVa->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(),
                                     worldTransform, cmd->boneBufferOffset, cmd->boneCount,
-                                    SkinnedPoseBounds(MorphPaddedBounds(submesh->GetBoundingBox(), MorphDisplacementOf(morph)),
+                                    SkinnedPoseBounds(MorphPaddedBounds(submesh->GetBoundingBox(),
+                                                                        MorphDisplacementOf(meshSource.Raw(), morph)),
                                                       worldTransform, bones));
                             }
                         }
@@ -11608,13 +11621,15 @@ namespace OloEngine
             {
                 if (auto va = submesh->GetVertexArray(); va)
                 {
-                    // A morph-only mesh (#1395) is deformed in its own vertex
-                    // buffer: padded bounds, and never a static caster (#2091).
-                    const bool morphed = morph != nullptr && morph->MorphTargets;
+                    // A morph-only mesh (#1395) is deformed in its source's
+                    // vertex buffer: padded bounds, and never a static caster
+                    // (#2091).
+                    const bool morphed = MorphDeforms(meshSource.Raw(), morph);
                     Renderer3D::AddMeshShadowCaster(
                         va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(), worldTransform,
                         GetShadowVaoID(submesh),
-                        MorphPaddedBounds(submesh->GetBoundingBox(), MorphDisplacementOf(morph)).Transform(worldTransform),
+                        MorphPaddedBounds(submesh->GetBoundingBox(), MorphDisplacementOf(meshSource.Raw(), morph))
+                            .Transform(worldTransform),
                         material.GetFlag(MaterialFlag::TwoSided), 0xFFu, morphed);
                 }
             }
@@ -18813,13 +18828,18 @@ namespace OloEngine
                             if (auto va = submesh->GetVertexArray())
                             {
                                 const RHI::ResourceHandle shadowVao = GetShadowVaoID(submesh);
+                                // A source another entity's morph rewrites
+                                // (#2091): padded, never a static caster.
+                                const bool morphed = MorphDeforms(imc.MeshSource.Raw(), nullptr);
+                                const BoundingBox local = MorphPaddedBounds(
+                                    submesh->GetBoundingBox(), MorphDisplacementOf(imc.MeshSource.Raw(), nullptr));
                                 for (sizet k = 0; k < totalCount; ++k)
                                 {
-                                    Renderer3D::AddMeshShadowCaster(
-                                        va->GetRHIHandle(), submesh->GetIndexCount(),
-                                        submesh->GetBaseIndex(), instData[k].Transform, shadowVao,
-                                        submesh->GetTransformedBoundingBox(instData[k].Transform),
-                                        material.GetFlag(MaterialFlag::TwoSided));
+                                    Renderer3D::AddMeshShadowCaster(va->GetRHIHandle(), submesh->GetIndexCount(),
+                                                                    submesh->GetBaseIndex(), instData[k].Transform,
+                                                                    shadowVao, local.Transform(instData[k].Transform),
+                                                                    material.GetFlag(MaterialFlag::TwoSided), 0xFFu,
+                                                                    morphed);
                                 }
                             }
                         }
@@ -19282,8 +19302,8 @@ namespace OloEngine
                                         // The POSED bounds of the morphed rest
                                         // box: the cached cascades restore the
                                         // texels these cover (#2091).
-                                        const f32 morphDisplacement =
-                                            MorphDisplacementOf(m_Registry.try_get<MorphTargetComponent>(entity));
+                                        const f32 morphDisplacement = MorphDisplacementOf(
+                                            surfaceSource.Raw(), m_Registry.try_get<MorphTargetComponent>(entity));
                                         Renderer3D::AddSkinnedShadowCaster(
                                             va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(),
                                             worldTransform,
