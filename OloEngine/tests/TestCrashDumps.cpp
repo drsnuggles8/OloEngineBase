@@ -16,6 +16,10 @@ namespace OloEngine::Tests::CrashDumps
     {
         std::filesystem::path s_Dir;
         bool s_Armed = false;
+        // The run's GPU line while a case writes its own ("Test GPU (no
+        // driver)"): Init and Shutdown keep it, so a later crash would report
+        // the case's fiction unless it is handed back.
+        std::string s_RunGPUInfo;
 
         void Arm()
         {
@@ -53,13 +57,20 @@ namespace OloEngine::Tests::CrashDumps
 
     void SuspendForTest()
     {
+        s_RunGPUInfo = CrashReporter::GetGPUInfo();
         if (s_Armed)
             CrashReporter::Shutdown();
     }
 
     void ResumeAfterTest()
     {
-        if (s_Armed)
-            Arm();
+        CrashReporter::SetGPUInfo(s_RunGPUInfo);
+        if (!s_Armed)
+            return;
+        Arm();
+        // The case named its own application too: a crash before the next
+        // case starts names the case that was running.
+        if (const auto* info = ::testing::UnitTest::GetInstance()->current_test_info())
+            RunningTestName().OnTestStart(*info);
     }
 } // namespace OloEngine::Tests::CrashDumps

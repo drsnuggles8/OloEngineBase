@@ -88,6 +88,11 @@ namespace OloEngine
         s_GPUInfo = info;
     }
 
+    std::string CrashReporter::GetGPUInfo()
+    {
+        return s_GPUInfo;
+    }
+
     void CrashReporter::ReportCaughtException(const std::exception& e)
     {
         WriteCrashReport("C++ Exception (caught)", e.what(), nullptr);

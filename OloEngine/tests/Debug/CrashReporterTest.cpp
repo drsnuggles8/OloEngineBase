@@ -156,3 +156,21 @@ TEST_F(CrashReporterTestFixture, InstallUninstallRoundTrips)
     OloEngine::CrashReporter::Shutdown();
     SUCCEED();
 }
+
+TEST(CrashReporterHandBack, TheRunsGpuLineSurvivesACaseThatWritesItsOwn)
+{
+    // ReportFatalErrorWritesReadableFile sets a fictitious GPU on the
+    // process-wide reporter, and Init / Shutdown keep it: a run armed with
+    // --olo-crash-dump-dir would then report "Test GPU (no driver)" for a
+    // real crash in a later suite. The fixture's hand-back restores the run's.
+    const std::string original = OloEngine::CrashReporter::GetGPUInfo();
+    OloEngine::CrashReporter::SetGPUInfo("Run GPU sentinel");
+
+    OloEngine::Tests::CrashDumps::SuspendForTest();
+    OloEngine::CrashReporter::SetGPUInfo("Test GPU (no driver)");
+    OloEngine::Tests::CrashDumps::ResumeAfterTest();
+
+    const std::string after = OloEngine::CrashReporter::GetGPUInfo();
+    OloEngine::CrashReporter::SetGPUInfo(original);
+    EXPECT_EQ(after, "Run GPU sentinel");
+}

@@ -25,6 +25,10 @@ namespace OloEngine
         /// Store the GPU renderer string for inclusion in crash reports.
         static void SetGPUInfo(const std::string& info);
 
+        /// The GPU renderer string reports carry, so a caller that borrows the
+        /// reporter (a test that writes its own) can hand the real one back.
+        [[nodiscard]] static std::string GetGPUInfo();
+
         /// Manually generate a crash report for a caught C++ exception.
         /// The process continues after this call.
         static void ReportCaughtException(const std::exception& e);

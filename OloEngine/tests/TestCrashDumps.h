@@ -19,7 +19,8 @@ namespace OloEngine::Tests::CrashDumps
 
     // CrashReporterTest drives the same process-wide reporter into its own temp
     // directory and shuts it down after each case. It suspends the run's
-    // reporter for the case and resumes it after, so neither loses the other.
+    // reporter for the case and resumes it after, so neither loses the other:
+    // the run's GPU line and the running test's name come back with it.
     void SuspendForTest();
     void ResumeAfterTest();
 } // namespace OloEngine::Tests::CrashDumps
