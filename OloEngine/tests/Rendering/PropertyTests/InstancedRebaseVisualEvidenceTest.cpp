@@ -358,6 +358,7 @@ namespace OloEngine::Tests
         {
             return GetParam();
         }
+        void CheckReorderedMotion(bool compute);
     };
 
     class InstancedRebaseRendererContract : public InstancedRebaseFixtureBase
@@ -372,7 +373,7 @@ namespace OloEngine::Tests
 
         const glm::vec3 authoredAsset0 = glm::vec3(m_PlacementAsset->GetInstances()[0].Transform[3]);
 
-        // Settle two frames BEFORE rebase so PrevInstanceTransforms and
+        // Settle two frames BEFORE rebase so GPU Scene pose history and
         // GPUScene hold the pre-rebase 50 km coordinates.
         RunFrames(2);
         std::vector<u8> before;
@@ -438,7 +439,7 @@ namespace OloEngine::Tests
         EXPECT_NEAR(asset0After.z, authoredAsset0.z, 1e-3f);
     }
 
-    TEST_P(InstancedRebaseVisualEvidence, ReorderedPlacementsKeepMotionByStableIdentity)
+    void InstancedRebaseVisualEvidence::CheckReorderedMotion(bool compute)
     {
         OLO_ENSURE_GPU_OR_SKIP();
         ScopedMockTime mockTime(kCaptureTime);
@@ -447,18 +448,31 @@ namespace OloEngine::Tests
         post.Upscale = UpscaleMode::Off;
         Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1;
         Renderer3D::ApplyRendererSettings();
+        auto& batch = m_InlineEntity.GetComponent<InstancedMeshComponent>();
+        if (compute)
+        {
+            const f32 halfWidth = kCameraDistance * std::tan(glm::radians(30.0f));
+            const auto dense = BuildWallInstances(kFarCenter + glm::vec3(-0.5f * halfWidth, 0.0f, 0.0f), kAssetGrid, kRed, kGreen);
+            batch.Instances.Reset();
+            batch.Instances.Append(dense.data(), static_cast<i32>(dense.size()));
+            batch.UseGPUSceneHistory = true;
+            batch.InvalidateMergedCache();
+        }
         RunFrames(4);
         ASSERT_TRUE(Renderer3D::IsEngineTAAWanted());
-        auto& batch = m_InlineEntity.GetComponent<InstancedMeshComponent>();
-        ASSERT_FALSE(batch.UseGPUSceneHistory); // No lift-specific opt-in.
-        ASSERT_EQ(batch.Instances.Num(), kInlineGrid * kInlineGrid);
-        const auto name = TestRenderBackend::EvidenceName("InstanceHistory") + PathName(GetParam());
+        const auto name = TestRenderBackend::EvidenceName(compute ? "ComputeInstanceHistory" : "InstanceHistory") + PathName(GetParam());
         const auto capture = [&](const char* suffix, f32& peak)
         {
             RunFrames(1);
             EXPECT_GE(Renderer3D::GetGPUSceneLinkedDrawCount(), static_cast<u32>(batch.Instances.Num()));
             EXPECT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
-            EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);
+            if (compute)
+            {
+                EXPECT_GE(Renderer3D::GetStats().LinkedCullBatches, 2u);
+                EXPECT_EQ(Renderer3D::GetStats().FallbackCullBatches, 0u);
+            }
+            else
+                EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);
             EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
             ASSERT_NO_FATAL_FAILURE(ReadVelocityPeak(peak));
             std::vector<u8> pixels;
@@ -486,6 +500,16 @@ namespace OloEngine::Tests
         EXPECT_GT(moved, 0.01f);
         EXPECT_LT(moved, 0.1f);
         EXPECT_LT(held, 1.0e-3f);
+    }
+
+    TEST_P(InstancedRebaseVisualEvidence, ReorderedPlacementsKeepMotionByStableIdentity)
+    {
+        CheckReorderedMotion(false);
+    }
+
+    TEST_P(InstancedRebaseVisualEvidence, ComputeCompactionKeepsReorderedPlacementMotion)
+    {
+        CheckReorderedMotion(true);
     }
 
     INSTANTIATE_TEST_SUITE_P(

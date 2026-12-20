@@ -109,8 +109,8 @@ namespace OloEngine
         // time (asset instances are appended to this list).
         TArray<InstanceData> Instances;
 
-        // CPU-routed batches always use GPU Scene history. Force that route
-        // even above the compute-cull threshold for moving producers.
+        // Producer intent retained for lift tools. All placements now consume
+        // their records, including batches above the compute-cull threshold.
         OLO_SERIALIZE(Skip)
         bool UseGPUSceneHistory = false;
 

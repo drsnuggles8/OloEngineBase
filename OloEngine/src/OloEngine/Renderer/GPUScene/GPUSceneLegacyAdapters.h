@@ -83,9 +83,8 @@ namespace OloEngine::GPUSceneLegacyAdapters
             .m_File = "OloEngine/src/OloEngine/Renderer/Renderer3DMeshSubmission.cpp",
             .m_Name = "Remaining mesh submission history",
             .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "GPU compaction still precedes link resolution. Retire the slot cache once that "
-                      "path and raw transform callers carry links, and the entity cache once virtual "
-                      "and parallel submissions and unresolved single draws no longer depend on it.",
+            .m_Exit = "Virtual submission still needs #2119's per-part links. The skinned overload forwards "
+                      "CrowdIndividual's explicit fallback until the crowd migration in #2114.",
         },
         Adapter{
             .m_File = "OloEngine/src/OloEngine/Renderer/Commands/CommandDispatch.cpp",

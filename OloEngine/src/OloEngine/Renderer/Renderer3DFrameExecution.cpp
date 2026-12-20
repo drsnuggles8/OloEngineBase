@@ -403,6 +403,9 @@ namespace OloEngine
                                                                       s_Data.Frame.GPUSceneUnlinkedDraws);
         }
 
+        // Cull whole records only after both primary and later views have
+        // resolved their links, before the graph sees the pass buckets.
+        FlushInstanceCulls();
         auto& pipeline = *s_Data.Pipeline;
 
         if (!s_Data.RGraph)

@@ -18720,17 +18720,12 @@ namespace OloEngine
                                          material.GetAlphaMode() == AlphaMode::Opaque &&
                                          !material.GetFlag(MaterialFlag::DisableShadowCasting);
 
-                // CPU submissions hold their links until extraction commits.
-                // Compute compaction still uploads before that boundary. A
-                // producer requiring history always takes the linked route.
-                const bool linkInstances = imc.UseGPUSceneHistory || !Renderer3D::UsesGPUInstanceCull(totalCount, true);
                 if (!imc.MeshSource->GetSubmeshes().IsEmpty())
                 {
                     for (i32 i = 0; i < imc.MeshSource->GetSubmeshes().Num(); ++i)
                     {
                         drawLinks.Reset();
-                        if (linkInstances)
-                            drawLinks.Reserve(static_cast<i32>(totalCount));
+                        drawLinks.Reserve(static_cast<i32>(totalCount));
                         for (sizet k = 0; k < totalCount; ++k)
                         {
                             const u64 sourceNamespace = k < inlineCount
@@ -18744,10 +18739,9 @@ namespace OloEngine
                             const u32 link = Renderer3D::ExtractGPUSceneMesh(
                                 stableEntityId, stableInstanceId, imc.MeshSource, static_cast<u32>(i),
                                 instData[k].Transform, materialKey,
-                                linkInstances ? GPUSceneDrawLinkRequest::Link : GPUSceneDrawLinkRequest::None,
+                                GPUSceneDrawLinkRequest::Link,
                                 {}, InstanceTint(instData[k].Color));
-                            if (linkInstances)
-                                drawLinks.Add(link);
+                            drawLinks.Add(link);
                         }
                         auto submesh = Ref<Mesh>::Create(imc.MeshSource, i);
                         auto* packet = Renderer3D::DrawMeshInstanced(
@@ -18870,10 +18864,6 @@ namespace OloEngine
                         continue;
                 }
 
-                model.m_Model->DrawParallel(modelTransform, overrideMaterial, GetDefaultMaterial(),
-                                            static_cast<int>(std::to_underlying(entity)),
-                                            lightmapRegionForMesh, materialPatches);
-
                 // ONE pass over the model's meshes, feeding three consumers:
                 // the canonical GPU Scene records, the DDGI capture, and the
                 // shadow caster list. Model::DrawParallel only enqueues colour
@@ -18888,10 +18878,13 @@ namespace OloEngine
                 const bool collectCasters = meshHasActiveShadows || Renderer3D::IsDDGICollectingCasters();
                 const auto& meshes = model.m_Model->GetMeshes();
                 const auto& materials = model.m_Model->GetMaterials();
+                TArray<u32> modelLinks;
+                modelLinks.Reserve(static_cast<i32>(meshes.size()));
                 for (const auto& submesh : meshes)
                 {
                     if (!submesh)
                     {
+                        modelLinks.Add(GPUSceneDrawLinkNone);
                         // Model::ProcessMesh returns null on a mesh it refuses
                         // (index or vertex count past u32, no material mapping)
                         // and ProcessNode pushes that null into m_Meshes
@@ -18925,18 +18918,10 @@ namespace OloEngine
                     // the traced geometry where the raster frame did not draw
                     // it — counters up, shadows in the wrong place.
                     //
-                    // GPUSceneDrawLinkRequest::None: the record is staged for
-                    // ray tracing and diagnostics, but the raster draw still
-                    // goes out through Model::DrawParallel /
-                    // SubmitMeshesParallel, which carries no draw-link lane
-                    // yet. Giving it one is the raster half of #994
-                    // (Renderer3DMeshSubmission.cpp is the named adapter), not
-                    // this fix — and asking for a link nothing consumes would
-                    // report a permanently unlinked draw every frame.
-                    (void)StageGPUSceneSubmesh(stableEntityId, submesh->GetMeshSource(),
-                                               submesh->GetSubmeshIndex(), modelTransform, overrideMaterial,
-                                               patched, imported, matIdx, submeshMaterial,
-                                               GPUSceneDrawLinkRequest::None);
+                    modelLinks.Add(StageGPUSceneSubmesh(stableEntityId, submesh->GetMeshSource(),
+                                                        submesh->GetSubmeshIndex(), modelTransform, overrideMaterial,
+                                                        patched, imported, matIdx, submeshMaterial,
+                                                        GPUSceneDrawLinkRequest::Link));
 
                     if (!collectCasters)
                     {
@@ -18961,6 +18946,12 @@ namespace OloEngine
                         submesh->GetTransformedBoundingBox(modelTransform),
                         submeshMaterial.GetFlag(MaterialFlag::TwoSided));
                 }
+
+                // Workers copy indices only. EndScene resolves them once the records commit.
+                model.m_Model->DrawParallel(modelTransform, overrideMaterial, GetDefaultMaterial(),
+                                            static_cast<int>(std::to_underlying(entity)),
+                                            lightmapRegionForMesh, materialPatches,
+                                            { modelLinks.GetData(), static_cast<sizet>(modelLinks.Num()) });
             }
         }
 

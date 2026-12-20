@@ -78,7 +78,8 @@ namespace OloEngine
         void DrawParallel(const glm::mat4& transform, const Material* overrideMaterial,
                           const Material& fallbackMaterial, i32 entityID,
                           const std::function<glm::vec4(sizet)>& lightmapRegionForMesh,
-                          const MaterialOverrideCache* materialPatches = nullptr) const;
+                          const MaterialOverrideCache* materialPatches = nullptr,
+                          std::span<const u32> drawLinks = {}) const;
 
         void GetDrawCommands(const glm::mat4& transform, const Material& material, TArray<CommandPacket*>& outCommands) const;
         void GetDrawCommands(const glm::mat4& transform, const Ref<const Material>& material, TArray<CommandPacket*>& outCommands) const;
