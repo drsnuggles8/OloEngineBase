@@ -2162,7 +2162,41 @@ namespace OloEngine
         }
         const auto depthArray = GetFramebufferDepthArraySelection(target->GetRHIHandle());
         const VkImageView selected = depthArray.Active ? depthArray.View : VK_NULL_HANDLE;
-        return ctx.Pending.DepthArrayView == selected;
+        if (ctx.Pending.DepthArrayView != selected)
+        {
+            return false;
+        }
+        // The same framebuffer with another image in a slot, or another
+        // draw-buffer selection, is another target (#2091).
+        PendingClear now{};
+        CapturePendingClearTargets(*target, now);
+        return now.ColorTargetCount == ctx.Pending.ColorTargetCount && now.ColorTargets == ctx.Pending.ColorTargets &&
+               now.DepthTarget == ctx.Pending.DepthTarget;
+    }
+
+    void VulkanRendererAPI::CapturePendingClearTargets(const VulkanFramebuffer& fb, PendingClear& out) const
+    {
+        // GL's glClear writes the DRAW-BUFFER selection (identity when none
+        // is stored), the mapping the scope-open uses.
+        const auto& ctx = Ctx();
+        const auto it = fb.GetRHIHandle().IsValid() ? ctx.Selections.find(SelectionKey(fb.GetRHIHandle()))
+                                                    : ctx.Selections.end();
+        const FramebufferAttachmentSelection* selection = it != ctx.Selections.end() ? &it->second : nullptr;
+        const bool identity = selection == nullptr || selection->DrawListCount == 0;
+        const u32 count = std::min<u32>(identity ? fb.GetColorAttachmentCount() : selection->DrawListCount,
+                                        static_cast<u32>(out.ColorTargets.size()));
+        out.ColorTargets = {};
+        out.ColorTargetCount = 0;
+        for (u32 i = 0; i < count; ++i)
+        {
+            const u32 attachment = identity ? i : selection->DrawList[i];
+            if (attachment == RHI::NoAttachment || attachment >= fb.GetColorAttachmentCount())
+            {
+                continue;
+            }
+            out.ColorTargets[out.ColorTargetCount++] = fb.GetColorAttachmentHandle(attachment);
+        }
+        out.DepthTarget = fb.GetDepthAttachmentHandle();
     }
 
     void VulkanRendererAPI::RecordPendingClear(const bool color, const bool depth)
@@ -2186,8 +2220,12 @@ namespace OloEngine
         ctx.Pending.DepthArrayImage = VK_NULL_HANDLE;
         ctx.Pending.DepthArrayLayer = 0u;
         ctx.Pending.DepthArrayHandle = {};
+        ctx.Pending.ColorTargets = {};
+        ctx.Pending.ColorTargetCount = 0;
+        ctx.Pending.DepthTarget = {};
         if (target != nullptr)
         {
+            CapturePendingClearTargets(*target, ctx.Pending);
             if (const auto depthArray = GetFramebufferDepthArraySelection(target->GetRHIHandle()); depthArray.Active)
             {
                 ctx.Pending.DepthArrayView = depthArray.View;
@@ -2241,19 +2279,11 @@ namespace OloEngine
 
         if (pending.Color)
         {
-            // GL's glClear writes the DRAW-BUFFER selection (identity when
-            // none is stored), same mapping the scope-open uses.
-            const FramebufferAttachmentSelection* selection = FindSelection(fb->GetRHIHandle());
-            const bool identity = selection == nullptr || selection->DrawListCount == 0;
-            const u32 count = identity ? fb->GetColorAttachmentCount() : selection->DrawListCount;
-            for (u32 i = 0; i < count; ++i)
+            // The images the request's draw-buffer selection named, captured
+            // then: one swapped into a slot since is not what GL cleared.
+            for (u32 i = 0; i < pending.ColorTargetCount; ++i)
             {
-                const u32 attachment = identity ? i : selection->DrawList[i];
-                if (attachment == RHI::NoAttachment || attachment >= fb->GetColorAttachmentCount())
-                {
-                    continue;
-                }
-                ClearTextureFloat(fb->GetColorAttachmentHandle(attachment), 0u, pending.ClearColor);
+                ClearTextureFloat(pending.ColorTargets[i], 0u, pending.ClearColor);
             }
         }
         if (pending.Depth)
@@ -2313,7 +2343,7 @@ namespace OloEngine
                                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &range);
                 }
             }
-            else if (const RHI::ResourceHandle depthHandle = fb->GetDepthAttachmentHandle(); depthHandle.IsValid())
+            else if (const RHI::ResourceHandle depthHandle = pending.DepthTarget; depthHandle.IsValid())
             {
                 // ClearTextureFloat's depth path clears depth = color.r.
                 ClearTextureFloat(depthHandle, 0u, glm::vec4(pending.ClearDepth, 0.0f, 0.0f, 0.0f));

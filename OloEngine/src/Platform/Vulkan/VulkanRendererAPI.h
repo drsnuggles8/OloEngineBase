@@ -769,6 +769,9 @@ namespace OloEngine
         /// True when the pending clear's recorded requester is what a draw
         /// would target right now (the ScopeMatchesCurrentTarget triple).
         [[nodiscard]] bool PendingClearMatchesCurrentTarget() const;
+        /// The images a clear of `fb` writes right now (PendingClear's
+        /// ColorTargets / DepthTarget), into `out`.
+        void CapturePendingClearTargets(const VulkanFramebuffer& fb, PendingClear& out) const;
         /// Record a clear request against the CURRENTLY bound target,
         /// capturing the live clear values. Materializes any earlier pending
         /// clear that belongs to a different target first.

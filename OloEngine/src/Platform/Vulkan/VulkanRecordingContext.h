@@ -258,6 +258,14 @@ namespace OloEngine
             VkImage DepthArrayImage = VK_NULL_HANDLE;
             u32 DepthArrayLayer = 0;
             RHI::ResourceHandle DepthArrayHandle{};
+            // The images the clear writes, AS OF the request (#2091): the
+            // colour attachments its draw-buffer selection names (identity
+            // without one) and the plain depth attachment. An attachment
+            // swapped in after the request is not what GL cleared, and a
+            // transfer now materializes the clear before it reads the swap.
+            std::array<RHI::ResourceHandle, 8> ColorTargets{};
+            u32 ColorTargetCount = 0;
+            RHI::ResourceHandle DepthTarget{};
             glm::vec4 ClearColor{ 0.0f };
             f32 ClearDepth = 1.0f;
 
