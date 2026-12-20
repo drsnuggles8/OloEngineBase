@@ -759,16 +759,19 @@ namespace OloEngine
                             {
                                 if (view.Pipeline)
                                     ++view.Pipeline->ReSTIRPTSceneEpoch; });
-        s_Data.VegetationSurfaces.Shutdown();
-        s_Data.VegetationSurfaces.SetEnabled(s_Data.SceneRT.IsAvailable());
+        // Their contents, not their shaders: the scene reset runs this at every
+        // world change (#2108), a test fixture's set-up and teardown included.
+        s_Data.VegetationSurfaces.ReleaseWorld();
         s_Data.SceneRT.SetVegetationReady(false);
         s_Data.SceneRT.SetVegetationCastersReady(false);
         // The groom proxies go the same way and for the same reason: their
         // buffers ARE what the coats' BLASes were built over, so a reset that
         // dropped the GPU Scene records and left these resident would leave
         // acceleration structures naming storage nothing refills.
-        s_Data.GroomSurfaces.Shutdown();
-        s_Data.GroomSurfaces.SetEnabled(s_Data.SceneRT.IsAvailable());
+        s_Data.GroomSurfaces.ReleaseWorld();
+        // Not the BLASes over these buffers, nor the deformed outputs: the next
+        // Update and EndFrame retire them by absence, and retiring them here
+        // needs the backend's TLAS publication reworked first (#2130).
         s_Data.SceneGPU.Reset();
         s_Data.Frame.GPUSceneExtractionActive = false;
         // A reload or backend switch tombstones every record, so every link

@@ -61,7 +61,7 @@ copies the buffer into the runtime copy before `OnRuntimeStart` publishes from i
 | `SnowAccumulationSystem` | snow depth field (snowfall, melt, footprints) | process-wide | `SnowAccumulationSystem::Reset`, called from `ResetSceneState` (before #1665 only the test fixture called it) |
 | `GroomRenderPass` | strand cache, shared rest streams and coat bakes, rest walks and body bakes, streaming details and their representation-budget admissions, worker preparations and failed preparation keys, the streaming figures, card fibre tables, clump growth, the per-entity tiers, arrivals and demotions, and the CPU scratch | per view, outlives every scene | `DropWorldCache` (#2108; before it, only the demotions and tiers). Per-entity entries are keyed by entity id, which the next scene reuses, and their idle release counts groom frames |
 | `RendererFrameState::GroomStrandRequests` + the root-transform pool | the last frame's groom submissions, each holding its groom asset, binding and simulation buffers by Ref | process-wide | `ResetSceneState` (#2108; before it, the next `BeginScene` recycled them, so a world followed by no frame kept its assets) |
-| GPU Scene records + the ray-traced vegetation and groom surface caches | records keyed by entity, and the proxies built over them; the groom proxies hold their groom asset by Ref and are keyed by entity id and asset handle | process-wide, Vulkan only for the proxies | `ResetSceneState` → `ResetGPUScene` (#2108; before it, only an asset reload). The proxies go with the records: their buffers are what the records' BLASes were built over |
+| GPU Scene records + the ray-traced vegetation and groom surface caches | records keyed by entity, and the proxies built over them; the groom proxies hold their groom asset by Ref and are keyed by entity id and asset handle | process-wide, Vulkan only for the proxies | `ResetSceneState` → `ResetGPUScene` (#2108; before it, only an asset reload). The proxies go with the records, keeping their shaders (`ReleaseWorld`, not `Shutdown`); `GPUScene::Reset` retires the Vulkan instance table as one unit (#2041). Still retired by absence at the next frame, not by the reset: the BLASes and the deformed surface outputs (VRAM only, no asset), #2130 |
 
 Looked at and not world caches: the ReSTIR GI/PT reservoirs, the path tracer sum, FSR2, GTAO and
 the volumetric-fog froxels (screen or camera space, invalidated through
@@ -69,8 +69,6 @@ the volumetric-fog froxels (screen or camera space, invalidated through
 reflection probe array (an upload cache keyed by environment map, resubmitted every frame); the
 shadow atlas allocator (layout, not content); impostor atlases and lightmaps (baked assets); the
 water and foliage simulation fields (static `Reset()`s, already called on a run start); the
-ray-traced deformed surface cache (output buffers only, no asset, retired on the first extracted
-frame each surface is absent from, as GPU Scene retires its records); the
 foliage crown-colour means (keyed by file path, size and write time, a few bytes each); and the
 impostor VRAM budget pool (accounting only, each atlas's owner frees its claim).
 
