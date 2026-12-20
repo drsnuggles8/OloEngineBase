@@ -162,10 +162,11 @@ The model submission drops from 21.1 to 7.6 ms on Vulkan and from 10.8 to 4.1 ms
 Vulkan NoCrowd the frame follows it: 13.8 ms faster, eight times the identical-arms spread. On
 OpenGL NoCrowd the frame does not move (+0.35 ms, about the spread), and the frame-fence wait
 grows by 7.9 ms (0.26 to 8.19 ms) where the model submission saves 6.7: the CPU now waits on the
-GPU instead, which points to a GPU-bound frame on the 4090, though these cells do not time the GPU
-side to prove it. In the Full cells the crowd's render extraction dominates (240 to 400 ms of the
-frame; the simulation step is 0.09 to 0.16 ms); Vulkan gains 58.5 ms, more than the model zones
-explain. Zones this branch does not touch moved too (Shadow::BuildMeshBatches
+GPU instead, which points to a GPU-bound frame on the 4090. The cells' OpenGL GPU timestamps
+include CPU submission gaps, so they cannot prove the GPU is saturated. The Full cells are
+dominated by render-side work the guests add (Full minus NoCrowd is about 550 ms on OpenGL and
+950 ms on Vulkan; the simulation step is 0.09 to 0.16 ms); Vulkan gains 58.5 ms there, more than
+the model zones explain. Zones this branch does not touch moved too (Shadow::BuildMeshBatches
 -18.0 ms and ShadowPass::Csm -8.7 ms on Vulkan, Shadow::BuildMeshBatches +4.8 ms on OpenGL), with
 no common sign across the backends, so the rest of the Full difference is not attributed here.
 The daytime cells before this run showed a 24 ms OpenGL fence wait; uncontended it is 0.26 ms
