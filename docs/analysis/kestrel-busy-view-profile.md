@@ -124,23 +124,53 @@ them, no zone under Scene::RenderRuntime keeps more than 1 ms of self time it ca
   Scene::RenderRuntime's own time. It is GPU time, not CPU work, and is now
   FrameResources::BeginFrame.
 
-NoCrowd Close, Forward, 60 frames, median self time per frame in ms of every zone this fix added,
-before (99ce6d2a1: the zones without the material fix) and after. These daytime cells ran beside
-builds and another GPU client, so they show proportions only; the 4090 timing A/B replaces them.
+RTX 4090 timing A/B, 2026-12-20 00:55-01:47, uncontended (a GPU timing grant, no builds): Close,
+Forward, native, 60 frames per cell, ABBA per backend (base, head, head, base), each run one
+`capture-amd-kestrel.py --campaign probes --arm NoCrowd` campaign of four cells (Full and NoCrowd,
+AB and BA). Before is 99ce6d2a1 (the zones without the material fix), after the branch head's
+engine. Each value is the mean of the two runs per arm; each run's value is the mean of its two
+cells' per-frame medians. "Spread" is the larger identical-arms difference (base 1 vs base 2,
+head 1 vs head 2). Frame is `completedMs` p50; zones are median self time per frame, in ms.
 
-| Zone | Vulkan before | Vulkan after | OpenGL before | OpenGL after |
+| NoCrowd | Vulkan before | Vulkan after | OpenGL before | OpenGL after |
 |---|---:|---:|---:|---:|
-| FrameResources::BeginFrame (frame-fence wait) | 0.0 | 0.0 | 23.5 | 24.4 |
-| Renderer3D::BeginScene | 0.5 | 0.6 | 0.4 | 0.4 |
-| Submit3D::Models (one zone before the split) | 20.1 | 0.0 | 11.3 | 0.0 |
-| Submit3D::ModelGate | | 0.1 | | 0.0 |
-| Submit3D::ModelDraws | | 6.9 | | 2.9 |
-| Submit3D::ModelRecords | | 3.1 | | 1.5 |
-| Submit3D::TerrainDraws | 0.6 | 0.7 | 0.3 | 0.3 |
-| Submit3D::TerrainAndWater | 0.3 | 0.3 | 0.2 | 0.2 |
-| Submit3D::FoliageDraws | 0.1 | 0.1 | 0.1 | 0.1 |
-| The largest of the other 17 (listed below) | 0.02 | 0.02 | 0.01 | 0.01 |
-| Scene::RenderRuntime (self) | 0.0 | 0.0 | 0.0 | 0.0 |
+| **Frame p50** (spread) | **32.86** | **19.02** (1.78) | **18.07** | **18.43** (0.29) |
+| FrameResources::BeginFrame (frame-fence wait) | 0.00 | 0.00 | 0.26 | 8.19 |
+| Renderer3D::BeginScene | 0.40 | 0.43 | 0.23 | 0.26 |
+| Submit3D::Models (one zone before the split) | 21.13 | 0.00 | 10.84 | 0.00 |
+| Submit3D::ModelGate | | 0.05 | | 0.03 |
+| Submit3D::ModelDraws | | 5.14 | | 2.70 |
+| Submit3D::ModelRecords | | 2.37 | | 1.39 |
+| Submit3D::TerrainDraws | 0.51 | 0.50 | 0.21 | 0.23 |
+| Submit3D::TerrainAndWater | 0.58 | 0.44 | 0.12 | 0.13 |
+| Submit3D::FoliageDraws | 0.09 | 0.09 | 0.09 | 0.09 |
+| The largest of the other 17 (Submit3D::Lights) | 0.02 | 0.02 | 0.01 | 0.01 |
+| Scene::RenderRuntime (self) | 0.01 | 0.01 | 0.00 | 0.00 |
+
+| Full (20,000 guests) | Vulkan before | Vulkan after | OpenGL before | OpenGL after |
+|---|---:|---:|---:|---:|
+| **Frame p50** (spread) | **987.6** | **929.0** (2.7) | **571.4** | **568.8** (2.3) |
+| FrameResources::BeginFrame | 0.01 | 0.01 | 0.01 | 0.01 |
+| Renderer3D::BeginScene | 22.09 | 22.55 | 15.29 | 15.48 |
+| Submit3D::Models | 21.11 | 0.02 | 11.26 | 0.00 |
+| Submit3D::ModelGate / ModelDraws / ModelRecords | | 0.06 / 5.13 / 2.72 | | 0.03 / 2.76 / 1.72 |
+| Submit3D::TerrainDraws / TerrainAndWater / FoliageDraws | 0.65 / 0.40 / 0.10 | 0.65 / 0.40 / 0.10 | 0.29 / 0.20 / 0.12 | 0.28 / 0.20 / 0.12 |
+| The largest of the other 17 (Submit3D::Lights) | 0.02 | 0.02 | 0.02 | 0.02 |
+| Scene::RenderRuntime (self) | 0.01 | 0.01 | 0.01 | 0.01 |
+
+The model submission drops from 21.1 to 7.6 ms on Vulkan and from 10.8 to 4.1 ms on OpenGL. On
+Vulkan NoCrowd the frame follows it: 13.8 ms faster, eight times the identical-arms spread. On
+OpenGL NoCrowd the frame does not move (+0.35 ms, about the spread): the CPU now finishes before
+the GPU, and the 6.7 ms it saves turn into frame-fence wait (0.26 to 8.19 ms). That frame is
+GPU-bound on the 4090. In the Full cells the simulation dominates; Vulkan gains 58.5 ms, more than
+the model zones explain. Zones this branch does not touch moved too (Shadow::BuildMeshBatches
+-18.0 ms and ShadowPass::Csm -8.7 ms on Vulkan, Shadow::BuildMeshBatches +4.8 ms on OpenGL), with
+no common sign across the backends, so the rest of the Full difference is not attributed here.
+The daytime cells before this run showed a 24 ms OpenGL fence wait: on the uncontended 4090 it is
+0.26 ms before the fix, so that wait came from the other load on the box. Captures:
+`build-cached/timing2088/<backend>-<run>-<arm>/` (the head binary's build id reads
+`27ecd94123-dirty`: it was linked with 28465e083's test-only edit uncommitted, and the engine
+sources are identical from 27ecd9412 to the branch head).
 
 The other 17 are Scene::Submit3D, Scene::Skybox, Scene::RuntimeUI, GameModule::PresentFrame,
 TimeOfDaySystem::Apply, VideoSystem::OnUpdate and Submit3D::Lights, ::FoliageInstancing,
@@ -150,9 +180,6 @@ and ::Fluids open only for cloth or fluid content, which the scene has none of.
 Scene::InterpolatePoses and ::RestorePoses open only on a frame that blends render poses between
 ticks, and the capture's frames do not. Submit3D::VirtualGeometry opens only on Deferred: it ran
 in every frame of the Deferred cells, at a median of 0.00 ms.
-The OpenGL fence wait is about 24 ms of a 37 to 42 ms frame here; Vulkan's is about 0.002 ms. These cells
-cannot say how much of it the builds and the other GPU client on the box caused; the 4090 timing
-A/B, still to run, will measure it uncontended.
 
 The simulation digest and the shadow caster counts are identical before and after on every path
 and backend. The stress frame is not pixel-deterministic (snow grain, wind-swayed trees and
