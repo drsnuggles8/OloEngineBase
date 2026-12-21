@@ -190,9 +190,9 @@ namespace Kestrel::Weather
         return ProjectXZ(grid, worldXZ);
     }
 
-    std::optional<glm::vec2> TerrainUV(const MicroclimateGrid& grid, glm::vec2 absoluteXZ)
+    std::optional<glm::vec2> TerrainUV(const MicroclimateGrid& grid, glm::vec2 absoluteXZ, glm::vec2 offset)
     {
-        const glm::vec2 uv = ProjectXZ(grid, absoluteXZ - grid.Origin);
+        const glm::vec2 uv = ProjectXZ(grid, absoluteXZ - grid.Origin + offset);
         if (!Math::IsFinite(uv) || glm::any(glm::lessThan(uv, glm::vec2(0.0f))) || glm::any(glm::greaterThan(uv, glm::vec2(1.0f))))
             return std::nullopt;
         return uv;
