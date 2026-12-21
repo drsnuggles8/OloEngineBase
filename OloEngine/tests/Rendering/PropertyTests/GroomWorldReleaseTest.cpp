@@ -19,10 +19,16 @@
 // keeps the groom asset alive: a frame would recycle the last frame's groom
 // requests and retire the ray-traced proxies, and so hide what a world that
 // is followed by no frame keeps. Then, after a few empty frames (deferred GPU
-// deletes wait for them), that the process's resident set comes back near
-// where it was before the coat was built. A small coat drawn and released
+// deletes wait for them), that the renderer's memory tracker counts the GPU
+// memory it counted before the coat was built. A small coat drawn and released
 // first takes the one-time costs (the groom shaders, their pipelines, each
 // pass's first frame) out of the measurement.
+//
+// The process's resident set is printed, not checked: the coat's buffers live
+// in device memory, so it grew the process by 110-260 MiB of the 580 MiB the
+// pass held, and the reset as on master kept the pass's 584 MiB while the
+// process kept 59 MiB on GL and 8 MiB on Vulkan (GPU cell M1, #2108). The
+// tracker sees the pass's buffers on both backends.
 // =============================================================================
 
 #include "../../MemoryCeiling.h"
@@ -36,6 +42,7 @@
 #include "OloEngine/Groom/GroomBuilder.h"
 #include "OloEngine/Groom/GroomCooker.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Passes/GroomRenderPass.h"
@@ -228,13 +235,14 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(DrawCoat("WarmUpCoat", 2000u, 8u, 4u));
         ReleaseWorld();
         DrawEmptyWorld();
+        const RendererMemoryTracker& tracker = RendererMemoryTracker::GetInstance();
         const u64 before = CurrentResidentBytes();
-        if (before == 0u)
-            GTEST_SKIP() << "this platform cannot report the process's resident set";
+        const u64 gpuBefore = tracker.GetGpuResidentBytes();
 
         ASSERT_NO_FATAL_FAILURE(DrawCoat("LargeCoat", 400000u, 16u, 8u));
         const WeakRef<GroomAsset> asset = m_CoatAsset;
         const u64 drawn = CurrentResidentBytes();
+        const u64 gpuDrawn = tracker.GetGpuResidentBytes();
         const GroomRenderStats::MemoryBreakdown held = pass->GetStats().Memory;
         ASSERT_TRUE(pass->HoldsWorldCache()) << "the coat was not drawn: the pass built nothing to release";
         ASSERT_GT(held.CpuBytes() + held.GpuBytes(), 0u) << "the coat was not drawn: the pass accounts nothing";
@@ -253,23 +261,30 @@ namespace OloEngine::Tests
 
         DrawEmptyWorld();
         const u64 after = CurrentResidentBytes();
+        const u64 gpuAfter = tracker.GetGpuResidentBytes();
 
         const auto mib = [](u64 bytes)
         { return static_cast<f64>(bytes) / static_cast<f64>(kMiB); };
-        const u64 grown = drawn > before ? drawn - before : 0u;
-        const u64 kept = after > before ? after - before : 0u;
-        std::printf("[groom-release] resident %.0f MiB before the coat, %.0f MiB drawn (+%.0f), %.0f MiB after the reset "
-                    "and four empty frames (kept %.0f); the pass held %.1f MiB CPU and %.1f MiB GPU, and holds %.1f and "
-                    "%.1f\n",
-                    mib(before), mib(drawn), mib(grown), mib(after), mib(kept), mib(held.CpuBytes()),
-                    mib(held.GpuBytes()), mib(left.CpuBytes()), mib(left.GpuBytes()));
+        const auto growth = [](u64 from, u64 to)
+        { return to > from ? to - from : 0u; };
+        const u64 grown = growth(before, drawn);
+        const u64 kept = growth(before, after);
+        const u64 gpuGrown = growth(gpuBefore, gpuDrawn);
+        const u64 gpuKept = growth(gpuBefore, gpuAfter);
+        std::printf("[groom-release] tracked GPU %.0f MiB before the coat, %.0f MiB drawn (+%.0f), %.0f MiB after the "
+                    "reset and four empty frames (kept %.0f); resident %.0f MiB before, +%.0f drawn, kept %.0f; the "
+                    "pass held %.1f MiB CPU and %.1f MiB GPU, and holds %.1f and %.1f\n",
+                    mib(gpuBefore), mib(gpuDrawn), mib(gpuGrown), mib(gpuAfter), mib(gpuKept), mib(before), mib(grown),
+                    mib(kept), mib(held.CpuBytes()), mib(held.GpuBytes()), mib(left.CpuBytes()),
+                    mib(left.GpuBytes()));
         std::fflush(stdout);
 
-        // What the process says. The control first: the coat must have grown the
-        // process, or a small "kept" proves nothing.
-        ASSERT_GT(grown, 128u * kMiB) << "the large coat grew the process by only " << mib(grown)
-                                      << " MiB: too little to measure a release against";
-        EXPECT_LT(kept, std::max<u64>(64u * kMiB, grown / 5u))
-            << "the process kept " << mib(kept) << " of the " << mib(grown) << " MiB the coat grew it by";
+        // What the whole renderer says, not only the pass. The control first: the
+        // coat must have grown the tracked GPU memory, or a small "kept" proves nothing.
+        ASSERT_GT(gpuGrown, 128u * kMiB) << "the large coat grew the tracked GPU memory by only " << mib(gpuGrown)
+                                         << " MiB: too little to measure a release against";
+        EXPECT_LT(gpuKept, std::max<u64>(64u * kMiB, gpuGrown / 5u))
+            << "the renderer kept " << mib(gpuKept) << " of the " << mib(gpuGrown)
+            << " MiB of tracked GPU memory the coat grew it by";
     }
 } // namespace OloEngine::Tests
