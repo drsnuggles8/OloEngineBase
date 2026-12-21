@@ -1158,11 +1158,12 @@ namespace OloEngine
         struct Header
         {
             std::optional<std::string> Source;
+            sizet GuardId = 0;
             sizet ReplaysLeft = 0;
         };
         std::unordered_map<std::string, Header> Files;
         std::unordered_set<std::string> Active;
-        bool Missing = false;
+        bool NeedsReplay = false;
         bool Guarded = false;
         // Bound repeated work in the conditional pass, including small
         // headers with exponential fan-out and large repeated leaves.
@@ -1176,12 +1177,11 @@ namespace OloEngine
     {
         IncludeContext context;
         auto expanded = ProcessIncludesInternal(source, directory, context);
-        if (!context.Missing)
+        if (!context.NeedsReplay)
             return expanded;
 
-        // A missing file may be inactive. Replay the cached input with GLSL
-        // guards so only active includes consume a header, including any
-        // successful siblings nested inside an inactive, incomplete parent.
+        // Even a readable header can first appear in an inactive branch.
+        // Let GLSL consume each repeated header at its first active use.
         // A single inactive subtree can spend the entire shared budget.
         // Give every file its own share of a second, equally bounded pool.
         // This protects unrelated paths even inside #else or header guards
@@ -1273,19 +1273,20 @@ namespace OloEngine
                     const std::string fullPathStr = fullPath.lexically_normal().string();
 
                     // Read each file once per stage, including failed reads.
-                    //
-                    // The overwhelmingly common second visit is a DIAMOND, not a
-                    // cycle: two headers both including MathCommon.glsl. Reporting it
-                    // as "circular include detected" cried wolf 81 times in a single
-                    // editor session, on leaf headers that include nothing at all
-                    // (GPUScene.glsl 47x, MathCommon.glsl 21x) and so cannot be part
-                    // of a cycle by construction. Skipping is correct either way; only
-                    // the diagnostic was wrong.
                     auto [it, firstVisit] = context.Files.try_emplace(fullPathStr);
                     if (firstVisit)
-                        it->second.Source = ReadFile(fullPathStr);
-                    if ((!context.Guarded && !firstVisit) || context.Active.contains(fullPathStr))
                     {
+                        it->second.Source = ReadFile(fullPathStr);
+                        // Discovery order keeps the expanded source and pack
+                        // hash independent of host paths and separators.
+                        it->second.GuardId = context.Files.size();
+                    }
+                    else if (const bool cycle = context.Active.contains(fullPathStr); !context.Guarded || cycle)
+                    {
+                        // A cycle always has an enclosing copy. A diamond
+                        // needs replay because either branch may be inactive.
+                        if (!cycle)
+                            context.NeedsReplay = true;
                         OLO_CORE_TRACE("Shader include already present, skipping: {0}", fullPathStr);
                         result << "// Already included: " << includePath << "\n";
                         continue;
@@ -1297,13 +1298,12 @@ namespace OloEngine
                     const auto& includeContent = it->second.Source;
                     if (!includeContent)
                     {
-                        context.Missing = true;
                         result << "#error Failed to include: " << includePath << "\n";
                         continue;
                     }
                     if (context.Guarded)
                     {
-                        const auto guard = "OLO_INCLUDE_" + Utils::HashHex({ fullPathStr });
+                        const auto guard = "OLO_INCLUDE_" + std::to_string(it->second.GuardId);
                         result << "#ifndef " << guard << "\n#define " << guard << "\n";
                         if (auto& left = it->second.ReplaysLeft; left != 0)
                             --left;

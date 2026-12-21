@@ -145,13 +145,13 @@ namespace OloEngine::Tests
         const auto header = TempFile("Feature.glsl");
         const auto include = "#include \"" + header.generic_string() + "\"\n";
         const FString file(path.generic_string());
-        const auto check = [&](const char* contents, bool expectCompiled, bool inactiveFirst = false)
+        const auto check = [&](const char* contents, bool expectCompiled, bool inactiveFirst = false, const char* use = "")
         {
             SCOPED_TRACE(contents);
             std::ofstream(path) << "#type vertex\n"
                                 << kValidVertexSrc << "#type fragment\n#version 450 core\n"
                                 << (inactiveFirst ? "#if 0\n" + include + "#endif\n" : "")
-                                << include << include << "void main() {}\n";
+                                << include << include << "void main() { " << use << " }\n";
             std::ofstream(header) << contents;
             auto prepared = OpenGLShader::PrepareBatch(std::span{ &file, sizet{ 1 } }, nullptr);
             ASSERT_EQ(prepared.Num(), 1);
@@ -165,6 +165,7 @@ namespace OloEngine::Tests
         // The inactive copy must not consume a successful child. The two
         // active copies must still declare the function only once.
         std::ofstream(TempFile("Value.glsl")) << "float value() { return 1.0; }\n";
+        check("#include \"Value.glsl\"\n", true, true, "float result = value();");
         check("#include \"Value.glsl\"\n#if 0\n#include \"Options.glsl\"\n#endif\nfloat useValue() { return value(); }\n", true, true);
         check("/* #include \"Options.glsl\" */\n/*\n#include \"Options.glsl\"\n*/\n", true);
 
