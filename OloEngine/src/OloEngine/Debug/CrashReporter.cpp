@@ -7,9 +7,12 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Debug/Profiler.h"
 
+#include <atomic>
 #include <chrono>
 #include <ctime>
+#include <deque>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -24,7 +27,28 @@ namespace OloEngine
     static std::string s_AppName = "OloEngine Application";
     static std::string s_AppVersion = "0.0.0";
     static std::string s_GPUInfo;
-    static std::string s_TestContext;
+    // Published as an immutable snapshot pointer so a faulting worker thread in
+    // WriteCrashReport can read it lock-free without racing against SetTestContext.
+    // Published strings stay alive in the deque (emplace_back never invalidates
+    // references to existing elements) until static destruction at process exit.
+    struct TestContextStore
+    {
+        std::mutex WriteMutex;
+        std::deque<std::string> Snapshots;
+
+        ~TestContextStore();
+    };
+
+    static std::atomic<const std::string*> s_TestContext{ nullptr };
+    static_assert(std::atomic<const std::string*>::is_always_lock_free,
+                  "CrashReporter test context pointer must be lock-free for crash handlers");
+    static TestContextStore s_TestContextStore;
+
+    TestContextStore::~TestContextStore()
+    {
+        s_TestContext.store(nullptr, std::memory_order_release);
+    }
+
     static bool s_Initialized = false;
     static bool s_IsHeadless = false;
 
@@ -96,12 +120,30 @@ namespace OloEngine
 
     void CrashReporter::SetTestContext(const std::string& testName)
     {
-        s_TestContext = testName;
+        std::scoped_lock lock(s_TestContextStore.WriteMutex);
+        if (testName.empty())
+        {
+            s_TestContext.store(nullptr, std::memory_order_release);
+            return;
+        }
+
+        if (const std::string* current = s_TestContext.load(std::memory_order_relaxed);
+            current && *current == testName)
+        {
+            return;
+        }
+
+        const std::string& published = s_TestContextStore.Snapshots.emplace_back(testName);
+        s_TestContext.store(&published, std::memory_order_release);
     }
 
     std::string CrashReporter::GetTestContext()
     {
-        return s_TestContext;
+        if (const std::string* testContext = s_TestContext.load(std::memory_order_acquire))
+        {
+            return *testContext;
+        }
+        return {};
     }
 
     void CrashReporter::ReportCaughtException(const std::exception& e)
@@ -137,6 +179,7 @@ namespace OloEngine
         const std::string& exceptionDetail,
         void* exceptionPointersOrNull)
     {
+        const std::string* testContext = s_TestContext.load(std::memory_order_acquire);
         const std::string timestamp = GetTimestamp();
 
         // Build filenames — use timestamp so multiple crashes don't overwrite
@@ -159,9 +202,9 @@ namespace OloEngine
         report << "Timestamp:  " << timestamp << "\n";
         report << "Application: " << s_AppName << "\n";
         report << "Version:    " << s_AppVersion << "\n";
-        if (!s_TestContext.empty())
+        if (testContext && !testContext->empty())
         {
-            report << "Test:       " << s_TestContext << "\n";
+            report << "Test:       " << *testContext << "\n";
         }
         report << "\n";
 

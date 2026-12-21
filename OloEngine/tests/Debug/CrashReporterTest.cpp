@@ -6,11 +6,13 @@
 #include "TestCrashDumps.h"
 #include "TestTempDir.h"
 
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
 #include <system_error>
+#include <thread>
 
 namespace
 {
@@ -174,6 +176,59 @@ TEST_F(CrashReporterTestFixture, TestContextSurvivesSetApplicationInfoAndAppears
         << "report missing application name";
     EXPECT_NE(content.find("Test:       SaveGameInTickLoadTest.LoadsInTick"), std::string::npos)
         << "report missing test identifier after SetApplicationInfo";
+}
+
+TEST_F(CrashReporterTestFixture, TestContextConcurrentUpdatesAreSafeForReaders)
+{
+    // A worker thread crashing calls WriteCrashReport while the main thread
+    // advances OnTestStart / SuspendForTest / ResumeAfterTest. Verify that
+    // concurrent publish and clear operations never expose a partial string
+    // and that clearing omits the Test: field.
+    OloEngine::CrashReporter::Init(m_TempDir);
+    OloEngine::CrashReporter::SetHeadless(true);
+
+    std::atomic<bool> stop{ false };
+    std::thread writer([&stop]()
+                       {
+                           for (int i = 0; i < 2000 && !stop.load(std::memory_order_relaxed); ++i)
+                           {
+                               OloEngine::CrashReporter::SetTestContext(
+                                   "ConcurrentSuite.Case_" + std::to_string(i));
+                               if ((i & 7) == 0)
+                               {
+                                   OloEngine::CrashReporter::SetTestContext({});
+                               }
+                           }
+                           stop.store(true, std::memory_order_relaxed); });
+
+    int reportsWritten = 0;
+    while (!stop.load(std::memory_order_relaxed))
+    {
+        const std::string ctx = OloEngine::CrashReporter::GetTestContext();
+        EXPECT_TRUE(ctx.empty() || ctx.starts_with("ConcurrentSuite.Case_"))
+            << "observed unexpected test context: " << ctx;
+        if (reportsWritten < 4)
+        {
+            OloEngine::CrashReporter::ReportFatalError("ConcurrentContext-Sentinel");
+            ++reportsWritten;
+        }
+    }
+    writer.join();
+
+    // Clearing the test context must omit the Test: line from subsequent reports.
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(m_TempDir, ec))
+    {
+        std::filesystem::remove(entry.path(), ec);
+    }
+    OloEngine::CrashReporter::SetTestContext({});
+    EXPECT_TRUE(OloEngine::CrashReporter::GetTestContext().empty());
+    OloEngine::CrashReporter::ReportFatalError("ClearedContext-Sentinel");
+
+    const std::string content = SlurpReport(m_TempDir);
+    EXPECT_NE(content.find("ClearedContext-Sentinel"), std::string::npos);
+    EXPECT_EQ(content.find("\nTest:"), std::string::npos)
+        << "cleared test context should not emit a Test: line";
 }
 
 TEST(CrashReporterHandBack, TheRunsGpuLineSurvivesACaseThatWritesItsOwn)
