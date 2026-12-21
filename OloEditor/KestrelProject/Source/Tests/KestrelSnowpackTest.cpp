@@ -502,7 +502,7 @@ namespace Kestrel::Tests
         CanonicalHasher hash;
         hash.BeginSection(Snow::kChannel);
         Snow::Digest(*m_Scene, hash);
-        EXPECT_EQ(hash.Finish(), 16151922791208020150ull);
+        EXPECT_EQ(hash.Finish(), 11591138375034992872ull);
         RecordProperty("snow_digest", std::to_string(hash.Finish()));
         const auto bytes = SaveGameSerializer::CaptureSceneState(*m_Scene);
         ASSERT_FALSE(bytes.empty());
@@ -584,8 +584,9 @@ namespace Kestrel::Tests
         EXPECT_EQ(target.Mountain.Grid[5].Snow, source.Mountain.Grid[5].Snow);
         EXPECT_EQ(target.Mountain.Wear[5], 123);
         const sizet start = 2 + static_cast<sizet>(source.Mountain.Splits.Num());
-        const sizet history = start + 9 * static_cast<sizet>(source.Mountain.Grid.Size());
-        for (const sizet word : std::array<sizet, 8>{ 0, 1, 2, start, start + 4, start + 8, history + 1, history + 2 })
+        const sizet operations = start + 9 * static_cast<sizet>(source.Mountain.Grid.Size());
+        const sizet history = operations + 1; // empty operations list
+        for (const sizet word : std::array<sizet, 9>{ 0, 1, 2, start, start + 4, start + 8, operations, history + 1, history + 2 })
         {
             SCOPED_TRACE(word);
             auto bad = bytes;

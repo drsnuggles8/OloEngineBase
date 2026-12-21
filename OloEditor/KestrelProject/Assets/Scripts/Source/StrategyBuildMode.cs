@@ -78,7 +78,7 @@ namespace Kestrel
 
         internal bool SelectBuiltRoute(ulong id)
         {
-            if (m_Request.IsPending || m_Hud == null || !m_Construction.IsRouteAsset(id))
+            if (m_Request.IsPending || m_Hud == null || !m_Construction.HasActions(id))
                 return false;
             m_Catalog.Cancel();
             m_Trail.Cancel();
@@ -96,6 +96,10 @@ namespace Kestrel
                 return;
             switch (action)
             {
+                case "Groom":
+                    if (m_Construction.Snow.HasOrder(id))
+                        Track(m_Construction.Snow.Cycle(id), "Grooming priority changed", id);
+                    break;
                 case "Test":
                     m_TestRequest = m_Construction.IsLift(id);
                     Track(ConstructionCommands.Test(id), "Test run started", id);

@@ -2,7 +2,7 @@
 
 // Headless 1920x1080 visual evidence capture for all three KESTREL UI themes (#2071).
 // Run in its own process with OLO_KESTREL_THEME_VISUAL=gl or OLO_KESTREL_THEME_VISUAL=vulkan.
-// Writes PNGs into git-ignored OloEditor/assets/tests/visual/: four stages per theme
+// Writes PNGs into git-ignored OloEditor/assets/tests/visual/: five stages per theme
 // (the mockup view with the Build menu and a testing lift, Research with an overlay
 // legend, the Theme popover and the Advance dialog), so every HUD panel is captured
 // (the pause menu is the app shell's: KestrelMenuVisualEvidenceTest, #1759) in Glacier Instrument, Alpine Enamel and Timber & Brass. Asserts
@@ -197,6 +197,20 @@ namespace Kestrel::Tests
             for (int i = 0; i < 4; ++i)
                 scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
 
+            const auto built = LiftTool::FindBuilt(*scene, liftId);
+            ASSERT_TRUE(built);
+            const auto trail = FirstDescent::Run(*scene, *built);
+            const auto placed = scene->GetGameState().Commands.Submit(*scene, PisteNetwork::kBuildTrail, trail);
+            ASSERT_TRUE(placed.Accepted) << placed.Reason;
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            ASSERT_EQ(scene->GetGameState().Commands.GetOutcome(placed.Id).Status, GameCommandStatus::Applied);
+            const auto pisteId = Construction::Find(*scene)->Records.Last().Id;
+
+            const auto open = scene->GetGameState().Commands.Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ pisteId });
+            ASSERT_TRUE(open.Accepted) << open.Reason;
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            ASSERT_EQ(scene->GetGameState().Commands.GetOutcome(open.Id).Status, GameCommandStatus::Applied);
+
             ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
             MonoMethod* prepareStage = themeChecks.GetMethod("PrepareVisualStage", 3);
             ASSERT_NE(prepareStage, nullptr);
@@ -221,11 +235,12 @@ namespace Kestrel::Tests
                 const char* Name;
             };
             // The pause menu is the app shell's (#1759): KestrelMenuVisualEvidenceTest captures it.
-            constexpr std::array<StageCase, 4> kStages = { {
+            constexpr std::array<StageCase, 5> kStages = { {
                 { 0, "BuildAndLift" },
                 { 1, "ResearchAndLegend" },
                 { 2, "ThemePopover" },
                 { 3, "AdvanceDialog" },
+                { 4, "SnowOperations" },
             } };
 
             std::array<std::vector<u8>, 3> captures;
@@ -236,7 +251,7 @@ namespace Kestrel::Tests
             {
                 for (const StageCase& stage : kStages)
                 {
-                    u64 idArg = liftId;
+                    u64 idArg = stage.Id == 4 ? pisteId : liftId;
                     i32 themeArg = kThemes[i].Id;
                     i32 stageArg = stage.Id;
                     void* args[3] = { &idArg, &themeArg, &stageArg };
