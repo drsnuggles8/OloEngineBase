@@ -566,12 +566,12 @@ class ProviderTest(unittest.TestCase):
 
     def test_a_deferral_names_every_provider_it_skipped(self):
         from unittest import mock
-        self.enterContext(mock.patch.object(st.roster(), "review_claude_weekly_max", 70))
         meters = {"claude": st.Meter("claude", 5, None, 75, None),
                   "agy-claude": st.Meter("agy-claude", 100, None, 100, None),
                   "agy-gemini": st.Meter("agy-gemini", 20, None, 97, None)}
         meters["codex"] = st.Meter("codex", 95, None, 40, None)  # A's own, the fallback, is over its line too
-        choice = st.review_choice("codex", meters, self.ALL, engine=True)
+        with mock.patch.object(st.roster(), "review_claude_weekly_max", 70):
+            choice = st.review_choice("codex", meters, self.ALL, engine=True)
         self.assertEqual((choice.provider, choice.model), (None, None))
         self.assertEqual(choice.skipped, [
             "claude: claude's weekly use 75 % is at or over the review line 70 %",
@@ -694,11 +694,11 @@ class ProviderTest(unittest.TestCase):
 
     def test_claude_reviews_only_under_its_weekly_line(self):
         from unittest import mock
-        self.enterContext(mock.patch.object(st.roster(), "review_claude_weekly_max", 70))
         meters = {"claude": st.Meter("claude", 5, None, 81, None)}
-        self.assertEqual(st.review_choice("codex", meters, {"claude", "agy"}).provider, "agy")
-        meters["claude"].weekly = 60
-        self.assertEqual(st.review_choice("codex", meters, {"claude"}).provider, "claude")
+        with mock.patch.object(st.roster(), "review_claude_weekly_max", 70):
+            self.assertEqual(st.review_choice("codex", meters, {"claude", "agy"}).provider, "agy")
+            meters["claude"].weekly = 60
+            self.assertEqual(st.review_choice("codex", meters, {"claude"}).provider, "claude")
 
     def test_engine_work_is_engine_or_shader_paths(self):
         self.assertTrue(st.engine_work(["notes/x.md", "OloEngine/src/OloEngine/Renderer/A.cpp"]))
