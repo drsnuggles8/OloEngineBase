@@ -717,7 +717,8 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.stage_model("B", "codex", opus), ("gpt-6.3-astra", "high"))
         self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-neon-medium", None))
         self.assertEqual(st.stage_model("B", "agy", opus, engine=True), ("claude-opus-5-5-high", None))
-        self.assertEqual(st.stage_model("C", "agy", opus), (st.agy_model('fix'), None))
+        for stage in ("A", "C", "D"):
+            self.assertEqual(st.stage_model(stage, "agy", opus), ("gemini-4-neon-medium", None), stage)
         self.assertEqual(st.stage_model("B", "claude", ("agy", "gemini-4-carbon-high", None)), ("claude-opus-5-5", "high"))
         with self.assertRaises(ValueError):
             st.stage_model("A", "claude", None)
@@ -935,12 +936,12 @@ class FixReviewChoiceTest(unittest.TestCase):
         self.assertEqual((neon.provider, neon.model), ("agy", st.agy_model("review")))
         self.assertEqual(st.fix_review_choice("codex", None, under, self.ALL).provider, "claude")
         # agy's Opus pool wrote it: Claude is the same family, Neon on agy itself is not.
-        opus = st.fix_review_choice("agy", st.agy_model("fix"), self.meters(codex=97), self.ALL)
+        opus = st.fix_review_choice("agy", "claude-opus-5-5-medium", self.meters(codex=97), self.ALL)
         self.assertEqual((opus.provider, opus.model), ("agy", st.agy_model("review")))
         self.assertIn("claude: the same model family (claude) as the fix", opus.skipped)
         # Neon wrote it: Claude first, and agy's Opus pool when Claude and Codex cannot.
-        self.assertEqual(st.fix_review_choice("agy", st.agy_model("review"), under, self.ALL).provider, "claude")
-        gem = st.fix_review_choice("agy", st.agy_model("review"), self.meters(claude=96, codex=97), self.ALL)
+        self.assertEqual(st.fix_review_choice("agy", st.agy_model("fix"), under, self.ALL).provider, "claude")
+        gem = st.fix_review_choice("agy", st.agy_model("fix"), self.meters(claude=96, codex=97), self.ALL)
         self.assertEqual((gem.provider, gem.model, gem.same_provider), ("agy", st.agy_model("engine_review"), False))
 
     def test_nothing_under_its_line_refuses(self):
