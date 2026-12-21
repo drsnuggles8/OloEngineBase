@@ -1,0 +1,28 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    M+te NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿWindBrÿ§§§§§§§§§§§§leComponent:
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿnent:
+    Playe*§§§§§§§§§§§§§§§§§§§leComponent:
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿnent:
+    Playe*­–˜¼’onent:
+  - Entity: 1237
+    NameplateC’ponent:
+    ÿÀÀÀÀÀÀÀÀÀÀÀÀnt:
+    àáEnabled­–˜¼’onent:
+  - Entity: 1237
+    NameplateComponent:
+    ÿÀÀÀÀÀÀÀÀÀÀÀÀnt:
+    àáEnabled: true
+    Entit;i   E  åßÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     emempony  ent:
+      : L@ayent:
+        - Name:

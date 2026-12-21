@@ -1,0 +1,23 @@
+Scene: WinFzduz
+Version: 2
+Entities:
+  - Entity: 1235
+    InvomponeúúúúúúEntity: 1235
+    Iúúúúúnabled: true
+  
+  - Entity: 1235
+    UITextComponent: Null
+ 
+    UITogúúúúnabled: true
+  
+  - Entity: 1234
+    UITextComponent: Null
+ 
+    UIToggleCompone0t:
+      Enabledbled: true
+  
+  - Entity: 1234
+    UITextComponent: Null
+ 
+    UIToggleCompone0t:
+      Enable:N     Laygrs:m

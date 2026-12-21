@@ -1,0 +1,8 @@
+Scene: WindFzz
+Version: 2
+Entities:
+  - Entity: 2470
+    IKoneEn: 1235
+    UIGridLayoutComponent: лы04
+    Gr: true
+    liageC am

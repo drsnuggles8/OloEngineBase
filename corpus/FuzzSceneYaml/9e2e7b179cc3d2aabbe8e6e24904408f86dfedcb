@@ -1,0 +1,6 @@
+Scene: Winnuluzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Fot amty: 6
+    AnimalBudgetComponent

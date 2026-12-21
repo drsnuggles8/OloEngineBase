@@ -1,0 +1,46 @@
+Scene: WindFzuz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComárrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr  Layers:
+        - N         WindBranhWeight: -1
+          Wind]tiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßßßßßßßßßies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWeight: -2
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWe-ight: 2
+          UseAltitudeBand: .nan
+          WindBranhWeight1236: -1
+          WindCtiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßt: 3
+          WindDebugDisplacies:ÿÿÿÿÿÿÿÿdDebugDisplacies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWeight: -1
+          ÿÿÿÿÿÿÿÿWindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWe-ight: 2
+          UseAltitudeBand: .nan
+          WindBranhWeight1236: -1
+          WindCtiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßt: 2
+          WindDebugDisplacies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N   ßt: 2
+          WindDebugDisplacement: true

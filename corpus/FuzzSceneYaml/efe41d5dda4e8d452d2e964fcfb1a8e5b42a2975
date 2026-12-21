@@ -1,0 +1,9 @@
+Scene: WindFuzzName
+Version: 2
+Entities:
+  - Entity: 1235
+    I   IKTargetCoOdComponent:
+      ElCompon
+    BuoyancyComponent:
+        Enabled: true
+    liaeC am

@@ -1,0 +1,28 @@
+Scene: WindFuzz
+Versntitiescene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Ragonent:
+      Enabled: true
+    GroomCoatComponent:
+      Enledabbled: tr
+      L  - N- Entity: 0²36
+
+  - Entity: 1236
+    GroomCoatComponent:
+      Enabled: trDue
+      t:
+      Enabledy: 1²36
+
+  - Entity: 1236
+    GroomCoatComponent:
+      Enledabbled: true
+      L  - N- Entity: 0²36
+
+  - Entity: 1236
+    GroomCoatComponent:
+      Enabled: trDue
+      Layers:
+        -UITogglegeComponentin     Layers:
+        -EntitiedFadeFractd)tr- Een
