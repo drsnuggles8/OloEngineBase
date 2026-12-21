@@ -774,6 +774,24 @@ namespace OloEngine
         };
         void CollectVsmInvalidations(const VsmInvalidationInputs& inputs, TArray<VsmInvalidation>& out) const;
 
+        // The farthest, in world metres, any shadow-casting plant's vertices
+        // can move from rest this frame by DECLARED bounds (#2091): the wind,
+        // plus the interaction push while an influence is live. A cached
+        // directional cascade whose texel is at least this keeps the foliage in
+        // its static layer.
+        [[nodiscard]] f32 GetShadowMaximumDisplacement() const;
+        // How many times a shadow view's cull slot overflowed: each new or
+        // raised demand the readback reported (RaisePendingGrow), and each
+        // other reallocation of a used slot, which may discard a demand not
+        // yet read back. The frames
+        // before the grow it waits for drew that view's plants short (#1581),
+        // so a cached cascade's static foliage redraws when this moves, once
+        // per overflow: the redraw's cull applies the grow (#2091).
+        [[nodiscard]] u64 GetShadowSlotOverflows() const
+        {
+            return m_ShadowSlotOverflows;
+        }
+
         // MakeCullInputs for one directional clip level, with what the group
         // pass needs to reject groups over no dirty page (#1580).
         [[nodiscard]] FoliageGPUCuller::ViewInputs MakeVsmClipCullInputs(const glm::mat4& worldViewProjection,
@@ -996,6 +1014,11 @@ namespace OloEngine
         // The program this renderer's impostor layers cast shadows with, or
         // null while it has none. Renderer3D::AddFoliageShadowCaster notes it
         // for the shadow pass's pipelines (#1669).
+        // The compute kernels the shadow views' culls bind (#2091).
+        [[nodiscard]] std::array<const ComputeShader*, 4> GetShadowCullPrograms() const
+        {
+            return m_Culler.GetViewCullPrograms();
+        }
         [[nodiscard]] const Ref<Shader>& GetImpostorDepthShader() const
         {
             return m_ImpostorDepthShader;
@@ -1266,6 +1289,7 @@ namespace OloEngine
         // CollectVsmInvalidations redraws every clip level once, so pages drawn
         // while the slot overflowed are not kept by the cache (#1580, #1581).
         mutable bool m_VsmRefreshAfterShadowGrow = false;
+        u64 m_ShadowSlotOverflows = 0;
         u32 m_VisibleInstances = 0;
         Ref<Shader> m_ImpostorDepthShader;
         FoliageWindHistory m_WindHistory;

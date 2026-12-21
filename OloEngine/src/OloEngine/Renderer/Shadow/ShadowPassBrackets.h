@@ -49,6 +49,12 @@ namespace OloEngine::ShadowBrackets
     inline constexpr const char* kCrowdCasters = "CrowdCasters"; // the guests' indirect shadow draws (#2085)
     inline constexpr const char* kVirtualGeometry = "VirtualGeometry";
 
+    // The cached cascades (#2091), inside Csm: redrawing invalidated static
+    // layers (their caster classes nest under it), and the copies between the
+    // static layers and the live cascades.
+    inline constexpr const char* kCsmStaticRebuild = "StaticRebuild";
+    inline constexpr const char* kCsmCacheCopy = "CacheCopy";
+
     // One GPU bracket for a scope, or none inside a parallel item or when
     // `active` is false (a class with nothing to draw publishes nothing).
     class Scope

@@ -400,6 +400,7 @@ namespace OloEngine
         {
             return false;
         }
+        MarkReloadSucceeded();
         TArray<VulkanPipelineBuilder::Key> invalidatedKeys;
         const sizet invalidated = VulkanPipelineBuilder::Get().InvalidateShader(GetPipelineIndexKey(), &invalidatedKeys);
         m_PipelinesInvalidatedByLastReload = static_cast<u32>(invalidated);

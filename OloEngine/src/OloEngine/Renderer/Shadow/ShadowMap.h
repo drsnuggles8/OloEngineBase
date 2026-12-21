@@ -7,6 +7,7 @@
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/ShaderConstants.h"
+#include "OloEngine/Renderer/Shadow/CascadeShadowCache.h"
 #include "OloEngine/Renderer/Shadow/ShadowAtlas.h"
 #include "OloEngine/Renderer/Shadow/ShadowTechnique.h"
 #include "OloEngine/Renderer/Shadow/VirtualShadowMap.h"
@@ -76,6 +77,9 @@ namespace OloEngine
         // Off by default — see VirtualShadowMapSettings::Enabled for the caster
         // types VSM does not yet cover.
         VirtualShadowMapSettings VSM{};
+        // The static cache of the far cascades (#2091; CascadeShadowCache.h).
+        // Unused while the VSM owns the directional light.
+        CascadeCacheSettings CascadeCache{};
 
         // Hybrid ray-traced shadows (issue #1056). Which MECHANISM answers
         // "is this point in shadow?" — every field above selects a variant
@@ -377,6 +381,47 @@ namespace OloEngine
         {
             return m_UBOData.CascadePlaneDistances;
         }
+
+        // The cascades whose matrices ComputeCSMCascades built for the static
+        // cache this frame (#2091), bit c for cascade c: ShadowRenderPass caches
+        // exactly these. 0 when the cache is off or no directional light cast.
+        [[nodiscard]] u32 GetCachedCascadeMask() const
+        {
+            return m_CachedCascadeMask;
+        }
+        // Forgets the cached cascades' matrix history -- the latched sun, the
+        // cells and the cover radii (#2091) -- so the next ComputeCSMCascades
+        // builds them from its own inputs alone. A frame-sequence restart calls
+        // it: with the hysteresis kept, the cascades after a restart depended on
+        // the cameras that came before it.
+        void ResetCachedCascadeState()
+        {
+            m_CachedSunLatch.Reset();
+            m_CachedCells = {};
+            m_CachedCoverRadius = {};
+        }
+
+        // One texel of cascade c, in world metres, as this frame built it.
+        [[nodiscard]] f32 GetCascadeTexelWorldSize(u32 cascade) const
+        {
+            return cascade < MAX_CSM_CASCADES ? m_CascadeTexelWorldSize[cascade] : 0.0f;
+        }
+
+        // The cached cascades' static layers (#2091): one layer per cascade
+        // from `firstCachedCascade` on, cascade c at layer c - firstCachedCascade,
+        // in the cascade array's format and size. Created or recreated here
+        // when the resolution or the first cached cascade changed (the caller
+        // must then treat every layer as empty), on the render thread outside
+        // any recording region. Null when no cascade is cached.
+        const Ref<Texture2DArray>& EnsureCascadeStaticCache(u32 firstCachedCascade);
+        void ReleaseCascadeStaticCache()
+        {
+            m_CSMStaticCache.Reset();
+        }
+        [[nodiscard]] const Ref<Texture2DArray>& GetCascadeStaticCache() const
+        {
+            return m_CSMStaticCache;
+        }
         // Whether the directional CSM was requested THIS frame (#1342 memory report).
         [[nodiscard]] bool IsDirectionalShadowRequested() const
         {
@@ -510,7 +555,12 @@ namespace OloEngine
 
         // Shadow map textures
         Ref<Texture2DArray> m_CSMTextureArray; // 4 layers for CSM cascades
-        Ref<Texture2DArray> m_AtlasTexture;    // 1-layer local-light shadow atlas (issue #435)
+        Ref<Texture2DArray> m_CSMStaticCache;  // the cached cascades' static layers (#2091)
+        // EnsureCascadeStaticCache's retry pacing after a failed allocation,
+        // and the size it last asked for (resolution << 8 | layers).
+        CascadeShadowCache::RetryBackoff m_CSMStaticCacheRetry;
+        u64 m_CSMStaticCacheRequest = 0;
+        Ref<Texture2DArray> m_AtlasTexture; // 1-layer local-light shadow atlas (issue #435)
         // The opaque layers (#1533): asked for, carried, and written this frame.
         bool m_OpaqueLayers = false;
         bool m_OpaqueLayersRequested = false;
@@ -548,6 +598,14 @@ namespace OloEngine
         // at each site for why the VSM's per-frame setup is split across the two.
         glm::vec3 m_DirectionalLightDirection{ 0.0f, -1.0f, 0.0f };
         glm::vec3 m_CameraWorldPosition{ 0.0f };
+
+        // The cached cascades' matrix inputs across frames (#2091): the latched
+        // sun, each cascade's light-space cell and cover radius.
+        CascadeShadowCache::SunDirectionLatch m_CachedSunLatch;
+        std::array<CascadeShadowCache::CellState, MAX_CSM_CASCADES> m_CachedCells{};
+        std::array<f32, MAX_CSM_CASCADES> m_CachedCoverRadius{};
+        std::array<f32, MAX_CSM_CASCADES> m_CascadeTexelWorldSize{};
+        u32 m_CachedCascadeMask = 0;
 
         // Shadow UBO
         Ref<UniformBuffer> m_ShadowUBO;

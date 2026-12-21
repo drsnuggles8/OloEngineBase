@@ -119,7 +119,7 @@ namespace OloEngine
             return m_RHIHandle.Get();
         }
 
-        void AttachDepthTextureArrayLayer(RHI::ResourceHandle textureArray, u32 layer) override;
+        bool AttachDepthTextureArrayLayer(RHI::ResourceHandle textureArray, u32 layer) override;
 
         // #691 §4 (layered shadow depth): the GL twin re-points
         // the FBO's depth attachment at ONE LAYER of a depth texture array

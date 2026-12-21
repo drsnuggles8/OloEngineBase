@@ -513,7 +513,7 @@ namespace OloEngine
         const bool effectiveCastShadows = castShadows && shadowCascadeMask != 0u;
         // Morph evaluation rewrites the active mesh's rest vertex stream. The
         // immutable tier meshes, caster proxies and clip bounds cannot follow it.
-        if (source->HasMorphTargets() || materials.MorphStateHash.has_value() || !animation.m_CurrentClip || animation.m_Blending || animation.m_RootMotion)
+        if (source->HasMorphTargets() || source->IsMorphWritten() || materials.MorphStateHash.has_value() || !animation.m_CurrentClip || animation.m_Blending || animation.m_RootMotion)
         {
             SubmitIndividual(m_Individual, owner, pickingID, source, rig, animation, placements, materials, effectiveCastShadows, shadowCascadeMask);
             return true;
