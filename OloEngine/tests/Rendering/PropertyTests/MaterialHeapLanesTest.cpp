@@ -170,13 +170,14 @@ namespace OloEngine::Tests
             Renderer3D::GetRendererSettings().Path = path;
             Renderer3D::ApplyRendererSettings();
 
+            const u64 refusedBefore = api.GetRefusedMaterialLaneCount();
             std::vector<u8> installed;
             ASSERT_NO_FATAL_FAILURE(Capture(installed));
             const auto shown = CountMapColours(installed);
             ASSERT_GT(shown[0], 1000u) << "the map is not on screen: there is nothing to compare";
             ASSERT_GT(shown[1], 1000u) << "the map is not on screen: there is nothing to compare";
 
-            const u64 refusedBefore = api.GetRefusedMaterialLaneCount();
+            ASSERT_EQ(api.GetRefusedMaterialLaneCount(), refusedBefore) << "a draw was refused with the engine heap installed";
             std::vector<u8> without;
             {
                 const ScopedEngineHeapShutdown shutdown;

@@ -119,7 +119,7 @@ namespace OloEngine::Tests
             for (const u32 bad : { 0u, 2u, kFirst - kStride, kFirst + 1u, kFirst + (8192u * kStride), 0xFFFFFFFFu })
             {
                 auto block = good;
-                (&block.HeapOffsets[0].x)[lane] = bad;
+                block.HeapOffsets[lane / 4u][static_cast<glm::length_t>(lane % 4u)] = bad;
                 EXPECT_FALSE(readable(block)) << "lane " << lane << " offset " << bad;
             }
         }

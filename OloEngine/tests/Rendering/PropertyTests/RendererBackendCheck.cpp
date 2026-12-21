@@ -23,8 +23,10 @@ namespace OloEngine::Tests::RendererBackendCheck
         // facade rebuilt below puts it back by hand, as
         // ScopedVulkanRenderCommandSelection does.
         bool s_HeapEnabledAtTestStart = false;
-        // The engine heap as the running test found it.
+        // The engine heap as the running test found it, and as its suite did
+        // before SetUpTestSuite: a suite may install its own for its tests.
         HeapInstall s_HeapAtTestStart;
+        HeapInstall s_HeapAtSuiteStart;
         u32 s_LeakCount = 0;
 
         // Test or suite name -> what it left changed, for the end-of-run list.
@@ -107,20 +109,20 @@ namespace OloEngine::Tests::RendererBackendCheck
                                "later scene test in this process is invalid.");
         }
 
-        void CheckAndRestoreHeap(const std::string& where, const char* file, const int line)
+        void CheckAndRestoreHeap(const HeapInstall& found, const std::string& where, const char* file, const int line)
         {
             const HeapInstall now = CaptureHeap();
             std::string detail;
-            if (!LostEngineHeap(s_HeapAtTestStart, now, detail))
+            if (!LostEngineHeap(found, now, detail))
                 return;
 
             // The recorded backend object is still alive only behind the facade
             // that owned it.
-            const bool restorable = now.Facade == s_HeapAtTestStart.Facade;
+            const bool restorable = now.Facade == found.Facade;
             if (restorable)
             {
-                RHI::DescriptorHeap::Get().Initialize(s_HeapAtTestStart.Desc, s_HeapAtTestStart.Backend);
-                RHI::DescriptorHeap::Get().SetEnabled(s_HeapAtTestStart.Enabled);
+                RHI::DescriptorHeap::Get().Initialize(found.Desc, found.Backend);
+                RHI::DescriptorHeap::Get().SetEnabled(found.Enabled);
             }
             ++s_LeakCount;
             LeakLedger()[where] = detail;
@@ -136,6 +138,11 @@ namespace OloEngine::Tests::RendererBackendCheck
         class RendererBackendListener : public ::testing::EmptyTestEventListener
         {
           public:
+            void OnTestSuiteStart(const ::testing::TestSuite&) override
+            {
+                s_HeapAtSuiteStart = CaptureHeap();
+            }
+
             void OnTestStart(const ::testing::TestInfo&) override
             {
                 s_HeapAtTestStart = CaptureHeap();
@@ -152,13 +159,13 @@ namespace OloEngine::Tests::RendererBackendCheck
                 const int line = info.file() != nullptr ? info.line() : __LINE__;
                 const std::string name = std::string(info.test_suite_name()) + "." + info.name();
                 CheckAndRestore(name + " (or its suite's SetUpTestSuite)", file, line);
-                CheckAndRestoreHeap(name, file, line);
+                CheckAndRestoreHeap(s_HeapAtTestStart, name, file, line);
             }
 
             void OnTestSuiteEnd(const ::testing::TestSuite& suite) override
             {
                 CheckAndRestore(std::string(suite.name()) + "'s TearDownTestSuite", __FILE__, __LINE__);
-                CheckAndRestoreHeap(std::string(suite.name()) + "'s TearDownTestSuite", __FILE__, __LINE__);
+                CheckAndRestoreHeap(s_HeapAtSuiteStart, std::string(suite.name()) + "'s TearDownTestSuite", __FILE__, __LINE__);
             }
 
             void OnTestProgramEnd(const ::testing::UnitTest&) override

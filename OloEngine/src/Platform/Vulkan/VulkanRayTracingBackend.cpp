@@ -242,6 +242,7 @@ namespace OloEngine::RayTracing
         // withholds the address: m_Tlas is then unbuilt, or names BLASes that
         // may have been retired since (#2130).
         bool m_TlasCurrent = false;
+        bool m_TlasCreationFailureReported = false;
 
         // Set whenever a build was recorded this frame, cleared by the
         // barrier. A read without a preceding barrier is the silent,
@@ -1159,8 +1160,13 @@ namespace OloEngine::RayTracing
             if (const VkResult created = vkCreateAccelerationStructureKHR(device->GetDevice(), &createInfo, nullptr, &handle);
                 created != VK_SUCCESS)
             {
-                OLO_CORE_ERROR("[RayTracing/Vulkan] TLAS creation failed (VkResult {}, {} bytes)", static_cast<int>(created),
-                               sizes.accelerationStructureSize);
+                // Once per run of failures; the scene withholds the address for all of it.
+                if (!m_TlasCreationFailureReported)
+                {
+                    OLO_CORE_ERROR("[RayTracing/Vulkan] TLAS creation failed (VkResult {}, {} bytes)", static_cast<int>(created),
+                                   sizes.accelerationStructureSize);
+                    m_TlasCreationFailureReported = true;
+                }
                 RetireDeviceBuffer(storage);
                 return { used, false };
             }
@@ -1220,6 +1226,7 @@ namespace OloEngine::RayTracing
         m_BuildsPendingBarrier = true;
         m_TlasBuiltPrimitiveCount = packedCount;
         m_TlasCurrent = true;
+        m_TlasCreationFailureReported = false;
         return { used, true };
     }
 

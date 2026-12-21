@@ -153,6 +153,7 @@ namespace OloEngine::RayTracing
         m_Stats = SceneStats{};
         m_PreviousInstanceCount = 0;
         m_TlasCurrent = false;
+        m_TlasFailureReported = false;
         m_HasRenderOrigin = false;
         m_VegetationProducerReady = true;
         m_VegetationCastersReady = true;
@@ -763,11 +764,17 @@ namespace OloEngine::RayTracing
         const u32 tracedInstances = result.Recorded ? instanceCount : 0u;
         if (!result.Recorded)
         {
-            OLO_CORE_WARN("[RayTracing] the TLAS build could not be recorded this frame; ray-traced effects are withheld "
-                          "until one is");
+            // Once per run of failures: under lasting memory pressure this is
+            // every frame.
+            if (!m_TlasFailureReported)
+            {
+                OLO_CORE_WARN("[RayTracing] a TLAS build could not be recorded; ray-traced effects are withheld until one is");
+                m_TlasFailureReported = true;
+            }
         }
         else
         {
+            m_TlasFailureReported = false;
             if (result.Reason == TlasBuildReason::Update)
             {
                 ++m_Stats.Frame.TlasUpdates;

@@ -819,7 +819,9 @@ namespace OloEngine::Tests
             [&]
             {
                 EXPECT_EQ(m_Backend->RecordBlasBuilds(builds), 1u);
-                first = m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::FirstBuild).Reason;
+                const RT::TlasBuildResult result = m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::FirstBuild);
+                EXPECT_TRUE(result.Recorded);
+                first = result.Reason;
                 m_Backend->RecordBuildToReadBarrier();
             });
         EXPECT_EQ(first, RT::TlasBuildReason::FirstBuild);
@@ -837,7 +839,9 @@ namespace OloEngine::Tests
             [&]
             {
                 static_cast<void>(m_Backend->RecordBlasBuilds({}));
-                second = m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::Update).Reason;
+                const RT::TlasBuildResult result = m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::Update);
+                EXPECT_TRUE(result.Recorded);
+                second = result.Reason;
                 m_Backend->RecordBuildToReadBarrier();
             });
         EXPECT_EQ(second, RT::TlasBuildReason::InPlaceRebuild)
