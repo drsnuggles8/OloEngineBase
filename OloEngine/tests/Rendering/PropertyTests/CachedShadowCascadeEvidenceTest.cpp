@@ -424,8 +424,13 @@ namespace OloEngine::Tests
         OLO_ENSURE_GPU_OR_SKIP();
         for (const auto path : { RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred })
         {
+            SCOPED_TRACE(::testing::PrintToString(path));
             Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::ApplyRendererSettings();
             RunEditorFrames(MakeCamera(), 2);
+            const auto& resolution = Renderer3D::GetUpscaleResolution();
+            ASSERT_TRUE(resolution.Latched);
+            ASSERT_EQ(resolution.Path, path);
             ASSERT_NO_FATAL_FAILURE(CheckCasterLinks());
         }
     }
