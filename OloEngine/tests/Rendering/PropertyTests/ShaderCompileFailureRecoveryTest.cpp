@@ -22,12 +22,15 @@
 #include "OloEngine/Renderer/ComputeShader.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/ShaderDebugUtils.h"
+#include "OloEngine/Renderer/ShaderResourceRegistry.h"
+#include "Platform/OpenGL/OpenGLShader.h"
 
 #include "TestTempDir.h"
 
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <span>
 
 namespace OloEngine::Tests
 {
@@ -82,7 +85,34 @@ namespace OloEngine::Tests
                 gl_Position = totally_not_a_type(a_Position, 1.0)
             }
         )";
+        constexpr const char* kTintFragmentSrc = R"(
+            #version 450 core
+            layout(std140, binding = 13) uniform Tint { vec4 u_Color; };
+            layout(location = 0) out vec4 o_Color;
+            void main() { o_Color = u_Color; }
+        )";
     } // namespace
+
+    TEST(ShaderCompileFailureRecovery, RegistryInitializationKeepsThePreparedBindings)
+    {
+        ScopedDisableShaderCache noCache;
+        const auto path = TempFile("PreparedBindings.glsl");
+        std::ofstream(path) << "#type vertex\n"
+                            << kValidVertexSrc << "#type fragment\n"
+                            << kTintFragmentSrc;
+
+        // Reflection runs during CPU preparation. The registry acquires its
+        // owner later, once the shader is in a Ref.
+        const FString file(path.generic_string());
+        auto prepared = OpenGLShader::PrepareBatch(std::span{ &file, sizet{ 1 } }, nullptr);
+        ASSERT_EQ(prepared.Num(), 1);
+        ASSERT_NE(prepared[0], nullptr);
+        auto* registry = prepared[0]->GetResourceRegistry();
+        ASSERT_NE(registry->GetBinding("Tint"), nullptr);
+        registry->Initialize();
+        ASSERT_NE(registry->GetBinding("Tint"), nullptr);
+        EXPECT_EQ(registry->GetBinding("Tint")->BindingPoint, 13u);
+    }
 
     TEST(ShaderCompileFailureRecovery, BrokenVertexSourceDoesNotCrashAndReachesFailedStatus)
     {

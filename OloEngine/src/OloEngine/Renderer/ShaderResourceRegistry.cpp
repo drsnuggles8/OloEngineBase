@@ -58,9 +58,8 @@ namespace OloEngine
             return;
         }
 
-        // Clear any existing bindings
-        m_Bindings.clear();
-
+        // OpenGL discovers bindings before the shader has an owning Ref.
+        // Keep that reflection here. Shutdown clears it before any reuse.
         m_Initialized = true;
         OLO_CORE_TRACE("ShaderResourceRegistry: Initialized for shader '{0}'",
                        m_Shader ? m_Shader->GetName() : "None");
