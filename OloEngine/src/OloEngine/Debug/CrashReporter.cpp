@@ -24,6 +24,7 @@ namespace OloEngine
     static std::string s_AppName = "OloEngine Application";
     static std::string s_AppVersion = "0.0.0";
     static std::string s_GPUInfo;
+    static std::string s_TestContext;
     static bool s_Initialized = false;
     static bool s_IsHeadless = false;
 
@@ -93,6 +94,16 @@ namespace OloEngine
         return s_GPUInfo;
     }
 
+    void CrashReporter::SetTestContext(const std::string& testName)
+    {
+        s_TestContext = testName;
+    }
+
+    std::string CrashReporter::GetTestContext()
+    {
+        return s_TestContext;
+    }
+
     void CrashReporter::ReportCaughtException(const std::exception& e)
     {
         WriteCrashReport("C++ Exception (caught)", e.what(), nullptr);
@@ -147,7 +158,12 @@ namespace OloEngine
 
         report << "Timestamp:  " << timestamp << "\n";
         report << "Application: " << s_AppName << "\n";
-        report << "Version:    " << s_AppVersion << "\n\n";
+        report << "Version:    " << s_AppVersion << "\n";
+        if (!s_TestContext.empty())
+        {
+            report << "Test:       " << s_TestContext << "\n";
+        }
+        report << "\n";
 
         report << "--- Exception ---\n";
         report << "Type:   " << exceptionType << "\n";

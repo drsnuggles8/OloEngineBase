@@ -37,6 +37,7 @@
 #include <filesystem>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #ifndef OLO_TEST_EDITOR_ROOT
@@ -90,6 +91,35 @@ namespace OloEngine::Tests
                 }
             }
             return {};
+        }
+        // Quote one argument so the platform shell passes it literally
+        // (no POSIX `$VAR` / backtick expansion, no word splitting on spaces).
+        std::string QuoteShellArg(std::string_view arg)
+        {
+            std::string quoted;
+#ifdef _WIN32
+            quoted.reserve(arg.size() + 2);
+            quoted.push_back('"');
+            for (const char c : arg)
+            {
+                if (c == '"')
+                    quoted.push_back('\\');
+                quoted.push_back(c);
+            }
+            quoted.push_back('"');
+#else
+            quoted.reserve(arg.size() + 2);
+            quoted.push_back('\'');
+            for (const char c : arg)
+            {
+                if (c == '\'')
+                    quoted += "'\\''";
+                else
+                    quoted.push_back(c);
+            }
+            quoted.push_back('\'');
+#endif
+            return quoted;
         }
     } // namespace
 
@@ -159,8 +189,8 @@ namespace OloEngine::Tests
             // py_compile parses to bytecode without execution. Returns
             // 0 on success, non-zero on syntax error.
             std::ostringstream cmd;
-            cmd << python << " -X pycache_prefix=\"" << bytecode.generic_string() << "\" -m py_compile \""
-                << path.generic_string() << "\"";
+            cmd << python << " -X " << QuoteShellArg("pycache_prefix=" + bytecode.generic_string())
+                << " -m py_compile " << QuoteShellArg(path.generic_string());
 #ifdef _WIN32
             cmd << " >NUL 2>&1";
 #else

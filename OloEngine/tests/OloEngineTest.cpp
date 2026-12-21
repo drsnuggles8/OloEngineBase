@@ -50,10 +50,14 @@ namespace
     {
 #ifdef _WIN32
         if (std::getenv("VK_LOADER_LAYERS_DISABLE") == nullptr)
+        {
             (void)::_putenv_s("VK_LOADER_LAYERS_DISABLE", "~implicit~");
-        // OBS's own switch too, for a loader older than VK_LOADER_LAYERS_DISABLE.
-        if (std::getenv("DISABLE_VULKAN_OBS_CAPTURE") == nullptr)
-            (void)::_putenv_s("DISABLE_VULKAN_OBS_CAPTURE", "1");
+            // OBS's own switch too, for a loader older than VK_LOADER_LAYERS_DISABLE.
+            // Only applied with the default policy so a runner overriding
+            // VK_LOADER_LAYERS_DISABLE to inspect implicit layers gets OBS too.
+            if (std::getenv("DISABLE_VULKAN_OBS_CAPTURE") == nullptr)
+                (void)::_putenv_s("DISABLE_VULKAN_OBS_CAPTURE", "1");
+        }
 #endif
     }
 

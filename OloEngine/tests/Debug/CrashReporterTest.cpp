@@ -157,6 +157,25 @@ TEST_F(CrashReporterTestFixture, InstallUninstallRoundTrips)
     SUCCEED();
 }
 
+TEST_F(CrashReporterTestFixture, TestContextSurvivesSetApplicationInfoAndAppearsInReport)
+{
+    // A test that constructs an Application overwrites Application/Version via
+    // SetApplicationInfo; the test identifier stays in its own Test: field so
+    // an unhandled crash still names the running test.
+    OloEngine::CrashReporter::Init(m_TempDir);
+    OloEngine::CrashReporter::SetHeadless(true);
+    OloEngine::CrashReporter::SetTestContext("SaveGameInTickLoadTest.LoadsInTick");
+    OloEngine::CrashReporter::SetApplicationInfo("In-tick load test", "1.0-test");
+
+    OloEngine::CrashReporter::ReportFatalError("TestContext-Sentinel-9A2C");
+
+    const std::string content = SlurpReport(m_TempDir);
+    EXPECT_NE(content.find("Application: In-tick load test"), std::string::npos)
+        << "report missing application name";
+    EXPECT_NE(content.find("Test:       SaveGameInTickLoadTest.LoadsInTick"), std::string::npos)
+        << "report missing test identifier after SetApplicationInfo";
+}
+
 TEST(CrashReporterHandBack, TheRunsGpuLineSurvivesACaseThatWritesItsOwn)
 {
     // ReportFatalErrorWritesReadableFile sets a fictitious GPU on the
