@@ -16,8 +16,9 @@ namespace OloEngine
      * @brief A load's work closure, shared by its task and its record.
      *
      * Whichever side wins the ticket's Queued transition owns it: the worker
-     * that moves the ticket to Running runs it, and a cancel that moves it to
-     * Cancelled releases it at once. A load cancelled before it starts thereby
+     * that moves the ticket to Running takes it out and runs it, so it goes when
+     * the work finishes, and a cancel that moves it to Cancelled releases it at
+     * once. A load cancelled before it starts thereby
      * gives back what its closure captured (a groom, an asset, a generation
      * input) when it is cancelled, not when a worker reaches the trivial body,
      * which can be any time later on a busy pool or never behind a closed gate.
@@ -121,7 +122,11 @@ namespace OloEngine
                 auto expected = FAssetLoadTicket::EState::Queued;
                 if (!ticket->State.compare_exchange_strong(expected, FAssetLoadTicket::EState::Running))
                     return TResult{}; // a cancel won and released the closure: never touch it
-                return shared->Work();
+                // Out of the shared holder before it runs, so what it captured goes
+                // when it finishes, as with a task body, not when the owner extracts
+                // or reaps the record, which may be much later.
+                const auto run = std::exchange(shared->Work, nullptr);
+                return run();
             };
 
             Tasks::TTask<TResult> task;

@@ -55,6 +55,17 @@ namespace
         return predicate();
     }
 
+    // Opens a start gate when it goes out of scope, on a failed assertion too, so
+    // the queue's shutdown never waits on a load behind a gate left closed.
+    struct OpensOnExit
+    {
+        Tasks::FTaskEvent& Gate;
+        ~OpensOnExit()
+        {
+            Gate.Trigger();
+        }
+    };
+
     class RepresentationStreamingTest : public ::testing::Test
     {
       protected:
@@ -175,8 +186,10 @@ TEST_F(RepresentationStreamingTest, CancelledQueuedWorkNeverRunsPreparation)
 // gate never, and a world reset kept the old world's grooms alive through it.
 TEST_F(RepresentationStreamingTest, CancellingQueuedWorkReleasesWhatItCapturedWithoutRunningIt)
 {
-    FRepresentationLoadQueue queue;
     Tasks::FTaskEvent gate("RepresentationQueuedCancelReleases");
+    // Destroyed after the queue, whose destructor waits for every task.
+    const OpensOnExit open{ gate };
+    FRepresentationLoadQueue queue;
     queue.SetStartGate(gate);
     auto captured = std::make_shared<u64>(7);
     const std::weak_ptr<u64> watch = captured;
@@ -190,6 +203,23 @@ TEST_F(RepresentationStreamingTest, CancellingQueuedWorkReleasesWhatItCapturedWi
     gate.Trigger();
     queue.Shutdown();
     EXPECT_EQ(queue.GetStats().Cancellation.CancelledBeforeStart, 1u);
+}
+
+// #2108: a load that ran gives back what its work captured when the work
+// finishes, as a task body did, not when its owner extracts the result.
+TEST_F(RepresentationStreamingTest, FinishedWorkReleasesWhatItCapturedBeforeItsResultIsTaken)
+{
+    FRepresentationLoadQueue queue;
+    auto captured = std::make_shared<u64>(7);
+    const std::weak_ptr<u64> watch = captured;
+    ASSERT_EQ(queue.Request(7, Descriptor(), [captured]() -> Ref<FRepresentationPayload>
+                            { return Ref<TestRepresentationPayload>::Create(*captured); }),
+              ERepresentationRequestResult::Queued);
+    captured.reset();
+    ASSERT_TRUE(Until([&queue]
+                      { return queue.GetStats().CompletedUnretrievedCount == 1u; }));
+    EXPECT_TRUE(watch.expired()) << "a finished load kept what its work captured until its result is taken";
+    EXPECT_EQ(queue.Cancel(7), EAssetLoadCancelResult::DiscardedCompleted);
 }
 
 TEST_F(RepresentationStreamingTest, CancelCompletedWorkDropsItsPayloadAndReservation)
