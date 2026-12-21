@@ -465,4 +465,35 @@ namespace OloEngine
             submesh.m_BoundingBox = BoundingBox(min, max);
         }
     }
+    void MeshSource::NoteMorphWrite()
+    {
+        // Counted before the bounds: a write whose positions are all
+        // non-finite still replaced what the source held.
+        ++m_MorphWriteRevision;
+        bool any = m_MorphWritten;
+        glm::vec3 min = m_MorphWrittenBounds.Min;
+        glm::vec3 max = m_MorphWrittenBounds.Max;
+        for (const Vertex& vertex : m_Vertices)
+        {
+            const glm::vec3& p = vertex.Position;
+            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+                continue;
+            min = any ? glm::min(min, p) : p;
+            max = any ? glm::max(max, p) : p;
+            any = true;
+        }
+        if (!any)
+            return;
+        m_MorphWrittenBounds = BoundingBox(min, max);
+        m_MorphWritten = true;
+    }
+
+    BoundingBox MeshSource::GetMorphedSubmeshBounds(const u32 index) const
+    {
+        const BoundingBox stored =
+            index < static_cast<u32>(m_Submeshes.Num()) ? m_Submeshes[index].m_BoundingBox : GetBoundingBox();
+        if (!m_MorphWritten)
+            return stored;
+        return BoundingBox(glm::min(stored.Min, m_MorphWrittenBounds.Min), glm::max(stored.Max, m_MorphWrittenBounds.Max));
+    }
 } // namespace OloEngine

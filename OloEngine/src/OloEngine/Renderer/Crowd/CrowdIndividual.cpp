@@ -8,7 +8,9 @@
 #include "OloEngine/Renderer/Commands/RenderCommand.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneTypes.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Animation/MorphTargets/MorphTargetSet.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/SkinnedPoseBounds.h"
 #include "OloEngine/Renderer/SubmeshMaterialResolve.h"
 
 #include <algorithm>
@@ -55,6 +57,16 @@ namespace OloEngine
             Animation::AnimationSystem::Update(state, pose, 0.0f);
         }
 
+        // A morph can rewrite a shared source even on a part with no bones.
+        // Include written vertices and the set's displacement before posing
+        // or transforming the bounds the cached cascades restore (#2091).
+        [[nodiscard]] BoundingBox CrowdShadowBounds(const Ref<Mesh>& mesh)
+        {
+            const auto& source = mesh->GetMeshSource();
+            const f32 displacement = (source && source->HasMorphTargets()) ? source->GetMorphTargets()->GetMaxDisplacement() : 0.0f;
+            return MorphPaddedBounds(mesh->GetShadowBoundingBox(), displacement);
+        }
+
         // DrawAnimatedMesh can return nullptr for a camera-culled draw, or
         // after routing it directly to the overlay. The shadow camera still
         // needs the member's pose in both cases.
@@ -78,7 +90,8 @@ namespace OloEngine
                 arena.WriteBoneMatrices(offset, bones.data(), count);
             }
             Renderer3D::AddSkinnedShadowCaster(vao->GetRHIHandle(), mesh->GetIndexCount(), mesh->GetBaseIndex(),
-                                               transform, offset, count, mesh->GetTransformedBoundingBox(transform),
+                                               transform, offset, count,
+                                               SkinnedPoseBounds(CrowdShadowBounds(mesh), transform, bones),
                                                shadowCascadeMask);
         }
     } // namespace
@@ -152,9 +165,12 @@ namespace OloEngine
             if (auto* packet = Renderer3D::DrawMeshInstanced(mesh, { &member, 1 }, material, false, owner, { &link, 1 }))
                 Renderer3D::SubmitPacket(packet);
             if (const auto& vao = mesh->GetVertexArray(); vao && shadows && shadowCascadeMask != 0u && MaterialCastsShadows(material))
+            {
+                const bool deforming = morphStateHash != 0u || (source && (source->HasMorphTargets() || source->IsMorphWritten()));
                 Renderer3D::AddMeshShadowCaster(vao->GetRHIHandle(), mesh->GetIndexCount(), mesh->GetBaseIndex(),
-                                                member.Transform, {}, mesh->GetTransformedBoundingBox(member.Transform),
-                                                material.GetFlag(MaterialFlag::TwoSided), shadowCascadeMask);
+                                                member.Transform, {}, CrowdShadowBounds(mesh).Transform(member.Transform),
+                                                material.GetFlag(MaterialFlag::TwoSided), shadowCascadeMask, deforming);
+            }
             return;
         }
         const std::span<const glm::mat4> previous = pose.HasBoneHistory() ? std::span<const glm::mat4>{ pose.m_PrevFinalBoneMatrices }

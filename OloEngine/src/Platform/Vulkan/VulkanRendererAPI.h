@@ -390,6 +390,14 @@ namespace OloEngine
         {
             return m_Main.DroppedDraws;
         }
+        // RendererAPI's monotonic count: the closed recordings' dropped draws
+        // and dispatches and lost items, plus the current context's drops (a region's items
+        // are merged into it at the join; inside a whole-pass item, the
+        // item's own). Outside a RecordParallel item body.
+        [[nodiscard]] u64 GetRecordingFaultCount() const override
+        {
+            return m_RetiredRecordingFaults + Ctx().DroppedDraws + Ctx().DroppedDispatches;
+        }
         [[nodiscard]] u32 GetGpuWrittenRootDrawsThisRecording() const
         {
             return m_Main.GpuWrittenRootDraws;
@@ -761,6 +769,9 @@ namespace OloEngine
         /// True when the pending clear's recorded requester is what a draw
         /// would target right now (the ScopeMatchesCurrentTarget triple).
         [[nodiscard]] bool PendingClearMatchesCurrentTarget() const;
+        /// The images a clear of `fb` writes right now (PendingClear's
+        /// ColorTargets / DepthTarget), into `out`.
+        void CapturePendingClearTargets(const VulkanFramebuffer& fb, PendingClear& out) const;
         /// Record a clear request against the CURRENTLY bound target,
         /// capturing the live clear values. Materializes any earlier pending
         /// clear that belongs to a different target first.
@@ -942,6 +953,9 @@ namespace OloEngine
         // grown on demand (a context never moves: its tracker self-registers).
         std::vector<Scope<VulkanWorkerRecordingContext>> m_Items;
         bool m_InParallelRegion = false;
+        // GetRecordingFaultCount's past: the dropped draws of recordings
+        // already closed, and every parallel item lost at a join.
+        u64 m_RetiredRecordingFaults = 0;
         u64 m_RegionSerial = 0;                ///< Stamps each region (the buffer writer check, amendment (92) rule 6).
         VulkanLayoutClaimTable m_LayoutClaims; ///< Record-time rule-5 claims for the region in flight.
         // Join scratch, kept for its capacity across regions.

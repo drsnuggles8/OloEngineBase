@@ -1,6 +1,7 @@
 // OLO_TEST_LAYER: L8
 #include "OloEnginePCH.h"
 #include "../../TestOptions.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "../../TestTempDir.h"
 #include "OloEngine/Core/Environment.h"
 #include "RendererAttachedTest.h"
@@ -24,6 +25,7 @@
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Impostor/ImpostorBudget.h"
+#include "OloEngine/Renderer/Shadow/CascadeShadowCache.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Scene/Components.h"
@@ -129,6 +131,56 @@ namespace OloEngine::Tests
             }
             return result;
         }
+
+        // The CSM shadow cull slots the last frame left this foliage in, for
+        // VerifyCutFrameCullViews. Uncached, one per cascade. With the static
+        // cascade cache (#2091) a cached cascade whose texel is at least the
+        // plants' declared displacement keeps them in its static layer, and
+        // the frame's last region (the moving casters, whose culls are the
+        // ones left in the slots) culls none for it. That holds from some
+        // cascade on, as the texel grows with the index, so the cascades that
+        // cull them are cascades 0..n-1, at slots 0..n-1 of that region; the
+        // forest's bounds reach every cascade, so none of them is dropped from
+        // it, except a far cascade held by FarCascadeUpdatePeriod. A frame
+        // whose static layers could not be allocated drew every cascade
+        // uncached though the mask names them. The rule is ShadowRenderPass's,
+        // restated from public state and the frame's cache stats.
+        [[nodiscard]] u32 FoliageShadowCullSlots(const FoliageRenderer& renderer)
+        {
+            const CascadeShadowCache::Stats stats = Renderer3D::GetCascadeCacheStats();
+            if (stats.CachedCascades == 0u)
+                return ShadowMap::MAX_CSM_CASCADES;
+            const ShadowMap& shadowMap = Renderer3D::GetShadowMap();
+            const u32 cachedMask = shadowMap.GetCachedCascadeMask();
+            const f32 displacement = renderer.GetShadowMaximumDisplacement();
+            u32 slots = 0u;
+            for (u32 cascade = 0u; cascade < ShadowMap::MAX_CSM_CASCADES; ++cascade)
+            {
+                const f32 texel = shadowMap.GetCascadeTexelWorldSize(cascade);
+                if ((cachedMask & (1u << cascade)) != 0u && texel > 0.0f && texel >= displacement)
+                    break;
+                ++slots;
+            }
+            return stats.Held != 0u ? std::min(slots, ShadowMap::MAX_CSM_CASCADES - 1u) : slots;
+        }
+
+        // The static cascade cache (#2091) off for a scope, restored after.
+        struct ScopedUncachedCascades
+        {
+            Levers::Tristate Was = Levers::CsmStaticCache();
+            ScopedUncachedCascades()
+            {
+                Levers::SetCsmStaticCache(Levers::Tristate::Off);
+            }
+            ~ScopedUncachedCascades()
+            {
+                Levers::SetCsmStaticCache(Was);
+            }
+            ScopedUncachedCascades(const ScopedUncachedCascades&) = delete;
+            ScopedUncachedCascades& operator=(const ScopedUncachedCascades&) = delete;
+            ScopedUncachedCascades(ScopedUncachedCascades&&) = delete;
+            ScopedUncachedCascades& operator=(ScopedUncachedCascades&&) = delete;
+        };
 
         struct SavedTileCanopy
         {
@@ -553,6 +605,15 @@ namespace OloEngine::Tests
                 }
             } restore{ enabled, enabled };
             enabled = true;
+            // The per-frame slot inventory below maps shadow cull slot n to
+            // cascade n, which holds on the uncached cascades only: with the
+            // static cascade cache (#2091) a frame culls the invalidated
+            // cascades' static layers in a region of their own and the moving
+            // casters in the next, which retires the first region's slots
+            // after their draws. So the inventory runs uncached;
+            // CachedShadowCascadeEvidenceTest and ShadowFamilyVisualEvidence's
+            // foliage arms hold the cached cascades' foliage.
+            const ScopedUncachedCascades uncached;
             Look(kStrategyPoses[4], 8);
             u64 last = GPUReadbackStats::GetLatest().FrameIndex;
             u32 valid = 0, frames = 0, submitted = 0, shadows = 0, overflow = 0;
@@ -673,7 +734,7 @@ namespace OloEngine::Tests
             if (i == 1 || i == 2)
             {
                 const auto poseCull = VerifyCutFrameCullViews(
-                    renderer.GetLayerCount(), ShadowMap::MAX_CSM_CASCADES,
+                    renderer.GetLayerCount(), FoliageShadowCullSlots(renderer),
                     [&](u32 layer, u32 slot)
                     { return renderer.IsCullViewActive(layer, slot); },
                     [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
@@ -1074,14 +1135,19 @@ namespace OloEngine::Tests
             std::vector<u8> frame;
             ASSERT_NO_FATAL_FAILURE(SaveFrame(pose.Name, frame));
             const u32 changed = ChangedPixels(frame, offFrame);
-            const auto cull = VerifyCutFrameCullViews(
-                renderer.GetLayerCount(), ShadowMap::MAX_CSM_CASCADES,
-                [&](u32 layer, u32 slot)
-                { return renderer.IsCullViewActive(layer, slot); },
-                [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
-                { return renderer.ReadbackCull(layer, slot, rows); },
-                [&](u32 layer, u32 slot)
-                { return renderer.GetCullStreamCapacity(layer, slot); });
+            const auto inventory = [&]()
+            {
+                return VerifyCutFrameCullViews(
+                    renderer.GetLayerCount(), FoliageShadowCullSlots(renderer),
+                    [&](u32 layer, u32 slot)
+                    { return renderer.IsCullViewActive(layer, slot); },
+                    [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
+                    { return renderer.ReadbackCull(layer, slot, rows); },
+                    [&](u32 layer, u32 slot)
+                    { return renderer.GetCullStreamCapacity(layer, slot); });
+            };
+            // The captured frame, in its cache mode: its slots, drops and main survivors.
+            const auto cull = inventory();
             ASSERT_TRUE(cull.ReadbackSucceeded);
             EXPECT_FALSE(cull.Dropped) << pose.Name;
             std::cout << "[KestrelForest] " << PathName(GetParam()) << " " << pose.Name
@@ -1089,8 +1155,20 @@ namespace OloEngine::Tests
                       << " shadows=" << cull.ShadowSubmitted << '\n';
             EXPECT_GT(changed, 1000u) << pose.Name;
             EXPECT_GT(cull.MainSubmitted, 500u) << pose.Name;
-            if (minShadows > 0u)
-                EXPECT_GT(cull.ShadowSubmitted, minShadows) << pose.Name;
+            if (minShadows == 0u)
+                return;
+            // The shadow survivors from frames drawn uncached. With the static
+            // cascade cache (#2091) the trees' shadows sit in the far
+            // cascades' static layers, so a steady cached frame culls none of
+            // them (StartView: 0 cached, 19,512 uncached).
+            const ScopedUncachedCascades uncached;
+            look(pose, 2);
+            const auto uncachedCull = inventory();
+            ASSERT_TRUE(uncachedCull.ReadbackSucceeded);
+            EXPECT_FALSE(uncachedCull.Dropped) << pose.Name << " uncached";
+            std::cout << "[KestrelForest] " << PathName(GetParam()) << " " << pose.Name
+                      << " uncached shadows=" << uncachedCull.ShadowSubmitted << '\n';
+            EXPECT_GT(uncachedCull.ShadowSubmitted, minShadows) << pose.Name;
         };
 
         ASSERT_NO_FATAL_FAILURE(verifyView(startView, startOff, 100u));
@@ -1462,7 +1540,7 @@ namespace OloEngine::Tests
                 auto& renderer = *foliage.m_Renderer;
                 totalInst = renderer.GetTotalInstanceCount();
                 const auto cull = VerifyCutFrameCullViews(
-                    renderer.GetLayerCount(), ShadowMap::MAX_CSM_CASCADES,
+                    renderer.GetLayerCount(), FoliageShadowCullSlots(renderer),
                     [&](u32 layer, u32 slot)
                     { return renderer.IsCullViewActive(layer, slot); },
                     [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)

@@ -18,6 +18,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 
 namespace OloEngine::VirtualGeometryShadow
@@ -174,6 +175,16 @@ namespace OloEngine::VirtualGeometryShadow
                 instances[i].Gpu.ClusterCount, 32u);
         }
         RenderCommand::BindVertexArrayRaw(RHI::NullResource);
+    }
+
+    const Shader* CascadeDepthProgram()
+    {
+        return s_DepthShader.Raw();
+    }
+
+    const ComputeShader* CascadeCullProgram()
+    {
+        return s_CullShader.Raw();
     }
 
     void DeclareDraws(RGBuilder& builder, const DrawTargetSignature& cascadeTargets,
@@ -390,8 +401,13 @@ namespace OloEngine::VirtualGeometryShadow
             // By BYTES, over the TRANSFORMS — see ShadowCasterBounds::Moved for
             // why the derived AABBs are the wrong thing to compare, and
             // cpp-coding-quality.md for why it is not `!=` on a glm type.
+            // A skinned instance whose pose changed moved too: its bounds are
+            // padded by the larger of both poses' displacement, so they can
+            // stay bit-identical while a bone swings.
             bounds.Moved = std::memcmp(&instance.Gpu.Transform, &instance.Gpu.PrevTransform,
-                                       sizeof(glm::mat4)) != 0;
+                                       sizeof(glm::mat4)) != 0 ||
+                           instance.PoseMoved;
+            bounds.CutRevision = std::bit_cast<u32>(instance.Gpu.ErrorThresholdPixels);
             bounds.Key = instance.CasterKey;
             out.Add(bounds);
             any = true;

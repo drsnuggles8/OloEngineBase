@@ -49,6 +49,7 @@
 #include "OloEngine/Renderer/Vertex.h"
 #include "OloEngine/Animation/AnimatedMeshComponents.h"
 #include "OloEngine/Animation/Skeleton.h"
+#include "OloEngine/Renderer/VirtualGeometry/VirtualGeometryShadow.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -63,6 +64,7 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <optional>
 #include <fstream>
 #include <map>
 #include <set>
@@ -642,6 +644,24 @@ namespace OloEngine::Tests
                     << "a bent pose must produce a non-zero conservative displacement bound";
             }
             EXPECT_TRUE(foundCharacter) << "the skinned entity never reached a frame instance at all";
+
+            // A skeleton reset in place (swapped, re-bound) has no previous
+            // pose: the shadow caches must count it as moved even though the
+            // palette did not change, or a cached CSM cascade or VSM page keeps
+            // the silhouette from before the reset (#2091).
+            skeleton->ResetBoneHistory();
+            RunEditorFrames(probe, 1);
+            ASSERT_FALSE(skeleton->HasBoneHistory()) << "the reset did not reach the submitted frame";
+            bool resetSeen = false;
+            for (const auto& frameInstance : registry.GetFrameInstances())
+            {
+                if (frameInstance.Gpu.EntityID != characterId)
+                    continue;
+                resetSeen = true;
+                EXPECT_TRUE(frameInstance.PoseMoved)
+                    << "a skinned instance with no bone history read as a pose that did not move";
+            }
+            EXPECT_TRUE(resetSeen) << "the skinned entity left the frame instances after its reset";
         }
 
         struct AngleCase
@@ -2149,6 +2169,71 @@ namespace OloEngine::Tests
                "classic MeshComponent being in frame to hold the cascade open. Add virtual geometry "
                "to the `hasUnbounded` set in ShadowRenderPass::Execute "
                "(ShadowRenderPass::AnyVirtualShadowCaster).";
+    }
+
+    // An error-threshold edit picks another cut for a caster that did not move.
+    // The shadow caches (a cached CSM cascade's static layer, a VSM page) see
+    // a virtual caster only through CollectShadowCasterBounds, so the edit
+    // must reach its CutRevision, with Moved still false (#2091).
+    TEST_F(VirtualGeometryVisualEvidence, AnErrorThresholdEditChangesTheShadowCasterCutRevision)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
+        Renderer3D::ApplyRendererSettings();
+        ShadowSettings settings = Renderer3D::GetShadowMap().GetSettings();
+        settings.Enabled = true;
+        Renderer3D::GetShadowMap().SetSettings(settings);
+
+        auto& registry = VirtualMeshRegistry::Get();
+        i32 const sphereId = static_cast<i32>(std::to_underlying(static_cast<entt::entity>(m_SphereEntity)));
+        const auto sphereCaster = [&]() -> std::optional<VirtualGeometryShadow::ShadowCasterBounds>
+        {
+            u64 key = 0;
+            bool found = false;
+            for (const auto& instance : registry.GetFrameInstances())
+            {
+                if (instance.Gpu.EntityID == sphereId)
+                {
+                    key = instance.CasterKey;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+                return std::nullopt;
+            TArray64<VirtualGeometryShadow::ShadowCasterBounds> casters;
+            (void)VirtualGeometryShadow::CollectShadowCasterBounds(casters);
+            for (const auto& caster : casters)
+            {
+                if (caster.Key == key)
+                    return caster;
+            }
+            return std::nullopt;
+        };
+
+        EditorCamera camera(45.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.1f, 500.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        camera.SetPose({ 7.0f, 6.5f, 7.0f }, glm::radians(-45.0f), glm::radians(26.0f));
+        auto& vm = m_SphereEntity.GetComponent<VirtualMeshComponent>();
+        vm.m_ErrorThresholdPixels = 1.0f;
+        RunEditorFrames(camera, 3);
+        const auto before = sphereCaster();
+        ASSERT_TRUE(before.has_value()) << "the sphere is not among the shadow-casting virtual instances";
+        EXPECT_FALSE(before->Moved) << "a sphere at rest read as moved";
+
+        RunEditorFrames(camera, 1);
+        const auto still = sphereCaster();
+        ASSERT_TRUE(still.has_value());
+        EXPECT_EQ(still->CutRevision, before->CutRevision) << "an unchanged instance changed its cut revision";
+
+        vm.m_ErrorThresholdPixels = 16.0f;
+        RunEditorFrames(camera, 1);
+        const auto edited = sphereCaster();
+        ASSERT_TRUE(edited.has_value());
+        EXPECT_FALSE(edited->Moved) << "the edit moved nothing; Moved must stay false";
+        EXPECT_NE(edited->CutRevision, before->CutRevision)
+            << "the threshold edit never reached the cut revision: a cached cascade or VSM page keeps the old cut";
     }
 
     // AC6 extension: virtual meshes also cast into the local-light shadow ATLAS
