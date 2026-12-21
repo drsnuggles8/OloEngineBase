@@ -29,24 +29,23 @@ namespace OloEngine
     static std::string s_GPUInfo;
     // Published as an immutable snapshot pointer so a faulting worker thread in
     // WriteCrashReport can read it lock-free without racing against SetTestContext.
-    // Published strings stay alive in the deque (emplace_back never invalidates
-    // references to existing elements) until static destruction at process exit.
+    // The store is intentionally immortal (never destroyed at static teardown) so
+    // an in-flight crash reader on a worker thread can never hit a use-after-free
+    // during process shutdown; the static pointer keeps it reachable for LSan.
     struct TestContextStore
     {
         std::mutex WriteMutex;
         std::deque<std::string> Snapshots;
-
-        ~TestContextStore();
     };
 
     static std::atomic<const std::string*> s_TestContext{ nullptr };
     static_assert(std::atomic<const std::string*>::is_always_lock_free,
                   "CrashReporter test context pointer must be lock-free for crash handlers");
-    static TestContextStore s_TestContextStore;
 
-    TestContextStore::~TestContextStore()
+    static TestContextStore& GetTestContextStore()
     {
-        s_TestContext.store(nullptr, std::memory_order_release);
+        static auto* const s_Store = new TestContextStore();
+        return *s_Store;
     }
 
     static bool s_Initialized = false;
@@ -120,7 +119,8 @@ namespace OloEngine
 
     void CrashReporter::SetTestContext(const std::string& testName)
     {
-        std::scoped_lock lock(s_TestContextStore.WriteMutex);
+        auto& store = GetTestContextStore();
+        std::scoped_lock lock(store.WriteMutex);
         if (testName.empty())
         {
             s_TestContext.store(nullptr, std::memory_order_release);
@@ -133,7 +133,7 @@ namespace OloEngine
             return;
         }
 
-        const std::string& published = s_TestContextStore.Snapshots.emplace_back(testName);
+        const std::string& published = store.Snapshots.emplace_back(testName);
         s_TestContext.store(&published, std::memory_order_release);
     }
 

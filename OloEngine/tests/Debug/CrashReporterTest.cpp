@@ -11,6 +11,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 
@@ -182,38 +183,101 @@ TEST_F(CrashReporterTestFixture, TestContextConcurrentUpdatesAreSafeForReaders)
 {
     // A worker thread crashing calls WriteCrashReport while the main thread
     // advances OnTestStart / SuspendForTest / ResumeAfterTest. Verify that
-    // concurrent publish and clear operations never expose a partial string
-    // and that clearing omits the Test: field.
+    // concurrent publish and clear operations never expose a partial or
+    // corrupted identifier to GetTestContext or WriteCrashReport, and that
+    // clearing omits the Test: field.
     OloEngine::CrashReporter::Init(m_TempDir);
     OloEngine::CrashReporter::SetHeadless(true);
 
-    std::atomic<bool> stop{ false };
-    std::thread writer([&stop]()
+    constexpr std::string_view kPrefix = "ConcurrentSuite.Case_";
+    constexpr std::string_view kSuffix = "_End";
+    auto isValidPublishedContext = [&](const std::string& value) -> bool
+    {
+        if (value.size() <= kPrefix.size() + kSuffix.size())
+            return false;
+        if (!value.starts_with(kPrefix) || !value.ends_with(kSuffix))
+            return false;
+        const std::string_view digits(value.data() + kPrefix.size(),
+                                      value.size() - kPrefix.size() - kSuffix.size());
+        for (char c : digits)
+        {
+            if (c < '0' || c > '9')
+                return false;
+        }
+        return true;
+    };
+
+    std::atomic<bool> stopWriter{ false };
+    std::atomic<int> writerIterations{ 0 };
+    std::thread writer([&]()
                        {
-                           for (int i = 0; i < 2000 && !stop.load(std::memory_order_relaxed); ++i)
+                           int i = 0;
+                           while (!stopWriter.load(std::memory_order_acquire))
                            {
                                OloEngine::CrashReporter::SetTestContext(
-                                   "ConcurrentSuite.Case_" + std::to_string(i));
+                                   std::string(kPrefix) + std::to_string(i) + std::string(kSuffix));
                                if ((i & 7) == 0)
                                {
                                    OloEngine::CrashReporter::SetTestContext({});
                                }
-                           }
-                           stop.store(true, std::memory_order_relaxed); });
+                               ++i;
+                               writerIterations.fetch_add(1, std::memory_order_release);
+                               std::this_thread::yield();
+                           } });
 
-    int reportsWritten = 0;
-    while (!stop.load(std::memory_order_relaxed))
+    while (writerIterations.load(std::memory_order_acquire) == 0)
+    {
+        std::this_thread::yield();
+    }
+
+    int nonEmptyReads = 0;
+    for (int r = 0; r < 1000; ++r)
     {
         const std::string ctx = OloEngine::CrashReporter::GetTestContext();
-        EXPECT_TRUE(ctx.empty() || ctx.starts_with("ConcurrentSuite.Case_"))
-            << "observed unexpected test context: " << ctx;
-        if (reportsWritten < 4)
+        if (!ctx.empty())
+        {
+            EXPECT_TRUE(isValidPublishedContext(ctx))
+                << "observed unexpected test context: " << ctx;
+            ++nonEmptyReads;
+        }
+        if (r == 100 || r == 350 || r == 650 || r == 900)
         {
             OloEngine::CrashReporter::ReportFatalError("ConcurrentContext-Sentinel");
-            ++reportsWritten;
         }
     }
+
+    stopWriter.store(true, std::memory_order_release);
     writer.join();
+
+    EXPECT_GT(writerIterations.load(std::memory_order_relaxed), 1);
+    EXPECT_GT(nonEmptyReads, 0);
+
+    // Every report written during the concurrent updates must carry either no
+    // Test: line (if cleared) or a complete, uncorrupted published identifier.
+    int reportFilesChecked = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(m_TempDir))
+    {
+        if (entry.path().extension() != ".txt")
+            continue;
+        ++reportFilesChecked;
+        std::ifstream f(entry.path());
+        std::ostringstream ss;
+        ss << f.rdbuf();
+        const std::string report = ss.str();
+        EXPECT_NE(report.find("ConcurrentContext-Sentinel"), std::string::npos);
+
+        constexpr std::string_view kTestPrefix = "\nTest:       ";
+        if (const auto pos = report.find(kTestPrefix); pos != std::string::npos)
+        {
+            const auto valueStart = pos + kTestPrefix.size();
+            const auto valueEnd = report.find('\n', valueStart);
+            ASSERT_NE(valueEnd, std::string::npos);
+            const std::string published = report.substr(valueStart, valueEnd - valueStart);
+            EXPECT_TRUE(isValidPublishedContext(published))
+                << "report carried corrupted test context: " << published;
+        }
+    }
+    EXPECT_GE(reportFilesChecked, 1);
 
     // Clearing the test context must omit the Test: line from subsequent reports.
     std::error_code ec;
