@@ -47,15 +47,14 @@ occupies pore space. A completely melted column drains and resets.
 
 ## Traffic and inspection
 
-The native guest simulation can call `Snow::RecordTraffic` with integer X and Z
+The native guest simulation calls `Snow::RecordTraffic` with integer X and Z
 in the 160 × 160 terrain address space, passes, travelled width in metres and the
 side of the bank (−1 or +1 along terrain X). Bin the passes over the actual lanes
 used. Wider lanes pack more slowly for the same number of passes. Skis compress
 both layers and move surface material to the bank. New snow covers wear.
 Every skied tile splits on first use, even after 384 tiles. That number is
 the benchmark workload only. An untouched lane never inherits another lane's
-wear. All 1,600 tiles can split. A tile never coarsens. CP4 will test actual
-guest paths.
+wear. All 1,600 tiles can split. A tile never coarsens. Each descent counts once at the segment midpoint with the local width. The skier's stable ID selects a bank without drawing from the route stream. A fully traced set of downhill lanes remains an EXP-06 experiment.
 
 Choose **Depth** or **Quality** on the left dock. Choose it again to close the
 map. The depth bands end at 10, 30, 60, 100 and 150 cm, with separate bare and
@@ -63,6 +62,59 @@ deeper classes. Quality distinguishes bare, powder, packed, crud, ice, slush and
 wet. Liquid takes precedence, enough fresh cover hides crust, and heavy wear
 can expose ice. Both maps have named patterns as well as colours. They refresh
 on the existing map poll. Neither a map nor its display thresholds open a run.
+
+## Night shifts and snow guns
+
+The following are CP4 tuning proposals for [W-06 and W-07](snow-and-weather.md#w-06),
+[C-11](construction.md#c-11) and [AUD-15](snow-and-weather.md#aud-15). The
+numbers are open under EXP-06 and EXP-14.
+
+Select a piste on the map or in **Built**. The night shift button cycles
+from normal service to first priority to natural snow and back. Expand the
+details for the last result, cells worked and cost. Check **Quality** after
+the lifts close. A powder lane left natural can still turn to crud under traffic.
+
+At `LiftsClose` the planner reserves natural areas, then serves first priority
+and normal routes in construction order. Open, unblocked trails share the
+same ground. Each covers its authored width, around the outside of bends too.
+Only dry snow can be packed. Crews break crust, raise the minimum
+density to 320 kg/m³ and clear wear. Total water stays constant. A shift lasts
+up to eight hours or until reopening. One crew is included and each open
+depot adds one from the roller era. Research upgrades the fleet together.
+
+| Equipment | Fine cells per crew hour | Maximum grade | Minor units per cell |
+|---|---:|---:|---:|
+| Boots | 2 | 25% | 90 |
+| Rollers | 8 | 40% | 45 |
+| Machine | 20 | 60% | 35 |
+
+Build a reservoir and a gun from **Buildings** after researching snow guns.
+Place the gun beside an open run, within 45 m of its centre line. Keep an
+open reservoir within 500 m of the gun. Each installation needs a paid test
+and opening. The depot, underground reservoir pump house and gun shelter
+use existing building models. Their panels identify the service.
+
+An empty reservoir collects 10% of new drainage in its sector, up to two
+million litres. Additional tanks there receive overflow in construction order.
+Closing a tank retains its water. Replacing it starts empty. A gun draws from
+the first supplying tank in range. The conversion rounds the horizontal area
+of a fine address to 0.001 m² and stores the corresponding water in milligrams.
+Only whole g/m² can be deposited. Remainders stay in storage.
+
+Each completed hour uses the station's local temperature and humidity. The
+ventilated [wet-bulb relation](https://www.fao.org/4/X0490E/x0490e07.htm)
+uses a provisional 85 kPa. Output rises linearly from zero at −2 °C to
+20,000 L/hour at −8 °C. The nearest open piste receives at most 20 mm of
+water equivalent per hour per gun at the closest point. Guns idle on a base
+of 50 cm or more. A start costs 25 minor units plus one per full 100 L for
+pumping and power. The ledger must accept the expense before a gun draws
+water or a crew starts a pass. Inspect the Snowmaking and Grooming accounts.
+
+`Kestrel.SetGrooming` takes the construction ID, priority (0 natural,
+1 normal, 2 first) and a zero reserved word. `Kestrel.SnowOperations`
+publishes each service's status, wet bulb, water in litres, work and cost.
+The [save](../validation/save-and-resume.md) and [digest](../validation/deterministic-core.md)
+include orders and reports. The hourly collector has no independent timer.
 
 ## Bare ground and rendering
 
@@ -119,10 +171,9 @@ flux. A split leaves the sector's existing records in place.
   remain separate from this signal.
 - **Water supply (#1738).** `Field::Drained(sector)` counts all water
   exported by `AdvanceHour` since initialization, including rain on bare
-  ground. Use the difference from a saved reading, area conversion and a
-  saved last-credit hour to avoid double credit. The counter measures
+  ground. The collector takes the difference across one clock step, before any save or next hour can intervene. The counter measures
   outflow before routing, losses or storage. It does not award water.
-- **Save v5, block 2, digest v17.** Both flux records and the elapsed hour
+- **Flux history since save v5, block 2, digest v17.** Both flux records and the elapsed hour
   count survive loading. The count determines the ring cursor and filled
   length. A reader rejects implausible volumes and any hour whose whole-grid
   wind imports and exports differ. `SectorWindExpiresAt24And72HoursAndDrainageSurvivesRefinementAndReload`

@@ -54,7 +54,7 @@ namespace OloEngine
 
       private:
         // False when neither the bindless branch nor the slot-based retry built.
-        // The constructor asserts on that; Reload keeps the previous program.
+        // Only the in-memory constructor asserts. Files can be repaired and reloaded.
         bool Compile(const std::string& source, bool assertOnFailure = true);
         // Split out of Compile so the bindless branch can retry with the plain
         // source and still reach exactly the same link/label/track path — a second

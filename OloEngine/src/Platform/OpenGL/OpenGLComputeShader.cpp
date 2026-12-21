@@ -91,7 +91,8 @@ namespace OloEngine
         }
 
         OLO_SHADER_COMPILATION_START(GetName(), filepath);
-        Compile(source);
+        // A missing include or broken edit at startup is repairable by name.
+        Compile(source, /*assertOnFailure*/ false);
         OLO_SHADER_COMPILATION_END(m_RendererID, m_IsValid, "", 0.0);
     }
 
