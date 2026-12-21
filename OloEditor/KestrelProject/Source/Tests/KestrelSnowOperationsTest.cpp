@@ -33,11 +33,12 @@ namespace Kestrel::Tests
         using namespace ConstructionFixture;
         using namespace OloEngine;
 
-        void StartMountain(Scene& scene, i32 year = 1950, f32 grade = 0.0f, f32 width = 256.0f)
+        void StartMountain(Scene& scene, i32 year = 1950, f32 grade = 0.0f, f32 width = 256.0f, f32 originX = 0.0f)
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Mountain");
             auto& surface = terrain.AddComponent<TerrainComponent>();
             surface.m_WorldSizeX = width;
+            terrain.GetComponent<TransformComponent>().Translation.x = originX;
             if (grade > 0.0f)
             {
                 const auto path = FreshTempDir("NightShift") / "slope.pgm";
@@ -292,6 +293,34 @@ namespace Kestrel::Tests
         ASSERT_EQ(field.Operations.Num(), 1);
         EXPECT_EQ(field.Operations[0].Units, 3);
         EXPECT_EQ(Expense(scene, Ledger::Account::Grooming), 3 * 90);
+    }
+
+    TEST_F(KestrelSnowOperations, ShiftReachesEveryCellFarFromTheWorldOrigin)
+    {
+        // At 2^23 m an f32 moves in whole metres. These cells are 0.8 m across.
+        constexpr i32 origin = 1 << 23;
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene, 1950, 0.0f, 128.0f, static_cast<f32>(origin)));
+        auto& scene = *m_Scene;
+        auto run = Ridge();
+        run.Count = 3;
+        run.Points = { PisteNetwork::Point{ origin * 100 + 6000, 4000 }, { origin * 100 + 6000, 6000 }, { origin * 100 + 4000, 6000 } };
+        run.WidthsCm = { 600, 3000, 600 };
+        run.QuotedCost = C::GetTrailPreview(scene, run).Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, PisteNetwork::kBuildTrail, run));
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kOpen, C::ObjectCommand{ 1 }));
+        auto& field = Mountain(scene);
+        // x = 63.2 to 64 m holds no whole metre but the last. Its centres from
+        // z = 61.6 to 72.8 m lie outside the bend, within 15 m of the corner.
+        constexpr i32 column = 79;
+        for (i32 row = 38; row <= 45; ++row)
+        {
+            constexpr i32 side = Snowpack::Grid::kSide;
+            field.Refine(row / side * Snow::kTiles + column / side);
+            field.Grid[field.Grid.Index(column, row)].Snow = { .Fresh = 60'000 };
+        }
+        Snow::Groom(scene, field, CalendarConfig{}, 16 * 3600 + 1800);
+        ASSERT_EQ(field.Operations.Num(), 1);
+        EXPECT_EQ(field.Operations[0].Units, 8);
     }
 
     TEST_F(KestrelSnowOperations, PaidPisteEditsKeepTheOrderButClearThePreviousShift)

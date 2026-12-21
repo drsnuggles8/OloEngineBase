@@ -191,6 +191,11 @@ namespace Kestrel::Snow
             // Named pistes reserve the widest envelope for construction only.
             const auto halfWidth = [&](i32 index)
             { return widths.Num() == points.Num() ? static_cast<f32>(widths[index]) / 200.0f : run.Shape.HalfWidth; };
+            const auto sample = [&](glm::vec2 vertex, glm::vec2 offset)
+            {
+                if (const auto uv = Weather::TerrainUV(terrain, vertex, offset))
+                    visit(Address(*uv), *uv);
+            };
             const auto steps = [&](glm::vec2 vector)
             {
                 const f32 cells = glm::length(Weather::DirectionToUV(terrain, vector)) * kResolution;
@@ -217,8 +222,7 @@ namespace Kestrel::Snow
                         const auto spoke = glm::normalize(a + chord * (static_cast<f32>(s) / static_cast<f32>(spokes))) * radius;
                         const i32 outward = steps(spoke);
                         for (i32 w = 0; w <= outward; ++w)
-                            if (const auto uv = Weather::TerrainUV(terrain, vertex + spoke * (static_cast<f32>(w) / static_cast<f32>(outward))))
-                                visit(Address(*uv), *uv);
+                            sample(vertex, spoke * (static_cast<f32>(w) / static_cast<f32>(outward)));
                     }
                 };
                 fan(from, middle);
@@ -244,15 +248,11 @@ namespace Kestrel::Snow
                 for (i32 s = 0; s <= along; ++s)
                 {
                     const f32 t = static_cast<f32>(s) / static_cast<f32>(along);
-                    const auto middle = points[i - 1] + delta * t;
+                    const auto middle = delta * t;
                     const auto half = normal * (std::lerp(start, end, t) / length);
                     const i32 across = steps(half);
                     for (i32 w = -across; w <= across; ++w)
-                    {
-                        const auto point = middle + half * (static_cast<f32>(w) / static_cast<f32>(across));
-                        if (const auto uv = Weather::TerrainUV(terrain, point))
-                            visit(Address(*uv), *uv);
-                    }
+                        sample(points[i - 1], middle + half * (static_cast<f32>(w) / static_cast<f32>(across)));
                 }
             }
         }
