@@ -705,6 +705,12 @@ class ProviderTest(unittest.TestCase):
         self.assertTrue(st.engine_work(["OloEditor/assets/shaders/X.glsl"]))
         self.assertFalse(st.engine_work([".github/workflows/video-ffmpeg.yml", "OloEditor/src/Panels/P.cpp"]))
 
+    def test_start_work_claude_example_uses_the_roster_default(self):
+        skill = (REPO / fleet.START_WORK_SKILL).read_text(encoding="utf-8")
+        expected = st.roster().default("claude")
+        self.assertEqual(fleet.parse_model_effort(skill), expected)
+        self.assertEqual(st.handover_worker(skill), ("claude", *expected))
+
     def test_handover_line_names_the_provider(self):
         self.assertEqual(st.handover_worker("**Opus 5.5, effort high**"), ("claude", "claude-opus-5-5", "high"))
         self.assertEqual(st.handover_worker("**Astra 6.3, effort xhigh**"), ("codex", "gpt-6.3-astra", "xhigh"))
