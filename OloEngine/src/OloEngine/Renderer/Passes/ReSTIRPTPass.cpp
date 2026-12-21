@@ -262,6 +262,18 @@ namespace OloEngine
             const auto* instance = m_GPUScene->GetLiveInstanceRecordBySlot(i);
             if (!instance || (instance->Flags & GPUSceneInstanceFlagTransformOnly) != 0u)
                 continue;
+            const auto* geometry = m_GPUScene->GetLiveGeometryRecordBySlot(instance->GeometryIndex, instance->GeometryGeneration);
+            if (geometry && (geometry->Flags & GPUSceneGeometryFlagVirtualTriangles) != 0u)
+            {
+                continue; // the proxy carries the ray material and is checked separately
+            }
+            if (geometry && (geometry->Flags & GPUSceneGeometryFlagCurves) != 0u)
+            {
+                // Preserve the previous stand-down. A raster curve record does
+                // not guarantee an opaque, stationary ray proxy for the coat.
+                StandDown("groom curves");
+                return;
+            }
             const auto* material = m_GPUScene->GetLiveMaterialRecordBySlot(instance->MaterialIndex, instance->MaterialGeneration);
             if (!material || material->AlphaMode != 0u ||
                 (material->Flags & (GPUSceneMaterialFlagBlend | GPUSceneMaterialFlagTransmission)) != 0u)

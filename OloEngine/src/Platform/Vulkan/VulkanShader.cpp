@@ -395,7 +395,7 @@ namespace OloEngine
             bool loaded = false;
             if (useCache && !GetFilePath().empty())
             {
-                std::ifstream in(cachePath, std::ios::in | std::ios::binary | std::ios::ate);
+                auto in = ShaderCachePaths::OpenStage(cachePath, std::ios::in | std::ios::binary | std::ios::ate);
                 if (in)
                 {
                     const auto size = static_cast<sizet>(in.tellg());

@@ -185,7 +185,7 @@ namespace OloEngine
     {
         AssetHandle Mesh = 0;
         glm::mat4 Transform{ 1.0f }; // absolute world transform (origin shift applied at upload)
-        glm::mat4 PrevTransform{ 1.0f };
+        TArray<u32> PartDrawLinks;   // parallel to MaterialDataIndices, including rejected parts
         i32 EntityID = -1;
         f32 ErrorThresholdPixels = 1.0f;
         // One FrameDataBufferManager material slot PER PART (a multi-submesh mesh is one DAG
@@ -238,7 +238,7 @@ namespace OloEngine
         static constexpr bool Value =
             TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::Mesh)>::Value &&
             TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::Transform)>::Value &&
-            TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::PrevTransform)>::Value &&
+            TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::PartDrawLinks)>::Value &&
             TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::EntityID)>::Value &&
             TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::ErrorThresholdPixels)>::Value &&
             TIsTriviallyRelocatable<decltype(VirtualMeshSubmission::MaterialDataIndices)>::Value &&
@@ -474,6 +474,12 @@ namespace OloEngine
             // base of this part's DAG, so two parts of one entity differ by it
             // and two entities sharing a mesh differ by EntityID.
             u64 CasterKey = 0;
+            // A skinned instance whose bone palette differs from the previous
+            // frame's (or has none to compare with). Its silhouette changed
+            // although its transform may not have, and its padded bounds can
+            // be bit-identical too: a cached shadow (VSM pages, cached CSM
+            // cascades, #2091) must treat it as moved.
+            bool PoseMoved = false;
         };
 
         static VirtualMeshRegistry& Get();

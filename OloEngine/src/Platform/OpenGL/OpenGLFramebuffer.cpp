@@ -347,7 +347,7 @@ namespace OloEngine
         glClearBufferfv(GL_COLOR, static_cast<GLint>(attachmentIndex), glm::value_ptr(value));
     }
 
-    void OpenGLFramebuffer::AttachDepthTextureArrayLayer(RHI::ResourceHandle textureArray, u32 layer)
+    bool OpenGLFramebuffer::AttachDepthTextureArrayLayer(RHI::ResourceHandle textureArray, u32 layer)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -355,16 +355,40 @@ namespace OloEngine
                                           ? GL_DEPTH_ATTACHMENT
                                           : GL_DEPTH_STENCIL_ATTACHMENT;
 
+        const auto texture = Utils::ResolveNativeAs(textureArray, RHI::ResourceKind::Texture);
+        if (texture == 0)
+        {
+            // Attaching name 0 would detach the current image, and the layer
+            // query below is invalid on a detached attachment.
+            OLO_CORE_ERROR("OpenGLFramebuffer::AttachDepthTextureArrayLayer: unresolvable texture-array handle");
+            return false;
+        }
         glNamedFramebufferTextureLayer(
             m_RendererID,
             attachmentType,
-            Utils::ResolveNativeAs(textureArray, RHI::ResourceKind::Texture),
+            texture,
             0, // mip level
             static_cast<GLint>(layer));
 
-        OLO_CORE_ASSERT(
-            glCheckNamedFramebufferStatus(m_RendererID, GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
-            "Framebuffer incomplete after attaching depth texture array layer {}", layer);
+        // A rejected attach (an invalid layer, an incompatible texture) leaves
+        // the previous attachment in place, and that framebuffer can still be
+        // complete: ask what is attached, not only whether it is complete.
+        GLint attachedName = 0;
+        GLint attachedLayer = -1;
+        glGetNamedFramebufferAttachmentParameteriv(m_RendererID, attachmentType, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,
+                                                   &attachedName);
+        glGetNamedFramebufferAttachmentParameteriv(m_RendererID, attachmentType, GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LAYER,
+                                                   &attachedLayer);
+        if (static_cast<GLuint>(attachedName) != texture || attachedLayer != static_cast<GLint>(layer))
+        {
+            OLO_CORE_ERROR("OpenGLFramebuffer::AttachDepthTextureArrayLayer: texture {} layer {} not attached "
+                           "(attached: texture {} layer {})",
+                           texture, layer, attachedName, attachedLayer);
+            return false;
+        }
+        const bool complete = glCheckNamedFramebufferStatus(m_RendererID, GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        OLO_CORE_ASSERT(complete, "Framebuffer incomplete after attaching depth texture array layer {}", layer);
+        return complete;
     }
 
     void OpenGLFramebuffer::ClearAllAttachments(const glm::vec4& clearColor, int entityIdClear)

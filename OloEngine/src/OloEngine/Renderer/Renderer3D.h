@@ -555,6 +555,11 @@ namespace OloEngine
         // GPU-scene extraction is owned by the scene/view traversal and
         // committed once before render-graph configuration in EndScene().
         static void BeginGPUSceneExtraction(u64 ownerToken);
+        static void StageVirtualSourceRanges(u64 stableEntityId, AssetHandle mesh, const MeshSource& source,
+                                             const glm::mat4& worldTransform);
+        [[nodiscard]] static u32 ExtractGPUSceneRasterGeometry(u64 stableEntityId, const GPUSceneRasterGeometry& geometry,
+                                                               const glm::mat4& worldTransform,
+                                                               GPUSceneDrawLinkRequest linkRequest = GPUSceneDrawLinkRequest::Link);
         // The canonical material key for a submesh's resolved material, from
         // the same SubmeshMaterialResolve.h decision that picks the drawn
         // material: override, imported, default. A null mesh source (the
@@ -1826,7 +1831,7 @@ namespace OloEngine
 
         static void AddMeshShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                         RHI::ResourceHandle shadowVaoID = {}, const BoundingBox& worldBounds = NoBounds,
-                                        bool twoSided = false, u8 cascadeMask = 0xFFu);
+                                        bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false);
 
         static void AddSkinnedShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                            u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds,
@@ -1849,6 +1854,10 @@ namespace OloEngine
         // Terrain casters the last rendered frame's shadow pass was handed
         // (ShadowRenderPass::GetTerrainCasterCountLastFrame); 0 with no pass.
         [[nodiscard]] static u32 GetTerrainShadowCasterCountLastFrame();
+        // What the cached directional cascades did in the last frame the active
+        // view's shadow pass executed (#2091; ShadowRenderPass::GetCascadeCacheStats).
+        // All zero with no pass.
+        [[nodiscard]] static CascadeShadowCache::Stats GetCascadeCacheStats();
 
         // instanceCount > 0 selects the packed-quad depth shader + instanced
         // draw (issue #727); 0 keeps the marching-cubes triangle-soup path.

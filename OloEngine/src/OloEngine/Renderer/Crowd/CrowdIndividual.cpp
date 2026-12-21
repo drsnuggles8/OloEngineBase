@@ -8,6 +8,9 @@
 #include "OloEngine/Renderer/Commands/RenderCommand.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneTypes.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Animation/MorphTargets/MorphTargetSet.h"
+#include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/SkinnedPoseBounds.h"
 #include "OloEngine/Renderer/SubmeshMaterialResolve.h"
 
 #include <algorithm>
@@ -76,8 +79,18 @@ namespace OloEngine
                     return;
                 arena.WriteBoneMatrices(offset, bones.data(), count);
             }
+            // A morph rewrites the source's rest vertices without its box
+            // (CrowdRenderer routes morphing crowds here): start from the
+            // source's record of what it wrote (any set, the component's
+            // too), padded by the set's bound before posing, so the cached
+            // cascades restore it (#2091).
+            const Ref<MeshSource> source = mesh->GetMeshSource();
+            const f32 morphDisplacement =
+                (source && source->HasMorphTargets()) ? source->GetMorphTargets()->GetMaxDisplacement() : 0.0f;
             Renderer3D::AddSkinnedShadowCaster(vao->GetRHIHandle(), mesh->GetIndexCount(), mesh->GetBaseIndex(),
-                                               transform, offset, count, mesh->GetTransformedBoundingBox(transform),
+                                               transform, offset, count,
+                                               SkinnedPoseBounds(MorphPaddedBounds(mesh->GetShadowBoundingBox(), morphDisplacement),
+                                                                 transform, bones),
                                                shadowCascadeMask);
         }
     } // namespace
