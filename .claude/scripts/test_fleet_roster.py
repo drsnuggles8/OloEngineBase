@@ -45,8 +45,9 @@ FIXED_USAGE = {
 
 
 def measured() -> dict:
-    """The checked-in roster with FIXED_USAGE as its only measurements."""
+    """Keep the historical Claude default paired with its FIXED_USAGE samples."""
     data = copy.deepcopy(REAL)
+    data["defaults"]["claude"]["model"] = "claude-opus-5-5"
     for m in data["models"]:
         rows = FIXED_USAGE.get((m["provider"], m["id"]))
         m["usage"] = {"by_effort": copy.deepcopy(rows)} if rows else {}
@@ -78,11 +79,17 @@ class with_roster:
 class RosterFileTest(unittest.TestCase):
     def test_the_checked_in_roster_parses_and_its_defaults_are_approved(self):
         roster = fr.load_roster()
-        self.assertEqual(roster.default("claude"), ("claude-opus-5-5", "high"))
+        self.assertEqual(roster.default("claude"), ("claude-opus-5-6", "high"))
         self.assertEqual(roster.default("codex"), ("gpt-6.3-astra", "high"))
         for role in fr.AGY_ROLES:
             m, _ = roster.find("agy", roster.default("agy", role)[0])
             self.assertEqual(m.status, "approved", role)
+
+    def test_claude_5_6_approval_and_doubled_limits(self):
+        roster = fr.load_roster()
+        for model_id in ("claude-opus-5-6", "claude-sonnet-5-6"):
+            self.assertEqual(roster.check("claude", model_id).status, "approved", model_id)
+        self.assertEqual(roster.review_claude_weekly_max, 100)
 
     def test_the_owner_rules_of_2026_12_18_are_in_it(self):
         roster = fr.load_roster()
@@ -198,7 +205,7 @@ class StagesReadTheRosterTest(unittest.TestCase):
         with with_roster(self.edited()):
             self.assertEqual(st.stage_model("B", "codex", opus), ("gpt-7-nova", "xhigh"))
             self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-neon-low", None))
-            self.assertEqual(st.stage_model("B", "claude", ("codex", "gpt-6.3-astra", "high")), ("claude-opus-5-5", "medium"))
+            self.assertEqual(st.stage_model("B", "claude", ("codex", "gpt-6.3-astra", "high")), ("claude-opus-5-6", "medium"))
             self.assertEqual(st.handover_worker("## Recommended model + effort\n\nAstra, effort high\n"), None,
                              "no version and the Codex default is no Astra: not guessed")
 

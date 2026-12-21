@@ -12,8 +12,7 @@ Competent automation is the baseline; optional manual optimization rewards bette
 
 The Slice Valley implementation uses two historical station baselines and a terrain field for
 local winds, cold pools and aspect. Its hourly weather drives the [snowpack and depth and
-quality maps](snowpack.md) (#1737). Traffic enters through a native input pending the CP4
-guest integration. See the [weather model and verification](../validation/climate-weather.md).
+quality maps](snowpack.md) (#1737). Each guest wears the sampled part of a run. [Night shifts and snow guns](snowpack.md#night-shifts-and-snow-guns) use the same field. See the [weather model and verification](../validation/climate-weather.md).
 
 ## Decision records
 
