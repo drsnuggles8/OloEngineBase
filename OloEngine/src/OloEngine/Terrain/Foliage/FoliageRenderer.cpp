@@ -4185,7 +4185,12 @@ namespace OloEngine
             auto& layer = m_Layers[i];
             if (layer.InstanceCount && !layer.CullLayer.IsValid())
             {
+                // A retry after a streaming update can rebuild the layer before
+                // CullForView sees the new bounds.
+                const u64 builtBefore = layer.CullLayer.BuiltGeneration;
                 m_Culler.BuildLayer(layer.CullLayer, m_Canonical->Registry, i, layer.InstanceCount, layer.BoundsProfile);
+                if (layer.CullLayer.BuiltGeneration != builtBefore)
+                    RefreshCullSizing(i);
                 m_MissingPlantTable |= !layer.CullLayer.LayerBuffer;
             }
         }
