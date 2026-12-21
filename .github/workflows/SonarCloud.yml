@@ -185,6 +185,12 @@ jobs:
           # downloads, which doesn't match that same action's bundled analyzer
           # version. Not fixable from this workflow; see
           # docs/analysis/sonarqube-rules.md #411 item B for detail.
+          #
+          # sonar.scanner.responseTimeout (seconds, default 60): uploading the 37 MB
+          # report took 45-59 s in half of the green scans of 2026-12-08..11, and run
+          # 48124628250 lost its finished analysis to "request timed out" on
+          # POST /api/ce/submit.
           args: >
             --define sonar.cfamily.compile-commands=${{ env.BUILD_WRAPPER_OUT_DIR }}/compile_commands.json
             --define sonar.cfamily.threads=4
+            --define sonar.scanner.responseTimeout=300
