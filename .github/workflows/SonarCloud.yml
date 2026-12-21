@@ -87,8 +87,11 @@ jobs:
         with:
           arch: x64
 
+      # Needs v9.0.0 or later: v8 extracts the download with `unzip`, which Git for
+      # Windows 2.56.1.windows.2 dropped, so every scan on runner image 20261207
+      # and later failed here (actions/runner-images#15504). v9 extracts with pwsh.
       - name: Install Build Wrapper
-        uses: SonarSource/sonarqube-scan-action/install-build-wrapper@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        uses: SonarSource/sonarqube-scan-action/install-build-wrapper@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
 
       # Third-party deps come from the vcpkg manifest (issue #773). Ports are
       # restored from the Actions-backed binary cache — unlike sccache (disabled
@@ -148,7 +151,7 @@ jobs:
           path: ${{ steps.vcpkg.outputs.cache-path }}
 
       - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           # Raise the scanner JVM heap. The C-family analysis of this 312k-LOC engine
