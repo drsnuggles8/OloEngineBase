@@ -82,7 +82,7 @@ def agy_role(stage: str, engine: bool = False) -> str:
 
 
 def agy_model(role: str, stage: str | None = None) -> str:
-    """agy's model for `role`: fix (agy's Claude pool), review (anything else) or engine_review,
+    """agy's model for `role`: fix, review or engine_review,
     as the roster's routing picks it (`Roster.pick`) for `stage` (default: B for a review role, C
     for fix)."""
     return roster().pick("agy", stage or ("C" if role == "fix" else "B"), role)[0]

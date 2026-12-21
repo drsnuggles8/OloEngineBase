@@ -34,6 +34,60 @@ namespace Kestrel
             u64 Outgoing = 0;
         };
 
+        enum class Service : u32
+        {
+            None,
+            Piste,
+            Depot,
+            Reservoir,
+            Gun
+        };
+
+        enum class Priority : u32
+        {
+            Natural,
+            Normal,
+            First
+        };
+
+        enum class Outcome : u32
+        {
+            Waiting,
+            Packed,
+            Natural,
+            Steep,
+            NoShift,
+            NoSnow,
+            NoFunds,
+            Warm,
+            NoRun,
+            NoCoverage,
+            Dry,
+            Producing,
+            Stocked,
+            Working,
+            Closed,
+            Locked,
+            Deep
+        };
+
+        // One order/report per construction object. A replacement has a new
+        // asset and starts empty. Water is in milligrams throughout.
+        struct Operation
+        {
+            u64 Id = 0;
+            u64 Asset = 0;
+            Service Kind = Service::None;
+            Priority Order = Priority::Normal;
+            Outcome Result = Outcome::Waiting;
+            u64 Water = 0;
+            i32 Units = 0; // cells groomed, litres sprayed or crew hours
+            i32 WetTenths = 0;
+            i64 Cost = 0;
+        };
+
+        inline constexpr u64 kTankMg = 2'000'000'000'000ull;
+
         struct Field
         {
             OloEngine::Snowpack::Grid Grid{ kTiles };
@@ -43,6 +97,8 @@ namespace Kestrel
             u64 Hours = 0;
             OloEngine::TArray<WindLoad> WindHistory;
             OloEngine::TArray<u64> Drainage = OloEngine::TArray<u64>(kSectors, 0);
+
+            OloEngine::TArray<Operation> Operations;
 
             // #1739 reads transport over the last 1..72 completed hours.
             [[nodiscard]] WindWindow RecentWind(i32 sector, u32 hours) const;
@@ -58,6 +114,9 @@ namespace Kestrel
             OloEngine::TArray<i32> Lee;
             OloEngine::TArray<i32> Wind;
             u64 Revision = 1;
+            u64 OperationsRevision = 1;
+            u64 PublishedOperations = 0;
+            u64 PublishedSite = 0;
 
             bool Refine(i32 tile);
         };
