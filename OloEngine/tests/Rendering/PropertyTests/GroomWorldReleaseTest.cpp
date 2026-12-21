@@ -291,12 +291,13 @@ namespace OloEngine::Tests
             << " MiB of tracked GPU memory the coat grew it by";
     }
 
-    // A world's dropped GPU objects wait for a pipeline frame to be deleted: the
-    // OpenGL ones in FrameResourceManager's queue, the Vulkan ones in the deferred
-    // reclaim. A test that drives a subsystem without such a frame (the forest
-    // contract re-bakes its canopy straight through FoliageRenderer) handed every
-    // later test its retiring textures, +4.3 GB of tracked GPU memory per run on
-    // OpenGL (#2108, GPU cell M3). RendererAttachedTest's teardown drains both.
+    // A world's dropped GPU objects wait to be deleted: the OpenGL ones in
+    // FrameResourceManager's queue until a pipeline frame, the Vulkan ones in the
+    // deferred reclaim until two more frames are presented. A test that drives a
+    // subsystem without such frames (the forest contract re-bakes its canopy
+    // straight through FoliageRenderer) handed every later test its retiring
+    // textures, +4.3 GB of tracked GPU memory per run on OpenGL (#2108, GPU cell
+    // M3). RendererAttachedTest's teardown drains both; the check runs after it.
     class TestWorldGpuDrain : public RendererAttachedTest
     {
       protected:
@@ -321,9 +322,23 @@ namespace OloEngine::Tests
         }
 
         void BuildScene() override {}
+
+        // The check is on the fixture's real teardown: a drain the test called
+        // itself would stay green with the teardown's removed.
+        void TearDown() override
+        {
+            RendererAttachedTest::TearDown();
+            if (!m_ProbeDropped)
+                return;
+            EXPECT_EQ(RendererMemoryTracker::GetInstance().GetOwnerGpuRetiringBytes(kOwner), 0u)
+                << "the teardown left the dropped texture's GPU memory retiring";
+            EXPECT_EQ(LiveGpuBytes(), 0u) << "the probe texture's GPU memory is still tracked";
+        }
+
+        bool m_ProbeDropped = false;
     };
 
-    TEST_F(TestWorldGpuDrain, TheTeardownDrainFreesWhatATestDroppedOutsideAFrame)
+    TEST_F(TestWorldGpuDrain, TheTeardownFreesWhatATestDroppedOutsideAFrame)
     {
         OLO_ENSURE_GPU_OR_SKIP();
         const RendererMemoryTracker& tracker = RendererMemoryTracker::GetInstance();
@@ -346,11 +361,8 @@ namespace OloEngine::Tests
         // frame comes to run it. The control: without the drain it stays retiring.
         texture.Reset();
         ASSERT_GT(tracker.GetOwnerGpuRetiringBytes(kOwner), 0u)
-            << "the dropped texture was freed at once: there is nothing for the drain to do, and this proves nothing";
-
-        DrainRetiredGpuResources();
-        EXPECT_EQ(tracker.GetOwnerGpuRetiringBytes(kOwner), 0u)
-            << "the teardown drain left the dropped texture's GPU memory retiring";
-        EXPECT_EQ(LiveGpuBytes(), 0u) << "the probe texture's GPU memory is still tracked";
+            << "the dropped texture was freed at once: there is nothing for the teardown to drain, and this proves "
+               "nothing";
+        m_ProbeDropped = true;
     }
 } // namespace OloEngine::Tests

@@ -214,6 +214,9 @@ namespace OloEngine::Tests
         }
 
         OloEngine::Tests::EnsureProcessRendererInitialized();
+        // What the previous test's fixture members let go of after its TearDown
+        // drained (they are destroyed with the fixture object): see TearDown.
+        DrainRetiredGpuResources();
 
         // THE ENGINE'S WORKER THREADS, as Application starts them (#1630). The
         // test binary constructs no Application, so a renderer-attached test
@@ -385,13 +388,16 @@ namespace OloEngine::Tests
         }
 
         // THE GPU OBJECTS THIS TEST LET GO OF ARE FREED WITH ITS WORLD (#2108). A
-        // dropped OpenGL object waits in FrameResourceManager's deletion queue and a
-        // Vulkan one in the deferred reclaim, and only a pipeline frame drains them.
-        // A test that drives a subsystem without one (ForestContract re-bakes the
-        // canopy straight through FoliageRenderer) left its textures retiring for
-        // the rest of the process: 4.3 GB of the forest's pinned representations per
-        // run on OpenGL, one world's worth on Vulkan. A host draws a frame every
-        // tick and drains them there. Only after a SetUp that brought the renderer up.
+        // dropped OpenGL object waits in FrameResourceManager's deletion queue, which
+        // only a pipeline frame runs; a Vulkan one waits in the deferred reclaim
+        // until two more frames have been presented. A test that drives a subsystem
+        // without a pipeline frame (ForestContract re-bakes the canopy straight
+        // through FoliageRenderer) left its textures retiring for the rest of the
+        // process: 4.3 GB of the forest's pinned representations per run on OpenGL,
+        // one world's worth on Vulkan. A host draws a frame every tick and drains
+        // them there. Only after a SetUp that brought the renderer up. What the
+        // fixture's own members hold goes after this, with the fixture object; the
+        // next renderer-attached SetUp drains that.
         if (releasesAWorld)
             DrainRetiredGpuResources();
         RenderPropertyFixture::SetVulkanSceneTestAdmitted(false);
