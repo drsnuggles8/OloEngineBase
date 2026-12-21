@@ -33,6 +33,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <sstream>
@@ -165,20 +167,50 @@ namespace OloEngine::Tests
 #endif
         }
 
-        // The interpreter's own words ("py -3" is two) as the head of an argv.
-        std::vector<fs::path::string_type> PythonArgv(std::string_view python)
+        // The interpreter's own executable (sys.executable), so RunWithoutShell
+        // starts a real program: `py -3` resolves to the python.exe it picks, and
+        // a `python.bat` shim first on PATH (pyenv-win) would otherwise run under
+        // cmd.exe and expand %VAR% again. Empty when it cannot be resolved to an
+        // absolute, existing, non-script file. The probe command carries no
+        // test data, so going through the shell here expands nothing of ours.
+        fs::path ResolvePythonExecutable(std::string_view python)
         {
-            std::vector<fs::path::string_type> argv;
-            std::istringstream words{ std::string{ python } };
-            for (std::string word; words >> word;)
-                argv.push_back(fs::path{ word }.native());
-            return argv;
+            const std::string command = std::string{ python } +
+                                        " -c \"import sys; sys.stdout.buffer.write(sys.executable.encode('utf-8'))\"";
+#ifdef _WIN32
+            FILE* const pipe = ::_popen(command.c_str(), "rb");
+#else
+            FILE* const pipe = ::popen(command.c_str(), "r");
+#endif
+            if (pipe == nullptr)
+                return {};
+            std::string utf8;
+            std::array<char, 512> buffer{};
+            for (sizet n; (n = std::fread(buffer.data(), 1, buffer.size(), pipe)) > 0;)
+                utf8.append(buffer.data(), n);
+#ifdef _WIN32
+            const int rc = ::_pclose(pipe);
+#else
+            const int rc = ::pclose(pipe);
+#endif
+            if (rc != 0 || utf8.empty())
+                return {};
+
+            const fs::path executable{ std::u8string{ utf8.begin(), utf8.end() } };
+            std::string extension = executable.extension().string();
+            std::ranges::transform(extension, extension.begin(), [](unsigned char c)
+                                   { return static_cast<char>(std::tolower(c)); });
+            std::error_code ec;
+            if (!executable.is_absolute() || !fs::is_regular_file(executable, ec) || extension == ".bat" ||
+                extension == ".cmd")
+                return {};
+            return executable;
         }
 
         // `python -X pycache_prefix=<prefix> -m py_compile <script>`.
-        int CompileWithoutShell(std::string_view python, const fs::path& prefix, const fs::path& script)
+        int CompileWithoutShell(const fs::path& python, const fs::path& prefix, const fs::path& script)
         {
-            std::vector<fs::path::string_type> argv = PythonArgv(python);
+            std::vector<fs::path::string_type> argv{ python.native() };
             argv.push_back(fs::path{ "-X" }.native());
             argv.push_back(fs::path{ "pycache_prefix=" }.native() + prefix.native());
             argv.push_back(fs::path{ "-m" }.native());
@@ -233,6 +265,9 @@ namespace OloEngine::Tests
             GTEST_SKIP() << "No usable Python interpreter on PATH "
                             "(tried python, python3, py -3) — skipping syntactic check.";
         }
+        const fs::path executable = ResolvePythonExecutable(python);
+        ASSERT_FALSE(executable.empty()) << "'" << python << "' runs but sys.executable is not an absolute, "
+                                         << "existing program (a .bat/.cmd shim cannot run without cmd.exe)";
 
         const fs::path scriptsDir = RepoRoot() / "OloEngine" / "tests" / "scripts";
         ASSERT_TRUE(fs::exists(scriptsDir));
@@ -265,7 +300,7 @@ namespace OloEngine::Tests
         {
             // py_compile parses to bytecode without execution. Returns
             // 0 on success, non-zero on syntax error.
-            const int rc = CompileWithoutShell(python, bytecode, path);
+            const int rc = CompileWithoutShell(executable, bytecode, path);
             if (rc != 0)
                 failures.push_back({ path.generic_string(), rc });
         }
@@ -279,7 +314,7 @@ namespace OloEngine::Tests
                 oss << "----\n"
                     << f.Path << "\n"
                     << "    py_compile exit code: " << f.ExitCode << "\n"
-                    << "    re-run manually: " << python
+                    << "    re-run manually: " << executable.string()
                     << " -m py_compile " << f.Path << "\n";
             }
             FAIL() << oss.str();
@@ -300,21 +335,26 @@ namespace OloEngine::Tests
         {
             GTEST_SKIP() << "No usable Python interpreter on PATH (tried python, python3, py -3).";
         }
+        const fs::path executable = ResolvePythonExecutable(python);
+        ASSERT_FALSE(executable.empty()) << "'" << python << "' runs but sys.executable is not an absolute, "
+                                         << "existing program (a .bat/.cmd shim cannot run without cmd.exe)";
 
+        // The case owns this variable: set by nobody else, removed afterwards.
         constexpr const char* kProbeVariable = "OLO_PYARG_PROBE";
-        const char* const previous = std::getenv(kProbeVariable);
-        const bool hadPrevious = previous != nullptr;
-        const std::string saved = hadPrevious ? previous : "";
+        if (std::getenv(kProbeVariable) != nullptr)
+        {
+            GTEST_SKIP() << kProbeVariable << " is already set; this case needs it to itself.";
+        }
         SetProcessEnv(kProbeVariable, "expanded");
 
         const fs::path root = TempDir();
         const fs::path literal = root / "pct%OLO_PYARG_PROBE%-dollar$OLO_PYARG_PROBE";
-        std::vector<fs::path::string_type> argv = PythonArgv(python);
+        std::vector<fs::path::string_type> argv{ executable.native() };
         argv.push_back(fs::path{ "-c" }.native());
         argv.push_back(fs::path{ "import pathlib, sys; pathlib.Path(sys.argv[1]).mkdir()" }.native());
         argv.push_back(literal.native());
         const int rc = RunWithoutShell(argv);
-        SetProcessEnv(kProbeVariable, hadPrevious ? saved.c_str() : nullptr);
+        SetProcessEnv(kProbeVariable, nullptr);
         ASSERT_EQ(rc, 0) << "python -c mkdir of " << literal.string() << " failed";
 
         std::error_code ec;
