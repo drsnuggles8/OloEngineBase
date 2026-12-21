@@ -1155,7 +1155,12 @@ namespace OloEngine
 
     struct OpenGLShader::IncludeContext
     {
-        std::unordered_map<std::string, std::optional<std::string>> Files;
+        struct Header
+        {
+            std::optional<std::string> Source;
+            sizet GuardedUses = 0;
+        };
+        std::unordered_map<std::string, Header> Files;
         std::unordered_set<std::string> Active;
         bool Missing = false;
         bool Guarded = false;
@@ -1264,7 +1269,7 @@ namespace OloEngine
                     // the diagnostic was wrong.
                     auto [it, firstVisit] = context.Files.try_emplace(fullPathStr);
                     if (firstVisit)
-                        it->second = ReadFile(fullPathStr);
+                        it->second.Source = ReadFile(fullPathStr);
                     if ((!context.Guarded && !firstVisit) || context.Active.contains(fullPathStr))
                     {
                         OLO_CORE_TRACE("Shader include already present, skipping: {0}", fullPathStr);
@@ -1275,7 +1280,7 @@ namespace OloEngine
                     // Dropping a missing header can silently select a valid
                     // #else branch. Let GLSL decide whether this directive
                     // is active, just as it does for the header's contents.
-                    const auto& includeContent = it->second;
+                    const auto& includeContent = it->second.Source;
                     if (!includeContent)
                     {
                         context.Missing = true;
@@ -1286,13 +1291,18 @@ namespace OloEngine
                     {
                         const auto guard = "OLO_INCLUDE_" + Utils::HashHex({ fullPathStr });
                         result << "#ifndef " << guard << "\n#define " << guard << "\n";
-                        if (!context.IncludesLeft || includeContent->size() > context.BytesLeft)
+                        // Reserve each header's first use and one retry for
+                        // inactive-then-active use, even after a large sibling.
+                        if (++it->second.GuardedUses > 2)
                         {
-                            result << "#error Shader include expansion limit exceeded\n#endif\n";
-                            continue;
+                            if (context.IncludesLeft == 0 || includeContent->size() > context.BytesLeft)
+                            {
+                                result << "#error Shader include expansion limit exceeded\n#endif\n";
+                                continue;
+                            }
+                            --context.IncludesLeft;
+                            context.BytesLeft -= includeContent->size();
                         }
-                        --context.IncludesLeft;
-                        context.BytesLeft -= includeContent->size();
                     }
                     context.Active.insert(fullPathStr);
                     result << ProcessIncludesInternal(*includeContent, fullPath.parent_path().string(), context) << "\n";

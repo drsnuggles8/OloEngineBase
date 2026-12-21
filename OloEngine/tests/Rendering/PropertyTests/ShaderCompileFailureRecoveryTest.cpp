@@ -182,10 +182,13 @@ namespace OloEngine::Tests
             const auto include = "#include \"H" + std::to_string(i - 1) + ".glsl\"\n";
             std::ofstream(root / ("H" + std::to_string(i) + ".glsl")) << include << include;
         }
-        const auto expanded = OpenGLShader::ProcessIncludes("#include \"H20.glsl\"\n", root.string());
+        std::ofstream(root / "Live.glsl") << "float liveValue = 1.0;\n";
+        const auto expanded = OpenGLShader::ProcessIncludes("#if 0\n#include \"Live.glsl\"\n#include \"H20.glsl\"\n#endif\n#include \"Live.glsl\"\n", root.string());
+        const auto limit = expanded.find("#error Shader include expansion limit exceeded");
+        ASSERT_NE(limit, std::string::npos);
+        EXPECT_NE(expanded.find("float liveValue = 1.0;", limit), std::string::npos);
         EXPECT_LT(expanded.size(), 512u * 1024u);
         EXPECT_NE(expanded.find("#error Failed to include: Absent.glsl"), std::string::npos);
-        EXPECT_NE(expanded.find("#error Shader include expansion limit exceeded"), std::string::npos);
     }
 
     TEST(ShaderCompileFailureRecovery, RejectedEditLeavesACpuPreparedShaderPending)
