@@ -1,0 +1,626 @@
+// OLO_TEST_LAYER: integration
+// =============================================================================
+// CachedShadowCascadeEvidenceTest.cpp
+//
+// The rendered contract of the cached directional cascades (#2091,
+// CascadeShadowCache.h): a cached cascade keeps its static casters' depth and
+// draws only the moving ones each frame, and that must not be visible.
+//
+// THE REFERENCE is the same pass with the cache's matrices and split but its
+// static layers redrawn every frame (OLO_CSM_STATIC_CACHE_REBUILD_EVERY_FRAME),
+// run through the identical frame sequence from a ResetFrameSequences. A
+// correct cache gives the same frame BYTE FOR BYTE:
+//
+//   * Steady: nothing static changes; a small cube alternating between two
+//     spots keeps the moving half (and the restore copy) busy.
+//   * Edit:   on the last frame a static tower moves and a static block is
+//     destroyed -- a building moved, a clearing cut -- and the frame that
+//     shows it must already match: invalidated within one frame.
+//   * Sun:    on the last frame the sun steps 2 degrees.
+//   * TargetLost: the edit, and the cached arm's rebuilds lose their depth
+//     target (OLO_FAULT_CSM_STATIC_REBUILD_TARGET_LOST, as a failed Vulkan
+//     attachment view): those cascades must draw uncached that frame, still
+//     matching, and rebuild on the next instead of keeping the lost layer.
+//
+// THE NEGATIVE CONTROL, OLO_FAULT_CSM_STATIC_CACHE_NO_INVALIDATION, keeps the
+// static layers through the edit: the old tower and the destroyed block stay
+// in the shadow, and the comparison must see it. Every arm starts with one
+// frame of the uncached path, so its static layers are drawn from its own
+// scene and not inherited from the arm before.
+//
+// Forward, Forward+ and Deferred, in the default process and the
+// --olo-rhi=vulkan one. PNGs: OloEditor/assets/tests/visual/
+// CachedShadowCascade_<Backend>_<Path>_<Case>_<Arm>.png.
+//
+// Classification: integration (full pipeline, RGBA8 readback, PNG).
+// =============================================================================
+
+#include "OloEnginePCH.h"
+
+#include "RendererAttachedTest.h"
+#include "RenderPropertyTest.h"
+#include "TestRenderBackend.h"
+
+#include "OloEngine/Core/DebugLevers.h"
+#include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Mesh.h"
+#include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/Shader.h"
+#include "OloEngine/Renderer/ShaderLibrary.h"
+#include "OloEngine/Renderer/Shadow/ShadowMap.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Utils/PlatformUtils.h"
+
+#include <gtest/gtest.h>
+#include <stb_image/stb_image_write.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
+namespace OloEngine::Tests
+{
+    namespace
+    {
+        namespace fs = std::filesystem;
+
+        constexpr u32 kWidth = 640;
+        constexpr u32 kHeight = 360;
+        // Frames per arm: past StaticAfterFrames (kStaticAfter), so the static
+        // casters sit in the static layers and several frames reuse them.
+        constexpr u32 kFrames = 10;
+        constexpr u32 kStaticAfter = 3;
+
+        const glm::vec3 kSun = glm::normalize(glm::vec3(0.3f, -0.6f, 0.55f));
+        const glm::vec3 kTowerHome{ -6.0f, 7.0f, -35.0f };
+        const glm::vec3 kTowerMoved{ 4.0f, 7.0f, -38.0f };
+        const glm::vec3 kMoverA{ 0.0f, 3.0f, -24.0f };
+        const glm::vec3 kMoverB{ 2.0f, 3.0f, -24.0f };
+
+        enum class Arm : u8
+        {
+            Cached,
+            RebuildEveryFrame,
+            NoInvalidation, // the negative control, from the last frame on
+            NoShadows,
+            Uncached, // the pre-#2091 path (OLO_CSM_STATIC_CACHE=0), matrices included
+        };
+
+        [[nodiscard]] const char* ArmName(const Arm arm)
+        {
+            switch (arm)
+            {
+                case Arm::Cached:
+                    return "Cached";
+                case Arm::RebuildEveryFrame:
+                    return "Rebuild";
+                case Arm::NoInvalidation:
+                    return "NoInvalidation";
+                case Arm::NoShadows:
+                    return "NoShadows";
+                case Arm::Uncached:
+                    return "Uncached";
+            }
+            return "?";
+        }
+
+        struct FrameDiff
+        {
+            sizet Differing = 0;
+            u32 MaxDelta = 0;
+        };
+
+        [[nodiscard]] FrameDiff Compare(const std::vector<u8>& a, const std::vector<u8>& b)
+        {
+            FrameDiff diff;
+            for (sizet pixel = 0; pixel + 3 < a.size() && pixel + 3 < b.size(); pixel += 4)
+            {
+                u32 delta = 0;
+                for (sizet c = 0; c < 3; ++c)
+                    delta = std::max<u32>(delta, static_cast<u32>(std::abs(static_cast<int>(a[pixel + c]) - static_cast<int>(b[pixel + c]))));
+                if (delta > 0u)
+                    ++diff.Differing;
+                diff.MaxDelta = std::max(diff.MaxDelta, delta);
+            }
+            return diff;
+        }
+
+        // Pixels a shadow darkens: lit in `unshadowed`, clearly darker in `shadowed`.
+        [[nodiscard]] sizet ShadowedPixels(const std::vector<u8>& shadowed, const std::vector<u8>& unshadowed)
+        {
+            const auto luma = [](const std::vector<u8>& rgba, const sizet i)
+            { return 0.2126f * rgba[i] + 0.7152f * rgba[i + 1] + 0.0722f * rgba[i + 2]; };
+            sizet count = 0;
+            for (sizet pixel = 0; pixel + 3 < shadowed.size() && pixel + 3 < unshadowed.size(); pixel += 4)
+            {
+                if (luma(shadowed, pixel) < luma(unshadowed, pixel) - 20.0f)
+                    ++count;
+            }
+            return count;
+        }
+    } // namespace
+
+    class CachedShadowCascadeEvidenceTest : public RendererAttachedTest
+    {
+      protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void BuildScene() override
+        {
+            Scene& scene = GetScene();
+            EnableRendering(kWidth, kHeight);
+
+            m_Sun = scene.CreateEntity("Sun");
+            auto& light = m_Sun.AddComponent<DirectionalLightComponent>();
+            light.m_Direction = kSun;
+            light.m_Color = glm::vec3(1.0f, 0.98f, 0.95f);
+            light.m_Intensity = 3.5f;
+            light.m_CastShadows = true;
+            // Splits near 15, 31 and 54 m: the subjects 25-60 m away cast into
+            // cascades 1-3, the cached ones, and the near ground into cascade 0.
+            light.m_MaxShadowDistance = 120.0f;
+            light.m_CascadeSplitLambda = 0.5f;
+
+            AddPrimitive("Ground", MeshPrimitive::Plane, glm::vec3(0.0f, 0.0f, -40.0f), glm::vec3(120.0f, 1.0f, 120.0f),
+                         glm::vec3(0.72f, 0.72f, 0.74f));
+            ResetSubjects();
+        }
+
+        void TearDown() override
+        {
+            RestoreLevers();
+            // A case that stops at an assertion skips its own ClearMockTime.
+            Time::ClearMockTime();
+            RendererAttachedTest::TearDown();
+        }
+
+        // Back to the values the process started this test with, not to
+        // Unset: a run under OLO_CSM_STATIC_CACHE=0 keeps the later tests on
+        // the forced-off path.
+        void RestoreLevers() const
+        {
+            Levers::SetCsmStaticCache(m_CacheWas);
+            Levers::SetCsmStaticCacheRebuildEveryFrame(m_RebuildWas);
+            Levers::SetFaultCsmStaticCacheNoInvalidation(m_NoInvalidationWas);
+            Levers::SetFaultCsmStaticRebuildTargetLost(m_TargetLostWas);
+            Levers::SetFaultCsmMovingTargetLost(m_MovingLostWas);
+        }
+
+        Entity AddPrimitive(const char* name, MeshPrimitive primitive, const glm::vec3& position, const glm::vec3& scale,
+                            const glm::vec3& albedo)
+        {
+            Entity entity = GetScene().CreateEntity(name);
+            auto& tc = entity.GetComponent<TransformComponent>();
+            tc.Translation = position;
+            tc.Scale = scale;
+            auto& mc = entity.AddComponent<MeshComponent>();
+            mc.m_Primitive = primitive;
+            Ref<Mesh> mesh = primitive == MeshPrimitive::Plane ? MeshPrimitives::CreatePlane() : MeshPrimitives::CreateCube();
+            if (mesh)
+                mc.m_MeshSource = mesh->GetMeshSource();
+            auto& material = entity.AddComponent<MaterialComponent>();
+            material.m_Material.SetBaseColorFactor(glm::vec4(albedo, 1.0f));
+            return entity;
+        }
+
+        // The subjects as every arm starts them: a tall tower and a block
+        // (static), and the cube that moves every frame.
+        void ResetSubjects()
+        {
+            Scene& scene = GetScene();
+            for (Entity* entity : { &m_Tower, &m_Block, &m_Mover })
+            {
+                if (*entity)
+                    scene.DestroyEntity(*entity);
+                *entity = {};
+            }
+            m_Tower = AddPrimitive("Tower", MeshPrimitive::Cube, kTowerHome, glm::vec3(3.0f, 14.0f, 3.0f), glm::vec3(0.55f));
+            m_Block = AddPrimitive("Block", MeshPrimitive::Cube, glm::vec3(8.0f, 3.0f, -50.0f), glm::vec3(9.0f, 6.0f, 9.0f),
+                                   glm::vec3(0.6f, 0.3f, 0.25f));
+            m_Mover = AddPrimitive("Mover", MeshPrimitive::Cube, kMoverA, glm::vec3(2.0f), glm::vec3(0.3f, 0.4f, 0.7f));
+            m_Sun.GetComponent<DirectionalLightComponent>().m_Direction = kSun;
+        }
+
+        [[nodiscard]] EditorCamera MakeCamera() const
+        {
+            EditorCamera camera(50.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
+            camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+            camera.SetPose({ 0.0f, 18.0f, 20.0f }, 0.0f, 0.42f);
+            return camera;
+        }
+
+        // One arm: the subjects reset, one uncached frame (so the arm's static
+        // layers are drawn from its own scene), then kFrames frames from a
+        // frame-sequence restart, `lastFrame` applied before the last one.
+        // Returns the last frame, top row first, and its cache stats.
+        void RunArm(const std::string& tag, const Arm arm, const std::function<void()>& lastFrame,
+                    std::vector<u8>& outPixels, CascadeShadowCache::Stats& outStats)
+        {
+            ResetSubjects();
+            m_Arm = arm;
+            // No fault from the process's environment: an arm applies its own
+            // (the negative control, a case's lastFrame) before its last frame.
+            Levers::SetFaultCsmStaticCacheNoInvalidation(false);
+            Levers::SetFaultCsmStaticRebuildTargetLost(false);
+            Levers::SetFaultCsmMovingTargetLost(false);
+            ShadowSettings settings = Renderer3D::GetShadowMap().GetSettings();
+            settings.Enabled = true;
+            settings.CascadeCache.Enabled = true;
+            settings.CascadeCache.FirstCachedCascade = 1;
+            settings.CascadeCache.StaticAfterFrames = kStaticAfter;
+            Renderer3D::GetShadowMap().SetSettings(settings);
+            m_Sun.GetComponent<DirectionalLightComponent>().m_CastShadows = arm != Arm::NoShadows;
+
+            const EditorCamera camera = MakeCamera();
+            Levers::SetCsmStaticCache(Levers::Tristate::Off);
+            RunEditorFrames(camera, 1);
+            Levers::SetCsmStaticCache(arm == Arm::Uncached ? Levers::Tristate::Off : Levers::Tristate::Unset);
+            Levers::SetCsmStaticCacheRebuildEveryFrame(arm == Arm::RebuildEveryFrame);
+
+            Renderer3D::ResetFrameSequences();
+            for (u32 frame = 0; frame < kFrames; ++frame)
+            {
+                m_Mover.GetComponent<TransformComponent>().Translation = (frame % 2u == 0u) ? kMoverA : kMoverB;
+                if (frame + 1u == kFrames)
+                {
+                    // The negative control drops only the edit's invalidation:
+                    // the static layers were drawn right, then kept through it.
+                    Levers::SetFaultCsmStaticCacheNoInvalidation(arm == Arm::NoInvalidation);
+                    if (lastFrame)
+                        lastFrame();
+                }
+                RunEditorFrames(camera, 1);
+                if (frame + 2u == kFrames)
+                    m_StatsBeforeLast = Renderer3D::GetCascadeCacheStats();
+            }
+            outStats = Renderer3D::GetCascadeCacheStats();
+            RestoreLevers();
+            CaptureFrame(tag, ArmName(arm), outPixels);
+        }
+
+        // The composited frame, top row first, written as evidence.
+        void CaptureFrame(const std::string& tag, const std::string& name, std::vector<u8>& outPixels)
+        {
+            u32 width = 0;
+            u32 height = 0;
+            ASSERT_TRUE(ReadbackComposite(outPixels, width, height)) << "no composited frame for '" << tag << "'";
+            ASSERT_EQ(width, kWidth);
+            ASSERT_EQ(height, kHeight);
+            const sizet rowBytes = static_cast<sizet>(kWidth) * 4u;
+            std::vector<u8> scratch(rowBytes);
+            for (u32 y = 0; y < kHeight / 2u; ++y)
+            {
+                u8* top = outPixels.data() + static_cast<sizet>(y) * rowBytes;
+                u8* bottom = outPixels.data() + static_cast<sizet>(kHeight - 1u - y) * rowBytes;
+                std::memcpy(scratch.data(), top, rowBytes);
+                std::memcpy(top, bottom, rowBytes);
+                std::memcpy(bottom, scratch.data(), rowBytes);
+            }
+            const fs::path dir = fs::path("assets") / "tests" / "visual";
+            std::error_code ec;
+            fs::create_directories(dir, ec);
+            const std::string path =
+                (dir / (TestRenderBackend::EvidenceName("CachedShadowCascade") + tag + "_" + name + ".png")).string();
+            ASSERT_NE(::stbi_write_png(path.c_str(), static_cast<int>(kWidth), static_cast<int>(kHeight), 4, outPixels.data(),
+                                       static_cast<int>(rowBytes)),
+                      0)
+                << "stbi_write_png failed for '" << path << "'";
+        }
+
+        // The case on every rendering path: the cached arm must match the
+        // rebuild-every-frame arm exactly.
+        template<typename Check>
+        void ForEachPath(const char* caseName, const std::function<void()>& lastFrame, Check&& check)
+        {
+            const struct
+            {
+                RenderingPath Path;
+                const char* Name;
+            } paths[] = { { RenderingPath::Forward, "Forward" },
+                          { RenderingPath::ForwardPlus, "ForwardPlus" },
+                          { RenderingPath::Deferred, "Deferred" } };
+            for (const auto& path : paths)
+            {
+                Renderer3D::GetRendererSettings().Path = path.Path;
+                Renderer3D::ApplyRendererSettings();
+                const std::string tag = std::string(path.Name) + "_" + caseName;
+                SCOPED_TRACE(tag);
+
+                std::vector<u8> cached;
+                CascadeShadowCache::Stats cachedStats;
+                ASSERT_NO_FATAL_FAILURE(RunArm(tag, Arm::Cached, lastFrame, cached, cachedStats));
+                const CascadeShadowCache::Stats beforeLast = m_StatsBeforeLast;
+                std::vector<u8> rebuilt;
+                CascadeShadowCache::Stats rebuiltStats;
+                ASSERT_NO_FATAL_FAILURE(RunArm(tag, Arm::RebuildEveryFrame, lastFrame, rebuilt, rebuiltStats));
+
+                const FrameDiff diff = Compare(cached, rebuilt);
+                std::printf("[CachedShadowCascade] %s: cached vs rebuilt %zu px differ (max %u); last frame rebuilt %u, "
+                            "restored %u, reused %u of %u cached cascades; %u static / %u moving mesh casters\n",
+                            tag.c_str(), diff.Differing, diff.MaxDelta, cachedStats.Rebuilt, cachedStats.Restored,
+                            cachedStats.Reused, cachedStats.CachedCascades, cachedStats.StaticMeshCasters,
+                            cachedStats.DynamicMeshCasters);
+                // The cascades the subjects cast into are cached, and the
+                // moving cube draws over a static copy every frame.
+                EXPECT_EQ(cachedStats.CachedCascades, 3u);
+                EXPECT_EQ(rebuiltStats.Rebuilt, rebuiltStats.CachedCascades) << "the reference redraws every static layer";
+                EXPECT_EQ(diff.Differing, 0u) << "the cached cascades changed the frame";
+                check(tag, cached, cachedStats, beforeLast);
+                if (::testing::Test::HasFatalFailure())
+                    return;
+            }
+        }
+
+        Entity m_Sun;
+        Entity m_Tower;
+        Entity m_Block;
+        Entity m_Mover;
+        CascadeShadowCache::Stats m_StatsBeforeLast;
+        Arm m_Arm = Arm::Cached;
+        const Levers::Tristate m_CacheWas = Levers::CsmStaticCache();
+        const bool m_RebuildWas = Levers::CsmStaticCacheRebuildEveryFrame();
+        const bool m_NoInvalidationWas = Levers::FaultCsmStaticCacheNoInvalidation();
+        const bool m_TargetLostWas = Levers::FaultCsmStaticRebuildTargetLost();
+        const bool m_MovingLostWas = Levers::FaultCsmMovingTargetLost();
+    };
+
+    TEST_F(CachedShadowCascadeEvidenceTest, ASteadyFrameFromTheCacheMatchesOneRedrawnWhole)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        ForEachPath("Steady", {},
+                    [&](const std::string& tag, const std::vector<u8>& cached, const CascadeShadowCache::Stats& stats,
+                        const CascadeShadowCache::Stats&)
+                    {
+                        // Nothing static changed: no layer was redrawn, and the
+                        // ones the cube moved over were restored, not redrawn.
+                        EXPECT_EQ(stats.StaticMeshCasters, 3u) << "ground, tower and block";
+                        EXPECT_EQ(stats.DynamicMeshCasters, 1u) << "the moving cube";
+                        EXPECT_EQ(stats.Rebuilt, 0u);
+                        EXPECT_GE(stats.Restored, 1u);
+                        EXPECT_LT(stats.TexelsRestored, 3ull * 1024ull * 1024ull) << "a restore copied whole layers";
+
+                        // ...and the frame holds real shadows, not a frame both
+                        // arms would agree on because neither drew any.
+                        std::vector<u8> unshadowed;
+                        CascadeShadowCache::Stats unused;
+                        RunArm(tag, Arm::NoShadows, {}, unshadowed, unused);
+                        const sizet shadowed = ShadowedPixels(cached, unshadowed);
+                        EXPECT_GT(shadowed, 1000u) << "the frame holds no real shadow";
+
+                        // Against the pre-#2091 cascades: the same shadows, at a
+                        // resolution SnapTexels/resolution lower and on another
+                        // texel grid, so their edges move by up to a texel.
+                        std::vector<u8> uncached;
+                        RunArm(tag, Arm::Uncached, {}, uncached, unused);
+                        const sizet shadowedBefore = ShadowedPixels(uncached, unshadowed);
+                        const FrameDiff before = Compare(cached, uncached);
+                        std::printf("[CachedShadowCascade] %s: %zu shadowed px (uncached %zu); against the uncached path %zu px "
+                                    "differ (max %u)\n",
+                                    tag.c_str(), shadowed, shadowedBefore, before.Differing, before.MaxDelta);
+                        EXPECT_NEAR(static_cast<f64>(shadowed), static_cast<f64>(shadowedBefore), 0.1 * static_cast<f64>(shadowedBefore));
+                    });
+        Time::ClearMockTime();
+    }
+
+    TEST_F(CachedShadowCascadeEvidenceTest, AStaticEditInvalidatesTheCascadesItTouchesWithinOneFrame)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        const auto edit = [this]()
+        {
+            m_Tower.GetComponent<TransformComponent>().Translation = kTowerMoved;
+            GetScene().DestroyEntity(m_Block);
+            m_Block = {};
+        };
+        ForEachPath("Edit", edit,
+                    [&](const std::string& tag, const std::vector<u8>& cached, const CascadeShadowCache::Stats& stats,
+                        const CascadeShadowCache::Stats& beforeLast)
+                    {
+                        EXPECT_EQ(beforeLast.Rebuilt, 0u) << "the frame before the edit was served from the cache";
+                        EXPECT_GE(stats.Rebuilt, 1u) << "the edit redrew no cascade";
+
+                        // The negative control keeps the static layers through the
+                        // edit: the comparison must see the stale shadows.
+                        std::vector<u8> stale;
+                        CascadeShadowCache::Stats staleStats;
+                        RunArm(tag, Arm::NoInvalidation, edit, stale, staleStats);
+                        const FrameDiff diff = Compare(cached, stale);
+                        std::printf("[CachedShadowCascade] %s: without invalidation %zu px differ (max %u)\n", tag.c_str(),
+                                    diff.Differing, diff.MaxDelta);
+                        EXPECT_EQ(staleStats.Rebuilt, 0u);
+                        EXPECT_GT(diff.Differing, 500u) << "the stale static layers left no visible shadow";
+                    });
+        Time::ClearMockTime();
+    }
+
+    TEST_F(CachedShadowCascadeEvidenceTest, ASunStepRedrawsTheCachedCascadesWithinOneFrame)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        const auto step = [this]()
+        {
+            const glm::vec3 stepped =
+                glm::vec3(glm::rotate(glm::mat4(1.0f), glm::radians(2.0f), glm::vec3(0, 1, 0)) * glm::vec4(kSun, 0.0f));
+            m_Sun.GetComponent<DirectionalLightComponent>().m_Direction = stepped;
+        };
+        ForEachPath("SunStep", step,
+                    [&](const std::string&, const std::vector<u8>&, const CascadeShadowCache::Stats& stats,
+                        const CascadeShadowCache::Stats& beforeLast)
+                    {
+                        EXPECT_EQ(beforeLast.Rebuilt, 0u);
+                        EXPECT_EQ(stats.Rebuilt, stats.CachedCascades) << "a sun step moves every cached cascade";
+                    });
+        Time::ClearMockTime();
+    }
+
+    // A hot reload keeps the shader's identity, so nothing else the cache
+    // compares moves: the mesh depth program reloaded (the file unchanged, as
+    // Refresh All does) must still redraw every cached static layer, for that
+    // reason (CodeRabbit on #2105). The frame before is the control: nothing
+    // rebuilt. That a reload redraws only once is the tracker's contract,
+    // CascadeShadowCacheTest.ARefreshAllReloadRedrawsTheStaticLayersOnce.
+    TEST_F(CachedShadowCascadeEvidenceTest, AReloadedDepthProgramRedrawsTheCachedCascades)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        // Called once per arm (ForEachPath runs two), so each call checks
+        // its own step: one successful reload, one revision.
+        const auto reload = []()
+        {
+            Ref<Shader> depth = Renderer3D::GetShaderLibrary().Get("ShadowDepth");
+            ASSERT_TRUE(depth);
+            const u64 revisionBefore = depth->GetReloadRevision();
+            EXPECT_TRUE(depth->Reload()) << "the unchanged ShadowDepth.glsl did not rebuild";
+            EXPECT_EQ(depth->GetReloadRevision(), revisionBefore + 1u);
+        };
+        ForEachPath("DepthReload", reload,
+                    [&](const std::string& tag, const std::vector<u8>&, const CascadeShadowCache::Stats& stats,
+                        const CascadeShadowCache::Stats& beforeLast)
+                    {
+                        EXPECT_EQ(beforeLast.Rebuilt, 0u);
+                        EXPECT_GT(stats.CachedCascades, 0u);
+                        EXPECT_EQ(stats.Rebuilt, stats.CachedCascades) << "a reloaded depth program redraws every cached cascade";
+                        for (u32 cascade = 0; cascade < ShadowMap::MAX_CSM_CASCADES; ++cascade)
+                        {
+                            if (((stats.RebuiltMask >> cascade) & 1u) == 0u)
+                                continue;
+                            const char* reason = stats.RebuildReason[cascade];
+                            EXPECT_STREQ(reason, "depth program reloaded") << tag << " cascade " << cascade;
+                        }
+                    });
+        Time::ClearMockTime();
+    }
+
+    TEST_F(CachedShadowCascadeEvidenceTest, ARebuildWhoseTargetWasLostKeepsNothingAndRetries)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        // The edit makes the cascades the tower meets rebuild; the fault then
+        // loses those rebuilds' depth target in the cached arm only, so the
+        // rebuild-every-frame arm stays the reference.
+        const auto edit = [this]()
+        {
+            m_Tower.GetComponent<TransformComponent>().Translation = kTowerMoved;
+            Levers::SetFaultCsmStaticRebuildTargetLost(m_Arm == Arm::Cached);
+        };
+        ForEachPath("TargetLost", edit,
+                    [&](const std::string& tag, const std::vector<u8>&, const CascadeShadowCache::Stats& stats,
+                        const CascadeShadowCache::Stats& beforeLast)
+                    {
+                        // The frame matched the reference (ForEachPath): the
+                        // lost cascades drew uncached, not from a stale layer.
+                        EXPECT_EQ(beforeLast.Rebuilt, 0u);
+                        EXPECT_NE(stats.RebuildFailedMask, 0u) << "the edit's rebuilds lost no target";
+                        EXPECT_EQ(stats.Rebuilt, 0u) << "a rebuild whose target was lost was stored";
+                        EXPECT_EQ(stats.RebuiltMask & stats.RebuildFailedMask, 0u);
+
+                        // The next frame, the fault gone, rebuilds every lost
+                        // cascade instead of reusing what it never drew. It
+                        // runs on the cached arm's levers, not the process's
+                        // (RunArm restored those).
+                        std::vector<u8> again;
+                        CascadeShadowCache::Stats againStats;
+                        RunArm(tag, Arm::Cached, edit, again, againStats);
+                        ASSERT_EQ(againStats.RebuildFailedMask, stats.RebuildFailedMask);
+                        Levers::SetCsmStaticCache(Levers::Tristate::Unset);
+                        Levers::SetCsmStaticCacheRebuildEveryFrame(false);
+                        Levers::SetFaultCsmStaticCacheNoInvalidation(false);
+                        Levers::SetFaultCsmStaticRebuildTargetLost(false);
+                        RunEditorFrames(MakeCamera(), 1);
+                        const CascadeShadowCache::Stats next = Renderer3D::GetCascadeCacheStats();
+                        RestoreLevers();
+                        std::printf("[CachedShadowCascade] %s: lost mask 0x%x, next frame rebuilt mask 0x%x\n", tag.c_str(),
+                                    stats.RebuildFailedMask, next.RebuiltMask);
+                        EXPECT_EQ(next.RebuildFailedMask, 0u);
+                        EXPECT_EQ(next.RebuiltMask & stats.RebuildFailedMask, stats.RebuildFailedMask)
+                            << "a cascade whose rebuild lost its target was kept, not rebuilt";
+                    });
+        Time::ClearMockTime();
+    }
+
+    TEST_F(CachedShadowCascadeEvidenceTest, AMovingLayerWhoseTargetWasLostIsRebuiltOnTheNextFrame)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        // The last frame of the cached arm loses the main region's target for
+        // every cached cascade, after their restores removed last frame's
+        // moving casters: that frame is wrong by construction. The cascades
+        // must not keep it: the next frame rebuilds them and matches the
+        // rebuild-every-frame reference.
+        const auto loseMoving = []()
+        { Levers::SetFaultCsmMovingTargetLost(true); };
+        const struct
+        {
+            RenderingPath Path;
+            const char* Name;
+        } paths[] = { { RenderingPath::Forward, "Forward" },
+                      { RenderingPath::ForwardPlus, "ForwardPlus" },
+                      { RenderingPath::Deferred, "Deferred" } };
+        for (const auto& path : paths)
+        {
+            Renderer3D::GetRendererSettings().Path = path.Path;
+            Renderer3D::ApplyRendererSettings();
+            const std::string tag = std::string(path.Name) + "_MovingLost";
+            SCOPED_TRACE(tag);
+
+            std::vector<u8> reference;
+            CascadeShadowCache::Stats referenceStats;
+            ASSERT_NO_FATAL_FAILURE(RunArm(tag, Arm::RebuildEveryFrame, {}, reference, referenceStats));
+            // The reference one frame on, as the cached arm's next frame runs:
+            // on the reference arm's levers, not the process's.
+            Levers::SetCsmStaticCache(Levers::Tristate::Unset);
+            Levers::SetCsmStaticCacheRebuildEveryFrame(true);
+            Levers::SetFaultCsmStaticCacheNoInvalidation(false);
+            Levers::SetFaultCsmStaticRebuildTargetLost(false);
+            Levers::SetFaultCsmMovingTargetLost(false);
+            RunEditorFrames(MakeCamera(), 1);
+            RestoreLevers();
+            std::vector<u8> referenceNext;
+            ASSERT_NO_FATAL_FAILURE(CaptureFrame(tag, "RebuildEveryFrameNext", referenceNext));
+            std::vector<u8> lost;
+            CascadeShadowCache::Stats lostStats;
+            ASSERT_NO_FATAL_FAILURE(RunArm(tag, Arm::Cached, loseMoving, lost, lostStats));
+            EXPECT_EQ(lostStats.CachedCascades, 3u);
+            ASSERT_NE(lostStats.MovingLostMask, 0u) << "the fault lost no cached cascade's moving casters";
+
+            // The next frame, the fault gone, on the cached arm's levers.
+            Levers::SetCsmStaticCache(Levers::Tristate::Unset);
+            Levers::SetCsmStaticCacheRebuildEveryFrame(false);
+            Levers::SetFaultCsmStaticCacheNoInvalidation(false);
+            Levers::SetFaultCsmStaticRebuildTargetLost(false);
+            Levers::SetFaultCsmMovingTargetLost(false);
+            RunEditorFrames(MakeCamera(), 1);
+            const CascadeShadowCache::Stats next = Renderer3D::GetCascadeCacheStats();
+            RestoreLevers();
+            std::vector<u8> after;
+            ASSERT_NO_FATAL_FAILURE(CaptureFrame(tag, "NextFrame", after));
+
+            const FrameDiff lostDiff = Compare(lost, reference);
+            const FrameDiff nextDiff = Compare(after, referenceNext);
+            std::printf("[CachedShadowCascade] %s: lost mask 0x%x (lost frame %zu px off the reference), next frame "
+                        "rebuilt mask 0x%x, %zu px differ (max %u)\n",
+                        tag.c_str(), lostStats.MovingLostMask, lostDiff.Differing, next.RebuiltMask, nextDiff.Differing,
+                        nextDiff.MaxDelta);
+            EXPECT_EQ(next.MovingLostMask, 0u);
+            EXPECT_EQ(next.RebuiltMask & lostStats.MovingLostMask, lostStats.MovingLostMask)
+                << "a cascade whose moving casters were lost was kept, not rebuilt";
+            EXPECT_EQ(nextDiff.Differing, 0u) << "the frame after the loss does not match the reference";
+        }
+        Time::ClearMockTime();
+    }
+} // namespace OloEngine::Tests

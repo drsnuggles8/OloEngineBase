@@ -213,6 +213,22 @@ namespace OloEngine
 #endif
     }
 
+    BoundingBox Mesh::GetShadowBoundingBox() const
+    {
+        if (m_MeshSource && m_MeshSource->IsMorphWritten())
+        {
+            const BoundingBox stored = GetBoundingBox();
+            const BoundingBox written = m_MeshSource->GetMorphedSubmeshBounds(m_SubmeshIndex);
+            return BoundingBox(glm::min(stored.Min, written.Min), glm::max(stored.Max, written.Max));
+        }
+        return GetBoundingBox();
+    }
+
+    bool Mesh::IsMorphWritten() const
+    {
+        return m_MeshSource && m_MeshSource->IsMorphWritten();
+    }
+
     BoundingSphere Mesh::GetBoundingSphere() const
     {
         if (!m_MeshSource)

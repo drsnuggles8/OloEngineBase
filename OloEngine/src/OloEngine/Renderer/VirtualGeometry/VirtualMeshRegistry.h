@@ -474,6 +474,12 @@ namespace OloEngine
             // base of this part's DAG, so two parts of one entity differ by it
             // and two entities sharing a mesh differ by EntityID.
             u64 CasterKey = 0;
+            // A skinned instance whose bone palette differs from the previous
+            // frame's (or has none to compare with). Its silhouette changed
+            // although its transform may not have, and its padded bounds can
+            // be bit-identical too: a cached shadow (VSM pages, cached CSM
+            // cascades, #2091) must treat it as moved.
+            bool PoseMoved = false;
         };
 
         static VirtualMeshRegistry& Get();

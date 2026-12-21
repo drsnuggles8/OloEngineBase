@@ -1,4 +1,5 @@
 #include "OloEnginePCH.h"
+#include "OloEngine/Core/LaunchProgress.h"
 #include "Platform/OpenGL/OpenGLShader.h"
 #include "Platform/OpenGL/OpenGLBlockContract.h"
 #include "Platform/OpenGL/OpenGLContext.h"
@@ -909,6 +910,7 @@ namespace OloEngine
         const sizet preparedCount = static_cast<sizet>(prepared.Num());
         for (sizet i = 0; i < preparedCount; ++i)
         {
+            LaunchProgressChannel::Report({ "Creating graphics programs", i, preparedCount });
             if (i < alreadyFinal.size() && alreadyFinal[i])
             {
                 continue; // pack-loaded shader — already fully created upstream
@@ -1951,7 +1953,7 @@ namespace OloEngine
                 // the hash already proves the content and options match. A
                 // malformed file (truncated by a concurrent/interrupted write
                 // to the shared cache) is a cache miss, not a crash.
-                if (std::ifstream in(cachedPath, std::ios::in | std::ios::binary);
+                if (auto in = ShaderCachePaths::OpenStage(cachedPath, std::ios::in | std::ios::binary);
                     in.is_open() && !disableCache && Utils::TryReadSpirvCacheFile(in, result.SpirvData))
                 {
                     result.Success = true;
@@ -2101,7 +2103,7 @@ namespace OloEngine
                 // Try to load from cache first — existence alone is validity.
                 // A malformed file is a cache miss, not a crash — see
                 // TryReadSpirvCacheFile.
-                if (std::ifstream in(cachedPath, std::ios::in | std::ios::binary);
+                if (auto in = ShaderCachePaths::OpenStage(cachedPath, std::ios::in | std::ios::binary);
                     in.is_open() && !disableCache && Utils::TryReadSpirvCacheFile(in, result.SpirvData))
                 {
                     result.Success = true;
@@ -2224,7 +2226,7 @@ namespace OloEngine
         return !anyStageFailed;
     }
 
-    void OpenGLShader::FinalizeProgram(GLenum const& program, const std::unordered_map<GLenum, TArray<u32>>& spirvMap)
+    void OpenGLShader::FinalizeProgram(GLenum const& program, [[maybe_unused]] const std::unordered_map<GLenum, TArray<u32>>& spirvMap)
     {
         OLO_CORE_TRACE("FinalizeProgram: '{}' program={}, spirvMap stages={}", GetName(), program, spirvMap.size());
         m_RendererID = program;
@@ -2272,6 +2274,9 @@ namespace OloEngine
             RegisterGLProgramLabel(program, GetName());
         }
 
+#ifdef OLO_DEBUG
+        // OLO_SHADER_SET_SOURCE is empty in production. SPIRV-Cross still
+        // decompiled every stage, even on a program binary hit.
         OLO_CORE_TRACE("FinalizeProgram: '{}' decompiling SPIR-V for debugger...", GetName());
         // Store shader source code in debugger
         for (const auto& [stage, spirv] : spirvMap)
@@ -2294,6 +2299,7 @@ namespace OloEngine
                                   originalSource, generatedGLSL, spirvBytes);
         }
         OLO_CORE_TRACE("FinalizeProgram: '{}' complete", GetName());
+#endif
     }
 
     void OpenGLShader::CreateProgram()
@@ -2364,9 +2370,10 @@ namespace OloEngine
     // is unit-tested (ShaderBinaryCacheRoundTripTest). This wrapper only builds
     // the driver identity string, which needs a current GL context (both call
     // sites are shader compile/link paths, which guarantee that).
-    static void EnsureProgramBinaryCacheMatchesDriver()
+    static bool EnsureProgramBinaryCacheMatchesDriver()
     {
         static std::once_flag s_Once;
+        static bool s_PackageMatches = false;
         std::call_once(s_Once, []()
                        {
             const auto* vendor = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
@@ -2376,6 +2383,9 @@ namespace OloEngine
                                       (renderer ? renderer : "?") + "|" +
                                       (version ? version : "?");
 
+            std::ifstream packaged(ShaderCachePaths::PackagedPath(Utils::GetCacheDirectory() / kProgramBinaryDriverStampFileName));
+            std::string bakedStamp;
+            s_PackageMatches = std::getline(packaged, bakedStamp) && bakedStamp == stamp;
             const DriverStampSyncResult sync =
                 SyncProgramBinaryCacheDriverStamp(Utils::GetCacheDirectory(), stamp);
 
@@ -2387,6 +2397,7 @@ namespace OloEngine
                               sync.RemovedBinaries,
                               sync.PreviousStamp.empty() ? "<no stamp>" : sync.PreviousStamp, stamp);
             } });
+        return s_PackageMatches;
     }
 
     bool OpenGLShader::LoadProgramBinaryCache(GLenum program, const std::string& contentHash) const
@@ -2396,7 +2407,7 @@ namespace OloEngine
         if (Utils::IsShaderCacheDisabled())
             return false;
 
-        EnsureProgramBinaryCacheMatchesDriver();
+        const bool packageMatches = EnsureProgramBinaryCacheMatchesDriver();
 
         const std::filesystem::path cacheDirectory = Utils::GetCacheDirectory();
         const std::filesystem::path shaderFilePath = GetFilePath();
@@ -2404,6 +2415,8 @@ namespace OloEngine
             cacheDirectory / (shaderFilePath.filename().string() + "." + contentHash + ProgramBinaryCacheSuffix());
 
         std::ifstream in(cachedPath, std::ios::binary);
+        if (!in.is_open() && packageMatches)
+            in.open(ShaderCachePaths::PackagedPath(cachedPath), std::ios::binary);
         if (!in.is_open())
             return false;
 
@@ -2611,6 +2624,15 @@ namespace OloEngine
             return;
 
         OLO_CORE_INFO("EnsureLinked: Force-completing shader '{}' (ID {})", GetName(), m_RendererID);
+        if (LaunchProgressChannel::Active && OpenGLContext::HasParallelShaderCompile())
+        {
+            while (!PollCompilationStatus())
+            {
+                LaunchProgressChannel::Pulse();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return;
+        }
         // Force-complete: check link status (this blocks until the driver finishes).
         FinalizeAfterLink();
         OLO_CORE_INFO("EnsureLinked: Completed shader '{}', status={}", GetName(), static_cast<int>(m_CompilationStatus));

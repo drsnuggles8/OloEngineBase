@@ -46,6 +46,7 @@
 #include "OloEngine/Debug/DiagnosticsEventLog.h"
 #include "OloEngine/Renderer/Renderer2D.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/SkinnedPoseBounds.h"
 #include "OloEngine/Renderer/RendererAPI.h"
 #include "OloEngine/Renderer/Support/RendererSupport.h"
 #include "OloEngine/Renderer/SkinLayeredSpecular.h"
@@ -2831,6 +2832,9 @@ namespace OloEngine
             auto& vb = const_cast<Ref<VertexBuffer>&>(meshSource.GetVertexBuffer());
             vb->SetData({ vertices.GetData(), static_cast<u32>(vertices.Num() * sizeof(Vertex)) });
         }
+        // A restore rewrites the source too (#2091): possibly into a source the
+        // base was not taken from.
+        meshSource.NoteMorphWrite();
         return true;
     }
 
@@ -3053,6 +3057,9 @@ namespace OloEngine
                 auto& vb = const_cast<Ref<VertexBuffer>&>(meshSource->GetVertexBuffer());
                 vb->SetData({ mutableVerts.GetData(), static_cast<u32>(mutableVerts.Num() * sizeof(Vertex)) });
             }
+            // What the source's casters now draw (#2091): every entity sharing
+            // it, whatever it carries, and compounded when two morph it.
+            meshSource->NoteMorphWrite();
         }
         morphComp.WasMorphActive = true;
         finish(ordered.Weights);
@@ -11302,6 +11309,29 @@ namespace OloEngine
         return hash | 1u; // never 0, which is "no morph"
     }
 
+    // Whether a morph target set can rewrite `source`'s vertices, and how far,
+    // in object space, it can move one (MorphTargetSet::GetMaxDisplacement; 0
+    // without a set). The morph pass writes the deformed positions into the
+    // SOURCE's vertex buffer, which every entity drawing that source shares,
+    // and leaves the stored box alone. So the source decides, not the entity:
+    // an entity with no morph component draws another's expression too. A
+    // shadow caster's box is padded by the bound (MorphPaddedBounds), and its
+    // mesh is never a static caster (#2091). The entity's own set counts too.
+    [[nodiscard]] static bool MorphDeforms(const MeshSource* source, const MorphTargetComponent* morph)
+    {
+        return (source != nullptr && (source->HasMorphTargets() || source->IsMorphWritten())) ||
+               (morph != nullptr && morph->MorphTargets);
+    }
+    [[nodiscard]] static f32 MorphDisplacementOf(const MeshSource* source, const MorphTargetComponent* morph)
+    {
+        f32 bound = 0.0f;
+        if (source != nullptr && source->HasMorphTargets())
+            bound = std::max(bound, source->GetMorphTargets()->GetMaxDisplacement());
+        if (morph != nullptr && morph->MorphTargets)
+            bound = std::max(bound, morph->MorphTargets->GetMaxDisplacement());
+        return bound;
+    }
+
     // THE EXPRESSION-DRIVEN PORE BAND (issue #1243), stamped onto a per-draw
     // copy of a skin material.
     //
@@ -11543,7 +11573,9 @@ namespace OloEngine
                                 Renderer3D::AddSkinnedShadowCaster(
                                     skinnedVa->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(),
                                     worldTransform, cmd->boneBufferOffset, cmd->boneCount,
-                                    submesh->GetTransformedBoundingBox(worldTransform));
+                                    SkinnedPoseBounds(MorphPaddedBounds(submesh->GetShadowBoundingBox(),
+                                                                        MorphDisplacementOf(meshSource.Raw(), morph)),
+                                                      worldTransform, bones));
                             }
                         }
                     }
@@ -11596,11 +11628,16 @@ namespace OloEngine
             {
                 if (auto va = submesh->GetVertexArray(); va)
                 {
-                    Renderer3D::AddMeshShadowCaster(va->GetRHIHandle(), submesh->GetIndexCount(),
-                                                    submesh->GetBaseIndex(), worldTransform,
-                                                    GetShadowVaoID(submesh),
-                                                    submesh->GetTransformedBoundingBox(worldTransform),
-                                                    material.GetFlag(MaterialFlag::TwoSided));
+                    // A morph-only mesh (#1395) is deformed in its source's
+                    // vertex buffer: padded bounds, and never a static caster
+                    // (#2091).
+                    const bool morphed = MorphDeforms(meshSource.Raw(), morph);
+                    Renderer3D::AddMeshShadowCaster(
+                        va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(), worldTransform,
+                        GetShadowVaoID(submesh),
+                        MorphPaddedBounds(submesh->GetShadowBoundingBox(), MorphDisplacementOf(meshSource.Raw(), morph))
+                            .Transform(worldTransform),
+                        material.GetFlag(MaterialFlag::TwoSided), 0xFFu, morphed);
                 }
             }
 
@@ -18341,10 +18378,12 @@ namespace OloEngine
                 // the A/B pose the character identically.
                 std::span<const glm::mat4> boneMatrices;
                 std::span<const glm::mat4> prevBoneMatrices;
+                bool boneHistory = false;
                 if (const auto* skeletonComponent = m_Registry.try_get<SkeletonComponent>(entity);
                     skeletonComponent != nullptr && skeletonComponent->m_Skeleton)
                 {
                     boneMatrices = skeletonComponent->m_Skeleton->m_FinalBoneMatrices;
+                    boneHistory = skeletonComponent->m_Skeleton->HasBoneHistory();
                     // Gated on HasBoneHistory(), never read raw (issue #1226):
                     // after a discontinuity — a first frame, a skeleton swap, a
                     // scene load — m_PrevFinalBoneMatrices does not hold a pose
@@ -18408,10 +18447,16 @@ namespace OloEngine
                 // the outcome directly rather than us inferring it from a queue-size
                 // delta, which would silently mis-count if it ever queued zero or
                 // more than one submission per call.
+                // No history goes over as NO previous palette, not the current
+                // one: the registry then reads zero bone motion for the
+                // velocities (the same degrade) but counts the pose as MOVED,
+                // so the shadow caches redraw a character whose skeleton was
+                // swapped or reset in place (#2091).
                 const bool queued = Renderer3D::SubmitVirtualMesh(
                     virtualMesh.m_MeshSource, meshSource, worldTransform, overrideMaterial,
                     GetDefaultMaterial(), entityID, stableEntityId, virtualMesh.m_ErrorThresholdPixels,
-                    castsShadow, lightmapScaleOffset, boneMatrices, prevBoneMatrices, materialPatches);
+                    castsShadow, lightmapScaleOffset, boneMatrices,
+                    boneHistory ? prevBoneMatrices : std::span<const glm::mat4>{}, materialPatches);
                 if (queued)
                 {
                     ++vgDiagnostics.Submitted;
@@ -18792,13 +18837,18 @@ namespace OloEngine
                             if (auto va = submesh->GetVertexArray())
                             {
                                 const RHI::ResourceHandle shadowVao = GetShadowVaoID(submesh);
+                                // A source another entity's morph rewrites
+                                // (#2091): padded, never a static caster.
+                                const bool morphed = MorphDeforms(imc.MeshSource.Raw(), nullptr);
+                                const BoundingBox local = MorphPaddedBounds(
+                                    submesh->GetShadowBoundingBox(), MorphDisplacementOf(imc.MeshSource.Raw(), nullptr));
                                 for (sizet k = 0; k < totalCount; ++k)
                                 {
-                                    Renderer3D::AddMeshShadowCaster(
-                                        va->GetRHIHandle(), submesh->GetIndexCount(),
-                                        submesh->GetBaseIndex(), instData[k].Transform, shadowVao,
-                                        submesh->GetTransformedBoundingBox(instData[k].Transform),
-                                        material.GetFlag(MaterialFlag::TwoSided));
+                                    Renderer3D::AddMeshShadowCaster(va->GetRHIHandle(), submesh->GetIndexCount(),
+                                                                    submesh->GetBaseIndex(), instData[k].Transform,
+                                                                    shadowVao, local.Transform(instData[k].Transform),
+                                                                    material.GetFlag(MaterialFlag::TwoSided), 0xFFu,
+                                                                    morphed);
                                 }
                             }
                         }
@@ -19031,11 +19081,14 @@ namespace OloEngine
                     if (!va)
                         continue;
 
+                    // A source a morph rewrites (#2091): its record, never static.
+                    const Ref<MeshSource> submeshSource = submesh->GetMeshSource();
                     Renderer3D::AddMeshShadowCaster(
-                        va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(),
-                        modelTransform, GetShadowVaoID(submesh),
-                        submesh->GetTransformedBoundingBox(modelTransform),
-                        submeshMaterial.GetFlag(MaterialFlag::TwoSided));
+                        va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(), modelTransform,
+                        GetShadowVaoID(submesh),
+                        MorphPaddedBounds(submesh->GetShadowBoundingBox(), MorphDisplacementOf(submeshSource.Raw(), nullptr))
+                            .Transform(modelTransform),
+                        submeshMaterial.GetFlag(MaterialFlag::TwoSided), 0xFFu, MorphDeforms(submeshSource.Raw(), nullptr));
                 }
             }
         }
@@ -19258,11 +19311,17 @@ namespace OloEngine
                                     const auto* cmd = packet->GetCommandData<DrawMeshCommand>();
                                     if (cmd)
                                     {
+                                        // The POSED bounds of the morphed rest
+                                        // box: the cached cascades restore the
+                                        // texels these cover (#2091).
+                                        const f32 morphDisplacement = MorphDisplacementOf(
+                                            surfaceSource.Raw(), m_Registry.try_get<MorphTargetComponent>(entity));
                                         Renderer3D::AddSkinnedShadowCaster(
                                             va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(),
                                             worldTransform,
                                             cmd->boneBufferOffset, cmd->boneCount,
-                                            submesh->GetTransformedBoundingBox(worldTransform));
+                                            SkinnedPoseBounds(MorphPaddedBounds(submesh->GetShadowBoundingBox(), morphDisplacement),
+                                                              worldTransform, boneMatrices));
                                     }
                                     else
                                     {
@@ -19349,11 +19408,15 @@ namespace OloEngine
                             auto va = tileComp.TileMesh->GetVertexArray();
                             if (va)
                             {
+                                // A tile may share a source a morph rewrites (#2091).
+                                const Ref<MeshSource> tileSource = tileComp.TileMesh->GetMeshSource();
                                 Renderer3D::AddMeshShadowCaster(
                                     va->GetRHIHandle(), tileComp.TileMesh->GetIndexCount(), tileComp.TileMesh->GetBaseIndex(),
                                     tileTransform, GetShadowVaoID(tileComp.TileMesh),
-                                    tileComp.TileMesh->GetTransformedBoundingBox(tileTransform),
-                                    material.GetFlag(MaterialFlag::TwoSided));
+                                    MorphPaddedBounds(tileComp.TileMesh->GetShadowBoundingBox(),
+                                                      MorphDisplacementOf(tileSource.Raw(), nullptr))
+                                        .Transform(tileTransform),
+                                    material.GetFlag(MaterialFlag::TwoSided), 0xFFu, MorphDeforms(tileSource.Raw(), nullptr));
                             }
                         }
 

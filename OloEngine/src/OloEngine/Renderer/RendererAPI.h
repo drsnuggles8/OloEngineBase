@@ -470,6 +470,17 @@ namespace OloEngine
         {
             return false;
         }
+        // Recorded work the backend threw away after the caller asked for it,
+        // over the backend's life and never reset: draws it dropped (no ready
+        // shader, a failed pipeline, no target) and parallel items whose
+        // command buffer could not be completed. A caller that keeps what it
+        // recorded (the cached shadow cascades, #2091) compares the value
+        // around its recording, on the render thread outside a region. GL
+        // issues every call it is given, so it reports none.
+        [[nodiscard]] virtual u64 GetRecordingFaultCount() const
+        {
+            return 0;
+        }
         virtual void RecordParallel(u32 itemCount, const std::function<void(u32 item)>& body, u32 /*instanceCapacity*/ = 1u)
         {
             for (u32 item = 0; item < itemCount; ++item)

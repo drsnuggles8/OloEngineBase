@@ -62,6 +62,22 @@ namespace OloEngine
             mipLevels = static_cast<GLsizei>(std::floor(std::log2(std::max(m_Width, m_Height)))) + 1;
         }
         glTextureStorage3D(m_RendererID, mipLevels, internalFormat, static_cast<GLsizei>(m_Width), static_cast<GLsizei>(m_Height), static_cast<GLsizei>(m_Layers));
+        // A glTextureStorage3D that ran out of memory leaves a texture NAME with
+        // no image. Kept, it would pass every handle check: the cached shadow
+        // cascades (#2091) would copy into nothing while skipping their clears.
+        // So it is released here and the handle reads invalid, as a failed
+        // Vulkan allocation's does; callers already treat that as "no texture".
+        GLint immutable = GL_FALSE;
+        glGetTextureParameteriv(m_RendererID, GL_TEXTURE_IMMUTABLE_FORMAT, &immutable);
+        if (immutable == GL_FALSE)
+        {
+            OLO_CORE_ERROR("OpenGLTexture2DArray: no storage for a {}x{}x{} array (format {}); the texture is released",
+                           m_Width, m_Height, m_Layers, static_cast<i32>(spec.Format));
+            m_RHIHandle.Reset();
+            glDeleteTextures(1, &m_RendererID);
+            m_RendererID = 0;
+            return;
+        }
 
         // Integer textures are incomplete under LINEAR filtering — sampling one
         // returns undefined results, so RGBA32UI must be NEAREST on both

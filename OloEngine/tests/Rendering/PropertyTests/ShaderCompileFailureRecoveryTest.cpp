@@ -513,10 +513,13 @@ namespace OloEngine::Tests
         EXPECT_FALSE(shader->Reload());
         EXPECT_TRUE(shader->IsValid()) << "a failed reload left the compute shader without a program";
         EXPECT_EQ(shader->GetRendererID(), liveProgram) << "a failed reload replaced the live program";
+        // The revision a history built from this program's output watches (#2091).
+        EXPECT_EQ(shader->GetReloadRevision(), 0u) << "a failed reload must not count as a replacement";
 
         write("void main() { v[0] = 9u; }\n");
         EXPECT_TRUE(shader->Reload());
         EXPECT_TRUE(shader->IsValid());
         EXPECT_NE(shader->GetRendererID(), liveProgram) << "a successful reload must swap in the new program";
+        EXPECT_EQ(shader->GetReloadRevision(), 1u);
     }
 } // namespace OloEngine::Tests
