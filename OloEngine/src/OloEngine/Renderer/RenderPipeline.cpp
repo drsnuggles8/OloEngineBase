@@ -2488,6 +2488,9 @@ namespace OloEngine
                     (TemporalUpscalePolicy::ShouldRunEngineTAA(data.Frame.EngineTAAWanted, data.View.TemporalUpscaleActive) &&
                      PostProcessPasses.TAA && PostProcessPasses.TAA->IsReadyForExecution());
                 groomFrame.OITTargetsAvailable = oitEnabled;
+                const auto& links = data.Frame.GPUSceneDrawLinks;
+                groomFrame.DrawLinks = { links.GetData(), static_cast<sizet>(links.Num()) };
+                groomFrame.OriginDelta = data.SceneGPU.GetRenderOrigin() - data.View.RenderOrigin;
                 RenderStreamPasses.Groom->SetFrameState(groomFrame);
                 RenderStreamPasses.Groom->SetCoatRebakePolicy(Renderer3D::GetGroomCoatRebakePolicy());
                 RenderStreamPasses.Groom->SetGpuDeformationEnabled(data.Settings.GroomGpuDeformation);

@@ -9020,8 +9020,10 @@ TEST_F(VulkanPassSuite, GroomStrandCoatCoversPixelsUnderTheVulkanClipConvention)
     GroomStrandRequest request;
     request.Groom = coat.Groom;
     request.Handle = 0x1246u;
-    request.Transform = glm::mat4(1.0f);
-    request.PreviousTransform = glm::mat4(1.0f);
+    // Negative control for the draw source. The extraction input is far
+    // outside the frustum. Only the resolved identity link covers pixels.
+    request.Transform[3].x = 100.0f;
+    request.DrawLink = 0u;
     request.Color = glm::vec3(0.9f, 0.8f, 0.7f);
     request.RampFloor = 1.0f; // flat colour: the ramp is not what is under test
     request.AlphaCutoff = 0.5f;
@@ -9084,7 +9086,9 @@ TEST_F(VulkanPassSuite, GroomStrandCoatCoversPixelsUnderTheVulkanClipConvention)
         groomPass->Init(sceneSpec);
 
         groomPass->SetRequests(std::span<const GroomStrandRequest>(&request, 1));
+        const GPUSceneDrawLink link{ .m_InstanceKey = { .m_Geometry = { .m_Kind = GPUSceneGeometryKind::Curves } }, .m_Resolved = true };
         GroomFrameState frameState;
+        frameState.DrawLinks = { &link, 1 };
         frameState.FrameIndex = 1u;
         frameState.TemporalResolveActive = false;
         frameState.OITTargetsAvailable = false;
@@ -9255,7 +9259,7 @@ TEST_F(VulkanPassSuite, GroomGpuDeformedCoatIsTheCpuDeformedCoat)
         request.Groom = groom;
         request.Handle = 0x1427u;
         request.Transform = glm::mat4(1.0f);
-        request.PreviousTransform = glm::mat4(1.0f);
+        request.DrawLink = 0u;
         request.Color = glm::vec3(0.9f, 0.8f, 0.7f);
         request.RampFloor = 1.0f;
         request.AlphaCutoff = 0.5f;
@@ -9318,7 +9322,9 @@ TEST_F(VulkanPassSuite, GroomGpuDeformedCoatIsTheCpuDeformedCoat)
         for (const GroomStrandRequest& request : frames)
         {
             groomPass->SetRequests(std::span<const GroomStrandRequest>(&request, 1));
+            const GPUSceneDrawLink link{ .m_InstanceKey = { .m_Geometry = { .m_Kind = GPUSceneGeometryKind::Curves } }, .m_Resolved = true };
             GroomFrameState frameState;
+            frameState.DrawLinks = { &link, 1 };
             frameState.FrameIndex = 1u;
             groomPass->SetFrameState(frameState);
 
@@ -15308,7 +15314,6 @@ TEST_F(VulkanPassSuite, GroomProxyVerticesSurviveADelayedRead)
         request.Handle = 0x1526u;
         request.EntityID = 13;
         request.Transform = glm::mat4(1.0f);
-        request.PreviousTransform = glm::mat4(1.0f);
         request.Color = glm::vec3(0.8f);
         request.WidthScale = 24.0f;
         request.ApparentPixelSize = 400.0f;
@@ -15534,7 +15539,6 @@ TEST_F(VulkanPassSuite, GroomProxyBuiltOnTheGpuMatchesTheCpuBuild)
     request.Handle = 0x1533u;
     request.EntityID = 14;
     request.Transform = glm::mat4(1.0f);
-    request.PreviousTransform = glm::mat4(1.0f);
     request.Color = glm::vec3(0.8f);
     request.WidthScale = 24.0f;
     request.ApparentPixelSize = 400.0f;
