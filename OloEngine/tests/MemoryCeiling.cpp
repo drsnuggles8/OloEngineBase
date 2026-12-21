@@ -11,8 +11,11 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
+#include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -116,6 +119,79 @@ namespace OloEngine::Tests
             return bytes ? std::to_string(ToMb(*bytes)) : std::string();
         }
 
+        // The report's tracked_gpu_top column: the three owners holding the most
+        // live tracked GPU memory, each with the three allocation names that make
+        // up most of it, summed by name ("Owner:MB[name:MB/count,...];..."). A test
+        // whose tracked_gpu_mb grows run after run names its holder here (#2108:
+        // the forest case kept ~4 GB of tracked GPU memory per run). Each owner's
+        // total and its names come from one drill-down, so another thread booking
+        // or releasing between two reads cannot pair one owner's total with
+        // allocations it no longer holds.
+        std::string TrackedGpuTop()
+        {
+            constexpr sizet kOwners = 3;
+            constexpr sizet kNames = 3;
+            struct OwnerHolding
+            {
+                std::string Owner;
+                u64 Bytes = 0;
+                std::vector<std::pair<std::string, std::pair<u64, u32>>> Names; // name -> (bytes, count)
+            };
+            const auto& tracker = RendererMemoryTracker::GetInstance();
+            std::set<std::string> ownerNames;
+            for (const MemoryOwnerRow& row : tracker.BuildReport().Owners)
+                ownerNames.insert(row.Owner.ToStdString());
+            std::vector<OwnerHolding> owners;
+            for (const std::string& owner : ownerNames)
+            {
+                const auto allocations = tracker.GetLargestAllocations(owner, std::numeric_limits<u32>::max());
+                if (!allocations)
+                    continue;
+                OwnerHolding holding{ owner };
+                std::map<std::string, std::pair<u64, u32>> byName;
+                for (const RendererMemoryTracker::AllocationInfo& info : *allocations)
+                {
+                    if (!info.m_IsGPU || info.IsAlias())
+                        continue;
+                    holding.Bytes += info.m_Size;
+                    auto& [nameBytes, count] = byName[info.m_Name.ToStdString()];
+                    nameBytes += info.m_Size;
+                    ++count;
+                }
+                if (holding.Bytes == 0)
+                    continue;
+                holding.Names.assign(byName.begin(), byName.end());
+                std::ranges::sort(holding.Names, [](const auto& a, const auto& b)
+                                  { return a.second.first > b.second.first; });
+                owners.push_back(std::move(holding));
+            }
+            std::ranges::sort(owners, [](const OwnerHolding& a, const OwnerHolding& b)
+                              { return a.Bytes > b.Bytes; });
+            const auto clean = [](std::string text)
+            {
+                std::ranges::replace_if(text, [](const char c)
+                                        { return c == '\t' || c == '\n' || c == '\r'; }, ' ');
+                return text;
+            };
+            std::string column;
+            for (sizet i = 0; i < owners.size() && i < kOwners; ++i)
+            {
+                const OwnerHolding& holding = owners[i];
+                if (!column.empty())
+                    column += ';';
+                column += clean(holding.Owner) + ':' + std::to_string(ToMb(holding.Bytes)) + '[';
+                for (sizet n = 0; n < holding.Names.size() && n < kNames; ++n)
+                {
+                    const auto& [name, held] = holding.Names[n];
+                    if (n > 0)
+                        column += ',';
+                    column += clean(name) + ':' + std::to_string(ToMb(held.first)) + '/' + std::to_string(held.second);
+                }
+                column += ']';
+            }
+            return column;
+        }
+
         class RunningTestNameListener final : public ::testing::EmptyTestEventListener
         {
             void OnTestStart(const ::testing::TestInfo& info) override
@@ -164,11 +240,12 @@ namespace OloEngine::Tests
                         heap.Supported ? std::optional<u64>(beforeRelease > end ? beforeRelease - end : 0)
                                        : std::nullopt;
                     const auto& tracker = RendererMemoryTracker::GetInstance();
-                    std::fprintf(s_Report, "%s\t%lld\t%lld\t%lld\t%lld\t%s\t%s\t%s\t%lld\t%lld\n", row.Name.c_str(),
+                    std::fprintf(s_Report, "%s\t%lld\t%lld\t%lld\t%lld\t%s\t%s\t%s\t%lld\t%lld\t%s\n", row.Name.c_str(),
                                  ToMb(row.StartBytes), ToMb(row.EndBytes), ToMb(row.PeakBytes),
                                  SignedMb(row.StartBytes, row.EndBytes), OptionalMb(heap.UsedBytes).c_str(),
                                  OptionalMb(heap.FreeBytes).c_str(), OptionalMb(released).c_str(),
-                                 ToMb(tracker.GetCpuResidentBytes()), ToMb(tracker.GetGpuResidentBytes()));
+                                 ToMb(tracker.GetCpuResidentBytes()), ToMb(tracker.GetGpuResidentBytes()),
+                                 TrackedGpuTop().c_str());
                     std::fflush(s_Report);
                 }
                 {
@@ -288,7 +365,7 @@ namespace OloEngine::Tests
             return false;
         }
         std::fprintf(s_Report, "test\tstart_mb\tend_mb\tpeak_mb\tretained_mb\theap_used_mb\theap_free_mb\treleased_mb\t"
-                               "tracked_cpu_mb\ttracked_gpu_mb\n");
+                               "tracked_cpu_mb\ttracked_gpu_mb\ttracked_gpu_top\n");
         std::fflush(s_Report);
         return true;
     }

@@ -92,7 +92,9 @@ compiled every variant, so the front end is not where it grows.
   0.6–1.2 GB with the trim. The report's `heap_used_mb`, `heap_free_mb` and `released_mb`
   columns say which a retainer is: live allocations, or freed memory the allocator kept. On
   Windows the heap columns come from the process heap's `HeapSummary` and nothing is released.
-  `tracked_cpu_mb` and `tracked_gpu_mb` are what the renderer's memory tracker counts as live.
+  `tracked_cpu_mb` and `tracked_gpu_mb` are what the renderer's memory tracker counts as live;
+  `tracked_gpu_top` names the three owners holding the most tracked GPU memory, each with its
+  largest allocation names summed (`Owner:MB[name:MB/count,...]`).
   These columns are clues, not an attribution. Resident growth that neither the heap nor the
   tracker shows is unattributed: driver allocations, memory-mapped files, thread stacks, libraries
   with their own OS allocator (oneTBB's, which USD links) and already-allocated pages becoming
