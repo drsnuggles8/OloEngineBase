@@ -102,7 +102,14 @@ namespace OloEngine
 
         // Resource discovery from reflection
         // @brief Discover resources from SPIR-V reflection data
-        void DiscoverResources(u32 stage, std::span<const u32> spirvData, const std::string& filePath = "");
+        [[nodiscard]] bool DiscoverResources(u32 stage, std::span<const u32> spirvData, const std::string& filePath = "");
+
+        // Publish a linked program's complete layout, including removals.
+        // The shader back-pointer and frame manager belong to the live registry.
+        void SwapBindings(ShaderResourceRegistry& other) noexcept
+        {
+            m_Bindings.swap(other.m_Bindings);
+        }
 
         // @brief Register all resources from reflection data
         void RegisterFromReflection(const ShaderReflection& reflection);

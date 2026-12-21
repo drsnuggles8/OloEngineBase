@@ -26,6 +26,7 @@
 #include "OloEngine/Renderer/ShaderDebugUtils.h"
 #include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Renderer/ShaderPack.h"
+#include "OloEngine/Renderer/ShaderRegistry.h"
 #include "OloEngine/Renderer/ShaderResourceRegistry.h"
 #include "OloEngine/Renderer/UniformBuffer.h"
 #include "Platform/OpenGL/OpenGLShader.h"
@@ -131,6 +132,43 @@ namespace OloEngine::Tests
                                 << kValidVertexSrc << marker;
             EXPECT_TRUE(OpenGLShader::ComputeContentHash(path.generic_string()).empty());
         }
+    }
+
+    TEST(ShaderCompileFailureRecovery, RejectedEditLeavesACpuPreparedShaderPending)
+    {
+        // A headless pack bake has compiled artifacts but no GL program.
+        // Rejecting an edit must neither promote that shader nor call GL.
+        ScopedDisableShaderCache noCache;
+        const auto path = TempFile("PendingReload.glsl");
+        std::ofstream(path) << "#type vertex\n"
+                            << kValidVertexSrc << "#type fragment\n"
+                            << kTintFragmentSrc;
+        const FString file(path.generic_string());
+        auto prepared = OpenGLShader::PrepareBatch(std::span{ &file, sizet{ 1 } }, nullptr);
+        ASSERT_EQ(prepared.Num(), 1);
+        ASSERT_NE(prepared[0], nullptr);
+        auto& shader = static_cast<OpenGLShader&>(*prepared[0]);
+        ASSERT_EQ(shader.GetCompilationStatus(), ShaderCompilationStatus::Pending);
+        const auto sources = shader.GetOriginalSourceCode();
+        const auto vulkan = shader.GetVulkanSPIRV();
+        const auto opengl = shader.GetOpenGLSPIRV();
+        ASSERT_EQ(vulkan.size(), 2u);
+        ASSERT_EQ(opengl.size(), 2u);
+
+        std::ofstream(path) << "#type vertex\n"
+                            << kBrokenVertexSrc << "#type fragment\n"
+                            << kValidFragmentSrc;
+        EXPECT_FALSE(shader.Reload());
+        EXPECT_EQ(shader.GetCompilationStatus(), ShaderCompilationStatus::Pending);
+        EXPECT_EQ(shader.GetRendererID(), 0u);
+        EXPECT_EQ(shader.GetReloadRevision(), 0u);
+        EXPECT_EQ(shader.GetOriginalSourceCode(), sources);
+        EXPECT_EQ(shader.GetVulkanSPIRV(), vulkan);
+        EXPECT_EQ(shader.GetOpenGLSPIRV(), opengl);
+        EXPECT_NE(shader.GetResourceRegistry()->GetBinding("Tint"), nullptr);
+        const auto named = ShaderRegistry::Get().FindShaders(shader.GetName());
+        ASSERT_EQ(named.size(), 1u);
+        EXPECT_EQ(named.front().get(), &shader);
     }
 
     TEST(ShaderCompileFailureRecovery, BrokenVertexSourceDoesNotCrashAndReachesFailedStatus)

@@ -80,7 +80,7 @@ namespace OloEngine
         OLO_CORE_TRACE("ShaderResourceRegistry: Shutdown complete");
     }
 
-    void ShaderResourceRegistry::DiscoverResources(u32 stage, std::span<const u32> spirvData, const std::string& filePath)
+    bool ShaderResourceRegistry::DiscoverResources(u32 stage, std::span<const u32> spirvData, const std::string& filePath)
     {
         OLO_CORE_TRACE("ShaderResourceRegistry: DiscoverResources called for stage {}", stage);
 
@@ -169,12 +169,14 @@ namespace OloEngine
         catch (const std::exception& e)
         {
             OLO_CORE_ERROR("ShaderResourceRegistry: Failed to discover resources - {0}", e.what());
+            return false;
         }
 
         if (!ValidateStandardBindings())
         {
             OLO_CORE_WARN("ShaderResourceRegistry: Shader has non-standard binding layout");
         }
+        return true;
     }
 
     void ShaderResourceRegistry::RegisterFromReflection(const ShaderReflection& reflection)

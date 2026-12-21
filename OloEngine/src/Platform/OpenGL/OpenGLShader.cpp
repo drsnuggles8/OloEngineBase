@@ -714,17 +714,18 @@ namespace OloEngine
 
         const auto shaderSources = PreProcess(source);
 
-        m_Name = Shader::NameFromFilePath(GetFilePath());
-
         // Make this shader reloadable BY NAME regardless of who owns it — a
         // ShaderLibrary or a render pass member (issue #607). Registered before
         // the compile so a shader whose GLSL is broken at boot can still be
         // fixed on disk and reloaded over MCP instead of needing a restart.
         // ShaderRegistry is mutex-protected, so this is safe from a worker
         // thread too (issue #907).
-        ShaderRegistry::Get().RegisterShader(GetName(), this);
-
-        OLO_SHADER_COMPILATION_START(GetName(), GetFilePath());
+        if (!m_IsReloadCandidate)
+        {
+            m_Name = Shader::NameFromFilePath(GetFilePath());
+            ShaderRegistry::Get().RegisterShader(GetName(), this);
+            OLO_SHADER_COMPILATION_START(GetName(), GetFilePath());
+        }
         m_CompileTimer.Reset();
 
         OLO_CORE_INFO("Compiling shader '{}' from '{}'", GetName(), GetFilePath());
@@ -1021,7 +1022,11 @@ namespace OloEngine
         m_ReflectedUniformBlocks.Reset();
         for (auto&& [stage, data] : m_VulkanSPIRV)
         {
-            Reflect(stage, data);
+            if (!Reflect(stage, data))
+            {
+                m_CompilationStatus = ShaderCompilationStatus::Failed;
+                return;
+            }
         }
 
         // Create GL program from OpenGL SPIR-V (may go async)
@@ -1045,7 +1050,10 @@ namespace OloEngine
         // is keyed by address, so a stale entry could otherwise be locked into a
         // Ref<Shader> pointing at something that is not a shader (issue #607;
         // docs/agent-rules/intrusive-refcount-weakref-races.md).
-        ShaderRegistry::Get().UnregisterShader(this);
+        if (!m_IsReloadCandidate)
+        {
+            ShaderRegistry::Get().UnregisterShader(this);
+        }
 
         // Clean up pending shader objects if never finalized
         // These are intermediate compile artifacts, safe to delete immediately
@@ -1651,6 +1659,8 @@ namespace OloEngine
                            "this driver (see the error above). It renders, but does not read the descriptor heap.",
                            GetFilePath(), failedStep);
             m_IsBindlessVariant = false;
+            m_ReadsMaterialHeapOffsets = false;
+            m_IsDeferredCapable = false;
             m_OpenGLSourceCode.clear();
             return false;
         }
@@ -1791,6 +1801,35 @@ namespace OloEngine
                Utils::HashHexSourceMap(preprocessedSources);
     }
 
+    namespace
+    {
+        // ParallelFor workers are noexcept. A shaderc, filesystem or SPIRV-Cross
+        // exception must reach the same failure path as a compiler diagnostic,
+        // even when Reload's try block is on another thread.
+        template<typename Results, typename Compile>
+        void CompileShaderStages(const char* label, Results& results, std::atomic<bool>& hasError,
+                                 Compile&& compile, EParallelForFlags flags)
+        {
+            ParallelFor(label, static_cast<i32>(results.size()), [&](i32 index)
+                        {
+                            try
+                            {
+                                compile(index);
+                                return;
+                            }
+                            catch (const std::exception& e)
+                            {
+                                results[index].ErrorMessage = e.what();
+                            }
+                            catch (...)
+                            {
+                                results[index].ErrorMessage = "Unknown stage compilation exception";
+                            }
+                            results[index].Success = false;
+                            hasError.store(true, std::memory_order_relaxed); }, flags);
+        }
+    } // namespace
+
     bool OpenGLShader::CompileOrGetVulkanBinaries(const std::unordered_map<GLenum, std::string>& shaderSources)
     {
         // No stages is a failed LOAD, never a vacuous success: PreProcess
@@ -1840,9 +1879,8 @@ namespace OloEngine
 
         // Parallel compile all shader stages using Task System
         // shaderc::Compiler is thread-safe and can be used from multiple threads
-        ParallelFor(
-            "ShaderCompileVulkan",
-            static_cast<i32>(stageSourcePairs.size()),
+        CompileShaderStages(
+            "ShaderCompileVulkan", results, hasError,
             [this, &hasError, &stageSourcePairs, &results, &cacheDirectory, &disableCache](i32 index)
             {
                 // Record the stage before the early-out below so the collect loop can
@@ -1955,7 +1993,8 @@ namespace OloEngine
         m_ReflectedUniformBlocks.Reset();
         for (auto&& [stage, data] : shaderData)
         {
-            Reflect(stage, data);
+            if (!Reflect(stage, data))
+                return false;
         }
 
         return true;
@@ -1995,9 +2034,8 @@ namespace OloEngine
         std::atomic<bool> hasError{ false };
 
         // Parallel compile/cross-compile all shader stages using Task System
-        ParallelFor(
-            "ShaderCompileOpenGL",
-            static_cast<i32>(stageSpirvPairs.size()),
+        CompileShaderStages(
+            "ShaderCompileOpenGL", results, hasError,
             [this, &hasError, &stageSpirvPairs, &results, &cacheDirectory, &disableCache](i32 index)
             {
                 // Record the stage before the early-out below — see the matching
@@ -2152,7 +2190,10 @@ namespace OloEngine
     {
         OLO_CORE_TRACE("FinalizeProgram: '{}' program={}, spirvMap stages={}", GetName(), program, spirvMap.size());
         m_RendererID = program;
-        m_RHIHandle.Sync(RHI::ResourceKind::ShaderProgram, m_RendererID, RHI::Backend::OpenGL);
+        if (!m_IsReloadCandidate)
+        {
+            PublishProgram();
+        }
 
         // Record the variant against the NATIVE id so a bind that never reaches
         // Bind() — CommandDispatch binds by handle through
@@ -2177,11 +2218,7 @@ namespace OloEngine
         // names, and a program must not inherit the names of the program that
         // had its id before.
         //
-        // A raw-route program declares none, whatever this shader has
-        // reflected. That route compiles no SPIR-V, so the list is from an
-        // earlier build of the file (a reload onto the raw route after an
-        // edit), and its names would be believed before the driver's, which
-        // has this program's real ones from its GLSL text.
+        // The raw route compiles no SPIR-V. Leave block naming to the driver.
         const std::span<const OpenGLBlockContract::DeclaredBlock> reflectedBlocks(
             m_ReflectedUniformBlocks.GetData(), static_cast<sizet>(m_ReflectedUniformBlocks.Num()));
         OpenGLBlockContract::DeclareProgramBlocks(
@@ -2196,32 +2233,6 @@ namespace OloEngine
             glObjectLabel(GL_PROGRAM, program, -1, GetName().c_str());
             RegisterGLProgramLabel(program, GetName());
         }
-
-        // Compute estimated memory from the appropriate SPIR-V map
-        sizet estimatedMemory = 0;
-        for (const auto& [stage, spirv] : spirvMap)
-        {
-            estimatedMemory += spirv.Num() * sizeof(u32);
-        }
-        estimatedMemory += 1024; // Additional overhead for program linking, uniforms, etc.
-
-        // On a hot-reload FinalizeProgram runs again for the same 'this'. The tracker is
-        // keyed by pointer, so re-tracking without first releasing the prior allocation
-        // leaks the old size into m_TypeUsage on every reload — balance it here so
-        // FinalizeProgram is self-consistent across re-invocations.
-        if (m_TrackedAllocation)
-        {
-            OLO_TRACK_DEALLOC(this);
-        }
-
-        // Booked as CPU, not GPU (#1342): this is SPIR-V word count plus a guessed kilobyte,
-        // not a measurement of anything in device memory. The driver's program binary has
-        // no queryable GPU size, and a guess in the GPU column made the GPU total lie.
-        OLO_TRACK_CPU_ALLOC(this,
-                            estimatedMemory,
-                            RendererMemoryTracker::ResourceType::Shader,
-                            GetName().empty() ? "OpenGL Shader" : GetName());
-        m_TrackedAllocation = true;
 
         OLO_CORE_TRACE("FinalizeProgram: '{}' decompiling SPIR-V for debugger...", GetName());
         // Store shader source code in debugger
@@ -2252,11 +2263,7 @@ namespace OloEngine
         m_IsGlslTextRoute = false;
         GLuint program = glCreateProgram();
 
-        // Computed once and reused by every route below (the sync fallback's
-        // SaveProgramBinaryCache further down, and FinalizeAfterLink's on the
-        // async path) — m_OpenGLSPIRV doesn't change during this call, so
-        // hashing it again per use would just be wasted work over the full
-        // SPIR-V byte stream.
+        // Reuse the key for a synchronous link while it is still in scope.
         const std::string contentHash = Utils::HashHexSpirvMap(m_OpenGLSPIRV);
 
         // Try to load from the program-binary cache first. The shared helper parses
@@ -2297,55 +2304,16 @@ namespace OloEngine
         ShaderPreparationCounters::Get().AddProgramLink(
             std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - linkStart).count());
 
-        // ---- Async path: if GL_ARB/KHR_parallel_shader_compile is available,
-        //      do NOT check GL_LINK_STATUS now. The driver links in background.
-        //      We'll poll GL_COMPLETION_STATUS_ARB later via PollCompilationStatus().
+        // Both paths own the same pending objects until GL_LINK_STATUS is
+        // known. Only the parallel path defers that query to a poll or use.
+        m_RendererID = program;
+        m_PendingShaderIDs = std::move(shaderIDs);
         if (OpenGLContext::HasParallelShaderCompile())
         {
-            // Store the program handle and keep shader objects alive until finalization
-            m_RendererID = program;
-            m_RHIHandle.Sync(RHI::ResourceKind::ShaderProgram, m_RendererID, RHI::Backend::OpenGL);
-            m_PendingShaderIDs = std::move(shaderIDs);
             m_CompilationStatus = ShaderCompilationStatus::Compiling;
             return;
         }
-
-        // ---- Synchronous fallback: no parallel compile extension ----------
-        GLint isLinked{};
-        glGetProgramiv(program, GL_LINK_STATUS, &isLinked);
-        if (GL_FALSE == isLinked)
-        {
-            GLint maxLength{};
-            glGetProgramiv(program, GL_INFO_LOG_LENGTH, &maxLength);
-
-            std::vector<GLchar> infoLog(maxLength);
-            glGetProgramInfoLog(program, maxLength, &maxLength, infoLog.data());
-            OLO_CORE_CRITICAL("[OpenGL] Shader linking failed for '{}':\n{}", GetFilePath(), infoLog.data());
-
-            Shader::UnregisterProgram(program);
-            glDeleteProgram(program);
-
-            for (const auto id : shaderIDs)
-            {
-                glDeleteShader(id);
-            }
-            m_CompilationStatus = ShaderCompilationStatus::Failed;
-            return;
-        }
-
-        // Clean up shader objects
-        for (const auto id : shaderIDs)
-        {
-            glDetachShader(program, id);
-            glDeleteShader(id);
-        }
-
-        FinalizeProgram(program, m_OpenGLSPIRV);
-
-        // Save program binary to cache (after FinalizeProgram so m_RendererID is set)
-        SaveProgramBinaryCache(contentHash);
-
-        m_CompilationStatus = ShaderCompilationStatus::Ready;
+        FinalizeAfterLink(contentHash);
     }
 
     // ========================================================================
@@ -2508,10 +2476,11 @@ namespace OloEngine
         }
     }
 
-    void OpenGLShader::FinalizeAfterLink()
+    void OpenGLShader::FinalizeAfterLink(const std::string& contentHash)
     {
         OLO_PROFILE_FUNCTION();
 
+        const bool deferred = m_CompilationStatus == ShaderCompilationStatus::Compiling;
         OLO_CORE_TRACE("FinalizeAfterLink: Checking link status for '{}' (ID {})", GetName(), m_RendererID);
         // Check link status (driver should be done by now)
         GLint isLinked = 0;
@@ -2531,16 +2500,22 @@ namespace OloEngine
             GLint maxLength = 0;
             glGetProgramiv(m_RendererID, GL_INFO_LOG_LENGTH, &maxLength);
 
-            std::vector<GLchar> infoLog(maxLength);
-            glGetProgramInfoLog(m_RendererID, maxLength, &maxLength, infoLog.data());
-            OLO_CORE_CRITICAL("[OpenGL] Async shader linking failed for '{}':\n{}", GetFilePath(), infoLog.data());
+            std::string infoLog;
+            if (maxLength > 0)
+            {
+                infoLog.resize(static_cast<sizet>(maxLength));
+                glGetProgramInfoLog(m_RendererID, maxLength, nullptr, infoLog.data());
+            }
+            OLO_CORE_CRITICAL("[OpenGL] Shader linking failed for '{}':\n{}", GetFilePath(), infoLog.c_str());
 
             Shader::UnregisterProgram(m_RendererID);
             glDeleteProgram(m_RendererID);
             m_RendererID = 0;
-            m_RHIHandle.Sync(RHI::ResourceKind::ShaderProgram, m_RendererID, RHI::Backend::OpenGL);
             m_CompilationStatus = ShaderCompilationStatus::Failed;
-            OLO_SHADER_COMPILATION_END(0, false, infoLog.data(), m_DeferredCompilationTime);
+            if (deferred)
+            {
+                OLO_SHADER_COMPILATION_END(0, false, infoLog.c_str(), m_DeferredCompilationTime);
+            }
             m_DeferredCompilationTime = 0.0;
             return;
         }
@@ -2551,11 +2526,14 @@ namespace OloEngine
         // This route always builds from m_OpenGLSPIRV (the ordinary,
         // non-bindless, non-AMD-workaround path) — see SaveProgramBinaryCache's
         // header comment for why the other two routes hash something else.
-        SaveProgramBinaryCache(Utils::HashHexSpirvMap(m_OpenGLSPIRV));
+        SaveProgramBinaryCache(deferred ? Utils::HashHexSpirvMap(m_OpenGLSPIRV) : contentHash);
         m_CompilationStatus = ShaderCompilationStatus::Ready;
 
         // Now that the shader is registered via FinalizeProgram, report deferred compilation end
-        OLO_SHADER_COMPILATION_END(m_RendererID, true, "", m_DeferredCompilationTime);
+        if (deferred)
+        {
+            OLO_SHADER_COMPILATION_END(m_RendererID, true, "", m_DeferredCompilationTime);
+        }
         m_DeferredCompilationTime = 0.0;
 
         OLO_CORE_TRACE("FinalizeAfterLink: Shader '{}' is Ready", GetName());
@@ -2691,10 +2669,20 @@ namespace OloEngine
             }
             glShadersIDs.fill(0u);
         };
-        if (!CompileGlslTextStages(program, glShadersIDs))
+        bool compiled = false;
+        try
         {
-            // CompileGlslTextStages already cleaned up any shaders it attached
-            // before failing; |program| itself is still ours to delete.
+            compiled = CompileGlslTextStages(program, glShadersIDs);
+        }
+        catch (const std::exception& e)
+        {
+            OLO_CORE_ERROR("[OpenGL] GLSL translation failed for '{}': {}", GetFilePath(), e.what());
+        }
+        if (!compiled)
+        {
+            // SPIRV-Cross can reject a later stage after earlier ones have
+            // attached. FinalizeProgram has not taken ownership yet.
+            releaseShaders();
             Shader::UnregisterProgram(program);
             glDeleteProgram(program);
             m_CompilationStatus = ShaderCompilationStatus::Failed;
@@ -2816,15 +2804,6 @@ namespace OloEngine
                 OLO_CORE_CRITICAL("[OpenGL] Shader compilation failed for '{}' (stage {}): {}",
                                   GetFilePath(), Utils::GLShaderStageToString(stage), infoLog.data());
 
-                // Clean up any stages already compiled+attached during this call so the
-                // caller is left with a clean, empty |program| rather than a partially
-                // attached one it doesn't know about.
-                for (int i = 0; i < glShaderIDIndex; ++i)
-                {
-                    glDetachShader(program, glShadersIDs[i]);
-                    glDeleteShader(glShadersIDs[i]);
-                }
-                glShadersIDs.fill(0);
                 return false;
             }
             glAttachShader(program, shader);
@@ -2833,7 +2812,7 @@ namespace OloEngine
         return true;
     }
 
-    void OpenGLShader::Reflect(const GLenum stage, const TArray<u32>& shaderData)
+    bool OpenGLShader::Reflect(const GLenum stage, const TArray<u32>& shaderData)
     {
         const spirv_cross::Compiler compiler(shaderData.GetData(), static_cast<sizet>(shaderData.Num()));
         const spirv_cross::ShaderResources resources = compiler.get_shader_resources();
@@ -2843,7 +2822,8 @@ namespace OloEngine
         OLO_CORE_TRACE("    {0} resources", resources.sampled_images.size());
 
         // Integrate with the resource registry for automatic resource discovery
-        m_ResourceRegistry.DiscoverResources(stage, std::span{ shaderData.GetData(), static_cast<sizet>(shaderData.Num()) }, GetFilePath());
+        if (!m_ResourceRegistry.DiscoverResources(stage, std::span{ shaderData.GetData(), static_cast<sizet>(shaderData.Num()) }, GetFilePath()))
+            return false;
 
         // Deferred-capability detection: scan fragment stage outputs for the
         // engine's G-Buffer MRT marker names. Any single match promotes the
@@ -2923,150 +2903,107 @@ namespace OloEngine
             if (!known && !blockName.empty())
                 m_ReflectedUniformBlocks.Add({ .Binding = binding, .Size = blockSize, .Name = FString(blockName) });
         }
+        return true;
+    }
+
+    void OpenGLShader::PublishProgram()
+    {
+        m_RHIHandle.Sync(RHI::ResourceKind::ShaderProgram, m_RendererID, RHI::Backend::OpenGL);
+
+        // The tracker is keyed by shader address. Update the live object's
+        // estimate only once the replacement has been accepted.
+        if (m_TrackedAllocation)
+        {
+            OLO_TRACK_DEALLOC(this);
+        }
+
+        // CPU estimate (#1342): SPIR-V bytes plus one KiB for program metadata.
+        // The driver exposes no measurement of the program's GPU footprint.
+        sizet estimatedMemory = 1024;
+        const auto& binaries = m_IsGlslTextRoute ? m_VulkanSPIRV : m_OpenGLSPIRV;
+        for (const auto& [stage, spirv] : binaries)
+        {
+            estimatedMemory += spirv.Num() * sizeof(u32);
+        }
+        OLO_TRACK_CPU_ALLOC(this, estimatedMemory, RendererMemoryTracker::ResourceType::Shader,
+                            GetName().empty() ? "OpenGL Shader" : GetName());
+        m_TrackedAllocation = true;
+    }
+
+    void OpenGLShader::AdoptLinkedProgram(OpenGLShader& candidate)
+    {
+        // Give the old program to the candidate. Its destructor unregisters
+        // the old id and defers deletion until in-flight draws have finished.
+        // Keep our RHI identity so cached handles resolve to the new program.
+        std::swap(m_RendererID, candidate.m_RendererID);
+
+        m_OriginalSourceCode = std::move(candidate.m_OriginalSourceCode);
+        m_OpenGLSourceCode = std::move(candidate.m_OpenGLSourceCode);
+        m_VulkanSPIRV = std::move(candidate.m_VulkanSPIRV);
+        m_OpenGLSPIRV = std::move(candidate.m_OpenGLSPIRV);
+        m_ReflectedUniformBlocks = std::move(candidate.m_ReflectedUniformBlocks);
+        m_IsDeferredCapable = candidate.m_IsDeferredCapable;
+        m_WantsBindless = candidate.m_WantsBindless;
+        m_IsBindlessVariant = candidate.m_IsBindlessVariant;
+        m_ReadsMaterialHeapOffsets = candidate.m_ReadsMaterialHeapOffsets;
+        m_WantsGlslRoute = candidate.m_WantsGlslRoute;
+        m_IsGlslTextRoute = candidate.m_IsGlslTextRoute;
+        m_VulkanCompileOk = candidate.m_VulkanCompileOk;
+        m_OpenGLCompileOk = candidate.m_OpenGLCompileOk;
+
+        m_ResourceRegistry.SwapBindings(candidate.m_ResourceRegistry);
+        if (m_ResourceRegistry.IsInitialized())
+        {
+            ShaderResourceRegistry::Register(m_RendererID, &m_ResourceRegistry);
+        }
+        PublishProgram();
+        m_CompilationStatus = ShaderCompilationStatus::Ready;
+        MarkReloadSucceeded();
     }
 
     bool OpenGLShader::Reload()
     {
-        // Capture the currently-live program up front. Every recompile path funnels
-        // through FinalizeProgram, which reassigns m_RendererID to a fresh
-        // glCreateProgram() handle — the old handle would otherwise leak. Keeping the
-        // old id in a local also lets us key the debugger reload start/end on a single,
-        // consistent id (the pre-reload one), instead of START(old)/END(new) which
-        // orphaned the old entry stuck m_IsReloading=true forever.
-        const GLuint oldProgram = m_RendererID;
-        // The live program's route, for the same reason: the attempt below
-        // re-decides these, and a failed reload keeps the OLD program, which must
-        // keep publishing the route it was built on (Bind() publishes
-        // m_IsBindlessVariant to the binding seam).
-        const bool oldIsBindlessVariant = m_IsBindlessVariant;
-        const bool oldWantsBindless = m_WantsBindless;
-        const bool oldReadsMaterialHeapOffsets = m_ReadsMaterialHeapOffsets;
-        const bool oldIsDeferredCapable = m_IsDeferredCapable;
-        const bool oldWantsGlslRoute = m_WantsGlslRoute;
-        const bool oldIsGlslTextRoute = m_IsGlslTextRoute;
+        // A nonzero id may still be linking. Finish the old program first so
+        // failure retains its actual result, including a failed initial link.
+        if (m_CompilationStatus == ShaderCompilationStatus::Compiling)
+        {
+            EnsureLinked();
+        }
+
+        [[maybe_unused]] const GLuint oldProgram = m_RendererID;
         OLO_SHADER_RELOAD_START(oldProgram);
 
-        m_CompilationStatus = ShaderCompilationStatus::Pending;
-
-        std::string source = ReadFile(GetFilePath());
-        auto shaderSources = PreProcess(source);
-        m_WantsGlslRoute = NamesGlslRoute(shaderSources);
-
+        // Compile and reflect into a separate owner. Even a late link failure
+        // must leave the live source, pack bytes and assigned resources intact.
+        OpenGLShader candidate;
+        bool success = false;
         try
         {
-            // Re-decide the variant rather than reusing the old one. This is the
-            // one place the runtime toggle CAN take effect, which makes an A/B
-            // capture possible without a restart: flip the heap on, reload the
-            // shader, and the same file comes back bindless.
-            m_IsBindlessVariant = false;
-            // Re-decided here, so RequestedBindlessVariant() answers for the
-            // program this reload builds rather than the one it replaces.
-            m_WantsBindless = WantsBindlessVariant(shaderSources);
-            if (m_WantsBindless && CreateProgramFromRawGLSL(shaderSources))
+            candidate.m_Name = m_Name;
+            candidate.m_FilePath = m_FilePath;
+            candidate.PrepareCPU();
+            candidate.FinalizeGL();
+            if (candidate.m_CompilationStatus == ShaderCompilationStatus::Compiling)
             {
-                EnsureLinked();
+                candidate.EnsureLinked();
             }
-            else if (!CompileOrGetVulkanBinaries(shaderSources))
-            {
-                // Broken GLSL in the edited file — already logged via
-                // OLO_CORE_CRITICAL. Fall through to Failed; the restore-old-program
-                // block below keeps the previously-working shader bound (issue #568).
-                m_CompilationStatus = ShaderCompilationStatus::Failed;
-            }
-            else if (TakesGlslTextRoute() || Utils::AmdDriverTakesGlslTextRoute())
-            {
-                CreateProgramFromGlslText();
-            }
-            else if (CompileOrGetOpenGLBinaries())
-            {
-                CreateProgram();
-            }
-            else
-            {
-                m_CompilationStatus = ShaderCompilationStatus::Failed;
-            }
-
-            // For hot-reload we want synchronous completion so the new shader
-            // is immediately usable — force-finish any async link.
-            EnsureLinked();
+            success = candidate.IsReady();
         }
         catch (const std::exception& e)
         {
             OLO_CORE_ERROR("Shader reload failed for '{}': {}", GetName(), e.what());
-            m_CompilationStatus = ShaderCompilationStatus::Failed;
         }
         catch (...)
         {
             OLO_CORE_ERROR("Shader reload failed for '{}': unknown error", GetName());
-            m_CompilationStatus = ShaderCompilationStatus::Failed;
         }
 
-        const bool success = (m_CompilationStatus == ShaderCompilationStatus::Ready);
-        if (!success)
-        {
-            m_IsBindlessVariant = oldIsBindlessVariant;
-            m_WantsBindless = oldWantsBindless;
-            m_ReadsMaterialHeapOffsets = oldReadsMaterialHeapOffsets;
-            m_IsDeferredCapable = oldIsDeferredCapable;
-            m_WantsGlslRoute = oldWantsGlslRoute;
-            m_IsGlslTextRoute = oldIsGlslTextRoute;
-        }
-
-        // Async link failure: the parallel-compile path (CreateProgram) commits the fresh
-        // program to m_RendererID before the link resolves, and FinalizeAfterLink then
-        // deletes it and zeroes m_RendererID on failure — unlike the sync/AMD paths, which
-        // leave m_RendererID on the old program. Restore the previously-working program so
-        // a failed reload keeps the shader usable and doesn't orphan the old handle. The
-        // retire block below is success-gated, so oldProgram is never deleted on this path.
-        if (!success && oldProgram != 0 && m_RendererID != oldProgram)
-        {
-            m_RendererID = oldProgram;
-            m_RHIHandle.Sync(RHI::ResourceKind::ShaderProgram, m_RendererID, RHI::Backend::OpenGL);
-            m_CompilationStatus = ShaderCompilationStatus::Ready;
-        }
-
-        // Notify the debugger of the reload outcome BEFORE unregistering the old id, so
-        // ShaderDebugger::OnReloadEnd can still resolve the entry by its (old) RendererID
-        // and record the reload event. `success` reflects the reload result, independent
-        // of any restore above.
+        // Both notifications refer to the old id, before it is retired.
         OLO_SHADER_RELOAD_END(oldProgram, success);
-
-        // Retire the previous GL program (and its debugger entry) once the new one is
-        // live. Guarding on success keeps the old program as a fallback when a reload
-        // fails. Guarding on the id actually changing avoids deleting a handle a cache-hit
-        // path legitimately reused. Deletion is deferred through the FrameResourceManager
-        // (matching the destructor) because the old program may still be referenced by the
-        // in-flight frame's commands.
-        if (success && oldProgram != 0 && m_RendererID != oldProgram)
-        {
-            OLO_SHADER_UNREGISTER(oldProgram);
-
-            // Re-point the shader-system resource-registry map from the old program id
-            // to the new one. ShaderLibrary::ReloadShaders() only calls Reload() and
-            // never re-runs InitializeResourceRegistry, so without this the global map
-            // keeps mapping the (about-to-be-deleted) old id — Find(newId) misses and
-            // the stale old-id entry leaks until the shader is destroyed (the destructor
-            // only unregisters the current id). A same-file recompile keeps the resource
-            // layout, so the existing m_ResourceRegistry contents stay valid; we only
-            // re-point when the old id was actually registered.
-            if (ShaderResourceRegistry::Find(oldProgram) != nullptr)
-            {
-                ShaderResourceRegistry::Unregister(oldProgram);
-                ShaderResourceRegistry::Register(m_RendererID, &m_ResourceRegistry);
-            }
-
-            UnregisterGLProgramLabel(oldProgram);
-            FrameResourceManager::Get().SubmitForDeletion([oldProgram]()
-                                                          {
-                                                              // See Utils::UnbindProgramIfCurrent (issue #625): the
-                                                              // reloaded-away program may still be bound by the time
-                                                              // this deferred deletion runs.
-                                                              Utils::UnbindProgramIfCurrent(oldProgram);
-                                                              Shader::UnregisterProgram(oldProgram);
-                                                              glDeleteProgram(oldProgram); });
-        }
         if (success)
-            MarkReloadSucceeded();
+        {
+            AdoptLinkedProgram(candidate);
+        }
         return success;
     }
 

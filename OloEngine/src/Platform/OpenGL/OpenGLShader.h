@@ -227,6 +227,11 @@ namespace OloEngine
         static TArray<Ref<Shader>> FinalizeBatch(TArray<Ref<Shader>> prepared, std::span<const bool> alreadyFinal);
 
       private:
+        // Local build target for Reload. It never enters the name registry.
+        OpenGLShader() : m_IsReloadCandidate(true) {}
+        void AdoptLinkedProgram(OpenGLShader& candidate);
+        void PublishProgram();
+
         // EnsureLinked from a use that cannot wait (Bind, or a raw program or
         // handle fetch), counted as a forced link (#1345). The constructors,
         // Reload and ShaderLibrary::FlushPendingShaders finish links on purpose
@@ -281,12 +286,10 @@ namespace OloEngine
         [[nodiscard]] bool CompileOrGetOpenGLBinaries();
         void CreateProgram();
 
-        // Returns false if any stage failed to compile; any shader objects already
-        // attached to |program| during this call are detached/deleted before
-        // returning so the caller is left with a clean, empty program.
         /// Every graphics stage a program can carry: vertex, the two tessellation
         /// stages, geometry, fragment.
         static constexpr sizet kMaxGraphicsStages = 5;
+        // The caller releases all attached stages in glShadersIDs, even on failure.
         [[nodiscard]] bool CompileGlslTextStages(GLenum const& program,
                                                  std::array<u32, kMaxGraphicsStages>& glShadersIDs) const;
         void CreateProgramFromGlslText();
@@ -294,13 +297,15 @@ namespace OloEngine
         /// when set, the shader's own OLO_GL_GLSL_ROUTE token otherwise.
         [[nodiscard]] bool TakesGlslTextRoute() const;
 
-        void Reflect(GLenum stage, const TArray<u32>& shaderData);
+        [[nodiscard]] bool Reflect(GLenum stage, const TArray<u32>& shaderData);
 
         // Helper to finalize a compiled shader program with registration, memory tracking, and SPIR-V decompilation
         void FinalizeProgram(GLenum const& program, const std::unordered_map<GLenum, TArray<u32>>& spirvMap);
 
         // Async link helpers — called after glLinkProgram() returns (non-blocking with extension)
-        void FinalizeAfterLink(); // Check link status, cache binary, call FinalizeProgram()
+        // The synchronous caller still has the cache key. Deferred callers
+        // recompute it only after a successful link.
+        void FinalizeAfterLink(const std::string& contentHash = {});
 
         // |contentHash| identifies the INPUT that produced this program (issue
         // #906) — the caller computes it once per route (m_OpenGLSPIRV for the
@@ -366,9 +371,9 @@ namespace OloEngine
 
       private:
         u32 m_RendererID{};
-        // Generation-checked identity for m_RendererID above, kept in
-        // lockstep by m_RHIHandle.Sync() at every site that assigns the
-        // native name. RAII retires the entry, so a handle to a destroyed
+        // PublishProgram syncs this identity only for a linked, live program.
+        // A pending link or reload candidate owns its GL id privately.
+        // RAII retires the entry, so a handle to a destroyed
         // object can never resolve to a recycled GL name (issue #691).
         RHI::ScopedResourceHandle m_RHIHandle;
         FString m_Name;
@@ -400,6 +405,7 @@ namespace OloEngine
         ShaderCompilationStatus m_CompilationStatus = ShaderCompilationStatus::Ready;
         f64 m_DeferredCompilationTime = 0.0;
         bool m_TrackedAllocation = false;
+        const bool m_IsReloadCandidate = false;
 
         // Set during fragment-stage SPIR-V reflection when any declared
         // stage output matches the G-Buffer marker names. Drives
