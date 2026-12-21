@@ -142,14 +142,15 @@ namespace OloEngine::Tests
         ScopedDisableShaderCache noCache;
         const auto path = TempFile("NestedInclude.glsl");
         const auto header = TempFile("Feature.glsl");
-        std::ofstream(path) << "#type vertex\n"
-                            << kValidVertexSrc << "#type fragment\n#version 450 core\n#include \""
-                            << header.generic_string() << "\"\n"
-                            << "void main() {}\n";
+        const auto include = "#include \"" + header.generic_string() + "\"\n";
         const FString file(path.generic_string());
-        const auto check = [&](const char* contents, bool expectCompiled)
+        const auto check = [&](const char* contents, bool expectCompiled, bool inactiveFirst = false)
         {
             SCOPED_TRACE(contents);
+            std::ofstream(path) << "#type vertex\n"
+                                << kValidVertexSrc << "#type fragment\n#version 450 core\n"
+                                << (inactiveFirst ? "#if 0\n" + include + "#endif\n" : "")
+                                << include << include << "void main() {}\n";
             std::ofstream(header) << contents;
             auto prepared = OpenGLShader::PrepareBatch(std::span{ &file, sizet{ 1 } }, nullptr);
             ASSERT_EQ(prepared.Num(), 1);
@@ -158,7 +159,9 @@ namespace OloEngine::Tests
             EXPECT_EQ(shader.GetOpenGLSPIRV().size(), expectCompiled ? 2u : 0u);
         };
         check("#include \"Options.glsl\"\n", false);
-        check("#if 0\n#include \"Options.glsl\"\n#endif\n", true);
+        check("#include \"Options.glsl\"\n", false, true);
+        check("#if 0\n#include \"Options.glsl\"\n#endif\nfloat declaredOnce;\n", true);
+        check("/* #include \"Options.glsl\" */\n/*\n#include \"Options.glsl\"\n*/\n", true);
 
         // An existing, empty header is a valid no-op.
         std::ofstream{ TempFile("Options.glsl") }.close();

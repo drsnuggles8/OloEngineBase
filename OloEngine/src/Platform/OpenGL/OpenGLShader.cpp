@@ -21,6 +21,7 @@
 #include "OloEngine/Renderer/ShaderRegistry.h"
 #include "OloEngine/Task/ParallelFor.h"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <charconv>
@@ -1153,15 +1154,48 @@ namespace OloEngine
     std::string OpenGLShader::ProcessIncludes(const std::string& source, const std::string& directory)
     {
         std::unordered_set<std::string> includedFiles;
-        return ProcessIncludesInternal(source, directory, includedFiles);
+        bool missingInclude = false;
+        return ProcessIncludesInternal(source, directory, includedFiles, missingInclude);
     }
 
-    std::string OpenGLShader::ProcessIncludesInternal(const std::string& source, const std::string& directory, std::unordered_set<std::string>& includedFiles)
+    namespace
+    {
+        // Keep line numbers and leave unterminated comments for the compiler.
+        // A directive in a block comment must never become a live #error.
+        std::string MaskCommentedIncludes(std::string text)
+        {
+            if (text.find("/*") == std::string::npos)
+                return text;
+            for (auto pos = text.find('/'); pos != std::string::npos; pos = text.find('/', pos))
+            {
+                if (text.compare(pos, 2, "//") == 0)
+                {
+                    pos = std::min(text.find('\n', pos), text.size());
+                }
+                else if (text.compare(pos, 2, "/*") == 0)
+                {
+                    const auto end = text.find("*/", pos + 2);
+                    if (end == std::string::npos)
+                        break;
+                    // Preserve unrelated comments in source and cache keys.
+                    const auto comment = std::string_view(text).substr(pos, end - pos);
+                    for (auto offset = comment.find("#include"); offset != std::string_view::npos; offset = comment.find("#include", offset + 1))
+                        text[pos + offset] = ' ';
+                    pos = end + 2;
+                }
+                else
+                    ++pos;
+            }
+            return text;
+        }
+    } // namespace
+
+    std::string OpenGLShader::ProcessIncludesInternal(const std::string& source, const std::string& directory, std::unordered_set<std::string>& includedFiles, bool& missingInclude)
     {
         OLO_PROFILE_FUNCTION();
 
         std::stringstream result;
-        std::istringstream stream(source);
+        std::istringstream stream(MaskCommentedIncludes(source));
         std::string line;
 
         while (std::getline(stream, line))
@@ -1198,11 +1232,8 @@ namespace OloEngine
 
                     const std::string fullPathStr = fullPath.string();
 
-                    // INCLUDE-ONCE, not cycle detection. `includedFiles` accumulates
-                    // every header pulled in anywhere under this shader and is never
-                    // popped, so a second visit means the header is already in the
-                    // translation unit — which is what we want for GLSL, where there
-                    // is no #pragma once and a second copy is a redefinition error.
+                    // Expand complete headers once per stage. The set also
+                    // breaks cycles while a header is being expanded.
                     //
                     // The overwhelmingly common second visit is a DIAMOND, not a
                     // cycle: two headers both including MathCommon.glsl. Reporting it
@@ -1224,11 +1255,26 @@ namespace OloEngine
                     const auto includeContent = ReadFile(fullPathStr);
                     if (!includeContent)
                     {
+                        missingInclude = true;
                         result << "#error Failed to include: " << includePath << "\n";
                         continue;
                     }
                     includedFiles.insert(fullPathStr);
-                    result << ProcessIncludesInternal(*includeContent, fullPath.parent_path().string(), includedFiles) << "\n";
+                    bool nestedFailure = false;
+                    const auto expanded = ProcessIncludesInternal(*includeContent, fullPath.parent_path().string(), includedFiles, nestedFailure);
+                    if (nestedFailure)
+                    {
+                        // The first expansion could be under #if 0. Repeat
+                        // the error at each use, with GLSL enforcing once-only
+                        // expansion for headers whose error is itself inactive.
+                        includedFiles.erase(fullPathStr);
+                        missingInclude = true;
+                        const auto guard = "OLO_INCLUDE_" + Utils::HashHex({ fullPathStr });
+                        result << "#ifndef " << guard << "\n#define " << guard << "\n"
+                               << expanded << "\n#endif\n";
+                    }
+                    else
+                        result << expanded << "\n";
                 }
                 else
                 {

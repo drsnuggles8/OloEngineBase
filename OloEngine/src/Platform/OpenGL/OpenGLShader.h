@@ -273,7 +273,7 @@ namespace OloEngine
         void FinalizeGL();
 
         static std::optional<std::string> ReadFile(const std::string& filepath);
-        static std::string ProcessIncludesInternal(const std::string& source, const std::string& directory, std::unordered_set<std::string>& includedFiles);
+        static std::string ProcessIncludesInternal(const std::string& source, const std::string& directory, std::unordered_set<std::string>& includedFiles, bool& missingInclude);
 
         // Static (touches no instance state, only the filesystem via
         // ProcessIncludes) so ComputeContentHash can call it without an
