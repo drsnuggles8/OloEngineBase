@@ -290,7 +290,9 @@ namespace OloEngine
         OLO_CORE_ASSERT(ctx.Cmd == VK_NULL_HANDLE, "BeginRecording while a recording bracket is already open");
         // Everything that is command-buffer state, in one list
         // (VulkanRecordingContext::ResetForCommandBuffer) — an item context
-        // starts from the same list at every fork.
+        // starts from the same list at every fork. The closed recording's
+        // dropped draws stay in GetRecordingFaultCount.
+        m_RetiredRecordingFaults += ctx.DroppedDraws + ctx.DroppedDispatches;
         ctx.ResetForCommandBuffer(cmd);
         m_RecordingCompletion = std::make_shared<VulkanRecordingCompletion>();
         BindDescriptorHeaps(ctx);
@@ -1365,6 +1367,10 @@ namespace OloEngine
 
         // Transfer commands are illegal inside a dynamic-rendering scope.
         EndRenderingScope();
+        // An older clear still pending lands first, as GL cleared it at its
+        // glClear: else it would land after this one, over it (#2091). It
+        // drops its record before clearing, so this does not re-enter.
+        MaterializePendingClear();
 
         auto& registry = RHI::ResourceRegistry::Get();
         const u64 native = registry.ResolveNativeForBackend(texture);
@@ -1449,6 +1455,10 @@ namespace OloEngine
 
         // Transfer commands are illegal inside a dynamic-rendering scope.
         EndRenderingScope();
+        // An older clear still pending lands first, as GL cleared it at its
+        // glClear: else it would land after this one, over it (#2091). It
+        // drops its record before clearing, so this does not re-enter.
+        MaterializePendingClear();
         // Same shape as the float clear with a uint payload; share the
         // transition by delegating and then re-clearing would double-clear,
         // so the small duplication is deliberate.
@@ -2160,7 +2170,47 @@ namespace OloEngine
         }
         const auto depthArray = GetFramebufferDepthArraySelection(target->GetRHIHandle());
         const VkImageView selected = depthArray.Active ? depthArray.View : VK_NULL_HANDLE;
-        return ctx.Pending.DepthArrayView == selected;
+        if (ctx.Pending.DepthArrayView != selected)
+        {
+            return false;
+        }
+        // The same framebuffer with another image in a slot, or another
+        // draw-buffer selection, is another target (#2091).
+        PendingClear now{};
+        CapturePendingClearTargets(*target, now);
+        return now.ColorTargetCount == ctx.Pending.ColorTargetCount && now.ColorTargets == ctx.Pending.ColorTargets &&
+               now.ColorNatives == ctx.Pending.ColorNatives && now.DepthTarget == ctx.Pending.DepthTarget &&
+               now.DepthNative == ctx.Pending.DepthNative;
+    }
+
+    void VulkanRendererAPI::CapturePendingClearTargets(const VulkanFramebuffer& fb, PendingClear& out) const
+    {
+        // GL's glClear writes the DRAW-BUFFER selection (identity when none
+        // is stored), the mapping the scope-open uses.
+        const auto& ctx = Ctx();
+        const auto it = fb.GetRHIHandle().IsValid() ? ctx.Selections.find(SelectionKey(fb.GetRHIHandle()))
+                                                    : ctx.Selections.end();
+        const FramebufferAttachmentSelection* selection = it != ctx.Selections.end() ? &it->second : nullptr;
+        const bool identity = selection == nullptr || selection->DrawListCount == 0;
+        const u32 count = std::min<u32>(identity ? fb.GetColorAttachmentCount() : selection->DrawListCount,
+                                        static_cast<u32>(out.ColorTargets.size()));
+        auto& registry = RHI::ResourceRegistry::Get();
+        out.ColorTargets = {};
+        out.ColorNatives = {};
+        out.ColorTargetCount = 0;
+        for (u32 i = 0; i < count; ++i)
+        {
+            const u32 attachment = identity ? i : selection->DrawList[i];
+            if (attachment == RHI::NoAttachment || attachment >= fb.GetColorAttachmentCount())
+            {
+                continue;
+            }
+            const RHI::ResourceHandle handle = fb.GetColorAttachmentHandle(attachment);
+            out.ColorNatives[out.ColorTargetCount] = registry.ResolveNativeForBackend(handle);
+            out.ColorTargets[out.ColorTargetCount++] = handle;
+        }
+        out.DepthTarget = fb.GetDepthAttachmentHandle();
+        out.DepthNative = out.DepthTarget.IsValid() ? registry.ResolveNativeForBackend(out.DepthTarget) : 0u;
     }
 
     void VulkanRendererAPI::RecordPendingClear(const bool color, const bool depth)
@@ -2184,8 +2234,14 @@ namespace OloEngine
         ctx.Pending.DepthArrayImage = VK_NULL_HANDLE;
         ctx.Pending.DepthArrayLayer = 0u;
         ctx.Pending.DepthArrayHandle = {};
+        ctx.Pending.ColorTargets = {};
+        ctx.Pending.ColorNatives = {};
+        ctx.Pending.ColorTargetCount = 0;
+        ctx.Pending.DepthTarget = {};
+        ctx.Pending.DepthNative = 0;
         if (target != nullptr)
         {
+            CapturePendingClearTargets(*target, ctx.Pending);
             if (const auto depthArray = GetFramebufferDepthArraySelection(target->GetRHIHandle()); depthArray.Active)
             {
                 ctx.Pending.DepthArrayView = depthArray.View;
@@ -2239,19 +2295,17 @@ namespace OloEngine
 
         if (pending.Color)
         {
-            // GL's glClear writes the DRAW-BUFFER selection (identity when
-            // none is stored), same mapping the scope-open uses.
-            const FramebufferAttachmentSelection* selection = FindSelection(fb->GetRHIHandle());
-            const bool identity = selection == nullptr || selection->DrawListCount == 0;
-            const u32 count = identity ? fb->GetColorAttachmentCount() : selection->DrawListCount;
-            for (u32 i = 0; i < count; ++i)
+            // The images the request's draw-buffer selection named, captured
+            // then: one swapped into a slot since is not what GL cleared.
+            // An image recreated under its handle since is not the one asked
+            // of, and the one asked of is gone: nothing to clear.
+            auto& registry = RHI::ResourceRegistry::Get();
+            for (u32 i = 0; i < pending.ColorTargetCount; ++i)
             {
-                const u32 attachment = identity ? i : selection->DrawList[i];
-                if (attachment == RHI::NoAttachment || attachment >= fb->GetColorAttachmentCount())
+                if (registry.ResolveNativeForBackend(pending.ColorTargets[i]) == pending.ColorNatives[i])
                 {
-                    continue;
+                    ClearTextureFloat(pending.ColorTargets[i], 0u, pending.ClearColor);
                 }
-                ClearTextureFloat(fb->GetColorAttachmentHandle(attachment), 0u, pending.ClearColor);
             }
         }
         if (pending.Depth)
@@ -2311,7 +2365,9 @@ namespace OloEngine
                                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &range);
                 }
             }
-            else if (const RHI::ResourceHandle depthHandle = fb->GetDepthAttachmentHandle(); depthHandle.IsValid())
+            else if (const RHI::ResourceHandle depthHandle = pending.DepthTarget;
+                     depthHandle.IsValid() &&
+                     RHI::ResourceRegistry::Get().ResolveNativeForBackend(depthHandle) == pending.DepthNative)
             {
                 // ClearTextureFloat's depth path clears depth = color.r.
                 ClearTextureFloat(depthHandle, 0u, glm::vec4(pending.ClearDepth, 0.0f, 0.0f, 0.0f));
@@ -3207,6 +3263,7 @@ namespace OloEngine
             {
                 OLO_CORE_WARN("[RHI/Vulkan] indexed draw without an index buffer — dropped");
             }
+            ++ctx.DroppedDraws;
             return false;
         }
         if (indexBuffer.Address != ctx.BoundIndexBufferAddress || indexBuffer.SizeBytes != ctx.BoundIndexBufferSize)
@@ -3805,6 +3862,7 @@ namespace OloEngine
         if (ctx.Cmd == VK_NULL_HANDLE)
         {
             census(&ComputeDispatchCensusEntry::NoBracket);
+            ++ctx.DroppedDispatches;
             UnimplementedStub("DispatchCompute(outside recording bracket)", StubKind::OutsideRecording);
             return;
         }
@@ -3816,6 +3874,7 @@ namespace OloEngine
         if (shader == nullptr || !shader->IsValid())
         {
             census(&ComputeDispatchCensusEntry::NoShader);
+            ++ctx.DroppedDispatches;
             static std::atomic<bool> s_Warned{ false };
             if (!s_Warned.exchange(true, std::memory_order_relaxed))
             {
@@ -3836,6 +3895,7 @@ namespace OloEngine
             // Silent before (#1171): a pipeline that fails to build dropped the
             // dispatch with no counter and no log.
             census(&ComputeDispatchCensusEntry::Dropped);
+            ++ctx.DroppedDispatches;
             return;
         }
 
@@ -3846,6 +3906,7 @@ namespace OloEngine
         {
             // Count root assembly failures per shader (#1171).
             census(&ComputeDispatchCensusEntry::Dropped);
+            ++ctx.DroppedDispatches;
             return;
         }
         census(&ComputeDispatchCensusEntry::Recorded);
@@ -3858,6 +3919,7 @@ namespace OloEngine
         auto& ctx = Ctx();
         if (ctx.Cmd == VK_NULL_HANDLE)
         {
+            ++ctx.DroppedDispatches;
             UnimplementedStub("DispatchComputeIndirect(outside recording bracket)", StubKind::OutsideRecording);
             return;
         }
@@ -3870,6 +3932,7 @@ namespace OloEngine
             {
                 OLO_CORE_WARN("[RHI/Vulkan] indirect dispatch with no valid compute shader bound - dropped");
             }
+            ++ctx.DroppedDispatches;
             return;
         }
 
@@ -3881,7 +3944,10 @@ namespace OloEngine
         const ResolvedIndirectBuffer args =
             ResolveIndirectBuffer(argsBuffer, "DispatchComputeIndirect(unresolvable args buffer)");
         if (args.Address == 0)
+        {
+            ++ctx.DroppedDispatches;
             return;
+        }
 
         // Dispatches are illegal inside a dynamic-rendering scope.
         EndRenderingScope();
@@ -3892,6 +3958,7 @@ namespace OloEngine
                                                             shader->GetName());
         if (pipeline == VK_NULL_HANDLE)
         {
+            ++ctx.DroppedDispatches;
             return;
         }
 
@@ -3900,12 +3967,14 @@ namespace OloEngine
         if (!AssembleAndPushRootData(layout, shader->GetName().c_str(), nullptr,
                                      /*commandOrderedBufferReads=*/false))
         {
+            ++ctx.DroppedDispatches;
             return;
         }
         if (offsetBytes + sizeof(VkDispatchIndirectCommand) > args.SizeBytes)
         {
             UnimplementedStub("DispatchComputeIndirect(args range too small for the command)",
                               StubKind::PreconditionFailure);
+            ++ctx.DroppedDispatches;
             return;
         }
         VkDispatchIndirect2InfoKHR info{};
@@ -4429,8 +4498,13 @@ namespace OloEngine
         if (width == 0u || height == 0u || !src.IsValid() || !dst.IsValid())
             return;
 
-        // Transfer commands are illegal inside a dynamic-rendering scope.
+        // Transfer commands are illegal inside a dynamic-rendering scope. A
+        // clear still pending lands first: GL cleared at its glClear, so a
+        // copy or blit after it reads (or overwrites) the cleared image, and
+        // left pending it would land after the transfer (#2091: a cached
+        // cascade's static layer with no static caster stored its old depth).
         EndRenderingScope();
+        MaterializePendingClear();
 
         auto& registry = RHI::ResourceRegistry::Get();
         const u64 srcNative = registry.ResolveNativeForBackend(src);
@@ -4545,8 +4619,13 @@ namespace OloEngine
             return;
         }
 
-        // Transfer commands are illegal inside a dynamic-rendering scope.
+        // Transfer commands are illegal inside a dynamic-rendering scope. A
+        // clear still pending lands first: GL cleared at its glClear, so a
+        // copy or blit after it reads (or overwrites) the cleared image, and
+        // left pending it would land after the transfer (#2091: a cached
+        // cascade's static layer with no static caster stored its old depth).
         EndRenderingScope();
+        MaterializePendingClear();
 
         auto& registry = RHI::ResourceRegistry::Get();
         const u64 srcNative = registry.ResolveNativeForBackend(src);
@@ -5463,8 +5542,13 @@ namespace OloEngine
             return;
         }
 
-        // Transfer commands are illegal inside a dynamic-rendering scope.
+        // Transfer commands are illegal inside a dynamic-rendering scope. A
+        // clear still pending lands first: GL cleared at its glClear, so a
+        // copy or blit after it reads (or overwrites) the cleared image, and
+        // left pending it would land after the transfer (#2091: a cached
+        // cascade's static layer with no static caster stored its old depth).
         EndRenderingScope();
+        MaterializePendingClear();
 
         const auto copyOne = [&](Ref<VulkanTexture2D> srcImage, Ref<VulkanTexture2D> dstImage)
         {
@@ -8691,6 +8775,9 @@ namespace OloEngine
             arenaAllocations += item.ArenaAllocations;
             if (!item.Recorded)
             {
+                // Its commands are gone: a fault for whoever keeps the
+                // result (GetRecordingFaultCount).
+                ++m_RetiredRecordingFaults;
                 item.Tracker.DiscardOverlay();
                 continue;
             }
@@ -8699,6 +8786,7 @@ namespace OloEngine
             secondaries.push_back(item.Cmd);
             main.PreparedDraws += item.PreparedDraws;
             main.DroppedDraws += item.DroppedDraws;
+            main.DroppedDispatches += item.DroppedDispatches;
             main.GpuWrittenRootDraws += item.GpuWrittenRootDraws;
             main.ConditionallySkippedDraws += item.ConditionallySkippedDraws;
             workerMs += item.RecordMs;

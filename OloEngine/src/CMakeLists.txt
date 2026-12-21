@@ -1406,6 +1406,8 @@ set(SOURCES
 		"OloEngine/Renderer/Shadow/ShadowTechnique.h"
 		"OloEngine/Renderer/Shadow/ShadowMap.h"
 		"OloEngine/Renderer/Shadow/ShadowMap.cpp"
+		"OloEngine/Renderer/Shadow/CascadeShadowCache.h"
+		"OloEngine/Renderer/Shadow/CascadeShadowCache.cpp"
 		"OloEngine/Renderer/Shadow/VirtualShadowMap.h"
 		"OloEngine/Renderer/Shadow/VirtualShadowMap.cpp"
 		"OloEngine/Renderer/VRCS/ShadingRateClassifier.h"

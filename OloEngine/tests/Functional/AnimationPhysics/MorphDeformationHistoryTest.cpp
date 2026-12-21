@@ -36,6 +36,7 @@
 #include "OloEngine/Animation/AnimatedMeshComponents.h"
 #include "OloEngine/Animation/MorphTargets/MorphTargetComponents.h"
 #include "OloEngine/Animation/SkeletalDeformation.h"
+#include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/SkinLayeredSpecular.h"
 #include "OloEngine/Renderer/Vertex.h"
@@ -150,6 +151,60 @@ TEST_F(MorphDeformationHistoryTest, MorphDeltasAreAppliedToTheRestSurface)
     // consumers" structural rather than a comparison that has to be re-measured.
     EXPECT_NEAR(SurfaceVertices()[1].Position.x, 1.0f, 1e-4f)
         << "a vertex with no delta moved — the morph wrote outside the target's own vertices";
+}
+
+TEST_F(MorphDeformationHistoryTest, TheSourceRecordsTheBoundsOfWhatTheMorphWrote)
+{
+    // The morph pass rewrites the source's vertex buffer under the same draw
+    // and leaves the stored submesh box alone, so a shadow caster cannot tell
+    // the new silhouette from the old (#2091). The source records it: once a
+    // morph has written, the submesh's shadow box holds the deformed vertex.
+    Ref<MeshSource> source = m_Entity.GetComponent<MeshComponent>().m_MeshSource;
+    Submesh whole;
+    whole.m_BaseVertex = 0;
+    whole.m_VertexCount = kVertexCount;
+    whole.m_IndexCount = 6;
+    source->AddSubmesh(whole);
+    const auto mesh = Ref<Mesh>::Create(source, 0u);
+    EXPECT_FALSE(mesh->IsMorphWritten());
+    EXPECT_LT(mesh->GetShadowBoundingBox().Max.y, kSmileDelta.y) << "the rest box already holds the smile";
+
+    Morph().SetWeight("Smile", 1.0f);
+    RunFrames(4);
+
+    EXPECT_TRUE(mesh->IsMorphWritten()) << "the morph pass wrote the source without recording it";
+    const BoundingBox shadow = mesh->GetShadowBoundingBox();
+    EXPECT_GE(shadow.Max.y, kSmileDelta.y - 1e-4f) << "the shadow box misses the vertex the morph moved";
+    EXPECT_LT(mesh->GetBoundingBox().Max.y, kSmileDelta.y) << "the stored box changed: the test no longer separates them";
+
+    // The record never shrinks: back to neutral, the box still holds the smile
+    // the cascades may have kept.
+    Morph().SetWeight("Smile", 0.0f);
+    RunFrames(4);
+    EXPECT_GE(mesh->GetShadowBoundingBox().Max.y, kSmileDelta.y - 1e-4f);
+}
+
+// Every entity drawing a morphed source reads its vertices, so a deformed
+// stream built from it (RayTracing::DeformedSurfaceCache) must learn of each
+// write, including one by ANOTHER entity (CodeRabbit on #2105: a crowd member
+// without its own morph). The source counts its writes; a held expression is
+// not rewritten, so it costs no redeform.
+TEST_F(MorphDeformationHistoryTest, TheSourceCountsEachMorphWriteAndNoHeldFrame)
+{
+    Ref<MeshSource> source = m_Entity.GetComponent<MeshComponent>().m_MeshSource;
+    EXPECT_EQ(source->GetMorphWriteRevision(), 0u);
+
+    Morph().SetWeight("Smile", 1.0f);
+    RunFrames(4);
+    const u64 smiled = source->GetMorphWriteRevision();
+    EXPECT_GT(smiled, 0u) << "the morph pass wrote the source without counting it";
+
+    RunFrames(4);
+    EXPECT_EQ(source->GetMorphWriteRevision(), smiled) << "a held expression counted as a write";
+
+    Morph().SetWeight("Smile", 0.5f);
+    RunFrames(2);
+    EXPECT_GT(source->GetMorphWriteRevision(), smiled) << "a changed weight rewrote the source without counting it";
 }
 
 TEST_F(MorphDeformationHistoryTest, HalfWeightScalesTheRestSpaceDelta)

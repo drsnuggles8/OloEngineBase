@@ -439,6 +439,8 @@ namespace OloEngine
                                                               glDeleteProgram(oldProgramId); });
         }
 
+        if (m_IsValid)
+            MarkReloadSucceeded();
         OLO_SHADER_RELOAD_END(m_RendererID, m_IsValid);
         return m_IsValid;
     }

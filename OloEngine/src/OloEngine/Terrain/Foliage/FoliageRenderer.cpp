@@ -4344,6 +4344,26 @@ namespace OloEngine
         return h;
     }
 
+    f32 FoliageRenderer::GetShadowMaximumDisplacement() const
+    {
+        // The same declared bounds CollectVsmInvalidations reads, in world
+        // metres: the wind, plus the interaction push while any influence is
+        // live (it is exactly zero otherwise).
+        const f32 terrainScale = FoliageShadowInvalidation::StretchBound(m_TerrainTransform);
+        const bool interacting = FoliageInteractionField::GetActiveCount() > 0u;
+        f32 displacement = 0.0f;
+        for (const auto& layer : m_Layers)
+        {
+            if (layer.InstanceCount == 0 || !layer.CastShadows)
+                continue;
+            f32 layerDisplacement = layer.BoundsProfile.m_WindDisplacement;
+            if (interacting)
+                layerDisplacement += layer.BoundsProfile.m_InteractionDisplacement;
+            displacement = std::max(displacement, layerDisplacement * terrainScale);
+        }
+        return displacement;
+    }
+
     void FoliageRenderer::CollectVsmInvalidations(const VsmInvalidationInputs& inputs, TArray<VsmInvalidation>& out) const
     {
         OLO_PROFILE_FUNCTION();
@@ -4369,10 +4389,8 @@ namespace OloEngine
         f32 plantReach = 0.0f;
         BoundingBox footprint = NoBounds;
         // Terrain-local lengths into world ones. Every authored terrain is
-        // rigid; this keeps a scaled one conservative.
-        const f32 terrainScale = std::max({ glm::length(glm::vec3(m_TerrainTransform[0])),
-                                            glm::length(glm::vec3(m_TerrainTransform[1])),
-                                            glm::length(glm::vec3(m_TerrainTransform[2])) });
+        // rigid; the stretch bound keeps a scaled or sheared one conservative.
+        const f32 terrainScale = FoliageShadowInvalidation::StretchBound(m_TerrainTransform);
         for (const auto& layer : m_Layers)
         {
             if (layer.InstanceCount == 0 || !layer.CastShadows)
@@ -5344,14 +5362,18 @@ namespace OloEngine
             const i32 layerIndex = entry / slotCount;
             if (layerIndex >= m_Layers.Num() || (demand.List == 0u && demand.Mesh == 0u))
                 continue;
-            auto& view = m_Layers[layerIndex].CullViews[static_cast<u32>(entry % slotCount)];
-            // Compared with the slot's CURRENT capacity: a capture taken before
-            // a grow carries the old buffer's demand, which the grown slot
-            // already holds.
-            if (demand.List > view.Resources.ListCapacity)
-                view.GrowList = std::max(view.GrowList, demand.List);
-            if (demand.Mesh > view.Resources.MeshCapacity)
-                view.GrowMesh = std::max(view.GrowMesh, demand.Mesh);
+            const auto slot = static_cast<u32>(entry % slotCount);
+            auto& view = m_Layers[layerIndex].CullViews[slot];
+            // Compared with the slot's CURRENT capacity (RaisePendingGrow).
+            // Every raise of a shadow slot's pending grow is counted: the
+            // cached cascades' static foliage redraws on each (#2091), also
+            // on one in another slot while an earlier grow still waits.
+            if (RaisePendingGrow(view.GrowList, view.GrowMesh, demand, view.Resources.ListCapacity,
+                                 view.Resources.MeshCapacity) &&
+                slot != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main))
+            {
+                ++m_ShadowSlotOverflows;
+            }
         }
     }
 
@@ -5568,7 +5590,8 @@ namespace OloEngine
                     }
                 }
             }
-            if (view.GrowList != 0u || view.GrowMesh != 0u)
+            const bool overflowGrow = view.GrowList != 0u || view.GrowMesh != 0u;
+            if (overflowGrow)
             {
                 listWanted = std::max(listWanted, FoliageGPUCuller::StreamCapacityFor(view.GrowList, layer.InstanceCount));
                 if (hasMeshPart)
@@ -5588,7 +5611,11 @@ namespace OloEngine
                 // this grow drew it short -- and a virtual shadow map's coarse
                 // levels keep such pages. Redraw every level once.
                 if (slotIndex != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main))
+                {
+                    // (The cached cascades' static layers redrew when the
+                    // overflow was read back: m_ShadowSlotOverflows, #2091.)
                     m_VsmRefreshAfterShadowGrow = true;
+                }
             }
             const auto capacityStart = std::chrono::steady_clock::now();
             const auto stateBefore = view.Resources.State ? view.Resources.State->GetRHIHandle() : RHI::ResourceHandle{};
@@ -5606,6 +5633,17 @@ namespace OloEngine
             }
             const auto stateAfter = view.Resources.State ? view.Resources.State->GetRHIHandle() : RHI::ResourceHandle{};
             const auto argsAfter = view.Resources.DrawArgs ? view.Resources.DrawArgs->GetRHIHandle() : RHI::ResourceHandle{};
+            // A shadow slot's State buffer replaced by any grow but an overflow
+            // one (counted when it was read back) takes with it a demand pair
+            // an earlier cull may have written and no readback has captured
+            // yet: a preemptive grow (#1911) for the next view culled into the
+            // slot, after a cached cascade's static layer overflowed it. So it
+            // counts as an overflow too, and the static foliage redraws (#2091).
+            if (!overflowGrow && slotIndex != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main) &&
+                stateBefore.IsValid() && stateBefore != stateAfter)
+            {
+                ++m_ShadowSlotOverflows;
+            }
             const bool rebuildArrays = recreated || (!view.CardVAO && !view.MeshVAO);
             if (rebuildArrays)
                 RebuildCulledVertexArrays(layer, slotIndex);
