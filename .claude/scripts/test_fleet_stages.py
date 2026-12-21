@@ -1519,7 +1519,7 @@ class UsageTest(unittest.TestCase):
             "limit_id": "premium", "primary": None, "secondary": None, "credits": {"has_credits": False}}}})
         m = st.codex_meter([weekly, premium])
         self.assertEqual((m.weekly, m.error), (100.0, None))
-        self.assertTrue(m.over())
+        self.assertTrue(m.over(now=1797891180))  # One second before the recorded weekly reset.
         self.assertIsNotNone(st.codex_meter([premium]).error)
         import tempfile, os, time
         with tempfile.TemporaryDirectory() as tmp:
