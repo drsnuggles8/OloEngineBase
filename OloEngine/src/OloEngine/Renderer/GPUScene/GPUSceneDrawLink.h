@@ -55,8 +55,8 @@ namespace OloEngine
         // transforms are render-origin-relative because the record encodes them
         // that way, so a consumer must NOT shift them again.
         bool m_Resolved = false;
-        GPUSceneHandle m_Instance;
-        GPUSceneHandle m_Material;
+        GPUSceneHandle m_Instance{};
+        GPUSceneHandle m_Material{};
         glm::mat4 m_CurrentTransform{ 1.0f };
         glm::mat4 m_PreviousTransform{ 1.0f };
 
@@ -106,6 +106,27 @@ namespace OloEngine
                                                       : glm::uvec4(0u);
         }
     };
+
+    struct GPUSceneRasterPose
+    {
+        glm::mat4 Current;
+        glm::mat4 Previous;
+    };
+
+    // Both lanes use the extraction origin. Move both by the same delta
+    // if a later view uses a different origin in this physical frame.
+    [[nodiscard]] inline bool ReadGPUSceneRasterPose(const GPUSceneDrawLink* link, GPUSceneGeometryKind kind, const glm::vec3& originDelta,
+                                                     GPUSceneRasterPose& pose)
+    {
+        if (!link || !link->m_Resolved || link->m_InstanceKey.m_Geometry.m_Kind != kind)
+        {
+            return false;
+        }
+        pose = { link->m_CurrentTransform, link->m_PreviousTransform };
+        pose.Current[3] += glm::vec4(originDelta, 0.0f);
+        pose.Previous[3] += glm::vec4(originDelta, 0.0f);
+        return true;
+    }
 
     // A GPUSceneTransform is three affine ROWS of the render-relative matrix
     // (GPUScene.cpp, EncodeTransform); the fourth row is the invariant

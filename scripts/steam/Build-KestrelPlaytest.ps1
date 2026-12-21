@@ -4,7 +4,10 @@ param(
     [string]$OutputRoot,
 
     # CP1 is owner-local. Keep the Steam candidate workflow's default directory output.
-    [switch]$OwnerZip
+    [switch]$OwnerZip,
+
+    # The release runner has software GL only. Use both on a Vulkan-capable cook host.
+    [switch]$IncludeVulkan
 )
 
 $ErrorActionPreference = 'Stop'
@@ -76,6 +79,45 @@ foreach ($file in @($sourceCredits, $stagedCredits)) {
 if ((Get-FileHash -LiteralPath $sourceCredits).Hash -ne (Get-FileHash -LiteralPath $stagedCredits).Hash) {
     throw 'Packaged credits differ from the project source.'
 }
+# Bake from the same shader sources as this cook. Never stage the developer's
+# shared cache, Vulkan driver blobs, diagnostics or stale programs. A GL program
+# is only a hint, guarded by its exact driver stamp and the runtime link check.
+$backends = @('opengl')
+if ($IncludeVulkan) { $backends += 'vulkan' }
+foreach ($backend in $backends) {
+    $bake = [Diagnostics.ProcessStartInfo]::new()
+    $bake.FileName = $editor
+    $bake.WorkingDirectory = $start.WorkingDirectory
+    $bake.UseShellExecute = $false
+    $bake.CreateNoWindow = $true
+    $bake.Environment['OLO_LOG_FILE'] = "$candidate/bake-$backend.log"
+    $bake.Environment['OLO_SHADER_CACHE_DIR'] = "$candidate/bake"
+    $bake.ArgumentList.Add('--bake-launch-shaders')
+    $bake.ArgumentList.Add("--rhi=$backend")
+    $process = [Diagnostics.Process]::Start($bake)
+    try {
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) { throw "Shader bake failed. See $candidate/bake-$backend.log" }
+    } finally {
+        $process.Dispose()
+    }
+
+    $destination = "$package/assets/LaunchShaders/$backend"
+    New-Item -ItemType Directory -Path $destination -Force | Out-Null
+    $stages = 0
+    foreach ($file in Get-ChildItem -LiteralPath "$candidate/bake/$backend" -File) {
+        if ($file.Name -match '\.cached_(opengl|vulkan12|vulkan14)\.(vert|frag|tesc|tese|mesh|task|comp)$') {
+            $stages++
+        } elseif ($backend -ne 'opengl' -or ($file.Name -notmatch '\.cached_opengl(?:\.bindless)?\.pgr$' -and
+                  $file.Name -ne 'program_binary_driver_stamp.txt')) {
+            continue
+        }
+        Copy-Item -LiteralPath $file.FullName -Destination $destination
+    }
+    if (!$stages) { throw "No $backend stages baked." }
+    Write-Host "Staged $stages $backend shader stages."
+}
+
 if (-not $OwnerZip) {
     Write-Output $package
     return

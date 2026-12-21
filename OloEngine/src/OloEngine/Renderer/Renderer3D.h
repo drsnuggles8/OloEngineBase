@@ -541,6 +541,11 @@ namespace OloEngine
         // GPU-scene extraction is owned by the scene/view traversal and
         // committed once before render-graph configuration in EndScene().
         static void BeginGPUSceneExtraction(u64 ownerToken);
+        static void StageVirtualSourceRanges(u64 stableEntityId, AssetHandle mesh, const MeshSource& source,
+                                             const glm::mat4& worldTransform);
+        [[nodiscard]] static u32 ExtractGPUSceneRasterGeometry(u64 stableEntityId, const GPUSceneRasterGeometry& geometry,
+                                                               const glm::mat4& worldTransform,
+                                                               GPUSceneDrawLinkRequest linkRequest = GPUSceneDrawLinkRequest::Link);
         // The canonical material key for a submesh's resolved material, from
         // the same SubmeshMaterialResolve.h decision that picks the drawn
         // material: override, imported, default. A null mesh source (the

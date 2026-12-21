@@ -1,4 +1,5 @@
 #include "OloEnginePCH.h"
+#include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/UniformBlockContract.h"
 
@@ -287,6 +288,7 @@ namespace OloEngine
                 result.SetNum(static_cast<i32>(count));
                 for (sizet i = 0; i < count; ++i)
                 {
+                    LaunchProgressChannel::Report({ "Creating shader modules", i, count });
                     if (i < alreadyFinal.size() && alreadyFinal[i])
                     {
                         result[i] = prepared[i]; // pack-loaded upstream — not exercised by Vulkan today, kept symmetric with OpenGL

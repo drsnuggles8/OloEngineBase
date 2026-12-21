@@ -2,6 +2,7 @@
 #include "OloEngine/Terrain/TerrainGenerator.h"
 
 #include "OloEngine/Math/Math.h"
+#include "OloEngine/Task/ParallelFor.h"
 #include "OloEngine/Particle/SimplexNoise.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
@@ -710,28 +711,31 @@ namespace OloEngine
         const u32 x1 = toSplat(std::min(n - 1, bounds.z + 1)) + 1;
         const u32 z1 = toSplat(std::min(n - 1, bounds.w + 1)) + 1;
         const f32 invRes = 1.0f / static_cast<f32>(res - 1);
-        std::array<f32, MAX_TERRAIN_LAYERS> weights{};
-        for (u32 z = z0; z < z1; ++z)
-        {
+        // The CPU mirror can require a GPU sync. Resolve it once here.
+        // Each job owns disjoint rows, and uploads stay on the caller.
+        const auto& heights = data.GetHeightData();
+        ParallelFor("TerrainSplatRows", static_cast<i32>(z1 - z0), 16, [&](i32 row)
+                    {
+            const u32 z = z0 + static_cast<u32>(row);
+            std::array<f32, MAX_TERRAIN_LAYERS> weights{};
             for (u32 x = x0; x < x1; ++x)
             {
                 const f32 nx = static_cast<f32>(x) * invRes;
                 const f32 nz = static_cast<f32>(z) * invRes;
 
-                const f32 h01 = data.GetHeightAt(nx, nz);
+                const f32 h01 = TerrainData::SampleHeight(heights, n, nx, nz);
                 // One implementation of the slope metric, shared with the
                 // headless coverage tests — a rule band is expressed in these
                 // degrees, so a second spelling of the conversion here would be
                 // a mirror that can drift.
                 const f32 slopeDeg = TerrainData::SampleSlopeDegrees(
-                    data.GetHeightData(), n, nx, nz, extent.x, extent.y, extent.z);
+                    heights, n, nx, nz, extent.x, extent.y, extent.z);
 
                 EvaluateLayerWeights(h01, slopeDeg, rules, weights);
 
                 const sizet idx = (static_cast<sizet>(z) * res + x) * 4;
                 PackLayerWeights(weights, &splat0[idx], &splat1[idx]);
-            }
-        }
+            } });
 
         material.UploadSplatmapRegion(0, x0, z0, x1 - x0, z1 - z0);
         material.UploadSplatmapRegion(1, x0, z0, x1 - x0, z1 - z0);
