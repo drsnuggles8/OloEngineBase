@@ -202,7 +202,8 @@ namespace OloEngine
             if (contourTexels > kBandTextureWidth)
             {
                 OLO_CORE_ERROR("SlugFontProcessor::PackCurves: contour {} has {} texels, exceeds row width {}", contourIdx, contourTexels, kBandTextureWidth);
-                continue;
+                result.Valid = false;
+                return result;
             }
             PadToFitRow(curveTexelData, curveTexelCount, contourTexels, 4, kBandTextureWidth);
 
