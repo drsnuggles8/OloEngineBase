@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <chrono>
 #include <limits>
+#include <memory>
 #include <thread>
 
 using namespace OloEngine; // NOLINT(google-build-using-namespace)
@@ -166,6 +167,29 @@ TEST_F(RepresentationStreamingTest, CancelledQueuedWorkNeverRunsPreparation)
     queue.Shutdown();
     EXPECT_EQ(started->load(), 0u);
     EXPECT_EQ(queue.GetStats().StagingBytes, 0u);
+}
+
+// #2108: a load cancelled before it started never runs its work, so what the
+// work captured goes with the cancel. It stayed in the task's closure until a
+// worker reached the trivial body: on a busy pool much later, behind a closed
+// gate never, and a world reset kept the old world's grooms alive through it.
+TEST_F(RepresentationStreamingTest, CancellingQueuedWorkReleasesWhatItCapturedWithoutRunningIt)
+{
+    FRepresentationLoadQueue queue;
+    Tasks::FTaskEvent gate("RepresentationQueuedCancelReleases");
+    queue.SetStartGate(gate);
+    auto captured = std::make_shared<u64>(7);
+    const std::weak_ptr<u64> watch = captured;
+    ASSERT_EQ(queue.Request(7, Descriptor(), [captured]() -> Ref<FRepresentationPayload>
+                            { return Ref<TestRepresentationPayload>::Create(*captured); }),
+              ERepresentationRequestResult::Queued);
+    captured.reset();
+    ASSERT_FALSE(watch.expired()) << "the queued load holds its capture";
+    EXPECT_EQ(queue.Cancel(7), EAssetLoadCancelResult::CancelledBeforeStart);
+    EXPECT_TRUE(watch.expired()) << "a load cancelled behind a closed gate kept what its work captured";
+    gate.Trigger();
+    queue.Shutdown();
+    EXPECT_EQ(queue.GetStats().Cancellation.CancelledBeforeStart, 1u);
 }
 
 TEST_F(RepresentationStreamingTest, CancelCompletedWorkDropsItsPayloadAndReservation)

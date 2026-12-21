@@ -399,6 +399,7 @@ TEST_F(GroomStreamingTest, AWorldResetForgetsTheOldWorldsStreamingFigures)
     pass.SetStreamingStartGate(gate);
     pass.BeginStreamingFrame(1, true, 24);
     auto request = Request();
+    const u32 groomRefsBefore = request.Groom->GetRefCount();
     pass.ResolveStreamingRequest(request);
     ASSERT_TRUE(request.StreamingPending);
     ASSERT_EQ(request.Build.MaxStrands, 24u) << "the pending coat draws the frame's fallback";
@@ -417,6 +418,9 @@ TEST_F(GroomStreamingTest, AWorldResetForgetsTheOldWorldsStreamingFigures)
     EXPECT_EQ(reset.FloorGpuBytes, 0u);
     EXPECT_EQ(reset.OptionalGpuBytes, 0u);
     EXPECT_EQ(budget.GetStats().StagingCpuBytes, 0u);
+    // The preparation sits behind the closed gate: the reset cancelled it, and
+    // the old world's groom must not live on in its work closure meanwhile.
+    EXPECT_EQ(request.Groom->GetRefCount(), groomRefsBefore) << "the cancelled preparation still holds the old world's groom";
 
     // The next world's first frame, at the same frame index, is a frame: it
     // takes its own fallback, and counts its own coat once.
