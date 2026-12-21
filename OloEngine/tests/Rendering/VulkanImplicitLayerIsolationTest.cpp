@@ -39,19 +39,26 @@ namespace OloEngine::Tests
 {
     namespace
     {
-        // Vulkan's VK_LOADER_LAYERS_DISABLE is a comma-separated token list.
-        // The default isolation policy sets `~implicit~` (and `~all~` is a
-        // superset); any value containing neither is a deliberate runner
-        // override to inspect implicit layers.
+        // Vulkan's VK_LOADER_LAYERS_DISABLE is a comma-separated token list
+        // whose tokens the loader compares case-insensitively (`~implicit~`,
+        // `~all~`, `*`, `**` all disable implicit layers). Any value with none
+        // of those tokens is a deliberate runner override to inspect implicit
+        // layers.
         [[nodiscard]] bool DisablesImplicitLayers(std::string_view value)
         {
             std::size_t pos = 0;
             while (pos < value.size())
             {
                 const std::size_t comma = value.find(',', pos);
-                const std::string_view token =
+                const std::string_view raw =
                     (comma == std::string_view::npos) ? value.substr(pos) : value.substr(pos, comma - pos);
-                if (token == "~implicit~" || token == "~all~")
+                std::string token;
+                token.reserve(raw.size());
+                for (const unsigned char c : raw)
+                {
+                    token.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : static_cast<char>(c));
+                }
+                if (token == "~implicit~" || token == "~all~" || token == "*" || token == "**")
                 {
                     return true;
                 }
