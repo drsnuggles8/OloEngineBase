@@ -23,6 +23,8 @@ namespace OloEngine::Tests::RendererBackendCheck
         // facade rebuilt below puts it back by hand, as
         // ScopedVulkanRenderCommandSelection does.
         bool s_HeapEnabledAtTestStart = false;
+        // The engine heap as the running test found it.
+        HeapInstall s_HeapAtTestStart;
         u32 s_LeakCount = 0;
 
         // Test or suite name -> what it left changed, for the end-of-run list.
@@ -105,11 +107,38 @@ namespace OloEngine::Tests::RendererBackendCheck
                                "later scene test in this process is invalid.");
         }
 
+        void CheckAndRestoreHeap(const std::string& where, const char* file, const int line)
+        {
+            const HeapInstall now = CaptureHeap();
+            std::string detail;
+            if (!LostEngineHeap(s_HeapAtTestStart, now, detail))
+                return;
+
+            // The recorded backend object is still alive only behind the facade
+            // that owned it.
+            const bool restorable = now.Facade == s_HeapAtTestStart.Facade;
+            if (restorable)
+            {
+                RHI::DescriptorHeap::Get().Initialize(s_HeapAtTestStart.Desc, s_HeapAtTestStart.Backend);
+                RHI::DescriptorHeap::Get().SetEnabled(s_HeapAtTestStart.Enabled);
+            }
+            ++s_LeakCount;
+            LeakLedger()[where] = detail;
+
+            ADD_FAILURE_AT(file, line) << "Engine descriptor heap not restored: " << detail << ". " << where
+                                       << " left RHI::DescriptorHeap in a state every later test inherits (#2108). Put back "
+                                          "the backend, the desc and the enabled flag it found, and only if it replaced "
+                                          "them: a skipped test's TearDown runs too. "
+                                       << (restorable ? "The listener restored it, so later tests are unaffected."
+                                                      : "The facade that owned it is gone, so it cannot be restored.");
+        }
+
         class RendererBackendListener : public ::testing::EmptyTestEventListener
         {
           public:
             void OnTestStart(const ::testing::TestInfo&) override
             {
+                s_HeapAtTestStart = CaptureHeap();
                 if (!TestRenderBackend::IsVulkanProcess())
                     s_HeapEnabledAtTestStart = RHI::DescriptorHeap::Get().IsEnabled();
             }
@@ -121,14 +150,15 @@ namespace OloEngine::Tests::RendererBackendCheck
             {
                 const char* const file = info.file() != nullptr ? info.file() : __FILE__;
                 const int line = info.file() != nullptr ? info.line() : __LINE__;
-                CheckAndRestore(std::string(info.test_suite_name()) + "." + info.name() +
-                                    " (or its suite's SetUpTestSuite)",
-                                file, line);
+                const std::string name = std::string(info.test_suite_name()) + "." + info.name();
+                CheckAndRestore(name + " (or its suite's SetUpTestSuite)", file, line);
+                CheckAndRestoreHeap(name, file, line);
             }
 
             void OnTestSuiteEnd(const ::testing::TestSuite& suite) override
             {
                 CheckAndRestore(std::string(suite.name()) + "'s TearDownTestSuite", __FILE__, __LINE__);
+                CheckAndRestoreHeap(std::string(suite.name()) + "'s TearDownTestSuite", __FILE__, __LINE__);
             }
 
             void OnTestProgramEnd(const ::testing::UnitTest&) override
@@ -154,6 +184,29 @@ namespace OloEngine::Tests::RendererBackendCheck
         if (snapshot.Facade != nullptr)
             snapshot.FacadeType = &typeid(*snapshot.Facade);
         return snapshot;
+    }
+
+    HeapInstall CaptureHeap()
+    {
+        const auto& heap = RHI::DescriptorHeap::Get();
+        return { heap.GetBackend(), heap.GetDesc(), heap.IsEnabled(), RenderCommand::TryGetRendererAPI() };
+    }
+
+    bool LostEngineHeap(const HeapInstall& before, const HeapInstall& now, std::string& outDetail)
+    {
+        if (before.Backend == nullptr)
+            return false;
+        if (now.Backend == nullptr)
+        {
+            AppendDetail(outDetail, "the engine descriptor heap was shut down");
+            return true;
+        }
+        if (now.Facade == before.Facade && now.Backend != before.Backend)
+        {
+            AppendDetail(outDetail, "the engine descriptor heap was left on another backend object");
+            return true;
+        }
+        return false;
     }
 
     u32 Describe(const Snapshot& expected, const Snapshot& now, const bool compareFacadeIdentity, std::string& outDetail)

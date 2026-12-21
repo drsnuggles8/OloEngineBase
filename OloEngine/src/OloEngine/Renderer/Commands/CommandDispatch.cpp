@@ -855,18 +855,17 @@ namespace OloEngine
         //
         // AND IT IS ITSELF CHECKED, because HeapOffset::Invalid is 0xFFFFFFFF and
         // writing THAT into a lane is the exact out-of-bounds index this null
-        // exists to prevent. Byte offset 0 is inside the heap buffer but it is NOT
-        // a safe descriptor: it is the start of the implementation's reserved
-        // range, whose entries name whatever image the driver's own copy or clear
-        // last touched (#1511, where a shader reading lane 0 faulted on a freed
-        // scene target). It is tolerable here only because the arm is stood down
-        // as well (below), so nothing this function can reach samples it — and a
-        // lane must never reach the shader as 0 by any other route. Unreachable in practice — a device
-        // that cannot resolve a null cannot create the shader module either, and
-        // fails loudly at vkCreateShaderModule — but the fallback must not be the
-        // one value that turns a degraded frame into undefined behaviour.
+        // exists to prevent. Byte offset 0 is no better: it is inside the heap
+        // buffer, at the start of the implementation's reserved range, whose
+        // entries name whatever image the driver's own copy or clear last
+        // touched (#1511 and #2108, where a shader reading lane 0 faulted on a
+        // freed scene target). No value here is safe to sample without a null,
+        // so the lanes stay Invalid and the Vulkan backend refuses the draw
+        // (MaterialHeapLanesAreReadable). Unreachable in practice — a device
+        // that cannot resolve a null cannot create the shader module either,
+        // and fails loudly at vkCreateShaderModule.
         const RHI::HeapOffset resolvedNull = HeapBinding::ResolveShaderHeapNullTexture();
-        const u32 nullTexture = resolvedNull.IsValid() ? resolvedNull.Value : 0u;
+        const u32 nullTexture = resolvedNull.IsValid() ? resolvedNull.Value : RHI::HeapOffset::Invalid;
 
         // ONE SAMPLER FOR ALL FIVE, and it is frame-uniform rather than
         // per-material: every material 2D descriptor is minted with this one state
@@ -943,13 +942,17 @@ namespace OloEngine
                                          ShaderBindingLayout::PBRMaterialUBO& ubo)
     {
         // TWO ARMS, forked on the BACKEND rather than on the heap lever (ADR 0011
-        // amendment (96)). ShaderHeapIndexingSupported() is true only on Vulkan,
-        // and ReadsMaterialHeapOffsets() only for a program that actually declares
-        // the lanes — so this takes the shader-heap arm exactly when the shader in
-        // flight was built to read byte offsets, and the engine-heap arm below in
-        // every other case, including an unconverted Vulkan program (whose lanes
-        // are then filled with the reserved nulls it never reads).
-        if (HeapBinding::ShaderHeapIndexingSupported() && Shader::ReadsMaterialHeapOffsets())
+        // amendment (96)). ReadsMaterialHeapOffsets() is true only for a program
+        // that actually declares the lanes — so this takes the shader-heap arm
+        // exactly when the shader in flight was built to read byte offsets, and
+        // the engine-heap arm below in every other case, including an
+        // unconverted Vulkan program (whose lanes are then filled with the
+        // reserved nulls it never reads).
+        //
+        // NOT gated on ShaderHeapIndexingSupported() (#2108). The program reads
+        // byte offsets whatever this answers, and the engine-heap arm's slot
+        // numbers name the driver's reserved range to it.
+        if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan && Shader::ReadsMaterialHeapOffsets())
         {
             WriteMaterialShaderHeapOffsets(mat, ubo);
             return;

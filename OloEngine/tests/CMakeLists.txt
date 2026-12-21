@@ -860,6 +860,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/GroomPreviewVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomStrandVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomWorldReleaseTest.cpp
+		Rendering/PropertyTests/MaterialHeapLanesTest.cpp
 		Rendering/PropertyTests/GroomSoftIntersectionPropertyTests.cpp
 		Rendering/PropertyTests/GroomSoftIntersectionPerfTest.cpp
 		Rendering/PropertyTests/GroomSoftIntersectionShaderTest.cpp

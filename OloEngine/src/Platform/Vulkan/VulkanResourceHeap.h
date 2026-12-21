@@ -105,6 +105,11 @@ namespace OloEngine
         {
             return m_SlotRegionOffset;
         }
+        // Bytes in the whole heap range: the reserved range and every slot.
+        [[nodiscard]] VkDeviceSize GetTotalSize() const
+        {
+            return m_TotalSize;
+        }
 
         // Teardown (device idle): enqueue the buffer for reclaim, forget
         // state; lazily re-creatable.

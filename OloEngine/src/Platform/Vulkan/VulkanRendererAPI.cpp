@@ -2895,11 +2895,19 @@ namespace OloEngine
     {
         auto& ctx = Ctx();
         bool requiredPullFailed = false;
+        bool materialLanesReadable = false; // until the material block proves otherwise
         // Root-struct assembly: one u64 device address per buffer block, one
         // u32 heap slot per image, from the process-global binding state
         // (ADR 0011 §4 — this is the writer half of the mapping contract;
         // the pipeline emitted the reader half from the SAME layout).
         auto& bindingState = VulkanBindingState::Get();
+        // A draw whose shader indexes the descriptor heap with the material
+        // block's offsets is checked before it can sample with them (#2108).
+        // Matched on the layout: a dispatch assembles its own root data while
+        // the last draw's shader is still the bound one.
+        auto* const boundShader = commandOrderedBufferReads ? VulkanShader::GetCurrentlyBound() : nullptr;
+        const bool readsMaterialLanes = boundShader != nullptr && boundShader->UsesMaterialHeapArm() &&
+                                        &boundShader->GetRootDataLayout() == &layout;
         ctx.RootScratch.assign(layout.SizeBytes, 0u);
         for (const auto& field : layout.Fields)
         {
@@ -2975,6 +2983,15 @@ namespace OloEngine
                     }
                     if (!occupantRefused)
                         address = ubo->GetRootDataAddress();
+                    if (readsMaterialLanes && binding.Binding == ShaderBindingLayout::UBO_MATERIAL)
+                    {
+                        const auto& heap = VulkanResourceHeap::Get();
+                        materialLanesReadable =
+                            address != 0 && MaterialHeapLanesAreReadable(ubo->GetCachedData(),
+                                                                         { .FirstByte = heap.GetSlotRegionOffset(),
+                                                                           .EndByte = heap.GetTotalSize(),
+                                                                           .Stride = heap.GetDescriptorStride() });
+                    }
                 }
                 else if (auto* ssbo = bindingState.GetStorageBuffer(binding.Binding);
                          ssbo != nullptr && isStorage)
@@ -3134,6 +3151,20 @@ namespace OloEngine
                     }
                 }
             }
+        }
+        if (readsMaterialLanes && !materialLanesReadable)
+        {
+            m_RefusedMaterialLanes.fetch_add(1, std::memory_order_relaxed);
+            static VulkanWarnOnceSet s_WarnedLanes; // items may fail concurrently (#806)
+            if (s_WarnedLanes.Insert(shaderName))
+            {
+                OLO_CORE_ERROR("[RHI/Vulkan] '{}' would sample its material maps through heap offsets that name no "
+                               "engine texture slot (the material block was never written for this backend, or is not "
+                               "bound); draw refused. Drawn, it reads a descriptor the driver wrote for itself, and the "
+                               "device is lost once that image is freed (#2108).",
+                               shaderName);
+            }
+            return false;
         }
         return !requiredPullFailed;
     }
