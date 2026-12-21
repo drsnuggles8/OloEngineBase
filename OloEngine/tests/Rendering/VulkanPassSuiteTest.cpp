@@ -11678,6 +11678,28 @@ TEST_F(VulkanPassSuite, ACachedCascadeRestoresItsStaticLayerUnderTheMovingCaster
             toSampled();
         });
 
+    const auto sample = [&](const std::vector<f32>& layer, u32 x)
+    { return layer[static_cast<sizet>(kSize / 2u) * kSize + x]; };
+    constexpr u32 kStaticOnlyX = kSize / 8;   // NDC -0.75: static, never a mover
+    constexpr u32 kOldMoverX = 3 * kSize / 8; // NDC -0.25: static under frame 1's mover
+    constexpr u32 kEmptyX = 5 * kSize / 8;    // NDC +0.25: nothing
+    constexpr u32 kNewMoverX = 7 * kSize / 8; // NDC +0.75: frame 2's mover
+
+    // Frame 1 is checked before frame 2 opens a recording (which resets the
+    // dropped-draw tally) and before the restore overwrites its texels: the old
+    // footprint already holds kStaticDepth, so frame 2's samples alone cannot
+    // tell a restore that removed the mover from a mover that never drew.
+    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u) << "a frame-1 draw dropped silently";
+    {
+        std::vector<f32> frame1;
+        ASSERT_TRUE(ReadDepthArrayLayer(cascades, kCascade, frame1)) << "frame-1 live-layer readback failed";
+        ASSERT_EQ(frame1.size(), static_cast<sizet>(kSize) * kSize);
+        EXPECT_NEAR(sample(frame1, kStaticOnlyX), kStaticDepth, 1e-4f) << "frame 1's static caster did not draw";
+        EXPECT_NEAR(sample(frame1, kOldMoverX), kMoverDepth, 1e-4f)
+            << "frame 1's mover is not in the live layer: it did not draw, or a later clear removed it";
+        EXPECT_NEAR(sample(frame1, kNewMoverX), 1.0f, 1e-4f) << "frame 1's uncovered quarter is not the clear value";
+    }
+
     // Frame 2: the mover's old texels (the second quarter, x 16-31) come back
     // from the cache; the mover draws at its new place, uncleared.
     VulkanFrameArena::Get().BeginFrame(1);
@@ -11695,7 +11717,7 @@ TEST_F(VulkanPassSuite, ACachedCascadeRestoresItsStaticLayerUnderTheMovingCaster
             toSampled();
         });
 
-    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u) << "a draw dropped silently";
+    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u) << "a frame-2 draw dropped silently";
     EXPECT_EQ(api.GetUnimplementedStubHitCount(), stubsBefore) << "a copy or an attach hit a stub";
 
     std::vector<f32> live;
@@ -11704,13 +11726,6 @@ TEST_F(VulkanPassSuite, ACachedCascadeRestoresItsStaticLayerUnderTheMovingCaster
     ASSERT_TRUE(ReadDepthArrayLayer(staticCache, kCacheLayer, cache)) << "static-cache readback failed";
     ASSERT_EQ(live.size(), static_cast<sizet>(kSize) * kSize);
     ASSERT_EQ(cache.size(), static_cast<sizet>(kSize) * kSize);
-
-    const auto sample = [&](const std::vector<f32>& layer, u32 x)
-    { return layer[static_cast<sizet>(kSize / 2u) * kSize + x]; };
-    constexpr u32 kStaticOnlyX = kSize / 8;   // NDC -0.75: static, never a mover
-    constexpr u32 kOldMoverX = 3 * kSize / 8; // NDC -0.25: static under frame 1's mover
-    constexpr u32 kEmptyX = 5 * kSize / 8;    // NDC +0.25: nothing
-    constexpr u32 kNewMoverX = 7 * kSize / 8; // NDC +0.75: frame 2's mover
 
     EXPECT_NEAR(sample(live, kStaticOnlyX), kStaticDepth, 1e-4f)
         << "the static caster is gone from the live layer: a moving half cleared it instead of loading it";
