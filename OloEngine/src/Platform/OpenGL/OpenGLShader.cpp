@@ -204,7 +204,6 @@ namespace OloEngine
             // (mesh/task never reach here: PreProcess rejects those markers
             // and fails the whole load before consulting this map — #813.)
             OLO_CORE_ERROR("Unknown shader type: '{0}' (length: {1})", std::string(type), type.length());
-            OLO_CORE_ASSERT(false, "Unknown shader type!");
             return 0;
         }
 
@@ -1683,7 +1682,11 @@ namespace OloEngine
         while (pos != std::string::npos)
         {
             const sizet eol = sourceStr.find_first_of("\r\n", pos);
-            OLO_CORE_ASSERT(eol != std::string::npos, "Syntax error");
+            if (eol == std::string::npos)
+            {
+                OLO_CORE_ERROR("OpenGLShader: incomplete #type directive");
+                return {};
+            }
 
             sizet typeStart = pos + typeTokenLength;
             while (typeStart < eol && (sourceStr[typeStart] == ' ' || sourceStr[typeStart] == '\t'))
@@ -1715,11 +1718,18 @@ namespace OloEngine
                 return shaderSources;
             }
 
-            GLenum shaderType = Utils::ShaderTypeFromString(typeStr);
-            OLO_CORE_ASSERT(shaderType != 0, "Invalid shader type specified");
+            const GLenum shaderType = Utils::ShaderTypeFromString(typeStr);
+            if (shaderType == 0)
+            {
+                return {};
+            }
 
             const sizet nextLinePos = sourceStr.find_first_not_of("\r\n", eol);
-            OLO_CORE_ASSERT(nextLinePos != std::string::npos, "Syntax error");
+            if (nextLinePos == std::string::npos)
+            {
+                OLO_CORE_ERROR("OpenGLShader: missing source for '#type {}'", typeStr);
+                return {};
+            }
             pos = sourceStr.find(typeToken, nextLinePos);
 
             shaderSources[shaderType] = (pos == std::string::npos) ? sourceStr.substr(nextLinePos) : sourceStr.substr(nextLinePos, pos - nextLinePos);
@@ -2621,8 +2631,8 @@ namespace OloEngine
             GLint maxLength = 0;
             glGetProgramiv(program, GL_INFO_LOG_LENGTH, &maxLength);
 
-            std::vector<GLchar> infoLog(maxLength);
-            glGetProgramInfoLog(program, maxLength, &maxLength, &infoLog[0]);
+            std::vector<GLchar> infoLog(static_cast<sizet>(maxLength > 0 ? maxLength : 1));
+            glGetProgramInfoLog(program, maxLength, nullptr, infoLog.data());
 
             OLO_CORE_CRITICAL("[OpenGL] Shader link failure for '{}': {}", filePath, infoLog.data());
             return false;
@@ -2798,8 +2808,8 @@ namespace OloEngine
                 int maxLength = 0;
                 glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &maxLength);
 
-                std::vector<char> infoLog(maxLength);
-                glGetShaderInfoLog(shader, maxLength, &maxLength, &infoLog[0]);
+                std::vector<char> infoLog(static_cast<sizet>(maxLength > 0 ? maxLength : 1));
+                glGetShaderInfoLog(shader, maxLength, nullptr, infoLog.data());
 
                 glDeleteShader(shader);
 

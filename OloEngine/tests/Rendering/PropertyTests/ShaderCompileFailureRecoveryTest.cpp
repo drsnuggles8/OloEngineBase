@@ -121,6 +121,18 @@ namespace OloEngine::Tests
         EXPECT_EQ(registry->GetBinding("Tint")->BindingPoint, 13u);
     }
 
+    TEST(ShaderCompileFailureRecovery, MalformedStageMarkersRejectTheWholeFile)
+    {
+        const auto path = TempFile("MalformedStage.glsl");
+        for (const char* marker : { "#type", "#type fragment\n", "#type unknown\nvoid main() {}\n" })
+        {
+            SCOPED_TRACE(marker);
+            std::ofstream(path) << "#type vertex\n"
+                                << kValidVertexSrc << marker;
+            EXPECT_TRUE(OpenGLShader::ComputeContentHash(path.generic_string()).empty());
+        }
+    }
+
     TEST(ShaderCompileFailureRecovery, BrokenVertexSourceDoesNotCrashAndReachesFailedStatus)
     {
         OLO_ENSURE_GPU_OR_SKIP();
