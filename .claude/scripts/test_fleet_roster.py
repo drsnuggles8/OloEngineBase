@@ -497,6 +497,17 @@ class StoppedAndUnknownModelsTest(unittest.TestCase):
             self.assertIn("refused: model gpt-9-mystery on codex is not in the roster", err.getvalue())
             spawn.assert_not_called()
 
+    def test_claude_5_6_trials_require_an_explicit_choice(self):
+        for model_id in ("claude-opus-5-6", "claude-sonnet-5-6"):
+            with self.subTest(model=model_id):
+                self.assertEqual(st.roster().check("claude", model_id).status, "trial")
+                self.assertEqual(st.launch_model("A", "claude", None, model=model_id)[0], model_id)
+                trial = {"stage": "A", "provider": "claude", "model": model_id}
+                handover = ("codex", "gpt-6.3-astra", "medium")
+                for stage in ("C", "D"):
+                    picked = st.launch_model(stage, "claude", handover, a_run=trial)
+                    self.assertEqual(picked[0], "claude-opus-5-5", stage)
+
     def test_a_trial_model_runs_only_when_named(self):
         model_id, effort, notes = st.launch_model("B", "agy", None, model="gemini-helium-high")
         self.assertEqual((model_id, notes[0].split(":")[0]), ("gemini-helium-medium", "gemini-helium-high lowered to gemini-helium-medium"))

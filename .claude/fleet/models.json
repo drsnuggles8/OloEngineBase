@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-19",
+  "updated": "2026-12-21",
   "about": "The fleet's model roster (#2099): fleet_roster.py parses it, fleet_stages.py and fleet.py read every model choice from it. Edit by hand for status, caps and defaults; `fleet.py usage --models --write` rewrites only the `usage` blocks. The owner approves every status change. Rules, sources and the trial procedure: docs/process/model-guidelines.md.",
   "meters": {
     "claude": "the owner's Claude plan: every Claude Code session, the orchestrator included",
@@ -162,6 +162,80 @@
           "rule": "Sonnet 5.5 suits well-scoped fixes; most workloads start on Opus 5.5.",
           "source": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
           "read": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "id": "claude-opus-5-6",
+      "provider": "claude",
+      "name": "Opus 5.6",
+      "meter": "claude",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "effort_cap": "max",
+      "status": "trial",
+      "since": "2026-12-21",
+      "reason": "The owner requested a trial at unchanged token prices and paused all Claude-model workers on 2026-12-21 at 11:48 until further notice. Wait for the owner's go-ahead. Effort limits carry over from 5.5.",
+      "stages": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "work": [
+        "implement",
+        "review",
+        "fix",
+        "ui",
+        "engine",
+        "docs"
+      ],
+      "guidelines": [
+        {
+          "rule": "Compare default effort first. Anthropic reports better performance at similar or lower cost per task than Opus 5.5. Record any classifier rerouting to Opus 5.5. Thinking is always on.",
+          "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6",
+          "read": "2026-12-21"
+        }
+      ]
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "provider": "claude",
+      "name": "Sonnet 5.6",
+      "meter": "claude",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "effort_cap": "max",
+      "status": "trial",
+      "since": "2026-12-21",
+      "reason": "The owner requested a trial at unchanged token prices and paused all Claude-model workers on 2026-12-21 at 11:48 until further notice. Wait for the owner's go-ahead. Effort limits carry over from 5.5.",
+      "stages": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "work": [
+        "implement",
+        "review",
+        "fix",
+        "docs"
+      ],
+      "guidelines": [
+        {
+          "rule": "Try low effort on scoped fixes. Anthropic reports it beats Sonnet 5.5 and costs about 10% more than Sonnet 5.5 at default effort in Claude Code. Thinking is always on.",
+          "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6",
+          "read": "2026-12-21"
         }
       ]
     },

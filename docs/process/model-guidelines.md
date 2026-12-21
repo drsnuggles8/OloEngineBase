@@ -38,10 +38,14 @@ prints, since routing compares the rates and any stored rounding can swap two cl
 
 ## Provider rules that change how the fleet uses a model
 
-All pages were read on 2026-12-18; every quote was checked against the page's own text.
+Pages were read on 2026-12-18 unless dated below. Every quote was checked against the page's own text.
 
 **Anthropic.**
 
+- Wait for the owner's go-ahead before running any Claude model. Opus 5.6 and Sonnet 5.6
+  are manual trials only. When trials resume, compare Opus at default effort and Sonnet at
+  low effort against their 5.5 counterparts. Record any Opus requests routed back to 5.5
+  ([5.6 announcement, 2026-12-21](https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6)).
 - Opus 5.5 is the starting model for agentic coding: "Most workloads start with Claude Opus 5.5."
   Fable 5.2 is the escalation when Opus at `xhigh` or `max` still falls short
   ([choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model)).
