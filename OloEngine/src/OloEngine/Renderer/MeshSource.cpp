@@ -488,6 +488,103 @@ namespace OloEngine
         m_MorphWritten = true;
     }
 
+    Ref<MeshSource> MeshSource::CreateDeformedOverlay(const Ref<MeshSource>& base)
+    {
+        if (!base)
+        {
+            return nullptr;
+        }
+
+        auto overlay = Ref<MeshSource>::Create();
+        overlay->m_Vertices = base->m_Vertices;
+        overlay->m_Indices = base->m_Indices;
+        overlay->m_Submeshes = base->m_Submeshes;
+        overlay->m_Materials = base->m_Materials;
+        overlay->m_ImportSettings = base->m_ImportSettings;
+        overlay->m_ImportedMaterials = base->m_ImportedMaterials;
+        overlay->m_Skeleton = base->m_Skeleton;
+        overlay->m_BoneInfo = base->m_BoneInfo;
+        overlay->m_BoneInfluences = base->m_BoneInfluences;
+        overlay->m_MorphTargets = base->m_MorphTargets;
+        overlay->m_LightmapUVs = base->m_LightmapUVs;
+        overlay->m_ShadowIndices = base->m_ShadowIndices;
+        overlay->m_BoundingBox = base->m_BoundingBox;
+        overlay->m_BoundingSphere = base->m_BoundingSphere;
+        overlay->m_PreOptimized = base->m_PreOptimized;
+        overlay->m_SourceIsRigged = base->m_SourceIsRigged;
+
+        // Per-entity morph state starts clean; never inherit a write record.
+        overlay->m_MorphWritten = false;
+        overlay->m_MorphWrittenBounds = BoundingBox();
+        overlay->m_MorphWriteRevision = 0;
+
+        // Only create GPU resources when `base` actually built them (headless
+        // tests and OloServer have no graphics device).
+        if (base->HasVertexBuffer() && base->m_IndexBuffer)
+        {
+            overlay->BuildVertexBuffer();
+
+            // Share immutable GPU streams with the base source.
+            overlay->m_IndexBuffer = base->m_IndexBuffer;
+            overlay->m_BoneInfluenceBuffer = base->m_BoneInfluenceBuffer;
+            overlay->m_LightmapUVBuffer = base->m_LightmapUVBuffer;
+            overlay->m_LightmapUVStubBuffer = base->m_LightmapUVStubBuffer;
+            overlay->m_ShadowIndexBuffer = base->m_ShadowIndexBuffer;
+
+            // Mirror MeshSource::Build()'s attribute layout so shaders see
+            // identical vertex-input bindings.
+            overlay->m_VertexArray = VertexArray::Create();
+            overlay->m_VertexArray->Bind();
+
+            overlay->m_VertexBuffer->Bind();
+            overlay->m_VertexArray->AddVertexBuffer(overlay->m_VertexBuffer);
+
+            if (overlay->m_BoneInfluenceBuffer)
+            {
+                overlay->m_BoneInfluenceBuffer->Bind();
+                overlay->m_VertexArray->AddVertexBuffer(overlay->m_BoneInfluenceBuffer);
+            }
+
+            if (overlay->m_LightmapUVBuffer)
+            {
+                overlay->m_LightmapUVBuffer->Bind();
+                overlay->m_VertexArray->AddVertexBuffer(overlay->m_LightmapUVBuffer);
+            }
+            else if (!overlay->HasSkeleton() && overlay->m_LightmapUVStubBuffer)
+            {
+                overlay->m_VertexArray->AddConstantVertexBuffer(overlay->m_LightmapUVStubBuffer);
+            }
+
+            overlay->m_IndexBuffer->Bind();
+            overlay->m_VertexArray->SetIndexBuffer(overlay->m_IndexBuffer);
+            overlay->m_VertexArray->Unbind();
+
+            if (base->m_ShadowVertexArray && overlay->m_ShadowIndexBuffer)
+            {
+                overlay->m_ShadowVertexArray = VertexArray::Create();
+                overlay->m_ShadowVertexArray->Bind();
+
+                overlay->m_VertexBuffer->Bind();
+                overlay->m_ShadowVertexArray->AddVertexBuffer(overlay->m_VertexBuffer);
+
+                if (overlay->m_BoneInfluenceBuffer)
+                {
+                    overlay->m_BoneInfluenceBuffer->Bind();
+                    overlay->m_ShadowVertexArray->AddVertexBuffer(overlay->m_BoneInfluenceBuffer);
+                }
+
+                overlay->m_ShadowIndexBuffer->Bind();
+                overlay->m_ShadowVertexArray->SetIndexBuffer(overlay->m_ShadowIndexBuffer);
+                overlay->m_ShadowVertexArray->Unbind();
+            }
+
+            overlay->m_Built = base->m_Built;
+            overlay->m_Generation = base->m_Generation;
+        }
+
+        return overlay;
+    }
+
     BoundingBox MeshSource::GetMorphedSubmeshBounds(const u32 index) const
     {
         const BoundingBox stored =

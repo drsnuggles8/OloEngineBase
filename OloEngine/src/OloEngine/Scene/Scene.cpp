@@ -2797,21 +2797,24 @@ namespace OloEngine
     // Write the cached base surface back into a mesh and re-upload it.
     //
     // The morph pass deforms the MeshSource's vertex buffer IN PLACE, and a
-    // MeshSource is a shared asset — so whenever this entity stops deforming a
-    // given mesh, that mesh has to be put back first. Two callers need it and they
-    // fail differently if it is skipped:
-    //
-    //   - weights going inactive: the mesh stays stuck in its last expression;
-    //   - an LOD switch: the level being LEFT keeps the deformed vertices, and if
-    //     it is ever selected again its BasePositions are re-cached FROM that
-    //     deformed state, so the expression is applied twice — then three times —
-    //     permanently, on an asset every other entity using that mesh shares.
-    //
-    // Returns false when the cache does not describe this mesh, which is the
-    // caller's signal that there is nothing safe to restore.
-    static bool RestoreBaseSurface(MeshSource& meshSource, const MorphTargetComponent& morphComp)
+    // Resolve the surface an entity actually draws / binds / extracts (#2126).
+    // When this entity has evaluated morph targets against `baseSource`, it
+    // owns a per-entity `DeformedSurface` overlay; otherwise it reads the
+    // untouched shared `baseSource`.
+    [[nodiscard]] static Ref<MeshSource> MorphSurfaceSource(const Ref<MeshSource>& baseSource,
+                                                            const MorphTargetComponent* morphComp)
     {
-        auto& vertices = meshSource.GetVertices();
+        return (morphComp != nullptr) ? morphComp->ResolveSurface(baseSource) : baseSource;
+    }
+
+    // Write the cached rest surface back to the entity's own DeformedSurface
+    // overlay (#2126) — NEVER to a shared MeshSource.
+    //
+    // Returns false when the cache does not describe this overlay, which is the
+    // caller's signal that there is nothing safe to restore.
+    static bool RestoreBaseSurface(MeshSource& deformedSurface, const MorphTargetComponent& morphComp)
+    {
+        auto& vertices = deformedSurface.GetVertices();
         const auto vertexCount = static_cast<u32>(vertices.Num());
         if (morphComp.BasePositions.size() != static_cast<sizet>(vertexCount) ||
             morphComp.BaseNormals.size() != static_cast<sizet>(vertexCount))
@@ -2827,34 +2830,21 @@ namespace OloEngine
 
         // No buffer means no graphics device (OloServer, a headless test), not a
         // failure: the CPU surface above is already restored.
-        if (meshSource.HasVertexBuffer())
+        if (deformedSurface.HasVertexBuffer())
         {
-            auto& vb = const_cast<Ref<VertexBuffer>&>(meshSource.GetVertexBuffer());
+            auto& vb = const_cast<Ref<VertexBuffer>&>(deformedSurface.GetVertexBuffer());
             vb->SetData({ vertices.GetData(), static_cast<u32>(vertices.Num() * sizeof(Vertex)) });
         }
-        // A restore rewrites the source too (#2091): possibly into a source the
-        // base was not taken from.
-        meshSource.NoteMorphWrite();
+        // A restore rewrites this entity's deformed overlay too (#2091, #2126).
+        deformedSurface.NoteMorphWrite();
         return true;
     }
 
-    // Write the cached rest surface back to the mesh it was taken from, then drop
-    // the cache. THE ONLY correct way to invalidate it.
-    //
-    // InvalidateBaseCache alone clears BasePositions and WasMorphActive, which
-    // leaves the mesh deformed with its only rest copy gone — and the next
-    // activation re-caches those deformed vertices as the base surface, so the
-    // expression compounds on itself, permanently, on an asset every entity using
-    // that mesh shares. Restoring through BaseCacheSource rather than through
-    // whatever mesh is current is what makes this safe across a mesh swap: after
-    // one, the current handle is the NEW surface, and two meshes of equal vertex
-    // count would quietly take each other's rest data.
+    // Drop the cached rest surface and per-entity deformed overlay (#2126).
+    // The shared base MeshSource is never mutated by the morph pass, so
+    // dropping the overlay requires no restore write into the shared asset.
     static void RestoreAndInvalidateBaseCache(MorphTargetComponent& morphComp)
     {
-        if (morphComp.WasMorphActive && morphComp.BaseCacheSource)
-        {
-            (void)RestoreBaseSurface(*morphComp.BaseCacheSource, morphComp);
-        }
         morphComp.InvalidateBaseCache();
     }
 
@@ -2939,7 +2929,9 @@ namespace OloEngine
         // the old mesh's rest positions into the new mesh's vertex buffer - which is
         // in range, silent, and wrong.
         if (morphComp.BaseCacheKey != morphComp.MorphTargets.Raw() ||
-            morphComp.BaseCacheVertexCount != meshVertexCount)
+            morphComp.BaseCacheVertexCount != meshVertexCount ||
+            (morphComp.BaseCacheSource && morphComp.BaseCacheSource != meshSource) ||
+            (morphComp.DeformedSurface && morphComp.DeformedSurface->GetGeneration() != meshSource->GetGeneration()))
         {
             if (!morphComp.BasePositions.empty())
             {
@@ -2984,10 +2976,13 @@ namespace OloEngine
 
         if (!hasActiveWeights)
         {
-            // Restore base mesh only on transition from active -> inactive
-            if (morphComp.WasMorphActive)
+            // Restore base vertices into this entity's own overlay only on
+            // transition from active -> inactive; the shared base MeshSource is
+            // never written (#2126). Keep DeformedSurface allocated so GPU
+            // buffers, VAOs, BLASes, and groom layouts stay warm across blinks.
+            if (morphComp.WasMorphActive && morphComp.DeformedSurface)
             {
-                (void)RestoreBaseSurface(*meshSource, morphComp);
+                (void)RestoreBaseSurface(*morphComp.DeformedSurface, morphComp);
             }
             morphComp.WasMorphActive = false;
             finish({}); // an unmorphed surface is the empty weight vector
@@ -3000,30 +2995,36 @@ namespace OloEngine
         // whole buffer -- a breed whose sculpt keys every clip holds at 1.0 paid
         // 7.7 ms for that on every fixed step, several steps a slow frame.
         if (morphComp.WasMorphActive && morphComp.HasAppliedSurface && !morphComp.BasePositions.empty() &&
-            morphComp.BaseCacheSource == meshSource && ordered.Weights == morphComp.AppliedWeights)
+            morphComp.DeformedSurface && morphComp.BaseCacheSource == meshSource &&
+            ordered.Weights == morphComp.AppliedWeights)
         {
             finish(ordered.Weights);
             return;
         }
 
-        auto& vertices = meshSource->GetVertices();
+        const auto& baseVertices = meshSource->GetVertices();
 
-        // Cache base vertex data on first evaluation
-        if (morphComp.BasePositions.empty() && vertices.Num() > 0)
+        // Cache base vertex data and create the per-entity overlay on first evaluation
+        if (morphComp.BasePositions.empty() && baseVertices.Num() > 0)
         {
-            morphComp.BasePositions.resize(static_cast<sizet>(vertices.Num()));
-            morphComp.BaseNormals.resize(static_cast<sizet>(vertices.Num()));
+            morphComp.BasePositions.resize(static_cast<sizet>(baseVertices.Num()));
+            morphComp.BaseNormals.resize(static_cast<sizet>(baseVertices.Num()));
             for (u32 i = 0; i < meshVertexCount; ++i)
             {
-                morphComp.BasePositions[i] = vertices[static_cast<i32>(i)].Position;
-                morphComp.BaseNormals[i] = vertices[static_cast<i32>(i)].Normal;
+                morphComp.BasePositions[i] = baseVertices[static_cast<i32>(i)].Position;
+                morphComp.BaseNormals[i] = baseVertices[static_cast<i32>(i)].Normal;
             }
             morphComp.BaseCacheKey = morphComp.MorphTargets.Raw();
             morphComp.BaseCacheVertexCount = meshVertexCount;
             morphComp.BaseCacheSource = meshSource;
+            morphComp.DeformedSurface = MeshSource::CreateDeformedOverlay(meshSource);
+        }
+        else if (!morphComp.DeformedSurface && !morphComp.BasePositions.empty())
+        {
+            morphComp.DeformedSurface = MeshSource::CreateDeformedOverlay(meshSource);
         }
 
-        if (morphComp.BasePositions.empty())
+        if (morphComp.BasePositions.empty() || !morphComp.DeformedSurface)
         {
             // No base surface means nothing was deformed, and AppliedWeights must
             // say so. Returning without finishing leaves it describing an older
@@ -3033,33 +3034,34 @@ namespace OloEngine
             return;
         }
 
-        // Evaluate morph deformation
+        // Evaluate morph deformation into this entity's own overlay (#2126).
+        // The shared base `meshSource` is NEVER mutated.
         std::vector<glm::vec3> outPositions;
         std::vector<glm::vec3> outNormals;
         if (MorphTargetSystem::EvaluateMorphTargets(morphComp,
                                                     morphComp.BasePositions, morphComp.BaseNormals,
                                                     outPositions, outNormals))
         {
-            // Write deformed data back into MeshSource vertices and re-upload to the GPU
-            auto& mutableVerts = meshSource->GetVertices();
+            auto& deformedVerts = morphComp.DeformedSurface->GetVertices();
             const u32 writeCount = std::min(static_cast<u32>(outPositions.size()), meshVertexCount);
             for (u32 i = 0; i < writeCount; ++i)
             {
-                mutableVerts[static_cast<i32>(i)].Position = outPositions[i];
-                mutableVerts[static_cast<i32>(i)].Normal = outNormals[i];
+                deformedVerts[static_cast<i32>(i)].Position = outPositions[i];
+                deformedVerts[static_cast<i32>(i)].Normal = outNormals[i];
             }
 
             // No buffer means no graphics device (OloServer, a headless test), not a
             // failure: the CPU surface above is still the deformed surface, and
             // GetVertexBuffer() asserts rather than returning null.
-            if (meshSource->HasVertexBuffer())
+            if (morphComp.DeformedSurface->HasVertexBuffer())
             {
-                auto& vb = const_cast<Ref<VertexBuffer>&>(meshSource->GetVertexBuffer());
-                vb->SetData({ mutableVerts.GetData(), static_cast<u32>(mutableVerts.Num() * sizeof(Vertex)) });
+                auto& vb = const_cast<Ref<VertexBuffer>&>(morphComp.DeformedSurface->GetVertexBuffer());
+                vb->SetData({ deformedVerts.GetData(), static_cast<u32>(deformedVerts.Num() * sizeof(Vertex)) });
             }
-            // What the source's casters now draw (#2091): every entity sharing
-            // it, whatever it carries, and compounded when two morph it.
-            meshSource->NoteMorphWrite();
+            // What THIS entity's casters draw (#2091, #2126): recorded on the
+            // per-entity overlay so unmorphed siblings sharing the base source
+            // keep their untouched bounds and static shadow classification.
+            morphComp.DeformedSurface->NoteMorphWrite();
         }
         morphComp.WasMorphActive = true;
         finish(ordered.Weights);
@@ -13674,8 +13676,9 @@ namespace OloEngine
         const auto* meshComponent = m_Registry.try_get<MeshComponent>(targetEntity);
         if (meshComponent == nullptr)
             return false;
-        const Ref<MeshSource> surface =
-            AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(targetEntity), *meshComponent);
+        const Ref<MeshSource> surface = MorphSurfaceSource(
+            AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(targetEntity), *meshComponent),
+            m_Registry.try_get<MorphTargetComponent>(targetEntity));
         if (!surface)
             return false;
         const auto& vertices = surface->GetVertices();
@@ -13835,8 +13838,9 @@ namespace OloEngine
         // same resolver the animated draw loop and the morph pass ask, and for
         // the same reason (#1227): a binding that read a different level than
         // the body draws would deform the coat by a mesh nobody can see.
-        Ref<MeshSource> surface =
-            AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(targetEntity), *meshComponent);
+        const auto* morph = m_Registry.try_get<MorphTargetComponent>(targetEntity);
+        Ref<MeshSource> surface = MorphSurfaceSource(
+            AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(targetEntity), *meshComponent), morph);
         if (!surface || surface->GetVertices().IsEmpty() || surface->GetIndices().IsEmpty())
         {
             refuse(GroomBindingRejectReason::TargetNotReady);
@@ -13845,7 +13849,6 @@ namespace OloEngine
 
         const Skeleton* skeleton =
             ResolveSurfaceSkeleton(m_Registry.try_get<SkeletonComponent>(targetEntity), surface);
-        const auto* morph = m_Registry.try_get<MorphTargetComponent>(targetEntity);
 
         const GroomSurfaceView view = MakeGroomSurfaceView(*surface, skeleton);
         if (!view.IsUsable())
@@ -18218,6 +18221,16 @@ namespace OloEngine
                     }
                 }
 
+                const auto* morph = m_Registry.try_get<MorphTargetComponent>(entity);
+                const Ref<MeshSource> morphedDrawSource = MorphSurfaceSource(drawSource, morph);
+                if (morphedDrawSource != drawSource)
+                {
+                    // Draw the entity's own deformed overlay without letting DrawMesh
+                    // re-select a different unmorphed LOD (#1227, #2126).
+                    drawSource = morphedDrawSource;
+                    lodGroup = nullptr;
+                }
+
                 // Baked lightmap region for this entity (issue #439): vec4(0)
                 // — "no lightmap" — unless the entity is lightmap-static AND the
                 // scene's resolved bake covers it. GetScaleOffset already
@@ -18237,7 +18250,7 @@ namespace OloEngine
                 SubmitMeshSourceClassic(drawSource, worldTransform, overrideMaterial, entityID, stableEntityId, lodGroup,
                                         meshHasActiveShadows, lightmapScaleOffset, /*boneMatrices*/ {},
                                         /*prevBoneMatrices*/ {}, /*skeleton*/ nullptr, /*animatedCensus*/ nullptr,
-                                        m_Registry.try_get<MorphTargetComponent>(entity),
+                                        morph,
                                         drawSource ? PrepareMaterialOverrides(entity, drawSource->GetImportedMaterials()) : nullptr);
             }
         }
@@ -18760,8 +18773,10 @@ namespace OloEngine
                             m_CrowdRenderer = std::make_unique<CrowdRenderer>();
                         const auto submitStart = std::chrono::steady_clock::now();
                         const auto* morph = m_Registry.try_get<MorphTargetComponent>(entity);
-                        // Select the same vertex buffer updated by EvaluateEntityMorphTargets.
-                        const auto surface = morph ? AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(entity), *model) : model->m_MeshSource;
+                        // Select this entity's per-entity deformed overlay when active (#2126).
+                        const auto surface = morph
+                                                 ? MorphSurfaceSource(AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(entity), *model), morph)
+                                                 : model->m_MeshSource;
                         const auto* patches = surface ? PrepareMaterialOverrides(entity, surface->GetImportedMaterials()) : nullptr;
                         const bool handled = m_CrowdRenderer->Submit(stableEntityId, static_cast<i32>(std::to_underlying(entity)),
                                                                      surface, rig->m_Skeleton, *animation, *crowd, { instData, totalCount }, inlineCount,
@@ -19169,8 +19184,9 @@ namespace OloEngine
                 // and EvaluateEntityMorphTargets deformed that same mesh; reading
                 // mesh.m_MeshSource here instead would draw an undeformed LOD 0 while
                 // the morph pass had been writing into a different level.
-                const Ref<MeshSource> surfaceSource =
-                    AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(entity), mesh);
+                const auto* morph = m_Registry.try_get<MorphTargetComponent>(entity);
+                const Ref<MeshSource> surfaceSource = MorphSurfaceSource(
+                    AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(entity), mesh), morph);
                 if (!surfaceSource)
                 {
                     // An animated entity that reached submission and produced
@@ -19223,8 +19239,8 @@ namespace OloEngine
                 // (issue #1228). The geometry and material identities below stay
                 // per submesh, which is the whole point of the split -- an
                 // entity has one pose and N surfaces.
-                const GPUSceneAnimatedSurface animatedSurface = MakeGPUSceneAnimatedSurface(
-                    skeleton.m_Skeleton.Raw(), m_Registry.try_get<MorphTargetComponent>(entity));
+                const GPUSceneAnimatedSurface animatedSurface =
+                    MakeGPUSceneAnimatedSurface(skeleton.m_Skeleton.Raw(), morph);
                 // The same canonical entity identity the rigid path uses
                 // (IDComponent UUID, falling back to the entt handle), so an
                 // entity that is skinned today and rigid tomorrow keeps one

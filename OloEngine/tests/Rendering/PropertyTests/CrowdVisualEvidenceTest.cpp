@@ -663,7 +663,9 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(Capture(camera, repeat));
         morph.SetWeight("Lift", 1.0f);
         ASSERT_NO_FATAL_FAILURE(Capture(camera, raised));
-        EXPECT_NEAR(source->GetVertices()[0].Position.y, rest.y + 40.0f, 1.0e-4f);
+        EXPECT_NEAR(source->GetVertices()[0].Position.y, rest.y, 1.0e-4f)
+            << "the morph pass mutated the shared base MeshSource instead of the entity overlay";
+        EXPECT_NEAR(morph.ResolveSurface(source)->GetVertices()[0].Position.y, rest.y + 40.0f, 1.0e-4f);
         EXPECT_EQ(RendererProfiler::GetInstance().GetLastCompletedFrameData().m_AnimatedSubmeshPackets, static_cast<u32>(members.Instances.Num()));
         const f64 floor = VisualEvidence::Rgba8Rmse(neutral.Pixels, repeat.Pixels);
         VisualEvidence::ExpectCapturesAreDistinct({ repeat.Pixels, raised.Pixels }, { "neutral", "raised" }, floor);
@@ -675,6 +677,7 @@ namespace OloEngine::Tests
         morph.SetWeight("Lift", 0.0f);
         ASSERT_NO_FATAL_FAILURE(Capture(camera, restored));
         EXPECT_NEAR(source->GetVertices()[0].Position.y, rest.y, 1.0e-4f);
+        EXPECT_NEAR(morph.ResolveSurface(source)->GetVertices()[0].Position.y, rest.y, 1.0e-4f);
         EXPECT_LE(VisualEvidence::Rgba8Rmse(repeat.Pixels, restored.Pixels), floor + 0.1);
     }
 
