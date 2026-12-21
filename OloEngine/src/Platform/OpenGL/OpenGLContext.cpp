@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "Platform/OpenGL/OpenGLContext.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 
 #include "OloEngine/Debug/CrashReporter.h"
 #include "OloEngine/Renderer/DisplayOutput.h"
@@ -111,11 +112,31 @@ namespace OloEngine
         }
     }
 
+    void OpenGLContext::DrawLoadingFrame(const std::function<void()>& draw)
+    {
+        struct RestoreTarget
+        {
+            GLint Framebuffer{};
+            GLboolean Mask[4]{};
+            ~RestoreTarget()
+            {
+                glColorMaski(0, Mask[0], Mask[1], Mask[2], Mask[3]);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(Framebuffer));
+            }
+        } restore;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &restore.Framebuffer);
+        glGetBooleani_v(GL_COLOR_WRITEMASK, 0, restore.Mask);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        draw();
+    }
+
     void OpenGLContext::SwapBuffers()
     {
         OLO_PROFILE_FUNCTION();
 
         GLFWAPI::glfwSwapBuffers(m_WindowHandle);
+        LaunchTimeline::Presented();
         // A preference change or a display change (another monitor, an OS HDR
         // toggle) re-runs the selection, so the panel and the log stay current.
         // The poll runs every frame, so a display change is seen once.

@@ -258,6 +258,18 @@ namespace OloEngine
             VkImage DepthArrayImage = VK_NULL_HANDLE;
             u32 DepthArrayLayer = 0;
             RHI::ResourceHandle DepthArrayHandle{};
+            // The images the clear writes, AS OF the request (#2091): the
+            // colour attachments its draw-buffer selection names (identity
+            // without one) and the plain depth attachment. An attachment
+            // swapped in after the request is not what GL cleared, and a
+            // transfer now materializes the clear before it reads the swap.
+            std::array<RHI::ResourceHandle, 8> ColorTargets{};
+            u32 ColorTargetCount = 0;
+            RHI::ResourceHandle DepthTarget{};
+            // Their native images: a texture recreated under the same handle
+            // is another image, and the clear was not asked of it.
+            std::array<u64, 8> ColorNatives{};
+            u64 DepthNative = 0;
             glm::vec4 ClearColor{ 0.0f };
             f32 ClearDepth = 1.0f;
 
@@ -389,6 +401,7 @@ namespace OloEngine
         // --- per-recording tallies -----------------------------------------
         u32 PreparedDraws = 0;
         u32 DroppedDraws = 0;
+        u32 DroppedDispatches = 0; ///< compute dispatches thrown away (GetRecordingFaultCount)
         f64 PipelineLookupMs = 0.0;
         u32 GpuWrittenRootDraws = 0;
         u32 ConditionallySkippedDraws = 0;
@@ -465,6 +478,7 @@ namespace OloEngine
             Pending = PendingClear{};
             PreparedDraws = 0;
             DroppedDraws = 0;
+            DroppedDispatches = 0;
             PipelineLookupMs = 0.0;
             GpuWrittenRootDraws = 0;
             ConditionallySkippedDraws = 0;

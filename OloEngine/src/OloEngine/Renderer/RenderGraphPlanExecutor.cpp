@@ -1,4 +1,5 @@
 #include "OloEnginePCH.h"
+#include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Renderer/RenderGraphPlanExecutor.h"
 #include "OloEngine/Renderer/RenderGraphOutOfBand.h"
 
@@ -390,6 +391,8 @@ namespace OloEngine::RenderGraphPlanExecutor
                     if (!cmd.NodePointer)
                         break;
 
+                    if (LaunchProgressChannel::Active)
+                        LaunchProgressChannel::Report({ "Drawing the world", commandIndex, input.SubmissionPlan.size() });
                     input.Context.BeginPass(cmd.NodeName.ToView());
                     // Always-on per-pass GPU timestamps (GL_TIMESTAMP pairs, so
                     // they coexist with the capture path's per-draw

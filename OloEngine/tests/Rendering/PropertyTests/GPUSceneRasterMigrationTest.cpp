@@ -236,6 +236,71 @@ namespace OloEngine::Tests
         EXPECT_TRUE((material->Flags & GPUSceneMaterialFlagActive) != 0u);
     }
 
+    TEST(GPUSceneRasterMigration, VirtualPartsAndCurveRootsHaveIndependentHistory)
+    {
+        const auto first = GPUSceneRasterGeometry::VirtualTriangles(101, 0, 202);
+        const auto second = GPUSceneRasterGeometry::VirtualTriangles(101, 1, 202);
+        const auto coat = GPUSceneRasterGeometry::Curves(101, 77, 12, 72, false);
+        EXPECT_NE(first.m_Key, GeometryKey(0)); // identical numeric IDs, different domain
+        EXPECT_NE(first.m_Key, second.m_Key);
+        EXPECT_NE(coat.m_Key, GPUSceneRasterGeometry::Curves(101, 77, 12, 73, false).m_Key);
+        EXPECT_NE(coat.m_Key, GPUSceneRasterGeometry::Curves(101, 77, 12, 72, true).m_Key);
+        EXPECT_NE(coat.m_Key, GPUSceneRasterGeometry::Curves(101, 78, 12, 72, false).m_Key);
+
+        GPUScene scene;
+        const auto stage = [&](const GPUSceneRasterGeometry& geometry, f32 x)
+        {
+            scene.ExtractGeometry(geometry.m_Key, geometry.m_Input);
+            scene.ExtractInstance({ 7, geometry.m_Key }, GPUSceneInstanceInput{
+                                                             .m_WorldTransform = glm::translate(glm::mat4(1.0f), glm::vec3(x, 0, 0)) });
+        };
+        scene.BeginExtraction(kOwner, glm::vec3(0));
+        stage(first, 990);
+        stage(second, 991);
+        stage(coat, 992);
+        (void)scene.EndExtraction();
+        scene.BeginExtraction(kOwner, glm::vec3(1000, 0, 0));
+        stage(coat, 1002);
+        stage(second, 1001);
+        stage(first, 1000);
+        (void)scene.EndExtraction();
+
+        const auto* part = scene.GetGeometryRecord(scene.FindGeometry(second.m_Key));
+        const auto* curves = scene.GetGeometryRecord(scene.FindGeometry(coat.m_Key));
+        ASSERT_NE(part, nullptr);
+        ASSERT_NE(curves, nullptr);
+        EXPECT_NE(part->Flags & GPUSceneGeometryFlagVirtualTriangles, 0u);
+        EXPECT_EQ(part->IndexCount, 606u);
+        EXPECT_NE(curves->Flags & GPUSceneGeometryFlagCurves, 0u);
+        EXPECT_EQ(curves->IndexCount, 12u);
+        EXPECT_EQ(curves->VertexCount, 72u);
+        EXPECT_EQ(curves->VertexFormat, std::to_underlying(GPUSceneVertexFormat::LinearCurve));
+
+        const auto checkPose = [&](const GPUSceneRasterGeometry& geometry, f32 offset)
+        {
+            const auto* record = Record(scene, { 7, geometry.m_Key });
+            ASSERT_NE(record, nullptr);
+            GPUSceneDrawLink link;
+            link.m_InstanceKey = { 7, geometry.m_Key };
+            link.m_Resolved = true;
+            link.m_CurrentTransform = DecodeGPUSceneTransform(record->CurrentTransform);
+            link.m_PreviousTransform = DecodeGPUSceneTransform(record->PreviousTransform);
+            GPUSceneRasterPose pose;
+            ASSERT_TRUE(ReadGPUSceneRasterPose(&link, geometry.m_Key.m_Kind, glm::vec3(5, 0, 0), pose));
+            EXPECT_FLOAT_EQ(pose.Current[3].x, offset + 5.0f);
+            EXPECT_FLOAT_EQ(pose.Previous[3].x, offset - 5.0f);
+            EXPECT_FALSE(ReadGPUSceneRasterPose(&link, GPUSceneGeometryKind::IndexedMesh, glm::vec3(0), pose));
+            // Negative control. A dead link still has the last decoded
+            // matrices in it, but neither lane may be consumed.
+            link.m_Resolved = false;
+            EXPECT_FALSE(ReadGPUSceneRasterPose(&link, geometry.m_Key.m_Kind, glm::vec3(0), pose));
+            EXPECT_FALSE(ReadGPUSceneRasterPose(nullptr, geometry.m_Key.m_Kind, glm::vec3(0), pose));
+        };
+        checkPose(first, 0);
+        checkPose(second, 1);
+        checkPose(coat, 2);
+    }
+
     // Lifecycle. A scene reload tombstones every record; a link taken before it
     // must not resolve afterwards, and must not resolve to a RECYCLED slot
     // either — that is the difference between "stale binding" and "wrong mesh".

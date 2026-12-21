@@ -76,6 +76,23 @@ namespace OloEngine::RendererMemoryOwners
                 rows.Add(std::move(row));
             }
 
+            // The cached cascades' static layers (#2091): allocated while the cache
+            // runs; in demand while it serves this frame's cascades.
+            if (const auto& cache = shadows.GetCascadeStaticCache(); cache)
+            {
+                MemoryCapacityRow row;
+                row.Owner = "ShadowMap";
+                row.Category = "Directional CSM static cache";
+                row.Lifetime = MemoryLifetime::Persistent;
+                row.Source = MemorySizeSource::FormatEstimate;
+                row.CapacityBytes = ArrayBytes(cache);
+                if (row.CapacityBytes)
+                    row.ActiveDemandBytes = shadows.GetCachedCascadeMask() != 0u ? *row.CapacityBytes : 0u;
+                else
+                    row.UnknownReason = "the static cache's format has no known size";
+                rows.Add(std::move(row));
+            }
+
             // Local-light atlas: the whole atlas is allocated; demand is the tiles this
             // frame's shadowed lights occupy.
             {
