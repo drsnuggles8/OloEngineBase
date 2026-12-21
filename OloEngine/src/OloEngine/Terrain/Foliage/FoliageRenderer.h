@@ -1240,6 +1240,8 @@ namespace OloEngine
         bool m_WarnedTooManyParts = false;
         bool m_WarnedCullBracketSkipped = false;
         Ref<StorageBuffer> m_PlantParent;
+        bool m_MissingPlantTable = false;
+        void EnsurePlantLayerBuffers();
         u64 m_LastStagedPublication = 0;
         u64 m_FirstPublicationFrame = ~0ull;
         u64 m_LastStagedFrame = ~0ull;

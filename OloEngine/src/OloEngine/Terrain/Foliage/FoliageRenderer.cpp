@@ -4174,11 +4174,20 @@ namespace OloEngine
         const auto relative = MakeModelRelative(m_TerrainTransform, Renderer3D::GetRenderOrigin());
         const GPUScenePlantParent parent{ relative, relative, glm::transpose(glm::inverse(relative)), {} };
         m_PlantParent->SetData(&parent, sizeof(parent));
+        EnsurePlantLayerBuffers();
+    }
+
+    void FoliageRenderer::EnsurePlantLayerBuffers()
+    {
+        m_MissingPlantTable = false;
         for (u32 i = 0; i < static_cast<u32>(m_Layers.Num()); ++i)
         {
             auto& layer = m_Layers[i];
             if (layer.InstanceCount && !layer.CullLayer.IsValid())
+            {
                 m_Culler.BuildLayer(layer.CullLayer, m_Canonical->Registry, i, layer.InstanceCount, layer.BoundsProfile);
+                m_MissingPlantTable |= !layer.CullLayer.LayerBuffer;
+            }
         }
     }
 
@@ -4186,6 +4195,8 @@ namespace OloEngine
     {
         if (!m_PlantParent)
             PreparePlantTables();
+        else if (m_MissingPlantTable)
+            EnsurePlantLayerBuffers(); // CullForView may be disabled. Preserve the staged parent.
         if (!m_PlantParent)
             return;
         // Later views must use the same local endpoints. A reset, a missing

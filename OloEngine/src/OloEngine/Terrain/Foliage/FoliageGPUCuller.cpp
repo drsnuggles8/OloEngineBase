@@ -146,22 +146,16 @@ namespace OloEngine
         }
 
         const u64 generation = registry.GetGeneration();
-        if (out.BuiltGeneration == generation && out.InstanceCount == instanceCount)
-        {
-            // Includes the REFUSED case. Without that arm a refusal resets
-            // BuiltGeneration, so nothing ever caches: the full record scan and
-            // its error line run again for every view slot, every frame --
-            // hundreds of identical lines a second, which is how a diagnostic
-            // stops being read at all.
-            if (out.IsValid())
-                return true;
-            if (out.RefusedForBuiltGeneration)
-                return false;
-        }
+        const bool sameLayer = out.BuiltGeneration == generation && out.InstanceCount == instanceCount;
+        if (sameLayer && out.IsValid())
+            return true;
 
-        // Latches a refusal against this generation. A later regeneration moves
-        // the generation and the layer is reconsidered from scratch.
-        const auto refuse = [&out, instanceCount, generation, layerIndex]()
+        // Cache the expensive refusal, but retry a missing raster descriptor.
+        // A temporary allocation failure must not hide this entire generation.
+        const bool retry = sameLayer && out.RefusedForBuiltGeneration;
+        if (retry && out.LayerBuffer)
+            return false;
+        const auto refuse = [&out, instanceCount, generation, layerIndex, retry]()
         {
             out = {};
             out.InstanceCount = instanceCount;
@@ -185,11 +179,14 @@ namespace OloEngine
             }
             catch (const std::exception& error)
             {
-                OLO_CORE_ERROR("FoliageGPUCuller: layer {} fallback allocation failed: {}", layerIndex, error.what());
+                if (!retry)
+                    OLO_CORE_ERROR("FoliageGPUCuller: layer {} fallback allocation failed: {}", layerIndex, error.what());
             }
             return false;
         };
 
+        if (retry)
+            return refuse();
         const auto prepared = PrepareLayer(registry, layerIndex, instanceCount, profile);
         if (!BeginLayerUpload(out, prepared))
             return refuse();

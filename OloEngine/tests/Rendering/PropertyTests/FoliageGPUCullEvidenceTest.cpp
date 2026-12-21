@@ -75,6 +75,7 @@
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
+#include "OloEngine/Renderer/StorageBuffer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
@@ -348,6 +349,27 @@ namespace OloEngine::Tests
 
         RendererState::Snapshot m_Saved;
     };
+
+    TEST_F(FoliageSceneMotion, RefusedLayerRetriesOnlyTheMissingRasterBinding)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        FoliageGPUCuller culler;
+        FoliageInstanceRegistry registry;
+        FoliageGPUCuller::LayerResources layer;
+        // State after both allocations failed on the current publication.
+        layer.InstanceCount = 1u;
+        layer.BuiltGeneration = registry.GetGeneration();
+        layer.RefusedForBuiltGeneration = true;
+        EXPECT_FALSE(culler.BuildLayer(layer, registry, 0u, 1u, {}));
+        ASSERT_TRUE(layer.LayerBuffer);
+        const auto handle = layer.LayerBuffer->GetRHIHandle();
+        EXPECT_TRUE(handle.IsValid());
+        EXPECT_EQ(layer.LayerBuffer->GetSize(), sizeof(FoliageCullLayerHeader) + 16u);
+        EXPECT_FALSE(layer.IsValid());
+        EXPECT_FALSE(culler.BuildLayer(layer, registry, 0u, 1u, {}));
+        ASSERT_TRUE(layer.LayerBuffer);
+        EXPECT_EQ(layer.LayerBuffer->GetRHIHandle(), handle);
+    }
 
     TEST_F(FoliageSceneMotion, LinkedPlantsMoveWithTheirTerrainForOneFrame)
     {
