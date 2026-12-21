@@ -521,6 +521,28 @@ namespace OloEngine::Tests
                           1);
     }
 
+    TEST(ShaderCompileFailureRecovery, MissingComputeIncludeCanBeRepairedByName)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const auto path = TempFile("BootRepair2132.comp");
+        std::ofstream(path) << "#version 460 core\nlayout(local_size_x = 1) in;\n"
+                               "#include \"BootOptions2132.glsl\"\nvoid main() {}\n";
+        const auto shader = ComputeShader::Create(path.string());
+        ASSERT_NE(shader, nullptr);
+        EXPECT_FALSE(shader->IsValid());
+        EXPECT_EQ(shader->GetRendererID(), 0u);
+        EXPECT_EQ(shader->GetReloadRevision(), 0u);
+
+        const auto matches = ShaderRegistry::Get().FindComputeShaders(shader->GetName());
+        ASSERT_EQ(matches.size(), 1u);
+        ASSERT_EQ(matches.front(), shader);
+        std::ofstream(TempFile("BootOptions2132.glsl")) << "#define BOOT_OPTION 1\n";
+        ASSERT_TRUE(matches.front()->Reload());
+        EXPECT_TRUE(shader->IsValid());
+        EXPECT_NE(shader->GetRendererID(), 0u);
+        EXPECT_EQ(shader->GetReloadRevision(), 1u);
+    }
+
     // A broken edit saved during a live session must not take a compute pass
     // offline: Reload used to delete the working program before compiling the
     // edit, so a typo left the shader invalid (snow, wind, HZB gone) until the
