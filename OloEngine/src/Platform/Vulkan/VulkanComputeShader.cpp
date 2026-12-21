@@ -159,7 +159,7 @@ namespace OloEngine
             std::error_code ec;
             std::filesystem::create_directories(CacheDirectory(), ec); // best-effort
 
-            std::ifstream in(cachePath, std::ios::in | std::ios::binary | std::ios::ate);
+            auto in = ShaderCachePaths::OpenStage(cachePath, std::ios::in | std::ios::binary | std::ios::ate);
             if (in)
             {
                 const auto size = static_cast<sizet>(in.tellg());

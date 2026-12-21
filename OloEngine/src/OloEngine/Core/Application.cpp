@@ -1,4 +1,5 @@
 #include "OloEnginePCH.h"
+#include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/BuildInfo.h"
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
@@ -9,6 +10,7 @@
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/InputActionManager.h"
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 #include "OloEngine/Core/Timer.h"
 #include "OloEngine/Debug/CrashReporter.h"
 #include "OloEngine/Debug/DebugOverlayLayer.h"
@@ -169,11 +171,12 @@ namespace OloEngine
                 // (build-trees-and-windows-asan.md §4b, issue #1193). Capture, clean up, rethrow.
                 std::exception_ptr backendFailure;
                 std::string backendFailureWhat;
+                WindowProps props(m_Specification.Name, m_Specification.InitialWindowWidth, m_Specification.InitialWindowHeight,
+                                  m_Specification.InitialWindowMode, m_Specification.InitialFullscreenMode);
+                props.Visible = !m_Specification.HideWindow;
                 try
                 {
-                    m_Window = Window::Create(WindowProps(m_Specification.Name, m_Specification.InitialWindowWidth,
-                                                          m_Specification.InitialWindowHeight, m_Specification.InitialWindowMode,
-                                                          m_Specification.InitialFullscreenMode));
+                    m_Window = Window::Create(props);
                 }
                 catch (const std::exception& e)
                 {
@@ -208,10 +211,9 @@ namespace OloEngine
                     RendererAPI::SetAPI(RendererAPI::API::OpenGL);
                     RenderCommand::RecreateForSelectedBackend();
                     glOnlyTooling = true;
-                    m_Window = Window::Create(WindowProps(m_Specification.Name, m_Specification.InitialWindowWidth,
-                                                          m_Specification.InitialWindowHeight, m_Specification.InitialWindowMode,
-                                                          m_Specification.InitialFullscreenMode));
+                    m_Window = Window::Create(props);
                 }
+                LaunchTimeline::Mark("context_ready");
                 m_Window->SetEventCallback(OLO_BIND_EVENT_FN(Application::OnEvent));
 
 // Initialize debug tools before Renderer to catch all resource creation.
@@ -236,7 +238,9 @@ namespace OloEngine
 #endif
 
                 m_Window->SetTitle(m_Specification.Name + " — Loading shaders...");
+                LaunchTimeline::Mark("renderer_begin");
                 Renderer::Init(m_Specification.PreferredRenderer, m_Window.get());
+                LaunchTimeline::Mark("renderer_ready");
                 // Surface the non-default backend where a player can see it
                 // (#691) — the log line above is invisible in a
                 // shipped game, and "which backend am I actually on?" is the
@@ -268,12 +272,15 @@ namespace OloEngine
                     }
                 }
 
+                LaunchProgressChannel::Report({ "Starting services", 0, 5 });
+                LaunchTimeline::Mark("audio_begin");
                 if (!AudioEngine::Init())
                 {
                     OLO_CORE_CRITICAL("Failed to initialize AudioEngine! Application cannot continue.");
                     throw std::runtime_error("AudioEngine initialization failed");
                 }
 
+                LaunchTimeline::Mark("audio_ready");
                 GamepadManager::Initialize();
                 InputActionManager::Init();
 
@@ -294,6 +301,8 @@ namespace OloEngine
                 OLO_CORE_INFO("Running in headless mode — no window, renderer, or audio");
             }
 
+            LaunchProgressChannel::Report({ "Starting services", 1, 5 });
+            LaunchTimeline::Mark("network_begin");
             if (!NetworkManager::Init())
             {
                 OLO_CORE_CRITICAL("Failed to initialize NetworkManager!");
@@ -317,8 +326,14 @@ namespace OloEngine
                 SteamManager::Initialize();
             }
 
+            LaunchProgressChannel::Report({ "Starting services", 2, 5 });
+            LaunchTimeline::Mark("mono_begin");
             ScriptEngine::Init(m_Specification.ShouldEnableMonoDebugging());
+            LaunchProgressChannel::Report({ "Starting services", 3, 5 });
+            LaunchTimeline::Mark("mono_ready");
             LuaScriptEngine::Init();
+            LaunchProgressChannel::Report({ "Starting services", 4, 5 });
+            LaunchTimeline::Mark("lua_ready");
         }
         catch (...)
         {
@@ -532,9 +547,39 @@ namespace OloEngine
         m_RandomSeed = seed;
     }
 
+    bool Application::PumpLoadingEvents()
+    {
+        if (m_Running && m_Window && !m_PumpingLoad)
+        {
+            struct Reset
+            {
+                bool& Flag;
+                ~Reset()
+                {
+                    Flag = false;
+                }
+            } reset{ m_PumpingLoad };
+            m_PumpingLoad = true;
+            m_Window->PollEvents();
+        }
+        return m_Running;
+    }
+
     void Application::OnEvent(Event& e)
     {
         OLO_PROFILE_FUNCTION();
+
+        if (m_PumpingLoad)
+        {
+            if (e.GetEventType() == EventType::WindowResize)
+                m_DeferredLoadResize = true;
+            if (e.GetEventType() == EventType::WindowClose)
+                Close();
+            return;
+        }
+
+        if (e.GetEventType() == EventType::MouseButtonReleased)
+            LaunchTimeline::Mark("mouse_release");
 
         // Notify GamepadManager of keyboard/mouse activity for device switching
         if (e.GetEventType() == EventType::KeyPressed || e.GetEventType() == EventType::MouseButtonPressed || e.GetEventType() == EventType::MouseMoved)
@@ -670,6 +715,12 @@ namespace OloEngine
             const f32 smoothedDelta = m_FramePacer.SmoothDelta(rawDelta);
             const Timestep timestep = std::min(smoothedDelta, s_MaxTimestep) * m_TimeScale;
             m_LastFrameTime = timeNow;
+
+            if (std::exchange(m_DeferredLoadResize, false))
+            {
+                WindowResizeEvent resize(m_Window->GetWidth(), m_Window->GetHeight());
+                OnEvent(resize);
+            }
 
             // Poll OS events first so GLFW key state is fresh for this frame
             OLO_PROFILE_FRAMEMARK_START("Window PollEvents");

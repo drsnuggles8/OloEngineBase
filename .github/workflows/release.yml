@@ -119,6 +119,16 @@ jobs:
         run: |
           $evidence = Join-Path $env:RUNNER_TEMP 'kestrel-evidence'
           ./scripts/steam/Test-KestrelPlaytest.ps1 -PackagePath $env:OLO_KESTREL_PACKAGE -EvidenceDirectory "$evidence/smoke" -Backend OpenGL -SoftwareOpenGLDirectory "$env:RUNNER_TEMP/mesa3d/x64"
+      - name: Check packaged warm menu time and print launch phases
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'kestrel-evidence'
+          # The isolated smoke install has Mesa next to the executable. This
+          # software-renderer guard is separate from the 3 s RTX 4090 target.
+          python scripts/perf/launch_timeline.py "$evidence/smoke/install" "$evidence/launch" --backend opengl --warm-limit-ms 30000
+          exit $LASTEXITCODE
       - name: Verify settings persist and a corrupt settings file falls back, with software OpenGL
         shell: pwsh
         run: |
@@ -140,6 +150,9 @@ jobs:
             ${{ runner.temp }}/kestrel-evidence/clean/launch.log
             ${{ runner.temp }}/kestrel-evidence/smoke/launch.log
             ${{ runner.temp }}/kestrel-evidence/smoke/session.json
+            ${{ runner.temp }}/kestrel-evidence/launch/*.log
+            ${{ runner.temp }}/kestrel-evidence/launch/*.json
+            ${{ runner.temp }}/kestrel-evidence/launch/*.start
             ${{ runner.temp }}/kestrel-evidence/settings/*.log
             ${{ runner.temp }}/kestrel-evidence/settings/Settings.yaml
             ${{ runner.temp }}/kestrel-evidence/benchmark/launch.log

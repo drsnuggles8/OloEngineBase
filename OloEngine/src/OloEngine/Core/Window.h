@@ -17,6 +17,7 @@ namespace OloEngine
         std::string Title;
         u32 Width;
         u32 Height;
+        bool Visible = true;
         // The mode the window is created in. Width/Height are the windowed size either way.
         WindowMode Mode = WindowMode::Windowed;
         // The video mode an ExclusiveFullscreen window asks the monitor for; a zero size is the

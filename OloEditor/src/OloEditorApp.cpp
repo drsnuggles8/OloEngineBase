@@ -7,6 +7,7 @@
 #include "OloEngine/Project/ProjectSelection.h"
 #include "OloEngine/Scene/SceneTransition.h"
 
+#include "OloEngine/Renderer/ShaderRegistry.h"
 #include "EditorLayer.h"
 
 #define SOL_ALL_SAFETIES_ON 1
@@ -121,13 +122,50 @@ namespace OloEngine
         spec.IsEditor = true;
         spec.CommandLineArgs = args;
 
+        // Run against a private, initially empty cache. Only the packaging
+        // script selects the artifacts that are safe to ship. A normal cook
+        // still needs neither the 3D graph nor a second graphics backend.
+        if (args.Contains("--bake-launch-shaders"))
+        {
+            spec.HideWindow = true;
+            spec.PreferredRenderer = RendererType::Renderer3D;
+            auto app = std::make_unique<OloEngineEditor>(spec, /*pushEditorLayer=*/false);
+            // Pass-owned programs can still be linking when Init returns.
+            // Finish those too so their program binaries actually get saved.
+            auto& registry = ShaderRegistry::Get();
+            for (const auto& name : registry.GetAllNames())
+            {
+                for (auto& shader : registry.FindShaders(name))
+                {
+                    shader->EnsureLinked();
+                    if (!shader->IsReady())
+                    {
+                        app->CloseWithFailure("Launch shader failed to link: " + name);
+                        return app.release();
+                    }
+                }
+                for (const auto& shader : registry.FindComputeShaders(name))
+                {
+                    if (!shader->IsValid())
+                    {
+                        app->CloseWithFailure("Launch compute shader failed to compile: " + name);
+                        return app.release();
+                    }
+                }
+            }
+            app->Close();
+            return app.release();
+        }
+
         constexpr std::string_view buildFlag = "--build-game=";
         for (int i = 1; i < args.Count; ++i)
         {
             const std::string_view argument = args[i];
             if (argument.starts_with(buildFlag))
             {
-                // Cooking registered textures uses the live renderer.
+                // Cooking registered textures uses the live renderer, but a
+                // command-line cook has no editor UI and must not steal focus.
+                spec.HideWindow = true;
                 auto app = std::make_unique<OloEngineEditor>(spec, /*pushEditorLayer=*/false);
                 BuildGameFromCommandLine(*app, args, argument.substr(buildFlag.size()));
                 return app.release();
