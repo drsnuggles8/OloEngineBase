@@ -8,6 +8,8 @@
 #include <glm/glm.hpp>
 #include <atomic>
 #include <filesystem>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <unordered_set>
 #include <vector>
@@ -201,7 +203,7 @@ namespace OloEngine
             return source;
         }
 
-        // Include processing — public so compute shaders can reuse it
+        // Shared with compute shaders. Missing includes emit a GLSL #error.
         static std::string ProcessIncludes(const std::string& source, const std::string& directory = "");
 
         // Create a shader from pre-compiled SPIR-V data (loaded from a shader pack).
@@ -270,7 +272,7 @@ namespace OloEngine
         // constructor and FinalizeBatch().
         void FinalizeGL();
 
-        static std::string ReadFile(const std::string& filepath);
+        static std::optional<std::string> ReadFile(const std::string& filepath);
         static std::string ProcessIncludesInternal(const std::string& source, const std::string& directory, std::unordered_set<std::string>& includedFiles);
 
         // Static (touches no instance state, only the filesystem via

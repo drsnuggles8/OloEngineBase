@@ -710,7 +710,7 @@ namespace OloEngine
         m_CompilationStatus = ShaderCompilationStatus::Pending;
 
         Utils::CreateCacheDirectoryIfNeeded();
-        const std::string source = ReadFile(GetFilePath());
+        const auto source = ReadFile(GetFilePath()).value_or("");
 
         const auto shaderSources = PreProcess(source);
 
@@ -1125,31 +1125,28 @@ namespace OloEngine
         OLO_CORE_TRACE("OpenGLShader: Initialized resource registry for shader '{0}'", GetName());
     }
 
-    std::string OpenGLShader::ReadFile(const std::string& filepath)
+    std::optional<std::string> OpenGLShader::ReadFile(const std::string& filepath)
     {
         OLO_PROFILE_FUNCTION();
 
-        std::string result;
-        if (std::ifstream in(filepath, std::ios::in | std::ios::binary); in)
-        {
-            in.seekg(0, std::ios::end);
-            sizet const size = in.tellg();
-            if (std::cmp_not_equal(size, -1))
-            {
-                result.resize(size);
-                in.seekg(0, std::ios::beg);
-                in.read(&result[0], size);
-            }
-            else
-            {
-                OLO_CORE_ERROR("Could not read from file '{0}'", filepath);
-            }
-        }
-        else
+        std::ifstream in(filepath, std::ios::binary | std::ios::ate);
+        if (!in)
         {
             OLO_CORE_ERROR("Could not open file '{0}'", filepath);
+            return std::nullopt;
         }
-
+        const std::streamoff size = in.tellg();
+        if (size < 0 || !in.seekg(0))
+        {
+            OLO_CORE_ERROR("Could not size file '{0}'", filepath);
+            return std::nullopt;
+        }
+        std::string result(static_cast<sizet>(size), '\0');
+        if (!in.read(result.data(), size))
+        {
+            OLO_CORE_ERROR("Could not read file '{0}'", filepath);
+            return std::nullopt;
+        }
         return result;
     }
 
@@ -1221,22 +1218,17 @@ namespace OloEngine
                         continue;
                     }
 
-                    // Add to included files set
+                    // Dropping a missing header can silently select a valid
+                    // #else branch. Let GLSL decide whether this directive
+                    // is active, just as it does for the header's contents.
+                    const auto includeContent = ReadFile(fullPathStr);
+                    if (!includeContent)
+                    {
+                        result << "#error Failed to include: " << includePath << "\n";
+                        continue;
+                    }
                     includedFiles.insert(fullPathStr);
-
-                    // Read and recursively process the included file
-                    const std::string includeContent = ReadFile(fullPathStr);
-                    if (!includeContent.empty())
-                    {
-                        const std::string includeDir = fullPath.parent_path().string();
-                        const std::string processedInclude = ProcessIncludesInternal(includeContent, includeDir, includedFiles);
-                        result << processedInclude << "\n";
-                    }
-                    else
-                    {
-                        OLO_CORE_ERROR("Failed to read include file: {0}", fullPathStr);
-                        result << "// Failed to include: " << includePath << "\n";
-                    }
+                    result << ProcessIncludesInternal(*includeContent, fullPath.parent_path().string(), includedFiles) << "\n";
                 }
                 else
                 {
@@ -1770,13 +1762,13 @@ namespace OloEngine
     // anything else is a miss, not a "probably fine".
     std::string OpenGLShader::ComputeContentHash(const std::string& filepath)
     {
-        const std::string source = ReadFile(filepath);
-        if (source.empty())
+        const auto source = ReadFile(filepath);
+        if (!source || source->empty())
         {
             return {};
         }
 
-        const auto sources = PreProcess(source);
+        const auto sources = PreProcess(*source);
         return ComputeContentHashFromSources(sources);
     }
 
@@ -2955,6 +2947,12 @@ namespace OloEngine
         if (m_ResourceRegistry.IsInitialized())
         {
             ShaderResourceRegistry::Register(m_RendererID, &m_ResourceRegistry);
+        }
+        else
+        {
+            // A pass-owned shader that failed at startup never went through
+            // the factory's Ready path and has no library to poll it later.
+            InitializeResourceRegistry(WeakRef<Shader>(this).Lock());
         }
         PublishProgram();
         m_CompilationStatus = ShaderCompilationStatus::Ready;
