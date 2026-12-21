@@ -639,6 +639,7 @@ namespace OloEngine::Tests
             ASSERT_TRUE(ReadbackComposite(out.Pixels, width, height));
             ASSERT_EQ(width, kWidth);
             ASSERT_EQ(height, kHeight);
+            ASSERT_EQ(out.Pixels.size(), static_cast<sizet>(kWidth) * kHeight * 4u);
         }
 
         // `frames` consecutive runtime frames, averaged: a stochastic coat changes
@@ -657,9 +658,10 @@ namespace OloEngine::Tests
             for (u32 f = 0; f < frames; ++f)
             {
                 Frame frame;
-                CaptureFrame(frame);
+                ASSERT_NO_FATAL_FAILURE(CaptureFrame(frame));
                 if (sum.empty())
                     sum.assign(frame.Pixels.size(), 0u);
+                ASSERT_EQ(frame.Pixels.size(), sum.size());
                 for (sizet i = 0; i < frame.Pixels.size(); ++i)
                     sum[i] += frame.Pixels[i];
                 for (sizet i = 0; i < frame.Ids.size(); ++i)
@@ -674,6 +676,13 @@ namespace OloEngine::Tests
         // Evidence stays out of git (generated-evidence-stays-out-of-git.md).
         static void WritePng(const Frame& frame, const std::string& name)
         {
+            const sizet expectedBytes = static_cast<sizet>(kWidth) * kHeight * 4u;
+            if (frame.Pixels.size() != expectedBytes)
+            {
+                ADD_FAILURE() << "Refusing to write PNG '" << name << "' with " << frame.Pixels.size()
+                              << " bytes (expected " << expectedBytes << ")";
+                return;
+            }
             const auto directory = kEditor.parent_path() / ".v-build/1559/visual";
             std::filesystem::create_directories(directory);
             stbi_flip_vertically_on_write(1);
@@ -1707,7 +1716,7 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
                     budget.DeniedForStaging, budget.FailedLoads);
         std::printf("[dog-play] %s close-up streaming: %s\n", GetParam().Name, StreamingReport().c_str());
         Frame frame;
-        CaptureAveraged(frame);
+        ASSERT_NO_FATAL_FAILURE(CaptureAveraged(frame));
         WritePng(frame, TestRenderBackend::EvidenceName("DogCloseUp") + GetParam().Name);
         EXPECT_GE(stats.DetailDraws, 1u) << "the coat never left the card floor close up; " << StreamingReport();
         EXPECT_EQ(stats.FallbackDraws, 0u) << "the coat is still drawn on its streaming floor close up; "
@@ -1724,7 +1733,7 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
             transform.SetRotationEuler(savedRotation + glm::vec3(0.0f, 3.14159265f, 0.0f));
             Tick(1);
             Frame turnedAway;
-            CaptureFrame(turnedAway);
+            ASSERT_NO_FATAL_FAILURE(CaptureFrame(turnedAway));
             const auto awayCoatPixels = static_cast<u32>(std::ranges::count(turnedAway.Ids, coatId));
             EXPECT_EQ(awayCoatPixels, 0u) << "SceneEntityID readback still saw the coat with the camera turned away";
         }
@@ -1992,12 +2001,12 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
                 // hand-off arm, the comparison's noise floor.
                 SetHand(false, handAt);
                 Tick(48);
-                CaptureAveraged(off);
+                ASSERT_NO_FATAL_FAILURE(CaptureAveraged(off));
                 Tick(32);
-                CaptureAveraged(repeat);
+                ASSERT_NO_FATAL_FAILURE(CaptureAveraged(repeat));
                 SetHand(true, handAt);
                 Tick(48);
-                CaptureAveraged(on);
+                ASSERT_NO_FATAL_FAILURE(CaptureAveraged(on));
                 SetHand(false, handAt);
                 Tick(48);
 
