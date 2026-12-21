@@ -127,7 +127,46 @@ namespace OloEngine
         u32 RefusedSetVertexCount = 0;
 
         MorphTargetComponent() = default;
-        MorphTargetComponent(const MorphTargetComponent&) = default;
+        // Copying (e.g. Scene::DuplicateEntity) copies authored state and target
+        // bindings, but never shares the writable per-entity DeformedSurface
+        // overlay or its cached history (#2126). The copy starts detached and
+        // builds its own overlay on first evaluation.
+        MorphTargetComponent(const MorphTargetComponent& other)
+            : MorphTargets(other.MorphTargets),
+              Weights(other.Weights),
+              RejectedWeightCount(other.RejectedWeightCount),
+              RefusedSet(other.RefusedSet),
+              RefusedSetVertexCount(other.RefusedSetVertexCount)
+        {
+        }
+        MorphTargetComponent& operator=(const MorphTargetComponent& other)
+        {
+            if (this == &other)
+            {
+                return *this;
+            }
+            MorphTargets = other.MorphTargets;
+            Weights = other.Weights;
+            BasePositions.clear();
+            BaseNormals.clear();
+            WasMorphActive = false;
+            AppliedWeights.clear();
+            PrevAppliedWeights.clear();
+            HasAppliedSurface = false;
+            HasMorphHistory = false;
+            RejectDeformationHistory = false;
+            BaseCacheKey = nullptr;
+            BaseCacheVertexCount = 0;
+            BaseCacheSource = nullptr;
+            DeformedSurface = nullptr;
+            RejectedWeightCount = other.RejectedWeightCount;
+            ReportedUnknownTargets = 0;
+            RefusedSet = other.RefusedSet;
+            RefusedSetVertexCount = other.RefusedSetVertexCount;
+            return *this;
+        }
+        MorphTargetComponent(MorphTargetComponent&&) noexcept = default;
+        MorphTargetComponent& operator=(MorphTargetComponent&&) noexcept = default;
 
         /**
          * @brief Set one target's weight, refusing a value that is not finite.

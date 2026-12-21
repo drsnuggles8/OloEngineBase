@@ -507,7 +507,10 @@ namespace OloEngine
         overlay->m_BoneInfluences = base->m_BoneInfluences;
         overlay->m_MorphTargets = base->m_MorphTargets;
         overlay->m_LightmapUVs = base->m_LightmapUVs;
-        overlay->m_ShadowIndices = base->m_ShadowIndices;
+        // Do NOT copy base->m_ShadowIndices: it welds vertices by rest position
+        // alone, and morph deltas can separate coincident vertices (e.g. split
+        // lip or UV seam corners). Falling back to overlay->m_IndexBuffer keeps
+        // shadow silhouettes identical to the main draw (#2126).
         overlay->m_BoundingBox = base->m_BoundingBox;
         overlay->m_BoundingSphere = base->m_BoundingSphere;
         overlay->m_PreOptimized = base->m_PreOptimized;
@@ -529,7 +532,6 @@ namespace OloEngine
             overlay->m_BoneInfluenceBuffer = base->m_BoneInfluenceBuffer;
             overlay->m_LightmapUVBuffer = base->m_LightmapUVBuffer;
             overlay->m_LightmapUVStubBuffer = base->m_LightmapUVStubBuffer;
-            overlay->m_ShadowIndexBuffer = base->m_ShadowIndexBuffer;
 
             // Mirror MeshSource::Build()'s attribute layout so shaders see
             // identical vertex-input bindings.
@@ -559,24 +561,9 @@ namespace OloEngine
             overlay->m_VertexArray->SetIndexBuffer(overlay->m_IndexBuffer);
             overlay->m_VertexArray->Unbind();
 
-            if (base->m_ShadowVertexArray && overlay->m_ShadowIndexBuffer)
-            {
-                overlay->m_ShadowVertexArray = VertexArray::Create();
-                overlay->m_ShadowVertexArray->Bind();
-
-                overlay->m_VertexBuffer->Bind();
-                overlay->m_ShadowVertexArray->AddVertexBuffer(overlay->m_VertexBuffer);
-
-                if (overlay->m_BoneInfluenceBuffer)
-                {
-                    overlay->m_BoneInfluenceBuffer->Bind();
-                    overlay->m_ShadowVertexArray->AddVertexBuffer(overlay->m_BoneInfluenceBuffer);
-                }
-
-                overlay->m_ShadowIndexBuffer->Bind();
-                overlay->m_ShadowVertexArray->SetIndexBuffer(overlay->m_ShadowIndexBuffer);
-                overlay->m_ShadowVertexArray->Unbind();
-            }
+            // Leave m_ShadowVertexArray null so ShadowRenderPass uses
+            // m_VertexArray (unwelded m_IndexBuffer) instead of welded rest
+            // shadow indices that tear across morph seams (#2126).
 
             overlay->m_Built = base->m_Built;
             overlay->m_Generation = base->m_Generation;

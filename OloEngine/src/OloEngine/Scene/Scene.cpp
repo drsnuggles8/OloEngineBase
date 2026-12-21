@@ -11889,7 +11889,9 @@ namespace OloEngine
             {
                 continue;
             }
-            const Ref<MeshSource> surface = ResolveAnimatedSurface(m_Registry.try_get<LODGroupComponent>(e), view.get<MeshComponent>(e));
+            const Ref<MeshSource> surface = MorphSurfaceSource(
+                ResolveAnimatedSurface(m_Registry.try_get<LODGroupComponent>(e), view.get<MeshComponent>(e)),
+                m_Registry.try_get<MorphTargetComponent>(e));
             if (!surface)
             {
                 continue;
@@ -18441,12 +18443,14 @@ namespace OloEngine
                     {
                         fallbackSkeleton = skeletonComponent->m_Skeleton.Raw();
                     }
-                    SubmitMeshSourceClassic(meshSource, worldTransform, overrideMaterial, entityID, stableEntityId,
+                    const auto* morph = m_Registry.try_get<MorphTargetComponent>(entity);
+                    const Ref<MeshSource> fallbackSource = MorphSurfaceSource(meshSource, morph);
+                    SubmitMeshSourceClassic(fallbackSource, worldTransform, overrideMaterial, entityID, stableEntityId,
                                             /*lodGroup*/ nullptr,
                                             meshHasActiveShadows && virtualMesh.m_CastShadows,
                                             lightmapScaleOffset, boneMatrices, prevBoneMatrices,
                                             fallbackSkeleton, &animatedCensus,
-                                            m_Registry.try_get<MorphTargetComponent>(entity), materialPatches);
+                                            morph, materialPatches);
                     continue;
                 }
 

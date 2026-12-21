@@ -576,3 +576,46 @@ TEST_F(MorphDeformationHistoryTest, UnmorphedSiblingKeepsContinuousBoneHistoryWh
     EXPECT_TRUE(sibling.GetComponent<SkeletonComponent>().m_Skeleton->HasBoneHistory())
         << "an unmorphed sibling sharing the source lost bone history when another entity morphed";
 }
+
+TEST_F(MorphDeformationHistoryTest, DuplicatingAnActiveMorphEntityDetachesTheOverlay)
+{
+    Ref<MeshSource> shared = BaseSource();
+
+    Morph().SetWeight("Smile", 0.4f);
+    RunFrames(4);
+    const Ref<MeshSource> originalSurface = ActiveSurface();
+    ASSERT_NE(originalSurface.Raw(), shared.Raw());
+
+    Entity duplicate = GetScene().DuplicateEntity(m_Entity);
+    auto& dupMorph = duplicate.GetComponent<MorphTargetComponent>();
+    EXPECT_EQ(dupMorph.DeformedSurface.Raw(), nullptr)
+        << "duplicated entity shared the original entity's writable DeformedSurface overlay";
+    EXPECT_NEAR(dupMorph.GetWeight("Smile"), 0.4f, 1e-4f);
+
+    dupMorph.SetWeight("Smile", 0.0f);
+    RunFrames(4);
+
+    const f32 expectedOriginalY = kSmileDelta.y * 0.4f;
+    EXPECT_NEAR(ActiveSurface()->GetVertices()[0].Position.y, expectedOriginalY, 1e-4f)
+        << "resetting the duplicate to neutral cleared the original entity's overlay";
+    EXPECT_NEAR(dupMorph.ResolveSurface(shared)->GetVertices()[0].Position.y, 0.0f, 1e-4f)
+        << "duplicate did not stay neutral after resetting its weight";
+    EXPECT_NEAR(shared->GetVertices()[0].Position.y, 0.0f, 1e-4f)
+        << "shared base MeshSource was modified";
+}
+
+TEST_F(MorphDeformationHistoryTest, DeformedOverlayDoesNotReuseWeldedShadowIndices)
+{
+    Ref<MeshSource> base = BaseSource();
+    base->GetShadowIndices().Add(0);
+    base->GetShadowIndices().Add(0);
+    base->GetShadowIndices().Add(0);
+    ASSERT_TRUE(base->HasShadowIndices());
+
+    const Ref<MeshSource> overlay = MeshSource::CreateDeformedOverlay(base);
+    ASSERT_NE(overlay.Raw(), nullptr);
+    EXPECT_FALSE(overlay->HasShadowIndices())
+        << "deformed overlay copied position-welded shadow indices that can tear across morph seams";
+    EXPECT_FALSE(overlay->HasShadowVertexArray())
+        << "deformed overlay built a shadow VAO over welded rest shadow indices";
+}
