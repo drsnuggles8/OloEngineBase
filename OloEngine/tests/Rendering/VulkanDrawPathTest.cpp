@@ -76,7 +76,7 @@ TEST(VulkanDrawPath, SkipsWhenNotCompiledIn)
 #include "Platform/Vulkan/VulkanTransientResources.h"
 
 #include "ScopedRendererApi.h"
-#include "VulkanTestSupport.h"
+#include "VulkanDeviceTest.h"
 #include "TestTempDir.h"
 
 #include <volk.h>
@@ -189,44 +189,19 @@ void main()
 )";
 } // namespace
 
-class VulkanDrawPath : public ::testing::Test
+class VulkanDrawPath : public OloEngine::Tests::VulkanDeviceTest
 {
   protected:
-    void SetUp() override
+    void SetUpDeviceCase() override
     {
-        OLO_VULKAN_DEVICE_OR_SKIP();
-
-        m_Device = std::make_unique<VulkanDevice>();
-        try
-        {
-            m_Device->Init([](VkInstance)
-                           { return VK_NULL_HANDLE; });
-        }
-        catch (const std::exception& e)
-        {
-            m_Device.reset();
-            GTEST_SKIP() << "Vulkan bring-up refused on a contract-satisfying machine: " << e.what();
-        }
-
-        VulkanDevice::ResetValidationErrorCount();
-
-        VkCommandBufferAllocateInfo allocInfo{};
-        allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-        allocInfo.commandPool = m_Device->GetCommandPool();
-        allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        allocInfo.commandBufferCount = 1;
-        ASSERT_EQ(vkAllocateCommandBuffers(m_Device->GetDevice(), &allocInfo, &m_Cmd), VK_SUCCESS);
-
-        VkFenceCreateInfo fenceInfo{};
-        fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        ASSERT_EQ(vkCreateFence(m_Device->GetDevice(), &fenceInfo, nullptr, &m_Fence), VK_SUCCESS);
+        // Also check the real boundary in suite order, including after
+        // CaseResetDropsBindingsAndBackingWithoutReplacingTheDevice.
+        EXPECT_EQ(VulkanFrameArena::Get().GetSlotBuffer(0u), VK_NULL_HANDLE);
+        CreateSubmissionResources();
     }
 
-    void TearDown() override
+    void ReleaseCaseResources() override
     {
-        if (!m_Device)
-            return;
-        vkDeviceWaitIdle(m_Device->GetDevice());
         // The production mesh path binds the virtual shadow map, which lazily
         // creates INERT sampling buffers on whichever device is current when it
         // never initialised. Here that is this fixture's device, so they must be
@@ -239,17 +214,6 @@ class VulkanDrawPath : public ::testing::Test
         Renderer3D::GetShadowMap().GetVirtualShadowMap().ReleaseInertSamplingBindings(RendererAPI::API::Vulkan);
         if (!Renderer3D::HasInitialized())
             Renderer3D::GetShadowMap().GetVirtualShadowMap().Shutdown();
-        VulkanPipelineBuilder::Get().ReleaseAll();
-        VulkanPipelineCache::Get().SaveAndDestroy();
-        VulkanFrameArena::Get().ReleaseBuffers();
-        VulkanResourceHeap::Get().Release();
-        VulkanDeferredReclaim::Get().FlushAll();
-        if (m_Fence != VK_NULL_HANDLE)
-            vkDestroyFence(m_Device->GetDevice(), m_Fence, nullptr);
-        EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-            << "Zero validation errors (sync validation included in debug builds)";
-        m_Device->Shutdown();
-        m_Device.reset();
     }
 
     void SubmitFrame(VulkanRendererAPI& api, const std::function<void()>& work)
@@ -273,11 +237,31 @@ class VulkanDrawPath : public ::testing::Test
         queryCompletion->Completed = true;
         VulkanDeferredReclaim::Get().NotifyFrameCompleted();
     }
-
-    std::unique_ptr<VulkanDevice> m_Device;
-    VkCommandBuffer m_Cmd = VK_NULL_HANDLE;
-    VkFence m_Fence = VK_NULL_HANDLE;
 };
+
+// Exercise the real case reset even when this test runs alone. A stale
+// descriptor index can still look valid after a new heap reuses its slot.
+TEST_F(VulkanDrawPath, CaseResetDropsBindingsAndBackingWithoutReplacingTheDevice)
+{
+    const u64 generation = m_Device->GetGeneration();
+    auto& bindings = VulkanBindingState::Get();
+    auto& arena = VulkanFrameArena::Get();
+    constexpr u32 slot = 3u;
+    arena.BeginFrame(0u);
+    ASSERT_NE(arena.GetSlotBuffer(0u), VK_NULL_HANDLE);
+    bindings.SetTextureHeapSlot(slot, 7u);
+    ASSERT_EQ(bindings.GetTextureHeapSlot(slot), 7u);
+
+    ASSERT_EQ(vkDeviceWaitIdle(m_Device->GetDevice()), VK_SUCCESS);
+    ResetDeviceState();
+
+    ASSERT_EQ(VulkanDevice::Get(), m_Device);
+    EXPECT_EQ(m_Device->GetGeneration(), generation);
+    EXPECT_EQ(bindings.GetTextureHeapSlot(slot), VulkanBindingState::kNoHeapSlot);
+    EXPECT_EQ(arena.GetSlotBuffer(0u), VK_NULL_HANDLE);
+    arena.BeginFrame(0u);
+    EXPECT_NE(arena.GetSlotBuffer(0u), VK_NULL_HANDLE);
+}
 
 TEST_F(VulkanDrawPath, FacadeDrawRendersTintedTextureThroughRootData)
 {

@@ -70,7 +70,7 @@ TEST(VulkanRenderGraphExecution, SkipsWhenNotCompiledIn)
 
 #include "RenderingTestUtils.h"
 #include "ScopedRendererApi.h"
-#include "VulkanTestSupport.h"
+#include "VulkanDeviceTest.h"
 
 #include <volk.h>
 #include <GLFW/glfw3.h>
@@ -161,58 +161,12 @@ namespace
     };
 } // namespace
 
-class VulkanRenderGraphExecution : public ::testing::Test
+class VulkanRenderGraphExecution : public OloEngine::Tests::VulkanDeviceTest
 {
   protected:
-    void SetUp() override
+    void SetUpDeviceCase() override
     {
-        OLO_VULKAN_DEVICE_OR_SKIP();
-
-        m_Device = std::make_unique<VulkanDevice>();
-        try
-        {
-            // Headless: no surface — the device pick requires graphics only.
-            m_Device->Init([](VkInstance)
-                           { return VK_NULL_HANDLE; });
-        }
-        catch (const std::exception& e)
-        {
-            m_Device.reset();
-            GTEST_SKIP() << "Vulkan bring-up refused on a contract-satisfying machine: " << e.what();
-        }
-
-        VulkanDevice::ResetValidationErrorCount();
-
-        VkCommandBufferAllocateInfo allocInfo{};
-        allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-        allocInfo.commandPool = m_Device->GetCommandPool();
-        allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        allocInfo.commandBufferCount = 1;
-        ASSERT_EQ(vkAllocateCommandBuffers(m_Device->GetDevice(), &allocInfo, &m_Cmd), VK_SUCCESS);
-
-        VkFenceCreateInfo fenceInfo{};
-        fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        ASSERT_EQ(vkCreateFence(m_Device->GetDevice(), &fenceInfo, nullptr, &m_Fence), VK_SUCCESS);
-    }
-
-    void TearDown() override
-    {
-        if (!m_Device)
-            return;
-        vkDeviceWaitIdle(m_Device->GetDevice());
-        // The frame arena and resource heap are leaked process-wide
-        // singletons; their buffers belong to THIS test's device and must
-        // not survive it.
-        VulkanFrameArena::Get().ReleaseBuffers();
-        VulkanResourceHeap::Get().Release();
-        VulkanDeferredReclaim::Get().FlushAll();
-        if (m_Fence != VK_NULL_HANDLE)
-            vkDestroyFence(m_Device->GetDevice(), m_Fence, nullptr);
-        // Command buffer returns with the pool inside VulkanDevice::Shutdown.
-        EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-            << "The bar: ZERO validation errors (sync validation included in debug builds)";
-        m_Device->Shutdown();
-        m_Device.reset();
+        CreateSubmissionResources();
     }
 
     // Record `work` into the command buffer through the Vulkan backend,
@@ -238,10 +192,6 @@ class VulkanRenderGraphExecution : public ::testing::Test
         queryCompletion->Completed = true;
         VulkanDeferredReclaim::Get().NotifyFrameCompleted();
     }
-
-    std::unique_ptr<VulkanDevice> m_Device;
-    VkCommandBuffer m_Cmd = VK_NULL_HANDLE;
-    VkFence m_Fence = VK_NULL_HANDLE;
 };
 
 TEST_F(VulkanRenderGraphExecution, TransientPoolMaterializesVmaResourcesAndReusesThem)

@@ -64,7 +64,7 @@
 #if OLO_WITH_VULKAN
 // VulkanTestSupport.h pulls <volk.h>, which only exists on the include path
 // when the Vulkan backend is compiled in — it must stay INSIDE the guard.
-#include "../VulkanTestSupport.h"
+#include "../VulkanDeviceTest.h"
 #include "Platform/Vulkan/VulkanAddressCommands.h"
 #include "Platform/Vulkan/VulkanDeferredReclaim.h"
 #include "Platform/Vulkan/VulkanDevice.h"
@@ -212,35 +212,17 @@ namespace OloEngine::Tests
         };
     } // namespace
 
-    class RayTracingDevice : public ::testing::Test
+    class RayTracingDevice : public OloEngine::Tests::VulkanDeviceTest
     {
       protected:
-        void SetUp() override
+        void SetUpDeviceCase() override
         {
-            // Rung 1 — the shared ADR 0010 gate. Cheapest, and the one that
-            // survives a loader-without-ICD runner where a full bring-up can
-            // SEH-fault before an exception can be reported.
-            OLO_VULKAN_DEVICE_OR_SKIP();
             if (!ChangeToOloEditorDir())
             {
                 GTEST_SKIP() << "Could not locate OloEditor/assets/shaders from the working directory.";
             }
 
-            // Rung 2 — a real logical device, headless (null surface).
-            m_Device = std::make_unique<VulkanDevice>();
-            try
-            {
-                m_Device->Init([](VkInstance)
-                               { return VkSurfaceKHR(VK_NULL_HANDLE); });
-            }
-            catch (const std::exception& e)
-            {
-                m_Device.reset();
-                GTEST_SKIP() << "Vulkan bring-up refused on a contract-satisfying machine: " << e.what();
-            }
-            VulkanDevice::ResetValidationErrorCount();
-
-            // Rung 3 — the OPTIONAL capability. A device can satisfy ADR 0010
+            // Ray queries are optional. A device can satisfy ADR 0010
             // and still have no ray tracing (the AMD self-hosted runner is
             // exactly that), and that is a skip, not a failure.
             if (!m_Device->IsRayQueryEnabled())
@@ -249,40 +231,12 @@ namespace OloEngine::Tests
                              << RT::ToString(m_Device->GetRayTracingUnsupportedReason());
             }
 
-            VkCommandBufferAllocateInfo allocInfo{};
-            allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-            allocInfo.commandPool = m_Device->GetCommandPool();
-            allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-            allocInfo.commandBufferCount = 1;
-            ASSERT_EQ(vkAllocateCommandBuffers(m_Device->GetDevice(), &allocInfo, &m_Cmd), VK_SUCCESS);
-
-            VkFenceCreateInfo fenceInfo{};
-            fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-            ASSERT_EQ(vkCreateFence(m_Device->GetDevice(), &fenceInfo, nullptr, &m_Fence), VK_SUCCESS);
+            CreateSubmissionResources();
         }
 
-        void TearDown() override
+        void ReleaseCaseResources() override
         {
-            // Load-bearing: makes TearDown a no-op after a SetUp that skipped.
-            if (!m_Device)
-            {
-                return;
-            }
             m_Backend.reset();
-            vkDeviceWaitIdle(m_Device->GetDevice());
-            VulkanPipelineBuilder::Get().ReleaseAll();
-            VulkanPipelineCache::Get().SaveAndDestroy();
-            VulkanFrameArena::Get().ReleaseBuffers();
-            VulkanResourceHeap::Get().Release();
-            VulkanDeferredReclaim::Get().FlushAll();
-            if (m_Fence != VK_NULL_HANDLE)
-            {
-                vkDestroyFence(m_Device->GetDevice(), m_Fence, nullptr);
-            }
-            EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-                << "Zero validation errors (sync validation included in debug builds)";
-            m_Device->Shutdown();
-            m_Device.reset();
         }
 
         // Open a recording, run `record`, then submit and wait. This is the
@@ -319,10 +273,7 @@ namespace OloEngine::Tests
             queryCompletion->Completed = true;
         }
 
-        std::unique_ptr<VulkanDevice> m_Device;
         std::unique_ptr<RT::IRayTracingBackend> m_Backend;
-        VkCommandBuffer m_Cmd = VK_NULL_HANDLE;
-        VkFence m_Fence = VK_NULL_HANDLE;
     };
 
     // =========================================================================

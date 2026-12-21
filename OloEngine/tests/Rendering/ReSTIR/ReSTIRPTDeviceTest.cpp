@@ -39,7 +39,7 @@
 #include "OloEngine/Renderer/VertexBuffer.h"
 
 #if OLO_WITH_VULKAN
-#include "../VulkanTestSupport.h"
+#include "../VulkanDeviceTest.h"
 #include "Platform/Vulkan/VulkanDeferredReclaim.h"
 #include "Platform/Vulkan/VulkanDescriptorSlotCache.h"
 #include "Platform/Vulkan/VulkanSamplerHeap.h"
@@ -134,28 +134,15 @@ namespace OloEngine::Tests
         }
 
     } // namespace
-    class ReSTIRPTDevice : public ::testing::Test
+    class ReSTIRPTDevice : public OloEngine::Tests::VulkanDeviceTest
     {
       public:
-        void SetUp() override
+        void SetUpDeviceCase() override
         {
             m_PreviousDirectory = std::filesystem::current_path();
-            OLO_VULKAN_DEVICE_OR_SKIP();
             if (!ChangeToOloEditorDir())
                 GTEST_SKIP() << "Could not locate OloEditor/assets/shaders from the working directory.";
 
-            m_Device = std::make_unique<VulkanDevice>();
-            try
-            {
-                m_Device->Init([](VkInstance)
-                               { return VkSurfaceKHR(VK_NULL_HANDLE); });
-            }
-            catch (const std::exception& e)
-            {
-                m_Device.reset();
-                GTEST_SKIP() << "Vulkan bring-up refused on a contract-satisfying machine: " << e.what();
-            }
-            VulkanDevice::ResetValidationErrorCount();
             m_FenceBudgetNs = DeviceFenceWaitBudgetNs(m_Device->GetPhysicalDevice());
 
             if (!m_Device->IsRayQueryEnabled())
@@ -164,42 +151,19 @@ namespace OloEngine::Tests
                              << RT::ToString(m_Device->GetRayTracingUnsupportedReason());
             }
 
-            VkCommandBufferAllocateInfo allocInfo{};
-            allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-            allocInfo.commandPool = m_Device->GetCommandPool();
-            allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-            allocInfo.commandBufferCount = 1;
-            ASSERT_EQ(vkAllocateCommandBuffers(m_Device->GetDevice(), &allocInfo, &m_Cmd), VK_SUCCESS);
-
-            VkFenceCreateInfo fenceInfo{};
-            fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-            ASSERT_EQ(vkCreateFence(m_Device->GetDevice(), &fenceInfo, nullptr, &m_Fence), VK_SUCCESS);
+            CreateSubmissionResources();
         }
 
-        void TearDown() override
+        void ReleaseCaseResources() override
+        {
+            m_Backend.reset();
+        }
+
+        void RestoreBackend() override
         {
             std::error_code directoryError;
             std::filesystem::current_path(m_PreviousDirectory, directoryError);
             EXPECT_FALSE(directoryError) << directoryError.message();
-            if (!m_Device)
-                return;
-            m_Backend.reset();
-            vkDeviceWaitIdle(m_Device->GetDevice());
-            VulkanPipelineBuilder::Get().ReleaseAll();
-            VulkanPipelineCache::Get().SaveAndDestroy();
-            VulkanFrameArena::Get().ReleaseBuffers();
-            // The slot cache and the sampler heap outlive a device only as
-            // stale handles; both are lazily re-creatable, like the heap.
-            VulkanDescriptorSlotCache::Get().Reset();
-            VulkanSamplerHeap::Get().Release();
-            VulkanResourceHeap::Get().Release();
-            VulkanDeferredReclaim::Get().FlushAll();
-            if (m_Fence != VK_NULL_HANDLE)
-                vkDestroyFence(m_Device->GetDevice(), m_Fence, nullptr);
-            EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-                << "Zero validation errors (sync validation included in debug builds)";
-            m_Device->Shutdown();
-            m_Device.reset();
         }
 
         template<typename Fn>
@@ -631,10 +595,7 @@ namespace OloEngine::Tests
         }
 
         std::filesystem::path m_PreviousDirectory;
-        std::unique_ptr<VulkanDevice> m_Device;
         std::unique_ptr<RT::IRayTracingBackend> m_Backend;
-        VkCommandBuffer m_Cmd = VK_NULL_HANDLE;
-        VkFence m_Fence = VK_NULL_HANDLE;
         u64 m_FenceBudgetNs = 0u;
     };
 
@@ -1248,21 +1209,22 @@ namespace OloEngine::Tests
     class ReSTIRPTDeviceStatistics : public ReSTIRPTDevice
     {
       public:
-        void SetUp() override
+        // The extension is selected at device creation, before case setup.
+        static void SetUpTestSuite()
         {
-            m_PreviousStatistics = Levers::VulkanPipelineStatistics();
+            s_PreviousStatistics = Levers::VulkanPipelineStatistics();
             Levers::SetVulkanPipelineStatistics(true);
-            ReSTIRPTDevice::SetUp();
+            ReSTIRPTDevice::SetUpTestSuite();
         }
 
-        void TearDown() override
+        static void TearDownTestSuite()
         {
-            ReSTIRPTDevice::TearDown();
-            Levers::SetVulkanPipelineStatistics(m_PreviousStatistics);
+            ReSTIRPTDevice::TearDownTestSuite();
+            Levers::SetVulkanPipelineStatistics(s_PreviousStatistics);
         }
 
       private:
-        bool m_PreviousStatistics = false;
+        inline static bool s_PreviousStatistics = false;
     };
 
     TEST_F(ReSTIRPTDeviceStatistics, ReplayShaderLocalMemoryFitsWhatTheDriverBacks)

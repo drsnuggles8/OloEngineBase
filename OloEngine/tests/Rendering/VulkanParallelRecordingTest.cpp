@@ -75,7 +75,7 @@ TEST(VulkanParallelRecording, SkipsWhenNotCompiledIn)
 #include "Platform/Vulkan/VulkanSecondaryCommandPools.h"
 #include "Platform/Vulkan/VulkanShader.h"
 
-#include "VulkanTestSupport.h"
+#include "VulkanDeviceTest.h"
 
 #include <volk.h>
 
@@ -539,61 +539,17 @@ TEST(VulkanParallelRecording, MaterialHeapSelectionIsLocalToRecordingThread)
     EXPECT_FALSE(mainRead);
 }
 
-class VulkanParallelRecordingDevice : public ::testing::Test
+class VulkanParallelRecordingDevice : public OloEngine::Tests::VulkanDeviceTest
 {
   protected:
-    void SetUp() override
+    void SetUpDeviceCase() override
     {
-        OLO_VULKAN_DEVICE_OR_SKIP();
-
-        m_Device = std::make_unique<VulkanDevice>();
-        try
-        {
-            m_Device->Init([](VkInstance)
-                           { return VK_NULL_HANDLE; });
-        }
-        catch (const std::exception& e)
-        {
-            m_Device.reset();
-            GTEST_SKIP() << "Vulkan bring-up refused on a contract-satisfying machine: " << e.what();
-        }
-
-        VulkanDevice::ResetValidationErrorCount();
-
-        VkCommandBufferAllocateInfo allocInfo{};
-        allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-        allocInfo.commandPool = m_Device->GetCommandPool();
-        allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        allocInfo.commandBufferCount = 1;
-        ASSERT_EQ(vkAllocateCommandBuffers(m_Device->GetDevice(), &allocInfo, &m_Cmd), VK_SUCCESS);
-
-        VkFenceCreateInfo fenceInfo{};
-        fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        ASSERT_EQ(vkCreateFence(m_Device->GetDevice(), &fenceInfo, nullptr, &m_Fence), VK_SUCCESS);
+        CreateSubmissionResources();
     }
 
-    void TearDown() override
+    void ReleaseCaseResources() override
     {
         Levers::SetVulkanParallelRecording(Levers::Tristate::Unset);
-        if (!m_Device)
-            return;
-        vkDeviceWaitIdle(m_Device->GetDevice());
-        VulkanPipelineBuilder::Get().ReleaseAll();
-        VulkanPipelineCache::Get().SaveAndDestroy();
-        VulkanFrameArena::Get().ReleaseBuffers();
-        VulkanSecondaryCommandPools::Get().ReleaseAll();
-        VulkanResourceHeap::Get().Release();
-        // A tenant whose dispatch published scene resources made the VSM's
-        // Vulkan sampling stand-ins on THIS device (#1655); they go before it
-        // does, or the next tenant releases them into a destroyed allocator.
-        Renderer3D::GetShadowMap().GetVirtualShadowMap().ReleaseInertSamplingBindings(RendererAPI::API::Vulkan);
-        VulkanDeferredReclaim::Get().FlushAll();
-        if (m_Fence != VK_NULL_HANDLE)
-            vkDestroyFence(m_Device->GetDevice(), m_Fence, nullptr);
-        EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-            << "Zero validation errors (sync validation included in debug builds)";
-        m_Device->Shutdown();
-        m_Device.reset();
     }
 
     void SubmitFrame(VulkanRendererAPI& api, const std::function<void()>& work)
@@ -743,53 +699,7 @@ class VulkanParallelRecordingDevice : public ::testing::Test
         api.DrawIndexed(kit.Triangle, 3);
         target.Target->Unbind();
     }
-
-    std::unique_ptr<VulkanDevice> m_Device;
-    VkCommandBuffer m_Cmd = VK_NULL_HANDLE;
-    VkFence m_Fence = VK_NULL_HANDLE;
 };
-
-// Device teardown, the binding half (issue #1330). Which buffer occupies a
-// uniform binding point is kept in a process static that outlives any one
-// device (VulkanBindingState). A buffer leaves that record when it is
-// destroyed, so a device that goes away with its buffers leaves the record
-// naming nothing: the next device's first draw cannot be handed the address of
-// a buffer that died with the last one.
-TEST_F(VulkanParallelRecordingDevice, TheNextDeviceFindsNoUniformOccupantLeftByTheLastOne)
-{
-    {
-        ScopedVulkanRenderCommandSelection renderCommandSelection;
-        const auto& api = renderCommandSelection.Get();
-        {
-            const Ref<UniformBuffer> camera = UniformBuffer::Create(
-                ShaderBindingLayout::CameraUBO::GetSize(), ShaderBindingLayout::UBO_CAMERA, "CameraMatrices");
-            const Ref<UniformBuffer> material =
-                UniformBuffer::Create(ShaderBindingLayout::PBRMaterialUBO::GetSize(), ShaderBindingLayout::UBO_MATERIAL);
-            camera->Bind();
-            material->Bind();
-            ASSERT_EQ(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_CAMERA), camera->GetRHIHandle())
-                << "a bind did not reach the occupancy record, so nothing below is tested";
-            ASSERT_EQ(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_MATERIAL), material->GetRHIHandle());
-        }
-        EXPECT_FALSE(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_CAMERA).IsValid())
-            << "a destroyed buffer is still named as the occupant of the camera binding";
-        EXPECT_FALSE(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_MATERIAL).IsValid());
-    }
-
-    // This device goes away and another comes up, as between two device tests.
-    TearDown();
-    SetUp();
-    if (IsSkipped() || !m_Device)
-        return;
-
-    ScopedVulkanRenderCommandSelection renderCommandSelection;
-    const auto& api = renderCommandSelection.Get();
-    for (u32 binding = 0; binding < ShaderBindingLayout::MIN_GUARANTEED_BUFFER_BINDINGS; ++binding)
-    {
-        EXPECT_FALSE(api.GetUniformBufferOccupant(binding).IsValid())
-            << "the new device starts with an occupant on uniform binding " << binding;
-    }
-}
 
 TEST_F(VulkanParallelRecordingDevice, WorkerShaderBindPublishesMaterialHeapSelection)
 {

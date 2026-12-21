@@ -202,7 +202,7 @@ and the restore rule above, and pinned by
 | restart leaves no view, scene, frame or clock state | `RendererOwnership.RestartStartsFromAFreshViewSceneFrameAndClock` |
 | scene reset drops scene history and keeps the view and the clock | `RendererOwnership.SceneResetDropsSceneHistoryAndKeepsTheViewAndTheClock` |
 | view reset drops the view and keeps the scene and the clock | `RendererOwnership.ViewResetDropsTheViewAndKeepsTheSceneAndTheClock` |
-| device teardown leaves no recording state | `CommandDispatchRecording.DispatcherShutdownLeavesNoRecordingState`; on a real Vulkan device, `VulkanParallelRecordingDevice.TheNextDeviceFindsNoUniformOccupantLeftByTheLastOne` |
+| device teardown leaves no recording state | `CommandDispatchRecording.DispatcherShutdownLeavesNoRecordingState`; on a real Vulkan device, `VulkanDeviceLifetime.TheNextDeviceFindsNoUniformOccupantLeftByTheLastOne` |
 | what a device teardown shut down is re-armed at the renderer's next frame | `RendererOwnership.WhatADeviceTeardownShutDownTheRendererReArmsAtItsNextFrame`, both backends |
 | alternate view is whole and restored | `CommandDispatchRecording.AlternateViewIsWholeAndRestoredOnEveryExit`; with a real draw on both backends, `RendererOwnership.AnAlternateViewReplayAndARecordingItemHandTheFrameBackWhole`; the planar-reflection evidence on OpenGL |
 | serial and worker replay agree | `CommandDispatchRecording.SerialAndWorkerReplayReadTheSameView`; `FrameWorkerReplay.WorkerReplayDrawsTheSerialFrameAndEveryItemHoldsTheContract` (a forked scene bucket against `OLO_VK_PARALLEL_RECORDING=0`, and a refusal raised inside the items); the parallel-recording device suite |

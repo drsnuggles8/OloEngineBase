@@ -82,7 +82,7 @@ TEST(VulkanResourceFactory, SkipsWhenNotCompiledIn)
 
 // After glad: VulkanTestSupport.h includes GLFW, which must not pull in gl.h first.
 #include "ScopedRendererApi.h"
-#include "VulkanTestSupport.h"
+#include "VulkanDeviceTest.h"
 
 #include <algorithm>
 #include <array>
@@ -106,35 +106,12 @@ namespace
     using ScopedVulkanRenderCommand = OloEngine::Tests::ScopedVulkanRenderCommandSelection;
 } // namespace
 
-class VulkanResourceFactory : public ::testing::Test
+class VulkanResourceFactory : public OloEngine::Tests::VulkanDeviceTest
 {
   protected:
-    void SetUp() override
+    void ReleaseCaseResources() override
     {
-        // The shared gate (testing-architecture rule 16): the bare-probe ladder,
-        // --olo-gl-backend=none, --olo-require-vulkan, the coverage banner, and a
-        // skip in the --olo-rhi=vulkan process, whose windowless context owns the
-        // device this fixture would build a second of (#1693).
-        OLO_VULKAN_DEVICE_OR_SKIP();
-
-        m_Device = std::make_unique<VulkanDevice>();
-        try
-        {
-            m_Device->Init([](VkInstance)
-                           { return VK_NULL_HANDLE; });
-        }
-        catch (const std::exception& e)
-        {
-            m_Device.reset();
-            GTEST_SKIP() << "Vulkan bring-up refused on a contract-satisfying machine: " << e.what();
-        }
-
-        VulkanDevice::ResetValidationErrorCount();
-    }
-
-    void TearDown() override
-    {
-        // Disarm unconditionally, before the early return. The injection
+        // Disarm even after a failed case. The injection
         // counter is a process-global static and every path that consumes it
         // is conditional (GenerateMipmaps early-returns on a depth/BC format,
         // and takes the in-frame branch when a recording API exists), so a
@@ -143,16 +120,6 @@ class VulkanResourceFactory : public ::testing::Test
         VulkanOneShot::SetFailNextSubmitsForTesting(0u);
         VulkanOneShot::SetFailNextRecordedSubmitsForTesting(0u);
         VulkanOneShot::SetFailNextFenceWaitsForTesting(0u);
-        if (!m_Device)
-            return;
-        vkDeviceWaitIdle(m_Device->GetDevice());
-        VulkanFrameArena::Get().ReleaseBuffers();
-        VulkanResourceHeap::Get().Release(); // also resets the slot cache
-        VulkanDeferredReclaim::Get().FlushAll();
-        EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-            << "Zero validation errors (sync validation included in debug builds)";
-        m_Device->Shutdown();
-        m_Device.reset();
     }
 
     // Advance the deferred-reclaim generation as a frame boundary would.
@@ -161,8 +128,6 @@ class VulkanResourceFactory : public ::testing::Test
         for (u32 i = 0; i < count; ++i)
             VulkanDeferredReclaim::Get().NotifyFrameCompleted();
     }
-
-    std::unique_ptr<VulkanDevice> m_Device;
 };
 
 TEST_F(VulkanResourceFactory, FactoriesProduceLiveVulkanObjects)
