@@ -565,6 +565,8 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.review_choice("codex", meters, self.ALL).model, st.agy_model('engine_review'))
 
     def test_a_deferral_names_every_provider_it_skipped(self):
+        from unittest import mock
+        self.enterContext(mock.patch.object(st.roster(), "review_claude_weekly_max", 70))
         meters = {"claude": st.Meter("claude", 5, None, 75, None),
                   "agy-claude": st.Meter("agy-claude", 100, None, 100, None),
                   "agy-gemini": st.Meter("agy-gemini", 20, None, 97, None)}
@@ -588,7 +590,6 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual((choice.provider, choice.model, choice.same_provider), ("codex", None, True))
         self.assertEqual(len(choice.skipped), 3)
         # agy's own fallback checks its pools, the work's review model first.
-        meters["claude"] = st.Meter("claude", 5, None, 75, None)
         choice = st.review_choice("agy", {**meters, "agy-claude": st.Meter("agy-claude", 5, None, 5, None),
                                           "codex": st.Meter("codex", 95, None, 40, None)}, self.ALL)
         self.assertEqual((choice.provider, choice.model, choice.same_provider), ("agy", st.agy_model("engine_review"), True))
@@ -685,7 +686,15 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.state_problems({**base, "provider": "codex"}), [])
         self.assertIn("provider `gpt` is not one of claude, codex, agy", st.state_problems({**base, "provider": "gpt"}))
 
+    def test_claude_reviews_above_the_old_line_still_obey_the_pool_limit(self):
+        meters = {"claude": st.Meter("claude", 5, None, 81, None)}
+        self.assertEqual(st.review_choice("codex", meters, {"claude", "agy"}).provider, "claude")
+        meters["claude"].weekly = 95
+        self.assertEqual(st.review_choice("codex", meters, {"claude", "agy"}).provider, "agy")
+
     def test_claude_reviews_only_under_its_weekly_line(self):
+        from unittest import mock
+        self.enterContext(mock.patch.object(st.roster(), "review_claude_weekly_max", 70))
         meters = {"claude": st.Meter("claude", 5, None, 81, None)}
         self.assertEqual(st.review_choice("codex", meters, {"claude", "agy"}).provider, "agy")
         meters["claude"].weekly = 60
@@ -719,7 +728,7 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.stage_model("B", "agy", opus, engine=True), ("claude-opus-5-5-high", None))
         for stage in ("A", "C", "D"):
             self.assertEqual(st.stage_model(stage, "agy", opus), ("gemini-4-neon-medium", None), stage)
-        self.assertEqual(st.stage_model("B", "claude", ("agy", "gemini-4-carbon-high", None)), ("claude-opus-5-5", "high"))
+        self.assertEqual(st.stage_model("B", "claude", ("agy", "gemini-4-carbon-high", None)), ("claude-opus-5-6", "high"))
         with self.assertRaises(ValueError):
             st.stage_model("A", "claude", None)
         a_run = {"stage": "A", "provider": "codex", "model": "gpt-6.3-astra", "effort": "xhigh"}

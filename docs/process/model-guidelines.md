@@ -42,10 +42,12 @@ Pages were read on 2026-12-18 unless dated below. Every quote was checked agains
 
 **Anthropic.**
 
-- Wait for the owner's go-ahead before running any Claude model. Opus 5.6 and Sonnet 5.6
-  are manual trials only. When trials resume, compare Opus at default effort and Sonnet at
-  low effort against their 5.5 counterparts. Record any Opus requests routed back to 5.5
-  ([5.6 announcement, 2026-12-21](https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6)).
+- The owner lifted the Claude pause on 2026-12-21 and approved Opus 5.6 and Sonnet 5.6.
+  Use Opus 5.6 at `high` by default. Sonnet 5.6 suits scoped fixes. Both inherit the 5.5
+  effort guidance below.
+- During the doubled limits from 2026-12-21 through 2027-01-03, the owner set
+  `review.claude_weekly_max` to 100. The fleet still skips Claude at 95% weekly or 90%
+  five-hour usage. Restore the review setting to 70 on 2027-01-04. It has no automatic expiry.
 - Opus 5.5 is the starting model for agentic coding: "Most workloads start with Claude Opus 5.5."
   Fable 5.2 is the escalation when Opus at `xhigh` or `max` still falls short
   ([choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model)).
@@ -101,7 +103,7 @@ Pages were read on 2026-12-18 unless dated below. Every quote was checked agains
 
 | default (roster) | the sources | for the owner |
 |---|---|---|
-| Opus 5.5 is the workhorse, at effort `high` for A, C and D | Opus 5.5 confirmed; `high` confirmed for fixes (C, D); the docs start at `medium` | kept by the owner, 2026-12-19, efficiency; a measured cheaper `medium` that does good enough takes over through `Roster.pick` |
+| Opus 5.6 is the Claude workhorse at `high` for A, C and D | The 5.5 guidance recommends `high` for fixes | Owner decision, 2026-12-21. A cheaper measured effort can take over through `Roster.pick`. |
 | Opus `xhigh` allowed, cap `max` | `xhigh` on measured gain or runs over 30 min; `max` discouraged | kept by the owner, 2026-12-19, efficiency: Opus runs at `high`, higher only by hand |
 | Codex Astra at `high`, never `xhigh` (cap `high`) | **contradicted** for long agentic work, where Extra High is recommended | kept by the owner, 2026-12-19, efficiency (Astra `xhigh` costs 5.0 %wk/h against 2.3 at `high`, below) |
 | Gemini at `medium` at most (cap `medium`) | **contradicted**: Google starts complex coding at `high`; `medium` is the interactive tier | kept by the owner, 2026-12-19, efficiency (Neon `high` costs 2.1 %wk/h against 0.8 at `medium`) |

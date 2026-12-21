@@ -45,8 +45,9 @@ FIXED_USAGE = {
 
 
 def measured() -> dict:
-    """The checked-in roster with FIXED_USAGE as its only measurements."""
+    """Keep the historical Claude default paired with its FIXED_USAGE samples."""
     data = copy.deepcopy(REAL)
+    data["defaults"]["claude"]["model"] = "claude-opus-5-5"
     for m in data["models"]:
         rows = FIXED_USAGE.get((m["provider"], m["id"]))
         m["usage"] = {"by_effort": copy.deepcopy(rows)} if rows else {}
@@ -78,11 +79,17 @@ class with_roster:
 class RosterFileTest(unittest.TestCase):
     def test_the_checked_in_roster_parses_and_its_defaults_are_approved(self):
         roster = fr.load_roster()
-        self.assertEqual(roster.default("claude"), ("claude-opus-5-5", "high"))
+        self.assertEqual(roster.default("claude"), ("claude-opus-5-6", "high"))
         self.assertEqual(roster.default("codex"), ("gpt-6.3-astra", "high"))
         for role in fr.AGY_ROLES:
             m, _ = roster.find("agy", roster.default("agy", role)[0])
             self.assertEqual(m.status, "approved", role)
+
+    def test_claude_5_6_approval_and_doubled_limits(self):
+        roster = fr.load_roster()
+        for model_id in ("claude-opus-5-6", "claude-sonnet-5-6"):
+            self.assertEqual(roster.check("claude", model_id).status, "approved", model_id)
+        self.assertEqual(roster.review_claude_weekly_max, 100)
 
     def test_the_owner_rules_of_2026_12_18_are_in_it(self):
         roster = fr.load_roster()
@@ -198,7 +205,7 @@ class StagesReadTheRosterTest(unittest.TestCase):
         with with_roster(self.edited()):
             self.assertEqual(st.stage_model("B", "codex", opus), ("gpt-7-nova", "xhigh"))
             self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-neon-low", None))
-            self.assertEqual(st.stage_model("B", "claude", ("codex", "gpt-6.3-astra", "high")), ("claude-opus-5-5", "medium"))
+            self.assertEqual(st.stage_model("B", "claude", ("codex", "gpt-6.3-astra", "high")), ("claude-opus-5-6", "medium"))
             self.assertEqual(st.handover_worker("## Recommended model + effort\n\nAstra, effort high\n"), None,
                              "no version and the Codex default is no Astra: not guessed")
 
@@ -496,17 +503,6 @@ class StoppedAndUnknownModelsTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("refused: model gpt-9-mystery on codex is not in the roster", err.getvalue())
             spawn.assert_not_called()
-
-    def test_claude_5_6_trials_require_an_explicit_choice(self):
-        for model_id in ("claude-opus-5-6", "claude-sonnet-5-6"):
-            with self.subTest(model=model_id):
-                self.assertEqual(st.roster().check("claude", model_id).status, "trial")
-                self.assertEqual(st.launch_model("A", "claude", None, model=model_id)[0], model_id)
-                trial = {"stage": "A", "provider": "claude", "model": model_id}
-                handover = ("codex", "gpt-6.3-astra", "medium")
-                for stage in ("C", "D"):
-                    picked = st.launch_model(stage, "claude", handover, a_run=trial)
-                    self.assertEqual(picked[0], "claude-opus-5-5", stage)
 
     def test_a_trial_model_runs_only_when_named(self):
         model_id, effort, notes = st.launch_model("B", "agy", None, model="gemini-helium-high")
