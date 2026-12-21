@@ -182,12 +182,12 @@ namespace OloEngine::Tests
             const auto include = "#include \"H" + std::to_string(i - 1) + ".glsl\"\n";
             std::ofstream(root / ("H" + std::to_string(i) + ".glsl")) << include << include;
         }
-        std::ofstream(root / "Live.glsl") << "#include \"Value.glsl\"\n";
+        std::ofstream(root / "Live.glsl") << "#ifndef LIVE_GLSL\n#define LIVE_GLSL\n#include \"Value.glsl\"\n#endif\n";
         std::ofstream(root / "Value.glsl") << "float liveValue = 1.0;\n";
         // Both the parent and its child have already been visited twice
         // when the inactive fan-out exhausts the shared replay budget.
         const auto source = "#define OFF 0\n# if OFF\n#include \"Live.glsl\"\n#include \"Live.glsl\"\n"
-                            "#include \"H20.glsl\"\n# endif\n#include \"Live.glsl\"\n";
+                            "#include \"H20.glsl\"\n#else\n#include \"Live.glsl\"\n# endif\n";
         const auto expanded = OpenGLShader::ProcessIncludes(source, root.string());
         const auto limit = expanded.find("#error Shader include expansion limit exceeded");
         ASSERT_NE(limit, std::string::npos);

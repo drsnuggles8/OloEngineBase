@@ -1158,8 +1158,7 @@ namespace OloEngine
         struct Header
         {
             std::optional<std::string> Source;
-            sizet GuardedUses = 0;
-            bool ExpandedUnconditionally = false;
+            sizet ReplaysLeft = 0;
         };
         std::unordered_map<std::string, Header> Files;
         std::unordered_set<std::string> Active;
@@ -1167,8 +1166,10 @@ namespace OloEngine
         bool Guarded = false;
         // Bound repeated work in the conditional pass, including small
         // headers with exponential fan-out and large repeated leaves.
-        sizet IncludesLeft = 1024;
-        sizet BytesLeft = 8 * 1024 * 1024;
+        static constexpr sizet MaxReplays = 1024;
+        static constexpr sizet MaxBytes = 8 * 1024 * 1024;
+        sizet IncludesLeft = MaxReplays;
+        sizet BytesLeft = MaxBytes;
     };
 
     std::string OpenGLShader::ProcessIncludes(const std::string& source, const std::string& directory)
@@ -1181,6 +1182,18 @@ namespace OloEngine
         // A missing file may be inactive. Replay the cached input with GLSL
         // guards so only active includes consume a header, including any
         // successful siblings nested inside an inactive, incomplete parent.
+        // A single inactive subtree can spend the entire shared budget.
+        // Give every file its own share of a second, equally bounded pool.
+        // This protects unrelated paths even inside #else or header guards
+        // without guessing which branches the driver will take.
+        const auto count = context.Files.size();
+        for (auto& [path, header] : context.Files)
+        {
+            if (!header.Source)
+                continue;
+            const auto bytes = std::max<sizet>(1, header.Source->size());
+            header.ReplaysLeft = 2 + std::min(IncludeContext::MaxReplays / count, IncludeContext::MaxBytes / count / bytes);
+        }
         context.Guarded = true;
         return ProcessIncludesInternal(source, directory, context);
     }
@@ -1189,7 +1202,7 @@ namespace OloEngine
     {
         // Keep line numbers and leave unterminated comments for the compiler.
         // A directive in a block comment must never become a live #error.
-        std::string MaskCommentedIncludes(std::string text, bool guarded)
+        std::string MaskCommentedIncludes(std::string text)
         {
             if (text.find("/*") == std::string::npos)
                 return text;
@@ -1204,16 +1217,7 @@ namespace OloEngine
                     const auto end = text.find("*/", pos + 2);
                     if (end == std::string::npos)
                         break;
-                    // Replay also needs to recognize directives around comments.
-                    // Preserve unrelated comments in ordinary shader cache keys.
-                    if (guarded)
-                    {
-                        for (auto i = pos; i < end + 2; ++i)
-                            if (text[i] != '\n')
-                                text[i] = ' ';
-                        pos = end + 2;
-                        continue;
-                    }
+                    // Preserve unrelated comments in source and cache keys.
                     const auto comment = std::string_view(text).substr(pos, end - pos);
                     for (auto offset = comment.find("#include"); offset != std::string_view::npos; offset = comment.find("#include", offset + 1))
                         text[pos + offset] = ' ';
@@ -1224,40 +1228,18 @@ namespace OloEngine
             }
             return text;
         }
-
-        // Only track nesting. GLSL still evaluates every condition, including
-        // driver macros that are unavailable during file preprocessing.
-        void TrackConditionalDepth(std::string_view line, sizet& depth)
-        {
-            const auto hash = line.find_first_not_of(" \t\r\v\f");
-            if (hash == std::string_view::npos || line[hash] != '#')
-                return;
-            const auto start = line.find_first_not_of(" \t\r\v\f", hash + 1);
-            if (start == std::string_view::npos)
-                return;
-            line.remove_prefix(start);
-            const auto end = std::ranges::find_if_not(line, ShaderSourceScan::IsIdentifierChar);
-            const std::string_view directive(line.begin(), end);
-            if (directive == "if" || directive == "ifdef" || directive == "ifndef")
-                ++depth;
-            else if (directive == "endif" && depth > 0)
-                --depth;
-        }
     } // namespace
 
-    std::string OpenGLShader::ProcessIncludesInternal(const std::string& source, const std::string& directory, IncludeContext& context, bool conditional)
+    std::string OpenGLShader::ProcessIncludesInternal(const std::string& source, const std::string& directory, IncludeContext& context)
     {
         OLO_PROFILE_FUNCTION();
 
         std::stringstream result;
-        std::istringstream stream(MaskCommentedIncludes(source, context.Guarded));
+        std::istringstream stream(MaskCommentedIncludes(source));
         std::string line;
-        sizet depth = 0;
 
         while (std::getline(stream, line))
         {
-            if (context.Guarded && !conditional)
-                TrackConditionalDepth(line, depth);
             // Check for #include directive
             const std::string includeToken = "#include";
             const auto pos = line.find(includeToken);
@@ -1319,17 +1301,13 @@ namespace OloEngine
                         result << "#error Failed to include: " << includePath << "\n";
                         continue;
                     }
-                    const bool inBranch = conditional || depth != 0;
                     if (context.Guarded)
                     {
                         const auto guard = "OLO_INCLUDE_" + Utils::HashHex({ fullPathStr });
                         result << "#ifndef " << guard << "\n#define " << guard << "\n";
-                        // Conditional copies may all be inactive. Reserve one
-                        // unconditional expansion per file, including its children,
-                        // regardless of the budget spent on speculative copies.
-                        auto& header = it->second;
-                        const bool firstUnconditional = !inBranch && !std::exchange(header.ExpandedUnconditionally, true);
-                        if (++header.GuardedUses > 2 && !firstUnconditional)
+                        if (auto& left = it->second.ReplaysLeft; left != 0)
+                            --left;
+                        else
                         {
                             if (context.IncludesLeft == 0 || includeContent->size() > context.BytesLeft)
                             {
@@ -1341,7 +1319,7 @@ namespace OloEngine
                         }
                     }
                     context.Active.insert(fullPathStr);
-                    result << ProcessIncludesInternal(*includeContent, fullPath.parent_path().string(), context, inBranch) << "\n";
+                    result << ProcessIncludesInternal(*includeContent, fullPath.parent_path().string(), context) << "\n";
                     context.Active.erase(fullPathStr);
                     if (context.Guarded)
                         result << "#endif\n";
