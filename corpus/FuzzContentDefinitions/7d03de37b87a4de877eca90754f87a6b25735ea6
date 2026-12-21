@@ -1,2 +1,0 @@
-Definitions:
-  -  {Type: Thing, Id :n@f0, Count: 2000, Needs: [fuzz.]}
