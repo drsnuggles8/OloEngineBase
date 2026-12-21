@@ -376,7 +376,6 @@ namespace OloEngine
         VirtualMeshSubmission submission;
         submission.Mesh = meshHandle;
         submission.Transform = modelMatrix;
-        submission.PrevTransform = GetAndRecordPrevTransform(entityID, modelMatrix);
         submission.EntityID = entityID;
         if (!std::isfinite(errorThresholdPixels))
         {
@@ -470,6 +469,7 @@ namespace OloEngine
         // #1533), else the material the SUBMESH was imported with (so a multi-material
         // mesh like Sponza shades each part correctly), else the caller's default.
         submission.MaterialDataIndices.Reserve(parts.Count);
+        submission.PartDrawLinks.Reserve(parts.Count);
         submission.PartAlphaMasked.Reserve(parts.Count);
         submission.PartTwoSided.Reserve(parts.Count);
         for (u32 partIndex = 0; partIndex < parts.Count; ++partIndex)
@@ -494,6 +494,12 @@ namespace OloEngine
             // Two-sided geometry (foliage sheets) must not be backface-culled — the classic
             // path does the same in Renderer3DDrawHelpers::BuildRenderState.
             submission.PartTwoSided.Add(material->GetFlag(MaterialFlag::TwoSided) ? 1u : 0u);
+
+            const auto geometry = GPUSceneRasterGeometry::VirtualTriangles(
+                static_cast<u64>(meshHandle), entry.SubmeshIndex, entry.SourceTriangleCount);
+            submission.PartDrawLinks.Add(entry.Valid && material->GetAlphaMode() != AlphaMode::Blend
+                                             ? ExtractGPUSceneRasterGeometry(stableEntityId, geometry, modelMatrix)
+                                             : GPUSceneDrawLinkNone);
 
             if (stageProxies)
             {

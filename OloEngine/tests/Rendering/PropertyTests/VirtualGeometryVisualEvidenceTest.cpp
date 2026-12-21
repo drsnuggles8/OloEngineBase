@@ -22,6 +22,7 @@
 #include "OloEngine/Renderer/Debug/RenderGraphResourceIdentity.h"
 #include "RenderPropertyTest.h"
 #include "RendererAttachedTest.h"
+#include "GPUSceneMotionEvidence.h"
 
 #define GLFW_INCLUDE_NONE
 #include <glad/gl.h>
@@ -510,6 +511,57 @@ namespace OloEngine::Tests
             return CountRedDominantPixels(CaptureFrame(name, position, yaw, pitch, thresholdPixels));
         }
     };
+
+    class VirtualPartMotionEvidence : public VirtualGeometryVisualEvidence
+    {
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+    };
+
+    TEST_F(VirtualPartMotionEvidence, MovingAndHeldPartReachTemporalResolve)
+    {
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
+        Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1;
+        Renderer3D::GetPostProcessSettings().TAAEnabled = true;
+        Renderer3D::GetPostProcessSettings().Upscale = UpscaleMode::Off;
+        Renderer3D::ApplyRendererSettings();
+        EditorCamera camera(45.0f, static_cast<f32>(kWidth) / kHeight, 0.1f, 500.0f);
+        camera.SetViewportSize(kWidth, kHeight);
+        for (const f32 yaw : { 0.0f, -0.5f })
+        {
+            auto& position = m_SphereEntity.GetComponent<TransformComponent>().Translation;
+            position.x = 0.0f;
+            camera.SetPose({ -5.0f * std::sin(yaw), 0.5f, 5.0f * std::cos(yaw) }, yaw, 0.05f);
+            RunEditorFrames(camera, 4);
+            const auto cell = TestRenderBackend::EvidenceName("VirtualPartMotion") +
+                              (yaw < 0.0f ? "Deferred_Side" : "Deferred_Front");
+            for (const bool moved : { true, false })
+            {
+                position.x = 0.25f;
+                RunEditorFrames(camera, 1);
+                const auto& registry = VirtualMeshRegistry::Get();
+                const auto instances = registry.GetFrameInstances();
+                ASSERT_FALSE(instances.empty());
+                const auto& gpu = instances.front().Gpu;
+                EXPECT_FLOAT_EQ(gpu.Transform[3].x - gpu.PrevTransform[3].x, moved ? 0.25f : 0.0f);
+                const auto submissions = registry.GetSubmissions();
+                ASSERT_EQ(submissions.size(), 1u);
+                ASSERT_FALSE(submissions.front().PartDrawLinks.IsEmpty());
+                const auto* link = Renderer3D::GetGPUSceneDrawLink(submissions.front().PartDrawLinks[0]);
+                ASSERT_TRUE(link && link->m_Resolved);
+                EXPECT_EQ(link->m_InstanceKey.m_Geometry.m_Kind, GPUSceneGeometryKind::VirtualTriangles);
+                const auto stem = cell + (moved ? "_Moved" : "_Held");
+                ASSERT_NO_FATAL_FAILURE(CheckGPUSceneMotion(stem, moved));
+                std::vector<u8> pixels;
+                u32 width = 0, height = 0;
+                ASSERT_TRUE(ReadbackComposite(pixels, width, height));
+                EXPECT_GE(CountRedDominantPixels(pixels), 800u);
+                WriteEvidencePng(stem + ".png", pixels, width, height);
+            }
+        }
+    }
 
     TEST_F(VirtualGeometryVisualEvidence, HardwarePathRendersTheDagCutFromMultipleAngles)
     {

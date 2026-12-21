@@ -507,6 +507,8 @@ set(SOURCES
 		"OloEngine/Core/FramePacer.h"
 		"OloEngine/Core/FrameTimeTail.cpp"
 		"OloEngine/Core/FrameTimeTail.h"
+		"OloEngine/Core/LaunchTimeline.cpp"
+		"OloEngine/Core/LaunchTimeline.h"
 		"OloEngine/Core/IInputProvider.h"
 		"OloEngine/Core/Input.h"
 		"OloEngine/Core/InputAction.h"

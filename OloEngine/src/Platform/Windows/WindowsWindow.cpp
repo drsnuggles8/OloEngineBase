@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 #include "OloEngine/Events/ApplicationEvent.h"
 #include "OloEngine/Events/MouseEvent.h"
 #include "OloEngine/Events/KeyEvent.h"
@@ -11,6 +12,10 @@
 #include <exception>
 #include <GLFW/glfw3native.h>
 #include <dwmapi.h>
+#include <commctrl.h>
+#include "OloEngine/Core/LaunchProgress.h"
+
+#pragma comment(lib, "Comctl32.lib")
 
 #include <stdexcept>
 
@@ -20,6 +25,48 @@ namespace OloEngine
     f32 Window::s_HighDPIScaleFactor = 1.0f;
 
     static u8 s_GLFWWindowCount = 0;
+
+    namespace
+    {
+        // Paint GLFW's own HWND until the first graphics present. The subclass
+        // does not own the window or replace GLFW's input or close handling.
+        LRESULT CALLBACK PaintStartup(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data)
+        {
+            if (message == WM_NCDESTROY)
+                ::RemoveWindowSubclass(hwnd, PaintStartup, id);
+            if (message != WM_PAINT)
+                return ::DefSubclassProc(hwnd, message, wParam, lParam);
+
+            PAINTSTRUCT paint{};
+            const HDC dc = ::BeginPaint(hwnd, &paint);
+            RECT client{};
+            ::GetClientRect(hwnd, &client);
+            const auto background = ::CreateSolidBrush(RGB(10, 17, 25));
+            ::FillRect(dc, &client, background);
+            ::DeleteObject(background);
+            const int centre = client.bottom / 2;
+            if (const auto icon = ::LoadIconW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1)))
+                ::DrawIconEx(dc, (client.right - 48) / 2, centre - 80, icon, 48, 48, 0, nullptr, DI_NORMAL);
+            ::SetBkMode(dc, TRANSPARENT);
+            ::SetTextColor(dc, RGB(240, 245, 250));
+            const auto font = ::CreateFontW(-30, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+            const auto previous = ::SelectObject(dc, font);
+            WCHAR title[256]{};
+            ::GetWindowTextW(hwnd, title, 256);
+            client.top = centre - 20;
+            ::DrawTextW(dc, title, -1, &client, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+            ::SelectObject(dc, previous);
+            ::DeleteObject(font);
+            ::SetTextColor(dc, RGB(86, 180, 233));
+            client.top = centre + 28;
+            ::DrawTextW(dc, L"Starting graphics", -1, &client, DT_CENTER | DT_SINGLELINE);
+            ::EndPaint(hwnd, &paint);
+            auto& painted = *reinterpret_cast<bool*>(data);
+            if (!std::exchange(painted, true))
+                LaunchTimeline::Mark("window_painted");
+            return 0;
+        }
+    } // namespace
 
     static void GLFWErrorCallback(int error, const char* description)
     {
@@ -91,10 +138,10 @@ namespace OloEngine
             // A window that starts fullscreen is created hidden and shown once it has its mode,
             // so the player never sees it flash up windowed first (#1759).
             const bool startsWindowed = props.Mode == WindowMode::Windowed;
-            if (!startsWindowed)
+            if (!startsWindowed || !props.Visible)
                 GLFWAPI::glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
             m_Window = GLFWAPI::glfwCreateWindow(static_cast<int>(props.Width), static_cast<int>(props.Height), m_Data.Title.c_str(), nullptr, nullptr);
-            if (!startsWindowed)
+            if (!startsWindowed || !props.Visible)
                 GLFWAPI::glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
             if (!m_Window)
             {
@@ -104,6 +151,8 @@ namespace OloEngine
                 }
                 throw std::runtime_error("glfwCreateWindow failed!");
             }
+            LaunchTimeline::Mark("window_created");
+            LaunchTimeline::PollEvents();
             ++s_GLFWWindowCount;
         }
 
@@ -142,7 +191,8 @@ namespace OloEngine
                 m_Data.Width = static_cast<u32>(width);
                 m_Data.Height = static_cast<u32>(height);
             }
-            GLFWAPI::glfwShowWindow(m_Window);
+            if (props.Visible)
+                GLFWAPI::glfwShowWindow(m_Window);
         }
 
         // Enable dark title bar on Windows 10 1809+ / Windows 11
@@ -159,6 +209,16 @@ namespace OloEngine
             {
                 ::SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(hIcon));
                 ::SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hIcon));
+            }
+        }
+
+        if (props.Visible && LaunchProgressChannel::Active)
+        {
+            const HWND hwnd = GLFWAPI::glfwGetWin32Window(m_Window);
+            if (::SetWindowSubclass(hwnd, PaintStartup, 1, reinterpret_cast<DWORD_PTR>(&m_StartupPainted)))
+            {
+                m_StartupPainter = true;
+                ::RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
             }
         }
 
@@ -334,12 +394,15 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         GLFWAPI::glfwPollEvents();
+        LaunchTimeline::PollEvents();
     }
 
     void WindowsWindow::SwapBuffers()
     {
         OLO_PROFILE_FUNCTION();
 
+        if (std::exchange(m_StartupPainter, false))
+            ::RemoveWindowSubclass(GLFWAPI::glfwGetWin32Window(m_Window), PaintStartup, 1);
         m_Context->SwapBuffers();
     }
 

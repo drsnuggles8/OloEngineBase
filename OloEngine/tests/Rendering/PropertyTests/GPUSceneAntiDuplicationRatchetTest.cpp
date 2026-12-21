@@ -718,6 +718,15 @@ namespace OloEngine::Tests
         EXPECT_TRUE(Math::BitwiseEqual(debug.prevTransform, pose));
     }
 
+    TEST(GPUSceneAntiDuplicationRatchet, VirtualPartsAndGroomCurvesStayOffTheAdapterList)
+    {
+        for (const auto& adapter : GPUSceneLegacyAdapters::kAdapters)
+        {
+            EXPECT_NE(adapter.m_File, "OloEngine/src/OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.cpp");
+            EXPECT_NE(adapter.m_File, "OloEngine/src/OloEngine/Scene/Scene.cpp");
+        }
+    }
+
     TEST(GPUSceneAntiDuplicationRatchet, EveryDuplicatingSourceIsANamedLegacyAdapter)
     {
         const fs::path root = ResolveRepoRoot();

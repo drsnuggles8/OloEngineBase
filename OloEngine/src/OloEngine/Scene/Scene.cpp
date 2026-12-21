@@ -12244,6 +12244,7 @@ namespace OloEngine
             auto groom = AssetManager::GetAsset<GroomAsset>(groomComponent.m_Groom);
             if (!groom)
             {
+                Renderer3D::ReportUnsupportedGPUScene(GPUSceneUnsupportedCategory::Groom);
                 continue; // the asset manager already logged the miss
             }
 
@@ -12255,11 +12256,6 @@ namespace OloEngine
             request.Groom = groom;
             request.Handle = groomComponent.m_Groom;
             request.Transform = worldTransform;
-            // The shared per-entity cache, so a groom that MOVES emits real
-            // motion vectors rather than the zero a self-aliased transform would
-            // give. It aliases on an entity's first frame, which is what makes a
-            // newly spawned groom's velocity zero instead of undefined.
-            request.PreviousTransform = Renderer3D::GetAndRecordPrevTransform(entityID, worldTransform);
             request.Color = groomComponent.m_StrandColor;
             request.WidthScale = groomComponent.m_WidthScale;
             if (const auto* intersection = m_Registry.try_get<GroomSoftIntersectionComponent>(entity))
@@ -12743,6 +12739,15 @@ namespace OloEngine
             dropIneffectiveWidthCap(request);
 
             request.Build.CoatDigest = GroomCoatDigest(request.Coat);
+
+            // Stage before the view cull. A second view can see a coat the
+            // primary missed. Both LOD tiers copy the same base-curve link.
+            const auto geometry = GPUSceneRasterGeometry::Curves(
+                static_cast<u64>(request.Handle), groom->GetProvenance().SourceContentHash,
+                groom->GetCurveCount(), groom->GetPointCount(), groom->GetBasis() == GroomCurveBasis::BSpline);
+            request.DrawLink = Renderer3D::ExtractGPUSceneRasterGeometry(
+                groomEntity.GetUUID(), geometry, worldTransform,
+                viewRelevant ? GPUSceneDrawLinkRequest::Link : GPUSceneDrawLinkRequest::None);
 
             liveGrooms.insert(groomComponent.m_Groom);
 
@@ -14379,15 +14384,6 @@ namespace OloEngine
         Renderer3D::ReportUnsupportedGPUScene(
             GPUSceneUnsupportedCategory::Foliage,
             static_cast<u32>(m_Registry.view<FoliageComponent>().size()));
-        // One tick per groom, meaning "this path does not consume GPU Scene
-        // instance records" — a groom is curves, and the records have no
-        // representation for one (issue #1246). Counted rather than silent so
-        // a coat appears in the profiler's inventory; see
-        // GPUSceneLegacyAdapters for why the path still owns its own
-        // previous-frame transforms.
-        Renderer3D::ReportUnsupportedGPUScene(
-            GPUSceneUnsupportedCategory::Groom,
-            static_cast<u32>(m_Registry.view<GroomComponent>().size()));
         Renderer3D::ReportUnsupportedGPUScene(
             GPUSceneUnsupportedCategory::Particles,
             static_cast<u32>(m_Registry.view<ParticleSystemComponent>().size()));
@@ -18271,6 +18267,18 @@ namespace OloEngine
                 if (virtualMesh.m_Enabled && static_cast<u64>(virtualMesh.m_MeshSource) != 0)
                 {
                     ++unsupportedVirtualMeshCount;
+                    // A Deferred view can follow a Forward primary. Stage the
+                    // source ranges for that view without cooking a DAG, creating
+                    // a proxy or emitting draw links for this unsupported path.
+                    if (Renderer3D::IsPrimaryViewFrame())
+                    {
+                        const auto source = AssetManager::GetAsset<MeshSource>(virtualMesh.m_MeshSource);
+                        if (source)
+                        {
+                            Renderer3D::StageVirtualSourceRanges(GetStableGPUSceneEntityId(m_Registry, entity),
+                                                                 virtualMesh.m_MeshSource, *source, GetWorldTransform(entity));
+                        }
+                    }
                 }
             }
             // Still the whole population on this path, and correctly so: the
@@ -18406,6 +18414,10 @@ namespace OloEngine
                 // toggle a usable A/B.
                 if (!virtualGeometryEnabled)
                 {
+                    if (Renderer3D::IsPrimaryViewFrame())
+                    {
+                        Renderer3D::StageVirtualSourceRanges(stableEntityId, virtualMesh.m_MeshSource, *meshSource, worldTransform);
+                    }
                     // The skeleton travels with the palette (#1228) so the
                     // fallback arm stages the same canonical records the
                     // dedicated animated loop does. Without it the A/B this
