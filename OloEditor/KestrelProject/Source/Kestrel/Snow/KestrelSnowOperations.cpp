@@ -187,23 +187,31 @@ namespace Kestrel::Snow
         void Sweep(const Record& run, const MicroclimateGrid& terrain, Visit visit)
         {
             const auto& points = run.Shape.Points;
+            const auto& widths = run.Trail.WidthsCm;
+            // Named pistes reserve the widest envelope for construction only.
+            const auto halfWidth = [&](i32 index)
+            { return widths.Num() == points.Num() ? static_cast<f32>(widths[index]) / 200.0f : run.Shape.HalfWidth; };
             for (i32 i = 1; i < points.Num(); ++i)
             {
                 const glm::vec2 delta = points[i] - points[i - 1];
                 const f32 length = glm::length(delta);
                 if (!(length > 0.0f))
                     continue;
-                const auto half = glm::vec2(-delta.y, delta.x) * (run.Shape.HalfWidth / length);
+                const auto normal = glm::vec2(-delta.y, delta.x);
+                const f32 start = halfWidth(i - 1);
+                const f32 end = halfWidth(i);
                 const auto steps = [&](glm::vec2 vector)
                 {
                     const f32 cells = glm::length(Weather::DirectionToUV(terrain, vector)) * kResolution;
                     return static_cast<i32>(std::clamp(std::ceil(2.0f * cells), 1.0f, 3.0f * kResolution));
                 };
                 const i32 along = steps(delta);
-                const i32 across = steps(half);
                 for (i32 s = 0; s <= along; ++s)
                 {
-                    const auto middle = points[i - 1] + delta * (static_cast<f32>(s) / static_cast<f32>(along));
+                    const f32 t = static_cast<f32>(s) / static_cast<f32>(along);
+                    const auto middle = points[i - 1] + delta * t;
+                    const auto half = normal * (std::lerp(start, end, t) / length);
+                    const i32 across = steps(half);
                     for (i32 w = -across; w <= across; ++w)
                     {
                         const auto point = middle + half * (static_cast<f32>(w) / static_cast<f32>(across));
@@ -445,10 +453,14 @@ namespace Kestrel::Snow
                 if (kind == Service::None)
                     continue;
                 auto op = Read(*field, record, kind);
-                if (!Open(record))
-                    op.Result = Outcome::Closed;
-                else if (op.Result == Outcome::Closed)
-                    op.Result = Outcome::Waiting;
+                // A piste reports the last shift. Construction shows its current status.
+                if (kind != Service::Piste)
+                {
+                    if (!Open(record))
+                        op.Result = Outcome::Closed;
+                    else if (op.Result == Outcome::Closed)
+                        op.Result = Outcome::Waiting;
+                }
                 report.Add(op);
             }
             auto rows = views.BeginPublish(kOperationsView, static_cast<u32>(report.Num()));

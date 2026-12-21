@@ -19,6 +19,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <fstream>
 #include <limits>
 #include <string_view>
@@ -63,6 +64,18 @@ namespace Kestrel::Tests
         {
             Apply(scene, C::kPlace, Shaped(scene, C::Kind::Trail, "kestrel.work.trail", { { x, 30 }, { x, 60 } }, 3.0f));
             Apply(scene, C::kOpen, C::ObjectCommand{ id });
+        }
+
+        PisteNetwork::TrailCommand Ridge()
+        {
+            PisteNetwork::TrailCommand run;
+            run.Work = ContentRef::FromId("kestrel.work.trail");
+            run.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+            run.Name = { 'R', 'i', 'd', 'g', 'e' };
+            run.Count = 2;
+            run.Points = { PisteNetwork::Point{ 4000, 3000 }, { 4000, 9000 } };
+            run.WidthsCm = { 600, 600 };
+            return run;
         }
 
         void ResearchNode(Scene& scene, std::string_view node)
@@ -137,6 +150,21 @@ namespace Kestrel::Tests
         EXPECT_EQ(Snow::OutputPermille(std::numeric_limits<f32>::quiet_NaN()), 0);
     }
 
+    TEST(KestrelSnowGun, WetBulbPreservesSaturatedStationExtremes)
+    {
+        Climate::Conditions air;
+        for (f32 dry : { -470.0f, -235.0f, -120.0f, -110.0f, 440.0f })
+        {
+            air.TemperatureC = dry;
+            air.RelativeHumidity = 1.0f;
+            EXPECT_FLOAT_EQ(Climate::WetBulbC(air, 85), dry);
+            air.RelativeHumidity = 0.3f;
+            const auto wet = Climate::WetBulbC(air, 85);
+            EXPECT_TRUE(std::isfinite(wet));
+            EXPECT_LE(wet, dry);
+        }
+    }
+
     TEST_F(KestrelSnowOperations, BootCrewHonoursPriorityHoursAndPowderExclusionsAtClosing)
     {
         ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene));
@@ -178,17 +206,60 @@ namespace Kestrel::Tests
         EXPECT_EQ(priorities[2], 0u);
     }
 
+    TEST_F(KestrelSnowOperations, ShiftChargesOnlyForSnowInsideTheTaperAndSurvivesClosure)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene));
+        auto& scene = *m_Scene;
+        auto run = Ridge();
+        run.WidthsCm[1] = 3000;
+        run.QuotedCost = C::GetTrailPreview(scene, run).Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, PisteNetwork::kBuildTrail, run));
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kOpen, C::ObjectCommand{ 1 }));
+        auto& field = Mountain(scene);
+        // Half-width grows from 3 to 15 m. Only the middle sample at
+        // 6 m and the final one at 12 m are inside the corridor.
+        const auto narrow = Address(scene, 46, 31);
+        const auto inside = Address(scene, 46, 60);
+        const auto outside = Address(scene, 52, 60);
+        const auto wide = Address(scene, 52, 88);
+        for (auto cell : { narrow, inside, outside, wide })
+        {
+            constexpr i32 side = Snowpack::Grid::kSide;
+            field.Refine(cell.y / side * Snow::kTiles + cell.x / side);
+            field.Grid[field.Grid.Index(cell.x, cell.y)].Snow = { .Fresh = 60'000 };
+        }
+        Snow::Groom(scene, field, CalendarConfig{}, 16 * 3600 + 1800);
+        EXPECT_EQ(QualityAt(scene, narrow), Snow::Quality::Powder);
+        EXPECT_EQ(QualityAt(scene, inside), Snow::Quality::Packed);
+        EXPECT_EQ(QualityAt(scene, outside), Snow::Quality::Powder);
+        EXPECT_EQ(QualityAt(scene, wide), Snow::Quality::Packed);
+        EXPECT_EQ(Expense(scene, Ledger::Account::Grooming), 2 * 90);
+
+        const auto checkShift = [&](Snow::Outcome outcome, i32 units)
+        {
+            const auto& views = scene.GetGameState().Views;
+            const auto results = views.GetColumn<u32>(Snow::kOperationsView, "Result");
+            const auto counts = views.GetColumn<i32>(Snow::kOperationsView, "Units");
+            const auto costs = views.GetColumn<i64>(Snow::kOperationsView, "Cost");
+            ASSERT_EQ(results.size(), 1u);
+            ASSERT_EQ(counts.size(), 1u);
+            ASSERT_EQ(costs.size(), 1u);
+            EXPECT_EQ(results[0], static_cast<u32>(outcome));
+            EXPECT_EQ(counts[0], units);
+            EXPECT_EQ(costs[0], units * 90);
+        };
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kClose, C::ObjectCommand{ 1 }));
+        checkShift(Snow::Outcome::Packed, 2);
+        Snow::Groom(scene, field, CalendarConfig{}, 16 * 3600 + 1800);
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kOpen, C::ObjectCommand{ 1 }));
+        checkShift(Snow::Outcome::Closed, 0);
+    }
+
     TEST_F(KestrelSnowOperations, PaidPisteEditsKeepTheOrderButClearThePreviousShift)
     {
         ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene));
         auto& scene = *m_Scene;
-        PisteNetwork::TrailCommand run;
-        run.Work = ContentRef::FromId("kestrel.work.trail");
-        run.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
-        run.Name = { 'R', 'i', 'd', 'g', 'e' };
-        run.Count = 2;
-        run.Points = { PisteNetwork::Point{ 4000, 3000 }, { 4000, 9000 } };
-        run.WidthsCm = { 600, 600 };
+        auto run = Ridge();
         run.QuotedCost = C::GetTrailPreview(scene, run).Cost;
         ASSERT_NO_FATAL_FAILURE(Apply(scene, PisteNetwork::kBuildTrail, run));
         ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kOpen, C::ObjectCommand{ 1 }));
@@ -386,6 +457,26 @@ namespace Kestrel::Tests
         EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::NoFunds);
         EXPECT_EQ(QualityAt(scene, Address(scene, 60, 30)), Snow::Quality::Powder);
         EXPECT_EQ(Expense(scene, Ledger::Account::Grooming), 0);
+    }
+
+    TEST_F(KestrelSnowOperations, ColdGunReadingSurvivesReload)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene, 1963));
+        auto& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(BuildGun(scene));
+        WeatherHour(scene, -120, 0, 0);
+        AdvanceTo(scene, 3600);
+        const auto& ops = Mountain(scene).Operations;
+        ASSERT_EQ(ops.Num(), 3);
+        ASSERT_LT(ops[2].WetTenths, -1100);
+        const auto save = SaveGameSerializer::CaptureSceneState(scene);
+        ASSERT_FALSE(save.empty());
+        auto other = Scene::Create();
+        other->SetRenderingEnabled(false);
+        other->PinGameContent();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*other, save));
+        ASSERT_EQ(Mountain(*other).Operations.Num(), 3);
+        EXPECT_EQ(Mountain(*other).Operations[2].WetTenths, ops[2].WetTenths);
     }
 
     TEST_F(KestrelSnowOperations, CorruptStockCannotReplaceTheLiveBlock)

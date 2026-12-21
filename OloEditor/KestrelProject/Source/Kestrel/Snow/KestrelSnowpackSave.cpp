@@ -43,10 +43,13 @@ namespace Kestrel::Snow
                 op.Kind = static_cast<Service>(kind);
                 op.Order = static_cast<Priority>(priority);
                 op.Result = static_cast<Outcome>(result);
+                // Station bounds [-470, 440] °C, half a station span of altitude
+                // extrapolation, up to 85 °C hourly variation and local cooling.
+                constexpr i32 maxWetTenths = 11'000;
                 if (ar.IsError() || op.Id <= previous || op.Kind == Service::None || op.Kind > Service::Gun ||
                     op.Order > Priority::First || (op.Kind != Service::Piste && op.Order != Priority::Normal) ||
                     op.Result > Outcome::Deep || op.Water > (op.Kind == Service::Reservoir ? kTankMg : 0) ||
-                    op.Units < 0 || op.Units > kResolution * kResolution || op.WetTenths < -1100 || op.WetTenths > 1000 ||
+                    op.Units < 0 || op.Units > kResolution * kResolution || op.WetTenths < -maxWetTenths || op.WetTenths > maxWetTenths ||
                     op.Cost < 0 || op.Cost > 100LL * kResolution * kResolution)
                 {
                     ar.SetError();

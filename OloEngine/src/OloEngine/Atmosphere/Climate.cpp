@@ -236,12 +236,14 @@ namespace OloEngine::Climate
         // Solve FAO-56 equations 11 and 15 for the wet bulb. The left side
         // increases strictly, and saturation puts the root at the dry bulb.
         // https://www.fao.org/4/X0490E/x0490e07.htm
+        // The simulation permits extreme cold. Extend the zero-pressure
+        // limit below the formula's pole instead of crossing it.
         const auto saturation = [](f64 c)
-        { return 0.6108 * std::exp(17.27 * c / (c + 237.3)); };
-        const f64 dry = std::clamp(conditions.TemperatureC, -100.0f, 100.0f);
+        { return c <= -237.3 ? 0.0 : 0.6108 * std::exp(17.27 * c / (c + 237.3)); };
+        const f64 dry = conditions.TemperatureC;
         const f64 vapour = saturation(dry) * std::clamp(conditions.RelativeHumidity, 0.0f, 1.0f);
         const f64 coefficient = 0.000662 * pressureKPa;
-        f64 low = -110.0;
+        f64 low = std::min(-110.0, dry - 10.0);
         f64 high = dry;
         for (i32 i = 0; i < 24; ++i)
         {
