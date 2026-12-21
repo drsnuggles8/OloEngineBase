@@ -4241,6 +4241,7 @@ namespace OloEngine
         if (m_Requests.empty() || !m_SceneFramebuffer || !m_Shader || !m_ParamsUBO)
         {
             m_Requests = {};
+            m_FrameState.DrawLinks = {};
             FinishStreamingFrame();
             ReleaseIdleScratch(true);
             PublishCacheStats();
@@ -4269,6 +4270,7 @@ namespace OloEngine
                                "GroomRenderPass has no coat-shadow placeholder volume or no deformation "
                                "placeholder buffer; skipping the strand draws rather than binding a null resource.");
             m_Requests = {};
+            m_FrameState.DrawLinks = {};
             FinishStreamingFrame();
             ReleaseIdleScratch(true);
             PublishCacheStats();
@@ -4424,15 +4426,6 @@ namespace OloEngine
             { return request.CastsSceneShadow && !request.IsCrossFadeSecondary(); }));
         context.FlushHeapOffsets();
 
-        // Camera-relative rendering (#429). Every world matrix the GPU sees is
-        // relative to this point, including the one behind u_ViewProjection
-        // (RenderPipeline.cpp's MakeViewProjectionRelative) and the light
-        // positions in the multi-light UBO (Renderer3D::UploadMultiLightUBO).
-        // A groom whose model matrix stayed absolute would be drawn offset from
-        // the body it grows on, and lit from a direction shifted by the same
-        // amount — invisible near the world origin, which is where every test
-        // scene sits, and wrong everywhere else.
-        const glm::vec3 renderOrigin = Renderer3D::GetRenderOrigin();
         const glm::vec4 ambientLadder = DeferredLightingPass::AmbientLadderControls();
 
         // Coat volumes resident across the WHOLE cache, against
@@ -4539,6 +4532,17 @@ namespace OloEngine
             }
             if (!request.Groom)
             {
+                continue;
+            }
+
+            // The previous view-projection uses this view's current origin.
+            // Apply one common origin delta to both model matrices (#429).
+            GPUSceneRasterPose pose;
+            const auto links = m_FrameState.DrawLinks;
+            if (request.DrawLink >= links.size() ||
+                !ReadGPUSceneRasterPose(&links[request.DrawLink], GPUSceneGeometryKind::Curves, m_FrameState.OriginDelta, pose))
+            {
+                OLO_CORE_ERROR("Groom {} has an unresolved curve draw link", request.EntityID);
                 continue;
             }
 
@@ -4797,9 +4801,9 @@ namespace OloEngine
                 ++m_Stats.Lod.GroomsAtCompensationCap;
             }
 
-            const f32 axisX = glm::length(glm::vec3(request.Transform[0]));
-            const f32 axisY = glm::length(glm::vec3(request.Transform[1]));
-            const f32 axisZ = glm::length(glm::vec3(request.Transform[2]));
+            const f32 axisX = glm::length(glm::vec3(pose.Current[0]));
+            const f32 axisY = glm::length(glm::vec3(pose.Current[1]));
+            const f32 axisZ = glm::length(glm::vec3(pose.Current[2]));
             // The mean axis length, matching GroomCoverage::ProjectGroom and
             // AlembicGroomImporter's convention for a non-uniform transform.
             // One scalar cannot describe an anisotropically scaled strand, and
@@ -4808,13 +4812,8 @@ namespace OloEngine
             const f32 objectScale = (axisX + axisY + axisZ) / 3.0f;
 
             UBOStructures::GroomStrandParamsUBO params;
-            params.Model = MakeModelRelative(request.Transform, renderOrigin);
-            // The SAME origin for both, not last frame's: the previous-frame
-            // clip matrix is itself made relative with the current origin
-            // (RenderPipeline.cpp), so a previous model relative to a different
-            // point would emit a velocity equal to the origin's jump on every
-            // cell crossing — a whole-screen smear once per grid cell.
-            params.PrevModel = MakeModelRelative(request.PreviousTransform, renderOrigin);
+            params.Model = pose.Current;
+            params.PrevModel = pose.Previous;
             params.Color = glm::vec4(request.Color, 1.0f);
             const bool fadeActive = NeedsSoftIntersectionInputs(request) && intersectionDepth.IsValid();
             params.IDs = glm::ivec4(request.EntityID, fadeActive && intersectionEntity.IsValid() ? request.IntersectionBodyEntityID : -1, 0, 0);
@@ -4829,7 +4828,7 @@ namespace OloEngine
             {
                 // Sample shaped BASE fibres once per geometry/coat digest.
                 // Card widening and visibility budgets do not change the band.
-                const glm::mat3 linear(request.Transform);
+                const glm::mat3 linear(pose.Current);
                 if (!entry->IntersectionDimensions || !GroomIntersectionMetricMatches(*entry->IntersectionDimensions, linear))
                 {
                     const GroomCoatContext coat{ &request.Coat, request.Groom->GetGroupCoats() };
@@ -5274,6 +5273,7 @@ namespace OloEngine
         // Requests are per-frame; holding them would draw last frame's grooms
         // on a frame that published none.
         m_Requests = {};
+        m_FrameState.DrawLinks = {};
     }
 
     void GroomRenderPass::ReportCoatRebuildBudget()
@@ -5869,6 +5869,7 @@ namespace OloEngine
         m_CacheTick = 0;
         m_FrameBegun = false;
         m_Requests = {};
+        m_FrameState.DrawLinks = {};
         m_SceneFramebuffer = nullptr;
         m_LastReportedReason = GroomCompositionFallbackReason::None;
         m_LastReportedShadowStats.Reset();

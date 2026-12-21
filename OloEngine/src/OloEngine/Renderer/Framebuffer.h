@@ -138,7 +138,11 @@ namespace OloEngine
 
         // Attach a specific layer of a texture array as the depth attachment.
         // Used by shadow mapping to render into individual cascade layers.
-        virtual void AttachDepthTextureArrayLayer(RHI::ResourceHandle textureArray, u32 layer) = 0;
+        // Returns false when the layer is NOT the depth target of the next
+        // draws (an unresolvable handle, a failed Vulkan view, an incomplete
+        // GL framebuffer): they land nowhere, and a caller that keeps what
+        // they drew (the cached cascades, #2091) must not keep the layer.
+        virtual bool AttachDepthTextureArrayLayer(RHI::ResourceHandle textureArray, u32 layer) = 0;
 
         static Ref<Framebuffer> Create(const FramebufferSpecification& spec);
 

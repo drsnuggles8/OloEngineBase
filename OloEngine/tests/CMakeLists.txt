@@ -637,6 +637,11 @@ add_executable(OloEngine-Tests
 		# it pins is a byte-identical no-op at the world origin, which is where
 		# every rendered-frame check in this repo happens to sit.
 		Rendering/Shadow/RayTracedShadowSpaceTest.cpp
+		# #2091 the cached directional cascades: the stable matrices, the
+		# static-caster bookkeeping and the per-frame decision (pure math), and
+		# their rendered contract beside it.
+		Rendering/Shadow/CascadeShadowCacheTest.cpp
+		Rendering/PropertyTests/CachedShadowCascadeEvidenceTest.cpp
 		Rendering/PropertyTests/RayTracedShadowVisualEvidenceTest.cpp
 		Rendering/PropertyTests/ReSTIRDIVisualEvidenceTest.cpp
 		Rendering/PropertyTests/ReSTIRGIVisualEvidenceTest.cpp

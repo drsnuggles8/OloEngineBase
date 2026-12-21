@@ -3,9 +3,12 @@
 
 #include "RenderingTestUtils.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
+#include "OloEngine/Renderer/SkinnedPoseBounds.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <array>
+#include <limits>
 #include <random>
 
 using namespace OloEngine; // NOLINT(google-build-using-namespace) — test file, brevity preferred
@@ -232,4 +235,105 @@ TEST(BoundingSphere, ConstructFromZeroPoints)
     BoundingSphere sphere(nullptr, 0);
     EXPECT_EQ(sphere.Center, glm::vec3(0.0f));
     EXPECT_FLOAT_EQ(sphere.Radius, 0.0f);
+}
+
+// =============================================================================
+// SkinnedPoseBounds (#2091: the cached cascades restore the texels a skinned
+// caster's bounds cover, so they must hold the posed mesh, not the rest pose)
+// =============================================================================
+
+TEST(SkinnedPoseBounds, HoldsEveryPosedVertexTheRestPoseBoxMisses)
+{
+    // A 2 m figure; bone 1 swings everything it weights 120 degrees about a
+    // shoulder at (0.5, 1.5, 0), past the rest box's top and side.
+    const BoundingBox rest(glm::vec3(-0.5f, 0.0f, -0.3f), glm::vec3(0.5f, 2.0f, 0.3f));
+    const glm::vec3 shoulder(0.5f, 1.5f, 0.0f);
+    const glm::mat4 swing = glm::translate(glm::mat4(1.0f), shoulder) *
+                            glm::rotate(glm::mat4(1.0f), glm::radians(120.0f), glm::vec3(0.0f, 0.0f, 1.0f)) *
+                            glm::translate(glm::mat4(1.0f), -shoulder);
+    const std::array<glm::mat4, 2> palette{ glm::mat4(1.0f), swing };
+    const glm::mat4 world = glm::translate(glm::mat4(1.0f), glm::vec3(40.0f, 3.0f, -7.0f)) *
+                            glm::rotate(glm::mat4(1.0f), 0.6f, glm::vec3(0.0f, 1.0f, 0.0f));
+
+    const BoundingBox posed = SkinnedPoseBounds(rest, world, palette);
+    const BoundingBox restWorld = rest.Transform(world);
+    const auto inside = [](const BoundingBox& box, const glm::vec3& p)
+    {
+        constexpr f32 kEps = 1e-4f;
+        return glm::all(glm::greaterThanEqual(p, box.Min - kEps)) && glm::all(glm::lessThanEqual(p, box.Max + kEps));
+    };
+
+    std::mt19937 rng(2091u);
+    std::uniform_real_distribution<f32> unit(0.0f, 1.0f);
+    u32 outsideRest = 0;
+    for (u32 i = 0; i < 4096u; ++i)
+    {
+        const glm::vec3 v = rest.Min + glm::vec3(unit(rng), unit(rng), unit(rng)) * (rest.Max - rest.Min);
+        const f32 w1 = unit(rng);
+        // The shader's blend: sum_i w_i * B_i, weights summing to one.
+        const glm::mat4 skin = palette[0] * (1.0f - w1) + palette[1] * w1;
+        const glm::vec3 p(world * skin * glm::vec4(v, 1.0f));
+        EXPECT_TRUE(inside(posed, p)) << "vertex " << i << " leaves the pose bounds";
+        outsideRest += inside(restWorld, p) ? 0u : 1u;
+    }
+    EXPECT_GT(outsideRest, 0u) << "the pose never left the rest box: the case tests nothing";
+
+    // The rest pose (every bone the identity) is the rest box.
+    const std::array<glm::mat4, 2> restPalette{ glm::mat4(1.0f), glm::mat4(1.0f) };
+    const BoundingBox still = SkinnedPoseBounds(rest, glm::mat4(1.0f), restPalette);
+    EXPECT_NEAR(glm::length(still.Min - rest.Min), 0.0f, 1e-5f);
+    EXPECT_NEAR(glm::length(still.Max - rest.Max), 0.0f, 1e-5f);
+
+    // A non-finite bone is no bounds (every view), never a NaN box.
+    std::array<glm::mat4, 2> broken = palette;
+    broken[1][3][1] = std::numeric_limits<f32>::quiet_NaN();
+    const BoundingBox none = SkinnedPoseBounds(rest, world, broken);
+    EXPECT_GE(none.Min.x, std::numeric_limits<f32>::max());
+}
+
+// A morph target set moves the rest-pose vertices by at most its
+// GetMaxDisplacement (weights in [0, 1], combining additively); the morph pass
+// writes them into the vertex buffer and leaves the stored box alone. The
+// padded box, posed, must hold every morphed-then-skinned vertex.
+TEST(SkinnedPoseBounds, AMorphPaddedRestBoxHoldsEveryMorphedVertex)
+{
+    const BoundingBox rest(glm::vec3(-0.5f, 0.0f, -0.3f), glm::vec3(0.5f, 2.0f, 0.3f));
+    // Two targets: the face pushed 0.4 m forward, the jaw 0.25 m down.
+    const glm::vec3 forward(0.0f, 0.0f, 0.4f);
+    const glm::vec3 down(0.0f, -0.25f, 0.0f);
+    const f32 maxDisplacement = glm::length(forward) + glm::length(down);
+    const glm::mat4 world = glm::translate(glm::mat4(1.0f), glm::vec3(12.0f, 0.0f, 5.0f)) *
+                            glm::rotate(glm::mat4(1.0f), 1.1f, glm::vec3(0.0f, 1.0f, 0.0f));
+    const std::array<glm::mat4, 1> palette{ glm::mat4(1.0f) };
+
+    const BoundingBox padded = SkinnedPoseBounds(MorphPaddedBounds(rest, maxDisplacement), world, palette);
+    const BoundingBox unpadded = SkinnedPoseBounds(rest, world, palette);
+    const auto inside = [](const BoundingBox& box, const glm::vec3& p)
+    {
+        constexpr f32 kEps = 1e-4f;
+        return glm::all(glm::greaterThanEqual(p, box.Min - kEps)) && glm::all(glm::lessThanEqual(p, box.Max + kEps));
+    };
+    std::mt19937 rng(20912u);
+    std::uniform_real_distribution<f32> unit(0.0f, 1.0f);
+    u32 outsideRest = 0;
+    for (u32 i = 0; i < 4096u; ++i)
+    {
+        const glm::vec3 v = rest.Min + glm::vec3(unit(rng), unit(rng), unit(rng)) * (rest.Max - rest.Min);
+        const glm::vec3 morphed = v + unit(rng) * forward + unit(rng) * down;
+        const glm::vec3 p(world * glm::vec4(morphed, 1.0f));
+        EXPECT_TRUE(inside(padded, p)) << "morphed vertex " << i << " leaves the padded bounds";
+        outsideRest += inside(unpadded, p) ? 0u : 1u;
+    }
+    EXPECT_GT(outsideRest, 0u) << "no morph left the rest box: the case tests nothing";
+
+    // No bound, a zero bound or a non-finite one leaves the box as it is.
+    for (const f32 none : { 0.0f, -1.0f, std::numeric_limits<f32>::quiet_NaN(), std::numeric_limits<f32>::infinity() })
+    {
+        const BoundingBox same = MorphPaddedBounds(rest, none);
+        for (i32 axis = 0; axis < 3; ++axis)
+        {
+            EXPECT_FLOAT_EQ(same.Min[axis], rest.Min[axis]);
+            EXPECT_FLOAT_EQ(same.Max[axis], rest.Max[axis]);
+        }
+    }
 }

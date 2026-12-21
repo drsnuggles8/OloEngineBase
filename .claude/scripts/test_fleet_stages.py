@@ -181,12 +181,12 @@ class GoalTest(unittest.TestCase):
         self.assertIn("**Review the fix diff before the push.**", loop)
         self.assertIn("--fix-review", loop)
 
-    def test_c_opens_the_pr_as_a_draft(self):
-        # Owed from 2026-12-16 (#2082): stage C's goal and the Phase 4 snippet it follows open a draft.
-        self.assertIn("the PR opened as a draft (`gh pr create --draft`) with its full body", self.goals["C"])
+    def test_c_opens_a_normal_pr(self):
+        self.assertIn("a normal PR opened with `gh pr create --title ... --body-file <file>`", self.goals["C"])
         loop = (REPO / st.LOOP_DOC).read_text(encoding="utf-8")
-        self.assertIn("gh pr create --draft --title", loop)
-        self.assertNotIn("gh pr create --title", loop)
+        self.assertIn('gh pr create --title "<type>(<scope>): <summary>" --body-file <file>', loop)
+        for instructions in (self.goals["C"], loop):
+            self.assertNotIn("--draft", instructions)
 
     def test_the_timing_rule_is_in_the_goals_and_the_loop(self):
         # #2082: build and verify before a timing claim, measure within 2 minutes, never build in a grant.

@@ -25,6 +25,9 @@
 
 #include <gtest/gtest.h>
 
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
 #include <array>
 #include <bit>
 
@@ -193,5 +196,45 @@ namespace OloEngine::Tests
         EXPECT_EQ(FSI::FirstCardLevel(-1, VSM::kClipLevels), 0u) << "no mesh layer casts: every level may take cards";
         EXPECT_EQ(FSI::FirstCardLevel(static_cast<i32>(VSM::kClipLevels) - 1, VSM::kClipLevels), VSM::kClipLevels)
             << "a reach the coarsest level serves leaves no card level";
+    }
+
+    TEST(FoliageShadowInvalidation, StretchBoundCoversTheLongestStretchOfANonUniformlyScaledTerrain)
+    {
+        // A terrain under a parent scaled (2, 1, 1), yawed 45 degrees: a
+        // local vector along the stretched world axis comes out twice as long,
+        // while the longest column is only sqrt(2.5).
+        const glm::mat4 world = glm::scale(glm::mat4(1.0f), glm::vec3(2.0f, 1.0f, 1.0f)) *
+                                glm::rotate(glm::mat4(1.0f), glm::radians(45.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::vec3 local = glm::normalize(glm::vec3(1.0f, 0.0f, 1.0f)) /* the yaw turns it onto +X */;
+        const f32 stretch = glm::length(glm::vec3(world * glm::vec4(local, 0.0f)));
+        ASSERT_NEAR(stretch, 2.0f, 1e-5f);
+        EXPECT_LT(glm::length(glm::vec3(world[0])), stretch); // the old bound fell short
+        EXPECT_GE(FSI::StretchBound(world), stretch);
+        EXPECT_LT(FSI::StretchBound(world), stretch * 1.001f); // and stays tight
+        // A rigid transform keeps displacements exact however it is rotated,
+        // and a uniform scale is that scale.
+        EXPECT_NEAR(FSI::StretchBound(glm::mat4(1.0f)), 1.0f, 1e-3f);
+        const glm::mat4 yawPitch = glm::rotate(glm::rotate(glm::mat4(1.0f), 0.3f, glm::vec3(0.0f, 1.0f, 0.0f)), 0.7f,
+                                               glm::vec3(1.0f, 0.0f, 0.0f));
+        EXPECT_GE(FSI::StretchBound(yawPitch), 1.0f);
+        EXPECT_NEAR(FSI::StretchBound(yawPitch), 1.0f, 1e-3f);
+        EXPECT_NEAR(FSI::StretchBound(glm::scale(glm::mat4(1.0f), glm::vec3(3.0f))), 3.0f, 3e-3f);
+        // A sheared transform: brute force over directions never exceeds it.
+        glm::mat4 sheared(1.0f);
+        sheared[1][0] = 0.8f;
+        sheared[2][1] = -0.5f;
+        f32 worst = 0.0f;
+        for (u32 i = 0; i < 64u; ++i)
+        {
+            for (u32 j = 0; j < 32u; ++j)
+            {
+                const f32 azimuth = glm::two_pi<f32>() * static_cast<f32>(i) / 64.0f;
+                const f32 polar = glm::pi<f32>() * static_cast<f32>(j) / 31.0f;
+                const glm::vec3 d(std::sin(polar) * std::cos(azimuth), std::cos(polar), std::sin(polar) * std::sin(azimuth));
+                worst = std::max(worst, glm::length(glm::vec3(sheared * glm::vec4(d, 0.0f))));
+            }
+        }
+        EXPECT_GE(FSI::StretchBound(sheared), worst);
+        EXPECT_LT(FSI::StretchBound(sheared), worst * 1.01f);
     }
 } // namespace OloEngine::Tests

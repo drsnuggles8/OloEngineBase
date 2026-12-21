@@ -8,6 +8,7 @@
 #include "OloEngine/Renderer/UniformBuffer.h"
 #include "OloEngine/Core/DebugLevers.h"
 
+#include <atomic>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
@@ -146,6 +147,69 @@ namespace OloEngine
         }
         m_CSMTextureArray.Reset();
         m_AtlasTexture.Reset();
+        m_CSMStaticCache.Reset();
+    }
+
+    const Ref<Texture2DArray>& ShadowMap::EnsureCascadeStaticCache(const u32 firstCachedCascade)
+    {
+        const u32 layers = firstCachedCascade < MAX_CSM_CASCADES ? MAX_CSM_CASCADES - firstCachedCascade : 0u;
+        if (layers == 0u || !m_Initialized)
+        {
+            m_CSMStaticCache.Reset();
+            return m_CSMStaticCache;
+        }
+        if (m_CSMStaticCache && m_CSMStaticCache->GetWidth() == m_Settings.Resolution &&
+            m_CSMStaticCache->GetLayers() == layers)
+        {
+            return m_CSMStaticCache;
+        }
+        // After a failed allocation the retries back off: each attempt logs
+        // the texture's own error, and an attempt every frame would log one
+        // every frame. Another size is a new request and tries at once.
+        const u64 request = (static_cast<u64>(m_Settings.Resolution) << 8u) | layers;
+        if (request != m_CSMStaticCacheRequest)
+        {
+            m_CSMStaticCacheRequest = request;
+            m_CSMStaticCacheRetry.Succeeded();
+        }
+        if (!m_CSMStaticCacheRetry.ShouldAttempt())
+        {
+            m_CSMStaticCache.Reset();
+            return m_CSMStaticCache;
+        }
+        // The cascade array's format, so a layer copies to and from it texel
+        // for texel. Never sampled: no comparison mode.
+        const RendererMemoryOwnerScope memoryOwner("ShadowMap", MemoryLifetime::Persistent);
+        Texture2DArraySpecification spec;
+        spec.Width = m_Settings.Resolution;
+        spec.Height = m_Settings.Resolution;
+        spec.Layers = layers;
+        spec.Format = Texture2DArrayFormat::DEPTH_COMPONENT32F;
+        spec.DepthComparisonMode = false;
+        m_CSMStaticCache = Texture2DArray::Create(spec);
+        // A failed allocation (a Vulkan out-of-memory, say) returns a wrapper
+        // with no image behind it. Kept, it would read as a cache: copies into
+        // and out of it do nothing while the cascades skip their clears. So it
+        // is dropped, the frame draws uncached, and a later frame retries.
+        if (!m_CSMStaticCache || !m_CSMStaticCache->GetRHIHandle().IsValid())
+        {
+            m_CSMStaticCache.Reset();
+            m_CSMStaticCacheRetry.Failed();
+            static std::atomic<bool> s_Logged{ false };
+            if (!s_Logged.exchange(true, std::memory_order_relaxed))
+            {
+                OLO_CORE_ERROR("ShadowMap: the cached-cascade static layers ({} x {}^2 DEPTH32F) could not be "
+                               "allocated; the cascades draw uncached and the allocation is retried with a "
+                               "doubling pause, at most {} frames (this line once; the texture logs each attempt)",
+                               layers, m_Settings.Resolution, CascadeShadowCache::RetryBackoff::kMaxSkip);
+            }
+            return m_CSMStaticCache;
+        }
+        m_CSMStaticCacheRetry.Succeeded();
+        OLO_CORE_INFO("ShadowMap: cached-cascade static layers created ({} x {}^2 DEPTH32F, {} MiB)", layers,
+                      m_Settings.Resolution,
+                      (static_cast<u64>(m_Settings.Resolution) * m_Settings.Resolution * 4u * layers) >> 20);
+        return m_CSMStaticCache;
     }
 
     bool ShadowMap::EnsureOpaqueCopy(const OpaqueCopy which)
@@ -207,6 +271,8 @@ namespace OloEngine
         // Reset per-frame state
         m_UBOData.DirectionalShadowEnabled = 0;
         m_UBOData.AtlasEntryCount = 0;
+        // No cascade is cached until ComputeCSMCascades builds one this frame.
+        m_CachedCascadeMask = 0;
         // The diagnostics candidate list describes ONE frame's allocation
         // (issue #607); a frame with no shadow candidates must report an empty
         // layout, not last frame's winners.
@@ -261,6 +327,32 @@ namespace OloEngine
         const glm::mat4 invView = glm::inverse(cameraView);
         const glm::vec3 cameraWorldPos = glm::vec3(invView[3]);
 
+        // The cascades the static cache keeps (#2091) get matrices that change
+        // only on purpose (CascadeShadowCache.h): a latched sun, a quantised
+        // centre, a radius with hysteresis and a sphere-sized depth range.
+        const CascadeCacheSettings& cacheSettings = m_Settings.CascadeCache;
+        constexpr u32 kAllCascades = (1u << MAX_CSM_CASCADES) - 1u;
+        m_CachedCascadeMask =
+            CascadeShadowCache::IsEnabled(cacheSettings)
+                ? kAllCascades & ~((1u << std::min(cacheSettings.FirstCachedCascade, MAX_CSM_CASCADES)) - 1u)
+                : 0u;
+        const glm::vec3 cachedLightDir =
+            m_CachedCascadeMask != 0u ? m_CachedSunLatch.Update(lightDir, cacheSettings.SunAngleThresholdDegrees) : lightDir;
+
+        // Place the light eye FAR away along the light direction so every
+        // potential shadow caster — including tall columns that extend high
+        // above the camera frustum — is in front of the eye, not behind.
+        // Using just `radius` as the eye distance (as the original code did)
+        // would put the eye INSIDE the cascade volume, clipping anything
+        // taller than `radius` away in the sun direction. The fixed large
+        // distance below dwarfs any practical scene scale.
+        constexpr f32 kLightEyeDistance = CascadeShadowCache::kLightEyeDistance;
+        // Padding beyond the cascade's own depth extent, so shadow casters
+        // OUTSIDE the camera frustum (tall walls/columns/ceilings above the
+        // viewer) still register in the depth map. It must comfortably exceed
+        // the tallest caster in the scene.
+        constexpr f32 zPadding = 200.0f;
+
         for (u32 cascade = 0; cascade < MAX_CSM_CASCADES; ++cascade)
         {
             const f32 nearSplit = cascadeSplits[cascade];
@@ -300,22 +392,27 @@ namespace OloEngine
                 radius = std::max(radius, glm::length(corner - center));
             }
 
+            if ((m_CachedCascadeMask & (1u << cascade)) != 0u)
+            {
+                m_CachedCoverRadius[cascade] = CascadeShadowCache::CoverRadiusWithHysteresis(m_CachedCoverRadius[cascade], radius);
+                const CascadeShadowCache::StableCascade stable = CascadeShadowCache::BuildStableCascade(
+                    cachedLightDir, cameraWorldPos, m_CachedCells[cascade], m_CachedCoverRadius[cascade],
+                    m_Settings.Resolution, cacheSettings.SnapTexels, zPadding);
+                m_UBOData.DirectionalLightSpaceMatrices[cascade] = stable.ViewProjection;
+                m_CascadeTexelWorldSize[cascade] = stable.TexelWorldSize;
+                continue;
+            }
+
             // Round up to texel boundary so the sphere maps to whole texels
             const f32 texelsPerUnit = static_cast<f32>(m_Settings.Resolution) / (radius * 2.0f);
             radius = std::ceil(radius * texelsPerUnit) / texelsPerUnit;
 
-            // Place the light eye FAR away along the light direction so every
-            // potential shadow caster — including tall columns that extend high
-            // above the camera frustum — is in front of the eye, not behind.
-            // Using just `radius` as the eye distance (as the original code did)
-            // would put the eye INSIDE the cascade volume, clipping anything
-            // taller than `radius` away in the sun direction. The fixed large
-            // distance below dwarfs any practical scene scale.
-            constexpr f32 kLightEyeDistance = 1000.0f;
+            // The up hint must not be parallel to the light: a sun straight
+            // overhead with a +Y hint built a NaN view (#2091).
             const glm::mat4 lightView = glm::lookAt(
                 center - lightDir * kLightEyeDistance,
                 center,
-                glm::vec3(0.0f, 1.0f, 0.0f));
+                CascadeShadowCache::LightUpHint(lightDir));
 
             // Compute Z bounds in light space from the sub-frustum corners.
             // In view space, forward is -Z, so corners in front of the eye have negative z.
@@ -328,11 +425,7 @@ namespace OloEngine
                 maxZ = std::max(maxZ, z);
             }
 
-            // Convert to positive distances from the eye and add generous padding
-            // so shadow casters OUTSIDE the camera frustum (tall walls/columns/
-            // ceilings above the viewer) still register in the depth map. The
-            // padding must comfortably exceed the tallest caster in the scene.
-            constexpr f32 zPadding = 200.0f;
+            // Convert to positive distances from the eye and add the padding.
             const f32 nearDist = std::max(-maxZ - zPadding, 0.1f);
             const f32 farDist = -minZ + zPadding;
 
@@ -347,6 +440,7 @@ namespace OloEngine
                 lightProjection, lightView, m_Settings.Resolution);
 
             m_UBOData.DirectionalLightSpaceMatrices[cascade] = snappedProjection * lightView;
+            m_CascadeTexelWorldSize[cascade] = 2.0f * radius / static_cast<f32>(std::max(m_Settings.Resolution, 1u));
         }
 
         m_UBOData.DirectionalShadowEnabled = 1;

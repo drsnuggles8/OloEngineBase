@@ -8,6 +8,7 @@
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RendererAPI.h"
+#include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/StorageBuffer.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualLightmapUVPacking.h"
@@ -1480,18 +1481,6 @@ namespace OloEngine
                 continue;
             }
 
-            // Degenerate (zero-scale) transforms would poison the projected-error
-            // math with 0 * FLT_MAX = NaN — nothing would be visible anyway.
-            f32 const scaleX = glm::length(glm::vec3(submission.Transform[0]));
-            f32 const scaleY = glm::length(glm::vec3(submission.Transform[1]));
-            f32 const scaleZ = glm::length(glm::vec3(submission.Transform[2]));
-            f32 const maxScale = std::max({ scaleX, scaleY, scaleZ });
-            f32 const minScale = std::min({ scaleX, scaleY, scaleZ });
-            if (!(minScale > 1e-12f))
-            {
-                continue;
-            }
-
             // One bone palette per SUBMISSION, not per part (issue #1150).
             // Every part of a mesh is posed by the same skeleton, so appending
             // it once per part would store a 100-bone palette three times for a
@@ -1569,13 +1558,39 @@ namespace OloEngine
                                     submission.PartTwoSided[partIndex] != 0u;
                 instance.MeshletCompatible = entry.MeshletCompatible;
 
+                const u32 linkIndex = partIndex < static_cast<u32>(submission.PartDrawLinks.Num())
+                                          ? submission.PartDrawLinks[partIndex]
+                                          : GPUSceneDrawLinkNone;
+                GPUSceneRasterPose pose;
+                if (submission.PartDrawLinks.IsEmpty())
+                {
+                    // A direct registry submission outside a Scene starts static.
+                    glm::mat4 model = submission.Transform;
+                    model[3] -= glm::vec4(renderOrigin, 0.0f);
+                    pose = { model, model };
+                }
+                else if (!ReadGPUSceneRasterPose(Renderer3D::GetGPUSceneDrawLink(linkIndex), GPUSceneGeometryKind::VirtualTriangles,
+                                                 Renderer3D::GetGPUScene().GetRenderOrigin() - renderOrigin, pose))
+                {
+                    OLO_CORE_ERROR("Virtual mesh {} part {} has an unresolved draw link", static_cast<u64>(submission.Mesh), partIndex);
+                    continue;
+                }
+
+                // Degenerate (zero-scale) transforms would poison the projected-error
+                // math with 0 * FLT_MAX = NaN — nothing would be visible anyway.
+                f32 const scaleX = glm::length(glm::vec3(pose.Current[0]));
+                f32 const scaleY = glm::length(glm::vec3(pose.Current[1]));
+                f32 const scaleZ = glm::length(glm::vec3(pose.Current[2]));
+                f32 const maxScale = std::max({ scaleX, scaleY, scaleZ });
+                f32 const minScale = std::min({ scaleX, scaleY, scaleZ });
+                if (!(minScale > 1e-12f))
+                {
+                    continue;
+                }
+
                 VirtualInstanceGpuRecord& gpu = instance.Gpu;
-                gpu.Transform = submission.Transform;
-                gpu.PrevTransform = submission.PrevTransform;
-                // Camera-relative rendering (#429): shift translations by the render origin
-                gpu.Transform[3] -= glm::vec4(renderOrigin, 0.0f);
-                gpu.PrevTransform[3] -= glm::vec4(renderOrigin, 0.0f);
-                gpu.NormalMatrix = glm::mat4(glm::transpose(glm::inverse(glm::mat3(submission.Transform))));
+                gpu = VirtualInstanceGpuRecord{ pose.Current, pose.Previous };
+                gpu.NormalMatrix = glm::mat4(glm::transpose(glm::inverse(glm::mat3(gpu.Transform))));
                 gpu.ClusterBase = entry.ClusterBase;
                 gpu.ClusterCount = static_cast<u32>(entry.Packed.Clusters.Num());
                 gpu.GroupBase = entry.GroupBase;
@@ -1610,10 +1625,9 @@ namespace OloEngine
                         const bool usePrev = submission.PrevBoneMatrices.Num() == submission.BoneMatrices.Num();
                         for (sizet b = 0; b < static_cast<sizet>(submission.BoneMatrices.Num()); ++b)
                         {
-                            VirtualInstanceGpuRecord paletteEntry;
-                            paletteEntry.Transform = submission.BoneMatrices[b];
-                            paletteEntry.PrevTransform =
-                                usePrev ? submission.PrevBoneMatrices[b] : submission.BoneMatrices[b];
+                            const VirtualInstanceGpuRecord paletteEntry{
+                                submission.BoneMatrices[b], usePrev ? submission.PrevBoneMatrices[b] : submission.BoneMatrices[b]
+                            };
                             // NormalMatrix is left at identity and unread: the
                             // shared deformation producer derives the deformed
                             // normal from the blended skin matrix, as every
@@ -1626,6 +1640,10 @@ namespace OloEngine
                     }
 
                     gpu.Flags |= VirtualInstanceGpuRecord::kFlagSkinned;
+                    instance.PoseMoved =
+                        submission.PrevBoneMatrices.Num() != submission.BoneMatrices.Num() ||
+                        std::memcmp(submission.BoneMatrices.GetData(), submission.PrevBoneMatrices.GetData(),
+                                    static_cast<sizet>(submission.BoneMatrices.Num()) * sizeof(glm::mat4)) != 0;
                     // RELATIVE to the tail here; rebased to an absolute element
                     // index below, once the instance count is final.
                     gpu.SkinBoneBase = submissionPaletteBase;

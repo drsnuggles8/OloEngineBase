@@ -701,10 +701,11 @@ If the `Stop` hook reformats anything, re-stage and commit again.
 
 ```bash
 git push -u origin feature/<slug>
-gh pr create --draft --title "<type>(<scope>): <summary>" --body-file <file>
+gh pr create --title "<type>(<scope>): <summary>" --body-file <file>
 ```
 
-The PR opens as a draft (`--draft`), stage C's included.
+Open a normal PR, including in stage C. CodeRabbit reviews drafts too, so the orchestrator's
+slot scheduler paces reviews.
 
 The body states what changed and why, the verification (named evidence: test names, screenshot
 paths), and `Closes #N` only when the PR completes the issue. For one item of an umbrella tracker,

@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 #include "OloEngine/Events/ApplicationEvent.h"
 #include "OloEngine/Events/MouseEvent.h"
 #include "OloEngine/Events/KeyEvent.h"
@@ -92,15 +93,17 @@ namespace OloEngine
             // A window that starts fullscreen is created hidden and shown once it has its mode,
             // so the player never sees it flash up windowed first (#1759).
             const bool startsWindowed = props.Mode == WindowMode::Windowed;
-            if (!startsWindowed)
+            if (!startsWindowed || !props.Visible)
                 GLFWAPI::glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
             m_Window = GLFWAPI::glfwCreateWindow(static_cast<int>(props.Width), static_cast<int>(props.Height), m_Data.Title.c_str(), nullptr, nullptr);
-            if (!startsWindowed)
+            if (!startsWindowed || !props.Visible)
                 GLFWAPI::glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
             if (!m_Window)
             {
                 throw std::runtime_error("glfwCreateWindow failed!");
             }
+            LaunchTimeline::Mark("window_created");
+            LaunchTimeline::PollEvents();
             ++s_GLFWWindowCount;
         }
 
@@ -139,7 +142,8 @@ namespace OloEngine
                 m_Data.Width = static_cast<u32>(width);
                 m_Data.Height = static_cast<u32>(height);
             }
-            GLFWAPI::glfwShowWindow(m_Window);
+            if (props.Visible)
+                GLFWAPI::glfwShowWindow(m_Window);
         }
 
         m_Context = GraphicsContext::Create(m_Window);
@@ -283,6 +287,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         GLFWAPI::glfwPollEvents();
+        LaunchTimeline::PollEvents();
     }
 
     void LinuxWindow::SwapBuffers()

@@ -1,5 +1,8 @@
 #include "OloEnginePCH.h"
 #include "ForestCanopy.h"
+#include "ForestLoading.h"
+#include "OloEngine/Core/LaunchProgress.h"
+#include "OloEngine/Task/ParallelFor.h"
 
 #include "OloEngine/Project/ContentPath.h"
 #include "OloEngine/Project/Project.h"
@@ -577,7 +580,11 @@ namespace OloEngine
             const auto resolution = tile.GetResolution();
             if (!image.Size || resolution < 2 || heights.IsEmpty() || crownColors.Num() != layers.Num())
                 return {};
-            for (u32 z = 0; z < size; ++z)
+            // The habitat image has no overlapping crowns to blend. Keep
+            // layer order within a pixel, and fill independent rows together.
+            ParallelFor("ForestHabitatRows", static_cast<i32>(size), 16, [&](i32 row)
+                        {
+                const u32 z = static_cast<u32>(row);
                 for (u32 x = 0; x < size; ++x)
                 {
                     const auto uv = (glm::vec2(x, z) + 0.5f) / static_cast<f32>(size);
@@ -609,7 +616,7 @@ namespace OloEngine
                     // Independent overlapping crowns cover a fraction 1-exp(-area).
                     if (area > 0.0f)
                         Store(image.Pixels.GetData() + (z * size + x) * 4, color * (0.86f / area), 1.0f - std::exp(-area));
-                }
+                } });
             return image;
         }
     } // namespace
@@ -888,13 +895,17 @@ namespace OloEngine
             }
         }
         m_End = std::max(m_End, m_Start + 1.0f);
-        auto image = BakeTrees(4096, glm::vec2(dimensions), layers, m_ResolvedCrownColors, trees, clearings);
+        ForestImage image;
+        RunForestPreparation([&]()
+                             { image = BakeTrees(4096, glm::vec2(dimensions), layers, m_ResolvedCrownColors, trees, clearings); });
         if (auto map = refuseUpload ? Ref<Texture2D>{} : Upload(std::move(image)))
             m_Maps.emplace(centreId, std::move(map));
         else
             return false;
+        u64 completed = 0;
         for (const auto& tile : tiles)
         {
+            LaunchProgressChannel::Report({ "Painting distant forests", completed++, static_cast<u64>(tiles.Num()) });
             const auto data = tile ? tile->GetTerrainData() : nullptr;
             if (data && !m_Maps.contains(data->GetRuntimeId()))
             {
