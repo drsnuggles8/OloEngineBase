@@ -4,7 +4,6 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
-#include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 
 #include <algorithm>
@@ -258,10 +257,8 @@ namespace OloEngine
         // dispatcher counts what actually read a record, and it has no reason
         // to know the profiler exists. Pulled here rather than in EndScene
         // because dispatch runs after EndScene.
-        // Indirect draws read the compacted SSBO, bypassing CPU replay.
-        const auto& culls = Renderer3D::GetStats();
-        m_CurrentFrame.m_GPUSceneConsumedDraws = CommandDispatch::GetGPUSceneConsumedDrawCount() + culls.LinkedCullBatches;
-        m_CurrentFrame.m_GPUSceneFallbackDraws = CommandDispatch::GetGPUSceneFallbackDrawCount() + culls.FallbackCullBatches;
+        m_CurrentFrame.m_GPUSceneConsumedDraws = CommandDispatch::GetGPUSceneConsumedDrawCount();
+        m_CurrentFrame.m_GPUSceneFallbackDraws = CommandDispatch::GetGPUSceneFallbackDrawCount();
 
         // The ring only exists between Initialize() and Shutdown(): Shutdown()
         // CLEARS m_FrameHistory and only Initialize() sizes it again, so a frame

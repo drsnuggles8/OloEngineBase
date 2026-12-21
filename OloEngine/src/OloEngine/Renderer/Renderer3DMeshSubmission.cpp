@@ -1582,29 +1582,29 @@ namespace OloEngine
         {
             auto& members = pending->Instances;
             const glm::mat4 firstWorld = members[0].Transform;
-            bool consumed = false;
-            bool fallback = false;
+            CullLinkUse linkUse;
             for (i32 i = 0; i < members.Num(); ++i)
             {
                 const auto* link = GetGPUSceneDrawLink(pending->Links[i]);
                 ResolveCullMember<OloEngine::GPUFrustumCuller>(members[i], link, GetRenderOrigin());
                 const bool resolved = link && link->m_Resolved;
-                consumed |= resolved;
-                fallback |= !resolved;
+                linkUse.Records |= resolved;
+                linkUse.Fallback |= !resolved;
             }
             // As on CPU replay, a mixed batch contributes to both counts.
-            s_Data.Frame.Stats.LinkedCullBatches += consumed ? 1u : 0u;
-            s_Data.Frame.Stats.FallbackCullBatches += fallback ? 1u : 0u;
+            s_Data.Frame.Stats.LinkedCullBatches += linkUse.Records ? 1u : 0u;
+            s_Data.Frame.Stats.FallbackCullBatches += linkUse.Fallback ? 1u : 0u;
             if (auto* packet = SubmitGPUCulledInstanced(pending->Source,
                                                         { members.GetData(), static_cast<sizet>(members.Num()) },
-                                                        pending->Surface, pending->IsStatic, firstWorld))
+                                                        pending->Surface, pending->IsStatic, firstWorld, linkUse))
                 SubmitPacket(packet);
         }
         s_Data.Frame.PendingInstanceCulls.Reset();
     }
 
     CommandPacket* Renderer3D::SubmitGPUCulledInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> packed,
-                                                        const Material& material, bool isStatic, const glm::mat4& firstWorld)
+                                                        const Material& material, bool isStatic, const glm::mat4& firstWorld,
+                                                        CullLinkUse linkUse)
     {
         OLO_PROFILE_FUNCTION();
         ++s_Data.Frame.Stats.GPUCulledInstanceBatches;
@@ -1659,6 +1659,9 @@ namespace OloEngine
                 return nullptr;
             FillIndirectMeshPacket(packet, mesh, shaderToUse, materialDataIndex, renderStateIndex, static_cast<u32>(packed.size()),
                                    outputInstanceBuffer, indirectBuffer, rootDataBuffer, rootDataAddressOffsetBytes, false);
+            auto* cmd = packet->GetCommandData<DrawMeshInstancedCommand>();
+            cmd->cullUsesGPUSceneRecords = linkUse.Records;
+            cmd->cullUsesGPUSceneFallback = linkUse.Fallback;
             // The indirect dispatcher bypasses the CPU instance upload and
             // its material bind. Reclaim slot 17 after either cull phase.
             packet->SetDispatchFunction([](const void* data, RendererAPI& api)

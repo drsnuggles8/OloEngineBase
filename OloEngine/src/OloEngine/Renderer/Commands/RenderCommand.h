@@ -828,6 +828,10 @@ namespace OloEngine
         // rejected ones. Auto-batches can also contain unlinked debug draws.
         u32 gpuSceneLinkBufferOffset = UINT32_MAX;
         bool requiresGPUSceneLinks = false;
+        // GPU-cull path only. Its links resolve before the cull, so the packet
+        // carries the outcome and every replay counts it. A mixed batch sets both.
+        bool cullUsesGPUSceneRecords = false;
+        bool cullUsesGPUSceneFallback = false;
 
         // Per-instance vec4 lightmap atlas regions (issue #439), riding the
         // same generic vec4 stream as Colors under their own offset. UINT32_MAX

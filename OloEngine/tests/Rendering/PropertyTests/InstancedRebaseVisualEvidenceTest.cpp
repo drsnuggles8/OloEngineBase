@@ -476,8 +476,12 @@ namespace OloEngine::Tests
             EXPECT_EQ(Renderer3D::GetStats().OcclusionPhase2Batches, hiZ ? 2u : 0u);
             if (compute)
             {
-                EXPECT_GE(Renderer3D::GetStats().LinkedCullBatches, 2u);
-                EXPECT_EQ(Renderer3D::GetStats().FallbackCullBatches, 0u);
+                const auto& stats = Renderer3D::GetStats();
+                EXPECT_GE(stats.LinkedCullBatches, 2u);
+                EXPECT_EQ(stats.FallbackCullBatches, 0u);
+                // Each occlusion phase is its own draw through the records.
+                EXPECT_GE(CommandDispatch::GetGPUSceneConsumedDrawCount(),
+                          stats.LinkedCullBatches + stats.OcclusionPhase2Batches);
             }
             else
                 EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);

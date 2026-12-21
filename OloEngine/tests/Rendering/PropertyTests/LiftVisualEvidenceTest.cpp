@@ -199,13 +199,14 @@ namespace OloEngine::Tests
                 EXPECT_EQ(Renderer3D::GetGPUSceneLinkedDrawCount(), static_cast<u32>(members.Num()));
                 EXPECT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
                 const auto& stats = Renderer3D::GetStats();
-                const u32 consumed = CommandDispatch::GetGPUSceneConsumedDrawCount() + stats.LinkedCullBatches;
+                const u32 consumed = CommandDispatch::GetGPUSceneConsumedDrawCount();
                 EXPECT_GT(consumed, 0u);
                 if (Renderer3D::UsesGPUInstanceCull(static_cast<sizet>(members.Num()), true))
                     EXPECT_GT(stats.LinkedCullBatches, 0u);
                 if (members.Num() > static_cast<i32>(CommandBucketConfig::kMaxDispatchableMeshInstances))
                     EXPECT_GE(consumed, 2u);
-                EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount() + stats.FallbackCullBatches, 0u);
+                EXPECT_EQ(stats.FallbackCullBatches, 0u);
+                EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
             }
             // GPU Scene advances history on the next physical frame.
             RunEditorFrames(camera, Renderer3D::IsTemporalUpscaleActive() ? 11u : 2u);

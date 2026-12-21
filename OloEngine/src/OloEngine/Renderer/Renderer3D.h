@@ -247,6 +247,8 @@ namespace OloEngine
             // culler existing, so a test that means to cover this route asks
             // here whether it did.
             u32 GPUCulledInstanceBatches = 0;
+            // Submitted cull batches by how their links resolved, not draws:
+            // a two-phase batch draws twice. CommandDispatch counts the draws.
             u32 LinkedCullBatches = 0;
             u32 FallbackCullBatches = 0;
             // Batches handed to the second cull with this frame's depth.
@@ -2840,9 +2842,17 @@ namespace OloEngine
             TArray<u32> Links;
         };
 
+        // How a cull batch's members resolved. A mixed batch sets both.
+        struct CullLinkUse
+        {
+            bool Records = false;
+            bool Fallback = false;
+        };
+
         static void FlushInstanceCulls();
         static CommandPacket* SubmitGPUCulledInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> packed,
-                                                       const Material& material, bool isStatic, const glm::mat4& firstWorld);
+                                                       const Material& material, bool isStatic, const glm::mat4& firstWorld,
+                                                       CullLinkUse linkUse);
 
         // Regenerate the persistent Hi-Z occlusion pyramid (#431) from this
         // frame's scene depth. Called at the tail of EndScene() once the render
