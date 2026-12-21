@@ -20,15 +20,22 @@
 #include "RenderPropertyTest.h"
 
 #include "OloEngine/Renderer/ComputeShader.h"
+#include "OloEngine/Renderer/Debug/GLStateGuard.h"
+#include "OloEngine/Renderer/PipelineReadiness.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/ShaderDebugUtils.h"
+#include "OloEngine/Renderer/ShaderLibrary.h"
+#include "OloEngine/Renderer/ShaderPack.h"
 #include "OloEngine/Renderer/ShaderResourceRegistry.h"
+#include "OloEngine/Renderer/UniformBuffer.h"
 #include "Platform/OpenGL/OpenGLShader.h"
 
 #include "TestTempDir.h"
 
 #include <gtest/gtest.h>
+#include <glad/gl.h>
 
+#include <array>
 #include <fstream>
 #include <span>
 
@@ -167,6 +174,157 @@ namespace OloEngine::Tests
         EXPECT_EQ(shader->GetCompilationStatus(), ShaderCompilationStatus::Ready);
         EXPECT_TRUE(shader->IsReady());
         EXPECT_NE(shader->GetRendererID(), 0u);
+    }
+
+    namespace
+    {
+        constexpr const char* kPointVertexSrc = R"(
+            #version 450 core
+            void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 1.0; }
+        )";
+
+        void ExpectGreenPoint(Shader& shader)
+        {
+            // A stale current program could mask a no-op Bind. Start unbound,
+            // with a black target, and read the colour supplied by the old UBO.
+            GLuint target{}, fbo{}, vao{};
+            glCreateTextures(GL_TEXTURE_2D, 1, &target);
+            glTextureStorage2D(target, 1, GL_RGBA8, 1, 1);
+            glCreateFramebuffers(1, &fbo);
+            glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, target, 0);
+            glCreateVertexArrays(1, &vao);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glBindVertexArray(vao);
+            glViewport(0, 0, 1, 1);
+            glDisable(GL_SCISSOR_TEST);
+            glDisable(GL_DEPTH_TEST);
+            glDisable(GL_BLEND);
+            constexpr std::array<f32, 4> black{};
+            glClearBufferfv(GL_COLOR, 0, black.data());
+            shader.Unbind();
+            shader.Bind();
+            GLint bound{};
+            glGetIntegerv(GL_CURRENT_PROGRAM, &bound);
+            EXPECT_EQ(static_cast<u32>(bound), shader.GetRendererID());
+            if (bound != 0)
+                glDrawArrays(GL_POINTS, 0, 1);
+            std::array<u8, 4> pixel{};
+            glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
+            EXPECT_EQ(pixel, (std::array<u8, 4>{ 0, 255, 0, 255 }));
+            shader.Unbind();
+            glBindVertexArray(0);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glDeleteVertexArrays(1, &vao);
+            glDeleteFramebuffers(1, &fbo);
+            glDeleteTextures(1, &target);
+        }
+
+        void CheckFailedReload(const char* vertex, const char* fragment, u64 expectedLinks)
+        {
+            ScopedDisableShaderCache noCache;
+            GLStateGuard guard("ShaderCompileFailureRecovery", GLStateGuard::Policy::Restore);
+            const auto path = TempFile("ReloadKeepsProgram.glsl");
+            const auto write = [&](const char* vs, const char* fs)
+            {
+                std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                out << "#type vertex\n"
+                    << vs << "#type fragment\n"
+                    << fs;
+            };
+            write(kPointVertexSrc, kTintFragmentSrc);
+            const auto file = path.generic_string();
+            const auto hash = OpenGLShader::ComputeContentHash(file);
+            ASSERT_FALSE(hash.empty());
+            ShaderLibrary library, empty;
+            auto shader = Shader::Create(file);
+            ASSERT_NE(shader, nullptr);
+            library.Add(shader);
+            library.FlushPendingShaders();
+            ASSERT_TRUE(shader->IsReady());
+            const auto program = shader->GetRendererID();
+            const auto handle = shader->GetRHIHandle();
+            const auto revision = shader->GetReloadRevision();
+            const auto* glShader = static_cast<const OpenGLShader*>(shader.get());
+            const auto vulkan = glShader->GetVulkanSPIRV();
+            const auto opengl = glShader->GetOpenGLSPIRV();
+            auto* registry = shader->GetResourceRegistry();
+            ASSERT_EQ(ShaderResourceRegistry::Find(program), registry);
+            ASSERT_NE(registry->GetBinding("Tint"), nullptr);
+            constexpr std::array<f32, 4> green{ 0.0f, 1.0f, 0.0f, 1.0f };
+            auto tint = UniformBuffer::Create(sizeof(green), 13, "Tint");
+            ASSERT_NE(tint, nullptr);
+            tint->SetData(green.data(), sizeof(green));
+            tint->Unbind();
+            registry->SetUniformBuffer("Tint", tint);
+
+            write(vertex, fragment);
+            ASSERT_NE(OpenGLShader::ComputeContentHash(file), hash);
+            const auto links = ShaderPreparationCounters::Get().Snapshot().ProgramLinks;
+            EXPECT_FALSE(shader->Reload());
+            EXPECT_EQ(ShaderPreparationCounters::Get().Snapshot().ProgramLinks - links, expectedLinks);
+            EXPECT_TRUE(shader->IsReady());
+            EXPECT_EQ(shader->GetCompilationStatus(), ShaderCompilationStatus::Ready);
+            EXPECT_EQ(shader->GetRendererID(), program);
+            EXPECT_EQ(shader->GetRHIHandle(), handle);
+            EXPECT_EQ(shader->GetReloadRevision(), revision);
+            EXPECT_EQ(glShader->GetVulkanSPIRV(), vulkan);
+            EXPECT_EQ(glShader->GetOpenGLSPIRV(), opengl);
+            EXPECT_EQ(ShaderResourceRegistry::Find(program), registry);
+            EXPECT_EQ(registry->GetBindings().size(), 1u);
+            ASSERT_NE(registry->GetBinding("Tint"), nullptr);
+            EXPECT_EQ(registry->GetBinding("Tint")->BindingPoint, 13u);
+            EXPECT_EQ(registry->GetUniformBuffer("Tint"), tint);
+            registry->BindResource("Tint");
+            ExpectGreenPoint(*shader);
+            tint->Unbind();
+
+            const auto packPath = TempFile("Retained.osp");
+            ASSERT_TRUE(ShaderPack::CreateFromLibraries(library, empty, packPath));
+            const ShaderPack pack(packPath);
+            EXPECT_EQ(pack.GetContentHash(file), hash);
+            const auto entry = pack.LoadEntry(file);
+            ASSERT_NE(entry, nullptr);
+            EXPECT_EQ(entry->Stages.Num(), 2);
+
+            // A corrected file publishes a fresh program and drops the old layout.
+            write(kPointVertexSrc, kValidFragmentSrc);
+            ASSERT_TRUE(shader->Reload());
+            EXPECT_TRUE(shader->IsReady());
+            EXPECT_NE(shader->GetRendererID(), program);
+            EXPECT_EQ(shader->GetRHIHandle(), handle);
+            EXPECT_EQ(shader->GetReloadRevision(), revision + 1);
+            EXPECT_EQ(ShaderResourceRegistry::Find(program), nullptr);
+            EXPECT_EQ(ShaderResourceRegistry::Find(shader->GetRendererID()), registry);
+            EXPECT_TRUE(registry->GetBindings().empty());
+            EXPECT_EQ(OpenGLShader::ComputeContentHashFromSources(glShader->GetOriginalSourceCode()),
+                      OpenGLShader::ComputeContentHash(file));
+        }
+    } // namespace
+
+    TEST(ShaderCompileFailureRecovery, GraphicsCompileFailureKeepsTheLiveProgram)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckFailedReload(kBrokenVertexSrc, kValidFragmentSrc, 0);
+    }
+
+    TEST(ShaderCompileFailureRecovery, GraphicsLinkFailureKeepsTheLiveProgram)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        // Both stages compile alone. Only GL sees the incompatible types at
+        // location zero, after reflection has discovered Tint at a new slot.
+        CheckFailedReload(R"(
+            #version 450 core
+            layout(location = 0) flat out ivec4 v_Color;
+            void main() { gl_Position = vec4(1.0); v_Color = ivec4(1); }
+        )",
+                          R"(
+            #version 450 core
+            layout(location = 0) flat in vec4 v_Color;
+            layout(std140, binding = 14) uniform Tint { vec4 u_Color; };
+            layout(location = 0) out vec4 o_Color;
+            void main() { o_Color = u_Color * v_Color; }
+        )",
+                          1);
     }
 
     // A broken edit saved during a live session must not take a compute pass
