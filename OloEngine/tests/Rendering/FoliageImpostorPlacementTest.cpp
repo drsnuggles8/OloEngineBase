@@ -280,6 +280,21 @@ TEST(FoliageImpostorPlacementTest, ImpostorCardIsAnchoredOnTheMeshCentreNotItsRa
     }
 }
 
+TEST(FoliageImpostorPlacementTest, PreviousCardExtentUsesThePreviousPlantSize)
+{
+    for (const char* program : kImpostorPrograms)
+    {
+        SCOPED_TRACE(program);
+        const std::string vertex = StripComments(VertexStageOf(ReadShader(program)));
+        // A plant growing from 2 to 4 at unit scale and fixed LOD must still
+        // reproject its edges at radius 1 for a bake radius of 0.5.
+        EXPECT_NE(vertex.find("previousSize = plant.previousRotationHeight.y * plant.previousPositionScale.w * lodScalePrev;"), std::string::npos);
+        EXPECT_NE(vertex.find("previousOffset = (a_TexCoord - 0.5) * (2.0 * u_ImpostorParams1.y * previousSize);"), std::string::npos);
+        EXPECT_NE(vertex.find("cardWorldPrev = foliageImpostorPoint(cardCenterPrev, u_PrevMeshViewPos.xyz, previousOffset);"), std::string::npos);
+        EXPECT_NE(vertex.find("v_PrevCardWorld = cardWorldPrev;"), std::string::npos);
+    }
+}
+
 // The card has to carry the per-instance height, or it is short by the whole
 // unit-height-mesh factor.
 TEST(FoliageImpostorPlacementTest, ImpostorCardRadiusUsesThePerInstanceHeight)

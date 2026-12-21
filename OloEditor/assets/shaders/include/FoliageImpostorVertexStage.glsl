@@ -224,11 +224,10 @@ void main()
     vec3 cardWorld = foliageImpostorPoint(cardCenterCur, cardCenterCur + toCam, offset);
     // Carry the previous main eye explicitly. VP alone cannot recover an
     // orthographic eye; a current-eye fallback loses camera-facing history.
-    // At the PREVIOUS frame's size: both the card's half-extent and the pivot
-    // offset that rides on it scale with the compensation, so a card that is
-    // growing reports the motion it actually has.
-    float scaleRatioPrev = lodScale > 0.0 ? (lodScalePrev / lodScale) : 1.0;
-    vec3 cardWorldPrev = foliageImpostorPoint(cardCenterPrev, u_PrevMeshViewPos.xyz, offset * scaleRatioPrev);
+    // The plant can change height or scale even when its LOD stays fixed.
+    // Use the same previous size for the card's extent and its centre.
+    vec2 previousOffset = (a_TexCoord - 0.5) * (2.0 * u_ImpostorParams1.y * previousSize);
+    vec3 cardWorldPrev = foliageImpostorPoint(cardCenterPrev, u_PrevMeshViewPos.xyz, previousOffset);
 
     v_CardWorld = cardWorld;
     #ifndef OLO_FOLIAGE_SHADOW
