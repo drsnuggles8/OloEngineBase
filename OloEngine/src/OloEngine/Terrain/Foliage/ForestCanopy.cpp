@@ -2,6 +2,7 @@
 #include "ForestCanopy.h"
 #include "ForestLoading.h"
 #include "OloEngine/Core/LaunchProgress.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 #include "OloEngine/Task/ParallelFor.h"
 
 #include "OloEngine/Project/ContentPath.h"
@@ -524,49 +525,72 @@ namespace OloEngine
                 if (packedCrown.a < 0.5f)
                     continue;
                 const glm::vec3 crownBase(packedCrown);
-                for (const auto& tree : placements)
+                // A crown can cross a band boundary. Visit it in both bands,
+                // clipping writes to each band's rows. Preserve the original
+                // order at every pixel, including ties in quantized coverage.
+                constexpr i32 bandHeight = 64;
+                TArray<TArray<i32>> bands;
+                bands.SetNum((static_cast<i32>(size) + bandHeight - 1) / bandHeight);
+                for (i32 i = 0; i < placements.Num(); ++i)
                 {
-                    const auto& row = tree.m_Row;
+                    const auto& row = placements[i].m_Row;
                     const auto root = glm::vec2(row.PositionScale.x, row.PositionScale.z);
-                    const f32 height = row.RotationHeight.y;
-                    const f32 yaw = row.RotationHeight.x;
-                    const f32 radius = kCrownRadiusRatio * row.PositionScale.w * height;
+                    const f32 radius = kCrownRadiusRatio * row.PositionScale.w * row.RotationHeight.y;
                     if (!(radius > 0.0f) || !std::isfinite(radius) || !std::isfinite(root.x) ||
                         !std::isfinite(root.y) || IsForestCleared(clearings, root))
                         continue;
-                    const glm::vec3 relTint = RelativeInstanceTint(glm::vec3(row.ColorAlpha), layer.BaseColor);
-                    const f32 heightBoost = glm::mix(0.84f, 1.14f, std::clamp((height - 9.0f) / 14.0f, 0.0f, 1.0f));
-                    const glm::vec3 treeColor = crownBase * relTint * heightBoost;
                     const f32 reach = radius * (kCrownMaxStarFactor + 0.02f);
-                    const auto lo = texel(root - reach);
-                    const auto hi = texel(root + reach);
-                    for (i32 y = lo.y; y <= hi.y; ++y)
-                        for (i32 x = lo.x; x <= hi.x; ++x)
-                        {
-                            const auto point = (glm::vec2(x, y) + 0.5f) * step;
-                            if (IsForestCleared(clearings, point))
-                                continue;
-                            auto* pixel = image.Pixels.GetData() + (y * size + x) * 4;
-                            const glm::vec2 delta = point - root;
-                            const f32 dist = glm::length(delta);
-                            const f32 angle = std::atan2(delta.y, delta.x) - yaw;
-                            // Scalloped 5-lobe conifer whorl outline rather than a flat polka dot.
-                            const f32 star = 1.0f + kCrownLobe5Amp * std::cos(5.0f * angle) +
-                                             kCrownLobe9Amp * std::cos(9.0f * angle + 1.1f);
-                            const f32 d = dist / (radius * star);
-                            if (d < 1.0f)
+                    const i32 last = texel(root + reach).y / bandHeight;
+                    for (i32 band = texel(root - reach).y / bandHeight; band <= last; ++band)
+                        bands[band].Add(i);
+                }
+                const auto paintBand = [&](i32 band)
+                {
+                    for (const i32 i : bands[band])
+                    {
+                        const auto& row = placements[i].m_Row;
+                        const auto root = glm::vec2(row.PositionScale.x, row.PositionScale.z);
+                        const f32 height = row.RotationHeight.y;
+                        const f32 yaw = row.RotationHeight.x;
+                        const f32 radius = kCrownRadiusRatio * row.PositionScale.w * height;
+                        const glm::vec3 relTint = RelativeInstanceTint(glm::vec3(row.ColorAlpha), layer.BaseColor);
+                        const f32 heightBoost = glm::mix(0.84f, 1.14f, std::clamp((height - 9.0f) / 14.0f, 0.0f, 1.0f));
+                        const glm::vec3 treeColor = crownBase * relTint * heightBoost;
+                        const f32 reach = radius * (kCrownMaxStarFactor + 0.02f);
+                        const auto lo = texel(root - reach);
+                        const auto hi = texel(root + reach);
+                        const i32 lastRow = std::min(hi.y, (band + 1) * bandHeight - 1);
+                        for (i32 y = std::max(lo.y, band * bandHeight); y <= lastRow; ++y)
+                            for (i32 x = lo.x; x <= hi.x; ++x)
                             {
-                                const f32 cover = 1.0f - glm::smoothstep(kCrownSmoothStart, 1.0f, d);
-                                if (cover * 255.0f > pixel[3])
+                                const auto point = (glm::vec2(x, y) + 0.5f) * step;
+                                if (IsForestCleared(clearings, point))
+                                    continue;
+                                auto* pixel = image.Pixels.GetData() + (y * size + x) * 4;
+                                const glm::vec2 delta = point - root;
+                                const f32 dist = glm::length(delta);
+                                if (dist > reach)
+                                    continue;
+                                const f32 angle = std::atan2(delta.y, delta.x) - yaw;
+                                // Scalloped 5-lobe conifer whorl outline rather than a flat polka dot.
+                                const f32 star = 1.0f + kCrownLobe5Amp * std::cos(5.0f * angle) +
+                                                 kCrownLobe9Amp * std::cos(9.0f * angle + 1.1f);
+                                const f32 d = dist / (radius * star);
+                                if (d < 1.0f)
                                 {
-                                    // Isotropic apex-to-skirt ambient self-occlusion (sun-independent).
-                                    const f32 apex = (1.0f - d) * (1.0f - d);
-                                    const f32 crownAo = 0.72f + 0.28f * apex;
-                                    Store(pixel, treeColor * crownAo, cover);
+                                    const f32 cover = 1.0f - glm::smoothstep(kCrownSmoothStart, 1.0f, d);
+                                    if (cover * 255.0f > pixel[3])
+                                    {
+                                        // Isotropic apex-to-skirt ambient self-occlusion (sun-independent).
+                                        const f32 apex = (1.0f - d) * (1.0f - d);
+                                        const f32 crownAo = 0.72f + 0.28f * apex;
+                                        Store(pixel, treeColor * crownAo, cover);
+                                    }
                                 }
                             }
-                        }
-                }
+                    }
+                };
+                ParallelFor("ForestCrownBands", bands.Num(), paintBand);
             }
             return image;
         }
@@ -896,6 +920,7 @@ namespace OloEngine
         }
         m_End = std::max(m_End, m_Start + 1.0f);
         ForestImage image;
+        const LaunchTimeline::ScopedActivity forest(LaunchTimeline::Activity::Forest);
         RunForestPreparation([&]()
                              { image = BakeTrees(4096, glm::vec2(dimensions), layers, m_ResolvedCrownColors, trees, clearings); });
         if (auto map = refuseUpload ? Ref<Texture2D>{} : Upload(std::move(image)))

@@ -101,8 +101,12 @@ namespace OloEngine
             };
             if (!context->DrivesFrameRendering())
             {
+                if (!m_Channel.NeedsRedraw())
+                    return;
+                const LaunchTimeline::ScopedActivity panel(LaunchTimeline::Activity::Panel);
                 OpenGLContext::DrawLoadingFrame(draw);
                 window.SwapBuffers();
+                m_Channel.DidRedraw();
                 return;
             }
             // Vulkan owns the acquired image during an update. Never nest

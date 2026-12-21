@@ -5,6 +5,8 @@
 #include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 
+#include <array>
+
 namespace OloEngine::LaunchTimeline
 {
     namespace
@@ -19,20 +21,51 @@ namespace OloEngine::LaunchTimeline
         bool s_Opening = false;
         Frame s_Drawn = Frame::Other;
 
-        void ReportWork()
+        std::array<Clock::duration, static_cast<sizet>(Activity::Count)> s_Durations{};
+
+        double Milliseconds(Activity activity)
         {
-            // Cumulative worker times can exceed elapsed time. Never add them
-            // to the phase durations or ask for readiness inside a driver call.
-            const auto stats = RenderCommand::GetPipelineReadiness();
-            const auto& shaders = stats.Shaders;
-            const auto& pipelines = stats.Pipelines;
-            OLO_CORE_INFO("[LaunchWork] compiles={} compile_ms={:.3f} spirv_hits={} binary_hits={} links={} link_issue_ms={:.3f} "
-                          "worker_pso={} worker_ms={:.3f} blocking_pso={} blocking_ms={:.3f} driver_hits={}",
-                          shaders.SourceCompiles, shaders.SourceCompileMs, shaders.SpirvCacheHits, shaders.ProgramBinaryHits,
-                          shaders.ProgramLinks, shaders.ProgramLinkIssueMs, pipelines.PreparedCreations, pipelines.PreparedCreateMs,
-                          pipelines.BlockingCreations, pipelines.BlockingCreateMs, pipelines.DriverCacheHits);
+            return std::chrono::duration<double, std::milli>(s_Durations[static_cast<sizet>(activity)]).count();
         }
     } // namespace
+
+    ScopedActivity::ScopedActivity(const Activity activity) : m_Activity(activity)
+    {
+        if (LaunchProgressChannel::Active && s_Enabled && activity < Activity::Count)
+            m_Start = Clock::now();
+    }
+
+    ScopedActivity::~ScopedActivity()
+    {
+        if (m_Start != Clock::time_point{})
+            s_Durations[static_cast<sizet>(m_Activity)] += Clock::now() - m_Start;
+    }
+
+    void ReportPass(const std::string_view name, const double cpuMs)
+    {
+        if (s_Enabled && cpuMs >= 1.0)
+            OLO_CORE_INFO("[LaunchPass] us={} cpu_ms={:.3f} name={}",
+                          std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - s_Entry).count(), cpuMs, name);
+    }
+
+    void ReportWork()
+    {
+        if (!s_Enabled)
+            return;
+        // Cumulative worker times can exceed elapsed time. Never add them
+        // to the phase durations or ask for readiness inside a driver call.
+        const auto stats = RenderCommand::GetPipelineReadiness();
+        const auto& shaders = stats.Shaders;
+        const auto& pipelines = stats.Pipelines;
+        OLO_CORE_INFO("[LaunchWork] compiles={} compile_ms={:.3f} spirv_hits={} binary_hits={} links={} link_issue_ms={:.3f} "
+                      "worker_pso={} worker_ms={:.3f} blocking_pso={} blocking_ms={:.3f} driver_hits={} "
+                      "panel_ms={:.3f} forest_ms={:.3f} crowd_bake_ms={:.3f} compute_wait_ms={:.3f}",
+                      shaders.SourceCompiles, shaders.SourceCompileMs, shaders.SpirvCacheHits, shaders.ProgramBinaryHits,
+                      shaders.ProgramLinks, shaders.ProgramLinkIssueMs, pipelines.PreparedCreations, pipelines.PreparedCreateMs,
+                      pipelines.BlockingCreations, pipelines.BlockingCreateMs, pipelines.DriverCacheHits,
+                      Milliseconds(Activity::Panel), Milliseconds(Activity::Forest),
+                      Milliseconds(Activity::Crowd), Milliseconds(Activity::ComputeWait));
+    }
 
     void Begin(const Clock::time_point entry, const std::chrono::system_clock::time_point wall)
     {
