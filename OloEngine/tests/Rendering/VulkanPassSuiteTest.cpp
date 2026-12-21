@@ -11232,6 +11232,19 @@ namespace
                 region.imageExtent = { width, height, 1u };
                 vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback, 1u, &region);
                 recordBarrier(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, device->GetSampledImageLayout());
+                // The fence wait alone does not make the copy's writes visible to
+                // the host: a transfer-write -> host-read dependency does.
+                VkMemoryBarrier2 toHost{};
+                toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+                toHost.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+                toHost.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+                toHost.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+                toHost.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+                VkDependencyInfo hostDependency{};
+                hostDependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+                hostDependency.memoryBarrierCount = 1;
+                hostDependency.pMemoryBarriers = &toHost;
+                vkCmdPipelineBarrier2(cmd, &hostDependency);
             });
 
         if (ok)
@@ -14707,6 +14720,17 @@ namespace
             vkBeginCommandBuffer(cmd, &begin);
             const VkBufferCopy copy{ offset, 0, bytes };
             vkCmdCopyBuffer(cmd, source, m_Readback, 1, &copy);
+            // The fence wait alone does not make the copy's writes visible to
+            // the host: a transfer-write -> host-read dependency does.
+            VkMemoryBarrier2 toHost{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
+            toHost.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+            toHost.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            toHost.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+            toHost.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+            VkDependencyInfo hostDependency{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+            hostDependency.memoryBarrierCount = 1;
+            hostDependency.pMemoryBarriers = &toHost;
+            vkCmdPipelineBarrier2(cmd, &hostDependency);
             if (vkEndCommandBuffer(cmd) != VK_SUCCESS)
                 return;
 
