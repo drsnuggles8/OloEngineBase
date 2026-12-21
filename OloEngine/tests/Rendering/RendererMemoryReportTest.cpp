@@ -399,6 +399,13 @@ namespace OloEngine::Tests
         EXPECT_EQ(unbounded->Num(), 2);
         EXPECT_FALSE(tracker.GetLargestAllocations("MemReportTestNoSuchOwner", 10).has_value())
             << "an owner nobody booked must be reported as unknown, not as an owner with no bytes";
+        // Live and retiring together, the two halves of what GetGpuResidentBytes counts (#2108).
+        const auto entries = tracker.GetOwnerEntries("MemReportTestDrill");
+        ASSERT_TRUE(entries.has_value());
+        EXPECT_EQ(entries->Live.Num(), 2);
+        ASSERT_EQ(entries->Retiring.Num(), 1) << "the retired entry is missing from the owner's entries";
+        EXPECT_EQ(entries->Retiring[0].m_Size, 300u);
+        EXPECT_FALSE(tracker.GetOwnerEntries("MemReportTestNoSuchOwner").has_value());
 
         tracker.ReleaseRetired(ticket);
         tracker.TrackDeallocation(objects.At(0), __FILE__, __LINE__);

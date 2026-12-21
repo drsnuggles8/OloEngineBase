@@ -80,9 +80,10 @@ namespace OloEngine::Tests
     // released_mb, tracked_cpu_mb, tracked_gpu_mb, tracked_gpu_top). end_mb, and
     // so retained_mb, is taken after ReleaseFreeHeap; the heap columns are empty
     // where it reports nothing, released_mb where it releases nothing. The
-    // tracked columns are what the renderer's memory tracker counts as live
-    // (#2108); tracked_gpu_top names the three owners holding the most of it,
-    // each with its largest allocation names summed ("Owner:MB[name:MB/count]").
+    // tracked columns are what the renderer's memory tracker counts as resident,
+    // live and retiring (#2108); tracked_gpu_top names the three owners holding
+    // the most of it, each with its largest allocation names summed, a retiring
+    // one marked "(retiring)" ("Owner:MB[name:MB/count]").
     // Growth the tracker does not see is untracked engine memory or the driver's. Each row is flushed,
     // so a process the watchdog stops keeps every row before it. Starts the polling thread even
     // with no ceiling, for the peaks. Call before StartMemoryCeilingWatchdog.

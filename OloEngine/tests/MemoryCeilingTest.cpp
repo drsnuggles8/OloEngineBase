@@ -136,8 +136,9 @@ namespace
 // A test that keeps a quarter gigabyte after it finishes: what a whole-suite
 // process carries from one case into the next. It also leaves two 150 MiB GPU
 // buffers booked with the renderer's memory tracker (booked only: nothing is
-// allocated for them), so the report's tracked_gpu_top column has an owner to
-// name. Registered before the half-gigabyte probe so gtest runs it first when a
+// allocated for them), and a 100 MiB one released into the retiring set as a
+// deferred deletion leaves it, so the report's tracked_gpu_top column has an
+// owner to name with both kinds of resident memory. Registered before the half-gigabyte probe so gtest runs it first when a
 // filter selects both.
 TEST(MemoryCeilingProbe, KeepsAQuarterGigabyteUntilExit)
 {
@@ -150,13 +151,21 @@ TEST(MemoryCeilingProbe, KeepsAQuarterGigabyteUntilExit)
     EXPECT_EQ(s_Kept[256u * kMiB - 1], 7);
 
     static char s_BookedBuffers[2] = {};
+    static char s_RetiredBuffer = 0;
+    static u64 s_RetireTicket = 0;
     auto& tracker = RendererMemoryTracker::GetInstance();
-    const RendererMemoryOwnerScope owner("MemoryCeilingProbe", MemoryLifetime::Persistent);
-    for (char& buffer : s_BookedBuffers)
     {
-        tracker.TrackAllocation(&buffer, 150u * kMiB, RendererMemoryTracker::ResourceType::StorageBuffer,
+        const RendererMemoryOwnerScope owner("MemoryCeilingProbe", MemoryLifetime::Persistent);
+        for (char& buffer : s_BookedBuffers)
+        {
+            tracker.TrackAllocation(&buffer, 150u * kMiB, RendererMemoryTracker::ResourceType::StorageBuffer,
+                                    "ProbeBuffer", true, __FILE__, __LINE__);
+        }
+        tracker.TrackAllocation(&s_RetiredBuffer, 100u * kMiB, RendererMemoryTracker::ResourceType::StorageBuffer,
                                 "ProbeBuffer", true, __FILE__, __LINE__);
     }
+    s_RetireTicket = tracker.RetireAllocation(&s_RetiredBuffer);
+    ASSERT_NE(s_RetireTicket, 0u);
     // Unbooked after the last test's report row, before the renderer's teardown
     // would report them as allocations that outlived it.
     struct UnbookAfterTheLastTest final : ::testing::Environment
@@ -165,6 +174,7 @@ TEST(MemoryCeilingProbe, KeepsAQuarterGigabyteUntilExit)
         {
             for (char& buffer : s_BookedBuffers)
                 RendererMemoryTracker::GetInstance().TrackDeallocation(&buffer, __FILE__, __LINE__);
+            RendererMemoryTracker::GetInstance().ReleaseRetired(s_RetireTicket);
         }
     };
     ::testing::AddGlobalTestEnvironment(new UnbookAfterTheLastTest());
@@ -267,7 +277,8 @@ TEST(MemoryCeiling, LargestRetainersRanksByRetainedGrowthAndNeverListsATestThatR
 
 // The report a whole-suite run uploads: one row per finished test, with the
 // memory it kept. The probe keeps 256 MB, so its row must say so, and it leaves
-// 300 MiB of booked GPU buffers, so its row must name their owner (#2108).
+// 300 MiB of booked GPU buffers and 100 MiB retiring, so its row must name their
+// owner with both (#2108).
 TEST(MemoryCeiling, TheReportHasARowPerFinishedTestWithTheMemoryItKept)
 {
     const std::string exe = SelfExecutablePath();
@@ -291,7 +302,9 @@ TEST(MemoryCeiling, TheReportHasARowPerFinishedTestWithTheMemoryItKept)
     EXPECT_EQ(parsed.RetainedMb, parsed.EndMb - parsed.StartMb) << row;
     EXPECT_GE(parsed.PeakMb, parsed.EndMb) << row;
     const std::string trackedGpuTop = row.substr(row.rfind('\t') + 1);
-    EXPECT_EQ(trackedGpuTop.rfind("MemoryCeilingProbe:300[ProbeBuffer:300/2]", 0), 0u) << row;
+    // Live and retiring both, as tracked_gpu_mb counts them: a column of live
+    // entries only named none of the forest case's growing memory (#2108).
+    EXPECT_EQ(trackedGpuTop.rfind("MemoryCeilingProbe:400[ProbeBuffer:300/2,ProbeBuffer (retiring):100/1]", 0), 0u) << row;
 }
 
 // #1649: glibc keeps freed memory in its arenas, so a whole-suite process

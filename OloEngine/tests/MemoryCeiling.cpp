@@ -120,11 +120,13 @@ namespace OloEngine::Tests
         }
 
         // The report's tracked_gpu_top column: the three owners holding the most
-        // live tracked GPU memory, each with the three allocation names that make
-        // up most of it, summed by name ("Owner:MB[name:MB/count,...];..."). A test
-        // whose tracked_gpu_mb grows run after run names its holder here (#2108:
-        // the forest case kept ~4 GB of tracked GPU memory per run). Each owner's
-        // total and its names come from one drill-down, so another thread booking
+        // tracked GPU memory, live and retiring (the sum tracked_gpu_mb reports),
+        // each with the three allocation names that make up most of it, summed by
+        // name, a retiring one marked "(retiring)" ("Owner:MB[name:MB/count,...];...").
+        // A test whose tracked_gpu_mb grows run after run names its holder here
+        // (#2108: the forest case kept ~4 GB of tracked GPU memory per run, and a
+        // column of live entries only named none of it). Each owner's total and
+        // its names come from one read of its entries, so another thread booking
         // or releasing between two reads cannot pair one owner's total with
         // allocations it no longer holds.
         std::string TrackedGpuTop()
@@ -144,20 +146,25 @@ namespace OloEngine::Tests
             std::vector<OwnerHolding> owners;
             for (const std::string& owner : ownerNames)
             {
-                const auto allocations = tracker.GetLargestAllocations(owner, std::numeric_limits<u32>::max());
-                if (!allocations)
+                const auto entries = tracker.GetOwnerEntries(owner);
+                if (!entries)
                     continue;
                 OwnerHolding holding{ owner };
                 std::map<std::string, std::pair<u64, u32>> byName;
-                for (const RendererMemoryTracker::AllocationInfo& info : *allocations)
+                const auto add = [&](const TArray<RendererMemoryTracker::AllocationInfo>& list, const char* suffix)
                 {
-                    if (!info.m_IsGPU || info.IsAlias())
-                        continue;
-                    holding.Bytes += info.m_Size;
-                    auto& [nameBytes, count] = byName[info.m_Name.ToStdString()];
-                    nameBytes += info.m_Size;
-                    ++count;
-                }
+                    for (const RendererMemoryTracker::AllocationInfo& info : list)
+                    {
+                        if (!info.m_IsGPU || info.IsAlias())
+                            continue;
+                        holding.Bytes += info.m_Size;
+                        auto& [nameBytes, count] = byName[info.m_Name.ToStdString() + suffix];
+                        nameBytes += info.m_Size;
+                        ++count;
+                    }
+                };
+                add(entries->Live, "");
+                add(entries->Retiring, " (retiring)");
                 if (holding.Bytes == 0)
                     continue;
                 holding.Names.assign(byName.begin(), byName.end());
