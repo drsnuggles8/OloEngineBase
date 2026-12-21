@@ -287,8 +287,8 @@ namespace OloEngine::Tests
                 AssetManager::AddMemoryOnlyAsset<InstancePlacementAsset>(m_PlacementAsset);
             ASSERT_NE(static_cast<u64>(placementHandle), 0u);
 
-            Entity assetEntity = GetScene().CreateEntity("AssetWall");
-            auto& assetImc = assetEntity.AddComponent<InstancedMeshComponent>();
+            m_AssetEntity = GetScene().CreateEntity("AssetWall");
+            auto& assetImc = m_AssetEntity.AddComponent<InstancedMeshComponent>();
             assetImc.MeshSource = cubeSource;
             assetImc.CastShadows = false;
             assetImc.PlacementAssetHandle = placementHandle;
@@ -351,6 +351,7 @@ namespace OloEngine::Tests
         std::optional<ProjectIsolation::ScopedProjectRestore> m_ProjectGuard;
         std::optional<ProjectIsolation::ScopedMemoryAssetGuard> m_MemoryAssetGuard;
         Entity m_InlineEntity;
+        Entity m_AssetEntity;
         Ref<InstancePlacementAsset> m_PlacementAsset;
     };
 
@@ -483,8 +484,6 @@ namespace OloEngine::Tests
                 EXPECT_GE(CommandDispatch::GetGPUSceneConsumedDrawCount(),
                           stats.LinkedCullBatches + stats.OcclusionPhase2Batches);
             }
-            else
-                EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);
             EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
             ASSERT_NO_FATAL_FAILURE(ReadVelocityPeak(peak));
             std::vector<u8> pixels;
@@ -512,6 +511,16 @@ namespace OloEngine::Tests
         EXPECT_GT(moved, 0.01f);
         EXPECT_LT(moved, 0.1f);
         EXPECT_LT(held, 1.0e-3f);
+        if (!compute)
+        {
+            // The culled asset wall counts too. Only a frame without it shows
+            // that the CPU route consumed its links.
+            GetScene().DestroyEntity(m_AssetEntity);
+            RunFrames(1);
+            EXPECT_EQ(Renderer3D::GetStats().GPUCulledInstanceBatches, 0u);
+            EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);
+            EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
+        }
     }
 
     TEST_P(InstancedRebaseVisualEvidence, ReorderedPlacementsKeepMotionByStableIdentity)
