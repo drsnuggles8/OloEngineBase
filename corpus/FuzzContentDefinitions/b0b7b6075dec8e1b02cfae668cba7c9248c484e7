@@ -1,0 +1,6 @@
+Definitions:
+  - {Type: Node, Id: fuzz.node.root, Sc, After: [fuzz.node.b]}
+Definitions:
+  - {Type: Node, Id:hing, 44888888888}
+  - {Type: Thing, Id:>fuzz.tx, SchmaVersyon: 2, 44444.b}
+  - {Type: Thing, Id:>tx, Sche}

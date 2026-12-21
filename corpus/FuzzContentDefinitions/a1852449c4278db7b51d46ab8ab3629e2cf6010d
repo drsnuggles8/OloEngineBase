@@ -1,0 +1,23 @@
+Definitions:
+  - Type: Node
+    Id: fuzzde.root
+ 
+    Next: fuzzzhing.lamp
+    SchemaVersion: 1
+    Name: Lamp
+    Count: 1
+    Weight: 2.5
+    Nlag: true
+    Size: [1, N4YAML9ExceptionE2, 3]
+    Color:  0.125, 1]
+    Kind: B
+    Nee.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 1
+    Name: Lamp
+    Count: 0
+    Weight: 2.5
+    Nlag: true
+    Size: [1, N4YAML9ExceptionE2, 3]
+    Color: [ds:node.root2]

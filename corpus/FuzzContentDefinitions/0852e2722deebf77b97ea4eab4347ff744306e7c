@@ -1,0 +1,16 @@
+Definitions:
+  - Type: Node
+    rsion: 1
+    Next: !fuzons:
+  - Type: Node
+    rsion: 1
+    Next: !fuzode.roDefinitions:
+  - Type: Node
+    rsion: 1
+    Next: !fuzorsion: 1
+    Next: !:
+  - Type: Node
+    rsion: 1
+    Next: !fuzode.roDefinitions:
+  - Type: Node
+    ode.r½ofuzode.r½ooot2

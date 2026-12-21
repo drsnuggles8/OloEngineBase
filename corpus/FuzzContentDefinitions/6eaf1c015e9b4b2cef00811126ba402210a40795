@@ -1,0 +1,2 @@
+Definitions:
+  -  {Type: Thing, Count: 2000, Needs: [fuzz.]}

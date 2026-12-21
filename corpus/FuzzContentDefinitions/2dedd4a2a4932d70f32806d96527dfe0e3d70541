@@ -1,0 +1,3 @@
+Definitions:
+  - {Type: Node, Id: fuzz.node.root, Sn:1,  After: [fuzz.node.root],Next: fuzz.node4z4444b}
+  - {Type: Thing, emaVersijn: 1,F : 2000, Needs: [issing]}
