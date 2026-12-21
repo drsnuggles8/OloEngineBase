@@ -1507,7 +1507,7 @@ namespace OloEngine
 
                     RHI::ResourceHandle const drawVao = caster.shadowVaoID.IsValid() ? caster.shadowVaoID : caster.vaoID;
                     InstanceData inst;
-                    inst.Transform = ShadowModelRelative(caster.transform, renderOrigin, Renderer3D::GetGPUSceneDrawLink(caster.drawLink));
+                    inst.Transform = ShadowCasterRelative(caster, renderOrigin);
 
                     // twoSided is part of the batch key: single- and two-sided casters need
                     // different cull state at draw time, so they must not share an instanced draw.
@@ -1612,7 +1612,7 @@ namespace OloEngine
                         continue;
                     if (cullFrustum && ShouldCull(caster.WorldBounds, *cullFrustum))
                         continue;
-                    uploadShadowModelUBO(ShadowModelRelative(caster.transform, renderOrigin, Renderer3D::GetGPUSceneDrawLink(caster.drawLink)));
+                    uploadShadowModelUBO(ShadowCasterRelative(caster, renderOrigin));
 
                     if (caster.boneCount > 0)
                     {

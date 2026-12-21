@@ -30,6 +30,11 @@
 
 namespace OloEngine
 {
+    namespace Tests
+    {
+        class CachedShadowCascadeEvidenceTest;
+    }
+
     class FoliageRenderer;
     class GroomRenderPass; // #1323, held by pointer only -- see SetGroomPass
     class StorageBuffer;
@@ -789,6 +794,7 @@ namespace OloEngine
         Ref<Framebuffer> m_ShadowFramebuffer; // Depth-only FBO for shadow rendering
 
         // Shadow caster lists — cleared after each Execute()
+        friend class Tests::CachedShadowCascadeEvidenceTest;
         TArray64<ShadowMeshCaster> m_MeshCasters;
         TArray64<ShadowSkinnedCaster> m_SkinnedCasters;
         TArray64<ShadowTerrainCaster> m_TerrainCasters;

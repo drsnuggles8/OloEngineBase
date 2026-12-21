@@ -14,7 +14,6 @@
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/MemoryBarrierFlags.h"
 #include "OloEngine/Renderer/Passes/ShadowRenderPass.h"
-#include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Shadow/ShadowCasterTransform.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Renderer/RGBuilder.h"
@@ -1733,7 +1732,7 @@ namespace OloEngine
             const Batch& batch = m_Batches[batchIndex];
 
             VSM::CullInstance entry{};
-            entry.Transform = ShadowModelRelative(caster.transform, renderOrigin, Renderer3D::GetGPUSceneDrawLink(caster.drawLink));
+            entry.Transform = ShadowCasterRelative(caster, renderOrigin);
             const bool unbounded = caster.WorldBounds.Min.x >= std::numeric_limits<f32>::max();
             if (!unbounded)
             {
@@ -2036,7 +2035,7 @@ namespace OloEngine
             if (!caster.vaoID.IsValid() || caster.indexCount == 0)
                 continue;
 
-            const glm::mat4 transform = ShadowModelRelative(caster.transform, renderOrigin, Renderer3D::GetGPUSceneDrawLink(caster.drawLink));
+            const glm::mat4 transform = ShadowCasterRelative(caster, renderOrigin);
             const bool unbounded = caster.WorldBounds.Min.x >= std::numeric_limits<f32>::max();
 
             m_SkinnedInstanceStaging.Reset();
@@ -2115,7 +2114,7 @@ namespace OloEngine
                 if (!caster.vaoID.IsValid() || caster.indexCount == 0)
                     continue;
 
-                const glm::mat4 transform = ShadowModelRelative(caster.transform, renderOrigin, Renderer3D::GetGPUSceneDrawLink(caster.drawLink));
+                const glm::mat4 transform = ShadowCasterRelative(caster, renderOrigin);
                 const bool unbounded = caster.WorldBounds.Min.x >= std::numeric_limits<f32>::max();
                 const glm::vec3 boundsMin = caster.WorldBounds.Min - renderOrigin;
                 const glm::vec3 boundsMax = caster.WorldBounds.Max - renderOrigin;
