@@ -293,7 +293,7 @@ namespace OloEngine::Tests
 
     // A world's dropped GPU objects wait to be deleted: the OpenGL ones in
     // FrameResourceManager's queue until a pipeline frame, the Vulkan ones in the
-    // deferred reclaim until two more frames are presented. A test that drives a
+    // deferred reclaim until two more frames finish on the GPU. A test that drives a
     // subsystem without such frames (the forest contract re-bakes its canopy
     // straight through FoliageRenderer) handed every later test its retiring
     // textures, +4.3 GB of tracked GPU memory per run on OpenGL (#2108, GPU cell

@@ -390,7 +390,7 @@ namespace OloEngine::Tests
         // THE GPU OBJECTS THIS TEST LET GO OF ARE FREED WITH ITS WORLD (#2108). A
         // dropped OpenGL object waits in FrameResourceManager's deletion queue, which
         // only a pipeline frame runs; a Vulkan one waits in the deferred reclaim
-        // until two more frames have been presented. A test that drives a subsystem
+        // until two more frames have finished on the GPU. A test that drives a subsystem
         // without a pipeline frame (ForestContract re-bakes the canopy straight
         // through FoliageRenderer) left its textures retiring for the rest of the
         // process: 4.3 GB of the forest's pinned representations per run on OpenGL,

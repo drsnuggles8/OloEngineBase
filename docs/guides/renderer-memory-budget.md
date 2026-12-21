@@ -22,7 +22,7 @@ device); Renderer3D feeds and applies it in `Renderer/Renderer3DMemoryAdmission.
 
 Usage is charged as **resident** bytes: live plus retiring. Memory an owner released stays
 charged until the backend's deletion queue frees it (two frames on both backends). On OpenGL only a
-pipeline frame runs that queue, and on Vulkan only presented frames advance it, so code driven without
+pipeline frame runs that queue, and on Vulkan only finished frames advance it, so code driven without
 frames keeps its retiring memory until they come; `RendererAttachedTest` drains both queues at
 teardown and set-up for that reason (#2108). On Vulkan the
 OS figure also counts what the tracker cannot see (the swapchain, the ImGui backend). A reserve of
