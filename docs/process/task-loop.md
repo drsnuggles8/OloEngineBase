@@ -35,11 +35,12 @@ every few minutes, and that starts the next session when its event happens.
 | **A** implement + verify | `HANDOVER.md` | HANDOVER's bold model line | committed, not pushed; build and suite green; every matrix cell run or owed with a fact; `STATE.md` written |
 | **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → Codex, else agy; Codex or agy work → Claude), read-only; when every other one is over its line or not installed, a **fresh session on A's provider** (owner, 2026-12-18), never the implementer's | its answer, the findings file, is in `FINDINGS.md`; a same-provider review opens it with the line that says so (fleet.py adds the line when the reviewer left it out, and holds the review back from FINDINGS.md and C until it can) |
 | **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, the fix diff reviewed before the push (5c), pushed, PR open with the full body |
-| **D** one event | `STATE.md` + the event in its goal | short; the provider `STATE.md`'s `provider:` names (agy's Opus pool fits), else the last hand `launch --provider` of A, C or D, else A's; A's while the named one is over its quota line or not installed | Handle the event and review any fix diff yourself and with another model (5c). For a GPU round before the PR exists, commit without pushing. Otherwise push fixes once and keep the PR body current. |
+| **D** one event | `STATE.md` + the event in its goal | short; the provider `STATE.md`'s `provider:` names, else the last hand `launch --provider` of A, C or D, else A's; A's while the named one is over its quota line or not installed | Handle the event and review any fix diff yourself and with another model (5c). For a GPU round before the PR exists, commit without pushing. Otherwise push fixes once and keep the PR body current. |
 
 Every model comes from the roster, `.claude/fleet/models.json`
 ([model-guidelines.md](model-guidelines.md)): the providers' defaults, agy's fix and review models,
-B's provider order and each model's effort cap. A Gemini model (agy) runs at effort medium at
+B's provider order and each model's effort cap. On agy, A, C and D default to Gemini Neon at medium.
+A Gemini model (agy) runs at effort medium at
 most and Codex at high, review fallback included: a higher effort in the model id or from
 `HANDOVER.md`, `--model`, `--effort` or `STATE.md` is lowered to the cap at launch, with a printed
 note (owner, 2026-12-18); a Claude or Codex launch with no effort gets the roster's default. A

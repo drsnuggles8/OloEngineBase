@@ -10,10 +10,9 @@ than a fix hour: Astra `high` 11.9 %wk/h on B, 2.3 on D), else of all stages. Th
 `not_good_enough` (`{"<effort>": "<date>: <why>"}`), and routing never picks it; the roster refuses
 a default marked at its own effort. Rates of different
 pools are not compared: a percent of one plan is not a percent of another. A trial model is judged
-on the same ratio (trial procedure, step 5). A default that may not run the stage at all (agy's
-`fix` default, its Opus pool, is listed for B, C and D, so not for an agy stage A) gives way to
-the first approved model the roster lists for the stage, its own pool first, with a note; with
-none, the launch is refused.
+on the same ratio (trial procedure, step 5). On agy, stages A, C and D default to `gemini-4-neon-medium`.
+If a default cannot run a stage, the fleet picks the first approved model listed for that stage,
+checking the default's pool first, and reports the substitution. If none qualify, it refuses the launch.
 
 The fleet picks every model from the roster, [`.claude/fleet/models.json`](../../.claude/fleet/models.json)
 (#2099): each model's provider, quota pool, allowed efforts and the owner's cap, status

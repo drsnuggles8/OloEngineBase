@@ -19,8 +19,8 @@ Routing (owner, 2026-12-19): "stick with the most efficient models that still do
 default's pool, among the approved models listed for the stage and its kind of work, at efforts up
 to the cap, leaving out every effort the owner marked `not_good_enough`. The declared default is the
 choice until another candidate has a measured rate below it. A default that may not run the stage
-(agy's `fix` default for stage A: its Opus pool is listed for B, C and D) gives way to the first
-approved model the roster lists for the stage, with a note; none at all is a RosterError.
+gives way to the first approved model listed for it, with a note. If none qualify, routing
+raises RosterError.
 """
 
 from __future__ import annotations
