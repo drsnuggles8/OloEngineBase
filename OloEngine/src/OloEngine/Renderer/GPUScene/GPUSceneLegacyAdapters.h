@@ -102,14 +102,6 @@ namespace OloEngine::GPUSceneLegacyAdapters
                       "link lane once instanced draws carry one.",
         },
         Adapter{
-            .m_File = "OloEngine/src/OloEngine/Renderer/Passes/ShadowRenderPass.cpp",
-            .m_Name = "Shadow caster submission",
-            .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "Shadow casters have no motion-vector consumer, so they alias prev to "
-                      "current. They can read the record's current transform once the caster list "
-                      "carries links.",
-        },
-        Adapter{
             .m_File = "OloEngine/src/OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.cpp",
             .m_Name = "Virtualized geometry (cluster-LOD DAG)",
             .m_UnsupportedCategory = GPUSceneUnsupportedCategory::Virtualized,
@@ -123,7 +115,7 @@ namespace OloEngine::GPUSceneLegacyAdapters
             .m_Exit = "The ONE site in this file: Scene publishes a groom's world transform and "
                       "its previous-frame twin into GroomStrandRequest, because a groom is CURVES "
                       "and the records have no representation for one to link to. It cannot alias "
-                      "prev to current the way the shadow and occlusion adapters do — the strand "
+                      "prev to current the way occlusion proxies do — the strand "
                       "pass writes the velocity buffer, and the selected composition mode is only "
                       "granted when a temporal resolve is running to consume it, so a moving coat "
                       "with no history would ghost exactly where the mode is meant to converge. "

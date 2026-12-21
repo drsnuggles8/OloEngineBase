@@ -11575,7 +11575,8 @@ namespace OloEngine
                                     worldTransform, cmd->boneBufferOffset, cmd->boneCount,
                                     SkinnedPoseBounds(MorphPaddedBounds(submesh->GetShadowBoundingBox(),
                                                                         MorphDisplacementOf(meshSource.Raw(), morph)),
-                                                      worldTransform, bones));
+                                                      worldTransform, bones),
+                                    0xFFu, skinnedLink);
                             }
                         }
                     }
@@ -11637,7 +11638,7 @@ namespace OloEngine
                         GetShadowVaoID(submesh),
                         MorphPaddedBounds(submesh->GetShadowBoundingBox(), MorphDisplacementOf(meshSource.Raw(), morph))
                             .Transform(worldTransform),
-                        material.GetFlag(MaterialFlag::TwoSided), 0xFFu, morphed);
+                        material.GetFlag(MaterialFlag::TwoSided), 0xFFu, morphed, gpuSceneDrawLink);
                 }
             }
 
@@ -18842,7 +18843,7 @@ namespace OloEngine
                                                                     submesh->GetBaseIndex(), instData[k].Transform,
                                                                     shadowVao, local.Transform(instData[k].Transform),
                                                                     material.GetFlag(MaterialFlag::TwoSided), 0xFFu,
-                                                                    morphed);
+                                                                    morphed, drawLinks[static_cast<i64>(k)]);
                                 }
                             }
                         }
@@ -19030,7 +19031,7 @@ namespace OloEngine
                             GetShadowVaoID(submesh),
                             MorphPaddedBounds(submesh->GetShadowBoundingBox(), MorphDisplacementOf(submeshSource.Raw(), nullptr))
                                 .Transform(modelTransform),
-                            submeshMaterial.GetFlag(MaterialFlag::TwoSided), 0xFFu, MorphDeforms(submeshSource.Raw(), nullptr));
+                            submeshMaterial.GetFlag(MaterialFlag::TwoSided), 0xFFu, MorphDeforms(submeshSource.Raw(), nullptr), modelLinks.Last());
                     }
                 }
             }
@@ -19304,7 +19305,8 @@ namespace OloEngine
                                             worldTransform,
                                             cmd->boneBufferOffset, cmd->boneCount,
                                             SkinnedPoseBounds(MorphPaddedBounds(submesh->GetShadowBoundingBox(), morphDisplacement),
-                                                              worldTransform, boneMatrices));
+                                                              worldTransform, boneMatrices),
+                                            0xFFu, gpuSceneDrawLink);
                                     }
                                     else
                                     {

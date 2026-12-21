@@ -24,6 +24,7 @@
 #include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "OloEngine/Renderer/Instancing/LinkedInstancePackets.h"
+#include "OloEngine/Renderer/Shadow/ShadowCasterTransform.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -154,6 +155,25 @@ namespace OloEngine::Tests
                 << "submesh " << submesh
                 << " lost its own previous transform — this is the exact defect the per-entity cache had";
         }
+    }
+
+    TEST(GPUSceneRasterMigration, ShadowDepthUsesCommittedCurrentPoseAndShiftsOnlyUnlinkedCasters)
+    {
+        const glm::vec3 origin(100, 8, -200);
+        const auto pose = [](f32 x)
+        { return glm::translate(glm::mat4(1), glm::vec3(x, 0, 0)); };
+        // Deliberately different from both committed poses. Losing the link
+        // must change the result, even if a real draw normally agrees.
+        const glm::mat4 world = glm::translate(pose(9), origin);
+        GPUSceneDrawLink link{};
+        link.m_Resolved = true;
+        link.m_CurrentTransform = pose(45);
+        link.m_PreviousTransform = pose(40);
+        EXPECT_TRUE(MatricesEqual(ShadowModelRelative(world, origin, &link), pose(45)));
+
+        link.m_Resolved = false;
+        EXPECT_TRUE(MatricesEqual(ShadowModelRelative(world, origin, &link), pose(9)));
+        EXPECT_TRUE(MatricesEqual(ShadowModelRelative(world, origin, nullptr), pose(9)));
     }
 
     TEST(GPUSceneRasterMigration, CullInputsKeepLinkedMotionAndRejectBrokenHistory)

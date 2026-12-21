@@ -750,6 +750,14 @@ namespace OloEngine::Tests
             << unnamed;
     }
 
+    TEST(GPUSceneAntiDuplicationRatchet, ShadowDepthCannotReintroduceMotionHistory)
+    {
+        for (const auto& adapter : GPUSceneLegacyAdapters::kAdapters)
+        {
+            EXPECT_NE(adapter.m_File, "OloEngine/src/OloEngine/Renderer/Passes/ShadowRenderPass.cpp");
+        }
+    }
+
     TEST(GPUSceneAntiDuplicationRatchet, EveryNamedLegacyAdapterStillDuplicates)
     {
         const fs::path root = ResolveRepoRoot();
