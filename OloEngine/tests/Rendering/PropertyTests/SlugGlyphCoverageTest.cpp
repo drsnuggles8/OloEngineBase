@@ -9,6 +9,9 @@
 // list from past the last column. Which glyph that hits depends on the font and
 // the codepoints loaded, so nothing short of drawing all of them finds it.
 //
+// Which glyphs must draw is decided by the font file, never by what the engine
+// packed: a glyph it drops leaves its place on the page empty and fails.
+//
 // Glyphs are drawn white on black through the scene's UI overlay, the path the
 // games' menus use, and compared with stb_truetype's rasterisation of the same
 // outline at the same subpixel position:
@@ -28,12 +31,12 @@
 #include "RenderPropertyTest.h"
 #include "RendererAttachedTest.h"
 #include "TestRenderBackend.h"
+#include "TestTrueType.h"
 
 #include "OloEngine/Core/UTF8.h"
 #include "OloEngine/Renderer/Font.h"
 #include "OloEngine/Renderer/Renderer2D.h"
 #include "OloEngine/Renderer/Renderer3D.h"
-#include "OloEngine/Renderer/SlugData.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/UI/UIRenderer.h"
@@ -51,7 +54,6 @@
 #include <iostream>
 #include <iterator>
 #include <memory>
-#include <span>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -83,7 +85,7 @@ namespace OloEngine::Tests
             stbtt_fontinfo Info{};
             f32 PixelsPerUnitAtOnePixel = 0.0f;
             Ref<Font> Drawn;
-            std::vector<u32> Codepoints; // with an outline, ascending
+            std::vector<u32> Codepoints; // loaded, and with an outline in the file; ascending
         };
 
         struct PlacedGlyph
@@ -108,9 +110,14 @@ namespace OloEngine::Tests
             return {};
         }
 
-        // Every font under assets/fonts, loaded with `ranges` (empty: the engine's
-        // default load).
-        [[nodiscard]] std::vector<std::unique_ptr<ShippedFont>> LoadShippedFonts(std::span<const FontCodepointRange> ranges)
+        enum class GlyphSet : u8
+        {
+            EngineDefault, // the codepoints the engine loads when asked for none
+            All,           // every glyph in the file, with or without a codepoint of its own
+        };
+
+        // Every font under assets/fonts.
+        [[nodiscard]] std::vector<std::unique_ptr<ShippedFont>> LoadShippedFonts(GlyphSet which)
         {
             std::vector<fs::path> files;
             for (const auto& entry : fs::recursive_directory_iterator(FontRoot()))
@@ -127,6 +134,8 @@ namespace OloEngine::Tests
                 font->Name = file.stem().string();
                 std::ifstream stream(file, std::ios::binary);
                 font->Bytes.assign(std::istreambuf_iterator<char>(stream), {});
+                if (which == GlyphSet::All)
+                    font->Bytes = TrueType::MapEveryGlyph(std::move(font->Bytes));
                 if (font->Bytes.empty() || !stbtt_InitFont(&font->Info, font->Bytes.data(), 0))
                 {
                     ADD_FAILURE() << "could not parse " << file.string();
@@ -138,19 +147,21 @@ namespace OloEngine::Tests
                 stbtt_GetFontVMetrics(&font->Info, &ascent, &descent, &lineGap);
                 font->PixelsPerUnitAtOnePixel = 1.0f / static_cast<f32>(ascent - descent);
 
-                font->Drawn = ranges.empty() ? Font::Create(file) : Font::Create(file, ranges);
-                const SlugFontData* data = font->Drawn ? font->Drawn->GetSlugData() : nullptr;
-                if (!data)
+                const FontCodepointRange everyGlyph{ TrueType::kFirstCodepoint, TrueType::kFirstCodepoint + static_cast<u32>(font->Info.numGlyphs) - 1 };
+                font->Drawn = which == GlyphSet::All ? Font::Create(font->Name, font->Bytes, { &everyGlyph, 1 }) : Font::Create(file);
+                if (!font->Drawn || !font->Drawn->IsLoaded())
                 {
                     ADD_FAILURE() << "could not load " << file.string();
                     continue;
                 }
-                for (const auto& [codepoint, glyph] : data->Glyphs)
+                for (const FontCodepointRange& range : font->Drawn->GetRanges())
                 {
-                    if (glyph.HasCurves)
-                        font->Codepoints.push_back(codepoint);
+                    for (u32 codepoint = range.First; codepoint <= range.Last; ++codepoint)
+                    {
+                        if (TrueType::HasOutline(font->Info, stbtt_FindGlyphIndex(&font->Info, static_cast<int>(codepoint))))
+                            font->Codepoints.push_back(codepoint);
+                    }
                 }
-                std::ranges::sort(font->Codepoints);
                 fonts.push_back(std::move(font));
             }
             return fonts;
@@ -374,7 +385,7 @@ namespace OloEngine::Tests
     TEST_P(SlugGlyphCoverageTest, ReportedGlyphsAreCleanOnEveryPath)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        const auto fonts = LoadShippedFonts({});
+        const auto fonts = LoadShippedFonts(GlyphSet::EngineDefault);
         const auto robotoBold = std::ranges::find(fonts, std::string("Roboto-Bold"), &ShippedFont::Name);
         ASSERT_NE(robotoBold, fonts.end());
 
@@ -419,7 +430,7 @@ namespace OloEngine::Tests
     TEST_P(SlugGlyphSweepTest, EveryGlyphTheEngineLoadsMatchesItsOutline)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        const auto fonts = LoadShippedFonts({});
+        const auto fonts = LoadShippedFonts(GlyphSet::EngineDefault);
         PageLayout layout;
         for (const f32 size : { 11.0f, 15.0f, 24.0f, 48.0f, 96.0f })
         {
@@ -434,13 +445,12 @@ namespace OloEngine::Tests
         EXPECT_GT(tally.Glyphs, 5u * 3000u);
     }
 
-    // A font loaded with other codepoint ranges packs its textures differently, so
-    // other glyphs land on a row's end.
+    // Also the glyphs only a shaper would pick. A font loaded with other glyphs packs
+    // its textures differently, so others land on a row's end too.
     TEST_P(SlugGlyphSweepTest, EveryGlyphInTheFontFilesMatchesItsOutline)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        constexpr FontCodepointRange kEverything{ 0x0020, 0x1FFFF };
-        const auto fonts = LoadShippedFonts({ &kEverything, 1 });
+        const auto fonts = LoadShippedFonts(GlyphSet::All);
         PageLayout layout;
         for (const f32 size : { 15.0f, 48.0f })
         {

@@ -7,6 +7,7 @@
 
 // GL-context fixture for the deferred-upload test below (OLO_ENSURE_GPU_OR_SKIP).
 #include "Rendering/PropertyTests/RenderPropertyTest.h"
+#include "TestTrueType.h"
 
 #include <stb_image/stb_truetype.h>
 
@@ -264,8 +265,9 @@ namespace
         return data;
     }
 
-    // Codepoints whose texels the shader would read past a row's last column.
-    std::set<u32> GlyphsReadPastARow(const SlugFontData& data)
+    // Codepoints with an outline that lose some or all of it: the packer gave them
+    // no curves, or the shader would read their texels past a row's last column.
+    std::set<u32> GlyphsLosingCurves(const stbtt_fontinfo& info, const SlugFontData& data)
     {
         const auto bandTexel = [&data](u32 x, u32 y)
         {
@@ -278,6 +280,10 @@ namespace
         {
             if (!glyph.HasCurves)
             {
+                if (Tests::TrueType::HasOutline(info, stbtt_FindGlyphIndex(&info, static_cast<int>(codepoint))))
+                {
+                    broken.insert(codepoint);
+                }
                 continue;
             }
             const auto& rd = glyph.RenderData;
@@ -313,7 +319,7 @@ namespace
     }
 } // namespace
 
-TEST(SlugTextureLayoutTest, NoShippedFontReadsPastATextureRow)
+TEST(SlugTextureLayoutTest, NoShippedGlyphLosesCurves)
 {
     namespace fs = std::filesystem;
     fs::path root;
@@ -341,23 +347,103 @@ TEST(SlugTextureLayoutTest, NoShippedFontReadsPastATextureRow)
         const std::vector<u8> bytes{ std::istreambuf_iterator<char>(file), {} };
         stbtt_fontinfo info{};
         ASSERT_TRUE(!bytes.empty() && stbtt_InitFont(&info, bytes.data(), 0)) << entry.path().string();
+        const std::vector<u8> remapped = Tests::TrueType::MapEveryGlyph(bytes);
+        stbtt_fontinfo remappedInfo{};
+        ASSERT_TRUE(!remapped.empty() && stbtt_InitFont(&remappedInfo, remapped.data(), 0)) << entry.path().string();
 
-        // The engine's default load, then everything the file has.
-        for (const u32 lastCodepoint : { 0xFFu, 0x1FFFFu })
+        const auto expectWhole = [&](const stbtt_fontinfo& font, u32 firstCodepoint, u32 lastCodepoint)
         {
-            const SlugFontData data = PackFont(info, 0x20u, lastCodepoint);
+            const SlugFontData data = PackFont(font, firstCodepoint, lastCodepoint);
             fontsWithSeveralRows += data.PendingBandHeight > 1 ? 1u : 0u;
             std::string broken;
-            for (const u32 codepoint : GlyphsReadPastARow(data))
+            for (const u32 codepoint : GlyphsLosingCurves(font, data))
             {
                 broken += " " + std::to_string(codepoint);
             }
-            EXPECT_TRUE(broken.empty()) << entry.path().filename().string() << " loaded up to codepoint " << lastCodepoint
-                                        << ": these glyphs lose curves:" << broken;
-        }
+            EXPECT_TRUE(broken.empty()) << entry.path().filename().string() << " loaded with codepoints " << firstCodepoint << " to "
+                                        << lastCodepoint << ": these glyphs lose curves:" << broken;
+        };
+        // The engine's default load, every codepoint the file maps, then every glyph
+        // in it, mapped or not.
+        expectWhole(info, 0x20u, 0xFFu);
+        expectWhole(info, 0x20u, 0x1FFFFu);
+        expectWhole(remappedInfo, Tests::TrueType::kFirstCodepoint,
+                    Tests::TrueType::kFirstCodepoint + static_cast<u32>(remappedInfo.numGlyphs) - 1);
     }
     // With a single row there is no row end to cross.
     EXPECT_GT(fontsWithSeveralRows, 20u);
+}
+
+// Glyphs of a few thousand curves that do not fit with 16 bands each way: the
+// horizontal lists are longer than half a row, which leaves the rest of it empty and
+// puts the vertical lists out of reach of a 16-bit offset. With fewer bands they fit.
+TEST(SlugTextureLayoutTest, AGlyphTooBigForItsBandsIsPackedWithFewer)
+{
+    const auto bar = [](i32 x0, i32 y0, i32 x1, i32 y1) -> Tests::TrueType::Contour
+    {
+        return { { x0, y0 }, { x0, y1 }, { x1, y1 }, { x1, y0 } };
+    };
+    std::vector<Tests::TrueType::Contour> glyphs[2];
+    for (i32 i = 0; i < 1100; ++i)
+    {
+        glyphs[0].push_back(bar(2 * i, 0, 2 * i + 1, 4096));
+        // Beside two stacks of level bars, which share a vertical band when there are
+        // fewer than 16: together they are more curves than a row holds, so only the
+        // horizontal bands can be fewer.
+        glyphs[1].push_back(bar(1897 + 2 * i, 0, 1898 + 2 * i, 4096));
+        glyphs[1].push_back(bar(0, 3 * i, 240, 3 * i + 1));
+        glyphs[1].push_back(bar(264, 3 * i, 272, 3 * i + 1));
+    }
+    for (const auto& contours : glyphs)
+    {
+        const std::vector<u8> bytes = Tests::TrueType::BuildFont({ &contours, 1 }, 4096);
+        stbtt_fontinfo info{};
+        ASSERT_NE(stbtt_InitFont(&info, bytes.data(), 0), 0);
+
+        constexpr u32 kCodepoint = Tests::TrueType::kFirstCodepoint + 1;
+        const SlugFontData data = PackFont(info, kCodepoint, kCodepoint);
+        ASSERT_EQ(data.Glyphs.size(), 1u);
+        const SlugGlyphData& glyph = data.Glyphs.at(kCodepoint);
+        ASSERT_TRUE(glyph.HasCurves) << contours.size() << " contours";
+        EXPECT_LT(glyph.RenderData.HBandCount + glyph.RenderData.VBandCount, 32u);
+        EXPECT_TRUE(GlyphsLosingCurves(info, data).empty());
+        // Both sides of every tall bar cross every horizontal band.
+        for (u32 band = 0; band < glyph.RenderData.HBandCount; ++band)
+        {
+            EXPECT_GE(data.PendingBandTexels[static_cast<sizet>(glyph.RenderData.BandTextureX + band) * 2], 2200u) << "band " << band;
+        }
+    }
+}
+
+// A contour's control points take one row. One curve too many, and the glyph is left
+// out (with an error in the log) instead of drawing from another glyph's curves.
+TEST(SlugTextureLayoutTest, AContourLongerThanARowIsRefused)
+{
+    // A comb: teeth along the top, closed by its straight base. As many curves as points.
+    const auto comb = [](u32 points)
+    {
+        Tests::TrueType::Contour contour;
+        contour.emplace_back(0, 0);
+        for (u32 i = 0; i + 2 < points; ++i)
+        {
+            contour.emplace_back(static_cast<i32>(i), i % 2 == 0 ? 1000 : 2000);
+        }
+        contour.emplace_back(static_cast<i32>(points) - 3, 0);
+        return std::vector<Tests::TrueType::Contour>{ std::move(contour) };
+    };
+    constexpr u32 kRow = SlugFontProcessor::kBandTextureWidth;
+    const std::vector<Tests::TrueType::Contour> glyphs[] = { comb(8), comb(kRow - 1), comb(kRow) };
+    const std::vector<u8> bytes = Tests::TrueType::BuildFont(glyphs, 2048);
+    stbtt_fontinfo info{};
+    ASSERT_NE(stbtt_InitFont(&info, bytes.data(), 0), 0);
+
+    constexpr u32 kFirst = Tests::TrueType::kFirstCodepoint;
+    const SlugFontData data = PackFont(info, kFirst + 1, kFirst + 3);
+    ASSERT_EQ(data.Glyphs.size(), 3u);
+    EXPECT_TRUE(data.Glyphs.at(kFirst + 1).HasCurves);
+    EXPECT_TRUE(data.Glyphs.at(kFirst + 2).HasCurves);
+    EXPECT_FALSE(data.Glyphs.at(kFirst + 3).HasCurves);
+    EXPECT_EQ(GlyphsLosingCurves(info, data), std::set<u32>{ kFirst + 3 });
 }
 
 // ---------------------------------------------------------------------------
