@@ -1584,7 +1584,9 @@ namespace OloEngine
         }
         std::ranges::sort(result, [](const AllocationInfo& a, const AllocationInfo& b)
                           { return a.m_Size > b.m_Size; });
-        if (result.Num() > static_cast<i32>(limit))
+        // Compared unsigned: a limit past INT32_MAX ("all of them") cast to i32 went
+        // negative and SetNum(-1) crashed (#2108). Num() > limit makes the cast safe.
+        if (static_cast<u32>(result.Num()) > limit)
             result.SetNum(static_cast<i32>(limit));
         return result;
     }

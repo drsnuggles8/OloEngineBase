@@ -33,6 +33,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <limits>
 #include <string_view>
 
 namespace OloEngine::Tests
@@ -392,6 +393,10 @@ namespace OloEngine::Tests
         const auto all = tracker.GetLargestAllocations("MemReportTestDrill", 10);
         ASSERT_TRUE(all.has_value());
         EXPECT_EQ(all->Num(), 2);
+        // "All of them" as the largest limit: it once went negative as an i32 and crashed.
+        const auto unbounded = tracker.GetLargestAllocations("MemReportTestDrill", std::numeric_limits<u32>::max());
+        ASSERT_TRUE(unbounded.has_value());
+        EXPECT_EQ(unbounded->Num(), 2);
         EXPECT_FALSE(tracker.GetLargestAllocations("MemReportTestNoSuchOwner", 10).has_value())
             << "an owner nobody booked must be reported as unknown, not as an owner with no bytes";
 
