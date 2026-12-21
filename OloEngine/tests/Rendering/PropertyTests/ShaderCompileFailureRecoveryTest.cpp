@@ -182,13 +182,31 @@ namespace OloEngine::Tests
             const auto include = "#include \"H" + std::to_string(i - 1) + ".glsl\"\n";
             std::ofstream(root / ("H" + std::to_string(i) + ".glsl")) << include << include;
         }
-        std::ofstream(root / "Live.glsl") << "float liveValue = 1.0;\n";
-        const auto expanded = OpenGLShader::ProcessIncludes("#if 0\n#include \"Live.glsl\"\n#include \"H20.glsl\"\n#endif\n#include \"Live.glsl\"\n", root.string());
+        std::ofstream(root / "Live.glsl") << "#include \"Value.glsl\"\n";
+        std::ofstream(root / "Value.glsl") << "float liveValue = 1.0;\n";
+        // Both the parent and its child have already been visited twice
+        // when the inactive fan-out exhausts the shared replay budget.
+        const auto source = "#define OFF 0\n# if OFF\n#include \"Live.glsl\"\n#include \"Live.glsl\"\n"
+                            "#include \"H20.glsl\"\n# endif\n#include \"Live.glsl\"\n";
+        const auto expanded = OpenGLShader::ProcessIncludes(source, root.string());
         const auto limit = expanded.find("#error Shader include expansion limit exceeded");
         ASSERT_NE(limit, std::string::npos);
         EXPECT_NE(expanded.find("float liveValue = 1.0;", limit), std::string::npos);
         EXPECT_LT(expanded.size(), 512u * 1024u);
         EXPECT_NE(expanded.find("#error Failed to include: Absent.glsl"), std::string::npos);
+
+        ScopedDisableShaderCache noCache;
+        const auto path = TempFile("FanOut.glsl");
+        std::ofstream(root / "Branch.glsl") << source;
+        std::ofstream(path) << "#type vertex\n"
+                            << kValidVertexSrc << "#type fragment\n#version 450 core\n"
+                            << "#include \"" << (root / "Branch.glsl").generic_string() << "\"\n"
+                            << "layout(location = 0) out vec4 color;\nvoid main() { color = vec4(liveValue); }\n";
+        const FString file(path.generic_string());
+        auto prepared = OpenGLShader::PrepareBatch(std::span{ &file, sizet{ 1 } }, nullptr);
+        ASSERT_EQ(prepared.Num(), 1);
+        ASSERT_NE(prepared[0], nullptr);
+        EXPECT_EQ(static_cast<const OpenGLShader&>(*prepared[0]).GetOpenGLSPIRV().size(), 2u);
     }
 
     TEST(ShaderCompileFailureRecovery, RejectedEditLeavesACpuPreparedShaderPending)
@@ -533,7 +551,7 @@ namespace OloEngine::Tests
         EXPECT_EQ(shader->GetRendererID(), 0u);
         EXPECT_EQ(shader->GetReloadRevision(), 0u);
 
-        const auto matches = ShaderRegistry::Get().FindComputeShaders(shader->GetName());
+        auto matches = ShaderRegistry::Get().FindComputeShaders(shader->GetName());
         ASSERT_EQ(matches.size(), 1u);
         ASSERT_EQ(matches.front(), shader);
         std::ofstream(TempFile("BootOptions2132.glsl")) << "#define BOOT_OPTION 1\n";

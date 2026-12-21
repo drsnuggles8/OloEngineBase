@@ -273,7 +273,7 @@ namespace OloEngine
 
         static std::optional<std::string> ReadFile(const std::string& filepath);
         struct IncludeContext;
-        static std::string ProcessIncludesInternal(const std::string& source, const std::string& directory, IncludeContext& context);
+        static std::string ProcessIncludesInternal(const std::string& source, const std::string& directory, IncludeContext& context, bool conditional = false);
 
         // Static (touches no instance state, only the filesystem via
         // ProcessIncludes) so ComputeContentHash can call it without an
