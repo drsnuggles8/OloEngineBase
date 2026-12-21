@@ -58,9 +58,8 @@ namespace OloEngine
             return;
         }
 
-        // Clear any existing bindings
-        m_Bindings.clear();
-
+        // OpenGL discovers bindings before the shader has an owning Ref.
+        // Keep that reflection here. Shutdown clears it before any reuse.
         m_Initialized = true;
         OLO_CORE_TRACE("ShaderResourceRegistry: Initialized for shader '{0}'",
                        m_Shader ? m_Shader->GetName() : "None");
@@ -81,7 +80,7 @@ namespace OloEngine
         OLO_CORE_TRACE("ShaderResourceRegistry: Shutdown complete");
     }
 
-    void ShaderResourceRegistry::DiscoverResources(u32 stage, std::span<const u32> spirvData, const std::string& filePath)
+    bool ShaderResourceRegistry::DiscoverResources(u32 stage, std::span<const u32> spirvData, const std::string& filePath)
     {
         OLO_CORE_TRACE("ShaderResourceRegistry: DiscoverResources called for stage {}", stage);
 
@@ -170,12 +169,14 @@ namespace OloEngine
         catch (const std::exception& e)
         {
             OLO_CORE_ERROR("ShaderResourceRegistry: Failed to discover resources - {0}", e.what());
+            return false;
         }
 
         if (!ValidateStandardBindings())
         {
             OLO_CORE_WARN("ShaderResourceRegistry: Shader has non-standard binding layout");
         }
+        return true;
     }
 
     void ShaderResourceRegistry::RegisterFromReflection(const ShaderReflection& reflection)
@@ -431,6 +432,24 @@ namespace OloEngine
     }
 
     // Helper methods
+    void ShaderResourceRegistry::AdoptBindings(ShaderResourceRegistry& candidate) noexcept
+    {
+        for (auto& [name, binding] : candidate.m_Bindings)
+        {
+            const auto* previous = GetBinding(name);
+            if (!previous || previous->Type != binding.Type)
+                continue;
+
+            // Textures bind to the reflected unit. A UBO binds to its original
+            // slot and only the old block's extent is known to fit.
+            if (binding.Type == ShaderResourceType::UniformBuffer &&
+                (previous->BindingPoint != binding.BindingPoint || previous->Size < binding.Size))
+                continue;
+            binding.Resource = previous->Resource;
+        }
+        m_Bindings.swap(candidate.m_Bindings);
+    }
+
     void ShaderResourceRegistry::BindUniformBuffer(const ResourceBinding& binding) const
     {
         if (std::holds_alternative<Ref<UniformBuffer>>(binding.Resource))

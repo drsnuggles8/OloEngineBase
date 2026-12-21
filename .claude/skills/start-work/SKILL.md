@@ -170,7 +170,7 @@ class ("every `-Wfoo` in `<module>`"), not one warning per loop.
 **Keep a large Tier 1/4 epic whole by default**: one long-running Fable 5.2 session that fans
 sub-pieces out to subagents and lands the whole issue as one PR
 ([model-rubric.md](model-rubric.md#the-whole-epic-fable-52-session)); while the model roster stops
-Fable, Opus 5.5 at `xhigh` runs it. Slice only when the issue or
+Fable, Opus 5.6 at `xhigh` runs it. Slice only when the issue or
 user explicitly wants incremental PRs (as #429 floating-origin did), when the work is unbounded
 research with no single "done", or when the user asks for a slice. When you slice, say so in the
 HANDOVER, justify it like going down the rank, and file and score the follow-up.
@@ -204,7 +204,7 @@ this conversation:
 - **Branch / worktree**: `feature/<slug>` at `<path>`, based on `origin/master` @ `<sha>`.
 - **Recommended model + effort**. Put A's choice alone on the first line under
   `## Recommended model + effort`, followed by the reason. Use [the rubric](model-rubric.md)
-  and the spelling the launcher reads, for example `**Opus 5.5, effort high**` for Claude,
+  and the spelling the launcher reads, for example `**Opus 5.6, effort high**` for Claude,
   `Astra 6.3, effort high` for Codex or `Gemini 4 Neon, medium` for Antigravity. The model must be
   one the roster (`.claude/fleet/models.json`) lets run: the launcher refuses one it does not list or
   stopped, and lowers an effort above the model's cap (Gemini medium, Codex high).

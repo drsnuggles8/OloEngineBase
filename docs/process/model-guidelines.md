@@ -10,16 +10,19 @@ than a fix hour: Astra `high` 11.9 %wk/h on B, 2.3 on D), else of all stages. Th
 `not_good_enough` (`{"<effort>": "<date>: <why>"}`), and routing never picks it; the roster refuses
 a default marked at its own effort. Rates of different
 pools are not compared: a percent of one plan is not a percent of another. A trial model is judged
-on the same ratio (trial procedure, step 5). A default that may not run the stage at all (agy's
-`fix` default, its Opus pool, is listed for B, C and D, so not for an agy stage A) gives way to
-the first approved model the roster lists for the stage, its own pool first, with a note; with
-none, the launch is refused.
+on the same ratio (trial procedure, step 5). On agy, stages A, C and D default to `gemini-4-neon-medium`.
+If a default cannot run a stage, the fleet picks the first approved model listed for that stage,
+checking the default's pool first, and reports the substitution. If none qualify, it refuses the launch.
 
 The fleet picks every model from the roster, [`.claude/fleet/models.json`](../../.claude/fleet/models.json)
 (#2099): each model's provider, quota pool, allowed efforts and the owner's cap, status
 (`approved` / `trial` / `stopped`, with date and reason), stages and kinds of work, the provider
 rules below that apply to it, and its measured usage. `fleet_roster.py` validates it, and
 `fleet_stages.py` reads the stage defaults, the stage-B review order and the effort caps from it.
+An explicit `--model` wins. For C and D, an eligible model from A on the same provider takes
+precedence over the matching HANDOVER recommendation. That recommendation takes precedence
+over the roster default. Use [the current rubric](../../.claude/skills/start-work/model-rubric.md)
+for new handovers. Existing handovers that name Opus 5.5 still select it.
 A model id the roster does not list, or a stopped one, is refused at launch with a message naming
 the roster. A model inherited from stage A's run gives way to the HANDOVER line or the default
 when it is stopped, a trial model (a trial runs only where it is named by hand: `--model` or the
@@ -39,11 +42,18 @@ prints, since routing compares the rates and any stored rounding can swap two cl
 
 ## Provider rules that change how the fleet uses a model
 
-All pages were read on 2026-12-18; every quote was checked against the page's own text.
+Pages were read on 2026-12-18 unless dated below. Every quote was checked against the page's own text.
 
 **Anthropic.**
 
-- Opus 5.5 is the starting model for agentic coding: "Most workloads start with Claude Opus 5.5."
+- The owner lifted the Claude pause on 2026-12-21 and approved Opus 5.6 and Sonnet 5.6.
+  Use Opus 5.6 at `high` by default. Sonnet 5.6 suits scoped fixes. The roster carries
+  over the 5.5 guidance. Anthropic recommends starting both 5.6 models at `medium` and
+  retesting effort after migration ([effort, 2026-12-21](https://platform.claude.com/docs/en/build-with-claude/effort)).
+- During the doubled limits from 2026-12-21 through 2027-01-03, the owner set
+  `review.claude_weekly_max` to 100. The fleet still skips Claude at 95% weekly or 90%
+  five-hour usage. Restore the review setting to 70 on 2027-01-04. It has no automatic expiry.
+- The 2026-12-18 guidance for 5.5 said "Most workloads start with Claude Opus 5.5."
   Fable 5.2 is the escalation when Opus at `xhigh` or `max` still falls short
   ([choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model)).
 - Opus 5.5's default effort is `medium`, and at `medium` it "matched or beat Claude Opus 5 at
@@ -98,7 +108,7 @@ All pages were read on 2026-12-18; every quote was checked against the page's ow
 
 | default (roster) | the sources | for the owner |
 |---|---|---|
-| Opus 5.5 is the workhorse, at effort `high` for A, C and D | Opus 5.5 confirmed; `high` confirmed for fixes (C, D); the docs start at `medium` | kept by the owner, 2026-12-19, efficiency; a measured cheaper `medium` that does good enough takes over through `Roster.pick` |
+| Opus 5.6 is the Claude workhorse at `high` for A, C and D | Anthropic starts at `medium` | Owner decision, 2026-12-21. A cheaper measured effort can take over through `Roster.pick` on a roster fallback. |
 | Opus `xhigh` allowed, cap `max` | `xhigh` on measured gain or runs over 30 min; `max` discouraged | kept by the owner, 2026-12-19, efficiency: Opus runs at `high`, higher only by hand |
 | Codex Astra at `high`, never `xhigh` (cap `high`) | **contradicted** for long agentic work, where Extra High is recommended | kept by the owner, 2026-12-19, efficiency (Astra `xhigh` costs 5.0 %wk/h against 2.3 at `high`, below) |
 | Gemini at `medium` at most (cap `medium`) | **contradicted**: Google starts complex coding at `high`; `medium` is the interactive tier | kept by the owner, 2026-12-19, efficiency (Neon `high` costs 2.1 %wk/h against 0.8 at `medium`) |
