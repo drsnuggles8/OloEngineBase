@@ -187,9 +187,10 @@ TEST_F(RepresentationStreamingTest, CancelledQueuedWorkNeverRunsPreparation)
 TEST_F(RepresentationStreamingTest, CancellingQueuedWorkReleasesWhatItCapturedWithoutRunningIt)
 {
     Tasks::FTaskEvent gate("RepresentationQueuedCancelReleases");
-    // Destroyed after the queue, whose destructor waits for every task.
-    const OpensOnExit open{ gate };
     FRepresentationLoadQueue queue;
+    // Declared after the queue, so destroyed before it: the gate is open by the
+    // time the queue's destructor waits for every task, on a failed assertion too.
+    const OpensOnExit open{ gate };
     queue.SetStartGate(gate);
     auto captured = std::make_shared<u64>(7);
     const std::weak_ptr<u64> watch = captured;
