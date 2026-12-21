@@ -19,6 +19,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -253,6 +254,44 @@ namespace Kestrel::Tests
         Snow::Groom(scene, field, CalendarConfig{}, 16 * 3600 + 1800);
         ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kOpen, C::ObjectCommand{ 1 }));
         checkShift(Snow::Outcome::Closed, 0);
+    }
+
+    TEST_F(KestrelSnowOperations, ShiftPacksTheOutsideOfABendOnceWithoutLeavingTheTaper)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene));
+        auto& scene = *m_Scene;
+        // A right angle at (60, 60), 15 m to each side there and 3 m at both ends.
+        auto run = Ridge();
+        run.Count = 3;
+        run.Points = { PisteNetwork::Point{ 6000, 4000 }, { 6000, 6000 }, { 4000, 6000 } };
+        run.WidthsCm = { 600, 3000, 600 };
+        run.QuotedCost = C::GetTrailPreview(scene, run).Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, PisteNetwork::kBuildTrail, run));
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kOpen, C::ObjectCommand{ 1 }));
+        auto& field = Mountain(scene);
+        // Neither segment's end section reaches past the corner.
+        const std::array wedge{ Address(scene, 69, 69), Address(scene, 73, 64), Address(scene, 64, 73) };
+        // Past the corner's own 15 m, then beside each taper: 11 m out where the
+        // half-width is under 10 m, which a full disk around the corner would cover.
+        const std::array outside{ Address(scene, 73, 73), Address(scene, 71, 51), Address(scene, 51, 71) };
+        const auto cover = [&](glm::ivec2 cell)
+        {
+            constexpr i32 side = Snowpack::Grid::kSide;
+            field.Refine(cell.y / side * Snow::kTiles + cell.x / side);
+            field.Grid[field.Grid.Index(cell.x, cell.y)].Snow = { .Fresh = 60'000 };
+        };
+        for (const auto cell : wedge)
+            cover(cell);
+        for (const auto cell : outside)
+            cover(cell);
+        Snow::Groom(scene, field, CalendarConfig{}, 16 * 3600 + 1800);
+        for (const auto cell : wedge)
+            EXPECT_EQ(QualityAt(scene, cell), Snow::Quality::Packed) << cell.x << ", " << cell.y;
+        for (const auto cell : outside)
+            EXPECT_EQ(QualityAt(scene, cell), Snow::Quality::Powder) << cell.x << ", " << cell.y;
+        ASSERT_EQ(field.Operations.Num(), 1);
+        EXPECT_EQ(field.Operations[0].Units, 3);
+        EXPECT_EQ(Expense(scene, Ledger::Account::Grooming), 3 * 90);
     }
 
     TEST_F(KestrelSnowOperations, PaidPisteEditsKeepTheOrderButClearThePreviousShift)

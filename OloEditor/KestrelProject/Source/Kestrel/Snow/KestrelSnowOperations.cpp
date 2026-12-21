@@ -191,20 +191,55 @@ namespace Kestrel::Snow
             // Named pistes reserve the widest envelope for construction only.
             const auto halfWidth = [&](i32 index)
             { return widths.Num() == points.Num() ? static_cast<f32>(widths[index]) / 200.0f : run.Shape.HalfWidth; };
+            const auto steps = [&](glm::vec2 vector)
+            {
+                const f32 cells = glm::length(Weather::DirectionToUV(terrain, vector)) * kResolution;
+                return static_cast<i32>(std::clamp(std::ceil(2.0f * cells), 1.0f, 3.0f * kResolution));
+            };
+            // The end sections of two segments leave a wedge open on the outside
+            // of their bend. Its sector stays inside the width authored at the
+            // vertex. A full disk would spill over the edge of a taper.
+            const auto bend = [&](glm::vec2 vertex, f32 radius, glm::vec2 in, glm::vec2 out)
+            {
+                const glm::vec2 left(-in.y, in.x);
+                const f32 side = glm::dot(left, out) > 0.0f ? -1.0f : 1.0f;
+                const auto from = left * side;
+                const auto to = glm::vec2(-out.y, out.x) * side;
+                // Each half turns at most 90°, so neither chord nears the vertex.
+                const auto middle = glm::normalize(glm::dot(in, out) < 0.0f ? in - out : from + to);
+                const f32 reach = static_cast<f32>(steps({ radius, 0.0f }) + steps({ 0.0f, radius }));
+                const auto fan = [&](glm::vec2 a, glm::vec2 b)
+                {
+                    const auto chord = b - a;
+                    const i32 spokes = std::max(1, static_cast<i32>(std::ceil(1.5f * reach * glm::length(chord))));
+                    for (i32 s = 0; s <= spokes; ++s)
+                    {
+                        const auto spoke = glm::normalize(a + chord * (static_cast<f32>(s) / static_cast<f32>(spokes))) * radius;
+                        const i32 outward = steps(spoke);
+                        for (i32 w = 0; w <= outward; ++w)
+                            if (const auto uv = Weather::TerrainUV(terrain, vertex + spoke * (static_cast<f32>(w) / static_cast<f32>(outward))))
+                                visit(Address(*uv), *uv);
+                    }
+                };
+                fan(from, middle);
+                fan(middle, to);
+            };
+            glm::vec2 previous(0.0f);
+            bool joined = false;
             for (i32 i = 1; i < points.Num(); ++i)
             {
                 const glm::vec2 delta = points[i] - points[i - 1];
                 const f32 length = glm::length(delta);
                 if (!(length > 0.0f))
                     continue;
+                const auto direction = delta / length;
+                if (joined)
+                    bend(points[i - 1], halfWidth(i - 1), previous, direction);
+                previous = direction;
+                joined = true;
                 const auto normal = glm::vec2(-delta.y, delta.x);
                 const f32 start = halfWidth(i - 1);
                 const f32 end = halfWidth(i);
-                const auto steps = [&](glm::vec2 vector)
-                {
-                    const f32 cells = glm::length(Weather::DirectionToUV(terrain, vector)) * kResolution;
-                    return static_cast<i32>(std::clamp(std::ceil(2.0f * cells), 1.0f, 3.0f * kResolution));
-                };
                 const i32 along = steps(delta);
                 for (i32 s = 0; s <= along; ++s)
                 {

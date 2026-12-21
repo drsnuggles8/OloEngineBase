@@ -76,7 +76,8 @@ the lifts close. A powder lane left natural can still turn to crud under traffic
 
 At `LiftsClose` the planner reserves natural areas, then serves first priority
 and normal routes in construction order. Open, unblocked trails share the
-same ground. Only dry snow can be packed. Crews break crust, raise the minimum
+same ground. Each covers its authored width, around the outside of bends too.
+Only dry snow can be packed. Crews break crust, raise the minimum
 density to 320 kg/m³ and clear wear. Total water stays constant. A shift lasts
 up to eight hours or until reopening. One crew is included and each open
 depot adds one from the roller era. Research upgrades the fleet together.
