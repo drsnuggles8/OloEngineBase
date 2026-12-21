@@ -50,6 +50,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [verification-workload-attribution.md](verification-workload-attribution.md): use Release with symbols for live verification, preserve the full workload, and separate CPU overhead from GPU shadow cost.
 - [procedural-generator-golden-coupling.md](procedural-generator-golden-coupling.md): a generator fix and its golden rebake ship in the same PR.
 - [generated-evidence-stays-out-of-git.md](generated-evidence-stays-out-of-git.md): commit what a test reads, never what it writes; evidence output stays in its ignored directory.
+- [a-quiet-process-is-not-a-hung-one.md](a-quiet-process-is-not-a-hung-one.md): before you call a run hung, sample its stack twice and check which buffer or parked loop its silence comes from.
 - [timed-wait-test-assertions.md](timed-wait-test-assertions.md): measure timed waits in microseconds and assert one-sided.
 - [evidence-captures-count-frames-not-wall-time.md](evidence-captures-count-frames-not-wall-time.md): wait for a streamed load without ticking, or settle streaming before frame-counted arms; a capture after a ticking wall-clock wait depends on load speed.
 - [thread-local-lifetime-at-exit.md](thread-local-lifetime-at-exit.md): keep the "is it still alive?" signal in a trivially destructible `thread_local`; a destroyed one is not readable.
