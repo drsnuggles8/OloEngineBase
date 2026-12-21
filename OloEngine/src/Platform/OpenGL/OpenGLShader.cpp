@@ -1153,11 +1153,30 @@ namespace OloEngine
         return result;
     }
 
+    struct OpenGLShader::IncludeContext
+    {
+        std::unordered_map<std::string, std::optional<std::string>> Files;
+        std::unordered_set<std::string> Active;
+        bool Missing = false;
+        bool Guarded = false;
+        // Bound repeated work in the conditional pass, including small
+        // headers with exponential fan-out and large repeated leaves.
+        sizet IncludesLeft = 1024;
+        sizet BytesLeft = 8 * 1024 * 1024;
+    };
+
     std::string OpenGLShader::ProcessIncludes(const std::string& source, const std::string& directory)
     {
-        std::unordered_set<std::string> includedFiles;
-        bool missingInclude = false;
-        return ProcessIncludesInternal(source, directory, includedFiles, missingInclude);
+        IncludeContext context;
+        auto expanded = ProcessIncludesInternal(source, directory, context);
+        if (!context.Missing)
+            return expanded;
+
+        // A missing file may be inactive. Replay the cached input with GLSL
+        // guards so only active includes consume a header, including any
+        // successful siblings nested inside an inactive, incomplete parent.
+        context.Guarded = true;
+        return ProcessIncludesInternal(source, directory, context);
     }
 
     namespace
@@ -1192,7 +1211,7 @@ namespace OloEngine
         }
     } // namespace
 
-    std::string OpenGLShader::ProcessIncludesInternal(const std::string& source, const std::string& directory, std::unordered_set<std::string>& includedFiles, bool& missingInclude)
+    std::string OpenGLShader::ProcessIncludesInternal(const std::string& source, const std::string& directory, IncludeContext& context)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -1232,10 +1251,9 @@ namespace OloEngine
                         fullPath = std::filesystem::path(directory) / includePath;
                     }
 
-                    const std::string fullPathStr = fullPath.string();
+                    const std::string fullPathStr = fullPath.lexically_normal().string();
 
-                    // Expand complete headers once per stage. The set also
-                    // breaks cycles while a header is being expanded.
+                    // Read each file once per stage, including failed reads.
                     //
                     // The overwhelmingly common second visit is a DIAMOND, not a
                     // cycle: two headers both including MathCommon.glsl. Reporting it
@@ -1244,7 +1262,10 @@ namespace OloEngine
                     // (GPUScene.glsl 47x, MathCommon.glsl 21x) and so cannot be part
                     // of a cycle by construction. Skipping is correct either way; only
                     // the diagnostic was wrong.
-                    if (includedFiles.find(fullPathStr) != includedFiles.end())
+                    auto [it, firstVisit] = context.Files.try_emplace(fullPathStr);
+                    if (firstVisit)
+                        it->second = ReadFile(fullPathStr);
+                    if ((!context.Guarded && !firstVisit) || context.Active.contains(fullPathStr))
                     {
                         OLO_CORE_TRACE("Shader include already present, skipping: {0}", fullPathStr);
                         result << "// Already included: " << includePath << "\n";
@@ -1254,29 +1275,30 @@ namespace OloEngine
                     // Dropping a missing header can silently select a valid
                     // #else branch. Let GLSL decide whether this directive
                     // is active, just as it does for the header's contents.
-                    const auto includeContent = ReadFile(fullPathStr);
+                    const auto& includeContent = it->second;
                     if (!includeContent)
                     {
-                        missingInclude = true;
+                        context.Missing = true;
                         result << "#error Failed to include: " << includePath << "\n";
                         continue;
                     }
-                    includedFiles.insert(fullPathStr);
-                    bool nestedFailure = false;
-                    const auto expanded = ProcessIncludesInternal(*includeContent, fullPath.parent_path().string(), includedFiles, nestedFailure);
-                    if (nestedFailure)
+                    if (context.Guarded)
                     {
-                        // The first expansion could be under #if 0. Repeat
-                        // the error at each use, with GLSL enforcing once-only
-                        // expansion for headers whose error is itself inactive.
-                        includedFiles.erase(fullPathStr);
-                        missingInclude = true;
                         const auto guard = "OLO_INCLUDE_" + Utils::HashHex({ fullPathStr });
-                        result << "#ifndef " << guard << "\n#define " << guard << "\n"
-                               << expanded << "\n#endif\n";
+                        result << "#ifndef " << guard << "\n#define " << guard << "\n";
+                        if (!context.IncludesLeft || includeContent->size() > context.BytesLeft)
+                        {
+                            result << "#error Shader include expansion limit exceeded\n#endif\n";
+                            continue;
+                        }
+                        --context.IncludesLeft;
+                        context.BytesLeft -= includeContent->size();
                     }
-                    else
-                        result << expanded << "\n";
+                    context.Active.insert(fullPathStr);
+                    result << ProcessIncludesInternal(*includeContent, fullPath.parent_path().string(), context) << "\n";
+                    context.Active.erase(fullPathStr);
+                    if (context.Guarded)
+                        result << "#endif\n";
                 }
                 else
                 {
@@ -3011,7 +3033,7 @@ namespace OloEngine
         m_VulkanCompileOk = candidate.m_VulkanCompileOk;
         m_OpenGLCompileOk = candidate.m_OpenGLCompileOk;
 
-        m_ResourceRegistry.SwapBindings(candidate.m_ResourceRegistry);
+        m_ResourceRegistry.AdoptBindings(candidate.m_ResourceRegistry);
         if (m_ResourceRegistry.IsInitialized())
         {
             ShaderResourceRegistry::Register(m_RendererID, &m_ResourceRegistry);

@@ -11,7 +11,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 #include <vector>
 
 namespace OloEngine
@@ -273,7 +272,8 @@ namespace OloEngine
         void FinalizeGL();
 
         static std::optional<std::string> ReadFile(const std::string& filepath);
-        static std::string ProcessIncludesInternal(const std::string& source, const std::string& directory, std::unordered_set<std::string>& includedFiles, bool& missingInclude);
+        struct IncludeContext;
+        static std::string ProcessIncludesInternal(const std::string& source, const std::string& directory, IncludeContext& context);
 
         // Static (touches no instance state, only the filesystem via
         // ProcessIncludes) so ComputeContentHash can call it without an

@@ -18,6 +18,7 @@
 #include "OloEnginePCH.h"
 
 #include "RenderPropertyTest.h"
+#include "../ScopedIndexedGLState.h"
 
 #include "OloEngine/Renderer/ComputeShader.h"
 #include "OloEngine/Renderer/Debug/GLStateGuard.h"
@@ -161,11 +162,30 @@ namespace OloEngine::Tests
         check("#include \"Options.glsl\"\n", false);
         check("#include \"Options.glsl\"\n", false, true);
         check("#if 0\n#include \"Options.glsl\"\n#endif\nfloat declaredOnce;\n", true);
+        // The inactive copy must not consume a successful child. The two
+        // active copies must still declare the function only once.
+        std::ofstream(TempFile("Value.glsl")) << "float value() { return 1.0; }\n";
+        check("#include \"Value.glsl\"\n#if 0\n#include \"Options.glsl\"\n#endif\nfloat useValue() { return value(); }\n", true, true);
         check("/* #include \"Options.glsl\" */\n/*\n#include \"Options.glsl\"\n*/\n", true);
 
         // An existing, empty header is a valid no-op.
         std::ofstream{ TempFile("Options.glsl") }.close();
         check("#include \"Options.glsl\"\n", true);
+    }
+
+    TEST(ShaderCompileFailureRecovery, MissingIncludeFanOutIsBounded)
+    {
+        const auto root = TempFile("H0.glsl").parent_path();
+        std::ofstream(root / "H0.glsl") << "#include \"Absent.glsl\"\n";
+        for (int i = 1; i <= 20; ++i)
+        {
+            const auto include = "#include \"H" + std::to_string(i - 1) + ".glsl\"\n";
+            std::ofstream(root / ("H" + std::to_string(i) + ".glsl")) << include << include;
+        }
+        const auto expanded = OpenGLShader::ProcessIncludes("#include \"H20.glsl\"\n", root.string());
+        EXPECT_LT(expanded.size(), 512u * 1024u);
+        EXPECT_NE(expanded.find("#error Failed to include: Absent.glsl"), std::string::npos);
+        EXPECT_NE(expanded.find("#error Shader include expansion limit exceeded"), std::string::npos);
     }
 
     TEST(ShaderCompileFailureRecovery, RejectedEditLeavesACpuPreparedShaderPending)
@@ -338,6 +358,7 @@ namespace OloEngine::Tests
         void CheckFailedReload(const char* vertex, const char* fragment, u64 expectedLinks)
         {
             ScopedDisableShaderCache noCache;
+            ScopedIndexedGLState indexed;
             GLStateGuard guard("ShaderCompileFailureRecovery", GLStateGuard::Policy::Restore);
             const auto path = TempFile("ReloadKeepsProgram.glsl");
             const auto write = [&](const char* vs, const char* fs)
@@ -403,8 +424,9 @@ namespace OloEngine::Tests
             ASSERT_NE(entry, nullptr);
             EXPECT_EQ(entry->Stages.Num(), 2);
 
-            // A corrected file publishes a fresh program and drops the old layout.
-            write(kPointVertexSrc, kValidFragmentSrc);
+            // A compatible repair retains the caller's assignment. Bind it
+            // again from an empty slot and draw with the replacement program.
+            write(kPointVertexSrc, kTintFragmentSrc);
             ASSERT_TRUE(shader->Reload());
             EXPECT_TRUE(shader->IsReady());
             EXPECT_NE(shader->GetRendererID(), program);
@@ -412,6 +434,15 @@ namespace OloEngine::Tests
             EXPECT_EQ(shader->GetReloadRevision(), revision + 1);
             EXPECT_EQ(ShaderResourceRegistry::Find(program), nullptr);
             EXPECT_EQ(ShaderResourceRegistry::Find(shader->GetRendererID()), registry);
+            ASSERT_EQ(registry->GetUniformBuffer("Tint"), tint);
+            registry->BindResource("Tint");
+            ExpectGreenPoint(*shader);
+            tint->Unbind();
+
+            // Removing the declaration must still drop its assignment.
+            write(kPointVertexSrc, kValidFragmentSrc);
+            ASSERT_TRUE(shader->Reload());
+            EXPECT_EQ(shader->GetReloadRevision(), revision + 2);
             EXPECT_TRUE(registry->GetBindings().empty());
             EXPECT_EQ(OpenGLShader::ComputeContentHashFromSources(glShader->GetOriginalSourceCode()),
                       OpenGLShader::ComputeContentHash(file));

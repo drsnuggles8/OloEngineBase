@@ -106,10 +106,7 @@ namespace OloEngine
 
         // Publish a linked program's complete layout, including removals.
         // The shader back-pointer and frame manager belong to the live registry.
-        void SwapBindings(ShaderResourceRegistry& other) noexcept
-        {
-            m_Bindings.swap(other.m_Bindings);
-        }
+        void AdoptBindings(ShaderResourceRegistry& candidate) noexcept;
 
         // @brief Register all resources from reflection data
         void RegisterFromReflection(const ShaderReflection& reflection);

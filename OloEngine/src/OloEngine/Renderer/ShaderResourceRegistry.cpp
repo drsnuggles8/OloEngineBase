@@ -432,6 +432,24 @@ namespace OloEngine
     }
 
     // Helper methods
+    void ShaderResourceRegistry::AdoptBindings(ShaderResourceRegistry& candidate) noexcept
+    {
+        for (auto& [name, binding] : candidate.m_Bindings)
+        {
+            const auto* previous = GetBinding(name);
+            if (!previous || previous->Type != binding.Type)
+                continue;
+
+            // Textures bind to the reflected unit. A UBO binds to its original
+            // slot and only the old block's extent is known to fit.
+            if (binding.Type == ShaderResourceType::UniformBuffer &&
+                (previous->BindingPoint != binding.BindingPoint || previous->Size < binding.Size))
+                continue;
+            binding.Resource = previous->Resource;
+        }
+        m_Bindings.swap(candidate.m_Bindings);
+    }
+
     void ShaderResourceRegistry::BindUniformBuffer(const ResourceBinding& binding) const
     {
         if (std::holds_alternative<Ref<UniformBuffer>>(binding.Resource))
