@@ -234,8 +234,10 @@ namespace OloEngine
         if (!m_MeshSource)
             return BoundingSphere();
 
-        // Calculate sphere from submesh bounding box
-        const auto& boundingBox = GetBoundingBox();
+        // Calculate sphere from submesh bounding box (union with written morph
+        // bounds so frustum culling never drops a morphed silhouette while its
+        // shadow remains visible, #2126).
+        const auto boundingBox = GetShadowBoundingBox();
         glm::vec3 center = (boundingBox.Min + boundingBox.Max) * 0.5f;
         f32 radius = glm::length(boundingBox.Max - center);
         return BoundingSphere(center, radius);

@@ -619,3 +619,19 @@ TEST_F(MorphDeformationHistoryTest, DeformedOverlayDoesNotReuseWeldedShadowIndic
     EXPECT_FALSE(overlay->HasShadowVertexArray())
         << "deformed overlay built a shadow VAO over welded rest shadow indices";
 }
+
+TEST_F(MorphDeformationHistoryTest, MorphedBoundingSphereCoversWrittenMorphBounds)
+{
+    Ref<MeshSource> base = BaseSource();
+    Mesh baseMesh(base);
+    const f32 restRadius = baseMesh.GetBoundingSphere().Radius;
+
+    Morph().SetWeight("Smile", 1.0f);
+    RunFrames(2);
+
+    const Ref<MeshSource> overlay = ActiveSurface();
+    ASSERT_NE(overlay.Raw(), base.Raw());
+    Mesh morphedMesh(overlay);
+    EXPECT_GT(morphedMesh.GetBoundingSphere().Radius, restRadius + 0.1f)
+        << "morphed mesh bounding sphere did not expand to cover written morph bounds";
+}

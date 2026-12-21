@@ -11907,8 +11907,9 @@ namespace OloEngine
             const UUID id = view.get<IDComponent>(e).ID;
             PickVolumeRuntimeState& state = m_PickVolumeRuntime[id];
             const u32 boneCount = static_cast<u32>(skinning.Palette.size());
+            const u64 morphWriteRevision = surface->GetMorphWriteRevision();
             if (!state.m_Fitted || state.m_Surface != surface.Raw() || state.m_VertexCount != surfaceView.VertexCount ||
-                state.m_BoneCount != boneCount)
+                state.m_BoneCount != boneCount || state.m_MorphWriteRevision != morphWriteRevision)
             {
                 // Every bone that dominates enough skin, not the solver's cap:
                 // a pick costs one ray test per capsule, not one per particle.
@@ -11950,6 +11951,7 @@ namespace OloEngine
                 state.m_Surface = surface.Raw();
                 state.m_VertexCount = surfaceView.VertexCount;
                 state.m_BoneCount = boneCount;
+                state.m_MorphWriteRevision = morphWriteRevision;
                 state.m_Fitted = true;
             }
             if (!state.m_Fitted || state.m_RegionsText != component.m_Regions || state.m_BoneToRegion.empty())
@@ -18444,7 +18446,13 @@ namespace OloEngine
                         fallbackSkeleton = skeletonComponent->m_Skeleton.Raw();
                     }
                     const auto* morph = m_Registry.try_get<MorphTargetComponent>(entity);
-                    const Ref<MeshSource> fallbackSource = MorphSurfaceSource(meshSource, morph);
+                    Ref<MeshSource> baseFallback = meshSource;
+                    if (const auto* meshComp = m_Registry.try_get<MeshComponent>(entity);
+                        meshComp != nullptr && meshComp->m_MeshSource == meshSource)
+                    {
+                        baseFallback = AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(entity), *meshComp);
+                    }
+                    const Ref<MeshSource> fallbackSource = MorphSurfaceSource(baseFallback, morph);
                     SubmitMeshSourceClassic(fallbackSource, worldTransform, overrideMaterial, entityID, stableEntityId,
                                             /*lodGroup*/ nullptr,
                                             meshHasActiveShadows && virtualMesh.m_CastShadows,

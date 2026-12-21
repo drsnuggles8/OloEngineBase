@@ -644,10 +644,13 @@ namespace OloEngine::PathTracing
                 const Material* overrideMaterial = entity.HasComponent<MaterialComponent>()
                                                        ? &entity.GetComponent<MaterialComponent>().m_Material
                                                        : nullptr;
+                const Ref<MeshSource> baseSource = Scene::ResolveAnimatedSurface(
+                    entity.HasComponent<LODGroupComponent>() ? &entity.GetComponent<LODGroupComponent>() : nullptr,
+                    mesh);
                 const Ref<MeshSource> meshSource =
                     entity.HasComponent<MorphTargetComponent>()
-                        ? entity.GetComponent<MorphTargetComponent>().ResolveSurface(mesh.m_MeshSource)
-                        : mesh.m_MeshSource;
+                        ? entity.GetComponent<MorphTargetComponent>().ResolveSurface(baseSource)
+                        : baseSource;
                 AddMeshEntity(meshSource, scene.GetWorldTransform(gathered.Handle), overrideMaterial,
                               scene.PrepareMaterialOverrides(gathered.Handle, meshSource->GetImportedMaterials()));
             }

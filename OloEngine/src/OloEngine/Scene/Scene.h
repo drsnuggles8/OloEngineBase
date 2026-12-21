@@ -2310,6 +2310,7 @@ namespace OloEngine
             const MeshSource* m_Surface = nullptr;
             u32 m_VertexCount = 0;
             u32 m_BoneCount = 0;
+            u64 m_MorphWriteRevision = 0;
             std::string m_RegionsText;
             std::unordered_map<std::string, std::string> m_BoneToRegion;
             bool m_Fitted = false;
