@@ -224,7 +224,7 @@ TEST_F(SlugFontProcessorTest, SpaceGlyphHasNoCurves)
 // Renderer2D_Text.glsl computes where a band's curve list starts, wrapping to
 // the next row, and then reads the list by adding to x alone. A list that ran
 // past the last column lost the rest of its curves: Roboto-Bold's "h" kept 1 of
-// 7 and drew with holes in its stem. A glyph's band headers and a contour's
+// 7 and drew with a slice missing. A glyph's band headers and a contour's
 // control points are read the same way. Which glyph lands on a row's end depends
 // on the font and on the codepoints loaded, so every shipped font is checked.
 // ---------------------------------------------------------------------------

@@ -4,7 +4,7 @@
 //
 // Every glyph of the shipped fonts draws without stray coverage (#2109).
 //
-// Roboto-Bold's "h" drew with holes in its stem: one of its band curve lists
+// Roboto-Bold's "h" drew with a slice missing: one of its band curve lists
 // crossed the end of a band texture row, and the shader read the rest of the
 // list from past the last column. Which glyph that hits depends on the font and
 // the codepoints loaded, so nothing short of drawing all of them finds it.
@@ -72,10 +72,9 @@ namespace OloEngine::Tests
         // Drawn coverage a filled pixel must reach, and an empty one must not.
         constexpr i32 kFilled = 243;
         constexpr i32 kEmpty = 13;
-        // The largest legitimate difference over every shipped glyph at 11-96 px is
-        // 0.78 (a FontAwesome icon whose parts wind in opposite directions). A
-        // curve missing from a list reaches 1.0.
-        constexpr i32 kEdgeTolerance = 217; // 0.85
+        // The cases below reach 149 at most, on sharp and self-overlapping shapes.
+        // A curve missing from a list reaches 255.
+        constexpr i32 kEdgeTolerance = 180;
 
         struct ShippedFont
         {
@@ -410,8 +409,7 @@ namespace OloEngine::Tests
                              });
 
     // Text is laid over the finished frame, so one render path carries the sweep
-    // over every glyph. Not in vulkan_scene_filter.txt: a software driver would
-    // spend the job's time on it, and the case above runs there.
+    // over every glyph.
     class SlugGlyphSweepTest : public SlugGlyphCoverageTest
     {
     };
