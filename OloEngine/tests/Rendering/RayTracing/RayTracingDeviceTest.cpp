@@ -675,6 +675,97 @@ namespace OloEngine::Tests
         EXPECT_NE(m_Backend->GetTlasDeviceAddress(), 0u);
     }
 
+    // #2130 on the device. A TLAS build that records nothing withholds the
+    // address of the TLAS it leaves behind, and a world release leaves nothing
+    // the backend allocated live, with the next world building from nothing.
+    // TearDown's zero-validation-error check covers the lifetimes.
+    TEST_F(RayTracingDevice, AWorldReleaseLeavesNothingResidentAndTheNextWorldBuilds)
+    {
+        ScopedVulkanRenderCommandSelection vulkanBackend;
+        m_Backend = RT::CreateVulkanRayTracingBackend();
+        ASSERT_NE(m_Backend, nullptr);
+        ASSERT_TRUE(m_Backend->GetCapabilities().Supported);
+
+        std::array<Vertex, 3> vertices{};
+        for (sizet i = 0; i < 3; ++i)
+        {
+            vertices[i].Position = kTrianglePositions[i];
+        }
+        const std::array<u32, 3> indices{ 0u, 1u, 2u };
+        auto vertexBuffer = VertexBuffer::Create(vertices.data(), static_cast<u32>(sizeof(vertices)));
+        auto indexBuffer = IndexBuffer::Create(const_cast<u32*>(indices.data()), 3u);
+        ASSERT_TRUE(vertexBuffer && indexBuffer);
+
+        const RT::GeometryKey key{ 0u, 1u };
+        RT::BlasBuildRequest build{};
+        build.Key = key;
+        build.Class = RT::GeometryClass::Static;
+        build.VertexAddress = vertexBuffer->GetDeviceAddress();
+        build.IndexAddress = indexBuffer->GetDeviceAddress();
+        build.VertexStride = static_cast<u32>(sizeof(Vertex));
+        build.VertexCount = 3;
+        build.IndexCount = 3;
+        RT::InstanceRecord instance{};
+        instance.Geometry = key;
+        const std::array<RT::BlasBuildRequest, 1> builds{ build };
+        const std::array<RT::InstanceRecord, 1> instances{ instance };
+
+        // What the backend itself holds, not what the scene counts.
+        const auto liveBytes = []()
+        {
+            const auto entries = RendererMemoryTracker::GetInstance().GetOwnerEntries("RayTracing");
+            u64 bytes = 0;
+            if (entries)
+                for (const auto& entry : entries->Live)
+                    bytes += entry.m_Size;
+            return bytes;
+        };
+        const u64 before = liveBytes();
+        const auto drawWorld = [&]
+        {
+            RecordAndSubmit(
+                [&]
+                {
+                    EXPECT_EQ(m_Backend->RecordBlasBuilds(builds), 1u);
+                    EXPECT_TRUE(m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::FirstBuild).Recorded);
+                    m_Backend->RecordBuildToReadBarrier();
+                });
+        };
+        drawWorld();
+        ASSERT_TRUE(m_Backend->IsBlasResident(key));
+        ASSERT_NE(m_Backend->GetTlasDeviceAddress(), 0u);
+        ASSERT_GT(liveBytes(), before);
+
+        // No recording is open, so this build cannot be recorded. The TLAS
+        // object is still there, and its address is not published.
+        EXPECT_FALSE(m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::Update).Recorded);
+        EXPECT_EQ(m_Backend->GetTlasDeviceAddress(), 0u) << "a TLAS no build stands behind was published";
+        drawWorld();
+        EXPECT_NE(m_Backend->GetTlasDeviceAddress(), 0u);
+
+        m_Backend->RetireWorld();
+        EXPECT_FALSE(m_Backend->IsBlasResident(key));
+        EXPECT_EQ(m_Backend->GetTlasDeviceAddress(), 0u);
+        EXPECT_EQ(liveBytes(), before) << "the backend kept part of the released world";
+        RT::SceneStats released{};
+        m_Backend->PublishStats(released);
+        EXPECT_EQ(released.Resident.AccelerationStructureBytes, 0u);
+        EXPECT_EQ(released.Resident.ScratchBytes, 0u);
+
+        // An empty world, then one with geometry again.
+        RecordAndSubmit(
+            [&]
+            {
+                static_cast<void>(m_Backend->RecordBlasBuilds({}));
+                EXPECT_TRUE(m_Backend->RecordTlasBuild({}, RT::TlasBuildReason::FirstBuild).Recorded);
+                m_Backend->RecordBuildToReadBarrier();
+            });
+        EXPECT_NE(m_Backend->GetTlasDeviceAddress(), 0u);
+        drawWorld();
+        EXPECT_TRUE(m_Backend->IsBlasResident(key));
+        EXPECT_NE(m_Backend->GetTlasDeviceAddress(), 0u);
+    }
+
     TEST_F(RayTracingDevice, ARefitRequestIsRecordedAsAFullBuildIntoTheSameStorage)
     {
         // The Vulkan backend never updates a TLAS in place. An in-place update
@@ -728,7 +819,7 @@ namespace OloEngine::Tests
             [&]
             {
                 EXPECT_EQ(m_Backend->RecordBlasBuilds(builds), 1u);
-                first = m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::FirstBuild);
+                first = m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::FirstBuild).Reason;
                 m_Backend->RecordBuildToReadBarrier();
             });
         EXPECT_EQ(first, RT::TlasBuildReason::FirstBuild);
@@ -746,7 +837,7 @@ namespace OloEngine::Tests
             [&]
             {
                 static_cast<void>(m_Backend->RecordBlasBuilds({}));
-                second = m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::Update);
+                second = m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::Update).Reason;
                 m_Backend->RecordBuildToReadBarrier();
             });
         EXPECT_EQ(second, RT::TlasBuildReason::InPlaceRebuild)

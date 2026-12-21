@@ -260,10 +260,12 @@ namespace OloEngine
             // every subsequent Vulkan version (#2041). Retire the TABLE as
             // one unit instead. The old VkBuffer stays alive through deferred
             // reclaim and no buffered frame sees a recycled physical slot.
-            void BeginNewInstanceTable()
+            // True when the table was replaced, so m_Buffer is now only the
+            // held previous version.
+            bool BeginNewInstanceTable()
             {
                 if (!m_Buffer || m_Slots.empty())
-                    return;
+                    return false;
 
                 // Start above every previously issued generation, including
                 // indices the new world will only grow back into later. On
@@ -272,7 +274,7 @@ namespace OloEngine
                 for (const auto& slot : m_Slots)
                     highest = std::max(highest, slot.m_Generation);
                 if (!AdvanceGeneration(highest))
-                    return;
+                    return false;
 
                 RecordTable next;
                 next.m_InitialGeneration = highest;
@@ -281,6 +283,28 @@ namespace OloEngine
                 // one. Capacity zero forces replacement even for an empty save.
                 next.m_Buffer = std::move(m_Buffer);
                 *this = std::move(next);
+                return true;
+            }
+
+            // Swap the held previous version for one tombstone record (#2130).
+            // Nothing says an Upload follows a world reset, and until one does
+            // the held version is a whole world's records. Capacity stays zero,
+            // so the next Upload still publishes its own version.
+            void ReleaseHeldVersion()
+            {
+                const RendererMemoryOwnerScope memoryOwner("GPUScene", MemoryLifetime::Persistent); // #1342
+                auto empty = StorageBuffer::Create(BytesForRecords<Record>(1u), m_Binding,
+                                                   StorageBufferUsage::DynamicDrawExactUpload);
+                if (!empty)
+                {
+                    OLO_CORE_ERROR("GPUScene: no empty instance table could be allocated; the previous world's stays "
+                                   "resident until the next upload");
+                    return;
+                }
+                const Record tombstone{};
+                empty->SetData(&tombstone, BytesForRecords<Record>(1u));
+                empty->Unbind();
+                m_Buffer = std::move(empty);
             }
 
             void Commit(u32 index, Entry& entry, const Record& record)
@@ -1259,8 +1283,8 @@ namespace OloEngine
         // world reset (Renderer3D::ResetSceneState, #2108) or an asset reload
         // the next owner is not a change, and a large world's dead slots would
         // otherwise stay below the small next world's live ones.
-        if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan)
-            impl.m_Instances.BeginNewInstanceTable();
+        if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan && impl.m_Instances.BeginNewInstanceTable())
+            impl.m_Instances.ReleaseHeldVersion();
         impl.ForEachTable([frameNumber = impl.m_FrameNumber](auto& table)
                           { table.ResetLive(frameNumber); });
         impl.RefreshLiveLightSlots();

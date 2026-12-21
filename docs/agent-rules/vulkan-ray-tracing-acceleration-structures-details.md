@@ -62,6 +62,18 @@ refitted. Make that structural (a class that refits never asks to compact), not 
 and the `VkBuffer` backing it are two entries; enqueue the AS handle **first**. Freeing the memory
 under a live structure is a use-after-free inside the driver, not a validation message.
 
+**The TLAS outlives what it names when its rebuild fails (#2130).** Retiring a BLAS is always followed
+by a TLAS build that no longer names it, and that build can fail: an allocation, a creation, or no open
+recording. The backend used to keep the previous TLAS and its address, and the scene marked it built, so
+the next trace walked into retired structures. `RecordTlasBuild` now returns whether it recorded, and an
+unrecorded build withholds the address and makes the next `Update` rebuild from nothing.
+
+**Absence retires a BLAS only when a frame follows.** `Update` retires what a frame no longer offers, so
+a world followed by no frame (the end of a test sweep, an editor stop with the viewport hidden) kept its
+BLASes, its deformed vertex streams, the TLAS, the grow-only instance buffers and the scratch at its
+high-water mark. `Renderer3D::ResetGPUScene` calls `RayTracingScene::ReleaseWorld`, which retires all of
+it through deferred reclaim and keeps the device capabilities.
+
 ## 6. Two narrow fields truncate silently
 
 `VkAccelerationStructureInstanceKHR::instanceCustomIndex` is **24 bits** and `mask` is **8**, while

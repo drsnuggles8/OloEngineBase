@@ -130,6 +130,21 @@ namespace OloEngine::RayTracing
             m_Backend->Shutdown();
             m_Backend.reset();
         }
+        m_Capabilities = Capabilities{};
+        ForgetWorld();
+    }
+
+    void RayTracingScene::ReleaseWorld()
+    {
+        if (IsAvailable())
+        {
+            m_Backend->RetireWorld();
+        }
+        ForgetWorld();
+    }
+
+    void RayTracingScene::ForgetWorld()
+    {
         m_Blas.clear();
         m_Instances.Reset();
         m_PendingBuilds.Reset();
@@ -137,9 +152,8 @@ namespace OloEngine::RayTracing
         m_PendingRetires.Reset();
         m_Stats = SceneStats{};
         m_PreviousInstanceCount = 0;
-        m_EverBuiltTlas = false;
+        m_TlasCurrent = false;
         m_HasRenderOrigin = false;
-        m_Capabilities = Capabilities{};
         m_VegetationProducerReady = true;
         m_VegetationCastersReady = true;
         m_VegetationBuildsReady = true;
@@ -736,26 +750,38 @@ namespace OloEngine::RayTracing
 
         const u32 instanceCount = static_cast<u32>(m_Instances.Num());
         const TlasBuildReason requested = DecideTlasBuild(m_PreviousInstanceCount, instanceCount, topologyChanged,
-                                                          renderOriginRebased, m_EverBuiltTlas);
-        TlasBuildReason used = requested;
+                                                          renderOriginRebased, m_TlasCurrent);
+        TlasBuildResult result{ .Reason = requested };
         {
             OLO_PERF_SCOPE_AUTO("RayTracing::RecordTlas");
-            used = m_Backend->RecordTlasBuild({ m_Instances.GetData(), static_cast<sizet>(m_Instances.Num()) }, requested);
+            result = m_Backend->RecordTlasBuild({ m_Instances.GetData(), static_cast<sizet>(m_Instances.Num()) }, requested);
         }
-        if (used == TlasBuildReason::Update)
+        // Published only when recorded (#2130). A TLAS kept from an earlier
+        // frame names whatever was resident then, and this Update may have
+        // retired some of it: tracing it reads freed acceleration structures.
+        m_TlasCurrent = result.Recorded;
+        const u32 tracedInstances = result.Recorded ? instanceCount : 0u;
+        if (!result.Recorded)
         {
-            ++m_Stats.Frame.TlasUpdates;
+            OLO_CORE_WARN("[RayTracing] the TLAS build could not be recorded this frame; ray-traced effects are withheld "
+                          "until one is");
         }
         else
         {
-            ++m_Stats.Frame.TlasBuilds;
+            if (result.Reason == TlasBuildReason::Update)
+            {
+                ++m_Stats.Frame.TlasUpdates;
+            }
+            else
+            {
+                ++m_Stats.Frame.TlasBuilds;
+            }
+            m_Stats.LastTlasReason = result.Reason;
         }
-        m_Stats.LastTlasReason = used;
-        m_Stats.Frame.InstancesTraced = instanceCount;
-        m_PreviousInstanceCount = instanceCount;
-        m_EverBuiltTlas = true;
+        m_Stats.Frame.InstancesTraced = tracedInstances;
+        m_PreviousInstanceCount = tracedInstances;
 
-        resident.TlasInstances = instanceCount;
+        resident.TlasInstances = tracedInstances;
         m_Stats.Resident = resident;
         m_Backend->PublishStats(m_Stats);
     }
@@ -776,9 +802,14 @@ namespace OloEngine::RayTracing
         }
     }
 
+    u64 RayTracingScene::CurrentTlasAddress() const
+    {
+        return IsAvailable() && m_TlasCurrent ? m_Backend->GetTlasDeviceAddress() : 0u;
+    }
+
     u64 RayTracingScene::GetTlasDeviceAddress() const
     {
-        return IsAvailable() && IsVegetationReady() ? m_Backend->GetTlasDeviceAddress() : 0u;
+        return IsVegetationReady() ? CurrentTlasAddress() : 0u;
     }
 
     u64 RayTracingScene::GetTlasDeviceAddressForTrace() const
@@ -798,17 +829,17 @@ namespace OloEngine::RayTracing
 
     u64 RayTracingScene::GetShadowTlasDeviceAddress() const
     {
-        return IsAvailable() && IsVegetationReadyForShadowRays() ? m_Backend->GetTlasDeviceAddress() : 0u;
+        return IsVegetationReadyForShadowRays() ? CurrentTlasAddress() : 0u;
     }
 
     bool RayTracingScene::IsTlasWithheld() const
     {
-        return IsAvailable() && !IsVegetationReady() && m_Backend->GetTlasDeviceAddress() != 0u;
+        return !IsVegetationReady() && CurrentTlasAddress() != 0u;
     }
 
     bool RayTracingScene::IsShadowTlasWithheld() const
     {
-        return IsAvailable() && !IsVegetationReadyForShadowRays() && m_Backend->GetTlasDeviceAddress() != 0u;
+        return !IsVegetationReadyForShadowRays() && CurrentTlasAddress() != 0u;
     }
 
     u64 RayTracingScene::GetShadowTlasDeviceAddressForTrace() const

@@ -24,6 +24,9 @@
 // first takes the one-time costs (the groom shaders, their pipelines, each
 // pass's first frame) out of the measurement.
 //
+// A second case does the same for the ray-traced half of the world (#2130):
+// the acceleration structures and the deformed vertex streams.
+//
 // The process's resident set is printed, not checked: the coat's buffers live
 // in device memory, so it grew the process by 110-260 MiB of the 580 MiB the
 // pass held, and the reset as on master kept the pass's 584 MiB while the
@@ -36,6 +39,7 @@
 #include "RenderPropertyTest.h"
 #include "TestTempDir.h"
 
+#include "OloEngine/Animation/Skeleton.h"
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Groom/GroomAsset.h"
@@ -44,9 +48,12 @@
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
+#include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Passes/GroomRenderPass.h"
+#include "OloEngine/Renderer/RayTracing/DeformedSurfaceCache.h"
+#include "OloEngine/Renderer/RayTracing/RayTracingScene.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
@@ -214,6 +221,21 @@ namespace OloEngine::Tests
             RunEditorFrames(Camera(), 4u);
         }
 
+        // A bent two-bone cube beside the coat: the ray-traced scene deforms it
+        // into a vertex stream of its own and builds a refittable BLAS over it.
+        void AddSkinnedMesh()
+        {
+            const Ref<Mesh> skinned = MeshPrimitives::CreateMultiBoneAnimatedCube();
+            ASSERT_TRUE(skinned && skinned->GetMeshSource() && skinned->GetMeshSource()->GetSkeleton());
+            const SkeletonData& source = *skinned->GetMeshSource()->GetSkeleton();
+            Ref<Skeleton> skeleton = Ref<Skeleton>::Create(source.m_LocalTransforms.size());
+            static_cast<SkeletonData&>(*skeleton) = source;
+            Entity cube = GetScene().CreateEntity("SkinnedCube");
+            cube.GetComponent<TransformComponent>().Translation = { 1.6f, 0.0f, 0.0f };
+            cube.AddComponent<MeshComponent>().m_MeshSource = skinned->GetMeshSource();
+            cube.AddComponent<SkeletonComponent>(skeleton);
+        }
+
         [[nodiscard]] static EditorCamera Camera()
         {
             EditorCamera camera(45.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 100.0f);
@@ -289,6 +311,59 @@ namespace OloEngine::Tests
         EXPECT_LT(gpuKept, std::max<u64>(64u * kMiB, gpuGrown / 5u))
             << "the renderer kept " << mib(gpuKept) << " of the " << mib(gpuGrown)
             << " MiB of tracked GPU memory the coat grew it by";
+    }
+
+    // #2130: the ray-traced half of the same reset. The acceleration structures
+    // and the deformed vertex streams were retired only when a next frame no
+    // longer offered their geometry, so a world followed by no frame kept them,
+    // with the TLAS, its instance buffers and the build scratch.
+    TEST_F(GroomWorldReleaseTest, ASceneResetRetiresTheRayTracedWorldWithoutAFrame)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const RayTracing::RayTracingScene& rayTracing = Renderer3D::GetRayTracingScene();
+        if (!rayTracing.IsAvailable())
+            GTEST_SKIP() << "no ray-tracing device in this process: there is no acceleration structure to release";
+        const RayTracing::DeformedSurfaceCache& deformed = Renderer3D::GetDeformedSurfaceCache();
+
+        // The backend's own residency: what it allocated and has not retired.
+        const auto liveBytes = []()
+        {
+            const auto entries = RendererMemoryTracker::GetInstance().GetOwnerEntries("RayTracing");
+            u64 bytes = 0;
+            if (entries)
+                for (const auto& entry : entries->Live)
+                    bytes += entry.m_Size;
+            return bytes;
+        };
+        const auto drawWorld = [&]()
+        {
+            ASSERT_NO_FATAL_FAILURE(DrawCoat("TracedCoat", 2000u, 8u, 1u));
+            ASSERT_NO_FATAL_FAILURE(AddSkinnedMesh());
+            RunEditorFrames(Camera(), 6u);
+            const auto& blas = rayTracing.GetStats().Resident.BlasByClass;
+            ASSERT_GT(blas[static_cast<sizet>(RayTracing::GeometryClass::Static)], 0u) << "the body has no BLAS";
+            ASSERT_GT(deformed.GetStats().ResidentSurfaces, 0u) << "the skinned cube has no deformed stream";
+            ASSERT_GT(Renderer3D::GetGroomSurfaceCache().GetStats().GroomsRepresented, 0u) << "the coat has no ray-traced proxy";
+            ASSERT_NE(rayTracing.GetTlasDeviceAddress(), 0u);
+            ASSERT_GT(liveBytes(), 0u);
+        };
+        ASSERT_NO_FATAL_FAILURE(drawWorld());
+        const u64 drawn = liveBytes();
+
+        ReleaseWorld();
+        EXPECT_EQ(liveBytes(), 0u) << "the ray-tracing backend kept part of the released world's " << drawn << " bytes";
+        EXPECT_EQ(rayTracing.GetStats().Resident.AccelerationStructureBytes, 0u);
+        EXPECT_EQ(rayTracing.GetTlasDeviceAddress(), 0u) << "a TLAS over retired structures is still published";
+        EXPECT_EQ(rayTracing.GetShadowTlasDeviceAddress(), 0u);
+        EXPECT_EQ(deformed.GetStats().ResidentSurfaces, 0u) << "the released world's deformed streams are resident";
+        EXPECT_EQ(deformed.GetStats().ResidentBytes, 0u);
+        EXPECT_TRUE(deformed.IsEnabled());
+
+        // The next worlds trace again: an empty one, then this one rebuilt.
+        DrawEmptyWorld();
+        EXPECT_NE(rayTracing.GetTlasDeviceAddress(), 0u) << "the released world withholds the next one's TLAS";
+        ASSERT_NO_FATAL_FAILURE(drawWorld());
+        ReleaseWorld();
     }
 
     // A world's dropped GPU objects wait to be deleted: the OpenGL ones in

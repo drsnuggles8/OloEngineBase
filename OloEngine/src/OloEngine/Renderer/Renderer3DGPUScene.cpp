@@ -869,16 +869,18 @@ namespace OloEngine
         // Their contents, not their shaders: the scene reset runs this at every
         // world change (#2108), a test fixture's set-up and teardown included.
         s_Data.VegetationSurfaces.ReleaseWorld();
-        s_Data.SceneRT.SetVegetationReady(false);
-        s_Data.SceneRT.SetVegetationCastersReady(false);
         // The groom proxies go the same way and for the same reason: their
         // buffers ARE what the coats' BLASes were built over, so a reset that
         // dropped the GPU Scene records and left these resident would leave
         // acceleration structures naming storage nothing refills.
         s_Data.GroomSurfaces.ReleaseWorld();
-        // Not the BLASes over these buffers, nor the deformed outputs: the next
-        // Update and EndFrame retire them by absence, and retiring them here
-        // needs the backend's TLAS publication reworked first (#2130).
+        s_Data.DeformedSurfaces.ReleaseWorld();
+        // The structures built over all of those buffers, now and not at the
+        // next Update, because no frame need follow (#2130). It publishes no
+        // TLAS address until an Update records one.
+        s_Data.SceneRT.ReleaseWorld();
+        s_Data.SceneRT.SetVegetationReady(false);
+        s_Data.SceneRT.SetVegetationCastersReady(false);
         s_Data.SceneGPU.Reset();
         s_Data.Frame.GPUSceneExtractionActive = false;
         // A reload or backend switch tombstones every record, so every link

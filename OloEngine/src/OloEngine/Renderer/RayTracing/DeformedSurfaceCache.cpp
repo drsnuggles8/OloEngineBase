@@ -136,6 +136,14 @@ namespace OloEngine::RayTracing
 
     void DeformedSurfaceCache::Shutdown()
     {
+        ReleaseWorld();
+        m_Shader.Reset();
+        m_Params.Reset();
+        m_ShaderUnavailable = false;
+    }
+
+    void DeformedSurfaceCache::ReleaseWorld()
+    {
         for (auto& [key, entry] : m_Surfaces)
         {
             ReleaseEntry(entry);
@@ -148,9 +156,6 @@ namespace OloEngine::RayTracing
         m_PaletteBuffer.Reset();
         m_PaletteBufferBytes = 0;
         m_PaletteAddress = 0;
-        m_Shader.Reset();
-        m_Params.Reset();
-        m_ShaderUnavailable = false;
         m_RolledBackThisFrame = false;
         m_RolledBackOutputs.Reset();
         m_Stats = DeformedSurfaceStats{};
