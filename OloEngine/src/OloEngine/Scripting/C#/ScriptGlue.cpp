@@ -1514,8 +1514,7 @@ namespace OloEngine
         glm::mat4 r = glm::toMat4(glm::quat(*eulerRotation));
         glm::mat4 s = glm::scale(glm::mat4(1.0f), *scale);
         inst.Transform = t * r * s;
-        inst.Normal = glm::transpose(glm::inverse(inst.Transform));
-        inst.PrevTransform = inst.Transform;
+        inst.InitializePlacement();
         inst.Color = *color;
         inst.Custom = custom;
         inst.EntityID = instanceEntityID;

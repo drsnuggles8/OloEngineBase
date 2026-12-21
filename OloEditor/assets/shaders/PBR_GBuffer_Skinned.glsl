@@ -38,24 +38,9 @@ layout(location = 3) in ivec4 a_BoneIDs;
 layout(location = 4) in vec4 a_BoneWeights;
 #endif
 
-// The camera block, identical in both stages (GL links a program only if its
-// stages declare it the same), extended through u_RenderOrigin: the snow layer
-// is anchored in ABSOLUTE world space (issue #1451). The previous-frame VP slot
-// is spelled `_cameraPrevViewProjection` because this program takes
-// u_PrevViewProjection from the MotionBlurMatrices block instead.
-layout(std140, binding = 0) uniform CameraMatrices {
-    mat4 u_ViewProjection;
-    mat4 u_View;
-    mat4 u_Projection;
-    vec3 u_CameraPosition;
-    float _padding0;
-    mat4 _cameraPrevViewProjection;
-    vec3 u_RenderOrigin;
-    float _padding1;
-    mat4 _cameraProjectionForReconstruction;
-    vec4 _cameraScreenSpaceAOParams;
-    vec4 u_JitterUV; // the TAA jitter offsets, for the velocity (#1552)
-};
+// Both instance poses are relative to the current render origin. Only the
+// camera block projects the previous pose in that same coordinate system.
+#include "include/CameraCommon.glsl"
 
 #include "include/InstanceBlock_Vertex.glsl"
 
@@ -65,11 +50,6 @@ layout(std140, binding = 0) uniform CameraMatrices {
 // the previous pose; the depth and shadow consumers never declare binding 31.
 #define OLO_DEFORM_WANT_PREV 1
 #include "include/SkeletalDeformation.glsl"
-
-layout(std140, binding = 8) uniform MotionBlurMatrices {
-    mat4 u_InverseViewProjection;
-    mat4 u_PrevViewProjection;
-};
 
 layout(location = 0) out vec3 v_WorldPos;
 layout(location = 1) out vec3 v_Normal;
@@ -266,38 +246,8 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
 // so a deferred pixel carries the same snow. Brings the Snow UBO (13).
 #include "include/SnowLayer.glsl"
 
-// Camera UBO (binding 0), FRAGMENT SIDE (issue #1244).
-//
-// Declared here because the corneal refraction needs a VIEW DIRECTION, and this
-// stage had no camera at all: the G-Buffer pass reads the camera in its vertex
-// stage only. `u_CameraPosition - v_WorldPos` is INVARIANT under camera-relative
-// rendering (issue #429) — both terms shift by the same render origin — so this
-// needs no add-back, unlike a shader sampling an absolute-world pattern.
-//
-// THE MEMBER LIST MUST MATCH THE VERTEX STAGE'S EXACTLY, member for member,
-// including the trailing padding. glLinkProgram() rejects a per-program UBO
-// block whose members disagree between stages, and the failure is a link error
-// with no line number. PBR_MultiLight.glsl carries the same note for the same
-// reason; this block is a copy of the vertex declaration above and must stay one.
-// The camera block, identical in both stages (GL links a program only if its
-// stages declare it the same), extended through u_RenderOrigin: the snow layer
-// is anchored in ABSOLUTE world space (issue #1451). The previous-frame VP slot
-// is spelled `_cameraPrevViewProjection` because this program takes
-// u_PrevViewProjection from the MotionBlurMatrices block instead.
-layout(std140, binding = 0) uniform CameraMatrices {
-    mat4 u_ViewProjection;
-    mat4 u_View;
-    mat4 u_Projection;
-    vec3 u_CameraPosition;
-    float _padding0;
-    mat4 _cameraPrevViewProjection;
-    vec3 u_RenderOrigin;
-    float _padding1;
-    mat4 _cameraProjectionForReconstruction;
-    vec4 _cameraScreenSpaceAOParams;
-    vec4 u_JitterUV; // the TAA jitter offsets, for the velocity (#1552)
-};
-#include "include/ScreenVelocity.glsl"
+// Corneal refraction uses the relative view direction. Snow adds back u_RenderOrigin.
+#include "include/CameraCommon.glsl"
 
 // Converted whole (§5c) — the material five are every sampler this shader has,
 // on either bindless arm.

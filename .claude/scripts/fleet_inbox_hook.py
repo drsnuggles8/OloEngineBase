@@ -18,7 +18,7 @@ import json
 import os
 import sys
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 HEADER = "MESSAGE FROM THE ORCHESTRATOR SESSION (the fleet coordinator, acting for the owner):\n"
 
@@ -30,7 +30,9 @@ def inbox_dir() -> Path:
 def deliver(event: dict, inbox: Path) -> str | None:
     """Return the hook's stdout for `event`, or None when there is nothing to deliver."""
     cwd = event.get("cwd") or os.getcwd()
-    box = inbox / (Path(cwd).name + ".md")
+    # PureWindowsPath splits on both \ and /, so a Windows cwd also resolves when this runs on
+    # Linux (CI), where Path would keep the whole backslashed string as the name.
+    box = inbox / (PureWindowsPath(cwd).name + ".md")
     if not box.is_file() or box.stat().st_size == 0:
         return None
     msg = HEADER + box.read_text(encoding="utf-8")

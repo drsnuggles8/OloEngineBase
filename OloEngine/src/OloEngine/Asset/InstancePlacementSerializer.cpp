@@ -60,8 +60,7 @@ namespace OloEngine
             {
                 return false; // Transform is mandatory; without it the entry is meaningless.
             }
-            out.Normal = glm::transpose(glm::inverse(out.Transform));
-            out.PrevTransform = out.Transform;
+            out.InitializePlacement();
             if (auto c = node["Color"]; c && c.IsSequence() && c.size() == 4)
             {
                 for (sizet i = 0; i < 4; ++i)

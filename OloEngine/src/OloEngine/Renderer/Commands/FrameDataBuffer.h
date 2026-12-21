@@ -255,7 +255,7 @@ namespace OloEngine
         // same 200k-instance GPU-cull draw populates all three streams together.
         static constexpr sizet DEFAULT_COLOR_CAPACITY = 262144;
         static constexpr sizet DEFAULT_CUSTOM_CAPACITY = 262144;
-        static constexpr sizet DEFAULT_GPU_SCENE_REF_CAPACITY = 262144;
+        static constexpr sizet DEFAULT_GPU_SCENE_LINK_CAPACITY = 262144;
 
         u32 AllocateColors(u32 count);
         const glm::vec4* GetColorPtr(u32 offset) const;
@@ -264,9 +264,11 @@ namespace OloEngine
         u32 AllocateCustoms(u32 count);
         const f32* GetCustomPtr(u32 offset) const;
         void WriteCustoms(u32 offset, const f32* data, u32 count);
-        u32 AllocateGPUSceneRefs(u32 count);
-        const glm::uvec4* GetGPUSceneRefPtr(u32 offset) const;
-        void WriteGPUSceneRefs(u32 offset, const glm::uvec4* data, u32 count);
+        // One frame-local draw-link index per visible source. The shader's
+        // four-lane slot/generation reference is built only at replay.
+        u32 AllocateGPUSceneLinks(u32 count);
+        const u32* GetGPUSceneLinkPtr(u32 offset) const;
+        void WriteGPUSceneLinks(u32 offset, const u32* data, u32 count);
 
         // Statistics
         sizet GetBoneMatrixCount() const
@@ -424,14 +426,14 @@ namespace OloEngine
         TArray64<i32> m_EntityIDs;
         TArray64<glm::vec4> m_Colors;
         TArray64<f32> m_Customs;
-        TArray64<glm::uvec4> m_GPUSceneRefs;
+        TArray64<u32> m_GPUSceneLinks;
 
         u32 m_BoneMatrixOffset = 0; // Current allocation offset
         u32 m_TransformOffset = 0;  // Current allocation offset
         u32 m_EntityIDOffset = 0;   // Current allocation offset (i32 stream)
         u32 m_ColorOffset = 0;      // Current allocation offset (vec4 stream)
         u32 m_CustomOffset = 0;     // Current allocation offset (f32 stream)
-        u32 m_GPUSceneRefOffset = 0;
+        u32 m_GPUSceneLinkOffset = 0;
 
         // Publication watermarks (issue #1335): [0, m_Published*) of each
         // stream is read-only until the next Reset(). Each is read and written
@@ -441,7 +443,7 @@ namespace OloEngine
         u32 m_PublishedEntityIDs = 0;
         u32 m_PublishedColors = 0;
         u32 m_PublishedCustoms = 0;
-        u32 m_PublishedGPUSceneRefs = 0;
+        u32 m_PublishedGPUSceneLinks = 0;
 
         // True, after reporting, when [offset, ...) starts inside a published
         // range. Caller holds the stream's mutex.
@@ -452,14 +454,14 @@ namespace OloEngine
         mutable FMutex m_EntityIDMutex;
         mutable FMutex m_ColorMutex;
         mutable FMutex m_CustomMutex;
-        mutable FMutex m_GPUSceneRefMutex;
+        mutable FMutex m_GPUSceneLinkMutex;
 
         bool m_BoneOverflowLogged = false;      // Once-per-frame overflow warning
         bool m_TransformOverflowLogged = false; // Once-per-frame overflow warning
         bool m_EntityIDOverflowLogged = false;  // Once-per-frame overflow warning
         bool m_ColorOverflowLogged = false;     // Once-per-frame overflow warning
         bool m_CustomOverflowLogged = false;    // Once-per-frame overflow warning
-        bool m_GPUSceneRefOverflowLogged = false;
+        bool m_GPUSceneLinkOverflowLogged = false;
 
         // ====================================================================
         // RenderState Table Storage

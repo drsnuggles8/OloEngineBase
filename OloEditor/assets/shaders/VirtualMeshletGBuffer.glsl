@@ -60,7 +60,7 @@ void main()
 #version 460 core
 #extension GL_EXT_mesh_shader : require
 
-// Structs, camera/motion-blur/draw-info blocks, the vertex/instance SSBOs and
+// Structs, camera/draw-info blocks, the vertex/instance SSBOs and
 // TransformVirtualVertex all come from the shared include (see header comment).
 #include "include/VirtualGBufferVertexStage.glsl"
 

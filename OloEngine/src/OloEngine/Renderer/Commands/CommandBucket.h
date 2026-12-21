@@ -653,18 +653,12 @@ namespace OloEngine
         // Maps for tracking instanced command transform buffers
         std::unordered_map<CommandPacket*, u32> m_PacketToBufferIndex;
 
-        // Try to merge compatible commands for batching (works on array indices)
-        bool TryMergeCommands(sizet targetIdx, sizet sourceIdx, CommandAllocator& allocator);
-
         // Clamp a config into what the rest of the pipeline can serve, loudly.
         // Zero would make BatchCommands emit an instanced command of zero
         // instances; anything above the dispatch cap would make it collapse
         // source draws the dispatcher then truncates away. Both are silent
         // wrong-image failures, so the clamp reports rather than just clamps.
         [[nodiscard]] static CommandBucketConfig ValidateConfig(const CommandBucketConfig& config);
-
-        // Convert a DrawMeshCommand to DrawMeshInstancedCommand for batching
-        CommandPacket* ConvertToInstanced(CommandPacket* meshPacket, CommandAllocator& allocator);
 
         // Split skinned batching candidates by pose and feed the same-pose
         // subsets into `groups` under distinct bonePaletteID ordinals

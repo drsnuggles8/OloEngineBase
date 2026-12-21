@@ -1,4 +1,8 @@
 #include "OloEnginePCH.h"
+#include "OloEngine/Core/LaunchProgress.h"
+#include "Platform/OpenGL/OpenGLContext.h"
+
+#include <thread>
 #include "Platform/OpenGL/OpenGLComputeShader.h"
 #include "Platform/OpenGL/OpenGLBlockContract.h"
 #include "Platform/OpenGL/OpenGLDebug.h"
@@ -19,6 +23,32 @@
 
 namespace OloEngine
 {
+    namespace
+    {
+        void WaitForDriver(GLuint object, bool program)
+        {
+            if (!LaunchProgressChannel::Active)
+                return;
+            LaunchProgressChannel::Pulse();
+            if (!OpenGLContext::HasParallelShaderCompile())
+                return;
+            constexpr GLenum completionStatus = 0x91B1; // GL_COMPLETION_STATUS_ARB and KHR
+            GLint complete = GL_FALSE;
+            while (!complete)
+            {
+                if (program)
+                    glGetProgramiv(object, completionStatus, &complete);
+                else
+                    glGetShaderiv(object, completionStatus, &complete);
+                if (!complete)
+                {
+                    LaunchProgressChannel::Pulse();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+            }
+        }
+    } // namespace
+
     // NOT covered by the cross-shader parallel-compile path added for
     // graphics shaders (issue #907, see OpenGLShader::PrepareBatch /
     // Shader::PrepareBatch): compute shaders hand include-resolved GLSL
@@ -61,7 +91,8 @@ namespace OloEngine
         }
 
         OLO_SHADER_COMPILATION_START(GetName(), filepath);
-        Compile(source);
+        // A missing include or broken edit at startup is repairable by name.
+        Compile(source, /*assertOnFailure*/ false);
         OLO_SHADER_COMPILATION_END(m_RendererID, m_IsValid, "", 0.0);
     }
 
@@ -149,6 +180,7 @@ namespace OloEngine
         const char* src = patched.c_str();
         glShaderSource(shader, 1, &src, nullptr);
         glCompileShader(shader);
+        WaitForDriver(shader, false);
 
         GLint compiled = 0;
         glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
@@ -186,6 +218,7 @@ namespace OloEngine
             const char* plain = source.c_str();
             glShaderSource(retry, 1, &plain, nullptr);
             glCompileShader(retry);
+            WaitForDriver(retry, false);
 
             GLint retryCompiled = 0;
             glGetShaderiv(retry, GL_COMPILE_STATUS, &retryCompiled);
@@ -230,6 +263,7 @@ namespace OloEngine
         OpenGLBlockContract::DeclareProgramBlocks(m_RendererID, {});
         glAttachShader(m_RendererID, shader);
         glLinkProgram(m_RendererID);
+        WaitForDriver(m_RendererID, true);
 
         GLint linked = 0;
         glGetProgramiv(m_RendererID, GL_LINK_STATUS, &linked);
@@ -439,6 +473,8 @@ namespace OloEngine
                                                               glDeleteProgram(oldProgramId); });
         }
 
+        if (m_IsValid)
+            MarkReloadSucceeded();
         OLO_SHADER_RELOAD_END(m_RendererID, m_IsValid);
         return m_IsValid;
     }

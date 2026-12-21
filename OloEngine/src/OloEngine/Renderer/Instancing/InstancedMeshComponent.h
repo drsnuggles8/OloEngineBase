@@ -109,9 +109,8 @@ namespace OloEngine
         // time (asset instances are appended to this list).
         TArray<InstanceData> Instances;
 
-        // Runtime producers with stable member identities can source motion
-        // from GPU Scene instead of the legacy, slot-ordered transform cache.
-        // These batches use CPU culling so links survive until EndScene.
+        // CPU-routed batches always use GPU Scene history. Force that route
+        // even above the compute-cull threshold for moving producers.
         OLO_SERIALIZE(Skip)
         bool UseGPUSceneHistory = false;
 

@@ -53,6 +53,12 @@ namespace OloEngine
         // Bounding volume accessors for this specific submesh
         BoundingBox GetBoundingBox() const;
         BoundingSphere GetBoundingSphere() const;
+        // The box a shadow caster of this submesh starts from: the stored one,
+        // grown by every morph write into its source (MeshSource::NoteMorphWrite,
+        // #2091). IsMorphWritten: the source's vertices have been rewritten, so
+        // the same draw no longer means the same silhouette.
+        [[nodiscard]] BoundingBox GetShadowBoundingBox() const;
+        [[nodiscard]] bool IsMorphWritten() const;
 
         // Get transformed bounding volumes
         BoundingBox GetTransformedBoundingBox(const glm::mat4& transform) const;

@@ -3,6 +3,8 @@
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 
+#include "OloEngine/Renderer/Crowd/CrowdCull.h"
+#include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshSource.h"
@@ -19,7 +21,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -161,17 +165,7 @@ namespace OloEngine
             };
         }
 
-        // Stages one geometry + one instance record and hands back the instance
-        // key, which is the only thing a caller needs afterwards (to append a
-        // draw link, or to do nothing at all).
-        [[nodiscard]] GPUSceneInstanceKey StageGeometryAndInstance(GPUScene& scene, u64 stableEntityId,
-                                                                   u64 stableInstanceId,
-                                                                   const StagedGeometry& geometry,
-                                                                   const glm::mat4& worldTransform,
-                                                                   const GPUSceneMaterialKey& materialKey,
-                                                                   u32 visibilityMask,
-                                                                   const GPUSceneAnimatedSurface& animated,
-                                                                   const glm::vec3& tint = glm::vec3(1.0f))
+        [[nodiscard]] GPUSceneGeometryKey StageGeometry(GPUScene& scene, const StagedGeometry& geometry)
         {
             const GPUSceneGeometryKey geometryKey =
                 MakeGeometryKey(geometry.m_VertexHandle, geometry.m_IndexHandle, geometry.m_SubRange);
@@ -189,6 +183,44 @@ namespace OloEngine
                                       .m_VertexCount = geometry.m_VertexCount,
                                       .m_Flags = geometry.m_Flags,
                                   });
+            return geometryKey;
+        }
+
+        [[nodiscard]] std::optional<GPUSceneGeometryKey> StageCrowdProxy(GPUScene& scene, const Ref<MeshSource>& source, u32 part)
+        {
+            if (!source || !source->GetVertexArray() || part >= static_cast<u32>(source->GetSubmeshes().Num()))
+                return std::nullopt;
+            const auto& vertices = source->GetVertexBuffer();
+            const auto& indices = source->GetIndexBuffer();
+            if (!vertices || !indices || !vertices->GetRHIHandle().IsValid() || !indices->GetRHIHandle().IsValid())
+                return std::nullopt;
+            const auto& submesh = source->GetSubmeshes()[part];
+            return StageGeometry(scene, {
+                                            .m_VertexHandle = vertices->GetRHIHandle(),
+                                            .m_IndexHandle = indices->GetRHIHandle(),
+                                            .m_VertexAddress = vertices->GetDeviceAddress(),
+                                            .m_IndexAddress = indices->GetDeviceAddress(),
+                                            .m_SubRange = part,
+                                            .m_FirstIndex = submesh.m_BaseIndex,
+                                            .m_IndexCount = submesh.m_IndexCount,
+                                            .m_BaseVertex = static_cast<i32>(submesh.m_BaseVertex),
+                                            .m_VertexCount = submesh.m_VertexCount,
+                                        });
+        }
+
+        // Stages one geometry + one instance record and hands back the instance
+        // key, which is the only thing a caller needs afterwards (to append a
+        // draw link, or to do nothing at all).
+        [[nodiscard]] GPUSceneInstanceKey StageGeometryAndInstance(GPUScene& scene, u64 stableEntityId,
+                                                                   u64 stableInstanceId,
+                                                                   const StagedGeometry& geometry,
+                                                                   const glm::mat4& worldTransform,
+                                                                   const GPUSceneMaterialKey& materialKey,
+                                                                   u32 visibilityMask,
+                                                                   const GPUSceneAnimatedSurface& animated,
+                                                                   const glm::vec3& tint = glm::vec3(1.0f))
+        {
+            const auto geometryKey = StageGeometry(scene, geometry);
             const GPUSceneInstanceKey instanceKey{
                 .m_EntityId = stableEntityId,
                 .m_Geometry = geometryKey,
@@ -378,6 +410,81 @@ namespace OloEngine
             return;
         }
         s_Data.SceneGPU.ExtractMaterial(key, BuildMaterialInput(material, RHI::DescriptorHeap::Get().IsEnabled()));
+    }
+
+    void Renderer3D::StageVirtualSourceRanges(u64 stableEntityId, AssetHandle mesh, const MeshSource& source,
+                                              const glm::mat4& worldTransform)
+    {
+        const auto& parts = source.GetSubmeshes();
+        const u32 count = parts.IsEmpty() ? 1u : static_cast<u32>(parts.Num());
+        for (u32 i = 0; i < count; ++i)
+        {
+            const u32 indices = parts.IsEmpty() ? static_cast<u32>(source.GetIndices().Num()) : parts[i].m_IndexCount;
+            if (indices >= 3 && indices % 3 == 0)
+            {
+                const auto geometry = GPUSceneRasterGeometry::VirtualTriangles(static_cast<u64>(mesh), i, indices / 3);
+                (void)ExtractGPUSceneRasterGeometry(stableEntityId, geometry, worldTransform, GPUSceneDrawLinkRequest::None);
+            }
+        }
+    }
+
+    u32 Renderer3D::ExtractGPUSceneRasterGeometry(u64 stableEntityId, const GPUSceneRasterGeometry& geometry,
+                                                  const glm::mat4& worldTransform, GPUSceneDrawLinkRequest linkRequest)
+    {
+        const GPUSceneInstanceKey key{ .m_EntityId = stableEntityId, .m_Geometry = geometry.m_Key };
+        if (s_Data.Frame.GPUSceneExtractionActive)
+        {
+            s_Data.SceneGPU.ExtractGeometry(geometry.m_Key, geometry.m_Input);
+            // These passes bind their own material. Never alias the default
+            // indexed-mesh material just because its key is all zeros.
+            s_Data.SceneGPU.ExtractInstance(key, GPUSceneInstanceInput{
+                                                     .m_WorldTransform = worldTransform,
+                                                     .m_Material = { .m_Source = std::to_underlying(GPUSceneMaterialSource::Unresolvable) } });
+        }
+        else if (!s_Data.PhysicalFrame.LinkingDraws)
+        {
+            return GPUSceneDrawLinkNone;
+        }
+
+        if (linkRequest == GPUSceneDrawLinkRequest::None)
+        {
+            return GPUSceneDrawLinkNone;
+        }
+
+        // Later views share the committed record without advancing history.
+        const auto link = static_cast<u32>(s_Data.Frame.GPUSceneDrawLinks.Num());
+        s_Data.Frame.GPUSceneDrawLinks.Add(GPUSceneDrawLink{ .m_InstanceKey = key });
+        return link;
+    }
+
+    void Renderer3D::ExtractGPUSceneCrowdPart(u64 owner, u32 part, const GPUSceneMaterialKey& material, u32 visibilityMask,
+                                              std::span<const InstanceData> members, std::span<const u32> proxyIndices,
+                                              std::span<const Ref<MeshSource>> proxies)
+    {
+        if (!s_Data.Frame.GPUSceneExtractionActive)
+            return;
+
+        // Two rigid tiers, including both endpoints of each clip. Resolve
+        // buffers, addresses and geometry once per occupied cohort. Keep the
+        // original member order for emissive sampling and last-write wins.
+        std::array<bool, CrowdProxyCount> visited{};
+        std::array<std::optional<GPUSceneGeometryKey>, CrowdProxyCount> geometry{};
+        auto& scene = s_Data.SceneGPU;
+        const bool gathering = s_Data.PathTracerEmissive.IsGathering();
+        for (sizet row = 0; row < std::min(members.size(), proxyIndices.size()); ++row)
+        {
+            const u32 index = proxyIndices[row];
+            if (index >= proxies.size() || index >= geometry.size())
+                continue;
+            if (!visited[index])
+            {
+                geometry[index] = StageCrowdProxy(scene, proxies[index], part);
+                visited[index] = true;
+            }
+            if (gathering && geometry[index])
+                s_Data.PathTracerEmissive.QueueSubmesh(proxies[index], part, members[row].Transform, material);
+        }
+        scene.ExtractRigidInstances(owner, material, visibilityMask, members, proxyIndices, geometry);
     }
 
     u32 Renderer3D::ExtractGPUSceneMesh(u64 stableEntityId, u64 stableInstanceId,

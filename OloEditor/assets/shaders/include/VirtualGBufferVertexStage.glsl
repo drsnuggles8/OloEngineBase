@@ -11,13 +11,6 @@
 // twin of this arrangement is VirtualGBufferFragment.glsl). The mesh-vs-MDI
 // image parity contract (VulkanPassSuite.VirtualGeometryMeshTasksMatchTheMdiPath,
 // zero differing pixels) rests on this file being the only spelling.
-//
-// CameraMatrices here is the 5-member PREFIX of the full CameraUBO (std140
-// permits a prefix declaration). include/CameraCommon.glsl deliberately CANNOT
-// be used instead: it also declares u_PrevViewProjection, which would collide
-// with MotionBlurMatrices' member of the same name — and these paths read the
-// MotionBlurMatrices flavour for velocity, the same pairing PBR_GBuffer.glsl
-// uses.
 // =============================================================================
 
 // Struct mirrors, the skin-binding layout, the vertex/instance SSBOs (39/35)
@@ -27,25 +20,8 @@
 // keep checking.
 #include "VirtualSkinnedVertexFetch.glsl"
 
-layout(std140, binding = 0) uniform CameraMatrices {
-    mat4 u_ViewProjection;
-    mat4 u_View;
-    mat4 u_Projection;
-    vec3 u_CameraPosition;
-    float _padding0;
-    mat4 _cameraPrevViewProjection;
-    vec3 _cameraRenderOrigin;
-    float _cameraLightingTap;
-    mat4 _cameraProjectionForReconstruction;
-    vec4 _cameraScreenSpaceAOParams;
-    vec4 u_JitterUV; // the TAA jitter offsets, for the velocity (#1552)
-};
-#include "ScreenVelocity.glsl"
-
-layout(std140, binding = 8) uniform MotionBlurMatrices {
-    mat4 u_InverseViewProjection;
-    mat4 u_PrevViewProjection;
-};
+// PrevTransform uses the same render origin as the current pose.
+#include "CameraCommon.glsl"
 
 struct VirtualVertexOutputs {
     vec3 WorldPos;

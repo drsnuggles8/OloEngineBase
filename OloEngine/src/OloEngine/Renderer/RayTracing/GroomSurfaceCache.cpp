@@ -989,7 +989,7 @@ namespace OloEngine::RayTracing
             //
             // BuildGroomStrandMesh emits OBJECT-space points for a bound coat
             // and for an unbound one alike — GroomRenderPass sets
-            // params.Model from request.Transform for every groom, with no
+            // params.Model from the curve record staged with this transform, with no
             // bound/unbound branch — so the binding deforms the coat WITHIN
             // the groom's own space and the entity transform still applies on
             // top. Passing an identity here for a bound coat would leave every

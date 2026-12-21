@@ -91,6 +91,11 @@ namespace OloEngine
         static constexpr u32 kKernelCount = 5;
         static u32 PreloadShaders();
         static void ReleaseSharedShaders();
+        // The kernels this culler binds for a view that is not a clip level
+        // (group, instance, scan, scatter; null before EnsureInitialised). A
+        // cached shadow cascade's static foliage is what they selected, so
+        // ShadowRenderPass watches their reload revisions (#2091).
+        [[nodiscard]] std::array<const ComputeShader*, 4> GetViewCullPrograms() const;
 
         // Drawable parts a layer may emit into one indirect args block: the flat
         // card plus the authored mesh's submeshes (#1233). A layer with more
@@ -639,6 +644,29 @@ namespace OloEngine
         u32 Mesh = 0;
     };
     static_assert(sizeof(FoliageCullDemand) == 8, "a demand pair is copied as two packed uints");
+
+    // Raises a slot's pending grow to a read-back demand its current capacity
+    // cannot hold (#1581). True when the pending grow rose: a new overflow,
+    // whose frames drew the slot short. A capture taken before a grow carries
+    // the old buffer's demand, which the grown slot already holds, and a
+    // demand already pending (the pair is a running maximum, read back again
+    // every poll) raises nothing.
+    [[nodiscard]] inline bool RaisePendingGrow(u32& growList, u32& growMesh, const FoliageCullDemand& demand,
+                                               const u32 listCapacity, const u32 meshCapacity)
+    {
+        bool raised = false;
+        if (demand.List > listCapacity && demand.List > growList)
+        {
+            growList = demand.List;
+            raised = true;
+        }
+        if (demand.Mesh > meshCapacity && demand.Mesh > growMesh)
+        {
+            growMesh = demand.Mesh;
+            raised = true;
+        }
+        return raised;
+    }
 
     // The non-stalling way a slot learns it overflowed (#1581).
     //

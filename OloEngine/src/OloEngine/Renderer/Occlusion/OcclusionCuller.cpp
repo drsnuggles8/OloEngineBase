@@ -121,8 +121,7 @@ namespace OloEngine
             // PrevTransform aliases Transform (zero velocity).
             InstanceData inst;
             inst.Transform = model;
-            inst.Normal = glm::transpose(glm::inverse(model));
-            inst.PrevTransform = model;
+            inst.InitializePlacement();
             inst.EntityID = -1;
             const std::span<const InstanceData> oneInstance(&inst, 1);
             instanceBuffer->Upload(oneInstance);

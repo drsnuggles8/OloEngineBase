@@ -9,7 +9,7 @@ namespace OloEngine
      * @brief Test fixture that initializes and shuts down FrameDataBufferManager.
      *
      * Any test that exercises code paths calling FrameDataBufferManager::Get()
-     * (e.g. CommandBucket::BatchCommands, ConvertToInstanced) must derive from
+     * (e.g. CommandBucket::BatchCommands) must derive from
      * this fixture or call Init()/Shutdown() manually in SetUp/TearDown.
      */
     class FrameDataBufferFixture : public ::testing::Test

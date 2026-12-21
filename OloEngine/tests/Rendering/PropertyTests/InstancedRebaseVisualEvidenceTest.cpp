@@ -33,6 +33,7 @@
 #include "OloEngine/Asset/AssetTypes.h"
 #include "OloEngine/Asset/InstancePlacementAsset.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Renderer/GBuffer.h"
@@ -260,8 +261,8 @@ namespace OloEngine::Tests
             const f32 halfWidth = kCameraDistance * std::tan(glm::radians(30.0f));
 
             // Left field: inline batch (CPU-culled route).
-            Entity inlineEntity = GetScene().CreateEntity("InlineWall");
-            auto& inlineImc = inlineEntity.AddComponent<InstancedMeshComponent>();
+            m_InlineEntity = GetScene().CreateEntity("InlineWall");
+            auto& inlineImc = m_InlineEntity.AddComponent<InstancedMeshComponent>();
             inlineImc.MeshSource = cubeSource;
             inlineImc.CastShadows = false;
             const auto inlinePlacements =
@@ -345,6 +346,7 @@ namespace OloEngine::Tests
 
         std::optional<ProjectIsolation::ScopedProjectRestore> m_ProjectGuard;
         std::optional<ProjectIsolation::ScopedMemoryAssetGuard> m_MemoryAssetGuard;
+        Entity m_InlineEntity;
         Ref<InstancePlacementAsset> m_PlacementAsset;
     };
 
@@ -434,6 +436,56 @@ namespace OloEngine::Tests
         EXPECT_NEAR(asset0After.x, authoredAsset0.x, 1e-3f);
         EXPECT_NEAR(asset0After.y, authoredAsset0.y, 1e-3f);
         EXPECT_NEAR(asset0After.z, authoredAsset0.z, 1e-3f);
+    }
+
+    TEST_P(InstancedRebaseVisualEvidence, ReorderedPlacementsKeepMotionByStableIdentity)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ScopedMockTime mockTime(kCaptureTime);
+        auto& post = Renderer3D::GetPostProcessSettings();
+        post.TAAEnabled = true;
+        post.Upscale = UpscaleMode::Off;
+        Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1;
+        Renderer3D::ApplyRendererSettings();
+        RunFrames(4);
+        ASSERT_TRUE(Renderer3D::IsEngineTAAWanted());
+        auto& batch = m_InlineEntity.GetComponent<InstancedMeshComponent>();
+        ASSERT_FALSE(batch.UseGPUSceneHistory); // No lift-specific opt-in.
+        ASSERT_EQ(batch.Instances.Num(), kInlineGrid * kInlineGrid);
+        const auto name = TestRenderBackend::EvidenceName("InstanceHistory") + PathName(GetParam());
+        const auto capture = [&](const char* suffix, f32& peak)
+        {
+            RunFrames(1);
+            EXPECT_GE(Renderer3D::GetGPUSceneLinkedDrawCount(), static_cast<u32>(batch.Instances.Num()));
+            EXPECT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
+            EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);
+            EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
+            ASSERT_NO_FATAL_FAILURE(ReadVelocityPeak(peak));
+            std::vector<u8> pixels;
+            u32 width = 0, height = 0;
+            ASSERT_TRUE(ReadbackComposite(pixels, width, height));
+            ASSERT_EQ(width, kSize);
+            ASSERT_EQ(height, kSize);
+            ASSERT_EQ(pixels.size(), static_cast<sizet>(kSize) * kSize * 4u);
+            WriteEvidence(name + suffix, pixels);
+        };
+
+        // Move every source to another slot without moving a single cube.
+        // A slot-based history reports a wall's width of motion here.
+        std::reverse(batch.Instances.GetData(), batch.Instances.GetData() + batch.Instances.Num());
+        batch.InvalidateMergedCache();
+        f32 reordered = 0, moved = 0, held = 0;
+        ASSERT_NO_FATAL_FAILURE(capture("_Reordered", reordered));
+        for (auto& instance : batch.Instances)
+            instance.Transform[3].x += 0.25f;
+        batch.InvalidateMergedCache();
+        ASSERT_NO_FATAL_FAILURE(capture("_Moved", moved));
+        ASSERT_NO_FATAL_FAILURE(capture("_Held", held));
+        OLO_CORE_INFO("{} TAA peak velocity reordered={} moved={} held={}", name, reordered, moved, held);
+        EXPECT_LT(reordered, 1.0e-3f);
+        EXPECT_GT(moved, 0.01f);
+        EXPECT_LT(moved, 0.1f);
+        EXPECT_LT(held, 1.0e-3f);
     }
 
     INSTANTIATE_TEST_SUITE_P(

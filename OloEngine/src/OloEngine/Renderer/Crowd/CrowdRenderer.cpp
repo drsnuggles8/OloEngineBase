@@ -174,18 +174,18 @@ namespace OloEngine
         CrowdClip Baked;
         std::array<Surface, 3> Tiers;
         TArray<CrowdVertexFrames> VertexFrames; // three consecutive tier tables per submesh
-        std::array<std::array<Surface, kShadowPhases + 1>, 2> Proxies;
+        std::array<Ref<MeshSource>, CrowdProxyCount> Proxies;
         struct Caster
         {
             u64 ID = 0;
             CrowdLod Tier = CrowdLod::Unseen;
-            u32 Cohort = 0;
         };
         struct View
         {
             i32 CountSource = -1;
             TArray<Ref<CrowdCull>> Cullers;
             TArray<Caster> Casters;
+            TArray<u32> ProxyIndices;
             // The guests' shadows in this view (#2085), culled per shadow view on the GPU.
             Ref<CrowdShadowCaster> Shadow;
             u64 LastFrame = std::numeric_limits<u64>::max();
@@ -229,7 +229,9 @@ namespace OloEngine
                     return false;
                 for (u32 phase = 0; phase <= kShadowPhases; ++phase)
                 {
-                    if (!Proxies[level][phase].Set(BakeCrowdProxy(Tiers[level + 1].Source, coarse, phase)))
+                    auto& proxy = Proxies[level * (kShadowPhases + 1) + phase];
+                    proxy = BakeCrowdProxy(Tiers[level + 1].Source, coarse, phase);
+                    if (!proxy || proxy->GetSubmeshes().IsEmpty())
                         return false;
                 }
             }
@@ -305,6 +307,7 @@ namespace OloEngine
             if (orderChanged)
                 for (const auto& caster : view.Casters)
                     previousTiers.emplace(caster.ID, caster.Tier);
+            view.ProxyIndices.SetNum(static_cast<i32>(members.size()), EAllowShrinking::No);
             view.Casters.SetNum(static_cast<i32>(members.size()), EAllowShrinking::No);
             for (i32 i = 0; i < static_cast<i32>(members.size()); ++i)
             {
@@ -324,7 +327,8 @@ namespace OloEngine
                 const f32 phase = ClipPhase(Clock + offset, loop);
                 caster.ID = member.StableID;
                 caster.Tier = SelectCrowdLod(pixels, lastTier, settings.m_NearPixels, settings.m_FarPixels, settings.m_Hysteresis);
-                caster.Cohort = std::min(static_cast<u32>(phase * kShadowPhases), kShadowPhases);
+                const u32 cohort = std::min(static_cast<u32>(phase * kShadowPhases), kShadowPhases);
+                view.ProxyIndices[i] = (caster.Tier == CrowdLod::Far ? kShadowPhases + 1u : 0u) + cohort;
             }
         }
 
@@ -509,7 +513,7 @@ namespace OloEngine
         const bool effectiveCastShadows = castShadows && shadowCascadeMask != 0u;
         // Morph evaluation rewrites the active mesh's rest vertex stream. The
         // immutable tier meshes, caster proxies and clip bounds cannot follow it.
-        if (source->HasMorphTargets() || materials.MorphStateHash.has_value() || !animation.m_CurrentClip || animation.m_Blending || animation.m_RootMotion)
+        if (source->HasMorphTargets() || source->IsMorphWritten() || materials.MorphStateHash.has_value() || !animation.m_CurrentClip || animation.m_Blending || animation.m_RootMotion)
         {
             SubmitIndividual(m_Individual, owner, pickingID, source, rig, animation, placements, materials, effectiveCastShadows, shadowCascadeMask);
             return true;
@@ -578,15 +582,8 @@ namespace OloEngine
             if (effectiveCastShadows && material.GetAlphaMode() == AlphaMode::Opaque && !material.GetFlag(MaterialFlag::DisableShadowCasting))
                 shadowParts.Add({ cullers[part], { batch.Tiers[1].Meshes[part], batch.Tiers[2].Meshes[part] }, material.GetFlag(MaterialFlag::TwoSided) });
 
-            for (const auto& member : members)
-            {
-                // Rigid cohort VAOs give ray tracing a posed surface with shared
-                // BLAS geometry.
-                const auto& caster = view.Casters[static_cast<sizet>(&member - members.data())];
-                const auto& proxy = batch.Proxies[caster.Tier == CrowdLod::Far ? 1 : 0][caster.Cohort];
-                (void)Renderer3D::ExtractGPUSceneMesh(owner, member.StableID, proxy.Source, part, member.Transform, key,
-                                                      GPUSceneDrawLinkRequest::None, {}, InstanceTint(member.Color), visibilityMask);
-            }
+            Renderer3D::ExtractGPUSceneCrowdPart(owner, part, key, visibilityMask, members,
+                                                 { view.ProxyIndices.GetData(), members.size() }, batch.Proxies);
         }
         if (!shadowParts.IsEmpty())
         {

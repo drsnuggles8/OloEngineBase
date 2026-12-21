@@ -31,6 +31,19 @@ namespace OloEngine::ShaderCachePaths
         }
     } // namespace
 
+    std::filesystem::path PackagedPath(const std::filesystem::path& path)
+    {
+        return std::filesystem::path("assets/LaunchShaders") / path.parent_path().filename() / path.filename();
+    }
+
+    std::ifstream OpenStage(const std::filesystem::path& path, std::ios::openmode mode)
+    {
+        std::ifstream stream(path, mode);
+        if (!stream.is_open())
+            stream.open(PackagedPath(path), mode);
+        return stream;
+    }
+
     const std::filesystem::path& Root()
     {
         static const std::filesystem::path s_Root = ResolveRoot();

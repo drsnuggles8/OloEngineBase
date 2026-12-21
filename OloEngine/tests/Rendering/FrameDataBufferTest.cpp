@@ -81,6 +81,26 @@ TEST(FrameDataBuffer, GatherCanGrowBoneStorageUntilReplayPublishesItsRanges)
     EXPECT_EQ(buffer.AllocateBoneMatrices(6, gather), 0u);
 }
 
+TEST(FrameDataBuffer, GPUSceneLinksSurvivePublicationAndExpireOnReset)
+{
+    FrameDataBuffer buffer(128, 128);
+    constexpr u32 links[] = { 7u, GPUSceneDrawLinkNone, 0u };
+    const u32 offset = buffer.AllocateGPUSceneLinks(3);
+    ASSERT_NE(offset, UINT32_MAX);
+    buffer.WriteGPUSceneLinks(offset, links, 3);
+    buffer.PublishForReplay();
+    const auto* published = buffer.GetGPUSceneLinkPtr(offset);
+    ASSERT_NE(published, nullptr);
+    const u32 next = buffer.AllocateGPUSceneLinks(1);
+    ASSERT_EQ(next, offset + 3);
+    buffer.WriteGPUSceneLinks(next, links, 1);
+    for (u32 i = 0; i < 3; ++i)
+        EXPECT_EQ(published[i], links[i]);
+    EXPECT_EQ(buffer.GetGPUSceneLinkPtr(next + 1), nullptr);
+    buffer.Reset();
+    EXPECT_EQ(buffer.GetGPUSceneLinkPtr(offset), nullptr);
+}
+
 TEST(FrameDataBuffer, TransformWriteReadRoundTrip)
 {
     FrameDataBuffer buffer(128, 128);

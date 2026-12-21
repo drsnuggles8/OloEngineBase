@@ -6,7 +6,6 @@
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/RendererAPI.h"
 #include "OloEngine/Renderer/FarFieldHLOD.h"
-#include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/Debug/GPUTimerQueryPool.h"
 #include "OloEngine/Task/ParallelFor.h"
@@ -572,183 +571,6 @@ namespace OloEngine
         m_LastSortTimeMs = std::chrono::duration<f64, std::milli>(sortEnd - sortStart).count();
     }
 
-    CommandPacket* CommandBucket::ConvertToInstanced(CommandPacket* meshPacket, CommandAllocator& allocator)
-    {
-        OLO_PROFILE_FUNCTION();
-
-        if (!meshPacket || meshPacket->GetCommandType() != CommandType::DrawMesh)
-            return nullptr;
-
-        auto const* meshCmd = std::as_const(*meshPacket).GetCommandData<DrawMeshCommand>();
-        if (!meshCmd)
-            return nullptr;
-
-        // Create a new packet for the instanced command
-        // DrawMeshInstancedCommand is now POD/trivially copyable (uses transformBufferOffset instead of std::vector)
-        PacketMetadata metadata = meshPacket->GetMetadata();
-        CommandPacket* instancedPacket = allocator.AllocatePacketWithCommand<DrawMeshInstancedCommand>(metadata);
-        if (!instancedPacket)
-            return nullptr;
-
-        auto* instancedCmd = instancedPacket->GetCommandData<DrawMeshInstancedCommand>();
-
-        // Copy header
-        instancedCmd->header.type = CommandType::DrawMeshInstanced;
-        instancedCmd->header.dispatchFn = nullptr; // Will be set during initialization
-
-        // Copy mesh data using POD identifiers
-        instancedCmd->meshHandle = meshCmd->meshHandle;
-        instancedCmd->vertexArrayID = meshCmd->vertexArrayID;
-        instancedCmd->indexCount = meshCmd->indexCount;
-        instancedCmd->baseIndex = meshCmd->baseIndex; // submesh index range, was dropped (drew from 0)
-
-        // Initial instance count is 1
-        instancedCmd->instanceCount = 1;
-
-        // Allocate space in FrameDataBuffer for the first transform and copy it
-        FrameDataBuffer& frameBuffer = FrameDataBufferManager::Get();
-        u32 transformOffset = frameBuffer.AllocateTransforms(1);
-        if (transformOffset == UINT32_MAX)
-        {
-            OLO_CORE_ERROR("CommandBucket::ConvertToInstanced: Failed to allocate transform in FrameDataBuffer");
-            return nullptr;
-        }
-        frameBuffer.WriteTransforms(transformOffset, &meshCmd->transform, 1);
-        instancedCmd->transformBufferOffset = transformOffset;
-        instancedCmd->transformCount = 1;
-
-        // Copy material properties
-        instancedCmd->materialDataIndex = meshCmd->materialDataIndex;
-
-        // Copy shader handle
-        instancedCmd->shaderHandle = meshCmd->shaderHandle;
-
-        // Copy POD render state index
-        instancedCmd->renderStateIndex = meshCmd->renderStateIndex;
-
-        // Copy animation fields
-        instancedCmd->isAnimatedMesh = meshCmd->isAnimatedMesh;
-        instancedCmd->boneBufferOffset = meshCmd->boneBufferOffset;
-        instancedCmd->boneCountPerInstance = meshCmd->boneCount;
-        instancedCmd->prevBoneBufferOffset = meshCmd->prevBoneBufferOffset;
-
-        // Set command type and dispatch function (via runtime resolver)
-        instancedPacket->SetCommandType(instancedCmd->header.type);
-
-        return instancedPacket;
-    }
-
-    bool CommandBucket::TryMergeCommands(sizet targetIdx, sizet sourceIdx, CommandAllocator& allocator)
-    {
-        OLO_PROFILE_FUNCTION();
-
-        // Caller must hold m_Mutex
-        CommandPacket* target = m_Packets[targetIdx];
-        CommandPacket* source = m_Packets[sourceIdx];
-
-        if (!target || !source || !target->CanBatchWith(*source))
-            return false;
-
-        // Handle batching based on command type
-        CommandType targetType = target->GetCommandType();
-
-        if (CommandType sourceType = source->GetCommandType();
-            targetType == CommandType::DrawMesh && sourceType == CommandType::DrawMesh)
-        {
-            // Convert to instanced command
-            CommandPacket* instancedPacket = ConvertToInstanced(target, allocator);
-            if (!instancedPacket)
-                return false;
-
-            // Replace target in the flat array
-            m_Packets[targetIdx] = instancedPacket;
-            m_Keys[targetIdx] = instancedPacket->GetMetadata().m_SortKey.GetKey();
-
-            // Dynamic instance batching: merge transforms from source
-            auto const* sourceMeshCmd = std::as_const(*source).GetCommandData<DrawMeshCommand>();
-            if (!sourceMeshCmd)
-                return false;
-
-            auto* instancedCmd = instancedPacket->GetCommandData<DrawMeshInstancedCommand>();
-            if (!instancedCmd)
-                return false;
-
-            // Allocate new contiguous space for both transforms
-            FrameDataBuffer& frameBuffer = FrameDataBufferManager::Get();
-            u32 totalTransforms = instancedCmd->transformCount + 1;
-
-            if (totalTransforms > m_Config.MaxMeshInstances)
-            {
-                OLO_CORE_WARN("CommandBucket::TryMergeCommands: Max instances ({}) reached", m_Config.MaxMeshInstances);
-                return false;
-            }
-
-            u32 newOffset = frameBuffer.AllocateTransforms(totalTransforms);
-            if (newOffset == UINT32_MAX)
-            {
-                OLO_CORE_ERROR("CommandBucket::TryMergeCommands: Failed to allocate {} transforms in FrameDataBuffer", totalTransforms);
-                return false;
-            }
-
-            if (const glm::mat4* existingTransforms = frameBuffer.GetTransformPtr(instancedCmd->transformBufferOffset))
-            {
-                frameBuffer.WriteTransforms(newOffset, existingTransforms, instancedCmd->transformCount);
-            }
-
-            frameBuffer.WriteTransforms(newOffset + instancedCmd->transformCount, &sourceMeshCmd->transform, 1);
-
-            instancedCmd->transformBufferOffset = newOffset;
-            instancedCmd->transformCount = totalTransforms;
-            instancedCmd->instanceCount = totalTransforms;
-
-            // Mark the source as merged (will be compacted later)
-            m_Packets[sourceIdx] = nullptr;
-
-            return true;
-        }
-        else if (targetType == CommandType::DrawMeshInstanced && sourceType == CommandType::DrawMesh)
-        {
-            auto* instancedCmd = target->GetCommandData<DrawMeshInstancedCommand>();
-            auto const* sourceMeshCmd = std::as_const(*source).GetCommandData<DrawMeshCommand>();
-
-            if (!instancedCmd || !sourceMeshCmd)
-                return false;
-
-            u32 totalTransforms = instancedCmd->transformCount + 1;
-            if (totalTransforms > m_Config.MaxMeshInstances)
-            {
-                OLO_CORE_WARN("CommandBucket::TryMergeCommands: Max instances ({}) reached", m_Config.MaxMeshInstances);
-                return false;
-            }
-
-            FrameDataBuffer& frameBuffer = FrameDataBufferManager::Get();
-            u32 newOffset = frameBuffer.AllocateTransforms(totalTransforms);
-            if (newOffset == UINT32_MAX)
-            {
-                OLO_CORE_ERROR("CommandBucket::TryMergeCommands: Failed to allocate {} transforms in FrameDataBuffer", totalTransforms);
-                return false;
-            }
-
-            if (const glm::mat4* existingTransforms = frameBuffer.GetTransformPtr(instancedCmd->transformBufferOffset))
-            {
-                frameBuffer.WriteTransforms(newOffset, existingTransforms, instancedCmd->transformCount);
-            }
-
-            frameBuffer.WriteTransforms(newOffset + instancedCmd->transformCount, &sourceMeshCmd->transform, 1);
-
-            instancedCmd->transformBufferOffset = newOffset;
-            instancedCmd->transformCount = totalTransforms;
-            instancedCmd->instanceCount = totalTransforms;
-
-            // Mark the source as merged
-            m_Packets[sourceIdx] = nullptr;
-
-            return true;
-        }
-
-        return false;
-    }
-
     void CommandBucket::BatchCommands(CommandAllocator& allocator, FarFieldHLOD* farField)
     {
         OLO_PROFILE_FUNCTION();
@@ -879,7 +701,6 @@ namespace OloEngine
         bool entityIDOverflowLogged = false;
         bool colorOverflowLogged = false;
         bool customOverflowLogged = false;
-        bool gpuSceneRefOverflowLogged = false;
         bool lightmapRegionOverflowLogged = false;
 
         for (auto& [key, indices] : groups)
@@ -981,15 +802,14 @@ namespace OloEngine
 
             u32 colorOffset = UINT32_MAX;
             u32 customOffset = UINT32_MAX;
-            u32 gpuSceneRefOffset = UINT32_MAX;
+            u32 gpuSceneLinkOffset = UINT32_MAX;
             if (anyGPUSceneLink)
             {
-                gpuSceneRefOffset = frameBuffer.AllocateGPUSceneRefs(totalInstances);
-                if (gpuSceneRefOffset == UINT32_MAX && !gpuSceneRefOverflowLogged)
-                {
-                    OLO_CORE_WARN("CommandBucket::BatchCommands: Failed to allocate {} GPU Scene references; linked draws will fall back. Subsequent failures this frame will be silent.", totalInstances);
-                    gpuSceneRefOverflowLogged = true;
-                }
+                gpuSceneLinkOffset = frameBuffer.AllocateGPUSceneLinks(totalInstances);
+                // Leave the original draws intact on exhaustion. They can
+                // still resolve each link without an instance stream.
+                if (gpuSceneLinkOffset == UINT32_MAX)
+                    continue;
             }
             if (anyNonDefaultColor)
             {
@@ -1047,22 +867,8 @@ namespace OloEngine
                     frameBuffer.WriteCustoms(customOffset + t, &meshCmd->custom, 1);
                 if (lightmapRegionOffset != UINT32_MAX)
                     frameBuffer.WriteColors(lightmapRegionOffset + t, &meshCmd->lightmapScaleOffset, 1);
-                if (gpuSceneRefOffset != UINT32_MAX)
-                {
-                    glm::uvec4 reference{ GPUSceneDrawRefUnlinked };
-                    if (const GPUSceneDrawLink* link = Renderer3D::GetGPUSceneDrawLink(meshCmd->gpuSceneDrawLink); link && link->m_Resolved)
-                    {
-                        reference = link->Ref();
-                        // Resolved GPU Scene transforms are already relative
-                        // to this frame's render origin. The dispatcher uses
-                        // their valid reference to avoid applying that shift
-                        // a second time.
-                        frameBuffer.WriteTransforms(transformOffset + t, &link->m_CurrentTransform, 1);
-                        if (prevTransformOffset != UINT32_MAX)
-                            frameBuffer.WriteTransforms(prevTransformOffset + t, &link->m_PreviousTransform, 1);
-                    }
-                    frameBuffer.WriteGPUSceneRefs(gpuSceneRefOffset + t, &reference, 1);
-                }
+                if (gpuSceneLinkOffset != UINT32_MAX)
+                    frameBuffer.WriteGPUSceneLinks(gpuSceneLinkOffset + t, &meshCmd->gpuSceneDrawLink, 1);
             }
 
             // Build the instanced command from the first DrawMeshCommand
@@ -1092,7 +898,7 @@ namespace OloEngine
             icmd->entityIDBufferOffset = entityIDOffset;           // UINT32_MAX on alloc failure -> dispatcher writes -1
             icmd->colorBufferOffset = colorOffset;                 // UINT32_MAX when all sources had identity tint
             icmd->customBufferOffset = customOffset;               // UINT32_MAX when all sources had Custom == 0
-            icmd->gpuSceneRefBufferOffset = gpuSceneRefOffset;
+            icmd->gpuSceneLinkBufferOffset = gpuSceneLinkOffset;
             icmd->lightmapRegionBufferOffset = lightmapRegionOffset; // UINT32_MAX when no source carried a lightmap region
             icmd->shaderHandle = firstCmd->shaderHandle;
             icmd->materialDataIndex = firstCmd->materialDataIndex;

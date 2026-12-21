@@ -70,6 +70,14 @@ namespace OloEngine
         // selects each source by vertex block (FarFieldLOD.glsl).
         glm::uvec4 CrowdPose{ 0u };
 
+        // Freshly authored placements and transient proxies have no earlier
+        // pose. Never call this when updating an existing member.
+        void InitializePlacement()
+        {
+            Normal = glm::transpose(glm::inverse(Transform));
+            this->PrevTransform = this->Transform;
+        }
+
         // Before classification both addresses are zero. The fourth lane then
         // carries the authored clip index + 1 (zero inherits the owner's clip).
         // Classification replaces the input metadata in its private output.

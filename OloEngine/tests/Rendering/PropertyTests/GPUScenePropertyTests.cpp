@@ -3,13 +3,129 @@
 #include "OloEnginePCH.h"
 
 #include <gtest/gtest.h>
+#include <array>
 #include <initializer_list>
+#include <optional>
+#include <utility>
 
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/GPUScene/GPUScene.h"
+#include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "../ScopedRendererApi.h"
 
 namespace OloEngine::Tests
 {
+    TEST(GPUScene, InterleavedCrowdRangesMatchScalarRecordsAcrossReorderAndProxyChanges)
+    {
+        GPUScene bulk, scalar;
+        const GPUSceneMaterialKey material{ .m_Owner = 7 };
+        const std::array<std::optional<GPUSceneGeometryKey>, 2> proxies{
+            GPUSceneGeometryKey{ 1, 2, 0 }, GPUSceneGeometryKey{ 3, 4, 0 }
+        };
+        std::array<InstanceData, 6> members{};
+        for (u32 i = 0; i < members.size(); ++i)
+        {
+            members[i].StableID = 10 + i;
+            members[i].Transform[3].x = static_cast<f32>(i);
+            members[i].Color = { 0.1f * static_cast<f32>(i), -0.5f, 0.25f, 1.0f };
+        }
+        const auto check = [&](const std::array<u32, 6>& indices)
+        {
+            for (auto* scene : { &bulk, &scalar })
+            {
+                scene->BeginExtraction(1, glm::vec3(3.0f));
+                scene->ExtractMaterial(material, {});
+                for (const auto& proxy : proxies)
+                    scene->ExtractGeometry(*proxy, {});
+            }
+            bulk.ExtractRigidInstances(7, material, 5, members, indices, proxies);
+            for (sizet row = 0; row < members.size(); ++row)
+            {
+                const auto& member = members[row];
+                scalar.ExtractInstance({ 7, *proxies[indices[row]], member.StableID },
+                                       { .m_WorldTransform = member.Transform,
+                                         .m_Material = material,
+                                         .m_VisibilityMask = 5,
+                                         .m_Tint = InstanceTint(member.Color) });
+            }
+            const auto update = bulk.EndExtraction();
+            const auto reference = scalar.EndExtraction();
+            EXPECT_EQ(update.m_Stats.m_Instances.m_Live, 6u);
+            EXPECT_EQ(update.m_Stats.m_UnsupportedTotal, 0u);
+            ASSERT_EQ(update.m_InstanceDirtyRanges.Num(), reference.m_InstanceDirtyRanges.Num());
+            for (i32 i = 0; i < update.m_InstanceDirtyRanges.Num(); ++i)
+                EXPECT_EQ(update.m_InstanceDirtyRanges[i], reference.m_InstanceDirtyRanges[i]);
+            for (sizet row = 0; row < members.size(); ++row)
+            {
+                const GPUSceneInstanceKey key{ 7, *proxies[indices[row]], members[row].StableID };
+                const auto handle = bulk.FindInstance(key);
+                ASSERT_EQ(handle, scalar.FindInstance(key));
+                ASSERT_NE(bulk.GetInstanceRecord(handle), nullptr);
+                ASSERT_NE(scalar.GetInstanceRecord(handle), nullptr);
+                EXPECT_TRUE(Math::BitwiseEqual(*bulk.GetInstanceRecord(handle), *scalar.GetInstanceRecord(handle)));
+            }
+        };
+        check({ 0, 1, 0, 1, 0, 1 });
+        const auto first = bulk.FindInstance({ 7, *proxies[0], 10 });
+        const auto retired = bulk.FindInstance({ 7, *proxies[1], 11 });
+        std::swap(members[0], members[4]);
+        members[4].Transform[3].x = 9.0f;
+        check({ 0, 0, 0, 1, 0, 1 });
+        ASSERT_TRUE(bulk.IsInstanceHandleLive(first));
+        EXPECT_FLOAT_EQ(bulk.GetInstanceRecord(first)->PreviousTransform.Row0.w, -3.0f);
+        EXPECT_FLOAT_EQ(bulk.GetInstanceRecord(first)->CurrentTransform.Row0.w, 6.0f);
+        EXPECT_FALSE(bulk.IsInstanceHandleLive(retired));
+        check({ 0, 0, 0, 1, 0, 1 });
+        check({ 0, 1, 0, 1, 0, 1 });
+        const auto returned = bulk.FindInstance({ 7, *proxies[1], 11 });
+        EXPECT_EQ(returned.m_Index, retired.m_Index);
+        EXPECT_NE(returned.m_Generation, retired.m_Generation);
+        EXPECT_FALSE(bulk.IsInstanceHandleLive(retired));
+    }
+
+    TEST(GPUScene, RigidRangeHintsDoNotLimitTheGeometryPalette)
+    {
+        GPUScene scene;
+        std::array<std::optional<GPUSceneGeometryKey>, 65> geometry{};
+        geometry.back() = GPUSceneGeometryKey{ 1, 2, 0 };
+        std::array<InstanceData, 2> members{};
+        members[0].StableID = members[1].StableID = 17;
+        members[1].Transform[3].x = 42.0f;
+        const std::array<u32, 2> indices{ 64, 64 };
+        scene.BeginExtraction(1, {});
+        scene.ExtractRigidInstances(7, {}, 5, members, indices, geometry);
+        const auto update = scene.EndExtraction();
+        EXPECT_EQ(update.m_Stats.m_UnsupportedTotal, 0u);
+        EXPECT_EQ(update.m_Stats.m_Instances.m_Live, 1u);
+        const auto* record = scene.GetInstanceRecord(scene.FindInstance({ 7, *geometry.back(), 17 }));
+        ASSERT_NE(record, nullptr);
+        EXPECT_FLOAT_EQ(record->CurrentTransform.Row0.w, 42.0f);
+    }
+
+    TEST(GPUScene, CrowdRejectsMissingProxiesAndResetDiscardsUncommittedRows)
+    {
+        GPUScene scene;
+        const GPUSceneGeometryKey key{ 1, 2, 0 };
+        const std::array<std::optional<GPUSceneGeometryKey>, 2> proxies{ key, std::nullopt };
+        std::array<InstanceData, 4> members{};
+        members[0].StableID = 9;
+        const std::array<u32, 3> indices{ 0, 1, 99 };
+        scene.BeginExtraction(1, {});
+        scene.ExtractRigidInstances(3, {}, 7, members, indices, proxies);
+        EXPECT_FALSE(scene.FindInstance({ 3, key, 9 }).IsValid());
+        const auto update = scene.EndExtraction();
+        EXPECT_EQ(update.m_Stats.m_UnsupportedCounts[static_cast<sizet>(GPUSceneUnsupportedCategory::NotExtractable)], 3u);
+        EXPECT_EQ(update.m_Stats.m_Instances.m_Live, 1u);
+        const auto first = scene.FindInstance({ 3, key, 9 });
+        ASSERT_TRUE(first.IsValid());
+        scene.BeginExtraction(1, {});
+        scene.ExtractRigidInstances(4, {}, 7, members, indices, proxies);
+        scene.Reset();
+        EXPECT_FALSE(scene.IsInstanceHandleLive(first));
+        EXPECT_FALSE(scene.FindInstance({ 4, key, 9 }).IsValid());
+        EXPECT_EQ(scene.GetLastFrameUpdate().m_Stats.m_Instances.m_RetiredSlots, 1u);
+    }
+
     TEST(GPUScene, AllocationPoliciesGrowGeometricallyAndNeverWrapGeneration)
     {
         EXPECT_EQ(GPUSceneAllocationPolicy::GrowCapacity(0, 1), 1u);

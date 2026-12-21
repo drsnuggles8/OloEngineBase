@@ -88,6 +88,7 @@ namespace OloEngine
         // cleanly (EXIT_SUCCESS). 0 = normal run with no auto-close. See the
         // `--smoke-test` handling in each app's CreateApplication.
         u32 SmokeTestTickLimit = 0;
+        bool HideWindow = false; // Noninteractive tools that still need a graphics context.
 
         // Debug editors opt in by default. Runtime, server and direct test hosts
         // leave the agent off unless --mono-debug was explicitly supplied.
@@ -143,6 +144,17 @@ namespace OloEngine
 
         void Close();
         void CancelClose();
+        // Loading checkpoints can run inside a render pass. Handle close
+        // immediately, but defer graph resize to the next frame boundary.
+        [[nodiscard]] bool PumpLoadingEvents();
+        [[nodiscard]] bool IsRecordingFrame() const
+        {
+            return m_FrameLayersInProgress;
+        }
+        [[nodiscard]] bool IsRunning() const
+        {
+            return m_Running;
+        }
 
         // Close because the app cannot do what it was started to do (the project
         // it was pointed at cannot be opened, issue #1731). Logs `reason` as an
@@ -330,6 +342,8 @@ namespace OloEngine
         bool m_BackendDrivesFrameRendering = false;
         // Re-entrancy latch for RenderFrameLayers — see its definition.
         bool m_FrameLayersInProgress = false;
+        bool m_PumpingLoad = false;
+        bool m_DeferredLoadResize = false;
         // False until Run() begins. The frame-render callback must decline
         // every swap before that: the engine PRESENTS during startup (the
         // shader-warmup progress screen swaps once per compiled shader, from

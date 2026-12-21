@@ -9,18 +9,20 @@
 
 // The anti-duplication ratchet's allowlist (issue #994).
 //
-// One raster path — the classic ordinary-mesh path, Scene::SubmitMeshSourceClassic
-// through Renderer3D::DrawMesh — renders through the canonical GPU Scene
-// records. Every OTHER path still assembles its own copy of the two things the
-// records own: a draw's world transform and its previous-frame transform. That
-// is the duplication the epic exists to stop spreading, so each remaining site
-// is NAMED here, with what it is and what has to happen before it can go.
+// Ordinary mesh draws and CPU-routed placements consume GPU Scene records.
+// The entries below still maintain independent transform history or need a
+// representation for geometry outside those paths. No new entries (#2062).
+//
+// Initialization has no prior frame. A placement asset and the C# and Lua
+// add-instance calls all seed a new placement from its own transform.
+// Occlusion boxes exist only for a query. Debug light cubes and textured
+// utility quads have no persistent identity. These transient draws therefore
+// start stationary too. None of the five sources owns a history cache.
 //
 // GPUSceneAntiDuplicationRatchetTest enforces the list in both directions:
 //
 //   * a source file that assembles previous-frame transform truth and is NOT
-//     on this list fails the test. Adding one is then a deliberate act — you
-//     either migrate the path or write down why it is still an adapter.
+//     on this list fails the test. Route it through GPU Scene instead.
 //   * an entry whose file no longer duplicates anything fails too, so the list
 //     shrinks as paths migrate instead of accumulating dead entries.
 //
@@ -79,17 +81,11 @@ namespace OloEngine::GPUSceneLegacyAdapters
         },
         Adapter{
             .m_File = "OloEngine/src/OloEngine/Renderer/Renderer3DMeshSubmission.cpp",
-            .m_Name = "Renderer3D submission (skinned, parallel, instanced, quad)",
+            .m_Name = "Remaining mesh submission history",
             .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "DrawMesh and DrawAnimatedMesh take a link. What is left is "
-                      "DrawMeshInstanced, which needs a per-instance link lane in InstanceData "
-                      "before N sources can each name their own record, and the quad path. The "
-                      "same lane is what CommandBucket's auto-batching needs: it collapses N "
-                      "linked draws into one instanced call and drops their links today, so a "
-                      "batched draw falls back even though its link resolved — which is now "
-                      "reachable for skinned draws too, because #1031 batches skinned draws that "
-                      "share a pose. The fallback is counted (GPUSceneFallbackDraws), not "
-                      "silent.",
+            .m_Exit = "GPU compaction still precedes link resolution. Retire the slot cache once that "
+                      "path and raw transform callers carry links, and the entity cache once "
+                      "parallel submissions and unresolved single draws no longer depend on it.",
         },
         Adapter{
             .m_File = "OloEngine/src/OloEngine/Renderer/Commands/CommandDispatch.cpp",
@@ -107,13 +103,6 @@ namespace OloEngine::GPUSceneLegacyAdapters
                       "link lane once instanced draws carry one.",
         },
         Adapter{
-            .m_File = "OloEngine/src/OloEngine/Renderer/Occlusion/OcclusionCuller.cpp",
-            .m_Name = "Occlusion proxy draws",
-            .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "Proxy boxes are render-side geometry with no authored identity; they alias "
-                      "prev to current on purpose. Likely stays an adapter.",
-        },
-        Adapter{
             .m_File = "OloEngine/src/OloEngine/Renderer/Passes/ShadowRenderPass.cpp",
             .m_Name = "Shadow caster submission",
             .m_UnsupportedCategory = std::nullopt,
@@ -122,62 +111,11 @@ namespace OloEngine::GPUSceneLegacyAdapters
                       "carries links.",
         },
         Adapter{
-            .m_File = "OloEngine/src/OloEngine/Renderer/Renderer3DUtilityDraws.cpp",
-            .m_Name = "Debug visualisation draws",
-            .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "Debug geometry is not authored scene content and has no record. Stays an "
-                      "adapter.",
-        },
-        Adapter{
-            .m_File = "OloEngine/src/OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.cpp",
-            .m_Name = "Virtualized geometry (cluster-LOD DAG)",
-            .m_UnsupportedCategory = GPUSceneUnsupportedCategory::Virtualized,
-            .m_Exit = "Virtual geometry has no per-submesh triangle identity in the records yet; "
-                      "#977 defines the policy and hook, a later issue gives it a representation.",
-        },
-        Adapter{
-            .m_File = "OloEngine/src/OloEngine/Scene/Scene.cpp",
-            .m_Name = "Groom strand submission",
-            .m_UnsupportedCategory = GPUSceneUnsupportedCategory::Groom,
-            .m_Exit = "The ONE site in this file: Scene publishes a groom's world transform and "
-                      "its previous-frame twin into GroomStrandRequest, because a groom is CURVES "
-                      "and the records have no representation for one to link to. It cannot alias "
-                      "prev to current the way the shadow and occlusion adapters do — the strand "
-                      "pass writes the velocity buffer, and the selected composition mode is only "
-                      "granted when a temporal resolve is running to consume it, so a moving coat "
-                      "with no history would ghost exactly where the mode is meant to converge. "
-                      "Goes when the records can hold curve geometry, which is what #1249 needs "
-                      "anyway to bind grooms to skeletal and morph surfaces.",
-        },
-        Adapter{
             .m_File = "OloEngine/src/OloEngine/Terrain/Foliage/FoliageRenderer.cpp",
             .m_Name = "Foliage instancing",
             .m_UnsupportedCategory = GPUSceneUnsupportedCategory::Foliage,
             .m_Exit = "Foliage instancing rides its own vertex stream (OLO_INSTANCE_SINGLE) and "
                       "never indexes the instance SSBO per instance.",
-        },
-        Adapter{
-            .m_File = "OloEngine/src/OloEngine/Asset/InstancePlacementSerializer.cpp",
-            .m_Name = "Baked instance placement asset",
-            .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "Deserialisation seeds prev from current for a freshly loaded placement, "
-                      "which is the correct 'no history' start. Stays an adapter.",
-        },
-        Adapter{
-            .m_File = "OloEngine/src/OloEngine/Scripting/C#/ScriptGlue.cpp",
-            .m_Name = "C# instance authoring",
-            .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "A script that adds an instance seeds prev from current so the new instance "
-                      "starts static. Stays an adapter.",
-        },
-        Adapter{
-            // The Lua glue was split across LuaScriptGlue_*.cpp (issue #822); the instance
-            // authoring that duplicates transform truth lives in the scene-graph part now.
-            .m_File = "OloEngine/src/OloEngine/Scripting/Lua/LuaScriptGlue_SceneGraph.cpp",
-            .m_Name = "Lua instance authoring",
-            .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "Same as the C# glue: seeding prev from current is the correct no-history "
-                      "start for an instance a script just created.",
         },
     };
 } // namespace OloEngine::GPUSceneLegacyAdapters

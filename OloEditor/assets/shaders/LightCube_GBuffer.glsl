@@ -26,27 +26,10 @@ layout(std430, binding = 57) readonly buffer OloVertexPull
 layout(location = 0) in vec3 a_Position;
 #endif
 
-layout(std140, binding = 0) uniform CameraMatrices {
-    mat4 u_ViewProjection;
-    mat4 u_View;
-    mat4 u_Projection;
-    vec3 u_CameraPosition;
-    float _padding0;
-    mat4 _cameraPrevViewProjection;
-    vec3 _cameraRenderOrigin;
-    float _cameraLightingTap;
-    mat4 _cameraProjectionForReconstruction;
-    vec4 _cameraScreenSpaceAOParams;
-    vec4 u_JitterUV; // the TAA jitter offsets, for the velocity (#1552)
-};
-#include "include/ScreenVelocity.glsl"
+// PrevTransform uses the same render origin as the current pose.
+#include "include/CameraCommon.glsl"
 
 #include "include/InstanceBlock_Vertex.glsl"
-
-layout(std140, binding = 8) uniform MotionBlurMatrices {
-    mat4 u_InverseViewProjection;
-    mat4 u_PrevViewProjection;
-};
 
 layout(location = 0) out vec4 v_ClipPosCurr;
 layout(location = 1) out vec4 v_ClipPosPrev;

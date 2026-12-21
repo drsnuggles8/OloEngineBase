@@ -18,7 +18,7 @@
       "effort": "high"
     },
     "agy": {
-      "fix": "claude-opus-5-5-medium",
+      "fix": "gemini-4-neon-medium",
       "review": "gemini-4-neon-medium",
       "engine_review": "claude-opus-5-5-high"
     }
@@ -547,7 +547,7 @@
       "effort_cap": "medium",
       "status": "approved",
       "since": "2026-12-18",
-      "reason": "reviews non-engine work; effort medium at most (owner, 2026-12-18: \"definitely not higher than that\")",
+      "reason": "Neon is approved for A through D, so default fixes can stay on the Gemini pool (owner, 2026-12-21). Reviews non-engine work; effort medium at most (owner, 2026-12-18: \"definitely not higher than that\")",
       "stages": [
         "A",
         "B",
@@ -770,7 +770,7 @@
       "effort_cap": "high",
       "status": "approved",
       "since": "2026-12-14",
-      "reason": "agy's own Claude pool: fixes at medium, reviews of engine and renderer work at high",
+      "reason": "agy's Claude pool reviews engine and renderer work at high",
       "stages": [
         "B",
         "C",

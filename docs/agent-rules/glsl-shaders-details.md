@@ -246,19 +246,20 @@ Per-object screen-space velocity is written by every opaque geometry shader
 (`PBR_GBuffer*.glsl` deferred, `PBR_MultiLight*.glsl` forward) and consumed by
 TAA (`PostProcess_TAA.glsl`) and motion blur (`PostProcess_MotionBlur.glsl`).
 
-Convention — the velocity stored is a **UV-space delta**, current minus previous:
+Store the current UV minus the previous UV with the TAA jitter removed.
 
 ```glsl
-vec2 ndcCurr = v_ClipPosCurr.xy / v_ClipPosCurr.w;   // u_ViewProjection     * u_Model     * pos
-vec2 ndcPrev = v_ClipPosPrev.xy / v_ClipPosPrev.w;   // u_PrevViewProjection * u_PrevModel * pos
-o_Velocity   = (ndcCurr - ndcPrev) * 0.5;            // = uvCurr - uvPrev  → consumers do prevUV = uv - velocity
+vec2 ndcCurr = v_ClipPosCurr.xy / v_ClipPosCurr.w;
+vec2 ndcPrev = v_ClipPosPrev.xy / v_ClipPosPrev.w;
+vec2 velocity = oloVelocityFromNdc(ndcCurr, ndcPrev);
 ```
 
-Per-frame previous data comes from the renderer: `u_PrevModel` (per-entity
-prev transform, `ModelMatrices` tail), `u_PrevViewProjection` (`MotionBlurMatrices`,
-binding 8), and `u_PrevBoneTransforms` (`PrevBoneMatrices`, binding 31) for skinned
-meshes. All alias their current value on the first frame, so velocity is zero for
-newly-spawned geometry — never undefined.
+Project the instance's `PrevTransform` with `u_PrevViewProjection` from
+`CameraMatrices` (binding 0, `include/CameraCommon.glsl`). Both use the current
+render origin. The previous projection at binding 8 takes absolute world
+positions and can saturate velocity on stationary geometry far from the origin.
+Skinned meshes also need the previous bone pose. Seed new geometry's previous
+pose from its current pose.
 
 Three gotchas for any **consumer** of this buffer:
 

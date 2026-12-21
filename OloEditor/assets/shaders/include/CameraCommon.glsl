@@ -4,11 +4,9 @@
 // Shared camera uniform block — matches CameraUBO in ShaderBindingLayout.h
 // Include this file instead of redeclaring the block in every shader stage.
 //
-// u_PrevViewProjection is the previous frame's view-projection matrix. It
-// pairs with the instance SSBO's PrevTransform (when applicable) so forward-path
-// shaders can emit screen-space motion vectors to scene FB RT3 for TAA.
-// Static geometry produces zero velocity because PrevTransform == Transform and
-// world position is identical between frames.
+// Both u_PrevViewProjection and the instance SSBO's PrevTransform use the
+// current render origin. Forward and deferred shaders pair them to write
+// motion vectors to RT3, including camera motion over stationary geometry.
 layout(std140, binding = 0) uniform CameraMatrices {
     mat4 u_ViewProjection;
     mat4 u_View;

@@ -376,7 +376,6 @@ namespace OloEngine
         VirtualMeshSubmission submission;
         submission.Mesh = meshHandle;
         submission.Transform = modelMatrix;
-        submission.PrevTransform = GetAndRecordPrevTransform(entityID, modelMatrix);
         submission.EntityID = entityID;
         if (!std::isfinite(errorThresholdPixels))
         {
@@ -470,6 +469,7 @@ namespace OloEngine
         // #1533), else the material the SUBMESH was imported with (so a multi-material
         // mesh like Sponza shades each part correctly), else the caller's default.
         submission.MaterialDataIndices.Reserve(parts.Count);
+        submission.PartDrawLinks.Reserve(parts.Count);
         submission.PartAlphaMasked.Reserve(parts.Count);
         submission.PartTwoSided.Reserve(parts.Count);
         for (u32 partIndex = 0; partIndex < parts.Count; ++partIndex)
@@ -494,6 +494,12 @@ namespace OloEngine
             // Two-sided geometry (foliage sheets) must not be backface-culled — the classic
             // path does the same in Renderer3DDrawHelpers::BuildRenderState.
             submission.PartTwoSided.Add(material->GetFlag(MaterialFlag::TwoSided) ? 1u : 0u);
+
+            const auto geometry = GPUSceneRasterGeometry::VirtualTriangles(
+                static_cast<u64>(meshHandle), entry.SubmeshIndex, entry.SourceTriangleCount);
+            submission.PartDrawLinks.Add(entry.Valid && material->GetAlphaMode() != AlphaMode::Blend
+                                             ? ExtractGPUSceneRasterGeometry(stableEntityId, geometry, modelMatrix)
+                                             : GPUSceneDrawLinkNone);
 
             if (stageProxies)
             {
@@ -1140,7 +1146,8 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
         bool overlayRoute = false;
-        CommandPacket* packet = BuildDrawMeshInstancedPacket(mesh, transforms, material, isStatic, ownerKey, overlayRoute);
+        TArray64<u32> visibleIndices;
+        CommandPacket* packet = BuildDrawMeshInstancedPacket(mesh, transforms, material, isStatic, ownerKey, overlayRoute, visibleIndices);
         if (packet && overlayRoute)
         {
             // Submit to the overlay bucket directly; return nullptr so the
@@ -1152,9 +1159,16 @@ namespace OloEngine
         return packet;
     }
 
+    bool Renderer3D::UsesGPUInstanceCull(sizet instanceCount, bool isStatic)
+    {
+        const bool enabled = s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled);
+        return GPUCullRouting::UseGPUCull(enabled, s_Data.GPUFrustumCuller && s_Data.GPUFrustumCuller->IsUsable(),
+                                          instanceCount, s_Data.GPUCullThreshold);
+    }
+
     CommandPacket* Renderer3D::BuildDrawMeshInstancedPacket(const Ref<Mesh>& mesh, std::span<const glm::mat4> transforms,
                                                             const Material& material, bool isStatic, u64 ownerKey,
-                                                            bool& outOverlayRoute,
+                                                            bool& outOverlayRoute, TArray64<u32>& visibleIndices,
                                                             std::span<const InstanceData> authoredInstances,
                                                             std::span<const u32> drawLinks)
     {
@@ -1179,9 +1193,7 @@ namespace OloEngine
         const bool cullEnabled = s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled);
         // Compute compaction uploads its input before EndScene resolves
         // draw links. Keep linked batches intact on the CPU cull path.
-        if (drawLinks.empty() && mesh && s_Data.GPUFrustumCuller &&
-            GPUCullRouting::UseGPUCull(cullEnabled, s_Data.GPUFrustumCuller->IsUsable(), transforms.size(),
-                                       s_Data.GPUCullThreshold))
+        if (drawLinks.empty() && mesh && UsesGPUInstanceCull(transforms.size(), isStatic))
         {
             // SubmitGPUCulledInstanced owns its shader routing and
             // ForwardOverlayPass submission end-to-end (overlay or not);
@@ -1192,11 +1204,8 @@ namespace OloEngine
 
         std::span<const glm::mat4> activeTransforms = transforms;
         std::vector<glm::mat4> filteredTransforms;
-        // Index map from post-cull visible slot -> pre-cull stable instance
-        // index. Passed to GetAndRecordPrevInstanceTransforms so history
-        // lookup uses the full pre-cull array for identity stability, then
-        // projects prev onto the visible subset. Empty when no culling ran.
-        std::vector<u32> visibleIndices;
+        // Use the same survivor order for every per-instance lane.
+        visibleIndices.Reset();
 
         if (cullEnabled)
         {
@@ -1205,7 +1214,7 @@ namespace OloEngine
             BoundingSphere localSphere = mesh->GetBoundingSphere();
             localSphere.Radius *= 1.3f; // Match expansion factor from IsVisibleInFrustum.
             filteredTransforms.reserve(transforms.size());
-            visibleIndices.reserve(transforms.size());
+            visibleIndices.Reserve(static_cast<i64>(transforms.size()));
             for (sizet i = 0; i < transforms.size(); ++i)
             {
                 const auto& t = transforms[i];
@@ -1213,7 +1222,7 @@ namespace OloEngine
                 if (s_Data.View.ViewFrustum.IsBoundingSphereVisible(worldSphere))
                 {
                     filteredTransforms.push_back(t);
-                    visibleIndices.push_back(static_cast<u32>(i));
+                    visibleIndices.Add(static_cast<u32>(i));
                 }
             }
             s_Data.Frame.Stats.CulledMeshes += static_cast<u32>(transforms.size() - filteredTransforms.size());
@@ -1235,43 +1244,27 @@ namespace OloEngine
         }
         frameBuffer.WriteTransforms(transformOffset, activeTransforms.data(), transformCount);
 
-        // Previous-frame transforms (Deferred per-instance velocity). Cache keyed by
-        // (mesh, ownerKey) so two submission sources that render the same mesh with
-        // independent instance arrays don't overwrite each other's history;
-        // caller-ordering stability within an owner is still required. First frame
-        // / count mismatches alias the current data -> zero velocity.
-        // Record per-instance transform history on every render path, not
-        // just Deferred: in Forward/Forward+ the PBR shader writes velocity
-        // into scene-FB RT3 via the CameraMatrices UBO, and instanced draws
-        // without `prevTransformBufferOffset` set fall back to the
-        // static-geometry path (prev == curr) — which silently zeroes
-        // per-object motion for TAA when the velocity source is scene FB RT3
-        // (Forward/Forward+). See EndScene velocity-source selection: the
-        // scene FB path is now taken whenever RenderingPath != Deferred.
+        // CPU-routed scene draws resolve by stable identity at replay. Only
+        // raw transform submissions still need slot-ordered history here.
         u32 prevTransformOffset = UINT32_MAX;
-        u32 refOffset = UINT32_MAX;
+        u32 linkOffset = UINT32_MAX;
         if (!drawLinks.empty())
         {
-            refOffset = frameBuffer.AllocateGPUSceneRefs(transformCount);
-            if (refOffset != UINT32_MAX)
+            linkOffset = frameBuffer.AllocateGPUSceneLinks(transformCount);
+            if (linkOffset != UINT32_MAX)
             {
-                // Bound scratch space and amortize the frame buffer lock.
-                constexpr u32 kChunk = 128;
-                std::array<glm::uvec4, kChunk> pending;
-                for (u32 base = 0; base < transformCount;)
+                if (transformCount == drawLinks.size())
+                    frameBuffer.WriteGPUSceneLinks(linkOffset, drawLinks.data(), transformCount);
+                else
                 {
-                    const u32 count = std::min(kChunk, transformCount - base);
-                    for (u32 j = 0; j < count; ++j)
-                    {
-                        const u32 source = visibleIndices.empty() ? base + j : visibleIndices[base + j];
-                        pending[j] = PendingGPUSceneRef(drawLinks[source]);
-                    }
-                    frameBuffer.WriteGPUSceneRefs(refOffset + base, pending.data(), count);
-                    base += count;
+                    // Compact in the same order as the transform stream.
+                    TArray<u32> visibleLinks;
+                    visibleLinks.Reserve(static_cast<i32>(transformCount));
+                    for (const u32 index : visibleIndices)
+                        visibleLinks.Add(drawLinks[index]);
+                    frameBuffer.WriteGPUSceneLinks(linkOffset, visibleLinks.GetData(), transformCount);
                 }
             }
-            // A missing record or exhausted stream draws at the current
-            // placement with zero motion. Never borrow another slot's pose.
         }
         else if (mesh)
         {
@@ -1283,7 +1276,7 @@ namespace OloEngine
             // so slot i in prevTransforms lines up with slot i in
             // activeTransforms. Without this, a different frustum-visible
             // subset next frame would silently alias unrelated instances.
-            const auto visible = visibleIndices.empty() ? std::nullopt : std::optional{ std::span<const u32>(visibleIndices) };
+            const auto visible = visibleIndices.IsEmpty() ? std::nullopt : std::optional{ std::span<const u32>(visibleIndices.GetData(), static_cast<sizet>(visibleIndices.Num())) };
             auto prevTransforms = GetAndRecordPrevInstanceTransforms(meshKey, ownerKey, transforms, visible, &usedFallback);
             // Use the explicit flag rather than pointer identity — the function
             // returns a projected vector by value in the fallback path, so
@@ -1332,7 +1325,8 @@ namespace OloEngine
         cmd->instanceCount = transformCount;
         cmd->transformBufferOffset = transformOffset;
         cmd->prevTransformBufferOffset = prevTransformOffset;
-        cmd->gpuSceneRefBufferOffset = refOffset;
+        cmd->gpuSceneLinkBufferOffset = linkOffset;
+        cmd->requiresGPUSceneLinks = !drawLinks.empty();
         cmd->transformCount = transformCount;
         cmd->shaderHandle = shaderToUse->GetHandle();
 
@@ -1444,7 +1438,8 @@ namespace OloEngine
         // the Color/Custom/EntityID streams below are patched onto it (see
         // BuildDrawMeshInstancedPacket's comment).
         bool overlayRoute = false;
-        CommandPacket* packet = BuildDrawMeshInstancedPacket(mesh, transforms, material, isStatic, ownerKey, overlayRoute, instances, drawLinks);
+        TArray64<u32> visibleIndices;
+        CommandPacket* packet = BuildDrawMeshInstancedPacket(mesh, transforms, material, isStatic, ownerKey, overlayRoute, visibleIndices, instances, drawLinks);
         if (!packet)
             return nullptr; // entirely culled, alloc failure, or the GPU-cull path already fully handled submission
 
@@ -1479,27 +1474,11 @@ namespace OloEngine
             return packet;
         }
 
-        // The transform-only overload doesn't expose its post-cull index map,
-        // so we re-run frustum culling with the same parameters to know which
-        // source instances survived. If frustum culling is disabled, the
-        // visible subset is 0..N-1 contiguous and this becomes a no-op pass.
-        std::vector<u32> visibleIndices;
-        if (s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled))
+        // Without culling the source stream is already contiguous.
+        if (visibleIndices.IsEmpty())
         {
-            BoundingSphere localSphere = mesh->GetBoundingSphere();
-            localSphere.Radius *= 1.3f;
-            visibleIndices.reserve(visibleCount);
-            for (sizet i = 0; i < instances.size() && visibleIndices.size() < visibleCount; ++i)
-            {
-                BoundingSphere worldSphere = localSphere.Transform(instances[i].Transform);
-                if (s_Data.View.ViewFrustum.IsBoundingSphereVisible(worldSphere))
-                    visibleIndices.push_back(static_cast<u32>(i));
-            }
-        }
-        else
-        {
-            visibleIndices.resize(visibleCount);
-            std::iota(visibleIndices.begin(), visibleIndices.end(), 0u);
+            visibleIndices.SetNumUninitialized(visibleCount);
+            std::iota(visibleIndices.GetData(), visibleIndices.GetData() + visibleCount, 0u);
         }
 
         FrameDataBuffer& frameBuffer = FrameDataBufferManager::Get();
@@ -1549,7 +1528,7 @@ namespace OloEngine
         // Rides the generic vec4 (Colors) stream under its own offset, exactly
         // as CommandBucket::BatchCommands does for the batched single-draw case.
         const bool anyLightmapRegion =
-            std::any_of(visibleIndices.begin(), visibleIndices.end(),
+            std::any_of(visibleIndices.GetData(), visibleIndices.GetData() + visibleCount,
                         [&instances](u32 idx)
                         { return instances[idx].LightmapScaleOffset.x > 0.0f; });
         if (anyLightmapRegion)

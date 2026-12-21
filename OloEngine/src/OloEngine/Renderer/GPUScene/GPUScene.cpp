@@ -4,6 +4,7 @@
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 
 #include "OloEngine/Renderer/CameraRelative.h"
+#include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "OloEngine/Renderer/Commands/FrameResourceManager.h"
 #include "OloEngine/Renderer/StorageBuffer.h"
 #include "OloEngine/Renderer/RendererAPI.h"
@@ -125,15 +126,41 @@ namespace OloEngine
           public:
             struct Slot
             {
-                Key m_Key{};
                 Input m_Input{};
                 u32 m_Generation = 1;
                 bool m_Live = false;
             };
 
             u32 m_Binding = 0;
-            std::map<Key, Input> m_Staged;
-            std::map<Key, GPUSceneHandle> m_Handles;
+            // Keep the staging row alongside its last committed handle. Each
+            // (owner, proxy geometry) range stays in stable member-ID order.
+            // A moving crowd used to rebuild a second tree every frame, then
+            // search both trees again to prune and commit the same keys.
+            struct Entry
+            {
+                GPUSceneHandle m_Handle{};
+                Input m_Pending{};
+                bool m_Staged = false;
+
+                void Stage(const Input& input)
+                {
+                    m_Pending = input;
+                    m_Staged = true;
+                }
+            };
+            std::map<Key, Entry> m_Entries;
+
+            void Stage(const Key& key, const Input& input)
+            {
+                m_Entries[key].Stage(input);
+            }
+
+            [[nodiscard]] bool IsStaged(const Key& key) const
+            {
+                const auto it = m_Entries.find(key);
+                return it != m_Entries.end() && it->second.m_Staged;
+            }
+
             std::vector<Slot> m_Slots;
             std::vector<Record> m_Records;
             std::set<u32> m_FreeSlots;
@@ -159,7 +186,7 @@ namespace OloEngine
             }
 
             // Frame start: retired slots whose buffered frames completed return
-            // to the free set, and the previous frame's staging is dropped.
+            // to the free set. Commit consumes each staging flag.
             void BeginFrame(u64 frameNumber)
             {
                 std::erase_if(m_RetiredSlots,
@@ -172,7 +199,6 @@ namespace OloEngine
                                   m_FreeSlots.insert(retired.m_Index);
                                   return true;
                               });
-                m_Staged.clear();
             }
 
             // Kills a slot: tombstone, generation advance, and frame-safe
@@ -197,28 +223,24 @@ namespace OloEngine
 
             void RemoveUnstaged(u64 frameNumber)
             {
-                auto it = m_Handles.begin();
-                while (it != m_Handles.end())
+                auto it = m_Entries.begin();
+                while (it != m_Entries.end())
                 {
-                    if (m_Staged.contains(it->first))
+                    if (it->second.m_Staged)
                     {
                         ++it;
                     }
                     else
                     {
-                        Kill(it->second.m_Index, frameNumber);
-                        it = m_Handles.erase(it);
+                        Kill(it->second.m_Handle.m_Index, frameNumber);
+                        it = m_Entries.erase(it);
                     }
                 }
             }
 
-            // Reuse the key's slot, else the lowest free slot, else append.
-            [[nodiscard]] u32 Acquire(const Key& key)
+            // New key: lowest free slot, else append.
+            [[nodiscard]] u32 Acquire()
             {
-                if (const auto existing = m_Handles.find(key); existing != m_Handles.end())
-                {
-                    return existing->second.m_Index;
-                }
                 if (!m_FreeSlots.empty())
                 {
                     const auto freeIt = m_FreeSlots.begin();
@@ -261,42 +283,16 @@ namespace OloEngine
                 *this = std::move(next);
             }
 
-            // The in-place incompatible edit: the key keeps its slot and the
-            // slot's generation advances, so every handle and every dependent
-            // record (an instance's MaterialGeneration) goes stale at once.
-            // False when the generation is exhausted; the caller then kills the
-            // slot and re-acquires a fresh one for the key.
-            [[nodiscard]] bool AdvanceLiveGeneration(u32 index, const Key& key)
+            void Commit(u32 index, Entry& entry, const Record& record)
             {
                 auto& slot = m_Slots[index];
-                if (!AdvanceGeneration(slot.m_Generation))
-                {
-                    return false;
-                }
-                m_Handles[key] = GPUSceneHandle{ index, slot.m_Generation };
-                return true;
-            }
-
-            void Commit(u32 index, const Key& key, const Input& input, const Record& record)
-            {
-                auto& slot = m_Slots[index];
-                const bool wasLive = slot.m_Live;
-                if (!wasLive || !RecordsEqual(m_Records[index], record))
-                {
+                if (!slot.m_Live || !RecordsEqual(m_Records[index], record))
                     m_PendingDirtySlots.insert(index);
-                }
-                slot.m_Key = key;
-                slot.m_Input = input;
+                slot.m_Input = entry.m_Pending;
                 slot.m_Live = true;
                 m_Records[index] = record;
-                // A live slot's handle is already current (AdvanceLiveGeneration
-                // rewrote it if the generation moved); only a fresh slot pays
-                // the map insert, which keeps the per-record frame cost at one
-                // lookup for the steady state.
-                if (!wasLive)
-                {
-                    m_Handles.emplace(key, GPUSceneHandle{ index, slot.m_Generation });
-                }
+                entry.m_Handle = GPUSceneHandle{ index, slot.m_Generation };
+                entry.m_Staged = false;
             }
 
             // Commit every staged key in key order. `encode(key, input, index,
@@ -308,13 +304,14 @@ namespace OloEngine
             void CommitStaged(u64 frameNumber, const Encode& encode, const Compatible& compatible)
             {
                 m_LiveEnd = 0;
-                for (const auto& [key, input] : m_Staged)
+                for (auto& [key, entry] : m_Entries)
                 {
-                    u32 index = Acquire(key);
+                    const auto& input = entry.m_Pending;
+                    u32 index = entry.m_Handle.IsValid() ? entry.m_Handle.m_Index : Acquire();
                     Record record = encode(key, input, index, m_Slots[index]);
                     if (m_Slots[index].m_Live && !compatible(m_Records[index], record))
                     {
-                        if (AdvanceLiveGeneration(index, key))
+                        if (AdvanceGeneration(m_Slots[index].m_Generation))
                         {
                             record.Generation = m_Slots[index].m_Generation;
                         }
@@ -323,12 +320,11 @@ namespace OloEngine
                             // Generation exhausted: the slot dies for good and
                             // the key moves to a fresh slot in this same commit.
                             Kill(index, frameNumber);
-                            m_Handles.erase(key);
-                            index = Acquire(key);
+                            index = Acquire();
                             record = encode(key, input, index, m_Slots[index]);
                         }
                     }
-                    Commit(index, key, input, record);
+                    Commit(index, entry, record);
                     if constexpr (std::is_same_v<Record, GPUSceneInstance>)
                         m_LiveEnd = std::max(m_LiveEnd, index + 1u);
                 }
@@ -346,8 +342,8 @@ namespace OloEngine
 
             [[nodiscard]] GPUSceneHandle Find(const Key& key) const
             {
-                const auto found = m_Handles.find(key);
-                return found != m_Handles.end() ? found->second : GPUSceneHandle{};
+                const auto found = m_Entries.find(key);
+                return found != m_Entries.end() ? found->second.m_Handle : GPUSceneHandle{};
             }
 
             [[nodiscard]] bool IsLive(GPUSceneHandle handle) const
@@ -468,13 +464,13 @@ namespace OloEngine
             void ResetLive(u64 frameNumber)
             {
                 m_LiveEnd = 0;
-                for (const auto& [key, handle] : m_Handles)
+                for (const auto& [key, entry] : m_Entries)
                 {
                     (void)key;
-                    Kill(handle.m_Index, frameNumber);
+                    if (entry.m_Handle.IsValid())
+                        Kill(entry.m_Handle.m_Index, frameNumber);
                 }
-                m_Handles.clear();
-                m_Staged.clear();
+                m_Entries.clear();
             }
 
             [[nodiscard]] RHI::ResourceHandle BufferHandle() const
@@ -490,7 +486,7 @@ namespace OloEngine
             [[nodiscard]] GPUSceneKindStats Stats() const
             {
                 return GPUSceneKindStats{
-                    .m_Live = static_cast<u32>(m_Handles.size()),
+                    .m_Live = static_cast<u32>(m_Entries.size()),
                     .m_SlotCount = static_cast<u32>(m_Slots.size()),
                     .m_BufferCapacity = m_BufferCapacity,
                     .m_FreeSlots = static_cast<u32>(m_FreeSlots.size()),
@@ -536,7 +532,7 @@ namespace OloEngine
         void RefreshLiveLightSlots()
         {
             TArray<u32> live;
-            live.Reserve(static_cast<i32>(m_Lights.m_Handles.size()));
+            live.Reserve(static_cast<i32>(m_Lights.m_Entries.size()));
             const auto slotCount = static_cast<u32>(m_Lights.m_Slots.size());
             for (u32 slot = 0; slot < slotCount; ++slot)
             {
@@ -698,36 +694,72 @@ namespace OloEngine
     void GPUScene::ExtractGeometry(const GPUSceneGeometryKey& key, const GPUSceneGeometryInput& input)
     {
         OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ExtractGeometry requires BeginExtraction");
-        m_Impl->m_Geometries.m_Staged.insert_or_assign(key, input);
+        m_Impl->m_Geometries.Stage(key, input);
     }
 
     void GPUScene::ExtractInstance(const GPUSceneInstanceKey& key, const GPUSceneInstanceInput& input)
     {
         OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ExtractInstance requires BeginExtraction");
-        m_Impl->m_Instances.m_Staged.insert_or_assign(key, input);
+        m_Impl->m_Instances.Stage(key, input);
+    }
+
+    void GPUScene::ExtractRigidInstances(u64 owner, const GPUSceneMaterialKey& material, u32 visibilityMask,
+                                         std::span<const InstanceData> members, std::span<const u32> proxyIndices,
+                                         std::span<const std::optional<GPUSceneGeometryKey>> geometry)
+    {
+        OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ExtractRigidInstances requires BeginExtraction");
+        // Walk interleaved (owner, geometry) ranges in member-ID order.
+        // On ordered streams the next member usually occupies the very next
+        // node. Reordering, arrivals and departures fall back to a key lookup.
+        auto& entries = m_Impl->m_Instances.m_Entries;
+        // Hints only. Larger palettes still stage every valid row without
+        // allocating an iterator for every possible geometry each frame.
+        std::array<decltype(entries.begin()), 32> next;
+        next.fill(entries.end());
+        for (sizet row = 0; row < members.size(); ++row)
+        {
+            if (row >= proxyIndices.size() || proxyIndices[row] >= geometry.size() ||
+                !geometry[proxyIndices[row]])
+            {
+                ReportUnsupported(GPUSceneUnsupportedCategory::NotExtractable);
+                continue;
+            }
+            const auto& member = members[row];
+            const u32 proxy = proxyIndices[row];
+            const GPUSceneInstanceKey key{ owner, *geometry[proxy], member.StableID };
+            auto cursor = proxy < next.size() ? next[proxy] : entries.end();
+            if (cursor == entries.end() || cursor->first != key)
+                cursor = entries.try_emplace(cursor, key);
+            cursor->second.Stage({ .m_WorldTransform = member.Transform,
+                                   .m_Material = material,
+                                   .m_VisibilityMask = visibilityMask,
+                                   .m_Tint = InstanceTint(member.Color) });
+            if (proxy < next.size())
+                next[proxy] = ++cursor;
+        }
     }
 
     void GPUScene::ExtractMaterial(const GPUSceneMaterialKey& key, const GPUSceneMaterialInput& input)
     {
         OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ExtractMaterial requires BeginExtraction");
-        m_Impl->m_Materials.m_Staged.insert_or_assign(key, input);
+        m_Impl->m_Materials.Stage(key, input);
     }
 
     void GPUScene::ExtractLight(const GPUSceneLightKey& key, const GPUSceneLightInput& input)
     {
         OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ExtractLight requires BeginExtraction");
-        m_Impl->m_Lights.m_Staged.insert_or_assign(key, input);
+        m_Impl->m_Lights.Stage(key, input);
     }
 
     void GPUScene::ExtractEnvironment(const GPUSceneEnvironmentKey& key, const GPUSceneEnvironmentInput& input)
     {
         OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ExtractEnvironment requires BeginExtraction");
-        m_Impl->m_Environments.m_Staged.insert_or_assign(key, input);
+        m_Impl->m_Environments.Stage(key, input);
     }
 
     bool GPUScene::IsMaterialStaged(const GPUSceneMaterialKey& key) const
     {
-        return m_Impl->m_Extracting && m_Impl->m_Materials.m_Staged.contains(key);
+        return m_Impl->m_Extracting && m_Impl->m_Materials.IsStaged(key);
     }
 
     void GPUScene::ReportUnsupported(GPUSceneUnsupportedCategory category, u32 count)

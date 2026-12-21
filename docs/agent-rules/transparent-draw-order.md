@@ -86,7 +86,6 @@ Audited for #1327, all of these are safe *because* of rule 4 or because they nev
 | Stream | Why it is safe |
 |---|---|
 | `CommandBucket::BatchCommands` | Blended draws group only on a complete key (rule 4). |
-| `CommandBucket::TryMergeCommands` | Has no callers; it is dead code, not a live path. |
 | Parallel submission (`SubmitPacketParallel` + `MergeThreadLocalCommands`) | Merge order changes, then the sort runs; only fully equal keys are affected, and those are already a tie. |
 | `ExecuteParallel` | Splits the *sorted* array into contiguous ranges recorded in item order; order across items is preserved. |
 | Depth prepass | `CommandDispatch` makes a blended draw a no-op during the prepass (colour and depth masked off). |
