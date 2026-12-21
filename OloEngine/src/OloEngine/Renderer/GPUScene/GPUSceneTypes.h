@@ -777,6 +777,9 @@ namespace OloEngine
         TArray<GPUSceneDirtyRange> m_LightDirtyRanges;
         TArray<GPUSceneDirtyRange> m_EnvironmentDirtyRanges;
         GPUSceneFrameStats m_Stats;
+        // Upload ranges include raster-only parents. Ray histories depend
+        // on changes to instances that can participate in tracing.
+        bool m_RayInstancesChanged = false;
     };
 
     enum class GPUSceneGeometryKind : u32
