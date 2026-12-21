@@ -1,7 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    Map:
-      : ÿÿÿÿÿÿþÿÿÿst
-      : t
-      Act::
-      Name: nul
