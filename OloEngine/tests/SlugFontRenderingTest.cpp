@@ -10,8 +10,13 @@
 
 #include <stb_image/stb_truetype.h>
 
+#include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <set>
+#include <string>
 #include <vector>
 
 using namespace OloEngine;
@@ -211,6 +216,148 @@ TEST_F(SlugFontProcessorTest, SpaceGlyphHasNoCurves)
     {
         stbtt_FreeShape(&m_FontInfo, vertices);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Texture layout the shader relies on (#2109)
+//
+// Renderer2D_Text.glsl computes where a band's curve list starts, wrapping to
+// the next row, and then reads the list by adding to x alone. A list that ran
+// past the last column lost the rest of its curves: Roboto-Bold's "h" kept 1 of
+// 7 and drew with holes in its stem. A glyph's band headers and a contour's
+// control points are read the same way. Which glyph lands on a row's end depends
+// on the font and on the codepoints loaded, so every shipped font is checked.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+    // The font packed as Font::LoadFromMemory packs it, but never uploaded.
+    SlugFontData PackFont(const stbtt_fontinfo& info, u32 firstCodepoint, u32 lastCodepoint)
+    {
+        int ascent{};
+        int descent{};
+        int lineGap{};
+        stbtt_GetFontVMetrics(&info, &ascent, &descent, &lineGap);
+        const f32 emScale = 1.0f / static_cast<f32>(ascent - descent);
+
+        SlugFontData data;
+        for (u32 codepoint = firstCodepoint; codepoint <= lastCodepoint; ++codepoint)
+        {
+            const int glyphIndex = stbtt_FindGlyphIndex(&info, static_cast<int>(codepoint));
+            if (glyphIndex == 0)
+            {
+                continue;
+            }
+            int x0{};
+            int y0{};
+            int x1{};
+            int y1{};
+            stbtt_GetGlyphBox(&info, glyphIndex, &x0, &y0, &x1, &y1);
+            SlugGlyphData glyph;
+            glyph.PlaneBoundsLeft = static_cast<f32>(x0) * emScale;
+            glyph.PlaneBoundsBottom = static_cast<f32>(y0) * emScale;
+            glyph.PlaneBoundsRight = static_cast<f32>(x1) * emScale;
+            glyph.PlaneBoundsTop = static_cast<f32>(y1) * emScale;
+            data.Glyphs[codepoint] = glyph;
+        }
+        SlugFontProcessor::Pack(info, emScale, data);
+        return data;
+    }
+
+    // Codepoints whose texels the shader would read past a row's last column.
+    std::set<u32> GlyphsReadPastARow(const SlugFontData& data)
+    {
+        const auto bandTexel = [&data](u32 x, u32 y)
+        {
+            const sizet index = (static_cast<sizet>(y) * data.PendingBandWidth + x) * 2;
+            return std::pair<u32, u32>{ data.PendingBandTexels[index], data.PendingBandTexels[index + 1] };
+        };
+
+        std::set<u32> broken;
+        for (const auto& [codepoint, glyph] : data.Glyphs)
+        {
+            if (!glyph.HasCurves)
+            {
+                continue;
+            }
+            const auto& rd = glyph.RenderData;
+            const u32 headers = rd.HBandCount + rd.VBandCount;
+            if (rd.BandTextureX + headers > data.PendingBandWidth)
+            {
+                broken.insert(codepoint);
+                continue;
+            }
+            for (u32 band = 0; band < headers; ++band)
+            {
+                // CalcBandLoc in the shader, then the fetch loop.
+                const auto [count, offset] = bandTexel(rd.BandTextureX + band, rd.BandTextureY);
+                const u32 start = rd.BandTextureX + offset;
+                const u32 x = start % SlugFontProcessor::kBandTextureWidth;
+                const u32 y = rd.BandTextureY + start / SlugFontProcessor::kBandTextureWidth;
+                if (count > 0 && (x + count > data.PendingBandWidth || y >= data.PendingBandHeight))
+                {
+                    broken.insert(codepoint);
+                    continue;
+                }
+                for (u32 i = 0; i < count; ++i)
+                {
+                    const auto [curveX, curveY] = bandTexel(x + i, y);
+                    if (curveX + 1 >= data.PendingCurveWidth || curveY >= data.PendingCurveHeight)
+                    {
+                        broken.insert(codepoint);
+                    }
+                }
+            }
+        }
+        return broken;
+    }
+} // namespace
+
+TEST(SlugTextureLayoutTest, NoShippedFontReadsPastATextureRow)
+{
+    namespace fs = std::filesystem;
+    fs::path root;
+    for (const char* candidate : { "OloEditor/assets/fonts", "assets/fonts" })
+    {
+        if (std::error_code ec; fs::is_directory(candidate, ec))
+        {
+            root = candidate;
+            break;
+        }
+    }
+    if (root.empty())
+    {
+        GTEST_SKIP() << "assets/fonts not found from this working directory";
+    }
+
+    u32 fontsWithSeveralRows = 0;
+    for (const auto& entry : fs::recursive_directory_iterator(root))
+    {
+        if (entry.path().extension() != ".ttf")
+        {
+            continue;
+        }
+        std::ifstream file(entry.path(), std::ios::binary);
+        const std::vector<u8> bytes{ std::istreambuf_iterator<char>(file), {} };
+        stbtt_fontinfo info{};
+        ASSERT_TRUE(!bytes.empty() && stbtt_InitFont(&info, bytes.data(), 0)) << entry.path().string();
+
+        // The engine's default load, then everything the file has.
+        for (const u32 lastCodepoint : { 0xFFu, 0x1FFFFu })
+        {
+            const SlugFontData data = PackFont(info, 0x20u, lastCodepoint);
+            fontsWithSeveralRows += data.PendingBandHeight > 1 ? 1u : 0u;
+            std::string broken;
+            for (const u32 codepoint : GlyphsReadPastARow(data))
+            {
+                broken += " " + std::to_string(codepoint);
+            }
+            EXPECT_TRUE(broken.empty()) << entry.path().filename().string() << " loaded up to codepoint " << lastCodepoint
+                                        << ": these glyphs lose curves:" << broken;
+        }
+    }
+    // With a single row there is no row end to cross.
+    EXPECT_GT(fontsWithSeveralRows, 20u);
 }
 
 // ---------------------------------------------------------------------------

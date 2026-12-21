@@ -10,6 +10,22 @@
 
 namespace OloEngine
 {
+    namespace
+    {
+        // Start a run of `runLength` texels on a fresh row when it would cross
+        // the end of the current one: the shader steps through a run by adding
+        // to x, and a fetch past the last column reads nothing.
+        template<typename T>
+        void PadToFitRow(TArray<T>& texelData, u32& texelCount, u32 runLength, u32 channelsPerTexel, u32 rowWidth)
+        {
+            if (const u32 column = texelCount % rowWidth; column + runLength > rowWidth)
+            {
+                texelCount += rowWidth - column;
+                texelData.SetNumZeroed(static_cast<sizet>(texelCount) * channelsPerTexel, EAllowShrinking::No);
+            }
+        }
+    } // namespace
+
     // -------------------------------------------------------------------------
     // Curve extraction from stb_truetype glyph shapes
     // -------------------------------------------------------------------------
@@ -182,21 +198,13 @@ namespace OloEngine
             // Each subsequent curve in the contour reuses the previous endpoint texel.
             // Total texels for this contour: contourCurveCount + 1
 
-            // Ensure the contour's texel run doesn't cross a texture row boundary.
-            // The shader reads the partner texel at (curveLoc.x + 1, curveLoc.y)
-            // without row-wrap logic, so the entire run must stay in one row.
             auto contourTexels = contourCurveCount + 1;
             if (contourTexels > kBandTextureWidth)
             {
                 OLO_CORE_ERROR("SlugFontProcessor::PackCurves: contour {} has {} texels, exceeds row width {}", contourIdx, contourTexels, kBandTextureWidth);
                 continue;
             }
-            if (auto currentCol = curveTexelCount % kBandTextureWidth; currentCol + contourTexels > kBandTextureWidth)
-            {
-                auto padding = kBandTextureWidth - currentCol;
-                curveTexelData.SetNumZeroed(curveTexelData.Num() + static_cast<sizet>(padding) * 4, EAllowShrinking::No);
-                curveTexelCount += padding;
-            }
+            PadToFitRow(curveTexelData, curveTexelCount, contourTexels, 4, kBandTextureWidth);
 
             for (u32 localIdx = 0; localIdx < contourCurveCount; ++localIdx)
             {
@@ -397,16 +405,8 @@ namespace OloEngine
         //   [hbandCount+vbandCount .. end]           : curve lists
 
         // Reserve space for headers (will fill in later).
-        // Ensure the header block doesn't cross a texture row boundary.
-        // The shader reads headers at (glyphLoc.x + bandIdx, glyphLoc.y)
-        // without row-wrap logic, so all headers must stay in one row.
         auto totalHeaders = hbandCount + vbandCount;
-        if (auto currentCol = bandTexelCount % kBandTextureWidth; currentCol + totalHeaders > kBandTextureWidth)
-        {
-            auto padding = kBandTextureWidth - currentCol;
-            bandTexelData.SetNumZeroed(bandTexelData.Num() + static_cast<sizet>(padding) * 2, EAllowShrinking::No);
-            bandTexelCount += padding;
-        }
+        PadToFitRow(bandTexelData, bandTexelCount, totalHeaders, 2, kBandTextureWidth);
 
         // Record glyph location in band texture (after possible alignment).
         renderData.BandTextureX = bandTexelCount % kBandTextureWidth;
@@ -426,68 +426,49 @@ namespace OloEngine
         // Ensure band texel data has enough room for headers (each header = 2 u16s = 1 RG16UI texel).
         bandTexelData.SetNumZeroed(static_cast<sizet>(bandTexelCount) * 2, EAllowShrinking::No);
 
-        // Horizontal band curve lists.
-        for (u32 band = 0; band < hbandCount; ++band)
+        // Append one direction's curve lists and fill in their headers.
+        const auto packLists = [&](const TArray<TArray<u32>>& lists, u32 firstHeader, std::string_view direction) -> bool
         {
-            auto headerIdx = headerStart + band;
-            auto headerDataIdx = static_cast<sizet>(headerIdx) * 2;
-            auto curveListOffset = bandTexelCount - headerStart; // relative to glyphLoc
-
-            const auto& bandCurves = hbandCurves[band];
-
-            // Ensure enough room.
-            bandTexelData.SetNumZeroed(static_cast<sizet>(bandTexelCount + bandCurves.Num()) * 2, EAllowShrinking::No);
-
-            for (auto curveIdx : bandCurves)
+            for (u32 band = 0; band < static_cast<u32>(lists.Num()); ++band)
             {
-                const auto& loc = curveLocations.CurveLocations[curveIdx];
-                auto dataIdx = static_cast<sizet>(bandTexelCount) * 2;
-                bandTexelData[dataIdx] = loc.X;     // curve texture x
-                bandTexelData[dataIdx + 1] = loc.Y; // curve texture y
-                ++bandTexelCount;
-            }
+                const auto& bandCurves = lists[band];
+                const auto listLength = static_cast<u32>(bandCurves.Num());
+                if (listLength > kBandTextureWidth)
+                {
+                    OLO_CORE_ERROR("SlugFontProcessor::BuildBands: {} band {} has {} curves, exceeds row width {}", direction, band, listLength, kBandTextureWidth);
+                    return false;
+                }
+                PadToFitRow(bandTexelData, bandTexelCount, listLength, 2, kBandTextureWidth);
 
-            // Write header: (curveCount, offset to curve list).
-            if (bandCurves.Num() > std::numeric_limits<u16>::max() || curveListOffset > std::numeric_limits<u16>::max())
-            {
-                OLO_CORE_ERROR("SlugFontProcessor::BuildBands: hband {} values exceed u16 max (count={}, offset={})", band, bandCurves.Num(), curveListOffset);
-                renderData.HBandCount = 0;
-                renderData.VBandCount = 0;
-                return renderData;
-            }
-            bandTexelData[headerDataIdx] = static_cast<u16>(bandCurves.Num());
-            bandTexelData[headerDataIdx + 1] = static_cast<u16>(curveListOffset);
-        }
+                const u32 curveListOffset = bandTexelCount - headerStart; // relative to glyphLoc
+                if (curveListOffset > std::numeric_limits<u16>::max())
+                {
+                    OLO_CORE_ERROR("SlugFontProcessor::BuildBands: {} band {} offset {} exceeds u16 max", direction, band, curveListOffset);
+                    return false;
+                }
 
-        // Vertical band curve lists.
-        for (u32 band = 0; band < vbandCount; ++band)
+                bandTexelData.SetNumZeroed(static_cast<sizet>(bandTexelCount + listLength) * 2, EAllowShrinking::No);
+                for (auto curveIdx : bandCurves)
+                {
+                    const auto& loc = curveLocations.CurveLocations[curveIdx];
+                    auto dataIdx = static_cast<sizet>(bandTexelCount) * 2;
+                    bandTexelData[dataIdx] = loc.X;     // curve texture x
+                    bandTexelData[dataIdx + 1] = loc.Y; // curve texture y
+                    ++bandTexelCount;
+                }
+
+                // Header: (curveCount, offset to curve list).
+                const auto headerDataIdx = static_cast<sizet>(headerStart + firstHeader + band) * 2;
+                bandTexelData[headerDataIdx] = static_cast<u16>(listLength);
+                bandTexelData[headerDataIdx + 1] = static_cast<u16>(curveListOffset);
+            }
+            return true;
+        };
+
+        if (!packLists(hbandCurves, 0, "horizontal") || !packLists(vbandCurves, hbandCount, "vertical"))
         {
-            auto headerIdx = headerStart + hbandCount + band;
-            auto headerDataIdx = static_cast<sizet>(headerIdx) * 2;
-            auto curveListOffset = bandTexelCount - headerStart; // relative to glyphLoc
-
-            const auto& bandCurves = vbandCurves[band];
-
-            bandTexelData.SetNumZeroed(static_cast<sizet>(bandTexelCount + bandCurves.Num()) * 2, EAllowShrinking::No);
-
-            for (auto curveIdx : bandCurves)
-            {
-                const auto& loc = curveLocations.CurveLocations[curveIdx];
-                auto dataIdx = static_cast<sizet>(bandTexelCount) * 2;
-                bandTexelData[dataIdx] = loc.X;
-                bandTexelData[dataIdx + 1] = loc.Y;
-                ++bandTexelCount;
-            }
-
-            if (bandCurves.Num() > std::numeric_limits<u16>::max() || curveListOffset > std::numeric_limits<u16>::max())
-            {
-                OLO_CORE_ERROR("SlugFontProcessor::BuildBands: vband {} values exceed u16 max (count={}, offset={})", band, bandCurves.Num(), curveListOffset);
-                renderData.HBandCount = 0;
-                renderData.VBandCount = 0;
-                return renderData;
-            }
-            bandTexelData[headerDataIdx] = static_cast<u16>(bandCurves.Num());
-            bandTexelData[headerDataIdx + 1] = static_cast<u16>(curveListOffset);
+            renderData.HBandCount = 0;
+            renderData.VBandCount = 0;
         }
 
         return renderData;
@@ -499,9 +480,28 @@ namespace OloEngine
 
     void SlugFontProcessor::Process(const stbtt_fontinfo& fontInfo, f32 emScale, SlugFontData& fontData)
     {
+        Pack(fontInfo, emScale, fontData);
+
+        // Headless harnesses (Functional tests, asset preprocessors) load fonts
+        // for their metrics and glyph data without ever rendering them. With no
+        // device the packed texels stay on the SlugFontData, and
+        // EnsureGpuTextures() uploads them on the first render that has one.
+        // Without this, a font first loaded headless (e.g. Font::GetDefault()
+        // from a metrics-only unit test) would be cached as permanently
+        // textureless and silently drop its text on every later render (issue
+        // #520).
+        EnsureGpuTextures(fontData);
+        if (fontData.GpuUploadPending)
+        {
+            OLO_CORE_TRACE("SlugFontProcessor: no GPU device — deferring curve/band texture upload for lazy creation on first render.");
+        }
+    }
+
+    void SlugFontProcessor::Pack(const stbtt_fontinfo& fontInfo, f32 emScale, SlugFontData& fontData)
+    {
         if (!std::isfinite(emScale) || std::abs(emScale) < 1e-12f)
         {
-            OLO_CORE_ERROR("SlugFontProcessor::Process: invalid emScale {}", emScale);
+            OLO_CORE_ERROR("SlugFontProcessor::Pack: invalid emScale {}", emScale);
             return;
         }
 
@@ -558,9 +558,7 @@ namespace OloEngine
         }
 
         // Compute final texture dimensions and pad the packed texel buffers up
-        // to a full width*height block. This is cheap CPU work and is done
-        // regardless of whether a GL context is currently bound, so the padded
-        // data is ready either for an immediate upload or a deferred one.
+        // to a full width*height block, ready to upload.
         u32 curveWidth = 0;
         u32 curveHeight = 0;
         if (curveTexelCount > 0)
@@ -581,46 +579,7 @@ namespace OloEngine
             bandTexelData.SetNumZeroed(totalTexels * 2, EAllowShrinking::No); // RG16UI: 2 u16s/texel
         }
 
-        // Create GPU textures only if a device is available. Headless
-        // harnesses (Functional tests, asset preprocessors) load fonts for
-        // their metrics + glyph data without ever rendering them; calling
-        // Texture2D::Create without a device segfaults inside the backend
-        // rather than raising an error, so the question has to be asked before
-        // the call. RenderCommand::IsDeviceAvailable() is the backend-neutral
-        // form of that check (issue #691).
-        //
-        // When NO device is available we do NOT discard the packed data: it is
-        // retained on the SlugFontData so EnsureGpuTextures() can upload it the
-        // first time the font is rendered. Without this, a font first loaded
-        // headless (e.g. Font::GetDefault() from a metrics-only unit test) would
-        // be cached as permanently textureless and silently drop its text on
-        // every later render even once a device exists — issue #520.
-        if (const bool hasDevice = RenderCommand::IsDeviceAvailable(); hasDevice)
-        {
-            if (curveWidth > 0)
-            {
-                TextureSpecification curveSpec;
-                curveSpec.Width = curveWidth;
-                curveSpec.Height = curveHeight;
-                curveSpec.Format = ImageFormat::RGBA16F;
-                curveSpec.GenerateMips = false;
-                fontData.CurveTexture = Texture2D::Create(curveSpec);
-                fontData.CurveTexture->SetData(curveTexelData.GetData(),
-                                               static_cast<u32>(curveTexelData.Num() * sizeof(f32)));
-            }
-            if (bandWidth > 0)
-            {
-                TextureSpecification bandSpec;
-                bandSpec.Width = bandWidth;
-                bandSpec.Height = bandHeight;
-                bandSpec.Format = ImageFormat::RG16UI;
-                bandSpec.GenerateMips = false;
-                fontData.BandTexture = Texture2D::Create(bandSpec);
-                fontData.BandTexture->SetData(bandTexelData.GetData(),
-                                              static_cast<u32>(bandTexelData.Num() * sizeof(u16)));
-            }
-        }
-        else if (curveWidth > 0 || bandWidth > 0)
+        if (curveWidth > 0 || bandWidth > 0)
         {
             fontData.GpuUploadPending = true;
             fontData.PendingCurveTexels = std::move(curveTexelData);
@@ -629,7 +588,6 @@ namespace OloEngine
             fontData.PendingBandTexels = std::move(bandTexelData);
             fontData.PendingBandWidth = bandWidth;
             fontData.PendingBandHeight = bandHeight;
-            OLO_CORE_TRACE("SlugFontProcessor: no GPU device — deferring curve/band texture upload for lazy creation on first render.");
         }
 
         OLO_CORE_INFO("SlugFontProcessor: processed {} glyphs, {} curve texels, {} band texels",
@@ -637,7 +595,7 @@ namespace OloEngine
     }
 
     // -------------------------------------------------------------------------
-    // Deferred GPU upload
+    // GPU upload
     // -------------------------------------------------------------------------
 
     void SlugFontProcessor::EnsureGpuTextures(SlugFontData& fontData)
@@ -647,7 +605,9 @@ namespace OloEngine
             return;
         }
 
-        // Still no device — leave the data pending for a later attempt.
+        // Texture2D::Create without a device segfaults inside the backend rather
+        // than raising an error, so ask first (the backend-neutral check, issue
+        // #691). Still none: leave the data pending for a later attempt.
         if (!RenderCommand::IsDeviceAvailable())
         {
             return;
