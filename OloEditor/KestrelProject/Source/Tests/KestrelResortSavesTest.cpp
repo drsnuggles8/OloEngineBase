@@ -7,12 +7,15 @@
 #include "OloEnginePCH.h"
 
 #ifdef OLO_PLATFORM_WINDOWS
+#include "KestrelTestSupport.h"
 #include "Kestrel/Playtest/ResortSaves.h"
 
 #include <gtest/gtest.h>
 
 #include <chrono>
 #include <ctime>
+#include <filesystem>
+#include <format>
 #include <optional>
 #include <string>
 #include <vector>
@@ -37,26 +40,70 @@ namespace Kestrel::Tests
 
     TEST(KestrelResortSaves, ANewResortIsNumberedAfterEveryResortOnDisk)
     {
-        EXPECT_EQ(ResortSaves::NewId(Kind::Sandbox, {}), "sandbox-1");
+        EXPECT_EQ(ResortSaves::NextNumber({}), 1u);
         const std::vector<std::string> slots{ "quicksave_0", "quicksave_2", "quicksave_sandbox-3_1", "quicksave_lab-7_0",
-                                              "quicksave_sandbox-x_0", "quicksave_sandbox-_0", "manual_9_1" };
-        EXPECT_EQ(ResortSaves::NewId(Kind::Sandbox, slots), "sandbox-8") << "one count for both kinds, so a number names one resort";
-        EXPECT_EQ(ResortSaves::NewId(Kind::Lab, slots), "lab-8");
+                                              "save_sandbox-5_12", "quicksave_sandbox-x_0", "quicksave_sandbox-_0", "manual_9_1" };
+        EXPECT_EQ(ResortSaves::NextNumber(slots), 8u) << "one count for both kinds and every kind of save";
     }
 
-    TEST(KestrelResortSaves, ContinueKeepsTheResortOfTheSave)
+    // The IDs are reserved in the save folder, so these have one of their own.
+    class KestrelResortIds : public ::testing::Test
+    {
+      protected:
+        void SetUp() override
+        {
+            ProjectConfig config;
+            config.Name = "kestrel-resort-ids";
+            config.AssetDirectory = "Assets";
+            Project::NewInMemory(FreshTempDir("resort-ids"), config);
+        }
+        void TearDown() override
+        {
+            Project::RestoreActive(m_PreviousProject, m_PreviousAssets);
+        }
+
+      private:
+        Ref<Project> m_PreviousProject = Project::GetActive();
+        Ref<AssetManagerBase> m_PreviousAssets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+    };
+
+    TEST_F(KestrelResortIds, TwoGamesStartedBeforeEitherSavesGetTwoResorts)
+    {
+        // As two copies of KESTREL running from one folder: nothing is on disk yet but the reservation.
+        ResortSaves::CurrentResort first;
+        ResortSaves::CurrentResort second;
+        first.StartNew(Kind::Sandbox);
+        second.StartNew(Kind::Lab);
+        EXPECT_EQ(first.Id(), "sandbox-1");
+        EXPECT_EQ(second.Id(), "lab-2");
+        EXPECT_EQ(first.Id(), "sandbox-1") << "the ID of a running game never changes";
+
+        // Two games continued from the same save share the resort, but never a named slot.
+        second.Continue("quicksave_sandbox-1_0");
+        EXPECT_NE(first.NewNamedSlot(), second.NewNamedSlot());
+    }
+
+    TEST_F(KestrelResortIds, AGameNobodySavedTakesNoNumber)
+    {
+        ResortSaves::CurrentResort resort;
+        for (int i = 0; i < 5; ++i)
+            resort.StartNew(Kind::Sandbox);
+        EXPECT_EQ(resort.Id(), "sandbox-1");
+        resort.StartNew(Kind::Sandbox);
+        EXPECT_EQ(resort.Id(), "sandbox-2");
+    }
+
+    TEST_F(KestrelResortIds, ContinueKeepsTheResortOfTheSave)
     {
         ResortSaves::CurrentResort resort;
         resort.Continue("quicksave_lab-4_2");
         EXPECT_EQ(resort.Id(), "lab-4");
-        // Two new games in a row never share an ID, saved or not.
-        resort.StartNew(Kind::Sandbox);
-        const std::string first = resort.Id();
-        resort.StartNew(Kind::Sandbox);
-        EXPECT_NE(resort.Id(), first);
+        resort.Continue("save_sandbox-9_1");
+        EXPECT_EQ(resort.Id(), "sandbox-9");
         // A save from before the IDs: the game gets its own, so the old file is never replaced.
         resort.Continue("quicksave_0");
         EXPECT_TRUE(resort.Id().starts_with("sandbox-")) << resort.Id();
+        EXPECT_NE(resort.Id(), "sandbox-9");
     }
 
     TEST(KestrelResortSaves, ARowSaysTheKindTheLocalTimeAndWhatIsInTheResort)
@@ -94,6 +141,14 @@ namespace Kestrel::Tests
         const std::vector<std::string> expected{ "quicksave_sandbox-1_1", "quicksave_sandbox-1_0", "quicksave_lab-2_0", "quicksave_lab-2_1",
                                                  "quicksave_0" };
         EXPECT_EQ(order, expected);
+
+        // Two saves of the same second: the file written last is the newer one.
+        std::vector<SaveFileInfo> tied{ Save("quicksave_sandbox-1_0", 500), Save("quicksave_sandbox-1_1", 500) };
+        const auto now = std::filesystem::file_time_type::clock::now();
+        tied[0].WrittenAt = now - std::chrono::milliseconds(200);
+        tied[1].WrittenAt = now;
+        ResortSaves::SortByResort(tied);
+        EXPECT_EQ(tied[0].FilePath.stem().string(), "quicksave_sandbox-1_1");
     }
 
     TEST(KestrelResortSaves, TheNoticeSaysSavedOrWhyNotForAFewSeconds)
@@ -104,8 +159,11 @@ namespace Kestrel::Tests
         const auto saved = notice.Begin("Sandbox 4");
         EXPECT_TRUE(notice.Saving());
         EXPECT_EQ(notice.Text(), "Saving...");
+        EXPECT_EQ(notice.Text(SaveNotice::Clock::now() + 1h), "Saving...") << "a slow disk is still saving";
+        EXPECT_EQ(notice.Finished(), 0u);
         saved(SaveLoadResult::Success, "quicksave_sandbox-4_1");
         EXPECT_FALSE(notice.Saving());
+        EXPECT_EQ(notice.Finished(), 1u);
         EXPECT_FALSE(notice.Failed());
         EXPECT_EQ(notice.Text(), "Saved Sandbox 4.");
         EXPECT_TRUE(notice.Text(SaveNotice::Clock::now() + 6s).empty());

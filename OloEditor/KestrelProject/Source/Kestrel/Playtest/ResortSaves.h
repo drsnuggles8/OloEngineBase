@@ -35,8 +35,8 @@ namespace Kestrel::ResortSaves
         Lab,
     };
 
-    // A new resort's ID: numbered after every resort that `slots` (slot names) still holds.
-    [[nodiscard]] std::string NewId(Kind kind, std::span<const std::string> slots);
+    // The number after every resort that `slots` (slot names) still holds.
+    [[nodiscard]] u32 NextNumber(std::span<const std::string> slots);
     // The slots in the save folder.
     [[nodiscard]] std::vector<std::string> SlotsOnDisk();
 
@@ -75,30 +75,36 @@ namespace Kestrel::ResortSaves
     // The saves with each resort's together: the resort saved last first, newest save first.
     void SortByResort(std::vector<OloEngine::SaveFileInfo>& saves);
 
-    // The running game's resort: set when a game starts, read by F5.
+    // The running game's resort: set when a game starts, read when it saves.
+    //
+    // A new game gets its ID when it first needs one, so a game nobody saved takes no number.
+    // The ID, and the slot of every named save, is reserved then by a marker file in
+    // Saves/Reserved that only one process can create: two games running from one folder never
+    // share a resort or a named slot, whatever a listing of the folder missed.
     class CurrentResort
     {
       public:
         void StartNew(Kind kind);
         // Continues the resort of `slot`. A slot without an ID starts a new sandbox's.
         void Continue(const std::string& slot);
-        [[nodiscard]] const std::string& Id() const
-        {
-            return m_Id;
-        }
+        // The resort's ID, reserved now if it has none yet.
+        [[nodiscard]] const std::string& Id();
+        // "Sandbox 4".
+        [[nodiscard]] std::string Name();
         // The slots and the display name of a quick-save of `scene` now.
-        [[nodiscard]] OloEngine::QuickSaveOptions QuickSave(const OloEngine::Scene& scene) const;
+        [[nodiscard]] OloEngine::QuickSaveOptions QuickSave(const OloEngine::Scene& scene);
 
         // What the Save page offers: "Sandbox 4, 3 January 1950, 09:20".
-        [[nodiscard]] std::string DefaultName(const OloEngine::Scene& scene) const;
+        [[nodiscard]] std::string DefaultName(const OloEngine::Scene& scene);
         // The save this resort already has under `name`, a name CleanName returned.
-        [[nodiscard]] std::optional<OloEngine::SaveFileInfo> FindNamed(const std::string& name) const;
-        // A slot no save of this resort uses or used in this session.
+        [[nodiscard]] std::optional<OloEngine::SaveFileInfo> FindNamed(const std::string& name);
+        // A slot reserved for one new save: no file has its name. Empty when none could be
+        // proven free, and nothing may be written then.
         [[nodiscard]] std::string NewNamedSlot();
 
       private:
         std::string m_Id;
-        u32 m_LastNamed = 0;
+        Kind m_Kind = Kind::Sandbox;
     };
 
     // What F5 did, shown for a few seconds over any screen. A save finishes on a later frame,
@@ -111,17 +117,22 @@ namespace Kestrel::ResortSaves
 
         // Shows "Saving" and returns the callback for SaveGameManager. `subject` is what is
         // saved, as the result names it ("Sandbox 4", a save's name).
-        [[nodiscard]] OloEngine::SaveLoadCompletionCallback Begin(std::string subject, Clock::time_point now = Clock::now());
+        [[nodiscard]] OloEngine::SaveLoadCompletionCallback Begin(std::string subject);
         // The text to draw at `now`; empty when there is nothing to say.
         [[nodiscard]] std::string_view Text(Clock::time_point now = Clock::now()) const;
         [[nodiscard]] bool Failed() const
         {
             return m_State->Failed;
         }
-        // Whether a save is still being written: another F5 waits for it.
-        [[nodiscard]] bool Saving(Clock::time_point now = Clock::now()) const
+        // Whether a save is still being written: another save, and a delete, wait for it.
+        [[nodiscard]] bool Saving() const
         {
-            return m_State->Saving && now < m_State->Until;
+            return m_State->Saving;
+        }
+        // How many saves have ended, for a menu that lists them.
+        [[nodiscard]] u32 Finished() const
+        {
+            return m_State->Finished;
         }
 
       private:
@@ -131,6 +142,7 @@ namespace Kestrel::ResortSaves
             Clock::time_point Until{};
             bool Failed = false;
             bool Saving = false;
+            u32 Finished = 0;
         };
         std::shared_ptr<State> m_State = std::make_shared<State>();
     };

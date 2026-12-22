@@ -571,13 +571,39 @@ namespace Kestrel
         }
         else if (remove)
         {
-            const bool deleted = SaveGameManager::DeleteSave(slot);
-            ShowSaves();
-            RefreshSaves();
-            m_DeleteFailed = !deleted;
-            m_DeleteResult = deleted ? std::format("Deleted {}.", row.Label)
-                                     : std::format("{} could not be deleted. See OloEngine.log.", row.Label);
+            DeleteConfirmed();
         }
+    }
+
+    void PlaytestShell::DeleteConfirmed()
+    {
+        const SaveFileInfo shown = std::move(*m_Deleting);
+        const std::string slot = shown.FilePath.stem().string();
+        const std::string label = ResortSaves::Describe(shown).Label;
+        std::string result;
+        // The yes was for the save on the screen. A save that ended since the page was read may
+        // have replaced the file under the same name.
+        std::error_code ec;
+        const bool same = std::filesystem::last_write_time(shown.FilePath, ec) == shown.WrittenAt && !ec;
+        if (m_SaveRunning)
+            result = "Nothing was deleted: a save is still being written. Try again in a moment.";
+        else if (!same)
+            result = std::format("Nothing was deleted: {} has changed since this page was opened.", label);
+        else if (!SaveGameManager::DeleteSave(slot))
+            result = std::format("{} could not be deleted. See OloEngine.log.", label);
+        const bool failed = !result.empty();
+        ShowSaves();
+        RefreshSaves();
+        m_DeleteFailed = failed;
+        m_DeleteResult = failed ? std::move(result) : std::format("Deleted {}.", label);
+    }
+
+    void PlaytestShell::SavesChanged()
+    {
+        RefreshSaves();
+        // An open question keeps the save it asks about; its answer compares it with the file.
+        if (m_ShowSaves && !m_Deleting)
+            ShowSaves();
     }
 
     void PlaytestShell::LeftLauncher()
@@ -593,7 +619,7 @@ namespace Kestrel
         m_Newest.reset();
         for (auto& save : SaveGameManager::EnumerateSaves())
         {
-            if (save.Compatible && (!m_Newest || save.Metadata.TimestampUTC > m_Newest->Metadata.TimestampUTC))
+            if (save.Compatible && (!m_Newest || save.IsNewerThan(*m_Newest)))
                 m_Newest = std::move(save);
         }
     }
@@ -761,6 +787,8 @@ namespace Kestrel
             // Whose slots F5 saves to, and what it did (#2163).
             ResortSaves::CurrentResort Resort;
             ResortSaves::Notice SaveNotice;
+            // How many saves had ended when the launcher last read them.
+            u32 SavesSeen = 0;
             // What the launcher drew last frame; the next Frame acts on it.
             PlaytestShell::Choice LastChoice = PlaytestShell::Choice::None;
             u32 LauncherFrames = 0;
@@ -906,6 +934,10 @@ namespace Kestrel
             session.Shell.OnFrame(running);
             using Choice = PlaytestShell::Choice;
             using Result = PlaytestShell::BenchmarkResult;
+            // A save the player did not wait for can end after the launcher opened.
+            session.Shell.SetSaveRunning(session.SaveNotice.Saving());
+            if (session.OnShell && std::exchange(session.SavesSeen, session.SaveNotice.Finished()) != session.SaveNotice.Finished())
+                session.Shell.SavesChanged();
             auto choice = std::exchange(session.LastChoice, Choice::None);
             // An Esc pressed while a scene opens is dropped by MenuFlow::SceneStarted, so it never
             // pauses the scene that opens.
@@ -1161,7 +1193,7 @@ namespace Kestrel
             if (s_Session->SaveNotice.Saving())
                 return true;
             // Every refusal reaches the callback too, so the notice always ends with a result.
-            const auto queued = SaveGameManager::QuickSave(running, {}, s_Session->SaveNotice.Begin(ResortSaves::ResortName("quicksave_" + s_Session->Resort.Id() + "_0")),
+            const auto queued = SaveGameManager::QuickSave(running, {}, s_Session->SaveNotice.Begin(s_Session->Resort.Name()),
                                                            s_Session->Resort.QuickSave(running));
             if (queued != SaveLoadResult::Pending)
                 OLO_CORE_WARN("[Playtest] Could not queue quick save ({})", ToString(queued));

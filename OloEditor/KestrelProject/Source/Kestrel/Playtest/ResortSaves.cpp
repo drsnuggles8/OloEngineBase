@@ -11,6 +11,7 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Core/UTF8.h"
 #include "OloEngine/Scene/Scene.h"
+#include "Platform/Windows/WindowsHWrapper.h"
 
 #include <algorithm>
 #include <array>
@@ -55,6 +56,43 @@ namespace Kestrel::ResortSaves
             return resort;
         }
 
+        enum class Reservation : u8
+        {
+            Made,
+            Taken,
+            // The folder cannot be written: a save into it fails too, and says so.
+            Failed,
+        };
+
+        // Creates Saves/Reserved/`name`, which succeeds for one caller on this machine only.
+        [[nodiscard]] Reservation Reserve(const std::string& name)
+        {
+            const auto directory = SaveGameManager::GetSaveDirectory() / "Reserved";
+            std::error_code ec;
+            std::filesystem::create_directories(directory, ec);
+            const HANDLE file = CreateFileW((directory / name).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE)
+            {
+                const DWORD error = GetLastError();
+                if (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS)
+                    return Reservation::Taken;
+                OLO_CORE_WARN("[Playtest] {} could not be reserved in {} (error {})", name, directory.string(), error);
+                return Reservation::Failed;
+            }
+            CloseHandle(file);
+            return Reservation::Made;
+        }
+
+        // A file that is there, or that nobody can say is not.
+        [[nodiscard]] bool MayExist(const std::string& slot)
+        {
+            std::error_code ec;
+            return std::filesystem::exists(SaveGameManager::GetSaveFilePath(slot), ec) || ec;
+        }
+
+        // More than any folder holds; a loop that gets here is not finding free names.
+        constexpr u32 kMaxAttempts = 100'000;
+
         [[nodiscard]] std::string Counted(const sizet count, const std::string_view one)
         {
             return std::format("{} {}{}", count, one, count == 1 ? "" : "s");
@@ -78,7 +116,7 @@ namespace Kestrel::ResortSaves
         return ParseId(id) ? id : std::string{};
     }
 
-    std::string NewId(const Kind kind, const std::span<const std::string> slots)
+    u32 NextNumber(const std::span<const std::string> slots)
     {
         u32 newest = 0;
         for (const auto& slot : slots)
@@ -86,7 +124,7 @@ namespace Kestrel::ResortSaves
             if (const auto resort = ParseId(IdOf(slot)))
                 newest = std::max(newest, resort->Number);
         }
-        return std::format("{}{}", kind == Kind::Lab ? kLab : kSandbox, newest + 1);
+        return newest + 1;
     }
 
     std::vector<std::string> SlotsOnDisk()
@@ -202,63 +240,73 @@ namespace Kestrel::ResortSaves
 
     void SortByResort(std::vector<SaveFileInfo>& saves)
     {
-        std::unordered_map<std::string, i64> newest;
+        const auto isNewer = [](const SaveFileInfo& a, const SaveFileInfo& b)
+        {
+            const i64 atA = SavedAt(a);
+            const i64 atB = SavedAt(b);
+            return atA != atB ? atA > atB : a.WrittenAt > b.WrittenAt;
+        };
+        std::ranges::stable_sort(saves, isNewer);
+        // Newest first now, so a resort's place is where its first save is.
+        std::unordered_map<std::string, sizet> place;
         const auto resort = [](const SaveFileInfo& save)
         { return ResortName(save.FilePath.stem().string()); };
         for (const auto& save : saves)
-        {
-            i64& at = newest[resort(save)];
-            at = std::max(at, SavedAt(save));
-        }
+            place.try_emplace(resort(save), place.size());
         std::ranges::stable_sort(saves, [&](const SaveFileInfo& a, const SaveFileInfo& b)
-                                 {
-                                     const std::string resortA = resort(a);
-                                     const std::string resortB = resort(b);
-                                     if (resortA != resortB)
-                                     {
-                                         const i64 newestA = newest[resortA];
-                                         const i64 newestB = newest[resortB];
-                                         return newestA != newestB ? newestA > newestB : resortA < resortB;
-                                     }
-                                     return SavedAt(a) > SavedAt(b); });
+                                 { return place[resort(a)] < place[resort(b)]; });
     }
 
     void CurrentResort::StartNew(const Kind kind)
     {
-        // The running session's own ID counts too: its first save may not be on disk yet.
-        auto slots = SlotsOnDisk();
-        if (!m_Id.empty())
-            slots.push_back("quicksave_" + m_Id + "_0");
-        m_Id = NewId(kind, slots);
-        m_LastNamed = 0;
-        OLO_CORE_INFO("[Playtest] New game: its quick saves are {}", m_Id);
+        m_Kind = kind;
+        m_Id.clear();
     }
 
     void CurrentResort::Continue(const std::string& slot)
     {
-        const std::string id = IdOf(slot);
-        if (id.empty())
-        {
-            StartNew(Kind::Sandbox);
-            return;
-        }
-        m_Id = id;
-        m_LastNamed = 0;
+        m_Kind = Kind::Sandbox;
+        m_Id = IdOf(slot);
     }
 
-    std::string CurrentResort::DefaultName(const Scene& scene) const
+    const std::string& CurrentResort::Id()
+    {
+        if (!m_Id.empty())
+            return m_Id;
+        u32 number = NextNumber(SlotsOnDisk());
+        // One number for both kinds, so "4" is one resort.
+        for (u32 i = 0; i < kMaxAttempts && Reserve(std::format("resort-{}", number)) == Reservation::Taken; ++i)
+            ++number;
+        m_Id = std::format("{}{}", m_Kind == Kind::Lab ? kLab : kSandbox, number);
+        OLO_CORE_INFO("[Playtest] This game's saves are {}", m_Id);
+        return m_Id;
+    }
+
+    std::string CurrentResort::Name()
+    {
+        return ResortName("quicksave_" + Id() + "_0");
+    }
+
+    QuickSaveOptions CurrentResort::QuickSave(const Scene& scene)
+    {
+        const std::string progress = Progress(scene);
+        const std::string name = Name();
+        return { Id(), progress.empty() ? name : name + ": " + progress };
+    }
+
+    std::string CurrentResort::DefaultName(const Scene& scene)
     {
         const std::string date = GameDate(scene);
-        const std::string name = ResortName("quicksave_" + m_Id + "_0");
+        const std::string name = Name();
         return CleanName(date.empty() ? name : name + ", " + date);
     }
 
-    std::optional<SaveFileInfo> CurrentResort::FindNamed(const std::string& name) const
+    std::optional<SaveFileInfo> CurrentResort::FindNamed(const std::string& name)
     {
         for (auto& save : SaveGameManager::EnumerateSaves())
         {
             const std::string slot = save.FilePath.stem().string();
-            if (IsNamed(slot) && IdOf(slot) == m_Id && save.Metadata.DisplayName == name)
+            if (IsNamed(slot) && IdOf(slot) == Id() && save.Metadata.DisplayName == name)
                 return std::move(save);
         }
         return std::nullopt;
@@ -266,24 +314,17 @@ namespace Kestrel::ResortSaves
 
     std::string CurrentResort::NewNamedSlot()
     {
-        const std::string prefix = std::string(kNamed) + m_Id + "_";
-        for (const auto& slot : SlotsOnDisk())
+        const std::string prefix = std::string(kNamed) + Id() + "_";
+        // Each name is tested itself: a listing that failed or was incomplete would offer the
+        // name of an existing save, which would be overwritten without the question.
+        for (u32 number = 1; number <= kMaxAttempts; ++number)
         {
-            if (!slot.starts_with(prefix))
-                continue;
-            u32 number = 0;
-            const char* const end = slot.data() + slot.size();
-            if (const auto [at, error] = std::from_chars(slot.data() + prefix.size(), end, number); error == std::errc{} && at == end)
-                m_LastNamed = std::max(m_LastNamed, number);
+            std::string slot = prefix + std::to_string(number);
+            if (!MayExist(slot) && Reserve(slot) != Reservation::Taken)
+                return slot;
         }
-        return prefix + std::to_string(++m_LastNamed);
-    }
-
-    QuickSaveOptions CurrentResort::QuickSave(const Scene& scene) const
-    {
-        const std::string progress = Progress(scene);
-        const std::string name = ResortName("quicksave_" + m_Id + "_0");
-        return { m_Id, progress.empty() ? name : name + ": " + progress };
+        OLO_CORE_ERROR("[Playtest] No free slot for a named save of {}", Id());
+        return {};
     }
 
     std::string ResultText(const SaveLoadResult result, const std::string_view subject)
@@ -301,19 +342,20 @@ namespace Kestrel::ResortSaves
         }
     }
 
-    SaveLoadCompletionCallback Notice::Begin(std::string subject, const Clock::time_point now)
+    SaveLoadCompletionCallback Notice::Begin(std::string subject)
     {
         m_State->Text = "Saving...";
         m_State->Failed = false;
         m_State->Saving = true;
-        // Until the result replaces it.
-        m_State->Until = now + std::chrono::minutes(1);
+        // Until the result replaces it, however slow the disk is. Every save reports one.
+        m_State->Until = Clock::time_point::max();
         return [state = m_State, subject = std::move(subject)](const SaveLoadResult result, const std::string& slot)
         {
             const bool failed = result != SaveLoadResult::Success;
             state->Text = ResultText(result, subject);
             state->Failed = failed;
             state->Saving = false;
+            ++state->Finished;
             state->Until = Clock::now() + std::chrono::seconds(failed ? 10 : 4);
             if (failed)
                 OLO_CORE_WARN("[Playtest] Saving to {} failed ({})", slot, ToString(result));

@@ -185,6 +185,15 @@ namespace Kestrel
         void ShowSaves();
         // The same with a fixed list instead of the save folder: for the menu captures.
         void ShowSaves(std::vector<OloEngine::SaveFileInfo> saves);
+        // A save ended while the launcher was up: Continue and an open Load page read the saves
+        // again.
+        void SavesChanged();
+        // Whether a save is still being written: nothing is deleted meanwhile, because it may be
+        // about to replace the save the player is looking at.
+        void SetSaveRunning(bool running)
+        {
+            m_SaveRunning = running;
+        }
         // The Load page's saves, newest resort first.
         [[nodiscard]] const std::vector<OloEngine::SaveFileInfo>& Saves() const
         {
@@ -205,6 +214,7 @@ namespace Kestrel
         [[nodiscard]] bool WriteReport(bool benchmark);
         // "Delete this save?" on the Load page, and what happens after the yes.
         void DrawDelete(Menu::Ui& ui);
+        void DeleteConfirmed();
 
         std::optional<Stress::Run> m_Run;
         BenchmarkPass m_StartView;
@@ -231,6 +241,7 @@ namespace Kestrel
         std::optional<OloEngine::SaveFileInfo> m_Deleting;
         std::string m_DeleteResult;
         bool m_DeleteFailed = false;
+        bool m_SaveRunning = false;
         SettingsScreen m_Settings;
         OloEngine::TArray<f32> m_SessionSamples;
         Clock::time_point m_Start{};

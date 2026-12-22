@@ -28,6 +28,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -367,6 +368,98 @@ namespace Kestrel::Tests
         EXPECT_TRUE(Saves().empty());
         EXPECT_TRUE(shell.Saves().empty()) << "the page still lists the deleted save";
         EXPECT_EQ(chosen, PlaytestShell::Choice::None) << "deleting a save must not load one";
+    }
+
+    TEST_F(KestrelNamedSave, AFileTheListingMissedIsNeverOverwritten)
+    {
+        // Not a readable save, so no list shows it; a failed or partial listing misses good ones the same way.
+        const auto hidden = SaveGameManager::GetSaveFilePath("save_sandbox-1_1");
+        std::ofstream(hidden, std::ios::binary) << "precious";
+        ASSERT_TRUE(Saves().empty());
+        EXPECT_EQ(m_Resort.Id(), "sandbox-2") << "its resort is not reused either";
+        m_Resort.Continue("quicksave_sandbox-1_0");
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        Press(Key::Enter);
+        WaitForTheSave();
+        EXPECT_FALSE(m_Notice.Failed());
+        std::ifstream file(hidden, std::ios::binary);
+        const std::string kept{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+        EXPECT_EQ(kept, "precious");
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_2"), 0.0f);
+    }
+
+    // The Load page with one save open on its question, answered with Delete.
+    class KestrelDeleteSave : public KestrelNamedSave
+    {
+      protected:
+        void SetUp() override
+        {
+            KestrelNamedSave::SetUp();
+            ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+            Press(Key::Enter);
+            WaitForTheSave();
+            m_Shell.ShowSaves();
+            DrawShell();
+            for (const auto key : { Key::Down, Key::Down, Key::Down, Key::Enter })
+                PressShell(key);
+        }
+        void DrawShell()
+        {
+            Draw([&]
+                 { (void)m_Shell.Draw(m_Ui); });
+        }
+        void PressShell(const KeyCode key)
+        {
+            EXPECT_TRUE(m_Ui.OnKey(key));
+            DrawShell();
+            DrawShell();
+        }
+        void AnswerDelete()
+        {
+            for (const auto key : { Key::Down, Key::Down, Key::Enter })
+                PressShell(key);
+        }
+        PlaytestShell m_Shell;
+    };
+
+    TEST_F(KestrelDeleteSave, TheYesDeletesTheSaveThatWasShown)
+    {
+        AnswerDelete();
+        EXPECT_TRUE(Saves().empty()) << "positive control";
+    }
+
+    TEST_F(KestrelDeleteSave, ASaveReplacedSinceThePageWasReadIsKept)
+    {
+        SetMarker(9.0f);
+        std::this_thread::sleep_for(20ms); // Another write time on any file system.
+        (void)SaveGameManager::Save(*m_Scene, "save_sandbox-1_1", "Sandbox 1", {}, m_Notice.Begin("Sandbox 1"));
+        WaitForTheSave();
+        // WaitForTheSave drew the pause menu; bring the question back up.
+        DrawShell();
+        DrawShell();
+        AnswerDelete();
+        ASSERT_EQ(Saves().size(), 1u) << "deleted a save the player never saw";
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 9.0f);
+    }
+
+    TEST_F(KestrelDeleteSave, NothingIsDeletedWhileASaveIsBeingWritten)
+    {
+        m_Shell.SetSaveRunning(true);
+        AnswerDelete();
+        EXPECT_EQ(Saves().size(), 1u);
+    }
+
+    TEST_F(KestrelNamedSave, ContinueFollowsASaveThatEndsAfterTheLauncherOpened)
+    {
+        PlaytestShell shell;
+        shell.RefreshSaves(); // The launcher opened with nothing saved yet.
+        EXPECT_FALSE(shell.SelectNewestSave());
+        (void)SaveGameManager::QuickSave(*m_Scene, {}, m_Notice.Begin("Sandbox 1"), m_Resort.QuickSave(*m_Scene));
+        WaitForTheSave();
+        EXPECT_EQ(m_Notice.Finished(), 1u);
+        shell.SavesChanged();
+        ASSERT_TRUE(shell.SelectNewestSave());
+        EXPECT_EQ(shell.SaveSlot(), "quicksave_sandbox-1_0");
     }
 } // namespace Kestrel::Tests
 #endif

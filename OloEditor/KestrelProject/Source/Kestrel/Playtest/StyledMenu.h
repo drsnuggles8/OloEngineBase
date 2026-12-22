@@ -206,9 +206,6 @@ namespace Kestrel::Menu
             Activate,
             Decrease,
             Increase,
-            // Backspace and Delete in a text field: the last character, all of it.
-            Erase,
-            Clear,
             // Page Up / Page Down: scroll the screen's scroll region by most of its height.
             PageUp,
             PageDown,
@@ -335,10 +332,13 @@ namespace Kestrel::Menu
         u64 m_FocusId = 0;
         OloEngine::TArray<u64> m_FocusOrder;
         OloEngine::TArray<u64> m_LastFocusOrder;
-        // Characters typed since the last frame, and whether a text field has the focus.
+        // What was typed since the last frame, for the text field that had the focus then: its
+        // characters with Backspace, Delete and Enter as control characters, in one order, so a
+        // quick correction or an Enter acts on the text as it was at that moment.
         OloEngine::TArray<u32> m_Typed;
-        bool m_TextFocused = false;
-        bool m_WasTextFocused = false;
+        u64 m_TextField = 0;
+        u64 m_LastTextField = 0;
+        [[nodiscard]] bool TakesText() const;
         std::string m_FocusScreen;
         std::string m_FirstWindow;
         bool m_Interactive = false;

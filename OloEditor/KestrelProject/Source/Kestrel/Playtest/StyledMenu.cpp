@@ -40,6 +40,11 @@ namespace Kestrel::Menu
             return { color.r * factor, color.g * factor, color.b * factor, color.a };
         }
 
+        // ASCII's own codes for the keys that edit or end a line of text.
+        constexpr u32 kBackspace = 0x08;
+        constexpr u32 kEnter = 0x0D;
+        constexpr u32 kDelete = 0x7F;
+
         [[nodiscard]] u64 HashCombine(u64 seed, const std::string_view text)
         {
             // FNV-1a over the text, folded into the seed.
@@ -144,9 +149,16 @@ namespace Kestrel::Menu
             m_Events.Add({ InputEvent::Kind::Wheel, at, Nav::None, notches });
     }
 
+    bool Ui::TakesText() const
+    {
+        // A click or key still waiting for its frame may move the focus: what follows it is not
+        // for the field.
+        return m_LastTextField != 0 && m_Events.IsEmpty();
+    }
+
     bool Ui::OnCharacter(const u32 codepoint)
     {
-        if (!m_WasTextFocused)
+        if (!TakesText())
             return false;
         m_Typed.Add(codepoint);
         return true;
@@ -156,18 +168,32 @@ namespace Kestrel::Menu
     {
         if (!m_WasInteractive)
             return false;
-        // In a text field Space is a character and the arrows do nothing.
-        if (m_WasTextFocused && (key == Key::Space || key == Key::Left || key == Key::Right))
-            return true;
+        if (TakesText())
+        {
+            switch (key)
+            {
+                case Key::Backspace:
+                    m_Typed.Add(kBackspace);
+                    return true;
+                case Key::Delete:
+                    m_Typed.Add(kDelete);
+                    return true;
+                case Key::Enter:
+                case Key::KPEnter:
+                    m_Typed.Add(kEnter);
+                    return true;
+                // Space comes as a character, and the arrows do nothing in a text field.
+                case Key::Space:
+                case Key::Left:
+                case Key::Right:
+                    return true;
+                default:
+                    break;
+            }
+        }
         Nav nav = Nav::None;
         switch (key)
         {
-            case Key::Backspace:
-            case Key::Delete:
-                if (!m_WasTextFocused)
-                    return false;
-                nav = key == Key::Backspace ? Nav::Erase : Nav::Clear;
-                break;
             case Key::Down:
             case Key::Tab:
                 nav = Nav::Next;
@@ -309,7 +335,7 @@ namespace Kestrel::Menu
         m_RowColumns = 0;
         m_FocusOrder.Reset();
         m_Interactive = false;
-        m_TextFocused = false;
+        m_TextField = 0;
         m_FirstWindow.clear();
     }
 
@@ -322,7 +348,7 @@ namespace Kestrel::Menu
         m_FocusScreen = m_FirstWindow;
         std::swap(m_LastFocusOrder, m_FocusOrder);
         m_WasInteractive = m_Interactive;
-        m_WasTextFocused = m_TextFocused;
+        m_LastTextField = m_TextField;
         m_Typed.Reset();
         std::swap(m_Ready, m_Recording);
     }
@@ -1083,15 +1109,39 @@ namespace Kestrel::Menu
             selected = selected && state.Activated;
         }
         const bool focused = m_FocusId == id;
-        m_TextFocused = m_TextFocused || focused;
+        if (focused)
+            m_TextField = id;
 
+        // Enter that reached the field as a key: it came after another key or click.
+        bool entered = state.Activated;
         // A character is its lead byte with the continuation bytes after it.
         const auto isLead = [](const char c)
         { return (static_cast<u8>(c) & 0xC0u) != 0x80u; };
-        if (focused && m_Input)
+        // Typed into this field, even when a key after it has moved the focus on by now.
+        if (m_Input && m_LastTextField == id)
         {
             for (const u32 codepoint : m_Typed)
             {
+                if (codepoint == kEnter)
+                {
+                    // What was typed after it is for the screen that follows.
+                    entered = true;
+                    break;
+                }
+                if (codepoint == kDelete || (codepoint == kBackspace && selected))
+                {
+                    text.clear();
+                    selected = false;
+                    continue;
+                }
+                if (codepoint == kBackspace)
+                {
+                    sizet cut = text.empty() ? 0 : text.size() - 1;
+                    while (cut > 0 && !isLead(text[cut]))
+                        --cut;
+                    text.resize(cut);
+                    continue;
+                }
                 const bool drawable = codepoint >= 0x20 && (codepoint < 0x7F || codepoint > 0x9F) &&
                                       std::ranges::any_of(FontRanges(), [codepoint](const FontCodepointRange& range)
                                                           { return codepoint >= range.First && codepoint <= range.Last; });
@@ -1101,18 +1151,6 @@ namespace Kestrel::Menu
                     text.clear();
                 if (static_cast<u32>(std::ranges::count_if(text, isLead)) < maxCharacters)
                     OloEngine::UTF8::EncodeCodepoint(codepoint, text);
-            }
-            if (state.Focused && (m_Nav == Nav::Clear || (m_Nav == Nav::Erase && selected)))
-            {
-                text.clear();
-                selected = false;
-            }
-            else if (state.Focused && m_Nav == Nav::Erase && !text.empty())
-            {
-                sizet cut = text.size() - 1;
-                while (cut > 0 && !isLead(text[cut]))
-                    --cut;
-                text.resize(cut);
             }
         }
 
@@ -1138,7 +1176,7 @@ namespace Kestrel::Menu
             AddPanel({ { x, top }, { x + std::max(1.0f, Px(2.0f)), top + line } }, caret);
         }
         Advance(row.Size().y);
-        return state.Activated;
+        return entered;
     }
 
     void Ui::TableRow(const std::string_view left, const std::string_view right, const f32 leftShare)
