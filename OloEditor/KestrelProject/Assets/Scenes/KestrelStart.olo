@@ -1,6 +1,28 @@
 Scene: KestrelStart
 Version: 2
 GameModule: Kestrel
+# The mountain's snow comes from the simulation (#2165, OloEditor/KestrelProject/docs/experience/winter-look.md).
+# Surface.Enabled switches on that map; the procedural height-and-slope cover stays off.
+SnowSettings:
+  Enabled: false
+  SparkleIntensity: 0.8
+  SparkleDensity: 80
+  Surface:
+    Enabled: true
+    Powder: { Albedo: [0.93, 0.94, 0.95], Roughness: 0.90, Relief: 1 }
+    Packed: { Albedo: [0.87, 0.89, 0.91], Roughness: 0.78, Relief: 1 }
+    Groomed: { Albedo: [0.90, 0.91, 0.92], Roughness: 0.70, Relief: 1 }
+    Tracked: { Albedo: [0.83, 0.85, 0.88], Roughness: 0.80, Relief: 1 }
+    Ice: { Albedo: [0.66, 0.73, 0.79], Roughness: 0.24, Relief: 1 }
+    Wet: { Albedo: [0.74, 0.76, 0.78], Roughness: 0.46, Relief: 1 }
+    SlopeStart: 0.66
+    SlopeFull: 0.50
+    HalfCoverDepth: 0.06
+    WindDirectionDegrees: 70
+    CorduroySpacing: 0.045
+    GroomerWidth: 5.5
+    TreeSnow: 1
+    TreeAlbedo: [0.90, 0.92, 0.94]
 Entities:
   - Entity: 173000000000001
     TagComponent:
@@ -56,9 +78,9 @@ Entities:
         - { LayerIndex: 1, MinHeight: 0, MaxHeight: 1, MinSlopeDeg: 34, MaxSlopeDeg: 90, SlopeBlend: 9, Strength: 1 }
         - { LayerIndex: 2, MinHeight: 0.60, MaxHeight: 1, HeightBlend: 0.1, MinSlopeDeg: 0, MaxSlopeDeg: 48, SlopeBlend: 8, Strength: 5 }
       Layers:
-        - { Name: Winter meadow, BaseColor: [0.78, 0.84, 0.91], Roughness: 0.94, TilingScale: 1200 }
+        - { Name: Alpine meadow, BaseColor: [0.23, 0.21, 0.12], Roughness: 0.94, TilingScale: 1200 }
         - { Name: Rock, BaseColor: [0.31, 0.28, 0.26], Roughness: 0.87, TilingScale: 800 }
-        - { Name: Snow, BaseColor: [0.88, 0.91, 0.96], Roughness: 0.71, TilingScale: 1600 }
+        - { Name: High scree, BaseColor: [0.36, 0.34, 0.31], Roughness: 0.90, TilingScale: 1600 }
     FoliageComponent:
       Enabled: true
       Layers:

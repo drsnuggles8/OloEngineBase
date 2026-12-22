@@ -1103,8 +1103,11 @@ namespace OloEngine::Tests
         ASSERT_TRUE(terrainEntity);
         const auto& terrainComp = terrainEntity.GetComponent<TerrainComponent>();
         ASSERT_TRUE(terrainComp.m_Material && terrainComp.m_Material->GetLayerCount() >= 3u);
-        // Confirm KestrelStart.olo's winter snow meadow (not Benchmark/Forest.olo's summer green).
-        EXPECT_GT(terrainComp.m_Material->GetLayer(0).BaseColor.b, 0.7f);
+        // Confirm KestrelStart.olo's dormant meadow (not Benchmark/Forest.olo's summer green).
+        // Its snow comes from the simulation (#2165), which this extract leaves out.
+        const auto& meadow = terrainComp.m_Material->GetLayer(0);
+        EXPECT_EQ(meadow.Name, "Alpine meadow");
+        EXPECT_GE(meadow.BaseColor.r, meadow.BaseColor.g);
 
         EditorCamera camera(startFovDeg, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), nearClip, farClip);
         camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));

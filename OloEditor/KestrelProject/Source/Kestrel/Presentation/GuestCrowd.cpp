@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/WinterLook.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
@@ -469,12 +470,14 @@ namespace Kestrel::GuestCrowd
             }
         }
 
-        // Once per displayed frame (GameModuleRegistry::SetFramePresentation).
+        // Once per displayed frame (GameModuleRegistry::SetFramePresentation, which
+        // takes one callback per module: this is the whole module's).
         void PresentFrame(Scene& scene, f32 frameSeconds)
         {
             const Application* app = Application::TryGet();
             if (!app || app->IsHeadless())
                 return;
+            WinterLook::Present(scene, frameSeconds);
             OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
             if (!Stress::Preview(scene, frameSeconds))
                 Present(scene, -1.0f, true);
