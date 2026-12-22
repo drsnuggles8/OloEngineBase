@@ -469,7 +469,7 @@ namespace Kestrel::Tests
         ASSERT_EQ(patrol.Tasks.Num(), 1);
         EXPECT_EQ(patrol.Tasks[0].Subject, second);
         EXPECT_EQ(patrol.Tasks[0].Patroller, 0u) << "a dismissed patroller takes no new call";
-        EXPECT_EQ(patrol.PaidSeconds - paid, Clock::Now(*m_Scene) - dismissed) << "one patroller's time";
+        EXPECT_EQ(patrol.PaidSeconds - paid, done - dismissed) << "one patroller's time, to the second it was done";
         const u64 owed = patrol.PaidSeconds;
         RunUntil(*m_Scene, Clock::Now(*m_Scene) + 600);
         EXPECT_EQ(patrol.PaidSeconds, owed);

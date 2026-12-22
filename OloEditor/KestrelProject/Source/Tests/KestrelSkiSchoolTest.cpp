@@ -386,6 +386,24 @@ namespace Kestrel::Tests
         EXPECT_EQ(Balance(*world, Ledger::Account::Wages), wages);
     }
 
+    // The guest and its lesson are two blocks of a save. A gain fit for a beginner is not
+    // added to a better skier because the two disagree.
+    TEST_F(KestrelSkiSchool, ALessonForAnotherSkillTeachesNothing)
+    {
+        auto world = World(1, 1);
+        RunUntil(*world, At(9));
+        const u64 id = AddGuest(*world, 220, 150, 2'000, kBase);
+        RunUntil(*world, At(9, 1));
+        ASSERT_EQ(GuestOf(*world, id).Act, G::Activity::Learning);
+        S::Ensure(*world).Pupils[0].SkillBefore = 100;
+        S::Ensure(*world).Roster.Valid = false;
+        RunUntil(*world, At(10, 5));
+        EXPECT_NE(GuestOf(*world, id).Act, G::Activity::Learning);
+        EXPECT_EQ(GuestOf(*world, id).Skill, 220);
+        EXPECT_EQ(Desk(*world).Today.Learned, 1u) << "its place is free again";
+        EXPECT_EQ(Desk(*world).Today.Gained, 0u);
+    }
+
     TEST_F(KestrelSkiSchool, ASaveInTheMiddleOfALessonResumesToTheSameEvening)
     {
         auto world = World(1, 2, 300, 200);

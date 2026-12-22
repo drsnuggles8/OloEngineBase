@@ -144,7 +144,9 @@ namespace Kestrel::SkiSchool
     // Records that the guest came for a lesson and found every place taken.
     void TurnAway(const OloEngine::Scene& scene, KestrelSkiSchoolComponent& office, const Guests::Guest& guest, u64 school);
     // The guest's lesson ended: frees its place and returns the skill it gained.
-    [[nodiscard]] u32 Finish(const OloEngine::Scene& scene, KestrelSkiSchoolComponent& office, u64 guest);
+    // Nothing when the lesson was given to another skill than the guest's: only a save whose
+    // two blocks disagree holds that.
+    [[nodiscard]] u32 Finish(const OloEngine::Scene& scene, KestrelSkiSchoolComponent& office, const Guests::Guest& guest);
 
     // ── Module ──────────────────────────────────────────────────────────────
 

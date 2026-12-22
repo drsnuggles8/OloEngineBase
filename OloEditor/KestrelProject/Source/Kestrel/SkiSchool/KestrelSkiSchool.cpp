@@ -649,17 +649,24 @@ namespace Kestrel::SkiSchool
         ++office.Revision;
     }
 
-    u32 Finish(const Scene& scene, KestrelSkiSchoolComponent& office, u64 guest)
+    u32 Finish(const Scene& scene, KestrelSkiSchoolComponent& office, const Guests::Guest& guest)
     {
-        Pupil* pupil = FindWritablePupil(office, guest);
+        Pupil* pupil = FindWritablePupil(office, guest.Id);
         if (!pupil || pupil->State != Lesson::Learning)
         {
             // Only a save edited by hand gets here: the two blocks disagree.
-            OLO_ERROR("[Kestrel.SkiSchool] Guest {} ends a lesson no ski school gave; it learns nothing.", guest & ~Lifts::kGuestRiderBit);
+            OLO_ERROR("[Kestrel.SkiSchool] Guest {} ends a lesson no ski school gave; it learns nothing.", guest.Id & ~Lifts::kGuestRiderBit);
             return 0;
         }
         (void)DeskOf(scene, office);
         Count(office.Roster, *pupil, false);
+        if (pupil->SkillBefore != guest.Skill)
+        {
+            OLO_ERROR("[Kestrel.SkiSchool] Guest {} has skill {} and its lesson was for skill {}: the save's guests and ski school disagree. It learns nothing.",
+                      guest.Id & ~Lifts::kGuestRiderBit, guest.Skill, pupil->SkillBefore);
+            pupil->SkillBefore = guest.Skill;
+            pupil->Gain = 0;
+        }
         pupil->State = Lesson::Learned;
         Count(office.Roster, *pupil, true);
         ++office.Revision;

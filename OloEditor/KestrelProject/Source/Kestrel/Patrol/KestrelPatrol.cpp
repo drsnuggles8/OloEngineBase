@@ -72,8 +72,11 @@ namespace Kestrel::Patrol
             Component& Patrol;
             Shift Hours;
             bool OnShift = false;
-            i32 Wanted = 0;     // the crew's size, 0 off the shift
-            TArray<u32> Ways{}; // scratch
+            i32 Wanted = 0;   // the crew's size, 0 off the shift
+            u64 PaidFrom = 0; // what this tick pays of
+            u64 PaidTo = 0;
+            u64 PaidSeconds = 0; // all patrollers together
+            TArray<u32> Ways{};  // scratch
         };
 
         // ── Runs ────────────────────────────────────────────────────────────
@@ -158,7 +161,8 @@ namespace Kestrel::Patrol
 
         // Sends home whoever is too many and has nothing to finish, wherever it stands in
         // the crew: nobody free is left while there are too many, so none gets a new call.
-        void Dismiss(Watch& watch)
+        // It is paid until `now`.
+        void Dismiss(Watch& watch, u64 now)
         {
             Component& patrol = watch.Patrol;
             for (i32 i = patrol.Crew.Num() - 1; i >= 0 && patrol.Crew.Num() > watch.Wanted; --i)
@@ -166,6 +170,7 @@ namespace Kestrel::Patrol
                 if (patrol.Crew[i].Does != Duty::Idle && patrol.Crew[i].Does != Duty::Moving)
                     continue;
                 patrol.Crew.RemoveAt(i);
+                watch.PaidSeconds += std::clamp(now, watch.PaidFrom, watch.PaidTo) - watch.PaidFrom;
                 // Calls name their patroller by its position.
                 for (Task& task : patrol.Tasks)
                 {
@@ -181,7 +186,7 @@ namespace Kestrel::Patrol
         {
             Component& patrol = watch.Patrol;
             watch.Wanted = watch.OnShift ? static_cast<i32>(CrewFor(patrol)) : 0;
-            Dismiss(watch);
+            Dismiss(watch, at);
             while (patrol.Crew.Num() < watch.Wanted)
                 patrol.Crew.Add(Patroller{ patrol.Ways.Base, at, at });
             if (watch.OnShift && patrol.Ways.PostedCrew != static_cast<u32>(watch.Wanted))
@@ -444,9 +449,8 @@ namespace Kestrel::Patrol
             (void)Ledger::PostOwed(scene, Construction::kBook, month, Ledger::ExpenseCategory::Wages, patrol.UnpostedWages, patrol.WageErrorReported, "the ski patrol's");
         }
 
-        void AccrueWages(Component& patrol, u64 seconds)
+        void AccrueWages(Component& patrol, u64 paid)
         {
-            const u64 paid = seconds * static_cast<u64>(patrol.Crew.Num());
             const i64 wages = Ledger::AccrueHourly(patrol.Ways.HourlyWage, paid, patrol.WageRemainder);
             patrol.PaidSeconds += paid;
             patrol.WagesToday += wages;
@@ -493,16 +497,19 @@ namespace Kestrel::Patrol
             (void)RefreshPlan(scene, patrol->Ways, start);
             if (watch.OnShift)
                 SyncRuns(watch, config, from);
-            Hire(watch, watch.OnShift ? from : start);
-            AccrueWages(*patrol, watch.OnShift ? to - from : seconds);
+            watch.PaidFrom = watch.OnShift ? from : start;
+            watch.PaidTo = watch.OnShift ? to : end;
+            Hire(watch, watch.PaidFrom);
             for (u64 now = start; now < end; now = NextChange(*patrol, now))
             {
                 Complete(watch, now);
-                Dismiss(watch);
+                Dismiss(watch, now);
                 Answer(watch, now);
                 Sweep(watch, now);
                 ReturnToPosts(watch, now);
             }
+            // Whoever went home during the tick is counted already.
+            AccrueWages(*patrol, watch.PaidSeconds + (watch.PaidTo - watch.PaidFrom) * static_cast<u64>(patrol->Crew.Num()));
             const CalendarDate date = Calendar::DateOf(start, config);
             PostWages(scene, *patrol, { date.Year, date.Month });
             ++patrol->Revision;

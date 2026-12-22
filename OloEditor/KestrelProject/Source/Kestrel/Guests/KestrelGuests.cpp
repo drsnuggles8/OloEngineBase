@@ -811,7 +811,7 @@ namespace Kestrel::Guests
         {
             KestrelSkiSchoolComponent& office = SkiSchool::Ensure(context.World);
             AccrueNeeds(context, guest, at);
-            const u32 gain = SkiSchool::Finish(context.World, office, guest.Id);
+            const u32 gain = SkiSchool::Finish(context.World, office, guest);
             guest.Skill = static_cast<u16>(std::min(guest.Skill + gain, 1'000u));
             if (const auto& rules = SkiSchool::DeskOf(context.World, office).Rules; rules && gain > 0)
                 AddMood(context.Guests, guest, static_cast<i32>(rules->MoodGain));
