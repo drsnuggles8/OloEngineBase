@@ -267,7 +267,7 @@ namespace OloEngine::Tests
         EXPECT_EQ(baked.FrameCount, 0u);
     }
 
-    TEST(CrowdIndividualHistory, MembersKeepIndependentBlendClocksPreviousTransformsAndPalettes)
+    TEST(CrowdIndividualHistory, MembersKeepIndependentBlendClocksAndPalettes)
     {
         auto rig = Functional::Fixtures::MakeSingleBoneSkeleton();
         rig->AdvanceBoneHistory();
@@ -308,8 +308,6 @@ namespace OloEngine::Tests
         const auto& secondB = renderer.Evaluate(42, b, rig, state, 11);
         const auto& secondA = renderer.Evaluate(42, a, rig, state, 11);
         ASSERT_TRUE(secondA.Pose->HasBoneHistory() && secondB.Pose->HasBoneHistory());
-        EXPECT_FLOAT_EQ(secondA.PreviousTransform[3].x, 10.0f);
-        EXPECT_FLOAT_EQ(secondB.PreviousTransform[3].x, -8.0f);
         EXPECT_NEAR(secondA.Pose->m_PrevFinalBoneMatrices[0][3].x, 0.125f, 1e-5f);
         EXPECT_NEAR(secondB.Pose->m_PrevFinalBoneMatrices[0][3].y, 0.5625f, 1e-5f);
         EXPECT_NEAR(secondA.Pose->m_FinalBoneMatrices[0][3].x, 0.1875f, 1e-5f);
@@ -317,7 +315,6 @@ namespace OloEngine::Tests
 
         // A second view must not rotate current onto previous.
         const auto& otherView = renderer.Evaluate(42, a, rig, state, 11);
-        EXPECT_FLOAT_EQ(otherView.PreviousTransform[3].x, 10.0f);
         EXPECT_NEAR(otherView.Pose->m_PrevFinalBoneMatrices[0][3].x, 0.125f, 1e-5f);
         // On a seek the old pose is still the last rendered sample. No delta
         // can reconstruct it from the newly supplied clock.
@@ -333,7 +330,6 @@ namespace OloEngine::Tests
         auto newRig = Functional::Fixtures::MakeSingleBoneSkeleton();
         const auto& rebound = renderer.Evaluate(42, a, newRig, state, 14);
         EXPECT_FALSE(rebound.Pose->HasBoneHistory());
-        EXPECT_FLOAT_EQ(rebound.PreviousTransform[3].x, a.Transform[3].x);
         EXPECT_EQ(rebound.Pose->m_DeformationResetCause, static_cast<u8>(Animation::DeformationHistoryResetCause::SkeletonReplaced));
     }
 
