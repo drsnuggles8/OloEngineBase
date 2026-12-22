@@ -3,6 +3,7 @@
 #include "OloEngine/HAL/Thread.h"
 #include <atomic>
 #include <optional>
+#include <span>
 
 struct ma_engine;
 
@@ -25,13 +26,27 @@ namespace OloEngine
         bool AudioThreadRunning = false;
     };
 
+    struct AudioEngineConfig
+    {
+        /// Open no device: nothing is heard, and the caller pulls the mix with
+        /// AudioEngine::RenderOffline. Measurements and tests use it.
+        bool Offline = false;
+        /// The offline mix's format. A real device decides its own.
+        u32 Channels = 2;
+        u32 SampleRate = 48000;
+    };
+
     class AudioEngine
     {
       public:
-        static bool Init();
+        static bool Init(const AudioEngineConfig& config = {});
         static void Shutdown();
 
         [[nodiscard("Store this!")]] static AudioEngineInternal GetEngine();
+
+        // Renders the next frames of an offline engine's mix into `interleaved`, whose size is
+        // a multiple of the channel count. False (and untouched) when the engine is not offline.
+        static bool RenderOffline(std::span<f32> interleaved);
 
         // The engine's master volume, 0 silent .. 1 full (the player's setting, #1759). Clamped;
         // a non-finite value is refused and logged. A no-op before Init.
@@ -57,6 +72,7 @@ namespace OloEngine
 
       private:
         static ma_engine* s_Engine;
+        static bool s_Offline;
         static FThread s_AudioThread;
         static std::atomic<bool> s_AudioThreadRunning;
         static Audio::DSP::Reverb* s_MasterReverb;

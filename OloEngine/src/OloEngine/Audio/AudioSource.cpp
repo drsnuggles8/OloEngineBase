@@ -50,7 +50,7 @@ namespace OloEngine
         params.Volume = m_Config.VolumeMultiplier;
         params.Pitch = m_Config.PitchMultiplier;
         params.Looping = m_Config.Looping;
-        params.Spatialized = m_Spatialization;
+        params.Spatialized = m_Spatialization && !m_ListenerRelative;
         params.Position = m_Position;
         params.MinDistance = m_Config.MinDistance;
         params.MaxDistance = m_Config.MaxDistance;
@@ -263,7 +263,7 @@ namespace OloEngine
         m_Config = config;
 
         ma_sound* sound = m_Sound.get();
-        ::ma_sound_set_volume(sound, config.VolumeMultiplier);
+        ::ma_sound_set_volume(sound, config.VolumeMultiplier * m_BedGain);
         ::ma_sound_set_pitch(sound, config.PitchMultiplier);
         ::ma_sound_set_looping(sound, config.Looping);
 
@@ -339,7 +339,7 @@ namespace OloEngine
         // re-sync — a source faded to silence should become the next steal victim.
         m_Config.VolumeMultiplier = volume;
         SyncVoiceParams();
-        ::ma_sound_set_volume(m_Sound.get(), volume);
+        ::ma_sound_set_volume(m_Sound.get(), volume * m_BedGain);
     }
 
     void AudioSource::SetPitch(const f32 pitch) const
@@ -439,6 +439,39 @@ namespace OloEngine
     void AudioSource::SetVelocity(const glm::vec3& velocity) const
     {
         ::ma_sound_set_velocity(m_Sound.get(), velocity.x, velocity.y, velocity.z);
+    }
+
+    void AudioSource::SetListenerRelative(const glm::vec3& direction, const f32 focus) const
+    {
+        const f32 length = glm::length(direction);
+        const bool placed = std::isfinite(length) && length > 1e-4f && std::isfinite(focus);
+        const glm::vec3 unit = placed ? direction / length : glm::vec3(0.0f, 0.0f, -1.0f);
+        const f32 amount = placed ? std::clamp(focus, 0.0f, 1.0f) : 0.0f;
+
+        ma_sound* sound = m_Sound.get();
+        if (!m_ListenerRelative)
+        {
+            m_ListenerRelative = true;
+            ::ma_sound_set_spatialization_enabled(sound, MA_TRUE);
+            ::ma_sound_set_positioning(sound, ma_positioning_relative);
+            // miniaudio pans only a sound with an attenuation model: linear with no
+            // roll-off is the one that never attenuates.
+            ::ma_sound_set_attenuation_model(sound, ma_attenuation_model_linear);
+            ::ma_sound_set_rolloff(sound, 0.0f);
+            ::ma_sound_set_doppler_factor(sound, 0.0f);
+            SyncVoiceParams();
+        }
+        ::ma_sound_set_directional_attenuation_factor(sound, amount);
+        ::ma_sound_set_position(sound, unit.x, unit.y, unit.z);
+
+        // The spatializer gives a speaker in direction s the gain (1 + mix(1, unit.s, focus)) / 2,
+        // no less than 0.2, so a focused sound straight ahead loses 6 dB. Divide that back out
+        // for the stereo pair, or turning the camera would pump the bed.
+        constexpr f32 kMinSpeakerGain = 0.2f;
+        const f32 left = std::max(1.0f - 0.5f * amount * (1.0f + unit.x), kMinSpeakerGain);
+        const f32 right = std::max(1.0f - 0.5f * amount * (1.0f - unit.x), kMinSpeakerGain);
+        m_BedGain = std::sqrt(2.0f / (left * left + right * right));
+        ::ma_sound_set_volume(sound, m_Config.VolumeMultiplier * m_BedGain);
     }
 
     void AudioSource::InitializeDSP()

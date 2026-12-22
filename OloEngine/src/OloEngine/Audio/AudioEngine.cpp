@@ -20,12 +20,13 @@
 namespace OloEngine
 {
     ma_engine* AudioEngine::s_Engine = nullptr;
+    bool AudioEngine::s_Offline = false;
     FThread AudioEngine::s_AudioThread;
     std::atomic<bool> AudioEngine::s_AudioThreadRunning{ false };
     Audio::DSP::Reverb* AudioEngine::s_MasterReverb = nullptr;
     Audio::DSP::Spatializer* AudioEngine::s_Spatializer = nullptr;
 
-    bool AudioEngine::Init()
+    bool AudioEngine::Init(const AudioEngineConfig& engineConfig)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -38,12 +39,19 @@ namespace OloEngine
         OLO_CORE_TRACE("[AudioEngine] Initializing.");
         ma_engine_config config = ::ma_engine_config_init();
         config.listenerCount = 1;
+        if (engineConfig.Offline)
+        {
+            config.noDevice = MA_TRUE;
+            config.channels = engineConfig.Channels;
+            config.sampleRate = engineConfig.SampleRate;
+        }
 
         s_Engine = new ::ma_engine();
         ma_result result = ::ma_engine_init(&config, s_Engine);
 
         if (result == MA_SUCCESS)
         {
+            s_Offline = engineConfig.Offline;
             OLO_CORE_TRACE("[AudioEngine] Initialized successfully with sample rate {}", ::ma_engine_get_sample_rate(s_Engine));
 
             // Start dedicated audio thread with TimeCritical priority
@@ -141,6 +149,7 @@ namespace OloEngine
             ::ma_engine_uninit(s_Engine);
             delete s_Engine;
             s_Engine = nullptr;
+            s_Offline = false;
         }
 
         OLO_CORE_TRACE("[AudioEngine] Shutdown complete.");
@@ -149,6 +158,24 @@ namespace OloEngine
     [[nodiscard("Store this!")]] AudioEngineInternal AudioEngine::GetEngine()
     {
         return s_Engine;
+    }
+
+    bool AudioEngine::RenderOffline(const std::span<f32> interleaved)
+    {
+        if (!s_Engine || !s_Offline)
+        {
+            OLO_CORE_ERROR("[AudioEngine] RenderOffline needs an engine initialised offline");
+            return false;
+        }
+        const u32 channels = ::ma_engine_get_channels(s_Engine);
+        if (interleaved.size() % channels != 0)
+        {
+            OLO_CORE_ERROR("[AudioEngine] RenderOffline: {} samples are not whole frames of {} channels", interleaved.size(), channels);
+            return false;
+        }
+        const ma_uint64 frames = interleaved.size() / channels;
+        ma_uint64 read = 0;
+        return ::ma_engine_read_pcm_frames(s_Engine, interleaved.data(), frames, &read) == MA_SUCCESS && read == frames;
     }
 
     void AudioEngine::SetMasterVolume(const f32 volume)
