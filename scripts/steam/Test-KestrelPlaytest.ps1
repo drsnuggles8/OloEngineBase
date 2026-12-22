@@ -86,6 +86,15 @@ $required = @(
 )
 if ($archive) {
     $required += @('README.txt', 'Kestrel.oloproj', 'KESTREL-LICENSE.txt', 'OloEngine-LICENSE.txt')
+    # An owner ZIP ships both backends' shaders and says how to start each one.
+    foreach ($api in @('opengl', 'vulkan')) {
+        $stages = @(Get-ChildItem -LiteralPath "$isolated/assets/LaunchShaders/$api" -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Length -gt 0 -and $_.Name -match "\.cached_$api" })
+        if ($stages.Count -eq 0) { throw "The owner ZIP has no $api launch shaders." }
+    }
+    if ((Get-Content -LiteralPath "$isolated/README.txt" -Raw) -notmatch 'KESTREL\.exe --rhi=vulkan') {
+        throw 'The README does not say how to start on Vulkan.'
+    }
 }
 foreach ($file in $required) {
     $path = Join-Path $isolated $file
@@ -136,7 +145,7 @@ function Invoke-Kestrel([string]$Arguments, [string]$Label, [switch]$BenchmarkCm
         # With /cmd.exe in the shell path, cmd interprets /c and creates a directory named .exe.
         $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
         $mapBenchmarkShare = $isolated.StartsWith('\\')
-        $start.Arguments = '/d /e:on /v:off /c .\RunBenchmark.cmd'
+        $start.Arguments = '/d /e:on /v:off /c .\RunBenchmark.cmd /nopause'
         $start.EnvironmentVariables['PATH'] += ";$env:SystemRoot\System32\WindowsPowerShell\v1.0"
     }
     $process = $null
@@ -303,6 +312,14 @@ if ($Backend -ne 'Headless') {
     }
     foreach ($mode in $modes) {
         $files = @(Get-ChildItem -LiteralPath $reports -Filter "$mode-*.json")
+        if ($benchmarkCmd -and $files.Count -gt 0) {
+            # The command leaves a copy of the report where the player started it.
+            $copy = Join-Path $isolated $files[0].Name
+            if (-not (Test-Path -LiteralPath $copy -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $copy).Hash -ne (Get-FileHash -LiteralPath $files[0].FullName).Hash) {
+                throw 'RunBenchmark.cmd did not copy the report next to itself.'
+            }
+        }
         # A -Settings run launches twice before this check, each writing its session report.
         $expectedReports = if (($Settings -or $SaveLoad) -and $mode -eq 'session') { 2 } else { 1 }
         if ($files.Count -ne $expectedReports) { throw "Expected $expectedReports $mode report(s), found $($files.Count)." }
