@@ -17,6 +17,8 @@
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <string>
+#include <string_view>
 
 namespace Kestrel::Tests
 {
@@ -42,7 +44,7 @@ namespace Kestrel::Tests
             Json configuration;
             for (const Json& entry : shipped)
             {
-                if (entry.at("id") == id)
+                if (entry.at("id").get<std::string>() == id)
                     configuration = entry;
             }
             if (configuration.is_null())
@@ -102,7 +104,7 @@ namespace Kestrel::Tests
 
         // The first lessons end an hour after the opening; by early afternoon it shows.
         EXPECT_GT(Skill(with, "13:00"), Skill(with, "13:00", "mean_skill_untaught"));
-        EXPECT_EQ(Skill(without, "13:00"), Skill(without, "13:00", "mean_skill_untaught")) << "nothing else changes a guest's skill";
+        EXPECT_DOUBLE_EQ(Skill(without, "13:00"), Skill(without, "13:00", "mean_skill_untaught")) << "nothing else changes a guest's skill";
         EXPECT_EQ(without.at("ski_school").at("lessons").get<u64>(), 0u);
         EXPECT_EQ(without.at("ski_school").at("wages_minor").get<i64>(), 0);
     }
