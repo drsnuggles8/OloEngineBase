@@ -21,7 +21,7 @@
  "materials": [
   {
    "doubleSided": true,
-   "name": "Fieldstone",
+   "name": "TrimSlope",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -44,103 +44,11 @@
    "occlusionTexture": {
     "index": 1
    }
-  },
-  {
-   "doubleSided": true,
-   "name": "LarchBoardsDark",
-   "pbrMetallicRoughness": {
-    "baseColorFactor": [
-     0.62,
-     0.52,
-     0.44,
-     1.0
-    ],
-    "metallicFactor": 1.0,
-    "roughnessFactor": 1.0,
-    "baseColorTexture": {
-     "index": 3
-    },
-    "metallicRoughnessTexture": {
-     "index": 4
-    }
-   },
-   "normalTexture": {
-    "index": 5
-   },
-   "occlusionTexture": {
-    "index": 4
-   }
-  },
-  {
-   "doubleSided": true,
-   "name": "GalvanisedSteel",
-   "pbrMetallicRoughness": {
-    "metallicFactor": 1.0,
-    "roughnessFactor": 1.0,
-    "baseColorFactor": [
-     1.0,
-     1.0,
-     1.0,
-     1.0
-    ],
-    "baseColorTexture": {
-     "index": 6
-    },
-    "metallicRoughnessTexture": {
-     "index": 7
-    }
-   },
-   "normalTexture": {
-    "index": 8
-   },
-   "occlusionTexture": {
-    "index": 7
-   }
-  },
-  {
-   "doubleSided": true,
-   "name": "BlackRubber",
-   "pbrMetallicRoughness": {
-    "baseColorFactor": [
-     0.025,
-     0.025,
-     0.025,
-     1.0
-    ],
-    "metallicFactor": 0.0,
-    "roughnessFactor": 0.75
-   }
-  },
-  {
-   "doubleSided": true,
-   "name": "PaintedSteelGrey",
-   "pbrMetallicRoughness": {
-    "baseColorFactor": [
-     0.62,
-     0.64,
-     0.64,
-     1.0
-    ],
-    "metallicFactor": 1.0,
-    "roughnessFactor": 1.0,
-    "baseColorTexture": {
-     "index": 9
-    },
-    "metallicRoughnessTexture": {
-     "index": 10
-    }
-   },
-   "normalTexture": {
-    "index": 11
-   },
-   "occlusionTexture": {
-    "index": 10
-   }
   }
  ],
  "meshes": [
   {
-   "name": "RopeTowPost",
+   "name": "RopeTowPost.001",
    "primitives": [
     {
      "attributes": {
@@ -150,42 +58,6 @@
      },
      "indices": 3,
      "material": 0
-    },
-    {
-     "attributes": {
-      "POSITION": 4,
-      "NORMAL": 5,
-      "TEXCOORD_0": 6
-     },
-     "indices": 7,
-     "material": 1
-    },
-    {
-     "attributes": {
-      "POSITION": 8,
-      "NORMAL": 9,
-      "TEXCOORD_0": 10
-     },
-     "indices": 11,
-     "material": 2
-    },
-    {
-     "attributes": {
-      "POSITION": 12,
-      "NORMAL": 13,
-      "TEXCOORD_0": 14
-     },
-     "indices": 15,
-     "material": 3
-    },
-    {
-     "attributes": {
-      "POSITION": 16,
-      "NORMAL": 17,
-      "TEXCOORD_0": 18
-     },
-     "indices": 19,
-     "material": 4
     }
    ]
   }
@@ -194,338 +66,79 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 96,
+   "count": 3821,
    "max": [
-    0.30000001192092896,
-    0.25,
-    0.30000001192092896
+    1.1200000047683716,
+    2.8600001335144043,
+    0.23000000417232513
    ],
    "min": [
-    -0.30000001192092896,
-    -0.25,
-    -0.30000001192092896
+    -1.1700000762939453,
+    -1.2999999523162842,
+    -0.2199999988079071
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 96,
+   "count": 3821,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 96,
+   "count": 3821,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 132,
-   "type": "SCALAR"
-  },
-  {
-   "bufferView": 4,
-   "componentType": 5126,
-   "count": 216,
-   "max": [
-    1,
-    2.799999952316284,
-    0.10000000149011612
-   ],
-   "min": [
-    -1,
-    0,
-    -0.10000000149011612
-   ],
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 5,
-   "componentType": 5126,
-   "count": 216,
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 6,
-   "componentType": 5126,
-   "count": 216,
-   "type": "VEC2"
-  },
-  {
-   "bufferView": 7,
-   "componentType": 5123,
-   "count": 300,
-   "type": "SCALAR"
-  },
-  {
-   "bufferView": 8,
-   "componentType": 5126,
-   "count": 296,
-   "max": [
-    0.949999988079071,
-    2.5199999809265137,
-    0.03999999910593033
-   ],
-   "min": [
-    -0.949999988079071,
-    0.9399999976158142,
-    -0.03999999910593033
-   ],
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 9,
-   "componentType": 5126,
-   "count": 296,
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 10,
-   "componentType": 5126,
-   "count": 296,
-   "type": "VEC2"
-  },
-  {
-   "bufferView": 11,
-   "componentType": 5123,
-   "count": 468,
-   "type": "SCALAR"
-  },
-  {
-   "bufferView": 12,
-   "componentType": 5126,
-   "count": 528,
-   "max": [
-    0.930310845375061,
-    2.384999990463257,
-    0.1550000011920929
-   ],
-   "min": [
-    -0.930310845375061,
-    0.8250000476837158,
-    -0.1550000011920929
-   ],
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 13,
-   "componentType": 5126,
-   "count": 528,
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 14,
-   "componentType": 5126,
-   "count": 528,
-   "type": "VEC2"
-  },
-  {
-   "bufferView": 15,
-   "componentType": 5123,
-   "count": 1728,
-   "type": "SCALAR"
-  },
-  {
-   "bufferView": 16,
-   "componentType": 5126,
-   "count": 208,
-   "max": [
-    0.925000011920929,
-    2.319999933242798,
-    0.09000000357627869
-   ],
-   "min": [
-    -0.925000011920929,
-    0.8899999856948853,
-    -0.09000000357627869
-   ],
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 17,
-   "componentType": 5126,
-   "count": 208,
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 18,
-   "componentType": 5126,
-   "count": 208,
-   "type": "VEC2"
-  },
-  {
-   "bufferView": 19,
-   "componentType": 5123,
-   "count": 552,
+   "count": 7350,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 1152,
+   "byteLength": 45852,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1152,
-   "byteOffset": 1152,
+   "byteLength": 45852,
+   "byteOffset": 45852,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 768,
-   "byteOffset": 2304,
+   "byteLength": 30568,
+   "byteOffset": 91704,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 264,
-   "byteOffset": 3072,
-   "target": 34963
-  },
-  {
-   "buffer": 0,
-   "byteLength": 2592,
-   "byteOffset": 3336,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 2592,
-   "byteOffset": 5928,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 1728,
-   "byteOffset": 8520,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 600,
-   "byteOffset": 10248,
-   "target": 34963
-  },
-  {
-   "buffer": 0,
-   "byteLength": 3552,
-   "byteOffset": 10848,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 3552,
-   "byteOffset": 14400,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 2368,
-   "byteOffset": 17952,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 936,
-   "byteOffset": 20320,
-   "target": 34963
-  },
-  {
-   "buffer": 0,
-   "byteLength": 6336,
-   "byteOffset": 21256,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 6336,
-   "byteOffset": 27592,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 4224,
-   "byteOffset": 33928,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 3456,
-   "byteOffset": 38152,
-   "target": 34963
-  },
-  {
-   "buffer": 0,
-   "byteLength": 2496,
-   "byteOffset": 41608,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 2496,
-   "byteOffset": 44104,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 1664,
-   "byteOffset": 46600,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 1104,
-   "byteOffset": 48264,
+   "byteLength": 14700,
+   "byteOffset": 122272,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 49368,
+   "byteLength": 136972,
    "uri": "RopeTowPost.bin"
   }
  ],
  "images": [
   {
-   "uri": "../../../Materials/Library/FieldstoneColor.png"
+   "uri": "../../../Materials/Library/TrimSlopeColor.png"
   },
   {
-   "uri": "../../../Materials/Library/FieldstoneORM.png"
+   "uri": "../../../Materials/Library/TrimSlopeORM.png"
   },
   {
-   "uri": "../../../Materials/Library/FieldstoneNormal.png"
-  },
-  {
-   "uri": "../../../Materials/Library/LarchBoardsColor.png"
-  },
-  {
-   "uri": "../../../Materials/Library/LarchBoardsORM.png"
-  },
-  {
-   "uri": "../../../Materials/Library/LarchBoardsNormal.png"
-  },
-  {
-   "uri": "../../../Materials/Library/GalvanisedSteelColor.png"
-  },
-  {
-   "uri": "../../../Materials/Library/GalvanisedSteelORM.png"
-  },
-  {
-   "uri": "../../../Materials/Library/GalvanisedSteelNormal.png"
-  },
-  {
-   "uri": "../../../Materials/Library/PaintedSteelColor.png"
-  },
-  {
-   "uri": "../../../Materials/Library/PaintedSteelORM.png"
-  },
-  {
-   "uri": "../../../Materials/Library/PaintedSteelNormal.png"
+   "uri": "../../../Materials/Library/TrimSlopeNormal.png"
   }
  ],
  "textures": [
@@ -539,42 +152,6 @@
   },
   {
    "source": 2,
-   "sampler": 0
-  },
-  {
-   "source": 3,
-   "sampler": 0
-  },
-  {
-   "source": 4,
-   "sampler": 0
-  },
-  {
-   "source": 5,
-   "sampler": 0
-  },
-  {
-   "source": 6,
-   "sampler": 0
-  },
-  {
-   "source": 7,
-   "sampler": 0
-  },
-  {
-   "source": 8,
-   "sampler": 0
-  },
-  {
-   "source": 9,
-   "sampler": 0
-  },
-  {
-   "source": 10,
-   "sampler": 0
-  },
-  {
-   "source": 11,
    "sampler": 0
   }
  ],
