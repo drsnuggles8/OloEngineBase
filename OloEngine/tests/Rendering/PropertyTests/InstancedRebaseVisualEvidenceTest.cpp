@@ -464,6 +464,12 @@ namespace OloEngine::Tests
             batch.UseGPUSceneHistory = true;
             batch.InvalidateMergedCache();
         }
+        else
+        {
+            // The culled asset wall's draws count too. Without it, every
+            // consumed draw below comes from the CPU route.
+            GetScene().DestroyEntity(m_AssetEntity);
+        }
         RunFrames(4);
         ASSERT_TRUE(Renderer3D::IsEngineTAAWanted());
         ASSERT_EQ(Renderer3D::GetRetainedOcclusionHZB().IsUsable(), hiZ);
@@ -483,6 +489,11 @@ namespace OloEngine::Tests
                 // Each occlusion phase is its own draw through the records.
                 EXPECT_GE(CommandDispatch::GetGPUSceneConsumedDrawCount(),
                           stats.LinkedCullBatches + stats.OcclusionPhase2Batches);
+            }
+            else
+            {
+                EXPECT_EQ(Renderer3D::GetStats().GPUCulledInstanceBatches, 0u);
+                EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);
             }
             EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
             ASSERT_NO_FATAL_FAILURE(ReadVelocityPeak(peak));
@@ -511,16 +522,6 @@ namespace OloEngine::Tests
         EXPECT_GT(moved, 0.01f);
         EXPECT_LT(moved, 0.1f);
         EXPECT_LT(held, 1.0e-3f);
-        if (!compute)
-        {
-            // The culled asset wall counts too. Only a frame without it shows
-            // that the CPU route consumed its links.
-            GetScene().DestroyEntity(m_AssetEntity);
-            RunFrames(1);
-            EXPECT_EQ(Renderer3D::GetStats().GPUCulledInstanceBatches, 0u);
-            EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);
-            EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
-        }
     }
 
     TEST_P(InstancedRebaseVisualEvidence, ReorderedPlacementsKeepMotionByStableIdentity)
