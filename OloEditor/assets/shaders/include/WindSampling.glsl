@@ -50,8 +50,10 @@ vec3 sampleWindField(vec3 worldPos)
     // World pos → [0,1] UVW within the grid cube
     vec3 uvw = (worldPos - gridMin) / gridSize;
 
-    // texture() with GL_CLAMP_TO_EDGE handles out-of-bounds gracefully
-    return texture(u_WindField, uvw).rgb;
+    // A grid coarser than the allocated texture fills only its low corner.
+    float resolution = w_TimeAndFlags.z;
+    vec3 voxel = clamp(uvw * resolution, vec3(0.5), vec3(max(resolution - 0.5, 0.5)));
+    return texture(u_WindField, voxel / vec3(textureSize(u_WindField, 0))).rgb;
 }
 
 /**
