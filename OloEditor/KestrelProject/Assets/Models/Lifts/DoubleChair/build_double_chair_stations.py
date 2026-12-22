@@ -1,0 +1,197 @@
+"""KESTREL 1950s double chairlift: the valley (drive) and top (return) stations, bare and under snow.
+
+    blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_double_chair_stations.py
+
+The tower and the chair are build_double_chair.py's. See README.md beside this file for the attachment points.
+"""
+
+import random
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "Tools" / "ArtPipeline"))
+
+import kestrel_alpine_kit as kit  # noqa: E402
+import kestrel_art as art  # noqa: E402
+import kestrel_lift_kit as lift  # noqa: E402
+import kestrel_slope_kit as slope  # noqa: E402
+import kestrel_station_kit as st  # noqa: E402
+
+WHEEL = 3.6  # the bullwheel's plane
+RADIUS = 2.1  # half the gauge
+HALF = 3.36  # the halls' posts: a chair passes 2.85 m from the wheel's axis
+FLOOR = 0.46
+PLATE = 4.42
+DECK = 1.06  # the boarding deck: the seat is then 0.62 m above it
+
+
+def steps(b: art.Builder, x: float, z: float, width: float, top: float, count: int, along=(1, 0), tread: float = 0.30, tones=kit.GREY, deep: float = st.DEEP):
+    """Plank steps going down from `top` in the direction `along`, on two strings that reach the ground anywhere."""
+    dx, dz = along
+    rise = top / (count + 1)
+    for k in range(count):
+        y = top - rise * (k + 1)
+        cx, cz = x + dx * tread * (k + 0.5), z + dz * tread * (k + 0.5)
+        size = (tread - 0.012, 0.05, width) if dx else (width, 0.05, tread - 0.012)
+        b.box((cx, y - 0.025, cz), size, tones[k % len(tones)], bevel=0.007)
+        for side in (-1, 1):
+            off = side * (width / 2 - 0.10)
+            b.box((cx + (0 if dx else off), (y - 0.05 - deep) / 2, cz + (off if dx else 0)), (tread - 0.03, y - 0.05 + deep, 0.07) if dx else (0.07, y - 0.05 + deep, tread - 0.03), kit.HEWN)
+
+
+def valley(snow: float = 0.0) -> art.Builder:
+    """The drive under a boarded timber hall: guests come in at the side, step up to the deck and leave through the open front."""
+    b = art.Builder(finish=True)
+    rng = random.Random(1958)
+    z0, z1 = -3.32, 3.32
+    full = z1 - z0 + 0.22
+    sides = {
+        "front": [(0.0, 2 * HALF + 0.22, PLATE + 0.02, None, ())],
+        "back": [(0.0, 2 * HALF + 0.22, FLOOR - 0.10, None, ((0.95, 1.55, 1.30, 1.15), (4.70, 1.55, 1.30, 1.15)))],
+        "left": [(0.0, full, FLOOR - 0.10, None, ((2.75, 1.55, 1.30, 1.15),))],
+        # The right wall's frame starts at the front: a parapet beside the deck, the way in, then boards to the back.
+        "right": [(0.0, 1.98, FLOOR - 0.10, 2.12, ()), (3.42, full, FLOOR - 0.10, None, ((0.95, 1.55, 1.30, 1.15),))],
+    }
+    walls, roof = st.hall(b, rng, HALF, z0, z1, PLATE, 24.0, sides, kit.DARK, floor=FLOOR, snow=snow, seed=8.0)
+    # The drive in the middle of the floor: motor, brake, bevel gear and the shaft up to the wheel.
+    lift.pedestal(b, WHEEL, 0.98, 0.98, FLOOR + 0.03)
+    lift.bullwheel(b, WHEEL, RADIUS, spokes=10)
+    y = FLOOR + 0.03
+    b.lathe((0, y, 0), (0, 1, 0), [(0.40, 0.0), (0.40, 0.05), (0.33, 0.09), (0.31, 0.46), (0.23, 0.58), (0.11, 0.62), (0.11, 0.72), (0.0, 0.72)], lift.GREY, segments=22)
+    st.gearbox(b, (0, y + 0.33, -0.52), (0.42, 0.46, 0.44), flange_top=False)
+    b.tube((0, y + 0.36, -0.72), (0, y + 0.36, -1.25), 0.042, lift.STEEL, sides=10, caps=False)
+    st.coupling(b, (0, y + 0.36, -0.98), (0, 0, 1), 0.105)
+    b.lathe((0, y + 0.36, -1.12), (0, 0, 1), [(0.05, -0.05), (0.19, -0.05), (0.19, 0.05), (0.05, 0.05)], lift.STEEL, segments=22)  # the brake drum
+    for sx in (-1, 1):
+        b.box((sx * 0.215, y + 0.33, -1.12), (0.045, 0.34, 0.085), lift.GREEN, bevel=0.006)
+        b.box((sx * 0.215, y + 0.08, -1.12), (0.07, 0.16, 0.11), lift.GREEN, bevel=0.006)
+    b.box((0, y + 0.53, -1.12), (0.50, 0.035, 0.05), lift.GREEN, bevel=0.005)
+    st.motor(b, (0, y + 0.36, -1.22), length=0.78, radius=0.27, axis=(0, 0, -1), box_side=(1, 0, 0))
+    b.box((0, y + 0.055, -1.58), (0.56, 0.11, 0.62), lift.GREEN, bevel=0.008)
+    # Boarding: three steps up from the floor to the deck, a rail between the guests and the wheel.
+    grey = kit.GREY + ("TrimTimber:brown0",)
+    lift.deck(b, 1.02, 3.22, 1.42, 3.62, DECK, 9, grey, ground=-FLOOR)
+    for k in range(2):
+        top = FLOOR + (DECK - FLOOR) * (k + 1) / 3
+        z = 1.42 - 0.30 * (1.5 - k)
+        b.box((2.55, top - 0.025, z), (1.25, 0.05, 0.29), grey[k], bevel=0.007)
+        for x in (2.02, 3.08):
+            b.box((x, (top - 0.05 + FLOOR) / 2, z), (0.07, top - 0.05 - FLOOR, 0.26), kit.HEWN)
+    lift.railing(b, [(1.50, FLOOR + 0.03, 0.42), (1.50, FLOOR + 0.03, 1.30)])
+    lift.railing(b, [(3.12, DECK, 1.60), (3.12, DECK, 3.50)])
+    lift.railing(b, [(-1.45, FLOOR + 0.03, 1.42), (-0.2, FLOOR + 0.03, 1.42), (1.0, FLOOR + 0.03, 1.42)])
+    lift.signal_post(b, 2.92, DECK, 1.72)
+    # The way in: stone steps, a lamp, the sign, and a notice for the queue.
+    with walls["right"]:
+        cx = 2.70
+        for k in range(2):
+            top = FLOOR - 0.02 - 0.20 * k
+            b.box((cx, (top - st.DEEP) / 2, 0.30 + 0.32 * k), (1.50, top + st.DEEP, 0.36), "RubbleStone", bevel=0.025)
+        b.box((cx, 3.02, 0.0), (1.62, 0.18, 0.17), kit.HEWN, bevel=0.010)
+        b.picture(cx - 0.80, 3.24, 1.60, 0.32, 0.075, 0.030, "TrimSigns:doppellift", "TrimJoinery:stain", margin=0.035)
+        kit.lamp(b, cx, 3.78, reach=0.40)
+        b.picture(1.36, 1.42, 0.44, 0.4375, 0.072, 0.024, "TrimSigns:queue", slope.PLANKS[1], margin=0.015)
+        kit.bench(b, 4.30, 0.0, 0.07, 1.45, rng, below=st.DEEP)
+    with walls["back"]:
+        b.picture(HALF + 0.11 - 0.95, PLATE + 0.28, 1.90, 0.38, 0.070, 0.030, "TrimSigns:doppellift", "TrimJoinery:stain", margin=0.035)
+    # What the attendant left inside: a shovel at the post, a coil of rope, a stack of blankets on the bench.
+    with b.push((-HALF + 0.30, 0, 2.2), 90):
+        kit.bench(b, -0.7, FLOOR + 0.02, -0.12, 1.40, rng, below=0.0)
+        for k in range(4):
+            b.box((-0.32 + rng.uniform(-0.02, 0.02), FLOOR + 0.515 + 0.055 * k, 0.14 + rng.uniform(-0.01, 0.01)), (0.46, 0.052, 0.34), "TrimProps:blanket" if k % 2 else "TrimJoinery:red", yaw=rng.uniform(-4, 4), bevel=0.018)
+    if snow:
+        limit = (-HALF - 1.10, z0 - 1.10, HALF + 1.35, z1 + 0.95)
+
+        def height(side: str, x: float) -> float:
+            if side == "front":
+                return 0.10
+            if side == "right":
+                way = min(1.0, max(0.0, (abs(x - 2.70) - 0.75) / 1.1))
+                bench = min(1.0, max(0.0, (abs(x - 5.0) - 0.75) / 0.9))
+                return 0.06 + 0.42 * kit.smooth01(way) * kit.smooth01(bench)
+            return 0.58
+
+        kit.snow_drift(b, (-HALF - 0.19, z0 - 0.19, HALF + 0.19, z1 + 0.19), limit, height, 4.0)
+        with walls["right"]:
+            slope.snow_pad(b, 4.36, 5.68, 0.10, 0.46, 0.468, 0.10, 3.0, nx=12)
+            slope.snow_line(b, (0.05, 2.12, 0.03), (1.95, 2.12, 0.03), 0.10, 0.12, 2.0)
+    return b
+
+
+def top(snow: float = 0.0) -> art.Builder:
+    """The return: the wheel on its carriage in a hall open to the line, the weight in a boarded shaft behind it."""
+    b = art.Builder(finish=True)
+    rng = random.Random(1959)
+    z0, z1 = -3.10, 3.34
+    full = z1 - z0 + 0.22
+    grey = kit.GREY * 4 + ("TrimTimber:brown0",)  # silvered by the weather, a board or two renewed
+    wide = 2 * HALF + 0.22
+    sides = {
+        "front": [(0.0, wide, FLOOR - 0.10, None, ((0.95, 1.55, 1.25, 1.05), (4.75, 1.55, 1.25, 1.05)))],
+        "back": [(0.0, wide, PLATE + 0.02, None, ())],
+        "left": [(0.0, full, FLOOR - 0.10, None, ())],
+        # The right wall's frame starts uphill: boards beside the wheel, then the way out down the ramp.
+        "right": [(0.0, 3.92, FLOOR - 0.10, None, ((1.35, 1.55, 1.25, 1.05),))],
+    }
+    walls, roof = st.hall(b, rng, HALF, z0, z1, PLATE, 24.0, sides, grey, floor=FLOOR, snow=snow, seed=14.0)
+    frame = st.tension_carriage(b, 1.02, -1.75, 1.95, FLOOR + 0.02)
+    lift.pedestal(b, WHEEL, 0.82, 0.82, frame)
+    lift.bullwheel(b, WHEEL, RADIUS, spokes=10)
+    b.box((0, frame - 0.08, 0.98), (0.10, 0.10, 0.20), lift.GREEN, bevel=0.01)
+    st.weight_tower(b, 4.30, 4.55, frame - 0.08, 3.62, 5, 0.95)
+    # The shaft's boards: closed to the weather side, open to the south so the weight can be read against its scale.
+    for k in range(6):
+        x = -0.78 + 0.312 * k
+        b.box((x, 2.55, 4.30 + 0.52), (0.304, 4.50, 0.024), rng.choice(grey), bevel=0.004)
+    for k in range(5):
+        z = 3.60 + 0.268 * k
+        b.box((-0.80, 2.60, z), (0.024, 4.62, 0.262), rng.choice(grey), bevel=0.004)
+    for y in (1.0, 2.6, 4.2):
+        b.box((0, y, 4.30 + 0.495), (1.60, 0.09, 0.03), kit.HEWN, bevel=0.005)
+    lid = [(-0.92, 5.06, 3.47), (0.96, 5.06, 3.47), (0.96, 4.80, 4.98), (-0.92, 4.80, 4.98)]
+    b.plate(lid, (0, 1, 0.17), 0.030, "TrimJoinery:zinc", bevel=0.004)
+    for z in (3.56, 4.80):  # the open side's posts carry the lid
+        y = 5.05 - 0.26 * (z - 3.47) / 1.51
+        b.box((0.84, (y - st.DEEP) / 2, z), (0.08, y + st.DEEP, 0.08), kit.HEWN, bevel=0.006)
+    # Unloading: a deck where the skis touch down and a ramp out through the open bay.
+    planks = kit.GREY * 2 + ("TrimTimber:brown0",)
+    lift.deck(b, 1.02, 3.40, -3.52, -1.05, DECK, 10, planks, ground=-FLOOR)
+    n = 13
+    for k in range(n):
+        x = 3.42 + 0.19 * (k + 0.5)
+        with b.push((x, (DECK - 0.03) * (1 - (k + 0.5) / n) + 0.005, -2.08)):
+            b.beam((0, 0, -1.02), (0, 0, 1.02), 0.040, 0.182, planks[(k * 3) % 5], up=(0.42, 1, 0), bevel=0.005)
+    for z in (-2.98, -1.18):
+        b.beam((3.40, DECK - 0.13, z), (5.90, -0.07, z), 0.13, 0.09, kit.HEWN, up=(0.4, 1, 0), bevel=0.007)
+        for x in (4.05, 4.95):
+            y = (DECK - 0.13) - 0.41 * (x - 3.40)
+            b.box((x, (y - st.DEEP) / 2, z), (0.11, y + st.DEEP, 0.09), kit.HEWN)
+    lift.railing(b, [(1.10, DECK, -3.42), (1.10, DECK, -2.3), (1.10, DECK, -1.15)])
+    lift.signal_post(b, 1.28, DECK, -1.22)
+    with walls["right"]:
+        kit.lamp(b, 3.60, 3.70, reach=0.40)
+        kit.bench(b, 0.45, 0.0, 0.07, 1.40, rng, below=st.DEEP)
+    with walls["back"]:  # it faces the arriving chairs
+        b.picture(HALF + 0.11 - 0.85, PLATE + 0.30, 1.70, 0.34, 0.070, 0.030, "TrimSigns:doppellift", "TrimJoinery:stain", margin=0.035)
+    if snow:
+        limit = (-HALF - 1.10, z0 - 0.75, HALF + 1.10, z1 + 1.15)
+
+        def height(side: str, x: float) -> float:
+            if side == "back":
+                return 0.08
+            if side == "right":
+                way = min(1.0, max(0.0, (4.20 - x) / 1.3))
+                bench = min(1.0, max(0.0, (abs(x - 1.15) - 0.75) / 0.9))
+                return 0.05 + 0.45 * kit.smooth01(way) * kit.smooth01(bench)
+            return 0.66
+
+        kit.snow_drift(b, (-HALF - 0.19, z0 - 0.19, HALF + 0.19, z1 + 0.19), limit, height, 9.0)
+        slope.snow_pad(b, -0.90, 0.94, 3.50, 4.96, 5.085, snow * 0.8, 6.0, tilt=-0.172, nx=10, nz=9)
+        slope.snow_mound(b, 0.0, 4.42, 1.75, 1.25, 0.50, 7.0, below=st.DEEP * 0.4)
+        with walls["right"]:
+            slope.snow_pad(b, 0.50, 1.80, 0.10, 0.46, 0.468, 0.10, 3.0, nx=12)
+    return b
+
+
+if __name__ == "__main__":
+    art.run(__file__, {"DoubleChairValleyStation": valley(), "DoubleChairValleyStationSnow": valley(0.42), "DoubleChairTopStation": top(), "DoubleChairTopStationSnow": top(0.42)})

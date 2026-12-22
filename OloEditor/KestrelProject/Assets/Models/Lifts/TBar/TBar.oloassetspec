@@ -6,16 +6,39 @@ AssetSpec:
   Parts:
     - Mesh: TBarTower.gltf
       Kind: LiftTower
-      Size: [3.8, 7.68, 1.2]
-      Footprint: [-0.7, -0.7, 0.7, 0.7]
+      Size: [3.8, 7.43, 1.2]
+      Footprint: [-0.6, -0.6, 0.6, 0.6]
     - Mesh: TBarCarrier.gltf
       Kind: LiftCarrier
-      Size: [1.16, 3.09, 0.36]
+      Size: [1.17, 3.09, 0.36]
     - Mesh: TBarValleyStation.gltf
       Kind: LiftStation
-      Size: [9.45, 4.16, 7.1]
-      Footprint: [-6.2, -2.6, 3, 1.9]
+      Size: [6.26, 6.27, 9.57]
+      Footprint: [-3.15, -5.4, 3.15, 3.8]
+      CloseUps:
+        - [2.6, 1.75, 5.2, -0.2, 3.0, 0, 52]
+        - [-1.9, 1.7, 3.1, 0.1, 2.3, 0, 48]
+        - [-0.9, 1.7, 3.9, -2.72, 1.6, 2.05, 40]
+        - [3.4, 2.0, -7.6, -0.2, 1.7, -4.2, 40]
+    - Mesh: TBarValleyStationSnow.gltf
+      Kind: LiftStation
+      Size: [7.02, 6.38, 10.0]
+      Footprint: [-3.55, -5.9, 3.5, 4.15]
+      CloseUps:
+        - [2.6, 1.75, 5.2, -0.2, 3.0, 0, 52]
+        - [3.4, 2.4, -7.6, -0.2, 1.7, -4.2, 40]
     - Mesh: TBarTopStation.gltf
       Kind: LiftStation
-      Size: [8.9, 5.81, 7.95]
-      Footprint: [-3, -2, 5.7, 3.8]
+      Size: [6.26, 6.2, 8.05]
+      Footprint: [-3.15, -3.4, 3.15, 4.5]
+      CloseUps:
+        - [1.6, 1.7, -5.6, 0.2, 4.2, 0, 52]
+        - [2.3, 3.6, 6.6, 0.0, 4.2, 2.2, 46]
+        - [1.9, 1.7, 6.0, 0, 2.2, 3.5, 40]
+    - Mesh: TBarTopStationSnow.gltf
+      Kind: LiftStation
+      Size: [7.07, 6.37, 8.68]
+      Footprint: [-3.55, -3.7, 3.55, 5.0]
+      CloseUps:
+        - [1.6, 1.7, -5.6, 0.2, 4.2, 0, 52]
+        - [2.3, 3.6, 6.6, 0.0, 4.2, 2.2, 46]

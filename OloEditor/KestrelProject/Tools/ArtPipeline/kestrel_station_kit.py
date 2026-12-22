@@ -1,0 +1,473 @@
+"""Station machinery and houses of the T-bar, the double chair and the rope tow (#2147 part 2).
+
+Portals, hung and standing wheels, motors, gearboxes, tension weights, switch cabinets and an attendant's hut,
+on top of the shared lift and Alpine kits. The T-bar drive follows the photograph from Igls, January 1960
+(OloEditor/KestrelProject/docs/content/reference/t-bar-drive-igls-1960.jpg): a plate girder on two splayed
+legs, the wheel hung under it, the motor boarded in below, a switch cabinet on its conduit.
+
+Conventions: Assets/Models/Lifts/README.md. Whatever stands on the ground reaches `DEEP` below it.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+
+import kestrel_alpine_kit as kit
+import kestrel_lift_kit as lift
+from kestrel_art import Builder
+from kestrel_slope_kit import PLANKS, hang, snow_line, snow_mound, snow_pad
+
+DEEP = lift.STATION_FOUNDATION
+GREEN, GREY, ZINC, STEEL, RUBBER, CONCRETE, WHITE = lift.GREEN, lift.GREY, lift.ZINC, lift.STEEL, lift.RUBBER, lift.CONCRETE, lift.WHITE
+WORN = lift.WORN
+CABLE = "TrimLift:rubber"
+
+
+def block(b: Builder, x: float, z: float, top: float, width: float, depth: float, bevel: float = 0.035):
+    """A concrete foundation from `top` down to wherever sloping ground may lie."""
+    b.box((x, (top - DEEP) / 2, z), (width, top + DEEP, depth), CONCRETE, bevel=bevel)
+
+
+def anchor_bolts(b: Builder, x: float, y: float, z: float, wide: float, deep: float, size: float = 0.016):
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            b.tube((x + sx * wide / 2, y, z + sz * deep / 2), (x + sx * wide / 2, y + 0.045, z + sz * deep / 2), size, ZINC, sides=6)
+
+
+def girder(b: Builder, x0: float, x1: float, y: float, z: float, height: float, width: float, material: str = GREEN, stiffeners=(), splices=(), web: float = 0.016, flange: float = 0.022):
+    """A welded plate girder along X with its middle at (y, z): stiffeners at `stiffeners`, bolted splices at `splices`."""
+    b.section((x0, y, z), (x1, y, z), lift.i_beam(height, width, web, flange), material)
+    inner = height - 2 * flange
+    for x in stiffeners:
+        for sz in (-1, 1):
+            b.box((x, y, z + sz * (web + width) / 4), (0.012, inner - 0.004, (width - web) / 2 - 0.006), material)
+    for x in splices:
+        for sz in (-1, 1):
+            b.box((x, y, z + sz * (web / 2 + 0.006)), (0.34, inner - 0.07, 0.012), material, bevel=0.002)
+            for bx in (-0.125, -0.055, 0.055, 0.125):
+                for by in (-0.33, 0.0, 0.33):
+                    lift.bolt(b, (x + bx, y + by * inner, z + sz * (web / 2 + 0.012)), (0, 0, sz), 0.013)
+        b.box((x, y + height / 2 + 0.006, z), (0.42, 0.012, width - 0.02), material, bevel=0.002)
+
+
+def splayed_leg(b: Builder, x: float, foot_y: float, top_y: float, foot_z: float, top_z: float, material: str = GREEN, lean: float = 0.0, depth: float = 0.16, base: float = 0.0):
+    """A portal leg: two channels that spread along the line, joined by a gusset at the head and flats between.
+
+    `lean` moves the foot outwards along X; `base` is the ground its footing stands in.
+    """
+    out = math.copysign(1.0, x)
+    block(b, x + out * lean, 0.0, base + 0.16, 0.62, 2 * foot_z + 0.56)
+    at = lambda t: (x + out * lean * (1 - t), foot_y + (top_y - foot_y) * t, foot_z + (top_z - foot_z) * t)  # noqa: E731
+    for sz in (-1, 1):
+        (xa, ya, za), (xc, yc, zc) = at(0.0), at(1.0)
+        b.section((xa, ya, sz * za), (xc, yc, sz * zc), lift.channel(depth, 0.065, 0.010, flip=sz > 0), material, up=(1, 0, 0))
+        b.box((xa, foot_y + 0.010, sz * za), (0.34, 0.020, 0.30), material, bevel=0.003)
+        anchor_bolts(b, xa, foot_y + 0.02, sz * za, 0.25, 0.20)
+        b.plate([(xa - 0.006, foot_y + 0.02, sz * (za - 0.12)), (xa - 0.006, foot_y + 0.02, sz * (za + 0.12)), (xa - 0.006, foot_y + 0.26, sz * (za - 0.01))], (1, 0, 0), 0.012, material)
+    for t in (0.20, 0.42, 0.62):
+        xx, yy, zz = at(t)
+        for face in (-1, 1):
+            b.box((xx + face * (depth / 2 + 0.005), yy, 0), (0.010, 0.10, 2 * zz + 0.05), material, bevel=0.002)
+            for sz in (-1, 1):
+                lift.bolt(b, (xx + face * (depth / 2 + 0.010), yy, sz * zz), (face, 0, 0), 0.012)
+    xa, ya, za = at(0.76)
+    xc, yc, zc = at(1.0)
+    for face in (-1, 1):
+        fx = face * (depth / 2 + 0.002)
+        b.plate([(xa + fx, ya, -za - 0.02), (xa + fx, ya, za + 0.02), (xc + fx, yc, zc + 0.05), (xc + fx, yc, -zc - 0.05)], (face, 0, 0), 0.010, material)
+        for t in (0.80, 0.88, 0.95):
+            px, py, pz = at(t)
+            for sz in (-1, 1):
+                lift.bolt(b, (px + face * (depth / 2 + 0.012), py, sz * pz), (face, 0, 0), 0.012)
+    b.box((xc, top_y + 0.010, 0), (0.30, 0.022, 2 * top_z + 0.24), material, bevel=0.003)
+
+
+def spoked_wheel(b: Builder, height: float, radius: float, spokes: int = 10, hub: float = 0.17, rise: float = 0.17, material: str = GREY):
+    """A riveted bullwheel: a lined channel rim held by two dished layers of angle spokes, as on the drives of 1960."""
+    r = radius
+    b.lathe((0, height, 0), (0, 1, 0), [(r + 0.040, -0.052), (r + 0.040, -0.040), (r - 0.010, -0.016), (r - 0.010, 0.016), (r + 0.040, 0.040), (r + 0.040, 0.052), (r - 0.055, 0.052), (r - 0.036, 0.036), (r - 0.036, -0.036), (r - 0.055, -0.052), (r + 0.040, -0.052)],
+            [material, STEEL, RUBBER, STEEL, material, material, material, material, material, material], segments=44)
+    for layer in (-1, 1):
+        for k in range(spokes):
+            a = math.tau * (k + (0.25 if layer > 0 else 0.0)) / spokes
+            c, s = math.cos(a), math.sin(a)
+            b.section((c * (hub - 0.03), height + layer * rise, s * (hub - 0.03)), (c * (r - 0.05), height + layer * 0.040, s * (r - 0.05)), lift.angle(0.052, 0.007), material, up=(0, layer, 0))
+            b.box((c * (r - 0.045), height + layer * 0.046, s * (r - 0.045)), (0.10, 0.008, 0.11), material, yaw=-math.degrees(a))
+        b.lathe((0, height + layer * rise, 0), (0, layer, 0), [(0.0, -0.018), (hub + 0.10, -0.018), (hub + 0.10, 0.0), (hub - 0.05, 0.004), (0.11, 0.035), (0.0, 0.035)], material, segments=20)
+        for k in range(spokes):
+            a = math.tau * (k + 0.5 + (0.25 if layer > 0 else 0.0)) / spokes
+            b.tube((math.cos(a) * (hub + 0.055), height + layer * rise, math.sin(a) * (hub + 0.055)), (math.cos(a) * (hub + 0.055), height + layer * (rise + 0.020), math.sin(a) * (hub + 0.055)), 0.013, ZINC, sides=6)
+    b.lathe((0, height, 0), (0, 1, 0), [(0.115, -rise), (0.095, -0.05), (0.095, 0.05), (0.115, rise)], material, segments=16)
+
+
+def hung_bearing(b: Builder, beam: float, wheel: float, spread: float = 0.58, material: str = GREEN):
+    """The frame that hangs a wheel's shaft from a girder: raking channels, side plates, the bearing housing."""
+    low = wheel + 0.30
+    for sz in (-1, 1):
+        for sx in (-1, 1):
+            b.section((sx * spread, beam, sz * 0.13), (sx * 0.24, low + 0.06, sz * 0.16), lift.channel(0.10, 0.05, 0.009, flip=sx * sz < 0), material, up=(0, 0, sz))
+        b.plate([(-spread * 0.90, beam - 0.03, sz * 0.175), (spread * 0.90, beam - 0.03, sz * 0.175), (0.24, low + 0.05, sz * 0.205), (-0.24, low + 0.05, sz * 0.205)][:: sz], (0, 0, sz), 0.010, material, bevel=0.002)
+        for x, y in ((-0.40, beam - 0.09), (0.40, beam - 0.09), (-0.24, low + 0.13), (0.24, low + 0.13), (0.0, beam - 0.09)):
+            lift.bolt(b, (x, y, sz * (0.19 + 0.02 * (beam - y) / (beam - low))), (0, 0, sz), 0.013)
+    b.box((0, beam - 0.012, 0), (2 * spread + 0.20, 0.024, 0.36), material, bevel=0.003)
+    b.box((0, low + 0.045, 0), (0.60, 0.035, 0.46), material, bevel=0.004)
+    b.lathe((0, low + 0.03, 0), (0, -1, 0), [(0.0, 0.0), (0.21, 0.0), (0.21, 0.025), (0.155, 0.045), (0.145, 0.105), (0.10, 0.115), (0.085, 0.16)], GREY, segments=18)
+
+
+def motor(b: Builder, base, length: float = 0.62, radius: float = 0.20, axis=(0, 1, 0), box_side=(0, 0, 1)):
+    """An electric motor: ribbed frame between two bell ends, a terminal box and the fan cowl."""
+    x, y, z = base
+    b.push_axes((x, y, z), box_side, axis)
+    r, n = radius, 18
+    b.lathe((0, 0, 0), (0, 1, 0), [(0.0, 0.0), (r * 0.62, 0.0), (r * 0.86, 0.035), (r * 0.92, 0.09), (r * 0.92, length - 0.12), (r * 0.80, length - 0.055), (r * 0.42, length - 0.02), (r * 0.30, length), (0.0, length)], GREY, segments=20)
+    for k in range(n):
+        a = math.tau * (k + 0.5) / n
+        with b.push((0, 0, 0), math.degrees(-a)):
+            b.box((r * 0.95, length * 0.47, 0), (r * 0.16, length - 0.24, 0.010), GREY)
+    for y0 in (0.085, length - 0.125):
+        b.lathe((0, y0, 0), (0, 1, 0), [(r * 0.90, 0.0), (r * 1.06, 0.0), (r * 1.06, 0.022), (r * 0.90, 0.022)], GREY, segments=20)
+    b.box((r * 1.10, length * 0.50, 0), (0.11, 0.17, 0.15), GREY, bevel=0.012)
+    b.tube((r * 1.10, length * 0.50 - 0.08, 0), (r * 1.10, length * 0.50 - 0.13, 0), 0.020, ZINC, sides=8)
+    b.pop()
+
+
+def gearbox(b: Builder, center, size, flange_top: bool = True):
+    """A cast worm or bevel gearbox: split case with a bolted joint, ribs, an oil gauge and its filler."""
+    x, y, z = center
+    w, h, d = size
+    b.box((x, y, z), (w, h, d), GREY, bevel=0.028)
+    b.box((x, y + 0.01, z), (w + 0.07, 0.030, d + 0.07), GREY, bevel=0.006)
+    for sx in (-1, 1):
+        for k in range(4):
+            b.tube((x + sx * (w / 2 + 0.018), y - 0.02, z + d * (k - 1.5) / 3.4), (x + sx * (w / 2 + 0.018), y + 0.045, z + d * (k - 1.5) / 3.4), 0.011, ZINC, sides=6)
+    for sz in (-1, 1):
+        for k in range(3):
+            b.box((x + w * (k - 1) * 0.30, y - h * 0.26, z + sz * d / 2), (0.018, h * 0.42, 0.045), GREY)
+    b.lathe((x - w * 0.28, y + h / 2 - 0.01, z), (0, 1, 0), [(0.024, 0.0), (0.024, 0.055), (0.030, 0.056), (0.030, 0.070), (0.0, 0.072)], "TrimLift:brass", segments=8)
+    if flange_top:
+        b.lathe((x, y + h / 2 - 0.01, z), (0, 1, 0), [(0.150, 0.0), (0.150, 0.022), (0.105, 0.030), (0.095, 0.10), (0.062, 0.105)], GREY, segments=16)
+
+
+def coupling(b: Builder, a, axis, radius: float = 0.085):
+    b.lathe(a, axis, [(0.040, -0.075), (radius * 0.7, -0.070), (radius * 0.7, -0.018), (radius, -0.016), (radius, 0.016), (radius * 0.7, 0.018), (radius * 0.7, 0.070), (0.040, 0.075)], GREY, segments=14)
+
+
+def switch_cabinet(b: Builder, x: float, z: float, ground: float = 0.0, height: float = 3.35, faces: float = 0.0, cable_to=None, drop: float = 0.35, snow: float = 0.0):
+    """The drive's switch cabinet on its conduit pole, with the heavy cable that swings over to the portal."""
+    with b.push((x, ground, z), faces):
+        b.tube((0, -DEEP, 0), (0, height, 0), 0.052, ZINC, sides=10)
+        b.pipe([(0, height - 0.02, 0), (0, height + 0.16, 0), (0.24, height + 0.16, 0)], 0.052, ZINC, sides=10, bend=0.14, steps=4)
+        b.lathe((0.22, height + 0.16, 0), (1, 0, 0), [(0.052, 0.0), (0.068, 0.0), (0.068, 0.045), (0.028, 0.055)], ZINC, segments=10)
+        y0, y1, w, d = 1.05, 1.86, 0.46, 0.25
+        f = 0.055 + d / 2
+        b.box((0, (y0 + y1) / 2, f), (w, y1 - y0, d), GREY, bevel=0.010)
+        b.box((0.012, (y0 + y1) / 2 - 0.005, f + d / 2 + 0.006), (w - 0.05, y1 - y0 - 0.06, 0.012), GREY, bevel=0.004)
+        for y in (y0 + 0.14, y1 - 0.14):  # hinges
+            b.tube((-w / 2 - 0.004, y - 0.035, f + d / 2 + 0.004), (-w / 2 - 0.004, y + 0.035, f + d / 2 + 0.004), 0.010, ZINC, sides=6)
+        roof = [(-w / 2 - 0.035, y1 + 0.075, f - d / 2 - 0.03), (w / 2 + 0.035, y1 + 0.075, f - d / 2 - 0.03), (w / 2 + 0.035, y1 + 0.012, f + d / 2 + 0.075), (-w / 2 - 0.035, y1 + 0.012, f + d / 2 + 0.075)]
+        b.plate(roof, (0, 1, 0), 0.010, ZINC, bevel=0.002)
+        for sx in (-w / 2 + 0.02, w / 2 - 0.02):
+            b.plate([(sx - 0.004, y1 - 0.02, f - d / 2 + 0.01), (sx - 0.004, y1 - 0.02, f + d / 2 - 0.01), (sx - 0.004, y1 + 0.022, f + d / 2 - 0.01), (sx - 0.004, y1 + 0.065, f - d / 2 + 0.01)], (1, 0, 0), 0.008, ZINC)
+        if snow > 0:
+            snow_pad(b, -w / 2 - 0.03, w / 2 + 0.03, f - d / 2 - 0.02, f + d / 2 + 0.065, y1 + 0.082, snow, x + z, tilt=-0.17)
+        front = f + d / 2 + 0.012
+        b.box((0.05, 1.42, front + 0.018), (0.17, 0.085, 0.040), "TrimLift:black", bevel=0.010)
+        for sx, colour in ((0.005, "TrimLift:red"), (0.095, WHITE)):
+            b.lathe((sx, 1.42, front + 0.038), (0, 0, 1), [(0.025, 0.0), (0.025, 0.012), (0.017, 0.020), (0.0, 0.020)], colour, segments=10)
+        b.box((w / 2 - 0.055, 1.45, front + 0.006), (0.030, 0.13, 0.014), ZINC, bevel=0.003)
+        b.lathe((w / 2 - 0.055, 1.355, front + 0.016), (0, 0, 1), [(0.0, -0.012), (0.022, -0.010), (0.022, 0.010), (0.0, 0.012)], "TrimLift:brass", segments=8)
+        b.picture(-0.155, 1.60, 0.25, 0.125, front + 0.004, 0.006, "TrimLift:danger", ZINC, margin=0.004, chamfer=0.001)
+        for sx in (-0.10, 0.02):  # the cables that leave it below and go back up the pole
+            b.pipe([(sx, y0 + 0.01, f), (sx, y0 - 0.17, f), (sx * 0.3, y0 - 0.23, 0.10), (sx * 0.2, y0 - 0.05, 0.066), (sx * 0.2, y0 + 0.3, 0.066)], 0.016, CABLE, sides=6, bend=0.08, steps=2, caps=False)
+        end = b.world((0.27, height + 0.16, 0))
+    if cable_to is not None:
+        hang(b, tuple(end), cable_to[0], drop, 0.022, CABLE, n=11, sides=5)
+        for a, c in zip(cable_to, cable_to[1:]):
+            hang(b, a, c, 0.10 * math.dist(a, c) ** 0.8, 0.022, CABLE, n=5, sides=5)
+        for p in cable_to:
+            b.lathe((p[0], p[1], p[2]), (0, 1, 0), [(0.0, -0.035), (0.034, -0.030), (0.034, 0.030), (0.0, 0.035)], ZINC, segments=8)
+
+
+def snow_blanket(b: Builder, roof: kit.Roof, depth: float, seed: float, holes=()):
+    """kestrel_alpine_kit.snow_roof at a small roof's resolution, once the kit takes one (asked for in #2147)."""
+    fine = {"nz": min(24, max(12, round((roof.z1 - roof.z0) / 0.19))), "ns": min(28, 2 * max(9, round(roof.length / 0.17)))}
+    known = kit.snow_roof.__code__.co_varnames[: kit.snow_roof.__code__.co_argcount]
+    kit.snow_roof(b, roof, depth, seed, holes=holes, **(fine if "nz" in known else {}))
+
+
+def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float, ridge: float, over: float, windows, door, tones=kit.DARK, plinth: float = 0.30, stovepipe=None, snow: float = 0.0, limit=None, step: bool = True, guard: bool = False, seed: float = 3.0):
+    """An attendant's boarded hut centred on the frame, ridge along Z.
+
+    `windows` are (wall, x, y, width, height) and `door` (wall, x, y, width, height), each in its wall's frame.
+    `snow` is the depth on the roof; `limit` (x0, z0, x1, z1) is how far the drift round the hut may reach.
+    """
+    pitch = math.degrees(math.atan2(ridge - wall, width / 2))
+    roof = kit.Roof(ridge=ridge, pitch=pitch, half_width=width / 2 + over, z0=-depth / 2 - over, z1=depth / 2 + over)
+    kit.plinth(b, width + 0.08, depth + 0.08, plinth, below=DEEP, seed=round(width * 10))
+    walls = {
+        "front": kit.Wall(b, (-width / 2, 0, depth / 2), 0, width),
+        "right": kit.Wall(b, (width / 2, 0, depth / 2), 90, depth),
+        "back": kit.Wall(b, (width / 2, 0, -depth / 2), 180, width),
+        "left": kit.Wall(b, (-width / 2, 0, -depth / 2), 270, depth),
+    }
+    for name, w in walls.items():
+        holes = [(x, y, x + ww, y + hh) for where, x, y, ww, hh in windows if where == name]
+        if door and door[0] == name:
+            holes.append((door[1], door[2], door[1] + door[3], door[2] + door[4]))
+        top = (lambda x: roof.y(x - width / 2) - 0.015) if name in ("front", "back") else (lambda x: roof.y(width / 2) - 0.015)
+        with w:
+            kit.board_gable(b, w, plinth - 0.06, top, rng, tones=tones, openings=holes, tip=0.03)
+            for where, x, y, ww, hh in windows:
+                if where == name:
+                    kit.casement(b, x, y, ww, hh, "glassDark", rng, shutters=False, reveal=0.05, bars=1)
+                    if snow > 0:
+                        kit.snow_cap(b, x - 0.10, x + ww + 0.10, -0.02, 0.10, y - 0.045, snow * 0.30, x + y)
+            if door and door[0] == name:
+                kit.plank_door(b, door[1], door[2], door[3], door[4], rng, reveal=0.07)
+                if step:
+                    b.box((door[1] + door[3] / 2, (plinth - 0.01 - DEEP) / 2, 0.24), (door[3] + 0.3, plinth - 0.01 + DEEP, 0.42), "RubbleStone", bevel=0.025)
+    kit.roof_frame(b, roof, width / 2, -depth / 2, depth / 2, rng, purlins=(0.0, 0.96), rafter=0.72)
+    if snow > 0:  # the blanket hides the courses: one sheathed slope under it is enough
+        for side in (-1, 1):
+            edge = [roof.at(side, roof.length + 0.04, roof.z0, 0.035), roof.at(side, roof.length + 0.04, roof.z1, 0.035), roof.at(side, 0.0, roof.z1, 0.035), roof.at(side, 0.0, roof.z0, 0.035)]
+            b.roof_plane(*(edge if side > 0 else [edge[1], edge[0], edge[3], edge[2]]), 0.034, "ShingleRoof")
+    else:
+        kit.shingles(b, roof, rng)
+    holes = ()
+    if stovepipe:
+        px, pz = stovepipe
+        y = roof.y(px)
+        b.tube((px, y - 0.05, pz), (px, ridge + 0.52, pz), 0.060, "TrimJoinery:iron", sides=10)
+        b.lathe((px, ridge + 0.52, pz), (0, 1, 0), [(0.060, 0.0), (0.060, 0.03), (0.135, 0.055), (0.0, 0.14)], "TrimJoinery:iron", segments=10)
+        b.box((px, y + 0.03, pz), (0.30, 0.05, 0.30), "TrimJoinery:zinc", bevel=0.018)
+        holes = ((px, pz, 0.20),)
+    if snow > 0:
+        snow_blanket(b, roof, snow, seed, holes)
+        kit.icicles(b, roof, rng, longest=0.22)
+        if limit:
+            half_w, half_d = width / 2 + 0.05, depth / 2 + 0.05
+
+            def height(side: str, x: float) -> float:
+                if door and side == door[0]:
+                    clear = min(1.0, max(0.0, (abs(x - door[1] - door[3] / 2) - door[3] * 0.55) / 0.35))
+                    return 0.05 + 0.34 * kit.smooth01(clear)
+                return 0.40
+
+            kit.snow_drift(b, (-half_w, -half_d, half_w, half_d), limit, height, seed + 5)
+    return walls, roof
+
+
+def weight_stack(b: Builder, x: float, z: float, bottom: float, blocks: int, width: float = 0.96, depth: float = 0.60, tall: float = 0.28):
+    """The tension weight: concrete blocks threaded on two rods under a lifting beam. Returns the eye's height."""
+    for k in range(blocks):
+        b.box((x, bottom + tall * (k + 0.5), z), (width, tall - 0.014, depth), CONCRETE, bevel=0.020)
+    top = bottom + blocks * tall
+    for sx in (-1, 1):
+        b.tube((x + sx * width * 0.32, bottom - 0.05, z), (x + sx * width * 0.32, top + 0.17, z), 0.022, ZINC, sides=8)
+        for y in (bottom - 0.03, top + 0.13):
+            b.tube((x + sx * width * 0.32, y, z), (x + sx * width * 0.32, y + 0.03, z), 0.038, ZINC, sides=6)
+    b.section((x - width * 0.42, top + 0.06, z), (x + width * 0.42, top + 0.06, z), lift.channel(0.10, 0.055, 0.010), GREEN, up=(0, 1, 0))
+    b.box((x, top + 0.17, z), (0.030, 0.16, 0.10), GREEN, bevel=0.006)
+    return top + 0.22
+
+
+def rope_run(b: Builder, points, radius: float = 0.013):
+    """A taut wire rope through `points`."""
+    for a, c in zip(points, points[1:]):
+        b.tube(a, c, radius, "TrimLift:rope", sides=6, caps=False)
+
+
+def snow_on_girder(b: Builder, x0: float, x1: float, y: float, z: float, width: float, depth: float, seed: float, gaps=()):
+    """Snow along a girder's top flange, broken where a rope, a bearing or a man's boot keeps it off."""
+    cuts = [x0, *[v for g in sorted(gaps) for v in g], x1]
+    for k in range(0, len(cuts), 2):
+        if cuts[k + 1] - cuts[k] > 0.1:
+            snow_line(b, (cuts[k], y, z), (cuts[k + 1], y, z), width, depth, seed + k)
+
+
+def shelter(b: Builder, rng: random.Random, width: float = 1.25, depth: float = 0.90, height: float = 2.05, snow: float = 0.0):
+    """The attendant's windbreak, open to +Z: three boarded sides, a bench across the back and a lean-to roof."""
+    w, d = width / 2, depth / 2
+    for sx in (-1, 1):
+        for z, top in ((-d, height), (d, height + 0.22)):
+            b.box((sx * w, (top - DEEP) / 2, z), (0.075, top + DEEP, 0.075), kit.GREY[0], bevel=0.007)
+    n = 6
+    for k in range(n):  # the back wall
+        x = -w + width * (k + 0.5) / n
+        b.box((x, height / 2 + 0.03, -d - 0.048 + rng.uniform(-0.003, 0.003)), (width / n - 0.006, height - 0.14 + rng.uniform(-0.02, 0.02), 0.021), rng.choice(PLANKS), bevel=0.003)
+    for sx in (-1, 1):  # the sides
+        m = 4
+        for k in range(m):
+            z = -d + depth * (k + 0.5) / m
+            top = height + 0.22 * (z + d) / depth - 0.02
+            b.box((sx * (w + 0.048 + rng.uniform(-0.003, 0.003)), (top + 0.10) / 2, z), (0.021, top - 0.10, depth / m - 0.006), rng.choice(PLANKS), bevel=0.003)
+        for y in (0.55, 1.75):
+            b.box((sx * (w - 0.005), y, 0), (0.045, 0.075, depth - 0.08), kit.GREY[1], bevel=0.005)
+    for y in (0.55, 1.75):
+        b.box((0, y, -d + 0.005), (width - 0.08, 0.075, 0.045), kit.GREY[1], bevel=0.005)
+    b.box((0, 0.46, -d + 0.21), (width - 0.02, 0.038, 0.30), kit.GREY[0], bevel=0.007)
+    b.box((0, 0.36, -d + 0.31), (width - 0.06, 0.10, 0.030), kit.GREY[1], bevel=0.005)
+    roof = lambda z: height + 0.03 + 0.22 * (z + d) / depth  # noqa: E731
+    m = 5
+    for k in range(m):
+        z0, z1 = -d - 0.20 + (depth + 0.42) * k / m, -d - 0.20 + (depth + 0.42) * (k + 1) / m + 0.03
+        b.beam((-w - 0.17, (roof(z0) + roof(z1)) / 2 + 0.012 * (k % 2 + 1), (z0 + z1) / 2), (w + 0.17, (roof(z0) + roof(z1)) / 2 + 0.012 * (k % 2 + 1), (z0 + z1) / 2), 0.022, z1 - z0, rng.choice(kit.GREY), up=(0, 1, -0.24), bevel=0.004)
+    # What an attendant keeps there: a snow shovel, a broom and a coat hook's worth of rope.
+    x = w + 0.10
+    b.tube((x, 0.24, d + 0.16), (x + 0.02, 1.42, d + 0.02), 0.016, "TrimTimber:brown0", sides=7)
+    b.plate([(x - 0.15, -0.06, d + 0.19), (x + 0.15, -0.06, d + 0.19), (x + 0.15, 0.30, d + 0.155), (x + 0.05, 0.36, d + 0.15), (x - 0.05, 0.36, d + 0.15), (x - 0.15, 0.30, d + 0.155)], (0, 0.1, 1), 0.005, ZINC, bevel=0.001)
+    b.beam((x - 0.045, 1.44, d + 0.02), (x + 0.085, 1.44, d + 0.02), 0.026, 0.024, "TrimTimber:brown0", bevel=0.005)
+    for k in range(3):
+        r = 0.125 - 0.012 * k
+        b.torus((-w + 0.22 + 0.01 * k, 1.42 - 0.03 * k, -d + 0.045 + 0.022 * k), (0.12 * (k - 1), 0.05, 1), r, 0.009, "BlackRubber", segments=16, sides=5)
+    if snow > 0:
+        snow_pad(b, -w - 0.16, w + 0.16, -d - 0.18, d + 0.20, roof(-d - 0.18) + 0.03, snow, 5.0, tilt=0.22 / depth, nx=10, nz=9)
+        snow_mound(b, 0, -d - 0.05, w + 0.45, 0.55, 0.42, 6.0, below=DEEP * 0.4)
+
+
+# --- chairlift halls ------------------------------------------------------------------------------
+
+
+def lining(b: Builder, width: float, foot: float, top, windows, rng: random.Random, tones, board: float = 0.335):
+    """A boarded wall's inside, in the wall's frame: the outer boards' backs and the windows as a guest in the hall sees them.
+
+    A single face shows its back as a mirror in the engine, so an open hall needs faces that look inwards.
+    """
+    n = max(1, round(width / board))
+    edges = sorted({*(width * k / n for k in range(n + 1)), *(v for x, _, w, _ in windows for v in (x, x + w))})
+    z = -0.012
+    for xa, xb in zip(edges, edges[1:]):
+        if xb - xa < 0.01:
+            continue
+        spans, start = [], foot
+        for x, y, w, h in windows:
+            if x < (xa + xb) / 2 < x + w:
+                spans.append((start, start, y, y))
+                start = y + h
+        spans.append((start, start, top(xa), top(xb)))
+        tone = rng.choice(tones)
+        for y0, y1, ya, yb in spans:
+            if min(ya, yb) - y0 > 0.02:
+                b.poly([(xb, y1, z), (xa, y0, z), (xa, ya, z), (xb, yb, z)], tone)
+    for x, y, w, h in windows:
+        zz = -0.075
+        b.card([(x + w, y, zz), (x, y, zz), (x, y + h, zz), (x + w, y + h, zz)], "TrimJoinery:glassLace")
+        for bx, by, bw, bh in ((x + w / 2, y + 0.02, w + 0.06, 0.06), (x + w / 2, y + h - 0.02, w + 0.06, 0.06), (x + 0.0, y + h / 2, 0.06, h), (x + w, y + h / 2, 0.06, h), (x + w / 2, y + h / 2, 0.07, h), (x + w / 2, y + h / 3, w, 0.024), (x + w / 2, y + 2 * h / 3, w, 0.024)):
+            b.box((bx, by, zz - 0.012), (bw, bh, 0.034), "TrimJoinery:cream")
+
+
+def hall(b: Builder, rng: random.Random, half: float, z0: float, z1: float, plate: float, pitch: float, sides, tones, over: float = 0.55, floor: float = 0.46, snow: float = 0.0, seed: float = 5.0):
+    """A timber hall round a bullwheel: posts, plates and king-post trusses, boarded where `sides` says.
+
+    The posts stand at x = +/-`half` from `z0` to `z1` under plates at height `plate`; the ridge runs along Z. `sides` maps
+    "front", "right", "back", "left" to a list of boarded fields (x0, x1, y0, y1 or None for the roof, windows), in that
+    wall's frame; what no field covers is open. Returns the walls' frames and the roof.
+    """
+    width, depth = 2 * half, z1 - z0
+    mid = (z0 + z1) / 2
+    slope = math.tan(math.radians(pitch))
+    roof = kit.Roof(ridge=plate + 0.36 + half * slope, pitch=pitch, half_width=half + over, z0=z0 - over, z1=z1 + over)
+    with b.push((0, 0, mid)):
+        kit.plinth(b, width + 0.34, depth + 0.34, floor, below=DEEP, seed=round(width * 10))
+        # Floor boards over the foundation, along the line, each a strip of its own.
+        n = round((width + 0.16) / 0.29)
+        w = (width + 0.16) / n
+        for k in range(n):
+            x = -width / 2 - 0.08 + w * (k + 0.5)
+            b.poly([(x - w / 2 + 0.003, floor + 0.03, depth / 2 + 0.10), (x + w / 2 - 0.003, floor + 0.03, depth / 2 + 0.10), (x + w / 2 - 0.003, floor + 0.03, -depth / 2 - 0.10), (x - w / 2 + 0.003, floor + 0.03, -depth / 2 - 0.10)], kit.GREY[(k * 5 + k // 3) % 2])
+        for sz in (-1, 1):
+            b.box((0, floor + 0.004, sz * (depth / 2 + 0.115)), (width + 0.20, 0.052, 0.07), kit.HEWN, bevel=0.006)
+        b.poly([(-width / 2 - 0.1, floor - 0.02, depth / 2 + 0.1), (width / 2 + 0.1, floor - 0.02, depth / 2 + 0.1), (width / 2 + 0.1, floor - 0.02, -depth / 2 - 0.1), (-width / 2 - 0.1, floor - 0.02, -depth / 2 - 0.1)], "BlackRubber")
+    walls = {
+        "front": kit.Wall(b, (-half - 0.11, 0, z1 + 0.11), 0, width + 0.22),
+        "right": kit.Wall(b, (half + 0.11, 0, z1 + 0.11), 90, depth + 0.22),
+        "back": kit.Wall(b, (half + 0.11, 0, z0 - 0.11), 180, width + 0.22),
+        "left": kit.Wall(b, (-half - 0.11, 0, z0 - 0.11), 270, depth + 0.22),
+    }
+    timber = kit.HEWN
+    posts = [z0, mid, z1]
+    for sx in (-1, 1):
+        for z in posts:
+            b.box((sx * half, floor + 0.06, z), (0.34, 0.14, 0.34), "RubbleStone", bevel=0.02)
+            b.box((sx * half, (floor + 0.10 + plate - 0.11) / 2, z), (0.20, plate - 0.21 - floor, 0.20), timber, bevel=0.012)
+            for sz in (-1, 1):
+                if z0 <= z + sz * 0.9 <= z1:
+                    b.beam((sx * half, plate - 0.92, z + sz * 0.06), (sx * half, plate - 0.14, z + sz * 0.84), 0.13, 0.11, timber, up=(1, 0, 0), bevel=0.008)
+        b.box((sx * half, plate, mid), (0.20, 0.22, depth + 2 * over - 0.24), timber, bevel=0.012)
+    for z in posts:
+        b.box((0, plate + 0.17, z), (width + 0.46, 0.22, 0.17), timber, bevel=0.012)
+        top = roof.y(0) - 0.32
+        b.box((0, (plate + 0.28 + top) / 2, z), (0.17, top - plate - 0.28, 0.17), timber)
+        for sx in (-1, 1):
+            foot = half * 0.62
+            b.beam((sx * 0.07, plate + 0.40, z), (sx * foot, roof.y(foot) - 0.36, z), 0.12, 0.11, timber, up=(0, 0, 1))
+            b.beam((sx * (half - 0.05), plate - 0.95, z), (sx * (half - 0.86), plate + 0.10, z), 0.13, 0.11, timber, up=(0, 0, 1), bevel=0.008)
+    for name, fields in sides.items():
+        wall = walls[name]
+        with wall:
+            for x0, x1, y0, y1, windows in fields:
+                b.push((x0, 0, 0))
+                part = kit.Wall(b, (0, 0, 0), 0, x1 - x0)
+                gable = name in ("front", "back")
+                top = (lambda x, x0=x0: roof.y(x + x0 - wall.length / 2) - 0.02) if y1 is None and gable else (lambda x, y1=y1: roof.y(half + 0.11) - 0.02 if y1 is None else y1)
+                kit.board_gable(b, part, y0, top, rng, tones=tones, board=0.335, openings=[(x, y, x + w, y + h) for x, y, w, h in windows], tip=0.05)
+                lining(b, x1 - x0, y0 + 0.08, top, windows, rng, tones)
+                for x, y, w, h in windows:
+                    kit.casement(b, x, y, w, h, "glassDark", rng, shutters=False, reveal=0.05, bars=2)
+                    if snow > 0:
+                        kit.snow_cap(b, x - 0.10, x + w + 0.10, -0.02, 0.10, y - 0.045, snow * 0.25, x + y)
+                b.pop()
+    kit.roof_frame(b, roof, half, mid, mid, rng, purlins=(0.0, 0.5), rafter=0.98)
+    if snow > 0:
+        for side in (-1, 1):
+            edge = [roof.at(side, roof.length + 0.04, roof.z0, 0.035), roof.at(side, roof.length + 0.04, roof.z1, 0.035), roof.at(side, 0.0, roof.z1, 0.035), roof.at(side, 0.0, roof.z0, 0.035)]
+            b.roof_plane(*(edge if side > 0 else [edge[1], edge[0], edge[3], edge[2]]), 0.034, "ShingleRoof")
+        snow_blanket(b, roof, snow, seed)
+        kit.icicles(b, roof, rng, longest=0.30)
+    else:
+        kit.shingles(b, roof, rng)
+    return walls, roof
+
+
+def tension_carriage(b: Builder, half: float, z0: float, z1: float, floor: float):
+    """Two rails on concrete sills and the four-wheeled frame the return wheel stands on. Returns the frame's top."""
+    for sx in (-1, 1):
+        b.box((sx * half, floor + 0.09, (z0 + z1) / 2), (0.42, 0.18, z1 - z0 + 0.15), CONCRETE, bevel=0.03)
+        rail = floor + 0.18
+        b.section((sx * half, rail + 0.09, z0), (sx * half, rail + 0.09, z1), lift.i_beam(0.18, 0.12, 0.016, 0.018), WORN)
+        for z in (z0 + 0.04, z1 - 0.04):
+            b.box((sx * half, rail + 0.24, z), (0.13, 0.13, 0.06), "TrimLift:red", bevel=0.006)
+        for z in (-0.95, 0.95):
+            b.lathe((sx * half, rail + 0.285, z), (1, 0, 0), [(0.0, -0.05), (0.105, -0.05), (0.105, 0.03), (0.125, 0.032), (0.125, 0.05), (0.0, 0.05)], STEEL, segments=14)
+            b.box((sx * half, rail + 0.32, z), (0.17, 0.13, 0.30), GREEN, bevel=0.012)
+        b.section((sx * half, rail + 0.45, -1.15), (sx * half, rail + 0.45, 1.15), lift.i_beam(0.16, 0.12, 0.014, 0.016), GREEN)
+    for z in (-0.95, 0.95):
+        b.section((-half - 0.06, rail + 0.45, z), (half + 0.06, rail + 0.45, z), lift.i_beam(0.16, 0.12, 0.014, 0.016), GREEN)
+    return rail + 0.53
+
+
+def weight_tower(b: Builder, z: float, height: float, rope_y: float, anchor_z: float, blocks: int, lowest: float, half: float = 0.62, deep: float = 0.44):
+    """The guide tower of the tension weight behind a return wheel; the rope comes in low at `rope_y` from `anchor_z`."""
+    block(b, 0, z, 0.20, 2 * half + 0.50, 2 * deep + 0.46, 0.05)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            b.section((sx * half, 0.20, z + sz * deep), (sx * half, height, z + sz * deep), lift.angle(0.09, 0.010, flip=sx * sz > 0), GREEN, up=(0, 0, -sz))
+        n = max(2, round((height - 0.35) / 1.35))
+        step = (height - 0.45) / n
+        for k in range(n):
+            y0, y1 = 0.35 + k * step, 0.35 + (k + 1) * step
+            b.section((sx * (half + 0.005), y0, z - deep + 0.02), (sx * (half + 0.005), y1, z + deep - 0.02), lift.angle(0.05, 0.007), GREEN, up=(sx, 0, 0))
+            b.section((sx * (half + 0.005), y1, z - deep + 0.02), (sx * (half + 0.005), y1, z + deep - 0.02), lift.angle(0.05, 0.007), GREEN, up=(sx, 0, 0))
+    for sz in (-1, 1):
+        b.section((-half - 0.08, height + 0.05, z + sz * (deep - 0.04)), (half + 0.08, height + 0.05, z + sz * (deep - 0.04)), lift.channel(0.16, 0.06, 0.010, flip=sz < 0), GREEN)
+    r = 0.24
+    lift.sheave(b, (0, height + 0.21, z - r), r, spokes=6, segments=22)
+    for sx in (-0.09, 0.09):
+        b.box((sx, height + 0.19, z - r), (0.02, 0.26, 0.30), GREEN, bevel=0.004)
+    eye = weight_stack(b, 0.0, z, lowest, blocks, width=2 * half - 0.26, depth=2 * deep - 0.26, tall=0.29)
+    rope_run(b, [(0, eye, z), (0, height + 0.21, z)])
+    low = 0.17
+    lift.sheave(b, (0, rope_y - low, anchor_z + 0.02), low, spokes=4, segments=16)
+    rope_run(b, [(0, rope_y, 0.95), (0, rope_y, anchor_z)])
+    rope_run(b, [(0, rope_y - low + 0.03, anchor_z + 0.19), (0, height + 0.21, z - 2 * r)])
