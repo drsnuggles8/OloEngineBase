@@ -1,7 +1,8 @@
 # A quiet process is not a hung one (#2028, #1871)
 
 Before you report a hang, prove that the process makes no progress. Two "Vulkan stalls" were filed on
-silence alone, and neither had anything to do with Vulkan.
+silence alone. One was a slow run behind a full output buffer; for the other, no Vulkan fault was ever
+shown.
 
 1. **Measure the CPU time twice, seconds apart, before you attach a debugger.** Time that grows means it
    works. One stack only says what the process was doing at that moment, and it is the last thing you
@@ -13,7 +14,7 @@ silence alone, and neither had anything to do with Vulkan.
    `OloEngine-Tests` turns that off in `main`; any other tool needs an explicit flush after each
    progress line. The signs are a log that grows in blocks of 4096 bytes and a line cut in the middle
    by a line from another writer.
-4. **An editor that answers MCP reads but renders no frames is minimized, not hung.** Look at
+4. **An editor that answers MCP reads but renders no frames is probably minimized.** Look at
    `iconified` in the `liveness` block of `olo_perf_snapshot`, or for `Application: window minimised`
    in the log.
 5. **Compare the silence with the timeouts and the known run times.** A silence that is a whole number
@@ -29,12 +30,18 @@ pass line are about 218 bytes, so 19 rows fill one 4096-byte buffer. The process
 appeared after about 38. The watchdog added afterwards printed a flushed line per pose, so no later
 run could "stall". Rerun with the old buffering, `AutoLod200,Virtual200` was silent for 390 s after the
 same last log line, used CPU time throughout and then finished with all 12 rows. With the buffer off,
-the longest silence was 62 s, one pose. A destroyed virtual arm leaves nothing behind: the
-virtual-geometry pass took 0.001 ms in the arm after it.
+the longest silence was 62 s, one pose. The transition the issue blamed, `Virtual50` then `AutoLod200`,
+ran four more times with no silence over 21 s, and was clean in the report's own two retries.
+`VirtualGeometryTeardown.DestroyedVirtualMeshesLeaveNoShadowWork` checks the state itself: one frame
+after the virtual entities are destroyed the registry holds no submission and no frame instance, and
+`VirtualGeometryShadow::PrepareViews`, the only gate to the cascade in that stack, refuses.
 
-**#1871.** `olo_benchmark_capture` was silent for 844 s and 607 s. Its frame wait has a 120 s deadline,
-and it waited once in the current camera and twice in each remaining one: 120 + 3 x 240 = 840 s and
-120 + 2 x 240 = 600 s. No frame came, while marshalled reads still answered, which is what a minimized
-window does. One log also shows the window resized to the size it already had, and GLFW reports that
-only after a 0 x 0 size in between. `McpBenchmarkCaptureParkedTest` parks a
-headless host the same way: 480 s and a result written before the fix, about 4 s and an error after it.
+**#1871 (explained, not proven).** `olo_benchmark_capture` was silent for 844 s and 607 s. Its frame
+wait has a 120 s deadline, and it waited once in the current camera and twice in each remaining one:
+120 + 3 x 240 = 840 s and 120 + 2 x 240 = 600 s. The waits timed out while marshalled reads still
+answered, which is what a minimized window does. One log also shows the window resized to the size it
+already had, and GLFW reports that only after a 0 x 0 size in between. Nobody recorded the window state
+or a thread dump during a stall, so the other reported attempts could have another cause. A wait that
+times out now logs the frame index, the time since the last frame and whether the window is minimized.
+`McpBenchmarkCaptureParkedTest` parks a headless host like a minimized editor: 480 s and a result
+written before the fix, about 4 s and an error after it.
