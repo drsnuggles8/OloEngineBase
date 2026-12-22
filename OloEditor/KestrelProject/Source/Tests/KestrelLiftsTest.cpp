@@ -314,6 +314,7 @@ namespace Kestrel::Tests
             RunUntil(*m_Scene, At(10, 30) + second);
             const auto flow = GuestFlow::ReadLift(*m_Scene, 10);
             ASSERT_TRUE(flow);
+            EXPECT_EQ(flow->TrendSeconds, 300 + second);
             EXPECT_EQ(flow->Boarded, rated * (300 + second) / kHour) << "at " << second << " s";
             EXPECT_NEAR(flow->Joined, 0.78 * flow->Boarded, 1.0) << "at " << second << " s";
             EXPECT_EQ(GuestFlow::ReasonOf(*flow), GuestFlow::QueueReason::Clearing) << GuestFlow::DescribeQueue(*flow);

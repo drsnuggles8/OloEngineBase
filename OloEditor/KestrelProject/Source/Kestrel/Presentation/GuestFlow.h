@@ -93,7 +93,8 @@ namespace Kestrel::GuestFlow
         u32 Waiting = 0;
         std::array<u32, Lifts::kSkillCount> Skills{}; // of those waiting
         u32 WaitSeconds = 0;                          // Lifts::QueueWaitSeconds
-        // Since the start of the minute kTrendMinutes ago:
+        // Since the start of the minute kTrendMinutes ago, TrendSeconds back:
+        u32 TrendSeconds = kTrendMinutes * 60;
         u32 Joined = 0;  // of those waiting
         u32 Boarded = 0; // those who left the queue for a seat
         u32 RatedPerHour = 0;
@@ -107,6 +108,7 @@ namespace Kestrel::GuestFlow
         OloEngine::TArray<RunFlow> Runs;   // every ski segment, by ID
         OloEngine::TArray<LiftFlow> Lifts; // every operated lift, by ID
         u32 Guests = 0;                    // on the mountain
+        u64 Network = 0;                   // PisteNetwork::RevisionOf
     };
 
     [[nodiscard]] Reading Read(const OloEngine::Scene& scene);
@@ -140,7 +142,8 @@ namespace Kestrel::GuestFlow
     void HashOverlay(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hash);
 
     // A picture stays on screen for a few seconds while the guests move on, so what is under the
-    // pointer comes from the reading it was drawn from (`picture`), and the numbers from now.
+    // pointer comes from the reading it was drawn from (`picture`), and the numbers from now. After
+    // an edit of the network nothing is, until the next picture; nor is a lift demolished since.
 
     // The run or lift drawn on top at a point (absolute metres; its height is ignored) in two
     // lines, what it is with how many guests, then its flow. Empty where nothing is drawn.

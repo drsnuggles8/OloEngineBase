@@ -320,7 +320,7 @@ namespace Kestrel::Tests
     TEST(KestrelGuestFlow, AMarkOnScreenOpensItsLiftAfterItsQueueHasBoarded)
     {
         auto scene = BusyMorning();
-        Reading picture = Read(*scene);
+        const Reading picture = Read(*scene);
         auto& lifts = Lifts::Ensure(*scene);
         const auto& network = *PisteNetwork::Find(*scene);
         u32 marks = 0;
@@ -342,15 +342,6 @@ namespace Kestrel::Tests
             ++marks;
         }
         EXPECT_GT(marks, 0u);
-
-        // What was demolished since the picture was drawn is not there to read or open.
-        Reading gone;
-        gone.Runs.Add({ 987'654'321, 5, 10, 60, true });
-        LiftFlow lift = picture.Lifts[0];
-        lift.Id = 987'654'322;
-        gone.Lifts.Add(lift);
-        EXPECT_EQ(DescribeAt(*scene, gone, glm::vec3(0.0f)), "");
-        EXPECT_EQ(LiftAt(*scene, gone, glm::vec3(0.0f)), 0u);
     }
 
     // The samples a straight strip covers are left out of a run's line. One in a line with its
@@ -364,16 +355,18 @@ namespace Kestrel::Tests
         bool found = false;
         for (const auto& [id, corridor] : corridors)
         {
+            ASSERT_EQ(corridor.Samples.Num(), 3) << "a straight stretch, a bend and another";
             const PisteNetwork::Sample& from = corridor.Samples[0];
-            const PisteNetwork::Sample& to = corridor.Samples.Last();
+            const PisteNetwork::Sample& to = corridor.Samples[1];
             const glm::vec2 span = metres(to.Position) - metres(from.Position);
             const f32 length = glm::length(span);
             const glm::vec2 middle = metres(from.Position) + span * 0.5f;
             const glm::vec2 beside = middle + glm::vec2(-span.y, span.x) / length * 30.0f;
-            if (corridor.Samples.Num() != 2 || length < 300.0f || glm::any(glm::lessThan(beside, glm::vec2(50.0f))) ||
-                !DescribeAt(*scene, Read(*scene), { beside.x, 0.0f, beside.y }).empty())
+            const Reading before = Read(*scene);
+            if (length < 200.0f || glm::any(glm::lessThan(beside, glm::vec2(50.0f))) || !DescribeAt(*scene, before, { beside.x, 0.0f, beside.y }).empty())
                 continue;
             found = true;
+            ASSERT_NE(DescribeAt(*scene, before, { middle.x, 0.0f, middle.y }), "");
             // 28 m wide, but 80 m in the middle, 20 m from the samples before and after it.
             PisteNetwork::CorridorEdit edit;
             edit.Edge = corridor.Edge;
@@ -386,7 +379,9 @@ namespace Kestrel::Tests
                                                      part(from.Height, to.Height),
                                                      width };
             }
+            edit.Samples[edit.SampleCount++] = corridor.Samples[2];
             ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, PisteNetwork::kEditCorridor, edit));
+            EXPECT_EQ(DescribeAt(*scene, before, { middle.x, 0.0f, middle.y }), "") << "the picture on screen shows the network before the edit";
             const Reading picture = Read(*scene);
             EXPECT_NE(DescribeAt(*scene, picture, { beside.x, 0.0f, beside.y }), "") << "run " << id;
             TerrainOverlayField field;
@@ -434,6 +429,9 @@ namespace Kestrel::Tests
         EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 0)), "At its limit of 600 an hour: 75 joined in the last 5 min, 50 boarded.");
         EXPECT_EQ(DescribeQueue(QueueOf(75, 11, 0)), "At its limit of 600 an hour: at least 75 joined in the last 5 min, 50 boarded.");
         EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 28)), "Less skilled riders miss 28 % of its seats: 75 joined in the last 5 min, 50 boarded.");
+        LiftFlow insideAMinute = QueueOf(120, 11, 0);
+        insideAMinute.TrendSeconds = 330;
+        EXPECT_EQ(DescribeQueue(insideAMinute), "At its limit of 600 an hour: 75 joined in the last 5 min 30 s, 50 boarded.");
         EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 0, 0)), "Getting shorter: 0 joined in the last 5 min, 50 boarded.");
         for (const auto& lift : { QueueOf(0, 0, 0), QueueOf(5, 2, 0), QueueOf(120, 11, 0, 0), QueueOf(120, 90, 0, 0, Lifts::LiftState::Closing) })
             EXPECT_TRUE(DescribeRemedy(lift).empty()) << "nothing to fix, nothing offered: " << DescribeQueue(lift);
@@ -564,5 +562,16 @@ namespace Kestrel::Tests
         EXPECT_TRUE(DescribeAt(*scene, picture, nearTop).starts_with("Larch Meadow: ")) << DescribeAt(*scene, picture, nearTop);
         EXPECT_EQ(LiftAt(*scene, picture, nearTop), 0u);
         EXPECT_EQ(LiftAt(*scene, picture, (bottom + top) * 0.5f), tow);
+        // Demolished, it keeps its line in the network, and nobody can read or open it, neither
+        // where the picture on screen still has it nor in the next one.
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kDemolish, Construction::ObjectCommand{ picture.Lifts[0].Construction }));
+        const Reading next = Read(*scene);
+        ASSERT_EQ(next.Lifts.Num(), 1);
+        ASSERT_EQ(next.Network, picture.Network);
+        for (const Reading* shown : { &picture, &next })
+        {
+            EXPECT_EQ(LiftAt(*scene, *shown, (bottom + top) * 0.5f), 0u);
+            EXPECT_EQ(DescribeAt(*scene, *shown, (bottom + top) * 0.5f), "");
+        }
     }
 } // namespace Kestrel::Tests

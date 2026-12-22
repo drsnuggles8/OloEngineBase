@@ -264,7 +264,7 @@ and how the riders arriving at a lift compare with what it carries.
 | a mark at a lift's bottom station | its queue. It grows with each doubling from 10 waiting, and changes class when the wait passes the 10 minutes after which guests lose mood. A closing lift's wait is the time until the last of its queue boards |
 | on their way | guests whose chosen lift it is and who are skiing to it or deciding |
 | the cause | nobody waits; a wait guests accept; a lift at its limit; the same with 5 % or more of the seats missed by the riders waiting now (G-07's loading; none with the disruption off); a queue getting shorter; or a lift that takes no riders |
-| joined, boarded | the riders who joined the queue and those who left it for a seat in the last five minutes, both counted from the start of a minute. With under 80 joined for each 100 boarded the queue is getting shorter and nothing needs fixing |
+| joined, boarded | the riders who joined the queue and those who left it for a seat in the last five minutes, both counted from the start of a minute, so after a clock tick that ends inside one the sentence says 5 min 30 s. With under 80 joined for each 100 boarded the queue is getting shorter and nothing needs fixing |
 
 The four run bands, the arrow steps, the mark's sizes and the 80 % are inspection aids, like the snow bands
 ([EXP-05](../OPEN_QUESTIONS.md) tunables); the capacity and the tolerated wait are the simulation's own.
@@ -275,6 +275,7 @@ without help is the human-validation question of #1867.
 The pointer reads what is on top where shapes meet: a queue's mark, then a lift with arrows if its line is
 nearer than the run's, then the run. The picture is drawn again at most every four seconds. Until then what
 is under the pointer, and the lift a click opens, are what the picture shows, and the numbers are those of now.
+After an edit of the network the pointer finds nothing until the next picture, and a demolished lift is never found.
 
 The station sign gives the queue, its wait and the riders on the line as of the last clock tick, like the
 panel, while the chairs under it fill between ticks.

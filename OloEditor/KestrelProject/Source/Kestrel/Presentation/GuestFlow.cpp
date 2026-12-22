@@ -218,6 +218,7 @@ namespace Kestrel::GuestFlow
         void ReadTrend(const Lifts::Lift& lift, u64 now, LiftFlow& row)
         {
             const u64 from = (now - std::min<u64>(now, kTrendMinutes * 60)) / 60 * 60;
+            row.TrendSeconds = static_cast<u32>(now - from);
             for (i32 i = lift.Queue.Num() - 1; i >= static_cast<i32>(lift.QueueHead) && lift.Queue[i].Since >= from; --i)
                 ++row.Joined;
             for (const Lifts::MinuteCount& minute : lift.RecentMinutes)
@@ -292,6 +293,12 @@ namespace Kestrel::GuestFlow
             return GuestFlow::QueueLine(lift.Waiting, lift.WaitSeconds, Lifts::ServesQueue(lift.State));
         }
 
+        // A demolished lift keeps its line in the network and its row.
+        bool Stands(const LiftFlow& lift)
+        {
+            return lift.Cause != Lifts::StopCause::NotBuilt;
+        }
+
         // What the arrows on a lift's line stand for.
         u32 LiftRate(const LiftFlow& lift)
         {
@@ -311,7 +318,7 @@ namespace Kestrel::GuestFlow
         {
             Drawn drawn;
             const auto* network = PisteNetwork::Find(scene);
-            if (!network || !std::isfinite(absolute.x) || !std::isfinite(absolute.z))
+            if (!network || reading.Network != PisteNetwork::RevisionOf(scene) || !std::isfinite(absolute.x) || !std::isfinite(absolute.z))
                 return drawn;
             const glm::vec2 at(absolute.x, absolute.z);
             for (const LiftFlow& lift : reading.Lifts)
@@ -328,11 +335,9 @@ namespace Kestrel::GuestFlow
             f32 t = 0.0f;
             for (const RunFlow& run : reading.Runs)
             {
-                // A run can be gone since the reading was drawn.
-                const auto corridor = network->GetCorridors().find(run.Segment);
-                if ((!run.Open && run.Skiers == 0) || corridor == network->GetCorridors().end())
+                if (!run.Open && run.Skiers == 0)
                     continue;
-                const TArray<PlanPoint> points = CentreLine(corridor->second);
+                const TArray<PlanPoint> points = CentreLine(network->GetCorridors().at(run.Segment));
                 f32 inside = kFar;
                 for (i32 i = 0; i + 1 < points.Num(); ++i)
                 {
@@ -354,7 +359,7 @@ namespace Kestrel::GuestFlow
             for (const LiftFlow& lift : reading.Lifts)
             {
                 glm::vec2 bottom, top;
-                if ((drawn.Run && FlowLevel(LiftRate(lift)) == 0) || !LiftLine(*network, lift.Id, bottom, top))
+                if (!Stands(lift) || (drawn.Run && FlowLevel(LiftRate(lift)) == 0) || !LiftLine(*network, lift.Id, bottom, top))
                     continue;
                 if (const f32 distance = DistanceTo(at, bottom, top, t); distance <= kLiftHalfWidth && distance < nearest)
                 {
@@ -369,6 +374,7 @@ namespace Kestrel::GuestFlow
     Reading Read(const Scene& scene)
     {
         Reading reading;
+        reading.Network = PisteNetwork::RevisionOf(scene);
         if (const auto* lifts = Lifts::Find(scene))
         {
             for (const Lifts::Lift& lift : lifts->Operated)
@@ -484,8 +490,9 @@ namespace Kestrel::GuestFlow
         // had at least this many.
         const auto trend = [&lift]
         {
-            return std::format("{}{} joined in the last {} min, {} boarded.", lift.Joined < lift.Waiting ? "" : "at least ", lift.Joined, kTrendMinutes,
-                               lift.Boarded);
+            const u32 seconds = lift.TrendSeconds % 60;
+            return std::format("{}{} joined in the last {} min{}, {} boarded.", lift.Joined < lift.Waiting ? "" : "at least ", lift.Joined,
+                               lift.TrendSeconds / 60, seconds == 0 ? std::string() : std::format(" {} s", seconds), lift.Boarded);
         };
         switch (ReasonOf(lift))
         {
@@ -654,7 +661,7 @@ namespace Kestrel::GuestFlow
         if (drawn.Lift)
         {
             const auto lift = ReadLift(scene, drawn.Lift->Id);
-            if (!lift)
+            if (!lift || !Stands(*lift))
                 return {};
             const auto content = Content::ForScene(scene);
             const std::string first = std::format("{}: {}", LiftName(content.Raw(), *lift), QueueLine(*lift));
@@ -680,6 +687,7 @@ namespace Kestrel::GuestFlow
     u64 LiftAt(const Scene& scene, const Reading& picture, const glm::vec3& absolute)
     {
         const Drawn drawn = DrawnAt(scene, picture, absolute);
-        return drawn.Lift ? drawn.Lift->Id : 0;
+        const auto lift = drawn.Lift ? ReadLift(scene, drawn.Lift->Id) : std::nullopt;
+        return lift && Stands(*lift) ? lift->Id : 0;
     }
 } // namespace Kestrel::GuestFlow

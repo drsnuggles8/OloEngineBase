@@ -139,7 +139,9 @@ namespace Kestrel::Tests
             const GuestFlow::Reading picture = GuestFlow::Read(*scene);
             const auto& busiest = picture.Lifts;
             const u64 lift = std::ranges::max_element(busiest, {}, &GuestFlow::LiftFlow::Waiting)->Id;
-            const glm::vec3 pointer(0.0f, 0.0f, 750.0f); // half way up the first group's runs
+            // Half way down a run of the first group, beside its lift: a run's numbers read every guest.
+            const glm::vec3 pointer(20.0f, 0.0f, 750.0f);
+            ASSERT_NE(GuestFlow::DescribeAt(*scene, picture, pointer).find(" skier"), std::string::npos);
             Overlays::Description description;
             u64 sink = 0;
             std::string reason;
