@@ -241,7 +241,7 @@ namespace OloEngine::Audio::DSP
         }
 
         m_DelayLine->SetConfig(2, sampleRate); // the folded stereo signal
-        m_DelayLine->SetDelayMs(50); // Default 50ms pre-delay
+        m_DelayLine->SetDelayMs(50);           // Default 50ms pre-delay
 
         // Assign pointers before starting the node so the audio callback never sees nulls
         m_Node->delayLine = m_DelayLine.get();

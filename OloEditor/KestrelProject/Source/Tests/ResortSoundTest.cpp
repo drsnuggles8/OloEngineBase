@@ -207,8 +207,8 @@ namespace Kestrel::Tests
         constexpr u32 kZoomFrames = 240;
         f32 lastCrowd = Gain(RS::Bed::Crowd);
         f32 lastMotor = Gain(RS::Bed::LiftMotor);
-        f64 total = 0.0;      // the beds' summed power, in dB
-        f64 wandering = 0.0;  // its ups and downs, added up
+        f64 total = 0.0;     // the beds' summed power, in dB
+        f64 wandering = 0.0; // its ups and downs, added up
         f64 first = 0.0;
         for (u32 i = 0; i < kZoomFrames + 180; ++i)
         {

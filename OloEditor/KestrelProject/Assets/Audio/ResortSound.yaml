@@ -1,4 +1,4 @@
-# KESTREL's ambience beds (#1756). docs/experience/resort-sound.md says what drives each one.
+# KESTREL's ambience beds (#1756). OloEditor/KestrelProject/docs/experience/resort-sound.md says what drives each one.
 #
 # Every bed is one looping mono clip and at most one voice. To replace a generated clip with a
 # recording, put the file under Audio/, register it in Credits/Credits.yaml and name it here; all
