@@ -4481,18 +4481,19 @@ namespace OloEngine
         }
         // Everything the drain would refuse is refused here, with its reason; what is
         // left (the terrain removed before the drain) is what IsShown reports.
-        const TerrainOverlayPresentation presentation;
+        const TerrainOverlayCrop crop = CropTerrainOverlay(std::move(field));
+        TerrainOverlayPresentation presentation;
+        presentation.Region = crop.Region;
         std::string reason;
         if (!CanPlaceTerrainOverlay(*terrain, presentation, reason))
             return ScriptEngine::CreateString(reason.c_str());
-        const TerrainOverlayImage image = BakeTerrainOverlay(field, legend);
+        const TerrainOverlayImage image = BakeTerrainOverlay(crop.Field, legend, crop.Settings);
         if (image.Width == 0)
             return ScriptEngine::CreateString("the overlay could not be baked");
         Ref<Texture2D> texture = CreateTerrainOverlayTexture(image, reason);
         if (!texture)
             return ScriptEngine::CreateString(reason.c_str());
-        scene->ScriptSetTerrainOverlay(UUID(terrainID), std::move(texture),
-                                       glm::vec3(presentation.NormalThreshold, presentation.HeightMargin, presentation.Brightness));
+        scene->ScriptSetTerrainOverlay(UUID(terrainID), std::move(texture), presentation);
         return nullptr;
     }
 
@@ -4500,7 +4501,7 @@ namespace OloEngine
     static void TerrainOverlay_Hide(u64 terrainID)
     {
         if (Scene* scene = ScriptEngine::GetSceneContext())
-            scene->ScriptSetTerrainOverlay(UUID(terrainID), nullptr, glm::vec3(0.0f));
+            scene->ScriptSetTerrainOverlay(UUID(terrainID), nullptr, {});
     }
 
     static bool TerrainOverlay_IsShown(u64 terrainID)

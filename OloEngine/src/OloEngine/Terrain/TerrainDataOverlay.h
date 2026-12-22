@@ -150,6 +150,25 @@ namespace OloEngine
     [[nodiscard]] TerrainOverlayBakeSettings DefaultTerrainOverlayBakeSettings(const TerrainOverlayField& field);
     [[nodiscard]] TerrainOverlayImage BakeTerrainOverlay(const TerrainOverlayField& field, const TerrainOverlayLegend& legend);
 
+    // The part of a terrain an image covers, in the terrain's [0, 1] x [0, 1] UV square.
+    struct TerrainOverlayRegion
+    {
+        glm::vec2 Min{ 0.0f };
+        glm::vec2 Max{ 1.0f };
+    };
+
+    // What of a field needs an image: the square around its covered cells, where that lies
+    // on the terrain, and the settings that bake it texel for texel as the whole field's
+    // default bake would draw it there. A game that maps a few runs on a mountain then pays
+    // for the runs, not the mountain. The whole field when most of it is covered.
+    struct TerrainOverlayCrop
+    {
+        TerrainOverlayField Field;
+        TerrainOverlayRegion Region;
+        TerrainOverlayBakeSettings Settings;
+    };
+    [[nodiscard]] TerrainOverlayCrop CropTerrainOverlay(TerrainOverlayField field);
+
     // The field as an image: each texel takes the class of the cell under its centre
     // (nearest), coloured from the legend, with that class's pattern and the
     // boundary outline. A class index the legend does not have is drawn like
@@ -167,6 +186,8 @@ namespace OloEngine
         f32 HeightMargin = 100.0f;
         // Multiplies the image's colour. Raise it if the scene's exposure darkens the overlay.
         f32 Brightness = 1.0f;
+        // Where the image lies: the whole terrain, or a crop's region.
+        TerrainOverlayRegion Region;
     };
 
     // Upload `image` as an overlay texture (sRGB, mipmapped). Not a scene change, so
@@ -175,12 +196,12 @@ namespace OloEngine
     [[nodiscard]] Ref<Texture2D> CreateTerrainOverlayTexture(const TerrainOverlayImage& image, std::string& reason);
 
     // Whether PlaceTerrainOverlay would accept `terrain` and `presentation`: a
-    // TerrainComponent with a finite, positive size and finite settings. False, with
+    // TerrainComponent with a finite, positive size, finite settings and a region inside it. False, with
     // `reason`, when it would not. A script request checks this before it queues.
     [[nodiscard]] bool CanPlaceTerrainOverlay(Entity terrain, const TerrainOverlayPresentation& presentation, std::string& reason);
 
-    // Project `texture` over the whole of `terrain` (an entity with a TerrainComponent),
-    // replacing the overlay it shows. The overlay is a runtime-owned, transparent
+    // Project `texture` over `presentation.Region` of `terrain` (an entity with a TerrainComponent),
+    // the whole of it by default, replacing the overlay it shows. The overlay is a runtime-owned, transparent
     // projected decal parented to the terrain: it follows the terrain's transform,
     // draws on every render path the decal pass serves, and a save never contains it.
     // A structural scene change: call it outside every registry iteration. A script

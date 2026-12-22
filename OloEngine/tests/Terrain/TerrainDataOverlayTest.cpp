@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -333,5 +334,67 @@ namespace OloEngine::Tests
         ASSERT_EQ(image.Width, 16u);
         for (u32 x = 0; x < 16; ++x)
             EXPECT_TRUE(outlined(x, 8)) << "texel " << x << " lies within a width wider than the field";
+    }
+
+    // A game that draws a few runs on a mountain bakes and uploads the runs (#1861): the
+    // crop's image is, texel for texel, the part of the whole field's image at its region,
+    // in both of the default bake's styles.
+    TEST(TerrainDataOverlay, ACropBakesTheWholeFieldsTexelsWhereTheFieldIsCovered)
+    {
+        const TerrainOverlayLegend legend = TwoClassLegend(TerrainOverlayPattern::CrossHatch, TerrainOverlayPattern::Diagonal);
+        for (const u32 cells : { 256u, 2400u })
+        {
+            SCOPED_TRACE(cells);
+            const f32 unit = static_cast<f32>(cells) / 256.0f;
+            TerrainOverlayField field = TerrainOverlayField::Empty(cells, cells);
+            ASSERT_TRUE(PaintStrip(field, glm::vec2(90.0f, 60.0f) * unit, glm::vec2(130.0f, 95.0f) * unit, 5.0f * unit, 3.0f * unit, 0));
+            ASSERT_TRUE(PaintStrip(field, glm::vec2(130.0f, 95.0f) * unit, glm::vec2(120.0f, 110.0f) * unit, 3.0f * unit, 6.0f * unit, 1));
+            const TerrainOverlayImage whole = BakeTerrainOverlay(field, legend);
+            const TerrainOverlayCrop crop = CropTerrainOverlay(field);
+            const TerrainOverlayImage part = BakeTerrainOverlay(crop.Field, legend, crop.Settings);
+            ASSERT_LT(part.Width * 2, whole.Width) << "a small picture for a small shape";
+            const auto left = static_cast<u32>(std::lround(crop.Region.Min.x * static_cast<f32>(whole.Width)));
+            const auto top = static_cast<u32>(std::lround(crop.Region.Min.y * static_cast<f32>(whole.Height)));
+            EXPECT_EQ(static_cast<u32>(std::lround(crop.Region.Max.x * static_cast<f32>(whole.Width))), left + part.Width);
+            EXPECT_EQ(static_cast<u32>(std::lround(crop.Region.Max.y * static_cast<f32>(whole.Height))), top + part.Height);
+            u32 wrong = 0, covered = 0, coveredWhole = 0;
+            for (u32 y = 0; y < part.Height; ++y)
+            {
+                for (u32 x = 0; x < part.Width; ++x)
+                {
+                    const Texel a = At(part, x, y), b = At(whole, left + x, top + y);
+                    wrong += a.R != b.R || a.G != b.G || a.B != b.B || a.A != b.A ? 1u : 0u;
+                    covered += a.A > 0 ? 1u : 0u;
+                }
+            }
+            for (i32 i = 3; i < whole.Rgba.Num(); i += 4)
+                coveredWhole += whole.Rgba[i] > 0 ? 1u : 0u;
+            EXPECT_EQ(wrong, 0u);
+            EXPECT_GT(covered, 0u);
+            EXPECT_EQ(covered, coveredWhole) << "nothing the field covers is left outside the crop";
+        }
+    }
+
+    TEST(TerrainDataOverlay, ACropKeepsAMostlyCoveredFieldAndShrinksAnEmptyOne)
+    {
+        TerrainOverlayField field = TerrainOverlayField::Empty(256, 256);
+        const TerrainOverlayCrop none = CropTerrainOverlay(field);
+        EXPECT_LT(none.Field.Width, 64u) << "nothing to draw costs next to nothing";
+        ASSERT_TRUE(none.Field.IsValid());
+        std::ranges::fill(field.Classes, u8{ 0 });
+        const TerrainOverlayCrop whole = CropTerrainOverlay(field);
+        EXPECT_EQ(whole.Field.Width, 256u);
+        EXPECT_EQ(whole.Region.Min, glm::vec2(0.0f));
+        EXPECT_EQ(whole.Region.Max, glm::vec2(1.0f));
+        EXPECT_EQ(whole.Settings.Resolution, DefaultTerrainOverlayBakeSettings(field).Resolution);
+
+        // A shape in the far corner stays inside the field.
+        TerrainOverlayField corner = TerrainOverlayField::Empty(250, 250);
+        corner.Classes.Last() = 1;
+        const TerrainOverlayCrop end = CropTerrainOverlay(corner);
+        EXPECT_LT(end.Field.Width, 128u);
+        EXPECT_EQ(end.Region.Max, glm::vec2(1.0f));
+        EXPECT_EQ(end.Field.Classes.Last(), 1);
+        EXPECT_FALSE(CropTerrainOverlay({}).Field.IsValid());
     }
 } // namespace OloEngine::Tests
