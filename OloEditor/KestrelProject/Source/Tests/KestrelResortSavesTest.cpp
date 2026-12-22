@@ -12,6 +12,7 @@
 
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Task/NamedThreads.h"
+#include "Platform/Windows/WindowsHWrapper.h"
 
 #include <gtest/gtest.h>
 
@@ -151,6 +152,29 @@ namespace Kestrel::Tests
         // It works again as soon as the folder does.
         std::filesystem::remove(blocked);
         EXPECT_EQ(resort.NewNamedSlot(), "save_sandbox-1_1");
+    }
+
+    TEST_F(KestrelResortIds, AMarkerTheOtherGameIsJustDeletingIsWaitedFor)
+    {
+        // Deleted, but still open somewhere: Windows refuses access to the name until it is closed.
+        const auto marker = SaveGameManager::GetSaveDirectory() / "Reserved" / "save_sandbox-1_1";
+        std::filesystem::create_directories(marker.parent_path());
+        const HANDLE deleting = CreateFileW(marker.c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_NEW,
+                                            FILE_ATTRIBUTE_NORMAL, nullptr);
+        ASSERT_NE(deleting, INVALID_HANDLE_VALUE);
+        FILE_DISPOSITION_INFO disposition{ TRUE };
+        ASSERT_TRUE(SetFileInformationByHandle(deleting, FileDispositionInfo, &disposition, sizeof(disposition)));
+        ResortSaves::CurrentResort resort;
+        resort.Continue("quicksave_sandbox-1_0");
+        EXPECT_EQ(resort.NewNamedSlot(), "") << "a name that stays refused is not handed out";
+
+        std::thread close([deleting]()
+                          {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            CloseHandle(deleting); });
+        const std::string slot = resort.NewNamedSlot();
+        close.join();
+        EXPECT_EQ(slot, "save_sandbox-1_1") << "a save would have failed for no reason";
     }
 
     TEST_F(KestrelResortIds, TwoGamesNeverGetANamedSlotTheOtherJustFilled)
