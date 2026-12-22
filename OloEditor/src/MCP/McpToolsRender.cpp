@@ -2727,11 +2727,15 @@ namespace OloEngine::MCP
             bool waitTimedOut = false;
 
             // Capture the viewport PNG (and restore the user's camera in the same
-            // main-thread job). The bytes are written into `capturedPng` by
-            // reference — MarshalRead runs synchronously, so this is safe.
-            std::vector<u8> capturedPng;
-            // Sampled with the readback, so it describes the captured frame.
-            McpEditorLiveness captureLiveness;
+            // main-thread job). Shared with that job: one that outlasts its marshal
+            // timeout still runs, after this call has unwound.
+            struct Capture
+            {
+                std::vector<u8> Png;
+                // Sampled with the readback, so it describes the captured frame.
+                McpEditorLiveness Liveness;
+            };
+            const auto capture = std::make_shared<Capture>();
             // Rethrown AFTER the handler, not inside it: under clang-cl + ASan a throw
             // executed lexically inside a catch handler faults in __CxxFrameHandler3
             // (build-trees-and-windows-asan.md §4b, issue #1193). Capture, clean up, rethrow.
@@ -2769,17 +2773,17 @@ namespace OloEngine::MCP
                         waitTimedOut = !AwaitRenderedFrames(host, baseFrame, settleFrames,
                                                             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()));
                     const bool mayRetry = needsFrame && !waitTimedOut;
-                    cap = host.MarshalRead([&host, maxWidth, mayRetry, priorView, &capturedPng, &captureLiveness]() -> Json
+                    cap = host.MarshalRead([&host, maxWidth, mayRetry, priorView, capture]() -> Json
                                            {
                     if (host.Context().GetEditorLiveness)
-                        captureLiveness = host.Context().GetEditorLiveness();
-                    if (mayRetry && captureLiveness.CaptureUnready)
+                        capture->Liveness = host.Context().GetEditorLiveness();
+                    if (mayRetry && capture->Liveness.CaptureUnready)
                         return Json{ { "retry", true } };
                     // Whole viewport, never a region: a golden was recorded whole,
                     // so comparing a sub-rect against it would be meaningless.
-                    capturedPng = host.Context().CaptureViewportPng(maxWidth, McpCaptureRegion{});
+                    capture->Png = host.Context().CaptureViewportPng(maxWidth, McpCaptureRegion{});
                     priorView->Restore();
-                    if (capturedPng.empty())
+                    if (capture->Png.empty())
                         return Json{ { "__error", "Viewport capture failed (no framebuffer or empty viewport)." } };
                     return Json{ { "ok", true } }; });
                     if (!cap.contains("retry"))
@@ -2807,15 +2811,15 @@ namespace OloEngine::MCP
             // is mirrored into the text block).
             // attachCapture runs exactly once per handler execution (the rebase
             // branch and the compare branch are mutually exclusive and each is the
-            // last use of capturedPng), so the link branch may MOVE the buffer.
-            const auto attachCapture = [&host, &capturedPng, deliverLink](Json& verdict) -> Json
+            // last use of capture->Png), so the link branch may MOVE the buffer.
+            const auto attachCapture = [&host, capture, deliverLink](Json& verdict) -> Json
             {
                 if (!deliverLink)
                     return Json{ { "type", "image" },
-                                 { "data", Base64Encode(capturedPng) },
+                                 { "data", Base64Encode(capture->Png) },
                                  { "mimeType", "image/png" } };
                 return PublishCaptureResourceLink(
-                    host, std::move(capturedPng), "golden-capture",
+                    host, std::move(capture->Png), "golden-capture",
                     "Viewport capture from olo_render_compare_golden (verdict in the tool result).",
                     "Captured viewport frame (PNG); fetch via resources/read.", verdict);
             };
@@ -2827,9 +2831,9 @@ namespace OloEngine::MCP
             {
                 // Never from a stale frame: the golden would hold another pose or
                 // scene, and every later comparison would agree with it.
-                if (waitTimedOut || captureLiveness.Iconified)
+                if (waitTimedOut || capture->Liveness.Iconified)
                 {
-                    std::string reason = EditorLiveness::StallReason(captureLiveness);
+                    std::string reason = EditorLiveness::StallReason(capture->Liveness);
                     if (reason.empty())
                         reason = "No fresh frame of the requested view was ready within the wait; try again.";
                     return ToolResult::Error("No golden written to " + goldenPathStr +
@@ -2844,7 +2848,7 @@ namespace OloEngine::MCP
                     fs::create_directories(goldenPath.parent_path(), ec);
                 std::ofstream f(goldenPath, std::ios::binary | std::ios::trunc);
                 if (f)
-                    f.write(reinterpret_cast<const char*>(capturedPng.data()), static_cast<std::streamsize>(capturedPng.size()));
+                    f.write(reinterpret_cast<const char*>(capture->Png.data()), static_cast<std::streamsize>(capture->Png.size()));
                 if (!f)
                     return ToolResult::Error("Failed to write golden PNG to: " + goldenPathStr);
 
@@ -2852,7 +2856,7 @@ namespace OloEngine::MCP
                 j["goldenPath"] = goldenPathStr;
                 j["created"] = true;
                 j["rebased"] = goldenExists; // existed AND we overwrote it
-                j["bytes"] = static_cast<u64>(capturedPng.size());
+                j["bytes"] = static_cast<u64>(capture->Png.size());
                 j["message"] = (goldenExists ? "Rebased golden at " : "Golden created at ") + goldenPathStr +
                                " — captured the current frame as the new baseline. Re-run the tool (without 'rebase', "
                                "same capture size) to compare against it.";
@@ -2885,7 +2889,7 @@ namespace OloEngine::MCP
             ::stbi_set_flip_vertically_on_load_thread(0);
 
             int aw = 0, ah = 0, ach = 0;
-            stbi_uc* actualRaw = ::stbi_load_from_memory(capturedPng.data(), static_cast<int>(capturedPng.size()), &aw, &ah, &ach, 4);
+            stbi_uc* actualRaw = ::stbi_load_from_memory(capture->Png.data(), static_cast<int>(capture->Png.size()), &aw, &ah, &ach, 4);
             if (actualRaw == nullptr)
                 return ToolResult::Error("Failed to decode the captured frame PNG in memory.");
             std::vector<u8> actual(actualRaw, actualRaw + (static_cast<std::size_t>(aw) * ah * 4));
