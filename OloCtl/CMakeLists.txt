@@ -25,7 +25,8 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/CoreSources.cmake)
 
 add_executable(oloctl
     ${OLOCTL_CORE_SOURCES}
-    # The only translation unit that includes httplib.
+    # The translation units that include httplib.
+    ${OLOCTL_RELAY_HTTP_SOURCES}
     src/OloCtl/McpHttpCommandSource.cpp
     src/main.cpp
 )

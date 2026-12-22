@@ -20,6 +20,7 @@ namespace OloCtl
             "  oloctl [options] catalogue\n"
             "  oloctl [options] <group>\n"
             "  oloctl [options] events follow [--since-id N] [--category C]... [--until C] [--count N] [--for S]\n"
+            "  oloctl [--port N | --discovery-file F] relay [--checkout <dir>]\n"
             "  oloctl help | version\n"
             "\n"
             "The command tree is GENERATED from the editor's registry on every run: oloctl carries no\n"
@@ -58,6 +59,10 @@ namespace OloCtl
             "  compact JSON object per line, by looping the registry command olo_events_wait. --until,\n"
             "  --count and --for bound the stream; with none of them it runs until interrupted.\n"
             "  `oloctl events --help` has the details.\n"
+            "\n"
+            "Relay:\n"
+            "  `oloctl relay` is an MCP stdio server for an agent. It forwards to the running editor and\n"
+            "  stays connected when the editor restarts. `oloctl relay --help` has the details.\n"
             "\n"
             "Values are typed by the command's declared schema: --count 3 sends a number, --name x a\n"
             "string. An option whose schema declares no type takes JSON if the text parses as JSON and\n"
@@ -111,6 +116,26 @@ namespace OloCtl
             "Exit codes: 0 stopped by --until, --count or --for - 1 olo_events_wait reported an error\n"
             "  - 2 usage - 3 the editor could not be reached, or stopped answering - 5 the result had\n"
             "  no usable payload.\n";
+
+        constexpr const char* kRelayUsage =
+            "oloctl relay - an MCP stdio server that forwards to whichever OloEngine editor is running.\n"
+            "\n"
+            "Register it once; it survives editor restarts, which change the editor's port and token:\n"
+            "  claude mcp add oloeditor -- <path to oloctl> relay\n"
+            "\n"
+            "It finds the editor through the discovery file the editor writes to the temp directory. It\n"
+            "prefers the editor of the checkout it was started in, and otherwise takes the only one\n"
+            "running. When the choice is not obvious nothing runs: the answer lists the editors and the\n"
+            "agent picks one with the tool olo_relay_select_editor. olo_relay_editors shows the state.\n"
+            "\n"
+            "  --checkout <dir>         Prefer the editor of this checkout instead of the current directory's.\n"
+            "  --port <n>               Only ever use the editor on this port.\n"
+            "  --discovery-file <path>  Only ever use the editor that writes this file.\n"
+            "\n"
+            "It listens on no port and needs no token: it reads the editor's own, per editor start. Write\n"
+            "tools need the editor's consent as always, and a restarted editor starts without it.\n"
+            "\n"
+            "stdin and stdout carry the protocol; it ends when stdin closes.\n";
 
         std::string FirstSentence(const std::string& description, std::size_t limit)
         {
@@ -207,6 +232,11 @@ namespace OloCtl
                 out << " Default " << fallback->dump() << '.';
         }
     } // namespace
+
+    std::string RenderRelayHelp()
+    {
+        return kRelayUsage;
+    }
 
     std::string RenderEventsHelp()
     {

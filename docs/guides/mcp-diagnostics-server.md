@@ -97,8 +97,8 @@ widens what `tools/list` advertises; the default lists a core set plus the disco
 gateway. Every tool stays callable by name under every profile — see
 [Exposure profiles](#exposure-profiles--toolslist-shows-a-core-set-by-default-issue-1124).
 
-When running, the server writes a **discovery file** containing the host, port, token, and
-URL — handy for scripts/agents that read it instead of copy-paste. It's removed when the
+When running, the server writes a **discovery file** containing the host, port, token, URL,
+process id and working directory — handy for scripts/agents that read it instead of copy-paste. It's removed when the
 server stops. It is replaced in one step and only its owner can read it (mode 0600 where the temp
 directory is a shared `/tmp`). The path is resolved in this order:
 
@@ -111,7 +111,8 @@ directory is a shared `/tmp`). The path is resolved in this order:
 
 The `run-oloengine` skill's `attach` action automates this end-to-end: it picks a stable
 per-worktree port + `OLO_MCP_DISCOVERY_FILE`, launches the editor with the server
-auto-started, then runs `claude mcp add` so the `olo_*` tools attach to the session.
+auto-started, then registers [the relay](#once-for-every-restart-the-relay-oloctl-relay-2160)
+(once; `-DirectMcp` registers this editor start instead) so the `olo_*` tools attach to the session.
 
 ## Headless attach — the offscreen framebuffer (issue #316)
 
@@ -175,7 +176,44 @@ shader, scene, perf, physics, and render-capture/override tools all work.
 
 ## Attaching an agent
 
-### Claude Code
+### Once, for every restart: the relay (`oloctl relay`, #2160)
+
+An editor's port and token change when it restarts, and a registration that names them is dead from
+then on. The relay is a registration that does not:
+
+```bash
+claude mcp add oloeditor -- <path>/oloctl relay
+```
+
+Any MCP client that starts stdio servers works the same way (command `oloctl`, argument `relay`).
+The client starts the relay, the relay reads the discovery file of the running editor, and forwards
+every call with that editor's current token. It listens on no port and stores no token. Build it with
+the `oloctl` target; the `run-oloengine` skill's `attach` registers it.
+
+**Which editor.** The one that runs from the checkout the client works in (Claude Code starts the
+relay in the session's directory; `--checkout <dir>` overrides it). Outside an engine checkout, the
+only running editor. `--port <n>` or `--discovery-file <path>` pins one. In every other case nothing
+runs and the answer lists the editors: pick one with **`olo_relay_select_editor`** (`port`).
+**`olo_relay_editors`** lists what runs and why the session is attached to nothing. Both are answered
+by the relay, so they work with no editor.
+
+| A tool answers | Meaning | What to do |
+|---|---|---|
+| `[olo-relay:no-editor]` | no editor runs with its MCP server on | start one; repeat the call |
+| `[olo-relay:editor-restarting]` | the editor this session used is gone | repeat the call when it is back |
+| `[olo-relay:choose-editor]` | several candidates, or only another checkout's editor | `olo_relay_select_editor` |
+| `[olo-relay:token-rejected]` | an editor refuses the token in its discovery file | restart its MCP server |
+| `[olo-relay:call-interrupted]` | the connection broke while the call ran, so it may have taken effect | check, then decide |
+
+The first four mean that nothing was run. The first result after an attach or a restart carries one
+extra text block, `[olo-relay] …`, naming the editor: a restarted editor has its start-up scene, is
+not in Play, and has writes off again unless it was launched with `OLO_MCP_ALLOW_WRITES=1`. The
+relay cannot grant that consent.
+
+Why it is built this way, and why it does not weaken the security model:
+[ADR 0028](../adr/0028-mcp-relay-is-a-stdio-child-of-the-agent.md).
+
+### Claude Code, one editor start
 
 ```bash
 claude mcp add --transport http oloeditor http://127.0.0.1:7345/mcp \
@@ -218,7 +256,9 @@ If your Claude Desktop build only speaks stdio, bridge with
 ```
 
 Restart Claude Desktop after editing the config. The token changes every time you restart
-the server, so update the config (or re-copy from the panel) accordingly.
+the server, so update the config (or re-copy from the panel) accordingly, or use
+[the relay](#once-for-every-restart-the-relay-oloctl-relay-2160) (`"command": "<path>/oloctl", "args": ["relay"]`),
+which needs neither.
 
 ## What's exposed
 

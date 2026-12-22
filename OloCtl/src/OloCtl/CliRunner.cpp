@@ -145,7 +145,7 @@ namespace OloCtl
             for (const TreeGroup& group : tree.Groups())
             {
                 if (group.Name != "help" && group.Name != "version" && group.Name != "catalogue" &&
-                    group.Name != "call" && group.Name != "events")
+                    group.Name != "call" && group.Name != "events" && group.Name != "relay")
                 {
                     continue;
                 }

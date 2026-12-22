@@ -194,6 +194,7 @@ The workflow skills live in [`.claude/skills/`](../.claude/skills/) and are vers
 - [adr/0025-renderer-state-has-four-owners.md](adr/0025-renderer-state-has-four-owners.md) — renderer state belongs to one of four owners (device, scene, view, recording); each owner's state is one struct and reset is assignment.
 - [adr/0026-a-scene-view-is-one-struct-and-a-frame-is-one-step-of-the-world.md](adr/0026-a-scene-view-is-one-struct-and-a-frame-is-one-step-of-the-world.md) — a scene view owns a whole render stack that is swapped into the renderer when the view is active; a physical frame advances the world once, in its primary view, however many views render in it.
 - [adr/0027-kestrel-lives-in-the-engine-repo-as-a-second-project.md](adr/0027-kestrel-lives-in-the-engine-repo-as-a-second-project.md) — KESTREL, the game, lives in this repo as `OloEditor/KestrelProject` beside SandboxProject; anything another game could use goes in `OloEngine/`, game rules and data go in the project; its simulation code lives in a native game module (§4, accepted 2026-11-27).
+- [adr/0028-mcp-relay-is-a-stdio-child-of-the-agent.md](adr/0028-mcp-relay-is-a-stdio-child-of-the-agent.md) — An agent keeps its MCP connection across editor restarts through `oloctl relay`, a stdio child of the agent that finds the editor by its discovery file; no second listener, no long-lived token, no guess between editors.
 
 ## bug-investigations/ — postmortems & deep-dives
 

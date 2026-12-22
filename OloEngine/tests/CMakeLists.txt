@@ -1430,14 +1430,19 @@ add_executable(OloEngine-Tests
 		# dispatch core above is: the tests then drive the REAL RunCli against a bare
 		# AutomationRegistry (OloCtl/RegistryCommandSource.h, header-only) and assert
 		# that registering a command makes it appear in the CLI. McpHttpCommandSource
-		# is deliberately NOT here -- it is the one TU that needs a socket.
+		# is deliberately NOT here -- it needs a socket and belongs to the executable.
 		OloCtl/OloCtlCatalogueTest.cpp
 		OloCtl/OloCtlCommandTreeTest.cpp
 		OloCtl/OloCtlArgumentBinderTest.cpp
 		OloCtl/OloCtlRunnerTest.cpp
 		OloCtl/OloCtlGeneratedSurfaceTest.cpp
 		OloCtl/OloCtlEditorDiscoveryTest.cpp
+		# `oloctl relay` (#2160): the decisions against a scripted transport, and a
+		# restart against a real McpServer over a socket.
+		OloCtl/OloCtlRelayTest.cpp
+		OloCtl/OloCtlRelayLiveServerTest.cpp
 		${OLOCTL_CORE_SOURCES}
+		${OLOCTL_RELAY_HTTP_SOURCES}
 		# MCP JSON-RPC dispatch / framing tests (issue #306 item D). The dispatch
 		# core lives in the OloEditor target, so pull its single httplib-free-at-
 		# the-seam translation unit into the test binary (cpp_httplib is linked

@@ -39,7 +39,7 @@ which case `oloctl` reports the ambiguity instead of picking one.
 
 `oloctl catalogue` prints the whole mapping as JSON, so a script never has to guess it.
 
-A toolset may not be named `help`, `version`, `catalogue`, `call` or `events`: those are
+A toolset may not be named `help`, `version`, `catalogue`, `call`, `events` or `relay`: those are
 `oloctl`'s own subcommands and are dispatched first, so such a group can never be reached by
 typing it. `oloctl` warns about one on every run, and `OloCtlCommandTreeTest` refuses it.
 
@@ -232,6 +232,20 @@ dropped ones are gone. A follower that keeps up never sees it; one started with 
 
 The verb is dispatched before the catalogue is fetched, so it works against an editor whose
 `olo_tool_search` is unreachable, and pays no catalogue round-trip on start.
+
+## The relay (`oloctl relay`)
+
+`oloctl relay` is not a command against the editor but an **MCP stdio server** for an agent: it
+forwards the agent's calls to the running editor and keeps the agent's registration valid when the
+editor restarts. Usage, the choice between editors and the answers without one:
+[mcp-diagnostics-server.md](mcp-diagnostics-server.md#once-for-every-restart-the-relay-oloctl-relay-2160);
+the design: [ADR 0028](../adr/0028-mcp-relay-is-a-stdio-child-of-the-agent.md).
+
+It shares the discovery files with the rest of `oloctl` but not the rules above. It re-reads them for
+as long as it runs, prefers its own checkout's editor, and takes `--port`, `--discovery-file` and
+`--checkout` but neither `--url` nor `--token`. Writes are not closed on this path: it carries MCP
+calls, so the editor's own consent gate decides, as for any MCP client. stdin and stdout carry the
+protocol, and it exits 0 when stdin closes.
 
 ## What it does not do
 

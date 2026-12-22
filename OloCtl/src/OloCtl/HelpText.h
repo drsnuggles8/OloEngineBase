@@ -38,4 +38,7 @@ namespace OloCtl
     // termination rules and its exit codes. Static, because the verb is oloctl's
     // own rather than a registry command; needs no catalogue.
     [[nodiscard]] std::string RenderEventsHelp();
+
+    // `oloctl relay` in full. Static, for the same reason.
+    [[nodiscard]] std::string RenderRelayHelp();
 } // namespace OloCtl

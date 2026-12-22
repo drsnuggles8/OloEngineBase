@@ -6,7 +6,9 @@
 #include "OloEngine/Core/Environment.h"
 #include <httplib.h>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <process.h>
+#else
 #include <fcntl.h>
 #include <unistd.h>
 #endif
@@ -331,6 +333,20 @@ namespace OloEngine::MCP
             j["port"] = port;
             j["token"] = token;
             j["url"] = "http://127.0.0.1:" + std::to_string(port) + "/mcp";
+            // Which editor this is, for a reader that sees several (oloctl relay,
+            // issue #2160): the working directory names the checkout and survives a
+            // restart, the process id tells the restart apart.
+#ifdef _WIN32
+            j["processId"] = ::_getpid();
+#else
+            j["processId"] = ::getpid();
+#endif
+            std::error_code ec;
+            if (const std::filesystem::path cwd = std::filesystem::current_path(ec); !ec)
+            {
+                const std::u8string text = cwd.generic_u8string();
+                j["workingDirectory"] = std::string(text.begin(), text.end());
+            }
 
             if (!WritePrivateFile(path, j.dump(2)))
                 OLO_CORE_WARN("[MCP] Could not write discovery file: {}", path);

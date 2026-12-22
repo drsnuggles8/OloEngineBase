@@ -8,9 +8,18 @@
 // into a vector, choosing the source, and returning the code.
 
 #include "OloCtl/CliRunner.h"
+#include "OloCtl/HttpEditorTransport.h"
 #include "OloCtl/McpHttpCommandSource.h"
+#include "OloCtl/RelayStdio.h"
+
+#if defined(_WIN32)
+#include <cstdio>
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,6 +31,22 @@ int main(int argc, char** argv)
         args.emplace_back(argv[i]);
 
     const OloCtl::ParsedCommandLine command = OloCtl::ParseCommandLine(args);
+
+    // `relay` is a server, not a command: it owns stdin and stdout until its client
+    // goes away, and it finds the editor itself, so it shares nothing with RunCli.
+    if (!command.Rest.empty() && command.Rest[0] == "relay")
+    {
+        OloCtl::RelayOptions options;
+        if (const std::optional<int> code = OloCtl::ParseRelayCommand(command, options, std::cout, std::cerr))
+            return *code;
+#if defined(_WIN32)
+        // The protocol's line ending is a bare newline.
+        static_cast<void>(_setmode(_fileno(stdin), _O_BINARY));
+        static_cast<void>(_setmode(_fileno(stdout), _O_BINARY));
+#endif
+        OloCtl::HttpEditorTransport transport;
+        return OloCtl::RunRelay(options, transport, std::cin, std::cout);
+    }
 
     OloCtl::ConnectionRequest request;
     request.Url = command.Options.Url;
