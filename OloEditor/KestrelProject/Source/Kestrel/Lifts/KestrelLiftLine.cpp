@@ -78,6 +78,7 @@ namespace Kestrel::LiftLine
             f64 Value = 0.0; // the worst clearance bound or the gradient
             f64 At = 0.0;
             bool NoTower = false; // no tower height is allowed at all
+            f64 Needed = 0.0;     // the clearance asked for there, for a rope too low
         };
 
         // How far the ground can stand above (Crest) or below (Hollow) the straight
@@ -118,7 +119,7 @@ namespace Kestrel::LiftLine
             const f64 run = end.Distance - start.Distance;
             const auto span = Catenary::Solve(run, TopOf(end) - TopOf(start), geometry.Catenary);
             if (!span)
-                return { Refusal::Clearance, false, 0.0, start.Distance };
+                return { Refusal::Clearance, false, 0.0, start.Distance, false, geometry.MinClearance };
             // y'' = sqrt(1 + y'²) / a, largest where the rope is steepest: at a support.
             const f64 slope = std::max(std::abs(Catenary::SlopeAt(*span, 0.0)), std::abs(Catenary::SlopeAt(*span, run)));
             const f64 curvature = std::sqrt(1.0 + slope * slope) / geometry.Catenary;
@@ -153,9 +154,13 @@ namespace Kestrel::LiftLine
                 const f64 low = std::min(loadedHere, loadedNext) - (atSamples ? 0.0 : intervals[k].Crest + step * step * curvature * 0.125);
                 const f64 high = std::max(emptyHere, emptyNext) + (atSamples ? 0.0 : intervals[k].Hollow);
                 ++work;
-                if (!measure && low < geometry.MinClearance - kEpsilon)
-                    return { Refusal::Clearance, false, low, 0.5 * (samples[k].Distance + samples[k + 1].Distance) };
-                if (low < least)
+                // An interval that reaches into a station's approach is in it.
+                const f64 needed = std::min(NeededClearance(geometry, samples[k].Distance, samples.Last().Distance),
+                                            NeededClearance(geometry, samples[k + 1].Distance, samples.Last().Distance));
+                if (!measure && low < needed - kEpsilon)
+                    return { Refusal::Clearance, false, low, 0.5 * (samples[k].Distance + samples[k + 1].Distance), false, needed };
+                // What a line reports is how high it hangs once it has left its stations.
+                if (low < least && needed >= geometry.MinClearance)
                 {
                     least = low;
                     leastAt = 0.5 * (samples[k].Distance + samples[k + 1].Distance);
@@ -168,7 +173,7 @@ namespace Kestrel::LiftLine
                 loadedHere = loadedNext;
                 emptyHere = emptyNext;
             }
-            if (least < geometry.MinClearance - kEpsilon)
+            if (measure)
                 return { Refusal::Clearance, false, least, leastAt };
             if (most > geometry.MaxClearance + kEpsilon)
                 return { Refusal::Clearance, true, most, mostAt };
@@ -414,10 +419,19 @@ namespace Kestrel::LiftLine
             return fail(std::format("The lift type {}'s shortest span is longer than its longest.", type.Id.ToView()));
         if (geometry.MinTowerHeight > geometry.MaxTowerHeight)
             return fail(std::format("The lift type {}'s lowest tower is taller than its tallest.", type.Id.ToView()));
-        if (geometry.MinClearance >= geometry.MaxClearance || geometry.StationRopeHeight < geometry.MinClearance ||
-            geometry.StationRopeHeight > geometry.MaxClearance)
+        // A chair may come in low to its stations, but not so low that it drags on the ground.
+        const f64 lowest = geometry.Aerial ? std::min(geometry.MinClearance, geometry.CarrierDrop + kCarrierGap) : geometry.MinClearance;
+        if (geometry.MinClearance >= geometry.MaxClearance || geometry.StationRopeHeight < lowest || geometry.StationRopeHeight > geometry.MaxClearance)
             return fail(std::format("The lift type {}'s station rope height lies outside its rope clearance range.", type.Id.ToView()));
         return geometry;
+    }
+
+    f64 NeededClearance(const Geometry& geometry, f64 distance, f64 horizontal)
+    {
+        const f64 fromStation = std::min(distance, horizontal - distance);
+        if (geometry.StationRopeHeight >= geometry.MinClearance || fromStation >= geometry.MinSpan)
+            return geometry.MinClearance;
+        return std::min(geometry.MinClearance, geometry.CarrierDrop + kCarrierGap);
     }
 
     Result Engineer(const Geometry& geometry, std::span<const glm::vec2> points, f64 margin, const TerrainProfile::HeightQuery& ground,
@@ -815,7 +829,7 @@ namespace Kestrel::LiftLine
                                                               nearest.Value, nearest.At, name, geometry.MaxClearance));
             return Refuse(Refusal::Clearance, std::format("No tower keeps the rope clear of the ground {:.0f} m along the line: it would pass "
                                                           "{:.1f} m above it, and a {} needs {:.1f} m.",
-                                                          nearest.At, nearest.Value, name, geometry.MinClearance));
+                                                          nearest.At, nearest.Value, name, nearest.Needed));
         };
 
         // First, whether any layout can keep the rope between the clearances. A
@@ -936,11 +950,7 @@ namespace Kestrel::LiftLine
         {
             const i32 from = supportSample[i - 1];
             const i32 to = supportSample[i];
-            // A passing span reports no value: asking for an unreachable clearance
-            // makes the check report its least bound.
-            Geometry measuring = geometry;
-            measuring.MinClearance = std::numeric_limits<f64>::infinity();
-            const SpanCheck least = CheckSpan(measuring, samples, intervals, from, line.Supports[i - 1], to, line.Supports[i], work, true);
+            const SpanCheck least = CheckSpan(geometry, samples, intervals, from, line.Supports[i - 1], to, line.Supports[i], work, true);
             if (least.Value < line.LeastClearance)
             {
                 line.LeastClearance = least.Value;

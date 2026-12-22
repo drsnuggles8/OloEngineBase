@@ -60,9 +60,6 @@ namespace Kestrel::Tests
         constexpr u64 kDay = 24 * 3600;
         constexpr u64 kHour = 11 * 3600;
         constexpr u64 kFirstDay = 55; // from 6 January 1960
-        // The wheel height of the two station models (Assets/Models/Lifts/README.md). The lift type
-        // carries its rope into the game's box stations at 5 m.
-        constexpr f32 kStationWheelMetres = 3.2f;
         constexpr f32 kStrategyPitch = 1.0f; // StrategyBuildMode's start camera
         constexpr int kWarmupFrames = 90;    // sky bake, terrain pages, clouds and foliage settle
 
@@ -234,14 +231,6 @@ namespace Kestrel::Tests
             const glm::vec3 slopeStation = onGround(kSlopeStation.x, kSlopeStation.y);
             ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, models + "Lifts/SingleChair/SingleChairValleyStation.gltf", slopeStation, glm::pi<f32>()));
 
-            // The lift's station models, with the rope brought to their wheels.
-            for (auto& record : WritableSite(*scene).Records)
-            {
-                if (record.Id != lift || !reference)
-                    continue;
-                record.Supports[0].Height = kStationWheelMetres;
-                record.Supports.Last().Height = kStationWheelMetres;
-            }
             const auto layout = C::LiftLineOf(*scene, lift);
             ASSERT_TRUE(layout);
             ASSERT_GE(layout->Supports.Num(), 3);
@@ -268,11 +257,8 @@ namespace Kestrel::Tests
             LiftVisuals::World lifts;
             LiftVisuals::Present(*scene, lifts, shown, true);
             ASSERT_EQ(lifts.Lines.size(), 1u);
-            if (reference)
-            {
-                for (const auto& station : lifts.Lines.begin()->second.Stations)
-                    ASSERT_TRUE(station.Modelled) << "the game draws the station models at their own rope height";
-            }
+            for (const auto& station : lifts.Lines.begin()->second.Stations)
+                ASSERT_FALSE(station.Wheel.IsEmpty()) << "the game draws the station models, with a wheel that turns";
             glm::vec3 chair(0.0f);
             f32 nearest = 1.0e9f;
             for (const auto& grip : lifts.Lines.begin()->second.Grips)

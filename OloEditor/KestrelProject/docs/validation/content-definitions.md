@@ -50,9 +50,9 @@ engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering)).
 | `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre of line: the price of a lift-kind construction record ([construction transactions](../gameplay/construction-transactions.md#records)) |
 | `MaxGradientPercent` | number 1–300 | a surface lift's steepest ground over 10 m; an aerial lift's steepest line and span |
 | `MinSpanMetres`, `MaxSpanMetres` | number 1–1000, 1–5000 | horizontal metres between two supports (stations and towers); the minimum at most the maximum |
-| `StationRopeHeightMetres` | number 0.1–50 | the rope's height above the ground at a station; within the rope clearance range |
+| `StationRopeHeightMetres` | number 0.1–50 | the rope's height above the ground at a station, which is the wheel's in its model; within the rope clearance range, or for an aerial lift down to `CarrierDropMetres` + 0.3 |
 | `MinTowerHeightMetres`, `MaxTowerHeightMetres` | number 0.1–100 | a tower from its base (pivot) to the rope |
-| `MinRopeClearanceMetres`, `MaxRopeClearanceMetres` | number 0–100, 0.1–200 | the loaded rope's least and the empty rope's greatest height above the ground between supports |
+| `MinRopeClearanceMetres`, `MaxRopeClearanceMetres` | number 0–100, 0.1–200 | the loaded rope's least and the empty rope's greatest height above the ground between supports; near a chair's low station less ([the lift tool](../gameplay/lift-tool.md#the-engineering)) |
 | `CatenaryMetres` | number 10–100 000 | the loaded rope's catenary parameter: mid-span sag about span² / (8 × this) |
 | `CarrierDropMetres` | number 0–50 | aerial: how far a loaded carrier reaches below the rope; surface: how high a standing rider reaches |
 | `SwingDegrees` | number 0–45 | the carriers' sideways swing, which widens the band a crossing is checked over |

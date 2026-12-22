@@ -63,13 +63,6 @@ namespace Kestrel::LiftBoarding
         [[nodiscard]] Stance At(f32 distance) const;
     };
 
-    // The parts of a chair station the game builds from boxes (LiftVisuals draws
-    // them, the marks stand on them), metres.
-    inline constexpr f32 kBoxDeckHalf = 1.4f; // the deck's half length along the line
-    inline constexpr f32 kBoxAside = 1.0f;    // the way up, outside the chairs' turn
-    inline constexpr f32 kBoxRampRun = 1.9f;  // metres along for each metre up
-    inline constexpr f32 kBoxGlide = 6.0f;    // from the seat at contact to the snow at the top
-
     // ── The valley station ──────────────────────────────────────────────────
 
     struct Valley
@@ -102,9 +95,7 @@ namespace Kestrel::LiftBoarding
         }
     };
 
-    // `deck` is the loading deck's height for a chair whose station the game
-    // builds from boxes; `modelled` a station drawn with its model.
-    [[nodiscard]] Valley PlanValley(const Lifts::Machine& machine, f32 halfGauge, f32 deck, bool modelled);
+    [[nodiscard]] Valley PlanValley(const Lifts::Machine& machine, f32 halfGauge);
 
     // Metres behind the queue's head for the person with `ahead` others before
     // it (a fraction while it moves up).
@@ -191,10 +182,8 @@ namespace Kestrel::LiftBoarding
         Kind Type = Kind::Chair;
         f32 RopeSpeed = 2.0f;
         f32 HalfGauge = 1.0f;
-        // Where riders let go, metres from the wheel along the line. Only used
-        // with a Path; a chair on a box deck glides off as the machine says.
-        f32 Release = 0.0f;
-        Way Path; // from there to clear of the station; empty: no way of its own
+        f32 Release = 0.0f; // where riders let go, metres from the wheel along the line
+        Way Path;           // from there to clear of the station
         glm::vec3 Clear{ 0.0f };
         glm::vec4 Footprint{ 0.0f };
 
@@ -204,7 +193,7 @@ namespace Kestrel::LiftBoarding
         }
     };
 
-    [[nodiscard]] Summit PlanSummit(const Lifts::Machine& machine, f32 halfGauge, bool modelled);
+    [[nodiscard]] Summit PlanSummit(const Lifts::Machine& machine, f32 halfGauge);
 
     // `since` seconds after letting go: from the rope's speed to a stop at the
     // end of the way, two riders side by side.

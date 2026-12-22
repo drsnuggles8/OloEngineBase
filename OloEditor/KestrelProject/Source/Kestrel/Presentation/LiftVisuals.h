@@ -51,7 +51,6 @@ namespace Kestrel::LiftVisuals
     {
         glm::vec3 Origin{ 0.0f }; // absolute, the ground under the wheel
         GroundGrid Ground;
-        bool Modelled = false; // drawn with its model, not from boxes
         // The model's turning wheel: its instance in each batch.
         struct WheelPart
         {
@@ -75,13 +74,6 @@ namespace Kestrel::LiftVisuals
 
     struct Line
     {
-        struct DeckContact
-        {
-            i64 Pass = 0;
-            f32 Roll = 0.0f;
-            bool Valid = false;
-        };
-
         struct Boarding
         {
             f64 Pass;
@@ -103,7 +95,6 @@ namespace Kestrel::LiftVisuals
         u32 Riding = 0;
         u32 WaitSeconds = 0; // 0 unless the lift serves its queue
         f32 Gauge = 0.0f;
-        f32 UnloadDeck = 0.0f; // metres above the upper support's ground
         f32 SwingLimit = 0.0f;
         bool Tow = false;
         f64 Travel = 0.0;
@@ -113,7 +104,6 @@ namespace Kestrel::LiftVisuals
         f64 Started = -1.0;
         OloEngine::TArray<glm::mat4> Grips;
         OloEngine::TArray<f32> HeldRoll;
-        OloEngine::TArray<DeckContact> Contacts;   // one per unloading pass, shared by both seats
         std::unordered_map<u64, Boarding> Delayed; // only when FIFO order obscures a projected pass
         OloEngine::TArray<f64> Arcs;
         OloEngine::TArray<f32> Ground;       // under the rope going up

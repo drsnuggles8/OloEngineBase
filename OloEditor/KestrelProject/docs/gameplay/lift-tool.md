@@ -53,7 +53,12 @@ of the type's `CatenaryMetres` when loaded, and is the straight chord between th
   is monotone, for the lowest height that can work, then tries the full bound from there up: a span still
   too low (the bound can fall as a tower grows) or too steep (a downhill span gets flatter as its end
   tower grows) tries the next height, and one that hangs too high ends the climb.
-- **Stations** carry the rope `StationRopeHeightMetres` above the ground.
+- **Stations** carry the rope `StationRopeHeightMetres` above the ground: the height of the wheel in the
+  type's station model. A surface lift's is within its rope clearance. A chair comes in low, at 3.2 m (single)
+  and 3.6 m (double), so that people board from a low deck (owner decision of 2026-12-22, #2175). Within
+  `MinSpanMetres` of such a station, where no tower may stand, the loaded rope need only keep the carriers
+  0.3 m off the ground (`CarrierDropMetres` + 0.3); everywhere else the type's `MinRopeClearanceMetres`
+  holds (`LiftLine::NeededClearance`). The clearance the tool shows is the line's, without those approaches.
 - **Stored precision.** The record keeps each support's distance, ground and height as `f32`. The
   engineering works on supports rounded the same way, span lengths included, and checks the stored line
   once more, so the saved line is the one that keeps its clearance.
@@ -196,11 +201,10 @@ over the tower sheaves and wrap around the station wheels. The shafts adjust to 
 The [1950s parts](../../Assets/Models/Lifts/README.md) set the gauge and grip pivots. The lift leaves
 the ground, ownership and existing rights unchanged.
 
-A station is drawn with its model where the model's wheel is at the height the type carries the rope
-(`StationRopeHeightMetres`): the T-bar at 5.0 m and the rope tow at 1.0 m (#2175). The chairs' models have
-their wheels at 3.2 m and 3.6 m and their types ask for 5.0 m and 5.5 m, so a chair keeps a compact frame of
-boxes with a deck, a ramp up to it and a ramp down from it. The wheel is cut out of the model and turns at
-the rope's speed. A model may stand outside the corridor the tool reserved, which is still the line's alone.
+A station is its model (#2147, #2175). The type carries the rope at the height of the model's wheel
+(`StationRopeHeightMetres`): rope tow 1.0 m, T-bar 5.0 m, single chair 3.2 m, double chair 3.6 m. A type that
+disagrees with its model is an error in the log. The wheel is cut out of the model and turns at the rope's
+speed; the game adds the signal, on a mast through the roof. A model may stand outside the corridor the tool reserved, which is still the line's alone.
 
 The [machine](lifts.md) sets the speed, seats and dispatch interval. The two runs keep this spacing.
 The turns take up the remainder of an interval so a whole number of carriers can circulate. The

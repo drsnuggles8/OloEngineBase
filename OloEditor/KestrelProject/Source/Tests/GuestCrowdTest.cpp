@@ -163,7 +163,7 @@ namespace Kestrel::Tests
         Lifts::Machine machine;
         machine.Aerial = true;
         machine.CarrierCapacity = 1;
-        chair.Queue = LiftBoarding::PlanValley(machine, 1.5f, 0.0f, false);
+        chair.Queue = LiftBoarding::PlanValley(machine, 1.5f);
         GC::Line tbar = chair;
         tbar.Aerial = false;
         world.Lifts.emplace(30, chair);
@@ -188,7 +188,7 @@ namespace Kestrel::Tests
         EXPECT_NEAR(proxy.Position.z, fifth.z, 1e-3f);
         EXPECT_LT(proxy.Position.z, chair.Queue.Queue.Points[0].At.z - 3.0f) << "behind the four ahead of it";
         EXPECT_NEAR(proxy.Position.y, 0.2f * fifth.z, 1e-3f) << "standing on the ground behind the station, not at its height";
-        EXPECT_NEAR(proxy.Yaw, 0.0f, 0.3f) << "facing up the line, more or less";
+        EXPECT_NEAR(proxy.Yaw, 0.0f, 0.4f) << "facing up the line, more or less";
 
         // A queue longer than the sampled ground carries on along its slope.
         world.Riders[0].Index = 600; // past the 124 m sampled

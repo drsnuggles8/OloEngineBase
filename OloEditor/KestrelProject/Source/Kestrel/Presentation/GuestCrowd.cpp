@@ -503,8 +503,7 @@ namespace Kestrel::GuestCrowd
             if (!line)
                 return;
             const f32 speed = line->Bottom.RopeSpeed * static_cast<f32>(line->ArcScale);
-            const bool ownWay = line->Top.Path.Count > 0;
-            const f32 letGo = ownWay ? line->Top.Release : line->Bottom.CarrierForward;
+            const f32 letGo = line->Top.Release;
             if (line->Near && pose.Grip >= 0 && pose.Since <= line->Bottom.TakenAfter() + 0.1f)
             {
                 // Where the carrier has it, along the line and beside where it stands.
@@ -526,28 +525,23 @@ namespace Kestrel::GuestCrowd
                     return;
                 }
             }
-            else if (line->Near && pose.FromTop >= letGo && (ownWay || pose.Grip < 0))
+            else if (line->Near && pose.FromTop >= letGo)
             {
                 const f64 since = (pose.FromTop - letGo) / speed;
-                if (ownWay)
-                {
-                    const auto moment = LiftBoarding::Leaving(line->Top, line->Machine.CarrierCapacity, pose.Seat, since);
-                    const glm::vec3 own = line->Stations[1].PointAt(moment.Place, line->Yaw);
-                    // Off the carrier over the first moments: it is higher than the
-                    // ground, and on a steep line not quite where the way begins.
-                    const f32 w = pose.Grip < 0 ? 1.0f : Ease(static_cast<f32>(since) / 0.4f);
-                    out.Position = glm::mix(out.Position, own, w);
-                    out.Yaw = MixAngle(out.Yaw, line->Yaw + moment.Place.Yaw, w);
-                    out.Roll *= 1.0f - w;
-                    Pose(moment, animation, guest.Id, out);
-                }
-                else if (since < LiftBoarding::kLeaveSeconds)
-                    Pose({ {}, LiftBoarding::Pose::BoardChair, 1.0f - static_cast<f32>(since) / LiftBoarding::kLeaveSeconds, 0.0f }, animation, guest.Id, out);
+                const auto moment = LiftBoarding::Leaving(line->Top, line->Machine.CarrierCapacity, pose.Seat, since);
+                const glm::vec3 own = line->Stations[1].PointAt(moment.Place, line->Yaw);
+                // Off the carrier over the first moments: it is higher than the
+                // ground, and on a steep line not quite where the way begins.
+                const f32 w = pose.Grip < 0 ? 1.0f : Ease(static_cast<f32>(since) / 0.4f);
+                out.Position = glm::mix(out.Position, own, w);
+                out.Yaw = MixAngle(out.Yaw, line->Yaw + moment.Place.Yaw, w);
+                out.Roll *= 1.0f - w;
+                Pose(moment, animation, guest.Id, out);
             }
             // Handed back, though the guest's next move is only known at the end of
             // the tick: over to its own place, out of the way of the next riders.
             const f64 settled = line->RiderTime - pose.Delivery;
-            if (settled > 0.0 && (pose.Grip < 0 || (ownWay && pose.FromTop >= letGo)))
+            if (settled > 0.0 && pose.FromTop >= letGo)
             {
                 if (const auto stand = StandBeside(world, top, guest.Id))
                 {
@@ -908,8 +902,8 @@ namespace Kestrel::GuestCrowd
                         const auto record = world.Cableways.Records.find(lift.Id);
                         const auto drawn = record == world.Cableways.Records.end() ? world.Cableways.Lines.end() : world.Cableways.Lines.find(record->second);
                         const LiftVisuals::Line* built = drawn == world.Cableways.Lines.end() ? nullptr : &drawn->second;
-                        line.Queue = LiftBoarding::PlanValley(*machine, plainHalfGauge, 0.0f, false);
-                        const auto summit = built ? built->Top : LiftBoarding::PlanSummit(*machine, plainHalfGauge, false);
+                        line.Queue = LiftBoarding::PlanValley(*machine, plainHalfGauge);
+                        const auto summit = built ? built->Top : LiftBoarding::PlanSummit(*machine, plainHalfGauge);
                         glm::vec2 forward(line.Top.x - line.Bottom.x, line.Top.z - line.Bottom.z);
                         forward = glm::length(forward) > 1e-3f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f);
                         const auto beside = [&](u64 node, const glm::vec3& at, i32 end)

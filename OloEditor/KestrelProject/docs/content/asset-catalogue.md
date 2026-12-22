@@ -208,8 +208,8 @@ All of them pass the validator; that is a different question.
 | Conifers | far | One of each species, no snow. Good enough at 250 m, not at 50 m. |
 | Skier | far | A jointed mannequin; faceless, no folds, no hair or gloves. #1748's. |
 
-Beyond the models, two things in the game itself keep lifts from looking finished, both in #1744's area: stations are
-drawn as boxes instead of the station models, and towers and chairs have no levels of detail and cast no shadows.
+Beyond the models, one thing in the game itself keeps lifts from looking finished (#1744): towers and chairs have no
+levels of detail and cast no shadows. The stations are drawn with their models since #2175.
 
 ## Sources and what they cost
 

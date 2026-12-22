@@ -153,7 +153,7 @@ namespace Kestrel::LiftBoarding
         return out;
     }
 
-    Valley PlanValley(const Lifts::Machine& machine, f32 halfGauge, f32 deck, bool modelled)
+    Valley PlanValley(const Lifts::Machine& machine, f32 halfGauge)
     {
         Valley plan;
         plan.Type = KindOf(machine);
@@ -200,27 +200,7 @@ namespace Kestrel::LiftBoarding
             case Kind::Chair:
                 plan.CarrierForward = -0.42f;
                 plan.TakeSeconds = 0.8f;
-                if (!modelled)
-                {
-                    // Up a ramp outside the chairs' turn, onto the deck and in beside the mark.
-                    const f32 x = g + kBoxAside;
-                    const f32 foot = -kBoxDeckHalf - deck * kBoxRampRun;
-                    plan.Mark = { g, deck, 0.4f };
-                    plan.MarkFloor = 1.0f;
-                    plan.Queue.Add(Snow(x, foot - 0.6f));
-                    plan.Queue.Add(Snow(x, foot - 3.0f));
-                    plan.Queue.Add(Snow(x + 0.8f, foot - 7.0f));
-                    plan.Queue.Add(Snow(x + 0.8f, -400.0f));
-                    plan.Path.Add(Snow(x, foot - 0.6f));
-                    plan.Path.Add(Snow(x, foot));
-                    plan.Path.Add(Built(x, deck, -kBoxDeckHalf));
-                    plan.Path.Add(Built(x, deck, 0.2f));
-                    plan.Attendant = { x + 0.35f, deck, 1.1f };
-                    plan.AttendantFloor = 1.0f;
-                    plan.AttendantYaw = -0.5f * std::numbers::pi_v<f32>;
-                    plan.Footprint = { -1.0f, foot, x + 1.0f, kBoxDeckHalf };
-                }
-                else if (plan.Seats > 1)
+                if (plan.Seats > 1)
                 {
                     // In at the side door, up the steps to the deck, out through the open front.
                     plan.Mark = { g, 1.06f, 2.3f };
@@ -542,7 +522,7 @@ namespace Kestrel::LiftBoarding
         return Ease(along / kBarDownMetres);
     }
 
-    Summit PlanSummit(const Lifts::Machine& machine, f32 halfGauge, bool modelled)
+    Summit PlanSummit(const Lifts::Machine& machine, f32 halfGauge)
     {
         Summit plan;
         plan.Type = KindOf(machine);
@@ -570,13 +550,6 @@ namespace Kestrel::LiftBoarding
                 plan.Footprint = { -1.8f, -2.8f, 2.4f, 4.1f };
                 break;
             case Kind::Chair:
-                if (!modelled)
-                {
-                    // LiftVisuals carries the rider over the deck and down its ramp.
-                    plan.Clear = { g, 0.0f, kBoxGlide - 0.42f };
-                    plan.Footprint = { -1.0f, -kBoxDeckHalf, g + 1.0f, kBoxGlide };
-                    return plan;
-                }
                 if (machine.CarrierCapacity > 1)
                 {
                     plan.Release = -2.6f;

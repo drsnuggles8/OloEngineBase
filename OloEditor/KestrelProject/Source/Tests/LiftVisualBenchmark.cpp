@@ -333,7 +333,7 @@ namespace Kestrel::Tests
             return owners;
         }
 
-        TEST(LiftVisualBenchmark, TenLinesKeepEveryPartWithoutShadowSubmissions)
+        TEST(LiftVisualBenchmark, TenLinesKeepEveryPartAndOnlyTheirStationsCastShadows)
         {
             auto scene = Scene::Create();
             ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 600.0f, false));
@@ -346,7 +346,7 @@ namespace Kestrel::Tests
                 auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(owner));
                 ASSERT_TRUE(entity);
                 auto& batch = entity->GetComponent<InstancedMeshComponent>();
-                EXPECT_FALSE(batch.CastShadows);
+                EXPECT_EQ(batch.CastShadows, entity->GetName().starts_with("Lift station"));
                 auto& [groups, members] = counts[entity->GetName()];
                 ++groups;
                 members += batch.Instances.Num();
@@ -355,23 +355,36 @@ namespace Kestrel::Tests
             }
             for (const auto& [part, count] : counts)
                 std::cout << "[LiftLayout] " << part << " batches=" << count.first << " instances=" << count.second << '\n';
-            EXPECT_EQ(counts["Lift carriers"], std::make_pair(1, 680));
-            EXPECT_EQ(counts["Lift tower"], std::make_pair(3, 30));
+            i32 carriers = 0;
+            std::map<f64, i32> towers; // by height: each is a mesh of its own
+            for (const auto& [id, line] : world.Lines)
+            {
+                carriers += line.Grips.Num();
+                for (i32 i = 1; i + 1 < line.Layout.Supports.Num(); ++i)
+                    ++towers[line.Layout.Supports[i].Height];
+            }
+            EXPECT_GE(carriers, 600);
+            EXPECT_GE(world.Lines.begin()->second.Layout.TowerCount(), 2u);
+            EXPECT_EQ(counts["Lift carriers"], std::make_pair(1, carriers));
+            EXPECT_EQ(counts["Lift tower"], std::make_pair(static_cast<i32>(towers.size()), 10 * static_cast<i32>(world.Lines.begin()->second.Layout.TowerCount())));
+            // Without meshes every station is one piece and one wheel, two kinds of station in all.
+            EXPECT_EQ(counts["Lift station"], std::make_pair(2, 20));
+            EXPECT_EQ(counts["Lift station wheel"], std::make_pair(2, 20));
             EXPECT_EQ(counts["Lift rope"], std::make_pair(10, 10));
-            EXPECT_EQ(counts["Bullwheels and signals"], std::make_pair(1, 920)); // 41 parts and 5 of the signal at each station
+            EXPECT_EQ(counts["Lift signals"], std::make_pair(1, 40)); // a mast and an arm at each station
             const auto owners = world.SharedOwners;
             ASSERT_FALSE(owners.IsEmpty());
             const auto carrier = scene->TryGetEntityWithUUID(OloEngine::UUID(world.Lines.begin()->second.Moving));
             ASSERT_TRUE(carrier);
             const auto before = carrier->GetComponent<InstancedMeshComponent>().Instances;
-            ASSERT_EQ(before.Num(), 680);
+            ASSERT_EQ(before.Num(), carriers);
             LiftVisuals::Present(*scene, world, kStart + 0.1, false);
             ASSERT_EQ(world.SharedOwners, owners);
             const glm::vec3 shift(-200, 12, 400);
             scene->RebaseOrigin(shift);
             for (const auto& [id, line] : world.Lines)
             {
-                ASSERT_EQ(line.Grips.Num(), 68);
+                ASSERT_EQ(line.Grips.Num(), carriers / static_cast<i32>(kLines));
                 auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(line.Moving));
                 ASSERT_TRUE(entity);
                 const auto& instances = entity->GetComponent<InstancedMeshComponent>().Instances;
@@ -1195,7 +1208,7 @@ namespace Kestrel::Tests
                 ASSERT_TRUE(frames && passes);
                 frames << "frame,part,pair,on,total_ms,lead_ns,draws,instanced_draws,triangles,live_instances,upload_bytes\n";
                 passes << "frame,pass,subpass,queue,valid,gpu_ms\n";
-                for (const std::string_view part : { "all", "Lift rope", "Lift tower", "Lift carriers", "Bullwheels and signals", "Lift station" })
+                for (const std::string_view part : { "all", "Lift rope", "Lift tower", "Lift carriers", "Lift signals", "Lift station", "Lift station wheel" })
                 {
                     ProfileLog log;
                     std::vector<Pair> times(16);

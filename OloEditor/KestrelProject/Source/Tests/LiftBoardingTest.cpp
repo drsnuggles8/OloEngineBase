@@ -49,12 +49,10 @@ namespace Kestrel::Tests
             const auto bar = Machine(LB::Kind::TBar, 2);
             const auto single = Machine(LB::Kind::Chair, 1);
             const auto twin = Machine(LB::Kind::Chair, 2);
-            return { { "rope tow", LB::PlanValley(tow, 0.9f, 0.0f, true), LB::PlanSummit(tow, 0.9f, true) },
-                     { "T-bar", LB::PlanValley(bar, 1.5f, 0.0f, true), LB::PlanSummit(bar, 1.5f, true) },
-                     { "single chair, boxes", LB::PlanValley(single, 1.2f, 2.5f, false), LB::PlanSummit(single, 1.2f, false) },
-                     { "double chair, boxes", LB::PlanValley(twin, 2.1f, 3.0f, false), LB::PlanSummit(twin, 2.1f, false) },
-                     { "single chair, model", LB::PlanValley(single, 1.2f, 0.0f, true), LB::PlanSummit(single, 1.2f, true) },
-                     { "double chair, model", LB::PlanValley(twin, 2.1f, 0.0f, true), LB::PlanSummit(twin, 2.1f, true) } };
+            return { { "rope tow", LB::PlanValley(tow, 0.9f), LB::PlanSummit(tow, 0.9f) },
+                     { "T-bar", LB::PlanValley(bar, 1.5f), LB::PlanSummit(bar, 1.5f) },
+                     { "single chair", LB::PlanValley(single, 1.2f), LB::PlanSummit(single, 1.2f) },
+                     { "double chair", LB::PlanValley(twin, 2.1f), LB::PlanSummit(twin, 2.1f) } };
         }
 
         f32 Flat(const glm::vec3& a, const glm::vec3& b)
@@ -138,7 +136,7 @@ namespace Kestrel::Tests
     TEST(LiftBoarding, OneWhoMissesASeatWaitsByTheMarkApartFromTheNext)
     {
         const auto machine = Machine(LB::Kind::TBar, 2);
-        const auto valley = LB::PlanValley(machine, 1.5f, 0.0f, true);
+        const auto valley = LB::PlanValley(machine, 1.5f);
         Lifts::Lift lift;
         constexpr u32 count = 24;
         for (u32 i = 0; i < count; ++i)
@@ -178,8 +176,6 @@ namespace Kestrel::Tests
         for (const auto& [name, valley, summit] : Stations())
         {
             SCOPED_TRACE(name);
-            if (summit.Path.Count == 0)
-                continue; // a chair on a box deck glides as LiftVisuals says
             for (const u32 seat : { 0u, valley.Seats - 1u })
             {
                 const auto start = LB::Leaving(summit, valley.Seats, seat, 0.0);
@@ -199,7 +195,7 @@ namespace Kestrel::Tests
 
     TEST(LiftBoarding, TheAttendantHelpsWhenSomebodyBoardsAndLooksRoundOtherwise)
     {
-        const auto valley = LB::PlanValley(Machine(LB::Kind::TBar, 2), 1.5f, 0.0f, true);
+        const auto valley = LB::PlanValley(Machine(LB::Kind::TBar, 2), 1.5f);
         constexpr f64 interval = 8.0;
         f32 last = LB::AttendantShare(valley, 4.0, 4.0, 0.0);
         f32 most = 0.0f, least = 1.0f;
