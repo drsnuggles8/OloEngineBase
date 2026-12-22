@@ -5,7 +5,7 @@
 // and never read by the simulation: the same resort always has the same signs. No
 // models and no renderer here, so the rules are tested headless (PisteSignsTest).
 //
-// The rules (docs/gameplay/piste-network.md#signs):
+// The rules (OloEditor/KestrelProject/docs/gameplay/piste-network.md#signs):
 //   - a marker with the run's number on both edges of a run, every kMarkerSpacing metres;
 //   - a signpost where a run starts, where runs meet or part, and at every lift station
 //     a run touches. Its boards: each run that goes on from there, the nearest lift that
