@@ -47,7 +47,7 @@
   },
   {
    "doubleSided": true,
-   "name": "RubbleStone",
+   "name": "TrimJoinery",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -135,7 +135,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 105,
+   "count": 180,
    "max": [
     0.618467390537262,
     0.37858834862709045,
@@ -151,13 +151,13 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 105,
+   "count": 180,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 105,
+   "count": 180,
    "type": "VEC2"
   },
   {
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 1260,
+   "byteLength": 2160,
    "byteOffset": 143608,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1260,
-   "byteOffset": 144868,
+   "byteLength": 2160,
+   "byteOffset": 145768,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 840,
-   "byteOffset": 146128,
+   "byteLength": 1440,
+   "byteOffset": 147928,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 360,
-   "byteOffset": 146968,
+   "byteOffset": 149368,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 147328,
+   "byteLength": 149728,
    "uri": "GroomerDrag.bin"
   }
  ],
@@ -234,13 +234,13 @@
    "uri": "../../../Materials/Library/TrimMachineNormal.png"
   },
   {
-   "uri": "../../../Materials/Library/RubbleStoneColor.png"
+   "uri": "../../../Materials/Library/TrimJoineryColor.png"
   },
   {
-   "uri": "../../../Materials/Library/RubbleStoneORM.png"
+   "uri": "../../../Materials/Library/TrimJoineryORM.png"
   },
   {
-   "uri": "../../../Materials/Library/RubbleStoneNormal.png"
+   "uri": "../../../Materials/Library/TrimJoineryNormal.png"
   }
  ],
  "textures": [

@@ -1,0 +1,191 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: ArrowBoardBlue.gltf
+      Kind: SignBoard
+      Size: [1.1, 0.19, 0.03]
+      Footprint: [-0.1, -0.05, 1.0, 0.05]
+      CloseUps:
+        - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
+      Reference: docs/content/reference/signpost-tyrol-1960.jpg
+      Points: Right
+      TextFields:
+        - {Name: Number, Side: Front, Position: [0.185, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.088, 0.088], Ink: [0.045, 0.155, 0.40], Align: Centre}
+        - {Name: Name, Side: Front, Position: [0.5725, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.605, 0.105], Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Number, Side: Back, Position: [0.185, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.088, 0.088], Ink: [0.045, 0.155, 0.40], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0.5725, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.605, 0.105], Ink: [0.88, 0.86, 0.79], Align: Centre}
+      Notes:
+        Good: >-
+          A finger board through the pole, painted on both sides, with an empty number field and room for a name.
+        Not there yet: >-
+          The game does not write on it yet (#2186).
+        Made in: >-
+          about 15 minutes with the sheet of blank boards.
+    - Mesh: ArrowBoardBlueSnow.gltf
+      Kind: SignBoard
+      Size: [1.1, 0.24, 0.04]
+      Footprint: [-0.1, -0.05, 1.0, 0.05]
+      CloseUps:
+        - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
+      Reference: docs/content/reference/signpost-tyrol-1960.jpg
+      Points: Right
+      TextFields:
+        - {Name: Number, Side: Front, Position: [0.185, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.088, 0.088], Ink: [0.045, 0.155, 0.40], Align: Centre}
+        - {Name: Name, Side: Front, Position: [0.5725, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.605, 0.105], Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Number, Side: Back, Position: [0.185, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.088, 0.088], Ink: [0.045, 0.155, 0.40], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0.5725, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.605, 0.105], Ink: [0.88, 0.86, 0.79], Align: Centre}
+      Notes:
+        Good: >-
+          A finger board through the pole, painted on both sides, with an empty number field and room for a name.
+        Not there yet: >-
+          The game does not write on it yet (#2186).
+        Made in: >-
+          about 15 minutes with the sheet of blank boards.
+    - Mesh: ArrowBoardRed.gltf
+      Kind: SignBoard
+      Size: [1.1, 0.19, 0.03]
+      Footprint: [-0.1, -0.05, 1.0, 0.05]
+      CloseUps:
+        - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
+      Reference: docs/content/reference/signpost-tyrol-1960.jpg
+      Points: Right
+      TextFields:
+        - {Name: Number, Side: Front, Position: [0.185, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.088, 0.088], Ink: [0.56, 0.060, 0.045], Align: Centre}
+        - {Name: Name, Side: Front, Position: [0.5725, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.605, 0.105], Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Number, Side: Back, Position: [0.185, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.088, 0.088], Ink: [0.56, 0.060, 0.045], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0.5725, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.605, 0.105], Ink: [0.88, 0.86, 0.79], Align: Centre}
+      Notes:
+        Good: >-
+          A finger board through the pole, painted on both sides, with an empty number field and room for a name.
+        Not there yet: >-
+          The game does not write on it yet (#2186).
+        Made in: >-
+          about 15 minutes with the sheet of blank boards.
+    - Mesh: ArrowBoardRedSnow.gltf
+      Kind: SignBoard
+      Size: [1.1, 0.24, 0.04]
+      Footprint: [-0.1, -0.05, 1.0, 0.05]
+      CloseUps:
+        - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
+      Reference: docs/content/reference/signpost-tyrol-1960.jpg
+      Points: Right
+      TextFields:
+        - {Name: Number, Side: Front, Position: [0.185, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.088, 0.088], Ink: [0.56, 0.060, 0.045], Align: Centre}
+        - {Name: Name, Side: Front, Position: [0.5725, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.605, 0.105], Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Number, Side: Back, Position: [0.185, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.088, 0.088], Ink: [0.56, 0.060, 0.045], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0.5725, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.605, 0.105], Ink: [0.88, 0.86, 0.79], Align: Centre}
+      Notes:
+        Good: >-
+          A finger board through the pole, painted on both sides, with an empty number field and room for a name.
+        Not there yet: >-
+          The game does not write on it yet (#2186).
+        Made in: >-
+          about 15 minutes with the sheet of blank boards.
+    - Mesh: ArrowBoardBlack.gltf
+      Kind: SignBoard
+      Size: [1.1, 0.19, 0.03]
+      Footprint: [-0.1, -0.05, 1.0, 0.05]
+      CloseUps:
+        - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
+      Reference: docs/content/reference/signpost-tyrol-1960.jpg
+      Points: Right
+      TextFields:
+        - {Name: Number, Side: Front, Position: [0.185, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.088, 0.088], Ink: [0.050, 0.050, 0.052], Align: Centre}
+        - {Name: Name, Side: Front, Position: [0.5725, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.605, 0.105], Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Number, Side: Back, Position: [0.185, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.088, 0.088], Ink: [0.050, 0.050, 0.052], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0.5725, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.605, 0.105], Ink: [0.88, 0.86, 0.79], Align: Centre}
+      Notes:
+        Good: >-
+          A finger board through the pole, painted on both sides, with an empty number field and room for a name.
+        Not there yet: >-
+          The game does not write on it yet (#2186).
+        Made in: >-
+          about 15 minutes with the sheet of blank boards.
+    - Mesh: ArrowBoardBlackSnow.gltf
+      Kind: SignBoard
+      Size: [1.1, 0.24, 0.04]
+      Footprint: [-0.1, -0.05, 1.0, 0.05]
+      CloseUps:
+        - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
+      Reference: docs/content/reference/signpost-tyrol-1960.jpg
+      Points: Right
+      TextFields:
+        - {Name: Number, Side: Front, Position: [0.185, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.088, 0.088], Ink: [0.050, 0.050, 0.052], Align: Centre}
+        - {Name: Name, Side: Front, Position: [0.5725, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.605, 0.105], Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Number, Side: Back, Position: [0.185, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.088, 0.088], Ink: [0.050, 0.050, 0.052], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0.5725, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.605, 0.105], Ink: [0.88, 0.86, 0.79], Align: Centre}
+      Notes:
+        Good: >-
+          A finger board through the pole, painted on both sides, with an empty number field and room for a name.
+        Not there yet: >-
+          The game does not write on it yet (#2186).
+        Made in: >-
+          about 15 minutes with the sheet of blank boards.
+    - Mesh: ArrowBoardPlain.gltf
+      Kind: SignBoard
+      Size: [1.1, 0.19, 0.03]
+      Footprint: [-0.1, -0.05, 1.0, 0.05]
+      CloseUps:
+        - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
+      Reference: docs/content/reference/signpost-tyrol-1960.jpg
+      Points: Right
+      TextFields:
+        - {Name: Name, Side: Front, Position: [0.48, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.79, 0.105], Ink: [0.085, 0.080, 0.075], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0.48, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.79, 0.105], Ink: [0.085, 0.080, 0.075], Align: Centre}
+      Notes:
+        Good: >-
+          A finger board through the pole, painted on both sides, with an empty number field and room for a name.
+        Not there yet: >-
+          The game does not write on it yet (#2186).
+        Made in: >-
+          about 15 minutes with the sheet of blank boards.
+    - Mesh: ArrowBoardPlainSnow.gltf
+      Kind: SignBoard
+      Size: [1.1, 0.24, 0.04]
+      Footprint: [-0.1, -0.05, 1.0, 0.05]
+      CloseUps:
+        - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
+      Reference: docs/content/reference/signpost-tyrol-1960.jpg
+      Points: Right
+      TextFields:
+        - {Name: Name, Side: Front, Position: [0.48, 0.0938, 0.014], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.79, 0.105], Ink: [0.085, 0.080, 0.075], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0.48, 0.0938, -0.014], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.79, 0.105], Ink: [0.085, 0.080, 0.075], Align: Centre}
+      Notes:
+        Good: >-
+          A finger board through the pole, painted on both sides, with an empty number field and room for a name.
+        Not there yet: >-
+          The game does not write on it yet (#2186).
+        Made in: >-
+          about 15 minutes with the sheet of blank boards.
+    - Mesh: SignpostPole.gltf
+      Kind: AnchoredProp
+      Size: [0.14, 2.7, 0.14]
+      Footprint: [-0.1, -0.1, 0.1, 0.1]
+      CloseUps:
+        - [1.4, 1.6, 2.6, 0, 1.35, 0, 52]
+      Reference: docs/content/reference/signpost-tyrol-1960.jpg
+      Notes:
+        Good: >-
+          A peeled pole for up to five boards, of the boards' own material.
+        Not there yet: >-
+          It has no slots: a board simply passes through it.
+        Made in: >-
+          part of the arrow boards.
+    - Mesh: SignpostPoleSnow.gltf
+      Kind: AnchoredProp
+      Size: [1.14, 2.77, 1.08]
+      Footprint: [-0.6, -0.55, 0.6, 0.55]
+      CloseUps:
+        - [1.4, 1.6, 2.6, 0, 1.35, 0, 52]
+      Reference: docs/content/reference/signpost-tyrol-1960.jpg
+      Notes:
+        Good: >-
+          A peeled pole for up to five boards, of the boards' own material.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the arrow boards.

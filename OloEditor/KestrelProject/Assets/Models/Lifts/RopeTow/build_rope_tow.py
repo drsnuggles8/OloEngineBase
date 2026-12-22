@@ -183,7 +183,7 @@ def shed(b: art.Builder, rng: random.Random, snow: float):
         gable = name in ("front", "back")
         top = (lambda x: roof.y(x - w / 2) - 0.015) if gable else (lambda x: roof.y(w / 2) - 0.015)
         with frame:
-            kit.board_wall(b, frame, plinth - 0.05, top, rng, board=0.23, openings=holes.get(name, ()), tip=0.02, storey=0.0)
+            st.clad(b, frame, plinth - 0.05, top, rng, 0.02, board=0.23, openings=holes.get(name, ()), storey=0.0)
             seen = [(a, c, e - a, f - c) for a, c, e, f in holes.get(name, ())] if name == "right" else []
             if name == "front":  # the inside of the wall either side of the doorway
                 for a, e in ((0.0, x0), (x1, w)):
@@ -201,6 +201,7 @@ def shed(b: art.Builder, rng: random.Random, snow: float):
         st.snow_blanket(b, roof, snow, 17.0, holes=((-0.45, -0.35, 0.16),))
         kit.icicles(b, roof, rng, longest=0.20)
     else:
+        st.sheathing(b, roof)
         kit.shingles(b, roof, rng)
     # Two ledged leaves folded back against the front, on strap hinges.
     with walls["front"]:
@@ -354,7 +355,7 @@ def handle() -> art.Builder:
     b.box((0, 0.004, 0), (0.062, 0.066, 0.16), lift.GREY, bevel=0.013)
     b.box((0, -0.045, 0), (0.044, 0.045, 0.105), lift.GREY, bevel=0.009)
     for sz in (-1, 1):
-        b.lathe((0, 0.0, sz * 0.078), (0, 0, sz), [(0.036, 0.0), (0.030, 0.026), (0.018, 0.040), (0.0, 0.040)], lift.GREY, segments=12)
+        b.lathe((0, 0.0, sz * 0.078), (0, 0, sz), [(0.0, -0.004), (0.036, -0.004), (0.030, 0.026), (0.018, 0.040), (0.0, 0.040)], lift.GREY, segments=12)
     b.tube((-0.052, 0.008, 0), (0.060, 0.008, 0), 0.0085, lift.ZINC, sides=7)
     b.beam((0.054, -0.016, -0.022), (0.054, 0.034, 0.022), 0.016, 0.007, lift.ZINC, up=(1, 0, 0), bevel=0.002)
     b.lathe((0, -0.082, 0), (1, 0, 0), [(0.012, -0.0065), (0.026, -0.0065), (0.026, 0.0065), (0.012, 0.0065), (0.012, -0.0065)], lift.ZINC, segments=14)
@@ -374,7 +375,7 @@ def handle() -> art.Builder:
     b.lathe((0, y, 0), (1, 0, 0), [(0.0, -0.235), (0.017, -0.233), (0.0205, -0.222), (0.0185, -0.19), (0.0165, -0.12), (0.019, -0.045), (0.0165, -0.030), (0.0165, 0.030), (0.019, 0.045), (0.0165, 0.12), (0.0185, 0.19), (0.0205, 0.222), (0.017, 0.233), (0.0, 0.235)], lift.SLATS[0], segments=12)
     for sx in (-1, 1):
         b.lathe((sx * 0.207, y, 0), (1, 0, 0), [(0.0195, -0.009), (0.0225, -0.009), (0.0225, 0.009), (0.0195, 0.009)], lift.ZINC, segments=12)
-    b.lathe((0, y, 0), (1, 0, 0), [(0.0225, -wide - 0.002), (0.0225, wide + 0.002)], "TrimLift:rubber", segments=12)
+    b.lathe((0, y, 0), (1, 0, 0), [(0.0150, -wide - 0.002), (0.0225, -wide - 0.002), (0.0225, wide + 0.002), (0.0150, wide + 0.002)], "TrimLift:rubber", segments=12)
     return b
 
 

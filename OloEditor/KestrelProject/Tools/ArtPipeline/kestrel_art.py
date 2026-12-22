@@ -82,6 +82,7 @@ class Builder:
         self._bands: list[tuple[str, str]] = []
         self._band_of: dict[str, int] = {}
         self._stack: list[tuple[Matrix, Vector]] = [(Matrix.Identity(3), Vector((0, 0, 0)))]
+        self._approaches: list[tuple[str, Matrix, Vector, Vector, Vector]] = []  # what `approach` keeps clear
 
     # --- transforms ----------------------------------------------------------------------
     def push(self, offset=(0, 0, 0), yaw: float = 0.0):
@@ -106,6 +107,37 @@ class Builder:
 
     def __exit__(self, *exc):
         self.pop()
+
+    def approach(self, what: str, low, high):
+        """Keep the box from `low` to `high` (current frame) clear: the way to a door, a counter, a bench. Export refuses a part
+        that has anything in it; the ski school once had its sign in front of the steps (#2147)."""
+        rot, origin = self._stack[-1]
+        self._approaches.append((what, rot.copy(), origin.copy(), Vector(low), Vector(high)))
+
+    def _refuse_blocked_approach(self, name: str) -> None:
+        faces = [[from_blender(v.co) for v in f.verts] for f in self.bm.faces]
+        for what, rot, origin, low, high in self._approaches:
+            inverse = rot.transposed()
+            corners = [origin + rot @ Vector((x, y, z)) for x in (low.x, high.x) for y in (low.y, high.y) for z in (low.z, high.z)]
+            near = [Vector(min(c[k] for c in corners) for k in range(3)), Vector(max(c[k] for c in corners) for k in range(3))]
+            for points in faces:
+                if any(max(p[k] for p in points) < near[0][k] or min(p[k] for p in points) > near[1][k] for k in range(3)):
+                    continue
+                # Cut the face to the box; whatever is left of it stands in the way.
+                piece = [inverse @ (p - origin) for p in points]
+                for k in range(3):
+                    for limit, sign in ((low[k], 1), (high[k], -1)):
+                        kept = []
+                        for a, c in zip(piece, piece[1:] + piece[:1]):
+                            da, dc = sign * (a[k] - limit), sign * (c[k] - limit)
+                            if da >= 0:
+                                kept.append(a)
+                            if (da >= 0) != (dc >= 0):
+                                kept.append(a + (c - a) * (da / (da - dc)))
+                        piece = kept
+                if len(piece) > 2:
+                    at = origin + rot @ (sum(piece, Vector((0, 0, 0))) / len(piece))
+                    raise ValueError(f"{name}: something stands in the way to the {what}, near ({at.x:.2f}, {at.y:.2f}, {at.z:.2f})")
 
     def world(self, p) -> Vector:
         rot, origin = self._stack[-1]
@@ -584,8 +616,9 @@ class Builder:
             begin, reach = min(along.values()), max(along.values()) - min(along.values())
             if (abs(axis.y) > 0.7 and axis.y < 0) or (abs(axis.y) <= 0.7 and shift > 0.5):
                 along = {k: begin + reach - (a - begin) for k, a in along.items()}
-            lane = 0.5 * round(_hash01(centre.y, centre.z, centre.x)) if reach < 1.0 else 0.0
-            u = {k: lane + (a - begin) / SHEET_METRES for k, a in along.items()}
+            # A member longer than the band is stretched over it: its foot is worn once, not again every two metres.
+            fit = min(1.0, 0.96 * SHEET_METRES / max(reach, 1e-6))
+            u = {k: (a - begin) * fit / SHEET_METRES for k, a in along.items()}
             if high - low < 0.013:  # a chamfer: the band's own worn edge
                 t = {k: 0.07 * (s - low) / max(high - low, 1e-9) for k, s in side.items()}
             else:
@@ -693,6 +726,7 @@ class Builder:
         self.bm.faces.index_update()
 
     def to_object(self, name: str):
+        self._refuse_blocked_approach(name)
         # Before the weld, which can join two parts along an edge, and after it, which closes the
         # shells that were built from separate faces.
         self._refuse_inside_out(name)

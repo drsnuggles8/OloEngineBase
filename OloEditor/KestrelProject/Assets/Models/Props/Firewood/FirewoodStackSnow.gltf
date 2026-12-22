@@ -47,7 +47,7 @@
   },
   {
    "doubleSided": true,
-   "name": "RubbleStone",
+   "name": "TrimJoinery",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -170,7 +170,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 96,
+   "count": 180,
    "max": [
     0.9819545149803162,
     1.4767239093780518,
@@ -186,13 +186,13 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 96,
+   "count": 180,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 96,
+   "count": 180,
    "type": "VEC2"
   },
   {
@@ -263,56 +263,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 1152,
+   "byteLength": 2160,
    "byteOffset": 163088,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1152,
-   "byteOffset": 164240,
+   "byteLength": 2160,
+   "byteOffset": 165248,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 768,
-   "byteOffset": 165392,
+   "byteLength": 1440,
+   "byteOffset": 167408,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 360,
-   "byteOffset": 166160,
+   "byteOffset": 168848,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 8148,
-   "byteOffset": 166520,
+   "byteOffset": 169208,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 8148,
-   "byteOffset": 174668,
+   "byteOffset": 177356,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5432,
-   "byteOffset": 182816,
+   "byteOffset": 185504,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6984,
-   "byteOffset": 188248,
+   "byteOffset": 190936,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 195232,
+   "byteLength": 197920,
    "uri": "FirewoodStackSnow.bin"
   }
  ],
@@ -327,13 +327,13 @@
    "uri": "../../../Materials/Library/TrimSlopeNormal.png"
   },
   {
-   "uri": "../../../Materials/Library/RubbleStoneColor.png"
+   "uri": "../../../Materials/Library/TrimJoineryColor.png"
   },
   {
-   "uri": "../../../Materials/Library/RubbleStoneORM.png"
+   "uri": "../../../Materials/Library/TrimJoineryORM.png"
   },
   {
-   "uri": "../../../Materials/Library/RubbleStoneNormal.png"
+   "uri": "../../../Materials/Library/TrimJoineryNormal.png"
   },
   {
    "uri": "../../../Materials/Library/SnowSettledColor.png"

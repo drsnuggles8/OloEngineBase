@@ -61,7 +61,6 @@ LIBRARY: dict[str, Material] = {
         _m("Fieldstone", "Rubble fieldstone masonry", repeat=2.0, size=1024, maps="Fieldstone"),
         _m("LimePlaster", "Lime-washed render", repeat=2.0, size=512, maps="LimePlaster"),
         _m("Snow", "Settled snow", repeat=2.0, size=512, maps="Snow"),
-        _m("Gravel", "Rolled gravel", repeat=2.0, size=1024, maps="Gravel"),
         _m("LarchShinglesSnow", "Snow-dusted larch shingles", repeat=1.5, size=1024, maps="LarchShinglesSnow", snow=True),
         _m("FieldstoneSnow", "Snow-dusted fieldstone", repeat=2.0, size=1024, maps="FieldstoneSnow", snow=True),
         _m("PaintedSteelGreenSnow", "Snow-dusted lift green enamel", color=(0.26, 0.42, 0.30), repeat=2.0, size=512, maps="PaintedSteelSnow", snow=True),
@@ -77,9 +76,12 @@ LIBRARY: dict[str, Material] = {
         # Tints of the render: no texture memory of their own.
         _m("LimeRenderOchre", "Ochre limewash", color=(1.0, 0.84, 0.58), repeat=2.0, size=2048, maps="LimeRender", scanned=True),
         _m("LimeRenderGrey", "Grey cement render", color=(0.72, 0.72, 0.70), repeat=2.0, size=2048, maps="LimeRender", scanned=True),
+        _m("Concrete", "Bare concrete", color=(0.55, 0.545, 0.52), repeat=2.0, size=2048, maps="LimeRender", scanned=True),
         _m("ShingleRoof", "Split larch shingles in 20 cm courses", repeat=2.4, size=2048, maps="ShingleRoof", scanned=True),
         _m("BoardWall", "Upright larch boards, eight in 2 m; V spans one 3 m storey, foot to eaves", repeat=2.0, size=2048, maps="BoardWall", scanned=True),
+        _m("GravelYard", "Rolled gravel with earth in it", repeat=3.0, size=2048, maps="GravelYard", scanned=True),
         _m("SnowSettled", "Settled snow", repeat=2.0, size=1024, maps="SnowSettled", scanned=True),
+        _m("SnowPacked", "Snow pressed by wheels and boots", color=(0.84, 0.82, 0.78), repeat=3.0, size=1024, maps="SnowSettled", scanned=True),
         _m("TrimTimber", "Weathered boards, beams and end grain", repeat=2.0, size=2048, maps="TrimTimber", scanned=True, sheet=True),
         _m("TrimJoinery", "Painted joinery, ironwork, panes and signs", repeat=2.0, size=2048, maps="TrimJoinery", scanned=True, sheet=True),
         _m("TrimVillage", "Red shutters, copper, awning, painted surrounds, signs, church clock and glass", repeat=2.0, size=2048, maps="TrimVillage", scanned=True, sheet=True),
@@ -315,20 +317,6 @@ def snow(size, rng):
     return color, height, rough, np.zeros_like(tone), np.ones_like(tone)
 
 
-def gravel(size, rng):
-    d1, d2, ident = voronoi(size, 64, rng)
-    edge = d2 - d1
-    tone = (ident * 0.6180339887) % 1.0
-    pebble = np.clip(edge * 5, 0, 1) ** 0.6
-    base = _lerp([0.36, 0.34, 0.31], [0.60, 0.57, 0.52], tone)
-    dirt = np.array([0.30, 0.27, 0.23])
-    color = _lerp(dirt, base, pebble)
-    height = pebble + 0.2 * fbm(size, 8, rng)
-    rough = 0.8 + 0.1 * (1 - pebble)
-    occ = 0.5 + 0.5 * pebble
-    return color, height, rough, np.zeros_like(rough), occ
-
-
 def snow_dusted(surface, size, rng, cover=0.55):
     """A surface with snow lying in its high, upward parts and blown into broad drifts."""
     color, height, rough, metal, occ = surface(size, rng)
@@ -352,7 +340,6 @@ SURFACES = {
     "Fieldstone": (fieldstone, 5.0),
     "LimePlaster": (lime_plaster, 1.2),
     "Snow": (snow, 1.5),
-    "Gravel": (gravel, 5.0),
     "LarchShinglesSnow": (lambda s, r: snow_dusted(larch_shingles, s, r, cover=0.62), 5.0),
     "FieldstoneSnow": (lambda s, r: snow_dusted(fieldstone, s, r, cover=0.30), 5.0),
     "PaintedSteelSnow": (lambda s, r: snow_dusted(painted_steel, s, r, cover=0.30), 2.0),

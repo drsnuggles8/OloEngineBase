@@ -111,7 +111,7 @@ def valley(snow: float = 0.0) -> art.Builder:
                 return 0.06 + 0.42 * kit.smooth01(way) * kit.smooth01(bench)
             return 0.50
 
-        slope.snow_bank(b, (-HALF - 0.19, z0 - 0.19, HALF + 0.19, z1 + 0.19), limit, height, 4.0)
+        slope.snow_bank(b, (-HALF - 0.19, z0 - 0.19, HALF + 0.19, z1 + 0.19), limit, height, 4.0, below=2.05)
         with walls["right"]:
             slope.snow_pad(b, 4.36, 5.68, 0.10, 0.46, 0.468, 0.10, 3.0, nx=12)
             slope.snow_line(b, (0.05, 2.12, 0.03), (1.95, 2.12, 0.03), 0.10, 0.12, 2.0)
@@ -184,7 +184,7 @@ def top(snow: float = 0.0) -> art.Builder:
                 return 0.05 + 0.45 * kit.smooth01(way) * kit.smooth01(bench)
             return 0.56
 
-        slope.snow_bank(b, (-HALF - 0.19, z0 - 0.19, HALF + 0.19, z1 + 0.19), limit, height, 9.0)
+        slope.snow_bank(b, (-HALF - 0.19, z0 - 0.19, HALF + 0.19, z1 + 0.19), limit, height, 9.0, below=2.05)
         slope.snow_pad(b, -0.90, 0.94, 3.50, 4.96, 5.085, snow * 0.8, 6.0, tilt=-0.172, nx=10, nz=9)
         slope.snow_mound(b, 0.0, 4.42, 1.75, 1.25, 0.50, 7.0, below=st.DEEP * 0.4)
         with walls["right"]:

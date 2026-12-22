@@ -60,6 +60,36 @@ def blanket_roll(b: Builder, a, c, radius: float, turns: float = 2.4, material: 
     b.pop()
 
 
+def spun(b: Builder, center, axis, profile, material: str, segments: int = 24, inside: bool = False):
+    """A turned part whose wear runs on from one step of the profile to the next, where `Builder.lathe` starts each step anew.
+
+    `inside` is for a surface seen from within, such as a lampshade's white side: an open surface is taken for the outside of
+    something, and turned the other way the game would not draw it.
+    """
+    faces = b.lathe(center, axis, profile, material, segments)
+    _, v0, _, v1 = b._band_rect(material)
+    u0, _, u1, _ = b._band_rect(material)
+    band = v1 - v0
+    walked, at = 0.0, [0.0]
+    for (ra, ha), (rc, hc) in zip(profile, profile[1:]):
+        walked += math.hypot(ra - rc, ha - hc) / 2.0  # in tiles: a sheet is 2 m
+        at.append(walked)
+    fold = lambda v: v0 + band * (0.02 + 0.96 * abs((v / band + 1.0) % 2.0 - 1.0))  # to and fro over the band  # noqa: E731
+    span = u1 - u0
+    row = 0
+    done = 0
+    for f in faces:
+        old = {loop.vert: loop[b._uv].uv.copy() for loop in f.loops}
+        low, high = min(q.y for q in old.values()), max(q.y for q in old.values())
+        b._set_uv(f, {vert: (u0 + min(span, (q.x - u0)), fold(at[row] if q.y - low < (high - low) * 0.5 else at[row + 1])) for vert, q in old.items()})
+        done += 1
+        if done == segments:
+            row, done = row + 1, 0
+        if inside:
+            f.normal_flip()
+    return faces
+
+
 # A window of TrimLift's white enamel without a chip in it, in pixels of the 2048 map from the cell's lower left: glass and porcelain do not flake.
 _CLEAN = (552.0, 1923.0, 616.0, 1955.0)
 
@@ -97,7 +127,7 @@ def horn(b: Builder, at, yaw: float, tilt: float, radius: float = 0.215, materia
     b.push_axes(at, (math.cos(a), 0, -math.sin(a)), (math.sin(a) * math.sin(t), math.cos(t), math.cos(a) * math.sin(t)))
     r = radius
     b.lathe((0, 0, 0), (0, 0, 1), [(0.0, -0.250), (0.052, -0.246), (0.058, -0.150), (0.036, -0.138), (0.040, -0.090), (r * 0.34, -0.040), (r * 0.58, 0.030), (r * 0.86, 0.082), (r, 0.100), (r * 1.03, 0.108), (r * 1.00, 0.114)], material, segments=22)
-    b.lathe((0, 0, 0), (0, 0, 1), [(r * 1.00, 0.113), (r * 0.84, 0.090), (r * 0.55, 0.038), (r * 0.32, -0.030), (0.036, -0.080)], material, segments=22)
+    spun(b, (0, 0, 0), (0, 0, 1), [(r * 1.00, 0.113), (r * 0.84, 0.090), (r * 0.55, 0.038), (r * 0.32, -0.030), (0.036, -0.080)], material, 22, inside=True)
     b.lathe((0, 0, 0), (0, 0, 1), [(r * 0.40, 0.030), (r * 0.42, 0.036), (r * 0.30, 0.055), (0.0, 0.066)], material, segments=16)  # the reflector that folds the sound path
     b.lathe((0, 0, 0), (0, 0, 1), [(r * 0.40, 0.030), (r * 0.18, -0.030), (0.0, -0.034)], "TrimLift:black", segments=16)
     b.pipe([(-0.066, 0.0, -0.195), (-0.066, -0.125, -0.195), (0.066, -0.125, -0.195), (0.066, 0.0, -0.195)], 0.009, "TrimLift:zinc", sides=6, bend=0.03, steps=2)

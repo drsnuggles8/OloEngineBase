@@ -90,7 +90,7 @@ def valley(snow: float = 0.0) -> art.Builder:
     st.fence(b, [(2.86, 0.62), (2.90, 2.10), (2.88, 3.55)], rng, side=-1, snow=snow * 0.35)
     st.fence(b, [(-2.74, 2.55), (-2.80, 3.70)], rng, side=1, snow=snow * 0.35)
     with b.push((-0.10, 0, -3.95)):
-        walls, roof = st.hut(b, rng, 2.7, 2.3, 2.30, 3.20, 0.36, [("front", 0.75, 1.20, 1.20, 0.90), ("left", 0.70, 1.20, 0.80, 0.85)], ("right", 0.62, 0.30, 0.86, 1.90),
+        walls, roof = st.hut(b, rng, 2.7, 2.3, 2.70, 3.60, 0.36, [("front", 0.75, 1.20, 1.20, 0.90), ("left", 0.70, 1.20, 0.80, 0.85)], ("right", 0.62, 0.30, 0.86, 1.90),
                              stovepipe=(-0.72, -0.35), snow=snow, limit=(-2.75, -2.55, 2.75, 1.95) if snow else None, seed=11.0)
         with walls["back"]:
             b.picture(0.72, 1.70, 1.25, 0.25, 0.066, 0.028, "TrimSigns:schlepplift", "TrimJoinery:stain", margin=0.03)

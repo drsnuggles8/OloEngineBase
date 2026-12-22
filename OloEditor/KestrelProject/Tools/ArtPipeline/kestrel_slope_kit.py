@@ -11,13 +11,45 @@ import math
 import random
 
 import kestrel_slope_sheets  # noqa: F401  (adds the slopes' trim sheets)
-from kestrel_alpine_kit import SNOW, ripple, smooth01
-from kestrel_art import Builder
+from kestrel_alpine_kit import RIM, ROCK, SKIRT, SNOW, ripple, run_out, snow_bank  # noqa: F401  (snow_bank and run_out for the generators)
+from kestrel_art import Builder, from_blender
 
 BLUE, RED, BLACK, WHITE, YELLOW = (f"TrimSlope:{n}" for n in ("blue", "red", "black", "white", "yellow"))
 POLE, LARCH, CANE, ROPE, IRON, ZINC = (f"TrimSlope:{n}" for n in ("pole", "larch", "cane", "rope", "iron", "zinc"))
 PLANKS = ("TrimSlope:plank0", "TrimSlope:plank1")
 PROP_FOUNDATION = 0.44  # the validator's limit for a prop is 0.45 m
+
+
+def _turned_outwards(lathe):
+    """Builder.lathe with a rule for which side of an open surface is its outside.
+
+    Blender's own guess is right for closed shapes only: a milk can without a bottom came out inside out, which the engine draws as
+    a hole. Here the outside is on the right of a profile that runs upwards along the axis, and on the left of one that runs down.
+    It is a wrapper, so it holds for every generator that imports this kit, and belongs in the builder itself (#2147).
+    """
+    def turned(self, center, axis, profile, material, segments: int = 24):
+        faces = lathe(self, center, axis, profile, material, segments)
+        if math.dist(profile[0], profile[-1]) < 1e-6 or (profile[0][0] < 1e-6 and profile[-1][0] < 1e-6):
+            return faces  # closed: the guess is right
+        climb = sum((hc - ha) * (ra + rc) for (ra, ha), (rc, hc) in zip(profile, profile[1:]))
+        way = 1.0 if climb >= 0 else -1.0
+        c, n = self.world(center), self.direction(axis).normalized()
+        for i, ((ra, ha), (rc, hc)) in enumerate(zip(profile, profile[1:])):
+            for f in faces[i * segments:(i + 1) * segments]:
+                f.normal_update()
+                middle = from_blender(f.calc_center_median()) - c
+                out = middle - n * middle.dot(n)
+                out = out.normalized() if out.length > 1e-9 else out
+                if from_blender(f.normal).dot(out * ((hc - ha) * way) - n * ((rc - ra) * way)) < 0:
+                    f.normal_flip()
+        return faces
+
+    return turned
+
+
+if not getattr(Builder.lathe, "outwards", False):
+    Builder.lathe = _turned_outwards(Builder.lathe)
+    Builder.lathe.outwards = True
 
 
 def turned(center, yaw: float, x: float, z: float) -> tuple[float, float]:
@@ -119,8 +151,9 @@ def arrow(b: Builder, x: float, y: float, picture: str, point: int = 1, length: 
         b.poly([(xa, ya, front - thick), (xb, yb, front - thick), (xb, yb, front), (xa, ya, front)], LARCH)
 
 
-def disc(b: Builder, center, radius: float, picture: str, back: str | None = "TrimSigns:discBack", thick: float = 0.004, rim: str = IRON, segments: int = 24, dome: float = 0.05):
-    """An enamelled disc facing +Z, domed by `dome` of its radius as pressed steel is; the picture fills it to the edge."""
+def disc(b: Builder, center, radius: float, picture: str, back: str | None = "TrimSigns:discBack", thick: float = 0.004, rim: str = IRON, segments: int = 24, dome: float = 0.05, plain: bool = False):
+    """An enamelled disc facing +Z, domed by `dome` of its radius as pressed steel is; the picture fills it to the edge. `back` is
+    a picture for its other side, `plain` gives that side the rim's material; without either it must not be seen."""
     cx, cy, z = center
     ring = lambda r, zz: [(cx + math.cos(math.tau * (k + 0.5) / segments) * r, cy + math.sin(math.tau * (k + 0.5) / segments) * r, zz) for k in range(segments)]  # noqa: E731
     rect = (cx - radius, cy - radius, cx + radius, cy + radius)
@@ -132,6 +165,8 @@ def disc(b: Builder, center, radius: float, picture: str, back: str | None = "Tr
         b.poly([(*outer[k][:2], z - thick), (*outer[j][:2], z - thick), outer[j], outer[k]], rim)
     if back:
         pictured(b, [(x, y, z - thick) for x, y, _ in outer[::-1]], back, rect)
+    elif plain:
+        b.poly([(x, y, z - thick) for x, y, _ in outer[::-1]], rim)
 
 
 def flag(b: Builder, at, width: float, height: float, material: str, wave: float = 0.05, sagging: float = 0.12, seed: float = 1.0, nu: int = 7, nv: int = 4):
@@ -164,19 +199,8 @@ def tied(b: Builder, x: float, y: float, z: float, radius: float, rope: float = 
 
 
 def stone(b: Builder, center, radius: float, seed: int, squash=(1.0, 0.65, 1.0)):
-    """A field stone, as laid on a lid or thrown into a crate: it shows the inside of one stone of the RubbleStone map."""
-    from kestrel_alpine_kit import STONES
-    from kestrel_art import from_blender
-
-    faces = b.rock(center, radius, "RubbleStone", seed, squash=squash)
-    u0, v0, half = STONES[seed % len(STONES)]
-    c = b.world(center)
-    for f in faces:
-        f.normal_update()
-        n = from_blender(f.normal)
-        i, j = ((2, 1), (0, 2), (0, 1))[max(range(3), key=lambda k: abs(n[k]))]
-        at = {v: from_blender(v.co) - c for v in f.verts}
-        b._set_uv(f, {v: (u0 + p[i] / radius * half * 0.7, 1 - v0 + p[j] / radius * half * 0.7) for v, p in at.items()})
+    """A field stone, as laid on a lid or thrown into a crate."""
+    return b.rock(center, radius, ROCK, seed, squash=squash)
 
 
 # --- snow -----------------------------------------------------------------------------------------
@@ -233,19 +257,6 @@ def snow_gable(b: Builder, x0: float, x1: float, z: float, half: float, ridge: f
     b.sheet(point, nx, nz, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.37 + u * (x1 - x0) / 2.0, seed * 0.21 + v * (2.4 * half + 2 * depth) / 2.0))
 
 
-def run_out(q: float) -> float:
-    """How snow falls away from 1 at q = 0 to nothing at q = 1: level at both ends and gently curved, so its edge meets the
-    ground without a line. What tapers off steeper than this shows a hard rim in low sun."""
-    q = min(1.0, max(0.0, q))
-    return 1 - q**3 * (10 - 15 * q + 6 * q * q)
-
-
-RIM = 0.007  # how far the run-out lies below the pivot's ground where it ends
-# Beyond the run-out the snow goes on below the ground, gently first: (share of the way, depth). Where the ground lies a hand
-# lower than the pivot, a rounded edge shows and not a step. The last point is the foundation's depth.
-SKIRT = ((0.40, 0.022), (0.75, 0.070))
-
-
 def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: float, seed: float, below: float = PROP_FOUNDATION, rings: int = 8, sides: int = 20, reach: float = 1.15, hollow: float = 0.45):
     """Snow gathered round something's foot: a round-shouldered heap with a long run-out, and a hollow the wind keeps open
     round the post itself. It bends down at its rim, below the pivot's ground, so it meets a slope as well as level snow."""
@@ -264,71 +275,3 @@ def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: flo
         return (x + math.cos(a) * rx * t * wobble * reach, up, z + math.sin(a) * rz * t * wobble * reach)
 
     b.sheet(point, sides, rings, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.37 + math.cos(math.tau * u) * v * (rx + height) / 2.0, seed * 0.21 + math.sin(math.tau * u) * v * (rz + height) / 2.0))
-
-
-def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, rows: int = 11, below: float | None = None):
-    """Snow against a building, soft: a hollow the wind keeps open at the wall, a rounded crest, a long run-out to the ground.
-
-    kestrel_alpine_kit.snow_bank with a level run-out and rounded corners. `rect` and `limit` are (x0, z0, x1, z1), the walls
-    and the ground to stay inside; `height(side, x)` is the snow's height in that wall's frame, near 0 where people keep it clear. The heights
-    are smoothed along the wall and the crest wanders, so no crease runs across the bank. It is one piece round all corners
-    and bends down below the pivot's level at its rim, for ground that falls away.
-    """
-    x0, z0, x1, z1 = rect
-    deep = below if below is not None else min(2.05, math.tan(math.radians(18.0)) * math.hypot(max(map(abs, limit[::2])), max(map(abs, limit[1::2]))) + 0.05)
-    sides = [("front", (x0, z1), (1, 0), (0, 1), x1 - x0), ("right", (x1, z1), (0, -1), (1, 0), z1 - z0), ("back", (x1, z0), (-1, 0), (0, -1), x1 - x0), ("left", (x0, z0), (0, 1), (-1, 0), z1 - z0)]
-    foot = []  # (wall point, outward direction, wanted height, the distance walked)
-    walked = 0.0
-    for k, (name, origin, along, out, length) in enumerate(sides):
-        n = max(3, round(length / step))
-        for i in range(n + 1):
-            d = length * i / n
-            foot.append(((origin[0] + along[0] * d, origin[1] + along[1] * d), out, height(name, d), walked + d))
-        walked += length
-        after = sides[(k + 1) % 4]
-        corner = foot[-1][0]
-        for i in range(1, 6):
-            t = math.pi / 2 * i / 6
-            turn = (out[0] * math.cos(t) + after[3][0] * math.sin(t), out[1] * math.cos(t) + after[3][1] * math.sin(t))
-            foot.append((corner, turn, 0.5 * (height(name, length) + height(after[0], 0.0)), walked))
-    total = walked
-
-    def soft(at: float) -> float:
-        weight = level = 0.0
-        for _, _, h, s in foot:
-            gap = abs((s - at + total / 2) % total - total / 2)
-            w = math.exp(-((gap / 0.62) ** 2))
-            weight, level = weight + w, level + w * h
-        return level / weight
-
-    levels = [soft(s) for *_, s in foot]
-    heap = rows - 3
-
-    def point(u: float, v: float):
-        k = round(u * len(foot)) % len(foot)
-        (px, pz), (nx, nz), _, s = foot[k]
-        turn = math.tau * s / total
-        wander = ripple(math.cos(turn) * total * 0.10, math.sin(turn) * total * 0.10, seed)
-        h = max(0.015, levels[k] * (1 + 0.40 * wander))
-        # An ellipse between the two sides' room at a corner: a square limit would give the bank a pointed tip there.
-        wide, deep_ = (limit[2] if nx > 0 else limit[0]) - px, (limit[3] if nz > 0 else limit[1]) - pz
-        room = 1.0 / math.hypot(nx / wide if abs(nx) > 1e-6 else 0.0, nz / deep_ if abs(nz) > 1e-6 else 0.0) - 0.02
-        run = min(room * 0.80, (0.70 + 2.10 * h) * (1 + 0.28 * ripple(math.sin(turn) * total * 0.13, math.cos(turn) * total * 0.13, seed + 5)))
-        row = round(v * rows)
-        if row > heap:
-            share, depth = (*SKIRT, (1.0, deep))[row - heap - 1]
-            r = run + (min(room, run + 0.9) - run) * share if row < rows else room
-            return (px + nx * r, -depth, pz + nz * r)
-        q = (row / heap) ** 1.05
-        r = run * q
-        shape = run_out(q) * (1 - 0.34 * math.exp(-((r / 0.17) ** 2)))  # the hollow at the wall
-        y = h * shape - RIM * q**3
-        return (px + nx * r, y, pz + nz * r)
-
-    def along(u: float, v: float) -> float:
-        """The way from the wall over the bank, so the snow's grain keeps its size where the bank falls steeply."""
-        k = round(u * len(foot)) % len(foot)
-        at = [point(k / len(foot), j / rows) for j in range(round(v * rows) + 1)]
-        return sum(math.dist(p, q) for p, q in zip(at, at[1:]))
-
-    b.sheet(point, len(foot), rows, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.3 + u * total / 2.0, along(u, v) / 2.0))

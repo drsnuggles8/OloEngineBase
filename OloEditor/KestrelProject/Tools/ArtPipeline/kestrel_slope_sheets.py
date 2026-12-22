@@ -517,7 +517,7 @@ def staves(rng, height: int, width: int) -> Surface:
     silver = np.clip((noise(height, width, 5, rng, 4) - 0.36) * 2.6, 0, 1)[..., None] * 0.72
     grey = s.color.mean(axis=2, keepdims=True) * np.array((1.18, 1.12, 1.02), np.float32)
     s.color = s.color * (1 - silver) + grey * silver
-    run = value_noise(width, 26, rng, stretch=(1, 9), rows=height).astype(np.float32)
+    run = value_noise(width, 60, rng, stretch=(9, 1), rows=height).astype(np.float32)  # along the stave: on a standing barrel, down
     wet = np.clip((run - 0.56) * 4.0, 0, 1) * np.clip(noise(height, width, 7, rng, 3) * 1.7 - 0.35, 0, 1)
     s.color = np.clip(s.color * (1 - 0.62 * wet)[..., None], 0, 1)
     s.rough = np.clip(s.rough + 0.10 * silver[..., 0], 0, 1)

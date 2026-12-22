@@ -49,7 +49,7 @@ ArtPipeline:
       MinLodLevels: 3
       Height: [0.3, 25]
       # The farthest foot of the largest building x tan 18 degrees: kestrel_alpine_kit.foundation.
-      MaxBelowGround: 4.5
+      MaxBelowGround: 6.6
       Pivot: BaseCentre
       RequireFootprint: true
     # Furniture of the slope and the terrace: benches, racks, signs, fences, sleds. One trim sheet.
@@ -148,4 +148,14 @@ ArtPipeline:
       MinLodLevels: 1
       Height: [0.1, 3]
       MaxBelowGround: 1.5
+      Pivot: BaseAnchor
+    # A board or plate for the game to put on a post itself: the pivot is where the post's middle goes, at the board's
+    # lower edge. Hundreds stand in one view.
+    - Kind: SignBoard
+      MaxTriangles: 400
+      MaxTextureSize: 2048
+      MaxTextureMiB: 16
+      MinLodLevels: 1
+      Height: [0.05, 0.5]
+      MaxBelowGround: 0.05
       Pivot: BaseAnchor

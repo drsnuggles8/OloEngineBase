@@ -49,6 +49,7 @@ def office(snow: bool) -> art.Builder:
         kit.casement(b, attic[0], attic[1], attic[2] - attic[0], attic[3] - attic[1], "glassCheck", rng, bars=1, reveal=0.05, casing=True)
         for x0, y0, x1, y1 in hatches:
             ticket_window(b, x0, y0, x1 - x0, y1 - y0)
+            b.approach("counter", (x0 + 0.05, 0.45, 0.45), (x1 - 0.05, 1.90, 1.90))
         counter_and_canopy(b, rng, 2.50, 5.50, snow)
         b.picture(3.03, 2.798, 1.94, 0.374, 0.077, 0.03, "TrimJoinery:signTickets", "TrimJoinery:stain", margin=0.035)
         for x in (2.62, 5.38):

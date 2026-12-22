@@ -43,7 +43,7 @@ def solid(length: float, y0: float, y1: float, openings=()):
 def boulder(b: Builder, center, size, seed: int, steps: int = 2, flat: bool = True):
     """A loose stone about `size` (x, y, z) across: worn, a little blocky, flat where it lies; one stone's own grain all over."""
     rng = random.Random(seed)
-    u0, v0, half = kit.STONES[seed % len(kit.STONES)]
+    cut = rng.random()
     shift = [rng.uniform(0, 40) for _ in range(3)]
     turn = rng.uniform(0, math.tau)
     made = bmesh.ops.create_icosphere(b.bm, subdivisions=steps, radius=1.0)["verts"]
@@ -60,14 +60,13 @@ def boulder(b: Builder, center, size, seed: int, steps: int = 2, flat: bool = Tr
     for v, p in local.items():
         v.co = to_blender(b.world(Vector(center) + p))
     faces = list(dict.fromkeys(f for v in made for f in v.link_faces))
-    b._paint(faces, "RubbleStone", True)
-    reach = max(size) * 0.62
+    b._paint(faces, kit.ROCK, True)
     for f in faces:
         a = [local[v] for v in f.verts]
         n = (a[1] - a[0]).cross(a[2] - a[0])
         axis = max(range(3), key=lambda k: abs(n[k]))
         i, j = ((2, 1), (0, 2), (0, 1))[axis]
-        b._set_uv(f, {v: (u0 + local[v][i] / reach * half, 1 - v0 + local[v][j] / reach * half) for v in f.verts})
+        kit.rock_uv(b, f, {v: (local[v][i], local[v][j]) for v in f.verts}, cut)
     return faces
 
 
@@ -107,13 +106,14 @@ def rubble_wall(b: Builder, wall: kit.Wall, y0: float, y1: float, openings=(), r
             b._set_uv(face, {v: uv(*c) for v, c in zip(verts, coords)})
 
 
-def quoins(b: Builder, x: float, z: float, y0: float, y1: float, turn: float, seed: int, size=(0.42, 0.30, 0.30)):
-    """Dressed corner stones, long and short in turn; the corner is at (x, z) and `turn` is the yaw of the wall on its left."""
+def quoins(b: Builder, x: float, z: float, y0: float, y1: float, turn: float, seed: int, size=(0.42, 0.30, 0.30), one_sided: bool = False):
+    """Dressed corner stones, long and short in turn, or only along the front when `one_sided` (the end of a pier); the corner is at (x, z) and `turn` is the yaw of the wall on its left."""
     y, k = y0, 0
     with b.push((x, 0, z), turn):
         while y < y1 - 0.12:
             h = min(size[1] * (0.9 + 0.2 * ((seed * 7 + k * 13) % 10) / 10), y1 - y)
             long, short = (size[0], size[2]) if k % 2 else (size[2], size[0])
+            short = 0.13 if one_sided else short
             out = 0.026 + 0.018 * ((seed * 5 + k * 7) % 10) / 10
             kit.dressed(b, (-long / 2 + out, y + h / 2, -short / 2 + out), (long, h - 0.012, short), seed * 3 + k, bevel=0.022, uneven=0.014)
             y, k = y + h, k + 1
@@ -144,7 +144,7 @@ def log_end(b: Builder, points, out, seed: float):
     b._set_uv(face, {v: (u0 + (p - middle).dot(side) * scale, v0 + (p - middle).dot(up) * scale) for v, p in zip(verts, pts)})
 
 
-def log_wall(b: Builder, wall: kit.Wall, y0: float, courses: int, rng: random.Random, openings=(), course: float = 0.215, thick: float = 0.17, lap: float = 0.21, tones=LOGS, offset: bool = False):
+def log_wall(b: Builder, wall: kit.Wall, y0: float, courses: int, rng: random.Random, openings=(), course: float = 0.215, thick: float = 0.17, lap: float = 0.21, tones=LOGS, offset: bool = False, bevel: float = 0.006):
     """A wall of hewn logs. They run past both corners by `lap`; the walls round the corner take `offset`, half a course higher,
     so the stubs of both cross as in a real corner. Its outer face is z = 0."""
     h, w, e = course / 2, thick / 2, 0.034
@@ -171,8 +171,8 @@ def log_wall(b: Builder, wall: kit.Wall, y0: float, courses: int, rng: random.Ra
     # Planks line each opening and hide the cut logs.
     for x0, ya, x1, yb in openings:
         for x in (x0 + 0.012, x1 - 0.012):
-            b.box((x, (ya + yb) / 2, -w + 0.012), (0.045, yb - ya + 0.04, thick + 0.03), "TrimJoinery:stain", bevel=0.006)
-        b.box(((x0 + x1) / 2, yb - 0.010, -w + 0.012), (x1 - x0, 0.045, thick + 0.03), "TrimJoinery:stain", bevel=0.006)
+            b.box((x, (ya + yb) / 2, -w + 0.012), (0.045, yb - ya + 0.04, thick + 0.03), "TrimJoinery:stain", bevel=bevel)
+        b.box(((x0 + x1) / 2, yb - 0.010, -w + 0.012), (x1 - x0, 0.045, thick + 0.03), "TrimJoinery:stain", bevel=bevel)
     return top
 
 
@@ -318,6 +318,57 @@ def toboggan(b: Builder, rng: random.Random, length: float = 1.95, width: float 
     b.tube((length / 2 - 0.05, 0.175, -width / 2 + 0.05), (length / 2 - 0.05, 0.175, width / 2 - 0.05), 0.014, band, sides=7)
 
 
+def awning(b: Builder, x0: float, x1: float, y: float, reach: float, drop: float, valance: float = 0.20, sag: float = 0.05):
+    """A striped canvas awning on a wall's frame, on two iron arms, with a scalloped valance; its stripes run down it."""
+    from kestrel_scans import SHEET, TRIMS
+
+    band = TRIMS["TrimVillage"]["awning"]
+    v0, v1 = 1 - (band.y1 - 2) / SHEET, 1 - (band.y0 + 2) / SHEET
+    stripes = max(4, round((x1 - x0) / 0.125))
+    n = stripes * 2
+    u = lambda x: (x - x0) / (x1 - x0) * stripes / 16  # noqa: E731
+    rows = [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)]
+    at = lambda x, t: (x, y - drop * t - sag * math.sin(math.pi * t), 0.02 + reach * t)  # noqa: E731
+
+    def face(points, uvs, front):
+        verts = [b.bm.verts.new(to_blender(b.world(p))) for p in points]
+        f = b.bm.faces.new(verts if front else verts[::-1])
+        b._paint([f], "TrimVillage:awning", True)
+        b._set_uv(f, dict(zip(verts, uvs)))
+
+    for k in range(n):
+        a, c = x0 + (x1 - x0) * k / n, x0 + (x1 - x0) * (k + 1) / n
+        for front in (True, False):
+            for (t0, _), (t1, _) in zip(rows, rows[1:]):
+                face([at(a, t1), at(c, t1), at(c, t0), at(a, t0)], [(u(a), v0 + (v1 - v0) * (1 - t1)), (u(c), v0 + (v1 - v0) * (1 - t1)), (u(c), v0 + (v1 - v0) * (1 - t0)), (u(a), v0 + (v1 - v0) * (1 - t0))], front)
+            la, lc = (valance * (0.62 if (k + i) % 2 == 0 else 1.0) for i in (0, 1))
+            pa, pc = at(a, 1.0), at(c, 1.0)
+            face([(a, pa[1] - la, pa[2] + 0.004), (c, pc[1] - lc, pc[2] + 0.004), pc, pa], [(u(a), v0), (u(c), v0), (u(c), v1), (u(a), v1)], front)
+    front = at(0, 1.0)
+    b.tube((x0, front[1] - 0.012, front[2] - 0.012), (x1, front[1] - 0.012, front[2] - 0.012), 0.014, "TrimJoinery:iron", sides=6)
+    for x in (x0 + 0.03, x1 - 0.03):
+        b.pipe([(x, y - drop - 0.35, 0.01), (x, front[1] - 0.02, front[2] - 0.02)], 0.009, "TrimJoinery:iron", sides=5)
+
+
+def drum(b: Builder, x: float, y: float, z: float, paint: str = "TrimJoinery:zinc", radius: float = 0.29, height: float = 0.88):
+    """A steel fuel drum with its two rolling hoops."""
+    r = radius
+    b.lathe((x, y, z), (0, 1, 0), [(0.0, 0.012), (r - 0.012, 0.012), (r, 0.0), (r, 0.29 * height), (r + 0.014, 0.31 * height), (r, 0.33 * height), (r, 0.64 * height), (r + 0.014, 0.66 * height), (r, 0.68 * height), (r, height), (r - 0.012, height), (r - 0.02, height - 0.018), (0.0, height - 0.018)], paint, segments=16)
+    b.lathe((x + r * 0.55, y + height - 0.018, z), (0, 1, 0), [(0.035, 0.0), (0.035, 0.012), (0.0, 0.012)], "TrimJoinery:iron", segments=8)
+
+
+def ladder(b: Builder, x0: float, x1: float, y: float, z: float, rng: random.Random, width: float = 0.38):
+    """A ladder hung flat along a wall on two iron hooks."""
+    for up in (0.0, width):
+        b.tube((x0, y + up, z), (x1, y + up, z), 0.030, "TrimTimber:grey1", sides=7, radius_b=0.024)
+    n = round((x1 - x0) / 0.30)
+    for k in range(n):
+        x = x0 + (x1 - x0) * (k + 0.5) / n
+        b.tube((x, y, z), (x + rng.uniform(-0.01, 0.01), y + width, z), 0.015, "TrimTimber:grey0", sides=6, caps=False)
+    for x in (x0 + 0.5, x1 - 0.5):
+        b.pipe([(x, y + 0.07, 0.01), (x, y - 0.045, z - 0.02), (x, y - 0.045, z + 0.05), (x, y + 0.03, z + 0.055)], 0.010, "TrimJoinery:iron", sides=5)
+
+
 def signpost(b: Builder, x: float, z: float, yaw: float, sign: str, width: float, height: float, foot: float, rng: random.Random):
     """A painted board under its own small roof on two posts that go on into the ground."""
     with b.push((x, 0, z), yaw):
@@ -355,33 +406,36 @@ def balcony(b: Builder, x0: float, x1: float, y: float, depth: float, rng: rando
             b.box((x, y + 0.48, depth - 0.10), (0.10, 0.98, 0.09), kit.HEWN, bevel=0.010)
 
 
-def gate(b: Builder, x: float, y: float, width: float, height: float, rng: random.Random, reveal: float = 0.10, tones=("TrimVillage:oxblood",), frame: str = "TrimJoinery:stain", leaves: int = 2):
-    """A boarded barn or workshop gate: ledged and braced leaves on long strap hinges, a bar and a ring, in a heavy frame."""
+def gate(b: Builder, x: float, y: float, width: float, height: float, rng: random.Random, reveal: float = 0.10, tones=("TrimVillage:oxblood",), frame: str = "TrimJoinery:stain", leaves: int = 2, swing=(0.0, 0.0)):
+    """A boarded barn or workshop gate: ledged and braced leaves on long strap hinges, a bar and a ring, in a heavy frame.
+
+    `swing` opens the left and the right leaf outwards by that many degrees; a gate that stands open shows its inside too.
+    """
+    b.approach("gate", (x + 0.15, y + 0.30, 0.45), (x + width - 0.15, y + min(height, 2.2) - 0.10, 2.40))
     d = -reveal
     for sx in (x - 0.07, x + width + 0.07):
         b.box((sx, y + height / 2 + 0.05, d + 0.10), (0.18, height + 0.10, 0.22), frame, bevel=0.012)
     b.box((x + width / 2, y + height + 0.10, d + 0.10), (width + 0.44, 0.20, 0.24), frame, bevel=0.014)
     w = width / leaves
     for leaf in range(leaves):
-        x0 = x + leaf * w
-        n = max(3, round(w / 0.19))
-        for k in range(n):
-            cx, bw = x0 + (k + 0.5) * w / n, w / n - 0.006
-            b.box((cx, y + height / 2 + 0.01, d + 0.02 + rng.uniform(-0.002, 0.002)), (bw, height - 0.03, 0.040), rng.choice(tones), bevel=0.006)
-        hinge = 1 if leaf else -1  # which side it turns on
-        for up in (0.14, 0.86):
-            b.box((x0 + w / 2, y + height * up, d + 0.052), (w - 0.06, 0.15, 0.028), rng.choice(tones), bevel=0.007)
-            edge = x0 + (w - 0.02 if hinge > 0 else 0.02)
-            reach = edge - hinge * w * 0.80
-            yh = y + height * up
-            pts = [(edge, yh - 0.028, d + 0.067), (reach, yh - 0.012, d + 0.067), (reach - hinge * 0.05, yh, d + 0.067), (reach, yh + 0.012, d + 0.067), (edge, yh + 0.028, d + 0.067)]
-            b.plate(pts if hinge < 0 else pts[::-1], (0, 0, 1), 0.007, "TrimJoinery:iron")
-            b.tube((edge, yh - 0.05, d + 0.074), (edge, yh + 0.05, d + 0.074), 0.018, "TrimJoinery:iron", sides=8)
-        a, c = (x0 + w - 0.10, y + height * 0.14 + 0.08), (x0 + 0.10, y + height * 0.86 - 0.08)
-        if hinge < 0:
-            a, c = (x0 + 0.10, a[1]), (x0 + w - 0.10, c[1])
-        b.beam((a[0], a[1], d + 0.052), (c[0], c[1], d + 0.052), 0.14, 0.026, rng.choice(tones), bevel=0.006)
-    if leaves == 2:
+        side, angle = (-1, swing[leaf]) if leaf else (1, swing[leaf])  # which way it runs from its hinge
+        with b.push((x + width if leaf else x, y, d + 0.02), yaw=-side * angle):
+            n = max(3, round(w / 0.19))
+            for k in range(n):
+                cx, half = side * (k + 0.5) * w / n, w / n / 2 - 0.003
+                z = rng.uniform(-0.002, 0.002)
+                kit.member(b, cx - half, 0.015, cx + half, height - 0.015, z - 0.02, z + 0.02, rng.choice(tones), 0.006, edges="lr", sides="lrbt" if angle else "")
+                if angle:
+                    b.poly([(cx + half, 0.015, z - 0.02), (cx - half, 0.015, z - 0.02), (cx - half, height - 0.015, z - 0.02), (cx + half, height - 0.015, z - 0.02)], rng.choice(tones))
+            for up in (0.14, 0.86):
+                yh = height * up
+                a, c = sorted((side * 0.03, side * (w - 0.03)))
+                kit.member(b, a, yh - 0.075, c, yh + 0.075, 0.018, 0.046, rng.choice(tones), 0.007)
+                strap = [(side * 0.02, yh - 0.028), (side * w * 0.80, yh - 0.012), (side * (w * 0.80 + 0.05), yh), (side * w * 0.80, yh + 0.012), (side * 0.02, yh + 0.028)]
+                b.plate([(px, py, 0.047) for px, py in (strap if side > 0 else strap[::-1])], (0, 0, 1), 0.007, "TrimJoinery:iron")
+                b.tube((side * 0.02, yh - 0.05, 0.054), (side * 0.02, yh + 0.05, 0.054), 0.018, "TrimJoinery:iron", sides=8)
+            b.beam((side * 0.10, height * 0.14 + 0.08, 0.032), (side * (w - 0.10), height * 0.86 - 0.08, 0.032), 0.14, 0.026, rng.choice(tones), bevel=0.006)
+    if leaves == 2 and not any(swing):
         mid = x + width / 2
         b.box((mid, y + height * 0.50, d + 0.075), (min(0.9, width * 0.4), 0.085, 0.045), "TrimTimber:brown0", bevel=0.010)
         for sx in (mid - 0.24, mid + 0.24):
@@ -390,6 +444,7 @@ def gate(b: Builder, x: float, y: float, width: float, height: float, rng: rando
 
 def steps(b: Builder, x: float, width: float, top: float, z: float, count: int, rng: random.Random, going: float = 0.30, rail: int = 0):
     """Stone steps down from `top` to the ground in front of a wall's frame; each block goes on into the ground. `rail`: an iron handrail on that side."""
+    b.approach("steps", (x - width / 2 + 0.05, top + 0.15, z + 0.30), (x + width / 2 - 0.05, top + 1.55, z + going * count + 0.90))
     for k in range(count):
         height = top * (count - k) / count
         zz = z + going * (k + 0.5)
@@ -422,7 +477,7 @@ def _cell_disc(b: Builder, y: float, radius: float, cell: str, sides: int = 20, 
     return ring
 
 
-def table(b: Builder, x: float, y: float, z: float, seed: int, radius: float = 0.46, cloth: str | None = "check", top: float = 0.74):
+def table(b: Builder, x: float, y: float, z: float, seed: int, radius: float = 0.46, cloth: str | None = "check", top: float = 0.74, fold: float = 0.10):
     """A round garden table on a pedestal, its cloth hanging in folds; without `cloth` it shows its boards."""
     from kestrel_scans import SHEET, TRIMS
 
@@ -440,7 +495,7 @@ def table(b: Builder, x: float, y: float, z: float, seed: int, radius: float = 0
         along = (lambda k: 70.0 + 7.5 * k) if wide > 220 else (lambda k: 4.0 + abs((k * 7.5) % 112.0 - 56.0))
         v1 = 1 - (band.y0 + 2) / SHEET
         tall = drop / (2 * radius) * 60.0 / SHEET
-        low = [(radius * (1.0 + 0.10 * math.sin(4 * math.tau * k / n + seed) + 0.02), top - drop * (0.90 + 0.10 * math.cos(4 * math.tau * k / n + seed))) for k in range(n)]
+        low = [(radius * (1.0 + fold * math.sin(4 * math.tau * k / n + seed) + 0.02), top - drop * (1.0 - fold + fold * math.cos(4 * math.tau * k / n + seed))) for k in range(n)]
         for k in range(n):
             j = (k + 1) % n
             (ca, sa), (cb, sb) = ring[k], ring[j]
@@ -511,3 +566,100 @@ def parasol(b: Builder, x: float, y: float, z: float, seed: int, radius: float =
                     gore([at(rings[2][0], t0, rings[2][1], d0), at(rings[2][0], t1, rings[2][1], d1), at(rings[1][0], t1, rings[1][1], d1), at(rings[1][0], t0, rings[1][1], d0)], k % 2, out)
                     gore([at(rings[2][0], t0, rings[2][1] - (0.10 if d0 == 1.0 else 0.17), d0), at(rings[2][0], t1, rings[2][1] - (0.10 if d1 == 1.0 else 0.17), d1), at(rings[2][0], t1, rings[2][1], d1), at(rings[2][0], t0, rings[2][1], d0)], k % 2, out)
             b.tube((0, height - 0.62, 0), at(rings[1][0], a, rings[1][1] - 0.012), 0.006, "TrimJoinery:iron", sides=4, caps=False)
+
+
+def loose_boards(b: Builder, length: float, y0: float, top, rng: random.Random, openings=(), board: float = 0.21, tones=kit.GREY, gap: float = 0.014):
+    """A barn's wall in a wall's frame: rough boards nailed side by side with gaps the wind goes through, dark behind. `top(x)` is its upper edge."""
+    n = round(length / board)
+    for k in range(n):
+        a, c = length * k / n + gap * rng.uniform(0.2, 0.8), length * (k + 1) / n - gap * rng.uniform(0.2, 0.8)
+        z, tone, foot = rng.uniform(0.0, 0.012), rng.choice(tones), y0 + rng.uniform(-0.05, 0.02)
+        spans = [(foot, None)]
+        for x0, o0, x1, o1 in openings:
+            if x0 < (a + c) / 2 < x1:
+                spans = [(foot, o0), (o1, None)]
+        for low, high in spans:
+            if high is not None and high - low < 0.06:
+                continue
+            ends = (top(a), top(c)) if high is None else (high, high)
+            if min(ends) - low < 0.05:
+                continue
+            b.poly([(a, low, z), (c, low, z), (c, ends[1], z), (a, ends[0], z)], tone)
+            b.poly([(a, low, z - 0.03), (a, low, z), (a, ends[0], z), (a, ends[0], z - 0.03)], tone)
+            b.poly([(c, low, z), (c, low, z - 0.03), (c, ends[1], z - 0.03), (c, ends[1], z)], tone)
+    peak = max((top(length * k / 40), length * k / 40) for k in range(41))[1]
+    for a, c in ((0.0, peak), (peak, length)) if 0.05 < peak < length - 0.05 else ((0.0, length),):
+        for xa, ya, xc, yc in solid(c - a, y0, min(top(a), top(c)), [(x0 - a, o0, x1 - a, o1) for x0, o0, x1, o1 in openings]):
+            b.poly([(a + xa, ya, -0.035), (a + xc, ya, -0.035), (a + xc, yc, -0.035), (a + xa, yc, -0.035)], kit.DARK[2])
+        low = min(top(a), top(c))
+        if abs(top(a) - top(c)) > 0.05:
+            b.poly([(a, low, -0.035), (c, low, -0.035), (c, top(c), -0.035) if top(c) > top(a) else (a, top(a), -0.035)], kit.DARK[2])
+
+
+def picket_fence(b: Builder, x0: float, x1: float, z: float, rng: random.Random, height: float = 0.92, step: float = 0.135):
+    """A garden fence along X at `z`: hewn posts into the ground, two rails and pointed pickets, each a little out of line."""
+    posts = max(1, round((x1 - x0) / 1.9))
+    for k in range(posts + 1):
+        x = x0 + (x1 - x0) * k / posts
+        b.box((x, (height + 0.06 - kit.FOUNDATION) / 2, z - 0.055), (0.11, height + 0.06 + kit.FOUNDATION, 0.11), kit.HEWN, bevel=0.010)
+    for y in (0.24, height - 0.20):
+        kit.member(b, x0, y - 0.035, x1, y + 0.035, z - 0.022, z + 0.022, "TrimTimber:grey1", 0.0, sides="tb")
+        b.poly([(x1, y - 0.035, z - 0.022), (x0, y - 0.035, z - 0.022), (x0, y + 0.035, z - 0.022), (x1, y + 0.035, z - 0.022)], "TrimTimber:grey1")
+    n = round((x1 - x0) / step)
+    for k in range(n):
+        x, lean, up = x0 + (x1 - x0) * (k + 0.5) / n, rng.uniform(-0.012, 0.012), height + rng.uniform(-0.03, 0.03)
+        tone, w = rng.choice(kit.GREY), rng.uniform(0.032, 0.041)
+        front = [(x - w, 0.07, z + 0.024), (x + w, 0.07, z + 0.024), (x + w + lean, up - 0.09, z + 0.024), (x + lean, up, z + 0.024), (x - w + lean, up - 0.09, z + 0.024)]
+        b.plate([(px, py, pz) for px, py, pz in front], (0, 0, 1), 0.022, tone)
+
+
+def cart_wheel(b: Builder, x: float, y: float, z: float, radius: float = 0.55, lean: float = 12.0):
+    """An old spoked wheel leaning on the wall, iron tyre and all."""
+    turn = math.radians(lean)
+    with b.push_axes((x, y + radius * math.cos(turn), z + 0.03 + radius * math.sin(turn)), (1, 0, 0), (0, math.cos(turn), -math.sin(turn))):
+        b.lathe((0, 0, -0.03), (0, 0, 1), [(radius - 0.075, 0.0), (radius - 0.012, 0.0), (radius - 0.012, 0.06), (radius - 0.075, 0.06), (radius - 0.075, 0.0)], "TrimTimber:grey0", segments=20)
+        b.lathe((0, 0, -0.032), (0, 0, 1), [(radius - 0.012, 0.0), (radius, 0.0), (radius, 0.064), (radius - 0.012, 0.064)], "TrimVillage:rust", segments=20)
+        b.lathe((0, 0, -0.09), (0, 0, 1), [(0.0, 0.0), (0.055, 0.0), (0.085, 0.05), (0.085, 0.13), (0.055, 0.18), (0.0, 0.18)], "TrimTimber:hewn", segments=10)
+        for k in range(10):
+            a = math.tau * k / 10
+            b.beam((0.07 * math.cos(a), 0.07 * math.sin(a), 0.0), ((radius - 0.07) * math.cos(a), (radius - 0.07) * math.sin(a), 0.0), 0.034, 0.030, "TrimTimber:grey1")
+
+
+# --- plain parts for scenery ----------------------------------------------------------------------
+# A valley house is seen from the piste: these keep the outline, the depth and the colours of the kit's parts at a fifth of
+# their triangles. A building the player walks up to uses the full parts.
+
+
+def plain_foot(b: Builder, width: float, depth: float, top: float, seed: int = 1):
+    """A rubble base five centimetres proud of the walls, down to the foundation, with a sloped ledge."""
+    out = 0.05
+    for k, (x, z, yaw, length) in enumerate(((-width / 2, depth / 2, 0, width), (width / 2, depth / 2, 90, depth), (width / 2, -depth / 2, 180, width), (-width / 2, -depth / 2, 270, depth))):
+        with kit.Wall(b, (x, 0, z), yaw, length):
+            with b.push((-out, 0, out)):
+                rubble_wall(b, kit.Wall(b, (0, 0, 0), 0, length + 2 * out), 0.0, top, (), below=kit.FOUNDATION, rough=0.016, seed=seed + k, cell=0.55)
+            b.poly([(-out, top, out), (length + out, top, out), (length, top + 0.045, -0.01), (0, top + 0.045, -0.01)], "RubbleStone")
+
+
+def plain_window(b: Builder, x: float, y: float, width: float, height: float, glass: str = "glassLace", reveal: float = 0.13, shutter: str | None = None, casing: str | None = None, snow: bool = False):
+    """A window for scenery: its picture, a frame with a cross, a sill, plank shutters laid back on the wall, snow on the sill."""
+    d, f, paint = -reveal, 0.052, "TrimJoinery:cream"
+    x1, y1 = x + width, y + height
+    b.card([(x + 0.03, y + 0.03, d + 0.02), (x1 - 0.03, y + 0.03, d + 0.02), (x1 - 0.03, y1 - 0.03, d + 0.02), (x + 0.03, y1 - 0.03, d + 0.02)], f"TrimJoinery:{glass}")
+    for a, c, e, g, sides in ((x, y, x + f, y1, "r"), (x1 - f, y, x1, y1, "l"), (x + f, y1 - f, x1 - f, y1, "b"), (x + f, y, x1 - f, y + f, "t"), (x + width / 2 - 0.028, y + f, x + width / 2 + 0.028, y1 - f, "lr")):
+        kit.member(b, a, c, e, g, d, d + 0.060, paint, 0.0, sides=sides)
+    kit.member(b, x + f, y + height * 0.66 - 0.016, x1 - f, y + height * 0.66 + 0.016, d, d + 0.046, paint, 0.0, sides="tb")
+    if casing:
+        for a, c, e, g, sides in ((x - 0.085, y - 0.02, x, y1, "l"), (x1, y - 0.02, x1 + 0.085, y1, "r"), (x - 0.12, y1, x1 + 0.12, y1 + 0.10, "lrtb")):
+            kit.member(b, a, c, e, g, 0.0, 0.045, casing, 0.0, sides=sides)
+    kit.member(b, x - 0.07, y - 0.05, x1 + 0.07, y, d, 0.062, paint + "Worn", 0.0, sides="lrtb")
+    if shutter:
+        for side, hinge in ((-1, x), (1, x1)):
+            w = width / 2
+            a = hinge - w - 0.02 if side < 0 else hinge + 0.02
+            for k in range(3):
+                kit.member(b, a + w * k / 3 + 0.003, y - 0.01, a + w * (k + 1) / 3 - 0.003, y1 + 0.01, 0.010, 0.036, f"{shutter}{k % 2}", 0.0, sides="lr" if k in (0, 2) else "")
+            for v in (y + height * 0.16, y1 - height * 0.16):
+                kit.member(b, a + 0.02, v - 0.035, a + w - 0.02, v + 0.035, 0.036, 0.054, f"{shutter}0", 0.0, sides="tb")
+    if snow:
+        b.poly([(x - 0.06, y + 0.004, 0.055), (x1 + 0.06, y + 0.004, 0.055), (x1 + 0.02, y + 0.075, 0.0), (x - 0.02, y + 0.075, 0.0)], "SnowSettled")
+        b.poly([(x - 0.02, y + 0.075, 0.0), (x1 + 0.02, y + 0.075, 0.0), (x1 - 0.03, y + 0.06, d + 0.05), (x + 0.03, y + 0.06, d + 0.05)], "SnowSettled")

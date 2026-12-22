@@ -136,7 +136,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 428,
+   "count": 484,
    "max": [
     0.18632103502750397,
     2.1600000858306885,
@@ -152,19 +152,19 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 428,
+   "count": 484,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 428,
+   "count": 484,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 684,
+   "count": 840,
    "type": "SCALAR"
   },
   {
@@ -239,80 +239,80 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 5136,
+   "byteLength": 5808,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5136,
-   "byteOffset": 5136,
+   "byteLength": 5808,
+   "byteOffset": 5808,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3424,
-   "byteOffset": 10272,
+   "byteLength": 3872,
+   "byteOffset": 11616,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1368,
-   "byteOffset": 13696,
+   "byteLength": 1680,
+   "byteOffset": 15488,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 1344,
-   "byteOffset": 15064,
+   "byteOffset": 17168,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1344,
-   "byteOffset": 16408,
+   "byteOffset": 18512,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 896,
-   "byteOffset": 17752,
+   "byteOffset": 19856,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 984,
-   "byteOffset": 18648,
+   "byteOffset": 20752,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 3120,
-   "byteOffset": 19632,
+   "byteOffset": 21736,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3120,
-   "byteOffset": 22752,
+   "byteOffset": 24856,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2080,
-   "byteOffset": 25872,
+   "byteOffset": 27976,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2472,
-   "byteOffset": 27952,
+   "byteOffset": 30056,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 30424,
+   "byteLength": 32528,
    "uri": "PisteMarkerBlackSnow.bin"
   }
  ],

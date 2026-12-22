@@ -1,6 +1,6 @@
 # Asset catalogue: what the slice needs through about 1965
 
-Status: 2026-12-22 (#2147). The owner approved the three references that day, making the rest, and the proposals marked
+Status: 2026-12-22 (#2147). The owner approved hut, first-aid hut, ski school and restaurant that evening, with the new stone foot, once the ski school's sign stood clear of its door. The owner approved the three references that day, making the rest, and the proposals marked
 *approved* below; everything else marked **P** is still **proposed**. Rows whose *Basis*
 names a decision, an issue or a content definition follow from the design; rows marked **P** are proposals of this
 catalogue and need the owner's yes before anyone makes them. A row that says *approved* with a date has that yes. How good each asset has to be:

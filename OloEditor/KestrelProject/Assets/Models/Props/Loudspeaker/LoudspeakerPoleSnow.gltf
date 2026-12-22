@@ -170,7 +170,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 2082,
+   "count": 1944,
    "max": [
     0.7371995449066162,
     4.534602642059326,
@@ -186,13 +186,13 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 2082,
+   "count": 1944,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 2082,
+   "count": 1944,
    "type": "VEC2"
   },
   {
@@ -263,56 +263,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 24984,
+   "byteLength": 23328,
    "byteOffset": 33264,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 24984,
-   "byteOffset": 58248,
+   "byteLength": 23328,
+   "byteOffset": 56592,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 16656,
-   "byteOffset": 83232,
+   "byteLength": 15552,
+   "byteOffset": 79920,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 10464,
-   "byteOffset": 99888,
+   "byteOffset": 95472,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 3876,
-   "byteOffset": 110352,
+   "byteOffset": 105936,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3876,
-   "byteOffset": 114228,
+   "byteOffset": 109812,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2584,
-   "byteOffset": 118104,
+   "byteOffset": 113688,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2856,
-   "byteOffset": 120688,
+   "byteOffset": 116272,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 123544,
+   "byteLength": 119128,
    "uri": "LoudspeakerPoleSnow.bin"
   }
  ],

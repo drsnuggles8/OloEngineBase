@@ -66,7 +66,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 1632,
+   "count": 1734,
    "max": [
     0.23499999940395355,
     0.03700000047683716,
@@ -82,51 +82,51 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 1632,
+   "count": 1734,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 1632,
+   "count": 1734,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 3276,
+   "count": 3492,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 19584,
+   "byteLength": 20808,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 19584,
-   "byteOffset": 19584,
+   "byteLength": 20808,
+   "byteOffset": 20808,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13056,
-   "byteOffset": 39168,
+   "byteLength": 13872,
+   "byteOffset": 41616,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6552,
-   "byteOffset": 52224,
+   "byteLength": 6984,
+   "byteOffset": 55488,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 58776,
+   "byteLength": 62472,
    "uri": "RopeTowHandle.bin"
   }
  ],

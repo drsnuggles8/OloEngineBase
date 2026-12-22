@@ -70,7 +70,7 @@ The game places a building or a station at the ground height under its pivot and
 A model cannot mend the uphill side: there the ground rises over the wall's foot, the door or the loading deck. Only
 levelling can. The single chair's two stations have no snow variant yet, so in winter their walls still meet the snow in a line.
 
-**Snow on the ground runs out level.** Its slope is nothing where it meets the ground (`kestrel_slope_kit.run_out`), its outline has no
+**Snow on the ground runs out level.** Its slope is nothing where it meets the ground (`kestrel_alpine_kit.run_out`), its outline has no
 corner, and only beyond that edge does it bend down for a hillside. A heap that still falls at 20 degrees where it meets the ground
 shows a hard rim in low sun.
 

@@ -74,6 +74,12 @@ def running_gear(b: art.Builder, side: int):
                 face = b.poly(quad, TRACK, smooth=True)
                 b._set_uv(face, {loop.vert: uv[k] for k, loop in enumerate(face.loops)})
                 walked += d
+        for edge in (-0.082, 0.082):  # the belt's own thickness, seen from the side
+            for (za, ya, na), (zb, yb, nb) in zip(belt, belt[1:] + belt[:1]):
+                if math.hypot(yb - ya, zb - za) < 1e-6:
+                    continue
+                quad = [(x + off + edge, ya, za), (x + off + edge, yb, zb), (x + off + edge, yb + nb[1] * 0.013, zb + nb[0] * 0.013), (x + off + edge, ya + na[1] * 0.013, za + na[0] * 0.013)]
+                b.poly(quad[::-1] if edge < 0 else quad, FRAME)
     outer = track_path(WHEEL + 0.026)
     around = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(outer, outer[1:] + outer[:1]))
     count = round(around / 0.158)
@@ -85,10 +91,10 @@ def running_gear(b: art.Builder, side: int):
     # Wheels: pressed discs with a rubber tyre between the belts' guides.
     for z, y in ((-0.98, 0.262), (-0.335, 0.262), (0.31, 0.262), (0.96, 0.262), RUN[0]):
         r = WHEEL
-        b.lathe((x, y, z), (side, 0, 0), [(0.030, 0.155), (0.055, 0.150), (0.075, 0.105), (r * 0.62, 0.085), (r * 0.70, 0.118), (r * 0.80, 0.120), (r * 0.99, 0.112), (r * 0.99, -0.112), (r * 0.80, -0.120), (0.040, -0.120)], [FRAME, FRAME, BODY, BODY, BODY, TRACK, TRACK, TRACK, FRAME], segments=26)
+        b.lathe((x, y, z), (side, 0, 0), [(0.0, 0.156), (0.055, 0.150), (0.075, 0.105), (r * 0.62, 0.085), (r * 0.70, 0.118), (r * 0.80, 0.120), (r * 0.99, 0.112), (r * 0.99, -0.112), (r * 0.80, -0.120), (0.040, -0.120)], [FRAME, FRAME, BODY, BODY, BODY, TRACK, TRACK, TRACK, FRAME], segments=26)
         b.tube((x - side * 0.40, y, z), (x + side * 0.165, y, z), 0.026, STEEL, sides=8)
     z, y = RUN[1]
-    b.lathe((x, y, z), (side, 0, 0), [(0.045, 0.175), (0.080, 0.170), (0.090, 0.110), (0.185, 0.095), (0.185, 0.060), (0.120, 0.050), (0.120, -0.050), (0.185, -0.060), (0.185, -0.095), (0.060, -0.110)], [FRAME, FRAME, FRAME, STEEL, FRAME, FRAME, FRAME, STEEL, FRAME], segments=20)
+    b.lathe((x, y, z), (side, 0, 0), [(0.0, 0.176), (0.080, 0.170), (0.090, 0.110), (0.185, 0.095), (0.185, 0.060), (0.120, 0.050), (0.120, -0.050), (0.185, -0.060), (0.185, -0.095), (0.060, -0.110)], [FRAME, FRAME, FRAME, STEEL, FRAME, FRAME, FRAME, STEEL, FRAME], segments=20)
     for k in range(11):
         a = math.tau * k / 11
         for off in (-0.078, 0.078):
@@ -213,6 +219,10 @@ def cab(b: art.Builder):
         b.box((side * 0.625, (sill + head) / 2, back + 0.020), (0.29, head - sill, 0.030), BODY, bevel=0.005)
     b.box((0, sill + 0.004, back + 0.020), (1.02, 0.05, 0.030), BODY)
     b.box((0, head - 0.004, back + 0.020), (1.02, 0.06, 0.030), BODY)
+    # A header closes the gap between the panes and the roof on every side.
+    for side in (-1, 1):
+        b.box((side * (half - 0.032), head - 0.004, (back + front - lean) / 2), (0.058, 0.078, front - back - lean - 0.03), BODY, bevel=0.004)
+    b.box((0, head - 0.004, front - lean - 0.036), (2 * half - 0.06, 0.078, 0.052), BODY, bevel=0.004)
     # Roof: a shallow pressing with a rolled gutter.
     b.box((0, head + 0.045, (back + front - lean) / 2 + 0.030), (2 * half + 0.09, 0.060, front - back - lean + 0.19), ROOF, bevel=0.026)
     b.box((0, head + 0.082, (back + front - lean) / 2 + 0.020), (2 * half - 0.12, 0.030, front - back - lean - 0.02), ROOF, bevel=0.014)

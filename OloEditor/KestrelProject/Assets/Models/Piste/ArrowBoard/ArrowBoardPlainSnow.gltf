@@ -15,13 +15,13 @@
  "nodes": [
   {
    "mesh": 0,
-   "name": "LampPostSteelSnow"
+   "name": "ArrowBoardPlainSnow"
   }
  ],
  "materials": [
   {
    "doubleSided": true,
-   "name": "TrimLift",
+   "name": "TrimBoards",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -74,7 +74,7 @@
  ],
  "meshes": [
   {
-   "name": "LampPostSteelSnow.001",
+   "name": "ArrowBoardPlainSnow.001",
    "primitives": [
     {
      "attributes": {
@@ -101,137 +101,137 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 1178,
+   "count": 216,
    "max": [
-    0.22599999606609344,
-    4.584000110626221,
-    0.22599999606609344
+    1,
+    0.1875,
+    0.01640000008046627
    ],
    "min": [
-    -0.22599999606609344,
-    -1.2999999523162842,
-    -0.22599999606609344
+    -0.10000000149011612,
+    0,
+    -0.01640000008046627
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 1178,
+   "count": 216,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 1178,
+   "count": 216,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 2892,
+   "count": 426,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 318,
+   "count": 68,
    "max": [
-    0.6212106943130493,
-    4.654000282287598,
-    0.5789641737937927
+    0.8974999785423279,
+    0.24000132083892822,
+    0.01928951032459736
    ],
    "min": [
-    -0.589468777179718,
-    -0.5199999809265137,
-    -0.5891331434249878
+    -0.0949999988079071,
+    0.18850000202655792,
+    -0.01928951032459736
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 318,
+   "count": 68,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 318,
+   "count": 68,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 1560,
+   "count": 240,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 14136,
+   "byteLength": 2592,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 14136,
-   "byteOffset": 14136,
+   "byteLength": 2592,
+   "byteOffset": 2592,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 9424,
-   "byteOffset": 28272,
+   "byteLength": 1728,
+   "byteOffset": 5184,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5784,
-   "byteOffset": 37696,
+   "byteLength": 852,
+   "byteOffset": 6912,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 3816,
-   "byteOffset": 43480,
+   "byteLength": 816,
+   "byteOffset": 7764,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3816,
-   "byteOffset": 47296,
+   "byteLength": 816,
+   "byteOffset": 8580,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2544,
-   "byteOffset": 51112,
+   "byteLength": 544,
+   "byteOffset": 9396,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3120,
-   "byteOffset": 53656,
+   "byteLength": 480,
+   "byteOffset": 9940,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 56776,
-   "uri": "LampPostSteelSnow.bin"
+   "byteLength": 10420,
+   "uri": "ArrowBoardPlainSnow.bin"
   }
  ],
  "images": [
   {
-   "uri": "../../../Materials/Library/TrimLiftColor.png"
+   "uri": "../../../Materials/Library/TrimBoardsColor.png"
   },
   {
-   "uri": "../../../Materials/Library/TrimLiftORM.png"
+   "uri": "../../../Materials/Library/TrimBoardsORM.png"
   },
   {
-   "uri": "../../../Materials/Library/TrimLiftNormal.png"
+   "uri": "../../../Materials/Library/TrimBoardsNormal.png"
   },
   {
    "uri": "../../../Materials/Library/SnowSettledColor.png"

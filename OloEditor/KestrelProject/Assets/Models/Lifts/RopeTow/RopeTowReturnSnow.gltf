@@ -87,7 +87,7 @@
   },
   {
    "doubleSided": true,
-   "name": "RubbleStone",
+   "name": "TrimJoinery",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -113,7 +113,7 @@
   },
   {
    "doubleSided": true,
-   "name": "TrimJoinery",
+   "name": "TrimSigns",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -139,7 +139,7 @@
   },
   {
    "doubleSided": true,
-   "name": "TrimSigns",
+   "name": "SnowSettled",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -161,32 +161,6 @@
    },
    "occlusionTexture": {
     "index": 13
-   }
-  },
-  {
-   "doubleSided": true,
-   "name": "SnowSettled",
-   "pbrMetallicRoughness": {
-    "metallicFactor": 1.0,
-    "roughnessFactor": 1.0,
-    "baseColorFactor": [
-     1.0,
-     1.0,
-     1.0,
-     1.0
-    ],
-    "baseColorTexture": {
-     "index": 15
-    },
-    "metallicRoughnessTexture": {
-     "index": 16
-    }
-   },
-   "normalTexture": {
-    "index": 17
-   },
-   "occlusionTexture": {
-    "index": 16
    }
   }
  ],
@@ -247,15 +221,6 @@
      },
      "indices": 23,
      "material": 5
-    },
-    {
-     "attributes": {
-      "POSITION": 24,
-      "NORMAL": 25,
-      "TEXCOORD_0": 26
-     },
-     "indices": 27,
-     "material": 6
     }
    ]
   }
@@ -366,45 +331,11 @@
   {
    "bufferView": 12,
    "componentType": 5126,
-   "count": 448,
-   "max": [
-    -0.18705137073993683,
-    1.4786494970321655,
-    3.0950539112091064
-   ],
-   "min": [
-    -0.9204142093658447,
-    1.2613377571105957,
-    2.4968645572662354
-   ],
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 13,
-   "componentType": 5126,
-   "count": 448,
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 14,
-   "componentType": 5126,
-   "count": 448,
-   "type": "VEC2"
-  },
-  {
-   "bufferView": 15,
-   "componentType": 5123,
-   "count": 780,
-   "type": "SCALAR"
-  },
-  {
-   "bufferView": 16,
-   "componentType": 5126,
-   "count": 530,
+   "count": 1310,
    "max": [
     1.7017446756362915,
     1.9539999961853027,
-    2.7774999141693115
+    3.0950539112091064
    ],
    "min": [
     -0.9710000157356262,
@@ -414,25 +345,25 @@
    "type": "VEC3"
   },
   {
-   "bufferView": 17,
+   "bufferView": 13,
    "componentType": 5126,
-   "count": 530,
+   "count": 1310,
    "type": "VEC3"
   },
   {
-   "bufferView": 18,
+   "bufferView": 14,
    "componentType": 5126,
-   "count": 530,
+   "count": 1310,
    "type": "VEC2"
   },
   {
-   "bufferView": 19,
+   "bufferView": 15,
    "componentType": 5123,
-   "count": 1032,
+   "count": 1812,
    "type": "SCALAR"
   },
   {
-   "bufferView": 20,
+   "bufferView": 16,
    "componentType": 5126,
    "count": 4,
    "max": [
@@ -448,25 +379,25 @@
    "type": "VEC3"
   },
   {
-   "bufferView": 21,
+   "bufferView": 17,
    "componentType": 5126,
    "count": 4,
    "type": "VEC3"
   },
   {
-   "bufferView": 22,
+   "bufferView": 18,
    "componentType": 5126,
    "count": 4,
    "type": "VEC2"
   },
   {
-   "bufferView": 23,
+   "bufferView": 19,
    "componentType": 5123,
    "count": 6,
    "type": "SCALAR"
   },
   {
-   "bufferView": 24,
+   "bufferView": 20,
    "componentType": 5126,
    "count": 961,
    "max": [
@@ -482,19 +413,19 @@
    "type": "VEC3"
   },
   {
-   "bufferView": 25,
+   "bufferView": 21,
    "componentType": 5126,
    "count": 961,
    "type": "VEC3"
   },
   {
-   "bufferView": 26,
+   "bufferView": 22,
    "componentType": 5126,
    "count": 961,
    "type": "VEC2"
   },
   {
-   "bufferView": 27,
+   "bufferView": 23,
    "componentType": 5123,
    "count": 4398,
    "type": "SCALAR"
@@ -575,104 +506,80 @@
   },
   {
    "buffer": 0,
-   "byteLength": 5376,
+   "byteLength": 15720,
    "byteOffset": 344896,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5376,
-   "byteOffset": 350272,
+   "byteLength": 15720,
+   "byteOffset": 360616,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3584,
-   "byteOffset": 355648,
+   "byteLength": 10480,
+   "byteOffset": 376336,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1560,
-   "byteOffset": 359232,
-   "target": 34963
-  },
-  {
-   "buffer": 0,
-   "byteLength": 6360,
-   "byteOffset": 360792,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 6360,
-   "byteOffset": 367152,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 4240,
-   "byteOffset": 373512,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 2064,
-   "byteOffset": 377752,
+   "byteLength": 3624,
+   "byteOffset": 386816,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 48,
-   "byteOffset": 379816,
+   "byteOffset": 390440,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 48,
-   "byteOffset": 379864,
+   "byteOffset": 390488,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 32,
-   "byteOffset": 379912,
+   "byteOffset": 390536,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 12,
-   "byteOffset": 379944,
+   "byteOffset": 390568,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 11532,
-   "byteOffset": 379956,
+   "byteOffset": 390580,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 11532,
-   "byteOffset": 391488,
+   "byteOffset": 402112,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 7688,
-   "byteOffset": 403020,
+   "byteOffset": 413644,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 8796,
-   "byteOffset": 410708,
+   "byteOffset": 421332,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 419504,
+   "byteLength": 430128,
    "uri": "RopeTowReturnSnow.bin"
   }
  ],
@@ -694,15 +601,6 @@
   },
   {
    "uri": "../../../Materials/Library/TrimLiftNormal.png"
-  },
-  {
-   "uri": "../../../Materials/Library/RubbleStoneColor.png"
-  },
-  {
-   "uri": "../../../Materials/Library/RubbleStoneORM.png"
-  },
-  {
-   "uri": "../../../Materials/Library/RubbleStoneNormal.png"
   },
   {
    "uri": "../../../Materials/Library/TrimJoineryColor.png"
@@ -791,18 +689,6 @@
   },
   {
    "source": 14,
-   "sampler": 0
-  },
-  {
-   "source": 15,
-   "sampler": 0
-  },
-  {
-   "source": 16,
-   "sampler": 0
-  },
-  {
-   "source": 17,
    "sampler": 0
   }
  ],

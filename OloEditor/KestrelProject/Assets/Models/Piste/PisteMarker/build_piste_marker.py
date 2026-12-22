@@ -1,4 +1,5 @@
-"""KESTREL piste marker: an enamelled disc in the run's colour on a peeled larch pole, bare and snowed.
+"""KESTREL piste marker: an enamelled disc in the run's colour on a peeled larch pole, bare and snowed,
+and the same without a number, for the one the game writes.
 
     blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_piste_marker.py
 
@@ -18,17 +19,19 @@ from kestrel_alpine_kit import SNOW  # noqa: E402
 RADIUS, CENTRE, TOP = 0.1875, 1.90, 2.16
 
 
-def marker(colour: str, snow: float = 0.0) -> art.Builder:
+def marker(colour: str, snow: float = 0.0, blank: bool = False) -> art.Builder:
+    """`blank` leaves the number out and takes everything from TrimBoards, so that a thousand markers are one material."""
     b = art.Builder(finish=True)
-    b.tube((0.006, -slope.PROP_FOUNDATION, 0), (0, 1.15, 0), 0.027, slope.POLE, sides=7, radius_b=0.024, caps=False)
-    b.tube((0, 1.15, 0), (-0.004, TOP - 0.03, 0), 0.024, slope.POLE, sides=7, radius_b=0.021, caps=False)
-    b.tube((-0.004, TOP - 0.03, 0), (-0.004, TOP, 0), 0.021, slope.POLE, sides=7, radius_b=0.012)
+    pole, zinc, rim, disc = ("TrimBoards:pole", "TrimBoards:zinc", "TrimBoards:iron", "TrimBoards") if blank else (slope.POLE, slope.ZINC, slope.IRON, "TrimSigns")
+    b.tube((0.006, -slope.PROP_FOUNDATION, 0), (0, 1.15, 0), 0.027, pole, sides=7, radius_b=0.024, caps=False)
+    b.tube((0, 1.15, 0), (-0.004, TOP - 0.03, 0), 0.024, pole, sides=7, radius_b=0.021, caps=False)
+    b.tube((-0.004, TOP - 0.03, 0), (-0.004, TOP, 0), 0.021, pole, sides=7, radius_b=0.012)
     # One disc each way: a skier meets it from above, a walker from below. A bolt goes through both.
     for yaw in (0, 180):
         with b.push((0, 0, 0), yaw):
-            slope.disc(b, (0, CENTRE, 0.031), RADIUS, f"TrimSigns:disc{colour}", back=None, segments=28)
+            slope.disc(b, (0, CENTRE, 0.031), RADIUS, f"{disc}:disc{colour}", back=None, rim=rim, segments=28, plain=True)
             for y in (CENTRE - 0.124, CENTRE + 0.124):
-                b.tube((0, y, 0.036), (0, y, 0.044), 0.009, slope.ZINC, sides=5)
+                b.tube((0, y, 0.036), (0, y, 0.044), 0.009, zinc, sides=5)
     if snow:
         # What the wind leaves: a crest on the disc's upper rim, a cap on the pole, a mound at the foot.
         def crest(u: float, v: float):
@@ -45,4 +48,4 @@ def marker(colour: str, snow: float = 0.0) -> art.Builder:
 
 
 if __name__ == "__main__":
-    art.run(__file__, {f"PisteMarker{c}{'Snow' if s else ''}": marker(c, s) for c in ("Blue", "Red", "Black") for s in (0.0, 0.34)})
+    art.run(__file__, {f"PisteMarker{c}{'Blank' if k else ''}{'Snow' if s else ''}": marker(c, s, k) for k in (False, True) for c in ("Blue", "Red", "Black") for s in (0.0, 0.34)})

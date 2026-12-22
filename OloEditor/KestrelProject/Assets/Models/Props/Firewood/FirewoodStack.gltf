@@ -47,7 +47,7 @@
   },
   {
    "doubleSided": true,
-   "name": "RubbleStone",
+   "name": "TrimJoinery",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -135,7 +135,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 96,
+   "count": 180,
    "max": [
     0.9819545149803162,
     1.4767239093780518,
@@ -151,13 +151,13 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 96,
+   "count": 180,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 96,
+   "count": 180,
    "type": "VEC2"
   },
   {
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 1152,
+   "byteLength": 2160,
    "byteOffset": 163088,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1152,
-   "byteOffset": 164240,
+   "byteLength": 2160,
+   "byteOffset": 165248,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 768,
-   "byteOffset": 165392,
+   "byteLength": 1440,
+   "byteOffset": 167408,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 360,
-   "byteOffset": 166160,
+   "byteOffset": 168848,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 166520,
+   "byteLength": 169208,
    "uri": "FirewoodStack.bin"
   }
  ],
@@ -234,13 +234,13 @@
    "uri": "../../../Materials/Library/TrimSlopeNormal.png"
   },
   {
-   "uri": "../../../Materials/Library/RubbleStoneColor.png"
+   "uri": "../../../Materials/Library/TrimJoineryColor.png"
   },
   {
-   "uri": "../../../Materials/Library/RubbleStoneORM.png"
+   "uri": "../../../Materials/Library/TrimJoineryORM.png"
   },
   {
-   "uri": "../../../Materials/Library/RubbleStoneNormal.png"
+   "uri": "../../../Materials/Library/TrimJoineryNormal.png"
   }
  ],
  "textures": [
