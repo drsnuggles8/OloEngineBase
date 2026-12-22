@@ -533,8 +533,12 @@ void main()
                                          u_TerrainVTSectors[2 * vtSectorIdx + 1], v_TexCoord, gl_FragCoord.xy,
                                          albedo, ao, normalMap, roughness, metallic, vtFiner);
         if (vtResolved)
+        {
             oloTerrainBlendLayersNear(vtFiner, layerCoords, N, distance(u_CameraPosition, v_WorldPos), layerCount,
                                       triplanarSharpness, albedo, ao, normalMap, roughness, metallic);
+            oloTerrainApplyFarDetail(layerCoords, N, distance(u_CameraPosition, v_WorldPos), layerCount, triplanarSharpness,
+                                     albedo, normalMap);
+        }
     }
 
     if (!vtResolved && useSplatmap)
@@ -567,7 +571,7 @@ void main()
     // The macro map (issue #1721): after the layer blend or the virtual-texture
     // resolve, before snow and weather.
     float viewDistance = distance(u_CameraPosition, v_WorldPos);
-    float canopyCover = oloTerrainApplyMacroMap(layerCoords, viewDistance, terrainNormalMatrix, albedo, N, roughness, ao);
+    float canopyCover = oloTerrainApplyMacroMap(layerCoords, viewDistance, normalize(u_CameraPosition - v_WorldPos), terrainNormalMatrix, albedo, N, roughness, ao);
 
     // THE SNOW LAYER (issue #1451) — include/SnowLayer.glsl, the same calls
     // Terrain_GBuffer makes. The material is blended toward snow before any
@@ -629,8 +633,12 @@ void main()
         vec3 sparkleRadiance;
         if (lightType == DIRECTIONAL_LIGHT && oloSnowLayerActive(snowWeight) &&
             oloLightSample(u_Lights[i], v_WorldPos, sparkleL, sparkleRadiance))
-            lightContrib += oloSnowLayerSparkle(N, V, sparkleL, sparkleRadiance, worldPosAbs, snowWeight, sparkleRoughness,
-                                                viewDistance);
+        {
+            vec3 softEdge = oloSnowLayerSoftEdge(N, sparkleL, sparkleRadiance, albedo, snowWeight);
+            lightSplit.Diffuse += softEdge;
+            lightContrib += softEdge + oloSnowLayerSparkle(N, V, sparkleL, sparkleRadiance, worldPosAbs, snowWeight,
+                                                           sparkleRoughness, viewDistance);
+        }
         if (lightType == DIRECTIONAL_LIGHT)
         {
             lightContrib *= cloudShadow;

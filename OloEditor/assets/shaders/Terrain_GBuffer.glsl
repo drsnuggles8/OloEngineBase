@@ -441,8 +441,12 @@ void main()
                                          u_TerrainVTSectors[2 * vtSectorIdx + 1], v_TexCoord, gl_FragCoord.xy,
                                          albedo, ao, normalMap, roughness, metallic, vtFiner);
         if (vtResolved)
+        {
             oloTerrainBlendLayersNear(vtFiner, layerCoords, N, distance(u_CameraPosition, v_WorldPos), layerCount,
                                       triplanarSharpness, albedo, ao, normalMap, roughness, metallic);
+            oloTerrainApplyFarDetail(layerCoords, N, distance(u_CameraPosition, v_WorldPos), layerCount, triplanarSharpness,
+                                     albedo, normalMap);
+        }
     }
 
     if (!vtResolved && useSplatmap)
@@ -473,7 +477,7 @@ void main()
     // The macro map (issue #1721): after the layer blend or the virtual-texture
     // resolve, before the brush overlay, snow and weather — the same place
     // Terrain_PBR applies it.
-    float canopyCover = oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix, albedo, N,
+    float canopyCover = oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), normalize(u_CameraPosition - v_WorldPos), terrainNormalMatrix, albedo, N,
                                                 roughness, ao);
 
     // Brush preview overlay (editor).

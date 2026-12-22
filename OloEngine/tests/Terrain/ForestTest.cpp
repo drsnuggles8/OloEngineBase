@@ -617,8 +617,8 @@ namespace OloEngine::Tests
         EXPECT_EQ(countOccurrences(samplingSrc, "smoothstep(0.01, 0.25, blend) * fade"), 1u);
         EXPECT_EQ(countOccurrences(samplingSrc, "float normalScale = length(normalMatrix[1]);"), 1u);
         EXPECT_EQ(countOccurrences(samplingSrc, "normal = normalize(normal + (normalMatrix * localRelief) / normalScale);"), 1u);
-        EXPECT_EQ(countOccurrences(pbrSrc, "oloTerrainApplyMacroMap(layerCoords, viewDistance, terrainNormalMatrix,"), 1u);
-        EXPECT_EQ(countOccurrences(gbufSrc, "oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix,"), 1u);
+        EXPECT_EQ(countOccurrences(pbrSrc, "oloTerrainApplyMacroMap(layerCoords, viewDistance, normalize(u_CameraPosition - v_WorldPos), terrainNormalMatrix,"), 1u);
+        EXPECT_EQ(countOccurrences(gbufSrc, "oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), normalize(u_CameraPosition - v_WorldPos), terrainNormalMatrix,"), 1u);
 
         // Pin the exact GLSL canopy-relief math on a one-axis +U coverage ramp under
         // identity, uniform scale (0.1 and 10), and +90-degree yaw terrain normal matrices.
@@ -630,7 +630,7 @@ namespace OloEngine::Tests
             {
                 const f32 reliefStrength = glm::smoothstep(0.01f, 0.25f, blend) * fade;
                 const glm::vec3 localRelief =
-                    glm::vec3(-(covX - centerCov), 0.0f, -(covZ - centerCov)) * (1.6f * reliefStrength);
+                    glm::vec3(-(covX - centerCov), 0.0f, -(covZ - centerCov)) * reliefStrength;
                 const f32 normalScale = glm::length(normalMatrix[1]);
                 if (normalScale > 1e-8f)
                     n = glm::normalize(n + (normalMatrix * localRelief) / normalScale);
