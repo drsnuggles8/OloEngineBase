@@ -13,7 +13,9 @@ namespace Kestrel.UI
         /// <summary>Enamelled steel signs: arrows on a post, notched plates, discs, triangles.</summary>
         Signs = 1,
         /// <summary>Notice boards of dark larch with a snowy gable, brass knobs and dials, lamps.</summary>
-        Boards = 2
+        Boards = 2,
+        /// <summary>A walking map, torn notebook pages and luggage tags, written on in pen and pencil.</summary>
+        Notebook = 3
     }
 
     /// <summary>What a part is made of, beyond its paint: a texture that repeats inside its outline.</summary>
@@ -24,7 +26,10 @@ namespace Kestrel.UI
         WoodLight = 2,
         Parchment = 3,
         /// <summary>The dark boards with their grain running down.</summary>
-        WoodUpright = 4
+        WoodUpright = 4,
+        Paper = 5,
+        /// <summary>The slice valley's own contour lines on a printed map.</summary>
+        ContourMap = 6
     }
 
     /// <summary>A part of the HUD that a form cuts its own way.</summary>
@@ -169,13 +174,15 @@ namespace Kestrel.UI
             Take(UiMaterial.WoodLight, "Wood Light");
             Take(UiMaterial.Parchment, "Parchment");
             Take(UiMaterial.WoodUpright, "Wood Upright");
+            Take(UiMaterial.Paper, "Paper");
+            Take(UiMaterial.ContourMap, "Contour Map");
         }
 
         /// <summary>The texture asset, or 0: the part then shows its plain fill.</summary>
         public static ulong Handle(UiMaterial material) => s_Handles[(int)material];
 
         /// <summary>How wide one repeat is, in mockup pixels.</summary>
-        public static float Tile(UiMaterial material) => 700;
+        public static float Tile(UiMaterial material) => material == UiMaterial.ContourMap ? 900 : 700;
     }
 
     /// <summary>Each form's cuts and paints. Instrument has none here: KestrelChrome draws it as
@@ -191,6 +198,7 @@ namespace Kestrel.UI
         {
             KestrelForm.Signs => Sign(part),
             KestrelForm.Boards => Board(part),
+            KestrelForm.Notebook => Page(part),
             _ => throw new ArgumentOutOfRangeException(nameof(form), form, "Instrument has no parts of its own (KestrelChrome)")
         };
 
@@ -286,8 +294,126 @@ namespace Kestrel.UI
             }
         }
 
-        public static PartPaint Paint(KestrelTheme theme, UiPart part, UiPaint paint) =>
-            theme.Form == KestrelForm.Boards ? BoardPaint(theme, part, paint) : SignPaint(theme, part, paint);
+        // Paper torn or cut by hand, cloth index tabs, and luggage tags with an eyelet for what can be
+        // pressed. A pencil ring marks what is chosen, a yellow crayon what the pointer is on.
+        private static PartShape Page(UiPart part)
+        {
+            switch (part)
+            {
+                case UiPart.Board: // a page torn from its pad along the top
+                    return new PartShape(UIOutline.Torn, new Vector4(5, 1, 0, 1), 1, size: 8, sheen: 0, depth: 2, shadowDrop: 8, shadowBlur: 9, shadowAlpha: 0.5f);
+                case UiPart.Title:
+                case UiPart.Subject: // the tape that holds it
+                    return new PartShape(UIOutline.Torn, new Vector4(0, 3, 0, 3), 0, size: 5, sheen: 0, depth: 0, shadowDrop: 1, shadowBlur: 2, shadowAlpha: 0.2f);
+                case UiPart.Station:
+                case UiPart.Figure:
+                    return new PartShape(UIOutline.Torn, new Vector4(0, 4, 0, 4), 1, size: 7, sheen: 0, depth: 0, shadowDrop: 3, shadowBlur: 4, shadowAlpha: 0.35f);
+                case UiPart.Beam: // the corner of the map
+                    return new PartShape(UIOutline.Torn, new Vector4(0, 12, 0, 0), 1, size: 14, sheen: 0, depth: 0, shadowDrop: 5, shadowBlur: 7, shadowAlpha: 0.45f);
+                case UiPart.Arm: // an index tab of book cloth, stitched
+                    return new PartShape(UIOutline.Rounded, new Vector4(0, 16, 16, 0), 1.4f, lineInset: 4.5f, lineWidth: 1.2f, sheen: 0.15f, depth: 0, shadowDrop: 4, shadowBlur: 4);
+                case UiPart.Disc:
+                    return new PartShape(UIOutline.Ellipse, All(0), 2.4f, sheen: 0, depth: 0, shadowAlpha: 0);
+                case UiPart.Dial: // a rubber stamp's ring
+                    return new PartShape(UIOutline.Ellipse, All(0), 2.8f, lineInset: 19, lineWidth: 1.4f, sheen: 0, depth: 0, shadowAlpha: 0);
+                case UiPart.Button:
+                case UiPart.Order:
+                case UiPart.Trial:
+                    return new PartShape(UIOutline.Tag, new Vector4(10, 3, 3, 10), 1.8f, size: 7, sheen: 0, depth: 1, shadowDrop: 3, shadowBlur: 3, shadowAlpha: 0.35f);
+                case UiPart.Tab:
+                    return new PartShape(UIOutline.Cut, new Vector4(11, 11, 0, 0), 1.4f, sheen: 0, depth: 0, shadowAlpha: 0);
+                case UiPart.Row: // only its pencil ring shows, when it is chosen
+                    return new PartShape(UIOutline.Rounded, new Vector4(20, 16, 22, 15), 3, sheen: 0, depth: 0, shadowAlpha: 0);
+                case UiPart.Card:
+                    return new PartShape(UIOutline.Rounded, All(0), 1.2f, sheen: 0, depth: 0, shadowAlpha: 0);
+                case UiPart.Tip:
+                    return new PartShape(UIOutline.Rounded, All(0), 0, sheen: 0, depth: 0, shadowAlpha: 0);
+                case UiPart.Alarm:
+                    return new PartShape(UIOutline.Ellipse, All(0), 2.8f, sheen: 0, depth: 0, shadowAlpha: 0);
+                case UiPart.Ticket:
+                    return new PartShape(UIOutline.Perforated, new Vector4(0, 3.5f, 0, 3.5f), 1, size: 13, lineInset: 7, lineWidth: 1.4f, sheen: 0, depth: 0,
+                                         shadowDrop: 4, shadowBlur: 3, shadowAlpha: 0.3f);
+                default:
+                    return new PartShape(UIOutline.Rounded, All(3), 1.6f, sheen: 0, depth: 0, shadowDrop: 2, shadowBlur: 2, shadowAlpha: 0.3f);
+            }
+        }
+
+        public static PartPaint Paint(KestrelTheme theme, UiPart part, UiPaint paint) => theme.Form switch
+        {
+            KestrelForm.Boards => BoardPaint(theme, part, paint),
+            KestrelForm.Notebook => PagePaint(theme, part, paint),
+            _ => SignPaint(theme, part, paint)
+        };
+
+        /// <summary>The typeface on a part that is pressed: chosen signs and planks are lettered in the
+        /// display face; in the notebook tags are typed, and tabs and rows written by hand.</summary>
+        public static string Lettering(KestrelTheme theme, UiPart part, bool on)
+        {
+            if (theme.Form != KestrelForm.Notebook)
+                return on ? theme.DisplayFont : theme.NumericFont;
+            return part == UiPart.Button ? theme.NumericFont : part == UiPart.Disc || part == UiPart.Row ? theme.DisplayFont : theme.BodyFont;
+        }
+
+        private static PartPaint PagePaint(KestrelTheme theme, UiPart part, UiPaint paint)
+        {
+            Vector4 none = Vector4.Zero, paper = Rgb(0xF6EED9), card = theme.SurfaceRaised, edge = Rgb(0x8D7F62), crayon = theme.Hover, worn = theme.Pressed;
+            Vector4 red = theme.StateClosed, green = theme.StateOpen;
+            switch (part)
+            {
+                case UiPart.Board:
+                    return new PartPaint(theme.Surface, theme.Surface, theme.Surface, edge, none, theme.Text, none, UiMaterial.Paper);
+                case UiPart.Title:
+                case UiPart.Subject:
+                    return new PartPaint(Rgb(0xE8DC9C, 0.85f), Rgb(0xE8DC9C), Rgb(0xE8DC9C), none, none, theme.Text);
+                case UiPart.Beam:
+                    return new PartPaint(Rgb(0xD6D3AD), Rgb(0xD6D3AD), Rgb(0xD6D3AD), edge, none, theme.Text, none, UiMaterial.ContourMap);
+                case UiPart.Arm when paint == UiPaint.Main: // the tab of the open page
+                    return new PartPaint(paper, card, Rgb(0xE2D5B8), edge, none, theme.Text);
+                case UiPart.Arm when paint == UiPaint.Off:
+                    return new PartPaint(Rgb(0xB5AF9C), Rgb(0xB5AF9C), Rgb(0xB5AF9C), Rgb(0x57533A), none, Rgb(0x1D1B15));
+                case UiPart.Arm when paint == UiPaint.Map:
+                    return new PartPaint(Rgb(0x42552D), Rgb(0x4F6636), Rgb(0x2C3A1E), Rgb(0x26331A), Rgb(0xFFF7E4, 0.4f), Rgb(0xFFF7E4));
+                case UiPart.Arm:
+                    return new PartPaint(Rgb(0x74291E), Rgb(0x96392B), Rgb(0x4E1A12), Rgb(0x3F130C), Rgb(0xFFF7E4, 0.4f), Rgb(0xFFF7E4));
+                case UiPart.Dial:
+                    return new PartPaint(paper, paper, paper, Rgb(0x8C1D16), Rgb(0x8C1D16), Rgb(0x8C1D16));
+                case UiPart.Tip:
+                    return new PartPaint(none, none, none, none, none, theme.Text);
+                case UiPart.Ticket:
+                    return new PartPaint(Rgb(0xCFE0C8), Rgb(0xCFE0C8), Rgb(0xCFE0C8), Rgb(0x5D7A58), Rgb(0x5D7A58), theme.Text);
+                case UiPart.Row when paint == UiPaint.Main:
+                    return new PartPaint(none, new Vector4(crayon.X, crayon.Y, crayon.Z, 0.55f), worn, red, none, theme.Text);
+                case UiPart.Row:
+                    return new PartPaint(none, crayon, worn, none, none, paint == UiPaint.Off ? theme.TextDisabled : theme.Text);
+                case UiPart.Tab when paint == UiPaint.Plain:
+                    return new PartPaint(Rgb(0xE2D5B8), crayon, worn, edge, none, theme.Text);
+                case UiPart.Chip when paint == UiPaint.Main:
+                    return new PartPaint(card, crayon, worn, red, none, theme.StateClosedText);
+                case UiPart.Alarm:
+                case UiPart.Disc:
+                    if (paint == UiPaint.Main || paint == UiPaint.Stop || paint == UiPaint.Trial)
+                        return new PartPaint(paper, crayon, worn, red, none, paint == UiPaint.Main ? theme.Text : theme.StateClosedText);
+                    if (paint == UiPaint.Go)
+                        return new PartPaint(paper, crayon, worn, green, none, theme.StateOpenText);
+                    break;
+            }
+            switch (paint)
+            {
+                case UiPaint.Main: // a dark tag, written on in white
+                    return new PartPaint(theme.ActiveFill, theme.AccentHover, Rgb(0x10172A), theme.ActiveFill, none, theme.ActiveText);
+                case UiPaint.Map:
+                    return new PartPaint(crayon, Tint(crayon, 0.3f), worn, edge, none, theme.Text);
+                case UiPaint.Stop:
+                    return new PartPaint(card, crayon, worn, red, none, theme.StateClosedText);
+                case UiPaint.Go:
+                    return new PartPaint(card, crayon, worn, green, none, theme.StateOpenText);
+                case UiPaint.Off:
+                    return new PartPaint(theme.DisabledFill, theme.DisabledFill, theme.DisabledFill, theme.StateNeutralBorder, none, theme.TextDisabled);
+                default:
+                    return new PartPaint(part == UiPart.Station || part == UiPart.Figure ? paper : card, crayon, worn,
+                                         part == UiPart.Station || part == UiPart.Figure || part == UiPart.Card ? edge : theme.Border, none, theme.Text);
+            }
+        }
 
         private static Vector4 Rgb(uint rgb, float alpha = 1) =>
             new Vector4(((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f, alpha);

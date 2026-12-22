@@ -229,10 +229,11 @@ namespace Kestrel::Tests
                 i32 Id;
                 const char* Name;
             };
-            constexpr std::array<ThemeCase, 3> kThemes = { {
+            constexpr std::array<ThemeCase, 4> kThemes = { {
                 { 0, "GlacierInstrument" },
                 { 1, "AlpineEnamel" },
                 { 2, "TimberAndBrass" },
+                { 3, "MapAndNotebook" },
             } };
 
             struct StageCase
@@ -258,9 +259,9 @@ namespace Kestrel::Tests
                 { 8, "RestaurantPanel" },
             } };
 
-            std::array<std::vector<u8>, 3> captures;
-            std::array<f64, 3> hudLuminance{};
-            std::array<f64, 3> buildStatusContrast{};
+            std::array<std::vector<u8>, 4> captures;
+            std::array<f64, 4> hudLuminance{};
+            std::array<f64, 4> buildStatusContrast{};
 
             // Puts the HUD in a stage under a theme and reads the frame a player would see.
             const auto capture = [&](const ThemeCase& themeCase, const StageCase& stage, u64 idArg, f32 textScale = 1.0f) -> std::vector<u8>
@@ -312,7 +313,7 @@ namespace Kestrel::Tests
                     if (stage.Id != 0)
                         continue;
                     captures[i] = std::move(pixels);
-                    const char* readout = kThemes[i].Id == 1 ? "HUD Plate 1" : "HUD Bar";
+                    const char* readout = kThemes[i].Id == 1 || kThemes[i].Id == 3 ? "HUD Plate 1" : "HUD Bar";
                     hudLuminance[i] = MeanLuminance(captures[i], scene->FindEntityByName(readout).GetComponent<UIResolvedRectComponent>());
                     buildStatusContrast[i] = MaxBuildStatusTextContrast(captures[i]);
                     std::cout << "[KestrelUiTheme] " << backendName << " " << kThemes[i].Name
@@ -395,6 +396,8 @@ namespace Kestrel::Tests
             EXPECT_GT(glacierVsEnamel.DifferingPixels, 100'000u);
             EXPECT_GT(glacierVsTimber.DifferingPixels, 100'000u);
             EXPECT_GT(enamelVsTimber.DifferingPixels, 100'000u);
+            EXPECT_GT(DiffFrames(captures[1], captures[3]).DifferingPixels, 100'000u) << "the two light themes";
+            EXPECT_GT(hudLuminance[3], 160.0) << "Map & Notebook's slips should be light paper";
             EXPECT_GT(hudLuminance[1], 160.0) << "Alpine Enamel HUD bar should be light porcelain";
             EXPECT_LT(hudLuminance[0], 90.0) << "Glacier Instrument HUD bar should be dark frosted slate";
             EXPECT_LT(hudLuminance[2], 90.0) << "Timber & Brass HUD bar should be dark smoked timber";

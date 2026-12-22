@@ -38,6 +38,8 @@ def materials():
     yield "WoodUprightColor", dark.transpose(Image.ROTATE_90)
     yield "WoodLightColor", square(Image.open(SOURCES / "wood-mid.jpg").convert("RGB"))
     yield "ParchmentColor", square(Image.open(SOURCES / "parchment.jpg").convert("RGB"))
+    yield "PaperColor", square(Image.open(SOURCES / "paper.jpg").convert("RGB"))
+    yield "ContourMapColor", square(Image.open(SOURCES / "map.jpg").convert("RGB"))
 
 
 def read_registry():

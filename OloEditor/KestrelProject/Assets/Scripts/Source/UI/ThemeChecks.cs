@@ -288,7 +288,7 @@ namespace Kestrel.UI
         private static void EveryPresetDefinesEveryToken()
         {
             ExpectEqual(KestrelThemeId.GlacierInstrument, KestrelThemePresets.Default.Id, "Glacier Instrument is the default theme");
-            ExpectEqual(3, KestrelThemePresets.All.Count, "all three approved directions exist as presets");
+            ExpectEqual(4, KestrelThemePresets.All.Count, "every approved theme exists as a preset");
 
             var ids = new HashSet<KestrelThemeId>();
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -436,14 +436,15 @@ namespace Kestrel.UI
                 ExpectPositive(preset.EdgeMargin, $"{tag}.EdgeMargin");
             }
 
-            ExpectEqual(3, surfaces.Count, "all three presets have distinct surface colours");
-            ExpectEqual(3, accents.Count, "all three presets have distinct brand accents");
-            ExpectEqual(3, displayFonts.Count, "all three presets map to distinct display fonts");
+            ExpectEqual(KestrelThemePresets.All.Count, surfaces.Count, "every preset has its own surface colour");
+            ExpectEqual(KestrelThemePresets.All.Count, accents.Count, "every preset has its own accent");
+            ExpectEqual(KestrelThemePresets.All.Count, displayFonts.Count, "every preset has its own display font");
             Expect(KestrelThemePresets.TimberAndBrass.DisplayFont.IndexOf("Vollkorn", StringComparison.OrdinalIgnoreCase) >= 0,
                    "Timber & Brass is lettered in the bundled Vollkorn");
             Expect(KestrelThemePresets.AlpineEnamel.IsLight, "Alpine Enamel is a light theme");
             Expect(!KestrelThemePresets.GlacierInstrument.IsLight, "Glacier Instrument is a dark theme");
             Expect(!KestrelThemePresets.TimberAndBrass.IsLight, "Timber & Brass is a dark theme");
+            Expect(KestrelThemePresets.MapAndNotebook.IsLight, "Map & Notebook is a light theme");
         }
 
         // The mockup chrome (#2071): a state tile's label keeps WCAG 4.5:1 over its rest, hover and

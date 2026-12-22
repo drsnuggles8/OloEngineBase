@@ -40,6 +40,10 @@ namespace Kestrel.UI
         private readonly Entity m_Gauge, m_GaugeHand, m_GaugeHub;
         private readonly Entity[] m_GaugeTicks = new Entity[GaugeTicks];
         private readonly UITextComponent[] m_GaugeLabels = new UITextComponent[GaugeLabels];
+        // The year at the foot of the notebook's date stamp, and the scale bar along its map.
+        private readonly UITextComponent m_Year;
+        private readonly Entity m_Scale, m_ScaleMarks;
+        private readonly float m_AuthoredTop;
         private int m_ShownMinute = -1;
 
         public HudTopBar(Func<string, Entity> find, WidgetVisibility visibility)
@@ -67,6 +71,10 @@ namespace Kestrel.UI
             for (int i = 0; i < ClockTicks; ++i)
                 m_Ticks[i] = find($"HUD Clock Tick {i}");
             m_Stars = find("HUD Rating Stars");
+            m_Year = Text("HUD Year");
+            m_Scale = find("HUD Scale");
+            m_ScaleMarks = find("HUD Scale Marks");
+            m_AuthoredTop = m_Bar?.GetComponent<UIRectTransformComponent>()?.AnchoredPosition.Y ?? 9;
             m_Gauge = find("HUD Gauge Face");
             m_GaugeHand = find("HUD Gauge Hand");
             m_GaugeHub = find("HUD Gauge Hub");
@@ -85,7 +93,8 @@ namespace Kestrel.UI
             bool form = KestrelChrome.HasForm;
             var bar = m_Bar?.GetComponent<UIPanelComponent>();
             bool boards = KestrelStyle.Form == KestrelForm.Boards;
-            if (boards)
+            bool map = KestrelChrome.IsNotebook;
+            if (boards || map)
                 KestrelChrome.Dress(bar, UiPart.Beam, UiPaint.Title);
             else if (form)
                 KestrelChrome.Clear(bar);
@@ -98,6 +107,11 @@ namespace Kestrel.UI
             foreach (Entity part in new[] { m_Face, m_Hours, m_Minutes, m_Hub })
                 m_Visibility.SetShown(part, form);
             ShowGauge(false);
+            foreach (var line in new[] { m_Date, m_Time })
+                if (line != null)
+                    line.Alignment = 3; // the notebook's stamp centres them
+            foreach (Entity part in new[] { m_Year?.Entity, m_Scale, m_ScaleMarks })
+                m_Visibility.SetShown(part, map);
             if (!form)
             {
                 foreach (Entity plate in m_Plates)
@@ -164,6 +178,8 @@ namespace Kestrel.UI
                 hand.Outline = (int)UIOutline.Needle;
                 hand.OutlineSize = KestrelChrome.Px(4.6f);
             }
+            if (map)
+                StyleStamp();
             string[] degrees = { "-20", "0", "20" };
             for (int i = 0; i < GaugeLabels; ++i)
             {
@@ -175,6 +191,37 @@ namespace Kestrel.UI
                 m_GaugeLabels[i].Color = dial.Ink;
                 m_GaugeLabels[i].Alignment = 4;
             }
+        }
+
+        // The date and time as a rubber stamp in one ink, and the map's scale in black and white.
+        private void StyleStamp()
+        {
+            Vector4 ink = KestrelChrome.Paint(UiPart.Dial, UiPaint.Plain).Ink;
+            foreach (var line in new[] { m_Date, m_Time, m_Year })
+            {
+                if (line == null)
+                    continue;
+                line.SetFont(KestrelStyle.NumericFont);
+                line.Color = ink;
+                line.Alignment = 4;
+                line.WordWrap = false;
+                line.FontSize = line == m_Time ? KestrelChrome.BodyType * 1.05f : KestrelChrome.BodyType * 0.66f;
+            }
+            for (int i = 0; i < 2; ++i)
+                KestrelChrome.Stroke(m_Ticks[i]?.GetComponent<UIPanelComponent>(), ink, 1.4f);
+            var scale = m_Scale?.GetComponent<UIPanelComponent>();
+            KestrelChrome.Clear(scale);
+            if (scale != null)
+                scale.BackgroundColor = new Vector4(0.23f, 0.19f, 0.13f, 1);
+            var marks = m_ScaleMarks?.GetComponent<UIProgressBarComponent>();
+            if (marks == null)
+                return;
+            marks.MinValue = 0;
+            marks.MaxValue = marks.Value = 1;
+            marks.FillColor = new Vector4(0.96f, 0.93f, 0.85f, 1);
+            marks.BackgroundColor = Vector4.Zero;
+            marks.SegmentIcon = "";
+            marks.CornerRadius = 0;
         }
 
         private void ShowGauge(bool shown)
@@ -195,7 +242,15 @@ namespace Kestrel.UI
             m_MaxWidth = Math.Max(MinWidth, maxWidth);
             bool form = KestrelChrome.HasForm;
             bool clock = view.ClockAvailable && view.Date.Year != 0;
-            SetText(m_Date, clock ? HudFormat.Day(view.Date) : "Date unavailable");
+            string day = clock ? HudFormat.Day(view.Date) : "Date unavailable";
+            if (clock && KestrelChrome.IsNotebook)
+            {
+                // The stamp has the day over the time and the year under it.
+                int year = day.LastIndexOf(' ');
+                SetText(m_Year, day.Substring(year + 1));
+                day = day.Substring(0, year);
+            }
+            SetText(m_Date, day);
             SetText(m_Time, clock ? HudFormat.Time(view.Date) : "");
             string weather = view.Weather is WeatherView w ? HudFormat.Weather(w) : "Weather unavailable";
             // On a plate the forecast is the second line.
@@ -212,9 +267,11 @@ namespace Kestrel.UI
             Vector2 size = form ? PresentPlates(view, shown, clock) : PresentCard(shown, clock);
             var barRect = m_Bar.GetComponent<UIRectTransformComponent>();
             // A beam starts beyond the window's edge, as if it came out of a wall.
-            float barLeft = KestrelStyle.Form == KestrelForm.Boards ? -KestrelChrome.Px(20) : HudLayout.Margin;
-            if (barRect != null && Math.Abs(barRect.AnchoredPosition.X - barLeft) > 0.25f)
-                barRect.AnchoredPosition = new Vector2(barLeft, barRect.AnchoredPosition.Y);
+            // The map lies in the window's corner.
+            bool map = KestrelChrome.IsNotebook;
+            var corner = new Vector2(map ? 0 : KestrelStyle.Form == KestrelForm.Boards ? -KestrelChrome.Px(20) : HudLayout.Margin, map ? 0 : m_AuthoredTop);
+            if (barRect != null && (Math.Abs(barRect.AnchoredPosition.X - corner.X) > 0.25f || Math.Abs(barRect.AnchoredPosition.Y - corner.Y) > 0.25f))
+                barRect.AnchoredPosition = corner;
             if (barRect != null && (Math.Abs(barRect.SizeDelta.X - size.X) > 0.5f || Math.Abs(barRect.SizeDelta.Y - size.Y) > 0.5f))
                 barRect.SizeDelta = size;
         }
@@ -258,8 +315,9 @@ namespace Kestrel.UI
         {
             // On a beam (Timber & Brass) everything stands a margin inside it, and a figure's window holds
             // the number alone, under its caption.
-            bool beam = KestrelStyle.Form == KestrelForm.Boards;
-            float edge = beam ? KestrelChrome.Px(40) : 0, tail = beam ? KestrelChrome.Px(34) : 0;
+            // On the map (Map & Notebook) they are slips of paper with the map's margin around them.
+            bool beam = KestrelStyle.Form == KestrelForm.Boards, map = KestrelChrome.IsNotebook;
+            float edge = beam ? KestrelChrome.Px(40) : map ? KestrelChrome.Px(12) : 0, tail = beam ? KestrelChrome.Px(34) : map ? KestrelChrome.Px(26) : 0;
             float dial = KestrelChrome.Px(88) * (beam ? HudLayout.Instrument(0.28f) : 1);
             bool gauge = beam && (shown & HudIndicators.Weather) != 0 && view.Weather.HasValue;
             ShowGauge(gauge);
@@ -267,17 +325,23 @@ namespace Kestrel.UI
             float gap = KestrelChrome.Px(beam ? 20 : 10), padX = KestrelChrome.Px(beam ? 9 : 20), padY = KestrelChrome.Px(beam ? 4 : 9);
             bool date = (shown & HudIndicators.Date) != 0, weather = (shown & HudIndicators.Weather) != 0;
             float x = 0, y = 0, row = 0, right = 0, face = 0;
-            foreach (Entity part in new[] { m_Face, m_Hours, m_Minutes, m_Hub })
-                m_Visibility.SetShown(part, date && clock);
-            foreach (Entity tick in m_Ticks)
-                m_Visibility.SetShown(tick, date && clock);
+            foreach (Entity part in new[] { m_Hours, m_Minutes, m_Hub })
+                m_Visibility.SetShown(part, date && clock && !map);
+            m_Visibility.SetShown(m_Face, date && clock);
+            for (int i = 0; i < ClockTicks; ++i)
+                m_Visibility.SetShown(m_Ticks[i], date && clock && (!map || i < 2));
+            m_Visibility.SetShown(m_Year?.Entity, map && date && clock);
             m_Visibility.SetShown(m_ClockIcon, false);
             m_Visibility.SetShown(m_Date?.Entity, date);
             m_Visibility.SetShown(m_Time?.Entity, date && clock);
             m_Visibility.SetShown(m_WeatherIcon, weather && !gauge);
             m_Visibility.SetShown(m_Weather?.Entity, weather);
-            m_Visibility.SetShown(m_Plates[0], date || weather);
-            if (date || weather)
+            m_Visibility.SetShown(m_Plates[0], map ? weather : date || weather);
+            if (map && (date || weather))
+            {
+                right = x = PlaceStamp(date, weather, clock, ref row);
+            }
+            else if (date || weather)
             {
                 face = date && clock ? dial : 0;
                 float plateX = face > 0 ? face - KestrelChrome.Px(34) : 0;
@@ -361,14 +425,80 @@ namespace Kestrel.UI
                 x = from + width;
                 right = Math.Max(right, x);
             }
-            return beam ? Inset(edge, right + tail, y + row) : new Vector2(right, y + row);
+            if (!beam && !map)
+                return new Vector2(right, y + row);
+            Vector2 size = Inset(edge, right + tail, y + row, map ? KestrelChrome.Px(9) : KestrelChrome.Px(4), map ? KestrelChrome.Px(20) : KestrelChrome.Px(4));
+            if (map)
+            {
+                // Black and white along the lower edge, a mark every 60 mockup pixels.
+                float thick = KestrelChrome.Px(7), length = size.X - KestrelChrome.Px(14);
+                m_Visibility.Place(m_Scale, new Vector2(0, size.Y - thick - KestrelChrome.Px(4)), new Vector2(length, thick));
+                m_Visibility.Place(m_ScaleMarks, new Vector2(0, size.Y - thick - KestrelChrome.Px(4) + KestrelChrome.Px(1.3f)), new Vector2(length, thick - KestrelChrome.Px(2.6f)));
+                var marks = m_ScaleMarks?.GetComponent<UIProgressBarComponent>();
+                if (marks != null)
+                {
+                    marks.Segments = Math.Max(1, (int)Math.Round(length / KestrelChrome.Px(60)));
+                    marks.SegmentGap = KestrelChrome.Px(30);
+                }
+            }
+            return size;
         }
 
-        // Moves everything on the beam in from its edges and returns the beam's size.
-        private Vector2 Inset(float edge, float right, float bottom)
+        // The stamp with the date and time, and the weather's slip beside it. Returns their right edge.
+        private float PlaceStamp(bool date, bool weather, bool clock, ref float row)
         {
-            float above = KestrelChrome.Px(4);
-            var parts = new List<Entity> { m_Face, m_Hours, m_Minutes, m_Hub, m_WeatherIcon, m_Date?.Entity, m_Time?.Entity, m_Weather?.Entity, m_Stars, m_Gauge, m_GaugeHand, m_GaugeHub };
+            float side = 0, x = 0, gap = KestrelChrome.Px(10);
+            float day = date ? UiText.Width(m_Date) : 0, dayLine = date ? UiText.Line(m_Date) : 0;
+            float hour = date && clock ? UiText.Width(m_Time) : 0, half = date && clock ? UiText.Line(m_Time) * 0.5f : 0;
+            if (date && clock)
+            {
+                // Round, so the day above the time has less width than the time: it sets the size.
+                float corner = (float)Math.Sqrt((half + dayLine) * (half + dayLine) + day * day * 0.25f);
+                side = 2 * Math.Max(KestrelChrome.Px(49), Math.Max(corner, hour * 0.5f) + KestrelChrome.Px(7));
+            }
+            float room = Math.Max(KestrelChrome.Px(120) * UiText.Growth, m_MaxWidth - side - gap - KestrelChrome.Px(70) * UiText.Growth);
+            Vector2 forecast = weather ? UiText.Measure(m_Weather, room) : Vector2.Zero;
+            if (m_Weather != null)
+                m_Weather.WordWrap = true;
+            float icon = weather ? KestrelChrome.Px(30) * UiText.Growth : 0, padX = KestrelChrome.Px(13), padY = KestrelChrome.Px(6);
+            float slip = weather ? Math.Max(forecast.Y, icon) + 2 * padY : 0;
+            row = Math.Max(side, Math.Max(slip, dayLine));
+            float middle = row * 0.5f;
+            if (date && clock)
+            {
+                m_Visibility.Place(m_Face, new Vector2(0, middle - side * 0.5f), new Vector2(side, side));
+                var stamp = m_Face?.GetComponent<UIPanelComponent>();
+                if (stamp != null)
+                    stamp.LineInset = KestrelChrome.Px(5);
+                m_Visibility.Place(m_Time?.Entity, new Vector2(0, middle - half), new Vector2(side, 2 * half));
+                m_Visibility.Place(m_Date?.Entity, new Vector2(0, middle - half - dayLine), new Vector2(side, dayLine));
+                m_Visibility.Place(m_Year?.Entity, new Vector2(0, middle + half), new Vector2(side, dayLine));
+                float reach = (float)Math.Sqrt(Math.Max(0, side * side * 0.25f - half * half)) - KestrelChrome.Px(9);
+                for (int i = 0; i < 2; ++i)
+                {
+                    float at = middle + (i == 0 ? -half : half);
+                    KestrelChrome.PlaceStroke(m_Visibility, m_Ticks[i], side * 0.5f - reach, at, side * 0.5f + reach, at, KestrelChrome.Px(1.4f));
+                }
+                x = side + gap;
+            }
+            else if (date)
+            {
+                m_Visibility.Place(m_Date?.Entity, new Vector2(0, middle - dayLine * 0.5f), new Vector2(day, dayLine));
+                x = day + gap;
+            }
+            if (!weather)
+                return Math.Max(0, x - gap);
+            float width = padX + icon + KestrelChrome.Px(10) + forecast.X + 1 + padX;
+            m_Visibility.Place(m_Plates[0], new Vector2(x, middle - slip * 0.5f), new Vector2(width, slip));
+            m_Visibility.Place(m_WeatherIcon, new Vector2(x + padX, middle - icon * 0.5f), new Vector2(icon, icon));
+            m_Visibility.Place(m_Weather?.Entity, new Vector2(x + padX + icon + KestrelChrome.Px(10), middle - forecast.Y * 0.5f), new Vector2(forecast.X + 1, forecast.Y));
+            return x + width;
+        }
+
+        // Moves everything on the beam or the map in from its edges and returns its size.
+        private Vector2 Inset(float edge, float right, float bottom, float above, float below)
+        {
+            var parts = new List<Entity> { m_Face, m_Hours, m_Minutes, m_Hub, m_WeatherIcon, m_Date?.Entity, m_Time?.Entity, m_Weather?.Entity, m_Stars, m_Gauge, m_GaugeHand, m_GaugeHub, m_Year?.Entity };
             parts.AddRange(m_GaugeTicks);
             foreach (var text in m_GaugeLabels)
                 parts.Add(text?.Entity);
@@ -385,9 +515,9 @@ namespace Kestrel.UI
                     m_Visibility.Nudge(part, edge, above);
             }
             var beam = m_Bar?.GetComponent<UIPanelComponent>();
-            if (beam != null)
-                beam.OutlineSize = Math.Min(KestrelChrome.Px(26), (bottom + 2 * above) * 0.35f);
-            return new Vector2(right + edge, bottom + 2 * above);
+            if (beam != null && KestrelStyle.Form == KestrelForm.Boards)
+                beam.OutlineSize = Math.Min(KestrelChrome.Px(26), (bottom + above + below) * 0.35f);
+            return new Vector2(right + edge, bottom + above + below);
         }
 
         private void PlaceGauge(float degrees, float left, float middle, float size)

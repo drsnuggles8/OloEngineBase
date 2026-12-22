@@ -29,6 +29,9 @@ namespace Kestrel.UI
         /// <summary>Whether the active theme is cut from its own parts instead of rounded cards.</summary>
         public static bool HasForm => KestrelStyle.Form != KestrelForm.Instrument;
 
+        /// <summary>Whether the HUD is written on paper, where the layout differs from signs and boards.</summary>
+        public static bool IsNotebook => KestrelStyle.Form == KestrelForm.Notebook;
+
         /// <summary>What a part is painted with in the active theme.</summary>
         public static PartPaint Paint(UiPart part, UiPaint paint) => KestrelForms.Paint(KestrelStyle.Theme, part, paint);
 
@@ -86,7 +89,8 @@ namespace Kestrel.UI
             button.BorderWidth = Px(shape.Rim);
             button.BorderColor = usable ? paint.Rim : off.Rim;
             button.DashedBorder = false;
-            button.DisabledDashed = false;
+            // A tag that cannot be used has a dashed edge in the notebook, besides its grey card.
+            button.DisabledDashed = IsNotebook && shape.Outline == UIOutline.Tag;
             PartPaint shown = usable ? paint : off;
             button.Gradient = shown.HasEnd;
             button.GradientEnd = shown.HasEnd ? shown.End : shown.Fill;
@@ -304,7 +308,7 @@ namespace Kestrel.UI
             if (label != null)
             {
                 KestrelStyle.Heading(label, applySize: false);
-                label.SetFont(on ? KestrelStyle.DisplayFont : KestrelStyle.NumericFont);
+                label.SetFont(KestrelForms.Lettering(KestrelStyle.Theme, part, on));
                 label.Color = button == null || button.Interactable ? paint.Ink : KestrelStyle.TextDisabled;
             }
         }
@@ -497,8 +501,8 @@ namespace Kestrel.UI
             text.FontSize = MicroType;
             text.Kerning = HasForm ? 0 : Math.Max(KestrelStyle.MicroLabelTracking, 0.06f);
             if (HasForm)
-                text.SetFont(KestrelStyle.NumericFont);
-            if (accent)
+                text.SetFont(IsNotebook ? KestrelStyle.BodyFont : KestrelStyle.NumericFont);
+            if (accent && !IsNotebook)
                 text.Color = AccentInk;
         }
 
@@ -664,7 +668,7 @@ namespace Kestrel.UI
             bool enabled = button == null || button.Interactable;
             if (HasForm)
             {
-                StateSign(button, label, lamp, key, icon, tone, enabled || current);
+                StateSign(button, label, lamp, key, icon, tone, enabled || current, current);
                 return;
             }
             if (button != null)
@@ -707,7 +711,7 @@ namespace Kestrel.UI
         // shortcut under it. The current state's sign is the larger one (KestrelHud lays it out); a
         // state that is not possible now is grey, and its label says what to do first.
         private static void StateSign(UIButtonComponent button, UITextComponent label, UIImageComponent lamp,
-                                      UITextComponent key, string icon, BadgeTone tone, bool lit)
+                                      UITextComponent key, string icon, BadgeTone tone, bool lit, bool current)
         {
             UiPart part = tone == BadgeTone.Caution ? UiPart.Trial : UiPart.Order;
             PartPaint paint = Paint(part, !lit ? UiPaint.Off : tone == BadgeTone.Alert ? UiPaint.Stop : tone == BadgeTone.Good ? UiPaint.Go : UiPaint.Trial);
@@ -728,6 +732,22 @@ namespace Kestrel.UI
                 KestrelStyle.Heading(label, applySize: false);
                 label.FontSize = BodyType;
                 label.Color = lit ? KestrelStyle.Text : KestrelStyle.TextMuted;
+            }
+            // In the notebook the word is typed on the tag itself, and the current state's tag is
+            // outlined twice as thick in its colour.
+            if (IsNotebook)
+            {
+                if (button != null)
+                {
+                    button.DisabledColor = lit ? current ? KestrelStyle.ToneSoft(tone) : paint.Fill : button.DisabledColor;
+                    if (current)
+                        button.BorderWidth = Px(3.6f);
+                }
+                if (label != null)
+                {
+                    label.SetFont(KestrelStyle.NumericFont);
+                    label.Color = current ? paint.Ink : lit ? KestrelStyle.Text : KestrelStyle.TextDisabled;
+                }
             }
             if (key != null)
             {

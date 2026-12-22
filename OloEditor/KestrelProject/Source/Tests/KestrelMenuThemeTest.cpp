@@ -34,13 +34,14 @@ namespace Kestrel::Tests
 {
     using namespace OloEngine;
 
-    TEST(KestrelMenuTheme, ThemeKeysNameTheThreeThemesAndAnythingElseIsTheDefault)
+    TEST(KestrelMenuTheme, ThemeKeysNameTheThemesAndAnythingElseIsTheDefault)
     {
         const auto themes = Menu::Themes();
-        ASSERT_EQ(themes.size(), 3u);
+        ASSERT_EQ(themes.size(), 4u);
         EXPECT_EQ(themes[0].Key, "glacier-instrument");
         EXPECT_EQ(themes[1].Key, "alpine-enamel");
         EXPECT_EQ(themes[2].Key, "timber-and-brass");
+        EXPECT_EQ(themes[3].Key, "map-and-notebook");
         EXPECT_EQ(&Menu::ThemeFor("Alpine-Enamel"), &themes[1]) << "keys match case-insensitively, as KestrelThemePresets.TryParseKey";
         EXPECT_EQ(&Menu::ThemeFor(""), &themes[0]) << "no setting is the default theme";
         EXPECT_EQ(&Menu::ThemeFor("neon"), &themes[0]) << "an unknown key is the default theme";

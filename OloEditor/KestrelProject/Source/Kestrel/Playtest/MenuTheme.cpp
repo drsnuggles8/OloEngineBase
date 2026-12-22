@@ -22,7 +22,7 @@ namespace Kestrel::Menu
             return { static_cast<f32>(r) / 255.0f, static_cast<f32>(g) / 255.0f, static_cast<f32>(b) / 255.0f, a };
         }
 
-        const std::array<Theme, 3> kThemes{ {
+        const std::array<Theme, 4> kThemes{ {
             Theme{
                 .Key = "glacier-instrument",
                 .IdName = "GlacierInstrument",
@@ -143,6 +143,46 @@ namespace Kestrel::Menu
                 .PanelPadding = 26.0f,
                 .SectionGap = 14.0f,
                 .RowGap = 10.0f },
+            Theme{
+                .Key = "map-and-notebook",
+                .IdName = "MapAndNotebook",
+                .DisplayName = "Map & Notebook",
+                .Summary = "A walking map, torn pages and luggage tags, written on by hand",
+                .IsLight = true,
+                .Surface = Hex(0xF2EAD5),
+                .SurfaceRaised = Hex(0xFFFAF0),
+                .SurfaceInset = Hex(0xEAE0C6),
+                .Hover = Hex(0xFFE27A),
+                .Pressed = Hex(0xE0C14C),
+                .ActiveFill = Hex(0x1C2742),
+                .ActiveBorder = Hex(0xA81F17),
+                .DisabledFill = Hex(0xDDD3BD),
+                .Border = Hex(0x1C2742),
+                .BorderSubtle = Hex(0xB9AD8D),
+                .BorderStrong = Hex(0x1C2742),
+                .Text = Hex(0x1C2742),
+                .TextMuted = Hex(0x4A463F),
+                .TextDisabled = Hex(0x524D44),
+                .TextInverse = Hex(0xFFFAF0),
+                .ActiveText = Hex(0xFFFAF0),
+                .Accent = Hex(0x3A4F86),
+                .AccentHover = Hex(0x35508F),
+                .AccentSoft = Hex(0xDFE1E2),
+                .StateTestSoft = Hex(0xFBEBB8),
+                .StateTestBorder = Hex(0x7A5410),
+                .StateTestText = Hex(0x6A4706),
+                .DisplayFont = "assets/fonts/caveat/Caveat-Bold.ttf",
+                .BodyFont = "assets/fonts/patrick-hand/PatrickHand-Regular.ttf",
+                .HeadingSize = 34.0f,
+                .BodySize = 17.5f,
+                .MicroLabelSize = 15.5f,
+                .MicroLabelTracking = 0.0f,
+                .PanelRadius = 3.0f,
+                .ControlRadius = 3.0f,
+                .BorderWidth = 1.4f,
+                .PanelPadding = 32.0f,
+                .SectionGap = 14.0f,
+                .RowGap = 8.0f },
         } };
 
         [[nodiscard]] bool EqualsIgnoringCase(const std::string_view a, const std::string_view b)

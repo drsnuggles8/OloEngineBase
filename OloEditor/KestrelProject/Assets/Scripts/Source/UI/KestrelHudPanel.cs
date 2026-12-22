@@ -93,7 +93,7 @@ namespace Kestrel.UI
                 y += caps + 4;
             }
             if (states)
-                y += form ? LayStateSigns(pad, y, width, g, building) : LayStateTiles(pad, y, width, g);
+                y += KestrelChrome.IsNotebook ? LayStateTags(pad, y, width, g) : form ? LayStateSigns(pad, y, width, g, building) : LayStateTiles(pad, y, width, g);
             m_Visibility.SetShown(m_LiftBodyRule, form && states);
             if (form && states)
             {
@@ -185,12 +185,52 @@ namespace Kestrel.UI
                     continue;
                 m_Visibility.Place(action.Entity, new Vector2(x + n++ * (tile + KestrelStyle.TileGap), y), new Vector2(tile, height));
                 SetRect(action.Label?.Entity, 2, 8 + lamp, tile - 4, word);
+                Centre(action.Label);
                 if (!m_ActionParts.TryGetValue(key, out var parts))
                     continue;
                 SetRect(parts.Lamp?.Entity, (tile - lamp) * 0.5f, 6, lamp, lamp);
                 SetRect(parts.Key?.Entity, 2, 8 + lamp + word, tile - 4, keyLine);
+                Centre(parts.Key);
             }
             return height + KestrelStyle.PanelGap - 1;
+        }
+
+        // The same three as tags: after the eyelet the icon, then the word over its shortcut. Tags that do
+        // not fit side by side hang below each other.
+        private float LayStateTags(float x, float y, float width, float g)
+        {
+            int tags = Math.Max(1, ShownStates()), n = 0;
+            float gap = KestrelChrome.Px(8), eyelet = KestrelChrome.Px(16), icon = KestrelChrome.Px(24) * g, words = 0, word = 0, keyLine = 0;
+            foreach (string key in s_StateKeys)
+            {
+                if (!m_Actions.TryGetValue(key, out var action) || !m_Visibility.IsShown(action.Entity))
+                    continue;
+                m_ActionParts.TryGetValue(key, out var parts);
+                words = Math.Max(words, Math.Max(UiText.Width(action.Label), UiText.Width(parts.Key)));
+                word = Math.Max(word, UiText.Line(action.Label));
+                keyLine = Math.Max(keyLine, UiText.Line(parts.Key));
+            }
+            float before = eyelet + icon + KestrelChrome.Px(6), beside = (width - gap * (tags - 1)) / tags;
+            bool below = before + words + KestrelChrome.Px(6) > beside;
+            float tag = below ? width : beside, height = Math.Max(icon, word + keyLine) + KestrelChrome.Px(12);
+            foreach (string key in s_StateKeys)
+            {
+                if (!m_Actions.TryGetValue(key, out var action) || !m_Visibility.IsShown(action.Entity))
+                    continue;
+                m_Visibility.Place(action.Entity, below ? new Vector2(x, y + n * (height + gap)) : new Vector2(x + n * (tag + gap), y), new Vector2(tag, height));
+                ++n;
+                float room = tag - before - KestrelChrome.Px(4), top = (height - word - keyLine) * 0.5f;
+                SetRect(action.Label?.Entity, before, top, room, word);
+                if (action.Label != null)
+                    action.Label.Alignment = 3;
+                if (!m_ActionParts.TryGetValue(key, out var parts))
+                    continue;
+                SetRect(parts.Lamp?.Entity, eyelet, (height - icon) * 0.5f, icon, icon);
+                SetRect(parts.Key?.Entity, before, top + word, room, keyLine);
+                if (parts.Key != null)
+                    parts.Key.Alignment = 3;
+            }
+            return (below ? tags * (height + gap) - gap : height) + KestrelChrome.Px(11);
         }
 
         // The same three as signs: the current state's is larger. The button is the sign itself; its
@@ -218,13 +258,22 @@ namespace Kestrel.UI
                 // Children of the sign, so placed from its corner.
                 float labelX = -(column - 4 - size) * 0.5f, below = current - (current - size) * 0.5f + KestrelChrome.Px(4);
                 SetRect(action.Label?.Entity, labelX, below, column - 4, word);
+                Centre(action.Label);
                 if (!m_ActionParts.TryGetValue(key, out var parts))
                     continue;
                 float icon = size * 0.5f;
                 SetRect(parts.Lamp?.Entity, (size - icon) * 0.5f, (size - icon) * 0.5f, icon, icon);
                 SetRect(parts.Key?.Entity, labelX, below + word, column - 4, keyLine);
+                Centre(parts.Key);
             }
             return current + KestrelChrome.Px(4) + word + keyLine + KestrelChrome.Px(11);
+        }
+
+        // The notebook's tags write to the right of the icon; tiles and signs centre their words again.
+        private static void Centre(UITextComponent text)
+        {
+            if (text != null && text.Alignment != 4)
+                text.Alignment = 4;
         }
 
         private static bool IsCurrent(string key, IBuildingView row) => row != null && key switch

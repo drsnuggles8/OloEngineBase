@@ -368,6 +368,8 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
+        - 209500000000246
+        - 209500000000247
         - 209500000000016
         - 209500000000017
         - 209500000000018
@@ -412,6 +414,7 @@ Entities:
         - 209500000000234
         - 209500000000235
         - 209500000000236
+        - 209500000000248
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -11068,6 +11071,7 @@ Entities:
         - 173000000001307
         - 173000000001310
         - 173000000001313
+        - 209500000000249
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -13796,6 +13800,8 @@ Entities:
         - 209500000000243
         - 209500000000244
         - 209500000000245
+        - 209500000000252
+        - 209500000000253
   - Entity: 209500000000242
     TagComponent:
       Tag: UI Material Wood Dark
@@ -13856,3 +13862,140 @@ Entities:
     UIPanelComponent:
       BackgroundColor: [0, 0, 0, 0]
       BackgroundTextureHandle: 13611667068108009401
+  - Entity: 209500000000246
+    TagComponent:
+      Tag: HUD Scale
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000247
+    TagComponent:
+      Tag: HUD Scale Marks
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0, 0, 0, 0]
+      FillColor: [1, 1, 1, 1]
+      Segments: 1
+      SegmentGap: 0
+      CornerRadius: 0
+  - Entity: 209500000000248
+    TagComponent:
+      Tag: HUD Year
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 209500000000249
+    TagComponent:
+      Tag: Theme Option 3
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children:
+        - 209500000000250
+        - 209500000000251
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 209500000000250
+    TagComponent:
+      Tag: Theme Option Label 3
+    RelationshipComponent:
+      ParentHandle: 209500000000249
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 209500000000251
+    TagComponent:
+      Tag: Theme Option Hint 3
+    RelationshipComponent:
+      ParentHandle: 209500000000249
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 209500000000252
+    TagComponent:
+      Tag: UI Material Paper
+    RelationshipComponent:
+      ParentHandle: 209500000000241
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+      BackgroundTextureHandle: 5124575719183915533
+  - Entity: 209500000000253
+    TagComponent:
+      Tag: UI Material Contour Map
+    RelationshipComponent:
+      ParentHandle: 209500000000241
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+      BackgroundTextureHandle: 16924578869206214279

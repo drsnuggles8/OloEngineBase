@@ -185,9 +185,18 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_Plate, form);
             for (int i = 0; i < m_Roof.Length; ++i)
             {
-                m_Visibility.SetShown(m_Roof[i], HasRoof);
+                m_Visibility.SetShown(m_Roof[i], HasRoof || (KestrelChrome.IsNotebook && i < 2));
                 if (HasRoof)
                     KestrelChrome.Stroke(m_Roof[i]?.GetComponent<UIPanelComponent>(), i < 2 ? new Vector4(0.29f, 0.19f, 0.10f, 1) : new Vector4(0.93f, 0.96f, 0.99f, 1), i < 2 ? 15 : 9);
+            }
+            if (KestrelChrome.IsNotebook)
+            {
+                // A page's gutter: the fold in shade, and the thread along it.
+                var fold = m_Roof[0]?.GetComponent<UIPanelComponent>();
+                KestrelChrome.Clear(fold);
+                if (fold != null)
+                    fold.BackgroundColor = new Vector4(0.37f, 0.30f, 0.17f, 0.16f);
+                KestrelChrome.Stroke(m_Roof[1]?.GetComponent<UIPanelComponent>(), new Vector4(0.37f, 0.30f, 0.17f, 0.45f), 1.6f);
             }
             if (form)
             {
@@ -233,7 +242,7 @@ namespace Kestrel.UI
             float g = UiText.Growth;
             float closeWidth = closeSize.X * g, closeHeight = closeSize.Y * g;
             bool form = KestrelChrome.HasForm;
-            m_Visibility.SetShown(m_Badge, form && icon != null);
+            m_Visibility.SetShown(m_Badge, form && icon != null && !KestrelChrome.IsNotebook);
             m_Visibility.SetShown(eyebrow?.Entity, !form);
             if (!form)
             {
@@ -258,6 +267,8 @@ namespace Kestrel.UI
                 return Math.Max(y, 12 + closeHeight) + 5;
             }
 
+            if (KestrelChrome.IsNotebook)
+                return Page(width, title, subtitle, close, closeWidth, closeHeight, reserve);
             if (HasRoof)
                 return Gable(width, title, subtitle, close, closeWidth, closeHeight, icon, reserve, g);
 
@@ -278,6 +289,19 @@ namespace Kestrel.UI
             m_Visibility.Place(subtitle?.Entity, new Vector2(textLeft, middle - text * 0.5f + titleHeight), new Vector2(textWidth, subtitleHeight));
             m_Visibility.Place(close, new Vector2(width - closeWidth - KestrelChrome.Px(14), middle - closeHeight * 0.5f), new Vector2(closeWidth, closeHeight));
             return top + plate + KestrelChrome.Px(12);
+        }
+
+        // A page: the title written at its top, and the tape that holds it.
+        private float Page(float width, UITextComponent title, UITextComponent subtitle, Entity close, float closeWidth, float closeHeight, float reserve)
+        {
+            float pad = Pad, top = KestrelChrome.Px(18), textWidth = width - 2 * pad - closeWidth - KestrelChrome.Px(10) - reserve;
+            float titleHeight = UiText.Wrap(title, textWidth), subtitleHeight = subtitle != null ? UiText.Wrap(subtitle, textWidth) : 0;
+            float text = titleHeight + subtitleHeight, room = Math.Max(text, closeHeight), middle = top + room * 0.5f;
+            m_Visibility.Place(m_Plate, new Vector2(width * 0.42f, -KestrelChrome.Px(13)), new Vector2(KestrelChrome.Px(86), KestrelChrome.Px(25)));
+            m_Visibility.Place(title?.Entity, new Vector2(pad, middle - text * 0.5f), new Vector2(textWidth, titleHeight));
+            m_Visibility.Place(subtitle?.Entity, new Vector2(pad, middle - text * 0.5f + titleHeight), new Vector2(textWidth, subtitleHeight));
+            m_Visibility.Place(close, new Vector2(width - pad * 0.7f - closeWidth, middle - closeHeight * 0.5f), new Vector2(closeWidth, closeHeight));
+            return top + room + KestrelChrome.Px(9);
         }
 
         // The title board under its gable: the ridge stands above the panel, the beams run down past its
@@ -340,6 +364,12 @@ namespace Kestrel.UI
             }
             if (m_Rect != null && (Math.Abs(m_Rect.SizeDelta.X - Width) > 0.25f || Math.Abs(m_Rect.SizeDelta.Y - Height) > 0.25f))
                 m_Rect.SizeDelta = new Vector2(Width, Height);
+            if (KestrelChrome.IsNotebook)
+            {
+                float fold = KestrelChrome.Px(20), thread = KestrelChrome.Px(24);
+                m_Visibility.Place(m_Roof[0], new Vector2(KestrelChrome.Px(2), KestrelChrome.Px(6)), new Vector2(fold, Height - KestrelChrome.Px(8)));
+                KestrelChrome.PlaceStroke(m_Visibility, m_Roof[1], thread, KestrelChrome.Px(10), thread, Height - KestrelChrome.Px(8), KestrelChrome.Px(1.6f));
+            }
             return head + view;
         }
 

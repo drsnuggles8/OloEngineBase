@@ -190,7 +190,7 @@ namespace Kestrel::Tests
 
         TEST_F(KestrelHudLayout, EveryPanelFitsItsWordsAndTheScreenAtEveryTextSize)
         {
-            const i32 themes = 3;
+            const i32 themes = 4;
             for (i32 theme = 0; theme < themes; ++theme)
             {
                 for (const f32 scale : { 1.0f, 2.0f, 3.0f })

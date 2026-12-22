@@ -603,11 +603,14 @@ namespace Kestrel.UI
                 button.DisabledColor = KestrelStyle.SurfaceInset;
                 button.DisabledDashed = disabled;
             }
-            if (form)
+            if (KestrelChrome.IsNotebook)
+                KestrelChrome.Clear(m_RowTile[i]); // drawn straight onto the page
+            else if (form)
                 KestrelChrome.Dress(m_RowTile[i], UiPart.Disc, RowTile(active, disabled));
             else if (m_RowTile[i] != null)
                 KestrelChrome.Inset(m_RowTile[i], active ? KestrelStyle.Accent : KestrelStyle.SurfaceRaised, KestrelStyle.BorderSubtle);
-            KestrelChrome.Icon(m_RowIcon[i], RowIcon(row), form ? KestrelChrome.Paint(UiPart.Disc, RowTile(active, disabled)).Ink
+            KestrelChrome.Icon(m_RowIcon[i], RowIcon(row), KestrelChrome.IsNotebook ? disabled ? KestrelStyle.TextDisabled : KestrelStyle.TextMuted
+                                                          : form ? KestrelChrome.Paint(UiPart.Disc, RowTile(active, disabled)).Ink
                                                           : active ? KestrelStyle.ContrastInkOn(KestrelStyle.Accent)
                                                           : disabled ? KestrelStyle.TextDisabled : KestrelStyle.TextMuted);
 

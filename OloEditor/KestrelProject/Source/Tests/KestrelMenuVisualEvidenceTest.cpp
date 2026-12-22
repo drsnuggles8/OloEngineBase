@@ -359,21 +359,20 @@ namespace Kestrel::Tests
                 }
             }
 
-            // Alpine Enamel is the light theme: its main menu card is lighter than the dark two.
+            // A light theme's main menu card is lighter than a dark one's.
             // The card is centred; sample its middle band below the title.
-            std::array<f64, 3> card{};
-            for (sizet t = 0; t < themes.size(); ++t)
-                card[t] = MeanLuminance(find("main", t), 760, 380, 1160, 700);
-            std::cout << "[KestrelMenu] main card luminance: " << card[0] << ' ' << card[1] << ' ' << card[2] << '\n';
+            std::vector<f64> card(themes.size());
             for (sizet t = 0; t < themes.size(); ++t)
             {
-                if (themes[t].Key == "alpine-enamel")
+                card[t] = MeanLuminance(find("main", t), 760, 380, 1160, 700);
+                std::cout << "[KestrelMenu] main card luminance " << themes[t].Key << ": " << card[t] << '\n';
+            }
+            for (sizet t = 0; t < themes.size(); ++t)
+            {
+                for (sizet o = 0; o < themes.size(); ++o)
                 {
-                    for (sizet o = 0; o < themes.size(); ++o)
-                    {
-                        if (o != t)
-                            EXPECT_GT(card[t], card[o] + 40.0) << "Alpine Enamel's card should be the light one";
-                    }
+                    if (themes[t].IsLight && !themes[o].IsLight)
+                        EXPECT_GT(card[t], card[o] + 40.0) << themes[t].Key << " is a light theme, " << themes[o].Key << " a dark one";
                 }
             }
 

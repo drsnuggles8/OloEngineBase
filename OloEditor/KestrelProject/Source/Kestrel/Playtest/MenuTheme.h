@@ -75,12 +75,12 @@ namespace Kestrel::Menu
         f32 RowGap = 6.0f;
     };
 
-    // Glacier Instrument, Alpine Enamel, Timber & Brass, in KestrelThemeId order.
+    // Glacier Instrument, Alpine Enamel, Timber & Brass, Map & Notebook, in KestrelThemeId order.
     [[nodiscard]] std::span<const Theme> Themes();
     // The theme a key names, as KestrelThemePresets.TryParseKey reads it (the HUD reads the same
     // setting): its Key or its KestrelThemeId name, case-insensitive, around spaces. Glacier
     // Instrument, the default, for an empty or unknown key.
     [[nodiscard]] const Theme& ThemeFor(std::string_view key);
-    // Whether `key` names one of the three themes.
+    // Whether `key` names one of the themes.
     [[nodiscard]] bool IsThemeKey(std::string_view key);
 } // namespace Kestrel::Menu

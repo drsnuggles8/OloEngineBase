@@ -5,14 +5,15 @@ using OloEngine;
 namespace Kestrel.UI
 {
     /// <summary>
-    /// The three visual themes approved in #2071. Glacier Instrument is the default;
-    /// players can switch between all three at runtime without restarting.
+    /// The visual themes: the three approved in #2071, and Map &amp; Notebook from #2095. Glacier
+    /// Instrument is the default; players can switch between them at runtime without restarting.
     /// </summary>
     public enum KestrelThemeId
     {
         GlacierInstrument = 0,
         AlpineEnamel = 1,
-        TimberAndBrass = 2
+        TimberAndBrass = 2,
+        MapAndNotebook = 3
     }
 
     /// <summary>
@@ -232,9 +233,9 @@ namespace Kestrel.UI
     /// <summary>
     /// Built-in theme presets matching the three 2026-12 UI visual directions (#2071).
     /// Alpine Enamel took the shapes of the "Enamel signs" design and Timber &amp; Brass those of
-    /// "Wood and brass" (#2095). Every typeface is bundled under OloEditor/assets/fonts/ with its
-    /// licence: Open Sans and Roboto (Apache 2.0), Barlow Semi Condensed, Vollkorn and
-    /// Alegreya Sans (SIL OFL 1.1).
+    /// "Wood and brass"; Map &amp; Notebook is the third design of that round (#2095). Every typeface is bundled under OloEditor/assets/fonts/ with its
+    /// licence: Open Sans and Roboto (Apache 2.0), the others under the SIL
+    /// OFL 1.1.
     /// </summary>
     public static class KestrelThemePresets
     {
@@ -414,19 +415,80 @@ namespace Kestrel.UI
             edgeMargin: 20.0f,
             form: KestrelForm.Boards);
 
+        public static readonly KestrelTheme MapAndNotebook = new KestrelTheme(
+            id: KestrelThemeId.MapAndNotebook,
+            key: "map-and-notebook",
+            displayName: "Map & Notebook",
+            summary: "A walking map, torn pages and luggage tags, written on by hand",
+            isLight: true,
+            surface: Hex(0xF2EAD5),
+            surfaceRaised: Hex(0xFFFAF0),
+            surfaceInset: Hex(0xEAE0C6),
+            hover: Hex(0xFFE27A),
+            pressed: Hex(0xE0C14C),
+            activeFill: Hex(0x1C2742),
+            activeBorder: Hex(0xA81F17),
+            disabledFill: Hex(0xDDD3BD),
+            border: Hex(0x1C2742),
+            borderSubtle: Hex(0xB9AD8D),
+            borderStrong: Hex(0x1C2742),
+            text: Hex(0x1C2742),
+            textMuted: Hex(0x4A463F),
+            textDisabled: Hex(0x524D44),
+            textInverse: Hex(0xFFFAF0),
+            activeText: Hex(0xFFFAF0),
+            textOnState: Hex(0xFFFAF0),
+            accent: Hex(0x3A4F86),
+            accentHover: Hex(0x35508F),
+            accentSoft: Hex(0xDFE1E2),
+            stateClosed: Hex(0xA81F17),
+            stateClosedSoft: Hex(0xF3DCD0),
+            stateClosedBorder: Hex(0x7D150F),
+            stateClosedText: Hex(0x8F1A13),
+            stateTest: Hex(0xD9A426),
+            stateTestSoft: Hex(0xFBEBB8),
+            stateTestBorder: Hex(0x7A5410),
+            stateTestText: Hex(0x6A4706),
+            stateOpen: Hex(0x17512F),
+            stateOpenSoft: Hex(0xDCE8D4),
+            stateOpenBorder: Hex(0x0F3A21),
+            stateOpenText: Hex(0x17512F),
+            stateNeutral: Hex(0x5C574D),
+            stateNeutralSoft: Hex(0xE4DAC4),
+            stateNeutralBorder: Hex(0x7D7668),
+            stateNeutralText: Hex(0x1C2742),
+            displayFont: "assets/fonts/caveat/Caveat-Bold.ttf",
+            bodyFont: "assets/fonts/patrick-hand/PatrickHand-Regular.ttf",
+            numericFont: "assets/fonts/courier-prime/CourierPrime-Bold.ttf",
+            headingSize: 34.0f,
+            bodySize: 17.5f,
+            microLabelSize: 15.5f,
+            microLabelTracking: 0.0f,
+            panelRadius: 3.0f,
+            controlRadius: 3.0f,
+            pillRadius: 3.0f,
+            borderWidth: 1.4f,
+            panelPadding: 32.0f,
+            sectionGap: 14.0f,
+            rowGap: 8.0f,
+            edgeMargin: 20.0f,
+            form: KestrelForm.Notebook);
+
         public static KestrelTheme Default => GlacierInstrument;
 
         public static readonly IReadOnlyList<KestrelTheme> All = new[]
         {
             GlacierInstrument,
             AlpineEnamel,
-            TimberAndBrass
+            TimberAndBrass,
+            MapAndNotebook
         };
 
         public static KestrelTheme Get(KestrelThemeId id) => id switch
         {
             KestrelThemeId.AlpineEnamel => AlpineEnamel,
             KestrelThemeId.TimberAndBrass => TimberAndBrass,
+            KestrelThemeId.MapAndNotebook => MapAndNotebook,
             _ => GlacierInstrument
         };
 

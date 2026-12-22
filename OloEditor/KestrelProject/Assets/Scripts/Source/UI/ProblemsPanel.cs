@@ -234,10 +234,12 @@ namespace Kestrel.UI
             if (KestrelChrome.HasForm)
             {
                 UiPart part = level == ProblemLevel.Serious ? UiPart.Alarm : level == ProblemLevel.Warning ? UiPart.Trial : UiPart.Disc;
+                if (KestrelChrome.IsNotebook)
+                    part = UiPart.Alarm; // a pencil ring for each, red and thicker the worse it is
                 PartPaint paint = KestrelChrome.Paint(part, level == ProblemLevel.Serious ? UiPaint.Stop : level == ProblemLevel.Warning ? UiPaint.Trial : UiPaint.Plain);
                 KestrelChrome.Dress(panel, part, paint);
                 if (panel != null && level == ProblemLevel.Serious)
-                    panel.BorderWidth = KestrelChrome.Px(3);
+                    panel.BorderWidth = KestrelChrome.Px(KestrelChrome.IsNotebook ? 4.5f : 3);
                 if (m_Numbers[row] != null)
                     m_Numbers[row].Color = paint.Ink;
                 return;

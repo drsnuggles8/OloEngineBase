@@ -38,7 +38,8 @@ namespace Kestrel.UI
     // small cards and the three panel buttons follow the top bar. In Enamel signs every one is an
     // arm on a signpost, the chosen one longer and marked like a waymarked path, and the problems
     // sign stands under the speeds. In Timber & Brass they are brass knobs on one board, which bulges
-    // beside each, and a lamp counts the problems. What does not fit the edge starts another column.
+    // beside each, and a lamp counts the problems. In Map & Notebook they are cloth index tabs in the
+    // window's edge, the chosen one in paper, and the count is ringed on a slip. What does not fit the edge starts another column.
     internal sealed class HudRail
     {
         private sealed class Item
@@ -124,8 +125,8 @@ namespace Kestrel.UI
             }
             m_Visibility.SetShown(m_DockTitle, !form);
             m_Visibility.SetShown(m_MapsTitle, !form);
-            m_Visibility.SetShown(m_Pole, form);
-            m_Visibility.SetShown(m_PoleLight, form && !board);
+            m_Visibility.SetShown(m_Pole, form && !KestrelChrome.IsNotebook);
+            m_Visibility.SetShown(m_PoleLight, form && !board && !KestrelChrome.IsNotebook);
             foreach (Entity mark in m_Marks)
                 m_Visibility.SetShown(mark, false);
             if (m_ProblemsCount != null)
@@ -324,11 +325,13 @@ namespace Kestrel.UI
                 height = Math.Max(height, Math.Max(icon + KestrelChrome.Px(11), UiText.Line(item.Label) + KestrelChrome.Px(10)));
                 label = Math.Max(label, UiText.Width(item.Label));
             }
-            float tip = Math.Min(height * 0.42f, KestrelChrome.Px(34));
+            bool tabs = KestrelChrome.IsNotebook;
+            float tip = tabs ? KestrelChrome.Px(20) : Math.Min(height * 0.42f, KestrelChrome.Px(34));
             float textX = KestrelChrome.Px(12) + icon + KestrelChrome.Px(9);
             float width = Math.Max(KestrelChrome.Px(140), textX + label + KestrelChrome.Px(12) + tip);
-            float shift = KestrelChrome.Px(12), longer = KestrelChrome.Px(16), step = height + KestrelChrome.Px(7);
-            float left = HudLayout.Margin, x = left, y = top, foot = top;
+            // An index tab stays in the window's edge: the chosen one is longer and its words move out with it.
+            float shift = tabs ? 0 : KestrelChrome.Px(12), longer = KestrelChrome.Px(16), step = height + KestrelChrome.Px(tabs ? 4 : 7);
+            float left = tabs ? 0 : HudLayout.Margin, x = left, y = top, foot = top;
             bool lastMap = false;
             float mapsLeft = float.MaxValue, mapsTop = float.MaxValue, mapsRight = 0, mapsBottom = 0;
             var places = new List<(Item Item, float X, float Y, float W)>();
@@ -374,13 +377,21 @@ namespace Kestrel.UI
                 KestrelChrome.FitOutline(item.Button?.GetComponent<UIButtonComponent>(), UiPart.Arm, height);
                 bool on = IsOn(state, item);
                 KestrelChrome.Icon(item.Icon?.GetComponent<UIImageComponent>(), item.IconName, KestrelChrome.Paint(UiPart.Arm, on ? UiPaint.Main : item.IsMap ? UiPaint.Map : UiPaint.Plain).Ink);
-                m_Visibility.Place(item.Icon, new Vector2(KestrelChrome.Px(12), (height - icon) * 0.5f), new Vector2(icon, icon));
-                m_Visibility.Place(item.Label?.Entity, new Vector2(textX, 0), new Vector2(label + 2, height));
+                float moved = tabs && on ? KestrelChrome.Px(12) : 0;
+                m_Visibility.Place(item.Icon, new Vector2(moved + KestrelChrome.Px(12), (height - icon) * 0.5f), new Vector2(icon, icon));
+                m_Visibility.Place(item.Label?.Entity, new Vector2(moved + textX, 0), new Vector2(label + 2, height));
                 Align(item.Label, 3);
-                if (on)
+                if (on && !tabs)
                     Mark(item.IsMap ? 2 : 0, place.X, place.Y, place.W, height);
             }
-            Pole(left + KestrelChrome.Px(17), top - KestrelChrome.Px(20), foot + KestrelChrome.Px(28));
+            if (!tabs)
+                Pole(left + KestrelChrome.Px(17), top - KestrelChrome.Px(20), foot + KestrelChrome.Px(28));
+            float railRight = x + width + shift + longer + KestrelChrome.Px(8);
+            if (tabs)
+            {
+                LaySlip(state, signTop, top, railRight);
+                return;
+            }
 
             // The problems sign under the speeds: how many on a triangle, the word on its plate.
             KestrelChrome.Part(m_Problems?.GetComponent<UIButtonComponent>(), m_ProblemsLabel, UiPart.Figure, state.Problems);
@@ -401,7 +412,42 @@ namespace Kestrel.UI
             Align(m_ProblemsLabel, 3);
             m_Visibility.Place(m_ProblemsBadge, new Vector2(right - signWidth - triangleWidth + KestrelChrome.Px(14), signTop), new Vector2(triangleWidth, triangle));
             m_Visibility.Place(m_ProblemsCount?.Entity, Vector2.Zero, new Vector2(triangleWidth, triangle * 0.93f));
-            HudLayout.Set(leftTop: top, rightTop: signTop + triangle + KestrelChrome.Px(18), railRight: x + width + shift + longer + KestrelChrome.Px(8));
+            HudLayout.Set(leftTop: top, rightTop: signTop + triangle + KestrelChrome.Px(18), railRight: railRight);
+        }
+
+        // The problems on a slip of paper: how many, ringed in red pencil, and the word.
+        private void LaySlip(RailState state, float signTop, float top, float railRight)
+        {
+            KestrelChrome.Part(m_Problems?.GetComponent<UIButtonComponent>(), m_ProblemsLabel, UiPart.Figure, false);
+            var slip = m_Problems?.GetComponent<UIButtonComponent>();
+            if (slip != null && state.Problems)
+            {
+                slip.BorderColor = KestrelStyle.StateClosed;
+                slip.BorderWidth = KestrelChrome.Px(2.4f);
+            }
+            if (m_ProblemsLabel != null)
+                m_ProblemsLabel.FontSize = KestrelChrome.BodyType;
+            m_Visibility.SetShown(m_ProblemsIcon, false);
+            UiPaint pencil = state.ProblemCount > 0 ? UiPaint.Stop : UiPaint.Plain;
+            PartPaint ring = KestrelChrome.Paint(UiPart.Alarm, pencil);
+            KestrelChrome.Dress(m_ProblemsBadge?.GetComponent<UIPanelComponent>(), UiPart.Alarm, ring);
+            KestrelChrome.Strong(m_ProblemsCount);
+            if (m_ProblemsCount != null)
+            {
+                m_ProblemsCount.SetFont(KestrelStyle.DisplayFont);
+                m_ProblemsCount.FontSize = KestrelChrome.BodyType * 1.3f;
+                m_ProblemsCount.Color = ring.Ink;
+            }
+            Align(m_ProblemsCount, 4);
+            Align(m_ProblemsLabel, 3);
+            float round = Math.Max(UiText.Width(m_ProblemsCount), UiText.Line(m_ProblemsCount)) + KestrelChrome.Px(6), word = UiText.Width(m_ProblemsLabel);
+            float height = round + KestrelChrome.Px(8), pad = KestrelChrome.Px(10), width = pad + round + KestrelChrome.Px(6) + word + KestrelChrome.Px(14);
+            float left = HudLayout.Canvas.X - HudLayout.Margin - width;
+            m_Visibility.Place(m_Problems, new Vector2(left, signTop), new Vector2(width, height));
+            m_Visibility.Place(m_ProblemsLabel?.Entity, new Vector2(pad + round + KestrelChrome.Px(6), 0), new Vector2(word, height));
+            m_Visibility.Place(m_ProblemsBadge, new Vector2(left + pad, signTop + (height - round) * 0.5f), new Vector2(round, round));
+            m_Visibility.Place(m_ProblemsCount?.Entity, Vector2.Zero, new Vector2(round, round));
+            HudLayout.Set(leftTop: top, rightTop: signTop + height + KestrelChrome.Px(22), railRight: railRight);
         }
 
         // ---- Timber & Brass: knobs on a board -----------------------------------------

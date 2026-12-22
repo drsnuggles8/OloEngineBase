@@ -7,7 +7,7 @@ namespace Kestrel.UI
     // Instrument a segmented track in a card (#2071): the running speed's segment is filled and
     // underlined. In a theme with a form (#2095) each speed is a disc, the running one larger, with a
     // painted ring. In Timber & Brass a brass dial hangs from the upper edge and its hand points at the
-    // running speed. Laid out from the right edge at the player's text size (#2097).
+    // running speed; in Map & Notebook they are written on a strip of paper and one is ringed. Laid out from the right edge at the player's text size (#2097).
     internal sealed class HudSpeed
     {
         public const int Buttons = 6; // pause + five levels (#1842)
@@ -96,6 +96,8 @@ namespace Kestrel.UI
             foreach (Entity part in new[] { m_Dial, m_DialPlate, m_Hand, m_Hub })
                 m_Visibility.SetShown(part, dial);
             m_SignTop = -1;
+            if (KestrelChrome.IsNotebook)
+                m_Visibility.SetShown(m_Dial, available);
             if (dial)
                 LayDial(speed, available ? most : -1, available, beside);
             else if (KestrelChrome.HasForm)
@@ -160,10 +162,12 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_Labels[0]?.Entity, false);
             m_Visibility.SetShown(m_PauseIcon, true);
             float disc = KestrelChrome.Px(44) * g, running = KestrelChrome.Px(54) * g, gap = KestrelChrome.Px(5);
-            KestrelChrome.Part(m_Advance?.GetComponent<UIButtonComponent>(), m_AdvanceLabel, UiPart.Arm, false);
-            float advanceHeight = UiText.Line(m_AdvanceLabel) + KestrelChrome.Px(16), tip = Math.Min(advanceHeight * 0.42f, KestrelChrome.Px(34));
-            float advance = available ? KestrelChrome.Px(15) + UiText.Width(m_AdvanceLabel) + KestrelChrome.Px(8) + tip : 0;
-            float discs = 0;
+            bool paper = KestrelChrome.IsNotebook;
+            KestrelChrome.Part(m_Advance?.GetComponent<UIButtonComponent>(), m_AdvanceLabel, paper ? UiPart.Button : UiPart.Arm, false);
+            float advanceHeight = UiText.Line(m_AdvanceLabel) + KestrelChrome.Px(16), tip = paper ? KestrelChrome.Px(6) : Math.Min(advanceHeight * 0.42f, KestrelChrome.Px(34));
+            float before = KestrelChrome.Px(paper ? 20 : 15), strip = paper ? KestrelChrome.Px(10) : 0;
+            float advance = available ? before + UiText.Width(m_AdvanceLabel) + KestrelChrome.Px(8) + tip : 0;
+            float discs = 2 * strip;
             for (int i = 0; i <= most; ++i)
                 discs += ((int)speed == i ? running : disc) + gap;
             // The state in words on its own plate, before the discs; under them where the row is full.
@@ -178,11 +182,20 @@ namespace Kestrel.UI
             if (under)
                 row = running;
             float middle = row * 0.5f, x = width - controls;
+            if (paper && available)
+            {
+                KestrelChrome.Dress(m_Dial?.GetComponent<UIPanelComponent>(), UiPart.Station, UiPaint.Plain);
+                float tall = running + KestrelChrome.Px(4);
+                m_Visibility.Place(m_Dial, new Vector2(x, middle - tall * 0.5f), new Vector2(discs - gap, tall));
+            }
+            x += strip;
             for (int i = 0; i <= most; ++i)
             {
                 bool on = (int)speed == i;
                 float size = on ? running : disc;
                 KestrelChrome.Part(m_Buttons[i]?.GetComponent<UIButtonComponent>(), m_Labels[i], UiPart.Disc, on);
+                if (paper && !on)
+                    Bare(m_Buttons[i]?.GetComponent<UIButtonComponent>());
                 if (m_Labels[i] != null)
                     m_Labels[i].FontSize = KestrelChrome.BodyType * (on ? 1.35f : 1.12f);
                 m_Visibility.Place(m_Buttons[i], new Vector2(x, middle - size * 0.5f), new Vector2(size, size));
@@ -199,7 +212,7 @@ namespace Kestrel.UI
             {
                 m_Visibility.Place(m_Advance, new Vector2(width - advance, middle - advanceHeight * 0.5f), new Vector2(advance, advanceHeight));
                 KestrelChrome.FitOutline(m_Advance?.GetComponent<UIButtonComponent>(), UiPart.Arm, advanceHeight);
-                m_Visibility.Place(m_AdvanceLabel?.Entity, new Vector2(KestrelChrome.Px(15), 0), new Vector2(advance - KestrelChrome.Px(15) - tip, advanceHeight));
+                m_Visibility.Place(m_AdvanceLabel?.Entity, new Vector2(before, 0), new Vector2(advance - before - tip, advanceHeight));
             }
             KestrelChrome.Dress(m_Track?.GetComponent<UIPanelComponent>(), UiPart.Figure, UiPaint.Plain);
             m_Visibility.SetShown(m_Track, true);
@@ -250,7 +263,6 @@ namespace Kestrel.UI
             m_Visibility.Place(m_Hub, new Vector2(radius - hub * 0.5f, up - hub * 0.5f), new Vector2(hub, hub));
 
             float size = radius * 0.32f;
-            PartPaint off = KestrelChrome.Paint(UiPart.Disc, UiPaint.Plain);
             for (int i = 0; i <= most; ++i)
             {
                 bool on = (int)speed == i;
@@ -259,18 +271,8 @@ namespace Kestrel.UI
                 var button = m_Buttons[i]?.GetComponent<UIButtonComponent>();
                 // A number printed on the face: a lamp behind it while it runs, a brass knob under the pointer.
                 KestrelChrome.Part(button, m_Labels[i], UiPart.Disc, on);
-                if (button != null && !on)
-                {
-                    button.NormalColor = Vector4.Zero;
-                    button.Gradient = false;
-                    button.HoveredColor = off.Fill;
-                    button.PressedColor = off.Pressed;
-                    button.BorderWidth = 0;
-                    button.LineWidth = 0;
-                    button.ShadowBlur = 0;
-                    button.ShadowColor = Vector4.Zero;
-                    button.Sheen = 0;
-                }
+                if (!on)
+                    Bare(button);
                 if (m_Labels[i] != null)
                 {
                     m_Labels[i].SetFont(KestrelStyle.DisplayFont);
@@ -303,6 +305,23 @@ namespace Kestrel.UI
             m_Visibility.Place(m_Lamp, new Vector2(boardX + pad, boardY + (boardHeight - lamp) * 0.5f), new Vector2(lamp, lamp));
             m_Visibility.Place(m_State?.Entity, new Vector2(boardX + before, boardY), new Vector2(textWidth, boardHeight));
             Resize(width, boardY + boardHeight);
+        }
+
+        // A figure printed on what lies under it: the disc shows only under the pointer.
+        private static void Bare(UIButtonComponent button)
+        {
+            if (button == null)
+                return;
+            PartPaint disc = KestrelChrome.Paint(UiPart.Disc, UiPaint.Plain);
+            button.NormalColor = Vector4.Zero;
+            button.Gradient = false;
+            button.HoveredColor = KestrelChrome.IsNotebook ? disc.Hover : disc.Fill;
+            button.PressedColor = disc.Pressed;
+            button.BorderWidth = 0;
+            button.LineWidth = 0;
+            button.ShadowBlur = 0;
+            button.ShadowColor = Vector4.Zero;
+            button.Sheen = 0;
         }
 
         private void Resize(float width, float height)

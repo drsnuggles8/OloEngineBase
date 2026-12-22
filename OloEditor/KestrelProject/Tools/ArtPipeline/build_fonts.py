@@ -4,8 +4,8 @@
 
 The engine draws the glyph a character maps to and applies no OpenType features. Alegreya Sans and
 Vollkorn map 0-9 to old-style figures, which jump above and below the line in a row of amounts, so
-these cuts map them to the lining, tabular figures the same files contain. Vollkorn is a
-variable font; its cut is the bold instance. Nothing else changes. Sources, unmodified, with
+these cuts map them to the lining, tabular figures the same files contain. Vollkorn and
+Caveat are variable fonts; their cuts are the bold instances. Nothing else changes. Sources, unmodified, with
 their licences: docs/experience/mockups/2026-12-ui-shapes/fonts/. Needs fonttools.
 """
 
@@ -24,6 +24,9 @@ CUTS = [
     ("alegreya-sans", "AlegreyaSans-Medium.ttf", "AlegreyaSans-Medium.ttf", None, True),
     ("alegreya-sans", "AlegreyaSans-Bold.ttf", "AlegreyaSans-Bold.ttf", None, True),
     ("vollkorn", "Vollkorn.ttf", "Vollkorn-Bold.ttf", 700, True),
+    ("caveat", "Caveat.ttf", "Caveat-Bold.ttf", 700, False),
+    ("patrick-hand", "PatrickHand-Regular.ttf", "PatrickHand-Regular.ttf", None, False),
+    ("courier-prime", "CourierPrime-Bold.ttf", "CourierPrime-Bold.ttf", None, False),
 ]
 
 
@@ -57,7 +60,7 @@ def use_lining_figures(font):
 
 
 for folder, source, cut, weight, figures in CUTS:
-    font = TTFont(SOURCES / folder / source)
+    font = TTFont(SOURCES / folder / source, recalcTimestamp=False)  # the same bytes every time
     if weight is not None:
         font = instantiateVariableFont(font, {"wght": weight}, updateFontNames=True)
     if figures:

@@ -7,7 +7,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Element | What it shows | Input |
 | --- | --- | --- |
 | HUD bar, top left | A clock icon with the date and the time in the accent, a weather icon with the forecast, then `FUNDS`, `GUESTS` and `RATING` in small caps over their values; the bar grows with its readouts. A value the simulation has not published reads `unavailable` (`Funds unavailable`), never a default such as 0 | Each indicator switches off with the `ShowDate` … `ShowRating` fields on the script |
-| **Theme** button & popover, top bar (beside **Research**) | Live switcher for the three approved UI themes (#2071): **Glacier Instrument** (default), **Alpine Enamel**, and **Timber & Brass**, each marked with `>` when active so state is never colour-only. Changes the player's theme setting, the same one as **Settings > Interface > UI theme** (`UserSettings` `Interface.Theme`, per user, never in save games) | Click **Theme** to open or close; click a preset to restyle every panel at once with no restart; **x** or Esc closes |
+| **Theme** button & popover, top bar (beside **Research**) | Live switcher for the UI themes: **Glacier Instrument** (default), **Alpine Enamel**, **Timber & Brass** (#2071) and **Map & Notebook** (#2095), each marked with `>` when active so state is never colour-only. Changes the player's theme setting, the same one as **Settings > Interface > UI theme** (`UserSettings` `Interface.Theme`, per user, never in save games) | Click **Theme** to open or close; click a preset to restyle every panel at once with no restart; **x** or Esc closes |
 | Speed controls, top right | A lamp (green running, amber paused) and the clock state in words (`Speed 2`, `Paused`, `Stopped: <reason>`), then a segmented track of pause and speeds 1–5 with the running one filled and underlined | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
 | **Advance** button on the speed panel; its dialog left of the status feed | Advance to a target: **Next morning**, **In a week**, **Ski season opens** or **Chosen date** (with day, month and year steps), and the stop conditions as `[x]`/`[ ]` text, one per clock event class. Morning is when the lifts open. The chosen target is marked `>` in its text, and reopening keeps the ticked conditions. The status line names the plan, or why it cannot run | **Advance** opens and closes the dialog; **Go** sends one `Kestrel.AdvanceTo` at the maximum rate and closes it; **Cancel** or Esc closes it. The clock names the stop's cause (`Stopped: lifts closed`, `Stopped: target reached`) |
 | Status feed, bottom centre | Speed and advance refusals with the clock's reason (`Advance refused: …`), the lifts' operation (`Lifts 3 of 4 running, 2,140 riders/h of 2,860, longest queue 312 at T-bar 1002 (24 min)`) or that lifts are unavailable, and whether notifications are | Status rows are informational |
@@ -203,11 +203,18 @@ A theme also has a **form** (`KestrelForm`): how its parts are cut and laid out.
 | Glacier Instrument (default) | `Instrument` | rounded glass cards, pills, icon tiles |
 | Alpine Enamel | `Signs` | enamelled signs (#2095): arrows on a signpost, notched plates, discs, triangles; the queue counted out in figures |
 | Timber & Brass | `Boards` | larch boards under a snowy gable (#2095): one beam for the readouts, brass knobs on a board, a dial for the speeds, lamps for the states |
+| Map & Notebook | `Notebook` | paper (#2095): a walking map with slips and a date stamp, torn pages, cloth index tabs, luggage tags for buttons, a pencil ring round what is chosen, a yellow crayon under the pointer |
+
+This table and the rows above describe what a widget is for; how it looks is the form's. Where they name
+a look (tiles, pills, small caps), they mean `Instrument`.
 
 `KestrelForms` holds each form's cuts (`UiPart` to `PartShape`) and paints (`UiPaint` to `PartPaint`), drawn
 with the engine's [outlines](ui-shapes.md#outlines). `KestrelChrome` asks it first, so a panel says what a
 widget is (`Part`, `Control`, `StateTile`, `PanelFrame`) and never which theme is on. A new form adds its
 cases there and, where its layout differs, in `HudTopBar`, `HudSpeed`, `HudRail` and `LiftQueueCard`.
+
+A panel tells what lies under its words (`Paint(part, paint).Ink`, `KnobInk`, `ChosenRowInk`), so an ink
+never assumes a filled row or a dark plate.
 
 **Every panel fits every text size (#2097).** `UiText` measures labels at the size they are drawn, up to
 300 %. Three parts use it:
