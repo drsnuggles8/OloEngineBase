@@ -1,0 +1,351 @@
+// OLO_TEST_LAYER: unit
+//
+// Ambience beds (#1756): many equal small sources summed into one level and one
+// direction, weather turned into wind and precipitation levels, and the player
+// that moves the beds without steps. Levels are measured on the rendered mix of a
+// device-free engine.
+#include "OloEnginePCH.h"
+
+#include "OfflineAudio.h"
+
+#include "OloEngine/Audio/Ambience/AmbientBeds.h"
+#include "OloEngine/Audio/Ambience/AmbientField.h"
+#include "OloEngine/Audio/Ambience/WeatherAmbience.h"
+#include "OloEngine/Audio/AudioSource.h"
+#include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Scene/Scene.h"
+
+#include <algorithm>
+#include <limits>
+
+using namespace OloEngine; // NOLINT(google-build-using-namespace)
+using namespace OloEngine::Audio;
+using namespace OloEngine::Tests;
+
+namespace
+{
+    f64 Decibels(f64 ratio)
+    {
+        return 20.0 * std::log10(std::max(ratio, 1e-12));
+    }
+
+    constexpr AmbientFalloff kNoAir{ 10.0f, 0.0f, 100.0f };
+} // namespace
+
+// ── AmbientField ────────────────────────────────────────────────────────────
+
+TEST(AmbientField, EqualSourcesAddInPowerAndFallWithTheSquareOfDistance)
+{
+    const auto level = [](f32 distance, f32 strength)
+    {
+        AmbientField field(AmbientListener{}, kNoAir);
+        field.Add({ 0.0f, 0.0f, -distance }, strength);
+        return field.Resolve().Level;
+    };
+    // Far below full, the level is the amplitude: 6 dB per doubling of distance.
+    EXPECT_NEAR(Decibels(level(400.0f, 1.0f) / level(200.0f, 1.0f)), -6.02, 0.05);
+    EXPECT_NEAR(Decibels(level(400.0f, 4.0f) / level(400.0f, 1.0f)), 6.02, 0.05) << "four guests are twice the amplitude of one";
+    EXPECT_NEAR(level(3.0f, 1.0f), level(10.0f, 1.0f), 1e-6f) << "nothing grows inside the reference distance";
+    EXPECT_NEAR(level(10.0f, 100.0f), 0.84f, 0.01f) << "full strength at the reference distance";
+    EXPECT_LE(level(10.0f, 1.0e6f), 1.0f) << "a crowd never exceeds its clip";
+
+    AmbientField one(AmbientListener{}, kNoAir);
+    one.Add({ 0.0f, 0.0f, -50.0f }, 200.0f);
+    AmbientField many(AmbientListener{}, kNoAir);
+    for (u32 i = 0; i < 200; ++i)
+        many.Add({ 0.0f, 0.0f, -50.0f }, 1.0f);
+    EXPECT_NEAR(one.Resolve().Level, many.Resolve().Level, 1e-4f) << "one queue of 200 is 200 queues of one";
+}
+
+TEST(AmbientField, AirTakesItsShareOverDistance)
+{
+    AmbientField dry(AmbientListener{}, kNoAir);
+    AmbientField air(AmbientListener{}, AmbientFalloff{ 10.0f, 6.0f, 100.0f });
+    const f32 ratio = air.Add({ 1000.0f, 0.0f, 0.0f }, 1.0f) / dry.Add({ 1000.0f, 0.0f, 0.0f }, 1.0f);
+    EXPECT_NEAR(10.0 * std::log10(ratio), -6.0, 0.05);
+}
+
+TEST(AmbientField, DirectionFollowsTheListenersHeadAndACrowdAllAroundHasNone)
+{
+    // Looking along +X, so world +Z is to the right.
+    const AmbientListener turned{ .Position = { 5.0f, 0.0f, 0.0f }, .Forward = { 1.0f, 0.0f, 0.0f } };
+    AmbientField field(turned, kNoAir);
+    field.Add({ 5.0f, 0.0f, 80.0f }, 1.0f);
+    const auto right = field.Resolve();
+    EXPECT_NEAR(right.Direction.x, 1.0f, 1e-4f);
+    EXPECT_NEAR(right.Focus, 1.0f, 1e-4f) << "one place is a point";
+
+    AmbientField ahead(turned, kNoAir);
+    ahead.Add({ 85.0f, 0.0f, 0.0f }, 1.0f);
+    EXPECT_NEAR(ahead.Resolve().Direction.z, -1.0f, 1e-4f);
+
+    AmbientField around(turned, kNoAir);
+    for (const f32 side : { -80.0f, 80.0f })
+        around.Add({ 5.0f, 0.0f, side }, 1.0f);
+    EXPECT_NEAR(around.Resolve().Focus, 0.0f, 1e-4f);
+
+    AmbientField beneath(turned, kNoAir);
+    beneath.Add({ 5.0f, 0.0f, 0.5f }, 1.0f);
+    EXPECT_LT(beneath.Resolve().Focus, 0.1f) << "right on top of a source it is all around, not to one side";
+}
+
+TEST(AmbientField, NonsenseContributesNothing)
+{
+    AmbientField field(AmbientListener{}, kNoAir);
+    constexpr f32 kNaN = std::numeric_limits<f32>::quiet_NaN();
+    EXPECT_EQ(field.Add({ kNaN, 0.0f, 0.0f }, 1.0f), 0.0f);
+    EXPECT_EQ(field.Add({ 1.0f, 0.0f, 0.0f }, kNaN), 0.0f);
+    EXPECT_EQ(field.Add({ 1.0f, 0.0f, 0.0f }, -3.0f), 0.0f);
+    EXPECT_EQ(field.Resolve().Level, 0.0f);
+    EXPECT_EQ(field.Resolve().Focus, 0.0f);
+}
+
+// ── WeatherAmbience ─────────────────────────────────────────────────────────
+
+TEST(WeatherAmbience, WindGrowsWithSpeedAndHeight)
+{
+    f32 last = -1.0f;
+    for (const f32 speed : { 0.0f, 2.0f, 5.0f, 10.0f, 18.0f })
+    {
+        const f32 level = WeatherLevels({ .WindMetresPerSecond = speed }).Wind;
+        EXPECT_GT(level, last) << speed << " m/s";
+        last = level;
+    }
+    EXPECT_NEAR(last, 1.0f, 1e-4f) << "a gale at 10 m is full";
+    EXPECT_NEAR(WindExposure(10.0f), 1.0f, 1e-4f);
+    EXPECT_NEAR(WindExposure(1.7f), 0.63f, 0.01f) << "sheltered at head height";
+    EXPECT_NEAR(WindExposure(5000.0f), 1.5f, 1e-4f);
+    EXPECT_NEAR(WindExposure(-20.0f), WindExposure(1.7f), 1e-6f) << "a camera under the terrain is on the ground";
+    EXPECT_EQ(WeatherLevels({ .WindMetresPerSecond = 6.0f, .GustMetresPerSecond = 6.5f }).Gusts, 0.0f) << "a steady breeze does not whistle";
+    EXPECT_GT(WeatherLevels({ .WindMetresPerSecond = 6.0f, .GustMetresPerSecond = 15.0f }).Gusts, 0.0f);
+    EXPECT_EQ(WeatherLevels({ .WindMetresPerSecond = std::numeric_limits<f32>::quiet_NaN() }).Wind, 0.0f);
+}
+
+TEST(WeatherAmbience, TheScenesWeatherSettingsAreWhatIsHeard)
+{
+    auto scene = Scene::Create();
+    auto& wind = scene->GetWindSettings();
+    auto& precipitation = scene->GetPrecipitationSettings();
+    wind.Enabled = false;
+    precipitation.Enabled = false;
+    precipitation.Intensity = 0.8f;
+    const auto calm = ReadSceneWeather(*scene);
+    EXPECT_EQ(calm.WindMetresPerSecond, 0.0f);
+    EXPECT_EQ(calm.Snow + calm.Rain, 0.0f) << "a disabled setting makes no sound";
+
+    wind.Enabled = true;
+    wind.Speed = 8.0f;
+    wind.GustStrength = 0.5f;
+    precipitation.Enabled = true;
+    precipitation.Type = PrecipitationType::Snow;
+    const auto snow = ReadSceneWeather(*scene);
+    EXPECT_FLOAT_EQ(snow.WindMetresPerSecond, 8.0f);
+    EXPECT_FLOAT_EQ(snow.GustMetresPerSecond, 12.0f);
+    EXPECT_FLOAT_EQ(snow.Snow, 0.8f);
+    EXPECT_EQ(snow.Rain, 0.0f);
+    precipitation.Type = PrecipitationType::Rain;
+    EXPECT_FLOAT_EQ(ReadSceneWeather(*scene).Rain, 0.8f);
+    precipitation.Type = PrecipitationType::Sleet;
+    EXPECT_FLOAT_EQ(ReadSceneWeather(*scene).Rain, 0.4f);
+    EXPECT_FLOAT_EQ(ReadSceneWeather(*scene).Snow, 0.4f);
+}
+
+// ── AudioSource, as the beds use it ─────────────────────────────────────────
+
+// A volume set once per frame must not step the waveform: every step is a click.
+TEST(AudioSourceVolume, AChangeRampsInsteadOfStepping)
+{
+    const auto path = WriteSine("ramp.wav", 100, 0.8f);
+    const OfflineAudio audio;
+    auto source = Ref<AudioSource>::Create(path.string().c_str());
+    AudioSourceConfig config;
+    config.Looping = true;
+    config.VolumeMultiplier = 0.9f;
+    source->SetConfig(config);
+    source->Play();
+    (void)audio.Render(kOfflineRate / 4 + 120); // a quarter second and a quarter cycle: near a peak
+    source->SetVolume(0.05f);
+    const auto mix = audio.Render(4096);
+    f32 step = 0.0f;
+    for (sizet i = 2; i < mix.size(); i += 2)
+        step = std::max(step, std::abs(mix[i] - mix[i - 2]));
+    // The sine itself moves by at most 0.72 x 2 pi x 100 / 48000 a sample.
+    EXPECT_LT(step, 0.012f);
+    EXPECT_LT(audio.Rms(std::span(mix).last(1024), 0), 0.05) << "and it arrives";
+}
+
+TEST(AudioSourceListenerRelative, PlacementPansWithoutChangingTheLoudness)
+{
+    const auto path = WriteSine("bed.wav", 480, 0.5f);
+    const OfflineAudio audio;
+    auto source = Ref<AudioSource>::Create(path.string().c_str());
+    AudioSourceConfig config;
+    config.Looping = true;
+    config.VolumeMultiplier = 0.5f;
+    source->SetConfig(config);
+
+    const auto listen = [&](const glm::vec3& direction, f32 focus)
+    {
+        source->SetListenerRelative(direction, focus);
+        if (!source->IsPlaying())
+            source->Play();
+        (void)audio.Render(4800); // let the ramps finish
+        return audio.Render(4800);
+    };
+    const auto diffuse = listen({ 1.0f, 0.0f, 0.0f }, 0.0f);
+    EXPECT_NEAR(audio.Rms(diffuse, 0), audio.Rms(diffuse, 1), 1e-4) << "no focus, no side";
+    EXPECT_NEAR(audio.Loudness(diffuse), 0.25 / std::numbers::sqrt2, 2e-3);
+
+    const auto right = listen({ 1.0f, 0.0f, 0.0f }, 1.0f);
+    EXPECT_GT(audio.Rms(right, 1), 4.0 * audio.Rms(right, 0));
+    const auto left = listen({ -1.0f, 0.0f, 0.0f }, 1.0f);
+    EXPECT_GT(audio.Rms(left, 0), 4.0 * audio.Rms(left, 1));
+
+    for (const f32 focus : { 0.3f, 0.7f, 1.0f })
+    {
+        for (f32 turn = 0.0f; turn < 6.2f; turn += 0.4f)
+        {
+            const auto mix = listen({ std::sin(turn), 0.0f, -std::cos(turn) }, focus);
+            EXPECT_NEAR(Decibels(audio.Loudness(mix) / audio.Loudness(diffuse)), 0.0, 0.1) << "focus " << focus << " turn " << turn;
+        }
+    }
+}
+
+// ── AmbientBeds ─────────────────────────────────────────────────────────────
+
+TEST(AmbientBeds, ABedFileIsReadWholeOrRefusedWithTheReason)
+{
+    std::string error;
+    const auto beds = ParseAmbientBeds("Beds:\n  - {Name: Wind, Clip: a.wav, GainDb: -6, AttackSeconds: 0.5, ReleaseSeconds: 2, Priority: 0.2}\n  - {Name: Rain, Clip: b.wav}\n", error);
+    ASSERT_TRUE(beds) << error;
+    ASSERT_EQ(beds->Num(), 2);
+    EXPECT_EQ((*beds)[0].Name.ToView(), "Wind");
+    EXPECT_FLOAT_EQ((*beds)[0].GainDb, -6.0f);
+    EXPECT_FLOAT_EQ((*beds)[0].ReleaseSeconds, 2.0f);
+    EXPECT_FLOAT_EQ((*beds)[1].GainDb, AmbientBedDefinition{}.GainDb) << "a missing field keeps its default";
+
+    const std::pair<const char*, const char*> refused[] = {
+        { "", "no Beds list" },
+        { "Beds: 3", "no Beds list" },
+        { "Beds:\n  - {Name: Wind}", "needs a Name and a Clip" },
+        { "Beds:\n  - {Name: Wind, Clip: a.wav}\n  - {Name: Wind, Clip: b.wav}", "two beds are named Wind" },
+        { "Beds:\n  - {Name: Wind, Clip: a.wav, GainDb: .nan}", "GainDb" },
+        { "Beds:\n  - {Name: Wind, Clip: a.wav, GainDb: 6}", "GainDb" },
+        { "Beds:\n  - {Name: Wind, Clip: a.wav, AttackSeconds: soon}", "AttackSeconds" },
+        { "Beds: [", "" },
+    };
+    for (const auto& [yaml, reason] : refused)
+    {
+        error.clear();
+        EXPECT_FALSE(ParseAmbientBeds(yaml, error)) << yaml;
+        EXPECT_FALSE(error.empty()) << yaml;
+        EXPECT_NE(error.find(reason), std::string::npos) << error;
+    }
+}
+
+class AmbientBedsMix : public ::testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        const auto clip = WriteSine("bed.wav", 480, 0.5f);
+        m_Directory = clip.parent_path();
+        ASSERT_TRUE(m_Audio.IsReady());
+        TArray<AmbientBedDefinition> beds;
+        for (const char* name : { "Wind", "Crowd" })
+        {
+            AmbientBedDefinition bed;
+            bed.Name = FString(name);
+            bed.Clip = FString("bed.wav");
+            bed.GainDb = -6.0f;
+            bed.AttackSeconds = 0.2f;
+            bed.ReleaseSeconds = 0.4f;
+            beds.Add(bed);
+        }
+        ASSERT_TRUE(m_Beds.Open(std::move(beds), m_Directory));
+    }
+
+    // One displayed frame: move the beds, then render what it sounds like.
+    std::vector<f32> Frame()
+    {
+        m_Beds.Update(1.0f / 60.0f);
+        return m_Audio.Render(kOfflineRate / 60);
+    }
+
+    // Declared first: the beds' sources must go before the engine does.
+    OfflineAudio m_Audio;
+    AmbientBeds m_Beds;
+    std::filesystem::path m_Directory;
+};
+
+TEST_F(AmbientBedsMix, ASilentBedHoldsNoVoiceAndAnAudibleOneHoldsOne)
+{
+    for (u32 i = 0; i < 30; ++i)
+        (void)Frame();
+    EXPECT_EQ(m_Beds.PlayingCount(), 0u);
+    EXPECT_EQ(VoiceManager::Get().GetStats().Playing, 0u);
+
+    m_Beds.SetTarget(m_Beds.Find("Crowd"), { .Level = 0.8f });
+    (void)Frame();
+    EXPECT_EQ(VoiceManager::Get().GetStats().Playing, 1u) << "it is heard on the frame it is asked for";
+    for (u32 i = 0; i < 120; ++i)
+        (void)Frame();
+    EXPECT_NEAR(m_Beds.GetGain(m_Beds.Find("Crowd")), 0.8f * 0.501f, 0.002f);
+    EXPECT_NEAR(m_Audio.Loudness(Frame()), 0.8 * 0.501 * 0.5 / std::numbers::sqrt2, 0.003) << "what is reported is what is rendered";
+
+    m_Beds.SetTarget(m_Beds.Find("Crowd"), {});
+    u32 frames = 0;
+    while (m_Beds.PlayingCount() > 0 && frames < 600)
+    {
+        (void)Frame();
+        ++frames;
+    }
+    EXPECT_LT(frames, 300u) << "gone within five seconds";
+    EXPECT_EQ(VoiceManager::Get().GetStats().Playing, 0u);
+    EXPECT_EQ(VoiceManager::Get().GetStats().Virtual, 0u);
+}
+
+TEST_F(AmbientBedsMix, ACrossfadeNeitherStepsNorDips)
+{
+    const i32 wind = m_Beds.Find("Wind");
+    const i32 crowd = m_Beds.Find("Crowd");
+    m_Beds.SetTarget(wind, { .Level = 1.0f });
+    for (u32 i = 0; i < 120; ++i)
+        (void)Frame();
+    m_Beds.SetTarget(wind, {});
+    m_Beds.SetTarget(crowd, { .Level = 1.0f });
+    f32 lastWind = m_Beds.GetGain(wind);
+    f32 lastCrowd = 0.0f;
+    f64 lastLoud = m_Audio.Loudness(Frame());
+    for (u32 i = 0; i < 120; ++i)
+    {
+        const auto mix = Frame();
+        EXPECT_LE(m_Beds.GetGain(wind), lastWind) << "one way down";
+        EXPECT_GE(m_Beds.GetGain(crowd), lastCrowd) << "one way up";
+        lastWind = m_Beds.GetGain(wind);
+        lastCrowd = m_Beds.GetGain(crowd);
+        const f64 loud = m_Audio.Loudness(mix);
+        EXPECT_LT(std::abs(Decibels(loud / lastLoud)), 1.5) << "frame " << i;
+        lastLoud = loud;
+    }
+}
+
+TEST_F(AmbientBedsMix, AClipThatIsMissingSilencesOnlyItsOwnBed)
+{
+    TArray<AmbientBedDefinition> definitions;
+    AmbientBedDefinition good;
+    good.Name = FString("Good");
+    good.Clip = FString("bed.wav");
+    AmbientBedDefinition bad = good;
+    bad.Name = FString("Bad");
+    bad.Clip = FString("not-there.wav");
+    definitions.Add(bad);
+    definitions.Add(good);
+    EXPECT_FALSE(m_Beds.Open(std::move(definitions), m_Directory)) << "the caller is told";
+    m_Beds.SetTarget(m_Beds.Find("Bad"), { .Level = 1.0f });
+    m_Beds.SetTarget(m_Beds.Find("Good"), { .Level = 1.0f });
+    for (u32 i = 0; i < 60; ++i)
+        (void)Frame();
+    EXPECT_EQ(m_Beds.PlayingCount(), 1u);
+    EXPECT_GT(m_Audio.Loudness(Frame()), 0.1);
+}

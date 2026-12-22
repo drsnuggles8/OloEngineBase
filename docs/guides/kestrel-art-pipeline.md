@@ -124,7 +124,8 @@ the two cannot disagree:
 - `PerAssetRoots: [Models/]`: below it, no catch-all vouches for a file. Each asset folder (or
   file) has its own entry, so a downloaded model dropped into a new folder fails both checks
   until someone registers it under its real licence.
-- `PerFileRoots: [Materials/]`: the material library is one flat folder of shared maps, so a
+- `PerFileRoots: [Audio/, Materials/]`: a sound is registered file by file, so a downloaded
+  recording fails the check until it is. The material library is one flat folder of shared maps, so a
   folder entry would vouch for any texture dropped into it. Every file there has an entry naming
   it, so a new library map from `build_materials.py` needs its entry in the same commit (the hook
   fails the commit until it has one).
