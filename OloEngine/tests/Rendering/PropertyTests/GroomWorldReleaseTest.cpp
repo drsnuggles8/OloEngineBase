@@ -49,6 +49,7 @@
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
+#include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Project/Project.h"
@@ -397,6 +398,8 @@ namespace OloEngine::Tests
         OLO_ENSURE_GPU_OR_SKIP();
         if (!Renderer3D::GetRayTracingScene().IsAvailable())
             GTEST_SKIP() << "no ray-tracing device in this process: nothing fills the path tracer's tables";
+        if (!HeapBinding::ShaderHeapIndexingSupported())
+            GTEST_SKIP() << "this device cannot index the descriptor heap from a shader: nothing fills the texture tables";
         const GpuPathTracerPass* tracer = Renderer3D::GetGpuPathTracerPass();
         ASSERT_NE(tracer, nullptr);
 
