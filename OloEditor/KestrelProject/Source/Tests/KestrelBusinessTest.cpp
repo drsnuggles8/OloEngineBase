@@ -89,6 +89,7 @@ namespace Kestrel::Tests
             run.Fixture = LoadDocument(fixture);
             run.Config = configuration.at("data");
             run.World = PrepareGameFixtureScene(run.Fixture, configuration, seed);
+            ResetWaterSystems();
             const auto& hooks = GameModuleHost::GetActive()->GetFixtureHooks();
             const u32 steps = configuration.at("engine_steps").get<u32>();
             for (u32 step = 0; step < steps; ++step)
@@ -261,6 +262,7 @@ namespace Kestrel::Tests
     {
         auto scene = PrepareGameFixtureScene(LoadDocument("cp2-first-business.json"),
                                              LoadDocument("cp2-first-business-season.json").at("configurations").at(0), kSeed);
+        ResetWaterSystems();
         const auto place = FirstDescent::Restaurant(*scene);
         const auto reachable = Guests::FindFoodStop(*scene, place.Points[0].x, place.Points[0].y);
         EXPECT_NE(reachable.Node, 0u);

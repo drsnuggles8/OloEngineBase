@@ -988,7 +988,9 @@ namespace Kestrel::Tests
             EXPECT_TRUE(reader.IsError()) << what;
         };
         refusesDays([](KestrelEconomyComponent& c)
-                    { c.Days.Add(c.Days.Last()); }, "the same day twice");
+                    {
+                        const E::BusinessDay last = c.Days.Last(); // Add may move the array first
+                        c.Days.Add(last); }, "the same day twice");
         refusesDays([](KestrelEconomyComponent& c)
                     { c.Days.Last().DayStart = c.DayOpeningStart; }, "the day in progress as a closed one");
         refusesDays([](KestrelEconomyComponent& c)
@@ -1130,7 +1132,7 @@ namespace Kestrel::Tests
                       { ++c.DayPassAskedSum; });
         expectChanges([](KestrelEconomyComponent& c)
                       { c.DayOpeningStart += kSecondsPerDay; });
-        // `auto`: MSVC reads `Ledger::Money Ledger::OperatingLines::*` as one qualified name (C2510).
+        // `auto`: MSVC refuses `Ledger::Money Ledger::OperatingLines::*` here (C2510), clang-cl does not.
         for (auto line :
              { &Ledger::OperatingLines::Passes, &Ledger::OperatingLines::Food, &Ledger::OperatingLines::OtherIncome, &Ledger::OperatingLines::Wages,
                &Ledger::OperatingLines::Lifts, &Ledger::OperatingLines::Snow, &Ledger::OperatingLines::OtherCosts })

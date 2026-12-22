@@ -14,8 +14,8 @@ Each system saves its component in its own block, and each block also refuses a 
 | RNG domains and reseed lineage | `KestrelSimulationComponent` | 2 | [deterministic core](deterministic-core.md#saving-loading-and-reseeding) |
 | Probes (CP0 workload) | `KestrelProbeComponent` | 2 | [deterministic core](deterministic-core.md) |
 | Ledger | `KestrelLedgerComponent` | 4 | [ledger](../gameplay/ledger.md) |
-| Construction records | `KestrelConstructionComponent` | 7 | [construction transactions](../gameplay/construction-transactions.md#state-saves-and-the-digest) |
-| Economy, demand, loans and distress | `KestrelEconomyComponent` | 1 | [economy](../gameplay/economy.md#native-module-contract-1751) |
+| Construction records | `KestrelConstructionComponent` | 8 | [construction transactions](../gameplay/construction-transactions.md#state-saves-and-the-digest) |
+| Economy, demand, loans and distress | `KestrelEconomyComponent` | 2 | [economy](../gameplay/economy.md#native-module-contract-1751) |
 | Research and unlocks | `KestrelResearchComponent` | 1 | [research](../gameplay/research.md) |
 | Piste network | `KestrelPisteNetworkComponent` | 2 | [piste network](../gameplay/piste-network.md) |
 | Lifts | `KestrelLiftsComponent` | 2 | [lifts](../gameplay/lifts.md) |
