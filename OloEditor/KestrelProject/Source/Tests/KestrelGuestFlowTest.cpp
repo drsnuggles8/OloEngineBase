@@ -318,8 +318,8 @@ namespace Kestrel::Tests
     {
         LiftVisuals::Line line;
         line.Status = { Lifts::LiftState::Running, Lifts::StopCause::None };
-        line.Queue = 120;
-        line.Occupied = 30;
+        line.Waiting = 120;
+        line.Riding = 30;
         line.WaitSeconds = 14 * 60;
         EXPECT_EQ(LiftVisuals::StationSign(1, line), "!  Lift #1 open   120 waiting, 14 min   30 riding");
         line.WaitSeconds = Guests::Tuning::kToleratedWaitSeconds;

@@ -434,6 +434,10 @@ namespace Kestrel::Tests
         const auto& line = frame.Lines.at(built.Record);
         EXPECT_EQ(line.Occupied, 1u);
         EXPECT_LT(glm::distance(line.Grips[grip][3], bottom), 1e-4f);
+        // The chair takes the guest before the next tick; until then the sign and the panel both
+        // say, at one instant, that it waits and nobody rides.
+        EXPECT_EQ(line.Queue, 0u);
+        EXPECT_EQ(LiftVisuals::StationSign(built.Record, line), std::format("Lift #{} open   1 waiting, 0 min   0 riding", built.Record));
         LiftVisuals::Present(scene, frame, tick + 2.76, false);
         EXPECT_EQ(frame.Riders.at(rider).Grip, grip);
     }

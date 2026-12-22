@@ -42,9 +42,13 @@ namespace Kestrel::LiftVisuals
         Lifts::Status Status;
         u64 Fingerprint = 0;
         u64 Lift = 0;
+        // Drawn this frame: seats fill between ticks (Board).
         u32 Queue = 0;
         u32 Occupied = 0;
-        u32 WaitSeconds = 0; // the view's estimate; 0 unless the lift serves its queue
+        // The sign's figures, all three of the last tick, as in the lift's Kestrel.Lifts row.
+        u32 Waiting = 0;
+        u32 Riding = 0;
+        u32 WaitSeconds = 0; // 0 unless the lift serves its queue
         f32 Gauge = 0.0f;
         f32 UnloadDeck = 0.0f; // metres above the upper support's ground
         f32 SwingLimit = 0.0f;

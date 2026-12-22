@@ -1189,6 +1189,8 @@ namespace Kestrel::LiftVisuals
                 }
                 present.insert(record.Id);
                 line.Status = lift ? Lifts::StatusOf(scene, *lift) : Lifts::Status{ Lifts::LiftState::Stopped, Lifts::StopCause::NotInNetwork };
+                line.Waiting = lift ? lift->QueueLength() : 0;
+                line.Riding = lift ? lift->OnLine() : 0;
                 line.WaitSeconds = lift ? Lifts::QueueWaitSeconds(scene, *lift, line.Status.State) : 0;
                 Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, scene.GetWindSettings());
                 if (lift)
@@ -1239,9 +1241,9 @@ namespace Kestrel::LiftVisuals
         switch (line.Status.State)
         {
             case Lifts::LiftState::Running:
-                return std::format("{}Lift #{} open   {}   {} riding", alert, record, GuestFlow::QueueLine(line.Queue, line.WaitSeconds, true), line.Occupied);
+                return std::format("{}Lift #{} open   {}   {} riding", alert, record, GuestFlow::QueueLine(line.Waiting, line.WaitSeconds, true), line.Riding);
             case Lifts::LiftState::Closing:
-                return std::format("{}Lift #{} closing   {}", alert, record, GuestFlow::QueueLine(line.Queue, line.WaitSeconds, true));
+                return std::format("{}Lift #{} closing   {}", alert, record, GuestFlow::QueueLine(line.Waiting, line.WaitSeconds, true));
             case Lifts::LiftState::TestRun:
             case Lifts::LiftState::Stopped:
                 break;
