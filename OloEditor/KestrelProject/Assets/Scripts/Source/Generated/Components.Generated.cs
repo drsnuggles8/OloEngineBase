@@ -51,6 +51,10 @@ namespace Kestrel
 		public uint Ticks => InternalCalls.KestrelProbeComponent_GetTicks(Entity.ID);
 	}
 
+	public partial class KestrelReputationComponent : OloEngine.Component
+	{
+	}
+
 	public partial class KestrelResearchComponent : OloEngine.Component
 	{
 	}

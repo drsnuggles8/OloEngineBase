@@ -88,6 +88,12 @@ olo_add_game_module(Kestrel
         Kestrel/Probe/KestrelProbeComponent.h
         Kestrel/Probe/KestrelProbeSystem.cpp
         Kestrel/Probe/KestrelProbeSystem.h
+        Kestrel/Reputation/KestrelReputation.cpp
+        Kestrel/Reputation/KestrelReputation.h
+        Kestrel/Reputation/KestrelReputationAudit.cpp
+        Kestrel/Reputation/KestrelReputationAudit.h
+        Kestrel/Reputation/KestrelReputationComponent.h
+        Kestrel/Reputation/KestrelReputationInputs.h
         Kestrel/Research/KestrelResearch.cpp
         Kestrel/Research/KestrelResearch.h
         Kestrel/Research/KestrelResearchComponent.h
@@ -176,6 +182,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelSnowOperationsTest.cpp
         Tests/KestrelSnowpackTest.cpp
         Tests/KestrelSnowpackBenchmark.cpp
+        Tests/KestrelReputationTest.cpp
         Tests/KestrelResearchTest.cpp
         Tests/KestrelGuestsTest.cpp
         Tests/KestrelGuestsScaleTest.cpp

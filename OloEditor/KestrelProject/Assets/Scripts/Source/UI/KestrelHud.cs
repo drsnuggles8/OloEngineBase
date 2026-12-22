@@ -70,6 +70,7 @@ namespace Kestrel.UI
         private Entity m_Bar, m_Speed, m_FeedRoot, m_LiftPanel, m_LiftDetail, m_SpeedMarker;
         private ResearchPanel m_Research; // #1752
         private FinancePanel m_Finance; // #1866
+        private ReputationPanel m_Reputation; // #1860
         private ThemePanel m_Theme; // #2071
         // The player's theme setting as last seen: Settings can change it while the game is paused (#1759).
         private KestrelThemeId m_SettingsTheme;
@@ -464,6 +465,8 @@ namespace Kestrel.UI
 
             m_Research = new ResearchPanel(FindEntityByName, () => m_View.ClockAvailable ? m_View.Date.Year : (int?)null, () => m_View.Money);
             m_Finance = new FinancePanel(FindEntityByName, () => m_View, () => m_Resort.Book);
+            m_Reputation = new ReputationPanel(FindEntityByName, m_Resort.Reputation, () => m_Dock?.ActiveOverlay ?? MapOverlay.None,
+                                               map => m_Dock?.SetOverlay(map));
             m_Theme = new ThemePanel(FindEntityByName);
 
             BindActions();
@@ -476,7 +479,7 @@ namespace Kestrel.UI
         /// 0 the mockup view (Build menu on Lifts and a selected lift), 1 Research with an overlay legend,
         /// 2 the Theme popover, 3 the Advance dialog, 4 a piste's night shift, 5 to 7 the finance panel's
         /// results, prices and loans, 8 the selected building's card, 9 the Guests overlay with a selected lift (#1861), 10 the same
-        /// from strategy distance, 11 and 12 those two views without the overlay (their controls).
+        /// from strategy distance, 11 and 12 those two views without the overlay (their controls), 13 the rating panel (#1860).
         /// The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
         {
@@ -485,6 +488,7 @@ namespace Kestrel.UI
             m_Dock?.SetOverlay(MapOverlay.None);
             m_Research.Close();
             m_Finance.Close();
+            m_Reputation.Close();
             m_Theme.Close();
             m_Advance.Close();
             // A paused HUD skips Present, which would park the dialog: park it now.
@@ -521,6 +525,9 @@ namespace Kestrel.UI
                 case 8:
                     Select(-1, liftConstruction);
                     break;
+                case 13:
+                    m_Reputation.Open();
+                    break;
                 case 9:
                 case 10:
                 case 11:
@@ -545,7 +552,7 @@ namespace Kestrel.UI
         internal string OpenPanels() =>
             $"menu={m_Dock?.IsMenuOpen} lift={m_Visibility.IsShown(m_LiftPanel)} research={m_Research.IsOpen} finance={(m_Finance.IsOpen ? m_Finance.ActiveTab.ToString() : "False")} theme={m_Theme.IsOpen} " +
             $"advance={m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog)} " +
-            $"overlay={m_Dock?.ActiveOverlay}" + (!m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog) ? " advance-widget-left-shown" : "");
+            $"overlay={m_Dock?.ActiveOverlay}" + (m_Reputation.IsOpen ? " rating" : "") + (!m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog) ? " advance-widget-left-shown" : "");
 
         private void OnUpdate(float dt)
         {
@@ -573,7 +580,7 @@ namespace Kestrel.UI
             m_Resort.Refresh();
             UpdateTests(dt);
             FindDock();
-            // Esc closes one thing at a time: the build menu, research, finance, the theme switcher, the advance dialog,
+            // Esc closes one thing at a time: the build menu, research, finance, the rating, the theme switcher, the advance dialog,
             // then the selection. A build tool cancels first (StrategyBuildMode), read from
             // before this tick so the answer does not depend on which script ran first. An
             // Esc that closes something here is consumed; one that closes nothing reaches
@@ -587,6 +594,8 @@ namespace Kestrel.UI
                     m_Research.Close();
                 else if (m_Finance.IsOpen)
                     m_Finance.Close();
+                else if (m_Reputation.IsOpen)
+                    m_Reputation.Close();
                 else if (m_Theme.IsOpen)
                     m_Theme.Close();
                 else if (m_Advance.IsOpen)
@@ -599,7 +608,7 @@ namespace Kestrel.UI
                     Input.ConsumeKeyPress(KeyCode.Escape);
             }
             UpdateHover(dt, cursor, viewport);
-            // One contextual panel at a time: opening research, finance, the theme switcher,
+            // One contextual panel at a time: opening research, finance, the rating, the theme switcher,
             // the advance dialog or the build menu (KestrelBuildDock) closes the others.
             bool advanceWasOpen = m_Advance.IsOpen;
             HandleAdvanceInput();
@@ -608,6 +617,7 @@ namespace Kestrel.UI
             {
                 m_Research.Close();
                 m_Finance.Close();
+                m_Reputation.Close();
                 m_Theme.Close();
             }
             bool researchOpened = m_Research.Update();
@@ -616,6 +626,7 @@ namespace Kestrel.UI
                 if (m_Advance.IsOpen)
                     m_Advance.Close();
                 m_Finance.Close();
+                m_Reputation.Close();
                 m_Theme.Close();
             }
             bool financeOpened = m_Finance.Update();
@@ -624,6 +635,16 @@ namespace Kestrel.UI
                 if (m_Advance.IsOpen)
                     m_Advance.Close();
                 m_Research.Close();
+                m_Reputation.Close();
+                m_Theme.Close();
+            }
+            bool ratingOpened = m_Reputation.Update();
+            if (ratingOpened)
+            {
+                if (m_Advance.IsOpen)
+                    m_Advance.Close();
+                m_Research.Close();
+                m_Finance.Close();
                 m_Theme.Close();
             }
             bool themeOpened = m_Theme.Update();
@@ -633,6 +654,7 @@ namespace Kestrel.UI
                     m_Advance.Close();
                 m_Research.Close();
                 m_Finance.Close();
+                m_Reputation.Close();
             }
             FindDock();
             if (m_Dock != null)
@@ -643,10 +665,11 @@ namespace Kestrel.UI
                     Select(-1, 0);
                     m_Research.Close();
                     m_Finance.Close();
+                    m_Reputation.Close();
                     m_Theme.Close();
                     m_Advance.Close();
                 }
-                else if ((advanceOpened || researchOpened || financeOpened || themeOpened) && m_Dock.IsMenuOpen)
+                else if ((advanceOpened || researchOpened || financeOpened || ratingOpened || themeOpened) && m_Dock.IsMenuOpen)
                 {
                     m_Dock.SetMenuOpen(false);
                 }
@@ -693,6 +716,8 @@ namespace Kestrel.UI
             if (m_Research != null && m_Research.Contains(cursor, viewport))
                 return true;
             if (m_Finance != null && m_Finance.Contains(cursor, viewport))
+                return true;
+            if (m_Reputation != null && m_Reputation.Contains(cursor, viewport))
                 return true;
             if (m_Theme != null && m_Theme.Contains(cursor, viewport))
                 return true;
@@ -815,7 +840,7 @@ namespace Kestrel.UI
 
         private void HandleOperatorInput()
         {
-            if (!m_ShowDetail || m_Advance.IsOpen || m_Research.IsOpen || m_Finance.IsOpen || m_Theme.IsOpen || m_Dock?.IsMenuOpen == true ||
+            if (!m_ShowDetail || m_Advance.IsOpen || m_Research.IsOpen || m_Finance.IsOpen || m_Reputation.IsOpen || m_Theme.IsOpen || m_Dock?.IsMenuOpen == true ||
                 m_BuildMode?.NamingOwnsTick(m_UpdateCount) == true ||
                 m_BuildMode?.IsToolActive == true || BuildToolWasActiveAtTickStart())
                 return;
@@ -1028,6 +1053,7 @@ namespace Kestrel.UI
             SetText(m_Indicators, HudFormat.Indicators(m_View, shown));
             SetText(m_Clock, HudFormat.ClockState(m_View));
             m_TopBar.Present(m_View, shown);
+            m_Reputation?.FollowReadout(m_TopBar.RatingPosition, m_TopBar.RatingSize, ShowRating);
             FollowTopBar();
             FitSpeedPanel(HudFormat.ClockState(m_View));
             StyleSpeed();
@@ -1451,6 +1477,7 @@ namespace Kestrel.UI
 
             m_Research?.ApplyStyle();
             m_Finance?.ApplyStyle();
+            m_Reputation?.ApplyStyle();
             m_Theme?.ApplyStyle();
         }
 

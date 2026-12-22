@@ -16,6 +16,7 @@
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelFixture.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -52,6 +53,7 @@ namespace OloEngine
         Kestrel::Construction::Register(registry);
         Kestrel::Research::Register(registry);
         Kestrel::Economy::Register(registry);
+        Kestrel::Reputation::Register(registry);
         Kestrel::Lifts::Register(registry);
         Kestrel::LiftTool::Register(registry);
         Kestrel::PisteNetwork::RegisterNetwork(registry);

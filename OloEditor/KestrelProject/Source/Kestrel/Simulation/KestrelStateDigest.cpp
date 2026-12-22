@@ -10,6 +10,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -45,6 +46,7 @@ namespace Kestrel::StateDigest
         constexpr std::string_view kLiftsSection = "Kestrel.Lifts";
         constexpr std::string_view kPisteNetworkSection = "Kestrel.PisteNetwork";
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
+        constexpr std::string_view kReputationSection = Reputation::kDigestSection;
         constexpr std::string_view kResearchSection = "Kestrel.Research";
         constexpr std::string_view kSimulationSection = "Kestrel.Simulation";
         constexpr std::string_view kSnowSection = Snow::kChannel;
@@ -107,6 +109,9 @@ namespace Kestrel::StateDigest
             "Pistes:u64[Id:u64,Segments:u64[u64],Name:string,Assessed:string,Advertised:string,Current:string],"
             "Occupancy:u64[Id:u64,Count:u32],Link=[Id:u64,From:u64,To:u64,TravelSeconds:u32,Capacity:u32,ConstructionObject:u64];"
             "Kestrel.Probe:Probes:u64[EntityId:u64,Rate:f32,Accumulated:f32,Ticks:u32,RateSince:u64,AccumulatedAtRateSince:f32,TicksAtRateSince:u32];"
+            "Kestrel.Reputation:Present:u8,Runs:u64,BareRuns:u64,IcyRuns:u64,CrudRuns:u64,SoftRuns:u64,TooHardRuns:u64,CrowdedRuns:u64,"
+            "Rescues:u64,RescueDelaySeconds:u64,MemoryGuests:u64,MemoryRuns:u64,MemoryCauses:u64[16],GuestsRated:u64,"
+            "Days:u64[DayStart:u64,Guests:u64,Rating:u32,DayRating:u32,Scores:u32[6]];"
             "Kestrel.Research:Researched:u64[Node:string,ResearchedAt:u64,Paid:i64];"
             "Kestrel.Simulation:WorldSeed:u64,Domains:u32[Name:string,State:u64,Increment:u64];"
             "Kestrel.Snowpack:Present:u8,Splits:i32[i32],Cells[1600+15*Splits]:Fresh:i32,Old:i32,Liquid:i32,Crust:i32,"
@@ -126,10 +131,10 @@ namespace Kestrel::StateDigest
             "Conditions[TemperatureC:f32,PrecipitationMm:f32,WindMetresPerSecond:f32,RelativeHumidity:f32,CloudFraction:f32,"
             "WindDirection:u8,GustMetresPerSecond:f32][2];");
 
-        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kEconomySection, kGuestsSection, kLedgerSection, kLiftsSection, kPisteNetworkSection, kProbeSection, kResearchSection, kSimulationSection, kSnowSection, kWeatherSection };
+        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kEconomySection, kGuestsSection, kLedgerSection, kLiftsSection, kPisteNetworkSection, kProbeSection, kReputationSection, kResearchSection, kSimulationSection, kSnowSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 13> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 14> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelConstructionComponent", kConstructionSection, {} },
             { "KestrelEconomyComponent", kEconomySection, {} },
@@ -139,6 +144,7 @@ namespace Kestrel::StateDigest
             { "KestrelLiftsComponent", kLiftsSection, {} },
             { "KestrelPisteNetworkComponent", kPisteNetworkSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },
+            { "KestrelReputationComponent", kReputationSection, {} },
             { "KestrelResearchComponent", kResearchSection, {} },
             { "KestrelSimulationComponent", kSimulationSection, {} },
             { "KestrelSnowpackComponent", kSnowSection, {} },
@@ -419,6 +425,7 @@ namespace Kestrel::StateDigest
             SectionWriter{ kLiftsSection, &Lifts::Digest },
             SectionWriter{ kPisteNetworkSection, &DigestPisteNetwork },
             SectionWriter{ kProbeSection, &DigestProbes },
+            SectionWriter{ kReputationSection, &Reputation::Digest },
             SectionWriter{ kResearchSection, &Research::Digest },
             SectionWriter{ kSimulationSection, &DigestSimulation },
             SectionWriter{ kSnowSection, &Snow::Digest },

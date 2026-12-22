@@ -14,6 +14,8 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
+#include "Kestrel/Reputation/KestrelReputationAudit.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -715,13 +717,16 @@ namespace Kestrel
                 throw std::invalid_argument("unsupported version of the First Business fixture");
             for (const auto& [key, value] : config.items())
             {
-                if (key != "day_pass_price" && key != "season_pass_price" && key != "min_peak" && key != "season" &&
+                if (key != "day_pass_price" && key != "season_pass_price" && key != "min_peak" && key != "season" && key != "reputation" &&
                     std::ranges::find(extra, key) == extra.end())
                     throw std::invalid_argument("unexpected field in the First Business configuration: " + key);
             }
             (void)ReadUnsigned(config, "season", 0, 1);
             if (config.contains("min_peak"))
                 (void)ReadUnsigned(config, "min_peak", 1, Guests::kMaxGuests);
+            // Off unless asked for, so the CP2 loads run as they always have (#1860).
+            if (config.contains("reputation") && ReadUnsigned(config, "reputation", 0, 1) == 1)
+                (void)Reputation::Ensure(scene);
             auto& economy = Economy::Ensure(scene);
             if (config.contains("market_percent"))
                 economy.MarketPercent = ReadUnsigned(config, "market_percent", 1, Economy::kMaxMarketPercent);
@@ -1120,6 +1125,7 @@ namespace Kestrel
                 InspectLifts(scene, metrics, invariants, false);
                 InspectGuests(scene, Json::object(), metrics, invariants);
                 BusinessAudit::Inspect(scene, config, metrics, invariants);
+                ReputationAudit::Inspect(scene, metrics, invariants);
                 const auto* guests = Guests::Find(scene);
                 invariants["native_demand"] = guests && guests->Sources.IsEmpty() ? Json(true) : Json("a test arrival source replaced the resort's own demand");
                 const auto* lifts = Lifts::Find(scene);

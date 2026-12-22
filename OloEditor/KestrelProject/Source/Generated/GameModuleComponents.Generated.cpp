@@ -39,6 +39,7 @@
 #include "Kestrel/Lifts/KestrelLiftsComponent.h"
 #include "Kestrel/Network/KestrelPisteNetworkComponent.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
+#include "Kestrel/Reputation/KestrelReputationComponent.h"
 #include "Kestrel/Research/KestrelResearchComponent.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
@@ -121,6 +122,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelProbeComponent>(Entity, ::Kestrel::KestrelProbeComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelReputationComponent>(Entity, ::Kestrel::KestrelReputationComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelReputationComponent>(Entity, ::Kestrel::KestrelReputationComponent&)
     {
     }
     template<>
@@ -481,6 +490,25 @@ namespace OloEngine
             OLO_CORE_ASSERT(entity);
             auto const& comp = entity.GetComponent<::Kestrel::KestrelProbeComponent>();
             return comp.Ticks;
+        }
+
+        // ── KestrelReputationComponent ──
+
+        void SerializeYaml_KestrelReputationComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelReputationComponent>())
+                return;
+            out << YAML::Key << "KestrelReputationComponent";
+            out << YAML::BeginMap; // KestrelReputationComponent
+            out << YAML::EndMap; // KestrelReputationComponent
+        }
+
+        void DeserializeYaml_KestrelReputationComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelReputationComponent"]; node)
+            {
+                deserializedEntity.AddComponent<::Kestrel::KestrelReputationComponent>();
+            }
         }
 
         // ── KestrelResearchComponent ──
@@ -1109,6 +1137,13 @@ namespace OloEngine
                 field.ReadOnly = true;
                 info.Fields.push_back(std::move(field));
             }
+            registry.AddComponent(std::move(info));
+        }
+        {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelReputationComponent>("KestrelReputationComponent", "Kestrel Reputation");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelReputationComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelReputationComponent;
             registry.AddComponent(std::move(info));
         }
         {
