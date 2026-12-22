@@ -29,6 +29,7 @@
 #include <functional>
 #include <future>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -349,20 +350,51 @@ TEST_F(McpStaleGolden, AMinimizedEditorWritesNone)
     ExpectRefused(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true } }));
 }
 
-// Visible, so only the timed-out wait knows that the pose never rendered.
-TEST_F(McpStaleGolden, APoseThatNeverRenderedWritesNone)
+// Visible, so only the timed-out wait knows that no frame rendered.
+TEST_F(McpStaleGolden, AVisibleEditorThatRendersNothingWritesNone)
 {
     m_Editor.Stalled = []
     { return true; };
+    ExpectRefused(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true } }));
     ExpectRefused(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "camera", Pose() } }));
     EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
 }
 
+// Frames complete, but the target is unready at every readback. The rounds share
+// one deadline, so the camera is not held for a multiple of it.
+TEST_F(McpStaleGolden, ATargetThatNeverTurnsReadyWritesNone)
+{
+    m_Editor.UnreadyUntilPoll = std::numeric_limits<int>::max();
+    const auto start = Clock::now();
+    ExpectRefused(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "camera", Pose() } }));
+    EXPECT_LT(Clock::now() - start, 10s);
+    EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
+}
+
+TEST_F(McpStaleGolden, AGoldenCreatedDuringTheWaitIsNotReplaced)
+{
+    std::filesystem::remove(m_Golden);
+    m_Editor.Stalled = [this]
+    { return m_Editor.Yaw < 1.0f || !std::filesystem::exists(m_Golden); };
+    const Json response = Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "camera", Pose() } }, [this]
+                               {
+        if (m_Editor.Yaw > 1.0f && !std::filesystem::exists(m_Golden))
+            std::ofstream(m_Golden, std::ios::binary) << kSentinel; });
+    EXPECT_TRUE(response["result"].value("isError", false)) << response.dump(2);
+    EXPECT_EQ(Golden(), kSentinel);
+}
+
 TEST_F(McpStaleGolden, AWindowRestoredInsideTheWaitWritesTheRequestedPose)
 {
-    const auto restoredAt = Clock::now() + 3s;
-    m_Editor.Iconified = [restoredAt]
-    { return Clock::now() < restoredAt; };
+    // Three seconds from the moment the camera moved, so past the 2 s after which
+    // a stopping wait gives up, however late the worker started.
+    std::optional<Clock::time_point> restoredAt;
+    m_Editor.Iconified = [this, &restoredAt]
+    {
+        if (!restoredAt && m_Editor.Yaw > 1.0f)
+            restoredAt = Clock::now() + 3s;
+        return !restoredAt || Clock::now() < *restoredAt;
+    };
     ExpectWritten(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "camera", Pose() } }),
                   glm::radians(90.0f));
     EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);

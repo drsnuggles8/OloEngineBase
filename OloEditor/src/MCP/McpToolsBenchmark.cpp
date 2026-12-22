@@ -298,9 +298,6 @@ namespace OloEngine::MCP
                     Renderer3D::GetRendererSettings() = PriorRendererSettings;
                     Renderer3D::ApplyRendererSettings();
                     Renderer3D::SetRenderScale(PriorRenderScale);
-                    // After the settings, so nothing the editor does here can keep
-                    // those from coming back.
-                    PriorView.Restore();
                     // From the SNAPSHOT, not to `true`. Hardcoding true switched the
                     // grid and the gizmos back on for a user who had deliberately
                     // turned them off before asking for a capture.
@@ -311,6 +308,9 @@ namespace OloEngine::MCP
                         activeScene->SetLightGizmosVisible(PriorRendererSettings.ShowLightGizmos);
                         activeScene->SetCameraFrustumsVisible(PriorRendererSettings.ShowCameraFrustums);
                     }
+                    // Last, so nothing the editor does here can keep the rest from
+                    // coming back.
+                    PriorView.Restore();
                 }
             };
             auto applied = std::make_shared<AppliedState>();

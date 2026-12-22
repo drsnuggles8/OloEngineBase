@@ -2760,13 +2760,15 @@ namespace OloEngine::MCP
                 Json cap;
                 // The frame between the wait and the readback can leave the target
                 // unready again (a throttle-skipped frame, a resize): go back to
-                // the wait, a few times.
-                constexpr int kReadbackAttempts = 10;
-                for (int attempt = 1; attempt <= kReadbackAttempts; ++attempt)
+                // the wait. One deadline covers every round; once it has passed, the
+                // next wait times out at once and the readback goes ahead as stale.
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                for (;;)
                 {
                     if (needsFrame)
-                        waitTimedOut = !AwaitRenderedFrames(host, baseFrame, settleFrames);
-                    const bool mayRetry = needsFrame && !waitTimedOut && attempt < kReadbackAttempts;
+                        waitTimedOut = !AwaitRenderedFrames(host, baseFrame, settleFrames,
+                                                            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()));
+                    const bool mayRetry = needsFrame && !waitTimedOut;
                     cap = host.MarshalRead([&host, maxWidth, mayRetry, priorView, &capturedPng, &captureLiveness]() -> Json
                                            {
                     if (host.Context().GetEditorLiveness)
@@ -2825,7 +2827,7 @@ namespace OloEngine::MCP
             {
                 // Never from a stale frame: the golden would hold another pose or
                 // scene, and every later comparison would agree with it.
-                if (waitTimedOut || captureLiveness.Iconified || captureLiveness.CaptureUnready)
+                if (waitTimedOut || captureLiveness.Iconified)
                 {
                     std::string reason = EditorLiveness::StallReason(captureLiveness);
                     if (reason.empty())
@@ -2834,6 +2836,10 @@ namespace OloEngine::MCP
                                              ": the viewport holds a stale frame. " + reason);
                 }
                 std::error_code ec;
+                // Missing when the call began; only 'rebase' may replace one.
+                if (!rebase && fs::exists(goldenPath, ec))
+                    return ToolResult::Error("No golden written to " + goldenPathStr +
+                                             ": it was created while this call waited for a frame. Run again to compare against it.");
                 if (goldenPath.has_parent_path())
                     fs::create_directories(goldenPath.parent_path(), ec);
                 std::ofstream f(goldenPath, std::ios::binary | std::ios::trunc);

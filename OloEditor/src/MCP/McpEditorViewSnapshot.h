@@ -99,7 +99,15 @@ namespace OloEngine::MCP
         try
         {
             Tasks::EnqueueGameThreadTask([view]
-                                         { view->Restore(); }, "McpEditorViewRestore");
+                                         {
+                try
+                {
+                    view->Restore();
+                }
+                catch (...)
+                {
+                    OLO_CORE_ERROR("[MCP] The editor camera could not be restored after a failed call");
+                } }, "McpEditorViewRestore");
         }
         catch (...)
         {
