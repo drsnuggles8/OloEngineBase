@@ -69,6 +69,7 @@ namespace
         // wait has answered this many times.
         int ReadyPolls = 0;
         int UnreadyUntilPoll = 0;
+        int ViewReads = 0; // times a tool asked what the last frame drew
 
         void Tick()
         {
@@ -117,6 +118,14 @@ namespace
             {
                 Override = { width, height };
                 ++Calls;
+            };
+            context.GetRenderedView = [this]
+            {
+                ++ViewReads;
+                OloEngine::MCP::McpRenderedView view;
+                view.EditorCamera = true;
+                view.Pose.YawRadians = RenderedYaw;
+                return view;
             };
             context.GetFrameIndex = [this]() -> u64
             { return Frame; };
@@ -444,4 +453,63 @@ TEST_F(McpStaleGolden, ATargetThatTurnsUnreadyBeforeTheReadbackIsWaitedOutAgain)
     ExpectWritten(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "camera", Pose() } }),
                   glm::radians(90.0f));
     EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
+}
+
+// Frames render and the target is ready, but the camera is not where the call put it:
+// the frame counter alone would take the picture for the requested pose.
+TEST_F(McpStaleGolden, ACameraMovedAwayDuringTheWaitWritesNone)
+{
+    const auto response = Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "camera", Pose() } }, [this]
+                               {
+        if (m_Editor.Yaw > 1.0f)
+            m_Editor.Yaw = 2.5f; });
+    ExpectRefused(response);
+    EXPECT_NE(response.dump().find("another camera or scene"), std::string::npos) << response.dump(2);
+    EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
+}
+
+// A second capture borrows the camera and puts it back once this call has looked at a
+// frame, so the first readback always finds the other view.
+TEST_F(McpStaleGolden, ACameraBorrowedDuringTheWaitIsWaitedOut)
+{
+    ExpectWritten(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "camera", Pose() } }, [this]
+                       {
+        if (m_Editor.Yaw > 1.0f)
+            m_Editor.Yaw = m_Editor.ViewReads == 0 ? 2.5f : glm::radians(90.0f); }),
+                  glm::radians(90.0f));
+    EXPECT_GE(m_Editor.ViewReads, 2);
+    EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
+}
+
+TEST(McpRenderedView, ShowsOnlyTheSameLiveSceneThroughTheSameCamera)
+{
+    using OloEngine::Ref;
+    using OloEngine::Scene;
+    using OloEngine::WeakRef;
+    using OloEngine::MCP::McpRenderedView;
+    using OloEngine::MCP::Shows;
+    Ref<Scene> scene = Ref<Scene>::Create();
+    const Ref<Scene> other = Ref<Scene>::Create();
+    McpRenderedView requested;
+    requested.EditorCamera = true;
+    requested.Pose.Position = { 100.0f, 2.0f, 3.0f };
+    requested.HasScene = true;
+    requested.SceneDrawn = WeakRef<Scene>(scene);
+    EXPECT_TRUE(Shows(requested, requested));
+
+    McpRenderedView rendered = requested;
+    rendered.Pose.Position.x += 0.5f;
+    EXPECT_FALSE(Shows(rendered, requested));
+    rendered = requested;
+    rendered.Pose.FovDegrees += 1.0f;
+    EXPECT_FALSE(Shows(rendered, requested));
+    rendered = requested;
+    rendered.SceneDrawn = WeakRef<Scene>(other);
+    EXPECT_FALSE(Shows(rendered, requested));
+    rendered = requested;
+    rendered.EditorCamera = false;
+    EXPECT_FALSE(Shows(rendered, requested)) << "a runtime camera drew it";
+
+    scene.Reset();
+    EXPECT_FALSE(Shows(requested, requested)) << "the scene is gone, so nothing says two frames drew the same one";
 }

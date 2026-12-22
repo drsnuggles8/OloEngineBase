@@ -250,6 +250,16 @@ namespace OloEngine::MCP
         u32 ViewportHeight = 0;
     };
 
+    // What the last rendered viewport frame drew. The camera and the scene can change
+    // between that frame and its readback, so neither says what the pixels show.
+    struct McpRenderedView
+    {
+        bool EditorCamera = false; // false: a runtime camera drew it (Play), Pose is unset
+        McpCameraPose Pose;
+        bool HasScene = false;
+        WeakRef<Scene> SceneDrawn;
+    };
+
     // The camera and viewport size a command last asked the editor to KEEP, and how
     // many did. A capture tool that borrows the view puts back what it found, or,
     // when a request came in while it held the view, that request
@@ -743,6 +753,10 @@ namespace OloEngine::MCP
         // rendered before capturing.
         std::function<u64()> GetFrameIndex;
         std::function<bool()> IsCaptureUnready;
+
+        // See McpRenderedView. A tool that must know whose view it reads back
+        // refuses without it.
+        std::function<McpRenderedView()> GetRenderedView;
 
         // Everything the two hooks above report, PLUS the window state and the
         // wall-clock gap since the last completed frame (issue #607) — see

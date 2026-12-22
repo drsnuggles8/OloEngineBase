@@ -18,6 +18,10 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Task/NamedThreads.h"
 
+#include <glm/glm.hpp>
+
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -40,6 +44,46 @@ namespace OloEngine::MCP
     {
         context.ViewRequests->Viewport = size;
         ++context.ViewRequests->ViewportCount;
+    }
+
+    // Main thread only. The view a capture is about to wait for: the camera as it
+    // stands (`posed`: the caller just placed it) and the scene open now.
+    [[nodiscard]] inline McpRenderedView RequestedView(const EditorMcpContext& context, bool posed)
+    {
+        McpRenderedView view;
+        view.EditorCamera = context.GetCameraPose && (posed || !context.IsPlaying || !context.IsPlaying());
+        if (view.EditorCamera)
+            view.Pose = context.GetCameraPose();
+        if (const Ref<Scene> scene = context.GetActiveScene ? context.GetActiveScene() : nullptr)
+        {
+            view.HasScene = true;
+            view.SceneDrawn = WeakRef<Scene>(scene);
+        }
+        return view;
+    }
+
+    // Main thread only. Whether the frame shows what was asked for: the same live
+    // scene through the same camera.
+    [[nodiscard]] inline bool Shows(const McpRenderedView& rendered, const McpRenderedView& requested)
+    {
+        if (rendered.EditorCamera != requested.EditorCamera || rendered.HasScene != requested.HasScene)
+            return false;
+        if (requested.HasScene)
+        {
+            const Ref<Scene> wanted = requested.SceneDrawn.Lock();
+            const Ref<Scene> drawn = rendered.SceneDrawn.Lock();
+            if (!wanted || !drawn || wanted.get() != drawn.get())
+                return false;
+        }
+        if (!requested.EditorCamera)
+            return true;
+        // The camera recomputes its position every update, so not bit-equal.
+        constexpr f32 kTolerance = 1.0e-4f;
+        const McpCameraPose& a = rendered.Pose;
+        const McpCameraPose& b = requested.Pose;
+        return glm::distance(a.Position, b.Position) <= kTolerance * std::max(1.0f, glm::length(b.Position)) &&
+               std::abs(a.YawRadians - b.YawRadians) <= kTolerance && std::abs(a.PitchRadians - b.PitchRadians) <= kTolerance &&
+               std::abs(a.FovDegrees - b.FovDegrees) <= kTolerance * std::max(1.0f, b.FovDegrees);
     }
 
     // Main thread only.

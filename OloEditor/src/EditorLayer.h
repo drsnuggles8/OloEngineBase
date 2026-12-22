@@ -363,6 +363,9 @@ namespace OloEngine
         // window. Shared by the IsCaptureUnready context hook and the liveness
         // snapshot so the two can never disagree.
         [[nodiscard]] bool IsViewportCaptureUnready() const;
+        [[nodiscard]] MCP::McpCameraPose GetMcpCameraPose() const;
+        // Called where OnUpdate hands the active scene its camera, on a frame that renders.
+        void RecordMcpRenderedView(bool editorCamera);
 
         // ---- MCP editor selection (olo_editor_select_entity, issue #607) --------
         // Select/clear the Scene Hierarchy panel's selection so the Properties
@@ -550,6 +553,7 @@ namespace OloEngine
         u64 m_RenderedFrames = 0;
         u64 m_SceneInstalledFrame = 0;
         bool m_SceneInstallPending = false;
+        MCP::McpRenderedView m_McpRenderedView;
         u64 m_SceneInstallations = 0; // scenes installed so far; names the current one
         // The groom pass's frame tick at the last OnUpdate, and the coats the
         // last frame left waiting for their first build (#1591).

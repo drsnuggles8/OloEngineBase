@@ -54,6 +54,7 @@
 
 #include "OloEnginePCH.h"
 
+#include "MCP/McpEditorViewSnapshot.h"
 #include "MCP/McpServer.h"
 #include "MCP/McpTools.h"
 
@@ -217,6 +218,7 @@ namespace OloEngine::Tests
             {
                 if (m_Hooks.RenderOneFrame)
                     m_Hooks.RenderOneFrame();
+                m_RenderedView = MCP::RequestedView(m_Server->Context(), /*posed=*/true);
                 m_FrameIndex.fetch_add(1, std::memory_order_relaxed);
             }
             // Explicit-thread overload: drains the GameThread queue regardless of
@@ -443,6 +445,8 @@ namespace OloEngine::Tests
                 Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
             };
 
+            ctx.GetRenderedView = [this]() -> MCP::McpRenderedView
+            { return m_RenderedView; };
             ctx.GetFrameIndex = [this]() -> u64
             { return m_FrameIndex.load(std::memory_order_relaxed); };
             ctx.IsCaptureUnready = [this]() -> bool
@@ -535,6 +539,7 @@ namespace OloEngine::Tests
         const u32 m_InitialRenderWidth;
         const u32 m_InitialRenderHeight;
         glm::uvec2 m_ViewportSizeOverride{ 0u, 0u }; // as requested; 0x0 = none
+        MCP::McpRenderedView m_RenderedView;         // what the last pumped frame drew
         Scope<MCP::McpServer> m_Server;
         std::atomic<u64> m_FrameIndex{ 0 };
         std::atomic<int> m_NextId{ 0 };

@@ -553,21 +553,9 @@ namespace OloEngine
             // Tier-0 camera / viewport control (#316). Editor-only inspection
             // state; nothing here touches the project.
             mcpContext.GetCameraPose = [this]() -> MCP::McpCameraPose
-            {
-                MCP::McpCameraPose pose;
-                pose.Position = m_EditorCamera.GetPosition();
-                pose.FocalPoint = m_EditorCamera.GetFocalPoint();
-                pose.Forward = m_EditorCamera.GetForwardDirection();
-                pose.Distance = m_EditorCamera.GetDistance();
-                pose.YawRadians = m_EditorCamera.GetYaw();
-                pose.PitchRadians = m_EditorCamera.GetPitch();
-                pose.FovDegrees = m_EditorCamera.GetFOV();
-                pose.NearClip = m_EditorCamera.GetNearClip();
-                pose.FarClip = m_EditorCamera.GetFarClip();
-                pose.ViewportWidth = static_cast<u32>(m_ViewportSize.x);
-                pose.ViewportHeight = static_cast<u32>(m_ViewportSize.y);
-                return pose;
-            };
+            { return GetMcpCameraPose(); };
+            mcpContext.GetRenderedView = [this]() -> MCP::McpRenderedView
+            { return m_McpRenderedView; };
             mcpContext.SetCameraPose = [this](const glm::vec3& eye, f32 yawRadians, f32 pitchRadians, f32 fovDegrees, MCP::CameraPoseTransition transition)
             {
                 if (fovDegrees > 0.0f)
@@ -1792,6 +1780,33 @@ namespace OloEngine
         return liveness;
     }
 
+    MCP::McpCameraPose EditorLayer::GetMcpCameraPose() const
+    {
+        MCP::McpCameraPose pose;
+        pose.Position = m_EditorCamera.GetPosition();
+        pose.FocalPoint = m_EditorCamera.GetFocalPoint();
+        pose.Forward = m_EditorCamera.GetForwardDirection();
+        pose.Distance = m_EditorCamera.GetDistance();
+        pose.YawRadians = m_EditorCamera.GetYaw();
+        pose.PitchRadians = m_EditorCamera.GetPitch();
+        pose.FovDegrees = m_EditorCamera.GetFOV();
+        pose.NearClip = m_EditorCamera.GetNearClip();
+        pose.FarClip = m_EditorCamera.GetFarClip();
+        pose.ViewportWidth = static_cast<u32>(m_ViewportSize.x);
+        pose.ViewportHeight = static_cast<u32>(m_ViewportSize.y);
+        return pose;
+    }
+
+    void EditorLayer::RecordMcpRenderedView(bool editorCamera)
+    {
+        m_McpRenderedView = {};
+        m_McpRenderedView.EditorCamera = editorCamera;
+        if (editorCamera)
+            m_McpRenderedView.Pose = GetMcpCameraPose();
+        m_McpRenderedView.HasScene = true;
+        m_McpRenderedView.SceneDrawn = WeakRef<Scene>(m_ActiveScene);
+    }
+
     bool EditorLayer::IsViewportCaptureUnready() const
     {
         // Unready while throttled, or within a few frames of a viewport resize:
@@ -2231,6 +2246,8 @@ namespace OloEngine
                 }
 
                 m_EditorCamera.OnUpdate(ts);
+                if (!skipRender)
+                    RecordMcpRenderedView(/*editorCamera=*/true);
 
                 m_ActiveScene->SetIs3DModeEnabled(m_Is3DMode);
                 m_ActiveScene->SetGridVisible(Renderer3D::GetRendererSettings().ShowGrid);
@@ -2255,6 +2272,8 @@ namespace OloEngine
             case SceneState::Simulate:
             {
                 m_EditorCamera.OnUpdate(ts);
+                if (!skipRender)
+                    RecordMcpRenderedView(/*editorCamera=*/true);
 
                 m_ActiveScene->SetIs3DModeEnabled(m_Is3DMode);
                 m_ActiveScene->SetGridVisible(Renderer3D::GetRendererSettings().ShowGrid);
@@ -2268,6 +2287,8 @@ namespace OloEngine
             case SceneState::Play:
             {
                 m_ActiveScene->SetIs3DModeEnabled(m_Is3DMode);
+                if (!skipRender)
+                    RecordMcpRenderedView(/*editorCamera=*/false);
                 // Deterministic fixed-timestep tick (issue #452): advance gameplay
                 // in fixed dt steps from the variable frame delta, render once.
                 m_ActiveScene->OnUpdateRuntimeFixed(ts, Application::Get().GetFixedTimeStep());
