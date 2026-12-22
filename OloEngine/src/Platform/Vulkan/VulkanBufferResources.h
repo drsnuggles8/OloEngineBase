@@ -344,12 +344,20 @@ namespace OloEngine
         }
         [[nodiscard]] u64 GetDeviceAddress() const override
         {
+            return m_OrderedWriteFailed.load(std::memory_order_relaxed) ? 0u : GetStorageAddress();
+        }
+
+        // A storage binding needs the full allocation even after a refused
+        // write. Substituting the small null block for an indexed SSBO would
+        // let the culler read past it. Ray and pull consumers can reject zero.
+        [[nodiscard]] u64 GetStorageAddress() const
+        {
             // A BLAS build or deformation dispatch can still be reading this
             // allocation when the next frame rewrites the mesh. Raster's
             // GetPullAddress snapshots do not protect these readers.
             if (!m_PersistentAddressExposed.load(std::memory_order_relaxed))
                 m_PersistentAddressExposed.store(true, std::memory_order_relaxed);
-            return m_OrderedWriteFailed.load(std::memory_order_relaxed) ? 0u : m_DeviceAddress;
+            return m_DeviceAddress;
         }
         [[nodiscard]] u32 GetSize() const
         {

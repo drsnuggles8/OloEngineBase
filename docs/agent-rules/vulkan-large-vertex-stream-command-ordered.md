@@ -7,7 +7,7 @@ Read before changing `VulkanVertexBuffer::SetData` / `GetPullAddress`, or `Vulka
 **Use ordered transfers for vertex rewrites once either condition holds.**
 
 - The written range exceeds half an arena slot (8 MiB of 16). Capacity alone does not trigger it.
-- On a ray-query device, `GetDeviceAddress()` has exposed the persistent address. Even a small
+- On a ray-query device, `GetDeviceAddress()` or `GetStorageAddress()` has exposed the persistent address. Even a small
   morph update can overwrite vertices that the previous frame's BLAS refit is still reading.
   A raster snapshot protects only readers using `GetPullAddress()`.
 
@@ -28,8 +28,10 @@ fine, so the suite stayed green.
 ## What still refuses
 
 Record ordered writes on the render thread. A parallel-recording worker cannot record the copy,
-even for a small exposed stream. A refused write logs an error and both address getters return
-zero until a write succeeds. Initialise fresh deformation outputs before publishing their address.
+even for a small exposed stream. A refused write logs an error. Ray and pull getters return
+zero until a write succeeds. Storage bindings keep the full allocation with its previous contents
+because the null block cannot serve indexed reads. Initialise fresh deformation outputs before
+publishing their address.
 
 ## Evidence
 

@@ -5086,7 +5086,7 @@ namespace OloEngine
         {
             const auto* vb = static_cast<VulkanVertexBuffer*>(entry->Object);
             bindingState.SetStorageBuffer(bindingPoint, nullptr);
-            bindingState.SetStorageBufferAddress(bindingPoint, vb->GetDeviceAddress());
+            bindingState.SetStorageBufferAddress(bindingPoint, vb->GetStorageAddress());
             return;
         }
 
