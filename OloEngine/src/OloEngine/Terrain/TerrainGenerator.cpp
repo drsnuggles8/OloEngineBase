@@ -628,10 +628,11 @@ namespace OloEngine
 
     f32 TerrainGenerator::SlopeNoise(f32 metresX, f32 metresZ)
     {
-        // Patches of about 90, 37 and 15 m: a tongue of scree, its lobes, its frayed edge.
+        // Patches of about 90, 37, 15 and 7 m: a tongue of scree, its lobes, its frayed edge.
         const auto octave = [&](f32 wavelength, f32 plane)
         { return SimplexNoise3D(metresX / wavelength, plane, metresZ / wavelength); };
-        return 0.5f * octave(90.0f, 3.7f) + 0.3f * octave(37.0f, 11.3f) + 0.2f * octave(15.0f, 23.9f);
+        return 0.42f * octave(90.0f, 3.7f) + 0.26f * octave(37.0f, 11.3f) + 0.18f * octave(15.0f, 23.9f) +
+               0.14f * octave(7.0f, 41.3f);
     }
 
     void TerrainGenerator::EvaluateLayerWeights(f32 height01, f32 slopeDeg,
@@ -741,7 +742,7 @@ namespace OloEngine
                 const f32 slopeDeg = TerrainData::SampleSlopeDegrees(
                     heights, n, nx, nz, extent.x, extent.y, extent.z);
 
-                EvaluateLayerWeights(h01, slopeDeg, rules, weights, noisy ? SlopeNoise(nx * extent.x, nz * extent.z) : 0.0f);
+                EvaluateLayerWeights(h01, slopeDeg, rules, weights, noisy ? SlopeNoise(nx * extent.x, nz * extent.y) : 0.0f);
 
                 const sizet idx = (static_cast<sizet>(z) * res + x) * 4;
                 PackLayerWeights(weights, &splat0[idx], &splat1[idx]);

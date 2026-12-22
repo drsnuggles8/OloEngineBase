@@ -8,6 +8,7 @@
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainGenerator.h"
 #include "OloEngine/Terrain/TerrainLayer.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Terrain/TerrainTile.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
 #include "TestTempDir.h"
@@ -739,6 +740,45 @@ TEST(TerrainGeneratorTest, SlopeNoiseFraysAnEdgeAndLeavesTheRestAlone)
     EXPECT_LE(highest, 1.05f);
     EXPECT_GT(meadowPastTheEdge, 200u);
     EXPECT_GT(rockBeforeTheEdge, 200u);
+}
+
+// The extent is (width, depth, height). Reading the height as the depth stretched every
+// patch of a wide, low terrain several times over in one direction.
+TEST(TerrainGeneratorTest, SlopeNoisePatchesAreAsLongAsTheyAreWide)
+{
+    constexpr u32 kSamples = 129;
+    TArray<f32> heights;
+    heights.Init(0.5f, static_cast<i32>(kSamples * kSamples));
+    const auto field = TerrainData::FromCPUHeights(kSamples, std::move(heights));
+    ASSERT_TRUE(field);
+
+    // Flat ground, so what the second rule claims is the noise alone.
+    TArray<TerrainLayerRule> rules;
+    rules.Add({ 0, 0.0f, 1.0f, 0.0f, 0.0f, 10.0f, 1.0f, 1.0f, 60.0f });
+    rules.Add({ 1, 0.0f, 1.0f, 0.0f, 11.0f, 90.0f, 1.0f, 1.0f, 60.0f });
+
+    constexpr u32 kSplat = 512;
+    TerrainMaterial material;
+    TerrainGenerator::GenerateSplatmap(material, *field, rules, kSplat, 2000.0f, 2000.0f, 100.0f);
+
+    const TArray<u8>& splat = material.GetSplatmapData(0);
+    ASSERT_EQ(splat.Num(), static_cast<i32>(kSplat * kSplat * 4));
+    const auto claimed = [&](u32 x, u32 z)
+    { return splat[static_cast<i32>((z * kSplat + x) * 4 + 1)] > 127; };
+    u32 edgesAlongX = 0;
+    u32 edgesAlongZ = 0;
+    for (u32 z = 0; z + 1 < kSplat; ++z)
+    {
+        for (u32 x = 0; x + 1 < kSplat; ++x)
+        {
+            edgesAlongX += claimed(x, z) != claimed(x + 1, z) ? 1 : 0;
+            edgesAlongZ += claimed(x, z) != claimed(x, z + 1) ? 1 : 0;
+        }
+    }
+    ASSERT_GT(edgesAlongX, 1000u);
+    const f64 ratio = static_cast<f64>(edgesAlongZ) / static_cast<f64>(edgesAlongX);
+    EXPECT_GT(ratio, 0.8);
+    EXPECT_LT(ratio, 1.25);
 }
 
 TEST(TerrainGeneratorTest, NoMatchingRuleFallsBackToLayerZero)
