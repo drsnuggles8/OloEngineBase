@@ -14836,12 +14836,6 @@ namespace
         bool m_Pending = false;
     };
 
-    [[nodiscard]] VkBuffer BoundStorageBuffer(u32 binding)
-    {
-        const VulkanStorageBuffer* buffer = VulkanBindingState::Get().GetStorageBuffer(binding);
-        return buffer != nullptr ? buffer->GetVkBuffer() : VK_NULL_HANDLE;
-    }
-
     // Where a binding's bytes live now: its object's buffer, or the frame-arena
     // range RenderCommand::BindTransientStorage published there (#1543).
     struct BoundRange
@@ -14851,8 +14845,8 @@ namespace
     };
     [[nodiscard]] BoundRange BoundStorageRange(u32 binding)
     {
-        if (const VkBuffer buffer = BoundStorageBuffer(binding); buffer != VK_NULL_HANDLE)
-            return { buffer, 0 };
+        if (const auto* buffer = VulkanBindingState::Get().GetStorageBuffer(binding))
+            return { buffer->GetVkBuffer(), buffer->GetBufferOffset() };
         BoundRange range;
         u64 offset = 0;
         if (VulkanFrameArena::Get().ResolveAddress(VulkanBindingState::Get().GetStorageBufferAddress(binding),
@@ -14906,10 +14900,10 @@ TEST_F(VulkanPassSuite, FoliageCullLayerInputSurvivesADelayedRead)
     FoliageBoundsProfile first;
     first.m_MaxY = 1.0f;
     ASSERT_TRUE(culler.BuildLayer(resources, registry, 0u, instanceCount, first));
-    const VkBuffer oldBuffer = static_cast<VulkanStorageBuffer*>(resources.LayerBuffer.Raw())->GetVkBuffer();
+    const auto oldBuffer = ResolveVulkanBufferView(resources.LayerBuffer->GetRHIHandle());
     const u32 oldSize = resources.LayerBuffer->GetSize();
 
-    DelayedComputeRead read(*m_Device, oldBuffer, 0, sizeof(FoliageCullLayerHeader));
+    DelayedComputeRead read(*m_Device, oldBuffer.Buffer, oldBuffer.Offset, sizeof(FoliageCullLayerHeader));
     ASSERT_TRUE(read.IsPending());
 
     // The next generation: the same plants on raised ground, so the registry
@@ -14927,7 +14921,8 @@ TEST_F(VulkanPassSuite, FoliageCullLayerInputSurvivesADelayedRead)
         // The next version really carries the new header, so the check below
         // cannot pass because nothing was rewritten.
         DelayedComputeRead current(*m_Device,
-                                   static_cast<VulkanStorageBuffer*>(resources.LayerBuffer.Raw())->GetVkBuffer(), 0,
+                                   static_cast<VulkanStorageBuffer*>(resources.LayerBuffer.Raw())->GetVkBuffer(),
+                                   static_cast<VulkanStorageBuffer*>(resources.LayerBuffer.Raw())->GetBufferOffset(),
                                    sizeof(FoliageCullLayerHeader), ReadTiming::Immediate);
         const std::vector<u8> now = current.Release();
         ASSERT_EQ(now.size(), sizeof(FoliageCullLayerHeader));
@@ -15115,14 +15110,14 @@ TEST_F(VulkanPassSuite, SkeletalPaletteSurvivesADelayedRead)
     cache.EndFrame();
     // The palette buffer claims binding 0 at construction (the report path);
     // it is the newest storage buffer there once EndFrame published it.
-    const VkBuffer oldBuffer = BoundStorageBuffer(0u);
-    ASSERT_NE(oldBuffer, VK_NULL_HANDLE);
+    const auto oldBuffer = BoundStorageRange(0u);
+    ASSERT_NE(oldBuffer.Buffer, VK_NULL_HANDLE);
     const u64 paletteBytes = cache.GetStats().PaletteBytes;
     // The CAPACITY, which grows in steps; a second pose of the same surface
     // must reuse it, which is the stable-capacity case the reuse branch took.
     ASSERT_GE(paletteBytes, sizeof(glm::mat4));
 
-    DelayedComputeRead read(*m_Device, oldBuffer, 0, sizeof(glm::mat4));
+    DelayedComputeRead read(*m_Device, oldBuffer.Buffer, oldBuffer.Offset, sizeof(glm::mat4));
     ASSERT_TRUE(read.IsPending());
     cache.BeginFrame();
     ASSERT_TRUE(cache.Acquire(key, true, source, second, 0u).DeviceAddress != 0u);
@@ -15131,9 +15126,9 @@ TEST_F(VulkanPassSuite, SkeletalPaletteSurvivesADelayedRead)
     {
         // The next pose really was published, so the check below cannot pass
         // because nothing was rewritten.
-        const VkBuffer newBuffer = BoundStorageBuffer(0u);
-        ASSERT_NE(newBuffer, VK_NULL_HANDLE);
-        DelayedComputeRead current(*m_Device, newBuffer, 0, sizeof(glm::mat4), ReadTiming::Immediate);
+        const auto newBuffer = BoundStorageRange(0u);
+        ASSERT_NE(newBuffer.Buffer, VK_NULL_HANDLE);
+        DelayedComputeRead current(*m_Device, newBuffer.Buffer, newBuffer.Offset, sizeof(glm::mat4), ReadTiming::Immediate);
         const std::vector<u8> now = current.Release();
         ASSERT_EQ(now.size(), sizeof(glm::mat4));
         glm::mat4 published(0.0f);
@@ -15346,7 +15341,7 @@ TEST_F(VulkanPassSuite, GroomProxyVerticesSurviveADelayedRead)
     cache.SetEnabled(true);
     const GPUSceneGeometryKey geometryKey{ 13u, 0x1526u, std::numeric_limits<u32>::max() };
     VkDeviceSize vertexBytes = 0;
-    const auto extract = [&](f32 degrees, u64 frame) -> VkBuffer
+    const auto extract = [&](f32 degrees, u64 frame) -> VulkanBufferView
     {
         const std::array<GroomStrandRequest, 1> requests{ requestAt(degrees) };
         scene.BeginExtraction(frame, glm::vec3(0.0f));
@@ -15355,16 +15350,14 @@ TEST_F(VulkanPassSuite, GroomProxyVerticesSurviveADelayedRead)
         scene.Upload();
         const GPUSceneGeometry* record = scene.GetGeometryRecord(scene.FindGeometry(geometryKey));
         if (record == nullptr)
-            return VK_NULL_HANDLE;
+            return {};
         vertexBytes = static_cast<VkDeviceSize>(record->VertexCount) * sizeof(Vertex);
-        const auto* entry = VulkanRootObjectRegistry::Get().Lookup(
-            RHI::ResourceHandle{ record->VertexBufferIndex, record->VertexBufferGeneration });
-        return entry != nullptr ? static_cast<VulkanVertexBuffer*>(entry->Object)->GetVkBuffer() : VK_NULL_HANDLE;
+        return ResolveVulkanBufferView(RHI::ResourceHandle{ record->VertexBufferIndex, record->VertexBufferGeneration });
     };
 
-    const VkBuffer oldBuffer = extract(10.0f, 1u);
-    ASSERT_NE(oldBuffer, VK_NULL_HANDLE) << "the coat produced no ray-traced proxy (stats: resident "
-                                         << cache.GetStats().ResidentBytes << " B)";
+    const auto oldBuffer = extract(10.0f, 1u);
+    ASSERT_NE(oldBuffer.Buffer, VK_NULL_HANDLE) << "the coat produced no ray-traced proxy (stats: resident "
+                                                << cache.GetStats().ResidentBytes << " B)";
     // The whole stream: strands rooted on the grid's unbent half keep their
     // bytes when the hinge bends, so a prefix can match across versions.
     const VkDeviceSize probeBytes = vertexBytes;
@@ -15372,20 +15365,20 @@ TEST_F(VulkanPassSuite, GroomProxyVerticesSurviveADelayedRead)
     // The OLD bytes as the proxy wrote them, to compare the delayed read with.
     std::vector<u8> expected;
     {
-        DelayedComputeRead snapshot(*m_Device, oldBuffer, 0, probeBytes, ReadTiming::Immediate);
+        DelayedComputeRead snapshot(*m_Device, oldBuffer.Buffer, oldBuffer.Offset, probeBytes, ReadTiming::Immediate);
         expected = snapshot.Release();
     }
     ASSERT_EQ(expected.size(), static_cast<sizet>(probeBytes));
-    DelayedComputeRead read(*m_Device, oldBuffer, 0, probeBytes);
+    DelayedComputeRead read(*m_Device, oldBuffer.Buffer, oldBuffer.Offset, probeBytes);
     ASSERT_TRUE(read.IsPending());
 
     // The same coat, bent further: the same shape, new deformed vertices.
-    const VkBuffer newBuffer = extract(40.0f, 2u);
-    ASSERT_NE(newBuffer, VK_NULL_HANDLE);
+    const auto newBuffer = extract(40.0f, 2u);
+    ASSERT_NE(newBuffer.Buffer, VK_NULL_HANDLE);
     {
         // The next version really holds different strands, so the check below
         // cannot pass because nothing was rewritten.
-        DelayedComputeRead current(*m_Device, newBuffer, 0, probeBytes, ReadTiming::Immediate);
+        DelayedComputeRead current(*m_Device, newBuffer.Buffer, newBuffer.Offset, probeBytes, ReadTiming::Immediate);
         ASSERT_NE(current.Release(), expected) << "the bent coat published the same vertex bytes";
     }
 
@@ -15599,7 +15592,8 @@ TEST_F(VulkanPassSuite, GroomProxyBuiltOnTheGpuMatchesTheCpuBuild)
             if (entry != nullptr)
             {
                 const VkDeviceSize bytes = static_cast<VkDeviceSize>(record->VertexCount) * sizeof(Vertex);
-                DelayedComputeRead read(*m_Device, static_cast<VulkanVertexBuffer*>(entry->Object)->GetVkBuffer(), 0,
+                const auto* vertex = static_cast<VulkanVertexBuffer*>(entry->Object);
+                DelayedComputeRead read(*m_Device, vertex->GetVkBuffer(), vertex->GetBufferOffset(),
                                         bytes, ReadTiming::Immediate);
                 const std::vector<u8> raw = read.Release();
                 vertices.resize(raw.size() / sizeof(Vertex));

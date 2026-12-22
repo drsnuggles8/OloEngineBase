@@ -37,6 +37,8 @@
 
 namespace OloEngine
 {
+    struct VulkanBufferView;
+
     namespace VulkanOneShot
     {
         // Why a failure needs two answers, not one.
@@ -90,16 +92,9 @@ namespace OloEngine
         // writes visible across submissions) → staging destroyed. Blocking,
         // like Submit.
         //
-        // PRECONDITION (#1179): `dst` must have been created with
-        // VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT as well as
-        // VK_BUFFER_USAGE_TRANSFER_DST_BIT. The copy is address-based now, so
-        // the destination's address is queried here — and
-        // vkGetBufferDeviceAddress on a buffer without the bit is invalid
-        // usage. Every engine buffer family sets it (vertex, index, storage,
-        // raw, ray-tracing), so this holds for every caller today; it is
-        // written down because it is the one requirement the address form
-        // ADDED and nothing in the signature says so.
-        bool UploadToBuffer(VkBuffer dst, u64 dstOffset, const void* data, u64 sizeBytes, const char* what);
+        // dst carries a cached device address and TRANSFER_DST usage. The
+        // offset is relative to that view for both the copy and its barrier.
+        bool UploadToBuffer(const VulkanBufferView& dst, u64 dstOffset, const void* data, u64 sizeBytes, const char* what);
 
 #ifndef OLO_DIST
         // Fault injection for the layout-desync tenants (#803). The next
