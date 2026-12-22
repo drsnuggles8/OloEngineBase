@@ -24,6 +24,7 @@
 #include "OloEngine/Asset/SoundGraphAsset.h"
 #include "OloEngine/Audio/SoundGraph/SoundGraphSerializer.h"
 #include "OloEngine/Audio/SoundGraph/SoundGraphPrototype.h"
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/EnvironmentMap.h"
 #include "OloEngine/Animation/Skeleton.h"
 #include "OloEngine/Animation/MorphTargets/MorphTarget.h"
@@ -1148,39 +1149,41 @@ namespace OloEngine
                     << material->GetEmissiveFactor().z << material->GetEmissiveFactor().w << YAML::EndSeq;
                 out << YAML::EndMap;
 
-                // Serialize dynamic float uniforms
-                const auto& floatUniforms = material->GetFloatUniforms();
-                for (const auto& [name, value] : floatUniforms)
+                // Serialize the dynamic uniforms, one block per value type. Float and
+                // vec3 come first, so a file holding only those keeps its bytes.
+                const auto writeUniforms = [&out](const auto& uniforms, const char* type)
                 {
-                    out << YAML::Key << name << YAML::Value << YAML::BeginMap;
-                    out << YAML::Key << "type" << YAML::Value << "float";
-                    out << YAML::Key << "value" << YAML::Value << value;
-                    out << YAML::EndMap;
-                }
-
-                // Serialize dynamic vec3 uniforms
-                const auto& vec3Uniforms = material->GetVec3Uniforms();
-                for (const auto& [name, value] : vec3Uniforms)
-                {
-                    out << YAML::Key << name << YAML::Value << YAML::BeginMap;
-                    out << YAML::Key << "type" << YAML::Value << "vec3";
-                    out << YAML::Key << "value" << YAML::Value << YAML::Flow << YAML::BeginSeq
-                        << value.x << value.y << value.z << YAML::EndSeq;
-                    out << YAML::EndMap;
-                }
+                    for (const auto& [name, value] : uniforms)
+                    {
+                        out << YAML::Key << name << YAML::Value << YAML::BeginMap;
+                        out << YAML::Key << "type" << YAML::Value << type;
+                        out << YAML::Key << "value" << YAML::Value << value;
+                        out << YAML::EndMap;
+                    }
+                };
+                writeUniforms(material->GetFloatUniforms(), "float");
+                writeUniforms(material->GetVec3Uniforms(), "vec3");
+                writeUniforms(material->GetIntUniforms(), "int");
+                writeUniforms(material->GetUIntUniforms(), "uint");
+                writeUniforms(material->GetBoolUniforms(), "bool");
+                writeUniforms(material->GetVec2Uniforms(), "vec2");
+                writeUniforms(material->GetVec4Uniforms(), "vec4");
+                writeUniforms(material->GetIVec2Uniforms(), "ivec2");
+                writeUniforms(material->GetIVec3Uniforms(), "ivec3");
+                writeUniforms(material->GetIVec4Uniforms(), "ivec4");
+                writeUniforms(material->GetMat3Uniforms(), "mat3");
+                writeUniforms(material->GetMat4Uniforms(), "mat4");
 
                 out << YAML::EndMap;
 
                 // Physical glTF material extensions (issue #970).
                 //
                 // A DEDICATED BLOCK, not another entry in the Properties map
-                // above. That map is a generic uniform bag: DeserializeFromYAML
-                // feeds every entry back through Material::Set(name, value), so
-                // a value written from GetBaseColorFactor() returns as a UNIFORM
-                // named "BaseColor" and never reaches SetBaseColorFactor. Riding
-                // it would mean these fields serialize and silently fail to come
-                // back. The block below is read by name into the typed setters,
-                // which is what makes the round-trip real.
+                // above. DeserializeFromYAML feeds every entry of that map back
+                // through Material::Set(name, value) as a UNIFORM, apart from the
+                // four PBR factors it knows by name. The block below is read by
+                // name into the typed setters, which is what makes the round-trip
+                // real.
                 //
                 // WRITTEN ONLY WHEN THE MATERIAL IS ACTUALLY PHYSICAL, so every
                 // existing .omaterial re-saves byte-identical and the feature
@@ -1359,6 +1362,30 @@ namespace OloEngine
                 std::string propName = propNode.first.as<std::string>();
                 const auto& valueNode = propNode.second;
 
+                if (!valueNode.IsMap())
+                    continue;
+
+                // The typed PBR factors, written above under these names. As
+                // uniforms they never reached the material's factors, and the
+                // next save wrote each of them twice.
+                if (propName == "BaseColor" || propName == "Emission")
+                {
+                    const bool isBaseColor = propName == "BaseColor";
+                    const glm::vec4 fallback = isBaseColor ? material->GetBaseColorFactor() : material->GetEmissiveFactor();
+                    const auto value = valueNode["value"].as<glm::vec4>(fallback);
+                    if (Math::IsFinite(value))
+                        isBaseColor ? material->SetBaseColorFactor(value) : material->SetEmissiveFactor(value);
+                    continue;
+                }
+                if (propName == "Metallic" || propName == "Roughness")
+                {
+                    const bool isMetallic = propName == "Metallic";
+                    const auto value = valueNode["value"].as<f32>(isMetallic ? material->GetMetallicFactor() : material->GetRoughnessFactor());
+                    if (std::isfinite(value))
+                        isMetallic ? material->SetMetallicFactor(value) : material->SetRoughnessFactor(value);
+                    continue;
+                }
+
                 // Determine the type and set the appropriate material property
                 if (valueNode["type"])
                 {
@@ -1391,6 +1418,18 @@ namespace OloEngine
                     else if (type == "vec4")
                     {
                         material->Set(propName, valueNode["value"].as<glm::vec4>());
+                    }
+                    else if (type == "ivec2")
+                    {
+                        material->Set(propName, valueNode["value"].as<glm::ivec2>());
+                    }
+                    else if (type == "ivec3")
+                    {
+                        material->Set(propName, valueNode["value"].as<glm::ivec3>());
+                    }
+                    else if (type == "ivec4")
+                    {
+                        material->Set(propName, valueNode["value"].as<glm::ivec4>());
                     }
                     else if (type == "mat3")
                     {
