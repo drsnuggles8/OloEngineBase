@@ -66,7 +66,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 2306,
+   "count": 2334,
    "max": [
     0.29361799359321594,
     0.03400000184774399,
@@ -82,51 +82,51 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 2306,
+   "count": 2334,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 2306,
+   "count": 2334,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 5256,
+   "count": 5298,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 27672,
+   "byteLength": 28008,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 27672,
-   "byteOffset": 27672,
+   "byteLength": 28008,
+   "byteOffset": 28008,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 18448,
-   "byteOffset": 55344,
+   "byteLength": 18672,
+   "byteOffset": 56016,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 10512,
-   "byteOffset": 73792,
+   "byteLength": 10596,
+   "byteOffset": 74688,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 84304,
+   "byteLength": 85284,
    "uri": "SingleChairCarrier.bin"
   }
  ],

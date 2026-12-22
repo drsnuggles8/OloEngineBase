@@ -1,8 +1,8 @@
 # KESTREL 1950s ticket office
 
 `kestrel.building.ticket_office`'s model: its bounding box, roof overhang included, is the definition's Size,
-10 × 5 × 8 m, with the pivot at the middle of the footprint at ground level and +Z the front. The plinth reaches
-28 cm below ground for uneven terrain. A limewashed ground floor on a rubble plinth, a boarded gable under a
+10 × 5 × 8 m, with the pivot at the middle of the footprint at ground level and +Z the front. The plinth, the steps and
+every post reach 1.8 m below ground, enough for the 18 degree slopes the game lets a building stand on. A limewashed ground floor on a rubble plinth, a boarded gable under a
 shingle roof on visible rafters, two ticket windows behind brass grilles with a counter and a shingled canopy,
 price board and panorama picture, queue rails, bench and firewood.
 

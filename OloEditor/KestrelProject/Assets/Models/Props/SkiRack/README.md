@@ -3,8 +3,8 @@
 `SkiRack`: five pairs of wooden skis (1.95 to 2.10 m; varnished hickory and ash, red, blue and black lacquer)
 with Kandahar-style cable bindings, and four pairs of poles (bamboo and black, leather baskets and straps),
 leaning on a timber rack 2.6 m long. The pivot is the middle of the rack at ground level; +Z is the
-front, the side people take their skis from. The rack's feet reach 10 cm below ground so it stands in
-snow. One material, `TrimSki`.
+front, the side people take their skis from. The rack's feet reach 44 cm below ground, so it stands
+on a slope and in snow. One material, `TrimSki`.
 
 One of the three reference assets that set the [quality bar](../../../../docs/content/asset-quality-standard.md) (#2147).
 Reference: [skis parked at a hut, Engelberg 1961](../../../../docs/content/reference/skis-at-a-hut-engelberg-1961.jpg).

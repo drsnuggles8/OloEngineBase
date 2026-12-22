@@ -560,7 +560,7 @@ namespace
     {
         const fs::path project = StageProject("pivot-ground");
         EditRoots(project / "Assets" / kPilots[1].Gltf, [](nlohmann::json& node)
-                  { node["translation"] = { 0.0, -1.0, 0.0 }; });
+                  { node["translation"] = { 0.0, -2.5, 0.0 }; });
         const Report report = ValidateFile(project / "Assets" / kPilots[1].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "the pivot must be at ground level")) << report.Describe().ToView();

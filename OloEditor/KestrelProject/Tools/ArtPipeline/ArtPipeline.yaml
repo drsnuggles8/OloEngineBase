@@ -4,6 +4,8 @@
 # the project directory. The figures are sized for the slice's GTX 1660 target at 20,000 skiers
 # (north star) and re-checked against the three reference assets of #2147: the figures and the
 # reasons are in OloEditor/KestrelProject/docs/content/asset-quality-standard.md#budgets.
+# MaxBelowGround is how deep a foundation may reach: the game places a part at the ground height of its
+# pivot and levels nothing, so its foot has to reach the lowest ground beside it (same document, #ground-and-snow).
 ArtPipeline:
   Version: 1
   AssetRoot: Assets
@@ -17,7 +19,7 @@ ArtPipeline:
       MaxTextureMiB: 12
       MinLodLevels: 3
       Height: [2.5, 30]
-      MaxBelowGround: 0.5
+      MaxBelowGround: 1.35
       Pivot: BaseCentre
       RequireFootprint: true
     - Kind: LiftCarrier
@@ -34,17 +36,17 @@ ArtPipeline:
       MaxTextureMiB: 24
       MinLodLevels: 3
       Height: [1.5, 16]
-      MaxBelowGround: 0.5
+      MaxBelowGround: 2.15
       Pivot: BaseAnchor
       RequireFootprint: true
     - Kind: Building
-      # The snow variant of the reference ticket office is 32,650 (#2147).
+      # The snow variant of the reference ticket office is 34,684 (#2147).
       MaxTriangles: 40000
       MaxTextureSize: 1024
       MaxTextureMiB: 24
       MinLodLevels: 3
       Height: [0.3, 25]
-      MaxBelowGround: 0.3
+      MaxBelowGround: 2.15
       Pivot: BaseCentre
       RequireFootprint: true
     # Furniture of the slope and the terrace: benches, racks, signs, fences, sleds. One trim sheet.
@@ -54,7 +56,7 @@ ArtPipeline:
       MaxTextureMiB: 8
       MinLodLevels: 3
       Height: [0.2, 6]
-      MaxBelowGround: 0.15
+      MaxBelowGround: 0.45
       Pivot: BaseCentre
       RequireFootprint: true
     - Kind: Character

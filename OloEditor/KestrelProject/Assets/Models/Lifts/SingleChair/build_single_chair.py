@@ -22,6 +22,7 @@ PIN = 8.46  # the crossarm and the main pins of its sheave trains
 HALF = 0.36  # the mast's half width
 WHEEL_HEIGHT = 3.2  # bullwheel plane above station ground
 WHEEL_RADIUS = GAUGE / 2
+DEEP = lift.STATION_FOUNDATION
 
 
 def tower() -> art.Builder:
@@ -46,6 +47,11 @@ def chair() -> art.Builder:
     return b
 
 
+def base(b: art.Builder, x: float, z: float, top: float, width: float, depth: float, bevel: float):
+    """A concrete foundation block from `top` down to wherever sloping ground may lie."""
+    b.box((x, (top - DEEP) / 2, z), (width, top + DEEP, depth), lift.CONCRETE, bevel=bevel)
+
+
 def hut(b: art.Builder, rng, width: float, depth: float, wall: float, ridge: float, over: float, windows, door, tones=kit.DARK, plinth: float = 0.35):
     """A boarded machine house or attendant's hut centred on the frame, ridge along Z.
 
@@ -53,7 +59,7 @@ def hut(b: art.Builder, rng, width: float, depth: float, wall: float, ridge: flo
     """
     pitch = 27.0
     roof = kit.Roof(ridge=ridge, pitch=pitch, half_width=width / 2 + over, z0=-depth / 2 - over, z1=depth / 2 + over)
-    kit.plinth(b, width + 0.08, depth + 0.08, plinth, seed=round(width * 10))
+    kit.plinth(b, width + 0.08, depth + 0.08, plinth, below=DEEP, seed=round(width * 10))
     walls = {
         "front": kit.Wall(b, (-width / 2, 0, depth / 2), 0, width),
         "right": kit.Wall(b, (width / 2, 0, depth / 2), 90, depth),
@@ -72,7 +78,7 @@ def hut(b: art.Builder, rng, width: float, depth: float, wall: float, ridge: flo
                     kit.casement(b, x, y, ww, hh, "glassDark", rng, shutters=False, reveal=0.05, bars=1)
             if door[0] == name:
                 kit.plank_door(b, door[1], door[2], door[3], door[4], rng, reveal=0.07)
-                b.box((door[1] + door[3] / 2, plinth / 2 - 0.05, 0.24), (door[3] + 0.3, plinth + 0.08, 0.42), "RubbleStone", bevel=0.025)
+                b.box((door[1] + door[3] / 2, (plinth - 0.01 - DEEP) / 2, 0.24), (door[3] + 0.3, plinth - 0.01 + DEEP, 0.42), "RubbleStone", bevel=0.025)
     kit.roof_frame(b, roof, width / 2, -depth / 2, depth / 2, rng, purlins=(0.0, 0.96), rafter=0.72)
     kit.shingles(b, roof, rng)
     return walls, roof
@@ -82,7 +88,7 @@ def valley() -> art.Builder:
     """The drive station: the bullwheel on its stand, a loading platform, and the machine house beside it."""
     b = art.Builder(finish=True)
     rng = random.Random(1955)
-    b.box((0, 0.05, -0.35), (3.7, 0.60, 3.9), lift.CONCRETE, bevel=0.05)
+    base(b, 0, -0.35, 0.35, 3.7, 3.9, 0.05)
     slab = 0.35
     lift.pedestal(b, WHEEL_HEIGHT, 0.95, 0.95, slab)
     lift.bullwheel(b, WHEEL_HEIGHT, WHEEL_RADIUS)
@@ -101,7 +107,7 @@ def valley() -> art.Builder:
     for k, h in enumerate((0.42, 0.21)):
         b.box((1.2, h - 0.03, 4.32 + k * 0.30), (1.5, 0.05, 0.29), kit.GREY[k % 2], bevel=0.007)
         for x in (0.55, 1.85):
-            b.box((x, (h - 0.05) / 2, 4.32 + k * 0.30), (0.06, h - 0.05, 0.26), "TrimTimber:hewn")
+            b.box((x, (h - 0.05 - DEEP) / 2, 4.32 + k * 0.30), (0.06, h - 0.05 + DEEP, 0.26), "TrimTimber:hewn")
     lift.railing(b, [(2.24, 0.62, 1.75), (2.24, 0.62, 2.95), (2.24, 0.62, 4.08)])
     lift.railing(b, [(-1.72, slab, 1.50), (-0.45, slab, 1.50), (0.02, slab, 1.50)])
     lift.railing(b, [(1.75, slab, 1.45), (1.75, slab, -0.4), (1.75, slab, -2.2), (0.2, slab, -2.2), (-1.45, slab, -2.2)])
@@ -109,10 +115,9 @@ def valley() -> art.Builder:
     with b.push((-4.45, 0, -0.45)):
         walls, roof = hut(b, rng, 3.3, 4.3, 2.55, 4.35, 0.52, [("right", 0.85, 1.45, 1.25, 0.95), ("left", 1.6, 1.45, 0.9, 0.95), ("back", 1.15, 1.45, 1.0, 0.9)], ("front", 1.95, 0.35, 0.95, 2.0))
         with walls["front"]:
-            b.box((1.65, 2.96, 0.052), (1.76, 0.62, 0.028), "TrimJoinery:stain", bevel=0.006)
-            b.card([(0.80, 2.68, 0.068), (2.50, 2.68, 0.068), (2.50, 3.247, 0.068), (0.80, 3.247, 0.068)], "TrimJoinery:signLift")
+            b.picture(0.80, 2.68, 1.70, 0.567, 0.066, 0.028, "TrimJoinery:signLift", "TrimJoinery:stain", margin=0.03)
             kit.lamp(b, 0.42, 2.45)
-            kit.bench(b, 0.18, 0.0, 0.07, 1.45, rng)
+            kit.bench(b, 0.18, 0.0, 0.07, 1.45, rng, below=DEEP)
         with walls["right"]:
             b.box((2.75, slab + 0.27, 0.045), (0.34, 0.34, 0.02), "TrimJoinery:iron", bevel=0.004)
         # The exhaust of the reserve diesel.
@@ -128,7 +133,7 @@ def top() -> art.Builder:
     rng = random.Random(1956)
     # The carriage runs on two rails; the counterweight keeps the rope's tension whatever the load.
     for sx in (-1, 1):
-        b.box((sx * 0.98, 0.02, 0.35), (0.42, 0.64, 4.3), lift.CONCRETE, bevel=0.04)
+        base(b, sx * 0.98, 0.35, 0.34, 0.42, 4.3, 0.04)
         b.section((sx * 0.98, 0.43, -1.7), (sx * 0.98, 0.43, 2.45), lift.i_beam(0.18, 0.12, 0.016, 0.018), lift.WORN)
         for z in (-0.80, 0.80):
             b.lathe((sx * 0.98, 0.625, z), (1, 0, 0), [(0.0, -0.05), (0.105, -0.05), (0.105, 0.05), (0.0, 0.05)], lift.STEEL, segments=14)
@@ -141,7 +146,7 @@ def top() -> art.Builder:
     lift.bullwheel(b, WHEEL_HEIGHT, WHEEL_RADIUS)
     # The weight tower stands uphill of the wheel.
     z = 3.05
-    b.box((0, -0.05, z), (1.75, 0.50, 1.35), lift.CONCRETE, bevel=0.05)
+    base(b, 0, z, 0.20, 1.75, 1.35, 0.05)
     for sx in (-1, 1):
         for sz in (-1, 1):
             b.section((sx * 0.62, 0.20, z + sz * 0.44), (sx * 0.62, 4.65, z + sz * 0.44), lift.angle(0.09, 0.010, flip=sx * sz > 0), lift.GREEN, up=(0, 0, -sz))
@@ -171,6 +176,8 @@ def top() -> art.Builder:
             b.beam((0, 0, -1.15), (0, 0, 1.15), 0.040, 0.182, ramp[k % 3], up=(0.30, 1, 0), bevel=0.005)
     for zr in (-4.1, -2.15):
         b.beam((2.5, 0.50, zr), (4.62, -0.06, zr), 0.12, 0.09, "TrimTimber:hewn", bevel=0.007)
+        for x in (3.3, 4.45):
+            b.box((x, (0.24 - 0.26 * (x - 3.3) - DEEP) / 2, zr), (0.11, 0.24 - 0.26 * (x - 3.3) + DEEP, 0.09), "TrimTimber:hewn")
     lift.railing(b, [(0.62, 0.62, -4.24), (0.62, 0.62, -3.1), (0.62, 0.62, -2.02)])
     lift.signal_post(b, 0.80, 0.62, -1.98)
     with b.push((3.35, 0, 0.55), 180):

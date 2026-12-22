@@ -27,6 +27,7 @@ def rack(b: art.Builder, rng: random.Random) -> None:
         x = side * (LENGTH / 2 - 0.16)
         for z, foot in ((1, 0.44), (-1, -0.42)):
             b.beam((x + side * 0.05 * z, -0.10, foot), (x, RAIL_Y + 0.10, RAIL_Z + z * 0.035), 0.078, 0.062, OLD if z > 0 else GREY, up=(1, 0, 0), bevel=0.007)
+            b.box((x + side * 0.05 * z, -0.25, foot), (0.062, 0.38, 0.070), OLD if z > 0 else GREY)  # driven in: the snow is not level
         b.beam((x - side * 0.045, 0.40, 0.33), (x - side * 0.045, 0.40, -0.32), 0.085, 0.032, GREY, bevel=0.005)
         for z in (0.285, -0.275):
             b.tube((x - side * 0.075, 0.40, z), (x + side * 0.055, 0.40, z), 0.011, "TrimSki:hickory", sides=7)

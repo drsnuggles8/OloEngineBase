@@ -948,7 +948,11 @@ namespace OloEngine::AssetValidation
             }
             out.Submeshes = geometry.Submeshes;
             Bounds(geometry, out.BoundsMin, out.BoundsMax);
-            const glm::vec3 size = out.BoundsMax - out.BoundsMin;
+            glm::vec3 size = out.BoundsMax - out.BoundsMin;
+            // What stands on the ground is as tall as it rises above it; its foundation has its own
+            // limit, MaxBelowGround.
+            if (rules->PivotConvention != Pivot::TopAnchor && out.BoundsMin.y < 0.0f)
+                size.y = out.BoundsMax.y;
             const u32 triangles = static_cast<u32>(geometry.Indices.Num() / 3);
             if (triangles > rules->MaxTriangles)
                 fail(fmt::format("{} triangles at LOD 0, over the {} budget of {}", triangles, rules->Kind.ToView(), rules->MaxTriangles));

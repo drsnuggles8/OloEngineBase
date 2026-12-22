@@ -1,7 +1,8 @@
 # Asset quality standard: what "final quality" means
 
-Status: first version, 2026-12-22 (#2147 part 1). **Proposed**: the owner approves it together with the three
-reference assets; until then nothing else is produced. It serves [U-01](../experience/art-direction.md#u-01) (photoreal,
+Status: first version, 2026-12-22 (#2147 part 1). **The owner approved the look of the three reference assets** on
+2026-12-22, from in-game pictures. Not approved yet: how sharp the surfaces are up close ("a bit low resolution"), which
+gets its own change after #2154. It serves [U-01](../experience/art-direction.md#u-01) (photoreal,
 romantic Alpine realism), [U-13](../experience/art-direction.md#u-13) (researched period identity) and
 [U-17](../experience/art-direction.md#u-17) (the expected preset looks amazing). What has to be made:
 [asset catalogue](asset-catalogue.md). How it is made and checked:
@@ -41,13 +42,35 @@ Look at the contact sheet, close-ups first. Each test is yes or no; one "no" mea
    worn edges, rust at bolts. Never an even layer of noise, and never the same wear on sheltered and exposed parts.
 6. **It has been used.** One or two signs of people: a bench, firewood, a notice, slack in a strap. Not clutter.
 7. **Snow lies, it does not coat.** On outdoor assets the snow variant has thickness, round edges and a reason for
-   its shape: it stays on roofs, sills and rails, melts at the chimney, drifts against walls.
+   its shape: it stays on roofs, sills and rails, melts at the chimney, drifts against walls, and leaves signs readable.
 8. **It still reads from the lift.** At 50 m the silhouette and two or three tones say what it is; at 250 m it is
    not noise. No level of detail pops or changes the asset's colour.
 
 Also fixed for every asset: 1950 to about 1965 only (no cross-head screws, no plastic, no reflective film); no real
 maker's name, badge, protected body shape or emblem; lettering is generated, in German as a valley there would have it
 (**P**: the owner decides whether signs are ever translated); no prices or other tunable numbers painted into a texture.
+
+## Ground and snow
+
+The game places a building or a station at the ground height under its pivot and levels nothing (automatic levelling is
+#2157). Buildings may stand on slopes up to 18 degrees, single chair towers on 70 %, stations on any slope. So:
+
+- **Everything that touches the ground reaches the lowest ground beside it**: walls, steps, posts, bench ends, rails. Depth
+  below the pivot = distance from the pivot to the part's farthest foot x the steepest slope allowed. For the
+  references: 1.8 m for the ticket office (2.1 m for the snow round it), 1.3 m for a tower, 2.1 m for a station (ground up to about 30 %), 0.45 m
+  for a prop. The kits do this by default (`kestrel_alpine_kit.FOUNDATION`, `kestrel_lift_kit.TOWER_FOUNDATION` and
+  `STATION_FOUNDATION`), and `MaxBelowGround` in [ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml) is the limit.
+- **A foundation looks like one where it shows**: the plinth's stone or the slab's concrete goes on down, leaning out a little.
+- **Snow meets a wall as a bank, never as a straight cut.** `kit.snow_drift` lays one bank round the building and over
+  its corners, knee-high where nobody walks and trodden down before doors, windows and benches. It runs on below the
+  pivot's level, so on a slope it still ends in the ground.
+- **Check it on a slope:** `preview.py --slope=18` tilts the ground. Look at the downhill corner.
+
+A model cannot mend the uphill side: there the ground rises over the wall's foot, the door or the loading deck. Only
+levelling can. The two lift stations have no snow variant yet, so in winter their walls still meet the snow in a line.
+
+**A picture is the front of its board, never a sheet laid on it** (`Builder.picture`). A few millimetres are less than the
+depth buffer can tell apart far from the world's origin: at 35 m the piste map vanished behind its own board on Vulkan.
 
 ## Budgets
 
@@ -56,11 +79,11 @@ LOD 0 triangles, texture memory and LOD levels per kind, in
 
 | Kind | Triangles | Reference uses | Maps | Reference uses | LOD levels | Change from #1930 |
 |---|---:|---:|---:|---:|---:|---|
-| Building | 40,000 | 28,056; snow 32,650 | 24 MiB | 20; snow 21 MiB | 3 (has 5) | triangles 30,000 → 40,000 for the snow variant; maps 40 → 24 MiB |
-| LiftStation | 24,000 | 14,764 and 12,174 | 24 MiB | 20 MiB | 3 (has 4) | maps 40 → 24 MiB |
-| LiftTower | 12,000 | 8,694 | 12 MiB | 4 MiB | 3 (has 6) | none; one trim sheet is the new norm |
-| LiftCarrier | 3,000 | 1,752 | 12 MiB | 4 MiB | 2 (has 4) | none |
-| Prop | 15,000 | 13,288 | 8 MiB | 4 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
+| Building | 40,000 | 29,154; snow 34,684 | 24 MiB | 20; snow 21 MiB | 3 (has 5) | triangles 30,000 → 40,000 for the snow variant; maps 40 → 24 MiB |
+| LiftStation | 24,000 | 15,666 and 12,922 | 24 MiB | 20 MiB | 3 (has 4) | maps 40 → 24 MiB |
+| LiftTower | 12,000 | 8,722 | 12 MiB | 4 MiB | 3 (has 6) | none; one trim sheet is the new norm |
+| LiftCarrier | 3,000 | 1,766 | 12 MiB | 4 MiB | 2 (has 4) | none |
+| Prop | 15,000 | 13,496 | 8 MiB | 4 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
 
 **Texture memory is shared.** All eight scan-based sets together take 29 MiB, however many assets use them. A new

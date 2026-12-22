@@ -4,7 +4,8 @@
 
 The parts are laid out side by side along X. The camera frames them from a three-quarter view
 under a low winter sun, or stands where `--shot=ex,ey,ez,tx,ty,tz,fov` says (engine space, metres,
-the form of a spec's CloseUps; repeat it for more pictures, written as <out>_1.png and on). This is for iterating on a generator; the engine's own captures are the
+the form of a spec's CloseUps; repeat it for more pictures, written as <out>_1.png and on). `--slope=18` tilts the
+ground by that many degrees, falling towards +X, to check a foundation: the game levels nothing. This is for iterating on a generator; the engine's own captures are the
 evidence (KestrelArtCaptureEvidenceTest).
 """
 
@@ -17,7 +18,7 @@ from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1 :]
 out, files = Path(argv[0]).resolve(), [Path(p).resolve() for p in argv[1:]]
-elevation, azimuth, shots = 28.0, 35.0, []
+elevation, azimuth, slope, shots = 28.0, 35.0, 0.0, []
 for flag in [a for a in argv[1:] if a.startswith("--")]:
     files.remove(Path(flag).resolve())
     key, value = flag[2:].split("=", 1)
@@ -25,6 +26,8 @@ for flag in [a for a in argv[1:] if a.startswith("--")]:
         elevation = float(value)
     elif key == "azimuth":
         azimuth = float(value)
+    elif key == "slope":
+        slope = float(value)
     elif key == "shot":
         shots.append([float(v) for v in value.split(",")])
 
@@ -41,6 +44,7 @@ for path in files:
     for o in new:
         if len(files) > 1:
             o.location.x += cursor - min(xs)
+            o.location.z -= math.tan(math.radians(slope)) * (cursor - min(xs))  # the model's pivot on the sloping ground, as the game does
     bpy.context.view_layer.update()
     for o in new:
         for c in o.bound_box:
@@ -53,6 +57,7 @@ for path in files:
 # A hanging part (its top at its pivot) gets the snow it hangs over.
 bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, lo.z - 1.2 if hi.z < 0.3 else 0))
 ground = bpy.context.object
+ground.rotation_euler = (0.0, math.radians(slope), 0.0)  # falls towards +X
 mat = bpy.data.materials.new("ground")
 mat.use_nodes = True
 mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.82, 0.85, 0.9, 1)
