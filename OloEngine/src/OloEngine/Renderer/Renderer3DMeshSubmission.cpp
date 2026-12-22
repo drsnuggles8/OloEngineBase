@@ -1690,8 +1690,9 @@ namespace OloEngine
         // docs/agent-rules/two-phase-occlusion-culling.md.
         // ...and never without the occlusion kernel: two-phase routes a phase-2
         // draw whose indirect command only that kernel writes.
+        const bool depthTested = IsDepthTested(material);
         const bool hzbOcclusion = GPUCullRouting::UseTwoPhaseOcclusion(
-            IsHZBOcclusionCullingEnabled(), IsCullingCameraFrozen(), s_Data.GPUFrustumCuller->HasOcclusionKernel());
+            IsHZBOcclusionCullingEnabled(), IsCullingCameraFrozen(), s_Data.GPUFrustumCuller->HasOcclusionKernel(), depthTested);
         const bool deferred = (GetRendererSettings().Path == RenderingPath::Deferred);
 
         // Two-phase GPU-driven occlusion (#431): Forward / Forward+ with
@@ -1754,7 +1755,8 @@ namespace OloEngine
         // ordinary CPU-assembled root path.
 
         auto cullResult = s_Data.GPUFrustumCuller->Cull(
-            packed, mesh->GetIndexCount(), mesh->GetBaseIndex(), sphereUniform, kRadiusExpansion, reflectedRootLayout);
+            packed, mesh->GetIndexCount(), mesh->GetBaseIndex(), sphereUniform, kRadiusExpansion, reflectedRootLayout,
+            depthTested);
         CommandPacket* packet = buildPacket(cullResult.OutputBuffer->GetStorage()->GetRHIHandle(),
                                             cullResult.IndirectBuffer->GetRHIHandle(),
                                             cullResult.RootDataBuffer ? cullResult.RootDataBuffer->GetRHIHandle()

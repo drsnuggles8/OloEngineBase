@@ -220,7 +220,8 @@ namespace OloEngine
                                                         u32 indexCount, u32 baseIndex,
                                                         const glm::vec4& localBoundingSphere,
                                                         f32 radiusExpansion,
-                                                        const GpuDrivenRootDataLayout rootDataLayout)
+                                                        const GpuDrivenRootDataLayout rootDataLayout,
+                                                        const bool depthTested)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -259,7 +260,7 @@ namespace OloEngine
         // Pick the frustum-only or frustum + Hi-Z occlusion compute (#431).
         // The latter owns bindings 18/19 for its reject list, whereas the
         // former reuses them for its root-data seed/output pair.
-        const bool useOcclusion = IsOcclusionActive();
+        const bool useOcclusion = depthTested && IsOcclusionActive();
         bool gpuRootDataEnabled = false;
 
         slot.InputBuffer->Bind();    // SSBO_INSTANCE_CULL_INPUT (16)
