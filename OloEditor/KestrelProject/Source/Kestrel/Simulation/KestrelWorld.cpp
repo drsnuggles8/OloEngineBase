@@ -4,6 +4,7 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
@@ -29,6 +30,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -365,6 +367,21 @@ namespace Kestrel::World
             return OloEngine::Accessibility::ResolveFontSize(authoredFontSize);
         }
 
+        // Where a restaurant or hut at an absolute X/Z point finds its guests, as
+        // Guests::FoodStopState. The build tool and the building panel ask before the
+        // player pays; `building` is the placed one that asks, or 0.
+        u32 ReadFoodStop(f32 x, f32 z, u64 building, f32* metres, u32* walk)
+        {
+            *metres = 0.0f;
+            *walk = Guests::Tuning::kWalkMetres;
+            const auto* scene = ScriptEngine::GetSceneContext();
+            if (!scene || !std::isfinite(x) || !std::isfinite(z))
+                return 0;
+            const auto stop = Guests::FindFoodStop(*scene, x, z, building);
+            *metres = stop.Metres;
+            return static_cast<u32>(stop.State);
+        }
+
         bool ReadBase(glm::vec2* center, f32* radius)
         {
             *center = glm::vec2(FirstDescent::kBase.X, FirstDescent::kBase.Z) / 100.0f;
@@ -444,6 +461,7 @@ namespace Kestrel::World
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetClosedReturn", reinterpret_cast<const void*>(&ClosedReturn));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetOperation", reinterpret_cast<const void*>(&ReadOperation));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetBase", reinterpret_cast<const void*>(&ReadBase));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetFoodStop", reinterpret_cast<const void*>(&ReadFoodStop));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetTestDuration", reinterpret_cast<const void*>(&ReadTestDuration));
         registry.AddScriptBinding("Kestrel.InternalCalls::Ui_GetRenderedFontSize", reinterpret_cast<const void*>(&ResolveUiFontSize));
 #endif

@@ -52,6 +52,8 @@ namespace OloEngine
         // #1233 ONE layer can contribute SEVERAL entries (one per authored-mesh
         // submesh plus the card), so this is not a one-to-one index either.
         u32 LayerIndex = 0;
+        RHI::ResourceHandle PlantParent{};
+        RHI::ResourceHandle PlantTable{};
         RHI::ResourceHandle VertexArrayID{};
         // Index range within VertexArrayID's index buffer. The card is the
         // whole buffer; an authored mesh's submeshes are consecutive ranges of
@@ -945,6 +947,8 @@ namespace OloEngine
             m_Canonical->Registry.SetTerrainTransform(transform);
         }
 
+        void StageGPUScene(u64 owner);
+
         // Canonical per-instance identity, spatial groups and the
         // represented-vs-unsupported census (issue #1230). The instance VBO is
         // a PROJECTION of these records; nothing may key state on a buffer row.
@@ -1235,6 +1239,14 @@ namespace OloEngine
         TArray<u32> m_LayerFirstCardLevels;
         bool m_WarnedTooManyParts = false;
         bool m_WarnedCullBracketSkipped = false;
+        Ref<StorageBuffer> m_PlantParent;
+        bool m_MissingPlantTable = false;
+        void EnsurePlantLayerBuffers();
+        u64 m_LastStagedPublication = 0;
+        u64 m_FirstPublicationFrame = ~0ull;
+        u64 m_LastStagedFrame = ~0ull;
+        u64 m_PoseResetGeneration = ~0ull;
+        void PreparePlantTables();
         glm::mat4 m_TerrainTransform{ 1.0f };
         // The retry gate must compare exactly the inputs that dirty placement.
         // TerrainData is keyed by its process-unique runtime ID; Material is a non-owning identity token.

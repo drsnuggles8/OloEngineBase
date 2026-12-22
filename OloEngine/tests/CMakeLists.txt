@@ -49,6 +49,9 @@ add_executable(OloEngine-Tests
 		MemoryCeilingTest.cpp
 		ProjectIsolation.cpp
 		ProjectIsolationTest.cpp
+		# --olo-crash-dump-dir: the crash reporter armed for a run, for a crash
+		# gtest's per-test catch never sees (#2102).
+		TestCrashDumps.cpp
 		# Per-process, per-case scratch paths. Every test that writes a file goes
 		# through this instead of std::filesystem::temp_directory_path() — see
 		# docs/agent-rules/shared-temp-dir-test-isolation.md (issue #789).
@@ -537,6 +540,7 @@ add_executable(OloEngine-Tests
 		# tables + the image-layout tracker. Headless (no device — fabricated
 		# handles); compiles to a single SKIP when OLO_WITH_VULKAN=OFF.
 		Rendering/VulkanBarrierLoweringTest.cpp
+		Rendering/VulkanBufferHeapTest.cpp
 		# #808: the async-compute queue — the queue-family selection policy
 		# (including every reason a device has no async queue, which is what
 		# CI hardware exercises) and the queue-family ownership-transfer
@@ -579,6 +583,10 @@ add_executable(OloEngine-Tests
 		# cache's keying + recycling, SSBO data paths. Same SKIP ladder +
 		# zero-validation bar.
 		Rendering/VulkanResourceFactoryTest.cpp
+		Rendering/VulkanDeviceLifetimeTest.cpp
+		# The test main keeps implicit Vulkan layers (OBS capture, overlays) out
+		# of the test process (#2122).
+		Rendering/VulkanImplicitLayerIsolationTest.cpp
 		# #691 Phase 7 Stage 1.6a: the facade draw path on a REAL device — an
 		# unmodified GL-shaped pass body (FB bind, clear, shader bind, UBO
 		# bind, BindTexture, DrawIndexed) renders through VulkanBindingState,
@@ -1125,6 +1133,8 @@ add_executable(OloEngine-Tests
 		# Simulate mode draws the editor overlay (tilemaps, text, UI) Edit mode draws.
 		Rendering/PropertyTests/EditorOverlayInSimulateTest.cpp
 		Rendering/PropertyTests/WorldTextOrderTest.cpp
+		# Every shipped glyph against a reference rasterisation of its outline (#2109).
+		Rendering/PropertyTests/SlugGlyphCoverageTest.cpp
 		Rendering/PropertyTests/StagedReadbackDeferredTest.cpp
 		Rendering/PropertyTests/VideoOverlayVisualEvidenceTest.cpp
 		Rendering/PropertyTests/AutoExposureEvidenceTest.cpp

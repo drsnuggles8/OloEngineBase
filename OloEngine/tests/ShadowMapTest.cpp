@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
 
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Renderer/Shadow/ShadowAtlasBias.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
@@ -153,9 +154,18 @@ class ShadowMapMatrixTest : public ::testing::Test
 {
   protected:
     ShadowMap shadowMap;
+    const Levers::Tristate m_PreviousCache = Levers::CsmStaticCache();
+
+    void TearDown() override
+    {
+        Levers::SetCsmStaticCache(m_PreviousCache);
+    }
 
     void SetUp() override
     {
+        // Tests select both matrix algorithms through ShadowSettings, even
+        // when the process started with OLO_CSM_STATIC_CACHE forced on or off.
+        Levers::SetCsmStaticCache(Levers::Tristate::Unset);
         ShadowSettings settings;
         settings.Resolution = 1024;
         settings.MaxShadowDistance = 200.0f;

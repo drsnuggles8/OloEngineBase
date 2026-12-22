@@ -389,6 +389,8 @@ namespace OloEngine
             u32 RegistrationFailures = 0;
             // ...of which actually reached VirtualMeshRegistry::Submit.
             u32 Submitted = 0;
+            // Per-entity morph overlays use classic draws even with the switch on.
+            u32 MorphFallbacks = 0;
             // Set when the master switch is off: the components were drawn
             // through the CLASSIC mesh path instead. Zero VG counters are then
             // correct and expected, not a fault.
@@ -425,7 +427,7 @@ namespace OloEngine
             // no VirtualMeshComponent at all, and for the classic-fallback A/B.
             [[nodiscard]] bool SilentlyDrewNothing() const
             {
-                return EnabledComponents > 0 && Submitted == 0 && !FellBackToClassic;
+                return EnabledComponents > MorphFallbacks && Submitted == 0 && !FellBackToClassic;
             }
         };
 

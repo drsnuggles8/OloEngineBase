@@ -20,7 +20,7 @@ namespace OloEngine::Tests
         OLO_ENSURE_GPU_OR_SKIP();
         GLStateGuard guard("FoliageWindShader", GLStateGuard::Policy::Restore);
         FramebufferSpecification spec;
-        spec.Width = 10;
+        spec.Width = 11;
         spec.Height = 1;
         spec.Attachments = { FramebufferTextureFormat::RGBA16F };
         auto framebuffer = Framebuffer::Create(spec);
@@ -28,7 +28,7 @@ namespace OloEngine::Tests
         ASSERT_TRUE(shader);
         ASSERT_TRUE(shader->IsReady());
         framebuffer->Bind();
-        glViewport(0, 0, 10, 1);
+        glViewport(0, 0, 11, 1);
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
         glDisable(GL_CULL_FACE);
@@ -38,10 +38,11 @@ namespace OloEngine::Tests
         glFinish();
         framebuffer->Unbind();
         std::vector<f32> pixels;
-        ReadbackRgbaFloat(framebuffer->GetColorAttachmentHandle(0), 10, 1, pixels);
-        ASSERT_EQ(pixels.size(), 40u);
+        ReadbackRgbaFloat(framebuffer->GetColorAttachmentHandle(0), 11, 1, pixels);
+        ASSERT_EQ(pixels.size(), 44u);
         const auto magnitude = [&pixels](sizet column)
         { return glm::length(glm::vec3(pixels[column * 4], pixels[column * 4 + 1], pixels[column * 4 + 2])); };
+        EXPECT_LT(magnitude(10), 1e-5f) << "previous wind sampled the current placement";
         EXPECT_LT(magnitude(0), 1e-5f) << "the still-air sway or its modulation changed";
         EXPECT_LT(magnitude(1), 1e-5f) << "root moved";
         EXPECT_GT(magnitude(2), 1e-4f) << "previous wind was not evaluated";

@@ -1548,6 +1548,17 @@ namespace OloEngine
         [[nodiscard]] const MaterialOverrideCache* PrepareMaterialOverrides(entt::entity entity,
                                                                             std::span<const Ref<Material>> importedTable);
 
+        struct VirtualMeshDraw
+        {
+            Ref<MeshSource> Source;
+            const MaterialOverrideCache* Patches;
+            bool UseVirtualGeometry;
+        };
+
+        /// Prepare the entity's single patch cache for the selected Deferred draw.
+        [[nodiscard]] VirtualMeshDraw PrepareVirtualMeshDraw(entt::entity entity, const Ref<MeshSource>& source,
+                                                             bool virtualGeometryEnabled);
+
       private:
         template<typename T>
         void OnComponentAdded(Entity entity, T& component);
@@ -2312,6 +2323,7 @@ namespace OloEngine
             const MeshSource* m_Surface = nullptr;
             u32 m_VertexCount = 0;
             u32 m_BoneCount = 0;
+            u64 m_MorphWriteRevision = 0;
             std::string m_RegionsText;
             std::unordered_map<std::string, std::string> m_BoneToRegion;
             bool m_Fitted = false;

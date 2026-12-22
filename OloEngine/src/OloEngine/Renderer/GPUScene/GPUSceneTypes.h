@@ -128,15 +128,18 @@ namespace OloEngine
         // history was just thrown away, and those are opposite verdicts:
         // "no motion because it is rigid" versus "no velocity available".
         GPUSceneInstanceFlagAnimated = 1u << 1,
+        // A parent record owns motion but has no surface. Geometry consumers
+        // walk the children or their tracing proxies, never this slot.
+        GPUSceneInstanceFlagTransformOnly = 1u << 2,
     };
 
     enum GPUSceneGeometryFlag : u32
     {
         GPUSceneGeometryFlagActive = 1u << 0,
         // This record's vertex stream is a DEFORMED one (issue #1229): a
-        // per-surface buffer holding the skinned-and-morphed vertices a compute
-        // dispatch wrote this frame, not the shared rest surface the mesh asset
-        // owns.
+        // per-surface buffer written by skinning, a CPU morph overlay, or
+        // another deformation producer. A CPU overlay needs refits even when
+        // the instance has no animated bone palette.
         //
         // It is a GEOMETRY flag rather than an instance flag because it
         // describes the stream, and because that is the level the consumer asks
@@ -338,8 +341,8 @@ namespace OloEngine
         // re-deriving it from CPU state they cannot see.
         u32 DeformationResetCause = 0;
         // How many times this surface's DEFORMED VERTEX STREAM has actually
-        // been rewritten (issue #1229). Zero on a rigid instance and on an
-        // animated one with no deformed stream.
+        // been rewritten (issue #1229). Zero without a deformed stream.
+        // CPU morphs advance this independently of bone history (#2126).
         //
         // This lane was `DeformationPad0`, so it costs no bytes and moves no
         // offset — the std430 mirror declared the same padding word.
@@ -680,12 +683,8 @@ namespace OloEngine
 
     // Foliage representation census (issue #1230).
     //
-    // Foliage still rides its own vertex stream rather than consuming instance
-    // records (see GPUSceneLegacyAdapters), so before this it appeared in the
-    // diagnostics as a single "Foliage" unsupported tick per FoliageComponent
-    // — a placeholder that said nothing about how much foliage there was or
-    // what the renderer could actually do with it.
-    //
+    // Each terrain owns a transform-only instance. Its dense local table
+    // carries the individual plants through card, mesh and impostor draws.
     // These counts come from FoliageInstanceRegistry, which now gives every
     // plant a stable id, bounds, a material association and explicit
     // representation metadata. They are deliberately plain u32s rather than a
@@ -756,6 +755,8 @@ namespace OloEngine
     struct GPUSceneFrameStats
     {
         GPUSceneKindStats m_Instances;
+        // Live instances whose previous pose came from an earlier commit.
+        u32 m_InstancesWithHistory = 0;
         GPUSceneKindStats m_Geometries;
         GPUSceneKindStats m_Materials;
         GPUSceneKindStats m_Lights;
@@ -778,6 +779,9 @@ namespace OloEngine
         TArray<GPUSceneDirtyRange> m_LightDirtyRanges;
         TArray<GPUSceneDirtyRange> m_EnvironmentDirtyRanges;
         GPUSceneFrameStats m_Stats;
+        // Upload ranges include raster-only parents. Ray histories depend
+        // on changes to instances that can participate in tracing.
+        bool m_RayInstancesChanged = false;
     };
 
     enum class GPUSceneGeometryKind : u32

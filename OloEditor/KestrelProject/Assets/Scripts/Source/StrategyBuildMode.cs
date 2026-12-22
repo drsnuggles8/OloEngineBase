@@ -595,7 +595,9 @@ namespace Kestrel
             string refusal = ConstructionCommands.PlacementRefusal(definition, absoluteHit, out float centerY, out _);
             centerY = refusal == null ? centerY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
-            return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   {ConstructionCommands.Advice(refusal) ?? "Valid"}";
+            string verdict = ConstructionCommands.Advice(refusal) ??
+                             (BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : "Valid");
+            return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   {verdict}";
         }
 
         // The lift tool's frame: the cursor's terrain point (absolute), Shift for fine-tuning, and a

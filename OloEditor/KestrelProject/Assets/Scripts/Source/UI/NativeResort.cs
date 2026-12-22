@@ -78,6 +78,7 @@ namespace Kestrel.UI
         private ulong m_GuestVersion = ulong.MaxValue;
         private ulong[] m_GuestTotal = new ulong[1];
         private uint[] m_GuestColumn = new uint[1];
+        private long[] m_FoodIncome = new long[1];
         private ulong[] m_WideColumn = new ulong[1];
         private float[] m_WeatherColumn = new float[1];
         private ClockStopKind m_StopKind;
@@ -100,6 +101,9 @@ namespace Kestrel.UI
         public long? Money { get; private set; }
         public int? Guests { get; private set; }
         public string GuestFeedback { get; private set; }
+        /// <summary>Meals sold today and what they brought in, at every kitchen; null without guests.</summary>
+        internal ulong? MealsToday { get; private set; }
+        internal long? FoodIncomeToday { get; private set; }
         public float? Rating => null; // #1860
         public IReadOnlyList<ILiftView> Lifts => m_Lifts.Available ? m_Lifts.Rows : null;
         public IReadOnlyList<ResortNotification> Notifications => null; // #1864 supplies the first lift disruption alerts.
@@ -118,6 +122,8 @@ namespace Kestrel.UI
         public uint DefaultStopMask { get; private set; }
         public long Revision { get; private set; }
         internal long ConstructionVersion => m_ConstructionVersion;
+        /// <summary>The book the construction site publishes, once the funds have been read.</summary>
+        internal (ulong Resort, ulong Owner)? Book => m_Book;
 
         public void RequestSpeed(SimSpeed speed)
         {
@@ -167,8 +173,14 @@ namespace Kestrel.UI
                 m_GuestVersion = guestVersion;
                 int? guests = ReadGuests();
                 string feedback = guests.HasValue ? ReadGuestFeedback() : null;
-                if (Guests != guests || GuestFeedback != feedback)
+                bool food = guests.HasValue && GameState.ReadColumn(GuestsView, "MealsToday", ref m_GuestTotal) == 1 &&
+                            GameState.ReadColumn(GuestsView, "FoodRevenueToday", ref m_FoodIncome) == 1;
+                ulong? meals = food ? m_GuestTotal[0] : (ulong?)null;
+                long? income = food ? m_FoodIncome[0] : (long?)null;
+                if (Guests != guests || GuestFeedback != feedback || MealsToday != meals || FoodIncomeToday != income)
                 {
+                    MealsToday = meals;
+                    FoodIncomeToday = income;
                     Guests = guests;
                     GuestFeedback = feedback;
                     ++Revision;

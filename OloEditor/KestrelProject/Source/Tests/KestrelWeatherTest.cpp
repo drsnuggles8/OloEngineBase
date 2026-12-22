@@ -279,7 +279,7 @@ namespace Kestrel::Tests
         ASSERT_NE(weather, nullptr);
         ASSERT_EQ(weather->DayStart, target);
         const auto digest = StateDigest::Compute(*m_Scene).ToString();
-        EXPECT_EQ(digest, "kestrel-state-v23@3cfb9e0d11989e8a:0ee36b68fd7a425a");
+        EXPECT_EQ(digest, "kestrel-state-v24@50ec1012b7d7c1c2:5791bbbb32adfa8d");
         RecordProperty("weather_digest", digest);
     }
 

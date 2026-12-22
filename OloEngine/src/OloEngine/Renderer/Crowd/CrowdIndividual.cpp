@@ -57,6 +57,16 @@ namespace OloEngine
             Animation::AnimationSystem::Update(state, pose, 0.0f);
         }
 
+        // A morph can rewrite a shared source even on a part with no bones.
+        // Include written vertices and the set's displacement before posing
+        // or transforming the bounds the cached cascades restore (#2091).
+        [[nodiscard]] BoundingBox CrowdShadowBounds(const Ref<Mesh>& mesh)
+        {
+            const auto& source = mesh->GetMeshSource();
+            const f32 displacement = (source && source->HasMorphTargets()) ? source->GetMorphTargets()->GetMaxDisplacement() : 0.0f;
+            return MorphPaddedBounds(mesh->GetShadowBoundingBox(), displacement);
+        }
+
         // DrawAnimatedMesh can return nullptr for a camera-culled draw, or
         // after routing it directly to the overlay. The shadow camera still
         // needs the member's pose in both cases.
@@ -79,18 +89,9 @@ namespace OloEngine
                     return;
                 arena.WriteBoneMatrices(offset, bones.data(), count);
             }
-            // A morph rewrites the source's rest vertices without its box
-            // (CrowdRenderer routes morphing crowds here): start from the
-            // source's record of what it wrote (any set, the component's
-            // too), padded by the set's bound before posing, so the cached
-            // cascades restore it (#2091).
-            const Ref<MeshSource> source = mesh->GetMeshSource();
-            const f32 morphDisplacement =
-                (source && source->HasMorphTargets()) ? source->GetMorphTargets()->GetMaxDisplacement() : 0.0f;
             Renderer3D::AddSkinnedShadowCaster(vao->GetRHIHandle(), mesh->GetIndexCount(), mesh->GetBaseIndex(),
                                                transform, offset, count,
-                                               SkinnedPoseBounds(MorphPaddedBounds(mesh->GetShadowBoundingBox(), morphDisplacement),
-                                                                 transform, bones),
+                                               SkinnedPoseBounds(CrowdShadowBounds(mesh), transform, bones),
                                                shadowCascadeMask);
         }
     } // namespace
@@ -115,9 +116,6 @@ namespace OloEngine
         }
         if (continuous)
             result.Pose->AdvanceBoneHistory();
-        const auto& previousModel = member.CrowdPose.y != 0u ? member.PrevTransform : member.Transform;
-        result.PreviousTransform = continuous ? result.Transform : previousModel;
-        result.Transform = member.Transform;
         SampleAtPhase(*result.Pose, *rig, animation, member.Custom);
         if (!continuous)
         {
@@ -143,8 +141,12 @@ namespace OloEngine
             return;
         const auto& sample = Evaluate(owner, member, rig, animation, Renderer3D::GetPhysicalFrameSerial());
         const Skeleton& pose = *sample.Pose;
+        const auto& source = mesh->GetMeshSource();
+        // Only skinning needs the pose cache. For a rigid morph, ExtractGPUSceneMesh
+        // tracks writes to the actual vertex buffer, including a restore to rest.
+        const bool skinned = source && source->HasBoneInfluences();
         const GPUSceneAnimatedSurface animated{
-            .m_IsAnimated = true,
+            .m_IsAnimated = skinned,
             .m_DeformationRevision = pose.m_DeformationRevision,
             .m_PrevDeformationRevision = pose.m_PrevDeformationRevision,
             .m_ResetCause = pose.m_DeformationResetCause,
@@ -152,19 +154,35 @@ namespace OloEngine
             .m_BoneCount = static_cast<u32>(pose.m_FinalBoneMatrices.size()),
             .m_MorphStateHash = morphStateHash,
         };
-        const u32 link = Renderer3D::ExtractGPUSceneMesh(owner, member.StableID, mesh->GetMeshSource(), mesh->GetSubmeshIndex(),
-                                                         sample.Transform, key, GPUSceneDrawLinkRequest::Link, animated,
-                                                         InstanceTint(member.Color), visibilityMask);
-        InstanceData instance = member;
-        instance.PrevTransform = sample.PreviousTransform;
+        const u32 surface = Renderer3D::ExtractGPUSceneMesh(owner, member.StableID, source, mesh->GetSubmeshIndex(),
+                                                            member.Transform, key, GPUSceneDrawLinkRequest::Link, skinned ? animated : GPUSceneAnimatedSurface{},
+                                                            InstanceTint(member.Color), visibilityMask);
+        const u32 link = Renderer3D::LinkCrowdRaster(surface, owner, member);
+        const i32 entity = member.EntityID >= 0 ? member.EntityID : pickingID;
+        // A pick ID can be shared by the whole crowd. The linked instance
+        // path preserves tint and picking without sharing a rigid draw's
+        // entity-keyed occlusion query.
+        if (!skinned)
+        {
+            if (auto* packet = Renderer3D::DrawMeshInstanced(mesh, { &member, 1 }, material, false, owner, { &link, 1 }))
+                Renderer3D::SubmitPacket(packet);
+            if (const auto& vao = mesh->GetVertexArray(); vao && shadows && shadowCascadeMask != 0u && MaterialCastsShadows(material))
+            {
+                const bool deforming = morphStateHash != 0u || (source && (source->HasMorphTargets() || source->IsMorphWritten()));
+                Renderer3D::AddMeshShadowCaster(vao->GetRHIHandle(), mesh->GetIndexCount(), mesh->GetBaseIndex(),
+                                                member.Transform, {}, CrowdShadowBounds(mesh).Transform(member.Transform),
+                                                material.GetFlag(MaterialFlag::TwoSided), shadowCascadeMask, deforming);
+            }
+            return;
+        }
         const std::span<const glm::mat4> previous = pose.HasBoneHistory() ? std::span<const glm::mat4>{ pose.m_PrevFinalBoneMatrices }
                                                                           : std::span<const glm::mat4>{};
-        auto* packet = Renderer3D::DrawAnimatedMesh(mesh, sample.Transform, material, pose.m_FinalBoneMatrices, previous, false,
-                                                    member.EntityID >= 0 ? member.EntityID : pickingID, link, &instance);
+        auto* packet = Renderer3D::DrawAnimatedMesh(mesh, member.Transform, material, pose.m_FinalBoneMatrices, previous, false,
+                                                    entity, link, &member);
         if (packet)
             Renderer3D::SubmitPacket(packet);
         if (shadows && shadowCascadeMask != 0u && MaterialCastsShadows(material))
-            SubmitShadow(mesh, sample.Transform, pose.m_FinalBoneMatrices, packet, shadowCascadeMask);
+            SubmitShadow(mesh, member.Transform, pose.m_FinalBoneMatrices, packet, shadowCascadeMask);
     }
 
     void CrowdIndividual::Remove(u64 owner)

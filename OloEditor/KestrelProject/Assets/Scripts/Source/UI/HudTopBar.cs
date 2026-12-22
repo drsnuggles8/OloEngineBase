@@ -18,9 +18,9 @@ namespace Kestrel.UI
         private const float CaptionGap = 3;
         private const float MinWidth = 220;
         private const float RowHeight = 31;
-        // Room left of Research, Theme and the speed panel on the 1280-wide canvas: past it the
-        // readouts wrap to a second row instead of running under those controls.
-        private const float MaxWidth = 800;
+        // Room left of Finance, Research, Theme and the speed panel on the 1280-wide canvas: past it
+        // the readouts wrap to a second row instead of running under those controls.
+        private const float MaxWidth = 745;
         private int m_Row;
         private float m_RowHeight = RowHeight;
 

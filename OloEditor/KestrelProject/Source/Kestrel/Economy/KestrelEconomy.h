@@ -12,6 +12,9 @@
 //     facilities, monthly interest settled through Kestrel::Ledger::PayInterest,
 //     principal draw and repayment commands, and the sandbox distress setting
 //     (Off or Soft).
+//   - The business day log (#1866): each midnight closes one day's demand, sales,
+//     running costs and satisfaction, read from the ledger, so the player can see
+//     what a price or a new building changed.
 //
 // Every tunable lives in Economy.olocontent (EXP-05, EXP-07, EXP-10 proposals).
 
@@ -56,6 +59,11 @@ namespace Kestrel::Economy
     inline constexpr std::string_view kPassProductsView = "Kestrel.PassProducts";
     inline constexpr std::string_view kDemandView = "Kestrel.Demand";
     inline constexpr std::string_view kLoansView = "Kestrel.Loans";
+    // One row per day, oldest first: the last kPublishedBusinessDays closed days,
+    // then the day in progress (Closed 0). Every figure is native; a reader adds
+    // nothing up.
+    inline constexpr std::string_view kBusinessDaysView = "Kestrel.BusinessDays";
+    inline constexpr i32 kPublishedBusinessDays = 60;
 
     inline constexpr Ledger::Money kMaxPassPrice = 100'000'000;
     inline constexpr Ledger::Money kMaxPassPriceWhole = kMaxPassPrice / Ledger::kMinorUnitsPerWhole;
@@ -115,6 +123,13 @@ namespace Kestrel::Economy
     // Choice share in basis points (0..10 000) for visiting vs the G-03 no-visit
     // alternative, using the module's integer 8-point-halving utility weight curve.
     [[nodiscard]] u32 VisitShareBasisPoints(i32 visitUtility, i32 noVisitUtility) noexcept;
+
+    // The resort book's operating accounts, each as its running total.
+    [[nodiscard]] Ledger::OperatingLines OperatingTotals(const Ledger::BookRecord& book);
+
+    // The day in progress as the log would close it now, or empty before the
+    // world's first midnight or without an open book.
+    [[nodiscard]] std::optional<BusinessDay> CurrentBusinessDay(const OloEngine::Scene& scene);
 
     [[nodiscard]] OloEngine::GameCommandVerdict ValidateSetPassPrice(const OloEngine::Scene& scene, const SetPassPriceCommand& command);
     [[nodiscard]] OloEngine::GameCommandVerdict ApplySetPassPrice(OloEngine::Scene& scene, const SetPassPriceCommand& command);

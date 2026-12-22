@@ -41,12 +41,24 @@
 #include <chrono>
 #include <limits>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace OloEngine
 {
     namespace
     {
+        // The shadow pass can populate the cache first. Keep eager buffers under
+        // the owner the scene queries for retiring bytes when streaming starts.
+        [[nodiscard]] std::string_view GroomBufferOwner(const GroomStrandRequest& request) noexcept
+        {
+            if (!request.StreamingEnabled)
+            {
+                return "GroomRenderPass";
+            }
+            return request.StreamingFloor ? "Groom streaming floor" : "Groom streaming detail";
+        }
+
         [[nodiscard]] f32 ProtectedRootFraction(f32 authored) noexcept
         {
             return std::isfinite(authored) ? std::clamp(authored, 0.0f, 1.0f) : 0.25f;
@@ -649,7 +661,6 @@ namespace OloEngine
         // own time and resident bytes are what streaming records: the walk's
         // time is the build's, and the upload's staging buffers, retiring when
         // it ends, are not the stream's bytes.
-        std::optional<RendererMemoryOwnerScope> streamingOwner;
         u64 uploadMicroseconds = 0;
         const auto residentWithoutStaging = []
         {
@@ -658,11 +669,7 @@ namespace OloEngine
             return resident - std::min(resident, tracker.GetOwnerGpuRetiringBytes(ImmutableVertexBufferUpload::kStagingOwner));
         };
         const u64 physicalBefore = request.StreamingEnabled ? residentWithoutStaging() : 0;
-        if (request.StreamingEnabled)
-        {
-            streamingOwner.emplace(request.StreamingFloor ? "Groom streaming floor" : "Groom streaming detail",
-                                   MemoryLifetime::Persistent);
-        }
+        RendererMemoryOwnerScope bufferOwner(GroomBufferOwner(request), MemoryLifetime::Persistent);
         // NO POSE SEGMENTS HERE (#1533). Only a POSED coat bake reads them, and
         // AcquireDrawnPose builds them on its first call, straight from the walk.
         // Built with every stream whose coat asked for a self-shadow, they were
@@ -1139,12 +1146,7 @@ namespace OloEngine
             }
 
             const u64 oldBytes = entry.DeformGpu ? static_cast<u64>(entry.DeformGpu->GetSize()) : 0u;
-            std::optional<RendererMemoryOwnerScope> streamingOwner;
-            if (request.StreamingEnabled)
-            {
-                streamingOwner.emplace(request.StreamingFloor ? "Groom streaming floor" : "Groom streaming detail",
-                                       MemoryLifetime::Persistent);
-            }
+            RendererMemoryOwnerScope bufferOwner(GroomBufferOwner(request), MemoryLifetime::Persistent);
             const u64 physicalBefore = request.StreamingEnabled ? RendererMemoryTracker::GetInstance().GetGpuResidentBytes() : 0;
             entry.DeformGpu = StorageBuffer::Create(static_cast<u32>(layout.TotalBytes()),
                                                     ShaderBindingLayout::SSBO_GROOM_DEFORMATION,
@@ -1926,14 +1928,9 @@ namespace OloEngine
         entry.LastUsedFrame = m_CacheTick;
         entry.Dynamic = deformed;
 
-        std::optional<RendererMemoryOwnerScope> streamingOwner;
         const auto streamingUploadStart = std::chrono::steady_clock::now();
         const u64 physicalBefore = request.StreamingEnabled ? RendererMemoryTracker::GetInstance().GetGpuResidentBytes() : 0;
-        if (request.StreamingEnabled)
-        {
-            streamingOwner.emplace(request.StreamingFloor ? "Groom streaming floor" : "Groom streaming detail",
-                                   MemoryLifetime::Persistent);
-        }
+        RendererMemoryOwnerScope bufferOwner(GroomBufferOwner(request), MemoryLifetime::Persistent);
 
         if (deformed)
         {

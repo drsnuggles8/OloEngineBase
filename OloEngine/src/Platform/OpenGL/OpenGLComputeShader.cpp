@@ -1,8 +1,8 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/LaunchProgress.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 #include "Platform/OpenGL/OpenGLContext.h"
 
-#include <thread>
 #include "Platform/OpenGL/OpenGLComputeShader.h"
 #include "Platform/OpenGL/OpenGLBlockContract.h"
 #include "Platform/OpenGL/OpenGLDebug.h"
@@ -20,6 +20,8 @@
 
 #include <glad/gl.h>
 #include <glm/gtc/type_ptr.hpp>
+#include <chrono>
+#include <thread>
 
 namespace OloEngine
 {
@@ -32,8 +34,14 @@ namespace OloEngine
             LaunchProgressChannel::Pulse();
             if (!OpenGLContext::HasParallelShaderCompile())
                 return;
+            const LaunchTimeline::ScopedActivity wait(LaunchTimeline::Activity::ComputeWait);
             constexpr GLenum completionStatus = 0x91B1; // GL_COMPLETION_STATUS_ARB and KHR
             GLint complete = GL_FALSE;
+            // Even a driver cache hit can still be queued on the first
+            // poll. Give the worker a chance to finish without sleeping a
+            // timer tick for each compile and again for each link. Keep
+            // the normal backoff for a genuinely slow compile.
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::microseconds(500);
             while (!complete)
             {
                 if (program)
@@ -43,7 +51,10 @@ namespace OloEngine
                 if (!complete)
                 {
                     LaunchProgressChannel::Pulse();
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    if (std::chrono::steady_clock::now() < deadline)
+                        std::this_thread::yield();
+                    else
+                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 }
             }
         }

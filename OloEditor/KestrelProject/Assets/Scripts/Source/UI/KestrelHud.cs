@@ -69,6 +69,7 @@ namespace Kestrel.UI
         private Entity m_Terrain;
         private Entity m_Bar, m_Speed, m_FeedRoot, m_LiftPanel, m_LiftDetail, m_SpeedMarker;
         private ResearchPanel m_Research; // #1752
+        private FinancePanel m_Finance; // #1866
         private ThemePanel m_Theme; // #2071
         // The player's theme setting as last seen: Settings can change it while the game is paused (#1759).
         private KestrelThemeId m_SettingsTheme;
@@ -97,7 +98,7 @@ namespace Kestrel.UI
         // The mockup panels (#2071): the segmented top bar, and the lift panel's header,
         // state tiles, status card, test progress and telemetry cards.
         private HudTopBar m_TopBar;
-        private Entity m_ResearchButton, m_ThemeButton;
+        private Entity m_FinanceButton, m_ResearchButton, m_ThemeButton;
         private SimSpeed m_StyledSpeed = (SimSpeed)(-1);
         private readonly Dictionary<string, (UIImageComponent Lamp, UITextComponent Key)> m_ActionParts =
             new Dictionary<string, (UIImageComponent, UITextComponent)>();
@@ -189,7 +190,7 @@ namespace Kestrel.UI
         private void ShowActions(IBuildingView row)
         {
             bool route = row != null && m_BuildMode?.Construction.HasActions(row.Id) == true;
-            bool plant = route && m_BuildMode.Construction.Snow.IsPlant(row.Id);
+            bool building = route && m_BuildMode.Construction.IsBuilding(row.Id);
             bool grooming = route && m_BuildMode.Construction.Snow.HasOrder(row.Id);
             bool lift = route && m_BuildMode.Construction.IsLift(row.Id);
             // Construction publishes on lifecycle and network changes. Clock
@@ -213,9 +214,9 @@ namespace Kestrel.UI
                 var action = pair.Value;
                 bool visible = route && (key switch
                 {
-                    "Test" => lift || plant,
+                    "Test" => lift || building,
                     "Return" => grooming || (lift && m_Return != 0),
-                    "Edit" => !lift && !plant,
+                    "Edit" => !lift && !building,
                     _ => true
                 });
                 m_Visibility.SetShown(action.Entity, visible);
@@ -224,7 +225,7 @@ namespace Kestrel.UI
                 action.Button.Interactable = key switch
                 {
                     "Test" => closed,
-                    "Open" => lift || plant ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
+                    "Open" => lift || building ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
                     "Close" => !closed,
                     "Edit" => closed,
                     _ => true
@@ -237,7 +238,7 @@ namespace Kestrel.UI
                     "Edit" => closed ? "Edit piste" : "Close to edit",
                     "Close" when closed => "Closed",
                     "Open" when row.Lifecycle == BuildingLifecycle.Open => "Open",
-                    "Open" when (lift || plant) && closed => "Test first",
+                    "Open" when (lift || building) && closed => "Test first",
                     "Open" when remaining > 0 => "Wait for test",
                     "Test" when row.Lifecycle == BuildingLifecycle.Open => "Close first",
                     "Test" when !closed => remaining > 0 ? "Testing" : "Passed",
@@ -383,6 +384,7 @@ namespace Kestrel.UI
             if (m_TopBar.IsBound)
                 m_Visibility.SetShown(m_Indicators?.Entity, false);
             m_Visibility.SetShown(FindEntityByName("HUD Keys"), false);
+            m_FinanceButton = FindEntityByName("Finance Button");
             m_ResearchButton = FindEntityByName("Research Button");
             m_ThemeButton = FindEntityByName("Theme Button");
             m_Speed = FindEntityByName("HUD Speed");
@@ -461,6 +463,7 @@ namespace Kestrel.UI
             m_SettingsTheme = KestrelStyle.LoadSavedTheme();
 
             m_Research = new ResearchPanel(FindEntityByName, () => m_View.ClockAvailable ? m_View.Date.Year : (int?)null, () => m_View.Money);
+            m_Finance = new FinancePanel(FindEntityByName, () => m_View, () => m_Resort.Book);
             m_Theme = new ThemePanel(FindEntityByName);
 
             BindActions();
@@ -471,8 +474,9 @@ namespace Kestrel.UI
 
         /// <summary>Puts the HUD in one of the visual evidence stages (#2071), closing everything else:
         /// 0 the mockup view (Build menu on Lifts and a selected lift), 1 Research with an overlay legend,
-        /// 2 the Theme popover, 3 the Advance dialog, 4 a piste's night shift, 5 the Guests overlay with a selected lift (#1861), 6 the same from strategy distance,
-        /// 7 and 8 those two views without the overlay (their controls).
+        /// 2 the Theme popover, 3 the Advance dialog, 4 a piste's night shift, 5 to 7 the finance panel's
+        /// results, prices and loans, 8 the selected building's card, 9 the Guests overlay with a selected lift (#1861), 10 the same
+        /// from strategy distance, 11 and 12 those two views without the overlay (their controls).
         /// The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
         {
@@ -480,6 +484,7 @@ namespace Kestrel.UI
             m_Dock?.SetMenuOpen(false);
             m_Dock?.SetOverlay(MapOverlay.None);
             m_Research.Close();
+            m_Finance.Close();
             m_Theme.Close();
             m_Advance.Close();
             // A paused HUD skips Present, which would park the dialog: park it now.
@@ -511,9 +516,17 @@ namespace Kestrel.UI
                 case 5:
                 case 6:
                 case 7:
+                    m_Finance.Open((FinancePanel.Tab)(stage - 5));
+                    break;
                 case 8:
-                    m_BuildMode?.ViewFrom(stage == 5 || stage == 7 ? StrategyBuildMode.OpeningDistance : 1200);
-                    m_Dock?.SetOverlay(stage <= 6 ? MapOverlay.Guests : MapOverlay.None);
+                    Select(-1, liftConstruction);
+                    break;
+                case 9:
+                case 10:
+                case 11:
+                case 12:
+                    m_BuildMode?.ViewFrom(stage == 9 || stage == 11 ? StrategyBuildMode.OpeningDistance : 1200);
+                    m_Dock?.SetOverlay(stage <= 10 ? MapOverlay.Guests : MapOverlay.None);
                     if (liftConstruction != 0)
                         Select(-1, liftConstruction);
                     break;
@@ -530,7 +543,7 @@ namespace Kestrel.UI
             action.Button?.Interactable == true && m_ShowDetail;
 
         internal string OpenPanels() =>
-            $"menu={m_Dock?.IsMenuOpen} lift={m_Visibility.IsShown(m_LiftPanel)} research={m_Research.IsOpen} theme={m_Theme.IsOpen} " +
+            $"menu={m_Dock?.IsMenuOpen} lift={m_Visibility.IsShown(m_LiftPanel)} research={m_Research.IsOpen} finance={(m_Finance.IsOpen ? m_Finance.ActiveTab.ToString() : "False")} theme={m_Theme.IsOpen} " +
             $"advance={m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog)} " +
             $"overlay={m_Dock?.ActiveOverlay}" + (!m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog) ? " advance-widget-left-shown" : "");
 
@@ -560,7 +573,7 @@ namespace Kestrel.UI
             m_Resort.Refresh();
             UpdateTests(dt);
             FindDock();
-            // Esc closes one thing at a time: the build menu, research, the theme switcher, the advance dialog,
+            // Esc closes one thing at a time: the build menu, research, finance, the theme switcher, the advance dialog,
             // then the selection. A build tool cancels first (StrategyBuildMode), read from
             // before this tick so the answer does not depend on which script ran first. An
             // Esc that closes something here is consumed; one that closes nothing reaches
@@ -572,6 +585,8 @@ namespace Kestrel.UI
                     m_Dock.SetMenuOpen(false);
                 else if (m_Research.IsOpen)
                     m_Research.Close();
+                else if (m_Finance.IsOpen)
+                    m_Finance.Close();
                 else if (m_Theme.IsOpen)
                     m_Theme.Close();
                 else if (m_Advance.IsOpen)
@@ -584,7 +599,7 @@ namespace Kestrel.UI
                     Input.ConsumeKeyPress(KeyCode.Escape);
             }
             UpdateHover(dt, cursor, viewport);
-            // One contextual panel at a time: opening research, the theme switcher,
+            // One contextual panel at a time: opening research, finance, the theme switcher,
             // the advance dialog or the build menu (KestrelBuildDock) closes the others.
             bool advanceWasOpen = m_Advance.IsOpen;
             HandleAdvanceInput();
@@ -592,6 +607,7 @@ namespace Kestrel.UI
             if (advanceOpened)
             {
                 m_Research.Close();
+                m_Finance.Close();
                 m_Theme.Close();
             }
             bool researchOpened = m_Research.Update();
@@ -599,6 +615,15 @@ namespace Kestrel.UI
             {
                 if (m_Advance.IsOpen)
                     m_Advance.Close();
+                m_Finance.Close();
+                m_Theme.Close();
+            }
+            bool financeOpened = m_Finance.Update();
+            if (financeOpened)
+            {
+                if (m_Advance.IsOpen)
+                    m_Advance.Close();
+                m_Research.Close();
                 m_Theme.Close();
             }
             bool themeOpened = m_Theme.Update();
@@ -607,6 +632,7 @@ namespace Kestrel.UI
                 if (m_Advance.IsOpen)
                     m_Advance.Close();
                 m_Research.Close();
+                m_Finance.Close();
             }
             FindDock();
             if (m_Dock != null)
@@ -616,10 +642,11 @@ namespace Kestrel.UI
                 {
                     Select(-1, 0);
                     m_Research.Close();
+                    m_Finance.Close();
                     m_Theme.Close();
                     m_Advance.Close();
                 }
-                else if ((advanceOpened || researchOpened || themeOpened) && m_Dock.IsMenuOpen)
+                else if ((advanceOpened || researchOpened || financeOpened || themeOpened) && m_Dock.IsMenuOpen)
                 {
                     m_Dock.SetMenuOpen(false);
                 }
@@ -664,6 +691,8 @@ namespace Kestrel.UI
             if (m_AdvanceDialog != null && m_Advance.IsOpen && CanvasRect.Contains(m_AdvanceDialog, cursor, viewport, s_Reference))
                 return true;
             if (m_Research != null && m_Research.Contains(cursor, viewport))
+                return true;
+            if (m_Finance != null && m_Finance.Contains(cursor, viewport))
                 return true;
             if (m_Theme != null && m_Theme.Contains(cursor, viewport))
                 return true;
@@ -786,7 +815,7 @@ namespace Kestrel.UI
 
         private void HandleOperatorInput()
         {
-            if (!m_ShowDetail || m_Advance.IsOpen || m_Research.IsOpen || m_Theme.IsOpen || m_Dock?.IsMenuOpen == true ||
+            if (!m_ShowDetail || m_Advance.IsOpen || m_Research.IsOpen || m_Finance.IsOpen || m_Theme.IsOpen || m_Dock?.IsMenuOpen == true ||
                 m_BuildMode?.NamingOwnsTick(m_UpdateCount) == true ||
                 m_BuildMode?.IsToolActive == true || BuildToolWasActiveAtTickStart())
                 return;
@@ -1099,9 +1128,18 @@ namespace Kestrel.UI
             else
                 content = InfoPanel.ForBuilding(building);
             bool plant = building != null && m_BuildMode?.Construction.Snow.IsPlant(building.Id) == true;
-            if (building != null && m_BuildMode != null)
+            // Every placed building is tested and opened from its panel, like a lift.
+            bool operable = building != null && m_BuildMode?.Construction.IsBuilding(building.Id) == true;
+            bool food = operable && BuildingService.ServesFood(m_BuildMode.Construction.DefinitionOf(building.Id));
+            if (plant || (building != null && route && m_BuildMode != null))
                 content = m_BuildMode.Construction.Snow.Describe(building, content);
-            SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : PanelEyebrow(route, isLift, lift != null));
+            else if (operable)
+            {
+                InternalCalls.Construction_GetOperation(building.Id, out ulong left, out _, out _, out long testCost);
+                content = BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center, building.Id) : (FoodStop?)null,
+                                                   m_Resort.MealsToday, m_Resort.FoodIncomeToday);
+            }
+            SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : food ? "FOOD AND SHELTER" : PanelEyebrow(route, isLift, lift != null));
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);
             SetText(m_LiftSummary, content.Summary);
@@ -1119,8 +1157,8 @@ namespace Kestrel.UI
             // Lay the panel out top to bottom, skipping what this selection does not have.
             const float x = KestrelStyle.PanelInset, width = KestrelStyle.LiftPanelWidth - 2 * KestrelStyle.PanelInset;
             float y = KestrelStyle.LiftStateTop;
-            m_Visibility.SetShown(m_LiftStateHeading?.Entity, route || plant);
-            if (route || plant)
+            m_Visibility.SetShown(m_LiftStateHeading?.Entity, route || operable);
+            if (route || operable)
             {
                 y += 14;
                 int tiles = 0;
@@ -1232,13 +1270,13 @@ namespace Kestrel.UI
                 rect.SizeDelta = new Vector2(width, height);
         }
 
-        // Research and Theme sit just right of the top bar, which grows with its readouts.
+        // Finance, Research and Theme sit just right of the top bar, which grows with its readouts.
         private void FollowTopBar()
         {
             if (!m_TopBar.IsBound)
                 return;
             float x = m_TopBar.Right + KestrelStyle.PanelGap;
-            foreach (Entity button in new[] { m_ResearchButton, m_ThemeButton })
+            foreach (Entity button in new[] { m_FinanceButton, m_ResearchButton, m_ThemeButton })
             {
                 var rect = button?.GetComponent<UIRectTransformComponent>();
                 if (rect == null)
@@ -1412,6 +1450,7 @@ namespace Kestrel.UI
                 StyleRouteAction(pair.Key, SelectedBuildingId != 0 ? m_View?.FindBuilding(SelectedBuildingId) : null);
 
             m_Research?.ApplyStyle();
+            m_Finance?.ApplyStyle();
             m_Theme?.ApplyStyle();
         }
 

@@ -506,10 +506,14 @@ namespace Kestrel::Lifts
                 u32 running = seconds;
                 if (status.State == LiftState::Closing && lift.QueueLength() == 0 && lift.OnLine() == 0)
                     running = static_cast<u32>(std::min<u64>(seconds, lastArrival - start));
+                lift.CostedSeconds += running;
                 // Only actual operators draw pay, including the last queue
                 // after hours. The fixture never creates a paid worker.
                 if (lift.OperatorSlot != 0)
+                {
+                    lifts.OperatorSeconds += running;
                     wages += Accrue(lifts.Roster.HourlyWage, running, lifts.WageRemainder);
+                }
                 const i64 segmentEnergy = Accrue(machine->EnergyPerHour, running, lift.EnergyRemainder);
                 const i64 segmentMaintenance = Accrue(machine->MaintenancePerHour, running, lift.MaintenanceRemainder);
                 lift.CostToday += segmentEnergy + segmentMaintenance;

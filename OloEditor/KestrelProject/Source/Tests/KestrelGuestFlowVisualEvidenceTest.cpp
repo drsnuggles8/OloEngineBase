@@ -191,15 +191,15 @@ namespace Kestrel::Tests
             const auto camera = scene->GetPrimaryCameraEntity();
             return { CaptureUIComposite(path), camera ? camera.GetComponent<TransformComponent>().GetTransform() : glm::mat4(0.0f) };
         };
-        // Stages 5 and 6 of KestrelHud.SetVisualStage: the overlay with the lift's panel, near and
-        // far; 7 and 8 the same views without it. Each stage sets the view anew and runs the same
+        // Stages 9 and 10 of KestrelHud.SetVisualStage: the overlay with the lift's panel, near and
+        // far; 11 and 12 the same views without it. Each stage sets the view anew and runs the same
         // frames, because a pointer resting at the window's corner pans the camera.
-        const auto close = capture("Near", 0, 5);
-        const auto closeOff = capture("NearOff", 0, 7);
-        (void)capture("NearAlpineEnamel", 1, 5);
-        (void)capture("NearTimberAndBrass", 2, 5);
-        const auto distant = capture("StrategyDistance", 0, 6);
-        const auto distantOff = capture("StrategyDistanceOff", 0, 8);
+        const auto close = capture("Near", 0, 9);
+        const auto closeOff = capture("NearOff", 0, 11);
+        (void)capture("NearAlpineEnamel", 1, 9);
+        (void)capture("NearTimberAndBrass", 2, 9);
+        const auto distant = capture("StrategyDistance", 0, 10);
+        const auto distantOff = capture("StrategyDistanceOff", 0, 12);
         ASSERT_FALSE(close.Pixels.empty() || closeOff.Pixels.empty() || distant.Pixels.empty() || distantOff.Pixels.empty());
         const auto sameView = [](const Shot& a, const Shot& b)
         {
