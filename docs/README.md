@@ -22,6 +22,7 @@ Read the relevant file before non-trivial work; don't duplicate its content into
 
 ## Testing
 
+- [Mesh submission and motion (#2121)](testing/evidence/mesh-submission-2121.md) records instance, model and lift results across six render paths.
 - [testing.md](testing.md) — the canonical testing opinion doc: *why* we test what we test, the renderer L1–L11 pyramid + Functional axis, value heuristic, anti-patterns, classification. The hub the test suite, CI, and `agent-rules/testing-architecture.md` all point at.
 - `test-catalogue.{renderer,functional,unit}.md` — **generated & git-ignored** per-file catalogues, rendered from `test_catalogue.json` + in-file `// OLO_TEST_LAYER` tags by `OloEngine/tests/scripts/generate_test_catalogue.py`. Not tracked; regenerate on demand.
 - [testing/lifecycle-soak.md](testing/lifecycle-soak.md) — the long-lived editor and cooked-runtime lifecycle soak (#1796): the sequence, what it checks, the report, how to run the long soak and who owns it, and the coverage manifest against the state-machine harness.

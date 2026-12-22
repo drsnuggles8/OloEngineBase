@@ -247,6 +247,13 @@ namespace OloEngine
             // culler existing, so a test that means to cover this route asks
             // here whether it did.
             u32 GPUCulledInstanceBatches = 0;
+            // Submitted cull batches by how their links resolved, not draws:
+            // a two-phase batch draws twice. CommandDispatch counts the draws.
+            u32 LinkedCullBatches = 0;
+            u32 FallbackCullBatches = 0;
+            // Batches handed to the second cull with this frame's depth.
+            // A retained pyramid alone does not prove a two-phase route.
+            u32 OcclusionPhase2Batches = 0;
             TArray64<u32> ObjectsPerLODLevel;
 
             void Reset()
@@ -264,6 +271,9 @@ namespace OloEngine
                 CulledEmitters = 0;
                 ParallelSubmittedMeshes = 0;
                 GPUCulledInstanceBatches = 0;
+                LinkedCullBatches = 0;
+                FallbackCullBatches = 0;
+                OcclusionPhase2Batches = 0;
                 ObjectsPerLODLevel.Reset();
             }
         };
@@ -872,15 +882,10 @@ namespace OloEngine
         static CommandPacket* DrawAnimatedMesh(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix, const Material& material, std::span<const glm::mat4> boneMatrices, std::span<const glm::mat4> prevBoneMatrices, bool isStatic = false, i32 entityID = -1, u32 gpuSceneDrawLink = GPUSceneDrawLinkNone);
         static CommandPacket* DrawAnimatedMesh(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix, const Material& material, std::span<const glm::mat4> boneMatrices, std::span<const glm::mat4> prevBoneMatrices, bool isStatic, i32 entityID, u32 gpuSceneDrawLink, const InstanceData* member);
         static CommandPacket* DrawQuad(const glm::mat4& modelMatrix, const Ref<Texture2D>& texture);
-        // Scene extraction and packet construction must agree on whether
-        // compute will compact the batch before links can resolve.
         [[nodiscard]] static bool UsesGPUInstanceCull(sizet instanceCount, bool isStatic);
 
-        // `ownerKey` lets callers produce stable per-instance motion vectors
-        // when multiple submission sources (entities / emitters / foliage
-        // chunks) render the same mesh with independent instance arrays --
-        // see GetAndRecordPrevInstanceTransforms. Leaving it at 0 preserves
-        // the legacy mesh-handle-only cache key.
+        // Raw matrices have no authored IDs. A stable owner and source order
+        // identify them within their submesh before any visibility filtering.
         static CommandPacket* DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const glm::mat4> transforms, const Material& material, bool isStatic = true, u64 ownerKey = 0);
 
         // InstanceData overload — propagates per-instance Color, Custom, and
@@ -1149,12 +1154,7 @@ namespace OloEngine
                                                bool isStatic = true,
                                                i32 entityID = -1,
                                                const LODGroup* lodGroup = nullptr,
-                                               // Previous-frame transform for this mesh. When null the
-                                               // worker aliases current->prev (zero object motion) --
-                                               // parallel workers cannot touch the main-thread entity
-                                               // motion-history map, so the caller is responsible for
-                                               // supplying prev data when per-object velocity matters.
-                                               const glm::mat4* prevModelMatrix = nullptr);
+                                               u32 gpuSceneDrawLink = GPUSceneDrawLinkNone);
 
         /**
          * @brief Submit a packet to the worker's bucket (thread-safe)
@@ -1183,8 +1183,7 @@ namespace OloEngine
             const Material* MaterialData = nullptr;
             bool IsStatic = true;
             i32 EntityID = -1; // Entity ID for picking (-1 = no entity)
-            glm::mat4 PrevTransform = glm::mat4(1.0f);
-            bool HasPrevTransform = false; // False => prev == current (zero object motion).
+            u32 DrawLink = GPUSceneDrawLinkNone;
             // For LOD selection
             const LODGroup* LODGroupPtr = nullptr;
             // Baked lightmap atlas region for this draw (issue #867): uv2 * xy +
@@ -1816,11 +1815,11 @@ namespace OloEngine
 
         static void AddMeshShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                         RHI::ResourceHandle shadowVaoID = {}, const BoundingBox& worldBounds = NoBounds,
-                                        bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false);
+                                        bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false, u32 drawLink = GPUSceneDrawLinkNone);
 
         static void AddSkinnedShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                            u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds,
-                                           u8 cascadeMask = 0xFFu);
+                                           u8 cascadeMask = 0xFFu, u32 drawLink = GPUSceneDrawLinkNone);
 
         // A crowd batch's guests as one GPU-culled caster (#2085): the shadow
         // pass culls them per view on the GPU, so no guest enters the CPU
@@ -1925,84 +1924,6 @@ namespace OloEngine
             s_Data.Scene.CurrEntityTransforms.insert_or_assign(entityID, currTransform);
             auto prevIt = s_Data.Scene.PrevEntityTransforms.find(entityID);
             return prevIt != s_Data.Scene.PrevEntityTransforms.end() ? prevIt->second : currTransform;
-        }
-
-        // @brief Instanced variant: record this frame's full transform array for a
-        // mesh and return the previous frame's array (or a copy of current if no
-        // history exists yet, producing zero velocity). Called only from Deferred
-        // submission of DrawMeshInstanced so the cache stays empty in Forward/+.
-        // Instance ordering is assumed stable frame-to-frame (foliage / particle /
-        // constant-count emitters).
-        //
-        // `ownerKey` identifies the submission source (entity UUID, emitter ID,
-        // foliage chunk index, ...). When two different owners render the same
-        // mesh with their own instance arrays, keying by meshHandle alone would
-        // make them overwrite each other's history and produce garbage motion
-        // vectors; compose with the owner so each owner keeps its own stream.
-        // Pass `0` to preserve legacy mesh-only keying.
-        //
-        // History is keyed and recorded from the **full, stable pre-cull**
-        // `currFullTransforms` list so per-instance identity is preserved
-        // across frames even when frustum culling drops different subsets each
-        // frame. If `visibleIndices` is present, the returned prev array is
-        // projected onto the visible subset (prevOut[i] = prevFull[visibleIndices[i]]);
-        // otherwise the full prev array is returned. Sizing compatibility is
-        // checked against `currFullTransforms.size()`, so a stable full-list
-        // size keeps history valid even as visible counts fluctuate.
-        static TArray64<glm::mat4> GetAndRecordPrevInstanceTransforms(u64 meshKey, u64 ownerKey,
-                                                                      std::span<const glm::mat4> currFullTransforms,
-                                                                      std::optional<std::span<const u32>> visibleIndices = std::nullopt,
-                                                                      bool* outUsedFallback = nullptr)
-        {
-            // Hash-combine (Boost formula) -- cheap, order-sensitive, and the
-            // result preserves the original mesh-only key when ownerKey == 0.
-            u64 combinedKey = meshKey;
-            if (ownerKey != 0)
-                combinedKey ^= ownerKey + 0x9e3779b97f4a7c15ULL + (combinedKey << 6) + (combinedKey >> 2);
-
-            // Record the **full pre-cull** list so per-instance identity
-            // survives across frames regardless of which instances were
-            // visible this frame.
-            auto& current = s_Data.Scene.CurrInstanceTransforms[combinedKey];
-            current.Reset();
-            current.Append(currFullTransforms.data(), static_cast<i64>(currFullTransforms.size()));
-
-            auto prevIt = s_Data.Scene.PrevInstanceTransforms.find(combinedKey);
-            const bool haveHistory = (prevIt != s_Data.Scene.PrevInstanceTransforms.end()) &&
-                                     (static_cast<sizet>(prevIt->second.Num()) == currFullTransforms.size());
-
-            auto project = [&visibleIndices](std::span<const glm::mat4> src) -> TArray64<glm::mat4>
-            {
-                TArray64<glm::mat4> out;
-                if (!visibleIndices)
-                {
-                    out.Append(src.data(), static_cast<i64>(src.size()));
-                    return out;
-                }
-                out.Reserve(static_cast<i64>(visibleIndices->size()));
-                for (u32 idx : *visibleIndices)
-                {
-                    if (idx < src.size())
-                        out.Add(src[idx]);
-                    else
-                        out.Emplace(1.0f); // Defensive guard — should not happen.
-                }
-                return out;
-            };
-
-            if (haveHistory)
-            {
-                if (outUsedFallback)
-                    *outUsedFallback = false;
-                return project({ prevIt->second.GetData(), static_cast<sizet>(prevIt->second.Num()) });
-            }
-
-            // First frame or size mismatch -> alias current visible subset
-            // (zero motion). Signal the caller so it can skip the redundant
-            // allocation/upload instead of relying on pointer identity.
-            if (outUsedFallback)
-                *outUsedFallback = true;
-            return project(currFullTransforms);
         }
 
         // Depth-prepass shader swap: while the scene depth prepass is active,
@@ -2903,46 +2824,35 @@ namespace OloEngine
         };
         static InstancedShaderRouting SelectInstancedShaderRouting(const Material& material, bool skinned = false);
 
-        // Builds the DrawMeshInstancedCommand packet for DrawMeshInstanced's
-        // CPU-cull path (frustum cull, FrameDataBuffer transform allocation,
-        // prev-transform history, shader routing, command construction) OR
-        // delegates to SubmitGPUCulledInstanced when the input count crosses
-        // `s_Data.GPUCullThreshold`. Does NOT perform the final
-        // ForwardOverlayPass submission for the CPU-cull path — instead
-        // reports the routing decision via `outOverlayRoute` so the
-        // std::span<const InstanceData> overload can patch the packet's
-        // Color/Custom/EntityID streams before it is handed off. For the
-        // GPU-cull delegate case `outOverlayRoute` is always false: that path
-        // fully owns its own submission (overlay or not) and its returned
-        // packet is either ready for the caller's normal SubmitPacket or
-        // already null because SubmitGPUCulledInstanced handled everything
-        // internally.
-        //
-        // `authoredInstances` is the InstanceData overload's source span, one
-        // entry per transform, or empty for the transform-only overload. The
-        // GPU-cull delegate needs it: its survivors are chosen on the GPU, so
-        // there is no packet for the caller to patch afterwards, and the
-        // authored lanes (Color, Custom, EntityID, StableID, the lightmap
-        // region) have to be in the records the cull compacts (issue #1691).
-        static CommandPacket* BuildDrawMeshInstancedPacket(const Ref<Mesh>& mesh, std::span<const glm::mat4> transforms,
-                                                           const Material& material, bool isStatic, u64 ownerKey,
+        // CPU survivors are patched with their authored lanes before overlay
+        // routing. Compute batches instead own their inputs until EndScene.
+        static CommandPacket* BuildDrawMeshInstancedPacket(const Ref<Mesh>& mesh, std::span<const InstanceData> instances,
+                                                           const Material& material, bool isStatic,
                                                            bool& outOverlayRoute, TArray64<u32>& visibleIndices,
-                                                           std::span<const InstanceData> authoredInstances = {},
-                                                           std::span<const u32> drawLinks = {});
+                                                           std::span<const u32> drawLinks);
 
-        // GPU-cull submission helper called from DrawMeshInstanced when the
-        // input count exceeds `s_Data.GPUCullThreshold`. Builds the full
-        // pre-cull InstanceData[], hands it to the GPUFrustumCuller, then
-        // attaches the resulting `cullOutputInstanceBufferID` and
-        // `cullIndirectBufferID` to the DrawMeshInstancedCommand so the
-        // dispatcher takes the indirect-draw path. Returns nullptr on
-        // allocation failure or if the cull resources weren't ready.
-        // `authoredInstances`: see BuildDrawMeshInstancedPacket.
-        static CommandPacket* SubmitGPUCulledInstanced(const Ref<Mesh>& mesh,
-                                                       std::span<const glm::mat4> transforms,
-                                                       const Material& material, bool isStatic,
-                                                       u64 ownerKey,
-                                                       std::span<const InstanceData> authoredInstances = {});
+        // Submission spans can point into temporary placement arrays. Own the
+        // inputs until EndScene commits the links for this view.
+        struct PendingInstanceCull : RefCounted
+        {
+            Ref<Mesh> Source;
+            Material Surface;
+            bool IsStatic;
+            TArray<InstanceData> Instances;
+            TArray<u32> Links;
+        };
+
+        // How a cull batch's members resolved. A mixed batch sets both.
+        struct CullLinkUse
+        {
+            bool Records = false;
+            bool Fallback = false;
+        };
+
+        static void FlushInstanceCulls();
+        static CommandPacket* SubmitGPUCulledInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> packed,
+                                                       const Material& material, bool isStatic, const glm::mat4& firstWorld,
+                                                       CullLinkUse linkUse);
 
         // Regenerate the persistent Hi-Z occlusion pyramid (#431) from this
         // frame's scene depth. Called at the tail of EndScene() once the render
@@ -3204,13 +3114,6 @@ namespace OloEngine
             // active — Forward / Forward+ leave these empty.
             std::unordered_map<i32, glm::mat4> PrevEntityTransforms;
             std::unordered_map<i32, glm::mat4> CurrEntityTransforms;
-            // Per-mesh per-instance previous-frame transform cache for DrawMeshInstanced.
-            // Keyed by mesh AssetHandle; the array preserves per-instance order
-            // frame-to-frame — callers are expected to submit stable ordering, which
-            // matches how foliage / particle emitters allocate their instance streams.
-            // Only touched from Deferred submission (stays empty in Forward / Forward+).
-            std::unordered_map<u64, TArray64<glm::mat4>> PrevInstanceTransforms;
-            std::unordered_map<u64, TArray64<glm::mat4>> CurrInstanceTransforms;
             // Volumetric cloudscape / atmosphere per-frame state (issue #633).
             // Cloudscape: scene-published snapshot (see SetCloudscapeState).
             // CloudWindOffset/CloudTime: wind-advection accumulators shared by
@@ -3298,6 +3201,7 @@ namespace OloEngine
             // once in EndScene. Kept as a vector because a link index is a
             // plain position: the table is never reordered.
             TArray64<GPUSceneDrawLink> GPUSceneDrawLinks;
+            TArray<Ref<PendingInstanceCull>> PendingInstanceCulls;
             bool GPUSceneDrawLinksResolved = false;
             u32 GPUSceneLinkedDraws = 0;
             u32 GPUSceneUnlinkedDraws = 0;
@@ -3935,8 +3839,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(Desc::MaterialData)> &&
                                       TIsTriviallyRelocatable_V<decltype(Desc::IsStatic)> &&
                                       TIsTriviallyRelocatable_V<decltype(Desc::EntityID)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Desc::PrevTransform)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Desc::HasPrevTransform)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Desc::DrawLink)> &&
                                       TIsTriviallyRelocatable_V<decltype(Desc::LODGroupPtr)> &&
                                       TIsTriviallyRelocatable_V<decltype(Desc::LightmapScaleOffset)>;
     };

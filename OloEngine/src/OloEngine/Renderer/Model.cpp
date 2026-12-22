@@ -2207,7 +2207,7 @@ namespace OloEngine
     void Model::DrawParallel(const glm::mat4& transform, const Material* overrideMaterial,
                              const Material& fallbackMaterial, i32 entityID,
                              const std::function<glm::vec4(sizet)>& lightmapRegionForMesh,
-                             const MaterialOverrideCache* materialPatches) const
+                             const MaterialOverrideCache* materialPatches, std::span<const u32> drawLinks) const
     {
         OLO_PROFILE_FUNCTION();
 
@@ -2220,6 +2220,8 @@ namespace OloEngine
 
         for (sizet i = 0; i < static_cast<sizet>(m_Meshes.Num()); ++i)
         {
+            if (!m_Meshes[i])
+                continue;
             const Submesh& submesh = m_Meshes[i]->GetSubmesh();
 
             // override -> patched -> imported -> fallback, through the shared
@@ -2240,6 +2242,8 @@ namespace OloEngine
                 true,    // IsStatic
                 entityID // EntityID for picking
             };
+            if (i < drawLinks.size())
+                descriptor.DrawLink = drawLinks[i];
             // Baked lightmap region for this mesh (issue #867). A model fans one
             // entity out over several MeshSources, so the region is per mesh —
             // and on the warm .omesh path, where every mesh is a submesh view

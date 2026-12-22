@@ -199,3 +199,47 @@ first time anything calls `ApplyRendererSettings` after `Init`. Snapshot the inp
 
 ~20 minutes, and it holds the test binary — a concurrent rebuild dies `LNK1104`. It also runs
 `AppLaunchSmoke`, which launches the real editor: expect windows to appear.
+
+## Vulkan singletons outlive the device (issue #2102)
+
+The monolithic Debug OpenGL run segfaulted in about one run in four, each time in a different Vulkan
+device suite (`VulkanPassSuite`, `VulkanDrawPath`, `RayTracingDevice`), and every crashing test passed
+alone. The suites that run in the GL process bring up a bare `VulkanDevice` per test.
+
+The Vulkan backend keeps its pipeline cache, pipelines, resource and sampler heaps, frame arena, raw
+facade registries and PSO precache in deliberately leaked process-wide singletons, which outlive
+every device. `~VulkanContext` released all of them before its device went. The fourteen test
+fixtures that own a bare device each released a hand-picked subset: four of them skipped the
+pipeline builder and the pipeline cache, thirteen skipped the raw registries and thirteen the
+surviving shader modules. What a fixture skipped stayed bound to a destroyed device for the next one.
+
+The resource and sampler heaps did check, and recreated themselves when "a different device is
+live", but they compared the `VkDevice` handle. A dispatchable handle is a pointer the driver may
+hand out again once the old device is freed, so a new device at the old address was told the dead
+heap, and its freed mapping, was its own.
+
+The fix covers the class rather than the fixtures: `VulkanDevice::Shutdown` runs
+`ReleaseProcessWideDeviceState` for the live device (`Init` refuses a second one), in
+`~VulkanContext`'s order, so every owner releases every singleton; and the heaps compare
+`VulkanDevice::GetGeneration()`, a count that is new on every `Init`. The fixtures' own release lists
+stay; each call is idempotent. `VulkanDeviceLifetime` pins it: a device whose objects reached each
+singleton, shut down with no release by hand, leaves none of them holding anything.
+
+None of the five runs armed with a minidump hook during #2085 crashed, so the faulting frame was
+never captured. `--olo-crash-dump-dir` makes that hook a flag: `CrashReporter` is armed for the run,
+its report names the running test, and `CrashReporterTest` suspends and resumes it around its own
+cases. The device-teardown window was where two of the four crashes stopped logging (right after
+`[Vulkan] Pipeline cache saved`); the Debug logs also show the OBS capture layer
+(`VK_LAYER_OBS_HOOK`, an implicit layer with no enable switch) loading into every bare device, so a
+dump that names a module outside the engine points there rather than here.
+
+The implicit layers are now kept out too (#2122, owner decision 2026-12-20). `VK_LOADER_DEBUG=layer`
+showed the loader inserting `VK_LAYER_OBS_HOOK` (`graphics-hook64.dll`) as an instance and device
+layer for every bare device, alongside NVIDIA's own `VK_LAYER_NV_present` and `VK_LAYER_NV_optimus`;
+with `VK_LOADER_LAYERS_DISABLE=~implicit~` every implicit layer is force-disabled and the explicitly
+requested validation layer is still inserted. An alternating A/B of `VulkanDrawPath*` on one Debug
+binary crashed 1 of 18 runs with the layers loaded and 0 of 18 without: consistent with the layer,
+not proof of it. The layer's manifest warning (`Layer VK_LAYER_OBS_HOOK uses API version 1.3`) is
+printed while the loader scans manifests, so it appears even when the layer is disabled; it is no
+evidence of loading. `VulkanImplicitLayerIsolation` pins that the loader offers none of these
+layers to the test process.
