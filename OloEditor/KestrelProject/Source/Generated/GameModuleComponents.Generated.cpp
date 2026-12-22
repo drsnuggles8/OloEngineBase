@@ -38,6 +38,7 @@
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Lifts/KestrelLiftsComponent.h"
 #include "Kestrel/Network/KestrelPisteNetworkComponent.h"
+#include "Kestrel/Patrol/KestrelPatrolComponent.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Reputation/KestrelReputationComponent.h"
 #include "Kestrel/Research/KestrelResearchComponent.h"
@@ -107,6 +108,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelLiftsComponent>(Entity, ::Kestrel::KestrelLiftsComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelPatrolComponent>(Entity, ::Kestrel::KestrelPatrolComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelPatrolComponent>(Entity, ::Kestrel::KestrelPatrolComponent&)
     {
     }
     template<>
@@ -425,6 +434,64 @@ namespace OloEngine
             {
                 deserializedEntity.AddComponent<::Kestrel::KestrelLiftsComponent>();
             }
+        }
+
+        // ── KestrelPatrolComponent ──
+
+        void SerializeYaml_KestrelPatrolComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelPatrolComponent>())
+                return;
+            out << YAML::Key << "KestrelPatrolComponent";
+            out << YAML::BeginMap; // KestrelPatrolComponent
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelPatrolComponent>();
+            out << YAML::Key << "AutomaticCrew" << YAML::Value << comp.AutomaticCrew;
+            out << YAML::Key << "Patrollers" << YAML::Value << comp.Patrollers;
+            out << YAML::Key << "Sweeps" << YAML::Value << comp.Sweeps;
+            out << YAML::EndMap; // KestrelPatrolComponent
+        }
+
+        void DeserializeYaml_KestrelPatrolComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelPatrolComponent"]; node)
+            {
+                auto& comp = deserializedEntity.AddComponent<::Kestrel::KestrelPatrolComponent>();
+                comp.AutomaticCrew = node["AutomaticCrew"].as<bool>(comp.AutomaticCrew);
+                comp.Patrollers = std::clamp(node["Patrollers"].as<u32>(comp.Patrollers), static_cast<u32>(0), static_cast<u32>(256));
+                comp.Sweeps = std::clamp(node["Sweeps"].as<u32>(comp.Sweeps), static_cast<u32>(0), static_cast<u32>(1));
+            }
+        }
+
+        // Read-only C# accessors, one per OLO_PROPERTY. There are no setters: C#
+        // never writes a game module's authoritative state, it submits commands.
+        bool KestrelPatrolComponent_GetAutomaticCrew(UUID entityID)
+        {
+            Scene* scene = ScriptEngine::GetSceneContext();
+            OLO_CORE_ASSERT(scene);
+            Entity entity = scene->GetEntityByUUID(entityID);
+            OLO_CORE_ASSERT(entity);
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelPatrolComponent>();
+            return comp.AutomaticCrew;
+        }
+
+        unsigned int KestrelPatrolComponent_GetPatrollers(UUID entityID)
+        {
+            Scene* scene = ScriptEngine::GetSceneContext();
+            OLO_CORE_ASSERT(scene);
+            Entity entity = scene->GetEntityByUUID(entityID);
+            OLO_CORE_ASSERT(entity);
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelPatrolComponent>();
+            return comp.Patrollers;
+        }
+
+        unsigned int KestrelPatrolComponent_GetSweeps(UUID entityID)
+        {
+            Scene* scene = ScriptEngine::GetSceneContext();
+            OLO_CORE_ASSERT(scene);
+            Entity entity = scene->GetEntityByUUID(entityID);
+            OLO_CORE_ASSERT(entity);
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelPatrolComponent>();
+            return comp.Sweeps;
         }
 
         // ── KestrelPisteNetworkComponent ──
@@ -1123,6 +1190,48 @@ namespace OloEngine
             registry.AddComponent(std::move(info));
         }
         {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelPatrolComponent>("KestrelPatrolComponent", "Kestrel Patrol");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelPatrolComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelPatrolComponent;
+            {
+                GameFieldInfo field;
+                field.Name = "AutomaticCrew";
+                field.Type = GameFieldType::Bool;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelPatrolComponent*>(component)->AutomaticCrew; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "Patrollers";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelPatrolComponent*>(component)->Patrollers; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(0);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(256);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "Sweeps";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelPatrolComponent*>(component)->Sweeps; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(0);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(1);
+                info.Fields.push_back(std::move(field));
+            }
+            registry.AddComponent(std::move(info));
+        }
+        {
             GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelPisteNetworkComponent>("KestrelPisteNetworkComponent", "Kestrel Piste Network");
             info.ManagedNamespace = "Kestrel";
             info.SerializeYaml = &SerializeYaml_KestrelPisteNetworkComponent;
@@ -1248,6 +1357,9 @@ namespace OloEngine
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelEconomyComponent_GetDistressSetting", reinterpret_cast<const void*>(&KestrelEconomyComponent_GetDistressSetting));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelEconomyComponent_GetMarketPercent", reinterpret_cast<const void*>(&KestrelEconomyComponent_GetMarketPercent));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelLedgerComponent_GetPostingCount", reinterpret_cast<const void*>(&KestrelLedgerComponent_GetPostingCount));
+        registry.AddScriptBinding("Kestrel.InternalCalls::KestrelPatrolComponent_GetAutomaticCrew", reinterpret_cast<const void*>(&KestrelPatrolComponent_GetAutomaticCrew));
+        registry.AddScriptBinding("Kestrel.InternalCalls::KestrelPatrolComponent_GetPatrollers", reinterpret_cast<const void*>(&KestrelPatrolComponent_GetPatrollers));
+        registry.AddScriptBinding("Kestrel.InternalCalls::KestrelPatrolComponent_GetSweeps", reinterpret_cast<const void*>(&KestrelPatrolComponent_GetSweeps));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetRate", reinterpret_cast<const void*>(&KestrelProbeComponent_GetRate));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetAccumulated", reinterpret_cast<const void*>(&KestrelProbeComponent_GetAccumulated));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetTicks", reinterpret_cast<const void*>(&KestrelProbeComponent_GetTicks));

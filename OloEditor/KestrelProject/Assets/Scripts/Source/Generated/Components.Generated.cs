@@ -38,6 +38,15 @@ namespace Kestrel
 	{
 	}
 
+	public partial class KestrelPatrolComponent : OloEngine.Component
+	{
+		public bool AutomaticCrew => InternalCalls.KestrelPatrolComponent_GetAutomaticCrew(Entity.ID);
+
+		public uint Patrollers => InternalCalls.KestrelPatrolComponent_GetPatrollers(Entity.ID);
+
+		public uint Sweeps => InternalCalls.KestrelPatrolComponent_GetSweeps(Entity.ID);
+	}
+
 	public partial class KestrelPisteNetworkComponent : OloEngine.Component
 	{
 	}
