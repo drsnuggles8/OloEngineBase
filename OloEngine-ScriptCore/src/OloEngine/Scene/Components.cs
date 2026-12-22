@@ -271,7 +271,8 @@ namespace OloEngine
 		Gabled,
 		Scalloped,
 		Perforated,
-		Torn
+		Torn,
+		Tag
 	}
 
 	public partial class UIPanelComponent : Component

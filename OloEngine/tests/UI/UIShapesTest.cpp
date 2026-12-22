@@ -323,7 +323,7 @@ Styles:
         panel.m_ShadowColor = { 0, 0, 0, 0.5f };
         panel.m_Gradient = true;
         panel.m_GradientEnd = { 1, 0, 0, 1 };
-        panel.m_Outline = UIOutline::Torn;
+        panel.m_Outline = UIOutline::Tag; // the last one: a stale upper bound would drop it
         panel.m_OutlineSize = 12;
         panel.m_OutlineAngles = { 30, 60 };
         panel.m_LineColor = { 0, 1, 0, 1 };

@@ -44,9 +44,9 @@ namespace OloEngine
         // The Outline token's names, in UIOutline order.
         constexpr std::array<std::string_view, 17> kOutlineNames{
             "Rounded", "Notched", "Cut", "ArrowRight", "ArrowLeft", "Pennant", "Triangle", "Diamond", "Ellipse",
-            "Arc", "Needle", "Line", "Arched", "Gabled", "Scalloped", "Perforated", "Torn"
+            "Arc", "Needle", "Line", "Arched", "Gabled", "Scalloped", "Perforated", "Torn", "Tag"
         };
-        static_assert(kOutlineNames.size() == static_cast<sizet>(UIOutline::Torn) + 1);
+        static_assert(kOutlineNames.size() == static_cast<sizet>(UIOutline::Tag) + 1);
 
         bool ReadOutline(const YAML::Node& value, std::optional<UIOutline>& field)
         {

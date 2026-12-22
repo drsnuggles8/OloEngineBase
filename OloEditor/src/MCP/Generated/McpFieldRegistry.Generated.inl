@@ -1290,7 +1290,7 @@ registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "Pill", m_Pill));
 registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "Selected", m_Selected));
 registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "SelectedColor", m_SelectedColor));
 registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "DisabledDashed", m_DisabledDashed));
-registry.push_back(OLO_GFW_FIELD_RANGE(UIButtonComponent, "Outline", m_Outline, OLO_GFW_BOUND(0), OLO_GFW_BOUND(16)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIButtonComponent, "Outline", m_Outline, OLO_GFW_BOUND(0), OLO_GFW_BOUND(17)));
 registry.push_back(OLO_GFW_FIELD_RANGE(UIButtonComponent, "OutlineSize", m_OutlineSize, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
 registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "OutlineAngles", m_OutlineAngles));
 registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "LineColor", m_LineColor));
@@ -1376,7 +1376,7 @@ registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "ShadowOffset", m_ShadowOffse
 registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "ShadowBlur", m_ShadowBlur, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
 registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "ShadowColor", m_ShadowColor));
 registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "Pill", m_Pill));
-registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "Outline", m_Outline, OLO_GFW_BOUND(0), OLO_GFW_BOUND(16)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "Outline", m_Outline, OLO_GFW_BOUND(0), OLO_GFW_BOUND(17)));
 registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "OutlineSize", m_OutlineSize, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
 registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "OutlineAngles", m_OutlineAngles));
 registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "LineColor", m_LineColor));

@@ -74,6 +74,9 @@ namespace OloEngine
                 case Perforated:
                 case Torn:
                     return std::max(size, 1.0f);
+                case Tag:
+                    // The hole keeps a rim above and below it.
+                    return std::min(size, 0.7f * extent.y);
                 default:
                     return size;
             }

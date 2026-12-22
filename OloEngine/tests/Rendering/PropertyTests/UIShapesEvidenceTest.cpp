@@ -281,6 +281,8 @@ namespace OloEngine::Tests
                 { "Perforated", UIOutline::Perforated, 20, { 0, 6, 0, 6 }, {}, { { 0.015f, 0.125f, false }, { 0.985f, 0.375f, false }, { 0.015f, 0.25f, true } } },
                 // Torn at most 16 px deep on the upper edge only.
                 { "Torn", UIOutline::Torn, 12, { 16, 0, 0, 0 }, {}, { { 0.5f, 0.3f, true }, { 0.01f, 0.9f, true }, { 0.5f, 0.98f, true } } },
+                // Its left corners cut by 20 px, a 16 px hole 22.4 px from the left edge.
+                { "Tag", UIOutline::Tag, 16, { 20, 0, 0, 20 }, {}, { { 0.04f, 0.08f, false }, { 0.96f, 0.05f, true }, { 0.14f, 0.5f, false }, { 0.22f, 0.5f, true } } },
             };
             constexpr glm::vec4 paint{ 1, 0, 1, 1 };
             const auto placeOf = [](sizet index)

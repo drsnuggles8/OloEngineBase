@@ -1296,7 +1296,7 @@ registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "Pill", m_Pill, Bool));
 registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "Selected", m_Selected, Bool));
 registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "SelectedColor", m_SelectedColor, Vec4));
 registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "DisabledDashed", m_DisabledDashed, Bool));
-registry.push_back(OLO_VSF_FIELD_RANGE(UIButtonComponent, "Outline", m_Outline, Int, OLO_VSF_BOUND(0), OLO_VSF_BOUND(16)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIButtonComponent, "Outline", m_Outline, Int, OLO_VSF_BOUND(0), OLO_VSF_BOUND(17)));
 registry.push_back(OLO_VSF_FIELD_RANGE(UIButtonComponent, "OutlineSize", m_OutlineSize, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
 registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "OutlineAngles", m_OutlineAngles, Vec2));
 registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "LineColor", m_LineColor, Vec4));
@@ -1382,7 +1382,7 @@ registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "ShadowOffset", m_ShadowOffse
 registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "ShadowBlur", m_ShadowBlur, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
 registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "ShadowColor", m_ShadowColor, Vec4));
 registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "Pill", m_Pill, Bool));
-registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "Outline", m_Outline, Int, OLO_VSF_BOUND(0), OLO_VSF_BOUND(16)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "Outline", m_Outline, Int, OLO_VSF_BOUND(0), OLO_VSF_BOUND(17)));
 registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "OutlineSize", m_OutlineSize, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
 registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "OutlineAngles", m_OutlineAngles, Vec2));
 registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "LineColor", m_LineColor, Vec4));

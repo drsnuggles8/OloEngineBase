@@ -6035,8 +6035,8 @@ namespace OloEngine
             ImGui::ColorEdit4("Shadow", glm::value_ptr(component.m_ShadowColor));
 
             constexpr const char* outlineStrings[] = { "Rounded", "Notched", "Cut", "Arrow Right", "Arrow Left", "Pennant", "Triangle", "Diamond", "Ellipse",
-                                                       "Arc", "Needle", "Line", "Arched", "Gabled", "Scalloped", "Perforated", "Torn" };
-            static_assert(std::size(outlineStrings) == static_cast<sizet>(UIOutline::Torn) + 1);
+                                                       "Arc", "Needle", "Line", "Arched", "Gabled", "Scalloped", "Perforated", "Torn", "Tag" };
+            static_assert(std::size(outlineStrings) == static_cast<sizet>(UIOutline::Tag) + 1);
             if (int outline = static_cast<int>(component.m_Outline); ImGui::Combo("Outline", &outline, outlineStrings, static_cast<int>(std::size(outlineStrings))))
                 component.m_Outline = static_cast<UIOutline>(outline);
             ImGui::DragFloat("Outline Size", &component.m_OutlineSize, 0.25f, 0.0f, 4096.0f);

@@ -129,6 +129,7 @@ const int OUTLINE_GABLED = 13;
 const int OUTLINE_SCALLOPED = 14;
 const int OUTLINE_PERFORATED = 15;
 const int OUTLINE_TORN = 16;
+const int OUTLINE_TAG = 17;
 
 const float PI = 3.14159265;
 // UIIconAtlas::Columns: the atlas is that many tiles each way.
@@ -356,6 +357,12 @@ float outline(vec2 p)
         return scalloped(p, b, size);
     if (kind == OUTLINE_PERFORATED)
         return perforated(p, b, size);
+    if (kind == OUTLINE_TAG)
+    {
+        // A cut plate with a round hole near its left end, for a string.
+        float plate = max(box(p, b), (abs(p.x) - b.x + abs(p.y) - b.y + corner(p)) * 0.70710678);
+        return max(plate, 0.5 * size - length(p - vec2(1.4 * size - b.x, 0.0)));
+    }
     return tornBox(p, b, size);
 }
 

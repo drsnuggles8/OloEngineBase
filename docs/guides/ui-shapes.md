@@ -61,6 +61,7 @@ outline:
 | --- | --- | --- |
 | `Rounded` | - | each corner's radius |
 | `Notched`, `Cut` | - | how far each corner is bitten out round or cut off straight |
+| `Tag` | width of the hole for a string, near the left end | how far each corner is cut off straight |
 | `ArrowRight`, `ArrowLeft`, `Pennant` | depth of the point | the first rounds every corner |
 | `Triangle`, `Diamond` | - | the first rounds every corner |
 | `Ellipse` | - | - |

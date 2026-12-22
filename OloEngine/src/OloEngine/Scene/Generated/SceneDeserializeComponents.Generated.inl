@@ -1410,7 +1410,7 @@ if (auto node = entity["UIButtonComponent"]; node)
     comp.m_Selected = node["Selected"].as<bool>(comp.m_Selected);
     comp.m_SelectedColor = node["SelectedColor"].as<glm::vec4>(comp.m_SelectedColor);
     comp.m_DisabledDashed = node["DisabledDashed"].as<bool>(comp.m_DisabledDashed);
-    if (const int v = node["Outline"].as<int>(static_cast<int>(comp.m_Outline)); v >= static_cast<int>(0) && v <= static_cast<int>(16))
+    if (const int v = node["Outline"].as<int>(static_cast<int>(comp.m_Outline)); v >= static_cast<int>(0) && v <= static_cast<int>(17))
         comp.m_Outline = static_cast<decltype(comp.m_Outline)>(v);
     if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["OutlineSize"], v))
         comp.m_OutlineSize = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
@@ -1548,7 +1548,7 @@ if (auto node = entity["UIPanelComponent"]; node)
         comp.m_ShadowBlur = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
     comp.m_ShadowColor = node["ShadowColor"].as<glm::vec4>(comp.m_ShadowColor);
     comp.m_Pill = node["Pill"].as<bool>(comp.m_Pill);
-    if (const int v = node["Outline"].as<int>(static_cast<int>(comp.m_Outline)); v >= static_cast<int>(0) && v <= static_cast<int>(16))
+    if (const int v = node["Outline"].as<int>(static_cast<int>(comp.m_Outline)); v >= static_cast<int>(0) && v <= static_cast<int>(17))
         comp.m_Outline = static_cast<decltype(comp.m_Outline)>(v);
     if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["OutlineSize"], v))
         comp.m_OutlineSize = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));

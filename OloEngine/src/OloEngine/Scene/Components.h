@@ -4263,7 +4263,8 @@ namespace OloEngine
         Gabled,      // the upper edge rises to a ridge in the middle, size high
         Scalloped,   // edges end in half circles about size wide, as deep as the edge's number
         Perforated,  // edges bitten by circles about size apart, their radius the edge's number
-        Torn         // edges torn as deep as the edge's number, in waves about size long
+        Torn,        // edges torn as deep as the edge's number, in waves about size long
+        Tag          // a label for a string: corners cut like Cut, a hole size across near the left end
     };
 
     struct UIImageComponent
@@ -4316,8 +4317,8 @@ namespace OloEngine
         bool m_Pill = false;
 
         // How the outline is cut (UIOutline says what m_CornerRadii and these mean for it).
-        OLO_SERIALIZE(Reject, Min = 0, Max = 16)
-        OLO_PROPERTY(Name = "Outline", Type = "int", Get = "static_cast<int>(comp.m_Outline)", Set = "if ({v} >= 0 && {v} <= 16) comp.m_Outline = static_cast<UIOutline>({v})")
+        OLO_SERIALIZE(Reject, Min = 0, Max = 17)
+        OLO_PROPERTY(Name = "Outline", Type = "int", Get = "static_cast<int>(comp.m_Outline)", Set = "if ({v} >= 0 && {v} <= 17) comp.m_Outline = static_cast<UIOutline>({v})")
         UIOutline m_Outline = UIOutline::Rounded;
         OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
         OLO_PROPERTY()
@@ -4439,8 +4440,8 @@ namespace OloEngine
         bool m_DisabledDashed = true;
 
         // How the outline is cut (UIOutline says what m_CornerRadii and these mean for it).
-        OLO_SERIALIZE(Reject, Min = 0, Max = 16)
-        OLO_PROPERTY(Name = "Outline", Type = "int", Get = "static_cast<int>(comp.m_Outline)", Set = "if ({v} >= 0 && {v} <= 16) comp.m_Outline = static_cast<UIOutline>({v})")
+        OLO_SERIALIZE(Reject, Min = 0, Max = 17)
+        OLO_PROPERTY(Name = "Outline", Type = "int", Get = "static_cast<int>(comp.m_Outline)", Set = "if ({v} >= 0 && {v} <= 17) comp.m_Outline = static_cast<UIOutline>({v})")
         UIOutline m_Outline = UIOutline::Rounded;
         OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
         OLO_PROPERTY()

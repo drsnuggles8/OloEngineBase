@@ -1502,7 +1502,7 @@ case 2395580062u: // UIButtonComponent
     {
         i32 v{};
         if (!SceneBinIO::Read(reader, v)) return false;
-        if (v >= static_cast<i32>(0) && v <= static_cast<i32>(16))
+        if (v >= static_cast<i32>(0) && v <= static_cast<i32>(17))
             comp.m_Outline = static_cast<decltype(comp.m_Outline)>(v);
     }
     if (!SceneBinIO::Read(reader, comp.m_OutlineSize)) return false;
@@ -1660,7 +1660,7 @@ case 1596836942u: // UIPanelComponent
     {
         i32 v{};
         if (!SceneBinIO::Read(reader, v)) return false;
-        if (v >= static_cast<i32>(0) && v <= static_cast<i32>(16))
+        if (v >= static_cast<i32>(0) && v <= static_cast<i32>(17))
             comp.m_Outline = static_cast<decltype(comp.m_Outline)>(v);
     }
     if (!SceneBinIO::Read(reader, comp.m_OutlineSize)) return false;

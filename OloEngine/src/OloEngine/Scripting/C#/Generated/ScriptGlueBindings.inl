@@ -11223,7 +11223,7 @@ static void UIButtonComponent_SetOutline(UUID entityID, int value)
     Entity entity = scene->GetEntityByUUID(entityID);
     OLO_CORE_ASSERT(entity);
     auto& comp = entity.GetComponent<UIButtonComponent>();
-    if (value >= 0 && value <= 16)
+    if (value >= 0 && value <= 17)
         comp.m_Outline = static_cast<UIOutline>(value);
 }
 
@@ -12290,7 +12290,7 @@ static void UIPanelComponent_SetOutline(UUID entityID, int value)
     Entity entity = scene->GetEntityByUUID(entityID);
     OLO_CORE_ASSERT(entity);
     auto& comp = entity.GetComponent<UIPanelComponent>();
-    if (value >= 0 && value <= 16)
+    if (value >= 0 && value <= 17)
         comp.m_Outline = static_cast<UIOutline>(value);
 }
 

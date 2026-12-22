@@ -303,7 +303,7 @@ namespace OloEngine
                                                                         { if (IsFiniteVec4(v)) c.m_ShadowColor = v; }),
                                            "outline", sol::property([](const UIPanelComponent& c) -> int
                                                                     { return static_cast<int>(std::to_underlying(c.m_Outline)); }, [](UIPanelComponent& c, int v)
-                                                                    { if (v >= 0 && v <= std::to_underlying(UIOutline::Torn)) c.m_Outline = static_cast<UIOutline>(v); }),
+                                                                    { if (v >= 0 && v <= std::to_underlying(UIOutline::Tag)) c.m_Outline = static_cast<UIOutline>(v); }),
                                            "outlineSize", sol::property([](const UIPanelComponent& c)
                                                                         { return c.m_OutlineSize; }, [](UIPanelComponent& c, f32 v)
                                                                         { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_OutlineSize = v; }),
@@ -384,7 +384,7 @@ namespace OloEngine
                                                                          { if (IsFiniteVec4(v)) c.m_ShadowColor = v; }),
                                             "outline", sol::property([](const UIButtonComponent& c) -> int
                                                                      { return static_cast<int>(std::to_underlying(c.m_Outline)); }, [](UIButtonComponent& c, int v)
-                                                                     { if (v >= 0 && v <= std::to_underlying(UIOutline::Torn)) c.m_Outline = static_cast<UIOutline>(v); }),
+                                                                     { if (v >= 0 && v <= std::to_underlying(UIOutline::Tag)) c.m_Outline = static_cast<UIOutline>(v); }),
                                             "outlineSize", sol::property([](const UIButtonComponent& c)
                                                                          { return c.m_OutlineSize; }, [](UIButtonComponent& c, f32 v)
                                                                          { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_OutlineSize = v; }),
