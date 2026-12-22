@@ -323,6 +323,7 @@ namespace OloEngine
     std::atomic<bool> SaveGameManager::s_Initialized{ false };
     SaveGameManager::SlotFlags SaveGameManager::s_QuickSaveInFlight{};
     SaveGameManager::SlotFlags SaveGameManager::s_AutoSaveInFlight{};
+    std::atomic<u32> SaveGameManager::s_SavesInFlight{ 0 };
 
     // --- Steam Cloud mirror (#644) --------------------------------------------------------
     //
@@ -620,26 +621,7 @@ namespace OloEngine
 
         // Wait for all in-flight save workers to finish so no callbacks are
         // enqueued to the game thread after Shutdown returns.
-        auto allDrained = []()
-        {
-            for (const auto& flag : s_QuickSaveInFlight)
-            {
-                if (flag.load(std::memory_order_acquire))
-                {
-                    return false;
-                }
-            }
-            for (const auto& flag : s_AutoSaveInFlight)
-            {
-                if (flag.load(std::memory_order_acquire))
-                {
-                    return false;
-                }
-            }
-            return true;
-        };
-
-        while (!allDrained())
+        while (s_SavesInFlight.load(std::memory_order_acquire) > 0)
         {
             std::this_thread::yield();
         }
@@ -770,6 +752,13 @@ namespace OloEngine
                                   return a.WrittenAt < b.WrittenAt;
                               return a.Index < b.Index; });
 
+        // Always after the newest save of these slots, also when the computer's clock was set
+        // back: with an earlier stamp the new save would be the oldest, and the next one would
+        // replace it.
+        i64 newest = 0;
+        for (const RotatingSlot& slot : slots)
+            newest = std::max(newest, slot.SavedAt);
+
         SaveGameHeader stamp;
         StampGameModule(stamp, scene);
         bool backupFailed = false;
@@ -796,7 +785,8 @@ namespace OloEngine
             }
             const auto result = SaveAsync(scene, slotName, displayName, slotType, thumbnailPNG, callback,
                                           [&busy]()
-                                          { busy.store(false, std::memory_order_release); });
+                                          { busy.store(false, std::memory_order_release); },
+                                          newest + 1);
             // Early failure before the worker launched: release the slot.
             if (result != SaveLoadResult::Pending)
                 busy.store(false, std::memory_order_release);
@@ -1359,7 +1349,8 @@ namespace OloEngine
                                               SaveSlotType slotType,
                                               std::vector<u8> thumbnailPNG,
                                               SaveLoadCompletionCallback callback,
-                                              std::function<void()> onWorkerComplete)
+                                              std::function<void()> onWorkerComplete,
+                                              const i64 notBefore)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -1401,6 +1392,7 @@ namespace OloEngine
         metadata.TimestampUTC = std::chrono::duration_cast<std::chrono::seconds>(
                                     std::chrono::system_clock::now().time_since_epoch())
                                     .count();
+        metadata.TimestampUTC = std::max(metadata.TimestampUTC, notBefore);
         metadata.SlotType = slotType;
         metadata.ThumbnailAvailable = !thumbnailPNG.empty();
 
@@ -1437,6 +1429,7 @@ namespace OloEngine
         }
 
         // --- Dispatch compression + I/O to background thread ---
+        s_SavesInFlight.fetch_add(1, std::memory_order_acq_rel);
         Tasks::Launch(
             "SaveGameToDisk",
             [payload = std::move(payload),
@@ -1542,6 +1535,8 @@ namespace OloEngine
                         },
                         "SaveGameComplete");
                 }
+                // Last: after this, Shutdown may return.
+                s_SavesInFlight.fetch_sub(1, std::memory_order_acq_rel);
             });
 
         return SaveLoadResult::Pending;

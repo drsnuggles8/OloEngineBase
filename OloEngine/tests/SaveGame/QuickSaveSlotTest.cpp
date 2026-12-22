@@ -219,6 +219,26 @@ TEST_F(QuickSaveSlot, OfTwoSavesInOneSecondTheOneWrittenLastIsTheNewest)
     }
 }
 
+TEST_F(QuickSaveSlot, WithTheClockSetBackEachSaveIsStillTheNewest)
+{
+    // Saved before the clock was set back an hour: the old saves are in the future now.
+    WriteSave("quicksave_0", -3600);
+    WriteSave("quicksave_1", -3700);
+    WriteSave("quicksave_2", -3800);
+    EXPECT_EQ(QuickSave().second, "quicksave_0");
+    EXPECT_EQ(QuickSave().second, "quicksave_1") << "the save just made was replaced";
+    EXPECT_EQ(QuickSave().second, "quicksave_2");
+    EXPECT_EQ(SaveGameManager::EnumerateSaves().at(0).FilePath.stem().string(), "quicksave_2");
+}
+
+TEST_F(QuickSaveSlot, ShutdownWaitsForEveryKindOfSave)
+{
+    SaveGameManager::Initialize();
+    EXPECT_EQ(SaveGameManager::Save(*m_Scene, "by_name", "By name"), SaveLoadResult::Pending);
+    SaveGameManager::Shutdown();
+    EXPECT_EQ(NameOf("by_name"), "By name") << "the process could have ended before the file was written";
+}
+
 TEST_F(QuickSaveSlot, AnAutoSaveFollowsTheSameRule)
 {
     WriteSave("autosave_0", 60);

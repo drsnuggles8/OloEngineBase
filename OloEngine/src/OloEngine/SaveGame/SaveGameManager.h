@@ -240,13 +240,15 @@ namespace OloEngine
       private:
         // Capture scene state on the calling thread, then dispatch compression + I/O to background.
         // onWorkerComplete runs on the worker thread after I/O finishes (before game-thread callback).
+        // The save is stamped with the current time, or with `notBefore` when that is later.
         static SaveLoadResult SaveAsync(Scene& scene,
                                         const std::string& slotName,
                                         const std::string& displayName,
                                         SaveSlotType slotType,
                                         std::vector<u8> thumbnailPNG,
                                         SaveLoadCompletionCallback callback,
-                                        std::function<void()> onWorkerComplete = nullptr);
+                                        std::function<void()> onWorkerComplete = nullptr,
+                                        i64 notBefore = 0);
 
         // Ensure save directory exists
         static void EnsureSaveDirectory();
@@ -265,6 +267,8 @@ namespace OloEngine
 
         static SlotFlags s_QuickSaveInFlight;
         static SlotFlags s_AutoSaveInFlight;
+        // Every save still being written, whatever its slot: Shutdown waits for all of them.
+        static std::atomic<u32> s_SavesInFlight;
     };
 
 } // namespace OloEngine
