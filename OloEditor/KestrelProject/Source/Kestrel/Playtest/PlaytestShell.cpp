@@ -1002,6 +1002,10 @@ namespace Kestrel
         {
             if (s_Session && (s_Session->Shell.BenchmarkActive() || s_Session->Opening || s_Session->ReturnToLauncher))
                 return true;
+            // The engine's rebind panel edits input actions, which KESTREL does not read until
+            // #2083: opening it would offer keys that change nothing.
+            if (s_Session && key == Key::F1)
+                return true;
             if (s_Session && key == Key::F8)
             {
                 s_Session->Feedback->Open();

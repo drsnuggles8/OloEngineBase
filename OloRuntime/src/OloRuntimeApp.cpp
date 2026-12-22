@@ -15,6 +15,7 @@
 #include "OloEngine/Core/InputActionSerializer.h"
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Core/UserSettings.h"
+#include "OloEngine/Debug/CrashReporterPlatform.h"
 #include "OloEngine/Events/KeyEvent.h"
 #include "OloEngine/Networking/Core/NetworkManager.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -1588,6 +1589,21 @@ namespace OloEngine
             return new OloGameRuntime(spec, /*pushRuntimeLayer=*/false);
         }
 
+        // The log is the first file a launch writes, and the saves go to the same folder. A
+        // game that cannot write there would lose every save, so say so instead (#2163).
+        if (const std::string& error = Log::Get().GetLogFileError(); !error.empty())
+        {
+            std::error_code ec;
+            const std::string folder = std::filesystem::current_path(ec).string();
+            CrashReporterPlatform::ShowCrashDialog(
+                "The game cannot start here",
+                "The game cannot write to its folder:\n" + folder + "\n\n" + error +
+                    "\n\nIt keeps its saves and its log there. Move it to a folder you can write to, for example one in "
+                    "your user folder (not Program Files), and start it again.",
+                /*isHeadless=*/false);
+            return nullptr;
+        }
+
         // Read game name from manifest if available.
         // PreferredRenderer stays as Renderer2D (the default) — Renderer3D is
         // lazily initialized in RuntimeLayer::OnAttach, matching the editor flow.
@@ -1596,6 +1612,9 @@ namespace OloEngine
         // sprite/text overlays.
         if (const std::filesystem::path manifestPath = "game.manifest"; std::filesystem::exists(manifestPath))
         {
+            // A packaged game: a player who presses F3 or F4 gets the game's own keys, not the
+            // engine's developer windows.
+            spec.DebugOverlays = args.Contains("--debug-overlays");
             try
             {
                 YAML::Node manifest = YAML::LoadFile(manifestPath.string());
