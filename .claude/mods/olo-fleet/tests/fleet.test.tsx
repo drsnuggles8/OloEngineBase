@@ -131,6 +131,18 @@ test('#1920 item 5: a side claim --for this worktree reads as YOURS there, and o
   expect(statusLine(plain, 'feature/pso', NOW)).toContain('GPU: pso-check (correctness')
 })
 
+test('#2158: a timing claim whose clock waits for gpu start shows its minutes, not a countdown', () => {
+  const claim = { slug: 'pso', kind: 'timing', minutes: 20, since: '2026-11-29T09:00:00+01:00', clock: 'quiet' }
+  const read = (holder: object) => {
+    const json = variant(raw => {
+      raw.snapshot.gpu.holder = holder as typeof raw.snapshot.gpu.holder
+    })
+    return statusLine(parseFleetStatus(json, NOW), 'master', NOW)
+  }
+  expect(read(claim)).toContain('GPU: pso (timing, 20 min, not started)')
+  expect(read({ ...claim, since: '2026-11-29T12:52:00+01:00', quiet_at: '2026-11-29T12:52:00+01:00' })).toContain('min left)')
+})
+
 test('#1920 item 2: a reservation between chained runs reads as reserved, not as a run', () => {
   const json = variant(raw => {
     raw.snapshot.gpu.holder = { slug: 'pso', kind: 'timing', minutes: 20, since: '2026-11-29T12:52:00+01:00', reserved_at: '2026-11-29T12:54:00+01:00' } as typeof raw.snapshot.gpu.holder

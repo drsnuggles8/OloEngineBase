@@ -28,9 +28,9 @@ Subcommands:
                                      ready`). --on server: a run on the olo-ci
                                      runners; records nothing, prints the server's rules, exit 0.
                                      --for: a side claim's worktree (inferred for <my-slug>-x).
-                                     --wait: block until it holds the box and, for timing, no
-                                     other worktree's build still runs; 3 on a timeout (queued
-                                     after MAX minutes, or holding after 45 min of builds)
+                                     --wait: block until it holds the box and, for timing, run
+                                     `gpu start`; 3 on a timeout (queued after MAX minutes, or
+                                     holding after 45 min of builds that cannot be frozen)
   gpu release <slug> [--hold-for MIN]
                                      give the box up (or leave the queue); the next eligible
                                      queued claim becomes the holder. Exit 1 when <slug> has no
@@ -42,6 +42,10 @@ Subcommands:
                                      uncommitted edit changed after it was built; else exit 1
                                      naming the files
   gpu ack <slug> [--grant G]         acknowledge a promotion, optionally for this grant alone
+  gpu start <slug> [--grant G]       a timing run is ready to measure: freeze other worktrees'
+            [--wait-minutes N]       builds, wait until the box is quiet, start the claim's clock.
+                                     Exit 0: measure now. 3: not quiet in time (default 8 min);
+                                     4: too late for the window, queued again; 1: no such grant
   gpu window --open-until HH:MM --reason TEXT | --close
                                      the owner's one-night override of the timing window
   gpu status [--no-ack] | gpu queue  who holds the box, and who waits
@@ -580,8 +584,9 @@ from fleet_gpu import (  # noqa: E402  (named for readers and linters)
     GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_PLACES, GPU_QUEUED, GPU_REFUSED, HOLD_FOR_MAX_MINUTES, TIMING_END_HOUR,
     TIMING_START_HOUR, active_window, builds_ahead, can_share, claim_allowed, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_ack_grant, gpu_claim, grant_of,
     gpu_events, gpu_extend, gpu_lines, gpu_release, gpu_schedule, gpu_standing, holders, is_empty, is_reserved,
-    next_timing_start, open_window, owner, parse_time, promote, reclaim, requeue_grant, server_run_message,
-    timing_allowed,
+    DRAIN_AFTER_MINUTES, ask_quiet, cannot_freeze, settle_quiet, drop_quiet, in_handover, is_clocked, is_measuring, may_start,
+    next_timing_start, not_started, open_window, owner, parse_time, paused_lines, promote, reclaim, requeue_grant,
+    server_run_message, start_clock, timing_allowed,
     timing_window_end,
 )
 
@@ -1164,16 +1169,31 @@ def holder_waits(gpu: dict, cur: dict) -> dict[str, list[dict]] | None:
     return {h["slug"]: builds_ahead(h, lock.get("slots", []), lambda p: slug_for_path(p, trees)) for h in holders(gpu)}
 
 
-def live_holder_waits(base: str, gpu: dict) -> tuple[dict[str, list[dict]] | None, str | None]:
-    """holder_waits() read now, for `gpu` commands: (waits, error). Costs a lock-status.ps1 call,
-    so only when a timing claim holds the box."""
-    if not any(h.get("kind") == "timing" and not is_reserved(h) for h in holders(gpu)):
-        return {}, None
+def live_slots(base: str) -> tuple[list[dict] | None, str | None, object]:
+    """The build-lock slots now, an error instead, and the function that maps a slot's path to its
+    worktree's slug. Costs a lock-status.ps1 call."""
     lock, error = lock_status(common_dir(base))
     if lock is None:
-        return None, error
+        return None, error, None
     trees = [(t.path, slug_of({"branch": t.branch, "path": t.path})) for t in ws.list_worktrees(base)]
-    return {h["slug"]: builds_ahead(h, lock["slots"], lambda p: slug_for_path(p, trees)) for h in holders(gpu)}, None
+    return lock["slots"], None, lambda p: slug_for_path(p, trees)
+
+
+def live_holder_waits(base: str, gpu: dict) -> tuple[dict[str, list[dict]] | None, str | None]:
+    """holder_waits() read now, for `gpu` commands: (waits, error). Reads the lock only when a
+    timing claim holds the box."""
+    if not any(h.get("kind") == "timing" and not is_reserved(h) for h in holders(gpu)):
+        return {}, None
+    slots, error, slug_at = live_slots(base)
+    if slots is None:
+        return None, error
+    return {h["slug"]: builds_ahead(h, slots, slug_at) for h in holders(gpu)}, None
+
+
+def paused_now(cur: dict) -> list[str]:
+    """paused_lines() from a gathered snapshot."""
+    trees = [(r["path"], slug) for slug, r in cur.get("worktrees", {}).items() if r.get("path")]
+    return paused_lines((cur.get("build_lock") or {}).get("slots", []), lambda p: slug_for_path(p, trees))
 
 
 def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None, deep: bool = False) -> dict:
@@ -1391,7 +1411,7 @@ def status_payload(prev: dict | None, cur: dict, ledger: dict, now: datetime, al
         "capacity": capacity(cur),
         "ci": ci_part,
         "coderabbit": rabbit,
-        "gpu": gpu_lines(cur.get("gpu") or empty_gpu(), now, holder_waits(cur.get("gpu") or empty_gpu(), cur)),
+        "gpu": gpu_lines(cur.get("gpu") or empty_gpu(), now, holder_waits(cur.get("gpu") or empty_gpu(), cur), paused_now(cur)),
         "gpu_next": [{**entry, "start": start.isoformat()} for entry, start in gpu_schedule(cur.get("gpu") or empty_gpu(), now)],
         "snapshot": cur,
     }
@@ -2505,7 +2525,7 @@ class GpuLiveness:
         self.base, self.ledger, self.me, self.claimant = base, ledger, me, claimant
         self.launchable = set(launchable or ())
         self.errors: list[str] = []
-        self._live, self._paths, self._procs = live, None, None
+        self._live, self._paths, self._procs, self._slots = live, None, None, None
         self._read: set[str] = set()
 
     def _once(self, what: str, read):
@@ -2535,9 +2555,27 @@ class GpuLiveness:
         runs = (self.ledger or {}).get("stages", {}).get(slug, [])
         if any(not r.get("ended") and run_alive(r, live, path) for r in runs):
             return True
-        return any(norm(s.get("cwd", "")) == norm(path) and session_owns_tree(s, runs) for s in live)
+        return any(norm(s.get("cwd", "")) == norm(path) and session_owns_tree(s, runs, path) for s in live)
+
+    def startable(self, entry: dict) -> bool:
+        """A due clocked timing claim whose run could start now: every build running can be frozen
+        for it, or it has waited its share for one that cannot (may_start, #2158). An unreadable
+        build lock counts as such a build. Any other claim: True."""
+        now, gpu = local_now(), (self.ledger or {}).get("gpu") or {}
+        if not is_clocked(entry) or not claim_allowed(entry, now, active_window(gpu, now)):
+            return True
+
+        def read():
+            slots, error, slug_at = live_slots(self.base)
+            if slots is None:
+                raise RuntimeError(error)
+            return slots, slug_at
+        found = self._once("slots", read)
+        return may_start(entry, found is None or bool(builds_ahead(entry, *found)), now)
 
     def usable(self, entry: dict) -> bool:
+        if not self.startable(entry):
+            return False
         slug = owner(entry)
         if slug in (self.me, self.claimant) or entry["slug"] in self.launchable:
             return True
@@ -2568,7 +2606,20 @@ class GpuLiveness:
         return None if paths is None else slug not in paths
 
     def notes(self) -> list[str]:
-        return [f"gpu: {e}: no promotion beyond this worktree's own claim, no reclaim" for e in self.errors]
+        return [f"gpu: {e}: " + ("a timing claim waits as for a build that cannot be frozen" if e.startswith("slots ") else
+                                 "no promotion beyond this worktree's own claim, no reclaim") for e in self.errors]
+
+
+def supports_start(worktree: str | None) -> bool:
+    """The worktree's own fleet.py has `gpu start` (#2158). A claim for one that does not (its branch
+    is older) keeps the old rules, which its session and its task-loop.md follow. No worktree: the
+    caller's fleet.py is this one."""
+    if worktree is None:
+        return True
+    try:
+        return "def start_clock(" in (Path(worktree) / ".claude/scripts/fleet_gpu.py").read_text(encoding="utf-8")
+    except OSError:
+        return False
 
 
 # What a build compiles (#2082): only a change to one of these after the build makes a binary stale.
@@ -2746,13 +2797,114 @@ def gpu_transaction(fdir: Path, args, now: datetime, kw: dict, me: str | None,
     return code, message, out, gpu
 
 
+START_WAIT_MINUTES = 8  # `gpu start`'s default: longer than a frozen build needs, inside a 10-min tool call
+BLOCKER_GRACE_SECONDS = 20  # a timed step (test discovery) passes; a longer blocker lets the frozen builds go on
+
+
+def start_run(fdir: Path, base: str, slug: str, grant: str | None, wait_minutes: float, poll: float = 2.0,
+              sleep=time.sleep) -> int:
+    """`gpu start` (#2158): the holder is ready to measure. Asks every other worktree's build to stand
+    still, waits until each one does (or has ended), and starts the claim's clock. Exit 0: measure now.
+    3: not quiet within `wait_minutes`; the builds go on and no minute is used. 4: the run no longer
+    fits the window, its claim is queued again. 1: `slug` does not hold that grant.
+
+    While a build that cannot be frozen runs, the others are not kept frozen for it. The request is a
+    short lease this loop renews, so a killed `gpu start` lets the builds go on by itself."""
+    deadline = time.monotonic() + wait_minutes * 60
+    blocked_from = said = None
+    ask = False
+    while True:
+        with ledger_lock(fdir):
+            ledger = load_ledger(fdir)
+            gpu = ledger.setdefault("gpu", empty_gpu())
+            before = json.dumps(ledger, sort_keys=True)
+            now = local_now()
+            notes = expire(gpu, now, process_alive)
+            settle_quiet(gpu, now)
+            h = next((x for x in holders(gpu) if x["slug"] == slug), None)
+            if h is not None and grant is None:
+                grant = grant_of(h)
+            code, message = GPU_GRANTED, None
+            held = h is not None and grant_of(h) == grant and not is_reserved(h)
+            if not held or (is_clocked(h) and (ask or is_measuring(gpu, h, now))):
+                code, message = ask_quiet(gpu, slug, grant, now)  # says why when it is not held
+            elif not is_clocked(h):  # correctness, or a claim of an older fleet.py: nothing to freeze
+                gpu_ack(gpu, slug, now, (slug, grant))
+            claim = dict(h) if h is not None else None
+            measuring = bool(h) and is_measuring(gpu, h, now)
+            if json.dumps(ledger, sort_keys=True) != before:
+                save_ledger(fdir, ledger)
+        for line in notes:
+            print(line, flush=True)
+        if code != GPU_GRANTED:
+            print(message, file=sys.stderr)
+            return code
+        if measuring:
+            print(f"{message}, until ~{claim_end(claim):%H:%M}")
+            return GPU_GRANTED
+        slots, error, slug_at = live_slots(base)
+        ahead = builds_ahead(claim, slots, slug_at) if slots is not None else []
+        if not is_clocked(claim):
+            if claim["kind"] == "timing" and (error or ahead):
+                print(f"not quiet: {error or describe_builds(ahead)}; this claim was made by an older fleet.py, so no "
+                      "build is frozen for it. Release it and claim again", file=sys.stderr)
+                return GPU_QUEUED
+            print(f"{slug} holds the GPU ({claim['kind']}); start now")
+            return GPU_GRANTED
+        blockers = cannot_freeze(claim, ahead)
+        if error:
+            state = f"{error}: running builds unknown"
+        elif blockers:
+            state = f"waiting for {describe_builds(blockers)}"
+        elif not ask:
+            ask, blocked_from = True, None
+            continue  # nothing in the way: ask, then look again, so a build that starts meanwhile is seen
+        elif ahead:
+            state, blocked_from = f"waiting for {describe_builds(ahead)} to stand still", None
+        else:
+            with ledger_lock(fdir):
+                ledger = load_ledger(fdir)
+                gpu = ledger.setdefault("gpu", empty_gpu())
+                code, message = start_clock(gpu, slug, grant, local_now())
+                save_ledger(fdir, ledger)
+            frozen = paused_lines(slots, slug_at)
+            for line in frozen:
+                print(line)
+            print(message, file=sys.stderr if code else sys.stdout, flush=True)
+            return code
+        if error or blockers:
+            blocked_from = blocked_from or time.monotonic()
+            if ask and time.monotonic() - blocked_from >= BLOCKER_GRACE_SECONDS:
+                ask = False
+                _drop_quiet(fdir, slug, grant)
+        if state != said:
+            print(f"{slug}: {state}", flush=True)
+            said = state
+        if time.monotonic() >= deadline:
+            _drop_quiet(fdir, slug, grant)
+            print(f"not quiet after {wait_minutes:g} min: {state}. No minute of the claim is used and the builds go on. "
+                  f"You still HOLD the box: `fleet.py gpu release {slug}` and claim again, or `fleet.py gpu start {slug}` "
+                  "once more", file=sys.stderr)
+            return GPU_QUEUED
+        sleep(poll)
+
+
+def _drop_quiet(fdir: Path, slug: str, grant: str) -> None:
+    with ledger_lock(fdir):
+        ledger = load_ledger(fdir)
+        drop_quiet(ledger.setdefault("gpu", empty_gpu()), slug, grant)
+        save_ledger(fdir, ledger)
+
+
 BUILD_WAIT_MINUTES = 45  # a holder's --wait for builds that started before it: a cold OloEditor build is ~40 min
 
 
 def wait_deadline(args, now: datetime) -> float:
     """`--wait` gives up after the claim's max, counted from its --not-before when that is later."""
     start = next_clock_time(args.not_before, now) if args.not_before else now
-    return time.monotonic() + (start - now).total_seconds() + args.minutes * 60
+    # A timing claim may first stand behind a build that cannot be frozen (may_start).
+    drain = DRAIN_AFTER_MINUTES if args.kind == "timing" else 0
+    return time.monotonic() + (start - now).total_seconds() + (args.minutes + drain) * 60
 
 
 def build_check_key(claim: dict) -> tuple:
@@ -2823,6 +2975,8 @@ def wait_for_grant(fdir: Path, base: str, slug: str, deadline: float, poll: floa
             # reservation, so a grant now would claim a quiet box it never checked. Poll on: a new
             # claim makes it active again and its builds are checked then.
             state = f"{slug} is reserved between runs; `fleet.py gpu claim {slug} ...` to run again"
+        elif is_clocked(mine):
+            return start_run(fdir, base, slug, grant_of(mine), BUILD_WAIT_MINUTES, sleep=sleep)
         elif mine is not None:
             waits, error = live_holder_waits(base, gpu)
             if error:
@@ -2863,7 +3017,7 @@ def cmd_gpu(args, base: str, repo: str) -> int:
     fdir = fleet_dir(base)
     now = local_now()
     me = current_slug()
-    worktrees = None
+    worktrees, tree_paths = None, {}
     if args.gpu_cmd == "claim" and args.on == "server":
         print(server_run_message(args.kind))
         return 0
@@ -2874,7 +3028,8 @@ def cmd_gpu(args, base: str, repo: str) -> int:
         return 1 if problems else 0
     if args.gpu_cmd == "claim":
         try:
-            worktrees = {slug_of({"branch": t.branch, "path": t.path}) for t in ws.list_worktrees(base)}
+            tree_paths = {slug_of({"branch": t.branch, "path": t.path}): t.path for t in ws.list_worktrees(base)}
+            worktrees = set(tree_paths)
         except RuntimeError as err:  # then --for is taken as given, and inference trusts the prefix
             print(f"WARNING: cannot list worktrees ({err}); --for is not checked")
     try:
@@ -2882,6 +3037,10 @@ def cmd_gpu(args, base: str, repo: str) -> int:
     except ValueError as err:
         print(f"refused: {err}", file=sys.stderr)
         return 1
+    if args.gpu_cmd == "claim":
+        kw["clocked"] = supports_start(tree_paths.get(kw.get("for_slug") or kw.get("inferred_for") or args.slug))
+    if args.gpu_cmd == "start":
+        return start_run(fdir, base, args.slug, args.grant, args.wait_minutes)
     code, message, out, gpu = gpu_transaction(fdir, args, now, kw, me, GpuLiveness(
         base, me=me, claimant=args.slug if args.gpu_cmd == "claim" else None))
     for line in out:
@@ -2898,11 +3057,15 @@ def cmd_gpu(args, base: str, repo: str) -> int:
         if error:
             print(f"WARNING: {error}: cannot tell whether builds still run beside a timing claim")
         mine = (waits or {}).get(args.slug) if args.gpu_cmd == "claim" else None
-        if mine:
+        if mine and not any(is_clocked(h) for h in holders(gpu) if h["slug"] == args.slug):
             print(f"WAIT: {describe_builds(mine)} from before the claim; the lock holds new ones off, but start the "
                   f"timed run only once these end (`fleet.py gpu claim ... --wait` waits for them)")
     if shown:
-        lines = gpu_lines(gpu, now, waits)
+        paused = []
+        if gpu.get("quiet"):
+            slots, _, slug_at = live_slots(base)
+            paused = paused_lines(slots or [], slug_at)
+        lines = gpu_lines(gpu, now, waits, paused)
         if args.gpu_cmd == "queue":
             lines = [line for line in lines if line.startswith("queue ")] or ["queue: empty"]
         for line in lines:
@@ -3484,17 +3647,64 @@ def cmd_launch(args, base: str, repo: str) -> int:
     return serialized_command(base, launch_locked, args, base, repo, dry_run=args.dry_run)
 
 
-def session_owns_tree(session: dict, runs: list[dict]) -> bool:
+IDLE_SESSION_MINUTES = 10  # an idle session nobody typed to for this long, in a worktree that handed over
+
+
+def finished_idle(session: dict, worktree: str | None) -> bool:
+    """An idle session that is not a stage run's, in a worktree whose STATE.md handed over `done` and
+    waits for a GPU claim: its work is over by its own account, so it must not keep the grant's round
+    from starting (#2158). Its transcript must be untouched for IDLE_SESSION_MINUTES, so a person
+    reading its last answer is not cut off; one that cannot be found proves nothing."""
+    if not worktree or session_status(session) != "idle":
+        return False
+    try:
+        state = state_snapshot(worktree)[0]
+    except (RuntimeError, OSError):
+        return False
+    if not state or state.get("status") != "done" or not st.holds_gpu_claim(state):
+        return False
+    path = transcript_path(worktree, session.get("sessionId") or session.get("uuid"))
+    try:
+        return path is not None and time.time() - path.stat().st_mtime >= IDLE_SESSION_MINUTES * 60
+    except OSError:
+        return False
+
+
+def stop_idle_sessions(slug: str, here: list[dict], runs: list[dict], worktree: str) -> list[str]:
+    """Before the next stage starts in a worktree that holds for a GPU claim: end its finished idle
+    background sessions. An interactive one belongs to whoever opened it: it is left alone, and the
+    stage runs beside it."""
+    lines = []
+    for s in here:
+        if not session_owns_tree(s, runs) or not finished_idle(s, worktree):
+            continue
+        sid = s.get("id") or (s.get("sessionId") or "")[:8]
+        if s.get("kind") != "background":
+            lines.append(f"left {slug}: idle interactive session {sid}; its worktree handed over, so the next stage runs beside it")
+            continue
+        try:
+            result = claude_command([claude_exe(), "stop", sid], timeout=CLAUDE_COMMAND_SECONDS)
+            error = f"exit {result.returncode}: {result.stderr.strip()[:200]}" if result.returncode else None
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as err:
+            error = f"{type(err).__name__}: {err}"
+        lines.append(f"warning {slug}: idle session {sid} not stopped ({error}); the next stage runs beside it" if error else
+                     f"stopped {slug}: idle session {sid}, its worktree handed over and the next stage starts")
+    return lines
+
+
+def session_owns_tree(session: dict, runs: list[dict], worktree: str | None = None) -> bool:
     # An idle whole-loop worker may be waiting for a background job. Only staged workers
-    # have a separate liveness check (run_status) that can prove an idle handoff.
+    # have a separate liveness check (run_status) that can prove an idle handoff. `worktree`:
+    # ask STATE.md too (finished_idle).
     status = session_status(session)
     if status in TERMINAL_SESSIONS:
         return False
     if status != "idle":
         return True
     identity = session.get("sessionId") or session.get("uuid") or session.get("id") or ""
-    return not any(r.get("background") and r.get("session_id") and identity.startswith(r["session_id"])
-                   for r in runs)
+    if any(r.get("background") and r.get("session_id") and identity.startswith(r["session_id"]) for r in runs):
+        return False
+    return not finished_idle(session, worktree)
 
 
 def launch_locked(args, base: str, repo: str) -> int:
@@ -3510,7 +3720,7 @@ def launch_locked(args, base: str, repo: str) -> int:
     ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
     live = sessions()
     runs = ledger.get("stages", {}).get(args.slug, [])
-    busy = [s.get("name") for s in live if norm(s.get("cwd", "")) == norm(tree.path) and session_owns_tree(s, runs)]
+    busy = [s.get("name") for s in live if norm(s.get("cwd", "")) == norm(tree.path) and session_owns_tree(s, runs, tree.path)]
     running = [r for r in runs if not r.get("ended") and run_alive(r, live, tree.path)]
     if busy or running:
         print(f"refused: a session already runs there: {busy or [r['stage'] + ' ' + r['provider'] for r in running]}", file=sys.stderr)
@@ -3739,7 +3949,8 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
                            lambda claim: gpu_run_waits(base, gpu, claim), liveness.gone)
             # After the reclaim: the places it freed are the ones a launchable claim can take.
             launchable, blocked = gpu_round_starts(fdir, cur, ledger, gpu, meters, by_name, exes, b_provider,
-                                                   load_now, repo, now, in_use=liveness.usable)
+                                                   load_now, repo, now, in_use=liveness.usable,
+                                                   startable=liveness.startable)
             liveness.launchable = launchable  # the claims whose round starts in this pass
             held_before = set(holder_slugs(gpu))
             skipped: list[str] = []
@@ -3750,7 +3961,15 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
             log += [f"gpu-promoted {owner(h)}: " + ("for its GPU round, which this pass launches when due"
                                                      if h["slug"] in launchable else "its live session holds it")
                     for h in holders(gpu) if (h["slug"], grant_of(h)) not in held_before]
+            for h in holders(gpu):  # an older fleet.py's claim waits for builds on its own time: give it back
+                if h["kind"] == "timing" and not is_clocked(h) and not h.get("acked_at") and not is_reserved(h) \
+                        and gpu_run_waits(base, gpu, h):
+                    h["since"] = h["waited_at"] = now.isoformat()
             for slug in skipped:
+                if next((e for e in gpu["queue"] if e["slug"] == slug), {}).get("blocked_since"):
+                    log.append(f"gpu-waits {slug}: a build that cannot be frozen runs; the box stays usable, and the "
+                               f"claim takes it after {DRAIN_AFTER_MINUTES} min")
+                    continue
                 why = blocked.get(gpu_owner_of(gpu, slug))
                 log.append(f"gpu-not-promoted {slug}: no live session in its worktree"
                            + (f", and its GPU round cannot start now: {why}" if why else ""))
@@ -3802,7 +4021,7 @@ GRANT_PROBE = "<a grant this pass would give>"  # gpu_round_starts asks decide()
 
 def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: list[st.Meter], by_name: dict, exes: dict,
                      b_provider: str | None, load_now: float, repo: str, now: datetime,
-                     in_use=None) -> tuple[set[str], dict[str, str]]:
+                     in_use=None, startable=None) -> tuple[set[str], dict[str, str]]:
     """The queued GPU claims of worktrees with no session that this pass may promote, because the
     grant's stage D round starts at once (#2100), and for every other such worktree why not. A
     worktree's round can start when it is on the staged loop, `holds:` a GPU claim, is not held and
@@ -3849,6 +4068,8 @@ def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: lis
     for entry in sorted(gpu.get("queue", []), key=lambda e: (bool(e.get("requeued_at")),
                                                              not (night and e["kind"] == "timing"))):
         slug = owner(entry)
+        if startable is not None and not startable(entry):
+            continue  # it stays queued for now (may_start), so the place goes to the next claim
         if in_use is not None and in_use(entry):
             if where := free_place(entry):
                 take(entry, where)  # its own session uses the grant: no round to launch, but the place is taken
@@ -3988,7 +4209,7 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                 reply = newest_open_reply(repo, rec["open_pr"], st.thread_round_start(runs))
             except RuntimeError as err:
                 log.append(f"warning: CodeRabbit replies on #{rec['open_pr']} unknown: {err}")
-    busy = any(session_owns_tree(s, runs) for s in here)
+    busy = any(session_owns_tree(s, runs, rec["path"]) for s in here)
     held = on_hold(ledger, slug, repo)
     live = busy or any(not r.get("ended") for r in runs)
     if live and (refused := refused_goal(runs, rec["path"], here)):
@@ -4095,6 +4316,7 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
         # Not launched, so the event stays unhandled: the next pass decides on the ledger as it is then.
         return st.Decision(slug, "wait", decision.stage, decision.events,
                            "deferred: the GPU claim changed after this pass read the ledger (a release or promotion)"), 0.0
+    log.extend(stop_idle_sessions(slug, here, runs, rec["path"]))
     code = launch_stage(base, fdir, slug, rec["path"], decision.stage, provider, chosen_model, None, decision.events,
                         decision.text if decision.stage == "D" else None, meters, dry_run=False, head=state["head"],
                         expect_stamp=stamp)
@@ -4156,7 +4378,15 @@ def gpu_grant_current(base: str, fdir: Path, slug: str, claim: str | None, grant
     now = local_now()
     expire(gpu, now, process_alive)  # in memory only: this check saves nothing
     view = gpu_claim_view(base, gpu, slug, set(), now, kind)  # a renewal as another kind keeps the grant
-    return (view.get("gpu_claim"), view.get("gpu_grant")) == (claim, grant)
+    current = (view.get("gpu_claim"), view.get("gpu_grant")) == (claim, grant)
+    if current:
+        with ledger_lock(fdir):  # an older fleet.py's timing claim: its round starts now, with all its minutes
+            ledger = load_ledger(fdir)
+            h = next((h for h in holders(ledger.get("gpu") or {}) if grant_of(h) == grant), None)
+            if h and h["kind"] == "timing" and not is_clocked(h) and not h.get("acked_at"):
+                h["since"] = now.isoformat()
+                save_ledger(fdir, ledger)
+    return current
 
 
 def fleet_gpu_owner(entry: dict) -> str:
@@ -4192,7 +4422,8 @@ def gpu_claim_view(base: str, gpu: dict, slug: str, handled: set[str], now: date
         return {**view, "gpu_grant": grant}
     if is_reserved(holder):
         return {**view, "gpu_pending": "reserved between runs"}
-    if holder.get("since") and claim_end(holder) <= now:
+    view["gpu_start"] = is_clocked(holder)
+    if holder.get("since") and claim_end(holder) <= now and not not_started(holder):
         return {**view, "gpu_problem": f"GPU claim `{holder['slug']}` ran out at {claim_end(holder):%H:%M} before a "
                                        f"round could run its cells: `fleet.py gpu release {holder['slug']}`, then "
                                        "claim it again for the next window"}
@@ -4223,11 +4454,42 @@ def cmd_dispatch(args, base: str, repo: str) -> int:
     return 0
 
 
+def gpu_news(base: str, now: datetime) -> set[str]:
+    """What in the GPU ledger a pass could act on at once: a grant whose round has not started, and a
+    claim that is due while the box is free. Empty when the ledger is unreadable: this runs outside
+    the watcher's pass, so it must not end the watcher."""
+    try:
+        gpu = load_ledger(fleet_dir(base)).get("gpu") or empty_gpu()
+        window = active_window(gpu, now)
+        news = {f"grant:{grant_of(h)}" for h in holders(gpu) if h.get("promoted_at") and not h.get("acked_at")}
+        if not holders(gpu):
+            news |= {f"due:{e['slug']}:{e.get('queued_at')}" for e in gpu.get("queue", []) if claim_allowed(e, now, window)}
+        return news
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+        return set()
+
+
+def wait_for_pass(base: str, interval: float, seen: set[str], step: float = 5.0, sleep=time.sleep,
+                  clock=time.monotonic) -> None:
+    """The watcher's sleep, cut short when a GPU run could start (#2158): builds stand still between
+    two timing runs until the next one starts, and a due claim behind a release would otherwise wait
+    out the whole interval. `seen`: gpu_news() from before the last pass, so what came up while it ran
+    is not missed (a grant that pass gave wakes it once more, which changes nothing)."""
+    end = clock() + interval
+    while (left := end - clock()) > 0:
+        sleep(min(step, left))
+        news = gpu_news(base, local_now())
+        if news - seen:
+            return
+        seen &= news
+
+
 def cmd_watch(args, base: str, repo: str) -> int:
     """The watcher: dispatch --apply every --interval seconds, forever (or --once). A script waits
     here so that no model waits on CI or CodeRabbit (#2048)."""
     while True:
         print(f"--- {datetime.now().astimezone().strftime('%a %H:%M:%S')}", flush=True)
+        seen = gpu_news(base, local_now())
         try:
             st.refresh_roster()  # a model stopped since the last pass is not launched; an invalid roster fails the pass
             decisions, log = dispatch(base, repo, apply=True, max_age=args.max_age, b_provider=args.b_provider)
@@ -4243,7 +4505,7 @@ def cmd_watch(args, base: str, repo: str) -> int:
             print(f"models-check failed: {type(err).__name__}: {err}", flush=True)
         if args.once:
             return 0
-        time.sleep(args.interval)
+        wait_for_pass(base, args.interval, seen)
 
 
 def cmd_usage(args, base: str, repo: str) -> int:
@@ -4752,6 +5014,12 @@ def build_parser() -> argparse.ArgumentParser:
     g = gsub.add_parser("ack", help="the holder's worker has seen it holds the box")
     g.add_argument("slug")
     g.add_argument("--grant", metavar="GRANT", help="acknowledge only this claim and grant, exit 1 if it changed or is reserved")
+    g = gsub.add_parser("start", help="a timing run is ready to measure: freeze other worktrees' builds, wait for a quiet box, "
+                                      "start the claim's clock (exit 0: measure now)")
+    g.add_argument("slug")
+    g.add_argument("--grant", metavar="GRANT", help="only the holder under GRANT (exit 1 otherwise)")
+    g.add_argument("--wait-minutes", type=float, default=START_WAIT_MINUTES, metavar="N",
+                   help=f"give up (exit 3) when the box is not quiet after N min (default {START_WAIT_MINUTES})")
     g = gsub.add_parser("window", help="the owner's one-night override: timing claims may start before 23:00")
     g.add_argument("--open-until", metavar="HH:MM")
     g.add_argument("--reason")

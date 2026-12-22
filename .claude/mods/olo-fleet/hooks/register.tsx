@@ -142,7 +142,7 @@ async function refresh($: EngineInterface, opts: { force?: boolean } = {}): Prom
     // An unavailable previous view (fleet.py never answered) is no history: no stale toast from it.
     const before = previous === null || previous.base === '' ? undefined : previous.gpu
     if (becameHolder(before, snapshot.gpu, mySlug)) {
-      const text = `This worktree now holds the GPU box (${snapshot.gpu.holder?.kind ?? '?'}): \`fleet.py gpu ack ${mySlug ?? ''}\`, then measure`
+      const text = `This worktree now holds the GPU box (${snapshot.gpu.holder?.kind ?? '?'}): \`fleet.py gpu ${snapshot.gpu.holder?.notStarted === true ? 'start' : 'ack'} ${snapshot.gpu.holder?.slug ?? mySlug ?? ''}\`, then measure`
       $.ui.toast(text, { timeoutMs: 30_000 })
       void $.ui.notify(text, { title: 'OloEngine GPU' }).catch(() => undefined)
     }
