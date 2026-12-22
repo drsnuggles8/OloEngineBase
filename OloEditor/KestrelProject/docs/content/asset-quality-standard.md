@@ -103,12 +103,34 @@ asset that needs a new set has to say why the existing ones will not do.
 The lift renderer batches towers and chairs as one mesh without levels of detail or shadows
 (`Source/Kestrel/Presentation/LiftVisuals.cpp`), so for lifts the LOD 0 column is what the card draws. Giving those
 batches the LOD chain the models already have would cut about 3 million triangles in the busiest view to under one.
-That is #1744's to decide; until then the tower and carrier budgets are not raised.
+The times below say what that is worth. It is #1744's to decide; until then the tower and carrier budgets are not raised.
 
 **GPU time on the target class** (the [frame budget](../../../../docs/analysis/kestrel-performance-budget.md) allows 1.5 ms for
 lifts and 1.0 ms for buildings): `KestrelArtCost.ReferenceAssetCost` measures each reference at the counts above, on
-its own and beside the older hut. Result on the RX 5600 XT: **owed** — the runner builds a pushed branch, so it runs
-when this one is.
+its own and beside the older hut. Measured on the RX 5600 XT on 2026-12-22 (OpenGL, Forward, 1920 x 1080, Release,
+[run 51064157196](https://github.com/drsnuggles8/OloEngineBase/actions/runs/51064157196)). Milliseconds of median GPU
+time over the empty scene, mean of two repeats that differ by less than 0.1:
+
+| Asset | 14 m | 50 m | 250 m | 1 km |
+|---|---:|---:|---:|---:|
+| 40 older huts | 0.47 | 0.49 | 0.24 | 0.29 |
+| 40 ticket offices | 0.90 | 0.89 | 0.67 | 0.58 |
+| 40 ticket offices under snow | 0.96 | 0.98 | 0.77 | 0.54 |
+| 190 towers, one batch as the game draws them | 0.37 | 0.05 | 0.20 | 0.40 |
+| 190 towers with levels of detail | 0.20 | 0.05 | 0.13 | 0.03 |
+| 800 chairs, one batch as the game draws them | 0.46 | 0.30 | 0.46 | 0.55 |
+| 800 chairs with levels of detail | 0.73 | 0.33 | 0.59 | 0.66 |
+| 20 stations (the game still draws boxes) | 0.37 | 0.38 | 0.23 | 0.21 |
+| 60 ski racks | 0.49 | 0.36 | 0.16 | 0.11 |
+
+- **Buildings fit, with nothing to spare.** 40 snowy offices take 0.98 of the 1.0 ms, twice the older hut. The slowest
+  frames do not fit: at 50 m the 95th percentile is 1.4 ms above the empty scene's, 1.7 ms under snow. So a building
+  heavier than this one needs another to be lighter, and 40,000 triangles is a ceiling, not a target.
+- **Lifts fit.** Towers, chairs and stations add up to at most 1.2 ms of the 1.5 ms. The sum is an estimate: each was
+  measured alone, and the batches cast no shadows yet.
+- **Levels of detail help towers, not chairs.** Chairs as separate models with levels of detail cost more than one
+  batch at full detail, so fewer triangles alone is no reason to split the batch.
+- Ski racks have no line of their own in the frame budget; they come out of its margin.
 
 ## Making an asset to this standard
 
