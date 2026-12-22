@@ -44,8 +44,9 @@ namespace OloEngine
         u32 InvisibleFrameCount = 0; // Consecutive frames this object was occluded
         u32 LastTestedFrame = 0;     // Frame this object last took its verdict in
         // The first frame of the unbroken run of frames this object has been
-        // resolved in. An older answer predates a gap (off screen, the camera
-        // inside its box, culling switched off) and is ignored.
+        // resolved in with the viewer outside its box. An older answer predates a
+        // gap (off screen, the viewer inside the box, culling switched off) and is
+        // ignored.
         u32 TrackedSinceFrame = 0;
         // This frame's draws of the object add their boxes to a new query.
         bool TestThisFrame = false;
@@ -64,6 +65,45 @@ namespace OloEngine
         return glm::all(glm::lessThanEqual(outer.Min, inner.Min)) && glm::all(glm::greaterThanEqual(outer.Max, inner.Max));
     }
 
+    /// @brief The box that is drawn for `bounds`: slightly larger than what was asked
+    /// about. The answer then also covers an object that drifts a little before it is
+    /// read, and a box that is hidden with a margin is hidden without one.
+    [[nodiscard]] inline BoundingBox PadForOcclusionTest(const BoundingBox& bounds)
+    {
+        const glm::vec3 pad = bounds.GetSize() * 0.05f + 0.001f;
+        return BoundingBox(bounds.Min - pad, bounds.Max + pad);
+    }
+
+    /// @brief The world box of the eye and the near plane's rectangle. Matrices in the
+    /// engine's GL convention (near at NDC z = -1), perspective or orthographic.
+    [[nodiscard]] inline BoundingBox OcclusionViewerBounds(const glm::mat4& view, const glm::mat4& projection)
+    {
+        const glm::mat4 viewToWorld = glm::inverse(view);
+        const glm::mat4 clipToView = glm::inverse(projection);
+        const glm::vec3 eye(viewToWorld[3]);
+        BoundingBox viewer(eye, eye);
+        for (const glm::vec2 corner : { glm::vec2(-1.0f, -1.0f), glm::vec2(1.0f, -1.0f), glm::vec2(-1.0f, 1.0f), glm::vec2(1.0f, 1.0f) })
+        {
+            const glm::vec4 inView = clipToView * glm::vec4(corner, -1.0f, 1.0f);
+            const glm::vec3 inWorld(viewToWorld * glm::vec4(glm::vec3(inView) / inView.w, 1.0f));
+            viewer = viewer.Union(BoundingBox(inWorld, inWorld));
+        }
+        return viewer;
+    }
+
+    /// @brief Whether drawing `tested` can answer anything for this viewer.
+    ///
+    /// The near plane clips the front of a box that reaches it, and what is left is
+    /// the inside of its back, behind everything the box holds: it reads as hidden
+    /// whatever is visible. Ask about the box that is DRAWN: two boxes that each
+    /// clear the viewer can have a union that does not.
+    [[nodiscard]] inline bool CanTestOcclusion(const BoundingBox& tested, const BoundingBox& viewer)
+    {
+        constexpr f32 kMargin = 0.01f;
+        return glm::any(glm::lessThan(tested.Max + kMargin, viewer.Min)) ||
+               glm::any(glm::greaterThan(tested.Min - kMargin, viewer.Max));
+    }
+
     /// @brief The occlusion rule, for one draw of the object `state` belongs to.
     ///
     /// Pure apart from `state`: no GPU, so the rule is tested on the CPU. The draw
@@ -71,12 +111,17 @@ namespace OloEngine
     /// tested box was hidden AND that box contains this draw's `bounds`. A draw
     /// outside it (another LOD level, an authored proxy that reaches past the base
     /// mesh, a mesh that entered the frustum, a moved object) is drawn (#1933).
+    /// An answer about a box the viewer has entered since is dropped for good: no new
+    /// query replaces it from in there, and it says nothing once the viewer is out.
     [[nodiscard]] inline OcclusionVerdict ResolveOcclusion(OcclusionState& state, u32 frame,
-                                                           const OcclusionQueryState& query, const BoundingBox& bounds)
+                                                           const OcclusionQueryState& query, const BoundingBox& bounds,
+                                                           const BoundingBox& viewer)
     {
         if (state.LastTestedFrame != frame)
         {
-            if (state.TrackedSinceFrame == 0 || frame - state.LastTestedFrame > 1u)
+            const bool entered = (query.HasResult && !CanTestOcclusion(query.TestedBounds, viewer)) ||
+                                 (query.InFlight && !CanTestOcclusion(query.InFlightBounds, viewer));
+            if (state.TrackedSinceFrame == 0 || frame - state.LastTestedFrame > 1u || entered)
                 state.TrackedSinceFrame = frame;
             state.LastTestedFrame = frame;
 

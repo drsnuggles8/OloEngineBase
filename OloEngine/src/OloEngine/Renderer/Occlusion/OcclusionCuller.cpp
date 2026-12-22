@@ -48,6 +48,24 @@ namespace OloEngine
         m_Initialized = false;
     }
 
+    void OcclusionCuller::BeginView(const BoundingBox& viewer)
+    {
+        DiscardQueued();
+        m_Viewer = viewer;
+    }
+
+    BoundingBox OcclusionCuller::BoundsOf(const Mesh& mesh, const glm::mat4& transform)
+    {
+        BoundingSphere sphere = mesh.GetTransformedBoundingSphere(transform);
+        if (const Ref<MeshSource> source = mesh.GetMeshSource())
+        {
+            const BoundingBox whole = source->GetMorphedBounds();
+            const glm::vec3 center = whole.GetCenter();
+            sphere = BoundingSphere(center, glm::length(whole.Max - center)).Transform(transform);
+        }
+        return BoundingBox(sphere.Center - glm::vec3(sphere.Radius), sphere.Center + glm::vec3(sphere.Radius));
+    }
+
     void OcclusionCuller::QueueBoundingBox(u32 queryIndex, const BoundingBox& worldBounds)
     {
         const auto [slot, inserted] = m_PendingByQuery.try_emplace(queryIndex, m_PendingQueries.Num());
@@ -61,6 +79,20 @@ namespace OloEngine
     {
         m_PendingQueries.Reset();
         m_PendingByQuery.clear();
+    }
+
+    std::span<const OcclusionCuller::PendingQuery> OcclusionCuller::CloseQueue()
+    {
+        i64 kept = 0;
+        for (i64 i = 0; i < m_PendingQueries.Num(); ++i)
+        {
+            const PendingQuery pending{ m_PendingQueries[i].QueryIndex, PadForOcclusionTest(m_PendingQueries[i].Bounds) };
+            if (CanTestOcclusion(pending.Bounds, m_Viewer))
+                m_PendingQueries[kept++] = pending;
+        }
+        m_PendingQueries.SetNum(kept, EAllowShrinking::No);
+        m_PendingByQuery.clear();
+        return { m_PendingQueries.GetData(), static_cast<sizet>(m_PendingQueries.Num()) };
     }
 
     void OcclusionCuller::FlushQueuedQueries()
@@ -94,6 +126,10 @@ namespace OloEngine
             return;
         }
 
+        const std::span<const PendingQuery> queries = CloseQueue();
+        if (queries.empty())
+            return;
+
         auto& api = RenderCommand::GetRendererAPI();
 
         // Set up deterministic render state for query pass
@@ -108,13 +144,9 @@ namespace OloEngine
 
         proxyShader->Bind();
 
-        for (const auto& pending : m_PendingQueries)
+        for (const PendingQuery& pending : queries)
         {
-            // Test a slightly larger box than was asked about: the answer then also
-            // covers an object that drifts a little before it is read, and a box that
-            // is hidden with a margin is hidden without one.
-            const glm::vec3 pad = pending.Bounds.GetSize() * 0.05f + 0.001f;
-            const BoundingBox tested(pending.Bounds.Min - pad, pending.Bounds.Max + pad);
+            const BoundingBox& tested = pending.Bounds;
 
             // Compute model matrix to scale/translate unit cube [-0.5,0.5]^3 to match AABB
             glm::vec3 center = tested.GetCenter();

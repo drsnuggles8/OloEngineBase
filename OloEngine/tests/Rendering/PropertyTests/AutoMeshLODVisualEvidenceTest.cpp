@@ -1304,8 +1304,15 @@ namespace OloEngine::Tests
         // bounds is off screen, passes no sample and would hide the proxy.
         Renderer3D::GetRendererSettings().OcclusionCullingEnabled = true;
         Renderer3D::ApplyRendererSettings();
-        RunFrames(16);
-        EXPECT_GT(OcclusionQueryPool::GetInstance().GetReadQueryCount(), 0u) << "no occlusion answer was read";
+        // Summed: the count is one frame's, and a GPU two frames behind answers a
+        // visible object's query on every other frame.
+        u32 answers = 0;
+        for (u32 i = 0; i < 16u; ++i)
+        {
+            RunFrames(1);
+            answers += OcclusionQueryPool::GetInstance().GetReadQueryCount();
+        }
+        EXPECT_GT(answers, 0u) << "no occlusion answer was read";
         std::vector<u8> tested;
         ASSERT_TRUE(ReadbackComposite(tested, w, h));
         EXPECT_GT(CompareToReference(tested, tested, w, h).Wall, 50000u)

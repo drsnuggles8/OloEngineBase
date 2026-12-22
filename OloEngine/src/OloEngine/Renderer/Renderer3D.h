@@ -2725,7 +2725,8 @@ namespace OloEngine
                                                               const LODGroup* lodGroup);
         // Calling thread only: the temporal occlusion verdict of a draw that
         // passed the frustum test, and the statistics of any draw.
-        static void ResolveMeshOcclusion(MeshDrawSelection& selection, const glm::mat4& modelMatrix, i32 entityID);
+        static void ResolveMeshOcclusion(MeshDrawSelection& selection, const Material& material, const glm::mat4& modelMatrix,
+                                         i32 entityID);
         static void CountMeshSelection(const MeshDrawSelection& selection);
         // Calling thread only: reads the thread's debug-draw request and appends to
         // the frame's material and render-state tables.

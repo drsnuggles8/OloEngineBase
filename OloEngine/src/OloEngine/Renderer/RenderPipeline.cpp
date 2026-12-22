@@ -1081,7 +1081,7 @@ namespace OloEngine
         // Advance the occlusion culling frame and take the answers that arrived.
         // The frame number advances with culling off too: it is how an object
         // notices that it was not tested for a while (OcclusionState).
-        OcclusionCuller::GetInstance().DiscardQueued();
+        OcclusionCuller::GetInstance().BeginView(OcclusionViewerBounds(data.View.ViewMatrix, data.View.ProjectionMatrix));
         OcclusionStateManager::GetInstance().BeginFrame();
         if (data.OcclusionCullingEnabled)
             OcclusionQueryPool::GetInstance().BeginFrame(OcclusionStateManager::GetInstance().GetCurrentFrame());

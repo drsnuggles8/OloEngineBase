@@ -19,6 +19,10 @@
 // Culling must remove exactly the hidden draws, every frame, without changing a
 // pixel, and give them back when the wall goes.
 //
+// A second and a third test cover what a box cannot answer for: a draw without a
+// depth test, vertices a morph moved out of the rest bounds, and two meshes of one
+// entity with the camera between them.
+//
 // Evidence: OloEditor/assets/tests/visual/TemporalOcclusion_<Backend>_<Path>_*.png
 // Runs in the --olo-rhi=vulkan process too. The rule itself is CPU-tested in
 // OcclusionStateTest.cpp. SKIPs cleanly without a GPU context.
@@ -29,7 +33,9 @@
 #include "RendererAttachedTest.h"
 #include "TestRenderBackend.h"
 
+#include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Model.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -114,7 +120,8 @@ namespace OloEngine::Tests
         void BuildScene() override
         {
             Scene& scene = GetScene();
-            Entity camera = scene.CreateEntity("Camera");
+            m_Camera = scene.CreateEntity("Camera");
+            Entity camera = m_Camera;
             camera.GetComponent<TransformComponent>().Translation = { 0.0f, 0.0f, 10.0f };
             auto& cam = camera.AddComponent<CameraComponent>();
             cam.Primary = true;
@@ -133,7 +140,7 @@ namespace OloEngine::Tests
             room.GetComponent<MaterialComponent>().m_Material.SetFlag(MaterialFlag::TwoSided, true);
 
             m_Wall = AddCube("Wall", kWallInFront, glm::vec3(5.0f, 5.0f, 0.5f), glm::vec3(0.6f, 0.6f, 0.55f));
-            AddCube("InFront", glm::vec3(0.0f, 0.0f, 5.0f), glm::vec3(0.6f), glm::vec3(0.9f, 0.2f, 0.1f));
+            m_InFront = AddCube("InFront", glm::vec3(0.0f, 0.0f, 5.0f), glm::vec3(0.6f), glm::vec3(0.9f, 0.2f, 0.1f));
             for (i32 i = 0; i < 6; ++i)
             {
                 AddCube("Hidden", glm::vec3(-1.5f + (1.5f * static_cast<f32>(i % 3)), i < 3 ? -0.9f : 0.9f, -6.0f),
@@ -168,6 +175,45 @@ namespace OloEngine::Tests
             return cube;
         }
 
+        // A cube source of its own, scaled and then moved.
+        [[nodiscard]] static Ref<MeshSource> CubeSource(f32 scale, const glm::vec3& offset)
+        {
+            const Ref<MeshSource> cube = MeshPrimitives::CreateCube()->GetMeshSource();
+            TArray<Vertex> vertices = cube->GetVertices();
+            TArray<u32> indices = cube->GetIndices();
+            for (Vertex& vertex : vertices)
+                vertex.Position = vertex.Position * scale + offset;
+            Submesh whole;
+            whole.m_IndexCount = static_cast<u32>(indices.Num());
+            whole.m_VertexCount = static_cast<u32>(vertices.Num());
+            auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+            source->AddSubmesh(whole);
+            source->Build();
+            return source;
+        }
+
+        // From a frame without culling: exactly the hidden draws go, for a dozen
+        // frames, and the picture stays. Leaves culling off.
+        void ExpectOnlyTheHiddenDrawsCulled(const std::string& evidence)
+        {
+            SetOcclusion(false);
+            RunFrames(8);
+            ASSERT_EQ(Renderer3D::GetStats().CulledMeshes, 0u) << "the premise: nothing else culls a draw of this scene";
+            const std::vector<u8> off = Read();
+            SetOcclusion(true);
+            RunFrames(kSettleFrames);
+            for (u32 frame = 0; frame < 12u; ++frame)
+            {
+                RunFrames(1);
+                EXPECT_EQ(Renderer3D::GetStats().CulledMeshes, m_HiddenDraws)
+                    << "frame " << frame << ": more means a draw its box could not answer for was culled";
+            }
+            const std::vector<u8> on = Read();
+            WriteEvidence(evidence, on);
+            EXPECT_EQ(ChangedPixels(off, on), 0u) << "culling changed the picture";
+            SetOcclusion(false);
+        }
+
         static void SetOcclusion(bool on)
         {
             Renderer3D::GetRendererSettings().OcclusionCullingEnabled = on;
@@ -197,7 +243,9 @@ namespace OloEngine::Tests
         }
 
         Ref<MeshSource> m_Cube;
+        Entity m_Camera;
         Entity m_Wall;
+        Entity m_InFront;
         u32 m_HiddenDraws = 0;
     };
 
@@ -244,6 +292,66 @@ namespace OloEngine::Tests
         EXPECT_GT(ChangedPixels(openOff, wallOff), 500u) << "the hidden geometry never shows: the scene proves nothing";
         std::cout << "[ occlusion ] " << cell << ": hidden after " << hiddenAfter << " frame(s), back after " << shownAfter
                   << '\n';
+    }
+
+    TEST_P(TemporalOcclusionEvidence, DrawsTheirBoxCannotAnswerForStay)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const std::string cell = std::string(TestRenderBackend::EvidenceName("TemporalOcclusion")) + PathName(GetParam());
+        Renderer3D::GetRendererSettings().Path = GetParam();
+
+        // Behind the wall, and drawn through it.
+        Entity seeThrough = AddCube("SeeThrough", glm::vec3(1.2f, 0.0f, -3.0f), glm::vec3(0.8f), glm::vec3(0.9f, 0.1f, 0.8f));
+        seeThrough.GetComponent<MaterialComponent>().m_Material.SetFlag(MaterialFlag::DepthTest, false);
+
+        // At rest behind the wall; a morph write then stretches it to y = 8, past the
+        // wall's edge. As Scene's morph pass does it: vertices, buffer, note.
+        Entity stretched = AddCube("Stretched", glm::vec3(-1.0f, 0.0f, -2.0f), glm::vec3(1.0f), glm::vec3(0.95f, 0.7f, 0.1f));
+        const Ref<MeshSource> source = CubeSource(1.0f, glm::vec3(0.0f));
+        stretched.GetComponent<MeshComponent>().m_MeshSource = source;
+        Ref<MeshSource> written = source;
+        TArray<Vertex>& vertices = written->GetVertices();
+        for (Vertex& vertex : vertices)
+        {
+            if (vertex.Position.y > 0.0f)
+                vertex.Position.y = 8.0f;
+        }
+        Ref<VertexBuffer> buffer = written->GetVertexBuffer();
+        buffer->SetData({ vertices.GetData(), static_cast<u32>(vertices.Num() * sizeof(Vertex)) });
+        written->NoteMorphWrite();
+
+        ExpectOnlyTheHiddenDrawsCulled(cell + "_NoAnswer");
+    }
+
+    // One entity, a mesh ahead of the camera and the others far behind it. Each box
+    // is testable; their union holds the camera, and through a narrow field of view
+    // the union's far face is all there is of it, behind the wall.
+    TEST_P(TemporalOcclusionEvidence, MeshesOnBothSidesOfTheCameraStay)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const std::string cell = std::string(TestRenderBackend::EvidenceName("TemporalOcclusion")) + PathName(GetParam());
+        auto& settings = Renderer3D::GetRendererSettings();
+        settings.Path = GetParam();
+        const bool savedFrustumCulling = settings.FrustumCullingEnabled;
+        settings.FrustumCullingEnabled = false; // it would drop the meshes behind, and the union with them
+
+        GetScene().DestroyEntity(m_InFront);
+        m_Camera.GetComponent<CameraComponent>().Camera.SetPerspectiveVerticalFOV(glm::radians(8.0f));
+        const Ref<Model> around = Ref<Model>::Create(std::string(kModelPath));
+        ASSERT_TRUE(around && around->GetMeshCount() > 1);
+        const Ref<MeshSource> ahead = CubeSource(0.6f, glm::vec3(0.0f, 0.0f, 5.0f));
+        const Ref<MeshSource> behind = CubeSource(0.6f, glm::vec3(0.0f, 0.0f, 75.0f));
+        for (sizet i = 0; i < around->GetMeshes().size(); ++i)
+        {
+            Ref<Mesh> mesh = around->GetMeshes()[i];
+            mesh->SetMeshSource(i == 0 ? ahead : behind);
+        }
+        GetScene().CreateEntity("Around").AddComponent<ModelComponent>(around, std::string(kModelPath));
+
+        ExpectOnlyTheHiddenDrawsCulled(cell + "_Around");
+
+        settings.FrustumCullingEnabled = savedFrustumCulling;
+        Renderer3D::ApplyRendererSettings();
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, TemporalOcclusionEvidence,

@@ -35,23 +35,33 @@ Read before touching `Renderer3D::DrawMesh`, `SubmitMeshesParallel`, `Occlusion/
    `OcclusionCuller::QueueBoundingBox`, which merges them. Vulkan rejects a second begin in a frame.
 8. **Test the boxes where the depth is complete**: after the scene pass's colour draws, on every path.
    Before them the depth buffer is cleared unless a depth prepass ran.
-9. **Do not test an object whose box holds the camera.** The box is behind everything and reads as
-   hidden.
+9. **Ask about the box that is drawn, from where the near plane is.** A box the near plane cuts shows
+   only its far inside and reads as hidden (`CanTestOcclusion`). Check the padded box, after the merge:
+   two meshes on either side of the camera clear it singly and enclose it together. An older answer
+   about a box the viewer has since entered is dropped, because no new query can replace it.
+10. **Ask only for what the depth buffer can hide, with bounds that hold every vertex.** A material
+    without `MaterialFlag::DepthTest` and a see-through debug draw show through a wall
+    (`IsDepthTested`; the instance Hi-Z cull asks it too). A morph displaces vertices past the
+    stored bounds: `OcclusionCuller::BoundsOf` uses `MeshSource::GetMorphedBounds`.
 
 ## Records a static model keeps
 
-10. **What decides a record or a caster is compared in `ModelRecordCache::StillDescribes`.** A new
+11. **What decides a record or a caster is compared in `ModelRecordCache::StillDescribes`.** A new
     per-mesh input (a component field, a mesh property) goes there and in `Rebuild`, or an edit to it
-    does not reach the frame until something else changes.
-11. **Do not cache material content.** `ReadMaterial` reads it once per material and view frame, so an
+    does not reach the frame until something else changes. An unchanged `Mesh` pointer is not an
+    unchanged mesh: `SetMeshSource` and `SetSubmeshIndex` change it in place.
+12. **Do not cache material content.** `ReadMaterial` reads it once per material and view frame, so an
     edit in place shows at once.
-12. **A retained group equals a staged one, byte for byte.** Extend
+13. **A retained group equals a staged one, byte for byte.** Extend
     `GPUScene.RetainedGroupsHoldTheSameRecordsAsStagingEverythingAgain` with any new input of an
     instance record, and clear `m_Settled` or add to `reuseSettled` when a record depends on something
     outside its own input (today: the render origin, and the geometry and material handles).
-13. **Suspect a stale record or shadow? Set `OLO_RENDERER_RESTAGE_MODEL_RECORDS=1`.** It rebuilds
+14. **A group owns instance IDs, not the storage they share.** Members of one entity and geometry sit in
+    one range. A retained group keeps its own rows only, and a key staged in the same frame wins
+    whichever call came first. Both are settled at the commit, in `RemoveUnstaged`.
+15. **Suspect a stale record or shadow? Set `OLO_RENDERER_RESTAGE_MODEL_RECORDS=1`.** It rebuilds
     every entry every frame. A frame that changes names the cache.
 
-Tests: `ResolveOcclusionRule.*`, `AllPaths/TemporalOcclusionEvidence.*`, `ModelFleetScene.*`,
-`GPUScene.RetainedGroups*`,
+Tests: `ResolveOcclusionRule.*`, `OcclusionBoxes.*`, `AllPaths/TemporalOcclusionEvidence.*`, `ModelFleetScene.*`,
+`GPUScene.*Retain*`,
 `RendererStateMachineEvidence.BothSubmissionBranchesBuildTheSamePacketsWithOcclusionCulling`.

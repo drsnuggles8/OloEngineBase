@@ -107,6 +107,13 @@ namespace OloEngine
 {
     namespace
     {
+        // Whether the depth buffer can hide a draw of `material`. A see-through debug
+        // draw switches the test off whatever its material says.
+        [[nodiscard]] bool IsDepthTested(const Material& material)
+        {
+            return !Renderer3DDetail::t_DebugDraw.Active && material.GetFlag(MaterialFlag::DepthTest);
+        }
+
         // World-space slack a morph target set can add to a mesh's rest-pose bounds.
         //
         // Culling an animated mesh has always padded the rest-pose sphere by a blanket
@@ -781,14 +788,16 @@ namespace OloEngine
         return selection;
     }
 
-    void Renderer3D::ResolveMeshOcclusion(MeshDrawSelection& selection, const glm::mat4& modelMatrix, i32 entityID)
+    void Renderer3D::ResolveMeshOcclusion(MeshDrawSelection& selection, const Material& material,
+                                          const glm::mat4& modelMatrix, i32 entityID)
     {
         // Temporal occlusion culling: skip objects whose box was hidden when it was
         // last tested, and queue boxes for the next test. The rule is
         // ResolveOcclusion (OcclusionState.h). Off while the culling camera is
         // frozen, like the Hi-Z cull: the queries test the RENDER camera's depth.
+        // A draw without a depth test shows through whatever hides its box.
         if (!s_Data.OcclusionCullingEnabled || IsForceDisableCulling() || IsCullingCameraFrozen() || entityID < 0 ||
-            selection.Result != MeshDrawSelection::Outcome::Draw || !selection.Drawn)
+            selection.Result != MeshDrawSelection::Outcome::Draw || !selection.Drawn || !IsDepthTested(material))
         {
             return;
         }
@@ -797,25 +806,14 @@ namespace OloEngine
         // the whole selected level: its whole mesh source, which for an authored
         // proxy is the proxy (#1933). The meshes of a Model can each have a source
         // of their own, and the culler merges their boxes.
-        BoundingSphere sphere = selection.Drawn->GetTransformedBoundingSphere(modelMatrix);
-        if (const Ref<MeshSource> source = selection.Drawn->GetMeshSource())
-        {
-            const BoundingBox& whole = source->GetBoundingBox();
-            const glm::vec3 center = whole.GetCenter();
-            sphere = BoundingSphere(center, glm::length(whole.Max - center)).Transform(modelMatrix);
-        }
-        const BoundingBox bounds(sphere.Center - glm::vec3(sphere.Radius), sphere.Center + glm::vec3(sphere.Radius));
+        const BoundingBox bounds = OcclusionCuller::BoundsOf(*selection.Drawn, modelMatrix);
 
-        // From inside its box, or closer than the near plane to it, an object's
-        // box is clipped away or drawn from behind, and either reads as hidden.
-        // The object is drawn untested; the gap in its history drops the older
-        // answers (OcclusionState::TrackedSinceFrame).
-        const glm::vec3 margin((0.1f * sphere.Radius) + (3.0f * s_Data.View.CameraNearClip));
-        if (ContainsBounds(BoundingBox(bounds.Min - margin, bounds.Max + margin),
-                           BoundingBox(s_Data.View.ViewPos, s_Data.View.ViewPos)))
-        {
+        // A draw whose own box holds the viewer is drawn untested and stays out of
+        // the entity's box, so that its other meshes can still be tested. The merged
+        // box is checked again when it is complete (OcclusionCuller::CloseQueue).
+        const BoundingBox& viewer = OcclusionCuller::GetInstance().GetViewer();
+        if (!CanTestOcclusion(PadForOcclusionTest(bounds), viewer))
             return;
-        }
 
         auto& states = OcclusionStateManager::GetInstance();
         OcclusionState& state = states.GetOrCreate(static_cast<u64>(entityID));
@@ -825,7 +823,7 @@ namespace OloEngine
             return; // more objects than queries: this one is always drawn
 
         const OcclusionQueryState& query = OcclusionQueryPool::GetInstance().GetQuery(state.QueryIndex);
-        const OcclusionVerdict verdict = ResolveOcclusion(state, states.GetCurrentFrame(), query, bounds);
+        const OcclusionVerdict verdict = ResolveOcclusion(state, states.GetCurrentFrame(), query, bounds, viewer);
         if (verdict.QueueTest)
             OcclusionCuller::GetInstance().QueueBoundingBox(state.QueryIndex, bounds);
         if (verdict.Culled)
@@ -962,9 +960,9 @@ namespace OloEngine
         draw.RenderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(state);
 
         // Even opaque sections are order dependent without a depth test.
-        draw.FarFieldEligible = !debugDraw.Active && draw.Stream == RenderStreamType::Geometry &&
+        draw.FarFieldEligible = draw.Stream == RenderStreamType::Geometry &&
                                 material.GetAlphaMode() == AlphaMode::Opaque && !draw.Blended &&
-                                material.GetTransmissionFactor() <= 0.0f && material.GetFlag(MaterialFlag::DepthTest) &&
+                                material.GetTransmissionFactor() <= 0.0f && IsDepthTested(material) &&
                                 (shaderToUse == s_Data.PBRMultiLightShader || shaderToUse == s_Data.PBRGBufferShader);
         draw.Valid = true;
         return draw;
@@ -1063,7 +1061,7 @@ namespace OloEngine
         }
 
         MeshDrawSelection selection = SelectMeshDraw(mesh, modelMatrix, isStatic, lodGroup);
-        ResolveMeshOcclusion(selection, modelMatrix, entityID);
+        ResolveMeshOcclusion(selection, material, modelMatrix, entityID);
         CountMeshSelection(selection);
         if (selection.Result != MeshDrawSelection::Outcome::Draw)
             return nullptr;
@@ -2130,12 +2128,12 @@ namespace OloEngine
         {
             const MeshSubmitDesc& desc = meshes[static_cast<sizet>(i)];
             MeshDrawSelection& selection = selections[i];
-            ResolveMeshOcclusion(selection, desc.Transform, desc.EntityID);
+            OLO_CORE_ASSERT(desc.MaterialData, "MeshSubmitDesc without a material");
+            ResolveMeshOcclusion(selection, *desc.MaterialData, desc.Transform, desc.EntityID);
             CountMeshSelection(selection);
             if (selection.Result != MeshDrawSelection::Outcome::Draw)
                 continue;
 
-            OLO_CORE_ASSERT(desc.MaterialData, "MeshSubmitDesc without a material");
             if (desc.MaterialData != lastMaterial)
             {
                 lastMaterial = desc.MaterialData;
