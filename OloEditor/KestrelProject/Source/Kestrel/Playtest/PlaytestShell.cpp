@@ -466,6 +466,8 @@ namespace Kestrel
                     ui.Note(row.Detail);
                 if (!save.Compatible)
                     ui.Note(save.IncompatibleReason);
+                // The lines above belong to the save over them, not to the next one.
+                ui.Spacing(8.0f);
             }
             ui.EndScroll();
             ui.EndWindow();

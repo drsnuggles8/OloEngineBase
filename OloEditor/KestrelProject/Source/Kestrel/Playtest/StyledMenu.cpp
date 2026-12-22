@@ -786,24 +786,23 @@ namespace Kestrel::Menu
         OLO_CORE_ASSERT(!m_InWindow, "[Menu] a toast is drawn between windows");
         if (text.empty())
             return;
-        const std::string value = caution ? "Note: " + std::string(text) : std::string(text);
         const f32 pad = Px(m_Theme->PanelPadding);
         const f32 size = BodySize();
         const f32 widest = std::min(Px(760.0f), m_Screen.x - Px(48.0f));
-        const f32 width = std::min(TextWidth(value, Font::Body, size) + 2.0f * pad + 2.0f, widest);
-        const auto lines = Wrap(value, Font::Body, size, width - 2.0f * pad);
+        const f32 width = std::min(TextWidth(text, Font::Body, size) + 2.0f * pad + 2.0f, widest);
+        const auto lines = Wrap(text, Font::Body, size, width - 2.0f * pad);
         const f32 line = LineHeight(Font::Body, size);
         const glm::vec2 min{ (m_Screen.x - width) * 0.5f, Px(96.0f) };
         const Rect area{ min, { min.x + width, min.y + line * static_cast<f32>(lines.Num()) + 2.0f * pad } };
-        auto panel = Card();
+        // The caution fill is a tint, made to lie on a card.
+        const auto card = Card();
+        AddPanel(area, card);
         if (caution)
         {
-            panel.m_Gradient = false;
-            panel.m_BackgroundColor = m_Theme->StateTestSoft;
-            panel.m_BackgroundColor.a = 1.0f;
-            panel.m_BorderColor = m_Theme->StateTestBorder;
+            auto tint = Control(m_Theme->StateTestSoft, m_Theme->StateTestBorder);
+            tint.m_CornerRadii = card.m_CornerRadii;
+            AddPanel(area, tint);
         }
-        AddPanel(area, panel);
         f32 y = area.Min.y + pad;
         for (const auto& wrapped : lines)
         {
