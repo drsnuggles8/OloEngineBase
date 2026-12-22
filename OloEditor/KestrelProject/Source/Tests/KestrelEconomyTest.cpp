@@ -2776,6 +2776,30 @@ namespace Kestrel::Tests
             EXPECT_NE(rngCapped, rngUncapped)
                 << "Once 2 paid guests fill capacity, the remaining candidates must not continue drawing from the RNG";
         }
+
+        // 4. A price above every budget fills no slot, so capacity never ends the loop: the
+        // batch is declined whole. At the top budget itself, each candidate still draws.
+        {
+            auto world = makeScene(743);
+            KestrelRng rng = KestrelRng::FromSeed(743, 4);
+            const KestrelRng rngBefore = rng;
+            const auto refused = G::AdmitDemandVisitors(*world, rng, makeBatch(500, 100, /*seasonHolder=*/false, G::Tuning::kBudgetMax + 1));
+            EXPECT_EQ(refused.Admitted, 0u);
+            EXPECT_EQ(refused.DeclinedBudget, 500u);
+            EXPECT_EQ(G::Find(*world)->DeclinedToday, 500u);
+            EXPECT_EQ(G::Find(*world)->DayPassPrice, G::Tuning::kBudgetMax + 1) << "the price is still what the gate shows";
+            ASSERT_EQ(rng, rngBefore) << "drawing for each candidate would not end in time below";
+            constexpr u64 kHuge = 25'000'000'000;
+            EXPECT_EQ(G::AdmitDemandVisitors(*world, rng, makeBatch(kHuge, 100, /*seasonHolder=*/false, G::Tuning::kBudgetMax + 1)).DeclinedBudget, kHuge);
+            EXPECT_EQ(G::Find(*world)->DeclinedToday, 500u + kHuge);
+
+            const auto dearest = G::AdmitDemandVisitors(*world, rng, makeBatch(20'000, 100, /*seasonHolder=*/false, G::Tuning::kBudgetMax));
+            EXPECT_NE(rng, rngBefore);
+            EXPECT_GT(dearest.Admitted, 0u) << "one budget in 2,701 covers it";
+            EXPECT_EQ(dearest.Admitted + dearest.DeclinedBudget, 20'000u);
+            EXPECT_GT(G::AdmitDemandVisitors(*world, rng, makeBatch(10, 100, /*seasonHolder=*/true, G::Tuning::kBudgetMax + 1)).Admitted, 0u)
+                << "a season pass holder pays nothing at the gate";
+        }
     }
 
     TEST_F(KestrelEconomy, NoDayPassProductAdmitsNoDayVisitorsAndPostsNoUnattributedRevenue)
