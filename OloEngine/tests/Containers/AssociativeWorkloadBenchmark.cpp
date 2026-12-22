@@ -425,7 +425,7 @@ TEST(AssociativeWorkloadBenchmark, DISABLED_MaterialLookup)
             [&](std::vector<Ref<Material>>& materials)
             {
                 for (u32 pass = 0; pass < passes; ++pass)
-                    for (const auto& material : materials)
+                    for (auto& material : materials)
                         SetPbrUniforms(*material, static_cast<f32>(pass));
             });
     }
