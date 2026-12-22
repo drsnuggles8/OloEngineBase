@@ -22,12 +22,12 @@ import numpy as np
 
 import kestrel_scans as scans
 from kestrel_materials import LIBRARY, _m, value_noise
-from kestrel_scans import SHEET, SHEET_METRES, Band, Sheet, Surface, _stack, blank, blur, edge_worn, fit, gradient, noise, scan
+from kestrel_scans import MAP_SCALE, SHEET, SHEET_METRES, Band, Sheet, Surface, _stack, blank, blur, edge_worn, fit, gradient, noise, px, scan, working_pixel
 
 TRIMS = {
     "TrimSlope": {
         **_stack(("blue", 64), ("red", 64), ("black", 64), ("white", 64), ("yellow", 64), ("pole", 80), ("plank0", 96), ("plank1", 96), ("larch", 64), ("cane", 32), ("rope", 32), ("iron", 48), ("zinc", 48)),
-        "flagCheck": Band(816, 1024, (0, 256)),
+        "flagResort": Band(816, 1024, (0, 256)),
         "flagRed": Band(816, 1024, (256, 512)),
         "tarp": Band(816, 1024, (512, 768)),
         "burlap": Band(816, 1024, (768, 1024)),
@@ -42,7 +42,7 @@ TRIMS = {
         "arrowBlack": Band(352, 448, (0, 448)),
         "arrowHut": Band(352, 448, (448, 896)),
         "arrowLift": Band(448, 544, (0, 448)),
-        "arrowSchool": Band(448, 544, (448, 896)),
+        "arrowExit": Band(448, 544, (448, 896)),
         "levelLow": Band(256, 320, (896, 1024)),
         "levelMid": Band(320, 384, (896, 1024)),
         "levelHigh": Band(384, 448, (896, 1024)),
@@ -62,36 +62,20 @@ TRIMS = {
 }
 scans.TRIMS.update(TRIMS)
 for _name, _what in (("TrimSlope", "Sign paint, poles, planks, rope and cloth of the piste"), ("TrimSigns", "Lettered boards, discs and plates"), ("TrimProps", "Striped canvas, beech, staves, tin and blanket")):
-    LIBRARY[_name] = _m(_name, _what, repeat=SHEET_METRES, size=1024 * getattr(scans, "MAP_SCALE", 1), maps=_name, scanned=True, sheet=True)
-
-
-def px() -> float:
-    """How many working pixels one of today's 1,024-per-metre working pixels is."""
-    return float(getattr(scans, "MAP_SCALE", 1))
+    LIBRARY[_name] = _m(_name, _what, repeat=SHEET_METRES, size=SHEET * MAP_SCALE, maps=_name, scanned=True, sheet=True)
 
 
 # --- lettering ----------------------------------------------------------------------------------
-# The signwriter's grotesque of kestrel_scans, with the letters it lacks and widths of its own.
+# The signwriter's grotesque of kestrel_scans, with the figures it lacks and letters set by their own widths.
 
-MORE = {
-    "J": [[(3.4, 6), (3.4, 1.2), (2.5, 0), (1.0, 0), (0.1, 1.1)]],
-    "M": [[(0, 0), (0, 6), (2.4, 1.6), (4.8, 6), (4.8, 0)]],
-    "V": [[(0, 6), (2, 0), (4, 6)]],
-    "W": [[(0, 6), (1.35, 0), (2.7, 5), (4.05, 0), (5.4, 6)]],
-    "X": [[(0, 0), (4, 6)], [(0, 6), (4, 0)]],
-    "Y": [[(0, 6), (2, 3), (4, 6)], [(2, 3), (2, 0)]],
-    "Z": [[(0, 6), (4, 6), (0, 0), (4, 0)]],
+GLYPHS = {
     "4": [[(3.0, 0), (3.0, 6), (0, 1.8), (4.2, 1.8)]],
     "6": [[(3.6, 5.2), (2.8, 6), (1.2, 6), (0, 4.6), (0, 1.2), (1, 0), (3, 0), (4, 1.1), (4, 2.5), (3, 3.5), (1, 3.5), (0, 2.4)]],
     "8": [[(1.2, 3.2), (0.3, 4), (0.3, 5.2), (1.2, 6), (2.8, 6), (3.7, 5.2), (3.7, 4), (2.8, 3.2), (1.2, 3.2), (0, 2.2), (0, 1), (1, 0), (3, 0), (4, 1), (4, 2.2), (2.8, 3.2)]],
     "9": [[(0.4, 0.8), (1.2, 0), (2.8, 0), (4, 1.4), (4, 4.8), (3, 6), (1, 6), (0, 4.9), (0, 3.5), (1, 2.5), (3, 2.5), (4, 3.6)]],
-    "-": [[(0.4, 2.9), (2.4, 2.9)]],
     "!": [[(0, 6), (0, 1.9)], [(0, 0.05), (0, 0)]],
-    ".": [[(0, 0.05), (0, 0)]],
+    **scans.GLYPHS,
 }
-GLYPHS = {**scans.GLYPHS, **MORE}
-for _umlaut, _base in (("Ä", "A"), ("Ö", "O"), ("Ü", "U")):
-    GLYPHS[_umlaut] = GLYPHS[_base] + [[(1.0, 7.35), (1.0, 7.3)], [(3.0, 7.35), (3.0, 7.3)]]
 
 
 def letters(text: str, height: int, width: int, cap: float, weight: float, x: float = 0.5, y: float = 0.5, spacing: float = 1.75, fit_to: float = 0.90) -> np.ndarray:
@@ -113,7 +97,7 @@ def letters(text: str, height: int, width: int, cap: float, weight: float, x: fl
         if g != " ":
             left = min(p[0] for s in GLYPHS[g] for p in s)
             for stroke in GLYPHS[g]:
-                points = [((at + (px_ - left) * unit * squeeze) * k, (base - py * unit) * k) for px_, py in stroke]
+                points = [((at + (gx - left) * unit * squeeze) * k, (base - gy * unit) * k) for gx, gy in scans._rounded(stroke)]
                 draw.line(points, fill=255, width=max(1, round(weight * k)), joint="curve")
                 for a, c in points:
                     draw.ellipse((a - r * k, c - r * k, a + r * k, c + r * k), fill=255)
@@ -135,7 +119,7 @@ def shapes(height: int, width: int, draw_on) -> np.ndarray:
 
 def cut(make, rng, height: int, width: int, *args, at: int = 0, **kw) -> Surface:
     """A piece `width` wide out of a full-length strip, so that a cell keeps the scan's own scale."""
-    full = 2 * SHEET * int(px())
+    full = 2 * SHEET * MAP_SCALE
     return make(rng, height, full, *args, **kw).columns(at, at + width)
 
 
@@ -145,7 +129,7 @@ def paint(s: Surface, layers, rng=None, relief: float = 0.00012) -> Surface:
         tone = 1.0 if rng is None else (0.93 + 0.12 * noise(*mask.shape, 14, rng, 4))[..., None]
         s.color = s.color * (1 - mask[..., None]) + np.asarray(color, np.float32) * tone * mask[..., None]
         s.rough = s.rough * (1 - 0.25 * mask)
-        s.slope = s.slope + gradient(relief * blur(mask, 1.0 * px()), 1 / (scans.PIXELS_PER_METRE * 2 * px()))
+        s.slope = s.slope + gradient(relief * blur(mask, px(1.0)), working_pixel())
     return s
 
 
@@ -166,18 +150,18 @@ def chipped(s: Surface, rng, amount: float, spots=(), rust=(0.26, 0.125, 0.065))
     """Enamel knocked off at the edges and round the screw holes, with the rust that follows."""
     h, w = s.shape
     y, x = np.mgrid[0:h, 0:w].astype(np.float32)
-    edge = np.minimum(np.minimum(x, w - 1 - x), np.minimum(y, h - 1 - y)) / px()
+    edge = np.minimum(np.minimum(x, w - 1 - x), np.minimum(y, h - 1 - y)) / px(1)
     ragged = noise(h, w, 26, rng, 5)
     bare = np.clip((amount * 9 - edge + 14 * (ragged - 0.62)) / 3, 0, 1)
     for cx, cy, r in spots:
-        d = np.hypot(x - cx * w, y - cy * h) / px()
+        d = np.hypot(x - cx * w, y - cy * h) / px(1)
         bare = np.maximum(bare, np.clip((r * (0.55 + 0.9 * ragged) - d) / 2.5, 0, 1))
-    halo = np.clip(blur(bare, 7 * px()) * 1.7, 0, 1) * (1 - bare)
+    halo = np.clip(blur(bare, px(7)) * 1.7, 0, 1) * (1 - bare)
     tone = np.asarray(rust, np.float32) * (0.65 + 0.8 * noise(h, w, 70, rng, 3))[..., None]
     s.color = s.color * (1 - bare[..., None]) + tone * bare[..., None]
     s.color = s.color * (1 - 0.35 * halo[..., None]) + np.asarray(rust, np.float32) * (0.35 * halo[..., None])
     s.rough = np.clip(s.rough * (1 - bare) + 0.9 * bare, 0, 1)
-    s.slope = s.slope + gradient(-0.0005 * blur(bare, 0.8 * px()), 1 / (scans.PIXELS_PER_METRE * 2 * px()))
+    s.slope = s.slope + gradient(-0.0005 * blur(bare, px(0.8)), working_pixel())
     return s
 
 
@@ -186,7 +170,7 @@ def screws(s: Surface, spots, radius: float = 7.0) -> Surface:
     h, w = s.shape
     y, x = np.mgrid[0:h, 0:w].astype(np.float32)
     for k, (cx, cy) in enumerate(spots):
-        dx, dy = (x - cx * w) / px(), (y - cy * h) / px()
+        dx, dy = (x - cx * w) / px(1), (y - cy * h) / px(1)
         d = np.hypot(dx, dy)
         head = np.clip(radius - d, 0, 1)
         a = 0.6 + 1.9 * k
@@ -195,7 +179,7 @@ def screws(s: Surface, spots, radius: float = 7.0) -> Surface:
         s.color = s.color * (1 - 0.75 * slot[..., None])
         s.metal = np.maximum(s.metal * (1 - head), 0.8 * head)
         s.rough = s.rough * (1 - head) + 0.45 * head
-        s.slope = s.slope + gradient(0.0016 * np.sqrt(np.clip(1 - (d / radius) ** 2, 0, 1)) - 0.0012 * slot, 1 / (scans.PIXELS_PER_METRE * 2 * px())) * np.clip(radius + 1 - d, 0, 1)[..., None]
+        s.slope = s.slope + gradient(0.0016 * np.sqrt(np.clip(1 - (d / radius) ** 2, 0, 1)) - 0.0012 * slot, working_pixel()) * np.clip(radius + 1 - d, 0, 1)[..., None]
     return s
 
 
@@ -209,14 +193,14 @@ def enamelled(rng, height: int, width: int, color, wear: float = 0.05, at: int =
 
 def boarded(rng, height: int, width: int, color, keep: float = 0.60, offset: int = 720) -> Surface:
     """A painted wooden board, a little flaked: what most signs of the period were."""
-    full = 2 * SHEET * int(px())
+    full = 2 * SHEET * MAP_SCALE
     at = int(rng.integers(0, full - width + 1))
     return scans.painted_wood(rng, height, full, offset, color, keep).columns(at, at + width)
 
 
 def weave(height: int, width: int, thread: float = 3.4) -> np.ndarray:
     """The height of a plain weave, 0..1; `thread` in working pixels."""
-    t = thread * px()
+    t = px(thread)
     y, x = np.mgrid[0:height, 0:width].astype(np.float32)
     n = max(2, round(width / (2 * t))) * 2  # whole pairs, so the strip tiles
     u, v = x * n / width, y / t
@@ -235,7 +219,7 @@ def cloth(rng, height: int, width: int, color, thread: float = 3.4, fade: float 
     s.color = s.color * (1 - fade * sun[..., None]) + (grey * 0.55 + 0.42) * fade * sun[..., None] * 0.8
     s.color = np.clip(s.color * (0.90 + 0.18 * noise(height, width, 40, rng, 3))[..., None], 0, 1).astype(np.float32)
     lie = 0.00022 * w + folds * 0.004 * noise(height, width, 7, rng, 3)
-    s.slope = np.clip(gradient(lie, 1 / (scans.PIXELS_PER_METRE * 2 * px())), -0.8, 0.8)
+    s.slope = np.clip(gradient(lie, working_pixel()), -0.8, 0.8)
     s.ao = 0.86 + 0.14 * w
     return s
 
@@ -263,11 +247,11 @@ def debarked(rng, height: int, width: int, tone) -> Surface:
     s.color = np.clip(s.color * (0.86 + 0.26 * long - 0.55 * check)[..., None], 0.02, 1)
     y, x = np.mgrid[0:height, 0:width].astype(np.float32)
     for _ in range(9):
-        cx, cy, r = rng.uniform(0, width), rng.uniform(0.15, 0.85) * height, rng.uniform(7, 13) * px()
+        cx, cy, r = rng.uniform(0, width), rng.uniform(0.15, 0.85) * height, px(rng.uniform(7, 13))
         d = np.hypot((np.minimum(np.abs(x - cx), width - np.abs(x - cx))) / 1.7, y - cy) / r
         knot = np.clip(1.25 - d, 0, 1)
         s.color = s.color * (1 - 0.55 * knot[..., None]) + np.array([0.23, 0.15, 0.09], np.float32) * (0.55 * knot[..., None])
-    s.slope = s.slope * 0.7 + gradient(-0.0016 * check, 1 / (scans.PIXELS_PER_METRE * 2 * px()))
+    s.slope = s.slope * 0.7 + gradient(-0.0016 * check, working_pixel())
     s.ao = np.clip(s.ao - 0.5 * check, 0.3, 1)
     s.rough = np.clip(s.rough, 0.6, 1)
     s.metal[:] = 0
@@ -289,8 +273,9 @@ YELLOW = (0.86, 0.60, 0.05)
 
 def trim_slope(rng) -> Surface:
     sheet = Sheet("TrimSlope", rng)
-    for band, color, offset, wear in (("blue", BLUE, 200, 0.12), ("red", RED, 1300, 0.13), ("black", BLACK, 1700, 0.10), ("white", IVORY, 900, 0.12), ("yellow", YELLOW, 500, 0.12)):
+    for band, color, offset, wear in (("blue", BLUE, 200, 0.12), ("red", RED, 1300, 0.13), ("black", BLACK, 1700, 0.10), ("yellow", YELLOW, 500, 0.12)):
         sheet.put(band, scans.enamel(rng, *sheet.size(band), color, offset, wear))
+    sheet.put("white", weather(scans.painted_wood(rng, *sheet.size("white"), 720, IVORY, 0.60), rng, 0.35, 0.2))  # whitewashed wood, not steel
     sheet.put("pole", debarked(rng, *sheet.size("pole"), (0.47, 0.425, 0.365)))
     grey, old = scans._boards("wood_planks_grey", scans.GREY), scans._boards("old_planks_02", scans.OLD)
     sheet.put("plank0", scans.timber(grey[3], rng, *sheet.size("plank0"), (0.46, 0.425, 0.375), 1.1, 0.85, 0.5))
@@ -300,11 +285,16 @@ def trim_slope(rng) -> Surface:
     sheet.put("rope", hemp(rng, *sheet.size("rope")))
     sheet.put("iron", scans.bare_metal(rng, *sheet.size("iron"), (0.125, 0.118, 0.110), 0.55, 0.25, tarnish=0.40, dark=(0.20, 0.105, 0.06)))
     sheet.put("zinc", scans.galvanised(rng, *sheet.size("zinc")))
-    # Cloth: a black and yellow warning flag, a plain red one, waxed canvas and sacking.
-    h, w = sheet.size("flagCheck")
-    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
-    check = ((np.floor(x / w * 4) + np.floor(y / h * 3)) % 2)[..., None]
-    sheet.put("flagCheck", cloth(rng, h, w, np.asarray(YELLOW, np.float32) * check + np.asarray(BLACK, np.float32) * 1.4 * (1 - check), 2.6, 0.22, folds=0.6))
+    # Cloth: the resort's own flag (an invented design: a white peak and a sun on blue over a red foot), a plain red one, waxed canvas, sacking.
+    h, w = sheet.size("flagResort")
+    art = np.broadcast_to(np.asarray((0.075, 0.20, 0.44), np.float32), (h, w, 3)).copy()
+    peak = shapes(h, w, lambda d, W, H: d.polygon([(0.10 * W, 0.76 * H), (0.40 * W, 0.24 * H), (0.53 * W, 0.47 * H), (0.62 * W, 0.36 * H), (0.90 * W, 0.76 * H)], fill=255))
+    shade = shapes(h, w, lambda d, W, H: d.polygon([(0.40 * W, 0.24 * H), (0.53 * W, 0.47 * H), (0.48 * W, 0.76 * H), (0.36 * W, 0.76 * H), (0.42 * W, 0.50 * H)], fill=255))
+    foot = shapes(h, w, lambda d, W, H: d.rectangle((0, 0.82 * H, W, H), fill=255))
+    sun = shapes(h, w, lambda d, W, H: d.ellipse((0.72 * W, 0.12 * H, 0.72 * W + 0.17 * H * 1.0, 0.29 * H), fill=255))
+    for mask, color in ((peak, IVORY), (shade, (0.55, 0.62, 0.72)), (foot, (0.60, 0.075, 0.055)), (sun, YELLOW)):
+        art = art * (1 - mask[..., None]) + np.asarray(color, np.float32) * mask[..., None]
+    sheet.put("flagResort", cloth(rng, h, w, art, 2.6, 0.18, folds=0.6))
     sheet.put("flagRed", cloth(rng, *sheet.size("flagRed"), (0.62, 0.075, 0.05), 2.6, 0.30, folds=0.6))
     h, w = sheet.size("tarp")
     wax = cloth(rng, h, w, (0.33, 0.325, 0.235), 3.0, 0.10, 0.55, folds=1.0)
@@ -315,28 +305,40 @@ def trim_slope(rng) -> Surface:
     return sheet.surface
 
 
-def arrow_board(rng, sheet: Sheet, band: str, color, text: str, number: str = "") -> None:
-    """A finger board: paint in the run's colour, ivory letters, the run's number in a white field."""
+def arrow_outline(height: int, width: int, point: int, inset: float):
+    """The corners of a finger board that fills the picture, `inset` working pixels inside its edge; its point is to the right (+1) or left."""
+    tip = 0.52 * height
+    k = math.hypot(tip, height / 2)
+    x = [inset, width - tip + inset * (tip - k) / (height / 2), width - inset * k / (height / 2)]
+    if point < 0:
+        x = [width - v for v in x]
+    return [(x[0], inset), (x[1], inset), (x[2], height / 2), (x[1], height - inset), (x[0], height - inset)]
+
+
+def arrow_board(rng, sheet: Sheet, band: str, color, text: str, point: int, number: str = "") -> None:
+    """A finger board: paint in the run's colour, a border that follows the point, the run's number in a white field."""
     h, w = sheet.size(band)
-    p = px()
     s = boarded(rng, h, w, color, 0.62, 1130 if color != CREAM else 720)
     light, dark = (IVORY, color) if color != CREAM else (INK, CREAM)
-    layers = [(scans.frame_mask(h, w, 9 * p, 5 * p), light)]
+    area = lambda inset: shapes(h, w, lambda d, W, H: d.polygon([(x * W / w, y * H / h) for x, y in arrow_outline(h, w, point, inset)], fill=255))  # noqa: E731
+    layers = [(np.clip(area(px(8)) - area(px(13)), 0, 1), light)]
+    tip = 0.52 * h / w
     if number:
-        field = shapes(h, w, lambda d, W, H: d.ellipse((H * 0.17, H * 0.15, H * 0.87, H * 0.85), fill=255))
-        layers += [(field, light), (letters(number, h, w, 0.40 * h, 0.085 * h, x=0.52 * h / w), dark), (letters(text, h, w, 0.40 * h, 0.075 * h, x=0.5 + 0.40 * h / w, fit_to=0.60), light)]
+        at = 0.52 * h / w if point > 0 else 1 - 0.52 * h / w
+        field = shapes(h, w, lambda d, W, H: d.ellipse((at * W - H * 0.33, H * 0.17, at * W + H * 0.33, H * 0.83), fill=255))
+        room = 1 - tip - 0.98 * h / w
+        middle = (0.94 * h / w + room / 2) if point > 0 else (tip + 0.04 * h / w + room / 2)
+        layers += [(field, light), (letters(number, h, w, 0.38 * h, 0.082 * h, x=at), dark), (letters(text, h, w, 0.40 * h, 0.075 * h, x=middle, fit_to=room * 0.92), light)]
     else:
-        layers += [(letters(text, h, w, 0.40 * h, 0.075 * h, x=0.47, fit_to=0.70), light)]
+        layers += [(letters(text, h, w, 0.40 * h, 0.075 * h, x=0.5 - point * tip * 0.42, fit_to=0.74), light)]
     paint(s, layers, rng)
-    spots = [(0.12 if not number else 0.27, 0.16), (0.12 if not number else 0.27, 0.84)]
-    sheet.put(band, weather(screws(s, spots, 6), rng, 0.55, 0.7))
+    sheet.put(band, weather(s, rng, 0.55, 0.7))  # the screws are geometry
 
 
 def lift_board(rng, sheet: Sheet, band: str, text: str) -> None:
     h, w = sheet.size(band)
-    p = px()
     s = boarded(rng, h, w, GREEN, 0.55, 1130)
-    paint(s, [(scans.frame_mask(h, w, 12 * p, 6 * p), CREAM), (letters(text, h, w, 78 * p, 14 * p, fit_to=0.84), (0.86, 0.81, 0.68))], rng)
+    paint(s, [(scans.frame_mask(h, w, 12, 6), CREAM), (letters(text, h, w, px(78), px(14), fit_to=0.84), (0.86, 0.81, 0.68))], rng)
     sheet.put(band, weather(s, rng, 0.45, 0.6))
 
 
@@ -360,20 +362,19 @@ def disc(rng, sheet: Sheet, band: str, color, mark: str) -> None:
 
 def trim_signs(rng) -> Surface:
     sheet = Sheet("TrimSigns", rng)
-    p = px()
     lift_board(rng, sheet, "schlepplift", "SCHLEPPLIFT")
     lift_board(rng, sheet, "seillift", "SEILLIFT")
     lift_board(rng, sheet, "doppellift", "SESSELLIFT")
     h, w = sheet.size("loslassen")
     s = boarded(rng, h, w, IVORY, 0.62)
-    paint(s, [(scans.frame_mask(h, w, 9 * p, 7 * p), RED), (letters("BÜGEL", h, w, 62 * p, 13 * p, y=0.33), INK), (letters("LOSLASSEN", h, w, 62 * p, 13 * p, y=0.70), INK)], rng)
+    paint(s, [(scans.frame_mask(h, w, 9, 7), RED), (letters("HIER", h, w, px(58), px(12), y=0.31), INK), (letters("LOSLASSEN", h, w, px(66), px(14), y=0.68), RED)], rng)
     sheet.put("loslassen", weather(s, rng, 0.5, 0.7))
-    arrow_board(rng, sheet, "arrowBlue", BLUE, "TALABFAHRT", "1")
-    arrow_board(rng, sheet, "arrowRed", RED, "NORDHANG", "3")
-    arrow_board(rng, sheet, "arrowBlack", BLACK, "STEILRINNE", "5")
-    arrow_board(rng, sheet, "arrowHut", CREAM, "ZUR HÜTTE")
-    arrow_board(rng, sheet, "arrowLift", CREAM, "ZUM LIFT")
-    arrow_board(rng, sheet, "arrowSchool", CREAM, "SKISCHULE")
+    arrow_board(rng, sheet, "arrowBlue", BLUE, "TALABFAHRT", 1, "1")
+    arrow_board(rng, sheet, "arrowRed", RED, "NORDHANG", -1, "3")
+    arrow_board(rng, sheet, "arrowBlack", BLACK, "STEILRINNE", 1, "5")
+    arrow_board(rng, sheet, "arrowHut", CREAM, "ZUR HÜTTE", -1)
+    arrow_board(rng, sheet, "arrowLift", CREAM, "ZUM LIFT", 1)
+    arrow_board(rng, sheet, "arrowExit", CREAM, "ABGANG", -1)
     for band, text, color, ink in (("levelLow", "GERING", (0.80, 0.80, 0.74), INK), ("levelMid", "MÄSSIG", YELLOW, INK), ("levelHigh", "GROSS", RED, IVORY)):
         h, w = sheet.size(band)
         s = enamelled(rng, h, w, color, 0.03)
@@ -381,7 +382,7 @@ def trim_signs(rng) -> Surface:
         sheet.put(band, weather(chipped(s, rng, 0.5), rng, 0.35))
     h, w = sheet.size("hydrant")
     s = enamelled(rng, h, w, BLUE, 0.03)
-    paint(s, [(scans.frame_mask(h, w, 9 * p, 6 * p), IVORY), (letters("H 4", h, w, 0.42 * h, 0.09 * h), IVORY)], rng)
+    paint(s, [(scans.frame_mask(h, w, 9, 6), IVORY), (letters("H 4", h, w, 0.42 * h, 0.09 * h), IVORY)], rng)
     sheet.put("hydrant", weather(chipped(s, rng, 0.7, [(0.08, 0.12, 7), (0.92, 0.12, 7)]), rng, 0.4))
     disc(rng, sheet, "discBlue", BLUE, "1")
     disc(rng, sheet, "discRed", RED, "3")
@@ -408,18 +409,11 @@ def trim_signs(rng) -> Surface:
     h, w = sheet.size("avalanche")
     s = boarded(rng, h, w, IVORY, 0.64)
 
-    def slide(d, W, H):  # a slope with a slab breaking loose above a skier's track
-        d.polygon([(0.30 * W, 0.52 * H), (0.62 * W, 0.17 * H), (0.70 * W, 0.17 * H), (0.70 * W, 0.52 * H)], fill=255)
-
-    def slab(d, W, H):
-        for x, y, r in ((0.44, 0.41, 0.030), (0.40, 0.455, 0.036), (0.47, 0.465, 0.030), (0.355, 0.49, 0.028), (0.52, 0.33, 0.022)):
-            d.ellipse(((x - r) * W, (y - r * W / H) * H, (x + r) * W, (y + r * W / H) * H), fill=255)
-
-    paint(s, [(scans.frame_mask(h, w, 9 * p, 11 * p), RED), (shapes(h, w, slide), INK), (shapes(h, w, slab), IVORY), (letters("LAWINEN-", h, w, 50 * p, 11 * p, y=0.645), RED), (letters("GEFAHR", h, w, 50 * p, 11 * p, y=0.835), RED)], rng)
+    paint(s, [(scans.frame_mask(h, w, 9, 12), RED), (letters("ACHTUNG!", h, w, px(44), px(9), y=0.24), INK), (letters("LAWINEN-", h, w, px(66), px(15), y=0.50, fit_to=0.80), RED), (letters("GEFAHR", h, w, px(66), px(15), y=0.76, fit_to=0.80), RED)], rng)
     sheet.put("avalanche", weather(screws(s, [(0.09, 0.10), (0.91, 0.10), (0.09, 0.90), (0.91, 0.90)]), rng, 0.45, 0.8))
     h, w = sheet.size("closed")
     s = boarded(rng, h, w, RED, 0.62, 1130)
-    paint(s, [(scans.frame_mask(h, w, 12 * p, 9 * p), IVORY), (letters("ABFAHRT", h, w, 78 * p, 15 * p, y=0.31), IVORY), (letters("GESPERRT", h, w, 88 * p, 19 * p, y=0.67), IVORY)], rng)
+    paint(s, [(scans.frame_mask(h, w, 12, 9), IVORY), (letters("ABFAHRT", h, w, px(78), px(15), y=0.31), IVORY), (letters("GESPERRT", h, w, px(84), px(18), y=0.68, fit_to=0.80), IVORY)], rng)
     sheet.put("closed", weather(screws(s, [(0.08, 0.12), (0.92, 0.12), (0.08, 0.88), (0.92, 0.88)]), rng, 0.45, 0.8))
     h, w = sheet.size("queue")
     s = boarded(rng, h, w, CREAM, 0.62)
@@ -427,7 +421,7 @@ def trim_signs(rng) -> Surface:
     def hand(d, W, H):  # the way in: one plain arrow
         d.polygon([(0.20 * W, 0.70 * H), (0.58 * W, 0.70 * H), (0.58 * W, 0.60 * H), (0.82 * W, 0.755 * H), (0.58 * W, 0.91 * H), (0.58 * W, 0.81 * H), (0.20 * W, 0.81 * H)], fill=255)
 
-    paint(s, [(scans.frame_mask(h, w, 9 * p, 6 * p), INK), (letters("BITTE", h, w, 46 * p, 10 * p, y=0.20), INK), (letters("ANSTELLEN", h, w, 46 * p, 10 * p, y=0.42), INK), (shapes(h, w, hand), RED)], rng)
+    paint(s, [(scans.frame_mask(h, w, 9, 6), INK), (letters("BITTE", h, w, px(46), px(10), y=0.20), INK), (letters("ANSTELLEN", h, w, px(46), px(10), y=0.42), INK), (shapes(h, w, hand), RED)], rng)
     sheet.put("queue", weather(s, rng, 0.5, 0.7))
     # A pressure gauge face for the snow gun and the hydrant.
     h, w = sheet.size("gauge")
@@ -446,21 +440,21 @@ def trim_signs(rng) -> Surface:
     sheet.put("gauge", s)
     for k in range(8):
         h, w = sheet.size(f"number{k + 1}")
-        s = enamelled(rng, h, w, (0.86, 0.84, 0.78), 0.03)
-        paint(s, [(scans.frame_mask(h, w, 6 * p, 5 * p), INK), (letters(str(k + 1), h, w, 0.52 * h, 0.105 * h), INK)], rng)
+        s = enamelled(rng, h, w, (0.86, 0.84, 0.78), 0.02, int(rng.integers(0, 3 * SHEET)))
+        paint(s, [(scans.frame_mask(h, w, 6, 5), INK), (letters(str(k + 1), h, w, 0.52 * h, 0.105 * h), INK)], rng)
         sheet.put(f"number{k + 1}", weather(chipped(s, rng, 0.5, [(0.08, 0.5, 6), (0.92, 0.5, 6)]), rng, 0.4))
     return sheet.surface
 
 
 def staves(rng, height: int, width: int) -> Surface:
     s = scans.timber(scans._boards("old_planks_02", scans.OLD)[0], rng, height, width, (0.36, 0.265, 0.175), 1.0, 0.95, 0.9)
-    return edge_worn(s, 0.8, 9 * int(px()), rng, (0.10, 0.07, 0.05))
+    return edge_worn(s, 0.8, 9, rng, (0.10, 0.07, 0.05))
 
 
 def tinned(rng, height: int, width: int) -> Surface:
     """Tinned milk-can steel: dull, dented, bright where hands and other cans rub."""
     s = scans.bare_metal(rng, height, width, (0.60, 0.605, 0.60), 0.42, 0.09, tarnish=0.30, dark=(0.36, 0.34, 0.31))
-    s.slope = s.slope + gradient(0.0018 * noise(height, width, 9, rng, 3), 1 / (scans.PIXELS_PER_METRE * 2 * px()))
+    s.slope = s.slope + gradient(0.0018 * noise(height, width, 9, rng, 3), working_pixel())
     return s
 
 
@@ -473,12 +467,12 @@ def trim_props(rng) -> Surface:
         sheet.put(band, weather(cloth(rng, h, w, pattern, 3.0, 0.30), rng, 0.30, 0.0))
     fine = scan("fine_grained_wood").turned()
     h, w = sheet.size("beech")
-    beech = scans.regrade(fit(fine, h, w, 900), (0.60, 0.415, 0.235), 0.85, 1.0, flatten=120 * px())
+    beech = scans.regrade(fit(fine, h, w, 900), (0.60, 0.415, 0.235), 0.85, 1.0, flatten=px(120))
     beech.color = np.clip(beech.color * (0.84 + 0.30 * noise(h, w, 10, rng, 4))[..., None], 0, 1)
     beech.rough = np.clip(0.34 + 0.24 * noise(h, w, 12, rng, 4), 0.2, 1)
     beech.metal[:] = 0
     beech.slope *= 0.4
-    sheet.put("beech", edge_worn(beech, 0.55, 9 * int(px()), rng, (0.50, 0.42, 0.32)))
+    sheet.put("beech", edge_worn(beech, 0.55, 9, rng, (0.50, 0.42, 0.32)))
     sheet.put("oak", staves(rng, *sheet.size("oak")))
     sheet.put("hoop", scans.bare_metal(rng, *sheet.size("hoop"), (0.16, 0.145, 0.13), 0.60, 0.25, tarnish=0.55, dark=(0.23, 0.115, 0.06)))
     sheet.put("tin", tinned(rng, *sheet.size("tin")))

@@ -45,16 +45,17 @@ def nail(b: Builder, at, normal, size: float = 0.007, material: str = IRON):
     b._stack.pop()
 
 
-def plank_fence(b: Builder, points, rng: random.Random, rails=(0.42, 0.86), board: float = 0.15, height: float = 1.05, side: int = 1, radius: float = 0.058, below: float = PROP_FOUNDATION, snow: float = 0.0):
+def plank_fence(b: Builder, points, rng: random.Random, rails=(0.42, 0.86), board: float = 0.15, height: float = 1.05, side: int = 1, radius: float = 0.058, below: float = PROP_FOUNDATION, snow: float = 0.0, planks=PLANKS, post: str = POLE, iron: str = IRON):
     """Round posts with sawn planks nailed to one side of them, as beside every lift queue of the period.
 
-    `points` are (x, z) or (x, z, ground); `side` is +1 for planks on the left of the way from point to point.
+    `points` are (x, z) or (x, z, ground); `side` is +1 for planks on the left of the way from point to point. A station
+    passes TrimTimber's boards, so that it does not load a sheet for a few metres of fence.
     """
     posts = [(p[0], p[1], p[2] if len(p) > 2 else 0.0) for p in points]
     heads = []
     for x, z, ground in posts:
         heads.append(height + rng.uniform(-0.04, 0.07))
-        round_post(b, x, z, heads[-1], radius * rng.uniform(0.9, 1.1), below, ground, (rng.uniform(-0.02, 0.02), rng.uniform(-0.02, 0.02)))
+        round_post(b, x, z, heads[-1], radius * rng.uniform(0.9, 1.1), below, ground, (rng.uniform(-0.02, 0.02), rng.uniform(-0.02, 0.02)), post)
     for k, ((xa, za, ya), (xc, zc, yc)) in enumerate(zip(posts, posts[1:])):
         dx, dz = xc - xa, zc - za
         length = math.hypot(dx, dz)
@@ -69,11 +70,11 @@ def plank_fence(b: Builder, points, rng: random.Random, rails=(0.42, 0.86), boar
             if (k + r) % 2:  # planks lap at the posts: every other one lies outside its neighbour
                 a, c = tuple(v + n * 0.024 for v, n in zip(a, (nx, 0, nz))), tuple(v + n * 0.024 for v, n in zip(c, (nx, 0, nz)))
             wide = board * rng.uniform(0.88, 1.10)
-            b.beam(a, c, wide, 0.024, PLANKS[(k + r) % 2], up=(0, 1, 0), bevel=0.004)
+            b.beam(a, c, wide, 0.024, planks[(k + r) % len(planks)], up=(0, 1, 0), bevel=0.004)
             for t, y0 in ((over / (length + 2 * over), a), (1 - over / (length + 2 * over), c)):
                 p = [a[i] + (c[i] - a[i]) * t for i in range(3)]
                 for up in (-0.03, 0.03):
-                    nail(b, (p[0] + nx * 0.012, p[1] + up, p[2] + nz * 0.012), (nx, 0, nz))
+                    nail(b, (p[0] + nx * 0.012, p[1] + up, p[2] + nz * 0.012), (nx, 0, nz), material=iron)
             if snow > 0 and r == len(rails) - 1:
                 snow_line(b, (a[0], a[1] + wide / 2, a[2]), (c[0], c[1] + wide / 2, c[2]), 0.044, snow, k + r)
     if snow > 0:
@@ -90,25 +91,76 @@ def hang(b: Builder, a, c, drop: float, radius: float, material: str, n: int = 1
     b.pipe(sag(a, c, drop, n), radius, material, sides=sides, caps=False)
 
 
-def arrow(b: Builder, x: float, y: float, length: float, height: float, picture: str, edge: str, point: int = 1, thick: float = 0.026, front: float = 0.0):
-    """A finger board facing +Z: a rectangle that carries the lettering, with a sawn point at one end.
+def pictured(b: Builder, outline, material: str, rect, smooth: bool = False):
+    """A flat face of any outline that shows a cell of a sheet; `rect` (x0, y0, x1, y1) is the picture's place in the outline's first two axes."""
+    from kestrel_art import to_blender
 
-    `x` is its square end, `point` +1 to point towards +X, -1 towards -X. The back is bare board.
-    """
-    tip = 0.62 * height
-    body = length - tip
-    x0, x1 = (x, x + body) if point > 0 else (x - body, x)
-    z = front
-    b.card([(x0, y, z), (x1, y, z), (x1, y + height, z), (x0, y + height, z)], picture)
-    apex = (x + point * length, y + height / 2)
-    base = x1 if point > 0 else x0
-    rim = [(x0, y), (x1, y), apex, (x1, y + height), (x0, y + height)] if point > 0 else [(apex[0], apex[1]), (x0, y), (x1, y), (x1, y + height), (x0, y + height)]
-    tri = [(base, y, z), (apex[0], apex[1], z), (base, y + height, z)]
-    b.poly(tri if point > 0 else tri[::-1], edge)
-    back = [(px, py, z - thick) for px, py in rim]
-    b.poly(back[::-1], PLANKS[1])
+    u0, v0, u1, v1 = b._band_rect(material)
+    x0, y0, x1, y1 = rect
+    verts = [b.bm.verts.new(to_blender(b.world(p))) for p in outline]
+    face = b.bm.faces.new(verts)
+    b._paint([face], material, smooth)
+    b._set_uv(face, {v: (u0 + (u1 - u0) * (p[0] - x0) / (x1 - x0), v0 + (v1 - v0) * (p[1] - y0) / (y1 - y0)) for v, p in zip(verts, outline)})
+    return face
+
+
+def arrow(b: Builder, x: float, y: float, picture: str, point: int = 1, length: float = 0.875, height: float = 0.1875, thick: float = 0.026, front: float = 0.0):
+    """A finger board facing +Z, sawn to a point; `x` is its square end. TrimSigns paints the border along the point, so a
+    picture made for a point on the right (`point` +1) or the left has to be used that way. Its back is bare board."""
+    tip = 0.52 * height
+    end, neck = x + point * length, x + point * (length - tip)
+    rim = [(x, y), (neck, y), (end, y + height / 2), (neck, y + height), (x, y + height)]
+    if point < 0:
+        rim = rim[::-1]
+    left = min(x, end)
+    pictured(b, [(px, py, front) for px, py in rim], picture, (left, y, left + length, y + height))
+    b.poly([(px, py, front - thick) for px, py in rim[::-1]], PLANKS[1])
     for (xa, ya), (xb, yb) in zip(rim, rim[1:] + rim[:1]):
-        b.poly([(xa, ya, z - thick), (xb, yb, z - thick), (xb, yb, z), (xa, ya, z)], LARCH)
+        b.poly([(xa, ya, front - thick), (xb, yb, front - thick), (xb, yb, front), (xa, ya, front)], LARCH)
+
+
+def disc(b: Builder, center, radius: float, picture: str, back: str | None = "TrimSigns:discBack", thick: float = 0.004, rim: str = IRON, segments: int = 24):
+    """An enamelled disc facing +Z, a little domed as pressed steel is; the picture fills it to the edge."""
+    cx, cy, z = center
+    ring = lambda r, zz: [(cx + math.cos(math.tau * (k + 0.5) / segments) * r, cy + math.sin(math.tau * (k + 0.5) / segments) * r, zz) for k in range(segments)]  # noqa: E731
+    rect = (cx - radius, cy - radius, cx + radius, cy + radius)
+    outer, inner = ring(radius, z), ring(radius * 0.55, z + 0.010 * radius / 0.2)
+    pictured(b, inner, picture, rect)
+    for k in range(segments):
+        j = (k + 1) % segments
+        pictured(b, [outer[k], outer[j], inner[j], inner[k]], picture, rect)
+        b.poly([(*outer[k][:2], z - thick), (*outer[j][:2], z - thick), outer[j], outer[k]], rim)
+    if back:
+        pictured(b, [(x, y, z - thick) for x, y, _ in outer[::-1]], back, rect)
+
+
+def flag(b: Builder, at, width: float, height: float, material: str, wave: float = 0.05, sagging: float = 0.12, seed: float = 1.0, nu: int = 7, nv: int = 4):
+    """A cloth flag flying towards +X from its hoist at `at` (the upper corner), both sides drawn."""
+    x0, y0, z0 = at
+
+    def point(u: float, v: float, off: float = 0.0):
+        swing = wave * u**0.8 * math.sin(6.5 * u + 1.1 * v + seed)
+        return (x0 + width * u * (1 - 0.06 * u), y0 - height * v * (1 - 0.05 * u) - sagging * width * u**2 * (0.6 + 0.4 * v), z0 + swing + off)
+
+    u0, v0, u1, v1 = b._band_rect(material)
+    for side in (1, -1):
+        b.sheet(lambda u, v, side=side: point(u, v, side * 0.0012), nu, nv, material, facing=(0, 0, side), uv=lambda u, v: (u0 + (u1 - u0) * u, v1 - (v1 - v0) * v))
+
+
+def pennant(b: Builder, x: float, y: float, z: float, width: float, drop: float, material: str = "TrimSlope:flagRed", seed: float = 0.0, facing=(0, 0, 1)):
+    """A rag tied on a line: a narrow triangle of cloth, both sides drawn."""
+    fx, _, fz = facing
+    ax, az = fz, -fx  # along the line
+    s = 0.015 * math.sin(seed * 2.3)
+    pts = [(x - ax * width / 2, y, z - az * width / 2), (x + fx * s, y - drop, z + fz * s), (x + ax * width / 2, y, z + az * width / 2)]
+    for off, ring in ((0.001, pts), (-0.001, pts[::-1])):
+        b.poly([(px + fx * off, py, pz + fz * off) for px, py, pz in ring], material)
+
+
+def tied(b: Builder, x: float, y: float, z: float, radius: float, rope: float = 0.009, material: str = ROPE, turns: int = 2):
+    """Turns of rope round a post."""
+    for k in range(turns):
+        b.torus((x, y + (k - (turns - 1) / 2) * rope * 2.0, z), (0.05 * (-1) ** k, 1, 0.04), radius + rope * 0.7, rope, material, segments=10, sides=5)
 
 
 # --- snow -----------------------------------------------------------------------------------------
@@ -150,6 +202,19 @@ def snow_pad(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, d
         return (x, y + tilt * (z - z0) + t - 0.004, z)
 
     b.sheet(point, nx, nz, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.37 + u * (x1 - x0 + 2 * depth) / 2.0, seed * 0.21 + v * (z1 - z0 + 2 * depth) / 2.0))
+
+
+def snow_gable(b: Builder, x0: float, x1: float, z: float, half: float, ridge: float, slope: float, depth: float, seed: float, nx: int = 11, nz: int = 9):
+    """Snow over a little gable roof (a notice board's, a shrine's): `half` wide each side of its ridge at height `ridge`, falling by `slope`."""
+    x0, x1, half = x0 - 0.012, x1 + 0.012, half + 0.012
+
+    def point(u: float, v: float):
+        a, c = -math.cos(math.pi * u), -math.cos(math.pi * v)
+        x, off = (x0 + x1) / 2 + a * (x1 - x0) / 2, c * half
+        t = depth * math.sqrt(max(0.0, 1 - abs(a) ** 6)) * math.sqrt(max(0.0, 1 - abs(c) ** 4)) * (1 + 0.16 * ripple(x * 2.6, off * 4.0, seed))
+        return (x, ridge - math.hypot(off, 0.02) * slope + 0.02 * slope + t - 0.004, z + off)
+
+    b.sheet(point, nx, nz, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.37 + u * (x1 - x0) / 2.0, seed * 0.21 + v * (2.4 * half + 2 * depth) / 2.0))
 
 
 def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: float, seed: float, below: float = PROP_FOUNDATION, rings: int = 5, sides: int = 14, reach: float = 1.0):

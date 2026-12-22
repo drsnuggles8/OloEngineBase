@@ -16,17 +16,23 @@ import random
 import kestrel_alpine_kit as kit
 import kestrel_lift_kit as lift
 from kestrel_art import Builder
-from kestrel_slope_kit import PLANKS, hang, snow_line, snow_mound, snow_pad
+from kestrel_slope_kit import hang, plank_fence, snow_line, snow_mound, snow_pad
 
 DEEP = lift.STATION_FOUNDATION
 GREEN, GREY, ZINC, STEEL, RUBBER, CONCRETE, WHITE = lift.GREEN, lift.GREY, lift.ZINC, lift.STEEL, lift.RUBBER, lift.CONCRETE, lift.WHITE
 WORN = lift.WORN
 CABLE = "TrimLift:rubber"
+PLANKS = kit.GREY  # a station takes its boards from the sheet its walls use
 
 
 def block(b: Builder, x: float, z: float, top: float, width: float, depth: float, bevel: float = 0.035):
     """A concrete foundation from `top` down to wherever sloping ground may lie."""
     b.box((x, (top - DEEP) / 2, z), (width, top + DEEP, depth), CONCRETE, bevel=bevel)
+
+
+def fence(b: Builder, points, rng: random.Random, side: int = 1, snow: float = 0.0):
+    """The queue's plank fence, on posts that reach as deep as the station does."""
+    plank_fence(b, points, rng, below=DEEP, side=side, snow=snow, planks=PLANKS, post=kit.GREY[0], iron="TrimJoinery:iron")
 
 
 def anchor_bolts(b: Builder, x: float, y: float, z: float, wide: float, deep: float, size: float = 0.016):
@@ -222,7 +228,7 @@ def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float,
                 if where == name:
                     kit.casement(b, x, y, ww, hh, "glassDark", rng, shutters=False, reveal=0.05, bars=1)
                     if snow > 0:
-                        kit.snow_cap(b, x - 0.10, x + ww + 0.10, -0.02, 0.10, y - 0.045, snow * 0.30, x + y)
+                        snow_pad(b, x - 0.10, x + ww + 0.10, -0.02, 0.10, y - 0.045, snow * 0.30, x + y, nz=5)
             if door and door[0] == name:
                 kit.plank_door(b, door[1], door[2], door[3], door[4], rng, reveal=0.07)
                 if step:
@@ -416,7 +422,7 @@ def hall(b: Builder, rng: random.Random, half: float, z0: float, z1: float, plat
                 for x, y, w, h in windows:
                     kit.casement(b, x, y, w, h, "glassDark", rng, shutters=False, reveal=0.05, bars=2)
                     if snow > 0:
-                        kit.snow_cap(b, x - 0.10, x + w + 0.10, -0.02, 0.10, y - 0.045, snow * 0.25, x + y)
+                        snow_pad(b, x - 0.10, x + w + 0.10, -0.02, 0.10, y - 0.045, snow * 0.25, x + y, nz=5)
                 b.pop()
     kit.roof_frame(b, roof, half, mid, mid, rng, purlins=(0.0, 0.5), rafter=0.98)
     if snow > 0:

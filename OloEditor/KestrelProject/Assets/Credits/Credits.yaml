@@ -255,6 +255,22 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/TBar/
     Licence: KESTREL-Proprietary
+  - Path: Models/Piste/AvalancheBoard/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/AvalancheFlag/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/ClosedRope/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/EdgePole/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/PisteMarker/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/QueueFence/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/Signpost/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/SnowFence/
+    Licence: KESTREL-Proprietary
   - Path: Models/Props/SkiRack/
     Licence: KESTREL-Proprietary
   - Path: Models/Skier/

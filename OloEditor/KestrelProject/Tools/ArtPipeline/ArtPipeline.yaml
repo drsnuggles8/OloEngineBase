@@ -69,3 +69,43 @@ ArtPipeline:
       Height: [1.5, 2.1]
       MaxBelowGround: 0.05
       Pivot: BaseCentre
+    # What hangs to one side of its post: finger boards, notices, flags, a fence with its drift. The pivot is the post's foot.
+    - Kind: Sign
+      MaxTriangles: 3000
+      MaxTextureSize: 2048
+      MaxTextureMiB: 28
+      MinLodLevels: 2
+      Height: [0.8, 6]
+      MaxBelowGround: 0.45
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    # Edge poles, by the thousand in one view: a few dozen triangles, too few for a chain of levels.
+    - Kind: Stake
+      MaxTriangles: 80
+      MaxTextureSize: 2048
+      MaxTextureMiB: 16
+      MinLodLevels: 1
+      Height: [0.8, 3]
+      MaxBelowGround: 0.45
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    # Lamp posts, floodlight masts, telephone poles, flagpoles: tall, thin, let into the ground like a tower.
+    - Kind: Mast
+      MaxTriangles: 4000
+      MaxTextureSize: 2048
+      MaxTextureMiB: 28
+      MinLodLevels: 2
+      Height: [2.5, 14]
+      MaxBelowGround: 1.35
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    # The tracked groomer. It stands on its tracks, so nothing of it is below ground.
+    - Kind: Vehicle
+      MaxTriangles: 25000
+      MaxTextureSize: 2048
+      MaxTextureMiB: 40
+      MinLodLevels: 3
+      Height: [1, 4]
+      MaxBelowGround: 0.10
+      Pivot: BaseCentre
+      RequireFootprint: true
