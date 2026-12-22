@@ -167,7 +167,8 @@ The failure reproduced both in the full rebase suite and in isolation.
 Run `OloEngine-Tests --gtest_filter=AllPaths/InstancedRebaseVisualEvidence.*` from the repository
 root, then repeat with `--olo-rhi=vulkan`. In `ReorderedPlacementsKeepMotionByStableIdentity`,
 the test reverses the order of the left wall's 64 placements at world X = 50 km, moves them
-0.25 units right, then holds them still. The right wall stays put.
+0.25 units right, then holds them still. It removes the GPU-culled right wall first, so every
+consumed draw it counts comes from the CPU route.
 Inspect `InstanceHistory_{GL,Vulkan}_{Forward,ForwardPlus,Deferred}_{Reordered,Moved,Held}.png`
 under `OloEditor/assets/tests/visual/`, including `InstanceHistory_GL_Deferred_Held.png`.
 The separate rebase case compares both walls before and after shifting the world origin.
@@ -176,8 +177,8 @@ At `f24cecc1b` on an RTX 4090, all six backend and path combinations gave the sa
 absolute UV velocity component in the sampled region with TAA enabled. Reordering gave
 0.0003221, motion 0.0281677 and holding 0.0003221. The Deferred reorder test also passed
 in isolation on both backends. Each TAA capture passed the checks for consumed links and zero
-fallback draws. A thin line remains on the stationary right wall in the OpenGL held frames
-on all three paths. The velocity check does not test that colour difference.
+fallback draws. Those captures still included the right wall, which did not move. A thin line
+remains on it in the OpenGL held frames on all three paths. The velocity check does not test that colour difference.
 
 | Backend | Path | Rebase RGB RMSE | Peak velocity after rebase |
 |---|---|---:|---:|

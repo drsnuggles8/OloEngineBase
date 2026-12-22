@@ -972,19 +972,9 @@ namespace OloEngine
         cmd->vertexArrayID = vertexArrayID;
         cmd->indexCount = meshToUse->GetIndexCount();
         cmd->baseIndex = meshToUse->GetBaseIndex();
-        cmd->transform = glm::mat4(modelMatrix);
-        // Prev-transform is recorded for every path — forward PBR shaders
-        // now emit screen-space velocity into scene FB RT3 alongside the
-        // deferred G-Buffer variant, so TAA consumes per-object motion in
-        // Forward / Forward+ too. Static meshes self-alias (prev == curr)
-        // so their velocity reads zero.
-        cmd->prevTransform = GetAndRecordPrevTransform(entityID, cmd->transform);
-        // The canonical link (issue #994). It is carried, not consumed, here:
-        // the record's slot only becomes final at EndScene, so the dispatcher
-        // is the first place that can read the transforms it names. `transform`
-        // and `prevTransform` above stay filled because an unresolved link must
-        // still draw, and because the depth prepass and every legacy adapter
-        // read them.
+        // An unresolved draw stays visible and starts stationary. Only a
+        // committed record can identify this particular submesh last frame.
+        cmd->SetStaticTransform(modelMatrix);
         cmd->gpuSceneDrawLink = gpuSceneDrawLink;
         cmd->entityID = entityID;
         cmd->shaderHandle = shaderToUse->GetHandle();
@@ -1145,18 +1135,16 @@ namespace OloEngine
     CommandPacket* Renderer3D::DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const glm::mat4> transforms, const Material& material, bool isStatic, u64 ownerKey)
     {
         OLO_PROFILE_FUNCTION();
-        bool overlayRoute = false;
-        TArray64<u32> visibleIndices;
-        CommandPacket* packet = BuildDrawMeshInstancedPacket(mesh, transforms, material, isStatic, ownerKey, overlayRoute, visibleIndices);
-        if (packet && overlayRoute)
-        {
-            // Submit to the overlay bucket directly; return nullptr so the
-            // caller's follow-up SubmitPacket(packet) becomes a safe no-op
-            // (same pattern DrawMesh uses).
-            SubmitForwardOverlayPacket(packet);
+        if (transforms.size() > static_cast<sizet>(std::numeric_limits<i32>::max()))
             return nullptr;
+        TArray<InstanceData> members;
+        members.Reserve(static_cast<i32>(transforms.size()));
+        for (const auto& transform : transforms)
+        {
+            auto& member = members.AddDefaulted_GetRef();
+            member.Transform = transform;
         }
-        return packet;
+        return DrawMeshInstanced(mesh, { members.GetData(), transforms.size() }, material, isStatic, ownerKey);
     }
 
     bool Renderer3D::UsesGPUInstanceCull(sizet instanceCount, bool isStatic)
@@ -1166,10 +1154,9 @@ namespace OloEngine
                                           instanceCount, s_Data.GPUCullThreshold);
     }
 
-    CommandPacket* Renderer3D::BuildDrawMeshInstancedPacket(const Ref<Mesh>& mesh, std::span<const glm::mat4> transforms,
-                                                            const Material& material, bool isStatic, u64 ownerKey,
+    CommandPacket* Renderer3D::BuildDrawMeshInstancedPacket(const Ref<Mesh>& mesh, std::span<const InstanceData> instances,
+                                                            const Material& material, bool isStatic,
                                                             bool& outOverlayRoute, TArray64<u32>& visibleIndices,
-                                                            std::span<const InstanceData> authoredInstances,
                                                             std::span<const u32> drawLinks)
     {
         outOverlayRoute = false;
@@ -1178,75 +1165,62 @@ namespace OloEngine
             OLO_CORE_ERROR("Renderer3D::DrawMeshInstanced: ScenePass is null!");
             return nullptr;
         }
-        if (transforms.empty())
+        const auto count = static_cast<i32>(instances.size());
+        s_Data.Frame.Stats.TotalMeshes += static_cast<u32>(count);
+        if (UsesGPUInstanceCull(instances.size(), isStatic))
         {
-            OLO_CORE_WARN("Renderer3D::DrawMeshInstanced: No transforms provided");
+            auto pending = Ref<PendingInstanceCull>::Create();
+            pending->Source = mesh;
+            pending->Surface = material;
+            pending->IsStatic = isStatic;
+            pending->Instances.Append(instances.data(), count);
+            pending->Links.Append(drawLinks.data(), count);
+            s_Data.Frame.PendingInstanceCulls.Add(std::move(pending));
             return nullptr;
         }
-        s_Data.Frame.Stats.TotalMeshes += static_cast<u32>(transforms.size());
 
-        // GPU-side frustum cull pre-pass: when the input count is large
-        // enough that the CPU sphere loop dominates submission cost, route
-        // through the compute-shader path. Threshold defaults to 1024 (tuned
-        // for the breakeven of dispatch+memory-barrier overhead vs the linear
-        // CPU test) and can be raised at runtime via `s_Data.GPUCullThreshold`.
+        // Project all lanes with the same survivor indices. The non-culling
+        // route keeps the original order and needs no index array.
         const bool cullEnabled = s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled);
-        // Compute compaction uploads its input before EndScene resolves
-        // draw links. Keep linked batches intact on the CPU cull path.
-        if (drawLinks.empty() && mesh && UsesGPUInstanceCull(transforms.size(), isStatic))
-        {
-            // SubmitGPUCulledInstanced owns its shader routing and
-            // ForwardOverlayPass submission end-to-end (overlay or not);
-            // `outOverlayRoute` stays false here so callers never try to
-            // submit its result a second time.
-            return SubmitGPUCulledInstanced(mesh, transforms, material, isStatic, ownerKey, authoredInstances);
-        }
-
-        std::span<const glm::mat4> activeTransforms = transforms;
-        std::vector<glm::mat4> filteredTransforms;
-        // Use the same survivor order for every per-instance lane.
+        TArray<glm::mat4> activeTransforms;
+        activeTransforms.Reserve(count);
         visibleIndices.Reset();
-
         if (cullEnabled)
         {
-            // Extract the local bounding sphere once and transform per-instance
-            // instead of recomputing from mesh source each time.
             BoundingSphere localSphere = mesh->GetBoundingSphere();
-            localSphere.Radius *= 1.3f; // Match expansion factor from IsVisibleInFrustum.
-            filteredTransforms.reserve(transforms.size());
-            visibleIndices.Reserve(static_cast<i64>(transforms.size()));
-            for (sizet i = 0; i < transforms.size(); ++i)
+            localSphere.Radius *= 1.3f;
+            visibleIndices.Reserve(count);
+            for (sizet i = 0; i < instances.size(); ++i)
             {
-                const auto& t = transforms[i];
-                BoundingSphere worldSphere = localSphere.Transform(t);
-                if (s_Data.View.ViewFrustum.IsBoundingSphereVisible(worldSphere))
+                const auto& t = instances[i].Transform;
+                if (s_Data.View.ViewFrustum.IsBoundingSphereVisible(localSphere.Transform(t)))
                 {
-                    filteredTransforms.push_back(t);
+                    activeTransforms.Add(t);
                     visibleIndices.Add(static_cast<u32>(i));
                 }
             }
-            s_Data.Frame.Stats.CulledMeshes += static_cast<u32>(transforms.size() - filteredTransforms.size());
-            if (filteredTransforms.empty())
-            {
+            s_Data.Frame.Stats.CulledMeshes += static_cast<u32>(count - activeTransforms.Num());
+            if (activeTransforms.IsEmpty())
                 return nullptr;
-            }
-            activeTransforms = filteredTransforms;
+        }
+        else
+        {
+            for (const auto& member : instances)
+                activeTransforms.Add(member.Transform);
         }
 
         // Allocate space in FrameDataBuffer for instance transforms.
         FrameDataBuffer& frameBuffer = FrameDataBufferManager::Get();
-        u32 transformCount = static_cast<u32>(activeTransforms.size());
+        u32 transformCount = static_cast<u32>(activeTransforms.Num());
         u32 transformOffset = frameBuffer.AllocateTransforms(transformCount);
         if (transformOffset == UINT32_MAX)
         {
             OLO_CORE_ERROR("Renderer3D::DrawMeshInstanced: Failed to allocate transform buffer space");
             return nullptr;
         }
-        frameBuffer.WriteTransforms(transformOffset, activeTransforms.data(), transformCount);
+        frameBuffer.WriteTransforms(transformOffset, activeTransforms.GetData(), transformCount);
 
-        // CPU-routed scene draws resolve by stable identity at replay. Only
-        // raw transform submissions still need slot-ordered history here.
-        u32 prevTransformOffset = UINT32_MAX;
+        // Replay resolves each surviving member, independent of source order.
         u32 linkOffset = UINT32_MAX;
         if (!drawLinks.empty())
         {
@@ -1266,32 +1240,6 @@ namespace OloEngine
                 }
             }
         }
-        else if (mesh)
-        {
-            const u64 meshKey = static_cast<u64>(mesh->GetHandle());
-            bool usedFallback = false;
-            // Pass the **full pre-cull** transform list so history is keyed by
-            // stable per-instance identity. When culling dropped instances,
-            // `visibleIndices` projects the prev array onto the visible subset
-            // so slot i in prevTransforms lines up with slot i in
-            // activeTransforms. Without this, a different frustum-visible
-            // subset next frame would silently alias unrelated instances.
-            const auto visible = visibleIndices.IsEmpty() ? std::nullopt : std::optional{ std::span<const u32>(visibleIndices.GetData(), static_cast<sizet>(visibleIndices.Num())) };
-            auto prevTransforms = GetAndRecordPrevInstanceTransforms(meshKey, ownerKey, transforms, visible, &usedFallback);
-            // Use the explicit flag rather than pointer identity — the function
-            // returns a projected vector by value in the fallback path, so
-            // prevTransforms.GetData() is always a distinct buffer.
-            if (!usedFallback && static_cast<sizet>(prevTransforms.Num()) == activeTransforms.size())
-            {
-                u32 prevOffset = frameBuffer.AllocateTransforms(transformCount);
-                if (prevOffset != UINT32_MAX)
-                {
-                    frameBuffer.WriteTransforms(prevOffset, prevTransforms.GetData(), transformCount);
-                    prevTransformOffset = prevOffset;
-                }
-            }
-        }
-
         const InstancedShaderRouting routing = SelectInstancedShaderRouting(material);
         const Ref<Shader>& shaderToUse = routing.ShaderToUse;
         if (!shaderToUse)
@@ -1324,7 +1272,7 @@ namespace OloEngine
         cmd->baseIndex = mesh->GetBaseIndex();
         cmd->instanceCount = transformCount;
         cmd->transformBufferOffset = transformOffset;
-        cmd->prevTransformBufferOffset = prevTransformOffset;
+        cmd->prevTransformBufferOffset = UINT32_MAX;
         cmd->gpuSceneLinkBufferOffset = linkOffset;
         cmd->requiresGPUSceneLinks = !drawLinks.empty();
         cmd->transformCount = transformCount;
@@ -1348,7 +1296,7 @@ namespace OloEngine
         PacketMetadata metadata = packet->GetMetadata();
         u32 shaderID = shaderRendererID.Index & 0xFFFF;
         u32 materialID = ComputeMaterialID(material);
-        u32 depth = activeTransforms.empty() ? 0 : ComputeDepthForSortKey(activeTransforms[0]);
+        u32 depth = ComputeDepthForSortKey(activeTransforms[0]);
         if (material.GetFlag(MaterialFlag::Blend))
             metadata.m_SortKey = DrawKey::CreateTransparent(0, ViewLayerType::ThreeD, shaderID, materialID, depth);
         else
@@ -1357,30 +1305,37 @@ namespace OloEngine
         metadata.m_DebugName = GetMeshDebugName(mesh);
         packet->SetMetadata(metadata);
 
-        // Report the routing decision rather than submitting here: the
-        // std::span<const InstanceData> overload needs to patch
-        // Color/Custom/EntityID onto this packet before it is handed off to
-        // ForwardOverlayPass, so the transform-only public overload performs
-        // the actual submission once it (or the InstanceData overload) is
-        // done with the packet.
+        // Finish the authored lanes before submitting to the overlay.
         outOverlayRoute = routing.OverlayRoute;
         return packet;
     }
 
-    // InstanceData overload — extracts transforms for the existing pipeline
-    // (frustum cull, FrameDataBuffer allocation, prev-transform history,
-    // command construction) then patches the resulting packet with per-instance
-    // EntityID / Color / Custom streams pulled straight from the InstanceData
-    // span, before performing any ForwardOverlayPass submission the CPU-cull
-    // path's routing decided on. Keeps the single source of truth for
-    // instancing logic in BuildDrawMeshInstancedPacket.
     CommandPacket* Renderer3D::DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> instances, const Material& material, bool isStatic, u64 ownerKey,
                                                  std::span<const u32> drawLinks)
     {
         OLO_PROFILE_FUNCTION();
-        if (instances.empty())
+        if (!mesh || instances.empty() || instances.size() > static_cast<sizet>(std::numeric_limits<i32>::max()))
             return nullptr;
-        if (!drawLinks.empty() && (drawLinks.size() != instances.size() || drawLinks.size() > CommandBucketConfig::kMaxDispatchableMeshInstances))
+        TArray<u32> stagedLinks;
+        if (drawLinks.empty())
+        {
+            // Callers without pre-staged records supply a stable owner or
+            // share the mesh's identity. Assign IDs before packet splitting.
+            const u64 owner = ownerKey ? ownerKey : static_cast<u64>(mesh->GetHandle());
+            const auto key = ResolveGPUSceneMaterialKey(&material, owner, nullptr, mesh->GetSubmeshIndex());
+            ExtractGPUSceneMaterial(key, material);
+            stagedLinks.Reserve(static_cast<i32>(instances.size()));
+            for (const auto& member : instances)
+            {
+                // The high half is disjoint from authored inline IDs.
+                const u64 id = member.StableID ? member.StableID : InstancedMeshComponent::AssetStableIDNamespace | static_cast<u64>(stagedLinks.Num());
+                stagedLinks.Add(ExtractGPUSceneMesh(owner, id, mesh->GetMeshSource(), mesh->GetSubmeshIndex(),
+                                                    member.Transform, key, GPUSceneDrawLinkRequest::Link,
+                                                    {}, InstanceTint(member.Color)));
+            }
+            drawLinks = { stagedLinks.GetData(), instances.size() };
+        }
+        if (drawLinks.size() != instances.size() || instances.size() > CommandBucketConfig::kMaxDispatchableMeshInstances)
         {
             // Each slice fits a single draw. As with the overlay route, own
             // submission here and leave no packet for the caller to resubmit.
@@ -1428,28 +1383,11 @@ namespace OloEngine
             }
         }
 
-        std::vector<glm::mat4> transforms;
-        transforms.reserve(instances.size());
-        for (const auto& inst : instances)
-            transforms.push_back(inst.Transform);
-
-        // Called directly rather than through the public transform-only
-        // overload so the packet isn't submitted to ForwardOverlayPass until
-        // the Color/Custom/EntityID streams below are patched onto it (see
-        // BuildDrawMeshInstancedPacket's comment).
         bool overlayRoute = false;
         TArray64<u32> visibleIndices;
-        CommandPacket* packet = BuildDrawMeshInstancedPacket(mesh, transforms, material, isStatic, ownerKey, overlayRoute, visibleIndices, instances, drawLinks);
+        CommandPacket* packet = BuildDrawMeshInstancedPacket(mesh, instances, material, isStatic, overlayRoute, visibleIndices, drawLinks);
         if (!packet)
             return nullptr; // entirely culled, alloc failure, or the GPU-cull path already fully handled submission
-
-        // A GPU-culled packet draws the survivors the cull compacted, and those
-        // records already carry every authored lane (SubmitGPUCulledInstanced
-        // copied them from `instances`). The streams below are read only by the
-        // CPU-assembled upload, which this packet skips, so writing them would
-        // spend frame memory on values nothing reads (issue #1691).
-        if (packet->GetCommandData<DrawMeshInstancedCommand>()->cullIndirectBufferID.IsValid())
-            return packet;
 
         // Post-cull instance count from the produced packet — the transform-only
         // overload may have filtered out frustum-culled instances. We only
@@ -1638,60 +1576,38 @@ namespace OloEngine
         return true;
     }
 
-    CommandPacket* Renderer3D::SubmitGPUCulledInstanced(const Ref<Mesh>& mesh,
-                                                        std::span<const glm::mat4> transforms,
-                                                        const Material& material, bool isStatic,
-                                                        u64 ownerKey,
-                                                        std::span<const InstanceData> authoredInstances)
+    void Renderer3D::FlushInstanceCulls()
+    {
+        for (auto& pending : s_Data.Frame.PendingInstanceCulls)
+        {
+            auto& members = pending->Instances;
+            const glm::mat4 firstWorld = members[0].Transform;
+            CullLinkUse linkUse;
+            for (i32 i = 0; i < members.Num(); ++i)
+            {
+                const auto* link = GetGPUSceneDrawLink(pending->Links[i]);
+                ResolveCullMember<OloEngine::GPUFrustumCuller>(members[i], link, GetRenderOrigin());
+                const bool resolved = link && link->m_Resolved;
+                linkUse.Records |= resolved;
+                linkUse.Fallback |= !resolved;
+            }
+            // As on CPU replay, a mixed batch contributes to both counts.
+            s_Data.Frame.Stats.LinkedCullBatches += linkUse.Records ? 1u : 0u;
+            s_Data.Frame.Stats.FallbackCullBatches += linkUse.Fallback ? 1u : 0u;
+            if (auto* packet = SubmitGPUCulledInstanced(pending->Source,
+                                                        { members.GetData(), static_cast<sizet>(members.Num()) },
+                                                        pending->Surface, pending->IsStatic, firstWorld, linkUse))
+                SubmitPacket(packet);
+        }
+        s_Data.Frame.PendingInstanceCulls.Reset();
+    }
+
+    CommandPacket* Renderer3D::SubmitGPUCulledInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> packed,
+                                                        const Material& material, bool isStatic, const glm::mat4& firstWorld,
+                                                        CullLinkUse linkUse)
     {
         OLO_PROFILE_FUNCTION();
         ++s_Data.Frame.Stats.GPUCulledInstanceBatches;
-
-        // Pre-cull prev-transform history: look up the per-instance prev
-        // array from the cache **before** the cull so survivors carry the
-        // correct PrevTransform. The cache always sees the FULL pre-cull
-        // list — the GPU cull projects it onto survivors automatically by
-        // copying each slot's PrevTransform along with its Transform.
-        const u64 meshKey = static_cast<u64>(mesh->GetHandle());
-        bool usedFallback = false;
-        auto prevTransforms = GetAndRecordPrevInstanceTransforms(meshKey, ownerKey, transforms, std::nullopt, &usedFallback);
-        if (usedFallback || static_cast<sizet>(prevTransforms.Num()) != transforms.size())
-        {
-            prevTransforms.Reset();
-            prevTransforms.Append(transforms.data(), static_cast<i64>(transforms.size())); // first frame / size mismatch -> zero velocity
-        }
-
-        // Build the InstanceData[] the cull compute reads. The cull compacts
-        // whole records, so whatever a record carries here is what the survivor
-        // is drawn with: an authored instance brings its Color, Custom,
-        // EntityID, StableID and lightmap region (issue #1691; before it this
-        // path dropped all five above the GPU-cull threshold, so a batch of 1024
-        // instances lost its tints, its picking IDs and its baked lightmap
-        // regions that a batch of 1023 kept). The transform-only overload has
-        // none of them and keeps the identity defaults. The GPU Scene link is
-        // not an authored lane and stays unlinked, as on the CPU-cull path.
-        const bool hasAuthoredLanes = authoredInstances.size() == transforms.size();
-        OLO_CORE_ASSERT(authoredInstances.empty() || hasAuthoredLanes,
-                        "SubmitGPUCulledInstanced: authored instances must match the transforms one to one");
-        TArray<InstanceData> packed;
-        packed.Reserve(transforms.size());
-        for (sizet i = 0; i < transforms.size(); ++i)
-        {
-            InstanceData inst;
-            if (hasAuthoredLanes)
-            {
-                const InstanceData& authored = authoredInstances[i];
-                inst.Color = authored.Color;
-                inst.EntityID = authored.EntityID;
-                inst.Custom = authored.Custom;
-                inst.StableID = authored.StableID;
-                inst.LightmapScaleOffset = authored.LightmapScaleOffset;
-            }
-            inst.Transform = transforms[i];
-            inst.Normal = glm::transpose(glm::inverse(transforms[i]));
-            inst.PrevTransform = prevTransforms[i];
-            packed.Add(inst);
-        }
 
         // Run the GPU cull. RadiusExpansion folds the CPU path's two safety
         // multipliers (1.3 × 1.05 = 1.365) into a single uniform so the two
@@ -1725,7 +1641,7 @@ namespace OloEngine
 
         const u32 shaderID = shaderRendererID.Index & 0xFFFF;
         const u32 materialID = ComputeMaterialID(material);
-        const u32 sortDepth = transforms.empty() ? 0 : ComputeDepthForSortKey(transforms[0]);
+        const u32 sortDepth = ComputeDepthForSortKey(firstWorld);
 
         // Build one DrawMeshInstancedCommand packet over a (survivors, indirect)
         // buffer pair. The dispatcher takes the indirect-draw branch because
@@ -1741,8 +1657,17 @@ namespace OloEngine
                                         : CreateDrawCall<DrawMeshInstancedCommand>();
             if (!packet)
                 return nullptr;
-            FillIndirectMeshPacket(packet, mesh, shaderToUse, materialDataIndex, renderStateIndex, static_cast<u32>(transforms.size()),
+            FillIndirectMeshPacket(packet, mesh, shaderToUse, materialDataIndex, renderStateIndex, static_cast<u32>(packed.size()),
                                    outputInstanceBuffer, indirectBuffer, rootDataBuffer, rootDataAddressOffsetBytes, false);
+            auto* cmd = packet->GetCommandData<DrawMeshInstancedCommand>();
+            cmd->cullUsesGPUSceneRecords = linkUse.Records;
+            cmd->cullUsesGPUSceneFallback = linkUse.Fallback;
+            // The indirect dispatcher bypasses the CPU instance upload and
+            // its material bind. Reclaim slot 17 after either cull phase.
+            packet->SetDispatchFunction([](const void* data, RendererAPI& api)
+                                        {
+                                            (void)Renderer3D::BindGPUSceneMaterials();
+                                            CommandDispatch::DrawMeshInstanced(data, api); });
 
             PacketMetadata metadata = packet->GetMetadata();
             if (material.GetFlag(MaterialFlag::Blend))
@@ -1778,7 +1703,7 @@ namespace OloEngine
         if (GPUDrivenOcclusionPass* occlusionPass = (hzbOcclusion && !deferred) ? GetGPUOcclusionPass() : nullptr)
         {
             auto twoPhase = s_Data.GPUFrustumCuller->CullTwoPhasePhase1(
-                std::span<const InstanceData>{ packed.GetData(), static_cast<sizet>(packed.Num()) }, mesh->GetIndexCount(), mesh->GetBaseIndex(), sphereUniform, kRadiusExpansion);
+                packed, mesh->GetIndexCount(), mesh->GetBaseIndex(), sphereUniform, kRadiusExpansion);
 
             CommandPacket* phase1Packet = buildPacket(twoPhase.Phase1Output->GetStorage()->GetRHIHandle(),
                                                       twoPhase.Phase1Indirect->GetRHIHandle());
@@ -1807,7 +1732,7 @@ namespace OloEngine
         if (DeferredGPUOcclusionPass* deferredOcclusionPass = (hzbOcclusion && deferred && !overlayRoute) ? GetDeferredGPUOcclusionPass() : nullptr)
         {
             auto twoPhase = s_Data.GPUFrustumCuller->CullTwoPhasePhase1(
-                std::span<const InstanceData>{ packed.GetData(), static_cast<sizet>(packed.Num()) }, mesh->GetIndexCount(), mesh->GetBaseIndex(), sphereUniform, kRadiusExpansion);
+                packed, mesh->GetIndexCount(), mesh->GetBaseIndex(), sphereUniform, kRadiusExpansion);
 
             if (CommandPacket* phase2Packet = buildPacket(twoPhase.Phase2Output->GetStorage()->GetRHIHandle(),
                                                           twoPhase.Phase2Indirect->GetRHIHandle()))
@@ -1830,7 +1755,7 @@ namespace OloEngine
         // ordinary CPU-assembled root path.
 
         auto cullResult = s_Data.GPUFrustumCuller->Cull(
-            std::span<const InstanceData>{ packed.GetData(), static_cast<sizet>(packed.Num()) }, mesh->GetIndexCount(), mesh->GetBaseIndex(), sphereUniform, kRadiusExpansion, reflectedRootLayout);
+            packed, mesh->GetIndexCount(), mesh->GetBaseIndex(), sphereUniform, kRadiusExpansion, reflectedRootLayout);
         CommandPacket* packet = buildPacket(cullResult.OutputBuffer->GetStorage()->GetRHIHandle(),
                                             cullResult.IndirectBuffer->GetRHIHandle(),
                                             cullResult.RootDataBuffer ? cullResult.RootDataBuffer->GetRHIHandle()
@@ -2058,19 +1983,18 @@ namespace OloEngine
         cmd->vertexArrayID = vertexArrayID;
         cmd->indexCount = mesh->GetIndexCount();
         cmd->baseIndex = mesh->GetBaseIndex();
-        cmd->transform = modelMatrix;
-        // Prev-transform applies to all paths — see DrawMesh() comment. Both
-        // the forward PBR_MultiLight_Skinned and deferred PBR_GBuffer_Skinned
-        // variants consume u_PrevModel + the prev-bone palette (binding 31)
-        // to emit per-bone velocity into their respective velocity targets
-        // (scene FB RT3 in Forward/Forward+, G-Buffer RT3 in Deferred).
-        cmd->prevTransform = member ? member->PrevTransform : GetAndRecordPrevTransform(entityID, cmd->transform);
+        // CrowdIndividual still owns the unresolved member pose until its
+        // migration. Ordinary skinned draws have no per-entity fallback.
         if (member)
         {
+            cmd->transform = modelMatrix;
+            cmd->prevTransform = member->PrevTransform;
             cmd->color = member->Color;
             cmd->custom = member->Custom;
             cmd->lightmapScaleOffset = member->LightmapScaleOffset;
         }
+        else
+            cmd->SetStaticTransform(modelMatrix);
         cmd->shaderHandle = shaderToUse->GetHandle();
 
         // Material data via table.
@@ -2087,7 +2011,6 @@ namespace OloEngine
         cmd->boneCount = boneCount;
 
         // The canonical record this animated submesh was staged as (#1228).
-        // GPUSceneDrawLinkNone keeps the pre-#1228 behaviour exactly.
         cmd->gpuSceneDrawLink = gpuSceneDrawLink;
 
         // Entity ID for picking.
@@ -2136,7 +2059,7 @@ namespace OloEngine
                                                 bool isStatic,
                                                 i32 entityID,
                                                 const LODGroup* lodGroup,
-                                                const glm::mat4* prevModelMatrix)
+                                                u32 gpuSceneDrawLink)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -2283,13 +2206,8 @@ namespace OloEngine
         cmd->vertexArrayID = vertexArrayID;
         cmd->indexCount = meshToUse->GetIndexCount();
         cmd->baseIndex = meshToUse->GetBaseIndex();
-        cmd->transform = glm::mat4(modelMatrix);
-        // When the caller has prev-frame history, use it; otherwise alias
-        // current so motion vectors are zero for this draw. Parallel workers
-        // cannot touch the main-thread entity motion-history map, so the
-        // caller (typically via MeshSubmitDesc::PrevTransform) must supply
-        // the history for per-object velocity to be correct.
-        cmd->prevTransform = prevModelMatrix ? *prevModelMatrix : cmd->transform;
+        cmd->SetStaticTransform(modelMatrix);
+        cmd->gpuSceneDrawLink = gpuSceneDrawLink;
         cmd->shaderHandle = shaderToUse->GetHandle();
 
         // Material data via table.
@@ -2361,15 +2279,9 @@ namespace OloEngine
             u32 totalSubmitted = 0;
             for (const auto& desc : meshes)
             {
-                // DrawMesh records previous transforms in the shared cache.
-                // Seed it when the caller already owns authoritative history.
-                if (desc.HasPrevTransform && desc.EntityID >= 0)
-                {
-                    s_Data.Scene.PrevEntityTransforms.insert_or_assign(desc.EntityID, desc.PrevTransform);
-                }
                 OLO_CORE_ASSERT(desc.MaterialData, "MeshSubmitDesc without a material");
                 CommandPacket* packet = DrawMesh(desc.Mesh, desc.Transform, *desc.MaterialData, desc.IsStatic,
-                                                 desc.EntityID, desc.LODGroupPtr);
+                                                 desc.EntityID, desc.LODGroupPtr, desc.DrawLink);
                 if (packet)
                 {
                     // Baked lightmap region (issue #867), patched before
@@ -2422,23 +2334,6 @@ namespace OloEngine
         // slots the bucket must reserve before any worker starts.
         BeginParallelSubmission(static_cast<u32>(numMeshes));
 
-        // Motion history for descriptors whose caller supplied none
-        // (Model::DrawParallel). The serial branch's DrawMesh reads and records
-        // it through GetAndRecordPrevTransform; workers cannot touch that map,
-        // so it is resolved here, on the calling thread, before they start.
-        // Without this a moving model had velocity below the 32-mesh threshold
-        // and none above it (#1349). One difference remains: a mesh the worker
-        // then culls has still recorded its transform, where DrawMesh records
-        // only drawn meshes -- which only changes whether a model that was
-        // fully culled last frame has history this frame.
-        TArray<glm::mat4> prevTransforms;
-        prevTransforms.Reserve(numMeshes);
-        for (const MeshSubmitDesc& desc : meshes)
-        {
-            prevTransforms.Add(desc.HasPrevTransform ? desc.PrevTransform
-                                                     : GetAndRecordPrevTransform(desc.EntityID, desc.Transform));
-        }
-
         // Per-worker accumulator to track statistics.
         struct WorkerStats
         {
@@ -2459,14 +2354,14 @@ namespace OloEngine
             numMeshes,
             minBatchSize,
             // Body - process one mesh descriptor.
-            [&meshes, &prevTransforms](WorkerStats& stats, i32 index)
+            [&meshes](WorkerStats& stats, i32 index)
             {
                 const MeshSubmitDesc& desc = meshes[index];
 
-                const glm::mat4* prevXform = &prevTransforms[index];
+                OLO_CORE_ASSERT(desc.MaterialData, "MeshSubmitDesc without a material");
                 CommandPacket* packet = Renderer3D::DrawMeshParallel(
                     stats.Context, desc.Mesh, desc.Transform, *desc.MaterialData, desc.IsStatic,
-                    desc.EntityID, desc.LODGroupPtr, prevXform);
+                    desc.EntityID, desc.LODGroupPtr, desc.DrawLink);
 
                 if (packet)
                 {
