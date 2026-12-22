@@ -830,18 +830,6 @@ namespace Kestrel::Lifts
             return static_cast<u32>(std::min<u64>(milliseconds / 1'000, std::numeric_limits<u32>::max()));
         }
 
-        u32 ActualPerHour(const Lift& lift, u64 now)
-        {
-            const u64 minute = now / 60;
-            u64 riders = 0;
-            for (const MinuteCount& entry : lift.RecentMinutes)
-            {
-                if (entry.Minute + kMaxRecentMinutes >= minute)
-                    riders += entry.Riders;
-            }
-            return static_cast<u32>(std::min<u64>(riders, std::numeric_limits<u32>::max()));
-        }
-
         void Publish(Scene& scene, Timestep)
         {
             Component* lifts = FindWritable(scene);
@@ -891,6 +879,7 @@ namespace Kestrel::Lifts
             const auto actual = rows.Column<u32>("ActualPerHour");
             const auto queue = rows.Column<u32>("QueueLength");
             const auto beginners = rows.Column<u32>("QueueBeginners");
+            const auto intermediates = rows.Column<u32>("QueueIntermediates");
             const auto wait = rows.Column<u32>("WaitSeconds");
             const auto onLine = rows.Column<u32>("OnLine");
             const auto length = rows.Column<u32>("LengthMetres");
@@ -927,6 +916,7 @@ namespace Kestrel::Lifts
                 actual[row] = ActualPerHour(lift, now);
                 queue[row] = lift.QueueLength();
                 beginners[row] = lift.Queued[static_cast<u32>(Skill::Beginner)];
+                intermediates[row] = lift.Queued[static_cast<u32>(Skill::Intermediate)];
                 // A wait only for a lift a rider can join now.
                 wait[row] = machine && status.State == LiftState::Running ? ExpectedWaitSeconds(lift, *machine, lifts->LoadingDisruption) : 0;
                 onLine[row] = lift.OnLine();
@@ -1166,6 +1156,25 @@ namespace Kestrel::Lifts
         return true;
     }
 
+    u32 ActualPerHour(const Lift& lift, u64 now)
+    {
+        const u64 minute = now / 60;
+        u64 riders = 0;
+        for (const MinuteCount& entry : lift.RecentMinutes)
+        {
+            if (entry.Minute + kMaxRecentMinutes >= minute)
+                riders += entry.Riders;
+        }
+        return static_cast<u32>(std::min<u64>(riders, std::numeric_limits<u32>::max()));
+    }
+
+    u32 RatedPerHour(const Scene& scene, const Lift& lift)
+    {
+        const auto content = Content::ForScene(scene);
+        const auto& machine = MachineFor(content.Raw(), lift);
+        return machine ? machine->RatedPerHour : 0;
+    }
+
     u32 WaitEstimateSeconds(const Scene& scene, const Lift& lift)
     {
         const Component* lifts = Find(scene);
@@ -1399,6 +1408,7 @@ namespace Kestrel::Lifts
                                   { "ActualPerHour", GameViewColumnType::U32 },
                                   { "QueueLength", GameViewColumnType::U32 },
                                   { "QueueBeginners", GameViewColumnType::U32 },
+                                  { "QueueIntermediates", GameViewColumnType::U32 },
                                   { "WaitSeconds", GameViewColumnType::U32 },
                                   { "OnLine", GameViewColumnType::U32 },
                                   { "LengthMetres", GameViewColumnType::U32 },

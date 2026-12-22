@@ -215,9 +215,6 @@ namespace Kestrel.UI
         int RidersPerHour { get; }
         int QueueLength { get; }
         int WaitMinutes { get; }
-        /// <summary>Why the queue is what it is, in words (G-07: slow loading, demand
-        /// above capacity), or null.</summary>
-        string QueueCause { get; }
         /// <summary>Mechanical condition, 0-1; null until lifts wear (#1864).</summary>
         float? Condition { get; }
         /// <summary>Null where the game earns no revenue per lift (passes are sold
@@ -230,6 +227,22 @@ namespace Kestrel.UI
         int? Staff { get; }
         /// <summary>The drive's power in kilowatts, or null when the lift's machine is unknown.</summary>
         float? PowerKilowatts { get; }
+    }
+
+    /// <summary>Who waits at a lift, who is coming and why (#1861).</summary>
+    public interface ILiftQueueView
+    {
+        /// <summary>The lift's segment in the piste network: its ID in the native module.</summary>
+        ulong LineId { get; }
+        int Beginners { get; }
+        int Intermediates { get; }
+        int Experts { get; }
+        /// <summary>Guests who chose this lift and have not joined its queue yet.</summary>
+        int OnTheirWay { get; }
+        /// <summary>Why the queue is what it is, in the module's words.</summary>
+        string QueueCause { get; }
+        /// <summary>What shortens the queue, or empty when nothing needs to.</summary>
+        string QueueRemedy { get; }
     }
 
     /// <summary>A building's operating lifecycle, value for value Construction::Lifecycle:

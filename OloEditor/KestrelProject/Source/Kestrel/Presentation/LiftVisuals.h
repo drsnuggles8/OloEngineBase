@@ -44,6 +44,7 @@ namespace Kestrel::LiftVisuals
         u64 Lift = 0;
         u32 Queue = 0;
         u32 Occupied = 0;
+        u32 WaitSeconds = 0; // for a rider joining now; 0 unless the lift takes riders
         f32 Gauge = 0.0f;
         f32 UnloadDeck = 0.0f; // metres above the upper support's ground
         f32 SwingLimit = 0.0f;
@@ -93,5 +94,9 @@ namespace Kestrel::LiftVisuals
     // The same CPU path is used by the headless contract tests. loadModels
     // controls only asset and GPU access, never the pose or simulation.
     void Present(OloEngine::Scene& scene, World& world, f64 displayed, bool loadModels);
+    // The sign over a lift's valley station, readable at any distance: the lift by the
+    // name its panel has, who waits and how long, or why it takes no riders. "!" first
+    // when the wait is past what guests accept.
+    [[nodiscard]] std::string StationSign(u64 record, const Line& line);
     void Register(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::LiftVisuals

@@ -31,6 +31,8 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/GuestFlow.h"
+#include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -1472,6 +1474,8 @@ namespace Kestrel::Tests
             bool EditorSteps = false;
             // Guests on screen (#1863): the crowd presentation runs every frame.
             bool GuestCrowd = false;
+            // The Guests overlay on (#1861): read every frame, as the HUD does.
+            bool GuestFlow = false;
         };
 
         // Every speed (1 to Clock::kMaxSpeed), every way of pacing that must not matter.
@@ -1492,6 +1496,8 @@ namespace Kestrel::Tests
             { "EditorFixedStep", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, true },
             { "GuestCrowd", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, false, true },
             { "GuestCrowdMovingCamera", GameReplayPace::AsFastAsPossible, 0, std::nullopt, true, std::nullopt, false, true },
+            { "GuestFlow", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, false, false, true },
+            { "GuestFlowSpeed1MovingCamera", GameReplayPace::Level, 1, std::nullopt, true, std::nullopt, false, false, true },
         };
 
         // The renderer's tier knobs, put back after a preset variant.
@@ -1658,6 +1664,34 @@ namespace Kestrel::Tests
             };
         }
 
+        // Everything the overlay asks of the module: its picture and text (once in sixty
+        // frames, the HUD's once a second), the text under the pointer, the lift a click
+        // opens and a lift panel's queue.
+        u32 mostRead = 0;
+        if (variant.GuestFlow)
+        {
+            options.BeforeStep = [before = options.BeforeStep, &mostRead, reads = 0u](Scene& stepped) mutable
+            {
+                if (before)
+                    before(stepped);
+                const auto reading = GuestFlow::Read(stepped);
+                mostRead = std::max(mostRead, reading.Guests);
+                (void)GuestFlow::DescribeAt(stepped, glm::vec3(0.0f));
+                (void)GuestFlow::LiftAt(stepped, glm::vec3(0.0f));
+                if (!reading.Lifts.IsEmpty())
+                    (void)GuestFlow::ReadLift(stepped, reading.Lifts[0].Id);
+                if (reads++ % 60 != 0)
+                    return;
+                (void)Overlays::Revision(stepped, Overlays::Kind::Guests);
+                Overlays::Description description;
+                TerrainOverlayField field;
+                u64 terrain = 0;
+                std::string reason;
+                EXPECT_TRUE(Overlays::Describe(stepped, Overlays::Kind::Guests, description, reason)) << reason;
+                (void)Overlays::BuildField(stepped, Overlays::Kind::Guests, field, terrain, reason);
+            };
+        }
+
         const auto report = ReplayGameTrace(*scene, trace, options);
         scene->OnRuntimeStop();
         ASSERT_TRUE(report.Matched) << scenario.Name << " / " << variant.Name << ":\n"
@@ -1665,6 +1699,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
         if (variant.GuestCrowd && scenario.ExpectGuests)
             EXPECT_GT(mostDrawn, 0u) << "the crowd drew guests, so the case is not vacuous";
+        if (variant.GuestFlow && scenario.ExpectGuests)
+            EXPECT_GT(mostRead, 0u) << "the overlay read guests, so the case is not vacuous";
         RecordProperty("checkpoints", std::to_string(report.CheckpointsCompared));
         RecordProperty("most_guests_drawn", std::to_string(mostDrawn));
         RecordProperty("engine_steps", std::to_string(report.EngineSteps));

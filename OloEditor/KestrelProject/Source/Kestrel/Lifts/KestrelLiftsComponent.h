@@ -24,8 +24,8 @@ namespace Kestrel::Lifts
         bool Valid = false;
     };
 
-    // How well a rider boards (G-07). Mirrored by RiderSkill in
-    // Assets/Scripts/Source/UI/ResortStateView.cs.
+    // How well a rider boards (G-07). The Kestrel.Lifts view publishes a queue's
+    // beginners and intermediates; the rest are experts.
     enum class Skill : u8
     {
         Beginner,

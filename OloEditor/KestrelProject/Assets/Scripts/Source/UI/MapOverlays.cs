@@ -15,6 +15,15 @@ namespace Kestrel
         internal static extern string Overlay_GetField(uint overlay, ulong rating, out byte[] classes, out uint width, out uint height, out ulong terrain);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern ulong Overlay_GetRevision(uint overlay);
+        // What the overlay draws at a point (absolute metres), up to two lines, or null.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern string Overlay_GetTextAt(uint overlay, ref Vector3 absolute);
+        // The native ID of the lift whose queue or line the overlay draws there, or 0.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern ulong Overlay_GetLiftAt(uint overlay, ref Vector3 absolute);
+        // "why the lift's queue is what it is\nwhat shortens it", or null for a lift that is not operated.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern string Overlay_GetQueue(ulong lift, out uint onTheirWay);
     }
 }
 
@@ -28,7 +37,9 @@ namespace Kestrel.UI
         Slope = 1,
         RunDifficulty = 2,
         SnowDepth = 3,
-        SnowQuality = 4
+        SnowQuality = 4,
+        /// <summary>How full each run is, which way guests move and each lift's queue (#1861).</summary>
+        Guests = 5
     }
 
     /// <summary>One legend row: the class's pattern (in words and as a glyph), colour and label.
@@ -240,6 +251,10 @@ namespace Kestrel.UI
     public sealed class MapOverlayControl
     {
         private const float RevisionCheckSeconds = 1.0f;
+        // On a busy mountain some run or queue changes class every simulated minute, a second at
+        // speed 1. The picture of a crowd keeps this long; its numbers are read again meanwhile.
+        internal const float GuestsPictureSeconds = 4.0f;
+        private float m_SinceShow;
         private readonly IMapOverlaySource m_Source;
         private readonly IMapOverlayDisplay m_Display;
         private ulong m_ShownRevision;
@@ -333,6 +348,7 @@ namespace Kestrel.UI
             Active = overlay;
             Description = description;
             m_SinceCheck = 0;
+            m_SinceShow = 0;
             m_ShownRevision = Active == MapOverlay.None ? 0 : revision;
             ++Version;
         }
@@ -357,11 +373,27 @@ namespace Kestrel.UI
                 }
             }
             m_SinceCheck += dt;
+            m_SinceShow += dt;
             if (m_SinceCheck < RevisionCheckSeconds)
                 return;
             m_SinceCheck = 0;
-            if (m_Source.Revision(Active) != m_ShownRevision)
+            if (Active == MapOverlay.Guests && m_SinceShow < GuestsPictureSeconds)
+                RefreshNotes();
+            else if (m_Source.Revision(Active) != m_ShownRevision)
                 Set(Active);
+            else if (Active == MapOverlay.Guests)
+                RefreshNotes();
+        }
+
+        // Numbers in the notes move while the picture's classes stand still: read the text
+        // again without building and uploading the same picture.
+        private void RefreshNotes()
+        {
+            OverlayDescription description = OverlayDescription.Parse(m_Source.Describe(Active));
+            if (string.Join("\n", description.Notes) == string.Join("\n", Description.Notes))
+                return;
+            Description = description;
+            ++Version;
         }
     }
 }

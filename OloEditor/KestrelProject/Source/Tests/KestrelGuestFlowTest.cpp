@@ -1,0 +1,399 @@
+// OLO_TEST_LAYER: Functional
+//
+// The Guests overlay and the lift queue texts (#1861) say what the simulation holds:
+// skiers per run, guests an hour, who waits at each lift and why. The worlds are the
+// guest fixture's 1k rung (four lift groups on a flat parcel, KestrelGuestsScale) in
+// the middle of a busy morning, and First Descent on the real valley. That reading
+// them changes no authoritative state at any speed or camera is the GuestFlow
+// variants of KestrelInvariance (KestrelReplayTest.cpp); the picture on the terrain
+// is KestrelGuestFlowVisualEvidence.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelGuestFlowTestSupport.h"
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/GuestFlow.h"
+#include "Kestrel/Presentation/KestrelOverlays.h"
+#include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Project/GameModule/GameFixture.h"
+
+#include <nlohmann/json.hpp>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <format>
+#include <fstream>
+#include <limits>
+#include <map>
+#include <set>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    using namespace GuestFlow;
+
+    namespace
+    {
+        constexpr f32 kFixedStep = 1.0f / 60.0f;
+
+        void RunUntil(Scene& scene, u64 second)
+        {
+            while (Clock::Now(scene) < second)
+                scene.OnUpdateRuntimeFixed(Timestep{ kFixedStep }, kFixedStep);
+        }
+
+        // A thousand guests on four lift groups, one clock tick per engine step.
+        Ref<Scene> BusyMorning(u64 second = 11 * 3'600)
+        {
+            const auto load = [](const char* name)
+            {
+                std::ifstream input(ProjectDirectory() / "Fixtures" / name);
+                return nlohmann::json::parse(input);
+            };
+            auto scene = PrepareGameFixtureScene(load("cp1-guests.json"), load("cp1-guests-ladder.json").at("configurations").at(0), 42);
+            RunUntil(*scene, second);
+            return scene;
+        }
+
+        // The picture's inputs, as HashOverlay reads them, written out independently.
+        std::vector<std::tuple<u64, u32, u32, bool>> Classes(const Reading& reading)
+        {
+            std::vector<std::tuple<u64, u32, u32, bool>> classes;
+            for (const auto& run : reading.Runs)
+                classes.emplace_back(run.Segment, static_cast<u32>(CrowdingOf(run)), FlowLevel(run.PerHour), run.Open);
+            for (const auto& lift : reading.Lifts)
+                classes.emplace_back(lift.Id, QueueLevel(lift.Waiting), FlowLevel(lift.ActualPerHour), WaitsTooLong(lift));
+            return classes;
+        }
+
+        std::vector<u32> Numbers(const Reading& reading)
+        {
+            std::vector<u32> numbers;
+            for (const auto& run : reading.Runs)
+                numbers.push_back(run.Skiers);
+            for (const auto& lift : reading.Lifts)
+                numbers.push_back(lift.Waiting);
+            return numbers;
+        }
+
+        LiftFlow QueueOf(u32 waiting, u32 waitMinutes, u32 missedPercent, Lifts::LiftState state = Lifts::LiftState::Running)
+        {
+            LiftFlow lift;
+            lift.State = state;
+            lift.Waiting = waiting;
+            lift.WaitSeconds = waitMinutes * 60;
+            lift.RatedPerHour = 600;
+            lift.MissedPercent = missedPercent;
+            return lift;
+        }
+    } // namespace
+
+    TEST(KestrelGuestFlow, TheReadingIsTheSimulationsOwnCount)
+    {
+        auto scene = BusyMorning();
+        const auto before = StateDigest::Compute(*scene);
+        const Reading reading = Read(*scene);
+        const auto& guests = *Guests::Find(*scene);
+        const auto& lifts = *Lifts::Find(*scene);
+        const auto census = Guests::CensusOf(guests);
+        ASSERT_GT(census.Skiing, 50u) << "a busy morning";
+        EXPECT_EQ(reading.Guests, census.Present);
+
+        u32 skiers = 0;
+        for (const auto& run : reading.Runs)
+        {
+            const auto kept = guests.Occupancy.find(run.Segment);
+            EXPECT_EQ(run.Skiers, kept == guests.Occupancy.end() ? 0u : kept->second) << run.Segment;
+            EXPECT_TRUE(run.Open) << run.Segment;
+            skiers += run.Skiers;
+        }
+        EXPECT_EQ(skiers, census.Skiing) << "every skier is on one run, and no run counts one twice";
+
+        ASSERT_EQ(reading.Lifts.Num(), lifts.Operated.Num());
+        u32 waiting = 0;
+        for (i32 i = 0; i < reading.Lifts.Num(); ++i)
+        {
+            const auto& flow = reading.Lifts[i];
+            const auto& lift = lifts.Operated[i];
+            ASSERT_EQ(flow.Id, lift.Id);
+            std::array<u32, Lifts::kSkillCount> skills{};
+            for (i32 at = static_cast<i32>(lift.QueueHead); at < lift.Queue.Num(); ++at)
+                ++skills[static_cast<sizet>(lift.Queue[at].Level)];
+            EXPECT_EQ(flow.Skills, skills) << "the skill mix is the riders standing in the queue of " << lift.Id;
+            EXPECT_EQ(flow.Waiting, lift.QueueLength());
+            EXPECT_EQ(flow.WaitSeconds, Lifts::WaitEstimateSeconds(*scene, lift));
+            const auto coming = std::ranges::count_if(guests.Present, [&](const Guests::Guest& guest)
+                                                      { return guest.Target == lift.Id && guest.Leaving == Guests::Departure::None &&
+                                                               (guest.Act == Guests::Activity::Skiing || guest.Act == Guests::Activity::Deciding); });
+            EXPECT_EQ(flow.OnTheirWay, static_cast<u32>(coming)) << lift.Id;
+            const auto alone = ReadLift(*scene, lift.Id);
+            ASSERT_TRUE(alone);
+            EXPECT_EQ(alone->Waiting, flow.Waiting);
+            EXPECT_EQ(alone->OnTheirWay, flow.OnTheirWay);
+            waiting += flow.Waiting;
+        }
+        EXPECT_GT(waiting, 0u) << "a busy morning has queues";
+        EXPECT_FALSE(ReadLift(*scene, 987'654'321).has_value());
+        EXPECT_EQ(StateDigest::Compute(*scene), before);
+    }
+
+    // The arrows' rate is an estimate from the skiers on the runs now. Over half an hour
+    // the simulation finishes as many runs as the estimates said, within a tenth.
+    TEST(KestrelGuestFlow, TheFlowIsTheRunsTheSimulationFinishes)
+    {
+        auto scene = BusyMorning();
+        const u64 finished = Guests::Find(*scene)->RunsToday;
+        const u64 from = Clock::Now(*scene);
+        f64 expected = 0.0;
+        while (Clock::Now(*scene) < from + 1'800)
+        {
+            f64 perHour = 0.0;
+            for (const auto& run : Read(*scene).Runs)
+                perHour += run.PerHour;
+            const u64 at = Clock::Now(*scene);
+            scene->OnUpdateRuntimeFixed(Timestep{ kFixedStep }, kFixedStep);
+            expected += perHour * static_cast<f64>(Clock::Now(*scene) - at) / 3'600.0;
+        }
+        const auto actual = static_cast<f64>(Guests::Find(*scene)->RunsToday - finished);
+        ASSERT_GT(actual, 200.0);
+        EXPECT_NEAR(expected, actual, 0.1 * actual);
+    }
+
+    TEST(KestrelGuestFlow, ThePictureShowsEachRunAndQueueInItsClass)
+    {
+        auto scene = BusyMorning();
+        const auto before = StateDigest::Compute(*scene);
+        Overlays::Description description;
+        TerrainOverlayField field;
+        u64 terrain = 0;
+        std::string reason;
+        ASSERT_TRUE(Overlays::Describe(*scene, Overlays::Kind::Guests, description, reason)) << reason;
+        ASSERT_TRUE(Overlays::BuildField(*scene, Overlays::Kind::Guests, field, terrain, reason)) << reason;
+        ASSERT_TRUE(field.IsValid());
+        EXPECT_EQ(StateDigest::Compute(*scene), before);
+
+        // Never colour alone: a label for each class, and a pattern of its own for each
+        // class that fills an area (the arrows are told by their shape).
+        ASSERT_EQ(description.Legend.Classes.Num(), 7);
+        std::set<TerrainOverlayPattern> patterns;
+        for (i32 i = 0; i < 6; ++i)
+        {
+            patterns.insert(description.Legend.Classes[i].Pattern);
+            EXPECT_FALSE(description.Legend.Classes[i].Label.IsEmpty());
+        }
+        EXPECT_EQ(patterns.size(), 6u);
+
+        constexpr f32 kParcel = 4'096.0f;
+        const auto classAt = [&](glm::vec2 metres)
+        {
+            return field.At(static_cast<u32>(metres.x / kParcel * static_cast<f32>(field.Width)), static_cast<u32>(metres.y / kParcel * static_cast<f32>(field.Height)));
+        };
+        const auto& network = *PisteNetwork::Find(*scene);
+        const auto metres = [](PisteNetwork::Point point)
+        { return glm::vec2(static_cast<f32>(point.X), static_cast<f32>(point.Z)) * 0.01f; };
+        const Reading reading = Read(*scene);
+
+        // Each upper lift's bottom station lies alone: its queue's mark, or no mark.
+        u32 marks = 0;
+        for (const auto& lift : reading.Lifts)
+        {
+            const auto& segment = network.GetGraph().Segments.at(lift.Id);
+            const glm::vec2 bottom = metres(network.GetNodes().at(segment.From).Position);
+            if (bottom.y < 100.0f)
+                continue;
+            if (lift.Waiting == 0)
+            {
+                EXPECT_LT(classAt(bottom), 4) << lift.Id;
+                continue;
+            }
+            EXPECT_EQ(classAt(bottom), WaitsTooLong(lift) ? 5 : 4) << lift.Id << " with " << lift.Waiting << " waiting";
+            ++marks;
+        }
+        EXPECT_GT(marks, 0u);
+
+        // The fullest run on the parcel is painted over the others: along it only its class
+        // and its arrows. (The first group's outer run bends off the parcel's edge.)
+        const auto& run = *std::ranges::max_element(reading.Runs, {}, [&](const RunFlow& candidate)
+                                                    {
+            const auto& corridor = network.GetCorridors().at(candidate.Segment);
+            return std::ranges::all_of(corridor.Samples, [](const PisteNetwork::Sample& sample)
+                                       { return sample.Position.X > 5'000 && sample.Position.Z >= 0; })
+                       ? candidate.Skiers
+                       : 0u; });
+        ASSERT_GT(run.Skiers, 0u);
+        const auto& samples = network.GetCorridors().at(run.Segment).Samples;
+        std::map<u8, u32> seen;
+        for (u32 i = 0; i <= 40; ++i)
+        {
+            const glm::vec2 at = glm::mix(metres(samples[0].Position), metres(samples[1].Position), 0.4f + 0.01f * static_cast<f32>(i));
+            ++seen[classAt(at)];
+        }
+        EXPECT_GT(seen[static_cast<u8>(CrowdingOf(run))], 20u);
+        EXPECT_GT(seen[6], 0u) << "an arrow every 240 m or closer on a run with " << run.PerHour << " guests an hour";
+        EXPECT_EQ(classAt({ 3'900.0f, 3'900.0f }), kTerrainOverlayNoData) << "away from the runs the mountain stays clear";
+    }
+
+    // The overlay is drawn again when a class or level changes, and not for a number inside
+    // one: move one skier at a time to another run.
+    TEST(KestrelGuestFlow, TheRevisionFollowsTheClassesNotTheNumbers)
+    {
+        auto scene = BusyMorning();
+        auto& guests = Guests::Ensure(*scene);
+        const Reading before = Read(*scene);
+        const u64 revision = Overlays::Revision(*scene, Overlays::Kind::Guests);
+        EXPECT_EQ(Overlays::Revision(*scene, Overlays::Kind::Guests), revision) << "the same world reads the same";
+        u32 redrawn = 0, kept = 0;
+        for (Guests::Guest& guest : guests.Present)
+        {
+            if (guest.Act != Guests::Activity::Skiing)
+                continue;
+            const u64 run = guest.Where;
+            guest.Where = before.Runs[static_cast<i32>(guest.Id % static_cast<u64>(before.Runs.Num()))].Segment;
+            const Reading moved = Read(*scene);
+            const bool changed = Overlays::Revision(*scene, Overlays::Kind::Guests) != revision;
+            EXPECT_EQ(changed, Classes(moved) != Classes(before)) << "guest " << guest.Id << " from run " << run << " to " << guest.Where;
+            redrawn += changed ? 1u : 0u;
+            kept += !changed && Numbers(moved) != Numbers(before) ? 1u : 0u;
+            guest.Where = run;
+        }
+        EXPECT_GT(redrawn, 0u);
+        EXPECT_GT(kept, 0u) << "a skier more inside a class draws nothing again";
+        EXPECT_EQ(Overlays::Revision(*scene, Overlays::Kind::Guests), revision);
+    }
+
+    // The notes name the longest waits first, and the pointer over a queue's mark reads the
+    // same words and opens that lift.
+    TEST(KestrelGuestFlow, TheNotesAndThePointerNameTheSameQueues)
+    {
+        auto scene = BusyMorning();
+        Reading reading = Read(*scene);
+        reading.Lifts.RemoveAll([](const LiftFlow& lift)
+                                { return lift.Waiting == 0; });
+        ASSERT_FALSE(reading.Lifts.IsEmpty());
+        std::ranges::stable_sort(reading.Lifts, std::ranges::greater{}, &LiftFlow::WaitSeconds);
+        const auto lineOf = [](const LiftFlow& lift)
+        { return std::format("Lift #{}: {}", lift.Construction, QueueLine(lift.Waiting, lift.WaitSeconds, true)); };
+
+        Overlays::Description description;
+        std::string reason;
+        ASSERT_TRUE(Overlays::Describe(*scene, Overlays::Kind::Guests, description, reason)) << reason;
+        EXPECT_TRUE(std::string_view(description.Notes[0]).starts_with(lineOf(reading.Lifts[0]) + ". " + DescribeQueue(reading.Lifts[0])))
+            << std::string_view(description.Notes[0]);
+
+        const auto& network = *PisteNetwork::Find(*scene);
+        for (const LiftFlow& lift : reading.Lifts)
+        {
+            const auto bottom = network.GetNodes().at(network.GetGraph().Segments.at(lift.Id).From).Position;
+            const glm::vec3 mark(static_cast<f32>(bottom.X) * 0.01f, 0.0f, static_cast<f32>(bottom.Z) * 0.01f);
+            EXPECT_EQ(DescribeAt(*scene, mark), std::format("{}\n{} of {} riders an hour up, {} on their way", lineOf(lift), lift.ActualPerHour,
+                                                            lift.RatedPerHour, lift.OnTheirWay));
+            EXPECT_EQ(LiftAt(*scene, mark), lift.Id);
+        }
+        const glm::vec3 empty(3'900.0f, 0.0f, 3'900.0f);
+        EXPECT_EQ(DescribeAt(*scene, empty), "") << "nothing is drawn there";
+        EXPECT_EQ(LiftAt(*scene, empty), 0u);
+        EXPECT_EQ(DescribeAt(*scene, { std::numeric_limits<f32>::quiet_NaN(), 0.0f, 0.0f }), "");
+    }
+
+    // The sign over a valley station, read from any distance without the overlay.
+    TEST(KestrelGuestFlow, TheStationSignGivesTheLiftItsQueueAndItsWait)
+    {
+        LiftVisuals::Line line;
+        line.Status = { Lifts::LiftState::Running, Lifts::StopCause::None };
+        line.Queue = 120;
+        line.Occupied = 30;
+        line.WaitSeconds = 14 * 60;
+        EXPECT_EQ(LiftVisuals::StationSign(1, line), "!  Lift #1 open   120 waiting, 14 min   30 riding");
+        line.WaitSeconds = Guests::Tuning::kToleratedWaitSeconds;
+        EXPECT_EQ(LiftVisuals::StationSign(1, line), "Lift #1 open   120 waiting, 10 min   30 riding") << "a wait guests accept is no alarm";
+        line.Status = { Lifts::LiftState::Closing, Lifts::StopCause::AfterHours };
+        line.WaitSeconds = 0;
+        EXPECT_EQ(LiftVisuals::StationSign(1, line), "Lift #1 closing   120 waiting");
+        line.Status = { Lifts::LiftState::Stopped, Lifts::StopCause::NoOperators };
+        EXPECT_EQ(LiftVisuals::StationSign(1, line), Lifts::Describe(Lifts::StopCause::NoOperators));
+    }
+
+    TEST(KestrelGuestFlow, AQueueIsExplainedByItsCause)
+    {
+        EXPECT_EQ(ReasonOf(QueueOf(0, 0, 40)), QueueReason::None) << "missed seats without a queue are not a queue's cause";
+        EXPECT_EQ(ReasonOf(QueueOf(80, 10, 40)), QueueReason::Accepted) << "guests lose no mood up to ten minutes";
+        EXPECT_EQ(ReasonOf(QueueOf(120, 11, 4)), QueueReason::Full);
+        EXPECT_EQ(ReasonOf(QueueOf(120, 11, 5)), QueueReason::Loading);
+        EXPECT_EQ(ReasonOf(QueueOf(120, 0, 0, Lifts::LiftState::Closing)), QueueReason::NotServing);
+
+        EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 0)), "More riders arrive than the 600 an hour it can carry.");
+        EXPECT_NE(DescribeQueue(QueueOf(120, 11, 28)).find("missed 28 % of the seats"), std::string::npos);
+        for (const auto& lift : { QueueOf(0, 0, 0), QueueOf(5, 2, 0), QueueOf(120, 0, 0, Lifts::LiftState::Closing) })
+            EXPECT_TRUE(DescribeRemedy(lift).empty()) << "nothing to fix, nothing offered: " << DescribeQueue(lift);
+        for (const auto& lift : { QueueOf(120, 11, 0), QueueOf(120, 11, 28) })
+            EXPECT_FALSE(DescribeRemedy(lift).empty()) << DescribeQueue(lift);
+    }
+
+    TEST(KestrelGuestFlow, TheBandsMeetWhereTheirLabelsSay)
+    {
+        const auto crowding = [](u32 skiers, u32 capacity)
+        { return CrowdingOf(RunFlow{ 1, skiers, capacity, 0, true }); };
+        EXPECT_EQ(crowding(9, 100), Crowding::Quiet);
+        EXPECT_EQ(crowding(10, 100), Crowding::Some);
+        EXPECT_EQ(crowding(40, 100), Crowding::Busy);
+        EXPECT_EQ(crowding(99, 100), Crowding::Busy);
+        EXPECT_EQ(crowding(100, 100), Crowding::Full) << "where route choice starts to avoid the run";
+        EXPECT_EQ(crowding(5'000, 0), Crowding::Quiet) << "no capacity is no limit";
+        EXPECT_EQ(FlowLevel(0), 0u);
+        EXPECT_EQ(FlowLevel(kMediumFlow - 1), 1u);
+        EXPECT_EQ(FlowLevel(kMediumFlow), 2u);
+        EXPECT_EQ(FlowLevel(kStrongFlow), 3u);
+        EXPECT_EQ(QueueLevel(0), 0u);
+        EXPECT_EQ(QueueLevel(9), 1u);
+        EXPECT_EQ(QueueLevel(10), 2u);
+        EXPECT_EQ(QueueLevel(39), 3u);
+        EXPECT_EQ(QueueLevel(1'000'000), 7u);
+    }
+
+    // The real valley and the player's own tools: a piste shows once it is open, by its name.
+    TEST(KestrelGuestFlow, APisteThePlayerBuiltShowsOnceItIsOpen)
+    {
+        Ref<Scene> scene;
+        ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(scene));
+
+        // The middle of the long stretch. The short ones at its ends touch the stations of the
+        // tow, which stays closed here, so guests cannot use them and they stay clear.
+        const glm::vec3 onRun(381.0f, 0.0f, -1'943.0f);
+        const auto painted = [&]
+        {
+            TerrainOverlayField field;
+            u64 terrain = 0;
+            std::string reason;
+            EXPECT_TRUE(Overlays::BuildField(*scene, Overlays::Kind::Guests, field, terrain, reason)) << reason;
+            EXPECT_EQ(terrain, FirstDescent::kParcel);
+            return std::ranges::count_if(field.Classes, [](u8 value)
+                                         { return value != kTerrainOverlayNoData; });
+        };
+        const u64 closed = Overlays::Revision(*scene, Overlays::Kind::Guests);
+        EXPECT_EQ(painted(), 0) << "closed, with nobody on it";
+        EXPECT_EQ(DescribeAt(*scene, onRun), "");
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kOpen, Construction::ObjectCommand{ Construction::Find(*scene)->Records.Last().Id }));
+        EXPECT_NE(Overlays::Revision(*scene, Overlays::Kind::Guests), closed);
+        EXPECT_GT(painted(), 300) << "an open run is drawn, wide enough to see, before anyone skis it";
+        EXPECT_EQ(DescribeAt(*scene, onRun), "Larch Meadow: 0 skiers\n0 % full, 0 an hour down");
+
+        Overlays::Description description;
+        std::string reason;
+        ASSERT_TRUE(Overlays::Describe(*scene, Overlays::Kind::Guests, description, reason)) << reason;
+        EXPECT_EQ(std::string_view(description.Notes[0]), "No guests on the mountain now.");
+    }
+} // namespace Kestrel::Tests

@@ -249,6 +249,31 @@ member writes a GPU Scene record and a shadow caster per mesh part every frame (
 cannot ship at 20,000: #1928's compact member stream replaces it, and #2040 (Vulkan's frame arena overflows from
 5,000 members) and #2041 record what it breaks on Vulkan today.
 
+## Flow overlay
+
+Presentation only ([G-15](guests-and-networks.md#g-15), G-17,
+[AUD-14](../experience/art-direction.md#aud-14); #1861). Code: `Source/Kestrel/Presentation/GuestFlow.h`, read
+through const references by the **Guests** map overlay, the text under the pointer, the lift panel's queue
+section and the station sign. It answers why a queue forms: how full the runs are, where guests are going,
+and how the riders arriving at a lift compare with what it carries.
+
+| shown | read from |
+|---|---|
+| a run's band | the guests skiing it now against its capacity: quiet under 10 %, 10 to 40 %, busy over 40 %, full at 100 %, where route choice starts to avoid it. A closed run is not drawn once it is empty |
+| arrows along runs and lift lines | guests an hour: each skier on a run passes once per its own run time, so the rate is the sum of 3,600 / run seconds; a lift's is its last hour's boardings. One arrow every 240 m, every 120 m from 300 an hour, every 60 m from 900 |
+| a mark at a lift's bottom station | its queue. It grows with each doubling from 10 waiting, and changes class when the wait passes the 10 minutes after which guests lose mood |
+| on their way | guests whose chosen lift it is and who are skiing to it or deciding |
+| the cause | nobody waits; a wait guests accept; more riders than the lift carries; the same with 5 % or more of today's seats missed (G-07's loading); or a lift that takes no riders |
+
+The four run bands, the arrow steps and the mark's sizes are inspection aids, like the snow bands
+([EXP-05](../OPEN_QUESTIONS.md) tunables); the capacity and the tolerated wait are the simulation's own.
+The remedies name what the game offers today: a second lift, a type that carries more or that less skilled
+riders load more easily, or a run to another lift. Whether a player finds the cause of a queue from this
+without help is the human-validation question of #1867.
+
+`KestrelInvariance` replays every scenario with the overlay read before each step (`*_GuestFlow`,
+`*_GuestFlowSpeed1MovingCamera`) to the recorded digest.
+
 ## Scale
 
 The `kestrel.cp1.guests` [headless fixture](../validation/headless-fixture.md#guest-fixture) builds a

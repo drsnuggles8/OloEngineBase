@@ -190,6 +190,8 @@ namespace Kestrel.UI
             AdvanceStopConditionsAndRefusalsAreInWords();
             LiftOperationIsInWordsAndMissingValuesAreSaid();
             TestProgressComesFromTheRunsDuration();
+            AQueueIsExplainedWithSharesThatAddUp();
+            TheLegendsNotesTakeTheRoomThePanelLeaves();
             ThemeChecks.Run();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
@@ -623,10 +625,6 @@ namespace Kestrel.UI
             ExpectEqual(LiftStatus.Closed, LiftCauses.Status(LiftOperation.Stopped, LiftCause.AfterHours), "after hours it is closed");
             foreach (LiftCause cause in Enum.GetValues(typeof(LiftCause)))
                 Expect(cause == LiftCause.None || !string.IsNullOrEmpty(LiftCauses.Describe(cause)), $"cause {cause} is said in words");
-            string slow = LiftCauses.QueueCause(120, 540, 900, 1000, 400);
-            Expect(slow != null && slow.StartsWith("Slow loading: less skilled riders missed 40 %"), $"slow loading names its share: '{slow}'");
-            ExpectEqual("More riders arrive than the lift can carry", LiftCauses.QueueCause(120, 880, 900, 1000, 10), "demand above capacity");
-            ExpectEqual(null, LiftCauses.QueueCause(0, 300, 900, 1000, 0), "a lift with no queue and no lost seats has no queue cause");
             ExpectEqual("No lifts built yet", HudFormat.LiftOperations(new List<ILiftView>()), "an empty lift list is a fact, not unavailable");
 
             var resort = new PlaceholderResort(() => 0);
@@ -636,6 +634,46 @@ namespace Kestrel.UI
             ExpectEqual("Notifications unavailable", notices, "the notice stays visible in its own row");
             Expect(HudFormat.LiftDetail(chair).Contains("Staff 5"), "the placeholder's staff still show");
             Expect(!HudFormat.LiftDetail(chair).Contains("Running cost today"), "a running cost the view does not hold is left out");
+        }
+
+        private sealed class Queue : ILiftQueueView
+        {
+            public ulong LineId => 7;
+            public int Beginners => 1;
+            public int Intermediates => 1;
+            public int Experts => 1;
+            public int OnTheirWay => 45;
+            public string QueueCause { get; set; }
+            public string QueueRemedy { get; set; }
+        }
+
+        private static void AQueueIsExplainedWithSharesThatAddUp()
+        {
+            ExpectEqual("34,33,33", string.Join(",", LiftQueueCard.Percentages(1, 1, 1)), "three equal shares add up to 100");
+            ExpectEqual("62,28,10", string.Join(",", LiftQueueCard.Percentages(74, 34, 12)), "shares of a real queue");
+            ExpectEqual("0,0,0", string.Join(",", LiftQueueCard.Percentages(0, 0, 0)), "an empty queue has no shares");
+            ExpectEqual("0,100,0", string.Join(",", LiftQueueCard.Percentages(0, 9, 0)), "one skill is all of it");
+            var lines = LiftQueueCard.Explanation(new Queue
+            {
+                QueueCause = "More riders arrive than the 600 an hour it can carry.",
+                QueueRemedy = "A second lift here, a type that carries more, or a run to another lift."
+            });
+            ExpectEqual("More riders arrive than the 600 an hour it can carry. Helps: A second lift here, a type that carries more, or a run to another lift.",
+                        string.Join(" ", lines), "the cause, then what helps, nothing dropped");
+            foreach (string line in lines)
+                Expect(line.Length <= 60, $"a line fits the card: '{line}'");
+            ExpectEqual(1, LiftQueueCard.Explanation(new Queue { QueueCause = "Nobody is waiting.", QueueRemedy = "" }).Count, "nothing to fix, nothing offered");
+        }
+
+        private static void TheLegendsNotesTakeTheRoomThePanelLeaves()
+        {
+            ExpectEqual(KestrelBuildDock.NoteLines, KestrelBuildDock.NoteRoom(7, 0, 720), "no panel above: the full notes");
+            int room = KestrelBuildDock.NoteRoom(7, 440, 720);
+            Expect(room >= 1 && room < KestrelBuildDock.NoteLines, $"a long lift panel leaves fewer note lines: {room}");
+            float legend = 30 + 7 * 18 + 6 + room * KestrelChrome.SmallType * 1.25f + 10;
+            Expect(440 + KestrelStyle.PanelGap + legend + 11 <= 720, "the legend ends below the panel");
+            ExpectEqual(4, KestrelBuildDock.PagesFor(13, 4), "the pages follow the room");
+            ExpectEqual("e", string.Join(",", KestrelBuildDock.NotesPage(new List<string> { "a", "b", "c", "d", "e" }, 1, 4)), "the last page holds the rest");
         }
 
         private static void AdvanceStopConditionsAndRefusalsAreInWords()

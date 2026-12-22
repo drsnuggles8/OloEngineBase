@@ -11,10 +11,10 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Speed controls, top right | A lamp (green running, amber paused) and the clock state in words (`Speed 2`, `Paused`, `Stopped: <reason>`), then a segmented track of pause and speeds 1–5 with the running one filled and underlined | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
 | **Advance** button on the speed panel; its dialog left of the status feed | Advance to a target: **Next morning**, **In a week**, **Ski season opens** or **Chosen date** (with day, month and year steps), and the stop conditions as `[x]`/`[ ]` text, one per clock event class. Morning is when the lifts open. The chosen target is marked `>` in its text, and reopening keeps the ticked conditions. The status line names the plan, or why it cannot run | **Advance** opens and closes the dialog; **Go** sends one `Kestrel.AdvanceTo` at the maximum rate and closes it; **Cancel** or Esc closes it. The clock names the stop's cause (`Stopped: lifts closed`, `Stopped: target reached`) |
 | Status feed, bottom centre | Speed and advance refusals with the clock's reason (`Advance refused: …`), the lifts' operation (`Lifts 3 of 4 running, 2,140 riders/h of 2,860, longest queue 312 at T-bar 1002 (24 min)`) or that lifts are unavailable, and whether notifications are | Status rows are informational |
-| Rails, left edge | A **Tools** rail with **Build** and an **Overlays** rail with **Slope**, **Runs**, **Depth** and **Quality**, each an icon over its name. The active tool or map is filled and outlined in the accent | Click **Build** to toggle the menu. Click a map to show it and click again to hide it. One overlay shows at a time |
+| Rails, left edge | A **Tools** rail with **Build** and an **Overlays** rail with **Slope**, **Runs**, **Depth**, **Quality** and **Guests**, each an icon over its name. The active tool or map is filled and outlined in the accent | Click **Build** to toggle the menu. Click a map to show it and click again to hide it. One overlay shows at a time |
 | Build menu, beside the rails | `CONSTRUCTION` over the **Build** title, the funds, a tab strip (**Lifts**, **Pistes**, **Buildings**, **Built**), then one card per row: an icon tile, the name (a `SELECTED` pill on the chosen tool), the price with its rates under it, and in the alert ink what an unaffordable row needs ([below](#build-menu-and-map-overlays)) | Click a tab; click a row to choose its tool, then click the map to place it; the close icon or Esc closes |
-| Overlay legend, bottom right | The active overlay's classes, each a swatch with its pattern glyph, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable | Shown while an overlay is on |
-| Info panel, top right | A small-caps kind line (`LIFT · CONTROL`, `PISTE · ROUTE`, `BUILDING`), the name and subtitle. A lift or piste has **Closed**, **Test** and **Open** tiles under `OPERATING STATE`, each a lamp, the state word and its shortcut, the current state filled in its colour and an unavailable one dashed. A status card in the state's colour holds the lifecycle in words and, during a test run, a segmented progress bar. A lift's line adds **Riders**, **Queue** and **Line** cards. The footer holds **Show details**, which expands the selection's details in place (it then reads **Hide details**), and **Demolish** (or **Undo build** before the first opening). Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
+| Overlay legend, bottom right | The active overlay's classes, each a swatch with its pattern glyph, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable. With a lift or building selected the notes take the room its panel leaves | Shown while an overlay is on |
+| Info panel, top right | A small-caps kind line (`LIFT · CONTROL`, `PISTE · ROUTE`, `BUILDING`), the name and subtitle. A lift or piste has **Closed**, **Test** and **Open** tiles under `OPERATING STATE`, each a lamp, the state word and its shortcut, the current state filled in its colour and an unavailable one dashed. A status card in the state's colour holds the lifecycle in words and, during a test run, a segmented progress bar. A lift's line adds **Riders**, **Queue** and **Line** cards and the [queue section](#the-lift-queue). The footer holds **Show details**, which expands the selection's details in place (it then reads **Hide details**), and **Demolish** (or **Undo build** before the first opening). Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
 
 Choose a named run on **Built** to see its Piste panel. It shows the lifecycle, construction date, cost and commands. The first opening ends the refund period.
 
@@ -86,14 +86,32 @@ state ([terrain-data-overlay.md](terrain-data-overlay.md)):
 | **Slope** | Each cell's gradient from the construction ground: the terrain's height field with every present grading applied, the same ground placement validates against | One band per rule in the selected regional convention up to its `MaxGradientPercent` (`Up to 25 %: Blue grade`), then `Over 100 %: steeper than any grade`. Colours come from the rules. A note gives the 18° building limit |
 | **Depth** | Current [snow depth](../../OloEditor/KestrelProject/docs/gameplay/snowpack.md) on the mountain | Bare ground and six bands in cm. Settling can reduce depth without melting snow. |
 | **Quality** | The snow surface on the same terrain | Bare, powder, packed, crud, ice, slush and wet. Each has a distinct pattern. |
+| **Guests** | How full each open run is, arrows the way guests move, and a mark at each lift's queue ([flow overlay](../../OloEditor/KestrelProject/docs/gameplay/guests.md#flow-overlay)). Point at a run or lift for its numbers; click a queue's mark or a lift's line to open that lift | Four bands of a run's comfortable number (`Quiet run: under 10 % full` to `Full: guests avoid it`), the queue mark up to and over the 10 minutes guests accept, and the arrows. The notes name the three longest waits with their cause, and what helps the longest |
 | **Runs** | Hover to read a piste name. Each named run's corridors where they lie in plan view (on a tilted terrain too), in its assessed grade's class when it is as advertised. Otherwise in `Invalid`, `Advertised easier than it is` or `Advertised harder than it is`, or, when it is advertised as a different grade of the same rank, `Advertised as another grade of the same rank` (only a rank orders grades). A problem paints over a shared segment | One note per run: `Panorama: advertised Blue, assessed Red. Advertised easier than it is: guests expect an easier run.` An invalid run names its first three reasons from the network's validation, with segment and sample, then `And N more.` Constructed runs use at least 4 m (EXP-05), or more if their rule requires it. A note lists unbound runs whose rules supply no minimum width |
 
 The active snow map checks once a second for a new weather hour or skier traffic.
+The guest map reads its notes again once a second and is drawn again at most every four seconds, and only
+when a run, a queue or a flow has changed its class: on a busy mountain one does every simulated minute.
 The run overlay redraws itself about once a second when the network or the content changes. The
 module only reads: `Overlay_GetDescription`, `Overlay_GetField` and `Overlay_GetRevision`
 (`Source/Kestrel/Presentation/KestrelOverlays.cpp`) return the legend, the class field and its terrain,
-and a revision. `MapOverlayControl` hands the field to the engine's `TerrainOverlay.Show`, which draws
+and a revision. `Overlay_GetTextAt` and `Overlay_GetLiftAt` answer for a point on the map, and
+`Overlay_GetQueue` for a lift's queue. `MapOverlayControl` hands the field to the engine's `TerrainOverlay.Show`, which draws
 it. Every module script binding stays a getter (`KestrelBoundary.EveryScriptBindingTheModuleRegistersIsAGetter`).
+
+### The lift queue
+
+A selected lift's panel explains its queue (#1861). **Queue** gives the length and the wait, **Riders** the
+throughput of the last hour against the rating. Under them, **Who is waiting** splits the queue into
+beginners, intermediates and experts, as a bar and as numbers with percentages, beside the guests
+who chose this lift and are still on their way. Then one sentence says why the queue is what it is and,
+when the wait is past what guests accept, one says what helps. The sign over the valley station gives the
+lift's name, its queue and wait at any distance, with `!` and a red ground past that limit; where signs
+would overlap, one with a `!` keeps its place.
+
+The words come from the module (`GuestFlow::DescribeQueue`, `DescribeRemedy`), so the panel, the
+overlay's notes, the pointer text and the sign cannot disagree. The skill mix is
+`Kestrel.Lifts`' `QueueBeginners` and `QueueIntermediates`; the rest of the queue is experts.
 
 ## The state seam
 
@@ -142,7 +160,10 @@ information panel use the same formatter.
 `BuildModeChecks.Run`. It covers catalog reload, key selection, the availability filter, the menu's
 greyed-out rows and their reasons, the overlay control, and the engine's `BuildRequest` and
 `FootprintFit`. `KestrelOverlays.*` builds both overlays from a scene with runs and checks their
-classes, notes and revision. `KestrelConstructionScript.*` submits an actual placement
+classes, notes and revision. `KestrelGuestFlow.*` does the same for the Guests overlay against the
+simulation's own counts, `KestrelGuestFlowVisualEvidence.*` (with `OLO_KESTREL_GUEST_FLOW_VISUAL=gl` or `vulkan`,
+alone in its process) captures it with the lift panel on the real valley, and `KestrelGuestFlowCost.*`
+(`OLO_KESTREL_GUEST_FLOW_COST=gl` or `vulkan`) times it up to 20,000 guests. `KestrelConstructionScript.*` submits an actual placement
 through Mono and compares the HUD's funds, building lifecycle and build date with the native result.
 
 `KestrelHudScript.TheAdvanceDialogStopsWhereTheHeadlessClockStopsAtEverySpeed` drives the dialog
