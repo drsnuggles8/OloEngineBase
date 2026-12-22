@@ -508,11 +508,13 @@ def t_bar(b: Builder):
     # The cable leaves through a greased bell, beside a guide that keeps the T from turning when it is home.
     b.lathe((0, DRUM_END + 0.001, 0), (0, 1, 0), [(0.007, 0.0), (0.038, 0.0), (0.040, 0.010), (0.036, 0.030), (0.026, 0.045), (0.026, 0.125)], GREY, segments=12)
     b.pipe([(0.115, -1.375, 0), (0.135, -1.46, 0), (0.115, DRUM_END + 0.018, 0), (0.030, DRUM_END + 0.016, 0)], 0.008, ZINC, sides=6, bend=0.03, steps=2)
-    # The cable ends exactly at the two cuts: what reached past them would be stretched as well.
-    b.tube((0, DRUM_END, 0), (0, SHANK_TOP, 0), 0.008, "TrimLift:rope", sides=6, caps=False)
+    # The cable ends exactly at the two cuts: what reached past them would be stretched as well. It is three
+    # times as thick as a real one, like the game's haul rope: at 25 m a real one falls between the
+    # pixels and the T seems to float.
+    b.tube((0, DRUM_END, 0), (0, SHANK_TOP, 0), 0.015, "TrimLift:rope", sides=6, caps=False)
     # The T: an ash shank in a steel ferrule, and a bar whose ends droop a little, gripped by two cheek plates.
     top = SHANK_TOP - 0.001
-    b.lathe((0, top, 0), (0, 1, 0), [(0.0, 0.0), (0.014, -0.001), (0.018, -0.03), (0.026, -0.05), (0.026, -0.15), (0.0, -0.15)], ZINC, segments=12)
+    b.lathe((0, top, 0), (0, 1, 0), [(0.0, 0.0), (0.018, -0.001), (0.020, -0.03), (0.026, -0.05), (0.026, -0.15), (0.0, -0.15)], ZINC, segments=12)
     b.tube((0, top - 0.13, 0), (0, BAR + 0.02, 0), 0.0215, SLATS[0], sides=10)
     b.tube((0, top - 0.42, 0), (0, top - 0.62, 0), 0.0245, RUBBER, sides=10)  # where the riders' hands take it
     b.pipe([(-0.57, BAR - 0.020, 0), (-0.30, BAR + 0.002, 0), (0.30, BAR + 0.002, 0), (0.57, BAR - 0.020, 0)], 0.0255, SLATS[1], sides=10, bend=0.5, steps=3)

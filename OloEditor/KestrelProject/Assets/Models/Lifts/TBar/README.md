@@ -22,7 +22,7 @@ References: [a T-bar and a tube mast, 1971](../../../../docs/content/reference/t
 from an [American lift historian](https://www.coloradoskihistory.com/chairlift/articles/tbar1.html): a wooden inverted T for two on a thin cable, and
 a box in which a large clock spring turns the spool that winds the cable in.
 **Guesses:** no licensed photograph of the 1950s shows a T-bar this close, so the later ones stand in for it; the
-drum's red paint, the guide beside the cable and the rubber sleeve on the shank are invented.
+drum's red paint, the cable's thickness (three times a real one, so that it shows from 25 m), the guide beside it and the rubber sleeve on the shank are invented.
 
 Rebuild from this directory (Blender 5.3), then validate:
 
