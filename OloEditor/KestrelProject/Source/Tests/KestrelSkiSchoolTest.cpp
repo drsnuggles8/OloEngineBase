@@ -182,6 +182,29 @@ namespace Kestrel::Tests
         EXPECT_EQ(G::TierOf(S::GainOf(*rules, 0, Snow::Quality::Powder)), 1u) << "a first-day skier stays on the blue runs";
     }
 
+    // The bound is the module's, not the shipped numbers': no content the schema accepts takes
+    // a guest past the next harder class of run in one lesson.
+    TEST_F(KestrelSkiSchool, NoValidContentTeachesMoreThanOneClassOfRunAtOnce)
+    {
+        for (const u32 most : { 0u, 120u, S::kMaxSkillGain })
+        {
+            for (const u32 ceiling : { 1u, 251u, 700u, S::kMaxSkillCeiling })
+            {
+                const S::Terms terms{ .MaxGain = most, .SkillCeiling = ceiling };
+                for (u32 skill = 0; skill <= 1'000; ++skill)
+                {
+                    const u32 gain = S::GainOf(terms, skill, Snow::Quality::Packed);
+                    ASSERT_LE(gain, most) << skill;
+                    ASSERT_LE(skill + gain, std::max(skill, ceiling)) << skill;
+                    ASSERT_LE(G::TierOf(skill + gain), G::TierOf(skill) + 1) << most << " to " << ceiling << ": " << skill;
+                }
+            }
+        }
+        const S::Terms generous{ .MaxGain = S::kMaxSkillGain, .SkillCeiling = S::kMaxSkillCeiling };
+        EXPECT_EQ(220 + S::GainOf(generous, 220, Snow::Quality::Packed), G::LeastSkillOf(3) - 1) << "as good as the red runs ask, not one point more";
+        EXPECT_EQ(S::GainOf(generous, 600, Snow::Quality::Packed), 200u) << "the bound cuts nobody else short";
+    }
+
     TEST_F(KestrelSkiSchool, AGuestTakesALessonForItsSkillItsWishThePriceAndItsMoney)
     {
         auto world = World(1, 2);
@@ -441,6 +464,14 @@ namespace Kestrel::Tests
                 { broken.Pupils[1].Place = 0; }, "two pupils in one place");
         refused([](auto& broken)
                 { broken.Pupils[0].Gain = 950; }, "a gain past the skill scale");
+        refused([](auto& broken)
+                { broken.Pupils[0].Gain = 900; }, "a first-day skier taught to the top of the scale");
+        refused([](auto& broken)
+                { broken.Pupils[0].Gain = 450; }, "a gain from blue runs to black");
+        refused([](auto& broken)
+                { broken.Pupils[0].SkillBefore = 900; }, "a good skier who learned as much as a beginner");
+        refused([](auto& broken)
+                { broken.Pupils[2].SkillBefore = 1'001; }, "a skill past the scale");
         refused([](auto& broken)
                 { broken.Pupils[2].Gain = 10; }, "a guest who learned without a place");
         auto foreign = write(office);

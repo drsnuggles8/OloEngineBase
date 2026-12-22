@@ -57,13 +57,15 @@ namespace Kestrel::Patrol
     //   Sweeps u32 (SweepPolicy), RunsHeld u32 (open runs waiting for their sweep),
     //   HourlyWage, WagesToday, UnpostedWages i64 (minor units),
     //   Casualties u32 (injured guests nobody is with yet), NextHelpAt u64 (the earliest second one of
-    //   them is reached; 0 when nobody is on the way),
+    //   them is reached: by the patroller on the way, else by outside help; 0 without one),
+    //   NextHelpFromOutside u32 (1: that help is the mountain rescue, no patroller is on the way),
     //   ReachedToday, OutsideHelpToday u64, AverageResponseToday, WorstResponseToday u32 (seconds),
     //   and the same four for Yesterday.
     inline constexpr std::string_view kView = "Kestrel.Patrol";
     // One row per open call, by TaskId: TaskId u64, Kind u32 (TaskKind), State u32 (TaskState),
     // Segment u64, Object u64 (the run's construction record, 0 without one), ReportedAt,
-    // ReachedAt, DoneAt u64 (0 until known), Patroller u32.
+    // ReachedAt, DoneAt u64 (0 until known), HelpAt u64 (when a casualty nobody is with yet is
+    // reached at the latest, as NextHelpAt; else 0), Patroller u32.
     inline constexpr std::string_view kTasksView = "Kestrel.PatrolTasks";
     // One row per ski run, by Segment: Segment u64, Object u64, Order u32 (SweepOrder),
     // State u32 (SweepState), At u64 (Sweeping: when it is done; Swept: when it was),

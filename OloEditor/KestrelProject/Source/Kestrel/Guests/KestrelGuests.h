@@ -215,6 +215,12 @@ namespace Kestrel::Guests
 
     // The ability tier a skill allows, 1 to 3: the highest rank it may ski.
     [[nodiscard]] u32 TierOf(u32 skill);
+    // The least skill of `tier`, 1 to 3.
+    [[nodiscard]] constexpr u32 LeastSkillOf(u32 tier)
+    {
+        const u32 challenge = Tuning::kRankChallenge[tier];
+        return tier == 1 || challenge < Tuning::kSafetyMargin ? 0 : challenge - Tuning::kSafetyMargin;
+    }
     // The lift loading class of a skill (G-07).
     [[nodiscard]] Lifts::Skill LiftSkillOf(u32 skill);
     // Utility points of a run of `rank` for a guest (0 at a perfect fit, negative otherwise).

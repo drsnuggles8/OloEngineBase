@@ -244,6 +244,7 @@ namespace Kestrel::Patrol
 
             u32 unattended = 0;
             u64 nextHelp = 0;
+            bool fromOutside = false;
             {
                 const auto ids = tasks.Column<u64>("TaskId");
                 const auto kinds = tasks.Column<u32>("Kind");
@@ -253,6 +254,7 @@ namespace Kestrel::Patrol
                 const auto reported = tasks.Column<u64>("ReportedAt");
                 const auto reached = tasks.Column<u64>("ReachedAt");
                 const auto done = tasks.Column<u64>("DoneAt");
+                const auto help = tasks.Column<u64>("HelpAt");
                 const auto patrollers = tasks.Column<u32>("Patroller");
                 for (i32 i = 0; i < patrol->Tasks.Num(); ++i)
                 {
@@ -266,11 +268,18 @@ namespace Kestrel::Patrol
                     reached[i] = task.ReachedAt;
                     done[i] = task.DoneAt;
                     patrollers[i] = task.Patroller;
+                    help[i] = 0;
                     if (task.Kind == TaskKind::AvalancheControl || task.State == TaskState::Working)
                         continue;
                     ++unattended;
-                    if (task.State == TaskState::OnTheWay)
-                        nextHelp = nextHelp == 0 ? task.ReachedAt : std::min(nextHelp, task.ReachedAt);
+                    // Until a patroller sets off, the mountain rescue is the help that is coming.
+                    const bool outside = task.State == TaskState::Waiting;
+                    help[i] = outside ? task.ReportedAt + Tuning::kOutsideHelpSeconds : task.ReachedAt;
+                    if (nextHelp == 0 || help[i] < nextHelp)
+                    {
+                        nextHelp = help[i];
+                        fromOutside = outside;
+                    }
                 }
             }
 
@@ -288,6 +297,7 @@ namespace Kestrel::Patrol
             row.Column<i64>("UnpostedWages")[0] = patrol->UnpostedWages;
             row.Column<u32>("Casualties")[0] = unattended;
             row.Column<u64>("NextHelpAt")[0] = nextHelp;
+            row.Column<u32>("NextHelpFromOutside")[0] = fromOutside ? 1u : 0u;
             row.Column<u64>("ReachedToday")[0] = patrol->Today.Reached;
             row.Column<u64>("OutsideHelpToday")[0] = patrol->Today.OutsideHelp;
             row.Column<u32>("AverageResponseToday")[0] = patrol->Today.AverageSeconds();
@@ -390,6 +400,7 @@ namespace Kestrel::Patrol
                                   { "UnpostedWages", I64 },
                                   { "Casualties", U32 },
                                   { "NextHelpAt", U64 },
+                                  { "NextHelpFromOutside", U32 },
                                   { "ReachedToday", U64 },
                                   { "OutsideHelpToday", U64 },
                                   { "AverageResponseToday", U32 },
@@ -407,6 +418,7 @@ namespace Kestrel::Patrol
                                   { "ReportedAt", U64 },
                                   { "ReachedAt", U64 },
                                   { "DoneAt", U64 },
+                                  { "HelpAt", U64 },
                                   { "Patroller", U32 } } });
         registry.AddStateView({ std::string(kRunsView),
                                 { { "Segment", U64 },

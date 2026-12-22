@@ -38,8 +38,9 @@ At every decision a guest who is staying (not hungry, cold or tired) asks, witho
 A guest who wants a lesson skis to the nearest ski school by runs that are open to it (with a
 [ski patrol](patrol.md#opening-sweeps), swept ones) and that it may ski, the way a hungry one goes to lunch
 ([guests](guests.md#needs-and-breaks)), and pays when it starts. A school serves the nearest open node
-within 80 m. A shut school says so on the board, so nobody sets off for it; whether a place is free shows
-only at the school. **A guest who finds every place taken skis on**, and joins a class later only at a
+within 80 m. A shut school, one without an instructor and one on bare ground say so on the board, so nobody sets off for
+them, and they hide no school farther away; nor does one the guest would not get home from in time. Whether a place is
+free shows only at the school. **A guest who finds every place taken skis on**, and joins a class later only at a
 school it passes that has a place. That keeps a full school from pulling the same people back all day.
 
 ## Places, instructors and money
@@ -64,7 +65,8 @@ passes. **The snow decides the rest**: powder and packed snow teach in full; ice
 on bare ground does not teach. The snow is the snowpack's column at the school when the lesson starts; a world
 without a snowpack counts as packed snow. The gain is fixed then and added when the lesson ends, with 30 points of mood.
 
-A lesson raises the class of run a guest may ski by at most one, never from blue to black. The guest then chooses its
+A lesson raises the class of run a guest may ski by at most one, never from blue to black: the module cuts a gain that
+would, whatever the content's numbers. The guest then chooses its
 next lift afresh. From there everything follows from rules that already existed: which ranks are safe for it, which
 fit it best, its speed, its crash risk and how well it loads lifts.
 
@@ -88,16 +90,18 @@ A pupil stands outdoors: hunger and cold go on ([needs](guests.md#needs-and-brea
 hours), `Instructors`, `Places`, `Learning`, `LessonsToday`, `NoPlaceToday`, `PromotedToday`, `IncomeToday`.
 
 **The school's panel** says how many places are taken or why nobody teaches, today's lessons and income, and the one thing to
-know next: guests who found no place, else pupils who can now ski harder runs. Two buttons set the price and the
+know next: guests who found no place, with what helps (another instructor, or another school once this one has the most it
+employs), else pupils who can now ski harder runs. Two buttons set the price and the
 instructors, each naming what is set and what a click sets. The build tool says before the player pays whether guests
-can reach the site. The guest line of the feed counts today's lessons once there are any.
+can reach the site. The guest line of the feed counts today's lessons once there are any, with what they changed: the average skill gained,
+and how many guests are ready for harder runs (`Lessons 43, skill +96, 5 ready for harder runs`).
 
 ## Save and digest
 
 `KestrelSkiSchoolComponent` is a save block (format 1): the price and whether the player set it, each school's
 instructors, today's pupils (guest, school, paid, skill before, gain, place, state), the unposted money, the wage remainder
 and today's wages. The pupils are emptied at midnight. A block from another format, or one this module could not have
-written (a price, gain or place out of range, pupils out of order, two in one place), refuses the load
+written (a price or place out of range, a gain that no valid content gives at that skill, pupils out of order, two in one place), refuses the load
 ([D-6](time-and-history.md#d-6)). Which schools stand comes from the construction records, and all
 counts from the pupils. The digest section `Kestrel.SkiSchool`
 ([definition](../validation/deterministic-core.md#the-state-digest)) covers the same fields. The guest itself is in the

@@ -5,6 +5,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Time/KestrelCalendar.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
@@ -80,37 +81,6 @@ namespace Kestrel::Reputation
             const auto injured = std::ranges::count_if(guests.Present, [](const Guests::Guest& guest)
                                                        { return guest.Act != Guests::Activity::Departed && guest.Day.Injured != 0; });
             return { Guests::CensusOf(guests).Present, static_cast<u64>(injured) };
-        }
-
-        void OnEvent(Scene& scene, const CalendarConfig&, ClockState& state, const ClockEvent& event)
-        {
-            if (event.Class != ClockEventClass::Day || event.Sequence != 0)
-                return;
-            Component* reputation = FindWritable(scene);
-            if (!reputation)
-                return;
-            const auto* guests = Guests::Find(scene);
-            const auto* patrol = Patrol::Find(std::as_const(scene));
-            // Guests::OnEvent has staff bring these home right after this. Whoever still
-            // waits for the patrol then has waited until now.
-            const DayCounts day = CountsOf(guests, reputation->Today, patrol ? Patrol::DayEndingAt(*patrol, state.Now) : Patrol::ResponseDay{},
-                                           guests ? StillOut(*guests) : Overnight{});
-            reputation->Today = {};
-            ++reputation->Revision;
-            // A midnight with guests has a day behind it.
-            if (day.Guests == 0 || state.Now < kSecondsPerDay)
-                return;
-
-            Remember(reputation->Memory, day);
-            reputation->GuestsRated += day.Guests;
-            if (!IsRated(*reputation))
-                return;
-            const Assessment after = Assess(reputation->Memory);
-            Evidence alone;
-            Remember(alone, day);
-            if (reputation->Days.Num() >= kMaxRatedDays)
-                reputation->Days.RemoveAt(0, reputation->Days.Num() - kMaxRatedDays + 1);
-            reputation->Days.Add(RatedDay{ state.Now - kSecondsPerDay, day.Guests, after.Rating, Assess(alone).Rating, after.Scores });
         }
 
         // ── Save ────────────────────────────────────────────────────────────
@@ -345,6 +315,35 @@ namespace Kestrel::Reputation
         inputs->CrowdedRuns += crowded ? 1 : 0;
     }
 
+    void CloseDay(Scene& scene, u64 now)
+    {
+        Component* reputation = FindWritable(scene);
+        if (!reputation)
+            return;
+        const auto* guests = Guests::Find(scene);
+        const auto* patrol = Patrol::Find(std::as_const(scene));
+        // Staff bring whoever is still out home right after this. Whoever still waits
+        // for the patrol then has waited until now.
+        const DayCounts day = CountsOf(guests, reputation->Today, patrol ? Patrol::DayEndingAt(*patrol, now) : Patrol::ResponseDay{},
+                                       guests ? StillOut(*guests) : Overnight{});
+        reputation->Today = {};
+        ++reputation->Revision;
+        // A midnight with guests has a day behind it.
+        if (day.Guests == 0 || now < kSecondsPerDay)
+            return;
+
+        Remember(reputation->Memory, day);
+        reputation->GuestsRated += day.Guests;
+        if (!IsRated(*reputation))
+            return;
+        const Assessment after = Assess(reputation->Memory);
+        Evidence alone;
+        Remember(alone, day);
+        if (reputation->Days.Num() >= kMaxRatedDays)
+            reputation->Days.RemoveAt(0, reputation->Days.Num() - kMaxRatedDays + 1);
+        reputation->Days.Add(RatedDay{ now - kSecondsPerDay, day.Guests, after.Rating, Assess(alone).Rating, after.Scores });
+    }
+
     // ── The model ───────────────────────────────────────────────────────────
 
     void Remember(Evidence& memory, const DayCounts& day)
@@ -491,7 +490,7 @@ namespace Kestrel::Reputation
         return Simulation::WorldEntity(scene).AddComponent<Component>();
     }
 
-    // ── Digest, listener and registration ───────────────────────────────────
+    // ── Digest and registration ─────────────────────────────────────────────
 
     void Digest(const Scene& scene, CanonicalHasher& hasher)
     {
@@ -517,13 +516,6 @@ namespace Kestrel::Reputation
             for (const u32 score : day.Scores)
                 hasher.WriteU32(score);
         }
-    }
-
-    Clock::SceneListener ClockListener()
-    {
-        // The guests' listener counts runs into this state too, inside the same system.
-        static constexpr std::array writes{ kStateChannel };
-        return { .Name = "Reputation", .Writes = writes, .RngDomains = {}, .Event = &OnEvent };
     }
 
     void Register(GameModuleRegistry& registry)

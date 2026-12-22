@@ -282,9 +282,10 @@ namespace Kestrel::Content
             schema.Fields.Add(F::Integer("MaxInstructors").Range(i64{ 1 }, i64{ SkiSchool::kMaxInstructors }));
             schema.Fields.Add(F::Integer("LessonMinutes").Range(i64{ 1 }, i64{ 480 }));
             // Skill points (0 to 1000) a lesson gives a first-day skier on good snow.
-            // It falls evenly to nothing at SkillCeiling, which no lesson passes.
-            schema.Fields.Add(F::Integer("MaxSkillGain").Range(i64{ 0 }, i64{ 500 }));
-            schema.Fields.Add(F::Integer("SkillCeiling").Range(i64{ 1 }, i64{ 1'000 }));
+            // It falls evenly to nothing at SkillCeiling, which no lesson passes, and is
+            // cut where it would open two harder classes of run at once (SkiSchool::GainOf).
+            schema.Fields.Add(F::Integer("MaxSkillGain").Range(i64{ 0 }, i64{ SkiSchool::kMaxSkillGain }));
+            schema.Fields.Add(F::Integer("SkillCeiling").Range(i64{ 1 }, i64{ SkiSchool::kMaxSkillCeiling }));
             // The share of that gain left on ice, crud, slush or wet snow.
             schema.Fields.Add(F::Integer("PoorSnowGainPercent").Range(i64{ 0 }, i64{ 100 }));
             // Mood points (0 to 1000) a finished lesson adds.

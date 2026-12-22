@@ -72,6 +72,7 @@ namespace Kestrel::Patrol
             Component& Patrol;
             Shift Hours;
             bool OnShift = false;
+            i32 Wanted = 0;     // the crew's size, 0 off the shift
             TArray<u32> Ways{}; // scratch
         };
 
@@ -155,18 +156,36 @@ namespace Kestrel::Patrol
             return patroller.Does == Duty::Moving || (patroller.Does == Duty::Idle && patroller.Until <= now);
         }
 
+        // Sends home whoever is too many and has nothing to finish, wherever it stands in
+        // the crew: nobody free is left while there are too many, so none gets a new call.
+        void Dismiss(Watch& watch)
+        {
+            Component& patrol = watch.Patrol;
+            for (i32 i = patrol.Crew.Num() - 1; i >= 0 && patrol.Crew.Num() > watch.Wanted; --i)
+            {
+                if (patrol.Crew[i].Does != Duty::Idle && patrol.Crew[i].Does != Duty::Moving)
+                    continue;
+                patrol.Crew.RemoveAt(i);
+                // Calls name their patroller by its position.
+                for (Task& task : patrol.Tasks)
+                {
+                    if (task.Patroller > static_cast<u32>(i) + 1)
+                        --task.Patroller;
+                }
+            }
+        }
+
         // Hired at the shift's start, sent home at its end, larger or smaller when
         // the runs or the player's number change. Whoever is busy finishes first.
         void Hire(Watch& watch, u64 at)
         {
             Component& patrol = watch.Patrol;
-            const i32 target = watch.OnShift ? static_cast<i32>(CrewFor(patrol)) : 0;
-            while (patrol.Crew.Num() > target && (patrol.Crew.Last().Does == Duty::Idle || patrol.Crew.Last().Does == Duty::Moving))
-                patrol.Crew.Pop(EAllowShrinking::No);
-            while (patrol.Crew.Num() < target)
+            watch.Wanted = watch.OnShift ? static_cast<i32>(CrewFor(patrol)) : 0;
+            Dismiss(watch);
+            while (patrol.Crew.Num() < watch.Wanted)
                 patrol.Crew.Add(Patroller{ patrol.Ways.Base, at, at });
-            if (watch.OnShift && patrol.Ways.PostedCrew != static_cast<u32>(target))
-                PlacePosts(watch.World, patrol.Ways, static_cast<u32>(target));
+            if (watch.OnShift && patrol.Ways.PostedCrew != static_cast<u32>(watch.Wanted))
+                PlacePosts(watch.World, patrol.Ways, static_cast<u32>(watch.Wanted));
         }
 
         // The second a free patroller is at a place `beyond` seconds past the node
@@ -479,6 +498,7 @@ namespace Kestrel::Patrol
             for (u64 now = start; now < end; now = NextChange(*patrol, now))
             {
                 Complete(watch, now);
+                Dismiss(watch);
                 Answer(watch, now);
                 Sweep(watch, now);
                 ReturnToPosts(watch, now);
@@ -718,8 +738,10 @@ namespace Kestrel::Patrol
         ResponseDay day = patrol.Today;
         for (const Task& task : patrol.Tasks)
         {
+            // A patroller who gets there in that very second did reach the guest.
+            const bool patrolled = task.State == TaskState::OnTheWay && task.ReachedAt <= at;
             if (IsRescue(task) && !Reached(task))
-                CountResponse(day, at - std::min(at, task.ReportedAt), true);
+                CountResponse(day, at - std::min(at, task.ReportedAt), !patrolled);
         }
         return day;
     }

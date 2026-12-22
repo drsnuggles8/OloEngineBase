@@ -192,15 +192,17 @@ namespace Kestrel::Guests
             }
         }
 
-        // The staffed ski schools and the node each one's pupils walk from, as for
-        // LocateServices: its nearest open one within walking distance (#1859).
+        // The ski schools that can teach and the node each one's pupils walk from, as for
+        // LocateServices: its nearest open one within walking distance (#1859). One that
+        // cannot says so on the board (G-08): it is left out, so that nobody sets off for
+        // it and it hides no school farther away.
         template<typename IsOpen>
         void LocateLessons(const Scene& scene, const PisteNetwork::Network& network, RoutingCache& cache, IsOpen&& open)
         {
             const i32 nodes = cache.NodeIds.Num();
             for (const SkiSchool::School& school : SkiSchool::SchoolsOf(scene))
             {
-                const auto nearest = school.Staffed() ? NearestStop(network, school.Center.x, school.Center.z, open) : std::nullopt;
+                const auto nearest = SkiSchool::CanTeach(scene, school) ? NearestStop(network, school.Center.x, school.Center.z, open) : std::nullopt;
                 const u32 stop = nearest ? NodeIndex(cache, nearest->first) : kUnreachable;
                 if (stop == kUnreachable)
                     continue;
@@ -269,9 +271,7 @@ namespace Kestrel::Guests
         // `tier`: the one with the least skill the tier allows.
         i64 SlowestFactor(u32 tier)
         {
-            const u32 challenge = Tuning::kRankChallenge[tier];
-            const u32 least = tier == 1 || challenge < Tuning::kSafetyMargin ? 0 : challenge - Tuning::kSafetyMargin;
-            return static_cast<i64>(Tuning::kSlowest) - static_cast<i64>(least) * Tuning::kSpeedSlope / 1'000;
+            return static_cast<i64>(Tuning::kSlowest) - static_cast<i64>(LeastSkillOf(tier)) * Tuning::kSpeedSlope / 1'000;
         }
 
         // The latest moment to leave each node and still get home, as seconds
@@ -697,10 +697,10 @@ namespace Kestrel::Guests
         // Nothing is mixed in without a ski patrol.
         if (const auto* patrol = HoldingPatrol(scene, at))
             Mix(liftKey, patrol->SweepRevision + 1);
-        // A ski school's staffing changes no construction record.
+        // A ski school's staffing and the snow it teaches on change no construction record.
         for (const SkiSchool::School& school : SkiSchool::SchoolsOf(scene))
         {
-            if (school.Staffed())
+            if (SkiSchool::CanTeach(scene, school))
                 Mix(liftKey, school.Id);
         }
         const auto* clock = Clock::Find(scene);

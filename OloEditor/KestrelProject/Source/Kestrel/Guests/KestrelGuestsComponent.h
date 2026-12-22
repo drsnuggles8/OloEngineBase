@@ -203,8 +203,8 @@ namespace Kestrel::Guests
         OloEngine::TArray<u32> SkiToLift;
         // Nearest open restaurant or hut by safe runs, [tier][node].
         OloEngine::TArray<ServiceRoute> Service;
-        // The staffed ski schools a guest can walk to, and the way to the nearest
-        // by safe runs, [tier][node] (#1859). Both empty without one.
+        // The ski schools that can teach and a guest can walk to, and the way to the
+        // nearest by safe runs, [tier][node] (#1859). Both empty without one.
         OloEngine::TArray<LessonStop> LessonStops;
         OloEngine::TArray<ServiceRoute> Lesson;
         // [tier][node]: CSR of the lifts reachable by skiing from the node (indices

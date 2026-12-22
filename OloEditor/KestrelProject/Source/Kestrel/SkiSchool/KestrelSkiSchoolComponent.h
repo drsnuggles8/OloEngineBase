@@ -11,11 +11,13 @@
 
 namespace Kestrel::SkiSchool
 {
-    // The most instructors a school has and pupils an instructor takes: the
-    // schema's limits (KestrelContent.cpp), so a school's places fit Places.
+    // The most instructors a school has, pupils an instructor takes and skill a lesson
+    // gives: the schema's limits (KestrelContent.cpp), which bound a save's.
     inline constexpr u32 kMaxInstructors = 20;
     inline constexpr u32 kMaxGroup = 20;
     inline constexpr u32 kMaxPlaces = kMaxInstructors * kMaxGroup;
+    inline constexpr u32 kMaxSkillGain = 500;
+    inline constexpr u32 kMaxSkillCeiling = 1'000;
 
     // How many instructors the player employs at one school. A school without a
     // row has the content's default. An abstract count: nobody is an individual (AUD-25).

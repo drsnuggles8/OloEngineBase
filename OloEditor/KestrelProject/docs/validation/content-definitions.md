@@ -144,7 +144,7 @@ rules; the first definition by ID is used. Every value is a placeholder tunable 
 | `GroupSize` | integer 1–20 | pupils an instructor teaches at once |
 | `DefaultInstructors`, `MaxInstructors` | integer 0–20, 1–20 | at each school: when it opens, and at most |
 | `LessonMinutes` | integer 1–480 | |
-| `MaxSkillGain` | integer 0–500 | skill points (0 to 1000) for a first-day skier on good snow, falling evenly to 0 at the ceiling |
+| `MaxSkillGain` | integer 0–500 | skill points (0 to 1000) for a first-day skier on good snow, falling evenly to 0 at the ceiling; the module cuts a gain that would open two harder classes of run at once |
 | `SkillCeiling` | integer 1–1000 | nobody at or above it takes a lesson, and no lesson passes it |
 | `PoorSnowGainPercent` | integer 0–100 | the share of the gain on ice, crud, slush or wet snow |
 | `MoodGain` | integer 0–200 | mood points (0 to 1000) a finished lesson adds |

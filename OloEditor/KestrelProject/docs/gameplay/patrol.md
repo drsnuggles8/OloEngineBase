@@ -27,8 +27,9 @@ The crew is a staff count, not named people. Automatic hiring takes one patrolle
 open run (600 s of a typical guest's skiing). The player may set a number from 0 to 256 instead. The shift runs
 from 90 minutes before the lifts open to 90 minutes after they close, on ski-season days. A patroller earns 120 %
 of the lift operator's hourly wage in `Economy.olocontent`, posted each tick to `Wages`; a refused posting is
-retried and settles before the month closes, as the lifts' does. Whoever is on a call when the shift ends
-finishes it, paid.
+retried and settles before the month closes, as the lifts' does. When the shift ends or the player cuts the crew,
+everybody who is free goes home at once, wherever they stand in the crew. Whoever is on a call or a sweep finishes it,
+paid, takes no new one, and goes home then.
 
 **Posts.** Patrollers stand by at the tops of the lifts, placed one at a time where each shortens the ways to all
 open runs together the most. When nobody can shorten them further, the next patrollers start a second layer.
@@ -100,7 +101,8 @@ A guest named in a rescue must be down (`Guests::kDown`) on a run, and goes home
 ## On screen
 
 The feed has one patrol line: a casualty with the run's name and the minutes until help, else the runs still to be
-swept, else the day's average. With a casualty it comes right after the lifts, else after everything else. A piste's details say whether it is swept and when it opens, and how soon help
+swept, else the day's average. While no patroller is on the way, the minutes are those until the mountain rescue comes
+(`valley rescue in 38 min`), so the line counts down from the fall. With a casualty it comes right after the lifts, else after everything else. A piste's details say whether it is swept and when it opens, and how soon help
 reaches its middle. There, **O** steps the sweep order, **Page Up / Page Down** change the crew and **Home** returns
 it to automatic.
 

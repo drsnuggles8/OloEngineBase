@@ -312,6 +312,8 @@ namespace Kestrel::SkiSchool
         // Why a loaded block could not have been written by this module, or empty.
         std::string CheckLoaded(const Component& office)
         {
+            // The most any content can teach: a gain grows with both, at every skill.
+            constexpr Terms generous{ .MaxGain = kMaxSkillGain, .SkillCeiling = kMaxSkillCeiling };
             if (office.LessonPrice < 0 || office.LessonPrice > kMaxLessonPrice || (!office.HasPrice && office.LessonPrice != 0))
                 return "the lesson price is out of range";
             if (office.UnpostedIncome < 0 || office.UnpostedIncome > kMaxUnpostedIncome || office.UnpostedWages < 0 ||
@@ -331,7 +333,8 @@ namespace Kestrel::SkiSchool
                 if ((pupil.Guest & Lifts::kGuestRiderBit) == 0 || (i > 0 && office.Pupils[i - 1].Guest >= pupil.Guest))
                     return std::format("pupil {} is not a guest of this world, or out of order", i);
                 if (pupil.School == 0 || static_cast<u8>(pupil.State) > static_cast<u8>(Lesson::NoPlace) || pupil.Paid < 0 ||
-                    pupil.Paid > kMaxLessonPrice || static_cast<u32>(pupil.SkillBefore) + pupil.Gain > 1'000 || pupil.Place >= kMaxPlaces)
+                    pupil.Paid > kMaxLessonPrice || pupil.SkillBefore > 1'000 || pupil.Place >= kMaxPlaces ||
+                    pupil.Gain > GainOf(generous, pupil.SkillBefore, Snow::Quality::Packed))
                     return std::format("pupil {} is out of range", i);
                 if (pupil.State == Lesson::NoPlace && (pupil.Paid != 0 || pupil.Gain != 0 || pupil.Place != 0))
                     return std::format("pupil {} was turned away and learned", i);
@@ -483,8 +486,12 @@ namespace Kestrel::SkiSchool
         if (skill >= terms.SkillCeiling || snow == Snow::Quality::Bare)
             return 0;
         const u32 percent = snow == Snow::Quality::Powder || snow == Snow::Quality::Packed ? 100 : terms.PoorSnowPercent;
-        const u32 room = terms.SkillCeiling - skill;
-        return std::min(room, terms.MaxGain * room / terms.SkillCeiling * percent / 100);
+        u32 room = terms.SkillCeiling - skill;
+        const u32 gain = terms.MaxGain * room / terms.SkillCeiling * percent / 100;
+        // From blue to red at most, never straight to black.
+        if (Guests::TierOf(skill) == 1)
+            room = std::min(room, Guests::LeastSkillOf(3) - 1 - skill);
+        return std::min(room, gain);
     }
 
     // ── Queries ─────────────────────────────────────────────────────────────
@@ -568,7 +575,12 @@ namespace Kestrel::SkiSchool
         const auto* clock = Clock::Find(scene);
         if (Calendar::PhaseAt(at, clock ? Clock::ConfigOf(*clock) : CalendarConfig{}) != OperatingPhase::LiftsOpen)
             return Status::AfterHours;
-        return SnowAt(scene, school) == Snow::Quality::Bare ? Status::NoSnow : Status::Teaching;
+        return CanTeach(scene, school) ? Status::Teaching : Status::NoSnow;
+    }
+
+    bool CanTeach(const Scene& scene, const School& school)
+    {
+        return school.Staffed() && SnowAt(scene, school) != Snow::Quality::Bare;
     }
 
     const Pupil* FindPupil(const KestrelSkiSchoolComponent& office, u64 guest)

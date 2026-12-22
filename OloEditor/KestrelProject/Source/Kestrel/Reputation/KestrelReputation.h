@@ -20,7 +20,6 @@
 
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Reputation/KestrelReputationComponent.h"
-#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Base.h"
 
@@ -170,15 +169,10 @@ namespace Kestrel::Reputation
     // not of guests), SharePerMillion u32, RatingHundredths u32, TodaySharePerMillion u32.
     inline constexpr std::string_view kCausesView = "Kestrel.ReputationCauses";
 
-    inline constexpr std::string_view kStateChannel = "Kestrel.ReputationState";
     inline constexpr std::string_view kPublishSystem = "Kestrel.ReputationPublish";
     inline constexpr std::string_view kDigestSection = "Kestrel.Reputation";
 
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
-
-    // Closes each day at midnight. Runs before the guests' and the ski patrol's
-    // listeners, which reset the counts it reads.
-    [[nodiscard]] Clock::SceneListener ClockListener();
 
     // The save-game serializer, the publisher and the views. There is no command:
     // a reputation is earned.

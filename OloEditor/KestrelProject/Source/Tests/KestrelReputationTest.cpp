@@ -413,11 +413,11 @@ namespace Kestrel::Tests
     }
 
     // The same rule in the code: outside Reputation/, only the places that register,
-    // order, digest, create and audit it may include a header that holds a rating.
+    // digest, create and audit it may include a header that holds a rating.
     TEST(KestrelReputationBoundary, TheCodeThatDecidesForGuestsCannotSeeTheRating)
     {
         namespace fs = std::filesystem;
-        const std::vector<std::string> allowed{ "KestrelClockSystem.cpp", "KestrelFixture.cpp", "KestrelModule.cpp", "KestrelStateDigest.cpp", "KestrelWorld.cpp" };
+        const std::vector<std::string> allowed{ "KestrelFixture.cpp", "KestrelModule.cpp", "KestrelStateDigest.cpp", "KestrelWorld.cpp" };
         const auto root = ProjectDirectory() / "Source/Kestrel";
         std::vector<std::string> includers;
         u32 inputs = 0, files = 0;
@@ -724,6 +724,29 @@ namespace Kestrel::Tests
         EXPECT_FALSE(Shown("Finance Panel"));
         Click("Reputation Close");
         EXPECT_FALSE(Shown("Reputation Panel"));
+
+        // Three guests in four waited too long, a score of 850: 4.25 stars read the same in both places.
+        const auto become = [&](std::initializer_list<std::pair<R::Cause, u64>> causes, u32 rating)
+        {
+            reputation.Memory = {};
+            R::Remember(reputation.Memory, Day(1'000, 10'000, causes));
+            ++reputation.Revision;
+            ASSERT_EQ(R::Assess(reputation.Memory).Rating, rating);
+            Step(*m_World, 3);
+        };
+        Click("Reputation Button");
+        become({ { R::Cause::LongWaits, 750 } }, 850);
+        EXPECT_EQ(Text("HUD Rating"), "4.3 / 5");
+        EXPECT_EQ(Text("Reputation Score"), "4.3 / 5");
+        // Two causes, each too small for a tenth of a star, take one together: both are named.
+        become({ { R::Cause::IcyRuns, 400 }, { R::Cause::LongWaits, 40 } }, 984);
+        EXPECT_EQ(Text("Reputation Score"), "4.9 / 5");
+        EXPECT_EQ(Text("Reputation Drivers Caption"), "WHAT COSTS THE MOST STARS");
+        ASSERT_TRUE(Shown("Reputation Driver 1"));
+        EXPECT_FALSE(Shown("Reputation Driver 2"));
+        EXPECT_EQ(Text("Reputation Driver Text 0"), "Icy runs: 4 % of runs");
+        EXPECT_EQ(Text("Reputation Driver Cost 0"), "<0.1");
+        EXPECT_EQ(Text("Reputation Driver Text 1"), "Long waits at the lifts: 4 % of guests");
     }
 #endif
 } // namespace Kestrel::Tests

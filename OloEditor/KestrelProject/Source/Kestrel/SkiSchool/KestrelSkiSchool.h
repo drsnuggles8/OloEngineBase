@@ -108,6 +108,7 @@ namespace Kestrel::SkiSchool
     // What a lesson is worth to a guest of this skill and wish, minor units.
     [[nodiscard]] i64 WorthOf(const Terms& terms, u32 skill, i32 challenge);
     // The skill a lesson gives: never past the ceiling, 0 on bare ground.
+    // Nor does it open more than the next harder class of run (AUD-25), whatever the content says.
     [[nodiscard]] u32 GainOf(const Terms& terms, u32 skill, Snow::Quality snow);
 
     // ── Queries ─────────────────────────────────────────────────────────────
@@ -121,6 +122,8 @@ namespace Kestrel::SkiSchool
     [[nodiscard]] std::span<const School> SchoolsOf(const OloEngine::Scene& scene);
     [[nodiscard]] i64 PriceOf(const KestrelSkiSchoolComponent& office, const Terms& terms);
     [[nodiscard]] Status StatusAt(const OloEngine::Scene& scene, const School& school, u64 at);
+    // Whether it teaches in opening hours: open, with an instructor and with snow.
+    [[nodiscard]] bool CanTeach(const OloEngine::Scene& scene, const School& school);
     [[nodiscard]] const Pupil* FindPupil(const KestrelSkiSchoolComponent& office, u64 guest);
 
     // ── The guests' side ────────────────────────────────────────────────────

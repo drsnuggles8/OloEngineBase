@@ -29,7 +29,8 @@ Without it nothing is counted, the views have no rows, the HUD says `unavailable
 ## From a day to the stars
 
 **Counted.** Most counts are the guests' own [day report](guests.md#crashes-and-satisfaction). The rest reach
-`Reputation::Inputs` when they happen. At midnight, just before the guests' day is reset, the day is closed.
+`Reputation::Inputs` when they happen. The guests' midnight closes the day (`Reputation::CloseDay`): after everything due
+by then has happened, so a guest who gets home at that second is home, and before anything of the day is reset.
 
 | category (weight) | cause | share of | points at 100 % |
 |---|---|---|---|
@@ -70,8 +71,8 @@ the day's average wait counts for all of the day's guests. Up to 10 minutes cost
 rescue from the valley has to come, costs the most; in between it costs in proportion. A day on which nobody needed help costs
 nothing, and so does every day of a resort without a patrol, which is judged on its crashes, injuries and strandings.
 
-- **Whoever still waits at midnight has waited until then**, in the day that ends (`Patrol::DayEndingAt`), although the
-  reputation closes the day before the patrol does.
+- **Whoever still waits at midnight has waited until then**, in the day that ends (`Patrol::DayEndingAt`): the
+  patrol's own midnight comes after the guests'.
 - **A crash counts once.** Guests who ski past somebody nobody has reached yet complain of a crash too
   ([guests](guests.md#crashes-and-satisfaction)); what they saw is the slow rescue, not another fall.
 - **A guest who lies injured at midnight is an injury, not a stranding**, though staff bring it home with the others.
@@ -101,7 +102,8 @@ is no command: a reputation is earned.
 
 The **RATING** readout in the top bar is a button. It opens a panel with the stars, how they moved, the six categories
 with today's figures beside them, and the four causes that cost the most stars, each with its share, its cost and what
-helps. A cause that lies on the mountain is a button too: it lays the map that shows it over the terrain (icy runs the
+helps. A cause that takes less than a twentieth of a star says `<0.1`: several of them can take a tenth together. `NOTHING COSTS
+STARS` means exactly that. The top bar and the panel word a star figure in one place (`ReputationText.Stars`). A cause that lies on the mountain is a button too: it lays the map that shows it over the terrain (icy runs the
 **Quality** map, bare ground **Depth**, crowded runs and queues **Guests**, runs too hard **Runs**), and a second click takes it off again.
 Before the resort is rated the list is today's trouble. Bars are always beside their number, never colour alone.
 

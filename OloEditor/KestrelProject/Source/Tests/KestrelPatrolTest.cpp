@@ -304,6 +304,8 @@ namespace Kestrel::Tests
         const auto& views = m_Scene->GetGameState().Views;
         EXPECT_EQ(views.GetColumn<u32>(P::kView, "Casualties")[0], 1u);
         EXPECT_EQ(views.GetColumn<u64>(P::kView, "NextHelpAt")[0], task.ReachedAt) << "the incident shows its progress";
+        EXPECT_EQ(views.GetColumn<u32>(P::kView, "NextHelpFromOutside")[0], 0u);
+        EXPECT_EQ(views.GetColumn<u64>(P::kTasksView, "HelpAt")[0], task.ReachedAt);
 
         RunUntil(*m_Scene, (task.ReachedAt + 59) / 60 * 60);
         ASSERT_EQ(patrol.Tasks.Num(), 1);
@@ -399,6 +401,133 @@ namespace Kestrel::Tests
         staffed->PinGameContent();
         const u32 helped = fall(*staffed, 1);
         EXPECT_EQ(helped - alone, (P::Tuning::kOutsideHelpSeconds - G::Tuning::kToleratedHelpSeconds) / G::Tuning::kWaitSecondsPerPoint);
+    }
+
+    // With nobody to send, the player still sees how long the wait will be: until the
+    // mountain rescue comes.
+    TEST_F(KestrelPatrol, TheWaitForOutsideHelpIsShownFromTheFall)
+    {
+        StartWorld(*m_Scene);
+        Hire(*m_Scene, 0);
+        RunUntil(*m_Scene, At(9));
+        (void)Injure(*m_Scene, kNearRun);
+        RunUntil(*m_Scene, At(9, 2));
+        const auto& patrol = PatrolOf(*m_Scene);
+        ASSERT_EQ(patrol.Tasks.Num(), 1);
+        ASSERT_EQ(patrol.Tasks[0].State, P::TaskState::Waiting);
+        const auto& views = m_Scene->GetGameState().Views;
+        const u64 comes = patrol.Tasks[0].ReportedAt + P::Tuning::kOutsideHelpSeconds;
+        EXPECT_EQ(views.GetColumn<u32>(P::kView, "Casualties")[0], 1u);
+        EXPECT_EQ(views.GetColumn<u64>(P::kView, "NextHelpAt")[0], comes);
+        EXPECT_EQ(views.GetColumn<u32>(P::kView, "NextHelpFromOutside")[0], 1u);
+        EXPECT_EQ(views.GetColumn<u64>(P::kTasksView, "HelpAt")[0], comes);
+        // Then it is there, at that second.
+        RunUntil(*m_Scene, (comes + 59) / 60 * 60);
+        ASSERT_EQ(patrol.Tasks.Num(), 1);
+        EXPECT_EQ(patrol.Tasks[0].ReachedAt, comes);
+        EXPECT_EQ(views.GetColumn<u32>(P::kView, "Casualties")[0], 0u);
+        EXPECT_EQ(views.GetColumn<u64>(P::kView, "NextHelpAt")[0], 0u);
+        EXPECT_EQ(views.GetColumn<u64>(P::kTasksView, "HelpAt")[0], 0u);
+    }
+
+    // Whoever is too many goes home at once, even when the one who stays to finish a
+    // rescue stands behind it in the crew. Only that one is still paid.
+    TEST_F(KestrelPatrol, ASmallerCrewKeepsOnlyWhoIsFinishingACall)
+    {
+        StartWorld(*m_Scene, 2);
+        Hire(*m_Scene, 2);
+        RunUntil(*m_Scene, At(9));
+        const auto& patrol = PatrolOf(*m_Scene);
+        ASSERT_EQ(patrol.Crew.Num(), 2);
+        ASSERT_NE(patrol.Crew[0].At, patrol.Crew[1].At) << "one on each mountain";
+        const bool lastIsNear = patrol.Crew[1].At == 11;
+        (void)Injure(*m_Scene, lastIsNear ? kNearRun : kFarRun);
+        RunUntil(*m_Scene, At(9, 2));
+        ASSERT_EQ(patrol.Crew[0].Does, P::Duty::Idle);
+        ASSERT_EQ(patrol.Crew[1].Does, P::Duty::Rescuing);
+        const u64 rescue = patrol.Tasks[0].Id;
+        const u64 done = patrol.Crew[1].Until;
+
+        Hire(*m_Scene, 0);
+        const u64 dismissed = Clock::Now(*m_Scene);
+        const u64 paid = patrol.PaidSeconds;
+        const u64 second = Injure(*m_Scene, lastIsNear ? kFarRun : kNearRun);
+        ASSERT_EQ(patrol.Crew.Num(), 1);
+        EXPECT_EQ(patrol.Crew[0].Does, P::Duty::Rescuing);
+        EXPECT_EQ(P::FindTask(patrol, rescue)->Patroller, 1u) << "the call names it by its new position";
+        {
+            KestrelPatrolComponent copy = patrol;
+            const auto bytes = Write(copy);
+            KestrelPatrolComponent loaded;
+            FMemoryReader reader(bytes);
+            GameModuleHost::FindActiveComponent("KestrelPatrolComponent")->SerializeSaveGame(reader, &loaded);
+            EXPECT_FALSE(reader.IsError()) << "crew and calls still name each other";
+        }
+        ASSERT_GT(done, Clock::Now(*m_Scene) + 60);
+        RunUntil(*m_Scene, done / 60 * 60 + 60);
+        EXPECT_TRUE(patrol.Crew.IsEmpty()) << "and goes home when it is done";
+        ASSERT_EQ(patrol.Tasks.Num(), 1);
+        EXPECT_EQ(patrol.Tasks[0].Subject, second);
+        EXPECT_EQ(patrol.Tasks[0].Patroller, 0u) << "a dismissed patroller takes no new call";
+        EXPECT_EQ(patrol.PaidSeconds - paid, Clock::Now(*m_Scene) - dismissed) << "one patroller's time";
+        const u64 owed = patrol.PaidSeconds;
+        RunUntil(*m_Scene, Clock::Now(*m_Scene) + 600);
+        EXPECT_EQ(patrol.PaidSeconds, owed);
+    }
+
+    // The injury test command on the last second of a run: the guest falls once, and a save
+    // taken before that second has the same evening.
+    TEST_F(KestrelPatrol, AFallInTheRunsLastSecondIsOneFall)
+    {
+        StartWorld(*m_Scene);
+        Hire(*m_Scene, 0);
+        RunUntil(*m_Scene, At(9));
+        const u64 id = VisitorAt(*m_Scene, 11);
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_EQ(GuestOf(*m_Scene, id).Where, kNearRun);
+        auto& guests = G::Ensure(*m_Scene);
+        const u64 falls = At(9, 1) + 1;
+        std::ranges::find(guests.Present, id, &G::Guest::Id)->WakeAt = falls;
+        ASSERT_EQ(guests.Wakes.Num(), 1);
+        guests.Wakes[0].At = falls;
+        Apply(*m_Scene, G::kInjureSkierCommand, G::InjureSkierCommand{ kNearRun });
+        EXPECT_EQ(guests.Wakes.Num(), 1) << "one wake for one fall";
+
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        for (auto scene : { m_Scene, restored })
+        {
+            RunUntil(*scene, At(9, 2));
+            EXPECT_EQ(GuestOf(*scene, id).Act, G::Activity::Skiing);
+            EXPECT_EQ(GuestOf(*scene, id).Day.Injured, G::kDown) << "it lies there until help comes";
+            EXPECT_EQ(PatrolOf(*scene).Tasks.Num(), 1);
+            RunUntil(*scene, At(10));
+        }
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+        EXPECT_EQ(PatrolOf(*m_Scene).Today.WorstSeconds, P::Tuning::kOutsideHelpSeconds);
+    }
+
+    // Midnight ends every wait. A patroller who is there in that very second was in time.
+    TEST(KestrelPatrolDay, AWaitThatEndsAtMidnightIsCountedForWhoeverEndedIt)
+    {
+        constexpr u64 kMidnight = 86'400;
+        KestrelPatrolComponent patrol;
+        for (const u64 reached : { kMidnight, kMidnight + 1 })
+        {
+            P::Task task;
+            task.State = P::TaskState::OnTheWay;
+            task.ReportedAt = kMidnight - 600;
+            task.ReachedAt = reached;
+            task.Patroller = 1;
+            patrol.Tasks.Add(task);
+        }
+        const P::ResponseDay day = P::DayEndingAt(patrol, kMidnight);
+        EXPECT_EQ(day.Reached, 2u);
+        EXPECT_EQ(day.WaitedSeconds, 1'200u);
+        EXPECT_EQ(day.OutsideHelp, 1u);
     }
 
     TEST_F(KestrelPatrol, GuestsWhoPassAnUnattendedCasualtyMindOnce)

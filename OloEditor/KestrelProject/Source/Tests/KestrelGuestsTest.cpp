@@ -21,6 +21,7 @@
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -355,6 +356,46 @@ namespace Kestrel::Tests
             ++guests.ArrivedToday;
             G::Recount(guests);
             return guests.Present.Last();
+        }
+
+        // Two open ski schools (#1859), one a minute's skiing from home and one four, with or
+        // without a run back from the near one. It is nine o'clock.
+        struct Schools
+        {
+            static constexpr f32 kNearX = 60.0f, kFarX = 600.0f, kZ = 85.0f; // metres
+            u64 Near = 0;
+            u64 Far = 0;
+        };
+
+        Schools TwoSchools(Scene& scene, bool wayBack)
+        {
+            constexpr std::string_view tech = "kestrel.tech.ski_school";
+            Apply(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(tech), ContentInteger(tech, "ResearchCost") });
+            Schools schools;
+            schools.Near = PlaceFood(scene, SkiSchool::kBuilding, Schools::kNearX, Schools::kZ);
+            schools.Far = PlaceFood(scene, SkiSchool::kBuilding, Schools::kFarX, Schools::kZ);
+            Mountain mountain(scene);
+            mountain.Node(20, 6'000, 10'000);
+            mountain.Node(30, 60'000, 10'000);
+            mountain.Run(221, kHome, 20, 60, 1);
+            if (wayBack)
+                mountain.Run(222, 20, kHome, 60, 1);
+            mountain.Run(231, kHome, 30, 240, 1);
+            mountain.Run(232, 30, kHome, 240, 1);
+            RunUntil(scene, At(9));
+            for (const u64 school : { schools.Near, schools.Far })
+                Apply(scene, C::kOpen, C::ObjectCommand{ school });
+            return schools;
+        }
+
+        // A beginner who wants a lesson and can pay for one.
+        G::Guest& OneLearner(Scene& scene)
+        {
+            G::Guest& guest = OneVisitor(scene);
+            guest.Skill = 100;
+            guest.Challenge = G::Tuning::kChallengeSpread;
+            guest.Budget = 2'000;
+            return guest;
         }
 
         // Three lifts serving one rank each: blue (10), red (20), black (30), each
@@ -1251,6 +1292,53 @@ namespace Kestrel::Tests
         const u16 packed = descend(*m_Scene, Snow::Quality::Packed);
         const u16 ice = descend(*second, Snow::Quality::Ice);
         EXPECT_LT(ice, packed);
+    }
+
+    // The snow goes at the nearer school while a guest is on its way there: the board says
+    // so, and it goes on to the one that can teach. No construction record changed.
+    TEST_F(KestrelGuests, ASchoolWithoutSnowHidesNoSchoolThatCanTeach)
+    {
+        StartWorld(*m_Scene, 60, 8 * 60 + 30, true);
+        const auto schools = TwoSchools(*m_Scene, true);
+        auto world = Simulation::WorldEntity(*m_Scene);
+        ASSERT_TRUE(world.HasComponent<KestrelSnowpackComponent>()) << "the georeferenced parcel must have a snow field";
+        auto& field = world.GetComponent<KestrelSnowpackComponent>().Mountain;
+        const auto cover = [&](f32 x, const Snowpack::Column& snow)
+        {
+            const auto cell = [](f32 metres)
+            { return static_cast<i32>(metres / 8192.0f * static_cast<f32>(Snow::kResolution)); };
+            const i32 index = field.Grid.Index(cell(x), cell(Schools::kZ));
+            field.Grid[index].Snow = snow;
+            field.Wear[index] = 0;
+        };
+        const auto teaches = [&](u64 id)
+        { return std::ranges::any_of(SkiSchool::SchoolsOf(*m_Scene), [&](const SkiSchool::School& school)
+                                     { return school.Id == id && SkiSchool::CanTeach(*m_Scene, school); }); };
+        cover(Schools::kNearX, { .Old = 60'000 });
+        cover(Schools::kFarX, { .Old = 60'000 });
+        ASSERT_TRUE(teaches(schools.Near) && teaches(schools.Far));
+        const auto& guest = OneLearner(*m_Scene);
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_EQ(guest.Where, 221u) << "to the nearer one";
+
+        cover(Schools::kNearX, {});
+        ASSERT_TRUE(!teaches(schools.Near) && teaches(schools.Far));
+        RunUntil(*m_Scene, At(9, 12));
+        EXPECT_EQ(guest.Act, G::Activity::Learning);
+        EXPECT_EQ(guest.Day.Facility, schools.Far);
+    }
+
+    // Nor does one nobody gets home from (G-14).
+    TEST_F(KestrelGuests, ASchoolWithNoWayHomeHidesNoSchoolThatHasOne)
+    {
+        StartWorld(*m_Scene);
+        const auto schools = TwoSchools(*m_Scene, false);
+        const auto& guest = OneLearner(*m_Scene);
+        RunUntil(*m_Scene, At(9, 1));
+        EXPECT_EQ(guest.Where, 231u);
+        RunUntil(*m_Scene, At(9, 12));
+        EXPECT_EQ(guest.Act, G::Activity::Learning);
+        EXPECT_EQ(guest.Day.Facility, schools.Far);
     }
 
     TEST_F(KestrelGuests, AnInjuredSkierWithNoMoneyIsRecoveredWithoutACharge)

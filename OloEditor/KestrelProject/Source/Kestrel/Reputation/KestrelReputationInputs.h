@@ -8,12 +8,15 @@
 // includes.
 //
 // Most of the evidence is already counted, by the guests' day report and by the ski
-// patrol's response times (#1857). These are the counts nobody else keeps. In a world
-// without KestrelReputationComponent FindInputs is null and every call here does nothing.
+// patrol's response times (#1857). These are the counts nobody else keeps, and the moment
+// the day they belong to is over. In a world without KestrelReputationComponent FindInputs
+// is null and every call here does nothing.
 
 #include "Kestrel/Snow/KestrelSnowpack.h"
 
 #include "OloEngine/Core/Base.h"
+
+#include <string_view>
 
 namespace OloEngine
 {
@@ -22,6 +25,9 @@ namespace OloEngine
 
 namespace Kestrel::Reputation
 {
+    // What the guests' clock listener writes through this header.
+    inline constexpr std::string_view kStateChannel = "Kestrel.ReputationState";
+
     // Counted since midnight. State: saved and digested.
     struct Inputs
     {
@@ -42,4 +48,9 @@ namespace Kestrel::Reputation
 
     // A guest starts down a run.
     void CountRun(Inputs* inputs, Snow::Quality surface, bool tooHard, bool crowded);
+
+    // The day that ends at midnight `now` is complete: rates it from the guests' day report,
+    // Inputs and the patrol's record. The guests' listener calls it once whoever got home by
+    // midnight is home, and before it and the ski patrol's listener reset what is read here.
+    void CloseDay(OloEngine::Scene& scene, u64 now);
 } // namespace Kestrel::Reputation

@@ -122,7 +122,7 @@ namespace Kestrel::Tests
 
     // The patrol keeps the one record of how long the injured waited, and the safety
     // category is worked out from exactly that, the wait that midnight ended included:
-    // the reputation closes its day before the patrol does.
+    // the reputation's day is closed before the patrol's.
     TEST_F(KestrelResortServices, TheSafetyCategoryCountsThePatrolsOwnRecordOfTheDay)
     {
         u32 cost[2]{};
@@ -163,6 +163,41 @@ namespace Kestrel::Tests
             cost[patrollers == 0 ? 0 : 1] = R::Assess(reputation.Memory).Causes[Index(R::Cause::SlowRescue)].RatingHundredths;
         }
         EXPECT_GT(cost[0], cost[1]) << "patrollers on the mountain are worth stars";
+    }
+
+    // Midnight takes home whoever is still out. A guest whose run home ends in that very
+    // second is home, and the safety category counts only the one staff brought.
+    TEST_F(KestrelResortServices, AGuestWhoIsHomeAtMidnightItselfIsNotStranded)
+    {
+        constexpr u64 kRunHome = 200'001;
+        auto resort = Resort(0, 0);
+        RunUntil(*resort, At(23, 59));
+        auto& guests = G::Ensure(*resort);
+        for (const u64 arrives : { At(24), At(24, 5) })
+        {
+            G::Guest guest;
+            guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+            guest.Home = guest.Destination = kAccess;
+            guest.Where = kRunHome;
+            guest.Since = At(23, 58);
+            guest.WakeAt = arrives;
+            guest.Act = G::Activity::Skiing;
+            guest.Leaving = G::Departure::Closing;
+            guest.Skill = 400;
+            guest.Mood = 700;
+            guest.Patience = 5;
+            guest.StaminaSeconds = G::Tuning::kStaminaMax;
+            guests.Present.Add(guest);
+            guests.Wakes.Add({ guest.WakeAt, guest.Id }); // the earlier one first: a heap
+            ++guests.Occupancy[kRunHome];
+            ++guests.ArrivedToday;
+        }
+        G::Recount(guests);
+        RunUntil(*resort, At(24, 1));
+        EXPECT_EQ(guests.RecoveredOvernight, 1u);
+        const auto& reputation = *R::Find(*resort);
+        EXPECT_EQ(reputation.GuestsRated, 2u);
+        EXPECT_EQ(reputation.Memory.Causes[Index(R::Cause::Stranded)] / R::kEvidenceScale, guests.RecoveredOvernight);
     }
 
     // What a lesson does to the rest of the day (G-13): the pupil's mood rises with it,
