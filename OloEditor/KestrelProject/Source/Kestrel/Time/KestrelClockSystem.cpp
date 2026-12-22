@@ -8,6 +8,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
@@ -763,9 +764,11 @@ namespace Kestrel
             // Lifts after the ledger, whose month close they post into after; economy
             // before guests so midnight harvests yesterday's satisfied visitors before
             // Guests resets them and morning demand admissions run in the same tick;
-            // guests after lifts so riders handed back are taken in the same tick.
+            // guests after lifts so riders handed back are taken in the same tick; the ski
+            // school after guests so a lesson sold in a tick is posted in it.
             static const std::array listeners{ Ledger::ClockListener(), Weather::ClockListener(), Lifts::ClockListener(),
-                                               Economy::ClockListener(), Guests::ClockListener(), Snow::ClockListener() };
+                                               Economy::ClockListener(), Guests::ClockListener(), SkiSchool::ClockListener(),
+                                               Snow::ClockListener() };
             return listeners;
         }
 

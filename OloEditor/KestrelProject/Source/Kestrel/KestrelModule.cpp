@@ -21,6 +21,7 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
@@ -52,6 +53,7 @@ namespace OloEngine
         Kestrel::Construction::Register(registry);
         Kestrel::Research::Register(registry);
         Kestrel::Economy::Register(registry);
+        Kestrel::SkiSchool::Register(registry);
         Kestrel::Lifts::Register(registry);
         Kestrel::LiftTool::Register(registry);
         Kestrel::PisteNetwork::RegisterNetwork(registry);

@@ -17,6 +17,8 @@
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Simulation/KestrelSkiSchoolLab.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
@@ -58,6 +60,7 @@ namespace Kestrel
         constexpr char kGuestsFixture[] = "kestrel.cp1.guests";
         constexpr char kFirstBusiness[] = "kestrel.cp2.first-business";
         constexpr char kBusinessRegion[] = "kestrel.cp2.region";
+        constexpr char kSkiSchoolLab[] = "kestrel.cp5.ski-school";
 
         u32 ReadUnsigned(const Json& values, const char* key, u32 minimum, u32 maximum)
         {
@@ -532,6 +535,8 @@ namespace Kestrel
             // The first groups get a restaurant beside their base lift, at most
             // kMaxRegionRestaurants: the parcel ends there.
             u32 Restaurants = 0;
+            // And a ski school beside it (#1859), as many at most.
+            u32 Schools = 0;
             // Test operators, or the resort's own at their wage.
             bool TestStaffing = true;
             // Optional, for looking at the region (#1863): every height on one plane
@@ -583,14 +588,22 @@ namespace Kestrel
             // 20 x 16 m restaurant ends at z = 16, clear of the lifts' corridors
             // (kFixtureLiftCorridor past their stations at z = 20), and the groups'
             // base stations stand 400 m apart.
-            for (u32 g = 0; g < std::min(region.Restaurants, groups); ++g)
+            const auto serve = [&](std::string_view building, u32 count, f32 besideStation)
             {
-                auto restaurant = Construction::BuildingAt(ContentRef::FromId("kestrel.building.restaurant"), 0, 40.0f + 400.0f * static_cast<f32>(g), 8.0f);
-                restaurant.QuotedCost = Construction::QuotePlacement(scene, restaurant).Cost;
-                ApplyNetworkEdit(scene, Construction::kPlace, restaurant);
-                objects.Add(Construction::Find(scene)->Records.Last().Id);
-                ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ objects.Last() });
-            }
+                for (u32 g = 0; g < std::min(count, groups); ++g)
+                {
+                    auto service = Construction::BuildingAt(ContentRef::FromId(building), 0, besideStation + 400.0f * static_cast<f32>(g), 8.0f);
+                    service.QuotedCost = Construction::QuotePlacement(scene, service).Cost;
+                    ApplyNetworkEdit(scene, Construction::kPlace, service);
+                    objects.Add(Construction::Find(scene)->Records.Last().Id);
+                    ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ objects.Last() });
+                }
+            };
+            serve("kestrel.building.restaurant", region.Restaurants, 40.0f);
+            // The 15 x 11 m school stands past the restaurant, still a short walk away.
+            if (region.Schools > 0)
+                ApplyNetworkEdit(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId("kestrel.tech.ski_school"), ContentInteger("kestrel.tech.ski_school", "ResearchCost") });
+            serve(SkiSchool::kBuilding, region.Schools, 62.0f);
 
             using namespace PisteNetwork;
             // On the slope the access node stands level with the first base station
@@ -773,6 +786,44 @@ namespace Kestrel
             ReadBusiness(scene, fixture, config, { "groups", "restaurants", "market_percent" });
         }
 
+        // ── The ski school lab (#1859) ──────────────────────────────────────
+
+        // The guest ladder's day with ski schools at its first base stations. The same
+        // visitors come whatever `schools` is, so a run with 0 is the control.
+        void PrepareSkiSchool(Scene& scene, const Json& fixture, const Json& config)
+        {
+            if (fixture.at("version") != 1 || fixture.at("data").size() != 4u)
+                throw std::invalid_argument("unsupported version or unexpected fields in the KESTREL ski school fixture");
+            const auto& data = fixture.at("data");
+            (void)ReadUnsigned(data, "opening_capital_minor", 1, 1'000'000'000);
+            (void)ReadUnsigned(data, "clock_rate", 60, 10'000'000);
+            (void)ReadUnsigned(data, "clock_start_year", 1958, 1965);
+            if (ReadUnsigned(data, "clock_start_month", 1, 12) > 3)
+                throw std::invalid_argument("the ski school lab starts in January, February or March: inside the ski season");
+            for (const auto& [key, value] : config.items())
+            {
+                if (key != "visitors" && key != "groups" && key != "beginner_percent" && key != "intermediate_percent" && key != "min_peak" &&
+                    key != "schools" && key != "instructors" && key != "lesson_price")
+                    throw std::invalid_argument("unexpected field in the KESTREL ski school configuration: " + key);
+            }
+            const u32 visitors = ReadUnsigned(config, "visitors", 1, Guests::kMaxVisitorsPerDay);
+            const u32 groups = ReadUnsigned(config, "groups", 1, kMaxGuestGroups);
+            const u32 beginners = ReadUnsigned(config, "beginner_percent", 0, 100);
+            const u32 intermediates = ReadUnsigned(config, "intermediate_percent", 0, 100 - beginners);
+            const u32 schools = ReadUnsigned(config, "schools", 0, std::min(groups, kMaxRegionRestaurants));
+            const u32 instructors = ReadUnsigned(config, "instructors", 0, SkiSchool::kMaxInstructors);
+            const u32 price = ReadUnsigned(config, "lesson_price", 0, static_cast<u32>(SkiSchool::kMaxLessonPrice));
+            BuildRegion(scene, { .Groups = groups, .Schools = schools });
+            ApplyNetworkEdit(scene, SkiSchool::kSetLessonPriceCommand, SkiSchool::SetLessonPriceCommand{ static_cast<i64>(price) });
+            TArray<u64> ids;
+            for (const SkiSchool::School& school : SkiSchool::SchoolsOf(scene))
+                ids.Add(school.Id);
+            for (const u64 id : ids)
+                ApplyNetworkEdit(scene, SkiSchool::kSetInstructorsCommand, SkiSchool::SetInstructorsCommand{ id, instructors, 0 });
+            ApplyNetworkEdit(scene, Guests::kSetArrivalsCommand,
+                             Guests::SetArrivalsCommand{ kGuestAccessNode, visitors, static_cast<u16>(beginners), static_cast<u16>(intermediates) });
+        }
+
         // Guests are neither made nor lost: within the first day every arrival is
         // on the mountain or has left for a counted reason, every guest with a lift
         // is in exactly that lift's queue or line, and the pass revenue is in the
@@ -821,7 +872,7 @@ namespace Kestrel
             }
             const auto counted = Guests::CountGuests(*guests);
             invariants["guest_counts_consistent"] = counted.Present == census.Present && counted.Deciding == census.Deciding &&
-                                                            counted.Skiing == census.Skiing && counted.WithLifts == census.WithLifts && counted.Resting == census.Resting &&
+                                                            counted.Skiing == census.Skiing && counted.WithLifts == census.WithLifts && counted.Resting == census.Resting && counted.Learning == census.Learning &&
                                                             counted.MoodSum == census.MoodSum
                                                         ? Json(true)
                                                         : Json("the kept guest counts differ from the records");
@@ -870,6 +921,7 @@ namespace Kestrel
                 { "skiing", census.Skiing },
                 { "with_lifts", census.WithLifts },
                 { "resting", census.Resting },
+                { "learning", census.Learning },
                 { "crashes", guests->Day.Crashes },
                 { "injuries_recovered", guests->LeftToday[static_cast<u32>(Guests::Departure::Injured)] },
                 { "meals", guests->Day.Meals },
@@ -962,6 +1014,8 @@ namespace Kestrel
                 return PrepareFirstBusiness(scene, fixture, config);
             if (id == kBusinessRegion)
                 return PrepareBusinessRegion(scene, fixture, config);
+            if (id == kSkiSchoolLab)
+                return PrepareSkiSchool(scene, fixture, config);
             const bool network = id == "kestrel.cp0.piste-network";
             const bool weather = id == kWeatherFixture;
             const u64 version = weather ? 2 : 1;
@@ -1030,6 +1084,11 @@ namespace Kestrel
                 return ObserveGuests(scene, metrics);
             if (fixture.at("id") == kFirstBusiness || fixture.at("id") == kBusinessRegion)
                 return BusinessAudit::Observe(scene, metrics);
+            if (fixture.at("id") == kSkiSchoolLab)
+            {
+                ObserveGuests(scene, metrics);
+                return SkiSchoolLab::Observe(scene, metrics);
+            }
             if (fixture.at("id") != kWeatherFixture)
                 return;
             const auto* weather = Weather::Find(scene);
@@ -1124,6 +1183,12 @@ namespace Kestrel
                 invariants["native_demand"] = guests && guests->Sources.IsEmpty() ? Json(true) : Json("a test arrival source replaced the resort's own demand");
                 const auto* lifts = Lifts::Find(scene);
                 invariants["paid_operators"] = lifts && lifts->Staffing == Lifts::StaffingPolicy::Required ? Json(true) : Json("test staffing replaced paid operators");
+            }
+            else if (fixture.at("id") == kSkiSchoolLab)
+            {
+                InspectLifts(scene, metrics, invariants, false);
+                InspectGuests(scene, config, metrics, invariants);
+                SkiSchoolLab::Inspect(scene, config, metrics, invariants);
             }
             else if (fixture.at("id") != kStartFixture)
                 invariants["probe_steps"] = probesValid && probeCount > 0 ? Json(true) : Json("probes are absent, non-finite or missed clock ticks");

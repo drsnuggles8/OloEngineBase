@@ -13,6 +13,7 @@
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -47,6 +48,7 @@ namespace Kestrel::StateDigest
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
         constexpr std::string_view kResearchSection = "Kestrel.Research";
         constexpr std::string_view kSimulationSection = "Kestrel.Simulation";
+        constexpr std::string_view kSkiSchoolSection = SkiSchool::kDigestSection;
         constexpr std::string_view kSnowSection = Snow::kChannel;
         constexpr std::string_view kWeatherSection = "Kestrel.Weather";
 
@@ -109,6 +111,9 @@ namespace Kestrel::StateDigest
             "Kestrel.Probe:Probes:u64[EntityId:u64,Rate:f32,Accumulated:f32,Ticks:u32,RateSince:u64,AccumulatedAtRateSince:f32,TicksAtRateSince:u32];"
             "Kestrel.Research:Researched:u64[Node:string,ResearchedAt:u64,Paid:i64];"
             "Kestrel.Simulation:WorldSeed:u64,Domains:u32[Name:string,State:u64,Increment:u64];"
+            "Kestrel.SkiSchool:HasPrice:u8,LessonPrice:i64,UnpostedIncome:i64,UnpostedWages:i64,WageRemainder:u64,WagesToday:i64,"
+            "Staff:u64[Building:u64,Instructors:u32],"
+            "Pupils:u64[Guest:u64,School:u64,Paid:i64,SkillBefore:u16,Gain:u16,Place:u16,State:u8];"
             "Kestrel.Snowpack:Present:u8,Splits:i32[i32],Cells[1600+15*Splits]:Fresh:i32,Old:i32,Liquid:i32,Crust:i32,"
             "FreshDensity:i32,OldDensity:i32,Temperature:i32,DryHours:i32,Wear:i32,"
             "Operations:i32[Id:u64,Asset:u64,Kind:u32,Priority:u32,Result:u32,Water:u64,Units:i32,WetTenths:i32,Cost:i64],"
@@ -126,10 +131,10 @@ namespace Kestrel::StateDigest
             "Conditions[TemperatureC:f32,PrecipitationMm:f32,WindMetresPerSecond:f32,RelativeHumidity:f32,CloudFraction:f32,"
             "WindDirection:u8,GustMetresPerSecond:f32][2];");
 
-        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kEconomySection, kGuestsSection, kLedgerSection, kLiftsSection, kPisteNetworkSection, kProbeSection, kResearchSection, kSimulationSection, kSnowSection, kWeatherSection };
+        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kEconomySection, kGuestsSection, kLedgerSection, kLiftsSection, kPisteNetworkSection, kProbeSection, kResearchSection, kSimulationSection, kSkiSchoolSection, kSnowSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 13> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 14> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelConstructionComponent", kConstructionSection, {} },
             { "KestrelEconomyComponent", kEconomySection, {} },
@@ -141,6 +146,7 @@ namespace Kestrel::StateDigest
             { "KestrelProbeComponent", kProbeSection, {} },
             { "KestrelResearchComponent", kResearchSection, {} },
             { "KestrelSimulationComponent", kSimulationSection, {} },
+            { "KestrelSkiSchoolComponent", kSkiSchoolSection, {} },
             { "KestrelSnowpackComponent", kSnowSection, {} },
             { "KestrelWeatherComponent", kWeatherSection, {} },
         } };
@@ -421,6 +427,7 @@ namespace Kestrel::StateDigest
             SectionWriter{ kProbeSection, &DigestProbes },
             SectionWriter{ kResearchSection, &Research::Digest },
             SectionWriter{ kSimulationSection, &DigestSimulation },
+            SectionWriter{ kSkiSchoolSection, &SkiSchool::Digest },
             SectionWriter{ kSnowSection, &Snow::Digest },
             SectionWriter{ kWeatherSection, &DigestWeather },
         };

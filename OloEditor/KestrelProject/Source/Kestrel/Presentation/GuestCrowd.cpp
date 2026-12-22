@@ -665,6 +665,8 @@ namespace Kestrel::GuestCrowd
             }
         }
 
+        SkiClass::Refresh(scene, world.Classes, world.Nodes, groundKey);
+
         world.Riders.Reset();
         if (lifts)
         {
@@ -733,6 +735,16 @@ namespace Kestrel::GuestCrowd
                 return MapSkiing(guest, world, now, animation, out);
             case Guests::Activity::WithLift:
                 return MapWithLift(guest, world, now, animation, out);
+            case Guests::Activity::Learning:
+            {
+                const auto pose = SkiClass::PoseOf(world.Classes, guest.Id, animation);
+                if (!pose)
+                    return false; // the school was demolished during the lesson
+                Standing(pose->Position, pose->Yaw, animation, guest.Id, out);
+                if (pose->Skiing)
+                    out.Pose = Clip::Snowplough;
+                return true;
+            }
             case Guests::Activity::Resting:  // inside a restaurant or hut
             case Guests::Activity::Departed: // gone home
                 return false;

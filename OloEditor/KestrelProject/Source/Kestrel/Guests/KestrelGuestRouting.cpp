@@ -7,6 +7,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Simulation/FirstDescent.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -190,6 +191,29 @@ namespace Kestrel::Guests
             }
         }
 
+        // The staffed ski schools and the node each one's pupils walk from, as for
+        // LocateServices: its nearest open one within walking distance (#1859).
+        template<typename IsOpen>
+        void LocateLessons(const Scene& scene, const PisteNetwork::Network& network, RoutingCache& cache, IsOpen&& open)
+        {
+            const i32 nodes = cache.NodeIds.Num();
+            for (const SkiSchool::School& school : SkiSchool::SchoolsOf(scene))
+            {
+                const auto nearest = school.Staffed() ? NearestStop(network, school.Center.x, school.Center.z, open) : std::nullopt;
+                const u32 stop = nearest ? NodeIndex(cache, nearest->first) : kUnreachable;
+                if (stop == kUnreachable)
+                    continue;
+                cache.LessonStops.Add({ school.Id, stop });
+                if (cache.Lesson.IsEmpty())
+                    cache.Lesson.SetNum(nodes * static_cast<i32>(kTiers));
+                for (i32 i = static_cast<i32>(stop); i < nodes * static_cast<i32>(kTiers); i += nodes)
+                {
+                    if (cache.Lesson[i].Building == 0)
+                        cache.Lesson[i] = { school.Id, stop, 0, kUnreachable };
+                }
+            }
+        }
+
         // Shortest times to `targets` over the reversed edges `allowed` admits.
         // `distance` is one row of N entries.
         template<typename Allowed>
@@ -297,6 +321,8 @@ namespace Kestrel::Guests
             cache.Lifts.Reset();
             cache.Homes.Reset();
             cache.Service.Reset();
+            cache.LessonStops.Reset();
+            cache.Lesson.Reset();
             cache.SkiToLift.Reset();
             cache.ReachStart.Reset();
             cache.ReachLifts.Reset();
@@ -325,6 +351,7 @@ namespace Kestrel::Guests
             const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
 
             LocateServices(scene, *network, cache, open);
+            LocateLessons(scene, *network, cache, open);
 
             // The ranks guests read: the highest published rank of the pistes a
             // segment belongs to (current conditions where posted, else advertised).
@@ -434,12 +461,14 @@ namespace Kestrel::Guests
             {
                 const auto ski = [tier](const RoutingSegment& segment)
                 { return segment.Ski && segment.Rank <= tier; };
-                if (!cache.Service.IsEmpty())
+                for (TArray<ServiceRoute>* routes : { &cache.Service, &cache.Lesson })
                 {
+                    if (routes->IsEmpty())
+                        continue;
                     TArray<u32> distances;
                     distances.SetNumUninitialized(static_cast<i32>(nodes));
                     ReverseDijkstra(cache, inStart, inSegments, kUnreachable, distances.GetData(), ski,
-                                    &cache.Service[static_cast<i32>((tier - 1) * nodes)]);
+                                    &(*routes)[static_cast<i32>((tier - 1) * nodes)]);
                 }
                 const auto any = [tier](const RoutingSegment& segment)
                 { return !segment.Ski || segment.Rank <= tier; };
@@ -649,6 +678,12 @@ namespace Kestrel::Guests
                 Mix(liftKey, lift.Id);
                 Mix(liftKey, Lifts::RideSecondsOf(scene, lift).value_or(0));
             }
+        }
+        // A ski school's staffing changes no construction record.
+        for (const SkiSchool::School& school : SkiSchool::SchoolsOf(scene))
+        {
+            if (school.Staffed())
+                Mix(liftKey, school.Id);
         }
         const auto* clock = Clock::Find(scene);
         cache.Phase = static_cast<u8>(Calendar::PhaseAt(at, clock ? Clock::ConfigOf(*clock) : CalendarConfig{}));

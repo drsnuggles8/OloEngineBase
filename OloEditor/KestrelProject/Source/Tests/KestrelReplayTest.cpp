@@ -41,6 +41,7 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
@@ -490,6 +491,7 @@ namespace Kestrel::Tests
             };
 
             Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
+            Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.ski_school"));
             Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
             // The T-bar's line is placed once its research has been applied.
             frames(2);
@@ -502,16 +504,23 @@ namespace Kestrel::Tests
                 Submit(*scene, Construction::kPlace, command);
             }
             Submit(*scene, Construction::kPlace, Hut(30.0f, 30.0f));
+            // A ski school at the same node (#1859), sold and staffed during the day.
+            {
+                auto command = Construction::BuildingAt(ContentRef::FromId(SkiSchool::kBuilding), 0, 30.0f, 50.0f);
+                command.QuotedCost = Construction::QuotePlacement(*scene, command).Cost;
+                Submit(*scene, Construction::kPlace, command);
+            }
             frames(2);
             const auto* site = Construction::Find(*scene);
-            EXPECT_EQ(site->Records.Num(), 4);
-            if (site->Records.Num() != 4)
+            EXPECT_EQ(site->Records.Num(), 5);
+            if (site->Records.Num() != 5)
                 return {};
+            const u64 school = site->Records[4].Id;
             const u64 hut = site->Records[3].Id;
             const u64 tow = site->Records[0].Id;
             const u64 tBar = site->Records[1].Id;
             const u64 trail = site->Records[2].Id;
-            for (const u64 object : { tow, tBar, hut })
+            for (const u64 object : { tow, tBar, hut, school })
                 Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
             node(1, 0, 0, NodeKind::Access);
             node(10, 20'000, 10'000, NodeKind::LiftStation);
@@ -533,7 +542,7 @@ namespace Kestrel::Tests
             for (const PisteEdit& piste : pistes)
                 Submit(*scene, kEditPiste, piste);
             frames(6);
-            for (const u64 object : { tow, tBar, trail, hut })
+            for (const u64 object : { tow, tBar, trail, hut, school })
                 Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ object });
             Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 200, 0 });
             Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 220, 0 });
@@ -544,6 +553,8 @@ namespace Kestrel::Tests
             Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 3, 0 });
             frames(2);
             Submit(*scene, Guests::kSetDayPassPriceCommand, Guests::SetDayPassPriceCommand{ 900 });
+            Submit(*scene, SkiSchool::kSetLessonPriceCommand, SkiSchool::SetLessonPriceCommand{ 200 });
+            Submit(*scene, SkiSchool::kSetInstructorsCommand, SkiSchool::SetInstructorsCommand{ school, 4, 0 });
             Submit(*scene, Construction::kSetClosures, Construction::ClosuresCommand{ trail, 1, 0 });
             Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
             frames(60);
@@ -551,6 +562,8 @@ namespace Kestrel::Tests
             advance(18 * 3'600);
             const auto* guests = Guests::Find(*scene);
             EXPECT_TRUE(guests && guests->Day.Meals > 0) << "the replay exercises the lunch stop";
+            const auto* office = SkiSchool::Find(*scene);
+            EXPECT_TRUE(office && SkiSchool::DeskOf(*scene, *office).Today.Learned > 0) << "and the ski school";
             EXPECT_TRUE(guests && guests->ArrivedToday > 300 && guests->RidesToday > 1'000) << "the guests skied the day";
 
             auto trace = recorder->Finish(*scene, &error);
@@ -2057,6 +2070,7 @@ namespace Kestrel::Tests
         // v11 excludes yellow pistes in construction 8 (#2068).
         // v12 adds snow operations to snowpack 3 (#1738).
         // v13 adds the market size and business days to economy 2 (#1866).
+        // v14 adds ski school 1; a guest can be in a lesson, guests stay 2 (#1859).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 8 },
@@ -2069,10 +2083,11 @@ namespace Kestrel::Tests
             { "KestrelProbeComponent", 2 },
             { "KestrelResearchComponent", 1 },
             { "KestrelSimulationComponent", 2 },
+            { "KestrelSkiSchoolComponent", 1 },
             { "KestrelSnowpackComponent", 3 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 13u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 14u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

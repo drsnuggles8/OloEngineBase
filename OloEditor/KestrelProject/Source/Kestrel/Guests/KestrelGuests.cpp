@@ -9,6 +9,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -719,6 +720,75 @@ namespace Kestrel::Guests
             return false;
         }
 
+        // The ski school (#1859): a guest who wants a lesson goes to the nearest one and
+        // joins a class. One turned away because every place was taken skis on, and joins
+        // later only at a school it happens to pass. False when it does something else.
+        bool TakeLesson(Context& context, Guest& guest, u64 at, u32 node, u32 home)
+        {
+            const RoutingCache& cache = context.Guests.Routing;
+            if (cache.LessonStops.IsEmpty())
+                return false;
+            KestrelSkiSchoolComponent& office = SkiSchool::Ensure(context.World);
+            if (!SkiSchool::Wants(context.World, office, guest))
+                return false;
+            const u32 tier = TierOf(guest.Skill);
+            const u64 close = CloseOf(context.Config, at);
+            const SkiSchool::Terms& terms = *SkiSchool::DeskOf(context.World, office).Rules;
+            // Over in time for the lifts, with a way home (G-05, G-14).
+            const auto endsInTime = [&](u32 where, u64 start)
+            { return start + terms.Seconds < close && GetsHome(cache, tier, home, where, start + terms.Seconds, close, Tuning::kReturnMarginSeconds); };
+            u64 full = 0;
+            for (const LessonStop& stop : cache.LessonStops)
+            {
+                if (stop.Node != node || !endsInTime(node, at))
+                    continue;
+                const auto answer = SkiSchool::Book(context.World, office, guest, stop.School, at);
+                if (answer == SkiSchool::Answer::Booked)
+                {
+                    guest.Day.Facility = stop.School;
+                    guest.Since = at;
+                    guest.WakeAt = at + terms.Seconds;
+                    SetActivity(context.Guests, guest, Activity::Learning);
+                    PushWake(context.Guests, guest);
+                    return true;
+                }
+                if (answer == SkiSchool::Answer::NoPlace && full == 0)
+                    full = stop.School;
+            }
+            if (full != 0)
+                SkiSchool::TurnAway(context.World, office, guest, full);
+            if (SkiSchool::FindPupil(office, guest.Id))
+                return false;
+            const ServiceRoute& route = cache.Lesson[static_cast<i32>((tier - 1) * static_cast<u32>(cache.NodeIds.Num()) + node)];
+            if (route.Building == 0 || route.Travel == 0)
+                return false;
+            // A school that is shut says so on the board (G-08): nobody sets off for it.
+            const auto schools = SkiSchool::SchoolsOf(context.World);
+            const auto school = std::ranges::find(schools, route.Building, &SkiSchool::School::Id);
+            if (school == schools.end() || SkiSchool::StatusAt(context.World, *school, at) != SkiSchool::Status::Teaching ||
+                !endsInTime(route.Stop, at + std::max<u64>(route.Travel, SpeedTravel(guest, route.Travel))))
+                return false;
+            const RoutingSegment& next = cache.Segments[static_cast<i32>(route.Next)];
+            // A closure on the way must still leave a way home.
+            if (!GetsHome(cache, tier, home, next.To, at + SpeedTravel(guest, next.Travel), close, Tuning::kReturnMarginSeconds))
+                return false;
+            StartSkiing(context, guest, next, at);
+            return true;
+        }
+
+        // The lesson is over: the guest skis better, and chooses its next lift afresh.
+        void FinishLesson(Context& context, Guest& guest, u64 at)
+        {
+            KestrelSkiSchoolComponent& office = SkiSchool::Ensure(context.World);
+            AccrueNeeds(context, guest, at);
+            const u32 gain = SkiSchool::Finish(context.World, office, guest.Id);
+            guest.Skill = static_cast<u16>(std::min(guest.Skill + gain, 1'000u));
+            if (const auto& rules = SkiSchool::DeskOf(context.World, office).Rules; rules && gain > 0)
+                AddMood(context.Guests, guest, static_cast<i32>(rules->MoodGain));
+            guest.Target = 0;
+            guest.Committed = 0;
+        }
+
         // The guest at node `guest.Where` acts at `at`.
         void Decide(Context& context, Guest& guest, u64 at)
         {
@@ -744,6 +814,8 @@ namespace Kestrel::Guests
                 else if (at >= CloseOf(context.Config, at) || Calendar::PhaseAt(at, context.Config) != OperatingPhase::LiftsOpen)
                     guest.Leaving = Departure::Closing;
                 else if (TakeBreak(context, guest, at, node, home))
+                    return;
+                else if (guest.Leaving == Departure::None && TakeLesson(context, guest, at, node, home))
                     return;
             }
             if (guest.Leaving != Departure::None)
@@ -1011,7 +1083,9 @@ namespace Kestrel::Guests
                 FinishRun(context, *guest, at);
             else
             {
-                if (guest->Act == Activity::Resting)
+                if (guest->Act == Activity::Learning)
+                    FinishLesson(context, *guest, at);
+                if (guest->Act == Activity::Resting || guest->Act == Activity::Learning)
                 {
                     guest->Day.Facility = 0;
                     guest->Since = at;
@@ -1051,7 +1125,7 @@ namespace Kestrel::Guests
                 {
                     arrived[static_cast<i32>(serial - firstNew)] = 1;
                     --pending;
-                    const u32 out = guests->Active[0] + guests->Active[1] + guests->Active[2] + guests->Active[3] - pending;
+                    const u32 out = std::accumulate(guests->Active.begin(), guests->Active.end(), 0u) - pending;
                     guests->PeakToday = std::max(guests->PeakToday, out);
                 }
                 WakeOne(context, start);
@@ -1218,9 +1292,11 @@ namespace Kestrel::Guests
             if (day.Hunger > kSecondsPerDay || day.Cold > 4 * kSecondsPerDay || day.Fatigue > 5 * kSecondsPerDay ||
                 day.Complaints >= (1u << kReasons) || day.Ate > 1 || day.Injured > 1 || (day.Injured && guest.Act != Activity::Skiing))
                 return "a guest's needs, reasons or injury are out of range";
-            if ((day.Facility != 0) != (guest.Act == Activity::Resting) ||
-                (guest.Act == Activity::Resting && (guest.WakeAt <= guest.Since || guest.WakeAt - guest.Since != Tuning::kBreak)))
-                return "a guest's rest stop is inconsistent";
+            const bool stopped = guest.Act == Activity::Resting || guest.Act == Activity::Learning;
+            if ((day.Facility != 0) != stopped || (stopped && guest.WakeAt <= guest.Since) ||
+                (guest.Act == Activity::Resting && guest.WakeAt - guest.Since != Tuning::kBreak) ||
+                (guest.Act == Activity::Learning && guest.WakeAt - guest.Since > kSecondsPerDay))
+                return "a guest's rest stop or lesson is inconsistent";
             if (guest.Committed > 1)
                 return "a guest's commitment flag is out of range";
             if (guest.Act == Activity::Skiing && (guest.WakeAt < guest.Since || guest.Destination == 0))
@@ -1436,6 +1512,7 @@ namespace Kestrel::Guests
             row.Column<i64>("UnpostedRevenue")[0] = guests.UnpostedRevenue;
             row.Column<u64>("RecoveredLastNight")[0] = guests.RecoveredOvernight;
             row.Column<u32>("Resting")[0] = census.Resting;
+            row.Column<u32>("Learning")[0] = census.Learning;
             row.Column<u64>("MealsToday")[0] = guests.Day.Meals;
             row.Column<i64>("FoodRevenueToday")[0] = guests.Day.FoodRevenue;
             row.Column<i64>("UnpostedFood")[0] = guests.UnpostedFood;
@@ -1536,6 +1613,9 @@ namespace Kestrel::Guests
                 case Activity::Resting:
                     ++census.Resting;
                     break;
+                case Activity::Learning:
+                    ++census.Learning;
+                    break;
                 case Activity::Departed:
                     continue;
             }
@@ -1552,7 +1632,8 @@ namespace Kestrel::Guests
         census.Skiing = guests.Active[static_cast<u32>(Activity::Skiing)];
         census.WithLifts = guests.Active[static_cast<u32>(Activity::WithLift)];
         census.Resting = guests.Active[static_cast<u32>(Activity::Resting)];
-        census.Present = census.Deciding + census.Skiing + census.WithLifts + census.Resting;
+        census.Learning = guests.Active[static_cast<u32>(Activity::Learning)];
+        census.Present = census.Deciding + census.Skiing + census.WithLifts + census.Resting + census.Learning;
         census.MoodSum = guests.MoodSum;
         return census;
     }
@@ -1565,7 +1646,7 @@ namespace Kestrel::Guests
     void Recount(KestrelGuestsComponent& guests)
     {
         const Census census = CountGuests(guests);
-        guests.Active = { census.Deciding, census.Skiing, census.WithLifts, census.Resting };
+        guests.Active = { census.Deciding, census.Skiing, census.WithLifts, census.Resting, census.Learning };
         guests.MoodSum = census.MoodSum;
         guests.Departed = static_cast<u32>(guests.Present.Num()) - census.Present;
     }
@@ -1932,9 +2013,9 @@ namespace Kestrel::Guests
 
     Clock::SceneListener ClockListener()
     {
-        // Joining a queue writes the lifts' channel, pass/food revenue writes
-        // the ledger's, and revenue recovery refreshes the economy's; all three
-        // are already declared on the clock system by their listeners.
+        // Joining a queue writes the lifts' channel, a lesson the ski school's,
+        // pass/food revenue writes the ledger's, and revenue recovery refreshes the
+        // economy's; all four are already declared on the clock system by their listeners.
         static constexpr std::array writes{ kStateChannel };
         static constexpr std::array domains{ RngDomain::Guests };
         return {
@@ -1993,6 +2074,7 @@ namespace Kestrel::Guests
                                   { "RevenueToday", GameViewColumnType::I64 },
                                   { "UnpostedRevenue", GameViewColumnType::I64 },
                                   { "Resting", GameViewColumnType::U32 },
+                                  { "Learning", GameViewColumnType::U32 },
                                   { "MealsToday", GameViewColumnType::U64 },
                                   { "FoodRevenueToday", GameViewColumnType::I64 },
                                   { "UnpostedFood", GameViewColumnType::I64 },
