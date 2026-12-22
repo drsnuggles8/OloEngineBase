@@ -432,13 +432,17 @@ void main()
     OloVTParams vtParams = oloVTUnpackParams(u_TerrainVTParams0, u_TerrainVTParams1, u_TerrainVTParams2,
                                              u_TerrainVTParams3);
     bool vtResolved = false;
+    float vtFiner = 0.0;
 
     if (useSplatmap && vtParams.Enabled > 0.5)
     {
         int vtSectorIdx = oloVTSectorIndex(vtParams, v_TexCoord);
         vtResolved = oloVTResolveSurface(vtParams, u_TerrainVTSectors[2 * vtSectorIdx],
                                          u_TerrainVTSectors[2 * vtSectorIdx + 1], v_TexCoord, gl_FragCoord.xy,
-                                         albedo, ao, normalMap, roughness, metallic);
+                                         albedo, ao, normalMap, roughness, metallic, vtFiner);
+        if (vtResolved)
+            oloTerrainBlendLayersNear(vtFiner, layerCoords, N, distance(u_CameraPosition, v_WorldPos), layerCount,
+                                      triplanarSharpness, albedo, ao, normalMap, roughness, metallic);
     }
 
     if (!vtResolved && useSplatmap)
@@ -506,6 +510,7 @@ void main()
     // no blur and no sparkle, and a noise of its own.
     float snowWeight = oloTerrainApplySnow(worldPosAbs, positionDx, positionDy, v_Normal, geometricN, canopyCover, v_SnowClip,
                                            v_SnowAccumulation > 0.5, albedo, metallic, roughness, ao, N);
+    oloTerrainApplyStandShade(layerCoords, distance(u_CameraPosition, v_WorldPos), canopyCover, albedo, ao);
 
     o_GBufferAlbedo   = vec4(albedo, metallic);
     o_GBufferNormal   = vec4(octEncodeGB(N), roughness, ao);

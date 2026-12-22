@@ -166,8 +166,12 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     // Thin snow stays in the hollows the ground's own occlusion marks.
     float roughGround = 0.5 + 0.9 * swell + 1.3 * wide - 0.35 * (1.0 - layerAO);
     // Along the edge itself, a hand's breadth of the same noise: tufts and stones.
+    vec4 fine = oloSnowRelief(0.0, OLO_SNOW_TILE_SOFT * 0.13, p, dx, dy, vec2(0.51, -0.86));
     if (ground.Depth < 4.0 * u_SnowSurfaceShape.z)
-        roughGround += 0.5 * (oloSnowRelief(0.0, OLO_SNOW_TILE_SOFT * 0.13, p, dx, dy, vec2(0.51, -0.86)).z - 0.5);
+        roughGround += 0.5 * (fine.z - 0.5);
+    // Never at the ends of its range: snow as deep as the clamped end asks for would lie
+    // over the ground as one even grey film.
+    roughGround = 0.5 + (roughGround - 0.5) / (1.0 + 2.0 * abs(roughGround - 0.5));
     float shed = smoothstep(u_SnowSurfaceShape.y, u_SnowSurfaceShape.x, geoN.y + 0.10 * swell + 0.08 * wide);
     result.Weight = oloSnowCoverage(ground.Depth, u_SnowSurfaceShape.z, roughGround) * shed * (1.0 - canopy);
     if (result.Weight <= 0.0)
@@ -207,8 +211,15 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     if (detail > 0)
     {
         float softness = mix(0.55, 1.0, powder) * (1.0 - 0.85 * groomed) * mix(u_SnowLookRelief[0].y, u_SnowLookRelief[0].x, powder);
-        slope += softness * (soft.xy + broad.xy);
-        lost += softness * softness * (soft.w + broad.w);
+        slope += softness * (soft.xy + broad.xy + 0.45 * fine.xy);
+        lost += softness * softness * (soft.w + broad.w + 0.2 * fine.w);
+        // A hand's breadth: without it fresh snow at one's feet has no surface at all.
+        if (detail > 1 && footprint < 0.12)
+        {
+            vec4 grain = oloSnowRelief(0.0, OLO_SNOW_TILE_SOFT * 0.021, p, dx, dy, vec2(-0.77, 0.64));
+            slope += 0.40 * softness * grain.xy;
+            lost += 0.16 * softness * softness * grain.w;
+        }
 
         float gusts = wind * u_SnowLookRelief[0].y;
         if (gusts > 0.02)

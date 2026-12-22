@@ -38,6 +38,19 @@ float oloFoliageSnowNoise(vec3 p)
     return mix(y.x, y.y, f.x);
 }
 
+// How thickly snow clumps at a point of a plant, 0 to 1: pads on the boughs, and the
+// frost on single twigs. `pixel` is the pixel's size on the plant in metres; what it
+// cannot resolve goes to the mean instead of flickering.
+float oloFoliageSnowClump(vec3 plantPos, float pixel)
+{
+    // Wider than tall and drooping outwards, as boughs are: round pads turn a far tree
+    // into a spotted one, level ones into a striped one.
+    vec3 bough = vec3(plantPos.x, plantPos.y + 0.45 * length(plantPos.xz), plantPos.z) * vec3(0.8, 1.25, 0.8);
+    float pads = mix(oloFoliageSnowNoise(bough), 0.5, smoothstep(0.12, 0.50, pixel));
+    float frost = mix(oloFoliageSnowNoise(plantPos * 6.3 + 17.0), 0.5, smoothstep(0.35, 1.0, pixel * 6.3));
+    return smoothstep(0.24, 0.76, 0.4 * pads + 0.6 * frost);
+}
+
 // Load in [0, 1] at a plant whose foot is at absolute world `absXZ`. 0 when no
 // map is published.
 float oloFoliageSnowLoad(vec2 absXZ)
@@ -54,7 +67,7 @@ float oloFoliageSnowCoverFromUp(float load, float up, float clump)
     float held = smoothstep(-0.05, 0.90, up);
     // A dusting whitens clumps on the flattest boughs. Even a full load leaves dark
     // needles between its clumps: a crown that turns solid white reads as a cone.
-    float start = mix(1.45, 0.72, load);
+    float start = mix(1.45, 0.80, load);
     return 0.92 * smoothstep(0.0, 0.10, load) * smoothstep(0.02, 0.30, held) *
            smoothstep(start - 0.22, start + 0.22, held + 0.9 * (clump - 0.5));
 }
@@ -63,11 +76,29 @@ float oloFoliageSnowCoverFromUp(float load, float up, float clump)
 // on their bough. `snowCatch` is 1 unless a leaf map says otherwise.
 float oloFoliageSnowCover(float load, vec3 faceN, vec3 V, vec3 plantPos, float snowCatch)
 {
+    float pixel = length(fwidth(plantPos)); // before any branch
     if (load <= 0.004)
         return 0.0;
     // Fades out where the side turns edge-on, so nothing pops as a card turns over.
     float facing = smoothstep(0.0, 0.12, dot(faceN, V));
-    return snowCatch * facing * oloFoliageSnowCoverFromUp(load, faceN.y, smoothstep(0.2, 0.8, oloFoliageSnowNoise(plantPos * 1.3)));
+    return snowCatch * facing * oloFoliageSnowCoverFromUp(load, faceN.y, oloFoliageSnowClump(plantPos, pixel));
+}
+
+// The same for one texel of a distance impostor, which holds many sides at once: its
+// baked normal is their mean, and `normalLength`, the length the averaging left of it,
+// says how far they spread. By the mean alone a crown seen from above turns solid white.
+float oloFoliageSnowCoverSpread(float load, vec3 meanN, float normalLength, vec3 V, vec3 plantPos)
+{
+    float pixel = length(fwidth(plantPos)); // before any branch
+    if (load <= 0.004)
+        return 0.0;
+    float kept = clamp(normalLength, 0.0, 1.0);
+    float spread = sqrt((1.0 - kept * kept) / 3.0) * 1.2247; // three points with the spread's variance
+    float up = meanN.y * kept;
+    float clump = oloFoliageSnowClump(plantPos, pixel);
+    float facing = smoothstep(0.0, 0.12, dot(meanN, V));
+    return facing * (oloFoliageSnowCoverFromUp(load, up - spread, clump) + oloFoliageSnowCoverFromUp(load, up, clump) +
+                     oloFoliageSnowCoverFromUp(load, up + spread, clump)) / 3.0;
 }
 
 void oloFoliageSnowApply(float cover, inout vec3 albedo, inout vec3 normal, inout float roughness, inout float thickness)

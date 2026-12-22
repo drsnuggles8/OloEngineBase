@@ -53,9 +53,25 @@ struct ImpostorSample
     vec3 Albedo;       // atlas albedo, tint already baked in
     float Coverage;    // 3-frame blended coverage (already passed the alpha test)
     vec3 LocalNormal;  // object-space, normalized; rotate by v_Rotation for world
+    float NormalLength; // of the averaged normal: 1 = one side, less = many
     float Dist;        // pivot -> camera distance
     float DistFade;    // 1 at FadeStart, 0 at ViewDistance (> 0 here, or we discarded)
 };
+
+// The light a crown keeps from its own lower half, and its neighbours from it. A far
+// impostor is lit as one open surface and gets no shadow finer than a tree, so a stand
+// without this is one flat colour. The sun goes first and the sky last, so what is
+// left is blue; it shows on snow. Fades in where the real shadows blur out.
+vec3 oloImpostorCrownShade()
+{
+    vec3 eye = u_CameraPosition - v_CardWorld;
+    float dist = length(eye);
+    vec3 V = eye / max(dist, 1e-3);
+    vec3 up = vec3(0.0, 1.0, 0.0) - V * V.y; // the stem's direction on the card
+    float along = dot(v_CardWorld - v_PivotWorld, up) / max(dot(up, up), 0.04); // height on the stem
+    vec3 shade = mix(vec3(0.33, 0.40, 0.52), vec3(1.0), smoothstep(0.10, 0.80, along / max(2.0 * v_Radius, 1e-3)));
+    return mix(vec3(1.0), shade, smoothstep(100.0, 320.0, dist));
+}
 
 // Samples the card for this fragment and applies the shared discard rule.
 ImpostorSample SampleImpostorCard()
@@ -263,6 +279,7 @@ ImpostorSample SampleImpostorCard()
     s.Albedo = albedo;
     s.Coverage = coverage;
     s.LocalNormal = localNormal;
+    s.NormalLength = normalLen;
     s.Dist = dist;
     s.DistFade = distFade;
     return s;

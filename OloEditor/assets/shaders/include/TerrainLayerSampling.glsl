@@ -233,6 +233,29 @@ void oloTerrainBlendLayers(OloTerrainLayerCoords c, vec3 worldNormal, float view
     normalMap = dot(normalMap, normalMap) > 1e-8 ? normalize(normalMap) : vec3(0.0, 0.0, 1.0);
 }
 
+// The same blend laid over a surface the virtual texture resolved, by the share `finer`
+// the cache is too coarse for (oloVTResolveSurface). Free where that is 0: all but the
+// ground within some metres of the camera.
+void oloTerrainBlendLayersNear(float finer, OloTerrainLayerCoords c, vec3 worldNormal, float viewDistance, int layerCount,
+                               float triplanarSharpness, inout vec3 albedo, inout float ao, inout vec3 normalMap,
+                               inout float roughness, inout float metallic)
+{
+    if (finer <= 0.0)
+        return;
+    vec3 nearAlbedo;
+    vec3 nearNormal;
+    float nearAo;
+    float nearRoughness;
+    float nearMetallic;
+    oloTerrainBlendLayers(c, worldNormal, viewDistance, layerCount, triplanarSharpness, nearAlbedo, nearAo, nearNormal,
+                          nearRoughness, nearMetallic);
+    albedo = mix(albedo, nearAlbedo, finer);
+    ao = mix(ao, nearAo, finer);
+    normalMap = normalize(mix(normalMap, nearNormal, finer)); // both in the upper hemisphere
+    roughness = mix(roughness, nearRoughness, finer);
+    metallic = mix(metallic, nearMetallic, finer);
+}
+
 // The macro map, applied to the surface the layer blend or the virtual-texture
 // resolve produced. Does nothing — to the bit — when the terrain has none:
 // u_TerrainMacroParams.x is a UBO value, so the branch is uniform over the draw.
@@ -288,6 +311,26 @@ float oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 
         oloTerrainApplyMacro(macro, u_TerrainMacroParams, albedo, roughness);
     }
     return canopy;
+}
+
+// The shade a stand of trees keeps on the ground between them, from the canopy map read
+// about eight cells wide. Call after the snow, which lies in that shade too. Near by it
+// takes only the light of the sky the crowns hide; further out, where single trees throw
+// no shadow of their own, the sun's as well: without it the gaps in a far forest are the
+// brightest thing on the mountain. `canopy` is what oloTerrainApplyMacroMap returned.
+void oloTerrainApplyStandShade(OloTerrainLayerCoords c, float viewDistance, float canopy, inout vec3 albedo, inout float ao)
+{
+    if (u_TerrainMacroParams.x > -0.5)
+        return;
+    float mapSize = float(textureSize(u_TerrainMacroMap, 0).x);
+    float cell = max(length(c.TopDx), length(c.TopDy)) * mapSize;
+    float stand = textureLod(u_TerrainMacroMap, c.P.Top, max(3.0, log2(max(cell, 1.0)))).a;
+    float shade = smoothstep(0.08, 0.60, stand) * (1.0 - canopy);
+    float farther = max(u_TerrainMacroParams.w, smoothstep(250.0, 900.0, viewDistance));
+    ao *= 1.0 - 0.45 * shade;
+    albedo *= mix(vec3(1.0), vec3(0.36, 0.42, 0.52), shade * farther);
+    // The crowns themselves, as dark as the mean impostor before them (oloImpostorCrownShade).
+    albedo *= mix(vec3(1.0), vec3(0.55, 0.61, 0.72), canopy);
 }
 
 #endif // OLO_TERRAIN_LAYER_SAMPLING_GLSL
