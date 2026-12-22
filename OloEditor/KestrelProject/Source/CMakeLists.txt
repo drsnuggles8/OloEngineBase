@@ -122,6 +122,7 @@ olo_add_game_module(Kestrel
     TEST_SOURCES
         Tests/KestrelStressTest.cpp
         Tests/GuestCrowdCostTest.cpp
+        Tests/GuestRecordRateTest.cpp
         Tests/GuestCrowdTest.cpp
         Tests/LiftVisualBenchmark.cpp
         Tests/KestrelConstructionTest.cpp
