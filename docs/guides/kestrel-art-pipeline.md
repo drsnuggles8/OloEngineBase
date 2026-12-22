@@ -49,7 +49,8 @@ entry and a `NOTICE` before it is committed.
 **Trees, rock and ground** (#2166) are built by their own scripts: `kestrel_needles.py` and `kestrel_conifer.py` (trees, no
 Blender), `Assets/Models/Rock/Crag/build_crag.py` (rock) and `build_ground.py` (snow-free ground layers and rock sheets). Scans are
 fetched into a cache outside the repository and checked against `nature_pins.json`. `preview_nature.py` renders them at eye
-height on the CPU. What they must look like: [environment quality
+height on the CPU, and `KestrelEnvironmentInGame` (Kestrel-Tests, `OLO_KESTREL_ENVIRONMENT=vulkan` or `gl`) photographs them in
+the start valley. What they must look like: [environment quality
 standard](../../OloEditor/KestrelProject/docs/content/environment-quality-standard.md).
 
 ## What the validator checks
