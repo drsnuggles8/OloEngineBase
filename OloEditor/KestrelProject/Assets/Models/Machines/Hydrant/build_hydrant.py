@@ -47,7 +47,7 @@ def hydrant(snow: float = 0.0) -> art.Builder:
         b.torus((0, 1.02 - 0.006 * k, z - 0.085 - 0.050 * k), (0.06 * (-1) ** k, 0.05, 1), r, 0.025, mk.RUBBER, segments=22, sides=7)
     b.pipe([(0, 1.225, z - 0.030), (0, 1.225, z - 0.275), (0, 1.285, z - 0.290)], 0.0105, mk.STEEL, sides=6, bend=0.03, steps=2)
     if snow:
-        slope.snow_pad(b, -0.045, 0.045, z - 0.045, z + 0.045, 1.988, snow * 0.26, 2.0, nx=7, nz=7)
+        slope.snow_pad(b, -0.045, 0.045, z - 0.045, z + 0.045, 1.988, snow * 0.26, 2.0)
         for x, r in ((0.17, 0.040), (-0.17, 0.031)):
             y = 0.50 + r * 2.2 + 0.115 + r * 0.92
             slope.snow_line(b, (x, y - 0.004, 0.050), (x, y + 0.006, 0.228), r * 1.7, snow * 0.15, 3.0 + x)
@@ -71,7 +71,7 @@ def hose_run(snow: float = 0.0) -> art.Builder:
         b.tube((x, y, h - 0.004), (x, y, h), mk.HOSE * 0.97, mk.STEEL, sides=8)  # its end, where no other run follows
     if snow:
         for k, (x, z, rx, rz) in enumerate(((0.28, -0.85, 0.34, 0.42), (-0.30, -0.10, 0.36, 0.46), (0.30, 0.95, 0.32, 0.40), (-0.14, 1.35, 0.30, 0.34))):
-            slope.snow_mound(b, x, z, rx, rz, 0.090, 3.0 + k, below=0.25, sides=11, rings=6)
+            slope.snow_mound(b, x, z, rx, rz, 0.090, 3.0 + k, below=0.25)
     return b
 
 

@@ -90,10 +90,10 @@ def mast(snow: float = 0.0) -> art.Builder:
     b.box((x + 0.07, 1.48, -0.275), (0.022, 0.10, 0.022), STEEL, bevel=0.004)
     if snow:
         slope.snow_line(b, (-1.24, arm + 0.077, 0.115), (1.24, arm + 0.077, 0.115), 0.050, snow * 0.20, 2.0)
-        slope.snow_pad(b, -0.60, 0.60, -0.545, -0.09, 7.737, snow * 0.42, 3.0, nx=12, nz=7)
+        slope.snow_pad(b, -0.60, 0.60, -0.545, -0.09, 7.737, snow * 0.42, 3.0)
         for side in (-1, 1):
-            slope.snow_ball(b, at(top, side), top + 0.02, 0, 0.092, snow * 0.38, side + 2, segments=7)
-            slope.snow_mound(b, side * spread, 0, 0.66, 0.62, 0.30, 4.0 + side, below=DEEP * 0.4, sides=14)
+            slope.snow_ball(b, at(top, side), top + 0.02, 0, 0.092, snow * 0.38, side + 2)
+            slope.snow_mound(b, side * spread, 0, 0.66, 0.62, 0.30, 4.0 + side, below=DEEP * 0.4)
     return b
 
 

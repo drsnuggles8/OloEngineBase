@@ -31,6 +31,11 @@ Look at the contact sheet, close-ups first. Each test is yes or no; one "no" mea
 1. **A photograph stands behind it.** The README names at least one period photograph of the real thing, and the
    model agrees with it in proportion and in how it works. (The #1930 chair hung its rider on a pole through the
    middle of the seat. The photographs show two tubes behind the rider.)
+   **How a machine works needs a source that shows that very part**: axles and their angles, what supports them, the way
+   a rope runs. A photograph or a drawing of the time counts; old patents have good drawings. Never work an angle or a
+   support out from other numbers of ours. What no source shows is *reasoned*: say so in the README, and also in the
+   message that comes with the picture. (The rope tow's wheels of 2026-12-22 were tilted by 35 degrees, worked out from
+   two rope heights. The README said "reasoned", the message did not. A patent of 1950 shows the wheel level.)
 2. **It is built, not extruded.** Parts exist because something holds something: rafters under the boarding, a sill
    under the window, bolts at a base plate, a grip on the rope. Openings have depth; a wall is never a flat
    picture of a wall.

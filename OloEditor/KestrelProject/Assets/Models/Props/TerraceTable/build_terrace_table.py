@@ -81,9 +81,9 @@ def table(laid: bool = False, snow: float = 0.0) -> art.Builder:
             b.box((-0.30 + 0.12 * s, SEAT + 0.013, BENCH_Z - 0.01), (0.095, 0.026, 0.150), "TrimSlope:flagRed", yaw=18 * s, bevel=0.012)
             b.box((-0.30 + 0.12 * s + 0.055 * s, SEAT + 0.012, BENCH_Z + 0.025), (0.055, 0.022, 0.040), "TrimSlope:flagRed", yaw=-30 * s, bevel=0.009)
     if snow:
-        slope.snow_pad(b, -half, half, -0.375, 0.375, TOP, snow * 0.42, 1.0, nx=18, nz=11)
+        slope.snow_pad(b, -half, half, -0.375, 0.375, TOP, snow * 0.42, 1.0)
         for side in (-1, 1):
-            slope.snow_pad(b, -half, half, side * BENCH_Z - 0.14, side * BENCH_Z + 0.14, SEAT, snow * 0.36, 2.0 + side, nx=16, nz=7)
+            slope.snow_pad(b, -half, half, side * BENCH_Z - 0.14, side * BENCH_Z + 0.14, SEAT, snow * 0.36, 2.0 + side)
             for x in (-half + 0.28, half - 0.28):
                 slope.snow_mound(b, x, side * BENCH_Z, 0.36, 0.34, 0.11, 5.0 + x + side, below=0.3)
     return b

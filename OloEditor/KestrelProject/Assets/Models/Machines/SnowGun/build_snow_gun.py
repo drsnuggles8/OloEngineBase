@@ -99,9 +99,9 @@ def gun(iced: bool = False) -> art.Builder:
             p = on_gun(t, -0.050 if t < 0.1 else -0.036)
             b.tube(p, (p[0] + rng.uniform(-0.01, 0.01), p[1] - rng.uniform(0.05, 0.15), p[2]), 0.009, "Ice", sides=5, radius_b=0.0015, caps=False)
         for k, (x, z) in enumerate(feet):
-            slope.snow_mound(b, x, z, 0.24, 0.24, 0.13, 3.0 + k, below=0.30, sides=11, rings=6)
-        slope.snow_mound(b, 0.02, -1.15, 0.42, 0.34, 0.085, 7.0, below=0.30, sides=11, rings=6)
-        slope.snow_mound(b, 0.22, -2.05, 0.38, 0.30, 0.075, 8.0, below=0.30, sides=11, rings=6)
+            slope.snow_mound(b, x, z, 0.24, 0.24, 0.13, 3.0 + k, below=0.30)
+        slope.snow_mound(b, 0.02, -1.15, 0.42, 0.34, 0.085, 7.0, below=0.30)
+        slope.snow_mound(b, 0.22, -2.05, 0.38, 0.30, 0.075, 8.0, below=0.30)
     return b
 
 

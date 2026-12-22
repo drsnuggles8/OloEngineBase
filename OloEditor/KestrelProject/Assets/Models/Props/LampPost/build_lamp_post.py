@@ -128,7 +128,7 @@ def wooden(snow: float = 0.0) -> art.Builder:
     b.lathe((0.012, 1.52, half + 0.067), (0, 0, 1), [(0.020, 0.0), (0.020, 0.010), (0.014, 0.014), (0.0, 0.014)], "TrimLift:black", segments=12)
     b.box((0.012, 1.52, half + 0.087), (0.009, 0.034, 0.012), "TrimLift:black", bevel=0.002)
     if snow:
-        slope.snow_pad(b, -w, w, -w, w, top + 0.012, snow * 0.42, 1.0, nx=8, nz=8)
+        slope.snow_pad(b, -w, w, -w, w, top + 0.012, snow * 0.42, 1.0)
         for k in (12, 14, 16):
             a, q = neck[k], neck[k + 2]
             slope.snow_line(b, (0, a[1] + 0.013, a[2]), (0, q[1] + 0.013, q[2]), 0.027, snow * 0.05, 2.0 + k)

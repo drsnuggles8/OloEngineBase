@@ -72,7 +72,7 @@ def stack(snow: float = 0.0) -> art.Builder:
     for k, (x, z, s) in enumerate(((-0.78, 0.02, 0.125), (0.12, -0.05, 0.110), (0.86, 0.04, 0.135))):
         slope.stone(b, (x, lid + 0.024 + s * 0.40, z), s, 40 + k, squash=(1.15, 0.60, 0.9))
     if snow:
-        slope.snow_pad(b, x0 - 0.17, x0 + length + 0.17, -0.305, 0.305, lid + 0.022, snow * 0.62, 2.0, tilt=0.02, nx=20, nz=9)
+        slope.snow_pad(b, x0 - 0.17, x0 + length + 0.17, -0.305, 0.305, lid + 0.022, snow * 0.62, 2.0, tilt=0.02)
         slope.snow_bank(b, (x0 - 0.10, -0.24, x0 + length + 0.10, 0.24), (x0 - 1.0, -1.05, x0 + length + 1.0, 1.10), lambda *_: 0.30, 5.0, step=0.30, rows=9, below=DEEP * 0.8)
     return b
 

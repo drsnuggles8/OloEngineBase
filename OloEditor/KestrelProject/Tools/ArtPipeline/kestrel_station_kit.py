@@ -228,7 +228,7 @@ def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float,
                 if where == name:
                     kit.casement(b, x, y, ww, hh, "glassDark", rng, shutters=False, reveal=0.05, bars=1)
                     if snow > 0:
-                        snow_pad(b, x - 0.10, x + ww + 0.10, -0.02, 0.10, y - 0.045, snow * 0.30, x + y, nz=5)
+                        snow_pad(b, x - 0.10, x + ww + 0.10, -0.02, 0.10, y - 0.045, snow * 0.30, x + y)
             if door and door[0] == name:
                 kit.plank_door(b, door[1], door[2], door[3], door[4], rng, reveal=0.07)
                 if step:
@@ -328,7 +328,7 @@ def shelter(b: Builder, rng: random.Random, width: float = 1.25, depth: float = 
         r = 0.125 - 0.012 * k
         b.torus((-w + 0.22 + 0.01 * k, 1.42 - 0.03 * k, -d + 0.045 + 0.022 * k), (0.12 * (k - 1), 0.05, 1), r, 0.009, "BlackRubber", segments=16, sides=5)
     if snow > 0:
-        snow_pad(b, -w - 0.16, w + 0.16, -d - 0.18, d + 0.20, roof(-d - 0.18) + 0.03, snow, 5.0, tilt=0.22 / depth, nx=10, nz=9)
+        snow_pad(b, -w - 0.16, w + 0.16, -d - 0.18, d + 0.20, roof(-d - 0.18) + 0.03, snow, 5.0, tilt=0.22 / depth)
         snow_mound(b, 0, -d - 0.05, w + 0.45, 0.55, 0.42, 6.0, below=DEEP * 0.4)
 
 
@@ -421,7 +421,7 @@ def hall(b: Builder, rng: random.Random, half: float, z0: float, z1: float, plat
                 for x, y, w, h in windows:
                     kit.casement(b, x, y, w, h, "glassDark", rng, shutters=False, reveal=0.05, bars=2)
                     if snow > 0:
-                        snow_pad(b, x - 0.10, x + w + 0.10, -0.02, 0.10, y - 0.045, snow * 0.25, x + y, nz=5)
+                        snow_pad(b, x - 0.10, x + w + 0.10, -0.02, 0.10, y - 0.045, snow * 0.25, x + y)
                 b.pop()
     kit.roof_frame(b, roof, half, mid, mid, rng, purlins=(0.0, 0.5), rafter=0.98)
     if snow > 0:

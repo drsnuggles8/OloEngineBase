@@ -105,7 +105,7 @@ def valley(snow: float = 0.0) -> art.Builder:
         slope.snow_mound(b, 0.0, 0.0, 1.15, 1.10, 0.36, 7.0, below=st.DEEP * 0.4)
         slope.snow_mound(b, -2.72, 2.05, 0.55, 0.60, 0.24, 9.0, below=st.DEEP * 0.4)
         for k, (x, z) in enumerate(((2.86, 0.62), (2.90, 2.10), (2.88, 3.55), (-2.74, 2.55), (-2.80, 3.70))):
-            slope.snow_mound(b, x, z, 0.36, 0.40, 0.16, 12.0 + k, below=0.8, sides=12, rings=6)
+            slope.snow_mound(b, x, z, 0.36, 0.40, 0.16, 12.0 + k, below=0.8)
     return b
 
 
@@ -180,7 +180,7 @@ def top(snow: float = 0.0) -> art.Builder:
                 slope.snow_mound(b, sx * (LEG + 0.10), z, 0.70, 1.20, 0.34, seed + sx, below=st.DEEP * 0.5)
         for sx in (-1, 1):
             slope.snow_line(b, (sx * rail, top_y - 0.012, front + 0.25), (sx * rail, top_y - 0.012, back - 0.25), 0.12, snow * 0.35, 6.0 + sx)
-            slope.snow_mound(b, -2.84, -2.67 + sx * 0.62, 0.36, 0.40, 0.16, 12.0 + sx, below=0.8, sides=12, rings=6)
+            slope.snow_mound(b, -2.84, -2.67 + sx * 0.62, 0.36, 0.40, 0.16, 12.0 + sx, below=0.8)
         slope.snow_mound(b, 0.0, wz, 1.05, 0.70, 0.36, 8.0, below=st.DEEP * 0.4)
         slope.snow_pad(b, -0.44, 0.44, wz - 0.21, wz + 0.21, 1.15 + 5 * 0.30 - 0.01, snow * 0.3, 2.0)
     return b

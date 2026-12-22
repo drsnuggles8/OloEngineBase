@@ -10,9 +10,12 @@ from __future__ import annotations
 import math
 import random
 
+import bmesh
+
 import kestrel_slope_sheets  # noqa: F401  (adds the slopes' trim sheets)
 from kestrel_alpine_kit import RIM, ROCK, SKIRT, SNOW, ripple, run_out, snow_bank  # noqa: F401  (snow_bank and run_out for the generators)
-from kestrel_art import Builder, from_blender
+from kestrel_art import Builder, from_blender, to_blender
+from kestrel_snow import snow_cap, wild
 
 BLUE, RED, BLACK, WHITE, YELLOW = (f"TrimSlope:{n}" for n in ("blue", "red", "black", "white", "yellow"))
 POLE, LARCH, CANE, ROPE, IRON, ZINC = (f"TrimSlope:{n}" for n in ("pole", "larch", "cane", "rope", "iron", "zinc"))
@@ -52,6 +55,22 @@ if not getattr(Builder.lathe, "outwards", False):
     Builder.lathe.outwards = True
 
 
+def _turn_out(self, faces, inside) -> None:
+    """Turn the faces of a closed `sheet` away from a point inside it."""
+    middle = self.world(inside)
+    seen = 0.0
+    for f in faces:
+        f.normal_update()
+        seen += from_blender(f.normal).dot(from_blender(f.calc_center_median()) - middle) * f.calc_area()
+    if seen < 0:
+        for f in faces:
+            f.normal_flip()
+
+
+if not hasattr(Builder, "turn_out"):
+    Builder.turn_out = _turn_out
+
+
 def turned(center, yaw: float, x: float, z: float) -> tuple[float, float]:
     """(x, z) of a point given in a frame at `center` turned by `yaw` degrees about +Y."""
     a = math.radians(yaw)
@@ -66,6 +85,43 @@ def round_post(b: Builder, x: float, z: float, top: float, radius: float = 0.055
     neck = tuple(h + (f - h) * (0.55 * radius / (top + below)) for h, f in zip(head, foot))
     b.tube(foot, neck, radius * 1.06, material, sides=sides, radius_b=radius * 0.93, caps=False)
     b.tube(neck, head, radius * 0.93, material, sides=sides, radius_b=radius * 0.62)
+
+
+def log(b: Builder, a, c, radius: float, radius_c: float, material: str = POLE, sides: int = 18, seed: float = 1.0, step: float = 0.16, bow: float = 0.012, chamfer: float = 0.02, painted=None):
+    """A peeled trunk from a to c as it grew: not quite straight, not quite round, a swelling where a branch sat, its edges axed off.
+    `painted` is (from, to, material): a ring of paint, in metres from a."""
+    p, q = b.world(a), b.world(c)
+    axis = (q - p).normalized()
+    u = axis.cross(b.direction((1, 0, 0)) if abs(axis.x) < 0.9 else b.direction((0, 0, 1))).normalized()
+    v = axis.cross(u)
+    length = (q - p).length
+    n = max(3, round((length - 2 * chamfer) / step))
+    at = [0.0, *[chamfer + (length - 2 * chamfer) * k / n for k in range(n + 1)], length]
+    if painted:
+        at = sorted([d for d in at if min(abs(d - painted[0]), abs(d - painted[1])) > 0.03] + list(painted[:2]))
+    rings = []
+    for d in at:
+        t = d / length
+        r = radius + (radius_c - radius) * t
+        end = 1.0 - (0.13 if d in (0.0, length) else 0.0)
+        off = u * (bow * length * 0.5 * wild(d / 1.9, 1.0, seed)) + v * (bow * length * 0.5 * wild(d / 1.6, 5.0, seed))
+        ring = []
+        for k in range(sides):
+            w = math.tau * k / sides
+            g = 1 + 0.045 * wild(math.cos(w) * 0.8, d / 0.7 + math.sin(w), seed + 1) + 0.035 * max(0.0, wild(math.cos(w) * 1.9, d / 0.22 + 2 * math.sin(w), seed + 2) - 0.22)
+            ring.append(b.bm.verts.new(to_blender(p + axis * d + off + (u * math.cos(w) + v * math.sin(w)) * r * g * end)))
+        rings.append(ring)
+    faces = [b.bm.faces.new([m[k], m[(k + 1) % sides], o[(k + 1) % sides], o[k]]) for m, o in zip(rings, rings[1:]) for k in range(sides)]
+    b._paint(faces, material, True)
+    b._wrap(faces, rings, at, material, max(radius, radius_c))
+    if painted:
+        ring = [f for i, d in enumerate(at[:-1]) if painted[0] <= d < painted[1] for f in faces[i * sides:(i + 1) * sides]]
+        first, last = at.index(painted[0]), at.index(painted[1])
+        b._paint(ring, painted[2], True)
+        b._wrap(ring, rings[first:last + 1], at[first:last + 1], painted[2], radius)
+    ends = [b.bm.faces.new(list(reversed(rings[0]))), b.bm.faces.new(rings[-1])]
+    b._paint(ends, material)
+    bmesh.ops.recalc_face_normals(b.bm, faces=faces + ends)
 
 
 def nail(b: Builder, at, normal, size: float = 0.007, material: str = IRON):
@@ -206,42 +262,52 @@ def stone(b: Builder, center, radius: float, seed: int, squash=(1.0, 0.65, 1.0))
 # --- snow -----------------------------------------------------------------------------------------
 
 
-def snow_line(b: Builder, a, c, width: float, depth: float, seed: float, sides: int = 5):
-    """The strip of snow that stays on a rail, a rope or a beam: a half round, thinning out at its ends and in places."""
+def snow_line(b: Builder, a, c, width: float, depth: float, seed: float, n: int = 6):
+    """The snow that stayed on a rail or a beam from a to c, `width` wide: kestrel_snow.snow_cap along any direction, sloping or not."""
+    along = tuple(q - p for p, q in zip(a, c))
     length = math.dist(a, c)
-    n = max(3, min(18, round(length / 0.16)))
-    dx, dz = (c[0] - a[0]) / length, (c[2] - a[2]) / length
-    flat = math.hypot(dx, dz) or 1.0
-    nx, nz = dz / flat, -dx / flat
+    flat = math.hypot(along[0], along[2]) or 1e-6
+    up = (-along[0] * along[1] / (flat * length), flat / length, -along[2] * along[1] / (flat * length))
+    b.push_axes(a, tuple(v / length for v in along), up)
+    snow_cap(b, 0.0, length, -width / 2, width / 2, 0.0, depth, seed, n=n)
+    b.pop()
+
+
+def snow_ball(b: Builder, x: float, y: float, z: float, radius: float, depth: float, seed: int, sides: int = 14):
+    """What lies on a post's head: a crooked cap that hangs over on one side, about half as high as the post is wide."""
+    snow_disc(b, x, y - 0.35 * radius, z, radius * 0.96, min(depth, 1.05 * radius) + 0.35 * radius, seed * 1.37 + x, over=0.26 * radius, sides=sides)
+
+
+def snow_disc(b: Builder, x: float, y: float, z: float, radius: float, depth: float, seed: float, over: float = 0.016, sides: int = 34):
+    """kestrel_snow.snow_cap for a round top (a barrel, a drum, a post): the rim wanders, hangs over and sags in places, has slid back in
+    others and shows two layers; it is thin at the rim and nowhere higher than about half the top is wide."""
+    depth = min(depth, 0.95 * radius)
+    # From the middle out: (share of the rim's radius, share of the height), then under the rim and back onto the top.
+    rows = [(0.0, 1.0), (0.22, 1.02), (0.44, 0.97), (0.64, 0.84), (0.80, 0.66), (0.91, 0.47), (0.975, 0.34), (1.0, 0.24), (1.035, 0.16), (1.03, 0.05), (0.93, 0.0)]
+    lee = math.tau * (0.5 + 0.5 * wild(seed, 1.0, 2.0))
 
     def point(u: float, v: float):
-        end = math.sqrt(max(0.0, 1 - abs(2 * u - 1) ** 9))
-        t = math.pi * v
-        tall = depth * end * (0.80 + 0.32 * ripple(u * length * 2.3, seed, seed))
-        half = width / 2 * (0.55 + 0.45 * end) * (1.0 + 0.10 * ripple(u * length * 3.1, seed + 4, seed))
-        s = -math.cos(t) * half
-        return (a[0] + (c[0] - a[0]) * u + nx * s, a[1] + (c[1] - a[1]) * u - 0.003 + max(0.0, tall) * math.sin(t) ** 0.7, a[2] + (c[2] - a[2]) * u + nz * s)
+        q = math.tau * u
+        c, s = math.cos(q), math.sin(q)
+        share, up = rows[round(v * (len(rows) - 1))]
+        edge = wild(c * 1.7, s * 1.7, seed) + 0.45 * wild(c * 5.0, s * 5.0, seed + 1)
+        hang = over * (0.5 + 1.6 * edge) - 0.16 * radius * max(0.0, wild(c * 1.3, s * 1.3, seed + 2) - 0.12) / 0.4
+        rim = radius + hang
+        r = share * rim if share > 0.6 else share * radius
+        if v == 1.0:
+            r = min(radius - 0.006, rim - 0.03)
+        lump = 1 + 0.30 * wild(c * share * 1.6 + 3, s * share * 1.6, seed + 3) + 0.10 * wild(c * share * 6, s * share * 6, seed + 4) + 0.16 * share * math.cos(q - lee)
+        h = depth * up * lump
+        if share >= 1.0:
+            h -= 0.55 * max(0.0, hang) + 0.10 * depth * max(0.0, edge)
+        return (x + c * r, y + h - 0.003, z + s * r)
 
-    b.sheet(point, n, sides, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.37 + u * length / 2.0, seed * 0.21 + v * (width + 1.6 * depth) / 2.0))
+    b.sheet(point, sides, len(rows) - 1, SNOW, facing=(0, 1, 0))
 
 
-def snow_ball(b: Builder, x: float, y: float, z: float, radius: float, depth: float, seed: int, segments: int = 9):
-    """The cap of snow on a post's head: a cushion, never higher than the post is wide, or it looks like a ball on a stick."""
-    r, d = radius, min(depth, 1.05 * radius)
-    b.lathe((x, y - 0.012, z), (0, 1, 0), [(r * 0.95, 0.0), (r * 1.07, d * 0.24), (r * 1.02, d * 0.50), (r * 0.80, d * 0.78), (r * 0.44, d * 0.95), (0.0, d)], SNOW, segments=segments)
-
-
-def snow_pad(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, depth: float, seed: float, tilt: float = 0.0, nx: int = 8, nz: int = 7, over: float = 0.012):
-    """The pillow on a small lid or shelf: kestrel_alpine_kit.snow_cap with enough points to stay round when it is small."""
-    x0, x1, z0, z1 = x0 - over, x1 + over, z0 - over, z1 + over
-
-    def point(u: float, v: float):
-        a, c = -math.cos(math.pi * u), -math.cos(math.pi * v)  # points gather where the pillow turns over
-        x, z = (x0 + x1) / 2 + a * (x1 - x0) / 2, (z0 + z1) / 2 + c * (z1 - z0) / 2
-        t = depth * math.sqrt(max(0.0, 1 - abs(a) ** 4)) * math.sqrt(max(0.0, 1 - abs(c) ** 4)) * (1 + 0.16 * ripple(x * 3.0, z * 3.0, seed))
-        return (x, y + tilt * (z - z0) + t - 0.004, z)
-
-    b.sheet(point, nx, nz, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.37 + u * (x1 - x0 + 2 * depth) / 2.0, seed * 0.21 + v * (z1 - z0 + 2 * depth) / 2.0))
+def snow_pad(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, depth: float, seed: float, tilt: float = 0.0, n: int = 6, over: float = 0.014):
+    """Snow on a small lid or shelf."""
+    snow_cap(b, x0, x1, z0, z1, y, depth, seed, tilt=tilt, n=n, over=over)
 
 
 def snow_gable(b: Builder, x0: float, x1: float, z: float, half: float, ridge: float, slope: float, depth: float, seed: float, nx: int = 11, nz: int = 9):
@@ -257,21 +323,25 @@ def snow_gable(b: Builder, x0: float, x1: float, z: float, half: float, ridge: f
     b.sheet(point, nx, nz, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.37 + u * (x1 - x0) / 2.0, seed * 0.21 + v * (2.4 * half + 2 * depth) / 2.0))
 
 
-def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: float, seed: float, below: float = PROP_FOUNDATION, rings: int = 8, sides: int = 20, reach: float = 1.15, hollow: float = 0.45):
-    """Snow gathered round something's foot: a round-shouldered heap with a long run-out, and a hollow the wind keeps open
-    round the post itself. It bends down at its rim, below the pivot's ground, so it meets a slope as well as level snow."""
-    heap = 0.74  # of the radius; the rest is skirt
-    rows = [0.0, *[heap * ((k + 1) / (rings - 3)) ** 0.85 for k in range(rings - 3)], *[heap + (1 - heap) * share for share, _ in SKIRT], 1.0]
+def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: float, seed: float, below: float = PROP_FOUNDATION, rings: int = 11, sides: int = 26, reach: float = 1.30, hollow: float = 0.45):
+    """What the wind leaves round something's foot: a low drift, higher on its lee side, a hollow at the wood, an uneven rim that runs
+    out almost flat. Past the rim it bends down below the pivot's ground, so it meets a slope as well as level snow."""
+    heap = 0.80  # of the radius; the rest is skirt
+    rows = [0.0, *[heap * ((k + 1) / (rings - 3)) ** 0.90 for k in range(rings - 3)], *[heap + (1 - heap) * share for share, _ in SKIRT], 1.0]
     sunk = [0.0] * (rings - 3) + [RIM, *[depth for _, depth in SKIRT], below]
+    lee = math.tau * (0.5 + 0.5 * wild(x * 1.3, z * 1.7, 3.0 + seed))
 
     def point(u: float, v: float):
         a = math.tau * u
+        c, s = math.cos(a), math.sin(a)
         t = rows[round(v * rings)]
-        wobble = 1 + 0.14 * ripple(math.cos(a) * 1.1 + x, math.sin(a) * 1.1 + z, seed)
-        shape = run_out(t / heap)
-        shape *= 1 - hollow * math.exp(-((t / 0.24) ** 2))
-        up = height * shape * (1 + 0.16 * ripple(math.cos(a) * t * 1.6 + z, math.sin(a) * t * 1.6, seed))
+        side = math.cos(a - lee)
+        wobble = 1 + 0.16 * side + 0.26 * wild(c * 1.2, s * 1.2, seed + 2)
+        q = t / heap
+        shape = 0.55 * run_out(q) + 0.45 * run_out(min(1.0, q * 1.7))  # a small heap on a wide, flat run-out
+        shape *= 1 - hollow * math.exp(-((t / 0.20) ** 2))
+        up = 0.80 * height * shape * (1 + 0.40 * side * min(1.0, 3 * t) + 0.55 * wild(c * t * 2.6 + x, s * t * 2.6 + z, seed)) + 0.05 * height * wild(c * t * 9, s * t * 9, seed + 1) * run_out(q)
         up -= sunk[round(v * rings)]
-        return (x + math.cos(a) * rx * t * wobble * reach, up, z + math.sin(a) * rz * t * wobble * reach)
+        return (x + c * rx * t * wobble * reach, up, z + s * rz * t * wobble * reach)
 
-    b.sheet(point, sides, rings, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.37 + math.cos(math.tau * u) * v * (rx + height) / 2.0, seed * 0.21 + math.sin(math.tau * u) * v * (rz + height) / 2.0))
+    b.sheet(point, sides, rings, SNOW, facing=(0, 1, 0))

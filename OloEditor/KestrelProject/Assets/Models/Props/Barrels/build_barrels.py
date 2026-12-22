@@ -220,8 +220,8 @@ def group(snow: float = 0.0) -> art.Builder:
             return (0.30 + c * along + s * math.sin(g) * r, BELLY + 0.012 + math.cos(g) * r, 0.50 - s * along + c * math.sin(g) * r)
 
         b.sheet(saddle, 14, 10, "SnowSettled", facing=(0, 1, 0))
-        slope.snow_pad(b, 0.52, 0.95, -0.35, -0.03, 0.52, snow * 0.40, 4.0, nx=9, nz=8)
-        slope.snow_mound(b, 0.05, 0.24, 1.40, 1.00, 0.20, 8.0, sides=26, hollow=0.7)
+        slope.snow_pad(b, 0.52, 0.95, -0.35, -0.03, 0.52, snow * 0.40, 4.0)
+        slope.snow_mound(b, 0.05, 0.24, 1.40, 1.00, 0.20, 8.0, hollow=0.7)
     b.pop()
     return b
 

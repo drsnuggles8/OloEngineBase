@@ -47,7 +47,7 @@ def slatted(snow: float = 0.0) -> art.Builder:
             for x in (-half + 0.20, half - 0.20):
                 b.lathe((x, 0.004, 0.013), (0, 0.32, 1), [(0.0085, 0.0), (0.0075, 0.0015), (0.0, 0.0022)], IRON, segments=6)
     if snow:
-        slope.snow_pad(b, -half, half, -0.150, 0.262, 0.434, snow * 0.34, 2.0, tilt=0.04, nx=16, nz=8)
+        slope.snow_pad(b, -half, half, -0.150, 0.262, 0.434, snow * 0.34, 2.0, tilt=0.04)
         slope.snow_line(b, (-half, 0.822, -0.232), (half, 0.822, -0.232), 0.034, snow * 0.17, 3.0)
         for x in (-half + 0.20, half - 0.20):
             slope.snow_mound(b, x, 0.02, 0.48, 0.50, 0.15, 4.0 + x)
@@ -78,7 +78,7 @@ def log_bench(snow: float = 0.0) -> art.Builder:
         b.tube((x, -DEEP, 0), (x, 0.300, 0), 0.150, kit.HEWN, sides=12, radius_b=0.142)
         b.box((x, 0.305, 0), (0.17, 0.030, 0.20), kit.HEWN)
     if snow:
-        slope.snow_pad(b, -half + 0.01, half - 0.01, -r + 0.01, r - 0.01, 0.436, snow * 0.36, 6.0, nx=16, nz=7)
+        slope.snow_pad(b, -half + 0.01, half - 0.01, -r + 0.01, r - 0.01, 0.436, snow * 0.36, 6.0)
         for x in (-0.62, 0.60):
             slope.snow_mound(b, x, 0, 0.50, 0.48, 0.17, 7.0 + x)
     return b

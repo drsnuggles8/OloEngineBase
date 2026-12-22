@@ -79,7 +79,7 @@ def stand(snow: float = 0.0) -> art.Builder:
         for k, (x, z, _, _) in enumerate(cans):
             cap(b, x, deck + 0.655, z, snow * (0.36 + 0.03 * (k % 3)))
         slope.snow_line(b, (-half, deck + 0.105, -0.335), (half, deck + 0.105, -0.335), 0.034, snow * 0.18, 2.0)
-        slope.snow_line(b, (-half + 0.02, deck, 0.24), (half - 0.02, deck, 0.24), 0.17, snow * 0.20, 5.0, sides=7)
+        slope.snow_line(b, (-half + 0.02, deck, 0.24), (half - 0.02, deck, 0.24), 0.17, snow * 0.20, 5.0)
         for x in (-0.76, 0.76):
             slope.snow_mound(b, x, 0.0, 0.62, 0.72, 0.24, 6.0 + x)
     return b
