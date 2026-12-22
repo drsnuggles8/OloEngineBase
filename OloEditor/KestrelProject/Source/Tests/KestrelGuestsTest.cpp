@@ -1120,31 +1120,30 @@ namespace Kestrel::Tests
             EXPECT_EQ(stop.Node, 10u);
             return stop.State;
         };
-        const auto eatsAt = [&]
+        const auto served = [&]
         {
-            auto& guest = OneVisitor(*m_Scene);
-            guest.Where = 10;
-            guest.Day.Hunger = G::Tuning::kLunch;
-            RunUntil(*m_Scene, Clock::Now(*m_Scene) + 180);
-            return guest.Day.Facility;
+            G::RoutingCache cache;
+            G::RefreshRouting(*m_Scene, cache, Clock::Now(*m_Scene));
+            return cache.Service.IsEmpty() ? u64{ 0 } : cache.Service[static_cast<i32>(G::NodeIndex(cache, 10))].Building;
         };
         EXPECT_EQ(site(), G::FoodStopState::Open) << "neither is open yet";
+        EXPECT_EQ(served(), 0u);
 
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ restaurant });
         EXPECT_EQ(site(), G::FoodStopState::Served);
         EXPECT_EQ(asks(restaurant), G::FoodStopState::Open);
         EXPECT_EQ(asks(hut), G::FoodStopState::Open) << "built first, it takes the guests when it opens";
-        EXPECT_EQ(eatsAt(), restaurant);
+        EXPECT_EQ(served(), restaurant);
 
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
         EXPECT_EQ(site(), G::FoodStopState::Served);
         EXPECT_EQ(asks(hut), G::FoodStopState::Open);
         EXPECT_EQ(asks(restaurant), G::FoodStopState::Served);
-        EXPECT_EQ(eatsAt(), hut);
+        EXPECT_EQ(served(), hut);
 
         Apply(*m_Scene, C::kClose, C::ObjectCommand{ hut });
         EXPECT_EQ(asks(restaurant), G::FoodStopState::Open);
-        EXPECT_EQ(eatsAt(), restaurant);
+        EXPECT_EQ(served(), restaurant);
     }
 
     TEST_F(KestrelGuests, LunchAtClosingUsesEachRunsActualTravelTime)

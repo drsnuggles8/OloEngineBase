@@ -67,6 +67,15 @@ namespace Kestrel::Guests
                    (site && site->Parcel == FirstDescent::kParcel && FirstDescent::HasAccess(network, node));
         }
 
+        constexpr f64 kSquaredWalk = Tuning::kWalkMetres * Tuning::kWalkMetres;
+
+        f64 SquaredMetres(const PisteNetwork::Node& node, f64 x, f64 z)
+        {
+            const f64 dx = node.Position.X / 100.0 - x;
+            const f64 dz = node.Position.Z / 100.0 - z;
+            return dx * dx + dz * dz;
+        }
+
         // The nearest node of `network` within walking distance that `open` admits, by
         // squared metres. Ties use the first node ID.
         template<typename IsOpen>
@@ -75,10 +84,8 @@ namespace Kestrel::Guests
             std::optional<std::pair<u64, f64>> stop;
             for (const auto& [id, node] : network.GetNodes())
             {
-                const f64 dx = node.Position.X / 100.0 - x;
-                const f64 dz = node.Position.Z / 100.0 - z;
-                const f64 distance = dx * dx + dz * dz;
-                if ((stop ? distance < stop->second : distance <= Tuning::kWalkMetres * Tuning::kWalkMetres) && open(PisteNetwork::ElementKind::Node, id))
+                const f64 distance = SquaredMetres(node, x, z);
+                if ((stop ? distance < stop->second : distance <= kSquaredWalk) && open(PisteNetwork::ElementKind::Node, id))
                     stop.emplace(id, distance);
             }
             return stop;
@@ -607,11 +614,13 @@ namespace Kestrel::Guests
         // Guests at a stop go to the first open building recorded there (LocateServices).
         if (const auto* site = Construction::Find(scene); site && state == FoodStopState::Open)
         {
+            const auto& node = network->GetNodes().at(stop->first);
             for (const auto& record : site->Records)
             {
                 if (record.Id == building)
                     break;
-                if (StopOf(scene, *network, record, isOpen) == stop->first)
+                // Only a building within the walk can serve it: this runs every frame while one is placed.
+                if (SquaredMetres(node, record.Center.x, record.Center.z) <= kSquaredWalk && StopOf(scene, *network, record, isOpen) == stop->first)
                 {
                     state = FoodStopState::Served;
                     break;
