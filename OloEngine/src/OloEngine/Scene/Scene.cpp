@@ -1618,31 +1618,12 @@ namespace OloEngine
             return false; });
         Audio::AudioPlayback::SetManager(m_AudioEventsManager.get());
 
-        for (auto listenerView = m_Registry.group<AudioListenerComponent>(entt::get<TransformComponent>); auto e : listenerView)
-        {
-            auto& ac = listenerView.get<AudioListenerComponent>(e);
-            ac.Listener = Ref<AudioListener>::Create();
-            if (ac.Active)
-            {
-                auto pose = GetAudioSourceWorldPose(e);
-                pose.Orientation = -pose.Orientation;
-                ac.Listener->SetConfig(ac.Config);
-                ac.Listener->SetPosition(pose.Position);
-                ac.Listener->SetDirection(pose.Orientation);
-                // Seed the voice budget's listener before the PlayOnAwake loop below, or
-                // the first frame's admission decisions would rank every spatialized
-                // source against the origin instead of the real listener (issue #730).
-                Audio::VoiceManager::Get().SetListenerPosition(pose.Position);
-                // Seed the 3D spatializer's listener pose so SoundGraph voices registered just
-                // below (InitializeAudioSoundGraph) compute their initial relative position
-                // against the real listener, not the default origin (issue #424).
-                if (auto* spatializer = AudioEngine::GetSpatializer())
-                {
-                    spatializer->UpdateListener(pose);
-                }
-                break;
-            }
-        }
+        // Before the PlayOnAwake loop below, or the first frame's admission decisions would
+        // rank every spatialized source against the origin instead of the real listener
+        // (issue #730), and SoundGraph voices would start from it too (issue #424).
+        for (auto view = m_Registry.view<AudioListenerComponent>(); auto&& [e, ac] : view.each())
+            ac.Listener = nullptr; // recreated with the current config
+        SyncAudioListener();
 
         for (auto sourceView = m_Registry.group<AudioSourceComponent>(entt::get<TransformComponent>); auto e : sourceView)
         {
@@ -7533,33 +7514,57 @@ namespace OloEngine
         CombatSystem::OnUpdate(this, GetPhysicsScene(), ts.GetSeconds());
     }
 
-    void Scene::UpdateAudio(Timestep ts)
+    void Scene::SyncAudioListener()
     {
+        Ref<AudioListener> listener;
+        entt::entity ears = entt::null;
         auto listenerView = m_Registry.group<AudioListenerComponent>(entt::get<TransformComponent>);
         for (auto e : listenerView)
         {
             auto& ac = listenerView.get<AudioListenerComponent>(e);
-            if (ac.Active)
+            if (!ac.Active)
+                continue;
+            if (!ac.Listener)
             {
-                if (!ac.Listener)
-                {
-                    ac.Listener = Ref<AudioListener>::Create();
-                    ac.Listener->SetConfig(ac.Config);
-                }
-                auto pose = GetAudioSourceWorldPose(e);
-                pose.Orientation = -pose.Orientation;
-                ac.Listener->SetPosition(pose.Position);
-                ac.Listener->SetDirection(pose.Orientation);
-                Audio::VoiceManager::Get().SetListenerPosition(pose.Position);
-                // Keep the 3D spatializer's listener in sync each frame so SoundGraph voices
-                // pan/attenuate relative to the live listener pose (issue #424).
-                if (auto* spatializer = AudioEngine::GetSpatializer())
-                {
-                    spatializer->UpdateListener(pose);
-                }
-                break;
+                ac.Listener = Ref<AudioListener>::Create();
+                ac.Listener->SetConfig(ac.Config);
             }
+            listener = ac.Listener;
+            ears = e;
+            break;
         }
+        if (ears == entt::null)
+        {
+            // A scene without a listener is heard from where it is seen. Left alone, every
+            // sound would be placed and ranked against the world origin.
+            const Entity camera = std::as_const(*this).GetPrimaryCameraEntity();
+            if (!camera || !camera.HasComponent<TransformComponent>())
+                return;
+            if (!m_CameraListener)
+            {
+                m_CameraListener = Ref<AudioListener>::Create();
+                m_CameraListener->SetConfig(AudioListenerConfig{});
+            }
+            listener = m_CameraListener;
+            ears = static_cast<entt::entity>(camera);
+        }
+
+        auto pose = GetAudioSourceWorldPose(ears);
+        pose.Orientation = -pose.Orientation; // an entity looks along -Z
+        listener->SetPosition(pose.Position);
+        listener->SetDirection(pose.Orientation);
+        Audio::VoiceManager::Get().SetListenerPosition(pose.Position);
+        // The 3D spatializer's listener too, so SoundGraph voices pan and attenuate
+        // relative to the live pose (issue #424).
+        if (auto* spatializer = AudioEngine::GetSpatializer())
+        {
+            spatializer->UpdateListener(pose);
+        }
+    }
+
+    void Scene::UpdateAudio(Timestep ts)
+    {
+        SyncAudioListener();
 
         auto sourceView = m_Registry.group<AudioSourceComponent>(entt::get<TransformComponent>);
         for (auto e : sourceView)

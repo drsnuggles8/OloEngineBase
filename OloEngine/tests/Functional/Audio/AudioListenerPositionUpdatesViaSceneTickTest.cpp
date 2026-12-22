@@ -166,6 +166,20 @@ TEST_F(AudioRuntimeTicksViaSceneTest, ATurnedListenerHearsASoundOnTheSideItIsOn)
     component.Source = nullptr; // before the engine goes
 }
 
+// A scene with no listener is heard from its camera, not from the world origin.
+TEST_F(AudioRuntimeTicksViaSceneTest, WithoutAListenerThePrimaryCameraHears)
+{
+    Entity camera = GetScene().CreateEntity("Camera");
+    camera.GetComponent<TransformComponent>().Translation = { 40.0f, 600.0f, -70.0f };
+    camera.AddComponent<CameraComponent>().Primary = true;
+    RunFrames(1);
+    EXPECT_NEAR(Audio::VoiceManager::Get().GetListenerPosition().x, 1.0f, 1.0e-4f) << "a listener that exists is used";
+
+    m_Listener.GetComponent<AudioListenerComponent>().Active = false;
+    RunFrames(1);
+    EXPECT_NEAR(glm::length(Audio::VoiceManager::Get().GetListenerPosition() - glm::vec3(40.0f, 600.0f, -70.0f)), 0.0f, 1.0e-3f);
+}
+
 TEST_F(AudioRuntimeTicksViaSceneTest, ListenerRefIsAllocatedAndTickingRunsCleanly)
 {
     auto& ac = m_Listener.GetComponent<AudioListenerComponent>();

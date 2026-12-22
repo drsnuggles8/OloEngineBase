@@ -110,6 +110,7 @@ namespace OloEngine
         struct NoiseAnimationState;
     } // namespace Animation
 
+    class AudioListener;
     namespace Audio
     {
         class AudioEventsManager;
@@ -1770,6 +1771,9 @@ namespace OloEngine
         void UpdateAbilities(Timestep ts);     // gameplay ability system
         void UpdateCombat(Timestep ts);        // weapon input, traces, and projectiles (post-physics)
         void UpdateAudio(Timestep ts);         // listener/source pose sync + events
+        // Places the listener: the active AudioListenerComponent, or the primary camera
+        // in a scene that has none.
+        void SyncAudioListener();
         // Particle update is split by GPU usage (issue #576): the CPU partition
         // is worker-dispatchable (Parallelizable), the GPU partition stays on the
         // game thread because it issues GL compute. UpdateParticlesPartition does
@@ -2740,6 +2744,7 @@ namespace OloEngine
         // Audio Events
         std::unique_ptr<Audio::AudioCommandRegistry> m_AudioCommandRegistry;
         std::unique_ptr<Audio::AudioEventsManager> m_AudioEventsManager;
+        Ref<AudioListener> m_CameraListener; // the primary camera's, when no entity is the listener
 
         // Gameplay event dispatcher (runtime-only; never serialized/copied)
         std::unique_ptr<GameplayEventBus> m_GameplayEventBus;
