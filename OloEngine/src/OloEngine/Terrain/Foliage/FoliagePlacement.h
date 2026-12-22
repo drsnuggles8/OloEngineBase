@@ -35,13 +35,19 @@ namespace OloEngine::FoliagePlacement
     {
         std::array<TArray<u8>, 2> Planes;
         u32 Resolution = 0;
+        // What a running game built on, kept apart from the painted planes so a
+        // tree it removed can still be told from a place no tree grows
+        // (GenerateLayer's keepCleared). Empty = nothing built.
+        TArray<u8> Construction;
+        u32 ConstructionChannel = 0;
         std::optional<ForestMask> Forest;
         TArray<ForestCorridor> Clearings;
     };
 
     [[nodiscard]] MaskSnapshot SnapshotMasks(const TerrainMaterial* material, const TerrainData* terrain = nullptr);
-    // Max-compose a runtime exclusion field onto the worker's private copy of
-    // a splat channel. The terrain material can be shared with another scene.
+    // Add a runtime exclusion field to the snapshot. A layer that reads `channel` as its
+    // exclusion channel sees the larger of the painted and the runtime weight. The
+    // terrain material can be shared with another scene, so it is never written.
     void ApplyExclusion(MaskSnapshot& masks, u32 channel, const TArray<u8>& weights);
     struct Placement
     {
@@ -51,6 +57,9 @@ namespace OloEngine::FoliagePlacement
         u32 m_CellX = 0;
         u32 m_CellZ = 0;
         FoliageInstanceData m_Row;
+        // The tree would grow here but for a construction clearing or the runtime
+        // exclusion. Only GenerateLayer(keepCleared) emits these; nothing draws them.
+        bool m_Cleared = false;
     };
 
     // The placement hash: an integer avalanche of (cell x, cell z, seed).
@@ -148,5 +157,5 @@ namespace OloEngine::FoliagePlacement
                        const TArray<f32>& heights, u32 resolution,
                        const MaskSnapshot& masks,
                        f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
-                       TArray<Placement>& out);
+                       TArray<Placement>& out, bool keepCleared = false);
 } // namespace OloEngine::FoliagePlacement

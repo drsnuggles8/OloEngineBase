@@ -629,7 +629,7 @@ namespace OloEngine
                         const f32 habitat = FoliagePlacement::HabitatSuitability(layer, height * dimensions.z, height, normal.y);
                         const f32 r =
                             kCrownRadiusRatio * 0.25f * (layer.MinHeight + layer.MaxHeight) * (layer.MinScale + layer.MaxScale);
-                        const f32 contribution = weight * habitat * layer.Density * kCrownAreaFactor * r * r;
+                        const f32 contribution = weight * habitat * layer.Density * layer.PopulationShare * kCrownAreaFactor * r * r;
                         area += contribution;
                         // Instance tints vary around the layer tint, so BakeTrees's relative
                         // tint averages to the layer tint's own: 1 per channel, except the

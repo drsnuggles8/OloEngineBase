@@ -28,6 +28,7 @@ namespace OloEngine
     {
       public:
         // Snapshot on the owner thread, with every runtime texture Ref cleared.
+        // Expanded: the authored layers, then one per kind (FoliageKinds::Expand).
         TArray<FoliageLayer> Layers;
         TArray<f32> Heights;
         FoliagePlacement::MaskSnapshot Masks;

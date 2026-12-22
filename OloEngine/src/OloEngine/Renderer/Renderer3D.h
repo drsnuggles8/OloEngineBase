@@ -2250,6 +2250,27 @@ namespace OloEngine
             }
         };
 
+        // Which rung of a foliage layer's ladder a draw is, and where the rungs hand over
+        // (issues #1233, #2093). The bands are the same on every draw of a layer, so
+        // the draws split its pixels between them.
+        struct FoliageLadder
+        {
+            f32 Level = 0.0f; // FoliageLod: 0 = card or impostor, 1 = near mesh, 2 = middle mesh
+            f32 MiddleStart = 0.0f;
+            f32 MiddleEnd = 0.0f; // 0 = no middle mesh
+            f32 MeshStart = 0.0f;
+            f32 MeshEnd = 0.0f; // 0 = no mesh
+            // The far card's normal lane (#1533, FoliageLod::CardNormalLane): 0 for
+            // a legacy card, whose +Y normal and instance yaw are untouched;
+            // otherwise the card is the layer mesh's bake, faced to the eye.
+            f32 CardNormalLane = 0.0f;
+
+            [[nodiscard]] bool IsMesh() const noexcept
+            {
+                return Level > 0.5f;
+            }
+        };
+
         // Foliage rendering. This function owns submission as well as packet
         // allocation so the two operations cannot select different streams.
         static void DrawFoliageLayer(
@@ -2271,12 +2292,8 @@ namespace OloEngine
             // The layer's leaf material (issue #1234). Not defaulted, for the
             // same reason `impostor` is not.
             const FoliageLeafMaterial& leaf,
-            // Authored plant mesh (issue #1233): this draw is the layer's real
-            // geometry rather than its flat card, and both carry the SAME
-            // hand-over band so the two partition the pixels between them.
-            bool isAuthoredMesh = false,
-            f32 meshHandoverStart = 0.0f,
-            f32 meshHandoverEnd = 0.0f,
+            // Not defaulted, for the same reason.
+            const FoliageLadder& ladder,
             const glm::vec4& windWeights = glm::vec4(0.0f),
             // The layer's answer to the interaction field (issue #1238).
             // Defaulted to 1 rather than 0 because the feature's off switch is
@@ -2301,10 +2318,7 @@ namespace OloEngine
             // keeps the pre-#1237 ladder.
             const glm::vec4& lodTransition0 = glm::vec4(0.0f, 30.0f, 80.0f, 0.25f),
             const glm::vec4& lodTransition1 = glm::vec4(0.15f, 2.0f, 0.0f, 0.0f),
-            // The far card's normal lane (#1533, FoliageLod::CardNormalLane): 0 for
-            // a legacy card, whose +Y normal and instance yaw are untouched;
-            // otherwise the card is the layer mesh's bake, faced to the eye.
-            f32 cardNormalLane = 0.0f, RHI::ResourceHandle plantParent = {}, RHI::ResourceHandle plantTable = {});
+            RHI::ResourceHandle plantParent = {}, RHI::ResourceHandle plantTable = {});
 
         // Water rendering parameters (grouped to avoid 25+ parameter function)
         struct WaterDrawParams

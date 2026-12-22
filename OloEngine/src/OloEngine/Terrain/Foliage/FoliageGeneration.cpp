@@ -3,6 +3,7 @@
 #include "OloEngine/Renderer/StorageBuffer.h"
 #include "OloEngine/Renderer/VertexBuffer.h"
 #include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
+#include "OloEngine/Terrain/Foliage/FoliageKinds.h"
 #include "OloEngine/Terrain/Foliage/FoliageWind.h"
 
 #include <algorithm>
@@ -51,7 +52,12 @@ namespace OloEngine
         registry.BeginGeneration(input->Layers);
         finish(result->RegistryMs);
         result->Layers.SetNum(input->Layers.Num());
-        TArray<FoliagePlacement::Placement> placements;
+        TArray<TArray<FoliagePlacement::Placement>> placements;
+        if (input->ForestRows.IsEmpty() &&
+            !FoliageKinds::GenerateLayers(input->Layers, input->Heights, input->Resolution, input->Masks, input->WorldSizeX,
+                                          input->WorldSizeZ, input->HeightScale, placements, &input->Cancelled))
+            return {};
+        finish(result->PlacementMs);
         for (i32 index = 0; index < input->Layers.Num(); ++index)
         {
             if (input->Cancelled.load(std::memory_order_relaxed))
@@ -61,14 +67,8 @@ namespace OloEngine
                 continue;
             const auto& spec = input->Specs[index];
             auto& output = result->Layers[index];
-            if (input->ForestRows.IsEmpty())
-                FoliagePlacement::GenerateLayer(layer, static_cast<u32>(index), input->Heights, input->Resolution,
-                                                input->Masks, input->WorldSizeX, input->WorldSizeZ, input->HeightScale, placements);
-            const auto& rows = input->ForestRows.IsEmpty() ? placements : input->ForestRows[index];
-            finish(result->PlacementMs);
-            if (input->Cancelled.load(std::memory_order_relaxed))
-                return {};
-            registry.BeginLayer(static_cast<u32>(index), layer, FoliagePlacement::SeedForLayer(static_cast<u32>(index)),
+            const auto& rows = input->ForestRows.IsEmpty() ? placements[index] : input->ForestRows[index];
+            registry.BeginLayer(static_cast<u32>(index), layer, FoliageKinds::PlacementSeed(input->Layers, index),
                                 FoliagePlacement::SpacingForDensity(layer.Density), input->WorldSizeX, input->WorldSizeZ,
                                 spec.Representation, spec.VariantUnavailable, spec.BoundsProfile);
             output.Instances.Reserve(rows.Num());

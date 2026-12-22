@@ -180,9 +180,10 @@ void main()
     // the same parameters those stages use — the impostor is one rung of the
     // same ladder, and a stage that sized its own band would leave a stretch
     // where both rungs are opaque.
-    v_MeshCoverage = foliageMeshCoverageLod(lodDist, lodPrevDist, u_MeshParams.y, u_MeshParams.z,
-                                            instanceSeed, foliageLodSpread(u_LodTransition1),
-                                            foliageLodHysteresis(u_LodTransition1));
+    v_MeshCoverage = foliageLevelShare(0.0,
+                                       foliageMeshShares(lodDist, lodPrevDist, vec2(u_MeshViewPos.w, u_PrevMeshViewPos.w),
+                                                         u_MeshParams.yz, instanceSeed, foliageLodSpread(u_LodTransition1),
+                                                         foliageLodHysteresis(u_LodTransition1)));
     // Anchor the card on the MESH CENTRE, because that is what the bake framed:
     // ImpostorBaker centres each tile on the source mesh's bounding-box centre
     // and spans +-u_ImpostorParams1.y around it, so the card's centre has to
@@ -250,8 +251,9 @@ void main()
     // here (issue #1237) — the same collapse idiom the flat-card and mesh
     // stage uses, and for the same reason: on the UNCOMPACTED path there is no
     // cull to have dropped the row, and a fully transparent card still pays
-    // the atlas fetches and the parallax march.
-    if (densityAlpha <= 0.0)
+    // the atlas fetches and the parallax march. A plant one of the meshes covers
+    // whole is collapsed for the same reason: every fragment would discard.
+    if (densityAlpha <= 0.0 || foliageLevelIsEmpty(false, v_MeshCoverage))
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
     }

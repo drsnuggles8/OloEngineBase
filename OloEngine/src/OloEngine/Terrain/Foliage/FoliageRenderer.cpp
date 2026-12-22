@@ -12,6 +12,7 @@
 #include "OloEngine/Terrain/Foliage/FoliageInteraction.h"
 #include "OloEngine/Wind/WindSystem.h"
 #include "FoliageRenderer.h"
+#include "FoliageKinds.h"
 #include "ForestLoading.h"
 #include "FoliageStreamingPayload.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
@@ -972,6 +973,9 @@ namespace OloEngine
         data.MeshVBO = nullptr;
         data.MeshIBO = nullptr;
         data.MeshParts.Reset();
+        data.MiddleParts.Reset();
+        data.MiddleVertexCount = 0;
+        data.MiddleIndexCount = 0;
         data.MeshPartSurfaceUVs.Reset();
         data.AlphaCoverageDirty = true;
         data.MeshRayTracingIndices.Reset();
@@ -1013,10 +1017,51 @@ namespace OloEngine
         const auto& srcVertices = plant.Source->GetVertices();
         data.MeshParts = std::move(plant.Parts);
         data.MeshPartSurfaceUVs = std::move(plant.PartSurfaceUVs);
-        data.MeshVBO = VertexBuffer::Create(srcVertices.GetData(),
-                                            static_cast<u32>(srcVertices.Num() * sizeof(Vertex)));
+
+        // The middle level (#2093), appended behind the near mesh. It is optional: a
+        // file that will not load leaves the near mesh to the far hand-over and says so.
+        BoundingBox drawnBox = plant.Box;
+        TArray<Vertex> drawnVertices = srcVertices;
+        TArray<u32> drawnIndices = plant.Indices;
+        if (!layer.MiddleMeshPath.IsEmpty())
+        {
+            const std::filesystem::path middleFile = ResolveContentPath(layer.MiddleMeshPath.ToView());
+            Ref<Model> middleModel = middleFile.empty() ? Ref<Model>{} : Ref<Model>::Create(middleFile.generic_string());
+            PlantGeometry middle;
+            const char* failure = !middleModel || middleModel->GetMeshCount() == 0
+                                      ? "it did not load"
+                                      : ExtractPlantGeometry(*middleModel, middle, middleFile.parent_path());
+            if (failure)
+            {
+                OLO_CORE_ERROR("FoliageRenderer: layer '{}' middle mesh '{}': {}. The near mesh is drawn up to the far "
+                               "hand-over instead, at its full triangle count.",
+                               layer.Name.ToView(), layer.MiddleMeshPath.ToView(), failure);
+            }
+            else
+            {
+                const auto& vertices = middle.Source->GetVertices();
+                const auto firstVertex = static_cast<u32>(drawnVertices.Num());
+                const auto firstIndex = static_cast<u32>(drawnIndices.Num());
+                drawnVertices.Append(vertices.GetData(), vertices.Num());
+                drawnIndices.Reserve(drawnIndices.Num() + middle.Indices.Num());
+                for (const u32 vertex : middle.Indices)
+                    drawnIndices.Add(firstVertex + vertex);
+                for (auto& part : middle.Parts)
+                {
+                    part.BaseIndex += firstIndex;
+                    data.MiddleParts.Add(std::move(part));
+                }
+                data.MiddleVertexCount = static_cast<u32>(vertices.Num());
+                data.MiddleIndexCount = static_cast<u32>(middle.Indices.Num());
+                drawnBox = drawnBox.Union(middle.Box);
+            }
+        }
+        ShareLoadedPartAlbedos(data, layer.AlphaCutoff);
+
+        data.MeshVBO = VertexBuffer::Create(drawnVertices.GetData(),
+                                            static_cast<u32>(drawnVertices.Num() * sizeof(Vertex)));
         data.MeshVBO->SetLayout(Vertex::GetLayout());
-        data.MeshIBO = IndexBuffer::Create(plant.Indices.GetData(), static_cast<u32>(plant.Indices.Num()));
+        data.MeshIBO = IndexBuffer::Create(drawnIndices.GetData(), static_cast<u32>(drawnIndices.Num()));
         data.MeshRayTracingIndices = plant.Indices;
         data.MeshVertexCount = static_cast<u32>(srcVertices.Num());
         data.MeshIndexCount = static_cast<u32>(plant.Indices.Num());
@@ -1033,8 +1078,9 @@ namespace OloEngine
         // 0.5 and the trunk can start below the origin, and culling against the
         // quad's box pops the tree out at the screen edge. The horizontal
         // half-extent is the largest XZ radius of the source AABB's corners, so
-        // it holds for ANY of the per-instance Y rotations.
-        const BoundingBox& box = plant.Box;
+        // it holds for ANY of the per-instance Y rotations. Both meshes count:
+        // whichever one is drawn has to stay inside.
+        const BoundingBox& box = drawnBox;
 
         const f32 radiusXZ = std::max(std::max(std::abs(box.Min.x), std::abs(box.Max.x)),
                                       std::max(std::abs(box.Min.z), std::abs(box.Max.z)));
@@ -1061,11 +1107,71 @@ namespace OloEngine
                           std::max(box.Max.y - std::min(box.Min.y, 0.0f), 1e-3f));
         }
 
-        OLO_CORE_INFO("FoliageRenderer: layer '{}' authored mesh '{}' ready — {} vertices, {} indices, {} submesh(es), "
-                      "{:.1f} KiB geometry",
+        OLO_CORE_INFO("FoliageRenderer: layer '{}' authored mesh '{}' ready — {} vertices, {} indices, {} submesh(es); "
+                      "middle mesh {} vertices, {} indices; {:.1f} KiB geometry",
                       layer.Name.ToView(), layer.MeshPath.ToView(), data.MeshVertexCount, data.MeshIndexCount, data.MeshParts.Num(),
-                      static_cast<f32>(data.MeshVertexCount * sizeof(Vertex) + data.MeshIndexCount * sizeof(u32)) / 1024.0f);
+                      data.MiddleVertexCount, data.MiddleIndexCount,
+                      static_cast<f32>(drawnVertices.Num() * sizeof(Vertex) + drawnIndices.Num() * sizeof(u32)) / 1024.0f);
         return true;
+    }
+
+    void FoliageRenderer::ShareLoadedPartAlbedos(LayerRenderData& data, f32 alphaCutoff) const
+    {
+        const f32 cutoff = AlphaCoverageMips::SanitizeCutoff(alphaCutoff);
+        const auto sharedFrom = [](const TArray<FoliageLayerDrawPart>& parts, const FoliageLayerDrawPart* end,
+                                   std::string_view path) -> Ref<Texture2D>
+        {
+            for (const auto& part : parts)
+            {
+                if (&part == end)
+                    break;
+                if (part.Albedo && part.Albedo->IsLoaded() && part.Albedo->GetPath() == path)
+                    return part.Albedo;
+            }
+            return {};
+        };
+        for (auto* parts : { &data.MeshParts, &data.MiddleParts })
+        {
+            for (auto& part : *parts)
+            {
+                if (!part.Albedo || std::string_view(part.Albedo->GetPath()).empty())
+                    continue;
+                const std::string path(part.Albedo->GetPath());
+                // This layer's own earlier parts first, near mesh before middle.
+                Ref<Texture2D> shared = sharedFrom(data.MeshParts, &part, path);
+                if (!shared && parts == &data.MiddleParts)
+                    shared = sharedFrom(data.MiddleParts, &part, path);
+                for (i32 i = 0; !shared && i < m_Layers.Num() && data.Family >= 0; ++i)
+                {
+                    const auto& other = m_Layers[i];
+                    if (&other == &data || other.Family != data.Family)
+                        continue;
+                    // The cutoff is part of a texture's mip chain, so only a chain built
+                    // for this one is the same texture.
+                    if (auto found = sharedFrom(other.MeshParts, nullptr, path);
+                        found && Math::BitwiseEqual(found->GetAlphaCoverageCutoff(), cutoff))
+                        shared = std::move(found);
+                }
+                if (shared)
+                    part.Albedo = std::move(shared);
+            }
+        }
+    }
+
+    Ref<Texture2D> FoliageRenderer::FindLoadedLeafMap(const LayerRenderData& data, const FString& path) const
+    {
+        for (const auto& other : m_Layers)
+        {
+            if (&other == &data || other.Family < 0 || other.Family != data.Family)
+                continue;
+            if (other.LeafNormalTexture && other.LoadedNormalPath == path)
+                return other.LeafNormalTexture;
+            if (other.LeafRoughnessTexture && other.LoadedRoughnessPath == path)
+                return other.LeafRoughnessTexture;
+            if (other.LeafThicknessTexture && other.LoadedThicknessPath == path)
+                return other.LeafThicknessTexture;
+        }
+        return {};
     }
 
     namespace
@@ -1094,16 +1200,22 @@ namespace OloEngine
         {
             if (!data.MeshVBO)
                 return 0u;
-            return static_cast<u64>(data.MeshVertexCount) * sizeof(Vertex) + static_cast<u64>(data.MeshIndexCount) * sizeof(u32);
+            return (static_cast<u64>(data.MeshVertexCount) + data.MiddleVertexCount) * sizeof(Vertex) +
+                   (static_cast<u64>(data.MeshIndexCount) + data.MiddleIndexCount) * sizeof(u32);
         }
 
-        [[nodiscard]] u64 LayerMeshPartTextureBytes(const FoliageLayerRenderData& data)
+        // Parts and layers can share a texture object; `counted` makes each count once.
+        using FCountedTextures = std::unordered_set<const Texture2D*>;
+
+        [[nodiscard]] u64 LayerMeshPartTextureBytes(const FoliageLayerRenderData& data, FCountedTextures& counted)
         {
             if (!data.MeshVBO)
                 return 0u;
             u64 bytes = 0u;
-            for (const auto& part : data.MeshParts)
-                bytes += FoliageTextureBytes(part.Albedo);
+            for (const auto* parts : { &data.MeshParts, &data.MiddleParts })
+                for (const auto& part : *parts)
+                    if (part.Albedo && counted.insert(part.Albedo.Raw()).second)
+                        bytes += FoliageTextureBytes(part.Albedo);
             return bytes;
         }
 
@@ -1195,6 +1307,9 @@ namespace OloEngine
         data.MeshIBO.Reset();
         data.MeshModel.Reset();
         data.MeshParts.Empty();
+        data.MiddleParts.Empty();
+        data.MiddleVertexCount = 0;
+        data.MiddleIndexCount = 0;
         data.MeshRayTracingIndices.Empty();
         data.MeshPartSurfaceUVs.Empty();
         data.MeshVertexCount = 0;
@@ -1287,8 +1402,9 @@ namespace OloEngine
                 // too, including a refused or distant adoption.
                 retagBuffer(layer.MeshVBO);
                 retagBuffer(layer.MeshIBO);
-                for (const auto& part : layer.MeshParts)
-                    retagBuffer(part.Albedo);
+                for (const auto* parts : { &layer.MeshParts, &layer.MiddleParts })
+                    for (const auto& part : *parts)
+                        retagBuffer(part.Albedo);
                 if (layer.MeshModel)
                 {
                     for (const auto& mesh : layer.MeshModel->GetMeshes())
@@ -1334,8 +1450,9 @@ namespace OloEngine
         auto payloadOwner = state.Ready.As<FFoliageStreamingPayload>();
         const auto& payload = payloadOwner;
         u64 textureWorkingBytes = 0;
-        for (const auto& part : payload->Parts)
-            textureWorkingBytes = std::max(textureWorkingBytes, part.AlbedoDecodeBytes);
+        for (const auto* parts : { &payload->Parts, &payload->MiddleParts })
+            for (const auto& part : *parts)
+                textureWorkingBytes = std::max(textureWorkingBytes, part.AlbedoDecodeBytes);
         const auto textureStaging = textureWorkingBytes ? FFoliageTextureStaging::Reserve(textureWorkingBytes) : Ref<FFoliageTextureStaging>{};
         if (textureWorkingBytes && !textureStaging)
             return false; // no GPU allocation or decode precedes this admission
@@ -1353,9 +1470,13 @@ namespace OloEngine
         // The legacy upload API takes mutable storage, but both backends copy
         // the source without modifying it. Keep the prepared payload immutable.
         data.MeshIBO = IndexBuffer::Create(const_cast<u32*>(payload->Indices.GetData()), static_cast<u32>(payload->Indices.Num()));
-        data.MeshVertexCount = static_cast<u32>(payload->Vertices.Num());
-        data.MeshIndexCount = static_cast<u32>(payload->Indices.Num());
-        data.MeshRayTracingIndices = payload->Indices;
+        data.MeshVertexCount = payload->NearVertexCount;
+        data.MeshIndexCount = payload->NearIndexCount;
+        data.MiddleVertexCount = static_cast<u32>(payload->Vertices.Num()) - payload->NearVertexCount;
+        data.MiddleIndexCount = static_cast<u32>(payload->Indices.Num()) - payload->NearIndexCount;
+        data.MeshRayTracingIndices.Reset();
+        data.MeshRayTracingIndices.Append(payload->Indices.GetData(), static_cast<i32>(payload->NearIndexCount));
+        data.MiddleParts.Empty();
         data.MeshParts.Empty();
         data.MeshPartSurfaceUVs.Empty();
         u64 uploadedBytes = static_cast<u64>(payload->Vertices.Num()) * sizeof(Vertex) + static_cast<u64>(payload->Indices.Num()) * sizeof(u32);
@@ -1364,6 +1485,40 @@ namespace OloEngine
         bool hasAnyTexturedPart = false;
         bool hasUntexturedPart = false;
         const bool needCanopyMean = layer.UseImpostor || !m_Canopy.IsEmpty();
+        // An image that will not decode refuses the whole detail: the layer stays on its
+        // pinned card rather than drawing a plant with a white crown.
+        const auto refuse = [&]() -> bool
+        {
+            EvictStreamingMesh(data, /*notifyCanopy=*/false);
+            RepresentationStreaming::Get().Release(state.Key);
+            state.UploadFailed = true;
+            state.Ready.Reset();
+            // payload remains alive through this function; release its
+            // reservation only after dropping our local immutable view.
+            m_StreamingStats.UploadedBytes += uploadedBytes;
+            RepresentationStreaming::Get().RecordUpload(uploadedBytes, static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                                                                            std::chrono::steady_clock::now() - uploadStart)
+                                                                                            .count()));
+            return false;
+        };
+        const auto createAlbedo = [&](const FFoliageStreamingPart& source, const FFoliageStreamingImage& image) -> Ref<Texture2D>
+        {
+            TextureSpecification spec;
+            spec.Width = image.Width;
+            spec.Height = image.Height;
+            spec.Format = ImageFormat::RGBA8;
+            spec.SRGB = true;
+            auto texture = Texture2D::Create(spec);
+            // SetData copies to backend staging; it never writes source bytes.
+            texture->SetData(const_cast<u8*>(image.Pixels.GetData()), static_cast<u32>(image.Pixels.Num()));
+            // Configure coverage mips while the decode/upload working-set
+            // lease is held; the later reconcile sees an unchanged cutoff.
+            texture->SetAlphaCoverageCutoff(layer.AlphaCutoff);
+            uploadedBytes += source.AlbedoUploadBytes;
+            if (AlphaCoverageMips::SanitizeCutoff(layer.AlphaCutoff) > 0.0f)
+                uploadedBytes += FoliageTextureBytes(texture); // second base plus CPU-built effective mips
+            return texture;
+        };
         for (const auto& source : payload->Parts)
         {
             FoliageLayerDrawPart part;
@@ -1377,19 +1532,7 @@ namespace OloEngine
             {
                 const auto image = DecodeFoliageStreamingAlbedo(source, textureStaging);
                 if (!image)
-                {
-                    EvictStreamingMesh(data, /*notifyCanopy=*/false);
-                    RepresentationStreaming::Get().Release(state.Key);
-                    state.UploadFailed = true;
-                    state.Ready.Reset();
-                    // payload remains alive through this function; release its
-                    // reservation only after dropping our local immutable view.
-                    m_StreamingStats.UploadedBytes += uploadedBytes;
-                    RepresentationStreaming::Get().RecordUpload(uploadedBytes, static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
-                                                                                                    std::chrono::steady_clock::now() - uploadStart)
-                                                                                                    .count()));
-                    return false;
-                }
+                    return refuse();
                 hasAnyTexturedPart = true;
                 if (needCanopyMean)
                 {
@@ -1407,23 +1550,10 @@ namespace OloEngine
                             fallbackPartMean = mean;
                     }
                 }
-                TextureSpecification spec;
-                spec.Width = image->Width;
-                spec.Height = image->Height;
-                spec.Format = ImageFormat::RGBA8;
-                spec.SRGB = true;
-                part.Albedo = Texture2D::Create(spec);
-                // SetData copies to backend staging; it never writes source bytes.
-                part.Albedo->SetData(const_cast<u8*>(image->Pixels.GetData()), static_cast<u32>(image->Pixels.Num()));
-                // Configure coverage mips while the decode/upload working-set
-                // lease is held; the later reconcile sees an unchanged cutoff.
-                part.Albedo->SetAlphaCoverageCutoff(layer.AlphaCutoff);
+                part.Albedo = createAlbedo(source, *image);
                 part.AlbedoSourcePath = source.AlbedoPath;
                 for (const auto& uv : surfaceUVs)
                     part.SampledAlphaCoverage.Add(image->AlphaAt(uv));
-                uploadedBytes += source.AlbedoUploadBytes;
-                if (AlphaCoverageMips::SanitizeCutoff(layer.AlphaCutoff) > 0.0f)
-                    uploadedBytes += FoliageTextureBytes(part.Albedo); // second base plus CPU-built effective mips
             }
             else
             {
@@ -1431,6 +1561,30 @@ namespace OloEngine
             }
             data.MeshParts.Add(std::move(part));
             data.MeshPartSurfaceUVs.Add(std::move(surfaceUVs));
+        }
+        // The middle level draws from the near mesh's textures wherever it names the same
+        // file; the payload charged such a part nothing (SharesNearAlbedo).
+        for (const auto& source : payload->MiddleParts)
+        {
+            FoliageLayerDrawPart part;
+            part.BaseIndex = source.BaseIndex;
+            part.IndexCount = source.IndexCount;
+            part.IsBark = source.IsBark;
+            part.AlbedoSourcePath = source.AlbedoPath;
+            if (source.SharesNearAlbedo)
+            {
+                for (const auto& nearPart : data.MeshParts)
+                    if (nearPart.AlbedoSourcePath == source.AlbedoPath)
+                        part.Albedo = nearPart.Albedo;
+            }
+            else if (!source.AlbedoPath.IsEmpty())
+            {
+                const auto image = DecodeFoliageStreamingAlbedo(source, textureStaging);
+                if (!image)
+                    return refuse();
+                part.Albedo = createAlbedo(source, *image);
+            }
+            data.MiddleParts.Add(std::move(part));
         }
         // Compute the decoded mesh canopy mean without any synchronous GPU readback.
         // Returns std::nullopt when the mesh falls back to the pinned card albedo.
@@ -1446,9 +1600,9 @@ namespace OloEngine
         };
         data.CardUsesMeshBake = std::ranges::all_of(data.MeshParts, [](const auto& part)
                                                     { return part.Albedo && part.Albedo->IsLoaded(); });
-        data.CardNormalTilt = MeanFrontFacingNormalElevation(payload->Vertices, payload->Indices);
-        const auto& box = payload->Bounds;
-        data.MeshBounds = box;
+        data.CardNormalTilt = MeanFrontFacingNormalElevation(payload->Vertices, data.MeshRayTracingIndices);
+        data.MeshBounds = payload->Bounds; // the near mesh, which the impostor is baked from
+        const BoundingBox box = payload->MiddleParts.IsEmpty() ? payload->Bounds : payload->Bounds.Union(payload->MiddleBounds);
         const f32 radius = std::max({ std::abs(box.Min.x), std::abs(box.Max.x), std::abs(box.Min.z), std::abs(box.Max.z) });
         data.GeometryBoundsProfile.m_HalfExtentXZHeightScaled = std::max(data.GeometryBoundsProfile.m_HalfExtentXZHeightScaled, radius * glm::root_two<f32>());
         data.GeometryBoundsProfile.m_MinY = std::min(data.GeometryBoundsProfile.m_MinY, box.Min.y);
@@ -1536,9 +1690,12 @@ namespace OloEngine
         auto& budget = RepresentationStreaming::Get();
         const f32 cutoff = AlphaCoverageMips::SanitizeCutoff(layer.AlphaCutoff);
         bool changed = false;
-        for (const auto& part : data.MeshParts)
+        TArray<Ref<Texture2D>> albedos;
+        for (const auto* parts : { &data.MeshParts, &data.MiddleParts })
+            for (const auto& part : *parts)
+                albedos.Add(part.Albedo);
+        for (Ref<Texture2D> texture : albedos)
         {
-            Ref<Texture2D> texture = part.Albedo;
             if (!texture || Math::BitwiseEqual(texture->GetAlphaCoverageCutoff(), cutoff))
                 continue;
             const auto& spec = texture->GetSpecification();
@@ -1586,8 +1743,9 @@ namespace OloEngine
         return changed;
     }
 
-    bool FoliageRenderer::UpdateStreamingResidency(const TArray<FoliageLayer>& layers, const glm::vec3& cameraPosition)
+    bool FoliageRenderer::UpdateStreamingResidency(const TArray<FoliageLayer>& authored, const glm::vec3& cameraPosition)
     {
+        const TArray<FoliageLayer>& layers = WithKinds(authored);
         if (IsRebuilding() || (!m_PublishedLayers.IsEmpty() && m_PublishedLayers != layers))
             return false;
         bool changed = std::exchange(m_StreamingModeChanged, false);
@@ -1644,7 +1802,8 @@ namespace OloEngine
             if (it->first >= static_cast<u32>(layers.Num()) || it->first >= static_cast<u32>(m_Layers.Num()) ||
                 !layers[static_cast<i32>(it->first)].Enabled || !layers[static_cast<i32>(it->first)].UseAuthoredMesh ||
                 m_Layers[static_cast<i32>(it->first)].InstanceCount == 0 ||
-                it->second.Path != layers[static_cast<i32>(it->first)].MeshPath)
+                it->second.Path != layers[static_cast<i32>(it->first)].MeshPath ||
+                it->second.MiddlePath != layers[static_cast<i32>(it->first)].MiddleMeshPath)
             {
                 if (it->first < static_cast<u32>(m_Layers.Num()))
                     EvictStreamingMesh(m_Layers[static_cast<i32>(it->first)]);
@@ -1666,6 +1825,7 @@ namespace OloEngine
             {
                 state.Key = s_FoliageStreamingKey.fetch_add(1u, std::memory_order_relaxed);
                 state.Path = layer.MeshPath;
+                state.MiddlePath = layer.MiddleMeshPath;
             }
             f32 nearest = std::numeric_limits<f32>::max();
             for (const auto& group : m_Canonical->Registry.GetGroups())
@@ -1705,9 +1865,10 @@ namespace OloEngine
                     backingKeys.Add(RHI::HashKey(data.MeshVBO->GetRHIHandle()));
                     if (data.MeshIBO)
                         backingKeys.Add(RHI::HashKey(data.MeshIBO->GetRHIHandle()));
-                    for (const auto& part : data.MeshParts)
-                        if (part.Albedo)
-                            backingKeys.Add(RHI::HashKey(part.Albedo->GetRHIHandle()));
+                    for (const auto* parts : { &data.MeshParts, &data.MiddleParts })
+                        for (const auto& part : *parts)
+                            if (part.Albedo && !backingKeys.Contains(RHI::HashKey(part.Albedo->GetRHIHandle())))
+                                backingKeys.Add(RHI::HashKey(part.Albedo->GetRHIHandle()));
                     const auto physicalBytes = RendererMemoryTracker::GetInstance().GetLiveBackingGpuBytes(
                         std::span<const u64>(backingKeys.GetData(), static_cast<sizet>(backingKeys.Num())));
                     if (physicalBytes)
@@ -1738,15 +1899,22 @@ namespace OloEngine
                 continue;
             const auto file = ResolveContentPath(layer.MeshPath.ToView());
             std::error_code error;
-            const u64 fileBytes = file.empty() ? 0u : std::filesystem::file_size(file, error);
-            if (file.empty() || error || fileBytes > std::numeric_limits<u64>::max() / 16u)
+            u64 fileBytes = file.empty() ? 0u : std::filesystem::file_size(file, error);
+            if (file.empty() || error || fileBytes > std::numeric_limits<u64>::max() / 32u)
                 continue;
+            const auto middleFile = layer.MiddleMeshPath.IsEmpty() ? std::filesystem::path{} : ResolveContentPath(layer.MiddleMeshPath.ToView());
+            if (!middleFile.empty())
+            {
+                std::error_code middleError;
+                const u64 middleBytes = std::filesystem::file_size(middleFile, middleError);
+                fileBytes += middleError ? 0u : std::min(middleBytes, std::numeric_limits<u64>::max() / 32u);
+            }
             // Source size estimates admission. Preparation reports actual OBJ,
             // material and image-probe reads through the payload's IOStats.
             state.Descriptor.DiskBytes = FAssetByteSize::Estimate(fileBytes);
             state.Descriptor.CpuBytes = FAssetByteSize::Estimate(std::max<u64>(1024u * 1024u, fileBytes * 16u));
-            (void)m_StreamingLoads.Request(state.Key, state.Descriptor, [file]() -> Ref<FRepresentationPayload>
-                                           { return LoadFoliageStreamingPayload(file); });
+            (void)m_StreamingLoads.Request(state.Key, state.Descriptor, [file, middleFile]() -> Ref<FRepresentationPayload>
+                                           { return LoadFoliageStreamingPayload(file, middleFile); });
         }
         RefreshStreamingStats();
         return changed;
@@ -1755,6 +1923,11 @@ namespace OloEngine
     FFoliageMemoryBreakdown FoliageRenderer::GetMemoryBreakdown() const
     {
         FFoliageMemoryBreakdown out;
+        FCountedTextures counted;
+        const auto cardBytes = [&counted](const Ref<Texture2D>& texture) -> u64
+        {
+            return texture && counted.insert(texture.Raw()).second ? FoliageTextureBytes(texture) : 0u;
+        };
         if (m_PlantParent)
             out.InstanceBufferBytes += m_PlantParent->GetSize();
         for (const auto& data : m_Layers)
@@ -1762,8 +1935,8 @@ namespace OloEngine
             out.InstanceBufferBytes += static_cast<u64>(data.InstanceCapacity) * sizeof(FoliageInstanceData);
             if (data.QuadVBO)
                 out.CardGeometryBytes += 4u * sizeof(Vertex) + 6u * sizeof(u32);
-            out.CardTextureBytes += FoliageTextureBytes(data.AlbedoTexture) + FoliageTextureBytes(data.LeafNormalTexture) +
-                                    FoliageTextureBytes(data.LeafRoughnessTexture) + FoliageTextureBytes(data.LeafThicknessTexture);
+            out.CardTextureBytes += cardBytes(data.AlbedoTexture) + cardBytes(data.LeafNormalTexture) +
+                                    cardBytes(data.LeafRoughnessTexture) + cardBytes(data.LeafThicknessTexture);
             out.ImpostorAtlasBytes += FoliageTextureBytes(data.Impostor.Albedo) + FoliageTextureBytes(data.Impostor.NormalDepth);
             if (data.CullLayer.LayerBuffer)
                 out.CullLayerBytes += data.CullLayer.LayerBuffer->GetSize();
@@ -1781,7 +1954,7 @@ namespace OloEngine
                     out.CullStreamBytes[slot] += view.DrawArgs->GetSize();
             }
             out.MeshGeometryBytes += LayerMeshGeometryBytes(data);
-            out.MeshPartTextureBytes += LayerMeshPartTextureBytes(data);
+            out.MeshPartTextureBytes += LayerMeshPartTextureBytes(data, counted);
         }
         return out;
     }
@@ -1799,6 +1972,7 @@ namespace OloEngine
         m_StreamingStats.PreparedCpuBytes = 0;
         const FFoliageMemoryBreakdown breakdown = GetMemoryBreakdown();
         m_StreamingStats.PinnedGpuBytes = breakdown.PinnedBytes();
+        FCountedTextures counted;
         u32 layerIndex = 0;
         for (const auto& data : m_Layers)
         {
@@ -1812,7 +1986,7 @@ namespace OloEngine
                 if (m_StreamingEnabled && streamed != m_StreamingLayers.end() && RepresentationStreaming::Get().IsResident(streamed->second.Key))
                     m_StreamingStats.OptionalGpuBytes += streamed->second.Descriptor.GpuBytes;
                 else
-                    m_StreamingStats.OptionalGpuBytes += LayerMeshGeometryBytes(data) + LayerMeshPartTextureBytes(data);
+                    m_StreamingStats.OptionalGpuBytes += LayerMeshGeometryBytes(data) + LayerMeshPartTextureBytes(data, counted);
             }
             else if (data.MeshRequested && data.InstanceCount > 0)
                 ++m_StreamingStats.FallbackLayers;
@@ -1993,16 +2167,22 @@ namespace OloEngine
         const f32 cardLane = MeshLayerCardLane(data);
         const f32 handoverStart = meshDrawable ? data.MeshFadeStartDistance : 0.0f;
         const f32 handoverEnd = meshDrawable ? data.MeshViewDistance : 0.0f;
+        const bool middleDrawable = meshDrawable && !data.MiddleParts.IsEmpty() && data.MiddleMeshDistance > 0.0f;
+        const f32 middleStart = middleDrawable ? data.MiddleMeshFadeStartDistance : 0.0f;
+        const f32 middleEnd = middleDrawable ? data.MiddleMeshDistance : 0.0f;
         // Every foliage fragment samples diffuse unconditionally. Match the
         // bake and depth fallback instead of inheriting the last draw's atlas.
         const auto albedo = data.AlbedoTexture ? data.AlbedoTexture : Renderer3D::GetWhiteTexture();
 
         // Near field: the authored plant mesh, one draw per submesh so a plant
         // whose bark and leaves are different materials renders as authored
-        // (issue #1233, first criterion).
-        if (meshDrawable)
+        // (issue #1233, first criterion), then its middle level the same way (#2093).
+        for (const f32 level : { FoliageLod::kNearLevel, FoliageLod::kMiddleLevel })
         {
-            for (const auto& part : data.MeshParts)
+            const bool isNear = level < FoliageLod::kMiddleLevel;
+            if (!(isNear ? meshDrawable : middleDrawable))
+                continue;
+            for (const auto& part : isNear ? data.MeshParts : data.MiddleParts)
             {
                 LayerDraw draw;
                 draw.VAO = data.MeshVAO;
@@ -2010,6 +2190,9 @@ namespace OloEngine
                 draw.IndexCount = part.IndexCount;
                 draw.Albedo = part.Albedo ? part.Albedo : albedo;
                 draw.IsAuthoredMesh = true;
+                draw.Level = level;
+                draw.MiddleStart = middleStart;
+                draw.MiddleEnd = middleEnd;
                 draw.HandoverStart = handoverStart;
                 draw.HandoverEnd = handoverEnd;
                 draw.CardNormalLane = cardLane;
@@ -2033,6 +2216,9 @@ namespace OloEngine
             draw.IndexCount = data.IndexCount;
             draw.Albedo = albedo;
             draw.IsAuthoredMesh = false;
+            draw.Level = FoliageLod::kPictureLevel;
+            draw.MiddleStart = middleStart;
+            draw.MiddleEnd = middleEnd;
             draw.HandoverStart = handoverStart;
             draw.HandoverEnd = handoverEnd;
             draw.CardNormalLane = cardLane;
@@ -2064,6 +2250,10 @@ namespace OloEngine
             geometryChanged = true;
         }
 
+        // The layers of one family share the texture files they have in common.
+        if (const auto index = static_cast<i32>(&renderData - m_Layers.GetData()); index >= 0 && index < m_Layers.Num())
+            renderData.Family = layer.KindOf >= 0 ? layer.KindOf : index;
+
         const bool meshRequested = layer.UseAuthoredMesh && !layer.MeshPath.IsEmpty();
         if (!meshRequested)
         {
@@ -2073,6 +2263,10 @@ namespace OloEngine
                 renderData.MeshVBO = nullptr;
                 renderData.MeshIBO = nullptr;
                 renderData.MeshParts.Reset();
+                renderData.MiddleParts.Reset();
+                renderData.MiddleVertexCount = 0;
+                renderData.MiddleIndexCount = 0;
+                renderData.MiddleGeometryPath.Empty();
                 renderData.MeshPartSurfaceUVs.Reset();
                 renderData.AlphaCoverageDirty = true;
                 renderData.MeshModel = nullptr;
@@ -2086,7 +2280,7 @@ namespace OloEngine
                 geometryChanged = true;
             }
         }
-        else if (renderData.MeshGeometryPath != layer.MeshPath)
+        else if (renderData.MeshGeometryPath != layer.MeshPath || renderData.MiddleGeometryPath != layer.MiddleMeshPath)
         {
             if (!m_StreamingEnabled)
                 BuildMeshGeometry(renderData, layer);
@@ -2101,6 +2295,7 @@ namespace OloEngine
             // reported once per edit rather than re-imported and re-logged
             // on every regeneration.
             renderData.MeshGeometryPath = layer.MeshPath;
+            renderData.MiddleGeometryPath = layer.MiddleMeshPath;
             geometryChanged = true;
         }
         renderData.MeshRequested = meshRequested;
@@ -2170,6 +2365,20 @@ namespace OloEngine
             renderData.MeshFadeStartDistance = 0.0f;
         }
 
+        // The near-to-middle band (issue #2093). It ends where the far one begins at the
+        // latest, so no plant is in both hand-overs and each stays a two-way dither.
+        renderData.MiddleMeshDistance = 0.0f;
+        renderData.MiddleMeshFadeStartDistance = 0.0f;
+        if (meshDrawable && !renderData.MiddleParts.IsEmpty() && std::isfinite(layer.MiddleMeshDistance) &&
+            layer.MiddleMeshDistance > 0.0f)
+        {
+            renderData.MiddleMeshDistance = std::min(layer.MiddleMeshDistance, renderData.MeshFadeStartDistance);
+            renderData.MiddleMeshFadeStartDistance =
+                std::isfinite(layer.MiddleMeshFadeStartDistance)
+                    ? std::clamp(layer.MiddleMeshFadeStartDistance, 0.0f, renderData.MiddleMeshDistance)
+                    : 0.7f * renderData.MiddleMeshDistance;
+        }
+
         // Load the albedo — foliage albedo is authored colour and needs
         // sRGB->linear conversion on sample. Keyed on the PATH, the same
         // rule as the leaf maps below: it used to load only while the Ref
@@ -2225,13 +2434,16 @@ namespace OloEngine
         // regeneration; editing the cutoff rebuilds the chains.
         if (renderData.AlbedoTexture)
             renderData.AlbedoTexture->SetAlphaCoverageCutoff(layer.AlphaCutoff);
-        for (const auto& part : renderData.MeshParts)
+        for (const auto* parts : { &renderData.MeshParts, &renderData.MiddleParts })
         {
-            // By value: Ref<T> propagates the constness of the handle.
-            if (Ref<Texture2D> partAlbedo = part.Albedo)
+            for (const auto& part : *parts)
             {
-                if (!m_StreamingEnabled)
-                    partAlbedo->SetAlphaCoverageCutoff(layer.AlphaCutoff);
+                // By value: Ref<T> propagates the constness of the handle.
+                if (Ref<Texture2D> partAlbedo = part.Albedo)
+                {
+                    if (!m_StreamingEnabled)
+                        partAlbedo->SetAlphaCoverageCutoff(layer.AlphaCutoff);
+                }
             }
         }
 
@@ -2244,8 +2456,8 @@ namespace OloEngine
         // Keyed on the PATH: a changed path re-opens, an unchanged one does
         // not, and CLEARING the path drops the Ref so the map bitfield goes
         // back to "not authored" instead of leaving the last texture bound.
-        const auto loadLeafMap = [](const FString& path, FString& loadedPath,
-                                    Ref<Texture2D>& texture)
+        const auto loadLeafMap = [this, &renderData](const FString& path, FString& loadedPath,
+                                                     Ref<Texture2D>& texture)
         {
             // The PATH is the cache key, and it is recorded even when the
             // load FAILS — same rule as the authored mesh above, for the
@@ -2256,6 +2468,9 @@ namespace OloEngine
             if (loadedPath == path)
                 return;
             loadedPath = path;
+            texture = path.IsEmpty() ? Ref<Texture2D>{} : FindLoadedLeafMap(renderData, path);
+            if (texture)
+                return;
             const std::filesystem::path file =
                 path.IsEmpty() ? std::filesystem::path{} : ResolveContentPath(path.ToView());
             texture = file.empty() ? nullptr : Texture2D::Create(file.generic_string(), /*srgb=*/false);
@@ -3190,7 +3405,19 @@ namespace OloEngine
         return true;
     }
 
-    bool FoliageRenderer::SyncCanopyIfNeeded(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+    const TArray<FoliageLayer>& FoliageRenderer::WithKinds(const TArray<FoliageLayer>& authored)
+    {
+        if (!FoliageKinds::HasKinds(authored))
+            return authored;
+        if (m_AuthoredLayers != authored)
+        {
+            m_AuthoredLayers = authored;
+            m_ExpandedLayers = FoliageKinds::Expand(authored);
+        }
+        return m_ExpandedLayers;
+    }
+
+    bool FoliageRenderer::SyncCanopyIfNeeded(const TArray<FoliageLayer>& authored, const TerrainData& terrainData,
                                              const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                              const TerrainStreamer* streamer)
     {
@@ -3204,6 +3431,7 @@ namespace OloEngine
             return false;
         }
 
+        const TArray<FoliageLayer>& layers = WithKinds(authored);
         const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
         // The resync regenerates placements from these inputs: it must be the
         // published trees' own. While RequestRebuild has refused (or not yet
@@ -3244,10 +3472,8 @@ namespace OloEngine
 
         ForestCanopy pending = m_Canopy;
         ForestPlacements forestRows;
-        forestRows.SetNum(layers.Num());
-        for (i32 i = 0, count = layers.Num(); i < count; ++i)
-            FoliagePlacement::GenerateLayer(layers[i], static_cast<u32>(i), heights, terrainData.GetResolution(),
-                                            masks, worldSizeX, worldSizeZ, heightScale, forestRows[i]);
+        FoliageKinds::GenerateLayers(layers, heights, terrainData.GetResolution(), masks, worldSizeX, worldSizeZ, heightScale,
+                                     forestRows);
 
         TArray<Ref<TerrainTile>> tiles;
         if (streamer)
@@ -3289,10 +3515,11 @@ namespace OloEngine
         return surfaceChanged;
     }
 
-    bool FoliageRenderer::RequestRebuild(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+    bool FoliageRenderer::RequestRebuild(const TArray<FoliageLayer>& authored, const TerrainData& terrainData,
                                          const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                          const TerrainStreamer* streamer, bool synchronous)
     {
+        const TArray<FoliageLayer>& layers = WithKinds(authored);
         // Back off only the failed projection. A newer construction
         // transaction (including undo) must be tried on its first view.
         const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
@@ -3340,12 +3567,10 @@ namespace OloEngine
             // Placement is seeded by layer and cell. Join before publishing
             // the canopy or assigning identities in the original layer order.
             LaunchProgressChannel::Report({ "Placing trees", 0, 2 });
-            forestRows.SetNum(layers.Num());
             const u32 resolution = terrainData.GetResolution();
             RunForestPreparation([&]()
-                                 { ParallelFor("ForestPlacement", static_cast<i32>(layers.Num()), [&](i32 i)
-                                               { FoliagePlacement::GenerateLayer(layers[i], static_cast<u32>(i), heights, resolution,
-                                                                                 masks, worldSizeX, worldSizeZ, heightScale, forestRows[i]); }); });
+                                 { FoliageKinds::GenerateLayers(layers, heights, resolution, masks, worldSizeX, worldSizeZ,
+                                                                heightScale, forestRows); });
             LaunchProgressChannel::Report({ "Building canopy", 1, 2 });
             TArray<Ref<TerrainTile>> tiles;
             if (streamer)
@@ -3506,7 +3731,7 @@ namespace OloEngine
                 {
                     // Alpha mip generation mutates its texture. Give a changed
                     // cutoff private backing, keeping the old canopy untouched.
-                    const auto privatize = [&layer](Ref<Texture2D>& texture)
+                    const auto privatize = [&layer, &next](Ref<Texture2D>& texture)
                     {
                         if (!texture || Math::BitwiseEqual(texture->GetAlphaCoverageCutoff(), AlphaCoverageMips::SanitizeCutoff(layer.AlphaCutoff)))
                             return;
@@ -3516,6 +3741,15 @@ namespace OloEngine
                         const auto format = texture->GetSpecification().Format;
                         if (format != ImageFormat::RGBA8 && !IsCompressedFormat(format))
                             return;
+                        const Texture2D* published = texture.Raw();
+                        if (const auto known = next.PrivateAlbedos.find(published); known != next.PrivateAlbedos.end())
+                        {
+                            if (Math::BitwiseEqual(known->second->GetAlphaCoverageCutoff(), AlphaCoverageMips::SanitizeCutoff(layer.AlphaCutoff)))
+                            {
+                                texture = known->second;
+                                return;
+                            }
+                        }
                         TArray64<u8> pixels;
                         if (!texture->GetData(pixels))
                             throw std::runtime_error("could not snapshot a foliage albedo for a cutoff edit");
@@ -3532,6 +3766,7 @@ namespace OloEngine
                             !replacement->TryReplaceAlphaCoveragePixels(pixels.GetData(), static_cast<u32>(pixels.Num()), layer.AlphaCutoff))
                             throw std::runtime_error("could not upload private foliage albedo pixels and alpha mips");
                         texture = std::move(replacement);
+                        next.PrivateAlbedos.insert_or_assign(published, texture);
                     };
                     const auto alphaStart = std::chrono::steady_clock::now();
                     // A cutoff edit replaces the part textures here, so the resident
@@ -3539,8 +3774,9 @@ namespace OloEngine
                     if (!Math::BitwiseEqual(data.AlphaCutoff, layer.AlphaCutoff))
                         data.HasResidentCanopyMean = false;
                     privatize(data.AlbedoTexture);
-                    for (auto& part : data.MeshParts)
-                        privatize(part.Albedo);
+                    for (auto* parts : { &data.MeshParts, &data.MiddleParts })
+                        for (auto& part : *parts)
+                            privatize(part.Albedo);
                     next.Staged->m_RebuildTimings.AlphaCoverageMs += std::chrono::duration<f64, std::milli>(
                                                                          std::chrono::steady_clock::now() - alphaStart)
                                                                          .count();
@@ -3684,8 +3920,9 @@ namespace OloEngine
         }
     }
 
-    void FoliageRenderer::RefreshStreamingRepresentations(const TArray<FoliageLayer>& layers)
+    void FoliageRenderer::RefreshStreamingRepresentations(const TArray<FoliageLayer>& authored)
     {
+        const TArray<FoliageLayer>& layers = WithKinds(authored);
         FenceIdentityReaders();
         m_Canonical->Registry.BeginMetadataUpdate();
         for (i32 index = 0; index < layers.Num(); ++index)
@@ -3962,7 +4199,10 @@ namespace OloEngine
         const TArray<f32>& heights = terrainData.GetHeightData();
         const u32 heightResolution = terrainData.GetResolution();
 
-        TArray<FoliagePlacement::Placement> placements;
+        ForestPlacements placedLayers;
+        stageStart = std::chrono::steady_clock::now();
+        FoliageKinds::GenerateLayers(layers, heights, heightResolution, masks, worldSizeX, worldSizeZ, heightScale, placedLayers);
+        finishStage(m_RebuildTimings.PlacementMs);
         TArray<FoliageInstanceData> instances;
 
         for (sizet layerIdx = 0; layerIdx < layers.Num(); ++layerIdx)
@@ -3988,12 +4228,10 @@ namespace OloEngine
 
             const auto spec = PrepareLayerRenderData(renderData, layer);
             stageStart = std::chrono::steady_clock::now();
-            FoliagePlacement::GenerateLayer(layer, static_cast<u32>(layerIdx), heights, heightResolution,
-                                            masks, worldSizeX, worldSizeZ, heightScale, placements);
-            finishStage(m_RebuildTimings.PlacementMs);
+            const auto& placements = placedLayers[static_cast<i32>(layerIdx)];
 
             m_Canonical->Registry.BeginLayer(static_cast<u32>(layerIdx), layer,
-                                             FoliagePlacement::SeedForLayer(static_cast<u32>(layerIdx)),
+                                             FoliageKinds::PlacementSeed(layers, static_cast<i32>(layerIdx)),
                                              FoliagePlacement::SpacingForDensity(layer.Density),
                                              worldSizeX, worldSizeZ,
                                              spec.Representation, spec.VariantUnavailable, spec.BoundsProfile);
@@ -4265,7 +4503,7 @@ namespace OloEngine
                 const auto wind = WindSystem::GetGPUData();
                 foliageUBOData.WindDirection = wind.DirectionAndSpeed;
                 foliageUBOData.WindGust = wind.GustAndTurbulence;
-                foliageUBOData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), 0.0f);
+                foliageUBOData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), draw.MiddleEnd);
                 foliageUBOData.WindFlags = glm::vec4(Renderer3D::GetRenderOrigin(), wind.TimeAndFlags.y);
                 foliageUBOData.WindHistoryValid = WindSystem::HasStableParameters() ? 1.0f : 0.0f;
                 foliageUBOData.ViewDistance = draw.ViewDistance;
@@ -4273,9 +4511,9 @@ namespace OloEngine
                 foliageUBOData.AlphaCutoff = layer.AlphaCutoff;
                 foliageUBOData.PrevTime = m_PrevTime;
                 foliageUBOData.BaseColor = glm::vec4(layer.BaseColor, 0.0f);
-                foliageUBOData.MeshParams = glm::vec4(draw.IsAuthoredMesh ? 1.0f : 0.0f,
+                foliageUBOData.MeshParams = glm::vec4(draw.Level,
                                                       draw.HandoverStart, draw.HandoverEnd, draw.CardNormalLane);
-                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, 0.0f);
+                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, draw.MiddleStart);
                 // The #1237 lanes, from the draw the enumeration packed them on.
                 foliageUBOData.LodTransition0 = draw.LodTransition0;
                 foliageUBOData.LodTransition1 = draw.LodTransition1;
@@ -4628,20 +4866,20 @@ namespace OloEngine
                 const auto wind = WindSystem::GetGPUData();
                 foliageUBOData.WindDirection = wind.DirectionAndSpeed;
                 foliageUBOData.WindGust = wind.GustAndTurbulence;
-                foliageUBOData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), 0.0f);
+                foliageUBOData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), draw.MiddleEnd);
                 foliageUBOData.WindFlags = glm::vec4(Renderer3D::GetRenderOrigin(), wind.TimeAndFlags.y);
                 foliageUBOData.WindHistoryValid = WindSystem::HasStableParameters() ? 1.0f : 0.0f;
                 foliageUBOData.AlphaCutoff = layer.AlphaCutoff;
                 // A zero band gives every plant no mesh coverage
                 // (foliageMeshCoverageLod), so a cards-only view's card owns
                 // the near plants its mesh would have drawn.
-                foliageUBOData.MeshParams = glm::vec4(draw.IsAuthoredMesh ? 1.0f : 0.0f, cardsOnly ? 0.0f : draw.HandoverStart,
+                foliageUBOData.MeshParams = glm::vec4(draw.Level, cardsOnly ? 0.0f : draw.HandoverStart,
                                                       cardsOnly ? 0.0f : draw.HandoverEnd, draw.CardNormalLane);
                 // The MAIN view's position, not this pass's camera — that one is
                 // the light. Without it the shadow pass would pick the mesh where
                 // the lit frame drew the card and the plant's shadow would be a
                 // different shape than the plant (issue #1233, fourth criterion).
-                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, 0.0f);
+                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, draw.MiddleStart);
                 // The #1237 lanes, from the draw the enumeration packed them on.
                 foliageUBOData.LodTransition0 = draw.LodTransition0;
                 foliageUBOData.LodTransition1 = draw.LodTransition1;
@@ -5236,6 +5474,9 @@ namespace OloEngine
                 }
                 info.AlbedoTextureID = draw.Albedo ? draw.Albedo->GetRHIHandle() : RHI::NullResource;
                 info.IsAuthoredMesh = draw.IsAuthoredMesh;
+                info.Level = draw.Level;
+                info.MiddleHandoverStartDistance = draw.MiddleStart;
+                info.MiddleHandoverEndDistance = draw.MiddleEnd;
                 info.MeshHandoverStartDistance = draw.HandoverStart;
                 info.MeshHandoverEndDistance = draw.HandoverEnd;
                 info.CardNormalLane = draw.CardNormalLane;

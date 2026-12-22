@@ -90,7 +90,7 @@ layout(location = 4) out float v_AlphaCutoff;
 layout(location = 5) out float v_Fade;
 // Previous-frame world position (wind + model reprojection) for RT3 velocity.
 layout(location = 6) out vec3 v_PrevWorldPos;
-// This plant's authored-mesh share, decided per INSTANCE in this stage so the
+// This plant's authored-mesh share (foliageLevelShare), decided per INSTANCE in this stage so the
 // fragment cannot re-derive it and disagree (issue #1233).
 layout(location = 7) out float v_MeshCoverage;
 // This plant's own draw in [0, 1) — foliageLodInstanceHash of its
@@ -235,9 +235,10 @@ void main()
     // not per fragment from its surface: a per-fragment distance puts the trunk
     // of one pine on the mesh side and its canopy on the card side, and the
     // plant tears in half across the band.
-    v_MeshCoverage = foliageMeshCoverageLod(lodDist, lodPrevDist, u_MeshParams.y, u_MeshParams.z,
-                                            instanceSeed, foliageLodSpread(u_LodTransition1),
-                                            foliageLodHysteresis(u_LodTransition1));
+    v_MeshCoverage = foliageLevelShare(u_MeshParams.x,
+                                       foliageMeshShares(lodDist, lodPrevDist, vec2(u_MeshViewPos.w, u_PrevMeshViewPos.w),
+                                                         u_MeshParams.yz, instanceSeed, foliageLodSpread(u_LodTransition1),
+                                                         foliageLodHysteresis(u_LodTransition1)));
     v_InstanceSeed = instanceSeed;
 
     v_WorldPos = worldPos;
@@ -262,7 +263,7 @@ void main()
     // makes the UNCOMPACTED path — a layer the cull could not run for, which
     // FoliageRenderer reports rather than hides — cost the same as the culled
     // one instead of shading thousands of fully transparent plants.
-    if ((isAuthoredMesh ? (v_MeshCoverage <= 0.0) : (v_MeshCoverage >= 1.0)) || densityAlpha <= 0.0)
+    if (foliageLevelIsEmpty(isAuthoredMesh, v_MeshCoverage) || densityAlpha <= 0.0)
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
     }

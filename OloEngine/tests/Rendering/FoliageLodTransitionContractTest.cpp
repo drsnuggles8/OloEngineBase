@@ -515,4 +515,69 @@ namespace OloEngine
         }
         EXPECT_EQ(FoliageLod::MeshRegionReach(0.0f, 0.0f, 1.0f, 0.2f), 0.0f) << "a layer with no mesh has no region";
     }
+
+    // ── The three levels (issue #2093) ───────────────────────────────────────
+
+    TEST(FoliageLodTransitionContract, NearMiddleAndPictureSplitEveryPixelExactlyOnce)
+    {
+        // Near to middle over [30, 40], middle to picture over [85, 120], decorrelated
+        // per plant and hysteretic: whatever the distance, the plant and the direction of
+        // travel, one dither value belongs to exactly one of the three draws.
+        constexpr f32 spread = 12.0f;
+        constexpr f32 hysteresis = 0.08f;
+        std::array<u32, 3> kept{};
+        for (f32 dist = 0.0f; dist < 140.0f; dist += 0.37f)
+        {
+            for (const f32 seed : { 0.0f, 0.21f, 0.5f, 0.83f, 0.999f })
+            {
+                for (const f32 step : { -0.5f, 0.5f })
+                {
+                    const auto shares = FoliageLod::SharesAt(dist, dist - step, 30.0f, 40.0f, 85.0f, 120.0f, seed, spread, hysteresis);
+                    ASSERT_LE(shares.Near, shares.Mesh);
+                    for (f32 dither = 0.0f; dither < 1.0f; dither += 0.0625f)
+                    {
+                        const std::array owns{
+                            FoliageLod::LevelKeeps(true, FoliageLod::LevelShare(FoliageLod::kNearLevel, shares), dither),
+                            FoliageLod::LevelKeeps(true, FoliageLod::LevelShare(FoliageLod::kMiddleLevel, shares), dither),
+                            FoliageLod::LevelKeeps(false, FoliageLod::LevelShare(FoliageLod::kPictureLevel, shares), dither)
+                        };
+                        ASSERT_EQ(std::ranges::count(owns, true), 1)
+                            << "at " << dist << " m, plant " << seed << ", dither " << dither;
+                        for (sizet i = 0; i < owns.size(); ++i)
+                            kept[i] += owns[i] ? 1u : 0u;
+                    }
+                }
+            }
+        }
+        for (const u32 count : kept)
+            EXPECT_GT(count, 1000u) << "a level never drew, so the partition proves nothing about it";
+    }
+
+    TEST(FoliageLodTransitionContract, BandsThatTouchUnderHysteresisStillSplitExactly)
+    {
+        // The shift of a band grows with its distance, so walking in can slide the far
+        // band into the near one when the layer authored them touching.
+        for (f32 dist = 20.0f; dist < 60.0f; dist += 0.13f)
+        {
+            const auto shares = FoliageLod::SharesAt(dist, dist + 1.0f, 30.0f, 40.0f, 40.0f, 50.0f, 0.5f, 0.0f, 0.5f);
+            for (f32 dither = 0.0f; dither < 1.0f; dither += 0.03f)
+            {
+                const u32 owners = static_cast<u32>(FoliageLod::LevelKeeps(true, FoliageLod::LevelShare(FoliageLod::kNearLevel, shares), dither)) +
+                                   static_cast<u32>(FoliageLod::LevelKeeps(true, FoliageLod::LevelShare(FoliageLod::kMiddleLevel, shares), dither)) +
+                                   static_cast<u32>(FoliageLod::LevelKeeps(false, FoliageLod::LevelShare(FoliageLod::kPictureLevel, shares), dither));
+                ASSERT_EQ(owners, 1u) << dist << " " << dither;
+            }
+        }
+    }
+
+    TEST(FoliageLodTransitionContract, WithoutAMiddleMeshTheNearMeshKeepsTheWholeMeshShare)
+    {
+        for (f32 dist = 0.0f; dist < 60.0f; dist += 0.5f)
+        {
+            const f32 before = FoliageLod::MeshCoverageLod(dist, dist, 22.0f, 30.0f, 0.4f, 6.0f, 0.0f);
+            const auto shares = FoliageLod::SharesAt(dist, dist, 11.0f, 0.0f, 22.0f, 30.0f, 0.4f, 6.0f, 0.0f);
+            EXPECT_FLOAT_EQ(FoliageLod::LevelShare(FoliageLod::kNearLevel, shares), before);
+            EXPECT_FLOAT_EQ(FoliageLod::LevelShare(FoliageLod::kPictureLevel, shares), before);
+        }
+    }
 } // namespace OloEngine

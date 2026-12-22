@@ -22,6 +22,9 @@ namespace OloEngine
         u32 AlbedoWidth = 0;
         u32 AlbedoHeight = 0;
         bool IsBark = false;
+        // A middle-mesh part that names a near part's albedo file (#2093): the upload
+        // reuses that texture, so the byte counts above are zero.
+        bool SharesNearAlbedo = false;
     };
 
     template<>
@@ -36,7 +39,8 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FFoliageStreamingPart::AlbedoDecodeBytes)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FFoliageStreamingPart::AlbedoWidth)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FFoliageStreamingPart::AlbedoHeight)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FFoliageStreamingPart::IsBark)>::Value;
+                                      TIsTriviallyRelocatable<decltype(FFoliageStreamingPart::IsBark)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FFoliageStreamingPart::SharesNearAlbedo)>::Value;
     };
 
     // Worker-owned preparation. No Model, MeshSource, Texture or GPU object may
@@ -48,6 +52,12 @@ namespace OloEngine
         TArray<u32> Indices;
         TArray<FFoliageStreamingPart> Parts;
         BoundingBox Bounds;
+        // The middle level (#2093) follows the near mesh in Vertices and Indices. The two
+        // counts say where; Parts and Bounds are the near mesh's alone.
+        TArray<FFoliageStreamingPart> MiddleParts;
+        BoundingBox MiddleBounds;
+        u32 NearVertexCount = 0;
+        u32 NearIndexCount = 0;
         FRepresentationIOStats IOStats;
 
         [[nodiscard]] u64 GetCpuBytes() const noexcept override;
@@ -95,5 +105,8 @@ namespace OloEngine
     [[nodiscard]] Ref<FFoliageStreamingImage> DecodeFoliageStreamingAlbedo(const FFoliageStreamingPart& part,
                                                                            Ref<FFoliageTextureStaging> staging = {});
 
-    [[nodiscard]] Ref<FFoliageStreamingPayload> LoadFoliageStreamingPayload(const std::filesystem::path& absolutePath);
+    // `middlePath` is optional: empty, or a file that will not load (logged), leaves the
+    // payload with the near mesh alone.
+    [[nodiscard]] Ref<FFoliageStreamingPayload> LoadFoliageStreamingPayload(const std::filesystem::path& absolutePath,
+                                                                            const std::filesystem::path& middlePath = {});
 } // namespace OloEngine

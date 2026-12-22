@@ -25,6 +25,7 @@
 #include <functional>
 #include <string>
 #include <map>
+#include <unordered_map>
 #include <unordered_set>
 #include "OloEngine/Containers/Array.h"
 
@@ -81,6 +82,13 @@ namespace OloEngine
         // height * scale, matching the impostor so the silhouette does not jump
         // at the hand-over.
         bool IsAuthoredMesh = false;
+        // Which level (issue #2093): FoliageLod::kPictureLevel for the card or impostor,
+        // kNearLevel or kMiddleLevel for the meshes. FoliageUBO::MeshParams.x.
+        f32 Level = 0.0f;
+        // The near-to-middle hand-over band, on every draw of the layer. Zero end =
+        // the layer has no middle level.
+        f32 MiddleHandoverStartDistance = 0.0f;
+        f32 MiddleHandoverEndDistance = 0.0f;
         // The mesh-to-card hand-over band, IDENTICAL on both of a layer's
         // entries — that is what lets the two draws partition the pixels
         // exactly (see the FoliageMeshLod.glsl include) instead of each running
@@ -195,6 +203,23 @@ namespace OloEngine
         Ref<IndexBuffer> MeshIBO;
         TArray<FoliageLayerDrawPart> MeshParts;
         TArray<u32> MeshRayTracingIndices;
+        // The middle level (issue #2093), behind the near mesh in the SAME vertex
+        // and index buffers, so one vertex array and one residency decision cover
+        // both. Its parts are listed apart because everything but the draw list
+        // (ray tracing, the impostor bake, the canopy colour, the coverage
+        // diagnostic) is about the near mesh. MeshVertexCount and MeshIndexCount
+        // count the near mesh; these two what follows it.
+        TArray<FoliageLayerDrawPart> MiddleParts;
+        u32 MiddleVertexCount = 0;
+        u32 MiddleIndexCount = 0;
+        FString MiddleGeometryPath; // What MiddleParts were built from
+        // The near-to-middle band, sanitised. End 0 = no middle level drawn.
+        f32 MiddleMeshDistance = 0.0f;
+        f32 MiddleMeshFadeStartDistance = 0.0f;
+        // The authored layer this one is, or is a kind of (issue #2092). Layers of
+        // one family were authored with the same texture settings, so they share the
+        // texture files they have in common.
+        i32 Family = -1;
         // Keeps the imported materials' textures alive for as long as the
         // parts reference them.
         Ref<Model> MeshModel;
@@ -404,6 +429,13 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshIBO)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshParts)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshRayTracingIndices)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MiddleParts)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MiddleVertexCount)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MiddleIndexCount)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MiddleGeometryPath)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MiddleMeshDistance)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MiddleMeshFadeStartDistance)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::Family)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshModel)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshGeometryPath)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshRequested)>::Value &&
@@ -491,6 +523,11 @@ namespace OloEngine
         u32 IndexCount = 0;
         Ref<Texture2D> Albedo;
         bool IsAuthoredMesh = false;
+        // FoliageLod::kPictureLevel, kNearLevel or kMiddleLevel, and the band the two
+        // meshes hand over in (issue #2093). Zero end = no middle level.
+        f32 Level = 0.0f;
+        f32 MiddleStart = 0.0f;
+        f32 MiddleEnd = 0.0f;
         // The layer's mesh-to-card hand-over band, the SAME values on every
         // draw of the layer. Each draw derives the mesh's coverage fraction
         // from it and keeps the pixels the other one does not, so the two
@@ -520,6 +557,9 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDraw::IndexCount)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDraw::Albedo)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDraw::IsAuthoredMesh)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerDraw::Level)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerDraw::MiddleStart)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerDraw::MiddleEnd)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDraw::HandoverStart)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDraw::HandoverEnd)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDraw::CardNormalLane)>::Value &&
@@ -620,6 +660,10 @@ namespace OloEngine
         FoliageRenderer(FoliageRenderer&&) = delete;
         FoliageRenderer& operator=(FoliageRenderer&&) = delete;
 
+        // Every call that takes the component's layers takes the AUTHORED list. Inside, each
+        // tree kind is a layer of its own behind the authored ones, so a layer index below
+        // the authored count means the same layer everywhere (FoliageKinds.h).
+        //
         // Regenerate all instances for the given layers from terrain data.
         // Call when terrain changes (erosion, sculpting) or layer settings change.
         void GenerateInstances(
@@ -1077,6 +1121,12 @@ namespace OloEngine
         // then draws its card everywhere, which is the pre-#1233 look, and the
         // registry counts the variant as unavailable. Never a silent fallback.
         bool BuildMeshGeometry(LayerRenderData& data, const FoliageLayer& layer) const;
+        // Give a layer's mesh parts the texture objects another part, or another layer of
+        // its family, already loaded from the same file (#2092): eight meshes of one
+        // species draw from one atlas, not eight copies of it.
+        void ShareLoadedPartAlbedos(LayerRenderData& data, f32 alphaCutoff) const;
+        // The leaf map a layer of the same family already loaded from `path`, or null.
+        [[nodiscard]] Ref<Texture2D> FindLoadedLeafMap(const LayerRenderData& data, const FString& path) const;
         // (Re)creates the vertex arrays over whatever geometry and instance
         // buffers the layer currently holds. Split out because the instance VBO
         // has to be bound into EVERY vertex array the layer draws from, and a
@@ -1093,6 +1143,9 @@ namespace OloEngine
             Ref<FFoliageGenerationInput> Input;
             Ref<FFoliageGenerationPayload> Ready;
             TArray<u32> BorrowedAtlasNodes;
+            // The private copy each published albedo got for a cutoff edit, by the
+            // published texture: parts that shared one keep sharing.
+            std::unordered_map<const Texture2D*, Ref<Texture2D>> PrivateAlbedos;
             u64 Serial = 0;
             i32 ResourceLayer = 0;
             i32 UploadLayer = 0;
@@ -1271,6 +1324,12 @@ namespace OloEngine
         TArray<u8> m_ExclusionWeights;
         u64 m_ExclusionRevision = 0;
         TArray<FoliageLayer> m_RetryLayers;
+        // The list this renderer works on: `authored` itself, or with one more layer per
+        // tree kind behind it (FoliageKinds::Expand, #2092). Rebuilt only when `authored`
+        // changed, so the reference holds until a call with another list.
+        [[nodiscard]] const TArray<FoliageLayer>& WithKinds(const TArray<FoliageLayer>& authored);
+        TArray<FoliageLayer> m_AuthoredLayers;
+        TArray<FoliageLayer> m_ExpandedLayers;
         void GeneratePreparedInstances(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
                                        const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                        const FoliagePlacement::MaskSnapshot& masks,
@@ -1312,6 +1371,7 @@ namespace OloEngine
         {
             u64 Key = 0;
             FString Path;
+            FString MiddlePath;
             FRepresentationDescriptor Descriptor;
             Ref<FRepresentationPayload> Ready;
             u64 StagingTicket = 0;

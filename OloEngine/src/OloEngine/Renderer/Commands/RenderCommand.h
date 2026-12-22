@@ -1208,11 +1208,13 @@ namespace OloEngine
         f32 fadeStart = 80.0f;
         f32 alphaCutoff = 0.5f;
         f32 prevTime = 0.0f; // Previous-frame time for wind velocity reprojection
-        // Authored-mesh near field (issue #1233). isAuthoredMesh picks the
-        // vertex stage's scaling rule; the hand-over band is the same on the
-        // mesh and card draws of a layer, and each keeps the pixels the other
-        // does not, so the two never overlap.
-        f32 isAuthoredMesh = 0.0f;
+        // Authored meshes (issues #1233, #2093). meshLevel is Renderer3D::FoliageLadder::Level:
+        // it picks the vertex stage's scaling rule and which pixels the draw keeps.
+        // The two hand-over bands are the same on every draw of a layer, and each
+        // draw keeps the pixels the others do not, so they never overlap.
+        f32 meshLevel = 0.0f;
+        f32 middleHandoverStart = 0.0f;
+        f32 middleHandoverEnd = 0.0f;
         f32 meshHandoverStart = 0.0f;
         f32 meshHandoverEnd = 0.0f;
         // The far card's normal lane (#1533), FoliageUBO::MeshParams.w.

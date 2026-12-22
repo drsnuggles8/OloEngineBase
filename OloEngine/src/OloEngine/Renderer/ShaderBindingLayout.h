@@ -691,10 +691,11 @@ namespace OloEngine
             glm::vec4 ImpostorParams1{ 0.0f }; // x=enabled(0/1), y=meshRadius(object space), z=parallaxScale, w=instanced self-prepass draw: 1 depth+normal, 2 depth only (#1840)
 
             // Authored plant mesh near field (issue #1233).
-            //   x = this draw is the authored mesh (1) or the flat card (0) —
-            //       the two are scaled differently (mesh uniformly by
-            //       height * scale, card anisotropically), and one vertex stage
-            //       serves both so the passes cannot drift apart.
+            //   x = the level this draw is (#2093): 0 the flat card or impostor, 1 the
+            //       near mesh, 2 the middle mesh. A mesh and a card are scaled
+            //       differently (mesh uniformly by height * scale, card
+            //       anisotropically), and one vertex stage serves all three so
+            //       the passes cannot drift apart.
             //   y, z = near fade-in band [start, end]. Below `end` the draw is
             //       cut; the mesh's far band and the card's near band are the
             //       same interval, so exactly one of them covers a plant.
@@ -717,6 +718,9 @@ namespace OloEngine
             // world zero, which turns the hand-over into a ring around the
             // world origin instead of a radius around the camera. That is
             // exactly what the first attempt did.
+            //
+            // w = start of the near-to-middle band (#2093); its end is
+            // PrevMeshViewPos.w.
             glm::vec4 MeshViewPos{ 0.0f };
 
             // ── Leaf material (issue #1234) ─────────────────────────────────
@@ -764,7 +768,7 @@ namespace OloEngine
             glm::vec4 WindDirection{ 0.0f };
             glm::vec4 WindGust{ 0.0f };
             glm::vec4 WindFlags{ 0.0f };       // xyz=absolute render origin, w=enabled
-            glm::vec4 PrevMeshViewPos{ 0.0f }; // previous main eye, relative to this frame origin
+            glm::vec4 PrevMeshViewPos{ 0.0f }; // previous main eye, relative to this frame origin; w = end of the near-to-middle band (#2093, 0 = no middle mesh)
 
             // ── LOD transition + coverage-preserving density (issue #1237) ──
             //

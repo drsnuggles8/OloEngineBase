@@ -254,15 +254,18 @@ namespace OloEngine::FoliagePlacement
             i32 m_ChannelInPlane = 0;
         };
 
+        // The texel both the painted planes and the runtime exclusion are read at.
+        [[nodiscard]] sizet SplatTexel(u32 resolution, f32 nx, f32 nz)
+        {
+            const u32 sx = std::min(static_cast<u32>(nx * static_cast<f32>(resolution)), resolution - 1);
+            const u32 sz = std::min(static_cast<u32>(nz * static_cast<f32>(resolution)), resolution - 1);
+            return static_cast<sizet>(sz) * resolution + sx;
+        }
+
         [[nodiscard]] f32 SampleSplat(const SplatSource& source, f32 nx, f32 nz)
         {
-            const u32 sx = std::min(static_cast<u32>(nx * static_cast<f32>(source.m_Resolution)),
-                                    source.m_Resolution - 1);
-            const u32 sz = std::min(static_cast<u32>(nz * static_cast<f32>(source.m_Resolution)),
-                                    source.m_Resolution - 1);
-            // Splatmap is RGBA packed, so index = (sz * res + sx) * 4 + channel
-            const sizet index = (static_cast<sizet>(sz) * source.m_Resolution + sx) * 4 +
-                                static_cast<sizet>(source.m_ChannelInPlane);
+            // Splatmap is RGBA packed, so index = texel * 4 + channel
+            const sizet index = SplatTexel(source.m_Resolution, nx, nz) * 4 + static_cast<sizet>(source.m_ChannelInPlane);
             return static_cast<f32>(source.m_Data[index]) / 255.0f;
         }
     } // namespace
@@ -367,12 +370,10 @@ namespace OloEngine::FoliagePlacement
         const i32 count = weights.Num();
         if (channel >= 8 || !count || static_cast<u64>(count) != static_cast<u64>(masks.Resolution) * masks.Resolution)
             return;
-        auto& plane = masks.Planes[channel / 4];
-        if (plane.Num() / 4 != count)
+        if (masks.Planes[channel / 4].Num() / 4 != count)
             return;
-        const auto lane = static_cast<i32>(channel % 4);
-        for (i32 i = 0; i < count; ++i)
-            plane[4 * i + lane] = std::max(plane[4 * i + lane], weights[i]);
+        masks.Construction = weights;
+        masks.ConstructionChannel = channel;
     }
 
     MaskSnapshot SnapshotMasks(const TerrainMaterial* material, const TerrainData* terrain)
@@ -408,7 +409,7 @@ namespace OloEngine::FoliagePlacement
                        const TArray<f32>& heights, u32 resolution,
                        const MaskSnapshot& masks,
                        f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
-                       TArray<Placement>& out)
+                       TArray<Placement>& out, bool keepCleared)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -435,6 +436,8 @@ namespace OloEngine::FoliagePlacement
         };
         const SplatSource density = resolve(layer.SplatmapChannel);
         const SplatSource exclusion = resolve(layer.ExclusionSplatmapChannel);
+        const bool built = exclusion.m_Data && !masks.Construction.IsEmpty() &&
+                           layer.ExclusionSplatmapChannel == static_cast<i32>(masks.ConstructionChannel);
 
         out.Reserve(static_cast<sizet>(countX) * countZ / 4); // Estimate ~25% coverage
 
@@ -493,8 +496,19 @@ namespace OloEngine::FoliagePlacement
                 if (density.m_Data && density.m_Resolution > 0)
                     suitability *= SampleSplat(density, nx, nz);
 
+                // `suitability` is what the place is after construction, `natural` what
+                // it was before. They differ only where something was built, and both
+                // go through the same multiplications, so a layer nothing was built on
+                // places exactly as it did.
+                f32 natural = suitability;
                 if (exclusion.m_Data && exclusion.m_Resolution > 0)
-                    suitability *= ExclusionWeight(SampleSplat(exclusion, nx, nz), rules.m_ExclusionThreshold);
+                {
+                    const f32 painted = SampleSplat(exclusion, nx, nz);
+                    const f32 total = built ? std::max(painted, static_cast<f32>(masks.Construction[static_cast<i32>(SplatTexel(masks.Resolution, nx, nz))]) / 255.0f)
+                                            : painted;
+                    suitability *= ExclusionWeight(total, rules.m_ExclusionThreshold);
+                    natural *= ExclusionWeight(painted, rules.m_ExclusionThreshold);
+                }
 
                 // The clump field is evaluated when EITHER consumer wants it.
                 // A layer with a scale influence and no density clumping is a
@@ -507,24 +521,29 @@ namespace OloEngine::FoliagePlacement
                     clump = std::pow(ClumpField(worldX, worldZ, rules.m_ClumpScale, rules.m_ClumpSeed),
                                      rules.m_ClumpFalloff);
                     if (rules.m_ClumpStrength > 0.0f)
-                        suitability *= glm::mix(1.0f, clump, rules.m_ClumpStrength);
+                    {
+                        const f32 patch = glm::mix(1.0f, clump, rules.m_ClumpStrength);
+                        suitability *= patch;
+                        natural *= patch;
+                    }
                 }
 
                 const glm::vec2 root{ worldX, worldZ };
                 if (masks.Forest)
-                    suitability *= masks.Forest->Weight(root);
-                if (!masks.Clearings.IsEmpty() &&
-                    IsForestCleared({ masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) }, root))
-                    continue;
-
-                if (suitability < 1.0f)
                 {
-                    if (suitability <= 0.0f)
-                        continue;
-                    const f32 threshold = draw(ix, iz, seed + 13);
-                    if (threshold > suitability)
-                        continue;
+                    const f32 weight = masks.Forest->Weight(root);
+                    suitability *= weight;
+                    natural *= weight;
                 }
+                const auto grows = [&](f32 chance)
+                {
+                    return chance >= 1.0f || (chance > 0.0f && draw(ix, iz, seed + 13) <= chance);
+                };
+                const bool standing = grows(suitability) &&
+                                      (masks.Clearings.IsEmpty() ||
+                                       !IsForestCleared({ masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) }, root));
+                if (!standing && (!keepCleared || !grows(natural)))
+                    continue;
 
                 // Randomize scale and height
                 const f32 scaleRand = draw(ix, iz, seed + 3);
@@ -571,6 +590,7 @@ namespace OloEngine::FoliagePlacement
                 Placement placement;
                 placement.m_CellX = ix;
                 placement.m_CellZ = iz;
+                placement.m_Cleared = !standing;
                 placement.m_Row.PositionScale = glm::vec4(worldX, groundY, worldZ, scale);
                 placement.m_Row.RotationHeight = glm::vec4(rotation, instanceHeight, 1.0f, 0.0f); // fade=1 (full)
                 placement.m_Row.ColorAlpha = glm::vec4(instanceColor, layer.AlphaCutoff);

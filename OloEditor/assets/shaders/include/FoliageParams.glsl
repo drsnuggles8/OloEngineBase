@@ -19,8 +19,8 @@ layout(std140, binding = 12) uniform FoliageParams
     float u_FoliageDitherFrame;
     vec4 u_ImpostorParams0;
     vec4 u_ImpostorParams1;
-    vec4 u_MeshParams;
-    vec4 u_MeshViewPos;
+    vec4 u_MeshParams;  // level (0 picture, 1 near mesh, 2 middle mesh), mesh band start and end, card normal lane
+    vec4 u_MeshViewPos; // main eye; w = start of the near-to-middle band (#2093)
     vec4 u_LeafSurface;
     vec4 u_LeafTransmit;
     vec4 u_LeafLobe;
@@ -29,7 +29,7 @@ layout(std140, binding = 12) uniform FoliageParams
     vec4 u_WindDirection;
     vec4 u_WindGust;
     vec4 u_WindFlags; // absolute render origin, field enabled
-    vec4 u_PrevMeshViewPos;
+    vec4 u_PrevMeshViewPos; // previous main eye; w = end of the near-to-middle band, 0 = no middle mesh
     // LOD transition + coverage-preserving density (issue #1237).
     //   0 = (densityEnabled, start, end, minFraction)
     //   1 = (fadeFraction, maxScale, transitionSpread, hysteresis)

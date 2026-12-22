@@ -120,9 +120,10 @@ void main()
     // origin rather than the camera for exactly the reason this stage exists:
     // u_CameraPosition is the LIGHT's here, and a hand-over keyed on it would
     // shadow the card where the lit frame drew the mesh.
-    v_MeshCoverage = foliageMeshCoverageLod(lodDist, lodPrevDist, u_MeshParams.y, u_MeshParams.z,
-                                            instanceSeed, foliageLodSpread(u_LodTransition1),
-                                            foliageLodHysteresis(u_LodTransition1));
+    v_MeshCoverage = foliageLevelShare(u_MeshParams.x,
+                                       foliageMeshShares(lodDist, lodPrevDist, vec2(u_MeshViewPos.w, u_PrevMeshViewPos.w),
+                                                         u_MeshParams.yz, instanceSeed, foliageLodSpread(u_LodTransition1),
+                                                         foliageLodHysteresis(u_LodTransition1)));
 
     v_TexCoord = a_TexCoord;
     v_AlphaCutoff = u_AlphaCutoff;
@@ -135,7 +136,7 @@ void main()
     // Collapse whole instances this draw does not own — see the same guard in
     // FoliageInstanceVertexStage.glsl.
     bool outsideCasterRange = u_ViewDistance > 0.0 && lodDist > u_ViewDistance;
-    if (outsideCasterRange || (isAuthoredMesh ? (v_MeshCoverage <= 0.0) : (v_MeshCoverage >= 1.0)) || densityAlpha <= 0.0)
+    if (outsideCasterRange || foliageLevelIsEmpty(isAuthoredMesh, v_MeshCoverage) || densityAlpha <= 0.0)
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
     }

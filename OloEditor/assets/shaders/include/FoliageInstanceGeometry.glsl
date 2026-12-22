@@ -171,6 +171,44 @@ float foliageMeshCoverageLod(float dist, float prevDist, float bandStart, float 
     return foliageMeshCoverage(dist, start, end);
 }
 
+// THREE LEVELS (issue #2093). A layer can have a middle mesh between its near mesh and
+// its picture (the card or the impostor), and the three draws split a plant's pixels
+// exactly. x = the share of the near mesh, y = the share of either mesh; the picture
+// has the rest. Inside the near-to-middle band y is 1 whatever the far band says, so a
+// plant is never in two hand-overs and the shares always add up to one.
+//
+// `middleBand` is (u_MeshViewPos.w, u_PrevMeshViewPos.w), end 0 = no middle mesh. Every
+// stage asks this one function, for the reason foliageMeshCoverageLod gives.
+// C++ twin: FoliageLod::SharesAt.
+vec2 foliageMeshShares(float dist, float prevDist, vec2 middleBand, vec2 meshBand, float offset01, float spread,
+                       float hysteresis)
+{
+    float mesh = foliageMeshCoverageLod(dist, prevDist, meshBand.x, meshBand.y, offset01, spread, hysteresis);
+    if (middleBand.y <= 0.0)
+        return vec2(mesh);
+    float nearShare = foliageMeshCoverageLod(dist, prevDist, middleBand.x, middleBand.y, offset01, spread, hysteresis);
+    return vec2(nearShare, nearShare > 0.0 ? 1.0 : mesh);
+}
+
+// What a draw of `level` (u_MeshParams.x) hands its fragments as v_MeshCoverage: the near
+// mesh its share, the picture the share the meshes keep, and the middle mesh 1 + the near
+// mesh's share while there is one, which foliageLodKeep reads as "keep what the near mesh
+// drops". One float, so no stage interface changes. C++ twin: FoliageLod::LevelShare.
+float foliageLevelShare(float level, vec2 shares)
+{
+    if (level < 0.5)
+        return shares.y;
+    if (level < 1.5)
+        return shares.x;
+    return shares.x > 0.0 ? 1.0 + shares.x : shares.y;
+}
+
+// This draw keeps no pixel of the plant at all, so the vertex stage can collapse it.
+bool foliageLevelIsEmpty(bool isMesh, float share)
+{
+    return isMesh ? (share <= 0.0 || share >= 2.0) : share >= 1.0;
+}
+
 // Per-pixel dither threshold.
 //
 // TWO IMPLEMENTATIONS, and the switch between them is the whole reason there
@@ -225,8 +263,12 @@ float foliageLodDither(vec2 fragCoord, float instanceSeed, bool decorrelate)
 
 // Does THIS draw own the pixel? The mesh takes the fraction `coverage` of
 // pixels and the card takes the rest, so the two calls partition them exactly.
+// Above 1 it is a middle mesh inside the near-to-middle band (foliageLevelShare): it takes
+// the pixels the near mesh, comparing the same dither value, does not.
 bool foliageLodKeep(bool isAuthoredMesh, float coverage, vec2 fragCoord, float instanceSeed, bool decorrelate)
 {
+    if (coverage > 1.0)
+        return foliageLodDither(fragCoord, instanceSeed, decorrelate) >= coverage - 1.0;
     if (coverage <= 0.0)
         return !isAuthoredMesh; // past the band (or no mesh at all): card only
     if (coverage >= 1.0)

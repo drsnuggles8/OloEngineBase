@@ -1617,6 +1617,8 @@ set(SOURCES
 		"OloEngine/Terrain/Foliage/FoliageLayer.h"
 		"OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
 		"OloEngine/Terrain/Foliage/FoliageInstanceRegistry.cpp"
+		"OloEngine/Terrain/Foliage/FoliageKinds.h"
+		"OloEngine/Terrain/Foliage/FoliageKinds.cpp"
 		"OloEngine/Terrain/Foliage/FoliagePlacement.h"
 		"OloEngine/Terrain/Foliage/Forest.cpp"
 		"OloEngine/Terrain/Foliage/Forest.h"

@@ -275,6 +275,59 @@ namespace OloEngine::FoliageLod
                             TransitionDistance(bandEnd, offset01, spread, shift));
     }
 
+    // The three levels a layer can draw (#2093), as FoliageUBO::MeshParams.x carries them.
+    // Anything above 0.5 is a mesh to the shaders that only ask that.
+    inline constexpr f32 kPictureLevel = 0.0f; // the card or the impostor
+    inline constexpr f32 kNearLevel = 1.0f;
+    inline constexpr f32 kMiddleLevel = 2.0f;
+
+    // @brief How a plant's pixels are shared between the levels: `Near` go to the near
+    // mesh, `Mesh` to either mesh, the rest to the picture. Twin of foliageMeshShares.
+    //
+    // Inside the near-to-middle band the picture gets nothing whatever the far band says,
+    // so the three never need one dither value twice and the shares always add up to one.
+    // Without a middle level (`middleEnd` 0) the near mesh has all of the mesh's share.
+    struct MeshShares
+    {
+        f32 Near = 0.0f;
+        f32 Mesh = 0.0f;
+    };
+    [[nodiscard]] inline MeshShares SharesAt(f32 dist, f32 prevDist, f32 middleStart, f32 middleEnd, f32 meshStart,
+                                             f32 meshEnd, f32 offset01, f32 spread, f32 hysteresis)
+    {
+        const f32 mesh = MeshCoverageLod(dist, prevDist, meshStart, meshEnd, offset01, spread, hysteresis);
+        if (!(middleEnd > 0.0f))
+            return { mesh, mesh };
+        const f32 nearShare = MeshCoverageLod(dist, prevDist, middleStart, middleEnd, offset01, spread, hysteresis);
+        return { nearShare, nearShare > 0.0f ? 1.0f : mesh };
+    }
+
+    // @brief What a draw of `level` carries to its fragments as v_MeshCoverage. Twin of
+    // foliageLevelShare: the near mesh its own share, the picture the meshes' share it
+    // leaves out, and the middle mesh 1 + the near share while there is one ("keep what
+    // the near mesh drops"), else the meshes' share.
+    [[nodiscard]] inline f32 LevelShare(f32 level, const MeshShares& shares)
+    {
+        if (level < 0.5f)
+            return shares.Mesh;
+        if (level < 1.5f)
+            return shares.Near;
+        return shares.Near > 0.0f ? 1.0f + shares.Near : shares.Mesh;
+    }
+
+    // @brief Does a draw keep the pixel whose dither value is `dither`? Twin of
+    // foliageLodKeep over the value LevelShare returns.
+    [[nodiscard]] inline bool LevelKeeps(bool isMesh, f32 share, f32 dither)
+    {
+        if (share > 1.0f)
+            return dither >= share - 1.0f;
+        if (share <= 0.0f)
+            return !isMesh;
+        if (share >= 1.0f)
+            return isMesh;
+        return isMesh ? dither < share : dither >= share;
+    }
+
     // @brief The far card's normal lane, FoliageUBO::MeshParams.w (#1533): 0 is a
     // legacy card (instance yaw, +Y normal, the x/z `scale` stretch); a value in
     // [1, 2] says the card is the layer mesh's bake, which the vertex stages

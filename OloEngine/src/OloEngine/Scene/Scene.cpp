@@ -16833,6 +16833,14 @@ namespace OloEngine
                         leaf.TransmissionWrap = layer.LeafTransmissionWrap;
                         leaf.TransmissionAmbient = layer.LeafTransmissionAmbient;
 
+                        Renderer3D::FoliageLadder ladder;
+                        ladder.Level = layer.Level;
+                        ladder.MiddleStart = layer.MiddleHandoverStartDistance;
+                        ladder.MiddleEnd = layer.MiddleHandoverEndDistance;
+                        ladder.MeshStart = layer.MeshHandoverStartDistance;
+                        ladder.MeshEnd = layer.MeshHandoverEndDistance;
+                        ladder.CardNormalLane = layer.CardNormalLane;
+
                         Renderer3D::DrawFoliageLayer(
                             layer.VertexArrayID, layer.BaseIndex, layer.IndexCount, layer.InstanceCount,
                             layer.AlbedoTextureID,
@@ -16846,15 +16854,14 @@ namespace OloEngine
                             entityID,
                             impostor,
                             leaf,
-                            layer.IsAuthoredMesh,
-                            layer.MeshHandoverStartDistance, layer.MeshHandoverEndDistance, layer.WindWeights,
+                            ladder,
+                            layer.WindWeights,
                             layer.InteractionResponse,
                             layer.IndirectBufferID, layer.IndirectOffsetBytes,
                             // LOD transitions + coverage-preserving density
                             // (issue #1237), packed by FoliageRenderer.
                             layer.LodTransition0, layer.LodTransition1,
-                            // The far card's normal lane (#1533).
-                            layer.CardNormalLane, layer.PlantParent, layer.PlantTable);
+                            layer.PlantParent, layer.PlantTable);
                     }
                 }
             }

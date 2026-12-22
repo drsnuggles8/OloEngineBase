@@ -7326,7 +7326,90 @@ namespace OloEngine
                                 ImGui::SetItemTooltip(
                                     "Where the hand-over begins. The mesh and the card share this band and "
                                     "split the pixels between them across it, so neither pops.");
+
+                                // The middle level (issue #2093).
+                                char middleBuf[256];
+                                std::strncpy(middleBuf, layer.MiddleMeshPath.GetData(), sizeof(middleBuf) - 1);
+                                middleBuf[sizeof(middleBuf) - 1] = '\0';
+                                if (ImGui::InputText("Middle Mesh Path", middleBuf, sizeof(middleBuf)))
+                                {
+                                    layer.MiddleMeshPath = middleBuf;
+                                    component.m_NeedsRebuild = true;
+                                }
+                                ImGui::SetItemTooltip(
+                                    "A coarser mesh of the same plant, drawn between the near mesh and the "
+                                    "card or impostor. Same size and origin as Mesh Path. Empty = none.");
+                                if (!layer.MiddleMeshPath.IsEmpty() ||
+                                    std::ranges::any_of(layer.Kinds, [](const FoliageTreeKind& kind)
+                                                        { return !kind.MiddleMeshPath.IsEmpty(); }))
+                                {
+                                    if (ImGui::DragFloat("Middle Mesh Distance", &layer.MiddleMeshDistance, 0.5f, 0.0f,
+                                                         layer.MeshFadeStartDistance))
+                                    {
+                                        layer.MiddleMeshFadeStartDistance =
+                                            std::min(layer.MiddleMeshFadeStartDistance, layer.MiddleMeshDistance);
+                                        component.m_NeedsRebuild = true;
+                                    }
+                                    ImGui::SetItemTooltip(
+                                        "Beyond this the near mesh has fully handed over to the middle mesh. It "
+                                        "ends before Mesh Fade Start at the latest.");
+                                    if (ImGui::DragFloat("Middle Mesh Fade Start", &layer.MiddleMeshFadeStartDistance, 0.5f,
+                                                         0.0f, layer.MiddleMeshDistance))
+                                        component.m_NeedsRebuild = true;
+                                }
                             }
+                        }
+
+                        // Tree kinds and the forest's edge (issue #2092).
+                        if (ImGui::DragFloat("Forest Edge Width", &layer.ForestEdgeWidth, 0.5f, 0.0f, 500.0f, "%.1f m"))
+                            component.m_NeedsRebuild = true;
+                        ImGui::SetItemTooltip(
+                            "How deep the forest's edge is. At the edge a kind's Edge Share applies, this many "
+                            "metres inside its Share does. Every layer with a width counts as forest. 0 = no edge.");
+                        if (ImGui::TreeNode("Kinds", "Tree Kinds (%d)", layer.Kinds.Num()))
+                        {
+                            i32 removeKind = -1;
+                            for (i32 k = 0; k < layer.Kinds.Num(); ++k)
+                            {
+                                auto& kind = layer.Kinds[k];
+                                ImGui::PushID(k);
+                                const auto editText = [&component](const char* label, FString& text)
+                                {
+                                    char buffer[256];
+                                    std::strncpy(buffer, text.GetData(), sizeof(buffer) - 1);
+                                    buffer[sizeof(buffer) - 1] = '\0';
+                                    if (ImGui::InputText(label, buffer, sizeof(buffer)))
+                                    {
+                                        text = buffer;
+                                        component.m_NeedsRebuild = true;
+                                    }
+                                };
+                                ImGui::SeparatorText(kind.Name.GetData());
+                                editText("Kind Name", kind.Name);
+                                editText("Kind Mesh", kind.MeshPath);
+                                editText("Kind Middle Mesh", kind.MiddleMeshPath);
+                                if (ImGui::DragFloat("Share", &kind.Share, 0.005f, 0.0f, 1.0f, "%.3f"))
+                                    component.m_NeedsRebuild = true;
+                                ImGui::SetItemTooltip("Fraction of the layer's plants inside the forest. The layer's own mesh takes the rest.");
+                                if (ImGui::DragFloat("Edge Share", &kind.EdgeShare, 0.005f, 0.0f, 1.0f, "%.3f"))
+                                    component.m_NeedsRebuild = true;
+                                if (ImGui::DragFloat("Height Scale", &kind.HeightScale, 0.01f, 0.01f, 10.0f, "%.2f"))
+                                    component.m_NeedsRebuild = true;
+                                if (ImGui::SmallButton("Remove Kind"))
+                                    removeKind = k;
+                                ImGui::PopID();
+                            }
+                            if (removeKind >= 0)
+                            {
+                                layer.Kinds.RemoveAt(removeKind);
+                                component.m_NeedsRebuild = true;
+                            }
+                            if (layer.Kinds.Num() < kMaxFoliageTreeKinds && ImGui::Button("+ Add Kind"))
+                            {
+                                layer.Kinds.Add(FoliageTreeKind{});
+                                component.m_NeedsRebuild = true;
+                            }
+                            ImGui::TreePop();
                         }
 
                         ImGui::Separator();
