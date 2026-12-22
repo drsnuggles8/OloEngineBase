@@ -13,7 +13,7 @@ from pathlib import Path
 from skier_mesh import LOD_SEGMENTS, OUTFITS, Surface, build_skier, materials, rigid
 from skier_motion import (
     CLIPS, IDENTITY, JOINTS, PREVIEW_SECONDS, RUN_START, SLOPE, add, clamp, clip_style,
-    descent_path, dot, ease, inverse, preview_sample, qmul, rotate, skier_pose, snow_height, sub,
+    MANNERS, descent_path, dot, ease, inverse, preview_sample, qmul, rotate, skier_pose, snow_height, sub,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -284,7 +284,10 @@ def presentation_samples():
                         "steering": round(steering, 7)})
     keys = [(frame / 4, round(descent_input(frame / 4)[3], 7))
             for frame in range(int(RUN_START * 4), 17 * 4 + 1)]
-    return json.dumps({"markers": samples, "steeringKeys": keys}, indent=2, allow_nan=False) + "\n"
+    # The line each linked-turns clip was made for; the game's own table must agree.
+    turns = [{"clip": "Turns" + ability + ("Steep" if steep else ""), "length": manner.length, "width": manner.width}
+             for (ability, steep), manner in MANNERS.items()]
+    return json.dumps({"markers": samples, "steeringKeys": keys, "turns": turns}, indent=2, allow_nan=False) + "\n"
 
 
 def build():

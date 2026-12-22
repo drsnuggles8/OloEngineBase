@@ -158,6 +158,8 @@ namespace Kestrel::LiftBoarding
         Wait,     // likewise
         BoardBar, // 0 standing, 0.5 ready for the carrier, 1 on it
         BoardChair,
+        WaitCold, // Share: a phase of the clip
+        WaitTalk,
     };
 
     struct Moment
@@ -172,6 +174,11 @@ namespace Kestrel::LiftBoarding
     // its carrier passes the wheel. `forecast` may be empty (a lift far from the
     // camera): then it stands in its place.
     [[nodiscard]] Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time);
+
+    // What somebody who stands about does now and then, by their own clock: looks
+    // round, leans on the poles, stamps, beats the gloves, talks. Sets Look and Share,
+    // and leaves them alone in between.
+    void PassTheTime(u64 person, f64 seconds, Moment& out);
 
     // A rider whose carrier passed the wheel `since` seconds ago and would put
     // it at `carried` metres along the line. Past TakenAfter Carried is 1.

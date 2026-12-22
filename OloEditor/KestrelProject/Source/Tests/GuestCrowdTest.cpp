@@ -27,10 +27,12 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
 #include <set>
+#include <string>
 #include <tuple>
 
 namespace Kestrel::Tests
@@ -43,12 +45,12 @@ namespace Kestrel::Tests
     {
         constexpr f32 kFixedStep = 1.0f / 60.0f;
 
-        // A straight run 100 m down and 100 m along, 30 m wide.
-        GC::ProxyWorld OneRun(u64 run, u64 from, u64 to)
+        // A straight run 100 m down and 100 m along (or `along`), 30 m wide.
+        GC::ProxyWorld OneRun(u64 run, u64 from, u64 to, f32 along = 100.0f)
         {
             GC::ProxyWorld world;
             GC::Path path;
-            for (const glm::vec3 point : { glm::vec3(0.0f, 100.0f, 0.0f), glm::vec3(0.0f, 50.0f, 50.0f), glm::vec3(0.0f, 0.0f, 100.0f) })
+            for (const glm::vec3 point : { glm::vec3(0.0f, 100.0f, 0.0f), glm::vec3(0.0f, 50.0f, 0.5f * along), glm::vec3(0.0f, 0.0f, along) })
             {
                 path.Along.Add(path.Points.IsEmpty() ? 0.0f : path.Along.Last() + glm::distance(path.Points.Last(), point));
                 path.Points.Add(point);
@@ -57,7 +59,7 @@ namespace Kestrel::Tests
             path.Length = path.Along.Last();
             world.Runs.emplace(run, std::move(path));
             world.Nodes.emplace(from, glm::vec3(0.0f, 100.0f, 0.0f));
-            world.Nodes.emplace(to, glm::vec3(0.0f, 0.0f, 100.0f));
+            world.Nodes.emplace(to, glm::vec3(0.0f, 0.0f, along));
             return world;
         }
 
@@ -95,36 +97,86 @@ namespace Kestrel::Tests
         }
     } // namespace
 
-    TEST(GuestCrowd, ASkierFollowsItsRunAndTurnsAcrossItWithTheClipsOfItsAbility)
+    TEST(GuestCrowd, ASkierFollowsItsRunAndTurnsAcrossItWithTheClipOfItsAbilityAndTheGround)
     {
         const GC::ProxyWorld world = OneRun(7, 1, 2);
-        for (const u16 skill : { u16{ 150 }, u16{ 800 } })
+        const GC::ProxyWorld nursery = OneRun(7, 1, 2, 900.0f);
+        struct Row
         {
-            SCOPED_TRACE(skill);
-            const G::Guest guest = Skier(11, skill, 7, 2);
-            const bool plough = skill < 420;
-            std::set<GC::Clip> seen;
+            u16 Skill;
+            GC::Clip Gentle;
+            GC::Clip Steep;
+        };
+        for (const Row row : { Row{ 150, GC::Clip::TurnsBeginner, GC::Clip::TurnsBeginnerSteep }, Row{ 400, GC::Clip::TurnsIntermediate, GC::Clip::TurnsIntermediateSteep },
+                               Row{ 700, GC::Clip::TurnsGood, GC::Clip::TurnsGoodSteep }, Row{ 950, GC::Clip::TurnsExpert, GC::Clip::TurnsExpertSteep } })
+        {
+            SCOPED_TRACE(row.Skill);
+            const G::Guest guest = Skier(11, row.Skill, 7, 2);
+            GC::Proxy gentle;
+            ASSERT_TRUE(GC::MapGuest(guest, nursery, 1'050.0, 0.0f, gentle));
+            EXPECT_EQ(gentle.Pose, row.Gentle);
             f32 lastAlong = -1.0f;
-            for (u32 second = 1'000; second <= 1'100; ++second)
+            std::array<f32, 2> outermost{}; // a quarter into the clip, and three quarters
+            std::array<u32, 2> counted{};
+            for (u32 step = 0; step <= 1'000; ++step)
             {
+                const f64 second = 1'000.0 + 0.1 * step;
                 GC::Proxy proxy;
-                ASSERT_TRUE(GC::MapGuest(guest, world, static_cast<f64>(second), 0.0f, proxy));
+                ASSERT_TRUE(GC::MapGuest(guest, world, second, 0.0f, proxy));
                 EXPECT_LE(OffLine(proxy.Position), 0.9f * 15.0f + 1e-3f) << "inside the run's width";
                 EXPECT_GE(proxy.Position.z, lastAlong) << "always down the run";
                 lastAlong = proxy.Position.z;
                 EXPECT_NEAR(proxy.Position.y, 100.0f - proxy.Position.z, 1e-3f) << "on the snow";
                 EXPECT_TRUE(std::isfinite(proxy.Yaw));
-                EXPECT_LT(proxy.Hold, 0.0f);
-                seen.insert(proxy.Pose);
+                EXPECT_EQ(proxy.Pose, row.Steep);
+                ASSERT_GE(proxy.Hold, 0.0f);
+                ASSERT_LT(proxy.Hold, 1.0f);
+                // The skis lie on the slope: the way it travels has no part in the normal.
+                EXPECT_NEAR(glm::dot(proxy.Ground, glm::normalize(glm::vec3(0.0f, -1.0f, 1.0f))), 0.0f, 1e-4f);
+                // The clip's own words: a quarter into it the skier is furthest towards +X.
+                for (u32 side = 0; side < 2; ++side)
+                {
+                    if (std::abs(proxy.Hold - (side ? 0.75f : 0.25f)) < 0.05f)
+                    {
+                        outermost[side] += proxy.Position.x;
+                        ++counted[side];
+                    }
+                }
             }
             EXPECT_NEAR(lastAlong, 100.0f, 1e-3f) << "at the run's end when it wakes";
-            const std::set<GC::Clip> allowed = plough ? std::set{ GC::Clip::Snowplough, GC::Clip::SnowploughLeft, GC::Clip::SnowploughRight }
-                                                      : std::set{ GC::Clip::Straight, GC::Clip::ParallelLeft, GC::Clip::ParallelRight };
-            for (const GC::Clip clip : seen)
-                EXPECT_TRUE(allowed.contains(clip)) << static_cast<u32>(clip);
-            EXPECT_TRUE(seen.contains(plough ? GC::Clip::SnowploughLeft : GC::Clip::ParallelLeft)) << "it turns one way";
-            EXPECT_TRUE(seen.contains(plough ? GC::Clip::SnowploughRight : GC::Clip::ParallelRight)) << "and the other";
+            ASSERT_GT(counted[0], 0u);
+            ASSERT_GT(counted[1], 0u);
+            const f32 swing = 0.5f * (outermost[0] / static_cast<f32>(counted[0]) - outermost[1] / static_cast<f32>(counted[1]));
+            const f32 width = GC::TurnsOf(row.Skill, 1.0f).Width;
+            EXPECT_GT(swing, 0.8f * width) << "it leans into the turn it is in";
+            EXPECT_LT(swing, 1.2f * width);
         }
+    }
+
+    // The game's table of turns is the clip generator's: the line a clip was made for
+    // is the one the skier is put on, or the planted pole slips and the lean is late.
+    TEST(GuestCrowd, TheTurnsHaveTheLinesTheirClipsWereMadeFor)
+    {
+        std::ifstream input(ProjectDirectory() / "Assets/Models/Skier/PreviewSamples.json");
+        const auto rows = nlohmann::json::parse(input).at("turns");
+        ASSERT_EQ(rows.size(), 8u);
+        std::set<std::string> found;
+        for (const f32 grade : { 0.1f, 0.5f })
+        {
+            for (const u32 skill : { 0u, 400u, 700u, 1'000u })
+            {
+                const GC::Turns& turns = GC::TurnsOf(skill, grade);
+                const std::string name(GC::ClipNames()[static_cast<u32>(turns.Pose)]);
+                const auto row = std::find_if(rows.begin(), rows.end(), [&](const auto& candidate)
+                                              { return candidate.at("clip").template get<std::string>() == name; });
+                ASSERT_NE(row, rows.end()) << name;
+                EXPECT_NEAR(turns.Length, row->at("length").template get<f32>(), 1e-4f) << name;
+                EXPECT_NEAR(turns.Width, row->at("width").template get<f32>(), 1e-4f) << name;
+                EXPECT_EQ(name.ends_with("Steep"), grade > 0.3f) << name;
+                found.insert(name);
+            }
+        }
+        EXPECT_EQ(found.size(), 8u) << "every ability has its own on either ground";
     }
 
     TEST(GuestCrowd, AnInjuredSkierFallsPartWayDownAndStaysDown)
@@ -147,6 +199,36 @@ namespace Kestrel::Tests
         guest.Day.Injured = 0;
         ASSERT_TRUE(GC::MapGuest(guest, world, 1'095.0, 0.0f, down));
         EXPECT_NE(down.Pose, GC::Clip::Fall) << "control: uninjured, it skis on";
+
+        // It goes down, it is not down at once; and a beginner sits down backwards.
+        guest.Day.Injured = 1;
+        std::set<GC::Clip> seen;
+        for (const u16 skill : { u16{ 100 }, u16{ 500 } })
+        {
+            guest.Skill = skill;
+            f32 before = -1.0f;
+            f32 widest = 0.0f;
+            for (u32 step = 0; step <= 2'000; ++step)
+            {
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0 + 0.05 * step, 0.0f, proxy));
+                if (proxy.Pose != GC::Clip::Fall && proxy.Pose != GC::Clip::FallBack)
+                    continue;
+                seen.insert(proxy.Pose);
+                if (before < 0.0f)
+                {
+                    EXPECT_LT(proxy.Hold, 0.1f) << "from the beginning";
+                }
+                else
+                {
+                    widest = std::max(widest, proxy.Hold - before);
+                }
+                before = proxy.Hold;
+            }
+            EXPECT_GT(before, 0.99f) << "and it stays down";
+            EXPECT_LT(widest, 0.07f);
+        }
+        EXPECT_EQ(seen, (std::set{ GC::Clip::Fall, GC::Clip::FallBack }));
     }
 
     TEST(GuestCrowd, QueueingAndRidingGuestsAreAtTheirLift)
@@ -225,8 +307,13 @@ namespace Kestrel::Tests
         guest.Act = G::Activity::Departed;
         EXPECT_FALSE(GC::MapGuest(guest, world, 1'000.0, 0.0f, proxy));
         guest.Act = G::Activity::Deciding;
-        ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, proxy));
-        EXPECT_EQ(proxy.Pose, GC::Clip::Queue);
+        std::set<GC::Clip> pastimes;
+        for (u32 second = 0; second < 600; ++second)
+        {
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, static_cast<f32>(second), proxy));
+            pastimes.insert(proxy.Pose);
+        }
+        EXPECT_EQ(pastimes, (std::set{ GC::Clip::Queue, GC::Clip::Wait, GC::Clip::WaitCold, GC::Clip::WaitTalk })) << "standing, with something to do now and then";
         const f32 distance = glm::distance(proxy.Position, glm::vec3(0.0f, 100.0f, 0.0f));
         EXPECT_GE(distance, 2.0f - 1e-3f);
         EXPECT_LE(distance, 6.0f + 1e-3f);
@@ -312,6 +399,18 @@ namespace Kestrel::Tests
         const glm::vec3 forward = glm::vec3(member.Transform * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f));
         EXPECT_NEAR(forward.x, 1.0f, 1e-4f) << "the model's +Z turned by the yaw";
 
+        // On a slope of one in one the skis point down it and the body stands on them.
+        proxy.Ground = glm::normalize(glm::vec3(1.0f, 1.0f, 0.0f));
+        const auto tilted = GC::ToMember(proxy, 42, glm::vec3(0.0f), clips, nullptr);
+        const glm::vec3 downhill = glm::vec3(tilted.Transform[2]);
+        EXPECT_NEAR(glm::dot(downhill, glm::normalize(glm::vec3(1.0f, -1.0f, 0.0f))), 1.0f, 1e-5f);
+        EXPECT_NEAR(glm::dot(glm::vec3(tilted.Transform[1]), proxy.Ground), 1.0f, 1e-5f);
+        const glm::mat4 expected = glm::transpose(glm::inverse(tilted.Transform));
+        for (glm::length_t column = 0; column < 4; ++column)
+            for (glm::length_t row = 0; row < 4; ++row)
+                EXPECT_NEAR(tilted.Normal[column][row], expected[column][row], 1e-3f);
+
+        proxy.Ground = { 0.0f, 1.0f, 0.0f };
         proxy.Hold = 0.95f;
         const auto held = GC::ToMember(proxy, 42, glm::vec3(0.0f), clips, nullptr);
         EXPECT_FLOAT_EQ(held.Custom, 0.95f);

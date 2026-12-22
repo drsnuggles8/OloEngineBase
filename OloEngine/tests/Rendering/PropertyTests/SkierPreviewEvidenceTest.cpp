@@ -222,11 +222,16 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(CopySkierProject(project));
         ProjectLifetime activeProject;
         ASSERT_TRUE(Project::NewInMemory(project, SkierProjectConfig()));
+        // The clips the graph and the lifts use, first in the list. More follow (#1748):
+        // every body and level has all of them, in one order.
         constexpr std::array names{ "Straight", "Snowplough", "SnowploughLeft", "SnowploughRight",
                                     "ParallelLeft", "ParallelRight", "CarveLeft", "CarveRight",
-                                    "Fall", "GetUp", "Queue", "Chair", "TBar", "Walk" };
+                                    "Fall", "GetUp", "Queue", "Chair", "TBar", "Walk",
+                                    "Shuffle", "Wait", "BoardBar", "BoardChair", "Attendant" };
         constexpr std::array durations{ 1.6f, 1.6f, 1.6f, 1.6f, 1.6f, 1.6f, 1.6f, 1.6f,
-                                        .9f, 2.1f, 3.2f, 2.4f, 2.0f, 1.2f };
+                                        .9f, 2.1f, 3.2f, 2.4f, 2.0f, 1.2f,
+                                        .8f, 6.0f, 2.0f, 2.0f, 6.0f };
+        std::vector<std::pair<std::string, f32>> everyClip;
         Ref<Skeleton> referenceRig;
         RunInFrame([&]
                    {
@@ -263,7 +268,18 @@ namespace OloEngine::Tests
                     }
                     EXPECT_LT(mesh->GetIndices().Num(), finerIndices);
                     finerIndices = mesh->GetIndices().Num();
-                    ASSERT_EQ(model->GetAnimations().size(), names.size());
+                    ASSERT_GE(model->GetAnimations().size(), names.size());
+                    if (everyClip.empty())
+                    {
+                        for (const auto& clip : model->GetAnimations())
+                            everyClip.emplace_back(clip->Name, clip->Duration);
+                    }
+                    ASSERT_EQ(model->GetAnimations().size(), everyClip.size());
+                    for (sizet index = 0; index < everyClip.size(); ++index)
+                    {
+                        EXPECT_EQ(model->GetAnimations()[index]->Name, everyClip[index].first);
+                        EXPECT_NEAR(model->GetAnimations()[index]->Duration, everyClip[index].second, .002f);
+                    }
                     for (sizet index = 0; index < names.size(); ++index)
                     {
                         const auto& clip = model->GetAnimations()[index];

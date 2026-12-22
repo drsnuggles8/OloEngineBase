@@ -59,6 +59,21 @@ namespace Kestrel::GuestCrowd
         BoardBar,
         BoardChair,
         Attendant,
+        WaitCold,
+        WaitTalk,
+        // Two linked turns in one clip (#1748), held at the phase of the weave the
+        // skier is in: by ability on gentle ground, then on steep ground.
+        TurnsBeginner,
+        TurnsIntermediate,
+        TurnsGood,
+        TurnsExpert,
+        TurnsBeginnerSteep,
+        TurnsIntermediateSteep,
+        TurnsGoodSteep,
+        TurnsExpertSteep,
+        // Down backwards, a beginner's; over the front, at speed.
+        FallBack,
+        FallForward,
         Count
     };
     inline constexpr u32 kClipCount = static_cast<u32>(Clip::Count);
@@ -70,10 +85,23 @@ namespace Kestrel::GuestCrowd
     inline constexpr u32 kBodyCount = 3;
     [[nodiscard]] std::span<const std::string_view> BodyModels();
 
+    // How the skiers of an ability turn on such ground: the clip, and the line it
+    // was made for. Two turns take Length metres of the run and swing Width metres
+    // to either side. The numbers are the clip generator's (skier_turns.py MANNERS).
+    struct Turns
+    {
+        Clip Pose = Clip::TurnsBeginner;
+        f32 Length = 14.0f;
+        f32 Width = 2.8f;
+    };
+    // `skill` 0 to 1000 as in the guest's record; `grade` is the run's mean fall, metres a metre.
+    [[nodiscard]] const Turns& TurnsOf(u32 skill, f32 grade);
+
     // What a guest looks like this frame. Position is absolute world metres
     // (the caller rebases it); Yaw turns the model's +Z towards the direction of
     // travel. Seconds drives a looping clip; Hold, when set, is the fixed phase
-    // (0..1) of a pose the skier stays in.
+    // (0..1) of a pose the skier stays in. Ground is the snow's normal under a
+    // skier: the skis lie on the slope and the body stands on them.
     struct Proxy
     {
         glm::vec3 Position{ 0.0f };
@@ -83,6 +111,7 @@ namespace Kestrel::GuestCrowd
         f32 Hold = -1.0f;
         u8 Body = 0;
         f32 Roll = 0.0f;
+        glm::vec3 Ground{ 0.0f, 1.0f, 0.0f };
     };
 
     // ── The read-only presentation world ────────────────────────────────────
@@ -93,7 +122,6 @@ namespace Kestrel::GuestCrowd
         OloEngine::TArray<glm::vec3> Points;
         OloEngine::TArray<f32> HalfWidth;  // metres, per point
         OloEngine::TArray<f32> CrossGrade; // rise per metre towards the skier's +X, from the terrain; 0 without it
-        OloEngine::TArray<f32> Bend;       // the run's change of heading per metre at each point
         OloEngine::TArray<f32> Along;      // cumulative length at each point
         f32 Length = 0.0f;
         u64 From = 0; // the nodes it starts and ends at; 0 in a path without a network

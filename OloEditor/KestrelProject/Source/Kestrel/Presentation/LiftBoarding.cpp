@@ -391,6 +391,65 @@ namespace Kestrel::LiftBoarding
         return false;
     }
 
+    namespace
+    {
+        // The short scenes of the waiting clips, a half of one each, and how often
+        // each is played (they add up to 1).
+        struct Pastime
+        {
+            Pose Look = Pose::Wait;
+            f32 From = 0.0f;
+            f32 Often = 0.0f;
+        };
+        constexpr std::array<Pastime, 6> kPastimes{ {
+            { Pose::Wait, 0.0f, 0.26f },
+            { Pose::Wait, 0.5f, 0.22f },
+            { Pose::WaitCold, 0.0f, 0.16f },
+            { Pose::WaitCold, 0.5f, 0.14f },
+            { Pose::WaitTalk, 0.0f, 0.11f },
+            { Pose::WaitTalk, 0.5f, 0.11f },
+        } };
+
+        // What a person is at, or was last at, and when it began.
+        struct Episode
+        {
+            f64 Start = 0.0;
+            Pastime What;
+        };
+
+        [[nodiscard]] Episode EpisodeAt(u64 person, f64 time)
+        {
+            const f64 every = kFidgetEvery + kFidgetMore * Unit(person, 23);
+            const f64 cycle = std::floor(time / every + Unit(person, 24));
+            Episode out{ (cycle - Unit(person, 24)) * every, kPastimes.back() };
+            f32 pick = Unit(person ^ static_cast<u64>(cycle), 25);
+            for (const Pastime& pastime : kPastimes)
+            {
+                if (pick < pastime.Often)
+                {
+                    out.What = pastime;
+                    break;
+                }
+                pick -= pastime.Often;
+            }
+            return out;
+        }
+
+        void Play(const Episode& episode, f64 since, Moment& out)
+        {
+            out.Look = episode.What.Look;
+            out.Share = episode.What.From + 0.5f * static_cast<f32>(since / kFidgetSeconds);
+        }
+    } // namespace
+
+    void PassTheTime(u64 person, f64 seconds, Moment& out)
+    {
+        const Episode episode = EpisodeAt(person, seconds);
+        const f64 since = seconds - episode.Start;
+        if (since >= 0.0 && since < kFidgetSeconds)
+            Play(episode, since, out);
+    }
+
     Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time)
     {
         Moment out;
@@ -409,17 +468,12 @@ namespace Kestrel::LiftBoarding
             }
             // Now and then it looks round or leans on its poles, if the row
             // stands still for long enough.
-            const f64 every = kFidgetEvery + kFidgetMore * Unit(rider, 23);
-            const f64 cycle = std::floor(time / every + Unit(rider, 24));
-            const f64 start = (cycle - Unit(rider, 24)) * every;
-            const f64 since = time - start;
-            const bool leaves = own && own->Leave < start + kFidgetSeconds;
-            if (since < kFidgetSeconds && !leaves && !departures.empty() && !Moves(departures, index, start, start + kFidgetSeconds))
-            {
-                out.Look = Pose::Wait;
-                const bool second = Unit(rider ^ static_cast<u64>(cycle), 25) < 0.5f;
-                out.Share = 0.5f * static_cast<f32>(since / kFidgetSeconds) + (second ? 0.5f : 0.0f);
-            }
+            const Episode episode = EpisodeAt(rider, time);
+            const f64 since = time - episode.Start;
+            const f64 end = episode.Start + kFidgetSeconds;
+            const bool leaves = own && own->Leave < end;
+            if (since < kFidgetSeconds && !leaves && !departures.empty() && !Moves(departures, index, episode.Start, end))
+                Play(episode, since, out);
             return out;
         }
 

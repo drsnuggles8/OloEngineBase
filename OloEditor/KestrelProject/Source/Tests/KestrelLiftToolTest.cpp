@@ -1194,6 +1194,8 @@ namespace Kestrel::Tests
                 case Shuffle:
                     return isAt(0.0f) || isAt(0.5f) || isAt(1.0f) ? std::optional(0) : std::nullopt;
                 case Wait:
+                case WaitCold:
+                case WaitTalk:
                     return isAt(0.0f) || isAt(0.5f) || isAt(1.0f) ? std::optional(0) : std::nullopt;
                 case BoardBar:
                 case BoardChair:

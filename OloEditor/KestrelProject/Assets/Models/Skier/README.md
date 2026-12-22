@@ -6,7 +6,7 @@ Garnet skier in the left lane rides the T-bar and snowploughs. Slate in the
 right lane demonstrates later-era carving. The three lanes queue through 3.2 s,
 board and release by 9 s, descend to the crash at 17 s, and finish recovery at
 21.2 s. Stop and Play restarts the fixture. The skier beside the lanes walks in
-boots with skis in hand. Select that skier in the Animation panel to inspect
+boots with the skis on the shoulder. Select that skier in the Animation panel to inspect
 any of the original clips.
 The exhibit switches its authored LODs at about 12 m and 30 m from the camera.
 
@@ -47,22 +47,69 @@ The shared preview samples also drive an engine test of the imported graph.
 - **In the game (#1863):** these three validated bodies are the functional
   stand-in for every simulated guest. The crowd renderer draws each LOD0 body
   with its own generated mid and far tiers, so the authored LOD1 and LOD2 are
-  not used there. It plays the `Straight`, snowplough and parallel turn,
-  `Queue`, `Chair`, `TBar` and `Fall` clips directly, one clip per guest, not
-  through `Skier.oloanimgraph`'s blends. At the lifts (#2175) it holds a phase of these:
+  not used there. It plays one clip per guest directly, without the blends of
+  `Skier.oloanimgraph`. Which clip, and when:
+  [guests.md](../../../docs/gameplay/guests.md#on-screen).
 
-  | clip | phases |
-  |---|---|
-  | `Shuffle` | 0, 0.5 and 1 stand as `Queue` begins; one ski slides ahead in each half |
-  | `Wait` | the first half looks along the queue and up the line, the second leans on the poles and stamps; 0, 0.5 and 1 stand |
-  | `BoardBar`, `BoardChair` | 0 stands, 0.5 is ready for the carrier, 1 is where `TBar` or `Chair` begins; backwards to get off |
-  | `Attendant` | in boots beside planted skis: the first half watches, the second takes a carrier and hands it over |
+## Movement
 
-  A pose that must be exact lies on an eighth of its clip: the crowd's middle distance keeps nine samples of one.
+The clips are generated, not drawn. A `Style` says where the pelvis, trunk, head,
+boots, gloves and planted poles are, and `skier_pose` solves the 22 joints:
 
-  The mapping is in
-  [guests.md](../../../docs/gameplay/guests.md#on-screen). #1748 swaps in the
-  production character without changing it.
+| file | what it holds |
+|---|---|
+| `skier_pose.py` | the rig, `Style`, the solver, curves |
+| `skier_turns.py` | linked turns from ability and steepness |
+| `skier_moves.py` | flat ground, speed, stopping, jumps, falls, getting up |
+| `people_motion.py` | waiting, on foot, at work |
+| `skier_motion.py` | the clip table (`CLIPS`), the lifts, the scripted preview |
+
+Rules every clip keeps, and `test_skier.py` checks: soles, edges and pole points
+stay on the snow (powder closes over the skis, somebody lying makes a dent); the
+pole never turns against the fist, whose shaft is `POLE_SHAFT`; loops close; a clip
+that leads into another ends in its pose. A pose that must be exact lies on an
+eighth of its clip: the crowd's middle distance keeps nine samples of one.
+
+**Linked turns.** `Turns<Ability>` and `Turns<Ability>Steep` hold two turns each. Phase
+0 crosses the run towards the skier's left (+X), the first half turns towards the
+right, the second back. The game holds the phase of the weave the skier is in. Each
+was made for a line of its own length and width (`MANNERS`; `PreviewSamples.json` carries
+them to the game's test), or the planted pole would slip.
+
+| | gentle ground | steep ground |
+|---|---|---|
+| Beginner | plough turns, bent, arms wide, eyes on the tips | wide plough, sitting back, clinging to the hill |
+| Intermediate | stem turns with a swing of the shoulders | wider stem, skis slipping sideways between turns |
+| Good | parallel swings, deep down and up, a pole for each | deeper, more edge, skis further across |
+| Expert | long, tall, leaning with the whole body | quick short swings straight down the hill |
+
+**Turning sides:** a clip named `...Left` or `...Right` follows the graph's steering:
+Right turns towards +X, the skier's own left.
+
+**Two scenes in a clip.** `Wait`, `WaitCold`, `WaitTalk`, `Talk`, `SitTalk`, `Eat`,
+`Instruct` and `Attendant` have two halves that both begin and end in the same
+pose (`Queue`, `Stand` or `Sit`), so the game can play one of them. In the talking
+clips the first half speaks to the left, the second listens to the right: two
+neighbours play one each.
+
+| clip | begins | ends |
+|---|---|---|
+| `Shuffle` | `Queue` at 0, 0.5 and 1; one ski slides ahead in each half | |
+| `BoardBar`, `BoardChair` | `Queue`; 0.5 is ready for the carrier | `TBar`, `Chair`; backwards to get off |
+| `Stop` | `Straight` | `Queue` turned by `-ACROSS` (1.25 rad) |
+| `Hop`, `Jump` | `Straight` | `Straight`; in the air from `TAKE_OFF` to `LANDING` the root is the skis |
+| `Fall`, `FallForward`, `JumpBad` | `Straight` | `GetUp` |
+| `FallBack` | `Snowplough` | `GetUp` at `SITS_AT` (0.24) |
+| `GetUp` | lying | `Queue` |
+| `SitDown` | `Stand` | `Sit`; backwards to get up. The root stays at the feet |
+| `StopSignal` | `Attendant` | `Attendant` |
+
+Clips on foot (`WalkShoes`, `Stand`, `Talk`, `SitDown`, `Sit`, `SitTalk`, `Eat`, `PullRoller`,
+`Shovel`) are for bodies without skis and poles. A tool can hang on a pole joint
+along `POLE_SHAFT`: the shovel is on the left one.
+
+**Later equipment.** `Carve*` is the later era's. A snowboard's sideways stance needs no
+other rig: another function that returns a `Style` with both boots across.
 
 ## Rebuild and check
 
@@ -75,7 +122,8 @@ python build_skier.py --check
 python test_skier.py -v
 ```
 
-Inspect the clip seams with `SkierPreviewEvidence.*` in the repository's engine
+Film a clip before judging it ([film_people.py](../../../Tools/ArtPipeline/film_people.py), Blender,
+processor only). Inspect the clip seams with `SkierPreviewEvidence.*` in the repository's engine
 test executable and the `SkierAnimation.*` tests in Kestrel-Tests. The artist
 checks include deliberately reversed steering and a position jump at the crash.
 
