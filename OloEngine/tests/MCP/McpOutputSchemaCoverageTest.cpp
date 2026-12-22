@@ -106,6 +106,22 @@ TEST(McpOutputSchemaCoverage, EveryDeclaredOutputSchemaIsWellFormed)
     }
 }
 
+TEST(McpOutputSchemaCoverage, VirtualGeometryReportsMorphFallbacksSeparately)
+{
+    for (const Json& tool : BuiltinTools())
+    {
+        if (tool.value("name", std::string{}) != "olo_virtual_geometry_stats")
+            continue;
+
+        const auto& fields = tool.at("outputSchema").at("properties").at("diagnostics").at("properties");
+        EXPECT_EQ(fields.at("morphFallbacks").at("type"), "integer");
+        EXPECT_EQ(fields.at("morphFallbacks").at("minimum"), 0);
+        EXPECT_EQ(fields.at("fellBackToClassic").at("type"), "boolean");
+        return;
+    }
+    FAIL() << "olo_virtual_geometry_stats missing from the full tool list";
+}
+
 // Full-surface adoption (the #673 sweep): EVERY registered tool
 // declares an OutputSchema, except the deliberate text-only exemptions below.
 // This is the sweep's ratchet in both directions — a new tool returning

@@ -9600,11 +9600,12 @@ namespace OloEngine::MCP
                                                              .Prop("unresolvedAssets", Schema::Int().Min(0).Desc("...whose mesh-source asset did not load — usually an unfetched fetch-on-demand asset."))
                                                              .Prop("registrationFailures", Schema::Int().Min(0).Desc("...that resolved but whose cluster DAG failed to build."))
                                                              .Prop("submitted", Schema::Int().Min(0).Desc("...that actually reached the renderer."))
+                                                             .Prop("morphFallbacks", Schema::Int().Min(0).Desc("Meshes using classic draws for per-entity morph overlays while virtual geometry is enabled."))
                                                              .Prop("fellBackToClassic", Schema::Bool().Desc("Master switch off: drawn through the classic mesh path, so zero VG counters are expected."))
                                                              .Prop("silentlyDrewNothing", Schema::Bool().Desc("TRUE means the scene asked for virtual geometry and got none. Any measurement taken here is vacuous."))
                                                              .Prop("rayTracedProxyParts", Schema::Int().Min(0).Desc("Virtual-mesh PARTS staged into the canonical GPU Scene as a ray-tracing proxy this frame (issue #1144). This is a STAGING count, not proof of tracing: whether the TLAS actually holds them depends on the backend, so read olo_rt_scene_stats' capability + tlasInstances alongside it (OpenGL has no ray tracing at all, and a staged proxy is then in no TLAS)."))
                                                              .Prop("partsWithoutRayTracingProxy", Schema::Int().Min(0).Desc("...and the parts that got none: absent from the TLAS, so no ray-traced shadow, reflection or path-traced hit. Includes a part whose cluster DAG failed to build, which draws nothing at all. Also counted as GPUSceneUnsupportedCategory::Virtualized.")))
-                                    .Prop("note", Schema::String().Desc("Plain-language explanation of a zero (broken scene / classic fallback / non-Deferred path / genuinely no virtual meshes); omitted when there is nothing to caveat."))
+                                    .Prop("note", Schema::String().Desc("Explains zero submissions caused by load or registration failures, the master switch, morph fallbacks, a non-Deferred path or an empty scene."))
                                     .Required({ "renderingPath", "frameInstances", "frameClusters", "cull", "residency", "settings", "diagnostics" });
             tool.MainMarshaled = true;
             tool.Handler = Handle_VirtualGeometryStats;
