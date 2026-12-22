@@ -355,6 +355,18 @@ namespace OloEngine
         }
         [[nodiscard]] u64 GetDeviceAddress() const override
         {
+            // A BLAS build or deformation dispatch can still be reading this
+            // allocation when the next frame rewrites the mesh. Raster's
+            // GetPullAddress snapshots do not protect these readers.
+            if (!m_PersistentAddressExposed.load(std::memory_order_relaxed))
+                m_PersistentAddressExposed.store(true, std::memory_order_relaxed);
+            return m_OrderedWriteFailed.load(std::memory_order_relaxed) ? 0u : m_Slice.View.Address;
+        }
+
+        // Binding a foliage SSBO does not make it a ray input. Keep its
+        // existing upload policy and full allocation for indexed reads.
+        [[nodiscard]] u64 GetStorageAddress() const
+        {
             return m_Slice.View.Address;
         }
         [[nodiscard]] u32 GetSize() const
@@ -378,7 +390,8 @@ namespace OloEngine
         // a stream updated only once per frame. Static mesh uploads remain on
         // the persistent allocation.
         //
-        // EXCEPT a stream whose writes outgrow the arena (#1446): see
+        // EXCEPT a stream whose writes outgrow the arena (#1446) or whose
+        // persistent address was exposed on a ray-query device: see
         // IsCommandOrdered. Its draws read the persistent allocation, which
         // its writes reach as copies recorded in command order.
         //
@@ -437,6 +450,7 @@ namespace OloEngine
         ///< draw-time check can see, so GetPullAddress returns 0 and root assembly
         ///< drops the draw until a write lands. Atomic: read by recording workers.
         std::atomic<bool> m_OrderedWriteFailed{ false };
+        mutable std::atomic<bool> m_PersistentAddressExposed{ false };
         mutable std::atomic<u64> m_PersistentDrawGeneration{ 0 };
         ///< (region << 32 | item) of the region's first RecordParallel writer — a streamed
         ///< stream is a written object like any other, and rule 6 applies to it.

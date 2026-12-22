@@ -79,8 +79,8 @@ namespace OloEngine
         f64 m_Turn = 0.0;
     };
 
-    // Publish only the current placement. Submit with UseGPUSceneHistory
-    // so the stable ID selects the previous pose from the committed record.
+    // Publish the current placement. The stable ID selects the previous
+    // pose from the committed GPU Scene record.
     [[nodiscard]] InstanceData MakeRopeInstance(u64 id, const glm::mat4& transform, glm::vec4 color);
     [[nodiscard]] InstanceData MakeStrandInstance(glm::vec3 anchor, f32 thickness, glm::vec4 color);
 } // namespace OloEngine

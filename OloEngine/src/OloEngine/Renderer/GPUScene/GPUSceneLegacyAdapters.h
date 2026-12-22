@@ -26,11 +26,9 @@
 //   * an entry whose file no longer duplicates anything fails too, so the list
 //     shrinks as paths migrate instead of accumulating dead entries.
 //
-// The markers the test scans for are the mechanism, not the type name: the
-// per-entity previous-transform cache (Renderer3D::GetAndRecordPrevTransform
-// and its instanced sibling) and any assignment into a PrevTransform /
-// prevTransform lane. A path that invents a third way to carry previous-frame
-// truth is a new mechanism and belongs in the marker list, not around it.
+// The test rejects reintroducing the old entity and instance cache helpers
+// and checks assignments to either PrevTransform or prevTransform.
+// Extend the markers if a new path carries history in a different form.
 //
 // Diagnostics, separately: an adapter that submits geometry the records cannot
 // represent reports its GPUSceneUnsupportedCategory, so the geometry shows up
@@ -55,31 +53,6 @@ namespace OloEngine::GPUSceneLegacyAdapters
 
     inline constexpr std::array kAdapters{
         Adapter{
-            .m_File = "OloEngine/src/OloEngine/Renderer/Renderer3D.h",
-            .m_Name = "Per-entity previous-transform cache",
-            .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "The cache itself. It is keyed on entity id, so a multi-submesh mesh "
-                      "overwrites its own history between submeshes; the instance record is "
-                      "keyed per (entity, geometry, submesh) and does not. Deleted once every "
-                      "caller below consumes a draw link instead.",
-        },
-        Adapter{
-            .m_File = "OloEngine/src/OloEngine/Renderer/Crowd/CrowdRenderer.cpp",
-            .m_Name = "GPU-compacted animated crowd placements",
-            .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "Compacted instances need stable-ID motion across clip and LOD changes. "
-                      "Their GPU Scene records currently name posed cohort proxies whose geometry changes with the pose. "
-                      "Retire the placement history when each compacted instance can link to a stable raster record independent of its proxy.",
-        },
-        Adapter{
-            .m_File = "OloEngine/src/OloEngine/Renderer/Crowd/CrowdIndividual.cpp",
-            .m_Name = "Individually sampled crowd member draw",
-            .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "The skinned command requests its own draw link. It still needs a previous member transform "
-                      "when extraction cannot resolve the link or auto-batching drops it. Retire the fallback when "
-                      "all these draws retain a resolvable per-member link through replay.",
-        },
-        Adapter{
             .m_File = "OloEngine/src/OloEngine/Renderer/Renderer3DMeshSubmission.cpp",
             .m_Name = "Remaining mesh submission history",
             .m_UnsupportedCategory = std::nullopt,
@@ -98,8 +71,8 @@ namespace OloEngine::GPUSceneLegacyAdapters
             .m_File = "OloEngine/src/OloEngine/Renderer/Instancing/GPUFrustumCuller.cpp",
             .m_Name = "GPU per-instance frustum cull",
             .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "The cull compute rewrites the InstanceData stream, so it must preserve the "
-                      "link lane once instanced draws carry one.",
+            .m_Exit = "Retire the upload-time shift of both transforms when the culler accepts "
+                      "render-relative records directly (#2115).",
         },
         Adapter{
             .m_File = "OloEngine/src/OloEngine/Terrain/Foliage/FoliageRenderer.cpp",

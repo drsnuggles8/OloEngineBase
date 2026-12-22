@@ -15130,6 +15130,45 @@ TEST_F(VulkanPassSuite, SkeletalPaletteSurvivesADelayedRead)
     EXPECT_FLOAT_EQ(seen[3].x, 0.25f) << "the delayed deformation read the NEXT frame's palette";
 }
 
+TEST_F(VulkanPassSuite, SmallRayInputRewritesUseTheQueueAfterAddressExposure)
+{
+    // Cross the 64 KiB command limit and check the short final chunk too.
+    constexpr u32 bytes = 64u * 1024u + sizeof(u32);
+    const TArray<u8> rest(bytes, 0x37u);
+    const TArray<u8> raised(bytes, 0xA5u);
+    const TArray<u8> initial(bytes, 0xC3u);
+    // Keep an earlier allocation live. In the pooled run a page-relative
+    // write to offset zero would overwrite the neighbour or miss this slice.
+    auto neighbour = VertexBuffer::Create(raised.GetData(), bytes);
+    auto stream = VertexBuffer::Create(initial.GetData(), bytes);
+    ASSERT_TRUE(neighbour && stream);
+    const auto* guard = static_cast<VulkanVertexBuffer*>(neighbour.Raw());
+    auto* buffer = static_cast<VulkanVertexBuffer*>(stream.Raw());
+    std::cout << "[SmallRayInput] offset=" << buffer->GetBufferOffset()
+              << " shared=" << (guard->GetVkBuffer() == buffer->GetVkBuffer())
+              << " rayQueries=" << VulkanDevice::Get()->IsRayQueryEnabled() << '\n';
+    const u64 storage = buffer->GetStorageAddress();
+    ASSERT_NE(storage, 0u);
+    EXPECT_EQ(storage, ResolveVulkanBufferView(stream->GetRHIHandle()).Address);
+    SubmitFrame([&]
+                { stream->SetData({ raised.GetData(), bytes }); });
+    EXPECT_FALSE(buffer->IsCommandOrdered());
+    const u64 address = stream->GetDeviceAddress();
+    ASSERT_EQ(address, storage);
+    SubmitFrame([&]
+                { stream->SetData({ rest.GetData(), bytes }); });
+    EXPECT_EQ(buffer->IsCommandOrdered(), VulkanDevice::Get()->IsRayQueryEnabled());
+    EXPECT_EQ(stream->GetDeviceAddress(), address);
+    DelayedComputeRead read(*m_Device, buffer->GetVkBuffer(), buffer->GetBufferOffset(), bytes, ReadTiming::Immediate);
+    const auto actual = read.Release();
+    ASSERT_EQ(actual.size(), bytes);
+    EXPECT_EQ(std::memcmp(actual.data(), rest.GetData(), bytes), 0);
+    DelayedComputeRead check(*m_Device, guard->GetVkBuffer(), guard->GetBufferOffset(), bytes, ReadTiming::Immediate);
+    const auto untouched = check.Release();
+    ASSERT_EQ(untouched.size(), bytes);
+    EXPECT_EQ(std::memcmp(untouched.data(), raised.GetData(), bytes), 0);
+}
+
 // #1354: a deformed stream the records name as rewritten, but which no
 // dispatch wrote this frame, is not trusted: RayTracingScene keeps the previous
 // structure instead of building over it. Here the deformation pass never ran
