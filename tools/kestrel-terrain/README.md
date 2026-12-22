@@ -49,7 +49,8 @@ test run, without the tile.
 ## What is only drawn
 
 `build_form.py` makes the files that change how the mountain looks and not where it is (#2173): the
-relief, the shares of rock, scree and open sky, and the mountains around the play area. What each file
+relief, the shares of rock, scree and open sky, where snow drifts, what grows on open ground, and the mountains around the
+play area. `build_ground_detail.py` makes the tile that gives open ground its grain. What each file
 holds: [terrain form](../../docs/guides/terrain-form.md). Why this way:
 [mountain quality standard](../../OloEditor/KestrelProject/docs/content/mountain-quality-standard.md).
 
@@ -58,6 +59,7 @@ python -m pip install -r tools/kestrel-terrain/requirements.txt
 python tools/kestrel-terrain/build_form.py                    # fetch, build, write: about 25 minutes
 python tools/kestrel-terrain/build_form.py --check            # build and compare with the committed files
 python tools/kestrel-terrain/build_form.py --play-area-only   # the relief and form of the 10 km square only
+python tools/kestrel-terrain/build_ground_detail.py           # the tile of open ground: half a minute; also --check
 python tools/kestrel-terrain/preview_form.py --out <folder>   # pictures without the engine
 ```
 
@@ -70,8 +72,13 @@ python tools/kestrel-terrain/preview_form.py --out <folder>   # pictures without
 3. **Rock** is ground steeper than turf holds: 47°, more on sunny and low ground, less above 2300 m, and
    sooner on a rib than in a hollow. **Scree** is what that rock sheds, carried down the fall line and
    fading over 110 m, where it is flat enough to lie. The limits were set by eye against the orthophoto.
-4. **Relief** is the survey's slope minus the slope the terrain shader reads from the game's height map.
-5. **The mountains' heights** are the survey's, lowered for the Earth's curvature. In the first 700 m
+4. **What grows on open ground** follows rules measured on the survey office's orthophoto (`cover`): heath on steep and
+   shaded slopes in sweeps along the fall line, straw on high and sunny ones, stones near rock, cattle tracks
+   between 15° and 41°. On rock and debris the track channel holds streaks of fresh and old gravel instead.
+5. **Relief** is the survey's slope minus the slope the terrain shader reads from the game's height map.
+6. **Snow drift** (`drift`): less on ribs and crests, more in gullies and on the lee side of the prevailing wind, combed down the
+   fall line. The wind is the snow surface's own (`SnowSettings.Surface.WindDirectionDegrees`).
+7. **The mountains' heights** are the survey's, lowered for the Earth's curvature. In the first 700 m
    outside the play area they run over into the satellite model the ground inside comes from.
 
 The files are the asset. Regenerating them on another machine may differ in the last bit, which `--check`

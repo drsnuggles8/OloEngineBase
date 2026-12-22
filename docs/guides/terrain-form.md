@@ -8,25 +8,32 @@ them, and a server never loads them.
 
 ```json
 "Terrain": { "Form": { "Relief": "X_Relief.png", "Shares": "X_Form.png", "NearMetres": 60, "FarMetres": 320,
-                       "RockLayer": "Rock", "ScreeLayer": "Scree" } },
+                       "RockLayer": "Rock", "ScreeLayer": "Scree",
+                       "Ground": { "Cover": "X_Cover.png", "Fields": "Ground_Fields.png", "Slopes": "Ground_Slopes.png",
+                                   "NearMetres": 40, "FarMetres": 120, "TurfLayer": "Meadow" } } },
 "Crops": { "Horizon": { "Form": true } }
 ```
 
 | File | Holds | Read by |
 |---|---|---|
 | `Relief`, 16-bit grey + alpha | the slope along x and z that the finer survey has and the height map has not, in [-4, 4] | the light, and the slope the layer rules see |
-| `Shares`, 8-bit RGB | rock, scree, open sky | rock and scree: the layer weights. Open sky: the ambient light |
-| `Horizon/form_X_Z.png` | the same three for each mountain tile. A tile needs no relief: its own heights have the slope | same |
+| `Shares`, 8-bit RGBA | rock, scree, open sky, snow drift | rock and scree: the layer weights. Open sky: the ambient light. Snow drift: [below](#snow-drift) |
+| `Horizon/form_X_Z.png` | the same four for each mountain tile. A tile needs no relief: its own heights have the slope | same |
+| `Cover`, `Horizon/cover_X_Z.png`, 8-bit RGBA | dry turf, heath, loose stones, cattle tracks. On rock and debris the last holds the streaks down the fall line, 0.5 for neither light nor dark | open ground |
+| `Fields`, `Slopes`, 8-bit RGBA | one repeating tile: turf tone, shrubs, stones, patches; and the slopes of shrubs and stones | open ground |
 
 `RockLayer` and `ScreeLayer` are names from the terrain's own layer list. A name it does not have is an error in the log, and that
-share is not drawn. Leave one out and the height and slope rules keep deciding it. KESTREL's files come from
+share is not drawn. Leave one out and the height and slope rules keep deciding it. A terrain without the `TurfLayer` keeps its
+layers at every distance, with a warning: open ground continues that layer and must match it. KESTREL's files come from
 [build_form.py](../../tools/kestrel-terrain/README.md#what-is-only-drawn).
 
 ## How it is drawn
 
 | Part | File | Job |
 |---|---|---|
-| Relief and open sky | `include/TerrainRelief.glsl` | One evaluation for Terrain_PBR and Terrain_GBuffer. Height-map slope and relief are both averaged over the pixel, so their sum is the surveyed slope at every distance |
+| Relief and open sky | `include/TerrainRelief.glsl` | One evaluation for Terrain_PBR and Terrain_GBuffer. Height-map slope and relief are both averaged over the same run, so their sum is the surveyed slope at every distance |
+| Open ground | `include/TerrainOpenGround.glsl`, `Terrain/TerrainOpenGround.h` | Takes the layers' place from 40 to 120 m on, whether they came from the blend or the virtual texture. Forest and snow lie on top |
+| Shade between mountains | `Terrain/TerrainSunVisibility.h`, `Renderer/MountainShadeMap.h`, `include/AtmosphereShading.glsl` | [Below](#shade-between-mountains) |
 | Loading, grading | `Terrain/TerrainForm.h` | `Follow` clears relief, rock and scree where the heights differ from the recipe's own by 2 to 30 cm, and restores them when they agree again. Undo needs nothing more |
 | Weights | `TerrainGenerator::GenerateSplatmap` | Rules see the surveyed slope, then the named layers take exactly their share |
 | Mountain tiles | `Terrain/TerrainHorizonMesh.h` | Splits right triangles only where the ground leaves them by more than its distance hides |
@@ -34,6 +41,17 @@ share is not drawn. Leave one out and the height and slope rules keep deciding i
 ## Rules
 
 - **Near the eye the relief is off.** Within `NearMetres` the lit slope would visibly part from the ground one stands on.
+- **Up to 300 m only the broad shape of a slope is lit**, averaged over 90 m, and the finer shape comes in towards 2.5 km. A bump ten
+  metres wide that the drawn ground has not looks like a stain on it.
+- **Cut a share out of a field, never fade by it.** A field holds its own rank, so a share of 0.1 takes the tenth of it that stands
+  highest: whole stones with an edge. Where a pixel covers many of them the share itself is the answer, and the colour stays the same.
+- **The mean of two fields is no rank any more.** Spread it evenly with `Even` before cutting, or small shares vanish.
+- **A stone needs its gap.** Stones, blocks and ledges take sky from each other (`ao`) and darken what they lie in. Without that,
+  debris in the shade is flat paint.
+- **Where the survey is coarse, one more reading of the tile stands in for it.** On tiles with cells over 12 m, faces break up into
+  ledges of 5 to 60 m once a pixel is wider than 2 m.
+- **Give the ground contrast at every size.** Real turf has about 5 % in each octave from half a metre to 16 m. Contrast only at ten
+  metres and more reads as stains, however right the slope is.
 - **The layers are projected by the height map's normal, not by the relief's.** The virtual texture bakes its tiles that way, and a
   pixel that falls back to the layers must match them. The bake knows nothing of the form.
 - **Snow sees the relief's normal and the open sky.** It leaves steep ribs and stays in gullies without a rule of its own. Open sky
@@ -43,18 +61,70 @@ share is not drawn. Leave one out and the height and slope rules keep deciding i
 - **The relief fades to nothing over the last 120 m before the border**, because the ground beyond is lit by its own heights.
 - **Two mountain tiles share an edge without knowing each other.** Each places the same 64 steps on it, and a finer vertex lies on
   the straight line between them. The edge to the play area carries every post of its rim.
-- The maps sit on `TEX_SPECULAR` and `TEX_NORMAL`, which no material uses under terrain. Bind them tracked, like the macro map.
+- The maps sit on material slots, which no material uses under terrain: `TEX_SPECULAR`, `TEX_NORMAL`, `TEX_ROUGHNESS` and
+  `TEX_METALLIC`. Bind them tracked, like the macro map. `TEX_HEIGHT` to `TEX_EMISSIVE` are the snow surface's.
 
 - **Foliage does not read the form.** Trees are placed by the height map's slope.
 
+## Snow drift
+
+The alpha of the shares: where wind and gravity leave snow. 0 is blown bare, 0.5 holds as much as fell, 1 is filled. Ribs and
+crests lose snow, gullies and the lee of a ridge keep it, all combed down the fall line. Levelled ground has 0.5.
+`TerrainForm::DriftAt` reads it on the processor. It says how snow is spread, never how much there is: that is the simulation's.
+
+No shader reads it yet. The snow surface (#2165) can: multiply the depth by `exp2(4.6 * (drift - 0.5))`, and let the slope test see
+the normal with relief and open ground in it. The previews of KESTREL's mountain are drawn that way (`snow_cover` in
+`tools/kestrel-terrain/preview_form.py`).
+
+## Shade between mountains
+
+Shadow maps end a kilometre or two from the eye. In low sun a whole valley side lies in the shade of a ridge ten kilometres away.
+
+1. `TerrainStreamer::GetMountainGround` gives the terrain's heights and the mountains' as two square fields.
+2. On a worker, `TerrainSunVisibility` walks both along the light, away from the sun, and carries the height of the shade from post to
+   post: one subtraction and one maximum each, however long the shadow. It does so for the upper and the lower edge of the sun; between the
+   two heights part of the disc shows. That is the soft border.
+3. `MountainShadeMap` copies the result into a texture, an eighth a frame, and fades from the state before. A new state starts when the sun
+   has moved 0.34°. A jump of more than 3° shows at once.
+4. `atmosphereSunVisibility` compares it with a place's own height and multiplies the directional light, on every render path. A tree top
+   leaves the shade before the ground under it.
+
+- **A terrain that is turned, mirrored or not square casts none**, with an error in the log. Neither do terrains without a recipe.
+- **Fur and the bounce light of realtime GI ignore it**, as they ignore the clouds' shadow.
+- **For a simulation**: `TerrainSunVisibility::Compute` and `ShareAt` need no renderer and give the same answer everywhere. Pass the
+  simulated heights and hours of your own choosing, never what the picture shows: that lags by a fade.
+- The slot number is also the fluid composite's. A pass that lights surfaces calls `MountainShadeMap::BindForShading` itself.
+
+## Haze over kilometres
+
+`FogSettings` in the scene, on top of each weather's density:
+
+| Setting | What it does |
+|---|---|
+| `AirShare` | the share of the haze that is clean air, which takes blue four times faster than red. A mountain ten kilometres away turns blue, one at one kilometre keeps its colour. No effect with volumetric fog |
+| `LowSunDensity` | times the density with the sun below 25°, whole at 4° and through the night. Needs a `TimeOfDayComponent` |
+| `HeightOffset`, a weather's `FogHeightFalloff` | below that height the haze thickens. Falloffs made for a scene of a few hundred metres fill a valley solid |
+
 ## Cost
 
-Two texture reads more per terrain pixel in the play area, one on the mountains. GPU memory: 22 MiB for a 2048 relief (two half
-floats, with mips) and 1.3 MiB for open sky at 1024. The mountain tiles stay within the 393,216 triangles of the even grid they replace
+Measured in the game: nothing yet. By construction: two texture reads more per terrain pixel in the play area, one on the mountains;
+past 40 m five more for open ground, two more on rock and debris, and two more on the mountains' rock. The layers' own reads fall away past 120 m only without the virtual
+texture. The shade is one or two reads for every lit pixel.
+
+| GPU memory | MiB |
+|---|---:|
+| relief, 2048, two half floats with mips | 22 |
+| shares, 1024 | 5 |
+| cover, 2048 | 22 |
+| the tile of open ground, 2 × 1024 | 11 |
+| shares and cover of 48 mountain tiles | 32 |
+| shade, High (10 m) / Low (20 m) | 24 / 6 |
+
+A state of the shade takes a worker about 0.2 s (1025² and 1793² posts). The Low and Medium quality tiers use the Low level. The mountain tiles stay within the 393,216 triangles of the even grid they replace
 (`TerrainHorizonMesh.EveryTileIsOneClosedSheetWithinTodaysTriangles`).
 
 ## Tests
 
-`TerrainForm.*` and `TerrainHorizonMesh.*` run without a GPU, on KESTREL's own files.
-`KestrelMountainInGame.*` with `OLO_KESTREL_MOUNTAIN=gl` or `vulkan` captures four distances at three hours, with and without
-the form, into `OloEditor/assets/tests/visual/mountain/`.
+`TerrainForm.*`, `TerrainOpenGround.*`, `TerrainHorizonMesh.*` and `TerrainSunVisibility.*` run without a GPU, on KESTREL's own files.
+`KestrelMountainInGame.*` with `OLO_KESTREL_MOUNTAIN=gl` or `vulkan` captures four distances at three hours: with the
+form, without its shade, with the snow layer off, and without the form, into `OloEditor/assets/tests/visual/mountain/`.

@@ -12,9 +12,12 @@ from the recipe. What is only drawn comes from
 |---|---|
 | `SliceValley.terrain.json` | the recipe with both source hashes, crops, import box, height range and authored changes |
 | `SliceValley_Relief.png` | drawn only: the slope the laser survey adds to the terrain's, 2048 × 2048, two 16-bit channels |
-| `SliceValley_Form.png` | drawn only: rock, scree and open sky, 1024 × 1024 |
+| `SliceValley_Form.png` | drawn only: rock, scree, open sky and snow drift, 1024 × 1024 |
+| `SliceValley_Cover.png` | drawn only: dry turf, heath, stones and cattle tracks, 2048 × 2048 |
+| `Ground_Fields.png`, `Ground_Slopes.png` | drawn only: the repeating tile that gives open ground its grain, 1024 × 1024, 204.8 m wide |
 | `Horizon/tile_X_Z.png` | drawn only: 48 tiles of 257 × 257 heights around the centre, each spanning 10 km |
-| `Horizon/form_X_Z.png` | drawn only: rock, scree and open sky of each tile |
+| `Horizon/form_X_Z.png` | drawn only: rock, scree, open sky and snow drift of each tile |
+| `Horizon/cover_X_Z.png` | drawn only: dry turf, heath, stones and cattle tracks of each tile |
 | `SliceValley_GLO30_Crop.tif` | the source data: an unmodified 333 x 487-post window of the GLO-30 tile (Git LFS) |
 | `SliceValley_Height.png` | the terrain: 1025 x 1025, 16-bit grey, read by `TerrainData::DecodeHeightmapFile` |
 | `NOTICE.txt` | the licence's required notices and disclaimer |
@@ -67,7 +70,7 @@ test measures that surface.
 
 ## The survey behind the look
 
-`SliceValley_Relief.png`, both form files and the horizon tiles come from another source (#2173):
+`SliceValley_Relief.png`, the form and cover files and the horizon tiles come from another source (#2173):
 
 - **Dataset:** ALS DTM, 1 m height raster, reference date 15 September 2024, of the Bundesamt für Eich- und
   Vermessungswesen (BEV): [record](https://doi.org/10.48677/5f1a1cd9-1690-4b48-87ba-81016ce006fd). It is a **terrain** model:
@@ -81,6 +84,18 @@ The Bavarian corner of the horizon (9 % of it, 20 km and more away) has no such 
 `Copernicus_DSM_COG_10_N47_00_E012_00_DEM` and, east of 13° E, `Copernicus_DSM_COG_10_N47_00_E013_00_DEM`, SHA-256
 `0c5ae70d6d58212f8ecd001c0e1a88e374ea42457a16d8ca0ac971fc2c29c680`. Heights beyond the play area are lowered for the
 Earth's curvature and encode −700 to 5300 m. The [terrain guide](../../../../../docs/guides/terrain-at-scale.md) describes the seam.
+
+## The orthophoto behind the turf
+
+One channel of `Ground_Fields.png`, the brightness of real turf, comes from a photograph from the air (#2173):
+
+- **Dataset:** Digitales Orthophoto Farbe und Infrarot (DOP RGBI), Operat 2024260, 0.2 m, flown 30 July 2024, of the BEV:
+  [record](https://doi.org/10.48677/01499a91-34b3-4a14-a728-89a0bd397529). It covers four fifths of the play area.
+- **Licence:** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), stated in the record. Attribution in `NOTICE.txt` and on
+  the Credits page.
+- **Pinned** by ETag in `build_ground_detail.py`.
+
+No other pixel of it ships. The rules for what grows where were measured on it, against the survey's slopes.
 
 ## In the game
 

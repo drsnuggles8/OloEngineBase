@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import urllib.request
 from pathlib import Path
 
 import numba as nb
@@ -37,6 +38,7 @@ PIXEL = 0.2
 SLOPE_RANGE = 1.5  # twins: TerrainOpenGround::kSlopeRange, OPEN_GROUND_SLOPE_RANGE
 OUT = bf.RECIPE.parent
 PHOTO = "https://data.bev.gv.at/download/DOP/20250415/2024260_Mosaik_RGB.tif"
+PHOTO_ETAG = "2a83755ca-6303b655c1080"  # 11.4 GB: a hash would need the whole file
 # Open turf without trees, stones or roads: centre x, z and half sizes in game metres.
 TURF = [(497.0, -3754.0, 32.0, 32.0), (475.0, -3602.0, 32.0, 32.0), (548.0, -3986.0, 32.0, 32.0), (834.0, -4208.0, 32.0, 22.0),
         (-2141.0, -4858.0, 28.0, 28.0), (-2609.0, -863.0, 32.0, 26.0), (-3652.0, -350.0, 20.0, 32.0), (-2345.0, 45.0, 32.0, 32.0)]
@@ -207,6 +209,10 @@ def slope_of(height):
 
 def build(recipe):
     rng = np.random.default_rng(2173)
+    request = urllib.request.Request(PHOTO, method="HEAD")
+    actual = urllib.request.urlopen(request, timeout=60).headers["ETag"].strip('"')
+    if actual != PHOTO_ETAG:
+        raise SystemExit(f"The orthophoto's ETag is {actual}, not {PHOTO_ETAG}. Review the new data first.")
     # Turf.
     sources = []
     for place in TURF:

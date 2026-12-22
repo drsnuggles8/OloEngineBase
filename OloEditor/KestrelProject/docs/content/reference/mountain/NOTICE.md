@@ -2,7 +2,7 @@
 
 The photographs the [mountain quality standard](../../mountain-quality-standard.md) is measured against. They are third-party
 content under their own licence and **not** part of the game: no file here is shipped or used as a texture. Each was reduced to
-960 pixels across, otherwise unchanged. Licence and source were checked on 2026-12-22.
+960 or 1280 pixels across, and two show only the part named; otherwise they are unchanged. Licence and source were checked on 2026-12-22 and 23.
 
 | File | Shows | Author | Licence | Source |
 |---|---|---|---|---|
@@ -12,3 +12,9 @@ content under their own licence and **not** part of the game: no file here is sh
 | [kitzbueheler-horn-to-the-south.jpg](kitzbueheler-horn-to-the-south.jpg) | the Kitzbühel Alps south of the Kitzbüheler Horn | Dguendel | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [Commons](https://commons.wikimedia.org/wiki/File:Kitzb%C3%BCheler_Horn,_Blick_nach_S%C3%BCden.jpg) |
 | [schmittenhoehe-to-the-hohe-tauern.jpg](schmittenhoehe-to-the-hohe-tauern.jpg) | the Hohe Tauern from the Schmittenhöhe | Edelmauswaldgeist | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Commons](https://commons.wikimedia.org/wiki/File:Ausblick_Schmittenh%C3%B6he_01.jpg) |
 | [resterhoehe-alpine-turf.jpg](resterhoehe-alpine-turf.jpg) | turf to the top at the Resterhöhe, Pass Thurn | Edelmauswaldgeist | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Commons](https://commons.wikimedia.org/wiki/File:Gebiet_der_Resterh%C3%B6he.jpg) |
+| [schmittenhoehe-heath-in-sweeps.jpg](schmittenhoehe-heath-in-sweeps.jpg) | heath and turf below the Schmittenhöhe, the slope only | Edelmauswaldgeist | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Commons](https://commons.wikimedia.org/wiki/File:Ausblick_Schmittenh%C3%B6he_04.jpg) |
+| [schmittenhoehe-tussocks-and-heath.jpg](schmittenhoehe-tussocks-and-heath.jpg) | tussocks, heath and green alder, the slope only | Edelmauswaldgeist | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Commons](https://commons.wikimedia.org/wiki/File:Ausblick_Schmittenh%C3%B6he_01.jpg) |
+| [schmittenhoehe-clear-day-and-near-turf.jpg](schmittenhoehe-clear-day-and-near-turf.jpg) | near turf, the Zeller See and the ranges behind it | Edelmauswaldgeist | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Commons](https://commons.wikimedia.org/wiki/File:Ausblick_Schmittenh%C3%B6he_09.jpg) |
+| [koenigsleiten-in-february.jpg](koenigsleiten-in-february.jpg) | Königsleiten, Gerlos Pass, and the ranges behind it | Miebner | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Commons](https://commons.wikimedia.org/wiki/File:K%C3%B6nigsleiten.jpg) |
+| [kitzsteinhorn-snow-on-ledges.jpg](kitzsteinhorn-snow-on-ledges.jpg) | rock and snow on the Kitzsteinhorn | Katharina Dielenhein | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Commons](https://commons.wikimedia.org/wiki/File:And_then_eventually_-_(Unsplash).jpg) |
+| [zauchensee-forest-edges.jpg](zauchensee-forest-edges.jpg) | the slopes above Zauchensee | Stöger Florian D. M. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [Commons](https://commons.wikimedia.org/wiki/File:Zauchensee_valley_2014-02.jpg) |

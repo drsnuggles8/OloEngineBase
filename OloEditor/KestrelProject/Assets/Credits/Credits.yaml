@@ -24,6 +24,12 @@ Attributions:
     Licence: "Creative Commons Attribution 4.0 International"
     LicenceUrl: "https://creativecommons.org/licenses/by/4.0/"
     Data: Assets/Terrain/SliceValley/NOTICE.txt
+  - Subject: Alpine turf (the grain of open ground)
+    Notice: "Data source: Bundesamt für Eich- und Vermessungswesen (BEV), Digitales Orthophoto Farbe und Infrarot (DOP RGBI), Operat 2024260, flown 30 July 2024, CC BY 4.0. KESTREL took the brightness of eight patches of turf from it, evened it out and joined the pieces into a repeating tile."
+    SourceUrl: "https://doi.org/10.48677/01499a91-34b3-4a14-a728-89a0bd397529"
+    Licence: "Creative Commons Attribution 4.0 International"
+    LicenceUrl: "https://creativecommons.org/licenses/by/4.0/"
+    Data: Assets/Terrain/SliceValley/NOTICE.txt
   - Subject: Monthly climate inputs (Zell am See and Schmittenhöhe)
     Notice: "Data source: GeoSphere Austria, CC BY 4.0. KESTREL aggregated the 1961–1990 monthly observations and converted humidity to a fraction."
     SourceUrl: "https://doi.org/10.60669/923n-p390"
@@ -261,6 +267,17 @@ Assets:
     Licence: CC-BY-4.0
     Notice: Terrain/SliceValley/NOTICE.txt
     Credit: ["Mountain form (ridges, rock faces and the mountains around the valley)"]
+  - Path: Terrain/SliceValley/SliceValley_Cover.png
+    Licence: CC-BY-4.0
+    Notice: Terrain/SliceValley/NOTICE.txt
+    Credit: ["Mountain form (ridges, rock faces and the mountains around the valley)"]
+  # The turf in it is a photograph: tools/kestrel-terrain/build_ground_detail.py.
+  - Path: Terrain/SliceValley/Ground_Fields.png
+    Licence: CC-BY-4.0
+    Notice: Terrain/SliceValley/NOTICE.txt
+    Credit: ["Alpine turf (the grain of open ground)"]
+  - Path: Terrain/SliceValley/Ground_Slopes.png
+    Licence: KESTREL-Proprietary
   - Path: Terrain/SliceValley/README.md
     Licence: KESTREL-Proprietary
   - Path: Terrain/SliceValley/SliceValley.terrain.json

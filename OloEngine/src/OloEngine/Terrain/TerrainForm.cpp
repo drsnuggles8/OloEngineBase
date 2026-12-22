@@ -128,7 +128,7 @@ namespace OloEngine
         auto form = Ref<TerrainForm>::Create();
         if (!relief.empty() && !LoadSquare(relief, 2, stbi_load_16, form->m_Relief, form->m_ReliefSide))
             return nullptr;
-        if (!LoadSquare(shares, 3, stbi_load, form->m_Shares, form->m_SharesSide))
+        if (!LoadSquare(shares, 4, stbi_load, form->m_Shares, form->m_SharesSide))
             return nullptr;
         if (!cover.empty() && !LoadSquare(cover, 4, stbi_load, form->m_Cover, form->m_CoverSide))
             return nullptr;
@@ -244,7 +244,7 @@ namespace OloEngine
     {
         return Bilinear(x, z, m_SharesSide).Read([this](u32 col, u32 row)
                                                  {
-            const i32 texel = static_cast<i32>((row * m_SharesSide + col) * 3);
+            const i32 texel = static_cast<i32>((row * m_SharesSide + col) * 4);
             return glm::vec2(m_Shares[texel], m_Shares[texel + 1]) * (KeptAt(col, row, m_SharesSide) / 255.0f); });
     }
 
@@ -260,10 +260,18 @@ namespace OloEngine
 
     glm::u8vec4 TerrainForm::SharesTexel(u32 x, u32 z) const
     {
-        const u8* const texel = m_Shares.GetData() + static_cast<sizet>(z * m_SharesSide + x) * 3;
+        const u8* const texel = m_Shares.GetData() + static_cast<sizet>(z * m_SharesSide + x) * 4;
         const f32 kept = KeptAt(x, z, m_SharesSide);
         return { static_cast<u8>(std::lround(static_cast<f32>(texel[0]) * kept)), static_cast<u8>(std::lround(static_cast<f32>(texel[1]) * kept)),
-                 texel[2], 255 };
+                 texel[2], static_cast<u8>(std::lround(128.0f + (static_cast<f32>(texel[3]) - 128.0f) * kept)) };
+    }
+
+    f32 TerrainForm::DriftAt(f32 x, f32 z) const
+    {
+        const Bilinear at(x, z, m_SharesSide);
+        const auto read = [this](u32 col, u32 row)
+        { return static_cast<f32>(SharesTexel(col, row).a) / 255.0f; };
+        return glm::mix(glm::mix(read(at.X0, at.Z0), read(at.X1, at.Z0), at.U), glm::mix(read(at.X0, at.Z1), read(at.X1, at.Z1), at.U), at.V);
     }
 
     glm::u8vec4 TerrainForm::CoverTexel(u32 x, u32 z) const

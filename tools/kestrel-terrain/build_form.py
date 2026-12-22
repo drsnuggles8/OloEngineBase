@@ -8,11 +8,11 @@ The simulated ground stays the Copernicus GLO-30 import of build_terrain.py. Thi
 It writes what is only DRAWN, from the laser-scanned terrain model of the Austrian survey office (BEV):
 
     SliceValley_Relief.png   what the true slope adds to the simulated ground's slope, 2048 x 2048
-    SliceValley_Form.png     rock, scree and open sky over the play area, 1024 x 1024
+    SliceValley_Form.png     rock, scree, open sky and snow drift over the play area, 1024 x 1024
     SliceValley_Cover.png    what grows on open ground: dry turf, heaths, stones, cattle tracks, 2048 x 2048
     Horizon/tile_X_Z.png     heights of the mountains around it
-    Horizon/form_X_Z.png     rock, scree and open sky for each of those tiles
-    Horizon/cover_X_Z.png    the same four of open ground for each of those tiles
+    Horizon/form_X_Z.png     the same four for each of those tiles
+    Horizon/cover_X_Z.png    what grows on open ground for each of those tiles
 
 Every tile, the play area included, goes through the same rules on the same 4.88 m grid, and only then is
 averaged to the size it ships at. That is what keeps the border of the play area from being a line.
@@ -331,12 +331,31 @@ def down_the_slope(field, dx, dz, steps):
     return out
 
 
+# The prevailing winter wind, as the snow surface has it: SnowSettings.Surface.WindDirectionDegrees = 70 (#2165).
+WIND = np.array([0.94, 0.34])  # where it blows to: x east, z south
+
+
+def drift(ground, cell):
+    """Where wind and gravity leave snow: 0 = blown bare, 0.5 = as much as fell, 1 = filled. Ribs and crests lose
+    it, gullies and the lee behind a ridge keep it."""
+    smooth = gaussian_filter(ground, 1.0)
+    dx, dz = slopes(smooth, cell)
+    run = np.hypot(dx, dz)
+    small = np.clip((gaussian_filter(ground, 13.0 / cell) - smooth) / 0.9, -1.6, 1.6)
+    large = np.clip((gaussian_filter(ground, 45.0 / cell) - smooth) / 5.0, -1.6, 1.6)
+    # Falling away from the wind is lee. Steeper than snow lies, it slides on into the gully below.
+    lee = np.clip(-(dx * WIND[0] + dz * WIND[1]) / 0.7, -1.0, 1.0)
+    value = 0.5 + 0.16 * small + 0.13 * large + 0.10 * lee - 0.05 * smoothstep(0.75, 1.3, run)
+    # Avalanches and spindrift comb it down the fall line.
+    return np.clip(0.55 * value + 0.45 * down_the_slope(value.astype(np.float32), dx, dz, 7), 0.0, 1.0).astype(np.float32)
+
+
 def logistic(value):
     return 1.0 / (1.0 + np.exp(-value))
 
 
 def cover(ground, cell, tile_x, tile_z, rock, scree, sky):
-    """Dry turf, heath, stones and cattle tracks, each 0..1. Heath is bilberry, heather and alpenrose.
+    """Dry turf, heath, stones and cattle tracks (streaks, on rock and debris), each 0..1. Heath is bilberry, heather and alpenrose.
 
     The leading numbers are measured: the survey office's orthophoto of the play area, sorted by colour and infrared
     into turf, heaths and bare stone, against this same survey (333,000 open cells above 1600 m). Shrubs hold
@@ -365,6 +384,12 @@ def cover(ground, cell, tile_x, tile_z, rock, scree, sky):
     stone = logistic(-6.2 + 0.8 * np.clip(high, -3.0, 2.0) - 0.3 * hollow + 3.4 * near_rock + 1.3 * noise([14.0, 37.0, 90.0], 4) + 0.6 * streaks)
     track = smoothstep(15.0, 23.0, steep) * (1.0 - smoothstep(34.0, 41.0, steep)) * smoothstep(1300.0, 1550.0, ground)
     track *= smoothstep(-0.5, 0.9, noise([45.0, 110.0, 240.0], 5) + 0.5 * south) * (1.0 - 0.7 * smoothstep(0.2, 0.7, heath + stone))
+    # Rock and debris have no cattle on them. There the same channel holds the streaks that run down the fall line:
+    # chutes of fresh gravel, light, between older ground, dark. 0.5 is neither.
+    chutes = down_the_slope(noise([6.0, 11.0, 19.0], 6), dx, dz, 16)
+    chutes = 0.5 + 0.24 * chutes / max(float(chutes.std()), 1e-3)
+    bare = smoothstep(0.02, 0.15, gaussian_filter(rock + scree, 6.0 / cell))
+    track = track * (1.0 - bare) + np.clip(chutes, 0.0, 1.0) * bare
     return [np.clip(f, 0.0, 1.0).astype(np.float32) for f in (dry, heath, stone, track)]
 
 
@@ -410,8 +435,8 @@ def read_png(path: Path) -> np.ndarray:
         return np.moveaxis(image.read(), 0, -1)
 
 
-def pack_form(rock, scree, sky):
-    return (np.clip(np.stack([rock, scree, sky], -1), 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+def pack_form(*fields):
+    return (np.clip(np.stack(fields, -1), 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
 
 
 def pack_slope(value):
@@ -455,7 +480,7 @@ def build_play_area(sources, recipe, out):
     out["SliceValley_Relief.png"] = np.stack(
         [pack_slope((dx - base_x) * weight), pack_slope((dz - base_z) * weight)], -1)
     shares = form(ground, cell)
-    out["SliceValley_Form.png"] = pack_form(*(shrink(f[inner, inner], 2) for f in shares))
+    out["SliceValley_Form.png"] = pack_form(*(shrink(f[inner, inner], 2) for f in (*shares, drift(ground, cell))))
     out["SliceValley_Cover.png"] = pack_cover([f[inner, inner] for f in cover(ground, cell, 0, 0, *shares)])
 
 
@@ -498,7 +523,7 @@ def build_horizon(sources, recipe, out, tiles):
             raise SystemExit(f"tile {x} {z} leaves the encoded height range")
         rock, scree, sky = form(ground, cell)
         coarse = FINE // (count - 1)
-        shares = pack_form(*(shrink(f[inner, inner], coarse) for f in (rock, scree, sky)))
+        shares = pack_form(*(shrink(f[inner, inner], coarse) for f in (rock, scree, sky, drift(ground, cell))))
         grown = pack_cover([shrink(f[inner, inner], coarse) for f in cover(ground, cell, x, z, rock, scree, sky)])
         return np.round(encoded * 65535.0).astype(np.uint16), shares, grown
 

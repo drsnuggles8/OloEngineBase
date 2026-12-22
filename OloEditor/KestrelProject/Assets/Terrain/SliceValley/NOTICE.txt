@@ -1,6 +1,6 @@
-SliceValley_GLO30_Crop.tif, SliceValley_Height.png, SliceValley_Relief.png, SliceValley_Form.png and
-Horizon/*.png are third-party data under their own licences, not under KESTREL's proprietary licence
-or the engine's BSD licence. Two sources:
+SliceValley_GLO30_Crop.tif, SliceValley_Height.png, SliceValley_Relief.png, SliceValley_Form.png,
+SliceValley_Cover.png, Ground_Fields.png and Horizon/*.png are third-party data under their own
+licences, not under KESTREL's proprietary licence or the engine's BSD licence. Three sources:
 
 1. Copernicus DEM GLO-30
 
@@ -29,10 +29,21 @@ right to redistribute this data must be bound by the same obligations (Article 6
 
 2. ALS DTM of the Austrian survey office
 
-SliceValley_Relief.png, SliceValley_Form.png and Horizon/*.png also contain, in changed form:
+SliceValley_Relief.png, SliceValley_Form.png, SliceValley_Cover.png and Horizon/*.png also contain,
+in changed form:
 
 Bundesamt für Eich- und Vermessungswesen (BEV), ALS DTM, Höhenraster 1 m, reference date
 15 September 2024. https://doi.org/10.48677/5f1a1cd9-1690-4b48-87ba-81016ce006fd
 Licence: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
-Changes: the heights were resampled and merged with source 1 at the borders; slopes, rock, scree and
-open sky were derived from them. The BEV does not endorse KESTREL or OloEngine.
+Changes: the heights were resampled and merged with source 1 at the borders; slopes, rock, scree,
+open sky and what grows where were derived from them. The BEV does not endorse KESTREL or OloEngine.
+
+3. Orthophoto of the Austrian survey office
+
+Ground_Fields.png contains, in changed form (its red channel):
+
+Bundesamt für Eich- und Vermessungswesen (BEV), Digitales Orthophoto Farbe und Infrarot (DOP RGBI),
+Operat 2024260, flown 30 July 2024. https://doi.org/10.48677/01499a91-34b3-4a14-a728-89a0bd397529
+Licence: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+Changes: the brightness of eight patches of open turf was taken from it, everything wider than 10 m
+removed, and the pieces joined into a repeating tile. The BEV does not endorse KESTREL or OloEngine.

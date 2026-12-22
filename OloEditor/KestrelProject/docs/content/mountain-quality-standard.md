@@ -1,7 +1,10 @@
 # Mountain quality standard: ridges, faces, gullies and the horizon
 
-Status: first version, 2026-12-22 (#2173, first round). **Not approved yet**: the owner judges it together with the first
-previews of one valley side. Nothing is tuned over the whole map before that. It serves
+Status: **direction approved by the owner on 2026-12-22** (#2173), on previews drawn without the engine. After the first round he
+asked for less haze at noon, for the shadows between mountains, and for bare ground that is less grainy and more real. The second
+round he called an "overall good improvement", with the stones low on the slopes still "a bit flat". The third, with new debris and
+new snow edges, he has not seen yet. The look in the game itself
+is judged once it is built. The page serves
 [U-01](../experience/art-direction.md#u-01) (photoreal, romantic Alpine realism) and
 [U-17](../experience/art-direction.md#u-17) (the expected preset looks amazing). It extends the environment quality standard for
 trees, rock and ground (`environment-quality-standard.md`, #2166), which covers what stands on the mountain and the ground within
@@ -20,7 +23,9 @@ From the in-game pictures of 2026-12-22, the terrain files and the code:
 | The highest peaks too low | The satellite model is typically 3 m too low on a summit, and 66 m or more on one in twenty | data |
 | Every range equally far away | On a clear day the scene had **no haze at all**. In other weather it stopped at 35 to 58 %, reached within 2 to 5 km, so each ridge behind that got the same veil | haze |
 | Shape vanishes in dull light | Nothing told a gully from a rib except direct sun | light |
-| Mountains cast no shadow on each other | Sun shadows end 1.8 km from the camera | light, **still open** |
+| Mountains cast no shadow on each other | Sun shadows end 1.8 km from the camera | light |
+| Far mountains grey instead of blue | The haze took every colour alike. Clean air scatters blue four times as much as red | haze |
+| Bare slopes "grainy": soft blotches of light and dark, no grass, no paths, no stones | Past a hundred metres a ground layer averages out to one colour, and only the shading is left. Its contrast grew from 1.5 % at one metre to 15 % at 26 m; a photograph's falls from 16 to 35 % at the finest detail to 7 to 20 % at 13 to 16 m | material |
 
 ## The photographs
 
@@ -35,9 +40,15 @@ All show the Kitzbühel Alps and the Hohe Tauern around the slice's valley. Auth
 | [Rettenstein and Großvenediger](reference/mountain/grosser-rettenstein-and-grossvenediger.jpg) | depth: dark forest, then blue-grey rock, then white glaciers that are nearly sky |
 | [south from the Kitzbüheler Horn](reference/mountain/kitzbueheler-horn-to-the-south.jpg) | depth in soft light: four ridges, each paler than the one before |
 | [Hohe Tauern from the Schmittenhöhe](reference/mountain/schmittenhoehe-to-the-hohe-tauern.jpg) | horizon: a flat blue shape with a sharp edge, bright only where snow lies |
+| [heath in sweeps, Schmittenhöhe](reference/mountain/schmittenhoehe-heath-in-sweeps.jpg) | bare ground at 200 to 700 m: brown-red mats that follow the slope, straw and green between them, hardly any broad light and dark |
+| [tussocks and heath, Schmittenhöhe](reference/mountain/schmittenhoehe-tussocks-and-heath.jpg) | bare ground at 100 to 300 m: rough at half a metre everywhere, thin crooked tracks, bushes in the gullies |
+| [clear day, near turf](reference/mountain/schmittenhoehe-clear-day-and-near-turf.jpg) | turf from 5 m on; and a clear day's air at 8 and at 19 km |
 
-No photograph of these mountains in deep winter was found under an allowed licence. Linked only:
-[the Schmittenhöhe in winter](https://commons.wikimedia.org/wiki/File:Schmitten.jpg).
+| [Königsleiten in February](reference/mountain/koenigsleiten-in-february.jpg) | winter: forest nearly black, open ground white, the high faces streaked with rock, their shade blue |
+| [Kitzsteinhorn](reference/mountain/kitzsteinhorn-snow-on-ledges.jpg) | where snow ends on rock: hard-edged slivers along the ledges, never a fade |
+| [Zauchensee](reference/mountain/zauchensee-forest-edges.jpg) | where a forest ends: jagged tongues along the gullies, then groups, then single trees |
+
+Linked only, for its licence: [the Schmittenhöhe in winter](https://commons.wikimedia.org/wiki/File:Schmitten.jpg).
 
 ## What must be true at each distance
 
@@ -46,31 +57,111 @@ Each line is yes or no; one "no" sends the picture back. Morning, noon and eveni
 **500 m**
 
 1. A slope has ribs, hollows and terraces 10 to 50 m wide, and they run the way water would.
-2. Rock is where a real face is, as a band or a headwall. It ends in streaks of debris, not in a soft edge.
+2. Rock is where a real face is, as a band or a headwall. It ends in streaks of debris, not in a soft edge. Debris has pale chutes
+   of gravel, stones lying in them, the largest blocks at its foot, clumps of turf in its edge, and dark gaps in the shade too.
 3. No lump or step is left where the satellite saw the edge of a forest.
 4. Coming closer than about 300 m, the shading eases into the ground one stands on. Nothing jumps.
+5. Bare ground has more contrast at one metre than at ten, as the photographs have, and no spot of light or dark that is not a shape.
+6. Turf, heath, stones, debris and rock can be told apart, each with an edge of its own kind: ragged mats, whole stones, streaks.
+7. Heath lies on the shaded and steep sides, straw on the sunny and high ones, green in the hollows.
 
 **2.5 km**
 
-5. Neighbouring gullies can be counted. Each has a lit and a shaded side.
-6. A face, a wooded slope and an alp can be told apart without colour, by shape alone.
-7. Snow thins on ribs and steep faces and stays in gullies.
+8. Neighbouring gullies can be counted. Each has a lit and a shaded side.
+9. A face, a wooded slope and an alp can be told apart without colour, by shape alone.
+10. Snow thins on ribs and steep faces and stays in gullies. Where it ends it has an outline that follows the ground. No round
+    patch, no half-transparent band.
+11. In low sun a ridge throws its shade across the valley onto the slope opposite. The border is soft, and softer the farther the
+    ridge.
 
 **10 km**
 
-8. A summit has its own outline. Somebody who knows the valley names it.
-9. The border of the play area cannot be found: no line in light, colour, height or detail.
+12. A summit has its own outline. Somebody who knows the valley names it.
+13. The border of the play area cannot be found: no line in light, colour, height or detail.
+14. At noon on a clear day the near and middle mountains keep their colours; only the shaded sides turn blue.
 
 **Horizon, 15 to 40 km**
 
-10. The skyline is sharp and irregular. No straight piece is longer than a few pixels.
-11. Each range is paler and bluer than the one in front, and the last one is close to the sky's own colour at its foot.
-12. The lines above hold in dull weather too: ridges separate by haze alone.
+15. The skyline is sharp and irregular. No straight piece is longer than a few pixels.
+16. Each range is paler and bluer than the one in front, and the last one is close to the sky's own colour at its foot.
+17. The lines above hold in dull weather too: ridges separate by haze alone.
+18. Morning and evening have more haze than noon, and a valley more than a summit.
 
 **Everywhere**
 
-13. A building, a piste and a lift stand on the drawn ground exactly, because the drawn ground is the simulated one.
-14. Map overlays stay readable.
+19. A building, a piste and a lift stand on the drawn ground exactly, because the drawn ground is the simulated one.
+20. Map overlays stay readable.
+
+## The haze in numbers
+
+Measured on five clear-day photographs whose mountains and distances are known, and on the previews at noon. **Contrast**: how much
+darker the darkest twelfth of the ground is than the sky above it. **Saturation**: how colourful the ground looks, 0 for grey.
+
+| Distance | Photographs: contrast, saturation | Round one | Now |
+|---|---|---|---|
+| 2 to 3.5 km | 0.79 to 0.97, 0.05 to 0.32 | 0.88, 0.16 | 0.93, 0.24 |
+| 8 to 11 km | 0.48 to 0.85, 0.08 to 0.48 | 0.72, 0.17 | 0.86, 0.43 |
+| 16 to 19 km | 0.39 to 0.60, 0.18 to 0.48 | 0.48, 0.15 | 0.72, 0.41 |
+
+Now has half the haze of round one, as the owner asked. That is the clear end of the photographs, and past 16 km clearer than the
+clearest. The settings: 1.75 · 10⁻⁵ per metre at 1500 m, three times that on the valley floor, up to 2.2 times that with the sun
+below 25°, and 55 % of it clean air (`KestrelStart.olo`).
+
+## Bare ground
+
+What grows where follows rules measured on the real mountain: the survey office's orthophoto, sorted by colour and infrared into
+turf, shrubs and bare stone, against the slopes of the laser survey (333,000 open cells above 1600 m). Shrubs hold 20 % of the
+shaded slopes and 5 % of the sunny ones, 4 % of flat ground and 25 % at 40°. Turf is driest on high, flat, sunny ground. No path,
+road or run of today's valley is taken over: the game's valley starts empty.
+
+### Who draws which distance
+
+| Distance | What the ground is | Drawn by |
+|---|---|---|
+| 0 to 40 m | ground layers with grass, heath plants and stones standing on them | #2166 |
+| 40 to 120 m | the one fades into the other | both |
+| 120 m to the horizon | open ground: turf, heath, stones, tracks, debris and rock by the maps | #2173 |
+
+### Debris
+
+Measured from above on a debris fan of the slice, against one on the orthophoto. Contrast at each size:
+
+| Size | 0.5 m | 1 m | 2 m | 4 m | 8 m |
+|---|---:|---:|---:|---:|---:|
+| Orthophoto, 0.2 m a pixel (softens the finest) | 7 % | 10 % | 10 % | 11 % | 13 % |
+| Now | 14 % | 13 % | 11 % | 9 % | 7 % |
+
+Four metres and less is close to the photograph. At eight metres the fan is still too even: the real one has broader streaks of old
+and fresh gravel.
+
+### What #2166 must deliver near the camera
+
+The change at 40 to 120 m cannot be seen only if both sides agree. So, up close:
+
+1. **A terrain layer named `Meadow`.** Open ground is drawn only for a terrain that has it; until then the log has a warning and the
+   layers stay at every distance. Rock and scree layers keep the names in the recipe (`RockLayer`, `ScreeLayer`).
+2. **The same mean colours**, linear: meadow 0.138, 0.122, 0.055 (as built today: 0.135, 0.118, 0.055). The shader already tints the layers by the
+   place, from straw to green, so the maps themselves stay neutral.
+3. **Grass that stands**, 5 to 25 cm in tussocks half a metre wide, dense to 40 m and gone by 120 m. Without it the first forty metres
+   are the flattest part of the picture.
+4. **Heath plants**: bilberry and heather in mats, alpenrose and juniper as cushions of 0.5 to 1.5 m, where the cover map has them. Brown-red from
+   September on.
+5. **Stones** of 0.2 to 2 m, sunk into the turf by a third, and blocks at the foot of a face.
+6. **One source for all of it**: `TerrainForm::CoverAt(x, z)` gives dry turf, heath, stones and tracks, `SharesAt(x, z)` rock and scree, both
+   with graded ground already cleared. A plant placed by another rule stands in the wrong patch.
+7. **Scree and rock layers of the same mean**, linear: scree 0.161, 0.153, 0.131, rock 0.095, 0.087, 0.073. As built today they
+   are 0.175, 0.170, 0.155, which fits, and 0.138, 0.131, 0.116, which is 1.4 times too light.
+
+## Snow
+
+How much lies is the simulation's, how it looks is the winter look's (#2165). This page adds **where on a slope it stays**: the
+[drift](../../../../docs/guides/terrain-form.md#snow-drift) in the alpha of the shares, from the same survey. In the previews a full gully
+holds five times what fell and a scoured rib a fifth. Snow slides off what is steeper than 49 to 60° at the finest slope there is,
+and needs more depth to bury a block than to bury turf.
+
+The game does not do this yet. #2165 draws the snow, on its own branch, by depth and by the slope of the 30 m ground: its edges would be as round as that
+ground. Once both are on one branch, its shader has to read the drift and the finer slope. That is a change of a few lines and the
+first thing to do then.
 
 ## The choice: how to add shape
 
@@ -88,14 +179,27 @@ available for this work. "Error" is the angle between the lit slope and the true
 Chosen: **the light and the material follow the survey, the ground stays.** Beyond the play area nobody builds or skis, so there
 the survey's heights are drawn themselves, with triangles spent on crests instead of evenly.
 
+### Shade between mountains
+
+The height of every ridge's shade over every place is worked out on the processor from the drawn ground, for the sun as it stands, and read by
+everything that is lit: ground, trees, buildings, people. So it holds at any hour of any day of the year. How, and what it costs:
+[terrain form](../../../../docs/guides/terrain-form.md#shade-between-mountains). The cheaper level has half the resolution (20 m instead of 10 m) and a quarter
+of the memory. It is presentation only. Its interface, `TerrainSunVisibility`, is one a snow simulation could ask for shade with its own
+heights and hours; nothing simulated does so today.
+
+### Limits
+
 Rock and scree limits were set by eye against the official orthophoto of the play area (basemap.at). Not covered: flat pale slabs
 just below the crests, which shape alone does not give away.
 
-## Still open after the first round
+## Still open
 
-- **Shadows between mountains.** In low sun a real valley side lies in the shade of the ridge opposite. The previews named
-  `far-shadows` show what it would add. It needs a decision on cost first.
+- **Broad light and dark on a near slope.** At 26 m across its contrast is 16 %; the one photograph that could be measured at that
+  size has 7 %.
+- **The forest in the previews is a stand-in**: cones placed by a rule of their own. The real one belongs to #2092 and #2093.
+- **Snow edges in the game**: [see above](#snow).
 - **The forest still follows the old slope.** Trees are planted by the slope of the satellite model, so false steep edges leave
   bald spots in a wood. Planting by the surveyed slope is a change to the forest and belongs to #2166.
-- The scree layer: the shares are in the files, and get their own material once #2165 or #2166 brings a scree layer.
+- The scree layer: up close the shares get their own material once #2166 brings a scree layer.
+- **Far mountains** are surveyed every 39 m. Their ledges and snow edges below that size are a pattern, not the place.
 - Rock objects (#2166) could stand where the form says rock.

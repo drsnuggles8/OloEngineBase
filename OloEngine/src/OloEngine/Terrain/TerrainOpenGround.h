@@ -33,6 +33,13 @@ namespace OloEngine
             return share + (edge - share) * crisp;
         }
 
+        // The rank of the mean of two evenly spread, independent fields, evenly spread again,
+        // so that Cut still delivers its share of it. GLSL twin: oloOpenGroundEven.
+        [[nodiscard]] inline f32 Even(f32 mean)
+        {
+            return mean < 0.5f ? 2.0f * mean * mean : 1.0f - 2.0f * (1.0f - mean) * (1.0f - mean);
+        }
+
         // u_TerrainOpenGround.
         [[nodiscard]] inline glm::vec4 PackParams(bool drawn, f32 nearMetres, f32 farMetres)
         {

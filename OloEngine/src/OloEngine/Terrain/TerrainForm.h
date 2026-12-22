@@ -38,7 +38,7 @@ namespace OloEngine
     struct TerrainFormSource
     {
         std::filesystem::path Relief; // the slope a finer survey adds, 16-bit grey + alpha
-        std::filesystem::path Shares; // rock, scree, open sky: 8-bit RGB
+        std::filesystem::path Shares; // rock, scree, open sky, snow drift: 8-bit RGBA
         // The relief is absent within Near metres of the eye, where the lit slope
         // would visibly part from the ground, and whole beyond Far.
         f32 NearMetres = 60.0f;
@@ -87,6 +87,9 @@ namespace OloEngine
 
         // Rock and scree at a tile position in [0, 1], grading applied.
         [[nodiscard]] glm::vec2 SharesAt(f32 x, f32 z) const;
+        // Where wind and gravity leave snow: 0 blown bare, 0.5 as much as fell, 1 filled.
+        // Levelled ground has 0.5. The shader reads it as the alpha of the shares map.
+        [[nodiscard]] f32 DriftAt(f32 x, f32 z) const;
         // The slope the relief adds there, metres per metre along x and z, grading applied.
         [[nodiscard]] glm::vec2 ReliefAt(f32 x, f32 z) const;
 
@@ -100,7 +103,7 @@ namespace OloEngine
         {
             return m_ReliefMap;
         }
-        // Rock, scree, open sky.
+        // Rock, scree, open sky, snow drift.
         [[nodiscard]] Ref<Texture2D> GetSharesMap() const
         {
             return m_SharesMap;
@@ -128,7 +131,7 @@ namespace OloEngine
         u32 m_SharesSide = 0;
         u32 m_CoverSide = 0;
         TArray<u16> m_Relief; // two per texel, as stored
-        TArray<u8> m_Shares;  // three per texel
+        TArray<u8> m_Shares;  // four per texel
         TArray<u8> m_Cover;   // four per texel
         // What Follow left of the relief, per relief texel (per share texel without
         // one), 255 = all. Empty while nothing was ever graded.

@@ -6,8 +6,8 @@
 It repeats what the terrain shaders do with these files (TerrainPixelNormal.glsl, TerrainRelief.glsl,
 TerrainOpenGround.glsl, the shade of the mountains and the haze) and builds the horizon's real triangles
 (TerrainHorizonMesh). Everything else is a stand-in and the same in every picture:
-the forest is a colour with noise, snow lies by height and slope, the sky is a gradient, and there are no objects.
-Judge the shape of the mountain and its depth by it, not the snow or the trees.
+the forest stands by a rule of its own, snow falls by height, the sky is a gradient, and there are no objects.
+Judge the mountain, its ground and its depth by it, not the trees.
 
 `--before <folder>` takes the horizon from an older checkout's SliceValley folder and draws without the form: what the
 game showed before. Needs what build_form.py needs.
@@ -248,7 +248,7 @@ def fetch_tile(data, offsets, shapes, u, v, footprint, out, spare):
 TILE = 204.8
 STRAW, GREEN, DAMP = np.array([0.172, 0.143, 0.068]), np.array([0.086, 0.090, 0.036]), np.array([0.052, 0.055, 0.025])
 HEATH_BROWN, HEATH_RED, LEAF = np.array([0.066, 0.054, 0.026]), np.array([0.104, 0.054, 0.025]), np.array([0.036, 0.041, 0.019])
-STONE, ROCK, BARE = np.array([0.150, 0.140, 0.120]), np.array([0.128, 0.117, 0.098]), np.array([0.150, 0.115, 0.070])
+STONE, ROCK, BARE = np.array([0.215, 0.203, 0.178]), np.array([0.128, 0.117, 0.098]), np.array([0.150, 0.115, 0.070])
 
 
 @nb.njit
@@ -260,14 +260,22 @@ def cut(share, field, soft, crisp):
 
 
 @nb.njit
+def even(mean):
+    """The rank of a mean of two or three fields, which is no longer spread evenly: near its middle there is more."""
+    return 2 * mean * mean if mean < 0.5 else 1 - 2 * (1 - mean) * (1 - mean)
+
+
+@nb.njit
 def turf_colour(dry):
     low = min(max(dry / 0.35, 0.0), 1.0)
     return DAMP + (GREEN - DAMP) * low + (STRAW - GREEN) * step(0.25, 1.0, dry)
 
 
 @nb.njit
-def open_ground(x, y, z, sx, sz, foot, grown, rock, scree, fields, slopes, spare, colour):
-    """Colour of open ground, and the slope its own small shapes add. `grown` is dry, heath, stone, track."""
+def open_ground(x, y, z, sx, sz, foot, cell, grown, rock, scree, fields, slopes, spare, colour):
+    """Colour of open ground, the slope its own small shapes add, the share of the sky they leave each other, and how
+    far they stand out of the ground, in metres.
+    `grown` is dry, heath, stone, track; on rock and debris the last is the streaks down the fall line."""
     wide, fine, bumps, tufts, extra, other = spare[0], spare[2], spare[3], spare[4], spare[5], spare[1]
     fx, fz = (0.8 * x - 0.6 * z) / TILE * 4.3, (0.6 * x + 0.8 * z) / TILE * 4.3
     fetch_tile(*fields, x / TILE, z / TILE, foot / TILE, wide, other)
@@ -276,6 +284,14 @@ def open_ground(x, y, z, sx, sz, foot, grown, rock, scree, fields, slopes, spare
     fetch_tile(*fields, fx, fz, foot * 4.3 / TILE, fine, other)
     fetch_tile(*slopes, fx, fz, foot * 4.3 / TILE, tufts, other)
     crisp = 1.0 - step(0.5, 4.0, foot)
+    # The mountains around are surveyed every 39 m. There the tile, twenty times its size, breaks faces and snow edges up
+    # into ledges and patches of 5 to 60 m, for a pixel that can no longer show the stones.
+    far, far_slope, broad = spare[6], spare[7], step(12.0, 30.0, cell) * step(2.0, 6.0, foot)
+    far[:], far_slope[:] = 0.5, 0.0
+    if broad > 0:
+        fetch_tile(*fields, (0.28 * x + 0.96 * z) / TILE * 0.05, (0.28 * z - 0.96 * x) / TILE * 0.05, foot * 0.05 / TILE, far, other)
+        fetch_tile(*slopes, (0.28 * x + 0.96 * z) / TILE * 0.05, (0.28 * z - 0.96 * x) / TILE * 0.05, foot * 0.05 / TILE, far_slope, other)
+    far_crisp = broad * (1.0 - step(20.0, 90.0, foot))
     dry = grown[0] + 0.34 * (wide[3] - 0.5) + 0.22 * (fine[3] - 0.5)
     grain = 0.72 * (2 * wide[0] - 1) + 0.48 * (2 * fine[0] - 1)
     ground = turf_colour(dry) * math.exp(grain)
@@ -284,14 +300,15 @@ def open_ground(x, y, z, sx, sz, foot, grown, rock, scree, fields, slopes, spare
     ax, az = 0.50 * tx + 0.30 * bumps[0], 0.50 * tz + 0.30 * bumps[1]
     # Cattle tracks: treads along the contour lines, about two metres of height apart.
     run = math.sqrt(sx * sx + sz * sz)
-    if grown[3] > 0.02 and run > 0.1:
+    stony_ground = step(0.02, 0.15, rock + scree)
+    if grown[3] * (1 - stony_ground) > 0.02 and run > 0.1:
         spacing = 1.7
         seen = 1.0 - step(0.12, 0.45, foot * run / spacing)
         level = y / spacing + 2.2 * (wide[3] - 0.5) + 0.5 * (fine[3] - 0.5)
         along = level - math.floor(level)
         tread = step(0.0, 0.10, along) * (1.0 - step(0.20, 0.38, along))
         edge = step(0.80, 0.98, along)
-        worn = grown[3] * seen * step(0.30, 0.75, wide[3] * 0.6 + fine[3] * 0.4)
+        worn = grown[3] * (1 - stony_ground) * seen * step(0.30, 0.75, wide[3] * 0.6 + fine[3] * 0.4)
         ground = ground * (1.0 - 0.45 * edge * worn) + (BARE - ground) * (0.45 * tread * worn)
         ax += sx * worn * (0.17 - 0.7 * tread)
         az += sz * worn * (0.17 - 0.7 * tread)
@@ -303,26 +320,144 @@ def open_ground(x, y, z, sx, sz, foot, grown, rock, scree, fields, slopes, spare
     bush = cut(0.20 * grown[1], wide[1], 0.06, crisp)
     ground = ground + (LEAF * math.exp(0.7 * grain) - ground) * bush
     ax, az = ax * (1 + 0.5 * mat) + bumps[0] * bush, az * (1 + 0.5 * mat) + bumps[1] * bush
+    # Loose stones. A stone's own flanks see less sky, and it darkens the turf it lies in.
     stone = cut(grown[2], wide[2], 0.03, crisp)
-    ground = ground + (STONE * (0.70 + 0.60 * fine[3]) - ground) * stone
-    ax, az = ax + (bumps[2] - ax) * stone, az + (bumps[3] - az) * stone
+    contact = cut(min(1.6 * grown[2], 1.0), wide[2], 0.10, crisp) - stone
+    ground = ground * (1.0 - 0.45 * max(contact, 0.0))
+    ground = ground + (STONE * (0.62 + 0.45 * fine[3]) - ground) * stone
+    ax, az = ax + (1.3 * bumps[2] - ax) * stone, az + (1.3 * bumps[3] - az) * stone
+    seen_sky = 1.0 - stone * (1.0 - 1.0 / (1.0 + 1.1 * (bumps[2] ** 2 + bumps[3] ** 2)))
+    stand = 0.05 + 0.12 * mat + 0.35 * bush + 0.30 * stone
     if rock + scree > 0.01:
         # Faces and debris: the stones once more, three times larger, so a face is made of blocks.
         fetch_tile(*fields, x / TILE * 0.31, z / TILE * 0.31, foot * 0.31 / TILE, extra, other)
         fetch_tile(*slopes, x / TILE * 0.31, z / TILE * 0.31, foot * 0.31 / TILE, tufts, other)
-        face = cut(rock, 0.55 * extra[2] + 0.45 * wide[3], 0.10, 1.0 - step(2.0, 12.0, foot))
-        heap = cut(min(scree / max(1.0 - rock, 0.05), 1.0), 0.5 * wide[2] + 0.5 * fine[3], 0.12, crisp)
+        streak = grown[3] * stony_ground + 0.5 * (1 - stony_ground)
+        face = cut(rock, even(0.55 * extra[2] + 0.45 * wide[3]), 0.10, 1.0 - step(2.0, 12.0, foot))
+        face = face + (cut(rock, even(0.6 * far[2] + 0.4 * far[3]), 0.10, far_crisp) - face) * broad
+        # Debris ends in fingers down the slope, with clumps of turf in its edge.
+        lies = min(max(scree / max(1.0 - rock, 0.05) + 0.9 * (streak - 0.5) * step(0.03, 0.25, scree), 0.0), 1.0)
+        heap = cut(lies, even(0.5 * (1 - wide[1]) + 0.5 * wide[3]), 0.05, 1.0 - step(1.0, 7.0, foot))
         # The rock's own layers dip through the face: broad ones a dozen metres thick, thin ones two.
         dip = y + 0.23 * x - 0.11 * z
         layer = 0.5 * math.sin(dip * 2.9 + 6.0 * fine[3]) * (1.0 - step(0.6, 2.2, foot)) + 0.7 * math.sin(dip * 0.47 + 4.0 * wide[3]) * (1.0 - step(4.0, 14.0, foot))
         stony = ROCK * (0.80 + 0.36 * (extra[2] - 0.5) + 0.26 * layer) * math.exp(1.1 * grain)
-        loose = STONE * (0.70 + 0.6 * wide[2])
-        ground = ground + (loose - ground) * heap
-        ground = ground + (stony - ground) * face
-        ax, az = ax + (bumps[2] - ax) * heap, az + (bumps[3] - az) * heap
-        ax, az = ax + (0.8 * tufts[2] + 0.4 * bumps[2] - ax) * face, az + (0.8 * tufts[3] + 0.4 * bumps[3] - az) * face
+        # Fresh gravel runs light down the middle, stones lie in it, and the big blocks rolled farthest: the more the
+        # less there is of the rest.
+        coarse = 1.0 - step(0.30, 0.65, streak)
+        stones = cut(0.30 + 0.38 * coarse, wide[2], 0.05, crisp)
+        big = cut(0.04 + 0.30 * coarse * (1.0 - 0.6 * scree), extra[2], 0.03, 1.0 - step(1.5, 9.0, foot))
+        fresh = 0.56 + 0.62 * step(0.25, 0.75, streak)
+        loose = STONE * fresh * math.exp(0.6 * grain)
+        loose = loose + (STONE * fresh * (0.80 + 0.30 * wide[3]) - loose) * stones
+        loose = loose + (STONE * fresh * (0.72 + 0.30 * wide[3]) - loose) * big
+        hx = (0.25 * tufts[2] + 0.9 * bumps[2] * stones) * (1 - big) + 1.4 * tufts[2] * big
+        hz = (0.25 * tufts[3] + 0.9 * bumps[3] * stones) * (1 - big) + 1.4 * tufts[3] * big
+        # Between blocks it is dark, in the sun and out of it.
+        rough = (bumps[2] ** 2 + bumps[3] ** 2) * stones * (1 - big) + 1.3 * (tufts[2] ** 2 + tufts[3] ** 2) * big
+        gaps = 1.0 / (1.0 + 1.6 * rough)
+        gaps *= 1.0 - 0.45 * max(cut(0.06 + 0.45 * coarse, extra[2], 0.08, 1.0 - step(1.5, 9.0, foot)) - big, 0.0)
+        ledges = 1.0 / (1.0 + 0.9 * (tufts[2] ** 2 + tufts[3] ** 2))
+        ground = ground + (loose * (0.55 + 0.45 * gaps) - ground) * heap
+        ground = ground + (stony * (0.6 + 0.4 * ledges) * (0.86 + 0.28 * streak) - ground) * face
+        ax, az = ax + (hx - ax) * heap, az + (hz - az) * heap
+        ax, az = ax + (1.0 * tufts[2] + 0.4 * bumps[2] - ax) * face, az + (1.0 * tufts[3] + 0.4 * bumps[3] - az) * face
+        ax += 0.7 * broad * face * (0.28 * far_slope[2] - 0.96 * far_slope[3])
+        az += 0.7 * broad * face * (0.96 * far_slope[2] + 0.28 * far_slope[3])
+        seen_sky = seen_sky + (gaps - seen_sky) * heap
+        seen_sky = seen_sky + (ledges - seen_sky) * face
+        stand = stand + (0.10 + 0.22 * stones + 0.9 * big - stand) * heap
+        stand = stand + (0.12 - stand) * face
     colour[:] = ground
-    return ax, az
+    return ax, az, seen_sky, stand
+
+
+# ---- Snow -------------------------------------------------------------------------------------------
+
+
+@nb.njit
+def share_at(woods, x, z):
+    cells = woods.shape[0]
+    return woods[min(max(int((z / 10000 + 0.5) * cells), 0), cells - 1), min(max(int((x / 10000 + 0.5) * cells), 0), cells - 1)]
+
+
+@nb.njit
+def tree_on_the_way(woods, x, y, z, gx, gz, dx, dy, dz, start, first, hit):
+    """The stand-in forest, tree by tree: conifers as cones on ground that falls by gx, gz. Walks from x, y, z along d and
+    returns whether a tree is in the way: the nearest one, or with `first` false the one farthest along (for a look back
+    at the eye). `hit` gets the way to it, its outward direction and how high up the tree it is, 0..1."""
+    climb = dy - gx * dx - gz * dz
+    level = math.sqrt(dx * dx + dz * dz)
+    if climb < 1e-3 or level < 1e-3:
+        return False
+    end = min((28.0 - y) / climb, 260.0)
+    stride = 0.9 / max(level, 0.35)
+    found = False
+    way = start
+    while way < end:
+        px, pz, above = x + dx * way, z + dz * way, y + climb * way
+        ci, cj = math.floor(px / 4.8), math.floor(pz / 4.8)
+        for j in range(cj - 1, cj + 2):
+            for i in range(ci - 1, ci + 2):
+                a, b = hash2(i, j), hash2(i + 7919, j - 104)
+                tx, tz = (i + 0.1 + 0.8 * a) * 4.8, (j + 0.1 + 0.8 * b) * 4.8
+                qx, qz = px - tx, pz - tz
+                far = qx * qx + qz * qz
+                if far > 9.0:
+                    continue
+                share = share_at(woods, tx, tz)
+                c = hash2(i - 311, j + 5077)
+                if c > 0.92 * share:
+                    continue
+                tall = (13.0 + 14.0 * hash2(i + 53, j + 17)) * (0.40 + 0.60 * share)
+                wide = 1.1 + 0.075 * tall
+                part = above / tall
+                # Branches in tiers: the outline is not a smooth cone.
+                around = wide * (1.0 - part) * (0.86 + 0.14 * math.sin(above * 5.0 + 9.0 * a))
+                if 0.0 <= part < 1.0 and far < around * around:
+                    size = max(math.sqrt(far), 1e-3)
+                    hit[0], hit[1], hit[2], hit[3], hit[4] = way, qx / size, qz / size, part, b
+                    found = True
+                    if first:
+                        return True
+        way += stride
+    return found
+
+
+@nb.njit
+def snow_cover(depth, drift, up, stand, swell, wide, tuft):
+    """How much of a place snow hides. SnowSurface.glsl (#2165): its coverage and its shedding by slope, with what this
+    issue adds: the drift, the finest slope there is (`up`), and what stands out of the ground, in metres."""
+    # A full gully holds five times what fell, a scoured rib a fifth.
+    lies = depth * 2.0 ** (4.6 * (drift - 0.5))
+    rough = 0.5 + 0.9 * swell + 1.3 * wide + 0.5 * tuft
+    half = 0.06 + 0.8 * stand
+    middle = half * (0.15 + 1.70 * min(max(rough, 0.0), 1.0))
+    held = step(0.88, 1.12, lies / middle)
+    return held * step(0.50, 0.66, up + 0.10 * swell + 0.08 * wide)
+
+
+# ---- The forest: a stand-in ---------------------------------------------------------------------------
+
+
+def stand_in_forest(altitude, dx, dz, rock, cell, corner):
+    """Where a forest would stand, for the pictures only: the game plants its own (#2092, #2093). Closed below 1700 m,
+    thinning out over 250 m of height; open lanes where avalanches run, alps on the gentler ground, fields in the valley."""
+    count = altitude.shape[0]
+    steep = np.degrees(np.arctan(np.hypot(dx, dz)))
+    scale = 10000.0 / (count * cell)  # ground_noise counts a tile as 10 km, and `corner` in such tiles
+    noise = lambda sizes, seed: bf.ground_noise(corner, corner, count, 0, np.array(sizes) * scale, seed)  # noqa: E731
+    reach = max(int(150.0 / cell), 2)
+    lanes = bf.down_the_slope(noise([26.0, 47.0, 90.0], 21), dx.astype(np.float32), dz.astype(np.float32), reach)
+    lanes = bf.down_the_slope(lanes, dx.astype(np.float32), dz.astype(np.float32), reach)
+    lanes /= lanes.std()
+    alps = noise([210.0, 420.0, 800.0], 22)
+    share = 1.0 - bf.smoothstep(1640.0, 1930.0, altitude + 70.0 * noise([60.0, 160.0, 380.0], 23) + 55.0 * lanes)
+    share *= 1.0 - bf.smoothstep(0.75, 1.15, lanes) * bf.smoothstep(1250.0, 1500.0, altitude) * bf.smoothstep(18.0, 27.0, steep)
+    share *= 1.0 - bf.smoothstep(0.55, 0.95, alps - 0.035 * (steep - 22.0))
+    share *= 1.0 - (1.0 - bf.smoothstep(9.0, 17.0, steep)) * (1.0 - bf.smoothstep(1000.0, 1250.0, altitude))
+    share *= (1.0 - bf.smoothstep(0.15, 0.5, rock)) * (1.0 - bf.smoothstep(46.0, 54.0, steep)) * bf.smoothstep(880.0, 930.0, altitude)
+    return np.clip(share, 0.0, 1.0).astype(np.float32)
 
 
 # ---- TerrainSunVisibility.cpp -------------------------------------------------------------------------
@@ -431,17 +566,18 @@ def haze_depth(eye_y, y, distance, density, falloff, offset):
 
 @nb.njit(parallel=True)
 def shade(distance, near, far, eye, right, up, forward, tangent, sun, light, sky, air, snow, look, near_shade, far_shade,
-          n_maps, f_maps, fields, slopes, meadow, image):
+          n_maps, f_maps, fields, slopes, meadow, woods, image):
     height, width = distance.shape
     aspect = width / height
     pixel = 2 * tangent / height
     density, falloff, offset, clean = air
     fade_r, fade_g, fade_b = 1 + clean * (0.51 - 1), 1.0, 1 + clean * (2.23 - 1)
     for row in nb.prange(height):
-        s, spare, spare2 = np.zeros(11, np.float32), np.zeros(11, np.float32), np.zeros(11, np.float32)
-        work = np.zeros((6, 4), np.float32)
+        s, spare, spare2 = np.zeros(13, np.float32), np.zeros(13, np.float32), np.zeros(13, np.float32)
+        work = np.zeros((8, 4), np.float32)
         colour, turf_near = np.zeros(3), np.zeros(3, np.float32)
         turf_spare = np.zeros(3, np.float32)
+        raw, crown_look, hit = np.zeros(2), np.zeros(5), np.zeros(5)
         for col in range(width):
             a = (2 * (col + 0.5) / width - 1) * tangent * aspect
             b = (1 - 2 * (row + 0.5) / height) * tangent
@@ -455,12 +591,13 @@ def shade(distance, near, far, eye, right, up, forward, tangent, sun, light, sky
                 continue
             p = eye + d * t
             inside = abs(p[0]) < 5000.0 and abs(p[2]) < 5000.0
-            # height map slope x, z; surveyed extra x, z; rock; scree; open sky; dry, heath, stone, track
+            # height map slope x, z; surveyed extra x, z; rock; scree; open sky; dry, heath, stone, track; drift; forest
             if inside:
                 fetch(*n_maps, p[0] / 10000 + 0.5, p[2] / 10000 + 0.5, 1.4 * pixel * t / 10000, s, spare)
             else:
                 fetch(*f_maps, p[0] / 70000 + 0.5, p[2] / 70000 + 0.5, 1.4 * pixel * t / 70000, s, spare)
             share = step(60.0, 320.0, t) if look else 0.0
+            raw[0], raw[1] = s[0] + s[2], s[1] + s[3]  # the survey's own slope, for the snow
             if look and inside and t < 2500.0:
                 # Close by only the broad shape of the slope is lit (TerrainRelief.glsl): bumps ten metres wide that the
                 # drawn ground has not would look like stains on it.
@@ -469,19 +606,23 @@ def shade(distance, near, far, eye, right, up, forward, tangent, sun, light, sky
                 s[0], s[1], s[2], s[3] = spare2[0], spare2[1], spare2[2], spare2[3]
             sx, sz = s[0] + s[2] * share, s[1] + s[3] * share
             open_sky = s[6] if look else 1.0
+            own_sky = 1.0
             altitude = p[1] + 800.0
             planted = math.degrees(math.atan(math.hypot(s[0], s[1])))
             rock, scree = (s[4], s[5]) if look else (step(29.5, 38.5, planted), 0.0)
-            # The forest: the same stand-in for every picture. The game plants by the height map's slope, form or not.
-            patch = noise(p[0] / 340, p[2] / 340) * 0.6 + noise(p[0] / 110 + 7, p[2] / 110) * 0.4
-            trees = (1 - step(1720.0, 1930.0, altitude + 160 * (patch - 0.5))) * (1 - step(37.0, 43.0, planted)) * step(0.24, 0.36, patch)
-            trees *= step(900.0, 990.0, altitude)
-            crown = noise(p[0] / 7, p[2] / 7) * 0.65 + noise(p[0] / 23, p[2] / 23) * 0.35
+            if look:
+                trees = s[12]
+            else:
+                # Round one's stand-in, for the pictures of what was before.
+                patch = noise(p[0] / 340, p[2] / 340) * 0.6 + noise(p[0] / 110 + 7, p[2] / 110) * 0.4
+                trees = (1 - step(1720.0, 1930.0, altitude + 160 * (patch - 0.5))) * (1 - step(37.0, 43.0, planted)) * step(0.24, 0.36, patch)
+                trees *= step(900.0, 990.0, altitude)
+            crown = 0.5 if look else noise(p[0] / 7, p[2] / 7) * 0.65 + noise(p[0] / 23, p[2] / 23) * 0.35
             grain = noise(p[0] / 60, p[2] / 60) * 0.5 + noise(p[0] / 230, p[2] / 230) * 0.5
             if look:
                 facing = abs(d[0] * -sx + d[1] - d[2] * sz) / math.sqrt(1 + sx * sx + sz * sz)
                 foot = pixel * t / math.sqrt(max(facing, 0.06))
-                extra_x, extra_z = open_ground(p[0], p[1], p[2], sx, sz, foot, s[7:11], rock, scree, fields, slopes, work, colour)
+                extra_x, extra_z, seen_sky, stand = open_ground(p[0], p[1], p[2], sx, sz, foot, 4.9 if inside else 39.0, s[7:11], rock, scree, fields, slopes, work, colour)
                 # Close by the ground layers of #2166 take over: here its meadow, two metres a tile.
                 far_enough = step(40.0, 120.0, t)
                 if far_enough < 1:
@@ -491,24 +632,72 @@ def shade(distance, near, far, eye, right, up, forward, tangent, sun, light, sky
                         close = turf_near[c] * tint[c] * (1 - rock) + ROCK[c] * rock
                         colour[c] = close + (colour[c] - close) * far_enough
                 sx, sz = sx + extra_x * far_enough, sz + extra_z * far_enough
+                own_sky = 1 + (seen_sky - 1) * far_enough
             else:
                 for c in range(3):
                     colour[c] = (0.185, 0.17, 0.08)[c] * (0.8 + 0.4 * grain) * (1 - rock) + (0.27, 0.255, 0.235)[c] * rock
-            if snow > 0:
+            # Single trees while a pixel can show one; beyond, the forest is a dark colour of its share.
+            single = 1 - step(4.0, 7.0, foot) if look and inside else 0.0
+            tree, sunlit = False, 1.0
+            if look and not inside:
+                trees = cut(trees, even(0.5 * work[6, 1] + 0.5 * work[6, 3]), 0.10, 1 - step(20.0, 90.0, foot))
+            if single > hash2(col, row) * 0.98 + 0.01:
+                trees = 0.0
+                # The hillside as a plane: forest roads and ditches would turn the walk into the ground.
+                fetch(*n_maps, p[0] / 10000 + 0.5, p[2] / 10000 + 0.5, 50.0 / 10000, spare2, spare)
+                hill_x, hill_z = spare2[0] + spare2[2], spare2[1] + spare2[3]
+                tree = tree_on_the_way(woods, p[0], 0.0, p[2], hill_x, hill_z, -d[0], -d[1], -d[2], 0.0, False, hit)
+                away = hit[0] if tree else 0.0
+                climb = -d[1] + hill_x * d[0] + hill_z * d[2]
+                high, back_off = away * climb, 0.6 if tree else 0.0
+                bx, bz = p[0] - d[0] * away + hit[1] * back_off, p[2] - d[2] * away + hit[2] * back_off
+                if sun[1] > 0.02 and tree_on_the_way(woods, bx, high, bz, hill_x, hill_z, sun[0], sun[1], sun[2], 0.8, True, crown_look):
+                    sunlit = 0.12
+            if snow > 0 and look:
+                # Metres of snow: more with height, uneven over a hundred metres (the simulation's cells).
+                fell = snow * (0.10 + 0.95 * step(800.0, 2100.0, altitude + 90 * (noise(p[0] / 180, p[2] / 180) - 0.5)))
+                flat = 1 / math.sqrt(1 + (raw[0] + extra_x * far_enough) ** 2 + (raw[1] + extra_z * far_enough) ** 2)
+                swell, wide = 0.6 * (work[0, 3] - 0.5), 0.5 * (noise(p[0] / 75, p[2] / 75) - 0.5) + 0.5 * (work[6, 3] - 0.5)
+                cover = snow_cover(fell, s[11], flat, stand * far_enough, swell, wide, work[2, 3] - 0.5)
+                soft = 0.16 * (1 - step(1.5, 8.0, foot))
+                sx = sx + (0.65 * raw[0] + 0.35 * s[0] + 0.35 * s[2] * share + soft * work[3, 0] - sx) * cover
+                sz = sz + (0.65 * raw[1] + 0.35 * s[1] + 0.35 * s[3] * share + soft * work[3, 1] - sz) * cover
+                own_sky = own_sky + (1 - own_sky) * cover
+                for c in range(3):
+                    colour[c] = colour[c] * (1 - cover) + (0.90, 0.915, 0.935)[c] * cover
+            elif snow > 0:
                 up_facing = 1 / math.sqrt(1 + (s[0] + s[2] * share) ** 2 + (s[1] + s[3] * share) ** 2)
                 depth = snow * step(700.0, 2300.0, altitude + 220 * (grain - 0.5) + 500 * (1 - open_sky)) + 0.35 * snow
                 cover = step(0.50, 0.66, up_facing + 0.05 * (grain - 0.5)) * min(depth * 2.0, 1.0)
                 for c in range(3):
                     colour[c] = colour[c] * (1 - cover) + (0.88, 0.90, 0.93)[c] * cover
                 sx, sz = sx - (sx - s[0] - s[2] * share) * cover, sz - (sz - s[1] - s[3] * share) * cover
-            for c in range(3):
-                colour[c] = colour[c] * (1 - trees) + (0.030, 0.040, 0.022)[c] * (0.55 + 0.9 * crown) * trees
             nx, ny, nz = -sx + trees * (crown - 0.5) * 0.9, 1.0, -sz
+            if look:
+                # Snow has mostly slid off the boughs; what is left lies on their upper side.
+                white = 0.10 * snow
+                if tree:
+                    nx, ny, nz = hit[1], 0.55, hit[2]
+                    own_sky = (0.25 + 0.75 * hit[3]) * 0.8
+                    white *= 0.3 + 2.2 * hit[4] * hit[3]
+                    trees = 1.0
+                elif trees > 0:
+                    nx, nz = -(sx * (1 - trees) + raw[0] * trees), -(sz * (1 - trees) + raw[1] * trees)
+                    own_sky = own_sky + (0.55 - own_sky) * trees
+                    sunlit = 1.0 - 0.55 * trees
+                elif single > 0:
+                    own_sky *= 1 - 0.55 * share_at(woods, p[0], p[2])
+                for c in range(3):
+                    needle = (0.026, 0.034, 0.018)[c] * (0.7 + 0.6 * hit[4] if tree else 1.0)
+                    colour[c] = colour[c] * (1 - trees) + (needle + ((0.86, 0.89, 0.92)[c] - needle) * white) * trees
+            else:
+                for c in range(3):
+                    colour[c] = colour[c] * (1 - trees) + (0.030, 0.040, 0.022)[c] * (0.55 + 0.9 * crown) * trees
             size = math.sqrt(nx * nx + ny * ny + nz * nz)
-            direct = max((nx * sun[0] + ny * sun[1] + nz * sun[2]) / size, 0.0)
+            direct = max((nx * sun[0] + ny * sun[1] + nz * sun[2]) / size, 0.0) * sunlit
             if near_shade.shape[0] > 2 and direct > 0:
                 direct *= mountain_light(near_shade, far_shade, p[0], p[1], p[2])
-            dome = (0.5 + 0.5 * ny / size) * open_sky
+            dome = (0.5 + 0.5 * ny / size) * open_sky * own_sky
             depth_of_air = haze_depth(eye[1], p[1], t, density, falloff, offset)
             for c in range(3):
                 lit = colour[c] * (light[c] * direct + (sky[0, c] * 0.75 + sky[1, c] * 0.35) * dome)
@@ -529,16 +718,19 @@ class World:
         near = bf.read_png(folder / "SliceValley_Height.png")[..., 0].astype(np.float32) / 65535 * 1500
         cells = 2048
         gx, gz = bf.played_slopes(near, cells)
-        layers = np.zeros((cells, cells, 11), np.float32)
+        layers = np.zeros((cells, cells, 13), np.float32)
         layers[..., 0], layers[..., 1], layers[..., 6] = gx, gz, 1.0
         if look:
             relief = bf.read_png(folder / "SliceValley_Relief.png").astype(np.float32) / 16
             layers[..., 2:4] = (relief - 2048) / 2047 * bf.SLOPE_RANGE
-            layers[..., 4:7] = np.kron(bf.read_png(folder / "SliceValley_Form.png"), np.ones((2, 2, 1))) / 255
+            shares = np.kron(bf.read_png(folder / "SliceValley_Form.png"), np.ones((2, 2, 1), np.float32)) / 255
+            layers[..., 4:7], layers[..., 11] = shares[..., :3], shares[..., 3]
             layers[..., 7:11] = bf.read_png(folder / "SliceValley_Cover.png").astype(np.float32) / 255
+            altitude = map_coordinates(near, np.meshgrid(*[(np.arange(cells) + 0.5) / 2] * 2, indexing="ij"), order=1, mode="nearest") + 800
+            layers[..., 12] = stand_in_forest(altitude, gx + layers[..., 2], gz + layers[..., 3], layers[..., 4], 10000 / cells, 0.0)
         posts = np.zeros((1793, 1793), np.float32)
         drawn = np.zeros_like(posts)
-        shares = np.zeros((1792, 1792, 7), np.float32)
+        shares = np.zeros((1792, 1792, 8), np.float32)
         shares[..., 2] = 1.0
         self.triangles = 0
         for z in range(-3, 4):
@@ -554,8 +746,9 @@ class World:
                     drawn[area], count = mesh_heights(tile, split_errors(tile, 4), max(6.0, 0.0024 * max(ring - 1, 0.5) * 10000))
                     self.triangles += count
                     into = shares[area[0].start:area[0].start + 256, area[1].start:area[1].start + 256]
-                    into[..., :3] = bf.read_png(folder / f"Horizon/form_{x}_{z}.png").astype(np.float32) / 255
-                    into[..., 3:] = bf.read_png(folder / f"Horizon/cover_{x}_{z}.png").astype(np.float32) / 255
+                    form = bf.read_png(folder / f"Horizon/form_{x}_{z}.png").astype(np.float32) / 255
+                    into[..., :3], into[..., 7] = form[..., :3], form[..., 3]
+                    into[..., 3:7] = bf.read_png(folder / f"Horizon/cover_{x}_{z}.png").astype(np.float32) / 255
                 else:
                     at = np.arange(257) / 4
                     drawn[area] = map_coordinates(tile[::4, ::4], np.meshgrid(at, at, indexing="ij"), order=1)
@@ -563,9 +756,12 @@ class World:
         self.near, self.far = near, drawn
         dz, dx = np.gradient(posts, 70000 / 1792)
         centre = lambda f: (f[:-1, :-1] + f[1:, :-1] + f[:-1, 1:] + f[1:, 1:]) / 4  # noqa: E731
-        outer = np.zeros((1792, 1792, 11), np.float32)
-        outer[..., 0], outer[..., 1], outer[..., 4:] = centre(dx), centre(dz), shares
+        outer = np.zeros((1792, 1792, 13), np.float32)
+        outer[..., 0], outer[..., 1], outer[..., 4:12] = centre(dx), centre(dz), shares
+        if look:
+            outer[..., 12] = stand_in_forest(centre(posts) + 800, outer[..., 0], outer[..., 1], shares[..., 0], 70000 / 1792, -3.0 / 7.0)
         self.near_maps, self.far_maps = pyramid(layers), pyramid(outer)
+        self.woods = layers[..., 12].copy()
         self.look = look
         if look:
             fields = bf.read_png(folder / "Ground_Fields.png").astype(np.float32) / 255
@@ -607,7 +803,7 @@ def render(world: World, view: str, hour: str, snow: float, air, size=(1600, 900
     near_shade, far_shade = sun_visibility(world.near, world.far, sun) if shadows else (none, none)
     image = np.zeros((height, width, 3))
     shade(distance, world.near, world.far, eye, right, up, forward, tangent, sun, light, sky, air, snow, world.look, near_shade, far_shade,
-          world.near_maps, world.far_maps, world.fields, world.slopes, world.meadow, image)
+          world.near_maps, world.far_maps, world.fields, world.slopes, world.meadow, world.woods, image)
     image = image.reshape(size[1], samples, size[0], samples, 3).mean((1, 3)) * 0.62 * (1 + 0.45 * low)  # a camera opens up for a low sun
     image = np.clip(image * (2.51 * image + 0.03) / (image * (2.43 * image + 0.59) + 0.14), 0, 1) ** (1 / 2.2)
     image += (np.random.default_rng(1).random(image.shape[:2])[..., None] - 0.5) / 255

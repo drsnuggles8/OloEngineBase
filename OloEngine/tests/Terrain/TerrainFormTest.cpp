@@ -137,11 +137,40 @@ TEST(TerrainForm, GradedGroundLosesItsReliefAndAnUndoBringsItBack)
     data->FollowFormEdit({ x0, z0, x0 + size, z0 + size }, kHeightScale);
     EXPECT_LT(glm::length(form->ReliefAt(at.x, at.y)), 1e-4f);
     EXPECT_LT(glm::length(form->SharesAt(at.x, at.y)), 1e-4f);
+    EXPECT_NEAR(form->DriftAt(at.x, at.y), 0.5f, 0.003f) << "on levelled ground lies as much snow as fell";
     EXPECT_TRUE(Math::BitwiseEqual(form->ReliefAt(elsewhere.x, elsewhere.y), untouched));
 
     ASSERT_TRUE(data->ReplaceRegion(x0, z0, size, size, original));
     data->FollowFormEdit({ x0, z0, x0 + size, z0 + size }, kHeightScale);
     EXPECT_NEAR(glm::length(form->ReliefAt(at.x, at.y) - surveyed), 0.0f, 1e-5f);
+}
+
+TEST(TerrainForm, SnowDriftsOffRibsAndIntoGullies)
+{
+    const auto form = Valley()->LoadForm(kHeightScale);
+    ASSERT_TRUE(form);
+    // A rib's slopes turn away from each other, a gully's towards each other: the sign of the
+    // relief's divergence tells them apart without the ground model.
+    constexpr f32 step = 20.0f / kExtent;
+    f64 onRibs = 0.0, inGullies = 0.0;
+    i32 ribs = 0, gullies = 0;
+    for (f32 z = 0.1f; z < 0.9f; z += 0.004f)
+    {
+        for (f32 x = 0.1f; x < 0.9f; x += 0.004f)
+        {
+            const f32 divergence = form->ReliefAt(x + step, z).x - form->ReliefAt(x - step, z).x + form->ReliefAt(x, z + step).y -
+                                   form->ReliefAt(x, z - step).y;
+            const f32 drift = form->DriftAt(x, z);
+            if (divergence < -0.5f)
+                onRibs += drift, ++ribs;
+            else if (divergence > 0.5f)
+                inGullies += drift, ++gullies;
+        }
+    }
+    ASSERT_GT(ribs, 100);
+    ASSERT_GT(gullies, 100);
+    EXPECT_LT(onRibs / ribs, 0.45);
+    EXPECT_GT(inGullies / gullies, 0.55);
 }
 
 TEST(TerrainForm, AFieldAlreadyGradedLoadsWithoutTheReliefThere)
@@ -307,6 +336,24 @@ TEST(TerrainOpenGround, ACutTakesTheShareAskedFor)
     }
     EXPECT_FLOAT_EQ(mean(2, 0.0f, 0.03f), 0.0f) << "no share, no stone";
     EXPECT_FLOAT_EQ(mean(2, 1.0f, 0.03f), 1.0f);
+
+    // Debris and far ledges are cut out of the mean of two fields.
+    const auto meanOfTwo = [&](const auto& field, f32 share, f32 soft)
+    {
+        f64 sum = 0.0;
+        for (i32 i = 0; i < count; ++i)
+            sum += TerrainOpenGround::Cut(share, TerrainOpenGround::Even(field(pixels + i * 4)), soft, 1.0f);
+        return static_cast<f32>(sum / count);
+    };
+    const auto debris = [](const stbi_uc* p)
+    { return (0.5f * static_cast<f32>(255 - p[1]) + 0.5f * static_cast<f32>(p[3])) / 255.0f; };
+    const auto ledges = [](const stbi_uc* p)
+    { return (0.6f * static_cast<f32>(p[2]) + 0.4f * static_cast<f32>(p[3])) / 255.0f; };
+    for (const f32 share : { 0.05f, 0.1f, 0.3f, 0.6f, 0.9f })
+    {
+        EXPECT_NEAR(meanOfTwo(debris, share, 0.05f), share, 0.02f) << "debris";
+        EXPECT_NEAR(meanOfTwo(ledges, share, 0.10f), share, 0.02f) << "ledges";
+    }
     stbi_image_free(pixels);
     // From afar a pixel covers many stones, and the share itself is the answer.
     EXPECT_FLOAT_EQ(TerrainOpenGround::Cut(0.37f, 0.99f, 0.03f, 0.0f), 0.37f);
