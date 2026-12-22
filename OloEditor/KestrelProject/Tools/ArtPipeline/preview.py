@@ -83,14 +83,19 @@ bpy.context.object.data.energy = 4.0
 bpy.context.object.data.angle = math.radians(1.5)
 
 centre = (lo + hi) / 2
-radius = (hi - lo).length / 2
 cam_data = bpy.data.cameras.new("cam")
 cam_data.lens = 50
 cam = bpy.data.objects.new("cam", cam_data)
 scene.collection.objects.link(cam)
-dist = radius / math.tan(math.radians(20)) * 1.05
 el, az = math.radians(elevation), math.radians(azimuth)
-cam.location = centre + Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el))) * dist
+back = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el)))
+turn = back.to_track_quat("Z", "Y")
+# Far enough back that every corner is inside the picture, in width and in height.
+wide = math.tan(cam_data.angle_x / 2)
+high = wide * 900 / 1600
+corners = [turn.inverted() @ (Vector((x, y, z)) - centre) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
+dist = max(c.z + max(abs(c.x) / wide, abs(c.y) / high) for c in corners) * 1.05
+cam.location = centre + back * dist
 cam.rotation_euler = (centre - cam.location).to_track_quat("-Z", "Y").to_euler()
 scene.camera = cam
 scene.render.engine = "BLENDER_EEVEE"
