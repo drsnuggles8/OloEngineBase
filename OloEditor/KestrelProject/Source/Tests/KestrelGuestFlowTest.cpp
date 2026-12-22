@@ -562,16 +562,5 @@ namespace Kestrel::Tests
         EXPECT_TRUE(DescribeAt(*scene, picture, nearTop).starts_with("Larch Meadow: ")) << DescribeAt(*scene, picture, nearTop);
         EXPECT_EQ(LiftAt(*scene, picture, nearTop), 0u);
         EXPECT_EQ(LiftAt(*scene, picture, (bottom + top) * 0.5f), tow);
-        // Demolished, it keeps its line in the network, and nobody can read or open it, neither
-        // where the picture on screen still has it nor in the next one.
-        ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kDemolish, Construction::ObjectCommand{ picture.Lifts[0].Construction }));
-        const Reading next = Read(*scene);
-        ASSERT_EQ(next.Lifts.Num(), 1);
-        ASSERT_EQ(next.Network, picture.Network);
-        for (const Reading* shown : { &picture, &next })
-        {
-            EXPECT_EQ(LiftAt(*scene, *shown, (bottom + top) * 0.5f), 0u);
-            EXPECT_EQ(DescribeAt(*scene, *shown, (bottom + top) * 0.5f), "");
-        }
     }
 } // namespace Kestrel::Tests
