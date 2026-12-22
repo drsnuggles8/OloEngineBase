@@ -30,7 +30,8 @@ def fence(buried: bool) -> art.Builder:
     rng = random.Random(1963)
     half = LENGTH / 2
     for x in (-half, 0.0, half):
-        slope.round_post(b, x, -0.045, HEIGHT + 0.16, 0.034, lean=(0.0, 0.02), sides=7)
+        last = x > 0.1  # slimmer, so that in a row it disappears inside the next section's stake and no two faces coincide
+        slope.round_post(b, x, -0.045, HEIGHT + (0.152 if last else 0.16), 0.0315 if last else 0.034, lean=(0.0, 0.02), sides=7)
     n, heads = round(LENGTH / PITCH), []
     for k in range(n):
         x = -half + PITCH * (k + 0.5)
@@ -70,7 +71,7 @@ def fence(buried: bool) -> art.Builder:
             if rng.random() < 0.55:
                 slope.snow_ball(b, x, head, z, 0.017, 0.042, int(x * 100))
         for k, x in enumerate((-half, 0.0, half)):
-            slope.snow_ball(b, x, HEIGHT + 0.155, -0.025, 0.036, 0.075, k)
+            slope.snow_ball(b, x, HEIGHT + 0.155, -0.025, 0.033 if k == 2 else 0.036, 0.069 if k == 2 else 0.075, k)
     return b
 
 

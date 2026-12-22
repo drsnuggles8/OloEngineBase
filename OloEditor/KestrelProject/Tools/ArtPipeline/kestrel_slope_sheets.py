@@ -5,6 +5,8 @@ Four sheets, painted by the same means as kestrel_scans' own (CC0 scans plus see
 - TrimSlope: sign paint on steel, poles, planks, rope and cloth, for whatever stands on a piste.
 - TrimSigns: every lettered board, disc and plate of the lifts and slopes. All of it is cells.
 - TrimProps: striped canvas, varnished beech, barrel staves, tin and blanket.
+- TrimBoards: markers and arrow boards without number and name, with their posts: the game writes on them (#2186). One
+  material for a whole sign, because a thousand stand on a mountain.
 - TrimMachine: the groomer: broad strips of body paint, track belt, grousers, a window, lamps, a dashboard.
 
 Importing this module adds the sheets to kestrel_scans.TRIMS and SETS and to kestrel_materials.LIBRARY, so a
@@ -58,7 +60,16 @@ TRIMS = {
         "closed": Band(736, 960, (288, 608)),
         "queue": Band(736, 960, (608, 832)),
         "gauge": Band(736, 960, (832, 1024)),
-        **{f"number{k + 1}": Band(960, 1024, (k * 128, k * 128 + 128)) for k in range(8)},
+    },
+    "TrimBoards": {
+        **_stack(("pole", 96), ("larch", 64), ("plank", 96), ("zinc", 32), ("iron", 32)),
+        "arrowBlue": Band(320, 408, (0, 512)),
+        "arrowRed": Band(320, 408, (512, 1024)),
+        "arrowBlack": Band(408, 496, (0, 512)),
+        "arrowPlain": Band(408, 496, (512, 1024)),
+        "discBlue": Band(496, 752, (0, 256)),
+        "discRed": Band(496, 752, (256, 512)),
+        "discBlack": Band(496, 752, (512, 768)),
     },
     "TrimProps": _stack(("canvasRed", 224), ("canvasBlue", 224), ("canvasGreen", 224), ("beech", 64), ("oak", 96), ("hoop", 32), ("tin", 64), ("blanket", 96)),
     "TrimMachine": {
@@ -71,7 +82,7 @@ TRIMS = {
     },
 }
 scans.TRIMS.update(TRIMS)
-for _name, _what in (("TrimSlope", "Sign paint, poles, planks, rope and cloth of the piste"), ("TrimSigns", "Lettered boards, discs and plates"), ("TrimProps", "Striped canvas, beech, staves, tin and blanket"), ("TrimMachine", "The groomer's paint, track, glass, lamps and seat")):
+for _name, _what in (("TrimSlope", "Sign paint, poles, planks, rope and cloth of the piste"), ("TrimSigns", "Lettered boards, discs and plates"), ("TrimBoards", "Blank markers and arrow boards for the game's own names, with their posts"), ("TrimProps", "Striped canvas, beech, staves, tin and blanket"), ("TrimMachine", "The groomer's paint, track, glass, lamps and seat")):
     LIBRARY[_name] = _m(_name, _what, repeat=SHEET_METRES, size=SHEET * MAP_SCALE, maps=_name, scanned=True, sheet=True)
 
 
@@ -356,6 +367,9 @@ def trim_slope(rng) -> Surface:
     return sheet.surface
 
 
+FINGER_FIELD = 0.285 / 1.10  # a blank arrow board's number field: metres from its square end, by the board's length
+
+
 def arrow_outline(height: int, width: int, point: int, inset: float):
     """The corners of a finger board that fills the picture, `inset` working pixels inside its edge; its point is to the right (+1) or left."""
     tip = 0.52 * height
@@ -366,15 +380,20 @@ def arrow_outline(height: int, width: int, point: int, inset: float):
     return [(x[0], inset), (x[1], inset), (x[2], height / 2), (x[1], height - inset), (x[0], height - inset)]
 
 
-def arrow_board(rng, sheet: Sheet, band: str, color, text: str, point: int, number: str = "") -> None:
-    """A finger board: paint in the run's colour, a border that follows the point, the run's number in a white field."""
+def arrow_board(rng, sheet: Sheet, band: str, color, text: str, point: int, number: str = "", field: float | None = None) -> None:
+    """A finger board: paint in the run's colour, a border that follows the point, the run's number in a white field.
+
+    `field` is for a blank board: where the empty number field's middle is, as a share of the width; 0 for none."""
     h, w = sheet.size(band)
     s = boarded(rng, h, w, color, 0.62, 1130 if color != CREAM else 720)
     light, dark = (IVORY, color) if color != CREAM else (INK, CREAM)
     area = lambda inset: shapes(h, w, lambda d, W, H: d.polygon([(x * W / w, y * H / h) for x, y in arrow_outline(h, w, point, inset)], fill=255))  # noqa: E731
     layers = [(np.clip(area(px(8)) - area(px(13)), 0, 1), light)]
     tip = 0.52 * h / w
-    if number:
+    if field is not None:
+        if field > 0:
+            layers += [(shapes(h, w, lambda d, W, H: d.ellipse((field * W - H * 0.33, H * 0.17, field * W + H * 0.33, H * 0.83), fill=255)), light)]
+    elif number:
         at = 0.52 * h / w if point > 0 else 1 - 0.52 * h / w
         field = shapes(h, w, lambda d, W, H: d.ellipse((at * W - H * 0.33, H * 0.17, at * W + H * 0.33, H * 0.83), fill=255))
         room = 1 - tip - 0.98 * h / w
@@ -401,7 +420,7 @@ def disc(rng, sheet: Sheet, band: str, color, mark: str) -> None:
     r = np.hypot((x + 0.5) / w - 0.5, (y + 0.5) / h - 0.5) * 2
     soft = 2.0 / (h / 2)
     ring = np.clip((r - 0.80) / soft, 0, 1) * np.clip((0.90 - r) / soft, 0, 1)
-    paint(s, [(ring, IVORY), (letters(mark, h, w, 0.40 * h, 0.085 * h), IVORY)], rng)
+    paint(s, [(ring, IVORY), *([(letters(mark, h, w, 0.40 * h, 0.085 * h), IVORY)] if mark else [])], rng)
     ragged = noise(h, w, 22, rng, 5)
     bare = np.clip((r - 0.985 + 0.06 * (ragged - 0.55)) * 40, 0, 1)
     halo = np.clip((r - 0.93 + 0.12 * (ragged - 0.5)) * 9, 0, 1) * (1 - bare)
@@ -489,23 +508,42 @@ def trim_signs(rng) -> Surface:
 
     paint(s, [(shapes(h, w, dial), INK)], None, 0.00003)
     sheet.put("gauge", s)
-    for k in range(8):
-        h, w = sheet.size(f"number{k + 1}")
-        s = enamelled(rng, h, w, (0.86, 0.84, 0.78), 0.02, int(rng.integers(0, 3 * SHEET)))
-        paint(s, [(scans.frame_mask(h, w, 6, 5), INK), (letters(str(k + 1), h, w, 0.52 * h, 0.105 * h), INK)], rng)
-        sheet.put(f"number{k + 1}", weather(chipped(s, rng, 0.5, [(0.08, 0.5, 6), (0.92, 0.5, 6)]), rng, 0.4))
     return sheet.surface
 
 
 def staves(rng, height: int, width: int) -> Surface:
-    s = scans.timber(scans._boards("old_planks_02", scans.OLD)[0], rng, height, width, (0.36, 0.265, 0.175), 1.0, 0.95, 0.9)
-    return edge_worn(s, 0.8, 9, rng, (0.10, 0.07, 0.05))
+    """Barrel oak after years outside: silvered, black where water ran down from the hoops, bleached between."""
+    s = scans.timber(scans._boards("old_planks_02", scans.OLD)[0], rng, height, width, (0.36, 0.275, 0.19), 1.0, 0.95, 0.9)
+    silver = np.clip((noise(height, width, 5, rng, 4) - 0.36) * 2.6, 0, 1)[..., None] * 0.72
+    grey = s.color.mean(axis=2, keepdims=True) * np.array((1.18, 1.12, 1.02), np.float32)
+    s.color = s.color * (1 - silver) + grey * silver
+    run = value_noise(width, 26, rng, stretch=(1, 9), rows=height).astype(np.float32)
+    wet = np.clip((run - 0.56) * 4.0, 0, 1) * np.clip(noise(height, width, 7, rng, 3) * 1.7 - 0.35, 0, 1)
+    s.color = np.clip(s.color * (1 - 0.62 * wet)[..., None], 0, 1)
+    s.rough = np.clip(s.rough + 0.10 * silver[..., 0], 0, 1)
+    return edge_worn(s, 0.9, 11, rng, (0.10, 0.075, 0.055))
 
 
 def tinned(rng, height: int, width: int) -> Surface:
-    """Tinned milk-can steel: dull, dented, bright where hands and other cans rub."""
-    s = scans.bare_metal(rng, height, width, (0.60, 0.605, 0.60), 0.42, 0.09, tarnish=0.30, dark=(0.36, 0.34, 0.31))
-    s.slope = s.slope + gradient(0.0018 * noise(height, width, 9, rng, 3), working_pixel())
+    """Light metal in daily use: dull with oxide, dented, scratched, grey dirt in the hollows, bright where hands and other cans rub."""
+    s = scans.bare_metal(rng, height, width, (0.585, 0.585, 0.570), 0.52, 0.12, tarnish=0.42, dark=(0.40, 0.385, 0.355))
+    oxide = np.clip((noise(height, width, 8, rng, 5) - 0.40) * 2.4, 0, 1)
+    dirt = np.clip((noise(height, width, 5, rng, 5) - 0.50) * 3.0, 0, 1) * (0.4 + 0.6 * noise(height, width, 60, rng, 3))
+    s.color = s.color * (1 - 0.38 * oxide[..., None]) + np.array((0.60, 0.595, 0.575), np.float32) * (0.38 * oxide)[..., None]
+    s.color = s.color * (1 - 0.55 * dirt[..., None]) + np.array((0.21, 0.185, 0.150), np.float32) * (0.55 * dirt)[..., None]
+    scratch = np.zeros((height, width), np.float32)
+    y, x = np.mgrid[0:height, 0:width].astype(np.float32)
+    for _ in range(46):  # short, any way round, a few long ones along the band
+        cx, cy, a = rng.uniform(0, width), rng.uniform(0, height), rng.choice((rng.uniform(0, math.pi), rng.uniform(-0.12, 0.12)))
+        reach, wide = px(rng.uniform(14, 90)), px(rng.uniform(0.35, 0.8))
+        box = slice(max(0, int(cy - reach)), int(cy + reach) + 1), slice(max(0, int(cx - reach)), int(cx + reach) + 1)
+        dx, dy = x[box] - cx, y[box] - cy
+        along, off = dx * math.cos(a) + dy * math.sin(a), -dx * math.sin(a) + dy * math.cos(a)
+        scratch[box] = np.maximum(scratch[box], np.exp(-((off / wide) ** 2)) * np.clip(1 - np.abs(along) / reach, 0, 1))
+    s.color = np.clip(s.color * (1 + 0.42 * scratch)[..., None], 0, 1)
+    s.rough = np.clip(s.rough + 0.20 * oxide + 0.30 * dirt - 0.18 * scratch, 0.2, 1)
+    s.metal = np.clip(s.metal * (1 - 0.45 * oxide) * (1 - 0.8 * dirt), 0, 1)
+    s.slope = s.slope + gradient(0.0030 * noise(height, width, 9, rng, 3) - 0.00010 * scratch, working_pixel())
     return s
 
 
@@ -637,6 +675,21 @@ def trim_machine(rng) -> Surface:
     return sheet.surface
 
 
+def trim_boards(rng) -> Surface:
+    sheet = Sheet("TrimBoards", rng)
+    sheet.put("pole", debarked(rng, *sheet.size("pole"), (0.47, 0.425, 0.365)))
+    old = scans._boards("old_planks_02", scans.OLD)
+    sheet.put("larch", scans.timber(old[2], rng, *sheet.size("larch"), (0.55, 0.385, 0.235), 0.9, 1.0, 0.4))
+    sheet.put("plank", scans.timber(old[3], rng, *sheet.size("plank"), (0.44, 0.365, 0.285), 1.05, 0.9, 0.5))
+    sheet.put("zinc", scans.galvanised(rng, *sheet.size("zinc")))
+    sheet.put("iron", scans.bare_metal(rng, *sheet.size("iron"), (0.125, 0.118, 0.110), 0.55, 0.25, tarnish=0.40, dark=(0.20, 0.105, 0.06)))
+    for band, color in (("arrowBlue", BLUE), ("arrowRed", RED), ("arrowBlack", BLACK), ("arrowPlain", CREAM)):
+        arrow_board(rng, sheet, band, color, "", 1, field=0.0 if color is CREAM else FINGER_FIELD)
+    for band, color in (("discBlue", BLUE), ("discRed", RED), ("discBlack", BLACK)):
+        disc(rng, sheet, band, color, "")
+    return sheet.surface
+
+
 # Name -> (builder, seed), as in kestrel_scans.SETS.
-SETS = {"TrimSlope": (trim_slope, 41), "TrimSigns": (trim_signs, 42), "TrimProps": (trim_props, 43), "TrimMachine": (trim_machine, 44)}
+SETS = {"TrimSlope": (trim_slope, 41), "TrimSigns": (trim_signs, 42), "TrimBoards": (trim_boards, 45), "TrimProps": (trim_props, 43), "TrimMachine": (trim_machine, 44)}
 scans.SETS.update(SETS)

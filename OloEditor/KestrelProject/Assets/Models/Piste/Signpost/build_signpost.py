@@ -25,13 +25,15 @@ def signpost(boards, top: float, radius: float, snow: float = 0.0) -> art.Builde
     rng = random.Random(len(boards))
     slope.round_post(b, 0, 0, top, radius, lean=(0.012, 0.0), sides=10)
     for k, (picture, y, point, turn) in enumerate(boards):
-        # A board is let into the post by a flat and held by two coach screws; it reaches past the post on its blunt side.
+        # A board is let into the post by a flat and screwed on from behind; the screws in front hold its end battens, clear of
+        # the lettering: beside the run's number two of them read as a colon.
         front = radius + 0.028
         with b.push((0.012 * y / top, 0, 0), turn):
             slope.arrow(b, -0.16 * point, y, f"TrimSigns:{picture}", point, front=front)
             b.box((0, y + 0.094, radius * 0.72), (0.085, 0.150, radius * 0.62), slope.LARCH)
-            for up in (0.045, 0.143):
-                b.lathe((0, y + up, front), (0, 0, 1), [(0.0135, 0.0), (0.0125, 0.004), (0.0, 0.0065)], slope.ZINC, segments=7)
+            blunt = -0.16 * point + 0.026 * point
+            for sx, up in ((blunt, 0.030), (blunt, 0.1575), (-0.16 * point + 0.835 * point, 0.09375)):
+                b.lathe((sx, y + up, front), (0, 0, 1), [(0.0135, 0.0), (0.0125, 0.004), (0.0, 0.0065)], slope.ZINC, segments=7)
             if snow:
                 x0, x1 = sorted((-0.16 * point, -0.16 * point + point * (0.875 - 0.0975)))
                 slope.snow_line(b, (x0 + 0.005, y + 0.1915, front - 0.013), (x1 - 0.005, y + 0.1915, front - 0.013), 0.034, snow * 0.15 * rng.uniform(0.8, 1.2), k + 1.0)

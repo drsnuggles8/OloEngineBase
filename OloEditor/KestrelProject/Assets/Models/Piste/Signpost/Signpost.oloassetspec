@@ -36,7 +36,7 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: SignpostLift.gltf
       Kind: AnchoredProp
-      Size: [0.87, 2.2, 0.16]
+      Size: [0.87, 2.2, 0.17]
       Footprint: [-0.1, -0.1, 0.1, 0.1]
       CloseUps:
         - [1.1, 1.8, 1.5, 0.25, 1.9, 0, 40]
