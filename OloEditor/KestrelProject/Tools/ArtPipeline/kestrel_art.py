@@ -601,6 +601,10 @@ class Builder:
         Blender lights both sides of a face, so a preview hides it. The engine draws the back face with
         its normal pointing away, which turns any material into a mirror.
         """
+        # Blender's own triangles: a fan would misjudge a bent face with a notch.
+        triangles = {}
+        for loops in self.bm.calc_loop_triangles():
+            triangles.setdefault(loops[0].face, []).append([loop.vert.co for loop in loops])
         seen = set()
         for start in self.bm.faces:
             if start in seen:
@@ -617,14 +621,16 @@ class Builder:
             if open_edges:
                 continue
             middle = shell[0].calc_center_median()
-            # Every face as a fan of triangles, each a tetrahedron with the point `middle`.
-            corners = [[v.co - middle for v in face.verts] for face in shell]
-            volume = sum(c[0].dot(c[k].cross(c[k + 1])) for c in corners for k in range(1, len(c) - 1)) / 6
+            # Each triangle and the point `middle` span a tetrahedron; their signed volumes add up.
+            volume = sum((a - middle).dot((b - middle).cross(c - middle)) for face in shell for a, b, c in triangles[face]) / 6
             if volume < -1e-12:
                 at = from_blender(middle)
                 raise ValueError(f"{name}: a closed shell of {len(shell)} faces near ({at.x:.2f}, {at.y:.2f}, {at.z:.2f}) is inside out")
 
     def to_object(self, name: str):
+        # Before the weld, which can join two parts along an edge, and after it, which closes the
+        # shells that were built from separate faces.
+        self._refuse_inside_out(name)
         bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts, dist=1e-5)
         self.bm.normal_update()
         self._refuse_inside_out(name)
