@@ -130,14 +130,14 @@ Owner controls approved game-design decisions. Agents and testers may provide ev
 
 **Disposition:** Accepted (owner decision, 2026-12-22).
 
-**The owner playtests every Friday afternoon, with whatever is ready.** CP1 is the first build and is played as soon as it is ready; the Fridays start after it, the first on 8 January 2027.
+**The owner playtests every Friday afternoon, with whatever is ready. The first session is on 8 January 2027.** CP1 is expected in December 2026 and is played as soon as it is ready, apart from the Friday sessions. If CP1 is not out by 8 January, the owner is asked for a new date.
 
 1. **Friday morning: freeze the build**, from a master that passed its tests. What is not ready waits for the next week.
 2. **First 20 to 30 minutes: watch or play, explain nothing.** Note where the player was confused, bored or smiling.
 3. **Then talk** about what happened ([V-11](#v-11)).
 4. **End with at most five findings.** Each becomes an issue, without personal data about the player ([V-10](steam-and-feedback.md#v-10)).
 
-This is the owner's own session on the owner's PC. Outside testers still get builds through Steam only ([V-04](#v-04), [AUD-16](steam-and-feedback.md#aud-16)) and are not moderated ([V-06](#v-06)). Provenance: [owner decisions of 2026-12-22 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7948610341), item 4.
+This is the owner's own session on the owner's PC. Outside testers still get builds through Steam only ([V-04](#v-04), [AUD-16](steam-and-feedback.md#aud-16)). By default they test independently and unassisted; occasional direct observation or conversation stays optional ([V-06](#v-06)). Provenance: [owner decisions of 2026-12-22 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7948610341), item 4.
 
 The owner's own words, given in the fleet orchestrator's chat on 2026-12-22: on the weekly rhythm, "1. Yes, sounds good. Every Friday afternoon?"; later that day, asked whether the Fridays start on 8 January 2027, "Yes, start January 8th".
 
