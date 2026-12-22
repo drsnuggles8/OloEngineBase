@@ -115,7 +115,7 @@ absolute origin. Temperature below −8 °C, wind above 8 m/s and precipitation 
 one exposure unit per second to the base rate of one. A world without weather has the base rate.
 
 After three outdoor hours a visitor seeks lunch. Someone cold or tired can seek shelter independently.
-An open restaurant or hut serves the nearest open node within 80 m. One reverse search from all such
+An open restaurant or hut serves the nearest open node within 80 m (`Guests::FindFoodStop`, which the build tool and the building's panel ask too, so the player knows before paying). One reverse search from all such
 nodes per tier gives each skier the shortest safe downhill route to service. They check closing time
 and the way home, and reconsider at each node. A guest unable to return from the nearest stop searches
 the other branches for a reachable alternative. A closed, testing or demolished building cannot sell.

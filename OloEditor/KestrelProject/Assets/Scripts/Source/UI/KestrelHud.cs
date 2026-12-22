@@ -186,7 +186,7 @@ namespace Kestrel.UI
         private void ShowActions(IBuildingView row)
         {
             bool route = row != null && m_BuildMode?.Construction.HasActions(row.Id) == true;
-            bool plant = route && m_BuildMode.Construction.Snow.IsPlant(row.Id);
+            bool building = route && m_BuildMode.Construction.IsBuilding(row.Id);
             bool grooming = route && m_BuildMode.Construction.Snow.HasOrder(row.Id);
             bool lift = route && m_BuildMode.Construction.IsLift(row.Id);
             // Construction publishes on lifecycle and network changes. Clock
@@ -210,9 +210,9 @@ namespace Kestrel.UI
                 var action = pair.Value;
                 bool visible = route && (key switch
                 {
-                    "Test" => lift || plant,
+                    "Test" => lift || building,
                     "Return" => grooming || (lift && m_Return != 0),
-                    "Edit" => !lift && !plant,
+                    "Edit" => !lift && !building,
                     _ => true
                 });
                 m_Visibility.SetShown(action.Entity, visible);
@@ -221,7 +221,7 @@ namespace Kestrel.UI
                 action.Button.Interactable = key switch
                 {
                     "Test" => closed,
-                    "Open" => lift || plant ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
+                    "Open" => lift || building ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
                     "Close" => !closed,
                     "Edit" => closed,
                     _ => true
@@ -234,7 +234,7 @@ namespace Kestrel.UI
                     "Edit" => closed ? "Edit piste" : "Close to edit",
                     "Close" when closed => "Closed",
                     "Open" when row.Lifecycle == BuildingLifecycle.Open => "Open",
-                    "Open" when (lift || plant) && closed => "Test first",
+                    "Open" when (lift || building) && closed => "Test first",
                     "Open" when remaining > 0 => "Wait for test",
                     "Test" when row.Lifecycle == BuildingLifecycle.Open => "Close first",
                     "Test" when !closed => remaining > 0 ? "Testing" : "Passed",
@@ -1017,9 +1017,18 @@ namespace Kestrel.UI
             else
                 content = InfoPanel.ForBuilding(building);
             bool plant = building != null && m_BuildMode?.Construction.Snow.IsPlant(building.Id) == true;
-            if (building != null && m_BuildMode != null)
+            // Every placed building is tested and opened from its panel, like a lift.
+            bool operable = building != null && m_BuildMode?.Construction.IsBuilding(building.Id) == true;
+            bool food = operable && BuildingService.ServesFood(m_BuildMode.Construction.DefinitionOf(building.Id));
+            if (plant || (building != null && route && m_BuildMode != null))
                 content = m_BuildMode.Construction.Snow.Describe(building, content);
-            SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : PanelEyebrow(route, isLift, lift != null));
+            else if (operable)
+            {
+                InternalCalls.Construction_GetOperation(building.Id, out ulong left, out _, out _, out long testCost);
+                content = BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center) : (FoodStop?)null,
+                                                   m_Resort.MealsToday, m_Resort.FoodIncomeToday);
+            }
+            SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : food ? "FOOD AND SHELTER" : PanelEyebrow(route, isLift, lift != null));
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);
             SetText(m_LiftSummary, content.Summary);
@@ -1037,8 +1046,8 @@ namespace Kestrel.UI
             // Lay the panel out top to bottom, skipping what this selection does not have.
             const float x = KestrelStyle.PanelInset, width = KestrelStyle.LiftPanelWidth - 2 * KestrelStyle.PanelInset;
             float y = KestrelStyle.LiftStateTop;
-            m_Visibility.SetShown(m_LiftStateHeading?.Entity, route || plant);
-            if (route || plant)
+            m_Visibility.SetShown(m_LiftStateHeading?.Entity, route || operable);
+            if (route || operable)
             {
                 y += 14;
                 int tiles = 0;

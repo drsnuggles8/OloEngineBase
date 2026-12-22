@@ -14,7 +14,9 @@
 #include "OloEngine/Scene/Scene.h"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
+#include <optional>
 #include <queue>
 #include <unordered_map>
 #include <utility>
@@ -56,6 +58,23 @@ namespace Kestrel::Guests
             return rank && *rank >= 1 && *rank <= 3 ? static_cast<u8>(*rank) : 0;
         }
 
+        // The nearest node of `network` within walking distance that `open` admits, by
+        // squared metres. Ties use the first node ID.
+        template<typename IsOpen>
+        std::optional<std::pair<u64, f64>> NearestStop(const PisteNetwork::Network& network, f64 x, f64 z, IsOpen&& open)
+        {
+            std::optional<std::pair<u64, f64>> stop;
+            for (const auto& [id, node] : network.GetNodes())
+            {
+                const f64 dx = node.Position.X / 100.0 - x;
+                const f64 dz = node.Position.Z / 100.0 - z;
+                const f64 distance = dx * dx + dz * dz;
+                if ((stop ? distance < stop->second : distance <= Tuning::kWalkMetres * Tuning::kWalkMetres) && open(PisteNetwork::ElementKind::Node, id))
+                    stop.emplace(id, distance);
+            }
+            return stop;
+        }
+
         // Associate a green facility with its nearest open network node.
         // Ties use the first node ID and then the first construction ID.
         template<typename IsOpen>
@@ -66,25 +85,13 @@ namespace Kestrel::Guests
                 return;
             for (const auto& record : site->Records)
             {
-                if (!record.Present || record.Kind != Construction::Kind::Building ||
-                    (record.Definition.ToView() != "kestrel.building.restaurant" && record.Definition.ToView() != "kestrel.building.hut"))
+                if (!record.Present || record.Kind != Construction::Kind::Building || !ServesFood(record.Definition.ToView()))
                     continue;
                 if (const auto gate = Construction::QueryAvailability(scene, record.Id); !gate || !gate->AllowsPassengerRevenue())
                     continue;
 
-                u32 stop = kUnreachable;
-                f64 best = Tuning::kWalkMetres * Tuning::kWalkMetres;
-                for (const auto& [id, node] : network.GetNodes())
-                {
-                    const f64 dx = node.Position.X / 100.0 - record.Center.x;
-                    const f64 dz = node.Position.Z / 100.0 - record.Center.z;
-                    const f64 distance = dx * dx + dz * dz;
-                    if ((stop == kUnreachable ? distance <= best : distance < best) && open(PisteNetwork::ElementKind::Node, id))
-                    {
-                        best = distance;
-                        stop = NodeIndex(cache, id);
-                    }
-                }
+                const auto nearest = NearestStop(network, record.Center.x, record.Center.z, open);
+                const u32 stop = nearest ? NodeIndex(cache, nearest->first) : kUnreachable;
                 if (stop == kUnreachable)
                     continue;
                 const i32 nodes = cache.NodeIds.Num();
@@ -497,6 +504,25 @@ namespace Kestrel::Guests
     {
         const auto it = std::lower_bound(cache.Homes.begin(), cache.Homes.end(), homeNode);
         return it != cache.Homes.end() && *it == homeNode ? static_cast<u32>(it - cache.Homes.begin()) : kUnreachable;
+    }
+
+    bool ServesFood(std::string_view definition)
+    {
+        return definition == "kestrel.building.restaurant" || definition == "kestrel.building.hut";
+    }
+
+    FoodStop FindFoodStop(const Scene& scene, f32 x, f32 z)
+    {
+        const auto* network = PisteNetwork::Find(scene);
+        if (!network)
+            return {};
+        const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, *network);
+        const auto isOpen = [&](PisteNetwork::ElementKind kind, u64 id)
+        { return availability(kind, id).State == PisteNetwork::Availability::Open; };
+        const auto open = NearestStop(*network, x, z, isOpen);
+        const auto stop = open ? open : NearestStop(*network, x, z, [](PisteNetwork::ElementKind, u64)
+                                                    { return true; });
+        return stop ? FoodStop{ stop->first, open.has_value(), static_cast<f32>(std::sqrt(stop->second)) } : FoodStop{};
     }
 
     void RefreshRouting(const Scene& scene, RoutingCache& cache, u64 at)

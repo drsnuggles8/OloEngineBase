@@ -278,6 +278,17 @@ namespace Kestrel::Guests
     // boards before `close`, `margin` seconds to spare (at the speed of the least
     // skilled guest of `tier`, so it holds for every guest of the tier).
     [[nodiscard]] bool GetsHome(const RoutingCache& cache, u32 tier, u32 home, u32 node, u64 at, u64 close, u64 margin = 0);
+    // Whether a building sells meals and shelters guests while it is open.
+    [[nodiscard]] bool ServesFood(std::string_view definition);
+    // The network node a facility at an absolute X/Z point serves: the nearest open
+    // one within kWalkMetres (the first by ID on a tie), else the nearest closed one.
+    struct FoodStop
+    {
+        u64 Node = 0; // 0: none within walking distance
+        bool Open = false;
+        f32 Metres = 0.0f;
+    };
+    [[nodiscard]] FoodStop FindFoodStop(const OloEngine::Scene& scene, f32 x, f32 z);
     // The index of `home` (a dense node index) in cache.Homes, or kUnreachable.
     [[nodiscard]] u32 HomeSlot(const RoutingCache& cache, u32 homeNode);
 } // namespace Kestrel::Guests
