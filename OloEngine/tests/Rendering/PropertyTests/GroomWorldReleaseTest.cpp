@@ -25,7 +25,8 @@
 // pass's first frame) out of the measurement.
 //
 // A second case does the same for the ray-traced half of the world (#2130):
-// the acceleration structures and the deformed vertex streams.
+// the acceleration structures and the deformed vertex streams. A third covers
+// the by-address tables filled from the world's materials and emitters.
 //
 // The process's resident set is printed, not checked: the coat's buffers live
 // in device memory, so it grew the process by 110-260 MiB of the 580 MiB the
@@ -51,6 +52,7 @@
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/Passes/GpuPathTracerPass.h"
 #include "OloEngine/Renderer/Passes/GroomRenderPass.h"
 #include "OloEngine/Renderer/RayTracing/DeformedSurfaceCache.h"
 #include "OloEngine/Renderer/RayTracing/RayTracingScene.h"
@@ -382,6 +384,53 @@ namespace OloEngine::Tests
         // The next worlds trace again: an empty one, then this one rebuilt.
         DrawEmptyWorld();
         EXPECT_NE(rayTracing.GetTlasDeviceAddress(), 0u) << "the released world withholds the next one's TLAS";
+        ASSERT_NO_FATAL_FAILURE(drawWorld());
+        ReleaseWorld();
+    }
+
+    // The tables a frame fills from the world's materials and emissive meshes and
+    // the shaders read by address: the deferred path's material maps and the path
+    // tracer's two. A frame without the world rewrites or drops them, except the
+    // emissive one, which an empty world leaves as it was.
+    TEST_F(GroomWorldReleaseTest, ASceneResetReleasesTheMaterialTablesOfTheWorld)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        if (!Renderer3D::GetRayTracingScene().IsAvailable())
+            GTEST_SKIP() << "no ray-tracing device in this process: nothing fills the path tracer's tables";
+        const GpuPathTracerPass* tracer = Renderer3D::GetGpuPathTracerPass();
+        ASSERT_NE(tracer, nullptr);
+
+        const std::vector<std::string> tables{ "PathTracerEmissive", "PathTracerMaterialTextures", "RasterMaterialTextures" };
+        const auto held = [&tables]()
+        {
+            std::vector<std::string> names = Renderer3D::DebugLiveGpuOwningStatics();
+            std::erase_if(names, [&tables](const std::string& name)
+                          { return std::ranges::find(tables, name) == tables.end(); });
+            return names;
+        };
+        const auto drawWorld = [&]()
+        {
+            SetScene(Scene::Create());
+            EnableRendering(kWidth, kHeight);
+            Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
+            Renderer3D::ApplyRendererSettings();
+            auto& settings = Renderer3D::GetPostProcessSettings().GpuPathTracer;
+            settings.Enabled = true;
+            settings.SampleTextures = true;
+            const Ref<Mesh> sphere = MeshPrimitives::CreateSphere();
+            ASSERT_TRUE(sphere);
+            Entity lamp = GetScene().CreateEntity("Lamp");
+            lamp.AddComponent<MeshComponent>().m_MeshSource = sphere->GetMeshSource();
+            lamp.AddComponent<MaterialComponent>().m_Material.SetEmissiveFactor(glm::vec4(4.0f, 3.0f, 2.0f, 0.0f));
+            RunEditorFrames(Camera(), 4u);
+            ASSERT_TRUE(tracer->IsShaderLoaded());
+            ASSERT_EQ(held(), tables) << "the world filled only some of the tables";
+        };
+        ASSERT_NO_FATAL_FAILURE(drawWorld());
+        ReleaseWorld();
+        EXPECT_EQ(held(), std::vector<std::string>{}) << "the reset kept tables filled from the released world";
+
+        // The next world fills them again.
         ASSERT_NO_FATAL_FAILURE(drawWorld());
         ReleaseWorld();
     }

@@ -943,6 +943,12 @@ namespace OloEngine
         s_Data.SceneRT.ReleaseWorld();
         s_Data.SceneRT.SetVegetationReady(false);
         s_Data.SceneRT.SetVegetationCastersReady(false);
+        // The by-address tables filled from the records' materials and from
+        // the world's emissive triangles. An empty world never rewrites the
+        // emissive one, and no frame need follow to rewrite the others.
+        s_Data.PathTracerEmissive.Shutdown();
+        s_Data.PathTracerMaterialTextures.Shutdown();
+        s_Data.RasterMaterialTextures.Shutdown();
         s_Data.SceneGPU.Reset();
         s_Data.Frame.GPUSceneExtractionActive = false;
         // A reload or backend switch tombstones every record, so every link
