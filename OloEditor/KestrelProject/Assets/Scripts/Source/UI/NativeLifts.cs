@@ -218,7 +218,9 @@ namespace Kestrel.UI
                     HourlyWage = m_Wage[0],
                     FixtureStaffing = m_Policy[0] != 0,
                     TypeName = typeName,
-                    Name = $"{typeName ?? "Lift"} {m_Ids[i]}",
+                    // As the construction panel and the map name it; by type and line for a lift
+                    // registered without a construction record.
+                    Name = m_Objects[i] != 0 ? $"Lift #{m_Objects[i]}" : $"{typeName ?? "Lift"} {m_Ids[i]}",
                     Kind = m_Kinds[i] == 1 ? LiftKind.Chairlift : LiftKind.SurfaceLift,
                     CapacityPerHour = (int)m_Rated[i],
                     LengthM = (int)m_Length[i],

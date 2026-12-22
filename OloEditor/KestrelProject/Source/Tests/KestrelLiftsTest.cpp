@@ -1155,7 +1155,8 @@ namespace Kestrel::Tests
         for (sizet at = grouped.size(); at > 3; at -= 3)
             grouped.insert(at - 3, ",");
         EXPECT_NE(line.find("longest queue " + grouped + " at"), std::string::npos) << line;
-        EXPECT_NE(line.find("at T-bar 120"), std::string::npos) << line;
+        // Named as the construction panel and the map name it.
+        EXPECT_NE(line.find(std::format("at Lift #{} (", LiftOf(*m_Scene, 120).ConstructionObject)), std::string::npos) << line;
         EXPECT_NE(line.find("min)"), std::string::npos) << line;
     }
 #endif
