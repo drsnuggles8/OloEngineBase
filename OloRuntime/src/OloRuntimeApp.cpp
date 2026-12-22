@@ -19,6 +19,7 @@
 #include "OloEngine/Networking/Core/NetworkManager.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameModuleLink.h"
+#include "OloEngine/Project/GameModule/GameWorld.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Project/ProjectSelection.h"
 #include "OloEngine/Project/ProjectSerializer.h"
@@ -608,7 +609,7 @@ namespace OloEngine
             {
                 const auto selection = std::move(*m_Selection);
                 m_Selection.reset();
-                if (!OpenScene(selection.Path, selection.Slot))
+                if (!OpenScene(selection.Path, selection.Slot, selection.NewGame))
                 {
                     LaunchTimeline::RefuseScene();
                     if (const auto* shell = GetAppShell(); shell && shell->SceneChanged)
@@ -687,7 +688,7 @@ namespace OloEngine
                             m_Loading = std::make_unique<RuntimeLoadingScreen>();
                         }
                         LaunchProgressChannel::Report({ "Opening scene", 0, 4 });
-                        m_Selection.emplace(Selection{ path, std::string(request.SaveSlot.ToView()) });
+                        m_Selection.emplace(Selection{ path, std::string(request.SaveSlot.ToView()), std::move(request.NewGame) });
                         m_Transition = true;
                         return;
                     }
@@ -853,6 +854,7 @@ namespace OloEngine
         {
             std::filesystem::path Path;
             std::string Slot;
+            nlohmann::json NewGame;
         };
         std::optional<Selection> m_Selection;
         std::unique_ptr<RuntimeLoadingScreen> m_Loading;
@@ -1300,7 +1302,11 @@ namespace OloEngine
         /// running scene keeps running and presenting meanwhile; different
         /// settings change the pipelines the running scene would need too, so
         /// that one is stopped and the loading screen shown instead.
-        [[nodiscard]] bool OpenScene(const std::filesystem::path& path, const std::string& saveSlot = {})
+        ///
+        /// `newGame` starts the module's world with those parameters instead of
+        /// the scene's authored ones (GameAppShell.h). A save has its own world.
+        [[nodiscard]] bool OpenScene(const std::filesystem::path& path, const std::string& saveSlot = {},
+                                     const nlohmann::json& newGame = nlohmann::json::object())
         {
             LaunchProgressChannel::Report({ saveSlot.empty() ? "Reading scene" : "Restoring save", 0, 4 });
             LaunchTimeline::Mark("scene_read_begin");
@@ -1311,6 +1317,21 @@ namespace OloEngine
             {
                 OLO_CORE_ERROR("[Runtime] {}", loaded.Error.ToView());
                 return false;
+            }
+            if (saveSlot.empty() && !newGame.empty())
+            {
+                try
+                {
+                    // Before OnRuntimeStart, which starts the world with no
+                    // parameters unless it is already prepared.
+                    loaded.LoadedScene->PinGameContent();
+                    loaded.LoadedScene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = newGame });
+                }
+                catch (const std::exception& error)
+                {
+                    OLO_CORE_ERROR("[Runtime] '{}' cannot start a game with {}: {}", path.string(), newGame.dump(), error.what());
+                    return false;
+                }
             }
 
             if (!m_Is3DMode || !ScenePipelineGate::IsEnabled())
