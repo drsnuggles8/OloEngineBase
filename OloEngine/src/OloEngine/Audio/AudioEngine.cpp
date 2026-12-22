@@ -19,6 +19,11 @@
 
 namespace OloEngine
 {
+    // Volume changes ramp over this many frames (21 ms at 48 kHz), just over one frame at
+    // 60 fps, so a volume driven once per frame moves continuously. miniaudio's default is
+    // no ramp, which steps the waveform and clicks. A sound's first volume applies at once.
+    static constexpr u32 kVolumeRampFrames = 1024;
+
     ma_engine* AudioEngine::s_Engine = nullptr;
     bool AudioEngine::s_Offline = false;
     FThread AudioEngine::s_AudioThread;
@@ -39,6 +44,7 @@ namespace OloEngine
         OLO_CORE_TRACE("[AudioEngine] Initializing.");
         ma_engine_config config = ::ma_engine_config_init();
         config.listenerCount = 1;
+        config.defaultVolumeSmoothTimeInPCMFrames = kVolumeRampFrames;
         if (engineConfig.Offline)
         {
             config.noDevice = MA_TRUE;
