@@ -71,12 +71,12 @@ namespace OloEngine::MCP
         // across a 64-frame warm-up and absorb the one frame a freshly switched
         // Vulkan render path spends compiling pipelines, and a 10 s deadline on
         // that single frame would end the warm-up there.
-        FrameWait AwaitBenchmarkFrames(IAutomationHost& host, u64 baseFrame, u32 frames)
+        FrameWait AwaitBenchmarkFrames(IAutomationHost& host, u64 baseFrame, u32 frames, McpEditorLiveness& lastSeen)
         {
             const auto scaled = std::chrono::seconds(10) + std::chrono::milliseconds(250) * frames;
             const auto deadline = std::max(std::chrono::duration_cast<std::chrono::milliseconds>(scaled),
                                            kBenchmarkMarshalTimeout);
-            return WaitForRenderedFrames(host, baseFrame, static_cast<int>(frames), deadline);
+            return WaitForRenderedFrames(host, baseFrame, static_cast<int>(frames), deadline, OnMinimized::Stop, &lastSeen);
         }
 
         // Pin the engine clock on the render thread (the thread whose frames
@@ -464,9 +464,12 @@ namespace OloEngine::MCP
 
             // Why the last frame wait ended, for the message below.
             FrameWait lastWait = FrameWait::Rendered;
-            const auto frameRendered = [&host, &lastWait, &warmupTimedOut](u64 baseFrame) -> bool
+            McpEditorLiveness lastSeen;
+            u64 lastBaseFrame = 0;
+            const auto frameRendered = [&host, &lastWait, &lastSeen, &lastBaseFrame, &warmupTimedOut](u64 baseFrame) -> bool
             {
-                lastWait = AwaitBenchmarkFrames(host, baseFrame, 1u);
+                lastBaseFrame = baseFrame;
+                lastWait = AwaitBenchmarkFrames(host, baseFrame, 1u, lastSeen);
                 if (lastWait == FrameWait::TimedOut)
                     warmupTimedOut = true; // recorded, not fatal — capture what we have
                 return lastWait == FrameWait::Rendered;
@@ -702,10 +705,14 @@ namespace OloEngine::MCP
                 {
                     // The remaining cameras would each wait out the same deadline
                     // for a run no reader accepts.
-                    OLO_CORE_ERROR("olo_benchmark_capture: no frame rendered within the deadline at camera '{}', "
+                    // The state says which stall it was: a frame index that stands
+                    // still, or frames that complete but are never capture-ready.
+                    OLO_CORE_ERROR("olo_benchmark_capture: no frame was ready within the deadline at camera '{}', "
                                    "capture frame {}; the remaining cameras are skipped and the result is marked "
-                                   "warmupTimedOut",
-                                   cameraSpec.Id.ToStdString(), trajectoryFrame);
+                                   "warmupTimedOut. Editor state at the end of the wait: frame index {} (waiting "
+                                   "since {}), last frame completed {:.0f} ms ago, capture unready {}, minimized {}",
+                                   cameraSpec.Id.ToStdString(), trajectoryFrame, lastSeen.FrameIndex, lastBaseFrame,
+                                   lastSeen.MsSinceLastFrame, lastSeen.CaptureUnready, lastSeen.Iconified);
                     break;
                 }
             }

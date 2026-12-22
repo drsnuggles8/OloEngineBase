@@ -1532,6 +1532,8 @@ add_executable(OloEngine-Tests
 		# and captures silently go stale — with HTTP 200 and no clue, because
 		# MarshalRead keeps working. Header-only (MCP/McpEditorLiveness.h).
 		MCP/McpEditorLivenessTest.cpp
+		# What a frame wait does on such a window: give up (#1871) or use its budget.
+		MCP/McpFrameWaitTest.cpp
 		# Pure JSON / Mermaid / DOT shaping behind olo_scheduler_graph (#607): the
 		# gameplay SystemScheduler's DERIVED dependency graph, including which
 		# Parallelizable systems may actually overlap (a missing edge is invisible in

@@ -1802,11 +1802,12 @@ These now make that visible in-band:
   drain. That matters more than the wasted wait: the old behaviour left the queue
   occupied, so every *later* call reported `"an injected input sequence is still in
   flight"` with no hint of the real cause.
-- **Every tool that waits for frames gives up after 2 s of a minimized window**
-  (`WaitForRenderedFrames` in `McpToolsCommon.h`) instead of using up its deadline.
-  `olo_benchmark_capture` spent 120 s per wait and up to 14 minutes per capture that
-  way, which read as a hung renderer (#1871). A window restored within the 2 s costs
-  nothing. The log says when the loop parks and resumes: `Application: window minimised,
+- **`olo_benchmark_capture` and the scene-load wait give up after 2 s of a minimized
+  window** instead of using up their deadline. The capture's is 120 s per frame, so a
+  minimized window cost it many minutes and read as a hung renderer (#1871). The short
+  waits (5 to 8 s) keep their whole budget, so a window restored within it still renders
+  the frame. A capture whose frame wait times out for another reason logs the frame
+  index, the time since the last frame and the window state. The log says when the loop parks and resumes: `Application: window minimised,
   no frames are rendered until it is restored`.
 
 Note `focused` is reported but never gates anything — injection feeds the editor's own

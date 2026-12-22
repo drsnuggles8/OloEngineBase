@@ -295,20 +295,6 @@ namespace OloEngine::MCP
         }
     }
 
-    // Wait until the editor has rendered `settleFrames` frames after
-    // `baseFrame` and the framebuffer is capture-ready (not throttle-skipped
-    // and not mid viewport-resize transient), so a camera change is actually
-    // visible in the framebuffer before a capture. Returns false on timeout —
-    // and also on MCP cancellation (#357): callers that must distinguish
-    // check host.IsCurrentCallCancelled() and abort instead of capturing.
-    // Gives up early when the window is minimized: no frame can arrive then, and
-    // the marshalled reads still answer, so the wait would burn its whole budget
-    // in silence (#1871).
-    // Emits notifications/progress as frames advance when the caller opted in
-    // via a progressToken (a no-op otherwise).
-    // `deadline` scales for callers waiting through a long declared frame
-    // count (the benchmark warm-up waits 128+ frames, not a 2-3 frame
-    // screenshot settle); the 5 s default is the original screenshot budget.
     enum class FrameWait : u8
     {
         Rendered,
@@ -317,9 +303,30 @@ namespace OloEngine::MCP
         Parked, // the window stayed minimized, so no frame can be rendered
     };
 
-    // The wait itself, for a caller that must say why it ended.
+    // What a frame wait does while the window is minimized: no frame can arrive,
+    // but the marshalled reads still answer.
+    enum class OnMinimized : u8
+    {
+        KeepWaiting, // use the whole budget: a window restored within it still renders the frame
+        Stop,        // end after EditorLiveness::kParkedGrace, for a budget of minutes (#1871)
+    };
+
+    // Wait until the editor has rendered `settleFrames` frames after
+    // `baseFrame` and the framebuffer is capture-ready (not throttle-skipped
+    // and not mid viewport-resize transient), so a camera change is actually
+    // visible in the framebuffer before a capture. Returns false on timeout —
+    // and also on MCP cancellation (#357): callers that must distinguish
+    // check host.IsCurrentCallCancelled() and abort instead of capturing.
+    // Emits notifications/progress as frames advance when the caller opted in
+    // via a progressToken (a no-op otherwise).
+    // `deadline` scales for callers waiting through a long declared frame
+    // count (the benchmark warm-up waits 128+ frames, not a 2-3 frame
+    // screenshot settle); the 5 s default is the original screenshot budget.
+    // This one is the wait itself, for a caller that must say why it ended:
+    // `lastSeen` receives the editor's state at the last answered poll.
     [[nodiscard]] inline FrameWait WaitForRenderedFrames(IAutomationHost& host, u64 baseFrame, int settleFrames,
-                                                         std::chrono::milliseconds deadlineBudget = std::chrono::seconds(5))
+                                                         std::chrono::milliseconds deadlineBudget, OnMinimized onMinimized,
+                                                         McpEditorLiveness* lastSeen = nullptr)
     {
         if (!host.Context().GetFrameIndex || !host.Context().IsCaptureUnready)
             return FrameWait::Rendered; // older context: best effort, capture immediately
@@ -339,6 +346,8 @@ namespace OloEngine::MCP
                     *liveness = host.Context().GetEditorLiveness();
                 return Json{ { "frame", host.Context().GetFrameIndex() },
                              { "unready", host.Context().IsCaptureUnready() } }; });
+            if (lastSeen)
+                *lastSeen = *liveness;
             const u64 frame = state.value("frame", static_cast<u64>(0));
             if (const u64 rendered = frame > baseFrame ? frame - baseFrame : 0;
                 rendered > lastReported && rendered <= static_cast<u64>(settleFrames))
@@ -350,7 +359,7 @@ namespace OloEngine::MCP
             }
             if (frame >= targetFrame && !state.value("unready", false))
                 return FrameWait::Rendered;
-            if (parked.Observe(*liveness, std::chrono::steady_clock::now()))
+            if (onMinimized == OnMinimized::Stop && parked.Observe(*liveness, std::chrono::steady_clock::now()))
                 return FrameWait::Parked;
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
@@ -360,7 +369,7 @@ namespace OloEngine::MCP
     inline bool AwaitRenderedFrames(IAutomationHost& host, u64 baseFrame, int settleFrames,
                                     std::chrono::milliseconds deadlineBudget = std::chrono::seconds(5))
     {
-        return WaitForRenderedFrames(host, baseFrame, settleFrames, deadlineBudget) == FrameWait::Rendered;
+        return WaitForRenderedFrames(host, baseFrame, settleFrames, deadlineBudget, OnMinimized::KeepWaiting) == FrameWait::Rendered;
     }
 
     // One poll of a scene load (#1591, McpSceneControl.h AwaitSceneLoad): the
