@@ -354,7 +354,7 @@ and for what to do when adding a tool.
 | `olo_render_validate` | on-demand render-graph frame validation: the compiled resource-hazard sweep, barrier/build diagnostics, execute-path resolve failures, consumed-but-unbacked resources, and versioned-name physical-id groups; optional `compare` checks two targets **bit-exactly** (channel 0), e.g. `compare:{a:"SceneDepth", b:"HZB", afterPass:"GTAOPass"}` — both sides snapshotted in the SAME frame |
 | `olo_froxel_fog_probe` | sample the volumetric-fog **froxel volume** at one cell (`froxel`:[x,y,z] or `worldPos`:[x,y,z]) — returns the RAW scatter (in-scatter + extinction) **and** the INTEGRATED values (accumulated in-scatter + transmittance) plus the cell's world bounds, so "scatter pass wrong" and "composite tap wrong" separate without a PNG round trip |
 | `olo_render_compare_golden` | capture the viewport (optional `camera`/`orbit` pose) and diff it against a golden PNG (`goldenPath`): returns a numeric `similarity`/`rmse`/`ssim` + `pass` verdict; missing golden or `rebase`:true writes the capture as the new baseline (the `--olo-golden-rebase` workflow) |
-| `olo_benchmark_capture` | **(consented write)** run an issue-#974 benchmark capture manifest in the LIVE editor: open its scene, apply its renderer settings/exposure, pose each declared camera, warm the declared frames, capture every declared attachment (beauty + AOVs, PNG and Radiance `.hdr` at native resolution, including CPU-side `Derive:` lanes such as linear depth / roughness / metallic) and write the self-describing result directory (`manifest` path + optional `outDir`; default `assets/benchmark/captures/<Id>-editor-<backend>/`). This editor front door exists mainly to run manifests under `--rhi=vulkan`; the **deterministic** run-twice product is the test binary's `--olo-capture-manifest=` front door — this host pins the scene clock to the manifest's `Determinism` block like the test binary (issue #1470), but the editor owns its frame pacing and viewport-helper/tiering state per frame, and per-attachment dims in `result.json` record what was actually captured. Schema + products: [docs/guides/renderer-benchmarks.md](renderer-benchmarks.md). Gated behind **Agent writes** |
+| `olo_benchmark_capture` | **(consented write)** run an issue-#974 benchmark capture manifest in the LIVE editor: open its scene, apply its renderer settings/exposure, pose each declared camera, warm the declared frames, capture every declared attachment (beauty + AOVs, PNG and Radiance `.hdr` at native resolution, including CPU-side `Derive:` lanes such as linear depth / roughness / metallic) and write the self-describing result directory (`manifest` path + optional `outDir`; default `assets/benchmark/captures/<Id>-editor-<backend>/`). This editor front door exists mainly to run manifests under `--rhi=vulkan`; the **deterministic** run-twice product is the test binary's `--olo-capture-manifest=` front door — this host pins the scene clock to the manifest's `Determinism` block like the test binary (issue #1470), but the editor owns its frame pacing and viewport-helper/tiering state per frame, and per-attachment dims in `result.json` record what was actually captured. A window minimized for 2 s during the capture ends it with an error that names the camera, and no result is written (#1871); a frame that misses its 120 s deadline ends it at that camera with `warmupTimedOut: true`. Schema + products: [docs/guides/renderer-benchmarks.md](renderer-benchmarks.md). Gated behind **Agent writes** |
 | `olo_render_toggle_pass` | flip a post-process / fog feature on/off (`name` + optional `enabled`) — the ephemeral A/B loop: toggle off → `olo_screenshot` → toggle on → `olo_screenshot`. No `name` lists every pass + its live state |
 | `olo_render_set_debug_view` | switch the viewport to a raw AO/SSR/SSGI buffer, the overdraw heatmap, or a virtualized-geometry visualization (`mode`: none/ssao/gtao/ssr/ssgi/overdraw/**vgclusterid/vglod/vgoverdraw**); reports whether the backing pass is actually running, and (for the vg\* modes) the `captureTarget` to read back. No `mode` lists the modes + current state |
 | `olo_renderer_support` | read-only: the active backend, render path and device capabilities, and whether the current static-mesh configuration and each production preset are eligible, evaluated through `RendererSupport`. The requested / capable / selected / produced / consumed stages are reported separately; selected, produced and consumed stay null until their own runtime oracles observe them, and presets for the inactive backend have unknown eligibility |
@@ -1328,7 +1328,8 @@ per target scene, and `OLO_EDITOR_AUTOPLAY=1` + a relaunch to reach Play.
   bound coats a few a frame and each undrawn until built. The tool waits that out by
   polling (up to 5 min; an unanswered poll is a long frame, not a failure) and reports
   the wait under `load` (`loaded`, `framesRendered`, `groomsAwaitingBuild`,
-  `unansweredPolls`, `seconds`). Pass `wait:false` to return as soon as the scene is
+  `unansweredPolls`, `windowMinimized`, `seconds`). A minimized editor renders none of
+  those frames, so the wait ends after 2 s with `windowMinimized: true`. Pass `wait:false` to return as soon as the scene is
   installed, then poll `olo_scene_load_status` until `loaded` before capturing (#1591).
 - **`olo_scene_play {}` / `olo_scene_stop {}`** enter / leave Play mode — the same
   `OnScenePlay` / `OnSceneStop` the editor's Play / Stop toolbar buttons drive. This
@@ -1781,7 +1782,7 @@ side of a 10 m walk came back byte-identical, which reads as "the camera didn't 
 the exact opposite of the truth. Diagnosing it the first time took an out-of-band
 `IsIconic()` P/Invoke and a CPU-time delta.
 
-Three things now make that visible in-band:
+These now make that visible in-band:
 
 - **`olo_perf_snapshot` carries a `liveness` block** — `ticking`, `frameIndex`,
   `msSinceLastFrame`, `iconified`, `focused`, `visible`, `captureUnready`, plus a
@@ -1802,6 +1803,12 @@ Three things now make that visible in-band:
   drain. That matters more than the wasted wait: the old behaviour left the queue
   occupied, so every *later* call reported `"an injected input sequence is still in
   flight"` with no hint of the real cause.
+- **Every tool that waits for frames gives up after 2 s of a minimized window**
+  (`WaitForRenderedFrames` in `McpToolsCommon.h`) instead of using up its deadline.
+  `olo_benchmark_capture` spent 120 s per wait and up to 14 minutes per capture that
+  way, which read as a hung renderer (#1871). A window restored within the 2 s costs
+  nothing. The log says when the loop parks and resumes: `Application: window minimised,
+  no frames are rendered until it is restored`.
 
 Note `focused` is reported but never gates anything — injection feeds the editor's own
 GLFW/ImGui stream, not the OS input queue, so an unfocused editor is perfectly drivable.

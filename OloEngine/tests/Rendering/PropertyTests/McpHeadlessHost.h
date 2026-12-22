@@ -119,6 +119,13 @@ namespace OloEngine::Tests
             // OnUpdate resize block so the NEXT RenderOneFrame actually produces a
             // composite framebuffer at the new size.
             std::function<void(u32 width, u32 height)> SetViewportSize;
+            // Stands in for the editor's scene open. Optional: null keeps the
+            // tools' "not available" response.
+            std::function<void(const std::string& path)> OpenScene;
+            // True while the stand-in window is minimized. PumpOnce then does what
+            // Application::Run does: serves the GameThread queue and renders
+            // nothing, so the frame index stops while reads still answer.
+            std::function<bool()> Iconified;
         };
 
         explicit McpHeadlessHost(Hooks hooks)
@@ -206,9 +213,12 @@ namespace OloEngine::Tests
         // the GameThread queue so any pending MarshalRead job runs to completion.
         void PumpOnce()
         {
-            if (m_Hooks.RenderOneFrame)
-                m_Hooks.RenderOneFrame();
-            m_FrameIndex.fetch_add(1, std::memory_order_relaxed);
+            if (!m_Hooks.Iconified || !m_Hooks.Iconified())
+            {
+                if (m_Hooks.RenderOneFrame)
+                    m_Hooks.RenderOneFrame();
+                m_FrameIndex.fetch_add(1, std::memory_order_relaxed);
+            }
             // Explicit-thread overload: drains the GameThread queue regardless of
             // named-thread attachment (we don't AttachToThread — the pumping thread
             // already holds the GL context the jobs need).
@@ -437,6 +447,30 @@ namespace OloEngine::Tests
             { return m_FrameIndex.load(std::memory_order_relaxed); };
             ctx.IsCaptureUnready = [this]() -> bool
             { return m_FrameIndex.load(std::memory_order_relaxed) == 0; };
+
+            if (m_Hooks.Iconified)
+            {
+                ctx.GetEditorLiveness = [this]() -> MCP::McpEditorLiveness
+                {
+                    MCP::McpEditorLiveness liveness;
+                    liveness.Available = true;
+                    liveness.FrameIndex = m_FrameIndex.load(std::memory_order_relaxed);
+                    liveness.Iconified = m_Hooks.Iconified();
+                    return liveness;
+                };
+            }
+            if (m_Hooks.OpenScene)
+            {
+                ctx.OpenSceneFromMcp = [this](const std::string& path) -> MCP::McpSceneOpenResult
+                {
+                    m_Hooks.OpenScene(path);
+                    MCP::McpSceneOpenResult opened;
+                    opened.Available = true;
+                    opened.Ok = true;
+                    opened.Path = path;
+                    return opened;
+                };
+            }
 
             // olo_camera_frame_entity (#316 follow-on): shares the exact
             // bounds-computation + fit logic EditorLayer uses, just pointed at the

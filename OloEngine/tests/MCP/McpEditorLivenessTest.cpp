@@ -31,6 +31,7 @@
 
 #include "MCP/McpEditorLiveness.h"
 
+#include <chrono>
 #include <limits>
 #include <string>
 
@@ -139,6 +140,45 @@ TEST(McpEditorLiveness, NonFiniteGapDoesNotInventAStall)
     EXPECT_TRUE(Liveness::IsTicking(liveness))
         << "an unusable clock reading is not evidence of a stall (a NaN comparison is false either way, "
            "so this must be handled explicitly rather than falling out of the comparison)";
+}
+
+TEST(McpEditorLiveness, AParkedWaitEndsAfterTheGraceAndARestoreResetsIt)
+{
+    using namespace std::chrono_literals;
+    McpEditorLiveness minimized = Healthy();
+    minimized.Iconified = true;
+    const std::chrono::steady_clock::time_point start{};
+
+    Liveness::ParkedWait wait;
+    EXPECT_FALSE(wait.Observe(minimized, start));
+    EXPECT_FALSE(wait.Observe(minimized, start + Liveness::kParkedGrace - 1ms));
+    EXPECT_TRUE(wait.Observe(minimized, start + Liveness::kParkedGrace));
+
+    // Restored inside the grace: the clock starts again at the next minimize.
+    Liveness::ParkedWait flicked;
+    EXPECT_FALSE(flicked.Observe(minimized, start));
+    EXPECT_FALSE(flicked.Observe(Healthy(), start + 1s));
+    EXPECT_FALSE(flicked.Observe(minimized, start + 5s));
+    EXPECT_TRUE(flicked.Observe(minimized, start + 5s + Liveness::kParkedGrace));
+}
+
+TEST(McpEditorLiveness, ASlowFrameNeverEndsAWaitAsParked)
+{
+    // A frame can run for a minute while pipelines compile. It ends by itself,
+    // so only the caller's budget may give up on it. An unknown signal is no
+    // evidence either.
+    McpEditorLiveness slow = Healthy();
+    slow.MsSinceLastFrame = 60000.0;
+    McpEditorLiveness unknown;
+    unknown.Iconified = true; // Available stays false
+    const std::chrono::steady_clock::time_point start{};
+
+    Liveness::ParkedWait wait;
+    for (int second = 0; second <= 60; ++second)
+    {
+        EXPECT_FALSE(wait.Observe(slow, start + std::chrono::seconds(second)));
+        EXPECT_FALSE(wait.Observe(unknown, start + std::chrono::seconds(second)));
+    }
 }
 
 TEST(McpEditorLiveness, JsonCarriesEveryFieldAndTheReasonOnlyWhenStalled)

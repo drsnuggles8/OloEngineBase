@@ -1121,6 +1121,9 @@ add_executable(OloEngine-Tests
 		# render-budget throttle transient before returning. Same McpHeadlessHost
 		# infra as McpHeadlessAttachTest.cpp above.
 		Rendering/PropertyTests/McpPerfSettleTest.cpp
+		# #1871: a benchmark capture on a minimized editor stops and names the
+		# window instead of waiting out 120 s per frame wait.
+		Rendering/PropertyTests/McpBenchmarkCaptureParkedTest.cpp
 		Rendering/PropertyTests/AnimationClockThrottleTest.cpp
 		# Simulate mode draws the editor overlay (tilemaps, text, UI) Edit mode draws.
 		Rendering/PropertyTests/EditorOverlayInSimulateTest.cpp

@@ -19,11 +19,12 @@
 // scene-path validation (extension + traversal guard), and the result -> JSON
 // shaping the handlers emit.
 //
-// Engine-free: only McpServer.h (the McpSceneOpenResult / McpScenePlayResult structs
+// Engine-free: only McpEditorLiveness.h, McpServer.h (the McpSceneOpenResult / McpScenePlayResult structs
 // + Json) and the schema-builder DSL, so it pulls no extra editor TU into the MCP
 // test binary (which deliberately does NOT link McpTools.cpp) — the same split
 // McpReloadScript.h / McpRendererSettings.h use.
 
+#include "MCP/McpEditorLiveness.h"
 #include "MCP/McpSchemaBuilder.h"
 #include "MCP/McpServer.h"
 
@@ -181,6 +182,7 @@ namespace OloEngine::MCP::SceneControl
         bool Answered = false;
         u64 FramesSinceOpen = 0;
         u32 GroomsAwaitingBuild = 0;
+        McpEditorLiveness Liveness;
     };
 
     [[nodiscard]] inline bool IsSceneLoaded(const SceneLoadProbe& probe, u32 settleFrames) noexcept
@@ -192,6 +194,8 @@ namespace OloEngine::MCP::SceneControl
     {
         bool Loaded = false;
         bool Cancelled = false;
+        /// The window stayed minimized, so the scene can render no frame (#1871).
+        bool Parked = false;
         /// Frames rendered since the scene was installed, at the last answered poll.
         u64 FramesRendered = 0;
         /// Coats still awaiting their first build at the last answered poll.
@@ -212,6 +216,7 @@ namespace OloEngine::MCP::SceneControl
         SceneLoadOutcome outcome;
         const auto start = now();
         const auto deadline = start + budget;
+        EditorLiveness::ParkedWait parked;
         for (;;)
         {
             if (cancelled())
@@ -234,6 +239,11 @@ namespace OloEngine::MCP::SceneControl
                     outcome.Loaded = true;
                     break;
                 }
+                if (parked.Observe(state.Liveness, now()))
+                {
+                    outcome.Parked = true;
+                    break;
+                }
             }
             if (now() >= deadline)
             {
@@ -253,6 +263,10 @@ namespace OloEngine::MCP::SceneControl
 
     [[nodiscard]] inline std::string StillLoadingMessage(const SceneLoadOutcome& outcome)
     {
+        if (outcome.Parked)
+        {
+            return "The scene opened but renders no frames, because the editor window is minimized; restore the window";
+        }
         return "The scene opened but was still loading after " + std::to_string(static_cast<int>(outcome.Seconds)) +
                " s (" + std::to_string(outcome.GroomsAwaitingBuild) + " bound coat(s) awaiting their first build)";
     }
@@ -262,6 +276,7 @@ namespace OloEngine::MCP::SceneControl
         return Json{
             { "loaded", outcome.Loaded },
             { "cancelled", outcome.Cancelled },
+            { "windowMinimized", outcome.Parked },
             { "framesRendered", outcome.FramesRendered },
             { "groomsAwaitingBuild", outcome.GroomsAwaitingBuild },
             { "polls", outcome.Polls },
@@ -275,12 +290,13 @@ namespace OloEngine::MCP::SceneControl
         return Schema::Object()
             .Prop("loaded", Schema::Bool().Desc("Frames have rendered since the scene was installed and no bound coat awaits its first build."))
             .Prop("cancelled", Schema::Bool())
+            .Prop("windowMinimized", Schema::Bool().Desc("The wait was given up because the editor window is minimized: it renders no frames until restored."))
             .Prop("framesRendered", Schema::Int().Min(0).Desc("Frames rendered since the scene was installed, at the last answered poll."))
             .Prop("groomsAwaitingBuild", Schema::Int().Min(0).Desc("Bound coats the groom pass has not built yet; they are not drawn until built."))
             .Prop("polls", Schema::Int().Min(0))
             .Prop("unansweredPolls", Schema::Int().Min(0).Desc("Polls the main thread did not take in time: frames that outlasted the poll."))
             .Prop("seconds", Schema::Number().Min(0))
-            .Required({ "loaded", "cancelled", "framesRendered", "groomsAwaitingBuild", "polls", "unansweredPolls", "seconds" });
+            .Required({ "loaded", "cancelled", "windowMinimized", "framesRendered", "groomsAwaitingBuild", "polls", "unansweredPolls", "seconds" });
     }
 
     [[nodiscard]] inline Json ToJson(const McpScenePlayResult& result)

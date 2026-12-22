@@ -70,12 +70,12 @@ namespace OloEngine::MCP
         // across a 64-frame warm-up and absorb the one frame a freshly switched
         // Vulkan render path spends compiling pipelines, and a 10 s deadline on
         // that single frame would end the warm-up there.
-        bool AwaitBenchmarkFrames(IAutomationHost& host, u64 baseFrame, u32 frames)
+        FrameWait AwaitBenchmarkFrames(IAutomationHost& host, u64 baseFrame, u32 frames)
         {
             const auto scaled = std::chrono::seconds(10) + std::chrono::milliseconds(250) * frames;
             const auto deadline = std::max(std::chrono::duration_cast<std::chrono::milliseconds>(scaled),
                                            kBenchmarkMarshalTimeout);
-            return AwaitRenderedFrames(host, baseFrame, static_cast<int>(frames), deadline);
+            return WaitForRenderedFrames(host, baseFrame, static_cast<int>(frames), deadline);
         }
 
         // Pin the engine clock on the render thread (the thread whose frames
@@ -487,6 +487,30 @@ namespace OloEngine::MCP
             u32 trajectoryFrame = 0;
             bool warmupTimedOut = false;
 
+            // Why the last frame wait ended, for the message below.
+            FrameWait lastWait = FrameWait::Rendered;
+            const auto frameRendered = [&host, &lastWait, &warmupTimedOut](u64 baseFrame) -> bool
+            {
+                lastWait = AwaitBenchmarkFrames(host, baseFrame, 1u);
+                if (lastWait == FrameWait::TimedOut)
+                    warmupTimedOut = true; // recorded, not fatal — capture what we have
+                return lastWait == FrameWait::Rendered;
+            };
+            // A minimized editor renders nothing however long the capture waits,
+            // so it stops here by name. Recording a timeout and going on spent two
+            // 120 s waits on every remaining camera (#1871).
+            const auto stopReason = [&lastWait, &trajectoryFrame](const FString& cameraId) -> std::string
+            {
+                const std::string where = " (camera '" + cameraId.ToStdString() + "', capture frame " +
+                                          std::to_string(trajectoryFrame) + ")";
+                if (lastWait == FrameWait::Parked)
+                    return "The editor window was minimized during the capture, so it stopped rendering frames" + where +
+                           ". Restore the window, keep it open and capture again; no result was written.";
+                return "Benchmark capture cancelled" + where + ".";
+            };
+            const auto mustStop = [&lastWait]
+            { return lastWait == FrameWait::Parked || lastWait == FrameWait::Cancelled; };
+
             for (const auto& cameraSpec : manifest->Cameras)
             {
                 const f32 fovDegrees = cameraSpec.FovDegrees;
@@ -553,12 +577,11 @@ namespace OloEngine::MCP
                     const std::optional<u64> baseFrame = applyStep(poseFrame, trajectoryFrame++);
                     if (!baseFrame)
                         return abortCapture("EntityMotion target missing from the active scene");
-                    if (!AwaitBenchmarkFrames(host, *baseFrame, 1u))
-                    {
-                        warmupTimedOut = true; // recorded, not fatal — capture what we have
+                    if (!frameRendered(*baseFrame))
                         break;
-                    }
                 }
+                if (mustStop())
+                    return abortCapture(stopReason(cameraSpec.Id));
 
                 // Collect every completed interval, not just the last frame
                 // when a marshal returns: that drops transition stalls between
@@ -599,21 +622,22 @@ namespace OloEngine::MCP
                     return Json{ { "ok", *owns != 0 } }; }, kBenchmarkMarshalTimeout);
                 if (!traceStarted.value("ok", false))
                     return abortCapture("Another completed-frame trace is already active");
-                for (u32 frame = 0; frame < manifest->MeasurementFrames; ++frame)
+                // Not after a warm-up timeout: the run is already invalid, and
+                // the first measured frame would wait out a second deadline.
+                for (u32 frame = 0; frame < manifest->MeasurementFrames && !warmupTimedOut; ++frame)
                 {
                     const std::optional<u32> poseFrame =
                         cameraSpec.Motion ? std::optional<u32>(warmFrames + frame) : std::nullopt;
                     const std::optional<u64> baseFrame = applyStep(poseFrame, trajectoryFrame++);
                     if (!baseFrame)
                         return abortCapture("EntityMotion target missing from the active scene");
-                    if (!AwaitBenchmarkFrames(host, *baseFrame, 1u))
-                    {
-                        warmupTimedOut = true;
+                    if (!frameRendered(*baseFrame))
                         break;
-                    }
                     ++measurement->CompletedSteps;
                 }
                 traceGuard.Stop();
+                if (mustStop())
+                    return abortCapture(stopReason(cameraSpec.Id));
 
                 const FString cameraId = cameraSpec.Id;
                 const Benchmark::CaptureContext captureContext{ cameraSpec.NearClip, cameraSpec.FarClip };
@@ -637,9 +661,10 @@ namespace OloEngine::MCP
                             const std::optional<u64> baseFrame = applyStep(poseFrame, trajectoryFrame++);
                             if (!baseFrame)
                                 return abortCapture("EntityMotion target missing from the active scene");
-                            if (!AwaitBenchmarkFrames(host, *baseFrame, 1u))
+                            if (!frameRendered(*baseFrame))
                             {
-                                warmupTimedOut = true;
+                                if (mustStop())
+                                    return abortCapture(stopReason(cameraSpec.Id));
                                 break;
                             }
                             ++frameInCamera;
@@ -698,6 +723,16 @@ namespace OloEngine::MCP
                         return Json{ { "ok", true } };
                     },
                     kBenchmarkMarshalTimeout);
+                if (warmupTimedOut)
+                {
+                    // The remaining cameras would each wait out the same deadline
+                    // for a run no reader accepts.
+                    OLO_CORE_ERROR("olo_benchmark_capture: no frame rendered within the deadline at camera '{}', "
+                                   "capture frame {}; the remaining cameras are skipped and the result is marked "
+                                   "warmupTimedOut",
+                                   cameraSpec.Id.ToStdString(), trajectoryFrame);
+                    break;
+                }
             }
 
             auto counters = std::make_shared<Benchmark::RendererCounters>();
@@ -860,10 +895,11 @@ namespace OloEngine::MCP
                 .Prop("attachmentFailures", Schema::Int().Min(0).Desc("Attachments that failed to capture."))
                 .Prop("warmupTimedOut", Schema::Bool().Desc(
                                             "True when a warm-up OR measurement frame wait hit its deadline "
-                                            "(10 s + 250 ms per frame). A measurement timeout ends that "
-                                            "camera's sampling early, so it has fewer measured frames than "
-                                            "the manifest declares (see each scenario's sampleCount) and the "
-                                            "run is not a valid budget sample."))
+                                            "(120 s). It ends the capture at that camera: its scenario has "
+                                            "fewer measured frames than the manifest declares (see "
+                                            "sampleCount), later cameras are missing, and the run is not a "
+                                            "valid budget sample. A window minimized during the capture is an "
+                                            "error instead, and writes no result."))
                 .Required({ "id", "backend", "host", "outDir", "attachmentFailures", "warmupTimedOut" });
         tool.MainMarshaled = true;
         tool.Handler = Handle_BenchmarkCapture;

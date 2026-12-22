@@ -505,6 +505,21 @@ TEST(McpSceneLoadWait, ALoadOutlastingTheBudgetIsReportedNotThrown)
     EXPECT_EQ(outcome.Polls, 11u); // at t = 0, 50, ..., 500 ms
 }
 
+TEST(McpSceneLoadWait, AMinimizedEditorEndsTheWaitAndIsNamed)
+{
+    SceneLoadProbe parked{ true, 0, 0 };
+    parked.Liveness.Available = true;
+    parked.Liveness.Iconified = true;
+    FakeLoad load;
+    load.Script = { parked };
+    const auto outcome = AwaitFake(load, 2, SceneControl::kSceneLoadTimeout);
+    EXPECT_FALSE(outcome.Loaded);
+    EXPECT_TRUE(outcome.Parked);
+    EXPECT_LT(outcome.Seconds, 3.0) << "waited out the 300 s budget for frames that cannot come";
+    EXPECT_NE(SceneControl::StillLoadingMessage(outcome).find("minimized"), std::string::npos);
+    EXPECT_TRUE(SceneControl::ToJson(outcome)["windowMinimized"].get<bool>());
+}
+
 TEST(McpSceneLoadWait, ACancelledCallStopsWaiting)
 {
     FakeLoad load;
