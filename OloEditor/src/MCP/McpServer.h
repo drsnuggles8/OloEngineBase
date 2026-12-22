@@ -258,18 +258,21 @@ namespace OloEngine::MCP
         McpCameraPose Pose;
         bool HasScene = false;
         WeakRef<Scene> SceneDrawn;
+        u64 Frames = 0; // rendered in a row that drew this same view
     };
 
-    // The camera and viewport size a command last asked the editor to KEEP, and how
-    // many did. A capture tool that borrows the view puts back what it found, or,
-    // when a request came in while it held the view, that request
-    // (McpEditorViewSnapshot.h). Main thread only.
-    struct McpViewRequests
+    // One capture tool's hold on the user's view: what to put back when it lets go.
+    struct McpViewBorrow
     {
-        u64 CameraCount = 0;
-        McpCameraPose Camera;
-        u64 ViewportCount = 0;
-        glm::uvec2 Viewport{ 0u, 0u }; // 0x0: the override was cleared
+        std::optional<McpCameraPose> Camera;
+        std::optional<glm::uvec2> Viewport; // the size override, 0x0: none
+    };
+
+    // The holds in force, oldest first (McpEditorViewSnapshot.h). Weak, so one whose
+    // tool never got to let go does not count. Main thread only.
+    struct McpViewBorrows
+    {
+        std::vector<std::weak_ptr<McpViewBorrow>> Active;
     };
 
     // Outcome of a consented script reload (issue #306), returned by
@@ -739,8 +742,8 @@ namespace OloEngine::MCP
         // The override in force, 0x0 when there is none, so a tool that borrows
         // the viewport can put back what it found.
         std::function<glm::uvec2()> GetViewportSizeOverride;
-        // See McpViewRequests. Written through NoteCameraRequest / NoteViewportRequest.
-        std::shared_ptr<McpViewRequests> ViewRequests = std::make_shared<McpViewRequests>();
+        // See McpViewBorrows.
+        std::shared_ptr<McpViewBorrows> ViewBorrows = std::make_shared<McpViewBorrows>();
         // Expires with this context. The functions here capture the editor, so a
         // main-thread job that can outlive the server (a cleanup queued by a
         // cancelled call) checks it before it calls a copy of one.

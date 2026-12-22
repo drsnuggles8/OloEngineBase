@@ -23,6 +23,7 @@
 #include <glm/glm.hpp>
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -61,6 +62,7 @@ namespace
 
         u64 Frame = 100;
         f32 RenderedYaw = kUserYaw;
+        u64 RenderedInARow = 0;
         std::function<bool()> Iconified = []
         { return false; };
         std::function<bool()> Stalled = []
@@ -76,6 +78,7 @@ namespace
             if (Iconified() || Stalled())
                 return;
             ++Frame;
+            RenderedInARow = std::abs(RenderedYaw - Yaw) < 1e-6f ? RenderedInARow + 1 : 1;
             RenderedYaw = Yaw;
         }
 
@@ -125,6 +128,7 @@ namespace
                 OloEngine::MCP::McpRenderedView view;
                 view.EditorCamera = true;
                 view.Pose.YawRadians = RenderedYaw;
+                view.Frames = RenderedInARow;
                 return view;
             };
             context.GetFrameIndex = [this]() -> u64
@@ -375,6 +379,44 @@ TEST_F(McpBorrowedView, AScreenshotDuringACaptureIsNotARequest)
     EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
 }
 
+// A capture and a screenshot overlap and the capture ends first. Restoring what each
+// one found would leave the user at the capture's pose.
+TEST_F(McpBorrowedView, OverlappingBorrowsEndingInAnyOrderBringTheUsersViewBack)
+{
+    for (const bool requested : { false, true })
+    {
+        for (const bool outerFirst : { false, true })
+        {
+            SCOPED_TRACE(testing::Message() << "requested " << requested << ", outer first " << outerFirst);
+            m_Editor.Yaw = kUserYaw;
+            const auto outer = McpEditorViewSnapshot::Take(m_Server.Context());
+            if (requested)
+            {
+                ASSERT_FALSE(Call("olo_camera_set_pose", Pose())["result"].value("isError", false));
+            }
+            m_Editor.Yaw = 2.0f;
+            const auto inner = McpEditorViewSnapshot::TakeCamera(m_Server.Context());
+            m_Editor.Yaw = 3.0f;
+
+            (outerFirst ? outer : inner).Restore();
+            EXPECT_FLOAT_EQ(m_Editor.Yaw, outerFirst ? 3.0f : 2.0f) << "the view the other one still holds";
+            (outerFirst ? inner : outer).Restore();
+            EXPECT_FLOAT_EQ(m_Editor.Yaw, requested ? glm::radians(90.0f) : kUserYaw);
+        }
+    }
+}
+
+// A tool that unwound without letting go must not swallow the next request.
+TEST_F(McpBorrowedView, ABorrowNobodyHoldsAnyMoreTakesNoRequest)
+{
+    (void)McpEditorViewSnapshot::Take(m_Server.Context());
+    const auto held = McpEditorViewSnapshot::Take(m_Server.Context());
+    ASSERT_FALSE(Call("olo_camera_set_pose", Pose())["result"].value("isError", false));
+    m_Editor.Yaw = 2.0f;
+    held.Restore();
+    EXPECT_FLOAT_EQ(m_Editor.Yaw, glm::radians(90.0f));
+}
+
 TEST_F(McpBorrowedView, AQueuedRestoreCallsNothingOnceTheEditorIsGone)
 {
     FakeEditor gone;
@@ -481,6 +523,34 @@ TEST_F(McpStaleGolden, ACameraBorrowedDuringTheWaitIsWaitedOut)
     EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
 }
 
+// The other capture is gone again before this call first looks, but the requested view
+// has been drawn for fewer frames in a row than the call asked to settle.
+TEST_F(McpStaleGolden, SettleFramesAreCountedInARow)
+{
+    u64 returnedAt = 0;
+    u64 writtenAt = 0;
+    ExpectWritten(Call("olo_render_compare_golden",
+                       { { "goldenPath", "probe.png" }, { "rebase", true }, { "settleFrames", 10 }, { "camera", Pose() } }, [&]
+                       {
+        if (m_Editor.Yaw < 1.0f)
+        {
+            if (returnedAt != 0 && writtenAt == 0)
+                writtenAt = m_Editor.Frame;
+            return;
+        }
+        // Away for the first frames of the wait, back before its tenth.
+        if (returnedAt == 0 && m_Editor.Yaw < 2.0f)
+            m_Editor.Yaw = 2.5f;
+        else if (returnedAt == 0 && m_Editor.RenderedInARow >= 5)
+        {
+            m_Editor.Yaw = glm::radians(90.0f);
+            returnedAt = m_Editor.Frame;
+        } }),
+                  glm::radians(90.0f));
+    ASSERT_NE(returnedAt, 0u);
+    EXPECT_GE(writtenAt - returnedAt, 10u);
+}
+
 TEST(McpRenderedView, ShowsOnlyTheSameLiveSceneThroughTheSameCamera)
 {
     using OloEngine::Ref;
@@ -500,6 +570,11 @@ TEST(McpRenderedView, ShowsOnlyTheSameLiveSceneThroughTheSameCamera)
     McpRenderedView rendered = requested;
     rendered.Pose.Position.x += 0.5f;
     EXPECT_FALSE(Shows(rendered, requested));
+    McpRenderedView far = requested;
+    far.Pose.Position.x = 10000.0f;
+    rendered = far;
+    rendered.Pose.Position.x += 0.5f;
+    EXPECT_FALSE(Shows(rendered, far)) << "half a unit off is another picture, however far out the scene is";
     rendered = requested;
     rendered.Pose.FovDegrees += 1.0f;
     EXPECT_FALSE(Shows(rendered, requested));
@@ -509,6 +584,16 @@ TEST(McpRenderedView, ShowsOnlyTheSameLiveSceneThroughTheSameCamera)
     rendered = requested;
     rendered.EditorCamera = false;
     EXPECT_FALSE(Shows(rendered, requested)) << "a runtime camera drew it";
+
+    // The settle frames of a view are the ones in a row, not all since the request.
+    using OloEngine::MCP::NoteRenderedView;
+    McpRenderedView last;
+    NoteRenderedView(last, requested);
+    NoteRenderedView(last, requested);
+    EXPECT_EQ(last.Frames, 2u);
+    NoteRenderedView(last, rendered);
+    NoteRenderedView(last, requested);
+    EXPECT_EQ(last.Frames, 1u);
 
     scene.Reset();
     EXPECT_FALSE(Shows(requested, requested)) << "the scene is gone, so nothing says two frames drew the same one";

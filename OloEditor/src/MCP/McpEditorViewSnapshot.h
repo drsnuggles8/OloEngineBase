@@ -11,7 +11,9 @@
 //
 // A command that moves the camera or resizes the viewport to stay there notes its
 // request. One that arrives while the view is borrowed was answered with success, so
-// it is what comes back, not the older state the borrower found.
+// it is what comes back, not the older state the borrower found. Borrows can overlap
+// and end in any order: one that ends under a later one leaves the view alone and
+// hands over what it would have put back.
 // =============================================================================
 
 #include "MCP/McpServer.h"
@@ -23,11 +25,52 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <utility>
+#include <vector>
 
 namespace OloEngine::MCP
 {
+    namespace Detail
+    {
+        // The oldest hold on `field` (after `after`, when given), or null. Drops the
+        // holds whose tool is gone.
+        template<typename T>
+        [[nodiscard]] std::shared_ptr<McpViewBorrow> FirstBorrow(McpViewBorrows& borrows, std::optional<T> McpViewBorrow::* field,
+                                                                 const McpViewBorrow* after = nullptr)
+        {
+            std::erase_if(borrows.Active, [](const std::weak_ptr<McpViewBorrow>& borrow)
+                          { return borrow.expired(); });
+            bool passed = after == nullptr;
+            for (const std::weak_ptr<McpViewBorrow>& entry : borrows.Active)
+            {
+                const std::shared_ptr<McpViewBorrow> borrow = entry.lock();
+                if (passed && borrow && (*borrow.*field))
+                    return borrow;
+                passed = passed || borrow.get() == after;
+            }
+            return nullptr;
+        }
+
+        // Ends `borrow`'s hold on `field`. Returns what to put back now, or nothing
+        // when a later hold took that over.
+        template<typename T>
+        [[nodiscard]] std::optional<T> EndBorrow(McpViewBorrows& borrows, McpViewBorrow& borrow, std::optional<T> McpViewBorrow::* field)
+        {
+            std::optional<T> found = std::exchange(borrow.*field, std::nullopt);
+            if (!found)
+                return std::nullopt;
+            if (const auto later = FirstBorrow(borrows, field, &borrow))
+            {
+                *later.*field = *found;
+                return std::nullopt;
+            }
+            return found;
+        }
+    } // namespace Detail
+
     // Main thread only, after the camera has moved. Not for a tool that puts the
     // camera back, and not for the user's mouse: a nudge during a capture starts
     // from the capture's pose, so there is no view of the user's to keep.
@@ -35,23 +78,23 @@ namespace OloEngine::MCP
     {
         if (!context.GetCameraPose)
             return;
-        context.ViewRequests->Camera = context.GetCameraPose();
-        ++context.ViewRequests->CameraCount;
+        if (const auto oldest = Detail::FirstBorrow(*context.ViewBorrows, &McpViewBorrow::Camera))
+            oldest->Camera = context.GetCameraPose();
     }
 
     // Main thread only. 0x0: the override was cleared.
     inline void NoteViewportRequest(const EditorMcpContext& context, glm::uvec2 size)
     {
-        context.ViewRequests->Viewport = size;
-        ++context.ViewRequests->ViewportCount;
+        if (const auto oldest = Detail::FirstBorrow(*context.ViewBorrows, &McpViewBorrow::Viewport))
+            oldest->Viewport = size;
     }
 
-    // Main thread only. The view a capture is about to wait for: the camera as it
-    // stands (`posed`: the caller just placed it) and the scene open now.
-    [[nodiscard]] inline McpRenderedView RequestedView(const EditorMcpContext& context, bool posed)
+    // Main thread only. The scene open now, through the editor camera as it stands or
+    // (`editorCamera` false) through the running game's own.
+    [[nodiscard]] inline McpRenderedView CurrentView(const EditorMcpContext& context, bool editorCamera)
     {
         McpRenderedView view;
-        view.EditorCamera = context.GetCameraPose && (posed || !context.IsPlaying || !context.IsPlaying());
+        view.EditorCamera = editorCamera && context.GetCameraPose;
         if (view.EditorCamera)
             view.Pose = context.GetCameraPose();
         if (const Ref<Scene> scene = context.GetActiveScene ? context.GetActiveScene() : nullptr)
@@ -63,7 +106,8 @@ namespace OloEngine::MCP
     }
 
     // Main thread only. Whether the frame shows what was asked for: the same live
-    // scene through the same camera.
+    // scene through the same camera. In Play the game owns its camera, and a call that
+    // placed none asked for whatever the game shows, so only the scene counts there.
     [[nodiscard]] inline bool Shows(const McpRenderedView& rendered, const McpRenderedView& requested)
     {
         if (rendered.EditorCamera != requested.EditorCamera || rendered.HasScene != requested.HasScene)
@@ -77,13 +121,22 @@ namespace OloEngine::MCP
         }
         if (!requested.EditorCamera)
             return true;
-        // The camera recomputes its position every update, so not bit-equal.
-        constexpr f32 kTolerance = 1.0e-4f;
+        // The camera rebuilds its position from the same state every update, so a few
+        // rounding steps at the coordinate's own size cover it.
+        const auto same = [](f32 a, f32 b)
+        { return std::abs(a - b) <= 4.0f * std::numeric_limits<f32>::epsilon() * std::max(1.0f, std::abs(b)); };
         const McpCameraPose& a = rendered.Pose;
         const McpCameraPose& b = requested.Pose;
-        return glm::distance(a.Position, b.Position) <= kTolerance * std::max(1.0f, glm::length(b.Position)) &&
-               std::abs(a.YawRadians - b.YawRadians) <= kTolerance && std::abs(a.PitchRadians - b.PitchRadians) <= kTolerance &&
-               std::abs(a.FovDegrees - b.FovDegrees) <= kTolerance * std::max(1.0f, b.FovDegrees);
+        return same(a.Position.x, b.Position.x) && same(a.Position.y, b.Position.y) && same(a.Position.z, b.Position.z) &&
+               same(a.YawRadians, b.YawRadians) && same(a.PitchRadians, b.PitchRadians) && same(a.FovDegrees, b.FovDegrees);
+    }
+
+    // Main thread only. `now` was just rendered after `last`: counts the frames in a
+    // row that drew one view, which is how long its temporal history has settled.
+    inline void NoteRenderedView(McpRenderedView& last, McpRenderedView now)
+    {
+        now.Frames = Shows(now, last) ? last.Frames + 1 : 1;
+        last = std::move(now);
     }
 
     // Main thread only.
@@ -96,12 +149,12 @@ namespace OloEngine::MCP
             McpEditorViewSnapshot snapshot;
             snapshot.m_ContextAlive = context.Alive;
             snapshot.m_GetActiveScene = context.GetActiveScene;
-            snapshot.m_Requests = context.ViewRequests;
-            snapshot.m_CameraCount = context.ViewRequests->CameraCount;
-            snapshot.m_ViewportCount = context.ViewRequests->ViewportCount;
+            snapshot.m_Borrows = context.ViewBorrows;
+            snapshot.m_Borrow = std::make_shared<McpViewBorrow>();
+            context.ViewBorrows->Active.push_back(snapshot.m_Borrow);
             if (context.GetCameraPose && context.RestoreCameraPose)
             {
-                snapshot.m_Pose = context.GetCameraPose();
+                snapshot.m_Borrow->Camera = context.GetCameraPose();
                 snapshot.m_RestoreCameraPose = context.RestoreCameraPose;
             }
             return snapshot;
@@ -113,25 +166,21 @@ namespace OloEngine::MCP
             if (context.SetViewportSizeOverride)
             {
                 snapshot.m_SetViewportSizeOverride = context.SetViewportSizeOverride;
-                if (context.GetViewportSizeOverride)
-                    snapshot.m_ViewportOverride = context.GetViewportSizeOverride();
+                snapshot.m_Borrow->Viewport = context.GetViewportSizeOverride ? context.GetViewportSizeOverride() : glm::uvec2(0u, 0u);
             }
             return snapshot;
         }
 
-        // Does nothing for a default-constructed snapshot: nothing was borrowed.
+        // Once per snapshot; a second call, and a default-constructed snapshot, do
+        // nothing: nothing is borrowed any more, or ever was.
         void Restore() const
         {
             if (m_ContextAlive.expired())
                 return;
-            if (m_Pose)
-                m_RestoreCameraPose(m_Requests->CameraCount == m_CameraCount ? *m_Pose : m_Requests->Camera);
-            if (m_SetViewportSizeOverride)
-            {
-                // 0x0 clears the override: there was none.
-                const glm::uvec2 size = m_Requests->ViewportCount == m_ViewportCount ? m_ViewportOverride : m_Requests->Viewport;
-                m_SetViewportSizeOverride(size.x, size.y);
-            }
+            if (const auto pose = Detail::EndBorrow(*m_Borrows, *m_Borrow, &McpViewBorrow::Camera))
+                m_RestoreCameraPose(*pose);
+            if (const auto size = Detail::EndBorrow(*m_Borrows, *m_Borrow, &McpViewBorrow::Viewport))
+                m_SetViewportSizeOverride(size->x, size->y);
         }
 
         // The scene open now, or null when there is none or the editor is gone.
@@ -145,12 +194,9 @@ namespace OloEngine::MCP
       private:
         std::weak_ptr<const bool> m_ContextAlive;
         std::function<Ref<Scene>()> m_GetActiveScene;
-        std::shared_ptr<const McpViewRequests> m_Requests;
-        u64 m_CameraCount = 0;
-        u64 m_ViewportCount = 0;
-        std::optional<McpCameraPose> m_Pose;
+        std::shared_ptr<McpViewBorrows> m_Borrows;
+        std::shared_ptr<McpViewBorrow> m_Borrow;
         std::function<void(const McpCameraPose&)> m_RestoreCameraPose;
-        glm::uvec2 m_ViewportOverride{ 0u, 0u };
         std::function<void(u32, u32)> m_SetViewportSizeOverride;
     };
 

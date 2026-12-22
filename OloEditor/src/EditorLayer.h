@@ -210,6 +210,9 @@ namespace OloEngine
         void SyncPrefsFromMembers();
 
         void SetEditorScene(const Ref<Scene>& scene, bool clearHistory = true);
+        // A newly loaded scene became the active one. Not for Play, Simulate or Stop,
+        // which swap between copies of the scene that is already open.
+        void MarkSceneInstalled();
         void FitEditorCameraClipToScene(const Scene& scene);
         void ApplyEditorHistory(bool redo);
         // Push the live RendererSettings (rendering path, culling, Forward+/depth-prepass
@@ -549,7 +552,7 @@ namespace OloEngine
         u64 m_FrameIndex = 0;
         // Frames that rendered, and their count when the active scene was
         // installed (#1591): a scene-load wait counts the new scene's rendered
-        // frames. SetEditorScene marks the install; the next OnUpdate stamps it.
+        // frames. MarkSceneInstalled marks the install; the next OnUpdate stamps it.
         u64 m_RenderedFrames = 0;
         u64 m_SceneInstalledFrame = 0;
         bool m_SceneInstallPending = false;

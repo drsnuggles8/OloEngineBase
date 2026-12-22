@@ -1242,8 +1242,9 @@ namespace OloEngine::MCP
                 "Whether the active scene has finished loading: its first frames after an open build what it draws "
                 "(bound coats a few a frame, each undrawn until built). Use after an olo_scene_open that returned "
                 "load.loaded:false: pass its load.installation and poll until loaded:true before capturing. "
-                "superseded:true means another scene replaced it. answered:false means the editor's main thread was inside a "
-                "frame longer than the 2 s poll, which during a load is progress, not a fault.";
+                "superseded:true means another scene replaced it. answered:false means the editor's main thread did not take "
+                "the poll within 2 s, usually a long frame of the load: poll again. Only framesSinceOpen or groomsAwaitingBuild "
+                "moving between answered polls shows progress.";
             tool.InputSchema = SceneControl::LoadStatusInputSchema();
             tool.OutputSchema = SceneControl::LoadStatusOutputSchema();
             tool.MainMarshaled = true;

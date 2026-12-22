@@ -2764,7 +2764,8 @@ namespace OloEngine::MCP
                             *priorView = McpEditorViewSnapshot::TakeCamera(host.Context());
                             ApplyCameraRequest(host.Context(), request);
                         }
-                        capture->Requested = RequestedView(host.Context(), posed);
+                        // Unposed in Play: whatever the game shows, through its own camera.
+                        capture->Requested = CurrentView(host.Context(), posed || !host.Context().IsPlaying || !host.Context().IsPlaying());
                         return Json{ { "frame", host.Context().GetFrameIndex ? host.Context().GetFrameIndex() : 0 } }; })
                                     .value("frame", static_cast<u64>(0));
                 Json cap;
@@ -2781,17 +2782,20 @@ namespace OloEngine::MCP
                         waitTimedOut = !AwaitRenderedFrames(host, baseFrame, settleFrames,
                                                             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()));
                     const bool mayRetry = needsFrame && !waitTimedOut;
-                    cap = host.MarshalRead([&host, maxWidth, needsFrame, mayRetry, priorView, capture]() -> Json
+                    cap = host.MarshalRead([&host, maxWidth, settleFrames, needsFrame, mayRetry, priorView, capture]() -> Json
                                            {
                     if (host.Context().GetEditorLiveness)
                         capture->Liveness = host.Context().GetEditorLiveness();
                     if (mayRetry && capture->Liveness.CaptureUnready)
                         return Json{ { "retry", true } };
                     if (needsFrame && host.Context().GetRenderedView)
-                        capture->OtherView = !Shows(host.Context().GetRenderedView(), capture->Requested);
-                    // The settle frames count again from here, once the view is back.
-                    if (mayRetry && capture->OtherView)
-                        return Json{ { "retry", true }, { "frame", host.Context().GetFrameIndex ? host.Context().GetFrameIndex() : 0 } };
+                    {
+                        const McpRenderedView rendered = host.Context().GetRenderedView();
+                        capture->OtherView = !Shows(rendered, capture->Requested);
+                        // Another view drawn in between restarts the settle frames.
+                        if (mayRetry && (capture->OtherView || rendered.Frames < static_cast<u64>(settleFrames)))
+                            return Json{ { "retry", true } };
+                    }
                     // Whole viewport, never a region: a golden was recorded whole,
                     // so comparing a sub-rect against it would be meaningless.
                     capture->Png = host.Context().CaptureViewportPng(maxWidth, McpCaptureRegion{});
@@ -2801,7 +2805,6 @@ namespace OloEngine::MCP
                     return Json{ { "ok", true } }; });
                     if (!cap.contains("retry"))
                         break;
-                    baseFrame = cap.value("frame", baseFrame);
                 }
                 if (cap.is_object() && cap.contains("__error"))
                     return ToolResult::Error(cap["__error"].get<std::string>());

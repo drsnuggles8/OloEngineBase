@@ -1799,12 +1799,8 @@ namespace OloEngine
 
     void EditorLayer::RecordMcpRenderedView(bool editorCamera)
     {
-        m_McpRenderedView = {};
-        m_McpRenderedView.EditorCamera = editorCamera;
-        if (editorCamera)
-            m_McpRenderedView.Pose = GetMcpCameraPose();
-        m_McpRenderedView.HasScene = true;
-        m_McpRenderedView.SceneDrawn = WeakRef<Scene>(m_ActiveScene);
+        if (m_McpServer)
+            MCP::NoteRenderedView(m_McpRenderedView, MCP::CurrentView(m_McpServer->Context(), editorCamera));
     }
 
     bool EditorLayer::IsViewportCaptureUnready() const
@@ -5417,6 +5413,7 @@ namespace OloEngine
         m_ActiveScene->OnRuntimeStop();
 
         m_ActiveScene = loaded.LoadedScene;
+        MarkSceneInstalled();
         ResetRendererForSceneSwap();
         // The incoming scene draws with its own authored settings, as it would in
         // the shipped runtime (#1563). Stop puts back the edit scene's live
@@ -5524,10 +5521,15 @@ namespace OloEngine
             m_EditorCamera.SetClipPlanes(target.Near, target.Far);
     }
 
-    void EditorLayer::SetEditorScene(const Ref<Scene>& scene, bool clearHistory)
+    void EditorLayer::MarkSceneInstalled()
     {
         m_SceneInstallPending = true; // a scene-load wait counts this scene's rendered frames (#1591)
         ++m_SceneInstallations;
+    }
+
+    void EditorLayer::SetEditorScene(const Ref<Scene>& scene, bool clearHistory)
+    {
+        MarkSceneInstalled();
         OLO_CORE_ASSERT(scene, "EditorLayer ActiveScene cannot be null");
 
         // Reset hovered entity before changing scenes to prevent accessing stale registry

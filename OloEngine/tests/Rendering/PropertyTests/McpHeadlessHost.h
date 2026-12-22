@@ -218,7 +218,7 @@ namespace OloEngine::Tests
             {
                 if (m_Hooks.RenderOneFrame)
                     m_Hooks.RenderOneFrame();
-                m_RenderedView = MCP::RequestedView(m_Server->Context(), /*posed=*/true);
+                MCP::NoteRenderedView(m_RenderedView, MCP::CurrentView(m_Server->Context(), /*editorCamera=*/true));
                 m_FrameIndex.fetch_add(1, std::memory_order_relaxed);
             }
             // Explicit-thread overload: drains the GameThread queue regardless of
