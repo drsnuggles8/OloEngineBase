@@ -124,6 +124,8 @@ namespace Kestrel::ResortSaves
         std::filesystem::path m_SlotMarker;
     };
 
+    // The 5 ms between the at most ten tries to make a marker that Windows refuses. A test replaces it.
+    [[nodiscard]] std::function<void()>& ReservePause();
     // Ends a save that got no slot of its own: `ended` is called with an I/O error on the game
     // thread's queue, where the save manager reports its own refusals.
     void Refuse(OloEngine::SaveLoadCompletionCallback ended);

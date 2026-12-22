@@ -28,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -168,13 +169,18 @@ namespace Kestrel::Tests
         resort.Continue("quicksave_sandbox-1_0");
         EXPECT_EQ(resort.NewNamedSlot(), "") << "a name that stays refused is not handed out";
 
-        std::thread close([deleting]()
-                          {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            CloseHandle(deleting); });
+        // Closed between the first try and the second.
+        u32 pauses = 0;
+        const auto pause = std::exchange(ResortSaves::ReservePause(), [&]()
+                                         {
+            if (++pauses == 1)
+                CloseHandle(deleting); });
         const std::string slot = resort.NewNamedSlot();
-        close.join();
+        ResortSaves::ReservePause() = pause;
         EXPECT_EQ(slot, "save_sandbox-1_1") << "a save would have failed for no reason";
+        EXPECT_EQ(pauses, 1u);
+        if (pauses == 0)
+            CloseHandle(deleting);
     }
 
     TEST_F(KestrelResortIds, TwoGamesNeverGetANamedSlotTheOtherJustFilled)

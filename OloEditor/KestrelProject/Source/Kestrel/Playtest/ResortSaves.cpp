@@ -83,9 +83,7 @@ namespace Kestrel::ResortSaves
             Failed,
         };
 
-        // At most 45 ms, and only when the marker cannot be made.
         constexpr int kReserveAttempts = 10;
-        constexpr std::chrono::milliseconds kReservePause{ 5 };
 
         // Creates Saves/Reserved/`name`, which succeeds for one caller on this machine only.
         [[nodiscard]] Reservation Reserve(const std::string& name)
@@ -99,7 +97,7 @@ namespace Kestrel::ResortSaves
             for (int attempt = 0; attempt < kReserveAttempts; ++attempt)
             {
                 if (attempt > 0)
-                    std::this_thread::sleep_for(kReservePause);
+                    ReservePause()();
                 file = CreateFileW(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
                 error = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
                 if (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION)
@@ -442,6 +440,13 @@ namespace Kestrel::ResortSaves
         }
         OLO_CORE_ERROR("[Playtest] No free slot for a named save of {}", Id());
         return {};
+    }
+
+    std::function<void()>& ReservePause()
+    {
+        static std::function<void()> s_Pause = []()
+        { std::this_thread::sleep_for(std::chrono::milliseconds(5)); };
+        return s_Pause;
     }
 
     void Refuse(SaveLoadCompletionCallback ended)

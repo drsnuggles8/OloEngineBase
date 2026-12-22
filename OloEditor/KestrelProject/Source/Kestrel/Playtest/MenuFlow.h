@@ -137,8 +137,7 @@ namespace Kestrel
         void DrawSavePage(Menu::Ui& ui);
         void DrawReplacePage(Menu::Ui& ui);
         void SubmitName();
-        // False when nothing was started: the save page says why.
-        bool SaveNamed(OloEngine::Scene& running);
+        void SaveNamed(OloEngine::Scene& running);
 
         void Pause(OloEngine::Scene& running);
         void Resume(OloEngine::Scene& running);
@@ -155,8 +154,9 @@ namespace Kestrel
         std::string m_Name;
         bool m_NameSelected = false;
         std::string m_NameError;
-        // A save the player asked for led to a question or an error that no frame has shown yet.
-        bool m_NameNeedsAnswer = false;
+        // A save the player asked for led to a question or an error: the frames it still has to be
+        // on screen before the game closes without that save.
+        u32 m_AnswerFramesOwed = 0;
         std::optional<OloEngine::SaveFileInfo> m_Replacing;
         u64 m_PausedAt = 0;
         u32 m_PausedFrames = 0;

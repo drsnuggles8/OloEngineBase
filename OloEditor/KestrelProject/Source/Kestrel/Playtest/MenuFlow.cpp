@@ -46,6 +46,8 @@ namespace Kestrel
         constexpr u32 kCheckHeight = 900;
         constexpr f32 kCheckVolume = 0.35f;
         constexpr auto kStillSaving = "The last save is still being written. Try again in a moment.";
+        // Half a second at 60 frames a second: a question about a save is seen, not only drawn.
+        constexpr u32 kAnswerFrames = 30;
 
         [[nodiscard]] const char* EntryName(const u32 entry)
         {
@@ -236,7 +238,8 @@ namespace Kestrel
 
     bool MenuFlow::Draw(Menu::Ui& ui, const bool onGame, SettingsScreen& settings)
     {
-        m_NameNeedsAnswer = false;
+        if (m_AnswerFramesOwed > 0)
+            --m_AnswerFramesOwed;
         if (!onGame || !m_Paused)
             return false;
         if (settings.IsOpen())
@@ -331,11 +334,12 @@ namespace Kestrel
             m_Page = Page::Replace;
         else
             m_Requested = PauseAction::Save;
-        m_NameNeedsAnswer = m_Requested != PauseAction::Save;
+        m_AnswerFramesOwed = m_Requested == PauseAction::Save ? 0 : kAnswerFrames;
     }
 
-    bool MenuFlow::SaveNamed(Scene& running)
+    void MenuFlow::SaveNamed(Scene& running)
     {
+        m_AnswerFramesOwed = kAnswerFrames;
         // F5 can start a save between the question and its answer. One save at a time, or the first
         // to end would read as the end of both.
         if (m_Notice->Saving())
@@ -343,7 +347,7 @@ namespace Kestrel
             m_Page = Page::Save;
             m_NameError = kStillSaving;
             m_Replacing.reset();
-            return false;
+            return;
         }
         // The player's yes covers the save they were shown, so only its slot is written over, and
         // only while it still holds that save: a second game can have replaced it since.
@@ -352,8 +356,9 @@ namespace Kestrel
             m_Page = Page::Save;
             m_NameError = "That save has changed since the question was asked. Nothing was replaced. Save again to see it.";
             m_Replacing.reset();
-            return false;
+            return;
         }
+        m_AnswerFramesOwed = 0;
         const std::string slot = m_Replacing ? m_Replacing->FilePath.stem().string() : m_Resort->NewNamedSlot();
         m_Replacing.reset();
         m_Page = Page::Menu;
@@ -361,12 +366,11 @@ namespace Kestrel
         if (slot.empty())
         {
             ResortSaves::Refuse(std::move(ended));
-            return true;
+            return;
         }
         const auto queued = SaveGameManager::Save(running, slot, m_Name, {}, std::move(ended));
         if (queued != SaveLoadResult::Pending)
             OLO_CORE_WARN("[Menu] Could not queue the save to {} ({})", slot, ToString(queued));
-        return true;
     }
 
     MenuFlow::CloseAnswer MenuFlow::AskToClose(Menu::Ui& ui, const bool onGame, SettingsScreen& settings,
@@ -379,21 +383,23 @@ namespace Kestrel
         if (onGame && m_Paused && !m_Returning)
         {
             // These frames only take the input that waits; the player does not see them.
-            bool unseen = m_NameNeedsAnswer;
+            u32 owed = m_AnswerFramesOwed;
             while (m_Requested == PauseAction::None && !settings.IsOpen() && ui.BeginWaiting())
             {
                 (void)Draw(ui, onGame, settings);
                 ui.End();
-                unseen |= m_NameNeedsAnswer;
+                owed = std::max(owed, m_AnswerFramesOwed);
             }
             if (m_Requested == PauseAction::Save)
             {
                 m_Requested = PauseAction::None;
-                unseen = !SaveNamed(*m_PausedScene);
+                SaveNamed(*m_PausedScene);
+                owed = m_AnswerFramesOwed;
             }
-            m_NameNeedsAnswer = unseen;
-            // Closing now would lose what the player just asked to keep.
-            if (m_NameNeedsAnswer && !m_Notice->Saving())
+            m_AnswerFramesOwed = owed;
+            // Closing now would lose what the player just asked to keep. Back on the pause menu they
+            // have answered.
+            if (m_AnswerFramesOwed > 0 && m_Page != Page::Menu && !m_Notice->Saving())
                 return CloseAnswer::Stay;
         }
         m_ClosesAfterSave = m_Notice->Saving();

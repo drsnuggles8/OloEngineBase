@@ -545,6 +545,11 @@ namespace Kestrel::Tests
                  { (void)m_Menu.Draw(m_Ui, /*onGame=*/true, m_Settings); });
             m_Notice.Drawn();
         }
+        void DrawForHalfASecond()
+        {
+            for (int frame = 0; frame < 30; ++frame)
+                DrawMenu();
+        }
         // Runs what a minimized game runs, until the save has ended.
         void EndTheSaveMinimized()
         {
@@ -753,6 +758,8 @@ namespace Kestrel::Tests
                 DrawMenu();
             EXPECT_EQ(Ask(), Answer::Stay) << "closed before the player saw the question";
             DrawMenu();
+            EXPECT_EQ(Ask(), Answer::Stay) << "one frame is too short to see it";
+            DrawForHalfASecond();
             EXPECT_EQ(Ask(), Answer::Close) << "the question was on screen, and the player closes again";
             (void)m_Menu.KeyPressed(Key::Escape, *m_Scene, true, m_Settings); // Back to the name.
             DrawMenu();
@@ -825,7 +832,7 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
         EXPECT_FALSE(m_Closed) << "the save the player asked for was not made";
         EXPECT_EQ(m_Notice.Finished(), 2u) << "two saves ran at once";
-        DrawMenu();
+        DrawForHalfASecond();
         EXPECT_EQ(Ask(), Answer::Close) << "the reason was on screen, and the player closes again";
         EXPECT_FLOAT_EQ(LoadedMarker("quicksave_sandbox-1_0"), 2.0f);
         EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 1.0f);
