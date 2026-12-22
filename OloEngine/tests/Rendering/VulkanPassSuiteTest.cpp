@@ -14444,23 +14444,6 @@ TEST_F(VulkanPassSuite, VertexStreamLargerThanTheArenaKeepsCommandOrderWithoutDr
     EXPECT_FALSE(static_cast<VulkanVertexBuffer*>(small.Raw())->IsCommandOrdered());
 }
 
-TEST_F(VulkanPassSuite, SmallRayInputRewritesUseTheQueueAfterAddressExposure)
-{
-    const f32 rest[] = { 0.0f, 0.0f, 0.0f };
-    const f32 raised[] = { 0.0f, 1.0f, 0.0f };
-    auto stream = VertexBuffer::Create(rest, sizeof(rest));
-    auto* buffer = static_cast<VulkanVertexBuffer*>(stream.Raw());
-    SubmitFrame([&]
-                { stream->SetData({ raised, sizeof(raised) }); });
-    EXPECT_FALSE(buffer->IsCommandOrdered());
-    const u64 address = stream->GetDeviceAddress();
-    ASSERT_NE(address, 0u);
-    SubmitFrame([&]
-                { stream->SetData({ rest, sizeof(rest) }); });
-    EXPECT_EQ(buffer->IsCommandOrdered(), VulkanDevice::Get()->IsRayQueryEnabled());
-    EXPECT_EQ(stream->GetDeviceAddress(), address);
-}
-
 TEST_F(VulkanPassSuite, PartialUniformAndStorageRewritesPreserveBothDrawsAndTheUntouchedPrefix)
 {
     constexpr u32 kSize = 128;
@@ -15150,6 +15133,31 @@ TEST_F(VulkanPassSuite, SkeletalPaletteSurvivesADelayedRead)
     glm::mat4 seen(0.0f);
     std::memcpy(&seen, bytes.data(), sizeof(seen));
     EXPECT_FLOAT_EQ(seen[3].x, 0.25f) << "the delayed deformation read the NEXT frame's palette";
+}
+
+TEST_F(VulkanPassSuite, SmallRayInputRewritesUseTheQueueAfterAddressExposure)
+{
+    // Cross the 64 KiB command limit and check the short final chunk too.
+    constexpr u32 bytes = 64u * 1024u + sizeof(u32);
+    const TArray<u8> rest(bytes, 0x37u);
+    const TArray<u8> raised(bytes, 0xA5u);
+    auto stream = VertexBuffer::Create(rest.GetData(), bytes);
+    auto* buffer = static_cast<VulkanVertexBuffer*>(stream.Raw());
+    const u64 storage = buffer->GetStorageAddress();
+    ASSERT_NE(storage, 0u);
+    SubmitFrame([&]
+                { stream->SetData({ raised.GetData(), bytes }); });
+    EXPECT_FALSE(buffer->IsCommandOrdered());
+    const u64 address = stream->GetDeviceAddress();
+    ASSERT_EQ(address, storage);
+    SubmitFrame([&]
+                { stream->SetData({ rest.GetData(), bytes }); });
+    EXPECT_EQ(buffer->IsCommandOrdered(), VulkanDevice::Get()->IsRayQueryEnabled());
+    EXPECT_EQ(stream->GetDeviceAddress(), address);
+    DelayedComputeRead read(*m_Device, buffer->GetVkBuffer(), 0, bytes, ReadTiming::Immediate);
+    const auto actual = read.Release();
+    ASSERT_EQ(actual.size(), bytes);
+    EXPECT_EQ(std::memcmp(actual.data(), rest.GetData(), bytes), 0);
 }
 
 // #1354: a deformed stream the records name as rewritten, but which no

@@ -5870,8 +5870,8 @@ namespace OloEngine
         // the persistent buffer, so a live snapshot would shadow it and the
         // upload would land nowhere a shader looks — drop it, which returns the
         // buffer to resolving persistent.
-        if (const auto* rootEntry = VulkanRootObjectRegistry::Get().Lookup(buffer);
-            rootEntry != nullptr && rootEntry->Kind == VulkanRootObjectKind::StorageBuffer)
+        const auto* rootEntry = VulkanRootObjectRegistry::Get().Lookup(buffer);
+        if (rootEntry != nullptr && rootEntry->Kind == VulkanRootObjectKind::StorageBuffer)
         {
             static_cast<VulkanStorageBuffer*>(rootEntry->Object)->InvalidateSnapshotForExternalWrite();
         }
@@ -5889,6 +5889,47 @@ namespace OloEngine
             // blocking one-shot, which owns its own staging and the
             // availability barrier every later submission needs.
             return VulkanOneShot::UploadToBuffer(dst, offsetBytes, data, sizeBytes, "VulkanRendererAPI::UploadBufferSubData");
+        }
+
+        // No per-buffer state tracking exists (ADR 0011 §1.5's GL-shaped
+        // barrier model), so bracket conservatively — the CopyBufferSubData
+        // spelling, minus the host-read half this direction never needs.
+        const auto globalBarrier = [&](VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
+                                       VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess)
+        {
+            VkMemoryBarrier2 barrier{};
+            barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+            barrier.srcStageMask = srcStage & m_EnabledStageMask;
+            barrier.srcAccessMask = srcAccess;
+            barrier.dstStageMask = dstStage & m_EnabledStageMask;
+            barrier.dstAccessMask = dstAccess;
+            VkDependencyInfo dep{};
+            dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+            dep.memoryBarrierCount = 1;
+            dep.pMemoryBarriers = &barrier;
+            ctx.RecordBarrier(dep);
+        };
+        // Small ray inputs used to take host writes. Record their aligned
+        // rewrites directly so a failed staging allocation cannot strand a
+        // held morph pose (the producer only uploads on a weight change).
+        // vkCmdUpdateBuffer accepts at most 64 KiB per command.
+        if (rootEntry && rootEntry->Kind == VulkanRootObjectKind::VertexBuffer &&
+            static_cast<VulkanVertexBuffer*>(rootEntry->Object)->IsCommandOrdered() &&
+            device->IsRayQueryEnabled() && sizeBytes <= VulkanVertexBuffer::CommandOrderedThresholdBytes() &&
+            (offsetBytes | sizeBytes) % 4u == 0u)
+        {
+            EndRenderingScope();
+            globalBarrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
+                          VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+            constexpr u64 chunk = 64u * 1024u;
+            for (u64 pos = 0; pos < sizeBytes; pos += chunk)
+            {
+                vkCmdUpdateBuffer(ctx.Cmd, dst, offsetBytes + pos, std::min(chunk, sizeBytes - pos),
+                                  static_cast<const u8*>(data) + pos);
+            }
+            globalBarrier(VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                          VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+            return true;
         }
 
         VkBufferCreateInfo stagingInfo{};
@@ -5915,24 +5956,6 @@ namespace OloEngine
         // Transfer commands are illegal inside a dynamic-rendering scope.
         EndRenderingScope();
 
-        // No per-buffer state tracking exists (ADR 0011 §1.5's GL-shaped
-        // barrier model), so bracket conservatively — the CopyBufferSubData
-        // spelling, minus the host-read half this direction never needs.
-        const auto globalBarrier = [&](VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
-                                       VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess)
-        {
-            VkMemoryBarrier2 barrier{};
-            barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-            barrier.srcStageMask = srcStage & m_EnabledStageMask;
-            barrier.srcAccessMask = srcAccess;
-            barrier.dstStageMask = dstStage & m_EnabledStageMask;
-            barrier.dstAccessMask = dstAccess;
-            VkDependencyInfo dep{};
-            dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-            dep.memoryBarrierCount = 1;
-            dep.pMemoryBarriers = &barrier;
-            ctx.RecordBarrier(dep);
-        };
         globalBarrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
                       VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
 

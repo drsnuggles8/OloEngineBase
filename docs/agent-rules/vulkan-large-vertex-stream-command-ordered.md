@@ -7,13 +7,15 @@ Read before changing `VulkanVertexBuffer::SetData` / `GetPullAddress`, or `Vulka
 **Use ordered transfers for vertex rewrites once either condition holds.**
 
 - The written range exceeds half an arena slot (8 MiB of 16). Capacity alone does not trigger it.
-- On a ray-query device, `GetDeviceAddress()` or `GetStorageAddress()` has exposed the persistent address. Even a small
+- On a ray-query device, `GetDeviceAddress()` has exposed the persistent address. Even a small
   morph update can overwrite vertices that the previous frame's BLAS refit is still reading.
   A raster snapshot protects only readers using `GetPullAddress()`.
 
 The next qualifying `SetData` switches the stream permanently and frees its CPU shadow.
-`VulkanRendererAPI::TryUploadBufferSubData` records a staged copy into the persistent allocation
-between two global barriers. A draw between two writes sees the first write, and a write follows
+`VulkanRendererAPI::TryUploadBufferSubData` records a transfer between two global barriers.
+For aligned ray inputs up to half a slot, it uses inline updates of at most 64 KiB each so
+a staging allocation failure cannot lose a held pose. Larger writes use a staged copy.
+Binding a vertex buffer as storage alone leaves its upload policy unchanged. A draw between two writes sees the first write, and a write follows
 the previous frame's reads. Small streams used only for vertex pulling keep arena snapshots.
 
 ## The failure
