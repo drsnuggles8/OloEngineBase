@@ -84,7 +84,7 @@ def rendered_wall(b: Builder, wall: Wall, y0: float, y1: float, openings=(), rev
     """
     xs = sorted({0.0, wall.length, *(v for o in openings for v in (o[0], o[2]))})
     ys = sorted({y0, y1, *(v for o in openings for v in (o[1], o[3]))})
-    uv = lambda p: (p[0] / 3.0, min(0.998, max(0.002, (p[1] - foot) / 3.0)))  # noqa: E731
+    uv = lambda p: (p[0] / 2.0, min(0.998, max(0.002, (p[1] - foot) / 3.0)))  # noqa: E731
     offset = wall.origin[0] * 0.31 + wall.origin[2] * 0.17
 
     def quad(points, coords=None):
@@ -217,7 +217,8 @@ def shutter_leaf(b: Builder, side: int, y: float, width: float, height: float, p
         b.tube((0, yh - 0.035, 0.004), (0, yh + 0.035, 0.004), 0.012, "TrimJoinery:iron", sides=6)
     # The heart every shutter carpenter cuts: a dark hole is all it is.
     hx, hy, s = side * width / 2, y + height * 0.60, 0.042
-    outline = [(0, -1.15), (0.85, -0.15), (1.0, 0.45), (0.62, 0.92), (0.2, 0.82), (0, 0.5), (-0.2, 0.82), (-0.62, 0.92), (-1.0, 0.45), (-0.85, -0.15)]
+    half = [(0.0, 0.45), (0.10, 0.72), (0.32, 0.92), (0.60, 0.95), (0.86, 0.78), (0.99, 0.48), (0.95, 0.12), (0.72, -0.30), (0.36, -0.72)]
+    outline = [(0.0, -1.10)] + [(px, py) for px, py in reversed(half)] + [(-px, py) for px, py in half[1:]]
     b.poly([(hx + px * s, hy + py * s, 0.0142) for px, py in outline], "BlackRubber")
 
 
@@ -378,7 +379,7 @@ def chimney(b: Builder, x: float, z: float, foot: float, top: float, size: float
             vs = [b.bm.verts.new(_blender(b, p)) for p in verts]
             f = b.bm.faces.new(vs)
             b._paint([f], "LimeRender")
-            b._set_uv(f, dict(zip(vs, ((0.1, 0.62), (0.29, 0.62), (0.29, 0.98), (0.1, 0.98)))))
+            b._set_uv(f, dict(zip(vs, ((0.1, 0.62), (0.1 + size / 2, 0.62), (0.1 + size / 2, 0.98), (0.1, 0.98)))))
     b.box((x, shaft + 0.03, z), (size + 0.14, 0.075, size + 0.14), "RubbleStone", bevel=0.018)
     for sx in (-1, 1):
         for sz in (-1, 1):
@@ -431,12 +432,12 @@ def firewood(b: Builder, x: float, y: float, z: float, length: float, height: fl
 # --- snow -----------------------------------------------------------------------------------------
 
 
-def snow_roof(b: Builder, roof: Roof, depth: float, seed: float, over: float = 0.07, holes=()):
+def snow_roof(b: Builder, roof: Roof, depth: float, seed: float, over: float = 0.07, holes=(), nz: int = 26, ns: int = 34):
     """One settled blanket over both slopes: full at mid-slope, rounded over the rakes, curling at the eaves.
 
-    `holes` are (x, z, radius) melt rings around chimneys.
+    `holes` are (x, z, radius) melt rings around chimneys. `nz` by `ns` cells cover it, along the ridge and across both
+    slopes: 16 by 22 is enough for a hut of 3 m.
     """
-    nz, ns = 26, 34
     z0, z1 = roof.z0 - over * 0.6, roof.z1 + over * 0.6
     reach = roof.length + over
 

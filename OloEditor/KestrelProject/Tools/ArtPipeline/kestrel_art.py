@@ -650,6 +650,20 @@ class Builder:
                 at = from_blender(middle)
                 raise ValueError(f"{name}: a closed shell of {len(shell)} faces near ({at.x:.2f}, {at.y:.2f}, {at.z:.2f}) is inside out")
 
+    def _settle_order(self) -> None:
+        """Order vertices and faces by where they are, not by where bmesh put them in memory.
+
+        The rounded normals below are sums over a vertex's faces, in face order: in another order the last bit
+        differs, and now and then a value on a rounding step falls to the other side.
+        """
+        at = lambda v: tuple(round(c, 5) for c in v.co)  # noqa: E731
+        rank = {v: k for k, v in enumerate(sorted(self.bm.verts, key=at))}
+        self.bm.verts.sort(key=rank.__getitem__)
+        place = {f: k for k, f in enumerate(sorted(self.bm.faces, key=lambda f: (sorted(at(v) for v in f.verts), f.material_index, tuple(round(c, 4) for c in f.normal))))}
+        self.bm.faces.sort(key=place.__getitem__)
+        self.bm.verts.index_update()
+        self.bm.faces.index_update()
+
     def to_object(self, name: str):
         # Before the weld, which can join two parts along an edge, and after it, which closes the
         # shells that were built from separate faces.
@@ -663,6 +677,7 @@ class Builder:
         if self.finish:
             for f in self.bm.faces:
                 f.smooth = True
+        self._settle_order()
         mesh = bpy.data.meshes.new(name)
         self.bm.to_mesh(mesh)
         if self.finish:

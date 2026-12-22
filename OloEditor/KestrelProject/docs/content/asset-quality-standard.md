@@ -1,8 +1,8 @@
 # Asset quality standard: what "final quality" means
 
-Status: first version, 2026-12-22 (#2147 part 1). **The owner approved the look of the three reference assets** on
-2026-12-22, from in-game pictures. Not approved yet: how sharp the surfaces are up close ("a bit low resolution"), which
-gets its own change after #2154. It serves [U-01](../experience/art-direction.md#u-01) (photoreal,
+Status: 2026-12-22 (#2147). **The owner approved the look of the three reference assets** on
+2026-12-22, from in-game pictures. How sharp the surfaces are up close ("a bit low resolution") was raised after that,
+see [sharpness](#sharpness); the owner has not judged it yet. It serves [U-01](../experience/art-direction.md#u-01) (photoreal,
 romantic Alpine realism), [U-13](../experience/art-direction.md#u-13) (researched period identity) and
 [U-17](../experience/art-direction.md#u-17) (the expected preset looks amazing). What has to be made:
 [asset catalogue](asset-catalogue.md). How it is made and checked:
@@ -36,7 +36,7 @@ Look at the contact sheet, close-ups first. Each test is yes or no; one "no" mea
 3. **Edges catch light.** Everything a hand could touch has a chamfer with rounded shading (`Builder(finish=True)`).
    No knife edges, no silhouette with visible facets at the asset's nearest distance.
 4. **Surfaces are real ones.** Colour, roughness and relief come from scans or from a hand-made equal, at about
-   350 pixels per metre or better. Nothing repeats visibly: boards, shingles and stones differ from
+   1,000 pixels per metre where a guest stands beside them and at least 500 elsewhere ([sharpness](#sharpness)). Nothing repeats visibly: boards, shingles and stones differ from
    their neighbours, and no stain appears twice in one view.
 5. **It has weathered where weather reaches.** Dirt at the foot, drips under the eave, silvered boards on top,
    worn edges, rust at bolts. Never an even layer of noise, and never the same wear on sheltered and exposed parts.
@@ -72,6 +72,27 @@ levelling can. The two lift stations have no snow variant yet, so in winter thei
 **A picture is the front of its board, never a sheet laid on it** (`Builder.picture`). A few millimetres are less than the
 depth buffer can tell apart far from the world's origin: at 35 m the piste map vanished behind its own board on Vulkan.
 
+## Sharpness
+
+At one metre a 1080p picture shows about 1,000 pixels per metre, so that is what the shared sheets hold (#2147, 2026-12-22):
+
+| Sheet | Colour and relief | Pixels per metre, before → now | Memory, before → now |
+|---|---:|---:|---:|
+| TrimTimber, TrimJoinery, TrimVillage (new), TrimLift, TrimSki, each | 2048 | 512 → 1,024 | 4 → 12 MiB |
+| RubbleStone | 2048 | 512 → 1,024 | 4 → 12 MiB |
+| LimeRender | 2048 | 341 → 1,024 along the wall, 683 up it | 4 → 12 MiB |
+| ShingleRoof | 2048 | 427 → 853 | 4 → 12 MiB |
+| SnowSettled | 1024 | 256 → 512 | 1 → 3 MiB |
+| **All nine** | | | **29 → 99 MiB**, 1.6 % of a 6 GB card |
+
+The ORM map (occlusion, roughness, metal) has half the pixels: nobody can see the difference, and it saves 4 MiB a sheet.
+Compared from the same camera before choosing: 4096-pixel sheets look the same from 0.85 m and a little crisper from 0.45 m, for
+48 MiB a sheet. Detail layers would need a second set of textures in every material shader of the engine, which has none.
+
+**More pixels do not sharpen a soft scan.** The first brown boards came from a scan of varnished planks and stayed soft at any
+size; weathered, unpainted boards made the difference. Look at a scan at full size, at the sheet's scale, before using it, take the
+version with more pixels per metre than the sheet, and never stretch it: the render had been stretched to three times its size.
+
 ## Budgets
 
 LOD 0 triangles, texture memory and LOD levels per kind, in
@@ -79,15 +100,16 @@ LOD 0 triangles, texture memory and LOD levels per kind, in
 
 | Kind | Triangles | Reference uses | Maps | Reference uses | LOD levels | Change from #1930 |
 |---|---:|---:|---:|---:|---:|---|
-| Building | 40,000 | 29,146; snow 34,672 | 24 MiB | 20; snow 21 MiB | 3 (has 5) | triangles 30,000 → 40,000 for the snow variant; maps 40 → 24 MiB |
-| LiftStation | 24,000 | 15,658 and 12,914 | 24 MiB | 20 MiB | 3 (has 4) | maps 40 → 24 MiB |
-| LiftTower | 12,000 | 8,722 | 12 MiB | 4 MiB | 3 (has 6) | none; one trim sheet is the new norm |
-| LiftCarrier | 3,000 | 1,766 | 12 MiB | 4 MiB | 2 (has 4) | none |
-| Prop | 15,000 | 13,336 | 8 MiB | 4 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
+| Building | 40,000 | 29,146; snow 34,672 | 80 MiB | 60; snow 63 MiB | 3 (has 5) | triangles 30,000 → 40,000 for the snow variant; maps for six shared sheets and snow |
+| LiftStation | 24,000 | 15,658 and 12,914 | 80 MiB | 60 MiB | 3 (has 4) | maps as for a building |
+| LiftTower | 12,000 | 8,722 | 16 MiB | 12 MiB | 3 (has 6) | one trim sheet, and snow |
+| LiftCarrier | 3,000 | 1,766 | 16 MiB | 12 MiB | 2 (has 4) | one trim sheet, and snow |
+| Prop | 15,000 | 13,336 | 28 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
 
-**Texture memory is shared.** All eight scan-based sets together take 29 MiB, however many assets use them. A new
-asset that needs a new set has to say why the existing ones will not do.
+**Texture memory is shared.** A part's figure is the most it can add: all nine scan-based sets together take 99 MiB,
+however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The ninth,
+TrimVillage, holds what only some buildings carry: red shutters, copper, awning, painted window surrounds, signs, the church clock.
 
 **Triangles at the planned counts** (all instances in view, before culling, from the validator's LOD chains):
 
