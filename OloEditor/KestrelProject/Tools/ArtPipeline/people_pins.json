@@ -1,0 +1,33 @@
+{
+ "base": "https://raw.githubusercontent.com/makehumancommunity/makehuman/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/",
+ "pack": {
+  "url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+  "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
+ },
+ "files": {
+  "data/3dobjs/base.obj": "8e761e6624b8f54536409135d1636da63b32486a90d4897f84e121d144f6fb4c",
+  "data/rigs/default.mhskel": "99f179bce0aa850b45d4191a1d0d234c5851f881c057439470ded3bddf729a24",
+  "data/rigs/default_weights.mhw": "0f3641d651ae3d00ad6b4ccee43142edb109d3bd909d27d9e4139ef1beed8625",
+  "data/targets/cheek/l-cheek-bones-incr.target": "244ffa39d2d2db94ff15130719346b4cae2236bf2a309c5682eac352da06be50",
+  "data/targets/cheek/r-cheek-bones-incr.target": "a393f67acce21568ab832091daadab267685d464492647cb0c4e8cb5af58c4c9",
+  "data/targets/chin/chin-width-incr.target": "deef506bfe1883d9d4c38667332c9970785226566efbae4724fd3d60c02efcf4",
+  "data/targets/expression/units/caucasian/eyebrows-left-up.target": "4f770b7281ed9502c2e164850e41265310a445d0534bbc9a8faa949c05677775",
+  "data/targets/expression/units/caucasian/eyebrows-right-up.target": "496a446cb77aad463dfd952a8a648e758ee0954c64a96a4e4412f9a042391881",
+  "data/targets/expression/units/caucasian/mouth-corner-puller.target": "75ec1f2356c381aa44065f2b812daafae85c5a918843b978d04cf6d8bc79dbe4",
+  "data/targets/head/head-rectangular.target": "bbfcbd4d6334df18515e73abb707b8a948adb74e0aba88a728c8e146dd5f4e4b",
+  "data/targets/macrodetails/caucasian-female-young.target": "118379f6e8ba9266247fdb8788a20e1df40a239f97ced0b9905bcbcc74f6e820",
+  "data/targets/macrodetails/caucasian-male-young.target": "70e228ba7164737dae664454394536fc5935fa48d333c1a97d77e2dc6eacc5f5",
+  "data/targets/macrodetails/proportions/female-young-averagemuscle-averageweight-idealproportions.target": "0a3bd099b7a88150d56d68b69c07d3d3538cb57279e0e775d13f19d3dc3e339d",
+  "data/targets/macrodetails/proportions/male-young-averagemuscle-averageweight-idealproportions.target": "7bbd790604c908417ff8ca11e566e3577508d92a4f397a2ace0f89f4cc3aa373",
+  "data/targets/macrodetails/proportions/male-young-maxmuscle-averageweight-idealproportions.target": "d9452857903d18a2100ca26105d5a61083e7064fbe16f035863446728755ec20",
+  "data/targets/macrodetails/universal-female-young-averagemuscle-averageweight.target": "4ba5396ddabda448ece15650a566fbebfbb10239256ccb201e8f883429e12249",
+  "data/targets/macrodetails/universal-male-young-averagemuscle-averageweight.target": "4ba5396ddabda448ece15650a566fbebfbb10239256ccb201e8f883429e12249",
+  "data/targets/macrodetails/universal-male-young-maxmuscle-averageweight.target": "c171ff9cc95e96273beb3e3b1969a01988c2d4982ebc6fe04bf81cf72ee3b295",
+  "data/targets/nose/nose-scale-depth-incr.target": "6bb03c3065e048d6e9abbcfa58961bfbe1753a307be0d3de477cac6aeaf5f750",
+  "pack/eyebrows/eyebrow001/eyebrow001.mhclo": "54c8892c2ba577f4152d779ce1f20f7cd323beb8cbd9cb701796165c221b4f5b",
+  "pack/eyebrows/eyebrow001/eyebrow001.obj": "88b13146395133f3901715e11706cdfd293e5d6087ad7c5e01efe1485a26b513",
+  "pack/eyebrows/eyebrow001/eyebrow001.png": "9940f7d0b1b223709a19b05156ba6f6e9e4dbdbced02d7574f4d51d72c58967b",
+  "pack/skins/young_caucasian_female/young_lightskinned_female_diffuse.png": "b2a6ac8cd4f9febdb447368e29c76cd68410bb66e46d9dcfa2d5f75126eea8fc",
+  "pack/skins/young_caucasian_male/young_lightskinned_male_diffuse.png": "862a26e335e958b70534cb5f0d7c47ef30ab148a56c42b3e9da969cf76f12963"
+ }
+}

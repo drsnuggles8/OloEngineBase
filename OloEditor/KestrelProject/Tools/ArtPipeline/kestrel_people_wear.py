@@ -1,0 +1,852 @@
+"""What KESTREL's people of the 1950s wear (#1748): the cut of each garment, hat, boot and glove.
+
+Every function returns a `Garment`: a fine mesh in the fitting pose with its skin weights. kestrel_people_bake turns it
+into light meshes with maps; kestrel_people_paint gives it its cloth. Runs inside Blender.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix
+from mathutils.bvhtree import BVHTree
+
+import kestrel_people_body as people
+from kestrel_people_body import INDEX, JOINT_NAMES, JOINTS, skin
+from kestrel_people_cloth import (
+    CUT, FIT, REST, TO_BLENDER, Figure, apply, collider, cut, drape, edges_of, largest_piece, make, normals, place, polygons, positions, read,
+    shell, smooth_field, soft_step, to_bind, triangles, turn,
+)
+
+ARMS = ("LeftArm", "LeftForeArm", "LeftHand", "RightArm", "RightForeArm", "RightHand")
+LEGS = ("LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot")
+
+
+@dataclass
+class Garment:
+    points: np.ndarray  # fitting pose
+    faces: list
+    weights: np.ndarray
+    bind: np.ndarray
+    fields: dict = field(default_factory=dict)
+
+    @property
+    def tris(self) -> np.ndarray:
+        out = []
+        for f in self.faces:
+            out += [(f[0], f[k], f[k + 1]) for k in range(1, len(f) - 1)]
+        return np.array(out, int)
+
+
+class Model:
+    """One person, undressed, in every pose the workshop needs."""
+
+    def __init__(self, person: people.Person):
+        mesh = people.body(person)
+        self.person = person
+        self.rest, self.cut, self.fit = (Figure(person, pose, mesh) for pose in (REST, CUT, FIT))
+
+
+def _faces_near(figure: Figure, joints, over: float = 0.5) -> np.ndarray:
+    return figure.quads[figure.group(*joints)[figure.quads].min(1) < over]
+
+
+def _finish(obj, points, weights) -> Garment:
+    faces = polygons(obj)
+    # The solver leaves a fine tremble on top of the folds: iron that out, not them.
+    e = edges_of(Garment(points, faces, weights, points).tris)
+    points = smooth_field(points, e, 2)
+    bpy.data.objects.remove(obj)
+    return Garment(points, faces, weights, to_bind(points, weights))
+
+
+def trousers(model: Model, ease, grow, waist: float = 1.055, foot: float = 0.235, bend: float = 4.0, frames: int = 46, voxel: float = 0.0115) -> Garment:
+    """Ski trousers from the waist down into the boot. `ease` and `grow` are (height, value) tables in the bind pose."""
+    b = model.cut
+    y = b.bind[:, 1]
+    room = np.interp(y, *zip(*ease))
+    room = np.where(b.group(*ARMS) > 0.3, -0.004, room)
+    obj = shell(b, room, voxel=voxel, smooth=6)
+    for side, s in (("Left", 1), ("Right", -1)):
+        cut(obj, place(CUT, side + "Leg", (s * 0.1, foot, 0)), turn(CUT, side + "Leg", (0, -1, 0)), lambda c, s=s: c[0] * s > 0 and c[1] < 0.42)
+    cut(obj, (0, waist, 0), (0, 1, 0), lambda c: abs(c[0]) < 0.24)
+    largest_piece(obj)
+    p, t = read(obj)
+    w = smooth_field(b.dress(p, normals(p, t)), edges_of(t), 6)
+    bind = to_bind(p, w, CUT)
+    to = skin(bind, w, FIT)
+    h = bind[:, 1]
+    hold = np.maximum(soft_step(waist - 0.03, waist - 0.008, h), 1 - soft_step(foot + 0.004, foot + 0.016, h))
+    body = collider("body", b.points, _faces_near(b, ("Head", "Neck", "LeftHand", "RightHand", "LeftFoot", "RightFoot", "LeftForeArm", "RightForeArm")), model.fit.points)
+    q = drape(obj, hold, to, frames=frames, grow=0.12, grow_at=np.interp(h, *zip(*grow)), stiff=15, bend=bend, quality=5)
+    bpy.data.objects.remove(body)
+    return _finish(obj, q, w)
+
+
+def push_out(points: np.ndarray, normal: np.ndarray, under: list, gap: float) -> np.ndarray:
+    """Moves cloth that sank into what is worn below back out by `gap`."""
+    out = points.copy()
+    for p, t in under:
+        tree = BVHTree.FromPolygons(p.tolist(), t.tolist())
+        n = normals(p, t)
+        for i, q in enumerate(out):
+            at, _, f, d = tree.find_nearest(q, 0.05)
+            if f is None:
+                continue
+            m = n[t[f]].mean(0)
+            depth = float((q - np.array(at)) @ m)
+            if depth < gap and float(m @ normal[i]) > -0.2:
+                out[i] = q + m * (gap - depth)
+    return out
+
+
+def jacket(model: Model, ease, sleeve, grow_body, grow_sleeve: float, under: list, hem: float = 0.86, cuff: float = 0.885, neck: float = 1.478,
+           waist: float | None = 1.055, bend: float = 4.0, frames: int = 46, hem_hold: float = 0.0, layer: float = 0.012, voxel: float = 0.0105) -> Garment:
+    """A jacket or blouse. `ease` is a table over height for the trunk, `sleeve` one over the arm's height in the bind pose."""
+    b = model.cut
+    y = b.bind[:, 1]
+    arm = b.group(*ARMS)
+    room = np.interp(y, *zip(*ease)) * (1 - arm) + np.interp(y, *zip(*sleeve)) * arm
+    room = np.where(b.group("LeftHand", "RightHand") > 0.6, 0.002, room)
+    obj = shell(b, room, voxel=voxel, smooth=6)
+    cut(obj, (0, hem, 0), (0, -1, 0), lambda c: c[1] < hem + 0.2 and abs(c[0]) < 0.36 and c[1] > hem - 0.35)
+    for side, s in (("Left", 1), ("Right", -1)):
+        at = np.array(JOINTS[side + "Hand"][1]) + np.array([-s * 0.0023, 0.0205, 0]) * (cuff - 0.864) / 0.0205
+        cut(obj, place(CUT, side + "ForeArm", at), turn(CUT, side + "ForeArm", (s * 0.108, -0.994, 0)), lambda c, s=s: c[0] * s > 0.33)
+    cut(obj, (0, neck, 0.0), (0, 0.97, 0.24), lambda c: abs(c[0]) < 0.13)
+    largest_piece(obj)
+    p, t = read(obj)
+    w = b.dress(p, normals(p, t))
+    for side in ("Left", "Right"):  # its skirt hangs from the hips a little more than the trousers do
+        thigh = w[:, INDEX[side + "UpLeg"]] * 0.12
+        w[:, INDEX["Hips"]] += thigh
+        w[:, INDEX[side + "UpLeg"]] -= thigh
+    w = smooth_field(w, edges_of(t), 9)
+    bind = to_bind(p, w, CUT)
+    to = skin(bind, w, FIT)
+    h = bind[:, 1]
+    on_arm = w[:, [INDEX[j] for j in ARMS]].sum(1)
+    hold = soft_step(neck - 0.032, neck - 0.012, h - 0.24 * bind[:, 2]) * (1 - on_arm)
+    hold = np.maximum(hold, on_arm * (1 - soft_step(cuff + 0.006, cuff + 0.020, h)))
+    if waist is not None:
+        hold = np.maximum(hold, (1 - on_arm) * np.exp(-(((h - waist) / 0.010) ** 2)))
+    if hem_hold:
+        hold = np.maximum(hold, hem_hold * (1 - on_arm) * (1 - soft_step(hem + 0.004, hem + 0.018, h)))
+    # What is worn below, moving along: the body, thicker by a layer from the waist down.
+    thick = layer * (1 - soft_step(1.05, 1.10, y))[:, None]
+    body = collider("body", b.points + b.normal * thick, _faces_near(b, ("Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot", "LeftLeg", "RightLeg")), model.fit.points + model.fit.normal * thick)
+    more = np.interp(h, *zip(*grow_body)) * (1 - on_arm) + grow_sleeve * on_arm
+    top = max(more.max(), 1e-6)
+    q = drape(obj, hold, to, frames=frames, grow=top, grow_at=more / top, stiff=15, bend=bend, quality=5)
+    bpy.data.objects.remove(body)
+    n = normals(q, t)
+    q = push_out(q, n, under + [(model.fit.points, model.fit.tris)], 0.004)
+    return _finish(obj, q, w)
+
+
+# --- built forms: rings of points joined into a skin ----------------------------------------------------------------
+def rings(grid: np.ndarray, around: bool = True, ends: bool = False):
+    """Quads over a grid of points (rows, columns, 3); `around` closes the columns, `ends` caps the first and last row."""
+    n, m, _ = grid.shape
+    faces = []
+    for i in range(n - 1):
+        for j in range(m if around else m - 1):
+            k = (j + 1) % m
+            faces.append([i * m + j, i * m + k, (i + 1) * m + k, (i + 1) * m + j])
+    points = grid.reshape(-1, 3)
+    if ends:
+        points = np.concatenate([points, [grid[0].mean(0), grid[-1].mean(0)]])
+        a, b = n * m, n * m + 1
+        faces += [[a, (j + 1) % m, j] for j in range(m)] + [[b, (n - 1) * m + j, (n - 1) * m + (j + 1) % m] for j in range(m)]
+    return points, faces
+
+
+def outward(points, faces, centre=None):
+    """The same faces, all wound to look away from the middle."""
+    g = Garment(points, faces, None, points)
+    t = g.tris
+    n = np.cross(points[t[:, 1]] - points[t[:, 0]], points[t[:, 2]] - points[t[:, 0]])
+    mid = points[t].mean(1)
+    centre = points.mean(0) if centre is None else np.asarray(centre)
+    return [f[::-1] for f in faces] if (n * (mid - centre)).sum() < 0 else faces
+
+
+def rigid(points, faces, joint: str | dict, fields=None) -> Garment:
+    """A part fixed to one joint (or a mix of joints); it is given in the bind pose."""
+    w = np.zeros((len(points), len(JOINT_NAMES)))
+    for name, share in ({joint: 1.0} if isinstance(joint, str) else joint).items():
+        w[:, INDEX[name]] = share
+    return Garment(skin(points, w, FIT), faces, w, points, fields or {})
+
+
+def ripple(p: np.ndarray, seed: int, size: float) -> np.ndarray:
+    """Smooth noise in -1..1 at points (value noise on a lattice of `size` metres)."""
+    q = p / size
+    g = np.floor(q)
+    f = q - g
+    f = f * f * (3 - 2 * f)
+
+    def lattice(o):
+        c = g + o
+        v = np.sin(c @ np.array([127.1, 311.7, 74.7]) + seed * 19.19) * 43758.5453
+        return (v - np.floor(v)) * 2 - 1
+
+    out = np.zeros(len(p))
+    for o in np.ndindex(2, 2, 2):
+        k = np.prod([f[:, i] if o[i] else 1 - f[:, i] for i in range(3)], 0)
+        out += k * lattice(np.array(o))
+    return out
+
+
+class Skull:
+    """The head's outline as distances from an axis through it, for hats, hair and scarves."""
+
+    def __init__(self, model: Model, tilt: float = 9.0, centre=(0, 1.672, -0.004), ears: bool = False):
+        r = model.rest
+        head = r.group("Head") > 0.5
+        keep = head[r.quads].all(1)
+        if not ears:  # ears would dent a hat: leave them out and span the gap
+            c = r.bind[r.quads].mean(1)
+            wide = np.abs(c[:, 0]) > 0.0745 * model.person.head_scale
+            keep &= ~(wide & (c[:, 1] < 1.665) & (np.abs(c[:, 2] + 0.0) < 0.05))
+        self.tree = BVHTree.FromPolygons(r.bind.tolist(), triangles(r.quads[keep]).tolist())
+        a = math.radians(tilt)
+        self.centre = np.array(centre, float)
+        self.up = np.array([0, math.cos(a), -math.sin(a)])
+        self.ahead = np.array([0, math.sin(a), math.cos(a)])
+
+    def outline(self, height: float, count: int, fallback: float = 0.03) -> np.ndarray:
+        """Radii at `count` angles (0 = the person's left, a quarter = ahead) of the slice `height` above the centre."""
+        o = self.centre + self.up * height
+        out = np.full(count, np.nan)
+        for i in range(count):
+            a = 2 * math.pi * i / count
+            d = np.array([math.cos(a), 0, 0]) + self.ahead * math.sin(a)
+            q, _, f, dist = self.tree.ray_cast((o + d * 0.4).tolist(), (-d).tolist(), 0.4)
+            if f is not None:
+                out[i] = 0.4 - dist
+        good = ~np.isnan(out)
+        if not good.any():
+            return np.full(count, fallback)
+        x = np.arange(count)
+        return np.interp(x, x[good], out[good], period=count)
+
+    def at(self, angle, height, radius) -> np.ndarray:
+        angle, height, radius = np.broadcast_arrays(angle, height, radius)
+        return (self.centre + self.up * height[..., None] + np.array([1.0, 0, 0]) * (np.cos(angle) * radius)[..., None]
+                + self.ahead * (np.sin(angle) * radius)[..., None])
+
+
+def _round(values: np.ndarray, rounds: int) -> np.ndarray:
+    for _ in range(rounds):
+        values = (np.roll(values, 1, -1) + 2 * values + np.roll(values, -1, -1)) / 4
+    return values
+
+
+KNEE = 0.030  # where a knitted cap's side turns into its dome, above the skull's axis point
+
+
+def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, tall: float = 0.014, cuff: float = 0.052, tilt: float = 13.0, low: float = -0.022) -> dict[str, Garment]:
+    """A hand-knitted wool cap with a turned-up rib and a pompom."""
+    s = Skull(model, tilt=tilt)
+    m = 72
+    angle = 2 * math.pi * np.arange(m) / m
+    heights = np.concatenate([np.linspace(low, KNEE, 9), KNEE + (0.100 - KNEE) * np.sin(np.linspace(0, math.pi / 2, 12)[1:])])
+    outline = np.array([_round(s.outline(min(h, KNEE), m), 6) for h in heights])
+    ring = outline[:8].max(0) * 0.5 + _round(outline[:8].max(0), 40) * 0.5
+    grid = []
+    for h, r in zip(heights, outline):
+        if h <= KNEE + 1e-9:
+            k = soft_step(0.0, KNEE, h)
+            r = np.maximum(r, ring * (1 - 0.05 * k)) + 0.006 + 0.004 * k
+            grid.append(s.at(angle, h + tall * k, r))
+            last = r
+        else:
+            a = math.asin(min(1.0, (h - KNEE) / (0.100 - KNEE)))
+            grid.append(s.at(angle, h + tall, np.maximum(last * math.cos(a) ** 0.92, 0.0015)))
+    grid = np.array(grid)
+    p, f = rings(grid)
+    dome = soft_step(0.02, 0.07, (p - s.centre) @ s.up)
+    away = (p - s.centre) / np.linalg.norm(p - s.centre, axis=1, keepdims=True)
+    p = p + away * ((ripple(p, seed, 0.050) * 0.0045 + ripple(p, seed + 1, 0.024) * 0.0018) * dome)[:, None]
+    crown = rigid(p, outward(p, f), "Head", {"turn": np.tile(angle, len(grid)), "rise": np.repeat(np.arange(len(grid)) / (len(grid) - 1.0), m)})
+    layers = [(0.03, 0.0060), (0.0, 0.0105), (0.10, 0.0138), (0.50, 0.0150), (0.90, 0.0142), (1.0, 0.0108), (0.96, 0.0075)]
+    wave = 0.0018 * np.sin(3 * angle + seed) + 0.0012 * np.sin(5 * angle + 2 * seed)
+    grid = np.array([s.at(angle, low - 0.004 + cuff * k + wave * (k > 0.4), ring + off) for k, off in layers])
+    p, f = rings(grid)
+    band = rigid(p, outward(p, f, s.centre), "Head", {"turn": np.tile(angle, len(layers)), "rise": np.repeat([k for k, _ in layers], m)})
+    out = {"crown": crown, "band": band}
+    if pompom:
+        lat = np.linspace(-math.pi / 2 * 0.98, math.pi / 2 * 0.98, 13)
+        lon = 2 * math.pi * np.arange(20) / 20
+        c = s.centre + s.up * (0.100 + tall + pompom * 0.72) - s.ahead * 0.006
+        grid = np.array([[c + pompom * np.array([math.cos(a) * math.cos(b), math.sin(a), math.cos(a) * math.sin(b)]) for b in lon] for a in lat])
+        p, f = rings(grid, ends=True)
+        p = c + (p - c) * (1 + 0.10 * ripple(p, seed + 5, 0.013) + 0.05 * ripple(p, seed + 6, 0.006))[:, None]
+        out["pompom"] = rigid(p, outward(p, f), "Head")
+    return out
+
+
+def goggles(model: Model, bits, cells: dict, detail: int = 0, tilt: float = 13.0, height: float = 0.004, stand: float = 0.0155) -> None:
+    """Round goggles of the period pushed up over the cap: glass in metal rims on a leather pad, an elastic band."""
+    s = Skull(model, tilt=tilt)
+    full = 72
+    turn_ = 2 * math.pi * np.arange(full) / full
+    outline = np.stack([_round(s.outline(h, full), 6) for h in (-0.02, 0.0, 0.02)]).max(0)
+    ring = outline * 0.5 + _round(outline, 40) * 0.5 + stand
+    m = (20, 12, 8)[detail]
+    angle = 2 * math.pi * np.arange(m) / m
+    around = np.interp(angle, turn_, ring, period=2 * math.pi)
+    rows = [(-0.0085, 0.0), (-0.0085, 0.0022), (0.0085, 0.0022), (0.0085, 0.0)] if detail == 0 else [(-0.0088, 0.0015), (0.0088, 0.0015)]
+    grid = np.array([s.at(angle, height + h - 0.006 * (1 - np.sin(angle)) * 0.5, around + off) for h, off in rows])
+    bits.grid(grid, cells["elastic"], "Head", centre=s.centre, turn=False)
+    sides = (12, 8, 5)[detail]
+    v = 2 * math.pi * np.arange(sides) / sides
+    for sign in (1, -1):
+        a = math.pi / 2 - sign * 0.365
+        c = s.at(a, height, float(np.interp(a, turn_, ring)) + 0.006)
+        look = np.array([math.cos(a) * 0.8, 0, 0]) + s.ahead * math.sin(a) + s.up * 0.02
+        look /= np.linalg.norm(look)
+        x = np.cross(s.up, look)
+        x /= np.linalg.norm(x)
+        y = np.cross(look, x)
+        oval = lambda radius, depth: c + x * (np.cos(v) * radius * 1.10)[:, None] + y * (np.sin(v) * radius * (1 - 0.05 * np.sin(v)))[:, None] + look * depth  # noqa: B023,E731
+        bits.disc(np.array([oval(0.0236, 0.0062), oval(0.0140, 0.0084)]) if detail == 0 else np.array([oval(0.0236, 0.0065)]), c + look * 0.0092, x, y, 0.0265, cells["glass"], "Head", look)
+        bits.grid(np.array([oval(0.0268, -0.001), oval(0.0268, 0.0062), oval(0.0250, 0.0080), oval(0.0234, 0.0064)] if detail == 0 else [oval(0.0268, -0.001), oval(0.0262, 0.0075), oval(0.0234, 0.0066)]), cells["rim"], "Head", centre=c)
+        if detail < 2:
+            bits.grid(np.array([oval(0.0270, -0.011), oval(0.0302, -0.008), oval(0.0300, -0.001), oval(0.0262, 0.0008)] if detail == 0 else [oval(0.0275, -0.011), oval(0.0300, -0.001)]), cells["pad"], "Head", centre=c)
+    if detail < 2:
+        a, b = (s.at(math.pi / 2 - sg * 0.085, height + 0.003, float(np.interp(math.pi / 2, turn_, ring)) + 0.0115) for sg in (1, -1))
+        bits.rod([a, (a + b) / 2 + s.ahead * 0.003 + s.up * 0.002, b], 0.0024, cells["rim"], "Head", sides=5 - detail)
+
+
+def tube(path: np.ndarray, radius, sides: int = 6, closed: bool = False, flat: float = 1.0):
+    """A round (or, with `flat`, oval) rod along a path."""
+    n = len(path)
+    radius = np.broadcast_to(radius, n)
+    grid, x = [], None
+    for i in range(n):
+        ahead = path[(i + 1) % n] if closed or i + 1 < n else path[i]
+        behind = path[i - 1] if closed or i > 0 else path[i]
+        d = (ahead - behind) / max(np.linalg.norm(ahead - behind), 1e-9)
+        if x is None:
+            x = np.cross(d, [0, 1.0, 0] if abs(d[1]) < 0.9 else [1.0, 0, 0])
+        x = x - d * (x @ d)
+        x /= np.linalg.norm(x)
+        y = np.cross(d, x)
+        a = 2 * math.pi * np.arange(sides) / sides
+        grid.append(path[i] + radius[i] * (np.cos(a)[:, None] * x + np.sin(a)[:, None] * y * flat))
+    grid = np.array(grid)
+    if closed:
+        grid = np.concatenate([grid, grid[:1]])
+    p, f = rings(grid, ends=not closed)
+    return p, outward(p, f) if not closed else f
+
+
+def roll_neck(model: Model, low: float = 1.462, high: float = 1.532, out: float = 0.004, lean: float = 0.012, folds: float = 0.0022) -> Garment:
+    """A knitted roll collar standing round the neck under the jacket."""
+    r = model.rest
+    keep = r.group("Neck", "Chest", "Head")[r.quads].min(1) > 0.5
+    tree = BVHTree.FromPolygons(r.bind.tolist(), triangles(r.quads[keep]).tolist())
+    m = 60
+    angle = 2 * math.pi * np.arange(m) / m
+    rows = []
+    # Up the outside, over the roll, and down inside.
+    course = [(0.0, 0.010), (0.30, 0.012), (0.55, 0.0135), (0.80, 0.0135), (0.94, 0.0105), (1.0, 0.0055), (0.95, 0.0015), (0.70, 0.0005)]
+    for k, off in course:
+        y = low + (high - low) * k
+        radius = np.zeros(m)
+        for i, a in enumerate(angle):
+            d = np.array([math.cos(a), 0, math.sin(a)])
+            o = np.array([0, min(y, 1.525) + 0.014 * -math.sin(a), 0.006])
+            q, _, f, dist = tree.ray_cast((o + d * 0.3).tolist(), (-d).tolist(), 0.3)
+            radius[i] = 0.3 - dist if f is not None else 0.055
+        radius = _round(np.minimum(radius, 0.078), 5) + out + off
+        yy = y - lean * np.sin(angle)
+        rows.append(np.stack([np.cos(angle) * radius, yy, 0.006 + np.sin(angle) * radius], 1))
+    grid = np.array(rows)
+    p, f = rings(grid)
+    p[:, 1] += folds * np.sin(3 * np.tile(angle, len(rows)) + 0.6)
+    return rigid(p, outward(p, f), {"Neck": 0.65, "Chest": 0.35})
+
+
+def hood_down(model: Model, seed: int = 3) -> Garment:
+    """An anorak's hood hanging down the back: a cowl round the neck that fills out into a soft bag between the shoulders."""
+    n, m = 84, 40
+    u = np.linspace(-1, 1, n)
+    a = np.pi / 2 - u * 2.55  # from one side of the throat round the back to the other
+    a = np.where(True, -np.pi / 2 + u * 2.42, a)
+    back = np.exp(-((u / 0.42) ** 2))
+    centre = np.stack([np.sin(u * 2.42) * (0.096 + 0.006 * back), 1.472 + 0.018 * back - 0.012 * (1 - back) * np.abs(u) ** 3, -np.cos(u * 2.42) * (0.082 + 0.012 * back) - 0.002], 1)
+    away = np.stack([np.sin(u * 2.42), np.zeros(n), -np.cos(u * 2.42)], 1)
+    v = 2 * np.pi * np.arange(m) / m
+    rows = []
+    for i in range(n):
+        thick = 0.011 + 0.017 * back[i]
+        tall = 0.018 + 0.058 * back[i]
+        taper = min(1.0, (1 - abs(u[i])) / 0.10) ** 0.5
+        c, s = np.cos(v), np.sin(v)
+        drop = np.where(s < 0, s * tall * (1.0 + 0.75 * back[i]), s * 0.022)
+        fat = c * thick * (1 + 0.35 * back[i] * (s < 0))
+        rows.append(centre[i] + (away[i] * (fat + 0.010 + 0.012 * back[i] * np.clip(-s, 0, 1))[:, None] + np.array([0, 1.0, 0]) * drop[:, None]) * np.array([taper, taper, taper]))
+    grid = np.array(rows)
+    p, f = rings(grid, ends=True)
+    # Soft creases that run down from the neck and pull towards the middle of the back.
+    uu = np.concatenate([np.repeat(u, m), [-1, 1]])
+    nrm = normals(p, Garment(p, outward(p, f), None, p).tris)
+    crease = np.sin(uu * 19 + 2.2 * ripple(p, seed, 0.06)) * 0.0030 + ripple(p, seed + 1, 0.030) * 0.0030 + ripple(p, seed + 2, 0.075) * 0.0055
+    p = p + nrm * (crease * np.exp(-((uu / 0.75) ** 2)))[:, None]
+    # It lies on the back and shoulders, never in them.
+    r = model.rest
+    for i, q in enumerate(p):
+        at, no, face, d = r.tree.find_nearest(q)
+        nn = r.normal[r.tris[face]].mean(0)
+        depth = float((q - np.array(at)) @ nn)
+        if depth < 0.018:
+            p[i] = q + nn * (0.018 - depth) * 0.9
+    return rigid(p, outward(p, f), "Chest")
+
+
+def _closed_part(model: Model, joints, over: float, room, voxel: float, relax: int, side: int = 1, more=None):
+    """A limb end of the body as a closed, swollen, even mesh in the bind pose."""
+    r = model.rest
+    take = (r.group(*joints)[r.quads].max(1) > over) & (r.bind[r.quads].mean(1)[:, 0] * side > 0)
+    points = r.bind + r.normal * room[:, None]
+    if more is not None:
+        points = more(points)
+    used = np.unique(r.quads[take])
+    remap = -np.ones(len(points), int)
+    remap[used] = np.arange(len(used))
+    obj = make("part", points[used], remap[r.quads[take]])
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(obj.data)
+    bm.free()
+    m = obj.modifiers.new("even", "REMESH")
+    m.mode, m.voxel_size = "VOXEL", voxel
+    s = obj.modifiers.new("relax", "SMOOTH")
+    s.factor, s.iterations = 0.5, relax
+    apply(obj)
+    return obj
+
+
+def boot(model: Model, top: float = 0.232) -> dict[str, Garment]:
+    """The left leather ski boot: a shaft laced over the instep, a square-ish toe, a thick sole. Mirror it for the right."""
+    r = model.rest
+
+    def toes(p):
+        # One toe box instead of five toes: level above, square ahead.
+        k = soft_step(0.060, 0.135, p[:, 2])
+        across = np.clip(np.abs(p[:, 0] - 0.107) / 0.052, 0, 1)
+        top = 0.103 - 0.21 * np.maximum(p[:, 2] - 0.085, 0) - 0.018 * across**2.6
+        q = p.copy()
+        q[:, 1] = np.where(p[:, 1] > 0.060, p[:, 1] * (1 - k) + top * k, p[:, 1])
+        q[:, 0] = 0.1 + (p[:, 0] - 0.1) * (1 + 0.05 * k)
+        return q
+
+    room = np.interp(r.bind[:, 1], [0.04, 0.10, 0.18, 0.24, 0.30], [0.006, 0.009, 0.012, 0.015, 0.016])
+    obj = _closed_part(model, ("LeftFoot", "LeftLeg"), 0.2, room, 0.0062, 14, more=toes)
+    cut(obj, (0, top, 0), (0, 0.985, 0.17))
+    p, _ = read(obj)
+    p[:, 1] = np.maximum(p[:, 1], 0.047 + 0.010 * soft_step(0.12, 0.20, p[:, 2]) * 0)
+    faces = polygons(obj)
+    bpy.data.objects.remove(obj)
+    ankle = soft_step(0.135, 0.215, p[:, 1])
+    w = np.zeros((len(p), len(JOINT_NAMES)))
+    w[:, INDEX["LeftFoot"]], w[:, INDEX["LeftLeg"]] = 1 - ankle, ankle
+    upper = Garment(skin(p, w, FIT), faces, w, p)
+    # The sole follows the outline of the upper a little above it, with a welt standing out.
+    near = p[(p[:, 1] < 0.066)]
+    c = np.array([0.1, 0, 0.055])
+    m = 40
+    angle = 2 * math.pi * np.arange(m) / m
+    d = near - c
+    a = np.arctan2(d[:, 2], d[:, 0])
+    dist = np.hypot(d[:, 0], d[:, 2])
+    radius = np.array([dist[np.abs((a - g + np.pi) % (2 * np.pi) - np.pi) < 0.13].max(initial=0.03) for g in angle])
+    radius = _round(radius, 7)
+    rows = []
+    for y, off in ((0.0235, -0.002), (0.0245, 0.002), (0.040, 0.0035), (0.0475, 0.0045), (0.0495, 0.0030), (0.0500, -0.004)):
+        rows.append(np.stack([c[0] + np.cos(angle) * (radius + off), np.full(m, y), c[2] + np.sin(angle) * (radius + off)], 1))
+    q, f = rings(np.array(rows), ends=True)
+    sole = rigid(q, outward(q, f), "LeftFoot")
+    # A wool sock turned down over the top of the shaft.
+    ring = p[(np.abs(p[:, 1] - (top - 0.012)) < 0.012)]
+    mid = ring.mean(0)
+    a = np.arctan2(ring[:, 2] - mid[2], ring[:, 0] - mid[0])
+    dist = np.hypot(ring[:, 0] - mid[0], ring[:, 2] - mid[2])
+    m = 36
+    angle = 2 * math.pi * np.arange(m) / m
+    radius = _round(np.array([dist[np.abs((a - g + np.pi) % (2 * np.pi) - np.pi) < 0.25].mean() for g in angle]), 3)
+    rows = []
+    for y, off in ((0.200, 0.004), (0.203, 0.0105), (0.216, 0.0135), (0.233, 0.0130), (0.246, 0.0105), (0.251, 0.004), (0.247, -0.004)):
+        yy = y - 0.030 * (np.sin(angle) * radius) / 0.06 * 0.35
+        rows.append(np.stack([mid[0] + np.cos(angle) * (radius + off), yy + 0.0025 * np.sin(5 * angle + 40 * y), mid[2] + np.sin(angle) * (radius + off) + (y - 0.22) * -0.05], 1))
+    q, f = rings(np.array(rows))
+    sock = rigid(q, outward(q, f), {"LeftLeg": 0.85, "LeftFoot": 0.15})
+    return {"upper": upper, "sole": sole, "sock": sock}
+
+
+def glove(model: Model, thick: float = 0.0034, cuff: float = 0.918) -> Garment:
+    """The left leather glove, closed round the pole's grip: the hand itself, a hide's thickness larger, with a short cuff."""
+    r = model.rest
+    y = r.bind[:, 1]
+    near = (r.group("LeftHand", "LeftForeArm") > 0.4) & (y < cuff + 0.03)
+    faces = r.quads[near[r.quads].all(1)]
+    used = np.unique(faces)
+    remap = -np.ones(len(y), int)
+    remap[used] = np.arange(len(used))
+    faces = remap[faces]
+    flare = 0.0035 * soft_step(0.850, 0.892, y)
+    n = smooth_field(r.normal, edges_of(r.tris), 2)
+    n /= np.linalg.norm(n, axis=1, keepdims=True)
+    p = (r.bind + n * (thick + flare)[:, None])[used]
+    p = smooth_field(p, edges_of(triangles(faces)), 1)
+    p = p + n[used] * 0.0006
+    obj = make("glove", p, faces)
+    cut(obj, (0.2505, cuff, 0), (0.108, 0.994, 0))
+    largest_piece(obj)
+    p, _ = read(obj)
+    faces = polygons(obj)
+    bpy.data.objects.remove(obj)
+    to_arm = soft_step(0.862, 0.892, p[:, 1])
+    w = np.zeros((len(p), len(JOINT_NAMES)))
+    w[:, INDEX["LeftHand"]], w[:, INDEX["LeftForeArm"]] = 1 - to_arm, to_arm
+    return Garment(skin(p, w, FIT), faces, w, p)
+
+
+def mitten(model: Model, cuff: float = 0.916) -> Garment:
+    """The left leather mitten closed round the pole: built on the hand's joints, four fingers in one, the thumb apart."""
+    hand = model.rest.mesh.marks["fingers"]
+    wrist = np.array(JOINTS["LeftHand"][1])
+    bm = bmesh.new()
+
+    def limb(a, b, ra, rb):
+        """A rod with round ends between two points."""
+        d = np.asarray(b) - np.asarray(a)
+        n = max(2, int(np.linalg.norm(d) / 0.004))
+        for k in np.linspace(0, 1, n):
+            r = ra + (rb - ra) * k
+            q = TO_BLENDER @ (np.asarray(a) + d * k)
+            bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r, matrix=Matrix.Translation(q))
+
+    for finger, r in (("finger2", 0.0128), ("finger3", 0.0132), ("finger4", 0.0128), ("finger5", 0.0118)):
+        j = hand[finger]
+        limb(wrist * 0.75 + j[0] * 0.25, j[0], 0.0190, 0.0165)
+        limb(j[0], j[1], 0.0160, r + 0.0015)
+        limb(j[1], j[2], r + 0.0012, r)
+        limb(j[2], j[3], r, r - 0.001)
+    for a, b in (("finger2", "finger3"), ("finger3", "finger4"), ("finger4", "finger5")):  # one bag, not four fingers
+        for k in range(4):
+            limb(hand[a][k], hand[b][k], 0.0122, 0.0122)
+    j = hand["finger1"]
+    limb(j[0], j[1], 0.0185, 0.0160)
+    limb(j[1], j[2], 0.0158, 0.0142)
+    limb(j[2], j[3], 0.0142, 0.0122)
+    up = np.array([-0.108, 0.994, 0])
+    limb(wrist - up * 0.012, wrist + up * 0.012, 0.0270, 0.0290)
+    limb(wrist + up * 0.012, wrist + up * 0.075, 0.0290, 0.0345)
+    mesh = bpy.data.meshes.new("mitten")
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new("mitten", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    m = obj.modifiers.new("even", "REMESH")
+    m.mode, m.voxel_size = "VOXEL", 0.0040
+    s = obj.modifiers.new("relax", "SMOOTH")
+    s.factor, s.iterations = 0.5, 7
+    apply(obj)
+    cut(obj, (0.2505, cuff, 0), (0.108, 0.994, 0))
+    largest_piece(obj)
+    p, t = read(obj)
+    faces = polygons(obj)
+    bpy.data.objects.remove(obj)
+    p = p + normals(p, t) * (0.0008 + ripple(p, 5, 0.020) * 0.0010)[:, None]
+    to_arm = soft_step(0.862, 0.892, p[:, 1])
+    w = np.zeros((len(p), len(JOINT_NAMES)))
+    w[:, INDEX["LeftHand"]], w[:, INDEX["LeftForeArm"]] = 1 - to_arm, to_arm
+    return Garment(skin(p, w, FIT), faces, w, p)
+
+
+def trimmed(g: Garment, keep, tuck=None) -> Garment:
+    """A garment without the faces nobody can see, for example trousers under a jacket. `keep(centres)` in the bind pose.
+
+    `tuck(points)` draws what stays under the other garment in by so many metres, so that it never shows through."""
+    if tuck is not None:
+        n = normals(g.points, g.tris)
+        points = g.points - n * tuck(g.bind)[:, None]
+        g = Garment(points, g.faces, g.weights, to_bind(points, g.weights), g.fields)
+    faces = [f for f, k in zip(g.faces, keep(np.array([g.bind[f].mean(0) for f in g.faces]))) if k]
+    used = np.unique([i for f in faces for i in f])
+    remap = dict(zip(used.tolist(), range(len(used))))
+    return Garment(g.points[used], [[remap[i] for i in f] for f in faces], g.weights[used], g.bind[used], {k: v[used] for k, v in g.fields.items()})
+
+
+def mirrored(g: Garment) -> Garment:
+    """The other side's twin of a left part."""
+    swap = [INDEX[n.replace("Left", "Right") if n.startswith("Left") else n.replace("Right", "Left")] for n in JOINT_NAMES]
+    w = np.zeros_like(g.weights)
+    w[:, swap] = g.weights
+    flip = np.array([-1.0, 1, 1])
+    return Garment(g.points * flip, [f[::-1] for f in g.faces], w, g.bind * flip, dict(g.fields))
+
+
+# --- the head -----------------------------------------------------------------------------------------------------
+def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Garment]:
+    """Face, scalp and neck down to the collar, and the two eyes. `hair` is how far cropped hair stands off the scalp."""
+    r = model.rest
+    y, z = r.bind[:, 1], r.bind[:, 2]
+    near = (r.group("Head", "Neck", "Chest", "Spine") > 0.6) & (y > low)
+    faces = r.quads[near[r.quads].all(1)]
+    # Leave out what nobody can see: the inside of the mouth, the backs of the lids.
+    tree = r.tree
+    centre = r.bind[faces].mean(1)
+    n = np.cross(r.bind[faces[:, 1]] - r.bind[faces[:, 0]], r.bind[faces[:, 2]] - r.bind[faces[:, 0]])
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    rng = np.random.default_rng(3)
+    dirs = rng.normal(size=(160, 3))
+    dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
+    seen = np.zeros(len(faces), bool)
+    for i, (c, m) in enumerate(zip(centre, n)):
+        for d in dirs:
+            if d @ m > 0.12 and tree.ray_cast((c + m * 0.0004).tolist(), d.tolist(), 1.0)[3] is None:
+                seen[i] = True
+                break
+    # A face the few looks missed, among seen ones, stays: only whole hidden regions go.
+    for _ in range(3):
+        count = np.bincount(faces[seen].ravel(), minlength=len(y))
+        seen |= count[faces].min(1) >= 2
+    # One ring more, so that lips and lids turn inwards before they end.
+    rim = np.zeros(len(y), bool)
+    rim[faces[seen]] = True
+    seen |= rim[faces].any(1)
+    faces = faces[seen]
+    used = np.unique(faces)
+    remap = -np.ones(len(y), int)
+    remap[used] = np.arange(len(used))
+    k = scalp(r.bind[used], model.person.head_scale)
+    p = r.bind[used] + r.normal[used] * (hair * k)[:, None]
+    w = r.weights[used]
+    face = Garment(skin(p, w, FIT), [list(dict.fromkeys(q)) for q in remap[faces].tolist()], w, p, {"hair": k})
+    mesh = model.rest.mesh
+    out = {"face": face}
+    for side in ("l", "r"):
+        q = mesh.quads[mesh.parts[side + "-eye"]]
+        used = np.unique(q)
+        remap = -np.ones(len(mesh.points), int)
+        remap[used] = np.arange(len(used))
+        p = mesh.points[used]
+        q = [list(dict.fromkeys(i)) for i in remap[q].tolist()]
+        c = (p.min(0) + p.max(0)) / 2
+        q = [f for f in q if p[f].mean(0)[2] > c[2] + 0.004]  # only the front can be seen
+        eye = rigid(p, outward(p, q, c), "Head", {"side": np.full(len(p), 1.0 if side == "l" else -1.0)})
+        eye.fields["pupil"] = p - c
+        out[side + "eye"] = eye
+    return out
+
+
+def scalp(p: np.ndarray, scale: float = 1.05) -> np.ndarray:
+    """1 where hair grows, 0 on the face, neck and ears; soft over the hairline."""
+    c = np.array([0, 1.566, 0])
+    q = c + (p - c) / scale
+    x, y, z = np.abs(q[:, 0]), q[:, 1] - 0.012, q[:, 2]
+    # The hairline runs over the brow, down the temple, in front of the ear, behind it, and across the nape.
+    front = 1.672 - 0.30 * np.maximum(x - 0.030, 0) - 1.1 * np.maximum(x - 0.052, 0)
+    side = np.where(z > 0.022, front, np.where(z > -0.018, 1.612 - 0.012 * (z < 0.004), 1.545 + 0.20 * np.maximum(z + 0.045, 0)))
+    side = np.where((z > 0.022) & (z < 0.050) & (x > 0.055), np.minimum(side, 1.575 + (z - 0.022) * 2.6), side)
+    return soft_step(-0.004, 0.008, y - side)
+
+
+# --- skis and poles -------------------------------------------------------------------------------------------------
+class Bits:
+    """Small hard parts drawn with cells of the gear sheet: faces with ready coordinates, in the bind pose."""
+
+    def __init__(self):
+        self.points, self.tris, self.uv, self.joints, self.count = [], [], [], [], 0
+
+    def grid(self, grid: np.ndarray, cell, joint: str, around: bool = True, ends: bool = False, centre=None, turn: bool = False, slide=(0.0, 1.0)):
+        """A skin over rings of points; the cell's height runs along the rows, its width round the columns."""
+        n, m, _ = grid.shape
+        p, f = rings(grid, around, ends)
+        x0, y0, x1, y1 = cell
+        along = np.linspace(slide[0], slide[1], n)
+        if n > 1:
+            step = np.linalg.norm(np.diff(grid.mean(1), axis=0), axis=1)
+            if step.sum() > 1e-6:
+                along = slide[0] + (slide[1] - slide[0]) * np.concatenate([[0], np.cumsum(step)]) / step.sum()
+        coords = []
+        columns = m if around else m - 1
+        for i in range(n - 1):
+            for j in range(columns):
+                a, b = j / columns, (j + 1) / columns
+                coords.append([(a, along[i]), (b, along[i]), (b, along[i + 1]), (a, along[i + 1])])
+        for cap in range(2 if ends else 0):
+            for j in range(m):
+                g = [(0.5, 0.5)] + [(0.5 + 0.42 * math.cos(2 * math.pi * k / m), 0.5 + 0.42 * math.sin(2 * math.pi * k / m) * 0.2) for k in ((j + 1, j) if cap == 0 else (j, j + 1))]
+                coords.append(g)
+        flipped = outward(p, f, centre) is not f
+        for face, c in zip(f, coords):
+            if flipped:
+                face, c = face[::-1], c[::-1]
+            c = [(v, u) if turn else (u, v) for u, v in c]
+            c = [(x0 + (x1 - x0) * u, y0 + (y1 - y0) * v) for u, v in c]
+            for k in range(1, len(face) - 1):
+                self.tris.append([face[0] + self.count, face[k] + self.count, face[k + 1] + self.count])
+                self.uv.append([c[0], c[k], c[k + 1]])
+        self.points.append(p)
+        self.joints += [joint] * len(p)
+        self.count += len(p)
+        return self
+
+    def disc(self, grid: np.ndarray, middle, x, y, reach: float, cell, joint: str, facing):
+        """A domed round face, drawn flat on its cell."""
+        n, m, _ = grid.shape
+        p = np.concatenate([grid.reshape(-1, 3), [middle]])
+        f = [[i * m + j, i * m + (j + 1) % m, (i + 1) * m + (j + 1) % m, (i + 1) * m + j] for i in range(n - 1) for j in range(m)]
+        f += [[(n - 1) * m + j, (n - 1) * m + (j + 1) % m, n * m] for j in range(m)]
+        x0, y0, x1, y1 = cell
+        q = p - middle
+        at = np.stack([(x0 + x1) / 2 + q @ x / reach * (x1 - x0) / 2, (y0 + y1) / 2 - q @ y / reach * (y1 - y0) / 2], 1)
+        a, b, c = (p[f[0][k]] for k in range(3))
+        flip = np.cross(b - a, c - a) @ facing < 0
+        for face in f:
+            face = face[::-1] if flip else face
+            for k in range(1, len(face) - 1):
+                self.tris.append([face[0] + self.count, face[k] + self.count, face[k + 1] + self.count])
+                self.uv.append([tuple(at[face[0]]), tuple(at[face[k]]), tuple(at[face[k + 1]])])
+        self.points.append(p)
+        self.joints += [joint] * len(p)
+        self.count += len(p)
+        return self
+
+    def rod(self, path, radius, cell, joint: str, sides: int = 6, closed: bool = False, flat: float = 1.0, turn: bool = False, slide=(0.0, 1.0)):
+        path = np.asarray(path, float)
+        p, _ = tube(path, radius, sides, closed, flat)
+        rows = len(path) + (1 if closed else 0)
+        return self.grid(p[: rows * sides].reshape(rows, sides, 3), cell, joint, ends=not closed, centre=None if not closed else None, turn=turn, slide=slide)
+
+    def box(self, centre, size, cell, joint: str, tilt: float = 0.0):
+        c, s = np.asarray(centre, float), np.asarray(size, float) / 2
+        a = math.radians(tilt)
+        r = np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]])
+        x0, y0, x1, y1 = cell
+        for axis in range(3):
+            for sign in (-1, 1):
+                u, v = np.eye(3)[(axis + 1) % 3], np.eye(3)[(axis + 2) % 3]
+                q = [np.eye(3)[axis] * sign * s[axis] + (u * i + v * j) * s for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+                q = q if sign > 0 else q[::-1]
+                self.points.append(np.array([c + r @ k for k in q]))
+                g = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+                for t in ((0, 1, 2), (0, 2, 3)):
+                    self.tris.append([i + self.count for i in t])
+                    self.uv.append([g[i] for i in t])
+                self.joints += [joint] * 4
+                self.count += 4
+        return self
+
+    def light(self, size: int) -> dict:
+        p, t = np.concatenate(self.points), np.array(self.tris)
+        w = np.zeros((len(p), len(JOINT_NAMES)))
+        w[np.arange(len(p)), [INDEX[j] for j in self.joints]] = 1
+        uv = np.array(self.uv, float) / size
+        uv[..., 1] = 1 - uv[..., 1]
+        q = skin(p, w, FIT)
+        return {"p": q, "t": t, "uv": uv, "w": w, "n": facets(q, t)}
+
+
+def facets(p: np.ndarray, t: np.ndarray, angle: float = 48.0) -> np.ndarray:
+    """Per-corner normals: smooth over gentle bends, sharp over edges beyond `angle` degrees. Shape (triangles, 3, 3)."""
+    n = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
+    unit = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-15)
+    key = {}
+    for i, tri in enumerate(t.tolist()):
+        for v in tri:
+            key.setdefault(tuple(np.round(p[v], 5)), []).append(i)
+    limit = math.cos(math.radians(angle))
+    out = np.zeros((len(t), 3, 3))
+    for i, tri in enumerate(t.tolist()):
+        for k, v in enumerate(tri):
+            near = [j for j in key[tuple(np.round(p[v], 5))] if unit[j] @ unit[i] > limit]
+            s = n[near].sum(0)
+            out[i, k] = s / max(np.linalg.norm(s), 1e-15)
+    return out
+
+
+def skis(bits: Bits, cells: dict, lacquer: str, detail: int = 0) -> None:
+    """A pair of 1950s wooden skis on the rig's ski joints: lacquered hickory, steel edges, cable bindings."""
+    from skier_motion import SKI_PROFILE  # the clips keep this outline on the snow
+
+    zs, half, mid = (np.array(c) for c in zip(*SKI_PROFILE))
+    stations = [np.array([-0.91, -0.88, -0.55, -0.18, 0.18, 0.50, 0.77, 0.86, 0.92, 0.965, 1.01]),
+                np.array([-0.91, -0.86, -0.51, 0.0, 0.48, 0.77, 0.88, 0.95, 1.01]), np.array([-0.91, -0.51, 0.48, 0.88, 1.01])][detail]
+    for side, s in (("Left", 1), ("Right", -1)):
+        x = JOINTS[side + "Ski"][1][0]
+        w = np.interp(stations, zs, half)
+        w = np.where(stations > 0.94, np.minimum(w, 0.037 * np.sqrt(np.maximum(1.012 - stations, 0) / 0.072) + 0.004), w)
+        y = np.interp(stations, zs, mid) - 0.0095
+        # Thick under the boot, thin at the ends.
+        thick = 0.0085 + 0.0135 * np.exp(-((stations / 0.42) ** 2))
+        lean = np.gradient(y, stations)
+        ridge = 0.0022 * np.exp(-((stations / 0.62) ** 2))
+        def ring(profile):  # noqa: E306
+            return np.array([[[x + u * ww, yy + v * tt + extra * r, z - (v * tt) * l] for u, v, extra in profile] for z, ww, yy, tt, l, r in zip(stations, w, y, thick, lean, ridge)])
+        top = ring([(-1.0, 0.72, 0), (-0.86, 1.0, 0), (0.86, 1.0, 0), (1.0, 0.72, 0)])
+        bits.grid(top, cells[lacquer], side + "Ski", around=False, centre=(x, -5, 0), slide=(1, 0))
+        base = ring([(1.0, 0.72, 0), (1.0, 0.0, 0), (-1.0, 0.0, 0), (-1.0, 0.72, 0)])
+        bits.grid(base, cells["base"], side + "Ski", around=False, centre=(x, 5, 0), slide=(1, 0))
+        up = float(np.interp(0.13, stations, y + thick))
+        steel, leather = cells["steel"], cells["strap"]
+        if detail < 2:
+            bits.box((x, up + 0.0012, 0.045), (0.066, 0.0030, 0.23), cells["plate"], side + "Ski")
+            for e in (-1, 1):  # toe irons that grip the sole's edge
+                bits.box((x + e * 0.0520, up + 0.013, 0.118), (0.0030, 0.026, 0.060), steel, side + "Ski")
+                bits.box((x + e * 0.0450, up + 0.0265, 0.118), (0.016, 0.0026, 0.050), steel, side + "Ski")
+            front = float(np.interp(0.30, stations, y + thick))
+            bits.box((x, front + 0.005, 0.300), (0.030, 0.010, 0.040), steel, side + "Ski")
+            bits.box((x, front + 0.013, 0.335), (0.011, 0.0045, 0.075), steel, side + "Ski", tilt=-6)
+            # The cable: from the front throw past the hooks and round the heel.
+            loop = [(0.012, front + 0.010, 0.290), (0.050, up + 0.010, 0.170), (0.053, up + 0.008, 0.050), (0.0505, up + 0.011, -0.030), (0.038, up + 0.022, -0.062), (0.0, up + 0.026, -0.078)]
+            path = [(x + a, b, c) for a, b, c in loop] + [(x - a, b, c) for a, b, c in reversed(loop[:-1])]
+            bits.rod(path, 0.0026, steel, side + "Ski", sides=4 if detail == 0 else 3)
+            if detail == 0:
+                for e in (-1, 1):
+                    bits.rod([(x + e * 0.0512, up + 0.0105, -0.012), (x + e * 0.036, up + 0.0225, -0.066)], 0.0052, cells["spring"], side + "Ski", sides=6)
+                    bits.box((x + e * 0.043, up + 0.006, 0.050), (0.020, 0.012, 0.014), steel, side + "Ski")
+
+
+def poles(bits: Bits, cells: dict, detail: int = 0) -> None:
+    """Bamboo poles with leather grips and big cane baskets, held in the gloves: their joint sits inside the fist."""
+    sides = (6, 4, 3)[detail]
+    for side, s in (("Left", 1), ("Right", -1)):
+        o = np.array(JOINTS[side + "Pole"][1])
+        d = people.SHAFT / np.linalg.norm(people.SHAFT)
+        joint = side + "Pole"
+        at = lambda k: o + d * k  # noqa: B023,E731
+        bits.rod([at(-1.010), at(-0.955), at(-0.950)], (0.0012, 0.0055, 0.0070), cells["steel"], joint, sides=5 if detail == 0 else 3)
+        bits.rod([at(-0.955), at(-0.62), at(-0.30), at(-0.055)] if detail == 0 else [at(-0.955), at(-0.055)], (0.0075, 0.0082, 0.0090, 0.0100) if detail == 0 else (0.0075, 0.0100), cells["bamboo"], joint, sides=sides)
+        grip = [(-0.070, 0.0140), (-0.020, 0.0145), (0.040, 0.0150), (0.058, 0.0180), (0.068, 0.0120)]
+        grip = grip if detail == 0 else grip[::2]
+        bits.rod([at(k) for k, _ in grip], [r for _, r in grip], cells["grip"], joint, sides=sides)
+        # The basket: a cane ring on crossed thongs.
+        x = np.cross(d, [1.0, 0, 0])
+        x /= np.linalg.norm(x)
+        z = np.cross(d, x)
+        c = at(-0.880)
+        m = (12, 8, 5)[detail]
+        a = 2 * math.pi * np.arange(m) / m
+        ring = c + 0.066 * (np.cos(a)[:, None] * x + np.sin(a)[:, None] * z)
+        bits.rod(ring, 0.0048 if detail < 2 else 0.006, cells["cane"], joint, sides=4 if detail == 0 else 3, closed=True)
+        if detail < 2:
+            for k in range(2):
+                e = math.cos(k * math.pi / 2 + 0.4) * x + math.sin(k * math.pi / 2 + 0.4) * z
+                f = np.cross(d, e)
+                row = lambda t, h: np.array([c + e * t + f * 0.0045 + d * h, c + e * t - f * 0.0045 + d * h])  # noqa: B023,E731
+                for lift in (0.0012, -0.0012):
+                    g = np.array([row(-0.066, lift), row(-0.012, lift + 0.010), row(0.012, lift + 0.010), row(0.066, lift)])
+                    bits.grid(g, cells["strap"], joint, around=False, centre=c - d * np.sign(lift) * 3)

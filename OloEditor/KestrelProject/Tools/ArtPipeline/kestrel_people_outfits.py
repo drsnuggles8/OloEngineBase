@@ -1,0 +1,436 @@
+"""The day skiers of the 1950s (#1748), one recipe each: a person, clothes and colours. Runs inside Blender."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import os
+from pathlib import Path
+
+import numpy as np
+
+import kestrel_people_bake as bake
+import kestrel_people_body as people
+import kestrel_people_paint as paint
+import kestrel_people_wear as wear
+from kestrel_people import CELLS, FINE, SIZE, Figurine, Part, front_back, head_panels, jacket_panels, legs, quarters, sides
+from kestrel_people_body import INDEX, JOINT_NAMES
+from kestrel_people_paint import srgb, step
+
+DRAPED = people.CACHE / "draped"
+
+
+def draped(make, model, *args, **kw) -> wear.Garment:
+    """A garment from the cloth solver, kept on disk: the same cut on the same body is only draped once."""
+    code = Path(wear.__file__).read_text(encoding="utf-8")
+    cut = code[code.index("def " + make.__name__) :].split("\n\n\ndef ")[0]
+    plain = [a for a in args]
+    text = repr((make.__name__, cut, model.person, plain, sorted((k, v) for k, v in kw.items() if k != "under")))
+    key = hashlib.sha256(text.encode() + np.round(model.rest.bind, 4).tobytes()).hexdigest()[:20]
+    file = DRAPED / f"{make.__name__}-{key}.npz"
+    if file.is_file():
+        d = np.load(file)
+        faces = [f[f >= 0].tolist() for f in d["faces"]]
+        return wear.Garment(d["points"], faces, d["weights"], d["bind"])
+    g = make(model, *args, **kw)
+    wide = max(len(f) for f in g.faces)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(file, points=g.points, faces=np.array([f + [-1] * (wide - len(f)) for f in g.faces]), weights=g.weights, bind=g.bind)
+    return g
+
+
+# --- what painters need to know about round things ---------------------------------------------------------------------
+def around_head(tilt=13.0, radius=0.095):
+    def of(tx, part, figure):
+        s = wear.Skull(figure.model, tilt=tilt)
+        q = tx.bind - s.centre
+        a = np.arctan2(q @ s.ahead, q[:, 0])
+        high = np.arctan2(q @ s.up, np.hypot(q @ s.ahead, q[:, 0]))
+        return {"turn_m": a * radius, "rise_m": np.where(part.name == "crown", high * radius * 1.1, q @ s.up)}
+
+    return of
+
+
+def around(joint_x, joint_z, radius):
+    def of(tx, part, figure):
+        return {"turn_m": np.arctan2(tx.bind[:, 2] - joint_z, tx.bind[:, 0] - joint_x) * radius}
+
+    return of
+
+
+def wrist(tx, part, figure):
+    """The angle round the forearm, 0 where a cuff buttons: on the outer side of the wrist."""
+    side = np.sign(tx.bind[:, 0])
+    q = tx.bind - np.stack([side * 0.252, tx.bind[:, 1], np.zeros(len(side))], 1)
+    return {"wrist_turn": np.abs(np.arctan2(q[:, 2] + 0.4 * np.abs(q[:, 0]), q[:, 0] * side))}
+
+
+def crest(tx, part, figure):
+    """Where hide is rubbed (ridges, +) and where dirt stays (creases, -)."""
+    g = part.garment
+    t = g.tris
+    e = wear.edges_of(t)
+    mean = wear.smooth_field(g.bind, e, 3)
+    n = wear.normals(g.bind, t)
+    c = ((g.bind - mean) * n).sum(1) / 0.0009
+    (c,), _ = bake.carry(tx.fields["surface"], g.points, t, c)
+    return {"crest": np.clip(c, -1, 1)}
+
+
+def _png(path: Path) -> np.ndarray:
+    """An 8-bit picture through Blender's own reader: rows from the top, values 0..1 as stored."""
+    import bpy
+
+    image = bpy.data.images.load(str(path), check_existing=False)
+    image.colorspace_settings.name = "Non-Color"
+    w, h = image.size
+    a = np.empty(w * h * 4, np.float32)
+    image.pixels.foreach_get(a)
+    bpy.data.images.remove(image)
+    return a.reshape(h, w, 4)[::-1].astype(float)
+
+
+def attached(mesh: people.Mesh, stem: str):
+    """A MakeHuman attachment (brows, lashes) carried by our body: points, triangles and per-corner coordinates."""
+    obj, rows, scale = people._read_obj(people._src(stem + ".obj")), [], [1.0, 1.0, 1.0]
+    on = False
+    for line in people._src(stem + ".mhclo").read_text(encoding="utf-8", errors="replace").splitlines():
+        w = line.split()
+        if not w or w[0].startswith("#"):
+            continue
+        if w[0] in ("x_scale", "y_scale", "z_scale"):
+            i = "xyz".index(w[0][0])
+            a, b = int(w[1]), int(w[2])
+            scale[i] = abs(mesh.points[a][i] - mesh.points[b][i]) / float(w[3])
+        elif w[0] == "verts":
+            on = True
+        elif on and len(w) in (1, 6, 9) and w[0].lstrip("-").isdigit():
+            if len(w) == 1:
+                rows.append(mesh.points[int(w[0])])
+            else:
+                v, k = [int(i) for i in w[:3]], [float(i) for i in w[3:6]]
+                off = np.array([float(i) for i in w[6:9]]) * scale if len(w) == 9 else 0
+                rows.append(sum(mesh.points[i] * j for i, j in zip(v, k)) + off)
+        elif on and rows:
+            break
+    points = np.array(rows)
+    quads, uv = obj[1], obj[2]
+    t = np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
+    u = np.concatenate([uv[:, [0, 1, 2]], uv[:, [0, 2, 3]]])
+    good = (t[:, 0] != t[:, 2]) & (t[:, 1] != t[:, 2])
+    return points, t[good], u[good]
+
+
+def face_fields(tx, part, figure):
+    """Skin photograph, lips, lashes and brows for each texel of the head."""
+    from mathutils.bvhtree import BVHTree
+
+    model = figure.model
+    mesh, person = model.rest.mesh, model.person
+    body = mesh.parts["body"]
+    quads = mesh.quads[body]
+    tri = np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
+    uv = np.concatenate([mesh.uv[body][:, [0, 1, 2]], mesh.uv[body][:, [0, 2, 3]]])
+    good = tri[:, 2] != tri[:, 1]
+    tri, uv = tri[good], uv[good]
+    head = mesh.points[tri].mean(1)[:, 1] > 1.42
+    tri, uv = tri[head], uv[head]
+    hair = tx.fields["hair"]
+    p = tx.bind - tx.fields["bind_normal"] * (hair * part.hair)[:, None]
+    tree = BVHTree.FromPolygons(mesh.points.tolist(), tri.tolist())
+    face, where = np.empty(len(p), int), np.empty((len(p), 3))
+    for i, q in enumerate(p.tolist()):
+        a, _, f, _ = tree.find_nearest(q)
+        face[i], where[i] = f, a
+    k = bake.barycentric(where, mesh.points, tri[face])
+    at = np.einsum("ij,ijk->ik", k, uv[face])
+    skin = paint.sample(_png(people._src("pack/skins/" + person.skin))[..., :3], at)
+    marks = face_marks(model)
+    figure.look["marks"] = marks
+    for look in getattr(figure, "looks", {}).values():
+        look["marks"] = marks
+    x, y, z = tx.bind.T
+    lin = paint.decode(skin)
+    redder = lin[:, 0] / np.maximum(lin[:, 1], 1e-3)
+    near = paint.ridge(np.hypot(x * 0.55, y - marks["mouth"]), 0.0145) * step(0.07, 0.09, z)
+    usual = np.median(redder[(np.hypot(x, y - marks["mouth"]) < 0.05) & (near < 0.05)])
+    lips = np.clip(near * 1.8, 0, 1) * step(usual * 1.16, usual * 1.42, redder)
+    out = {"skin": skin, "lips": lips}
+    lash = np.zeros(len(p))
+    for side in ("l", "r"):
+        for k in ("1", "2"):
+            q = mesh.quads[mesh.parts[f"{side}-eyelashes-{k}"]]
+            t = BVHTree.FromPolygons(mesh.points.tolist(), q.tolist())
+            box = np.nonzero((np.abs(y - marks["eye"]) < 0.02) & (z > 0.05) & (x * (1 if side == "l" else -1) > 0))[0]
+            for i in box:
+                d = t.find_nearest(tx.bind[i].tolist(), 0.004)[3]
+                if d is not None:
+                    lash[i] = max(lash[i], math.exp(-((d / (0.0013 if k == "2" else 0.0008)) ** 2)) * (1.0 if k == "2" else 0.55))
+    out["lash"] = lash
+    points, t, u = attached(mesh, f"pack/eyebrows/{person.brow}/{person.brow}")
+    picture = _png(people._src(f"pack/eyebrows/{person.brow}/{person.brow}.png"))
+    tree = BVHTree.FromPolygons(points.tolist(), t.tolist())
+    brow = np.zeros(len(p))
+    for i in np.nonzero((y > marks["eye"]) & (y < marks["eye"] + 0.045) & (z > 0.03))[0]:
+        a, _, f, d = tree.find_nearest(tx.bind[i].tolist(), 0.008)
+        if f is not None:
+            k = bake.barycentric(np.array([a]), points, t[[f]])
+            c = np.einsum("ij,ijk->ik", k, u[[f]])
+            brow[i] = paint.sample(picture[..., 3:4], c)[0, 0]
+    out["brow"] = brow
+    return out
+
+
+def face_marks(model) -> dict:
+    mesh = model.rest.mesh
+    middle = lambda part: mesh.points[np.unique(mesh.quads[mesh.parts[part]])].mean(0)  # noqa: E731
+    r = model.rest
+    front = (np.abs(r.bind[:, 0]) < 0.012) & (r.bind[:, 1] > middle("l-eye")[1] - 0.06) & (r.bind[:, 1] < middle("l-eye")[1] - 0.012)
+    nose = r.bind[front][np.argmax(r.bind[front][:, 2])]
+    eye = float(middle("l-eye")[1])
+    mouth = float((middle("upper-teeth")[1] + middle("lower-teeth")[1]) / 2)
+    return {"eye": eye, "nose": float(nose[1]), "mouth": mouth, "cheek": eye - 0.030, "nose_z": float(nose[2])}
+
+
+# --- shared parts -----------------------------------------------------------------------------------------------------
+def dress_head(f: Figurine, hair: float = 0.006, counts=(1300, 640, 340)) -> None:
+    h = wear.head(f.model, hair)
+    marks = face_marks(f.model)
+    face = h["face"]
+    b = face.bind
+    keep = np.zeros(len(b))
+    for side in (-1, 1):
+        keep = np.maximum(keep, np.exp(-(np.hypot(b[:, 0] - side * 0.031, (b[:, 1] - marks["eye"]) * 1.3) / 0.021) ** 4) * (b[:, 2] > 0.05))
+    keep = np.maximum(keep, 0.9 * np.exp(-(np.hypot(b[:, 0], b[:, 1] - marks["nose"]) / 0.020) ** 4) * (b[:, 2] > 0.08))
+    keep = np.maximum(keep, 0.9 * np.exp(-(np.hypot(b[:, 0] * 0.6, b[:, 1] - marks["mouth"]) / 0.017) ** 4) * (b[:, 2] > 0.07))
+    keep = np.maximum(keep, 0.35 * (np.abs(b[:, 0]) < 0.075) * (b[:, 2] > 0.05))
+    part = Part("face", "Head", face, counts, head_panels, paint.skin_and_hair, share={0: 1.0, 1: 0.42, 2: 0.42}, keep=keep * 0.85, fields=face_fields, reach=0.012)
+    part.hair = hair
+    f.add(part)
+    for side in ("leye", "reye"):
+        f.add(Part(side, "Head", h[side], (30, 12, 8), lambda c, n, p: np.zeros(len(c), int), paint.eyeball, share={0: 1.3}, reach=0.006))
+
+
+_GEAR: list[Figurine] = []
+
+
+def gear_set() -> Figurine:
+    """Boots, socks and mittens laid out on the gear sheet, once: every skier wears this set, so all share its maps."""
+    if not _GEAR:
+        f = Figurine("Gear", people.Person("Gear", 1.0, muscle=0.55), {})
+        boot = wear.boot(f.model)
+        bottom = lambda c, n, p: np.where(n[:, 1] < -0.6, 0, np.where(n[:, 1] > 0.75, 1, 2 + (c[:, 0] < 0.105)))  # noqa: E731
+        f.add(Part("boot", "Gear", boot["upper"], (196, 110, 60), sides, paint.boot_upper, mirror=True, reach=0.012, subdivide=0))
+        f.add(Part("sole", "Gear", boot["sole"], (92, 48, 28), bottom, paint.boot_sole, mirror=True, share={0: 0.35, 1: 0.25}, reach=0.006, subdivide=0))
+        f.add(Part("sock", "Gear", boot["sock"], (72, 36, 20), front_back, paint.sock, mirror=True, reach=0.012, fields=around(0.102, -0.012, 0.052), subdivide=0))
+        f.add(Part("glove", "Gear", wear.mitten(f.model), (240, 120, 60), hand_sides(f.model), paint.leather_glove, mirror=True, reach=0.010, fields=crest))
+        f.lay("Gear")
+        _GEAR.append(f)
+    return _GEAR[0]
+
+
+def gear(f: Figurine, lacquer: str = "hickory", goggles: bool = True, tilt: float = 13.0) -> None:
+    """Dresses a skier's feet and hands from the shared set, and adds skis, poles and goggles on the cap."""
+    f.shared = gear_set().parts
+    for k in range(3):
+        wear.skis(f.bits[k], CELLS, lacquer, k)
+        wear.poles(f.bits[k], CELLS, k)
+        if goggles:
+            wear.goggles(f.model, f.bits[k], CELLS, k, tilt=tilt)
+
+
+def hand_sides(model):
+    """Back of the hand and palm, by the sheet the body itself uses for them."""
+    from mathutils.bvhtree import BVHTree
+
+    mesh = model.rest.mesh
+    body = mesh.parts["body"]
+    q = mesh.quads[body]
+    hand = (mesh.points[q].mean(1)[:, 1] < 0.96) & (mesh.points[q].mean(1)[:, 0] > 0.18)
+    q, uv = q[hand], mesh.uv[body][hand]
+    group = np.arange(len(q))
+    seen = {}
+
+    def root(i):
+        while group[i] != i:
+            group[i] = group[group[i]]
+            i = group[i]
+        return i
+
+    for i, (f, u) in enumerate(zip(q.tolist(), np.round(uv, 5).tolist())):
+        for v, w in zip(f, u):
+            k = (v, tuple(w))
+            if k in seen:
+                group[root(i)] = root(seen[k])
+            seen[k] = i
+    roots = np.array([root(i) for i in range(len(q))])
+    kinds = {r: j for j, r in enumerate(sorted(set(roots.tolist()), key=lambda r: -(roots == r).sum()))}
+    tree = BVHTree.FromPolygons(mesh.points.tolist(), q.tolist())
+    return lambda c, n, part: np.array([min(kinds[roots[tree.find_nearest(p)[2]]], 3) for p in c.tolist()])
+
+
+def gear_cells(colors, normal, orm, covered) -> None:
+    """Paints the gear sheet's ready strips: lacquered hickory, bamboo, steel, hide, cane, glass."""
+    k = FINE // SIZE
+    metre = 520.0 * k  # texels a metre, near enough for grain and wear
+
+    def cell(name, coat):
+        x0, y0, x1, y1 = (v * k for v in CELLS[name])
+        gy, gx = np.mgrid[y0:y1, x0:x1]
+        u, v = (gx.ravel() - x0 + 0.5) / (x1 - x0), (gy.ravel() - y0 + 0.5) / (y1 - y0)
+        c = np.stack([(gx.ravel() - x0) / metre, (gy.ravel() - y0) / metre], 1)
+        color, rough, metal, height = coat(u, v, c)
+        shape = (y1 - y0, x1 - x0)
+        h = np.broadcast_to(height, len(u)).reshape(shape)
+        dx = np.gradient(h, axis=1) * metre
+        dy = np.gradient(h, axis=0) * metre
+        n = np.stack([-dx, dy, np.ones(shape)], -1)
+        pad = 3 * k
+        ys, xs = slice(max(y0 - pad, 0), y1 + pad), slice(max(x0 - pad, 0), x1 + pad)
+        grow = lambda a: np.pad(a, ((y0 - ys.start, pad), (x0 - xs.start, pad)) + ((0, 0),) * (a.ndim - 2), mode="edge")  # noqa: E731
+        for picture in colors.values():
+            picture[ys, xs] = grow(np.clip(np.broadcast_to(color, (len(u), 3)), 0.0015, 0.92).reshape(*shape, 3))
+        normal[ys, xs] = grow(n / np.linalg.norm(n, axis=-1, keepdims=True))
+        packed = np.stack([np.ones(len(u)), np.broadcast_to(rough, len(u)), np.broadcast_to(metal, len(u))], 1)
+        orm[ys, xs] = grow(packed.reshape(*shape, 3))
+        covered[ys, xs] = True
+
+    def ski(base, dark, line, seed, clear):
+        def coat(u, v, c):
+            # V runs from tip (0) to tail (1): 1.92 m of ski on one strip.
+            z = v * 1.92
+            g = np.stack([u * 0.085, z * 0.05], 1)
+            wood = paint.noise(g, 0.0040, seed) * 0.6 + paint.noise(g, 0.0095, seed + 1) * 0.5
+            color = base + (dark - base) * np.clip(0.5 + 0.5 * wood, 0, 1)[:, None] * clear
+            color = color * (1 + 0.10 * paint.noise(np.stack([u * 0.085, z * 0.3], 1), 0.02, seed + 2))[:, None]
+            stripe = (paint.ridge(np.abs(u - 0.5) - 0.17, 0.018) * step(0.06, 0.075, v) * step(0.50, 0.485, v))[:, None]
+            color = color * (1 - stripe) + line * stripe
+            band = (paint.ridge(v - 0.105, 0.0016) + paint.ridge(v - 0.112, 0.0010))[:, None]
+            color = color * (1 - band) + line * band
+            groove = paint.ridge(np.abs(u - 0.5) - 0.115, 0.022)
+            # Knocks and scratches: bare wood at the edges, on the shovel and where the boots stand.
+            worn = np.clip(1.5 * np.maximum(paint.ridge(u, 0.045), paint.ridge(1 - u, 0.045)) + 0.8 * paint.ridge(v - 0.47, 0.05) * 0.6 + 0.35, 0, 1.6)
+            chip = step(0.62, 0.80, worn * (0.5 + 0.5 * paint.grain(np.stack([u * 0.085, z * 0.22], 1), 0.0055, seed + 3)))
+            scratch = step(0.80, 0.94, paint.noise(np.stack([u * 0.085 + z * 0.012, z * 0.045], 1), 0.0016, seed + 4)) * 0.5
+            wear_ = np.clip(chip + scratch, 0, 1)[:, None]
+            bare = srgb("#8f7450") * (0.9 + 0.3 * wood)[:, None]
+            color = color * (1 - 0.8 * wear_) + bare * 0.8 * wear_
+            snow = step(0.55, 0.85, paint.grain(np.stack([u * 0.085, z], 1), 0.030, seed + 5) + 0.25 * paint.ridge(v - 0.47, 0.10))[:, None]
+            color = color * (1 - 0.65 * snow) + srgb("#e6ebf2") * 0.65 * snow
+            return color, 0.30 + 0.35 * wear_[:, 0] + 0.35 * snow[:, 0], 0.0, 0.00008 * wood - 0.0009 * groove - 0.0002 * wear_[:, 0]
+
+        return coat
+
+    ivory = srgb("#d8caa2")
+    cell("hickory", ski(srgb("#8a5a2f"), srgb("#5d3819"), srgb("#2b2018"), 101, 1.0))
+    cell("red", ski(srgb("#8c1f1c"), srgb("#731714"), ivory, 111, 0.6))
+    cell("blue", ski(srgb("#1f3a63"), srgb("#182e50"), ivory, 121, 0.6))
+    cell("honey", ski(srgb("#b98a4c"), srgb("#94652f"), srgb("#6f1c1a"), 131, 1.0))
+
+    def base(u, v, c):
+        g = np.stack([u * 0.085, v * 0.10], 1)
+        edge = np.maximum(step(0.16, 0.12, u), step(0.84, 0.88, u))
+        wood = paint.noise(g, 0.004, 141)
+        color = srgb("#3a2413") * (1 + 0.25 * wood)[:, None] * (1 - edge)[:, None] + srgb("#8d9092") * (edge * (1 + 0.2 * wood))[:, None]
+        return color, 0.40 - 0.05 * edge, 0.9 * edge, -0.0008 * paint.ridge(u - 0.5, 0.06)
+
+    cell("base", base)
+
+    def bamboo(u, v, c):
+        z = v * 0.90
+        node = sum(paint.ridge(z - at, 0.0035) for at in np.arange(0.06, 0.95, 0.128))
+        g = np.stack([u * 0.05, z * 0.06], 1)
+        fibre = paint.noise(g, 0.0022, 151)
+        color = srgb("#b8935a") * (1 + 0.12 * fibre + 0.12 * paint.noise(np.stack([u * 0.05, z], 1), 0.05, 152))[:, None]
+        color = color * (1 - 0.45 * np.clip(node, 0, 1))[:, None]
+        return color, 0.42, 0.0, 0.0011 * node
+
+    cell("bamboo", bamboo)
+
+    def steel(u, v, c):
+        n = paint.grain(c, 0.006, 161)
+        rust = step(0.35, 0.75, paint.grain(c, 0.009, 162))
+        color = srgb("#9ea1a3") * (1 + 0.12 * n)[:, None] * (1 - 0.5 * rust)[:, None] + srgb("#6b3f22") * (0.5 * rust)[:, None]
+        return color, 0.36 + 0.3 * rust, 0.95 - 0.6 * rust, 0.00004 * n
+
+    cell("steel", steel)
+    cell("plate", lambda u, v, c: (srgb("#3b3a38") * (1 + 0.15 * paint.grain(c, 0.006, 165))[:, None], 0.55, 0.6, 0.0004 * np.sin(v * 60)))
+    cell("spring", lambda u, v, c: (srgb("#8f9294") * (0.55 + 0.45 * np.sin(v * 2 * np.pi * 14))[:, None] + 0.02, 0.35, 0.9, 0.0010 * np.sin(v * 2 * np.pi * 14)))
+
+    def hide(tone, seed, stitched):
+        def coat(u, v, c):
+            h, t, r = paint.leather(np.stack([c[:, 0], c[:, 1], c[:, 0] * 0], 1), seed, 0.004)
+            edge = np.maximum(paint.ridge(u, 0.07), paint.ridge(1 - u, 0.07))
+            row = paint.ridge(np.abs(u - 0.5) - 0.33, 0.035) * step(0.2, 0.5, np.sin(v * 2 * np.pi * 15)) if stitched else 0 * u
+            color = tone * (t * (1 + 0.35 * edge))[:, None] + 0.16 * row[:, None]
+            return color, r + 0.05, 0.0, h + 0.0004 * row
+
+        return coat
+
+    cell("strap", hide(srgb("#5a3a22"), 171, True))
+    cell("grip", hide(srgb("#3c2416"), 173, False))
+    cell("pad", hide(srgb("#4a2c1b"), 175, False))
+    cell("cane", lambda u, v, c: (srgb("#c0a068") * (0.72 + 0.32 * np.abs(np.sin(u * 2 * np.pi * 1.5 + v * 2 * np.pi * 9)))[:, None], 0.6, 0.0, 0.0008 * np.abs(np.sin(u * 2 * np.pi * 1.5 + v * 2 * np.pi * 9))))
+
+    def glass(u, v, c):
+        r = np.hypot(u - 0.5, v - 0.5) * 2
+        sky = step(0.65, 0.30, v)
+        color = srgb("#5b3a12") * (0.45 + 0.75 * sky)[:, None] + srgb("#b9c6d6") * (0.22 * sky * step(0.95, 0.5, r))[:, None]
+        band = paint.ridge((u - 0.38) + (v - 0.35) * 0.8, 0.05) * step(0.8, 0.6, r)
+        return color + 0.20 * band[:, None], 0.07, 0.0, 0 * u
+
+    cell("glass", glass)
+    cell("rim", lambda u, v, c: (srgb("#b4b2ab") * (1 + 0.15 * paint.grain(c, 0.005, 181))[:, None], 0.28, 0.95, 0.00003 * paint.grain(c, 0.004, 182)))
+    cell("elastic", lambda u, v, c: (srgb("#26282b") * (0.8 + 0.35 * np.abs(np.sin(u * 2 * np.pi * 60)) + 0.5 * paint.ridge(v - 0.5, 0.10))[:, None], 0.85, 0.0, 0.0003 * np.abs(np.sin(u * 2 * np.pi * 60))))
+
+
+# --- the outfits ------------------------------------------------------------------------------------------------------
+def neck_axis(tx, part, figure):
+    return {"turn_m": np.arctan2(tx.bind[:, 2] - 0.006, tx.bind[:, 0]) * 0.062}
+
+
+SMILE = (("expression/units/caucasian/mouth-corner-puller", 0.55), ("expression/units/caucasian/eyebrows-left-up", 0.15), ("expression/units/caucasian/eyebrows-right-up", 0.15))
+
+LODEN = {
+    # name: jacket, cap, band, pompom, trousers
+    "": ("#566040", "#8c2b26", "#d9cfb8", "#d9cfb8", "#252a35"),
+    "Rust": ("#94492a", "#d8cdb4", "#2c3c55", "#2c3c55", "#33291f"),
+    "Sand": ("#b09a70", "#2f4a39", "#cfc3a6", "#2f4a39", "#23262d"),
+    "Gentian": ("#2d4c7c", "#c59a3c", "#e0d6bf", "#c59a3c", "#3f4145"),
+    "Claret": ("#672230", "#59606a", "#c9c2b2", "#c9c2b2", "#1f2733"),
+    "Ivory": ("#c9bea4", "#8f2f28", "#8f2f28", "#e3dac6", "#26303f"),
+}
+
+
+def loden() -> Figurine:
+    """A man in a roomy gabardine anorak over a roll-neck, wool cap and goggles."""
+    man = people.Person("Loden", 1.0, muscle=0.55, weight=0.5, face=(("head/head-rectangular", 0.35), ("chin/chin-width-incr", 0.35), ("nose/nose-scale-depth-incr", 0.15), ("cheek/l-cheek-bones-incr", 0.4), ("cheek/r-cheek-bones-incr", 0.4), *SMILE),
+                        skin="young_caucasian_male/young_lightskinned_male_diffuse.png", brow="eyebrow001", eye="blue")
+    base = dict(eyes=srgb("#4f6675"), hair=srgb("#3b2a1c"), stubble=0.16, skin_tint=np.array([0.90, 0.76, 0.64]), sweater=srgb("#d9cfb8"))
+    looks = {}
+    for name, (coat, cap, band, pom, legs_) in LODEN.items():
+        looks[name] = {**base, "jacket": srgb(coat), "cap": srgb(cap), "band": srgb(band), "pompom": srgb(pom), "trousers": srgb(legs_)}
+    f = Figurine("Loden", man, looks[""])
+    f.looks = looks
+    m = f.model
+    tr = draped(wear.trousers, m, [(0.10, 0.004), (0.24, 0.012), (0.34, 0.030), (0.55, 0.037), (0.75, 0.042), (0.92, 0.030), (1.02, 0.014), (1.10, 0.008)], [(0.24, 1), (0.40, 0.9), (0.55, 1), (0.70, 0.75), (0.85, 0.5), (1.0, 0.1)], bend=0.9)
+    f.say("trousers draped")
+    ja = draped(wear.jacket, m, [(0.84, 0.040), (0.95, 0.036), (1.02, 0.026), (1.055, 0.016), (1.09, 0.030), (1.18, 0.040), (1.32, 0.036), (1.42, 0.020), (1.48, 0.012)], [(0.87, 0.007), (0.90, 0.009), (0.93, 0.020), (1.12, 0.030), (1.35, 0.030), (1.42, 0.022)],
+                [(0.86, 0.10), (1.0, 0.09), (1.08, 0.17), (1.2, 0.15), (1.4, 0.07)], 0.21, bend=0.45, under=[(tr.points, tr.tris)])
+    f.say("jacket draped")
+    cloth = dict(bend=1.45, fold=0.20)
+    f.add(Part("jacket", "Outfit", ja, (1640, 800, 390), jacket_panels, paint.anorak, cut_side={2: (-1, -0.35, -0.1)}, fields=wrist, both_sides=(2,), reach=0.045, **cloth))
+    f.add(Part("hood", "Outfit", wear.hood_down(m), (190, 90, 40), lambda c, n, p: (n[:, 1] < -0.15).astype(int), paint.anorak_hood, share={1: 0.5}, **cloth))
+    cap = wear.knit_cap(m)
+    s = wear.Skull(m, tilt=13)
+    f.add(Part("crown", "Outfit", cap["crown"], (208, 96, 44), quarters(s.centre, s.up), paint.knit_crown, fields=around_head()))
+    f.add(Part("band", "Outfit", cap["band"], (132, 60, 32), quarters(s.centre, s.up), paint.knit_band, fields=around_head()))
+    f.add(Part("pompom", "Outfit", cap["pompom"], (96, 40, 16), lambda c, n, p: (n @ s.up < 0).astype(int), paint.pompom, share={0: 0.7, 1: 0.5}))
+    f.add(Part("collar", "Outfit", wear.roll_neck(m), (128, 60, 32), front_back, paint.roll_collar, fields=neck_axis))
+    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.900, lambda p: 0.024 * step(0.830, 0.872, p[:, 1])), (840, 430, 220), legs, paint.ski_trousers, both_sides=(0, 1), **cloth))
+    dress_head(f)
+    gear(f, "hickory")
+    return f
+
+
+OUTFITS = {"Loden": loden}

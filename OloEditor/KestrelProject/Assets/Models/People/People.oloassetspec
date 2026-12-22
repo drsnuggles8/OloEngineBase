@@ -1,0 +1,24 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1748).
+# Size is the bind pose's bounding box in metres (x, y up, z forwards), skis and poles included.
+# Every colour is a part of its own: it shares the body's buffer and relief maps and brings one colour map.
+AssetSpec:
+  Version: 1
+  Parts:
+    - Lods: [LodenLOD0.gltf, LodenLOD1.gltf, LodenLOD2.gltf]
+      Kind: Character
+      Size: [0.67, 1.84, 1.92]
+    - Lods: [LodenRustLOD0.gltf, LodenRustLOD1.gltf, LodenRustLOD2.gltf]
+      Kind: Character
+      Size: [0.67, 1.84, 1.92]
+    - Lods: [LodenSandLOD0.gltf, LodenSandLOD1.gltf, LodenSandLOD2.gltf]
+      Kind: Character
+      Size: [0.67, 1.84, 1.92]
+    - Lods: [LodenGentianLOD0.gltf, LodenGentianLOD1.gltf, LodenGentianLOD2.gltf]
+      Kind: Character
+      Size: [0.67, 1.84, 1.92]
+    - Lods: [LodenClaretLOD0.gltf, LodenClaretLOD1.gltf, LodenClaretLOD2.gltf]
+      Kind: Character
+      Size: [0.67, 1.84, 1.92]
+    - Lods: [LodenIvoryLOD0.gltf, LodenIvoryLOD1.gltf, LodenIvoryLOD2.gltf]
+      Kind: Character
+      Size: [0.67, 1.84, 1.92]
