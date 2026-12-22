@@ -1456,6 +1456,8 @@ namespace Kestrel::Tests
                 EXPECT_GT(changed, 2000u);
                 EXPECT_GT(changed, 10u * noise);
             }
+            Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1u;
+            Renderer3D::ApplyRendererSettings();
         }
 
         TEST(LiftVisualBenchmark, RopeTowTestRunAndStations)
