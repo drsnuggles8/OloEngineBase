@@ -47,6 +47,18 @@ namespace Kestrel
         void OpenDay(OloEngine::Scene& scene, KestrelWeatherComponent& weather, const CalendarConfig& config, u64 dayStart);
         [[nodiscard]] Clock::SceneListener ClockListener();
 
+        // The simulated wind at a place, in the direction it blows to. The one
+        // place to read it: the regional wind the scene is drawn with
+        // (Scene::GetWindField) is driven from the valley floor's, and its gusts
+        // peak at Gust there. A lift wind hold (#1864) asks for its own line.
+        struct LocalWind
+        {
+            glm::vec2 Direction{ 1.0f, 0.0f }; // world XZ, unit length
+            f32 Speed = 0.0f;                  // sustained, m/s
+            f32 Gust = 0.0f;                   // the day's strongest, m/s, at least Speed
+        };
+        [[nodiscard]] std::optional<LocalWind> WindAt(const OloEngine::Scene& scene, glm::vec3 worldPosition);
+
         [[nodiscard]] std::optional<OloEngine::Climate::Conditions> Sample(const OloEngine::Scene& scene, glm::vec3 worldPosition);
         [[nodiscard]] std::optional<OloEngine::Climate::Hour> AtHour(const OloEngine::Scene& scene, glm::vec3 worldPosition, u32 hour);
         void RestorePresentation(OloEngine::Scene& scene);

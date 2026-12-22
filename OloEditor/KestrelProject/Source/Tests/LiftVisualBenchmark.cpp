@@ -41,6 +41,8 @@
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Task/Scheduler.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Utils/PlatformUtils.h"
 
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
@@ -59,6 +61,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -1460,6 +1463,157 @@ namespace Kestrel::Tests
             }
             Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1u;
             Renderer3D::ApplyRendererSettings();
+        }
+
+        // One gust crosses a lift that stands in trees while it snows (#2094):
+        // eight pictures over one gust, for a person to look at, with the wind
+        // and the chairs' lean printed beside each. A mocked clock steps it, so
+        // both backends show the same instants. The last lines time the
+        // turbulence volume at the grid it had before and the one it has now.
+        TEST(LiftVisualBenchmark, AGustBendsTreesSnowAndChairsTogether)
+        {
+            const auto backend = Env::Get("OLO_LIFT_BENCH");
+            if (!backend)
+                GTEST_SKIP() << "Opt in on a reserved GPU with OLO_LIFT_BENCH=gl or vulkan";
+            ASSERT_TRUE(*backend == "gl" || *backend == "vulkan");
+            const auto directory = EvidenceDirectory(Env::Get("OLO_LIFT_OUTPUT"), false);
+            std::filesystem::create_directories(directory);
+
+            Device gpu;
+            ASSERT_NO_FATAL_FAILURE(gpu.Start(*backend == "vulkan"));
+            auto scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 200.0f, false, kSingleChair, kSingleChairCorridor));
+            {
+                // KestrelStart.olo's spruce, on flat ground.
+                auto& foliage = scene->TryGetEntityWithUUID(OloEngine::UUID(kTerrainId))->AddComponent<FoliageComponent>();
+                foliage.m_Enabled = true;
+                FoliageLayer spruce;
+                spruce.Name = "Spruce";
+                spruce.MeshPath = "Assets/Models/Conifers/Spruce.obj";
+                spruce.Density = 0.009f;
+                spruce.SplatmapChannel = -1;
+                spruce.MinHeight = 11.0f;
+                spruce.MaxHeight = 24.0f;
+                spruce.ViewDistance = 1400.0f;
+                spruce.FadeStartDistance = 900.0f;
+                spruce.UseAuthoredMesh = true;
+                spruce.MeshViewDistance = 120.0f;
+                spruce.MeshFadeStartDistance = 85.0f;
+                spruce.WindStrength = 0.35f;
+                spruce.WindStiffness = 0.85f;
+                foliage.m_Layers.Add(spruce);
+                foliage.m_NeedsRebuild = true;
+            }
+            EnableView(*scene);
+
+            WindSettings wind;
+            wind.Enabled = true;
+            wind.Direction = glm::normalize(glm::vec3(0.5f, 0.0f, 0.87f));
+            wind.Speed = 3.0f;
+            wind.GustStrength = 2.3f;
+            wind.GustFrequency = WindField::FrequencyForFrontSpeed(wind.Speed * (1.0f + wind.GustStrength));
+            PrecipitationSettings snow = PrecipitationSettings::GetDefaultsForType(PrecipitationType::Snow);
+            snow.Intensity = 0.8f;
+            const auto publish = [&]
+            {
+                scene->GetWindSettings() = wind;
+                Renderer3D::GetWindSettings() = wind;
+                scene->GetPrecipitationSettings() = snow;
+                Renderer3D::GetPrecipitationSettings() = snow;
+            };
+            publish();
+
+            struct RestoreClock
+            {
+                ~RestoreClock()
+                {
+                    Time::ClearMockTime();
+                }
+            } restoreClock;
+            constexpr f64 kFrame = 1.0 / 30.0;
+            f64 elapsed = 0.0;
+            const auto step = [&](LiftRun& run)
+            {
+                elapsed += kFrame;
+                Time::SetMockTime(static_cast<f32>(elapsed));
+                run.Show(elapsed);
+            };
+
+            LiftRun run{ gpu, *scene };
+            run.Length = 200.0f;
+            run.Configure(RenderingPath::Deferred);
+            const glm::vec3 focus{ kLeft + 90.0f, 7.0f, kFront };
+            run.Camera.Focus(focus, 42.0f, 0.45f, 0.10f);
+            // Trees generated, snow in the air, the start swing over.
+            for (u32 i = 0; i < 300; ++i)
+                ASSERT_NO_FATAL_FAILURE(step(run));
+            const auto& foliage = scene->TryGetEntityWithUUID(OloEngine::UUID(kTerrainId))->GetComponent<FoliageComponent>();
+            ASSERT_TRUE(foliage.m_Renderer);
+            ASSERT_GT(foliage.m_Renderer->GetTotalInstanceCount(), 100u);
+
+            constexpr u32 kPictures = 8;
+            const auto framesBetween = static_cast<u32>(std::lround(1.0 / (wind.GustFrequency * kPictures * kFrame)));
+            std::vector<u8> calmest, strongest;
+            f32 least = std::numeric_limits<f32>::max();
+            f32 most = 0.0f;
+            for (u32 picture = 0; picture < kPictures; ++picture)
+            {
+                for (u32 i = 0; i < framesBetween; ++i)
+                    ASSERT_NO_FATAL_FAILURE(step(run));
+                std::vector<u8> pixels;
+                ASSERT_NO_FATAL_FAILURE(ReadPixels(pixels));
+                const f32 speed = glm::length(scene->GetWindField().VelocityAt(focus));
+                f32 lean = 0.0f;
+                f32 nearest = std::numeric_limits<f32>::max();
+                for (const auto& [id, line] : run.World.Lines)
+                {
+                    for (const auto& grip : line.Grips)
+                    {
+                        const f32 distance = glm::distance(glm::vec3(grip[3]), focus);
+                        if (distance >= nearest)
+                            continue;
+                        nearest = distance;
+                        lean = glm::degrees(std::atan2(grip[0].y, grip[1].y));
+                    }
+                }
+                std::cout << "[Gust] " << *backend << " picture " << picture << " wind " << speed << " m/s, nearest chair leans " << lean << " degrees\n";
+                ASSERT_NO_FATAL_FAILURE(SavePixels(directory / ("Gust_" + *backend + "_" + std::to_string(picture) + ".png"), pixels));
+                if (speed < least)
+                {
+                    least = speed;
+                    calmest = pixels;
+                }
+                if (speed > most)
+                {
+                    most = speed;
+                    strongest = std::move(pixels);
+                }
+            }
+            EXPECT_LT(least, 1.0f) << "the pictures miss the lull";
+            EXPECT_GT(most, 8.0f) << "the pictures miss the gust";
+            EXPECT_GT(ChangedPixels(calmest, strongest), 2000u);
+
+            for (const u32 resolution : { 128u, 64u })
+            {
+                wind.GridResolution = resolution;
+                publish();
+                std::vector<f64> samples;
+                for (u32 i = 0; i < 60; ++i)
+                {
+                    ASSERT_NO_FATAL_FAILURE(step(run));
+                    const auto timings = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
+                    for (const auto& pass : timings.Passes)
+                    {
+                        // The first frames still report the grid before.
+                        if (i >= 10 && pass.Name == "WindTurbulence" && pass.IsValid())
+                            samples.push_back(pass.Sample.ValueOr(0.0));
+                    }
+                }
+                ASSERT_FALSE(samples.empty()) << "snow fell without the wind's volume";
+                std::ranges::nth_element(samples, samples.begin() + static_cast<std::ptrdiff_t>(samples.size() / 2));
+                std::cout << "[Gust] " << *backend << " turbulence volume " << resolution << "^3 median " << samples[samples.size() / 2]
+                          << " ms of " << samples.size() << " frames\n";
+            }
         }
 
         TEST(LiftVisualBenchmark, RopeTowTestRunAndStations)

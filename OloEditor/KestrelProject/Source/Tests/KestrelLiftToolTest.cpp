@@ -517,6 +517,49 @@ namespace Kestrel::Tests
         EXPECT_NEAR(sample(60.0).Travel - stopped, 50.0 * 2.2, 1e-6);
     }
 
+    // Chairs, trees and snow answer one gust (#2094). Every chair of the line
+    // leans as the scene's wind says at its own place, however far the game's
+    // clock has run: on that clock a fast game would shake them.
+    TEST_F(KestrelLiftTool, ChairsSwingInTheScenesWindAtEveryGameSpeed)
+    {
+        auto& scene = *m_Scene;
+        StartSite(scene, false);
+        const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 220 } }));
+        ASSERT_NE(built.Record, 0u);
+        auto& settings = scene.GetWindSettings();
+        settings.Enabled = true;
+        settings.Direction = { 0.6f, 0.0f, 0.8f };
+        settings.Speed = 6.0f;
+        settings.GustStrength = 1.5f;
+        settings.GustFrequency = 0.13f;
+        LiftVisuals::World frame;
+        LiftVisuals::Present(scene, frame, 10.0, false);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        LiftVisuals::Present(scene, frame, 10.1, false);
+
+        const auto wind = scene.GetWindField();
+        // The swing of the start has died down by then.
+        for (const f64 displayed : { 41.0, 47.3 })
+        {
+            LiftVisuals::Present(scene, frame, displayed, false);
+            const auto& line = frame.Lines.at(built.Record);
+            ASSERT_EQ(line.Status.State, Lifts::LiftState::TestRun);
+            f32 least = 1.0f;
+            f32 most = -1.0f;
+            for (const auto& grip : line.Grips)
+            {
+                const glm::vec3 across = glm::normalize(glm::vec3(grip[0].x, 0.0f, grip[0].z));
+                const f32 expected = glm::dot(wind.VelocityAt(glm::vec3(grip[3])), across) * 0.004f;
+                const f32 roll = std::atan2(grip[0].y, grip[1].y);
+                EXPECT_NEAR(roll, expected, 5e-4f) << "at " << displayed << " s, z " << grip[3].z;
+                least = std::min(least, std::abs(roll));
+                most = std::max(most, std::abs(roll));
+            }
+            EXPECT_LT(least, 0.01f) << "no chair stands in a lull";
+            EXPECT_GT(most, 0.02f) << "no chair leans in the gust";
+        }
+    }
+
     TEST_F(KestrelLiftTool, ProjectedUnloadKeepsBothSeatsAndTheDispatchDeadlineAtTheTick)
     {
         auto& scene = *m_Scene;

@@ -22,7 +22,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
-#include "OloEngine/Wind/WindSystem.h"
+#include "OloEngine/Wind/WindField.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -743,11 +743,14 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        // Sample at the grip, including when a frame steps over deck contact.
-        f32 GripRoll(const Line& line, i32 id, const glm::mat4& frame, f64 displayed, const WindSettings& wind)
+        // The start swing is on the drive's clock, `displayed`, and is sampled at
+        // deck contact when a frame steps over it. The wind is the scene's, on
+        // the scene's clock: a chair answers the gust that bends the trees below
+        // it, at every game speed.
+        f32 GripRoll(const Line& line, i32 id, const glm::mat4& frame, f64 displayed, const WindField& wind)
         {
             const f32 t = static_cast<f32>(std::max(0.0, displayed - line.Started));
-            const auto velocity = WindSystem::GetWindAtPoint(wind, glm::vec3(frame[3]), static_cast<f32>(std::fmod(displayed, 86400.0)));
+            const auto velocity = wind.VelocityAt(glm::vec3(frame[3]));
             const f32 lateral = glm::dot(velocity, glm::vec3(frame[0])) * 0.004f;
             const f32 start = 0.04f * std::sin(3.0f * t) * std::exp(-0.7f * t);
             const f32 bound = std::min(line.SwingLimit, 0.1f);
@@ -761,7 +764,7 @@ namespace Kestrel::LiftVisuals
 
         // Reconstruct the nearest dispatch epoch from the saved millisecond
         // remainder. The simulation deliberately stores no revolution count.
-        void Advance(Line& line, const Lifts::Lift* lift, f64 now, f64 displayed, f64 testStart, const WindSettings& wind)
+        void Advance(Line& line, const Lifts::Lift* lift, f64 now, f64 displayed, f64 testStart, const WindField& wind)
         {
             const auto& machine = line.Machine;
             const f64 speed = machine.RopeSpeedMm * 0.001;
@@ -832,7 +835,7 @@ namespace Kestrel::LiftVisuals
         // Dispatch floors the pass second. Choose the closest actual pass
         // instead of putting the skier at a separately interpolated position.
         void PlaceRider(World& world, Line& line, const Lifts::Rider& rider, f64 age, u32 seat, f64 delivery,
-                        const WindSettings& wind, const Construction::GroundHeightQuery& ground, bool delayed)
+                        const WindField& wind, const Construction::GroundHeightQuery& ground, bool delayed)
         {
             const f64 speed = line.Machine.RopeSpeedMm * 0.001;
             const f64 pitch = speed * line.Machine.IntervalMs * 0.001;
@@ -931,7 +934,7 @@ namespace Kestrel::LiftVisuals
             world.Riders.insert_or_assign(rider.Id, pose);
         }
 
-        void Board(World& world, Line& line, const Lifts::Lift& lift, f64 now, bool disruption, const WindSettings& wind,
+        void Board(World& world, Line& line, const Lifts::Lift& lift, f64 now, bool disruption, const WindField& wind,
                    const Construction::GroundHeightQuery& ground)
         {
             line.Queue = lift.QueueLength();
@@ -1131,6 +1134,9 @@ namespace Kestrel::LiftVisuals
         const auto* lifts = Lifts::Find(scene);
         const auto content = Content::ForScene(scene);
         const auto now = static_cast<f64>(Clock::Now(scene));
+        // Lift geometry is in absolute coordinates.
+        auto wind = scene.GetWindField();
+        wind.Origin = scene.RebasedToAbsolute(glm::vec3(0.0f));
         std::unordered_map<u64, const Lifts::Lift*> operated;
         if (lifts)
         {
@@ -1207,7 +1213,7 @@ namespace Kestrel::LiftVisuals
                 line.Waiting = lift ? lift->QueueLength() : 0;
                 line.Riding = lift ? lift->OnLine() : 0;
                 line.WaitSeconds = lift ? Lifts::QueueWaitSeconds(scene, *lift, line.Status.State) : 0;
-                Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, scene.GetWindSettings());
+                Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, wind);
                 if (lift)
                 {
                     // Surface riders share one terrain overlay. A chair
@@ -1215,7 +1221,7 @@ namespace Kestrel::LiftVisuals
                     for (auto& contact : line.Contacts)
                         contact.Valid = false;
                     const auto board = [&](const Construction::GroundHeightQuery& ground)
-                    { Board(world, line, *lift, now, lifts->LoadingDisruption, scene.GetWindSettings(), ground); };
+                    { Board(world, line, *lift, now, lifts->LoadingDisruption, wind, ground); };
                     if (line.Machine.Aerial)
                         board([&](glm::vec2 point)
                               { return Construction::ReadGroundHeight(scene, *site, point); });

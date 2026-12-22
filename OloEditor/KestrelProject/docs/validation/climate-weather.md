@@ -82,10 +82,17 @@ rain at the valley and snow at the summit on the same simulated day. The local p
 preset also changes cloud and fog appearance. Solar time, the geographic frame, the regional
 wind provided to physics and the valley forecast stay fixed while orbiting on that day. The
 [snowpack](../gameplay/snowpack.md) uses the same hourly weather, sharing the solar direction
-and temperature wave across cells. Lift wind holds remain separate (#1864). At every speed the sun shows the
+and temperature wave across cells. At every speed the sun shows the
 calendar's own solar hour, except while it catches up after an as-fast-as-possible advance, and
 the sky and its ambient light change without steps
 ([simulation clock](simulation-clock.md#presentation)).
+
+`Weather::WindAt` is the one place to read the simulated wind at a point: direction, sustained speed
+and the day's gust, with altitude, exposure and aspect applied. Lift wind holds (#1864) ask it for
+their line. The wind that is drawn is the valley floor's: it drives the one
+[wind field](../../../../docs/guides/wind-field.md) the trees, the snow and the lift chairs move in,
+and its gusts peak at that day's gust. The drawn wind does not grow with altitude, so a lift held at
+the summit can stand above trees that move less than its own wind would move them.
 
 ## Verification
 
