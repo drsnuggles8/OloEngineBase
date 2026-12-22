@@ -3,6 +3,7 @@
 #include "MCP/McpCapturePath.h"
 #include "MCP/McpCaptureRegion.h"
 #include "MCP/McpEditorLiveness.h"
+#include "MCP/McpEditorViewSnapshot.h"
 #include "MCP/McpSchemaBuilder.h"
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Renderer/DisplayOutput.h"
@@ -13,7 +14,6 @@
 #include <optional>
 #include <utility>
 #include <algorithm>
-#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -452,32 +452,12 @@ namespace OloEngine::MCP
             bool posed = false;
             bool waitTimedOut = false;
 
-            // Save/restore state shared between the apply job, the capture-and-restore
-            // job, and the error-path restore (issue #610). The apply job records the
-            // user's prior pose and raises `Applied` LAST; every restore path reads
-            // `Applied` and restores `Prior` only when it is set. This closes the
-            // pose-strand edge: if the step-1 apply marshal times out (throws) its
-            // enqueued job may still run and move the camera later — because the
-            // prior pose lives here (not in the timed-out future) and the error-path
-            // restore is enqueued AFTER the apply job (game-thread tasks drain FIFO),
-            // that late apply is always followed by a matching restore instead of
-            // stranding the user at the screenshot pose.
-            struct PoseGuardState
-            {
-                std::atomic<bool> Applied{ false };
-                McpCameraPose Prior;
-            };
-            const auto poseState = (hasCamera || hasOrbit) ? std::make_shared<PoseGuardState>() : nullptr;
-
-            // The restore half of the save/restore contract. Captures poseState BY
-            // VALUE (a shared_ptr), so a copy carried into a marshaled job keeps the
-            // state alive even if this call unwinds before an orphaned job runs. A
-            // no-op until the apply job has actually applied the pose.
-            const auto restorePriorPose = [&host, poseState]()
-            {
-                if (poseState && poseState->Applied.load(std::memory_order_acquire))
-                    host.Context().RestoreCameraPose(poseState->Prior);
-            };
+            // Shared between the apply job, the capture-and-restore job and the
+            // error-path restore (issue #610), by value, so it outlives a call that
+            // unwinds before one of its jobs ran. Empty until the apply job fills it,
+            // and restoring an empty snapshot does nothing: an apply that never ran
+            // is not "restored", and one that runs late is followed by its restore.
+            const auto priorView = std::make_shared<McpEditorViewSnapshot>();
 
             Json marshaled;
             // Rethrown AFTER the handler, not inside it: under clang-cl + ASan a throw
@@ -487,17 +467,14 @@ namespace OloEngine::MCP
             try
             {
                 u64 appliedFrame = 0;
-                if (poseState)
+                if (hasCamera || hasOrbit)
                 {
                     // 1. Save the user's pose and apply the requested one — inside the
                     // try so a marshal timeout here is caught and restored below.
-                    const Json applied = host.MarshalRead([&host, request, poseState]() -> Json
+                    const Json applied = host.MarshalRead([&host, request, priorView]() -> Json
                                                           {
-                        poseState->Prior = host.Context().GetCameraPose();
+                        *priorView = McpEditorViewSnapshot::TakeCamera(host.Context());
                         ApplyCameraRequest(host.Context(), request);
-                        // Publish LAST: `Applied` release-fences the Prior store so any
-                        // restore that reads Applied==true also observes Prior.
-                        poseState->Applied.store(true, std::memory_order_release);
                         return Json{ { "frame", host.Context().GetFrameIndex ? host.Context().GetFrameIndex() : 0 } }; });
                     posed = true;
                     appliedFrame = applied.value("frame", static_cast<u64>(0));
@@ -527,10 +504,10 @@ namespace OloEngine::MCP
                 // The play state is RE-SAMPLED here, in the same job as the capture,
                 // so the sceneState meta below describes the frame actually captured
                 // even if Play/Stop flipped between the early guard and this job.
-                marshaled = host.MarshalRead([&host, maxWidth, region, restorePriorPose, deliverLink, wantsFile]() -> Json
+                marshaled = host.MarshalRead([&host, maxWidth, region, priorView, deliverLink, wantsFile]() -> Json
                                              {
                     std::vector<u8> png = host.Context().CaptureViewportPng(maxWidth, region);
-                    restorePriorPose();
+                    priorView->Restore();
                     if (png.empty())
                         return Json{ { "__error", region.IsWholeImage()
                                                       ? std::string("Viewport capture failed (no framebuffer or empty viewport).")
@@ -573,26 +550,9 @@ namespace OloEngine::MCP
             }
             if (captureFailure)
             {
-                // Don't leave the user's camera stranded at the capture pose if a
-                // marshal failed mid-flow — including a step-1 apply that timed out
-                // here but whose job runs later. `restorePriorPose` (captured by value)
-                // no-ops until that apply raises `Applied`, and this restore is
-                // enqueued after it (FIFO), so the late apply is always undone. Best
-                // effort — if the editor is truly stalled this throws too, and the
-                // original exception matters more.
-                if (poseState)
-                {
-                    try
-                    {
-                        (void)host.MarshalRead([restorePriorPose]() -> Json
-                                               {
-                            restorePriorPose();
-                            return Json{}; });
-                    }
-                    catch (...)
-                    {
-                    }
-                }
+                // Don't leave the user's camera stranded at the capture pose, also when
+                // the call was cancelled or its apply job timed out and runs later.
+                RestoreEditorView(host, priorView);
                 std::rethrow_exception(captureFailure);
             }
 

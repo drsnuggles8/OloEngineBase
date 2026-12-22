@@ -11,6 +11,8 @@
 // =============================================================================
 
 #include "MCP/McpServer.h"
+#include "OloEngine/Core/Log.h"
+#include "OloEngine/Task/NamedThreads.h"
 
 #include <functional>
 #include <memory>
@@ -22,7 +24,8 @@ namespace OloEngine::MCP
     class McpEditorViewSnapshot
     {
       public:
-        [[nodiscard]] static McpEditorViewSnapshot Take(const EditorMcpContext& context)
+        // The camera pose alone, for a tool that moves nothing else.
+        [[nodiscard]] static McpEditorViewSnapshot TakeCamera(const EditorMcpContext& context)
         {
             McpEditorViewSnapshot snapshot;
             snapshot.m_ContextAlive = context.Alive;
@@ -32,6 +35,12 @@ namespace OloEngine::MCP
                 snapshot.m_Pose = context.GetCameraPose();
                 snapshot.m_RestoreCameraPose = context.RestoreCameraPose;
             }
+            return snapshot;
+        }
+
+        [[nodiscard]] static McpEditorViewSnapshot Take(const EditorMcpContext& context)
+        {
+            McpEditorViewSnapshot snapshot = TakeCamera(context);
             if (context.SetViewportSizeOverride)
             {
                 snapshot.m_SetViewportSizeOverride = context.SetViewportSizeOverride;
@@ -41,6 +50,7 @@ namespace OloEngine::MCP
             return snapshot;
         }
 
+        // Does nothing for a default-constructed snapshot: nothing was borrowed.
         void Restore() const
         {
             if (m_ContextAlive.expired())
@@ -68,4 +78,32 @@ namespace OloEngine::MCP
         glm::uvec2 m_ViewportOverride{ 0u, 0u };
         std::function<void(u32, u32)> m_SetViewportSizeOverride;
     };
+
+    // The error path of a tool that borrowed the view: any thread, any reason the
+    // call ended. A cancelled call may not marshal, so its restore is queued for the
+    // game thread instead. Shared, because the job that takes the snapshot can itself
+    // still be queued when this is called; the queue is FIFO, so it runs first.
+    inline void RestoreEditorView(IAutomationHost& host, const std::shared_ptr<const McpEditorViewSnapshot>& view) noexcept
+    {
+        try
+        {
+            (void)host.MarshalRead([view]() -> nlohmann::json
+                                   {
+                view->Restore();
+                return nlohmann::json::object(); });
+            return;
+        }
+        catch (...)
+        {
+        }
+        try
+        {
+            Tasks::EnqueueGameThreadTask([view]
+                                         { view->Restore(); }, "McpEditorViewRestore");
+        }
+        catch (...)
+        {
+            OLO_CORE_ERROR("[MCP] The editor camera could not be restored after a failed call");
+        }
+    }
 } // namespace OloEngine::MCP

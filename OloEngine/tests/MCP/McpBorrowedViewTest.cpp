@@ -1,0 +1,377 @@
+// OLO_TEST_LAYER: unit
+//
+// The capture tools borrow the user's editor: they move its camera, and the
+// benchmark capture also pins its viewport size. Two promises, both checked
+// through the REAL handlers on a real McpServer whose editor is a fake:
+//
+//   * the view comes back however the call ends. A cancelled call may not marshal
+//     any more, so a restore written as a plain MarshalRead silently never ran;
+//   * olo_render_compare_golden writes a golden only from a frame that shows the
+//     requested view. The fake's "PNG" names the pose the last frame drew, so a
+//     stale frame is visible in the file.
+
+#include "OloEnginePCH.h"
+#include <gtest/gtest.h>
+
+#include "MCP/BenchmarkCaptureCleanup.h"
+#include "MCP/McpEditorViewSnapshot.h"
+#include "MCP/McpServer.h"
+#include "MCP/McpTools.h"
+#include "OloEngine/Task/NamedThreads.h"
+#include "TestTempDir.h"
+
+#include <glm/glm.hpp>
+
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <future>
+#include <iterator>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace
+{
+    using OloEngine::MCP::EditorMcpContext;
+    using OloEngine::MCP::McpCameraPose;
+    using OloEngine::MCP::McpEditorLiveness;
+    using OloEngine::MCP::McpEditorViewSnapshot;
+    using OloEngine::MCP::McpServer;
+    using OloEngine::Tasks::ENamedThread;
+    using OloEngine::Tasks::FNamedThreadManager;
+    using Json = OloEngine::MCP::Json;
+    using Clock = std::chrono::steady_clock;
+    using namespace std::chrono_literals;
+
+    constexpr f32 kUserYaw = 0.25f;
+    constexpr glm::uvec2 kUserOverride{ 1280u, 720u };
+
+    // Every member is touched on the game thread, which is the test's thread.
+    struct FakeEditor
+    {
+        f32 Yaw = kUserYaw;
+        glm::uvec2 Override = kUserOverride;
+        int Calls = 0;
+
+        u64 Frame = 100;
+        f32 RenderedYaw = kUserYaw;
+        std::function<bool()> Iconified = []
+        { return false; };
+        std::function<bool()> Stalled = []
+        { return false; };
+        // The target turns unready between the wait and the readback until the
+        // wait has answered this many times.
+        int ReadyPolls = 0;
+        int UnreadyUntilPoll = 0;
+
+        void Tick()
+        {
+            if (Iconified() || Stalled())
+                return;
+            ++Frame;
+            RenderedYaw = Yaw;
+        }
+
+        [[nodiscard]] bool TargetUnready() const
+        {
+            return ReadyPolls < UnreadyUntilPoll;
+        }
+
+        [[nodiscard]] static std::string Png(f32 yaw)
+        {
+            return "frame drawn at yaw " + std::to_string(yaw);
+        }
+
+        [[nodiscard]] EditorMcpContext Context()
+        {
+            EditorMcpContext context;
+            context.GetActiveScene = [this]() -> OloEngine::Ref<OloEngine::Scene>
+            {
+                ++Calls;
+                return nullptr;
+            };
+            context.GetCameraPose = [this]
+            {
+                McpCameraPose pose;
+                pose.YawRadians = Yaw;
+                return pose;
+            };
+            context.SetCameraPose = [this](const glm::vec3&, f32 yaw, f32, f32, OloEngine::MCP::CameraPoseTransition)
+            { Yaw = yaw; };
+            context.OrbitCamera = [this](const glm::vec3&, f32 yaw, f32, f32)
+            { Yaw = yaw; };
+            context.RestoreCameraPose = [this](const McpCameraPose& pose)
+            {
+                Yaw = pose.YawRadians;
+                ++Calls;
+            };
+            context.GetViewportSizeOverride = [this]
+            { return Override; };
+            context.SetViewportSizeOverride = [this](u32 width, u32 height)
+            {
+                Override = { width, height };
+                ++Calls;
+            };
+            context.GetFrameIndex = [this]() -> u64
+            { return Frame; };
+            context.IsCaptureUnready = [this]
+            {
+                ++ReadyPolls;
+                return false;
+            };
+            context.GetEditorLiveness = [this]
+            {
+                McpEditorLiveness liveness;
+                liveness.Available = true;
+                liveness.FrameIndex = Frame;
+                liveness.Iconified = Iconified();
+                liveness.CaptureUnready = TargetUnready();
+                return liveness;
+            };
+            context.CaptureViewportPng = [this](int, OloEngine::MCP::McpCaptureRegion)
+            {
+                const std::string png = TargetUnready() ? "unready target" : Png(RenderedYaw);
+                return std::vector<u8>(png.begin(), png.end());
+            };
+            return context;
+        }
+    };
+
+    struct ScopedWorkingDirectory
+    {
+        explicit ScopedWorkingDirectory(const std::filesystem::path& to)
+            : Previous(std::filesystem::current_path())
+        {
+            std::filesystem::current_path(to);
+        }
+        ~ScopedWorkingDirectory()
+        {
+            std::error_code ec;
+            std::filesystem::current_path(Previous, ec);
+        }
+        ScopedWorkingDirectory(const ScopedWorkingDirectory&) = delete;
+        auto operator=(const ScopedWorkingDirectory&) -> ScopedWorkingDirectory& = delete;
+
+        std::filesystem::path Previous;
+    };
+
+    class McpBorrowedView : public ::testing::Test
+    {
+      protected:
+        void SetUp() override
+        {
+            auto& manager = FNamedThreadManager::Get();
+            m_AttachedGameThread = manager.GetCurrentThreadIfKnown() != ENamedThread::GameThread;
+            if (m_AttachedGameThread)
+                manager.AttachToThread(ENamedThread::GameThread);
+            DrainQueue();
+            OloEngine::MCP::RegisterBuiltinTools(m_Server);
+            m_Server.SetWriteConsentMode(OloEngine::MCP::WriteConsentMode::AllowSession);
+            // A process-varying base, striding past Windows' excluded port blocks.
+            static int anchor = 0;
+            const auto base = static_cast<u32>(reinterpret_cast<std::uintptr_t>(&anchor) % 40000u);
+            bool started = false;
+            for (u32 attempt = 0; attempt < 40 && !started; ++attempt)
+                started = m_Server.Start(static_cast<u16>(20000u + (base + attempt * 769u) % 40000u));
+            ASSERT_TRUE(started);
+        }
+
+        void TearDown() override
+        {
+            m_Server.Stop();
+            DrainQueue();
+            if (m_AttachedGameThread)
+                FNamedThreadManager::Get().DetachFromThread(ENamedThread::GameThread);
+        }
+
+        static void DrainQueue()
+        {
+            FNamedThreadManager::Get().GetQueue(ENamedThread::GameThread).ProcessAll(true);
+        }
+
+        // Runs the tool on a worker and this thread's frame loop beside it.
+        // `perFrame` sees the editor after each drain.
+        Json Call(const std::string& tool, const Json& arguments, const std::function<void()>& perFrame = {})
+        {
+            auto result = std::async(std::launch::async, [this, tool, arguments]
+                                     { return m_Server.HandleMessage(Json{ { "jsonrpc", "2.0" },
+                                                                           { "id", "borrow" },
+                                                                           { "method", "tools/call" },
+                                                                           { "params", { { "name", tool }, { "arguments", arguments } } } }); });
+            while (result.wait_for(1ms) != std::future_status::ready)
+            {
+                m_Editor.Tick();
+                DrainQueue();
+                if (perFrame)
+                    perFrame();
+            }
+            return result.get();
+        }
+
+        void Cancel()
+        {
+            (void)m_Server.HandleMessage(Json{ { "jsonrpc", "2.0" },
+                                               { "method", "notifications/cancelled" },
+                                               { "params", { { "requestId", "borrow" } } } });
+        }
+
+        static Json Pose()
+        {
+            return Json{ { "position", { 0.0, 1.0, 6.0 } }, { "yaw", 90.0 }, { "pitch", 0.0 } };
+        }
+
+        FakeEditor m_Editor;
+        McpServer m_Server{ m_Editor.Context() };
+        bool m_AttachedGameThread = false;
+    };
+
+    // The golden the tool may or may not write, in a directory of this test's own.
+    class McpStaleGolden : public McpBorrowedView
+    {
+      protected:
+        static constexpr const char* kSentinel = "the golden that must survive";
+
+        void SetUp() override
+        {
+            McpBorrowedView::SetUp();
+            const auto dir = OloEngine::Tests::TempDir();
+            std::filesystem::create_directories(dir / "assets/tests/visual");
+            m_Golden = dir / "assets/tests/visual/probe.png";
+            std::ofstream(m_Golden, std::ios::binary) << kSentinel;
+            m_Cwd.emplace(dir);
+        }
+
+        void TearDown() override
+        {
+            m_Cwd.reset();
+            McpBorrowedView::TearDown();
+        }
+
+        [[nodiscard]] std::string Golden() const
+        {
+            std::ifstream in(m_Golden, std::ios::binary);
+            return { std::istreambuf_iterator<char>(in), {} };
+        }
+
+        void ExpectRefused(const Json& response) const
+        {
+            ASSERT_TRUE(response.contains("result")) << response.dump(2);
+            EXPECT_TRUE(response["result"].value("isError", false)) << response["result"].dump(2);
+            EXPECT_NE(response["result"].dump().find("stale frame"), std::string::npos) << response["result"].dump(2);
+            EXPECT_EQ(Golden(), kSentinel) << "a stale frame replaced the golden";
+        }
+
+        void ExpectWritten(const Json& response, f32 yaw) const
+        {
+            ASSERT_TRUE(response.contains("result")) << response.dump(2);
+            EXPECT_FALSE(response["result"].value("isError", false)) << response["result"].dump(2);
+            EXPECT_EQ(Golden(), FakeEditor::Png(yaw));
+        }
+
+        std::filesystem::path m_Golden;
+        std::optional<ScopedWorkingDirectory> m_Cwd;
+    };
+} // namespace
+
+TEST_F(McpBorrowedView, ACancelledCaptureToolPutsTheCameraBack)
+{
+    const ScopedWorkingDirectory cwd(OloEngine::Tests::TempDir());
+    for (const std::string tool : { "olo_screenshot", "olo_render_compare_golden" })
+    {
+        SCOPED_TRACE(tool);
+        m_Editor.Yaw = kUserYaw;
+        // No frame completes, so the tool sits in its wait with the camera moved.
+        m_Editor.Stalled = []
+        { return true; };
+        bool moved = false;
+        Json arguments{ { "camera", Pose() } };
+        if (tool == "olo_render_compare_golden")
+            arguments["goldenPath"] = "probe.png";
+        const Json response = Call(tool, arguments, [this, &moved]
+                                   {
+            if (!moved && m_Editor.Yaw > 1.0f)
+            {
+                moved = true;
+                Cancel();
+            } });
+        DrainQueue();
+
+        EXPECT_TRUE(moved) << "the camera was never borrowed: " << response.dump(2);
+        ASSERT_TRUE(response.contains("error")) << response.dump(2);
+        EXPECT_EQ(response["error"].value("code", 0), OloEngine::MCP::kRequestCancelledCode);
+        EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw) << "the user's camera was left at the capture's pose";
+    }
+}
+
+// The benchmark capture's cleanup route, with a marshal that refuses as it does
+// for a cancelled call. The override the user had set comes back, not a cleared one.
+TEST_F(McpBorrowedView, AQueuedCleanupPutsTheCameraAndTheViewportOverrideBack)
+{
+    OloEngine::MCP::Detail::BenchmarkCaptureAdmission admission;
+    const auto snapshot = McpEditorViewSnapshot::Take(m_Server.Context());
+    m_Editor.Yaw = 2.0f;
+    m_Editor.Override = { 1920u, 1080u };
+    OloEngine::MCP::Detail::DispatchBenchmarkCleanup(admission, [snapshot]
+                                                     { snapshot.Restore(); }, [](const auto&)
+                                                     { throw std::runtime_error("request cancelled"); }, [](auto work)
+                                                     { OloEngine::Tasks::EnqueueGameThreadTask(std::move(work), "EditorViewRestoreTest"); });
+    EXPECT_FLOAT_EQ(m_Editor.Yaw, 2.0f);
+    DrainQueue();
+    EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
+    EXPECT_EQ(m_Editor.Override, kUserOverride);
+    EXPECT_FALSE(admission.CleanupFailed());
+}
+
+TEST_F(McpBorrowedView, AQueuedRestoreCallsNothingOnceTheEditorIsGone)
+{
+    FakeEditor gone;
+    std::optional<McpEditorViewSnapshot> snapshot;
+    {
+        McpServer server{ gone.Context() };
+        snapshot = McpEditorViewSnapshot::Take(server.Context());
+        (void)snapshot->GetActiveScene();
+        ASSERT_EQ(gone.Calls, 1) << "the snapshot does not reach the live editor";
+    }
+    snapshot->Restore();
+    EXPECT_FALSE(snapshot->GetActiveScene());
+    EXPECT_EQ(gone.Calls, 1);
+}
+
+TEST_F(McpStaleGolden, AMinimizedEditorWritesNone)
+{
+    m_Editor.Iconified = []
+    { return true; };
+    ExpectRefused(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true } }));
+}
+
+// Visible, so only the timed-out wait knows that the pose never rendered.
+TEST_F(McpStaleGolden, APoseThatNeverRenderedWritesNone)
+{
+    m_Editor.Stalled = []
+    { return true; };
+    ExpectRefused(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "camera", Pose() } }));
+    EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
+}
+
+TEST_F(McpStaleGolden, AWindowRestoredInsideTheWaitWritesTheRequestedPose)
+{
+    const auto restoredAt = Clock::now() + 3s;
+    m_Editor.Iconified = [restoredAt]
+    { return Clock::now() < restoredAt; };
+    ExpectWritten(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "camera", Pose() } }),
+                  glm::radians(90.0f));
+    EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
+}
+
+TEST_F(McpStaleGolden, ATargetThatTurnsUnreadyBeforeTheReadbackIsWaitedOutAgain)
+{
+    m_Editor.UnreadyUntilPoll = 6;
+    ExpectWritten(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "camera", Pose() } }),
+                  glm::radians(90.0f));
+    EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
+}

@@ -5,7 +5,6 @@
 #include "Automation/AutomationMainThreadJob.h"
 #include "MCP/McpServer.h"
 #include "MCP/BenchmarkCaptureCleanup.h"
-#include "MCP/McpEditorViewSnapshot.h"
 #include "OloEngine/Task/NamedThreads.h"
 
 #include <atomic>
@@ -13,7 +12,6 @@
 #include <cstdint>
 #include <future>
 #include <memory>
-#include <optional>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -253,74 +251,6 @@ namespace
         ASSERT_TRUE(response.contains("error")) << response.dump();
         EXPECT_EQ(response["error"]["code"], OloEngine::MCP::kRequestCancelledCode);
         EXPECT_EQ(writes->load(), 0);
-    }
-
-    // The editor state a borrowed view is put back into.
-    struct FakeEditorView
-    {
-        f32 Yaw = 0.25f;
-        glm::uvec2 Override{ 1280u, 720u };
-        int Calls = 0;
-
-        [[nodiscard]] EditorMcpContext Context()
-        {
-            EditorMcpContext context;
-            context.GetCameraPose = [this]
-            {
-                OloEngine::MCP::McpCameraPose pose;
-                pose.YawRadians = Yaw;
-                return pose;
-            };
-            context.RestoreCameraPose = [this](const OloEngine::MCP::McpCameraPose& pose)
-            {
-                Yaw = pose.YawRadians;
-                ++Calls;
-            };
-            context.GetViewportSizeOverride = [this]
-            { return Override; };
-            context.SetViewportSizeOverride = [this](u32 width, u32 height)
-            {
-                Override = { width, height };
-                ++Calls;
-            };
-            return context;
-        }
-    };
-
-    // A cancelled call may not marshal, so the way back must not need it, and an
-    // override the user had set must come back rather than be cleared.
-    TEST_F(McpMainThreadMarshalTest, ACancelledCallStillPutsTheCameraAndTheViewportOverrideBack)
-    {
-        FakeEditorView editor;
-        McpServer server{ editor.Context() };
-        OloEngine::MCP::Detail::BenchmarkCaptureAdmission admission;
-        {
-            const auto snapshot = OloEngine::MCP::McpEditorViewSnapshot::Take(server.Context());
-            editor.Yaw = 2.0f;
-            editor.Override = { 1920u, 1080u };
-            OloEngine::MCP::Detail::DispatchBenchmarkCleanup(admission, [snapshot]
-                                                             { snapshot.Restore(); }, [](const auto&)
-                                                             { throw std::runtime_error("request cancelled"); }, [](auto work)
-                                                             { OloEngine::Tasks::EnqueueGameThreadTask(std::move(work), "EditorViewRestoreTest"); });
-        }
-        EXPECT_FLOAT_EQ(editor.Yaw, 2.0f);
-        DrainQueue();
-        EXPECT_FLOAT_EQ(editor.Yaw, 0.25f);
-        EXPECT_EQ(editor.Override, glm::uvec2(1280u, 720u));
-        EXPECT_FALSE(admission.CleanupFailed());
-    }
-
-    TEST_F(McpMainThreadMarshalTest, AQueuedRestoreCallsNothingOnceTheEditorIsGone)
-    {
-        FakeEditorView editor;
-        std::optional<OloEngine::MCP::McpEditorViewSnapshot> snapshot;
-        {
-            McpServer server{ editor.Context() };
-            snapshot = OloEngine::MCP::McpEditorViewSnapshot::Take(server.Context());
-        }
-        snapshot->Restore();
-        EXPECT_FALSE(snapshot->GetActiveScene());
-        EXPECT_EQ(editor.Calls, 0);
     }
 
     // The ownership race is tested directly against the production primitive:

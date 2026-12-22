@@ -1129,8 +1129,7 @@ add_executable(OloEngine-Tests
 		# infra as McpHeadlessAttachTest.cpp above.
 		Rendering/PropertyTests/McpPerfSettleTest.cpp
 		# #1871: a benchmark capture on a minimized editor stops and names the
-		# window instead of waiting out 120 s per frame wait, and a stale frame
-		# never becomes a golden.
+		# window instead of waiting out 120 s per frame wait.
 		Rendering/PropertyTests/McpBenchmarkCaptureParkedTest.cpp
 		Rendering/PropertyTests/AnimationClockThrottleTest.cpp
 		# Simulate mode draws the editor overlay (tilemaps, text, UI) Edit mode draws.
@@ -1535,6 +1534,9 @@ add_executable(OloEngine-Tests
 		MCP/McpEditorLivenessTest.cpp
 		# What a frame wait does on such a window: give up (#1871) or use its budget.
 		MCP/McpFrameWaitTest.cpp
+		# The camera and viewport a tool borrows come back when its call is
+		# cancelled, and a stale frame never becomes a golden. Real handlers.
+		MCP/McpBorrowedViewTest.cpp
 		# Pure JSON / Mermaid / DOT shaping behind olo_scheduler_graph (#607): the
 		# gameplay SystemScheduler's DERIVED dependency graph, including which
 		# Parallelizable systems may actually overlap (a missing edge is invisible in
