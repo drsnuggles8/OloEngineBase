@@ -415,11 +415,9 @@ namespace OloEngine::RayTracing
             // different questions: a Masked mesh is still built once.
             GeometryClass ReportedClass = GeometryClass::Static;
             u64 Fingerprint = 0;
-            // The pose this geometry's surface is at, from the instance record
-            // (#1228's revision). Only meaningful for a Deformed geometry, and
-            // a Deformed geometry is unshared by construction — its vertex
-            // stream belongs to one entity — so there is exactly one instance
-            // writing this and no fold is needed.
+            // Each deformed vertex stream has one producer. Rigid crowd
+            // members sharing their owner's overlay all report the same
+            // content revision, so any member supplies it for the whole BLAS.
             u32 DeformationRevision = 0;
         };
         std::unordered_map<GeometryKey, GeometryDemand, GeometryKeyHash> demand;
