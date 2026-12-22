@@ -14444,6 +14444,23 @@ TEST_F(VulkanPassSuite, VertexStreamLargerThanTheArenaKeepsCommandOrderWithoutDr
     EXPECT_FALSE(static_cast<VulkanVertexBuffer*>(small.Raw())->IsCommandOrdered());
 }
 
+TEST_F(VulkanPassSuite, SmallRayInputRewritesUseTheQueueAfterAddressExposure)
+{
+    const f32 rest[] = { 0.0f, 0.0f, 0.0f };
+    const f32 raised[] = { 0.0f, 1.0f, 0.0f };
+    auto stream = VertexBuffer::Create(rest, sizeof(rest));
+    auto* buffer = static_cast<VulkanVertexBuffer*>(stream.Raw());
+    SubmitFrame([&]
+                { stream->SetData({ raised, sizeof(raised) }); });
+    EXPECT_FALSE(buffer->IsCommandOrdered());
+    const u64 address = stream->GetDeviceAddress();
+    ASSERT_NE(address, 0u);
+    SubmitFrame([&]
+                { stream->SetData({ rest, sizeof(rest) }); });
+    EXPECT_EQ(buffer->IsCommandOrdered(), VulkanDevice::Get()->IsRayQueryEnabled());
+    EXPECT_EQ(stream->GetDeviceAddress(), address);
+}
+
 TEST_F(VulkanPassSuite, PartialUniformAndStorageRewritesPreserveBothDrawsAndTheUntouchedPrefix)
 {
     constexpr u32 kSize = 128;

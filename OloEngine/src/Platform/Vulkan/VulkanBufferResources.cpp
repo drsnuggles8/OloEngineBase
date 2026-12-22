@@ -746,8 +746,12 @@ namespace OloEngine
         // Checked before the first-rewrite block below because none of its
         // refusals apply: an ordered copy lands after an earlier draw of this
         // frame, and after the previous frame's reads, by construction.
+        // Even a small morph stream needs queue ordering once ray tracing
+        // can read its persistent address. A host memcpy would race the
+        // previous frame's refit. Pure vertex-pull streams keep snapshots.
+        const bool rayInput = m_PersistentAddressExposed.load(std::memory_order_relaxed) && VulkanDevice::Get()->IsRayQueryEnabled();
         if (m_InitialUploadDone && !m_CommandOrdered &&
-            std::max<u64>(m_ShadowSize, data.size) > CommandOrderedThresholdBytes())
+            (rayInput || std::max<u64>(m_ShadowSize, data.size) > CommandOrderedThresholdBytes()))
         {
             m_CommandOrdered = true;
             // A stream that was snapshotting until now reads the persistent
@@ -875,7 +879,7 @@ namespace OloEngine
             {
                 // UploadBufferSubData refuses on a worker too; say which
                 // resource lost its write rather than leaving a generic line.
-                OLO_CORE_ERROR("[RHI/Vulkan] vertex stream {:#x} ({} bytes) is too large for the frame arena and "
+                OLO_CORE_ERROR("[RHI/Vulkan] vertex stream {:#x} ({} bytes) requires an ordered transfer and "
                                "was written from a parallel-recording worker, which cannot record its ordered "
                                "copy — the write is dropped (#1446)",
                                m_DeviceAddress, data.size);
