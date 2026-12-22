@@ -122,8 +122,8 @@ python build_skier.py --check
 python test_skier.py -v
 ```
 
-Film a clip before judging it ([film_people.py](../../../Tools/ArtPipeline/film_people.py), Blender,
-processor only). Inspect the clip seams with `SkierPreviewEvidence.*` in the repository's engine
+Film a clip before judging it ([film_people.py](../../../Tools/ArtPipeline/film_people.py), Blender
+on the processor, or with `--gpu=1` on the graphics card). Inspect the clip seams with `SkierPreviewEvidence.*` in the repository's engine
 test executable and the `SkierAnimation.*` tests in Kestrel-Tests. The artist
 checks include deliberately reversed steering and a position jump at the crash.
 

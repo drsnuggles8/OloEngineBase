@@ -1,11 +1,12 @@
 """Film KESTREL's people in Blender: how a clip moves, not how one pose looks (#1748).
 
     blender -b --factory-startup --offline-mode -t 4 --python film_people.py -- <film>[,<film>...] <folder>
-        [--body=file.gltf] [--res=960x540] [--samples=12] [--fps=24] [--only=first:last] [--still=seconds]
+        [--body=file.gltf] [--res=960x540] [--samples=12] [--fps=24] [--still=seconds] [--gpu=1]
 
 Writes <folder>/<film>.mp4, and keeps the frames beside it until the film is whole, so a stopped film goes on
 where it was. Films are at the bottom of this file. The motion comes straight from the clip generators in
-Assets/Models/Skier, so nothing has to be exported first. Processor only: it never touches the graphics card.
+Assets/Models/Skier, so nothing has to be exported first. It renders on the processor; with
+--gpu=1 on the graphics card, which has to be claimed first (fleet.py gpu claim).
 The engine's own captures are the evidence; this is for judging movement.
 """
 
@@ -288,10 +289,12 @@ def stage(options):
     scene.camera = camera
     camera.data.sensor_fit = "VERTICAL"
     scene.render.engine = "CYCLES"
+    if options["gpu"]:
+        use_graphics_card()  # here, because the empty scene above came with fresh preferences
     c = scene.cycles
-    c.device, c.samples, c.use_denoising, c.max_bounces, c.use_adaptive_sampling, c.adaptive_threshold = "CPU", options["samples"], True, 3, True, .05
+    c.device, c.samples, c.use_denoising, c.max_bounces, c.use_adaptive_sampling, c.adaptive_threshold = "GPU" if options["gpu"] else "CPU", options["samples"], True, 3, True, .05
     # The denoiser's own best setting takes three times as long as the picture.
-    c.denoiser, c.denoising_quality, c.denoising_prefilter, c.denoising_use_gpu = "OPENIMAGEDENOISE", "FAST", "NONE", False
+    c.denoiser, c.denoising_quality, c.denoising_prefilter, c.denoising_use_gpu = "OPENIMAGEDENOISE", "FAST", "NONE", options["gpu"]
     c.use_auto_tile = False
     scene.render.use_persistent_data = True
     scene.render.resolution_x, scene.render.resolution_y = options["res"]
@@ -656,6 +659,21 @@ def films(name, scene, camera, bodies, fps):
 
 # ── Command line ─────────────────────────────────────────────────────────────
 
+def use_graphics_card():
+    """Cycles on the graphics card alone. Stops where there is none: a film must not fall back to the processor unseen."""
+    cycles = bpy.context.preferences.addons["cycles"].preferences
+    cycles.compute_device_type = "OPTIX"
+    cycles.refresh_devices()
+    for device in cycles.devices:
+        device.use = device.type == "OPTIX"
+    names = [device.name for device in cycles.devices if device.use]
+    if not names:
+        raise SystemExit("--gpu=1, but Cycles finds no OptiX graphics card")
+    if not cycles.has_active_device():
+        raise SystemExit("--gpu=1, but Cycles would render on the processor")
+    print("graphics card:", ", ".join(names), flush=True)
+
+
 def encode(folder, name, count, fps, res):
     scene = bpy.data.scenes.new("edit")
     bpy.context.window.scene = scene
@@ -682,7 +700,7 @@ def main():
     words = [a for a in sys.argv[sys.argv.index("--") + 1:] if not a.startswith("--")]
     flags = dict(a[2:].split("=", 1) for a in sys.argv[sys.argv.index("--") + 1:] if a.startswith("--"))
     names, folder = words[0].split(","), Path(words[1]).resolve()
-    options = {"samples": int(flags.get("samples", 12)), "res": tuple(int(v) for v in flags.get("res", "960x540").split("x"))}
+    options = {"gpu": flags.get("gpu") == "1", "samples": int(flags.get("samples", 12)), "res": tuple(int(v) for v in flags.get("res", "960x540").split("x"))}
     fps = int(flags.get("fps", 24))
     for name in names:
         scene, camera = stage(options)
