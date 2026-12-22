@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <chrono>
 #include <functional>
+#include <string_view>
 #include <utility>
 
 namespace OloEngine
@@ -95,11 +96,30 @@ namespace OloEngine
             return m_Progress;
         }
 
+        // Poll events on every pulse, even when the previous image can stay
+        // on screen. Swapping the same panel while a worker runs can block
+        // the game thread on the driver just as that worker finishes.
+        [[nodiscard]] bool NeedsRedraw() const
+        {
+            return !m_LastDraw.Label || m_Progress.Completed != m_LastDraw.Completed ||
+                   m_Progress.Total != m_LastDraw.Total ||
+                   std::string_view(m_Progress.Label) != m_LastDraw.Label ||
+                   m_Now() >= m_Refresh;
+        }
+
+        void DidRedraw()
+        {
+            m_LastDraw = m_Progress;
+            m_Refresh = m_Now() + std::chrono::milliseconds(100);
+        }
+
       private:
         static constexpr auto FrameInterval = std::chrono::milliseconds(16);
         std::function<Clock::time_point()> m_Now;
         Clock::time_point m_NextFrame{};
         Clock::time_point m_NextBootFrame{};
+        Clock::time_point m_Refresh{};
+        LaunchProgress m_LastDraw{ nullptr };
         LaunchProgress m_Progress;
         bool m_Presenting = false;
     };

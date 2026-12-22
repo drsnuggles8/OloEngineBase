@@ -28,6 +28,31 @@ SMOKE = TRACE + "[Playtest] Launcher rendered and exiting\n"
 
 
 class LaunchTimelineTest(unittest.TestCase):
+    def test_separates_menu_and_world_passes_without_adding_parallel_work(self):
+        log = TRACE.replace("[Launch] menu_present", """[Launch] first_update_begin us=800000
+[LaunchPass] us=850000 cpu_ms=42.120 name=Menu
+[Launch] first_update_end us=900000
+[Launch] menu_present""") + """
+[Launch] mouse_release us=1100000
+[Launch] load_request us=1200000
+[Launch] first_update_begin us=1500000
+[Launch] graph_begin us=1510000
+[LaunchPass] us=1600000 cpu_ms=75.000 name=Shadow pass
+[LaunchPass] us=1600001 cpu_ms=90.000 name=Terrain
+[Launch] first_update_end us=1610000
+[Launch] playing_present us=1700000
+"""
+        menu, world = launch.parse_trace(log, 1000000, "OpenGL", "load")["first_updates"]
+        self.assertEqual(menu["passes_cpu_ms"], [(42.12, "Menu")])
+        self.assertIsNone(menu["before_graph_ms"])
+        self.assertEqual(world["start_us"], 1520000)
+        self.assertEqual(world["elapsed_ms"], 110)
+        self.assertEqual(world["before_graph_ms"], 10)
+        self.assertEqual(world["passes_cpu_ms"], [(90, "Terrain"), (75, "Shadow pass")])
+        for marker in ("first_update_end", "first_update_begin"):
+            with self.assertRaisesRegex(ValueError, "first update"):
+                launch.parse_trace(log.replace(marker, "missing", 1), 1000000, "OpenGL", "load")
+
     def test_includes_loader_time_and_preserves_overlapping_work(self):
         result = launch.parse_trace(SMOKE, 1000000, "OpenGL", "menu")
         self.assertEqual(result["summary"]["first_present_ms"], 92)

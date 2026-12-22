@@ -647,6 +647,7 @@ namespace OloEngine
             if (m_Loading && !m_PendingScene)
             {
                 LaunchProgressChannel::Report({ "Drawing the first frame", 3, 4 });
+                LaunchTimeline::ReportWork();
                 LaunchTimeline::Mark("first_update_begin");
             }
             m_ActiveScene->OnUpdateRuntimeFixed(ts, Application::Get().GetFixedTimeStep());
