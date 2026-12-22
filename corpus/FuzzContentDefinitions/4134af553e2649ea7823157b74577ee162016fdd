@@ -1,9 +1,0 @@
-Definitions:
-  - Tytersion}
-  - Type: Thing
-    ImaVersion: 1
-    Flag: Lamp
-    Count: 3#
-    Weight: #2.
-    : [, 21, 3]
-    Color: [0.5de.root2]

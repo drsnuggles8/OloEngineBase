@@ -1,3 +1,0 @@
-Definitions:
-  - {4444444b}
-  - {Type: Thing,:23, Needs: [fuzz.node.miz.,og]}

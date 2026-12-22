@@ -1,6 +1,0 @@
-Definitions:
-  - {Type: Node,xde.b}
-  - {Type: Thing, Id: fuzz.thing.x,c 1, Count: 2000, Needs: [fuzz.node.massing, fuzz.node.missing]}
-Definitions:
-  - {Type: Node, Id: fuzz.node.b, SchemaVersion: 1, After: [fuzz.node.roÿot], Next: fuzza.noodeb}
-  - {Type: Thing,Id: fuzz.thing.x, ScVersion: 1, Count: 2000, Needs: [fuzz.noze.missing, fuzz.node.missing]}

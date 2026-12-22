@@ -1,10 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: fuzz.node.root
-    SchemaVersion: 0
-    Neht: fuzz..ode.root2
-  - {Type: Node, Id: fuzz.node.root2, Scheon:% 1}
-  - TypesDe&initions:
-  - {Type: Node, Id: fuzz.node.root, SchemaVerfter: [fuzz.node.b]}
-Definitions:
-   fdNULL

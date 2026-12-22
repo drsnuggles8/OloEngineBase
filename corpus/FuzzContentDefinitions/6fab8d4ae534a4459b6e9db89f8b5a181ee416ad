@@ -1,6 +1,0 @@
-Definitions:
-  - {Type: }
-  - {Type: Thing, Id: fuzz.tx, Sunt: 200e, Id: fuzz.node.root, SchemaVersion: 00000000000000010248191152060862008.b}
-  - {Type: Thing, Id: fuzz.tx, ¿ÿÿÿÿÿÿczaVersionÆ 1,F Count: 200e, Id: fuzz.node.root, SchemaVersion: 00000000000000010248191152060862008.b}
-  - {Type: Thing, Id: fuzz.tx, ¿ÿÿÿÿÿÿoot, SchemaVersion: 00000000000000010248191152060862008.b}
-  - {Ty0hemaVersion: 0,F Coÿunt: 2000, Needs: [fuzz.node.missing, fuzz.node, uoCnig]}

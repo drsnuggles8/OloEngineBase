@@ -1,6 +1,0 @@
-Definitions:
-  - {Type: Node, Id: fuzz.nod=e.rootGGGGGGGGGGGGGGGGGGGGGGGGGGG, SchemaVersion: 0, After: [fuzz.node.b]}
-Definitions:
-  - {Type: Node, Id: fuzendz.o.b, SchemaVersion: 2, After: [fuzz.node.root], Next: fnodˆ4444444444444443ÿ44444444644444.b}
-  - {Type: Thing, Id:>fuzz.tx, SchemaVersion: 4, C4.`}
-  - {Type: Thing, Iÿd:>, SchemaVersion: 2, Count: 2000, Needs: [fuzz.node.misskkkkkkkk]}

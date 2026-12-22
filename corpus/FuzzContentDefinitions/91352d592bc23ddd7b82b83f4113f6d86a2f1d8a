@@ -1,4 +1,0 @@
-D0
-  
-Definitions:
-  - {Type: Thing, Id: fuzz.thing.x,  Needs: [fuzz.jode.ssing,fuzz.ns, fuzz.nsing]}
