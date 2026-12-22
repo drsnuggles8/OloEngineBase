@@ -78,18 +78,18 @@ def gun(iced: bool = False) -> art.Builder:
     b.tube((0.112, elbow[1] + 0.020, elbow[2]), (0.112, elbow[1] + 0.050, elbow[2] - 0.002), 0.009, mk.ZINC, sides=7)
     # The hoses fall to the snow and run off behind, one over the other as they were dragged.
     y = mk.HOSE + 0.004
-    mk.hose(b, [mk.along(air_end, DIRECTION, -0.05), mk.along(air_end, back, 0.22), (-0.10, 0.10, -0.92), (-0.16, y, -1.12), (-0.05, y, -1.62), (0.10, y, -2.10), (0.06, y, -2.42)], bend=0.20)
-    mk.hose(b, [mk.along(water_end, down, -0.05), mk.along(water_end, down, 0.22), (0.17, 0.10, -0.66), (0.22, y, -0.86), (0.34, y, -1.40), (0.24, y, -1.92), (0.36, y, -2.42)], material=mk.GREY, bend=0.20)
+    mk.hose(b, [mk.along(air_end, DIRECTION, -0.05), mk.along(air_end, back, 0.20), (-0.13, y, -1.02), (-0.05, y, -1.62), (0.10, y, -2.10), (0.06, y, -2.42)], bend=0.34)
+    mk.hose(b, [mk.along(water_end, down, -0.05), mk.along(water_end, down, 0.20), (0.20, y, -0.80), (0.34, y, -1.40), (0.24, y, -1.92), (0.36, y, -2.42)], material=mk.CANVAS, bend=0.34)
     mk.hose_coupling(b, (0.0585, y, -2.44), (0.12, 0, 1))
     mk.hose_coupling(b, (0.3635, y, -2.44), (-0.20, 0, 1))
     if iced:
         # Fine spray freezes on whatever faces the plume: the nozzle grows a collar, the legs sleeves, the chain a fringe.
         b.lathe(on_gun(0.0), DIRECTION, [(0.053, 0.135), (0.068, 0.165), (0.058, 0.205), (0.070, 0.245), (0.062, 0.285), (0.045, 0.312), (0.030, 0.306)], "Ice", segments=11)
         for x, z in feet:
-            for t in (0.18, 0.34, 0.52, 0.70, 0.86):
+            for t in (0.20, 0.42, 0.64, 0.85):
                 p = (x * 0.97 * t + 0.045 * x * (1 - t), (APEX - 0.035) * (1 - t) + 0.03 * t, z * 0.97 * t + 0.045 * z * (1 - t))
                 r = rng.uniform(0.024, 0.036)
-                b.lathe(p, (x * 0.92, 0.03 - APEX, z * 0.92), [(0.017, -0.055), (r, -0.020), (r * 0.85, 0.020), (0.017, 0.060)], "Ice", segments=8)
+                b.lathe(p, (x * 0.92, 0.03 - APEX, z * 0.92), [(0.017, -0.055), (r, -0.020), (r * 0.85, 0.020), (0.017, 0.060)], "Ice", segments=7)
         for a, c in zip(mids, mids[1:] + mids[:1]):
             for k in range(1, 6):
                 u = k / 6
@@ -99,9 +99,9 @@ def gun(iced: bool = False) -> art.Builder:
             p = on_gun(t, -0.050 if t < 0.1 else -0.036)
             b.tube(p, (p[0] + rng.uniform(-0.01, 0.01), p[1] - rng.uniform(0.05, 0.15), p[2]), 0.009, "Ice", sides=5, radius_b=0.0015, caps=False)
         for k, (x, z) in enumerate(feet):
-            slope.snow_mound(b, x, z, 0.24, 0.24, 0.13, 3.0 + k, below=0.30, sides=9, rings=3)
-        slope.snow_mound(b, 0.02, -1.15, 0.42, 0.34, 0.085, 7.0, below=0.30, sides=10, rings=3)
-        slope.snow_mound(b, 0.22, -2.05, 0.38, 0.30, 0.075, 8.0, below=0.30, sides=10, rings=3)
+            slope.snow_mound(b, x, z, 0.24, 0.24, 0.13, 3.0 + k, below=0.30)
+        slope.snow_mound(b, 0.02, -1.15, 0.42, 0.34, 0.085, 7.0, below=0.30)
+        slope.snow_mound(b, 0.22, -2.05, 0.38, 0.30, 0.075, 8.0, below=0.30)
     return b
 
 

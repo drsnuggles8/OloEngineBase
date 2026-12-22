@@ -36,7 +36,7 @@ def plank_section(snow: float = 0.0) -> art.Builder:
     if snow:
         for k, x in enumerate((-h, h)):
             slope.snow_ball(b, x, 1.10, 0, 0.066, snow * 0.28, k)
-            slope.snow_mound(b, x, 0, 0.40, 0.38, 0.19, 4.0, sides=9, rings=3)
+            slope.snow_mound(b, x, 0, 0.40, 0.38, 0.19, 4.0)
     return b
 
 
@@ -60,7 +60,7 @@ def rope_section(snow: float = 0.0) -> art.Builder:
     if snow:
         for k, (x, _) in enumerate(stakes):
             slope.snow_ball(b, x, 1.015, 0, 0.022, snow * 0.12, k)
-            slope.snow_mound(b, x, 0, 0.26, 0.25, 0.12, 6.0, sides=8, rings=3)
+            slope.snow_mound(b, x, 0, 0.26, 0.25, 0.12, 6.0)
     return b
 
 
@@ -79,7 +79,7 @@ def rail_section(snow: float = 0.0) -> art.Builder:
         slope.snow_line(b, (0.30, 1.0225, 0.0), (h, 1.0225, 0.0), 0.110, snow * 0.24, 2.0)
         slope.snow_line(b, (-h, 0.6075, 0.05), (h, 0.6075, 0.05), 0.024, snow * 0.08, 3.0)
         for k, x in enumerate((-h, 0.0, h)):
-            slope.snow_mound(b, x, 0, 0.36, 0.34, 0.16, 4.0 if k != 1 else 5.0, sides=8, rings=3)
+            slope.snow_mound(b, x, 0, 0.36, 0.34, 0.16, 4.0 if k != 1 else 5.0)
     return b
 
 

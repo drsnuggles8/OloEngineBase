@@ -50,8 +50,8 @@ def hydrant(snow: float = 0.0) -> art.Builder:
         slope.snow_pad(b, -0.045, 0.045, z - 0.045, z + 0.045, 1.988, snow * 0.26, 2.0, nx=7, nz=7)
         for x, r in ((0.17, 0.040), (-0.17, 0.031)):
             y = 0.50 + r * 2.2 + 0.115 + r * 0.92
-            slope.snow_pad(b, x - r * 0.8, x + r * 0.8, -0.02, 0.20, y - 0.006, snow * 0.16, 3.0 + x, nx=6, nz=7)
-        slope.snow_mound(b, 0, -0.07, 0.62, 0.58, 0.30, 4.0, sides=14, rings=5)
+            slope.snow_line(b, (x, y - 0.004, 0.050), (x, y + 0.006, 0.228), r * 1.7, snow * 0.15, 3.0 + x)
+        slope.snow_mound(b, 0, -0.07, 0.62, 0.58, 0.30, 4.0)
         for k in range(3):
             slope.snow_ball(b, 0.0 + 0.03 * k, 1.245 - 0.004 * k, z - 0.10 - 0.055 * k, 0.030, 0.045, k)
     return b
@@ -62,15 +62,15 @@ def hose_run(snow: float = 0.0) -> art.Builder:
     b = art.Builder(finish=True)
     y, h = mk.HOSE + 0.003, RUN / 2
     lines = (
-        (0.17, mk.GREY, [(0.17, -h), (0.17, -h + 0.45), (0.36, -0.95), (0.12, -0.10), (0.40, 0.75), (0.17, h - 0.45), (0.17, h)]),
+        (0.17, mk.CANVAS, [(0.17, -h), (0.17, -h + 0.45), (0.36, -0.95), (0.12, -0.10), (0.40, 0.75), (0.17, h - 0.45), (0.17, h)]),
         (-0.17, mk.RUBBER, [(-0.17, -h), (-0.17, -h + 0.40), (-0.05, -1.05), (-0.42, -0.25), (-0.12, 0.62), (-0.17, h - 0.40), (-0.17, h)]),
     )
     for x, material, points in lines:
-        mk.hose(b, [(px, y, pz) for px, pz in points], material=material, bend=0.45, steps=4, sides=8)
+        mk.hose(b, [(px, y, pz) for px, pz in points], material=material, bend=0.55, steps=5, sides=8)
         mk.hose_coupling(b, (x, y, -h + 0.03), (0, 0, 1))
     if snow:
         for k, (x, z, rx, rz) in enumerate(((0.28, -0.85, 0.34, 0.42), (-0.30, -0.10, 0.36, 0.46), (0.30, 0.95, 0.32, 0.40), (-0.14, 1.35, 0.30, 0.34))):
-            slope.snow_mound(b, x, z, rx, rz, 0.090, 3.0 + k, below=0.25, sides=11, rings=4)
+            slope.snow_mound(b, x, z, rx, rz, 0.090, 3.0 + k, below=0.25)
     return b
 
 

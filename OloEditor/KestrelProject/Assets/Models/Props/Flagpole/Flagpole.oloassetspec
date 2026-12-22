@@ -1,0 +1,51 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: Flagpole.gltf
+      Kind: Mast
+      Size: [2.05, 7.8, 0.27]
+      Footprint: [-0.2, -0.1, 0.2, 0.1]
+      CloseUps:
+        - [4.4, 2.2, 7.4, 0.5, 3.9, 0, 52]
+        - [2.2, 6.6, 3.6, 0.8, 6.8, 0, 42]
+        - [0.9, 1.5, 1.3, 0, 1.0, 0, 42]
+      Reference: docs/content/reference/lift-queue-axamer-lizum-1965.jpg
+      Notes:
+        Good: >-
+          A white-painted pole that tilts between two larch posts, a turned ball, a sheave, a halyard on its cleat, the resort's own flag flying.
+        Not there yet: >-
+          The cloth does not move. The photograph only shows a place like it; no close one with a usable licence was found.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
+    - Mesh: FlagpoleCalm.gltf
+      Kind: Mast
+      Size: [0.75, 7.8, 0.19]
+      Footprint: [-0.2, -0.1, 0.2, 0.1]
+      CloseUps:
+        - [2.2, 6.6, 3.6, 0.8, 6.8, 0, 42]
+      Reference: docs/content/reference/lift-queue-axamer-lizum-1965.jpg
+      Notes:
+        Good: >-
+          The same flag in still air, hanging in folds.
+        Not there yet: >-
+          As the flying one.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
+    - Mesh: FlagpoleBare.gltf
+      Kind: Mast
+      Size: [0.4, 7.8, 0.15]
+      Footprint: [-0.2, -0.1, 0.2, 0.1]
+      CloseUps:
+        - [0.9, 1.5, 1.3, 0, 1.0, 0, 42]
+      Reference: docs/content/reference/lift-queue-axamer-lizum-1965.jpg
+      Notes:
+        Good: >-
+          Without a flag.
+        Not there yet: >-
+          —
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.

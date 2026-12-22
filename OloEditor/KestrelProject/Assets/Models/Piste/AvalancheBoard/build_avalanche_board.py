@@ -39,7 +39,7 @@ def board(level: str, snow: float = 0.0) -> art.Builder:
         slope.snow_gable(b, -half - 0.15, half + 0.15, 0.055, 0.145, 1.990, 0.42, snow * 0.34, 3.0)
         slope.snow_line(b, (-half - 0.07, 1.2895, 0.050), (half + 0.07, 1.2895, 0.050), 0.022, snow * 0.07, 2.0)
         for k, sx in enumerate((-1, 1)):
-            slope.snow_mound(b, sx * half, 0, 0.44, 0.42, 0.21, 4.0 + k, sides=10, rings=4)
+            slope.snow_mound(b, sx * half, 0, 0.44, 0.42, 0.21, 4.0 + k)
     return b
 
 

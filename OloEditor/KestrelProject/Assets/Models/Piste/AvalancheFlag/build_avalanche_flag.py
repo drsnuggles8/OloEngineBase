@@ -37,7 +37,7 @@ def avalanche_flag(snow: float = 0.0) -> art.Builder:
         b.beam((c * 0.052, -0.30, q * 0.052), (c * 0.068, 0.07 + 0.02 * (k % 3), q * 0.068), 0.045, 0.026, slope.PLANKS[k % 2], up=(-q, 0, c), bevel=0.004)
     if snow:
         slope.snow_ball(b, 0.012, 3.575, 0, 0.034, snow * 0.14, 2)
-        slope.snow_mound(b, 0, 0, 0.42, 0.40, 0.21, 6.0, sides=11, rings=4)
+        slope.snow_mound(b, 0, 0, 0.42, 0.40, 0.21, 6.0)
     return b
 
 

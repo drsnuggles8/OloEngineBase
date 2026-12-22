@@ -1,0 +1,37 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: WoodenSled.gltf
+      Kind: Prop
+      Size: [0.35, 0.25, 1.29]
+      Footprint: [-0.2, -0.65, 0.2, 0.65]
+      CloseUps:
+        - [0.85, 0.75, 1.05, 0, 0.15, 0.05, 42]
+        - [0.45, 0.45, 0.95, 0, 0.16, 0.42, 40]
+      Reference: docs/content/reference/sledging-tyrol-1960.jpg
+      Notes:
+        Good: >-
+          The low ash sled of the photograph: bent runners with a steel shoe, three trestles, slats, a cord.
+        Not there yet: >-
+          Nobody sits on it.
+        Made in: >-
+          part of the sleds' and lamps' session, about 25 minutes for 10 parts.
+    - Mesh: WoodenSledHorned.gltf
+      Kind: Prop
+      Size: [0.52, 0.5, 1.4]
+      Footprint: [-0.25, -0.7, 0.25, 0.4]
+      CloseUps:
+        - [0.85, 0.75, 1.05, 0, 0.15, 0.05, 42]
+        - [0.45, 0.45, 0.95, 0, 0.16, 0.42, 40]
+      Reference: docs/content/reference/wooden-sled-hoisnhaus.jpg
+      Notes:
+        Good: >-
+          After the farmhouse museum's sled: runners that rise into horns, two broad slats, worn green paint.
+        Not there yet: >-
+          The museum's sled has a carved date, which is left off.
+        Made in: >-
+          part of the sleds' and lamps' session, about 25 minutes for 10 parts.

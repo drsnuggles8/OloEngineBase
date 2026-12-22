@@ -44,7 +44,7 @@ def closed(snow: float = 0.0) -> art.Builder:
     if snow:
         for k, sx in enumerate((-1, 1)):
             slope.snow_ball(b, sx * (HALF + 0.035), 1.27, 0, 0.044, snow * 0.20, k)
-            slope.snow_mound(b, sx * HALF, 0, 0.36, 0.33, 0.17, 3.0 + k, sides=9, rings=3)
+            slope.snow_mound(b, sx * HALF, 0, 0.36, 0.33, 0.17, 3.0 + k)
     return b
 
 

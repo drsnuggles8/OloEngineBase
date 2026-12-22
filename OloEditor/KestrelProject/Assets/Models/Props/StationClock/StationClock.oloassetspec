@@ -1,0 +1,91 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: StationClock.gltf
+      Kind: WallProp
+      Size: [0.79, 0.4, 0.17]
+      Footprint: [-0.4, 0.0, 0.4, 0.2]
+      CloseUps:
+        - [0.75, 0.15, 1.45, 0, 0, 0, 42]
+      Reference: docs/content/reference/station-front-hinterzarten-1959.jpg
+      Notes:
+        Good: >-
+          The round clock of the 1959 photograph: black drum, white dial with bars, plain hands at the photograph's 12.40, no maker's name.
+        Not there yet: >-
+          It stands still.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
+    - Mesh: StationClockArm.gltf
+      Kind: WallProp
+      Size: [1.02, 0.4, 0.26]
+      Footprint: [0.0, -0.15, 1.05, 0.15]
+      CloseUps:
+        - [1.35, 0.25, 1.55, 0.5, 0, 0, 42]
+      Reference: docs/content/reference/station-front-hinterzarten-1959.jpg
+      Notes:
+        Good: >-
+          Two faces back to back on an iron arm, for a platform or a lift's queue.
+        Not there yet: >-
+          It stands still.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
+    - Mesh: StationClockArmSnow.gltf
+      Kind: WallProp
+      Size: [1.02, 0.52, 0.26]
+      Footprint: [0.0, -0.15, 1.05, 0.15]
+      CloseUps:
+        - [1.35, 0.55, 1.55, 0.5, 0.1, 0, 42]
+      Reference: docs/content/reference/station-front-hinterzarten-1959.jpg
+      Notes:
+        Good: >-
+          Snow on top of the drum.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
+    - Mesh: StationClockCase.gltf
+      Kind: WallProp
+      Size: [0.79, 0.4, 0.17]
+      Footprint: [-0.4, 0.0, 0.4, 0.2]
+      CloseUps:
+        - [0.75, 0.15, 1.45, 0, 0, 0, 42]
+      Reference: docs/content/reference/station-front-hinterzarten-1959.jpg
+      Notes:
+        Good: >-
+          The wall clock without hands, for a clock that runs.
+        Not there yet: >-
+          Nothing turns the hands yet.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
+    - Mesh: ClockHourHand.gltf
+      Kind: WallProp
+      Size: [0.04, 0.2, 0.0]
+      Footprint: [-0.05, 0.0, 0.05, 0.05]
+      CloseUps:
+        - [0.1, 0.1, 0.6, 0, 0.07, 0, 40]
+      Reference: docs/content/reference/station-front-hinterzarten-1959.jpg
+      Notes:
+        Good: >-
+          The hour hand, its hub at the pivot.
+        Not there yet: >-
+          —
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
+    - Mesh: ClockMinuteHand.gltf
+      Kind: WallProp
+      Size: [0.03, 0.31, 0.0]
+      Footprint: [-0.05, 0.0, 0.05, 0.05]
+      CloseUps:
+        - [0.1, 0.1, 0.7, 0, 0.11, 0, 40]
+      Reference: docs/content/reference/station-front-hinterzarten-1959.jpg
+      Notes:
+        Good: >-
+          The minute hand, its hub at the pivot.
+        Not there yet: >-
+          —
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.

@@ -38,7 +38,7 @@ def signpost(boards, top: float, radius: float, snow: float = 0.0) -> art.Builde
     # Stones wedged round the foot, and the year's chalk mark of whoever checked it.
     if snow:
         slope.snow_ball(b, 0.012, top - 0.01, 0, radius * 1.02, snow * 0.28, 3)
-        slope.snow_mound(b, 0, 0, 0.52, 0.48, 0.24, 5.0, sides=12, rings=4)
+        slope.snow_mound(b, 0, 0, 0.52, 0.48, 0.24, 5.0)
     return b
 
 

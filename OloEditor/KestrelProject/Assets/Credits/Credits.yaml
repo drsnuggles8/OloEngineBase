@@ -213,6 +213,12 @@ Assets:
   - {Path: Materials/Library/TrimVillageORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/NOTICE.txt, Licence: KESTREL-Proprietary}
   # The slopes' sheets, by Tools/ArtPipeline/build_slope_sheets.py.
+  - {Path: Materials/Library/TrimMachineColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimPropsColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimPropsColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimPropsNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
@@ -255,6 +261,14 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/TBar/
     Licence: KESTREL-Proprietary
+  - Path: Models/Machines/Groomer/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Machines/Hydrant/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Machines/SnowGun/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Machines/SnowRoller/
+    Licence: KESTREL-Proprietary
   - Path: Models/Piste/AvalancheBoard/
     Licence: KESTREL-Proprietary
   - Path: Models/Piste/AvalancheFlag/
@@ -271,7 +285,37 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Piste/SnowFence/
     Licence: KESTREL-Proprietary
+  - Path: Models/Props/Barrels/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Bench/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/DeckChair/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Firewood/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Flagpole/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/FloodlightMast/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/LampPost/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Loudspeaker/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/MilkCans/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/RescueSled/
+    Licence: KESTREL-Proprietary
   - Path: Models/Props/SkiRack/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/SkisInSnow/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/StationClock/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/TelephonePole/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/TerraceTable/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/WoodenSled/
     Licence: KESTREL-Proprietary
   - Path: Models/Skier/
     Licence: KESTREL-Proprietary

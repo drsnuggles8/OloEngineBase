@@ -204,35 +204,35 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 412,
+   "count": 344,
    "max": [
-    0.5683073401451111,
+    0.6259020566940308,
     2.0680906772613525,
-    0.5038254261016846
+    0.5081863403320312
    ],
    "min": [
-    -0.6132132411003113,
+    -0.6100425720214844,
     -0.4399999976158142,
-    -0.6376859545707703
+    -0.6506742238998413
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 412,
+   "count": 344,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 412,
+   "count": 344,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 1680,
+   "count": 1356,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 4944,
+   "byteLength": 4128,
    "byteOffset": 276236,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4944,
-   "byteOffset": 281180,
+   "byteLength": 4128,
+   "byteOffset": 280364,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3296,
-   "byteOffset": 286124,
+   "byteLength": 2752,
+   "byteOffset": 284492,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3360,
-   "byteOffset": 289420,
+   "byteLength": 2712,
+   "byteOffset": 287244,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 292780,
+   "byteLength": 289956,
    "uri": "HydrantSnow.bin"
   }
  ],

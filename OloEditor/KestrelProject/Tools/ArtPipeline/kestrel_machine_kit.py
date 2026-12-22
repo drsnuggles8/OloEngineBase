@@ -14,6 +14,7 @@ from kestrel_art import Builder
 
 GREY, ZINC, STEEL, RUBBER, RED, WOOD = lift.GREY, lift.ZINC, lift.STEEL, lift.RUBBER, lift.RED, lift.SLATS[1]
 BRASS, IRON = "TrimLift:brass", "TrimLift:black"
+CANVAS = "TrimLift:concrete"  # the woven jacket of a water hose, bleached grey
 HOSE = 0.031  # a hose's radius
 
 
@@ -68,7 +69,7 @@ def hose_coupling(b: Builder, at, axis, radius: float = HOSE):
     b.pop()
 
 
-def hose(b: Builder, points, radius: float = HOSE, material: str = RUBBER, bend: float = 0.22, sides: int = 7, steps: int = 3):
+def hose(b: Builder, points, radius: float = HOSE, material: str = RUBBER, bend: float = 0.22, sides: int = 7, steps: int = 5):
     """A hose lying where it was dropped."""
     b.pipe(points, radius, material, sides=sides, bend=bend, steps=steps, caps=False)
 

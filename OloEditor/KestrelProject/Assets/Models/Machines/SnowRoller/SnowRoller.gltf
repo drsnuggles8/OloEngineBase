@@ -66,7 +66,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 10164,
+   "count": 10084,
    "max": [
     0.909500002861023,
     1.0441999435424805,
@@ -82,51 +82,51 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 10164,
+   "count": 10084,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 10164,
+   "count": 10084,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 18216,
+   "count": 18000,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 121968,
+   "byteLength": 121008,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 121968,
-   "byteOffset": 121968,
+   "byteLength": 121008,
+   "byteOffset": 121008,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 81312,
-   "byteOffset": 243936,
+   "byteLength": 80672,
+   "byteOffset": 242016,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 36432,
-   "byteOffset": 325248,
+   "byteLength": 36000,
+   "byteOffset": 322688,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 361680,
+   "byteLength": 358688,
    "uri": "SnowRoller.bin"
   }
  ],

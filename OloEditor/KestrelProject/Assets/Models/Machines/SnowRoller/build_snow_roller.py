@@ -63,8 +63,8 @@ def frame(b: art.Builder):
     b.tube((-0.78, 0.965, 2.52), (0.78, 0.965, 2.52), 0.022, slope.POLE, sides=9)
     for sx in (-1, 1):
         b.beam((sx * 0.52, 0.955, 2.51), (0.0, 0.855, 1.98), 0.034, 0.028, LARCH, up=(0, 1, 0), bevel=0.004)
-        for x0 in (0.30, 0.66):  # leather wound where they hold it
-            b.lathe((sx * x0, 0.965, 2.52), (1, 0, 0), [(0.0225, -0.055), (0.0262, -0.050), (0.0262, 0.050), (0.0225, 0.055)], IRON, segments=9)
+        for x0 in (0.30, 0.66):  # cord wound where they hold it
+            b.tube((sx * x0 - 0.060, 0.965, 2.52), (sx * x0 + 0.060, 0.965, 2.52), 0.0262, slope.ROPE, sides=10)
     slope.tied(b, 0.0, 0.965, 2.52, 0.030, 0.0075)
     b.lathe((0, y + 0.115, front), (0, 1, 0), [(0.0, 0.0), (0.026, 0.0), (0.024, 0.014), (0.0, 0.017)], slope.ZINC, segments=6)
     # A folding prop keeps the bar out of the snow while nobody holds it.

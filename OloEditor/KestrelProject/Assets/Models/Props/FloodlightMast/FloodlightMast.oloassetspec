@@ -1,0 +1,38 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: FloodlightMast.gltf
+      Kind: Mast
+      Size: [2.57, 9.31, 0.77]
+      Footprint: [-0.8, -0.15, 0.8, 0.15]
+      CloseUps:
+        - [5.2, 3.4, 8.6, 0, 4.6, 0, 52]
+        - [2.2, 7.9, 3.6, 0, 8.6, 0, 40]
+        - [-2.4, 9.6, -3.4, 0, 8.4, -0.2, 42]
+      Reference: docs/content/reference/lamp-post-hinterzarten-1965.jpg
+      Notes:
+        Good: >-
+          Two larch poles with rungs let in, crossed braces, a crossarm with three spun-metal floodlights in yokes, a plank stand with a rail for changing lamps, a cable down to a switch box.
+        Not there yet: >-
+          No photograph of a floodlit slope of the time with a usable licence was found; the lamps follow the linked ones. They do not light.
+        Made in: >-
+          part of the sleds' and lamps' session, about 25 minutes for 10 parts.
+    - Mesh: FloodlightMastSnow.gltf
+      Kind: Mast
+      Size: [2.58, 9.37, 1.22]
+      Footprint: [-1.3, -0.65, 1.3, 0.65]
+      CloseUps:
+        - [5.2, 3.4, 8.6, 0, 4.6, 0, 52]
+        - [2.2, 7.9, 3.6, 0, 8.6, 0, 40]
+      Reference: docs/content/reference/lamp-post-hinterzarten-1965.jpg
+      Notes:
+        Good: >-
+          As the bare one, snowed.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the sleds' and lamps' session, about 25 minutes for 10 parts.

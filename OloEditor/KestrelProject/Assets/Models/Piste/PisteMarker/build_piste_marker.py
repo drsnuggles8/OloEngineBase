@@ -40,7 +40,7 @@ def marker(colour: str, snow: float = 0.0) -> art.Builder:
 
         b.sheet(crest, 7, 4, SNOW, facing=(0, 1, 0), uv=lambda u, v: (u * 0.18, v * 0.06))
         slope.snow_ball(b, -0.004, TOP - 0.012, 0, 0.026, snow * 0.14, 1)
-        slope.snow_mound(b, 0, 0, 0.30, 0.27, 0.14, 2.0, sides=8, rings=3)
+        slope.snow_mound(b, 0, 0, 0.30, 0.27, 0.14, 2.0)
     return b
 
 
