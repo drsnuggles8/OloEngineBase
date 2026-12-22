@@ -42,8 +42,10 @@ Look at the contact sheet, close-ups first. Each test is yes or no; one "no" mea
 5. **It has weathered where weather reaches.** Dirt at the foot, drips under the eave, silvered boards on top,
    worn edges, rust at bolts. Never an even layer of noise, and never the same wear on sheltered and exposed parts.
 6. **It has been used.** One or two signs of people: a bench, firewood, a notice, slack in a strap. Not clutter.
-7. **Snow lies, it does not coat.** On outdoor assets the snow variant has thickness, round edges and a reason for
-   its shape: it stays on roofs, sills and rails, melts at the chimney, drifts against walls, and leaves signs readable.
+7. **Snow lies, it does not coat.** Its edge wanders: it hangs over in one place and has pulled back in the next, thins out
+   towards the rim and shows two layers where it broke. It is never higher than what it lies on is wide, it has gaps, and
+   its grain shows from a metre. It melts at the chimney, drifts against walls, and leaves signs readable. Never a cushion
+   with an even rim, never a ball on a post. `kestrel_snow.py` does this for every kit; do not model snow by hand.
 8. **It still reads from the lift.** At 50 m the silhouette and two or three tones say what it is; at 250 m it is
    not noise. No level of detail pops or changes the asset's colour.
 
@@ -103,10 +105,10 @@ At one metre a 1080p picture shows about 1,000 pixels per metre, so that is what
 | RubbleStone | 2048 | 512 → 1,024 | 4 → 12 MiB |
 | LimeRender | 2048 | 341 → 1,024 along the wall, 683 up it | 4 → 12 MiB |
 | ShingleRoof | 2048 | 427 → 853 | 4 → 12 MiB |
-| SnowSettled | 1024 | 256 → 512 | 1 → 3 MiB |
+| SnowSettled | 2048 | 256 → 1,024 | 1 → 12 MiB |
 | GravelYard (new) | 2048 | — → 683 | 12 MiB |
 | TrimSlope, TrimSigns, TrimBoards, TrimProps, TrimMachine (new), each | 2048 | — → 1,024 (TrimBoards 930) | 12 MiB |
-| **All sixteen** | | | **29 → 183 MiB**, 3 % of a 6 GB card |
+| **All sixteen** | | | **29 → 192 MiB**, 3 % of a 6 GB card |
 
 The ORM map (occlusion, roughness, metal) has half the pixels: nobody can see the difference, and it saves 4 MiB a sheet.
 Compared from the same camera before choosing: 4096-pixel sheets look the same from 0.85 m and a little crisper from 0.45 m, for
@@ -137,7 +139,7 @@ LOD 0 triangles, texture memory and LOD levels per kind, in
 
 | Kind | Triangles | Reference uses | Maps | Reference uses | LOD levels | Change from #1930 |
 |---|---:|---:|---:|---:|---:|---|
-| Building | 40,000 | 21,302; snow 23,418 | 100 MiB | 72; snow 75 MiB | 3 (had 5) | triangles 30,000 → 40,000, which only a restaurant or a Gasthof needs; maps for eight shared sheets and snow |
+| Building | 60,000 | 21,302; snow 29,261 | 120 MiB | 72; snow 84 MiB | 3 (had 5) | triangles 40,000 → 60,000 for the closest level only (owner, 2026-12-22: more finish up close); most of it is the snow's edge; maps for nine shared sheets and snow |
 | LiftStation | 24,000 | 13,348 and 11,550 | 92 MiB | 72 MiB | 3 (had 4) | maps as for a building |
 | LiftTower | 12,000 | 8,722 | 16 MiB | 12 MiB | 3 (has 6) | one trim sheet, and snow |
 | LiftCarrier | 3,000 | 1,766 | 16 MiB | 12 MiB | 2 (has 4) | one trim sheet, and snow |
@@ -148,7 +150,7 @@ LOD 0 triangles, texture memory and LOD levels per kind, in
 | WallProp, WireSpan, SignBoard | 2,500; 1,000; 400 | 2,044; 864; 222 | 28; 16; 16 MiB | 27; 12; 15 MiB | 1 | new: hangs on a wall, between two poles, or goes through a post |
 | Vehicle, Drag, Hose | 25,000; 6,000; 2,300 | 14,871; 2,608; 2,132 | 40; 28; 28 MiB | 36; 24; 15 MiB | 3; 3; 2 | new: groomer, what it pulls, what lies on the snow |
 
-**Texture memory is shared.** A part's figure is the most it can add: all sixteen scan-based sets together take 183 MiB,
+**Texture memory is shared.** A part's figure is the most it can add: all sixteen scan-based sets together take 192 MiB,
 however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The seven
 newest: TrimVillage holds what only some buildings carry (red shutters, copper, awning, painted window surrounds, signs, the church
 clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do. TrimSlope, TrimSigns, TrimBoards, TrimProps

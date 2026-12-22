@@ -128,7 +128,7 @@ def winter() -> art.Builder:
             f[b._explicit] = 0
     for x, z in ((-HX + 0.55, 4.2), (-HX + 0.55, -4.2)):
         village.boulder(b, (x, 0.20, z), (0.75, 0.55, 0.62), round(abs(x * 100 + z)), steps=2)
-        kit.snow_foot(b, x, z, radius=0.52, height=0.15, y=0.07)
+        kit.snow_foot(b, x, z, radius=0.42, height=0.13, y=0.07)
     return b
 
 
