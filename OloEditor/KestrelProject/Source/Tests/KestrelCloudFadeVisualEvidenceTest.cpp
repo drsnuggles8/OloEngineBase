@@ -5,6 +5,10 @@
 // (#2151). Run in its own process with OLO_KESTREL_CLOUD_FADE_VISUAL=gl or vulkan. No window is
 // shown. The PNGs (KestrelCloudFade_<Backend>_<Weather>_<Distance>_<On|Off|NoClouds>.png) go to
 // git-ignored OloEditor/assets/tests/visual/; look at them.
+//
+// "Off" is this branch with the fade at 0. For the game as it was before #2151, put the older
+// PostProcess_Cloudscape*.glsl and include/CloudscapeCommon.glsl in place and also set
+// OLO_KESTREL_CLOUD_FADE_BASELINE=1: the same views are then written as _Base, and nothing else runs.
 
 #include "OloEnginePCH.h"
 
@@ -54,9 +58,14 @@ namespace Kestrel::Tests
         }
 
         // Mean luminance step between horizontal neighbours in the middle of the frame: what is left
-        // of the terrain's detail. An even grey has none.
+        // of the terrain's detail. An even grey has none. A capture that could not be read fails the test.
         f64 Detail(const std::vector<u8>& pixels)
         {
+            if (pixels.size() != static_cast<sizet>(kCaptureWidth) * kCaptureHeight * 4)
+            {
+                ADD_FAILURE() << "no capture to measure: " << pixels.size() << " bytes";
+                return 0.0;
+            }
             const auto luminance = [&](u32 x, u32 y)
             {
                 const sizet at = (static_cast<sizet>(y) * kCaptureWidth + x) * 4;
@@ -91,6 +100,8 @@ namespace Kestrel::Tests
             GTEST_SKIP() << "Set OLO_KESTREL_CLOUD_FADE_VISUAL=gl or vulkan to capture the clouds from strategy distances";
         const bool vulkan = *mode == "vulkan";
         const std::string backend = vulkan ? "Vulkan" : "OpenGL";
+        const auto baselineFlag = Env::Get("OLO_KESTREL_CLOUD_FADE_BASELINE");
+        const bool baseline = baselineFlag && *baselineFlag == "1";
 
         const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
         struct RestoreCwd
@@ -240,6 +251,13 @@ namespace Kestrel::Tests
                 lookFrom(distance.Metres);
                 const auto view = std::format("{}_{}", weather.Name, distance.Name);
                 render(24); // terrain tiles and textures stream in
+                if (baseline)
+                {
+                    fade = 0.0f;
+                    render(12);
+                    std::cout << std::format("[CloudFade] {} {}: terrain detail {:.3f} with the shaders on disk\n", backend, view, Detail(save(view + "_Base")));
+                    continue;
+                }
                 const auto on = shoot(view, Clouds::Fade, 12);
                 const auto off = shoot(view, Clouds::Hiding, 12);
                 const auto none = shoot(view, Clouds::Disabled, 12);
@@ -250,6 +268,9 @@ namespace Kestrel::Tests
                 EXPECT_GT(kept, 0.5) << view << ": the clouds still hide the ground";
             }
         }
+
+        if (baseline)
+            return;
 
         // What the snowfall's fog alone takes: the same views without it.
         auto& snow = scene->GetAllEntitiesWith<WeatherStateComponent>().get<WeatherStateComponent>(*clouds.begin()).m_PresetSnow;

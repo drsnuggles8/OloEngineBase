@@ -17,6 +17,8 @@
 //      once added the render origin to positions that were already absolute, so a
 //      camera more than half a grid cell (512 m) from the origin marched skewed
 //      rays and stopped in front of the deck.
+//   6. Rendered at half resolution and upscaled, the fade still follows the
+//      ground's outline: the composite reads the reconstructed depth there.
 //
 // Evidence: OloEditor/assets/tests/visual/CloudGroundFade_<Backend>_<Path>_<view>.png
 // (git-ignored). Runs in the --olo-rhi=vulkan process too.
@@ -100,6 +102,9 @@ namespace OloEngine::Tests
         constexpr Rows kGround{ 0, kSize / 2 };                  // ground in every pose used here
         constexpr Rows kBeyondTheEdge{ kSize * 15 / 16, kSize }; // sky behind the deck, seen from above
         constexpr Rows kWholeFrame{ 0, kSize };
+        // The row of the ground's far edge (z = -4500) for Aim(kAbove, 45): 4000 m down and
+        // 8000 m ahead of the camera, 18.4 degrees above the centre of a 60 degree view.
+        constexpr u32 kEdgeRow = 101;
 
         template<typename F>
         [[nodiscard]] f64 MeanOver(Rows rows, F&& value)
@@ -304,21 +309,71 @@ namespace OloEngine::Tests
             }
         } restore;
 
-        std::vector<u8> relative, repeat, absolute;
-        for (const f32 height : { kBelow, 2000.0f, kAbove })
+        struct Pose
         {
-            Aim(height, height == kBelow ? -20.0f : 45.0f);
+            f32 Height;
+            f32 PitchDegrees;
+        };
+        std::vector<u8> relative, repeat, absolute;
+        for (const auto& [height, pitch] : { Pose{ kBelow, -20.0f }, Pose{ 2000.0f, 45.0f }, Pose{ kAbove, 45.0f } })
+        {
+            Aim(height, pitch);
             Renderer3D::SetCameraRelativeEnabled(true);
             ASSERT_NO_FATAL_FAILURE(Render(relative, kSettleFrames));
             ASSERT_NO_FATAL_FAILURE(Render(repeat, kSettleFrames));
             Renderer3D::SetCameraRelativeEnabled(false);
             ASSERT_NO_FATAL_FAILURE(Render(absolute, kSettleFrames));
+            const std::string view = name + "_Origin" + std::to_string(static_cast<u32>(height));
+            WriteEvidence(view + "_Relative", relative);
+            WriteEvidence(view + "_Absolute", absolute);
             const f64 noise = Difference(repeat, relative, kWholeFrame);
             const f64 moved = Difference(absolute, relative, kWholeFrame);
             std::cout << "[CloudGroundFade] " << name << " at " << height << " m: the render origin moves the frame by " << moved
                       << ", a repeat by " << noise << '\n';
             EXPECT_LE(moved, 1.5 * noise + 0.25) << "camera at " << height << " m";
         }
+    }
+
+    TEST_P(CloudGroundFadeEvidence, TheFadeFollowsTheOutlineOfAnUpscaledFrame)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const std::string name = TestRenderBackend::EvidenceName("CloudGroundFade") + PathName(GetParam());
+        auto& pp = Renderer3D::GetPostProcessSettings();
+        pp.Upscale = UpscaleMode::Performance;
+        pp.Technique = UpscalerTechnique::Spatial;
+        auto& clouds = m_Sky.GetComponent<CloudscapeComponent>();
+
+        std::vector<u8> clear, hidden, faded;
+        Aim(kAbove, 45.0f);
+        clouds.m_Enabled = false;
+        ASSERT_NO_FATAL_FAILURE(Render(clear, kSettleFrames));
+        const auto& upscale = Renderer3D::GetUpscaleResolution();
+        ASSERT_TRUE(upscale.Latched);
+        ASSERT_EQ(upscale.Mode, UpscaleMode::Performance);
+        ASSERT_EQ(upscale.Result.Resolved, TemporalUpscalePolicy::ResolvedUpscaler::Spatial) << "the frame was not upscaled";
+        clouds.m_Enabled = true;
+        ASSERT_NO_FATAL_FAILURE(Render(hidden, kSettleFrames));
+        SetFade(1.0f);
+        ASSERT_NO_FATAL_FAILURE(Render(faded, kSettleFrames));
+        WriteEvidence(name + "_UpscaledCloudsOff", clear);
+        WriteEvidence(name + "_UpscaledFadeOff", hidden);
+        WriteEvidence(name + "_UpscaledFadeOn", faded);
+
+        // Per row: 0 where the clouds are gone, 1 where they are all there.
+        const auto kept = [&](u32 row)
+        { return Difference(faded, clear, { row, row + 1 }) / std::max(Difference(hidden, clear, { row, row + 1 }), 1e-6); };
+        std::cout << "[CloudGroundFade] " << name << " upscaled: ground differs from no clouds by " << Difference(hidden, clear, kGround)
+                  << " (fade 0), " << Difference(faded, clear, kGround) << " (fade 1); clouds kept by row from the edge:";
+        for (u32 row = kEdgeRow - 8; row <= kEdgeRow + 8; ++row)
+            std::cout << ' ' << static_cast<i32>(row) - static_cast<i32>(kEdgeRow) << ':' << kept(row);
+        std::cout << '\n';
+        EXPECT_GT(Difference(hidden, clear, kGround), 25.0) << "the deck does not hide the ground, so nothing below is measured";
+        EXPECT_LT(Difference(faded, clear, kGround), 1.0) << "the ground is not clear";
+        // Four pixels: one texel of the half-resolution depth and one of the half-resolution clouds.
+        for (u32 row = kEdgeRow - 12; row <= kEdgeRow - 4; ++row)
+            EXPECT_LT(kept(row), 0.1) << "clouds left on the ground at row " << row;
+        for (u32 row = kEdgeRow + 4; row <= kEdgeRow + 12; ++row)
+            EXPECT_GT(kept(row), 0.9) << "clouds lost against the sky at row " << row;
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, CloudGroundFadeEvidence,
