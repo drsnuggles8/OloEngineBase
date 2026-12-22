@@ -2,7 +2,8 @@
 # The engine's validator (OloEngine/src/OloEngine/Asset/Validation) checks every
 # Assets/**/*.oloassetspec against them; KestrelArtPipelineTest runs it. Paths are relative to
 # the project directory. The figures are sized for the slice's GTX 1660 target at 20,000 skiers
-# (north star); see docs/guides/kestrel-art-pipeline.md#budgets for how they were derived.
+# (north star) and re-checked against the three reference assets of #2147: the figures and the
+# reasons are in OloEditor/KestrelProject/docs/content/asset-quality-standard.md#budgets.
 ArtPipeline:
   Version: 1
   AssetRoot: Assets
@@ -30,19 +31,30 @@ ArtPipeline:
     - Kind: LiftStation
       MaxTriangles: 24000
       MaxTextureSize: 1024
-      MaxTextureMiB: 40
+      MaxTextureMiB: 24
       MinLodLevels: 3
       Height: [1.5, 16]
       MaxBelowGround: 0.5
       Pivot: BaseAnchor
       RequireFootprint: true
     - Kind: Building
-      MaxTriangles: 30000
+      # The snow variant of the reference ticket office is 32,650 (#2147).
+      MaxTriangles: 40000
       MaxTextureSize: 1024
-      MaxTextureMiB: 40
+      MaxTextureMiB: 24
       MinLodLevels: 3
       Height: [0.3, 25]
       MaxBelowGround: 0.3
+      Pivot: BaseCentre
+      RequireFootprint: true
+    # Furniture of the slope and the terrace: benches, racks, signs, fences, sleds. One trim sheet.
+    - Kind: Prop
+      MaxTriangles: 15000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 3
+      Height: [0.2, 6]
+      MaxBelowGround: 0.15
       Pivot: BaseCentre
       RequireFootprint: true
     - Kind: Character

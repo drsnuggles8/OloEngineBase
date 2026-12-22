@@ -6,22 +6,29 @@ saved import settings shape its LOD chain, and a headless validator refuses it i
 rule. The engine owns the validator; the game owns the generators, the library, the rules and
 the licence register ([ADR 0027](../adr/0027-kestrel-lives-in-the-engine-repo-as-a-second-project.md)).
 
+What has to be made is in the [asset catalogue](../../OloEditor/KestrelProject/docs/content/asset-catalogue.md); how good it has
+to be, with three reference assets and the budgets' reasons, in the
+[quality standard](../../OloEditor/KestrelProject/docs/content/asset-quality-standard.md) (#2147).
+
 | step | where | what |
 |---|---|---|
 | generate | `OloEditor/KestrelProject/Assets/Models/<Kind>/<Name>/build_<name>.py` | Blender in background mode; imports the shared helpers |
 | shared helpers | `OloEditor/KestrelProject/Tools/ArtPipeline/` | `kestrel_art` (builder, export, report), `kestrel_publish` (staged publish with rollback), part kits, `preview.py` |
 | material library | `Tools/ArtPipeline/kestrel_materials.py` → `Assets/Materials/Library/` | seeded tiling PBR sets, each with its import settings |
+| scan-based sets | `Tools/ArtPipeline/kestrel_scans.py`, `build_scans.py` → the same folder | tiles and trim sheets composed from CC0 scans; what new assets use |
+| part kits | `kestrel_alpine_kit.py`, `kestrel_lift_kit.py`, `kestrel_ski_kit.py` | walls, roofs, joinery, snow; towers, sheaves, bullwheels, chairs; skis, bindings, poles |
 | import settings | `<map>.png.oloimport`, `<model>.gltf.oloimport` | BC7/BC5 and colour space per map; auto-LOD settings per model |
 | validate | `OloEngine/src/OloEngine/Asset/Validation/` | `AssetValidation::Validate` against `Tools/ArtPipeline/ArtPipeline.yaml` |
-| capture | `KestrelArtCaptureEvidenceTest` | turntable and strategy-distance frames, both backends |
+| capture | `KestrelArtCaptureEvidenceTest`, `contact_sheet.py` | close-up, turntable and strategy-distance frames on both backends, laid out per part |
 | licence | `Assets/Credits/Credits.yaml` | the register; pre-commit `kestrel-licence-register` |
 
 ## Adding an asset
 
 1. Write `Assets/Models/<Kind>/<Name>/build_<name>.py`. Build parts with `kestrel_art.Builder` in
    engine space: metres, +Y up, origin at the pivot. Use library materials by name
-   (`kestrel_materials.LIBRARY`); never invent a texture beside the model. Finish with
-   `art.run(__file__, {"<Part>": builder, ...})`.
+   (`kestrel_materials.LIBRARY`); never invent a texture beside the model. New assets use
+   `Builder(finish=True)` (rounded shading on chamfers), the part kits and the
+   [trim sheets](#trim-sheets). Finish with `art.run(__file__, {"<Part>": builder, ...})`.
 2. Run it with Blender 5.3 (the Steam install on the dev box):
 
    ```powershell
@@ -35,11 +42,21 @@ the licence register ([ADR 0027](../adr/0027-kestrel-lives-in-the-engine-repo-as
    bounding box in metres) and, for a part that stands on the ground, its `Footprint`
    `[x0, z0, x1, z1]` (the ground rectangle in its own space that placement reserves). A
    building's Size is its `Buildings.olocontent` Size, and its Footprint is ±Size/2 in x and z.
+   Add two or three `CloseUps`, camera positions `[ex, ey, ez, tx, ty, tz, fov]` in the part's own
+   space, where the detail has to hold up; the captures read them, the validator ignores them.
    Add a register entry for the new asset folder (see [the licence register](#the-licence-register)).
 4. Validate: `OloEngine-Tests --gtest_filter=KestrelArtPipeline*` (headless, about a second per
-   asset). For the look, `Tools/ArtPipeline/preview.py` renders a Blender preview, and
-   `--gtest_filter=KestrelArt/KestrelArtCaptureEvidence.*` writes the engine's captures to
-   `OloEditor/assets/tests/visual/KestrelArt_*`.
+   asset). For the look, `Tools/ArtPipeline/preview.py` renders a Blender preview (`--shot=` takes a
+   close-up's seven numbers). For the pictures that get approved, one command validates, captures on
+   both backends and lays out a contact sheet per part in `OloEditor/assets/tests/visual/sheets/`:
+
+   ```powershell
+   python OloEditor/KestrelProject/Tools/ArtPipeline/contact_sheet.py --capture `
+     OloEditor/KestrelProject/Assets/Models/Props/SkiRack/SkiRack.oloassetspec
+   ```
+
+   The captures are `KestrelArt/KestrelArtCaptureEvidence.*`; they need a GPU
+   ([claim it](../process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)).
 5. A building gets its model handle in `Buildings.olocontent` (`Mesh:`) once the editor has
    registered the file in `AssetRegistry.oar`.
 
@@ -88,12 +105,30 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 |---|---:|---:|---:|---:|---|---|
 | LiftTower | 12,000 | 1024 | 12 MiB | 3 | 2.5–30 m | BaseCentre |
 | LiftCarrier | 3,000 | 1024 | 12 MiB | 2 | 0.3–4 m | TopAnchor |
-| LiftStation | 24,000 | 1024 | 40 MiB | 3 | 1.5–16 m | BaseAnchor |
-| Building | 30,000 | 1024 | 40 MiB | 3 | 0.3–25 m | BaseCentre |
+| LiftStation | 24,000 | 1024 | 24 MiB | 3 | 1.5–16 m | BaseAnchor |
+| Building | 40,000 | 1024 | 24 MiB | 3 | 0.3–25 m | BaseCentre |
+| Prop | 15,000 | 1024 | 8 MiB | 3 | 0.2–6 m | BaseCentre |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 
 Library maps are shared, so a part's map memory is the most it can add, not what it adds: a
 second building with the same materials costs no texture memory.
+
+## Trim sheets
+
+A trim sheet is one 1024-pixel set that dresses a whole kit: a stack of strips 2 m long that repeat
+along U, plus cells used once (a window pane, a sign, a number plate). `kestrel_scans.TRIMS` is the
+layout, and a generator names a strip as `TrimLift:green` wherever it would name a material. The
+builder maps each face along its longest edge onto the strip at the sheet's 512 pixels per metre,
+with a repeatable random offset so neighbours differ; swept and turned parts wrap it. All strips of
+a sheet are one material, so a tower or a chair is one draw call, and the lift renderer's
+one-material batches can draw it textured.
+
+`build_scans.py` composes the sheets and tiles from Poly Haven scans. It downloads each scan once
+into a cache outside the repository and refuses a file whose SHA-256 is not the one in
+`scan_pins.json`. To add a scan: check that its licence is on the allowlist, use it in
+`kestrel_scans.py`, run `build_scans.py --pin` once, and list it in
+`Assets/Materials/Library/NOTICE.txt`. Look at the scan at full size first; a thumbnail called
+"grey roof" was concrete tiles.
 
 ## Auto-LOD on kit-built models
 
@@ -170,4 +205,4 @@ Measured on 2026-12-13 on the dev box (Debug editor and test binary, OpenGL):
 | licence register | pre-commit | the pre-commit job |
 | validator and its negative controls | `OloEngine-Tests` | every test job (no GPU needed) |
 | captures | `OloEngine-Tests`, both backends | GPU-gated; skipped without a GL 4.6 context |
-| generators | Blender 5.3 on Windows | not run: CI has no Blender; determinism is checked locally by rebuilding |
+| generators, scan sets | Blender 5.3 and Python on Windows | not run: CI has no Blender and downloads no scans; determinism is checked locally by rebuilding (`build_scans.py --check`) |

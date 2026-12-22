@@ -1,0 +1,153 @@
+"""Contact sheets from the engine's captures, for looking at an asset batch (#2147).
+
+    python OloEditor/KestrelProject/Tools/ArtPipeline/contact_sheet.py [--capture] [--out DIR]
+        [--binary OloEngine-Tests.exe] [--reference PART=IMAGE ...] <Name>.oloassetspec ...
+
+One sheet per part: the close-ups, the turntable and the two strategy distances, OpenGL above
+Vulkan, with the reference photograph and the validator's figures. --capture first runs the validator
+and the captures on both backends (KestrelArtCaptureEvidenceTest); without it the sheets are laid out
+from the PNGs already in OloEditor/assets/tests/visual. A picture that is missing is drawn as a
+labelled gap and makes the exit code 1: a sheet never passes for complete when it is not.
+Needs Pillow. Run it from the repository root.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+from PIL import Image, ImageDraw, ImageFont
+
+PROJECT = Path(__file__).resolve().parents[2]
+ROOT = PROJECT.parents[1]
+VISUAL = ROOT / "OloEditor" / "assets" / "tests" / "visual"
+REPORT = "kestrel-art-validator.log"
+BACKENDS = (("OpenGL", "GL_"), ("Vulkan", "Vulkan_"))
+CELL = (640, 360)
+PAPER, INK, FAINT, GAP = (246, 245, 241), (34, 36, 38), (110, 112, 114), (214, 205, 200)
+
+
+def run(command: list[str], log: Path | None = None) -> None:
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    print(" ".join(command), flush=True)
+    result = subprocess.run(command, cwd=ROOT, creationflags=flags, capture_output=True)
+    if log:
+        log.write_bytes(result.stdout + result.stderr)
+    if result.returncode:
+        tail = (result.stdout + result.stderr).decode("utf-8", "replace")
+        raise SystemExit("\n".join(line for line in tail.splitlines() if "Failure" in line or "FAIL" in line or "error" in line.lower())[-4000:] + f"\nexit {result.returncode}")
+
+
+def figures(report: Path) -> dict[str, str]:
+    """Part name -> the validator's line about it."""
+    out = {}
+    if report.is_file():
+        for line in report.read_text(encoding="utf-8", errors="replace").splitlines():
+            match = re.match(r"\s+(\w+)\.gltf \[(\w+)\]: (.*)", line)
+            if match:
+                out[match[1]] = f"{match[2]}: {match[3]}"
+    return out
+
+
+def summary(line: str) -> list[str]:
+    if not line:
+        return ["No validator figures: run with --capture."]
+    size = re.search(r"size ([\d.x ]+ m)", line)
+    lods = re.search(r"LODs ([\d./ ]+)", line)
+    maps = re.search(r"(\d+) maps \(largest (\d+)\), ([\d.]+) MiB", line)
+    out = [line.split(":")[0] + (f", {size[1]}" if size else "")]
+    if lods:
+        counts = [level.split("/")[0] for level in lods[1].split()]
+        out.append(f"{int(counts[0]):,} triangles; {len(counts)} LOD levels: " + " > ".join(f"{int(c):,}" for c in counts))
+    if maps:
+        out.append(f"{maps[1]} maps up to {maps[2]} px, {maps[3]} MiB of texture memory if nothing else uses them")
+    return out
+
+
+def picture(path: Path) -> Image.Image | None:
+    if not path.is_file():
+        return None
+    image = Image.open(path).convert("RGB")
+    image.thumbnail(CELL, Image.Resampling.LANCZOS)
+    return image
+
+
+def sheet(part: str, closeups: int, lines: list[str], reference: Path | None, out: Path) -> list[str]:
+    poses = [f"CloseUp{k}" for k in range(closeups)] + [f"Turntable{k}" for k in range(4)] + ["Station50m", "Slope250m"]
+    columns, margin, head = 5, 14, 190
+    rows = -(-len(poses) // columns)
+    block = 34 + rows * (CELL[1] + 30)
+    width = margin + columns * (CELL[0] + margin)
+    image = Image.new("RGB", (width, head + 2 * block + margin), PAPER)
+    draw = ImageDraw.Draw(image)
+    title, body, small = (ImageFont.load_default(size) for size in (44, 25, 19))
+    draw.text((margin, 14), part, font=title, fill=INK)
+    for k, line in enumerate(lines):
+        draw.text((margin, 72 + 34 * k), line, font=body, fill=INK if k else FAINT)
+    if reference:
+        photo = Image.open(reference).convert("RGB")
+        photo.thumbnail((460, head - 34), Image.Resampling.LANCZOS)
+        image.paste(photo, (width - margin - photo.width, 8))
+        draw.text((width - margin - photo.width, 10 + photo.height), "reference: " + reference.name, font=small, fill=FAINT)
+    missing = []
+    for b, (backend, prefix) in enumerate(BACKENDS):
+        top = head + b * block
+        draw.text((margin, top), backend, font=body, fill=INK)
+        for k, pose in enumerate(poses):
+            x = margin + (k % columns) * (CELL[0] + margin)
+            y = top + 34 + (k // columns) * (CELL[1] + 30)
+            found = sorted(VISUAL.glob(f"KestrelArt_{part}_{prefix}*Forward_{pose}.png"))
+            shot = picture(found[0]) if found else None
+            if shot:
+                image.paste(shot, (x, y))
+            else:
+                missing.append(f"{part} {backend} {pose}")
+                draw.rectangle((x, y, x + CELL[0], y + CELL[1]), fill=GAP)
+                draw.text((x + 20, y + 20), "not captured", font=body, fill=INK)
+            draw.text((x, y + CELL[1] + 3), pose, font=small, fill=FAINT)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    image.save(out, quality=92)
+    return missing
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("specs", nargs="+", type=Path)
+    parser.add_argument("--capture", action="store_true")
+    parser.add_argument("--out", type=Path, default=VISUAL / "sheets")
+    parser.add_argument("--binary", type=Path, default=ROOT / "build-cached" / "OloEngine" / "tests" / "Debug" / ("OloEngine-Tests.exe" if os.name == "nt" else "OloEngine-Tests"))
+    parser.add_argument("--reference", action="append", default=[], metavar="PART=IMAGE")
+    args = parser.parse_args()
+    references = dict(entry.split("=", 1) for entry in args.reference)
+    report = VISUAL / REPORT
+    if args.capture:
+        VISUAL.mkdir(parents=True, exist_ok=True)
+        names = [re.sub(r"[^A-Za-z0-9]", "_", spec.resolve().relative_to(PROJECT / "Assets").with_suffix("").as_posix()) for spec in args.specs]
+        run([str(args.binary), "--gtest_filter=" + ":".join(f"*KestrelArtSpec.PassesValidation/{n}" for n in names)], report)
+        captures = "--gtest_filter=" + ":".join(f"KestrelArt/KestrelArtCaptureEvidence.*/{n}" for n in names)
+        for stale in VISUAL.glob("KestrelArt_*.png"):
+            if any(stale.name.startswith(f"KestrelArt_{Path(part['Mesh']).stem}_") for spec in args.specs for part in yaml.safe_load(spec.read_text(encoding="utf-8"))["AssetSpec"]["Parts"] if "Mesh" in part):
+                stale.unlink()
+        run([str(args.binary), captures])
+        run([str(args.binary), captures, "--olo-rhi=vulkan", "--olo-require-vulkan"])
+    known, missing = figures(report), []
+    for spec in args.specs:
+        for part in yaml.safe_load(spec.read_text(encoding="utf-8"))["AssetSpec"]["Parts"]:
+            if "Mesh" not in part:
+                continue
+            name = Path(part["Mesh"]).stem
+            out = args.out / f"{name}.jpg"
+            missing += sheet(name, len(part.get("CloseUps", [])), summary(known.get(name, "")), Path(references[name]) if name in references else None, out)
+            print(out.resolve())
+    for gap in missing:
+        print("missing: " + gap, file=sys.stderr)
+    return 1 if missing else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

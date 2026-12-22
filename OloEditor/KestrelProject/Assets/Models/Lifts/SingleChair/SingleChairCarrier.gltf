@@ -21,16 +21,16 @@
  "materials": [
   {
    "doubleSided": true,
-   "name": "PaintedSteelGrey",
+   "name": "TrimLift",
    "pbrMetallicRoughness": {
-    "baseColorFactor": [
-     0.62,
-     0.64,
-     0.64,
-     1.0
-    ],
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
     "baseColorTexture": {
      "index": 0
     },
@@ -43,64 +43,12 @@
    },
    "occlusionTexture": {
     "index": 1
-   }
-  },
-  {
-   "doubleSided": true,
-   "name": "PaintedSteelCream",
-   "pbrMetallicRoughness": {
-    "baseColorFactor": [
-     0.88,
-     0.84,
-     0.72,
-     1.0
-    ],
-    "metallicFactor": 1.0,
-    "roughnessFactor": 1.0,
-    "baseColorTexture": {
-     "index": 0
-    },
-    "metallicRoughnessTexture": {
-     "index": 1
-    }
-   },
-   "normalTexture": {
-    "index": 2
-   },
-   "occlusionTexture": {
-    "index": 1
-   }
-  },
-  {
-   "doubleSided": true,
-   "name": "LarchBoardsDark",
-   "pbrMetallicRoughness": {
-    "baseColorFactor": [
-     0.62,
-     0.52,
-     0.44,
-     1.0
-    ],
-    "metallicFactor": 1.0,
-    "roughnessFactor": 1.0,
-    "baseColorTexture": {
-     "index": 3
-    },
-    "metallicRoughnessTexture": {
-     "index": 4
-    }
-   },
-   "normalTexture": {
-    "index": 5
-   },
-   "occlusionTexture": {
-    "index": 4
    }
   }
  ],
  "meshes": [
   {
-   "name": "SingleChairCarrier",
+   "name": "SingleChairCarrier.001",
    "primitives": [
     {
      "attributes": {
@@ -110,24 +58,6 @@
      },
      "indices": 3,
      "material": 0
-    },
-    {
-     "attributes": {
-      "POSITION": 4,
-      "NORMAL": 5,
-      "TEXCOORD_0": 6
-     },
-     "indices": 7,
-     "material": 1
-    },
-    {
-     "attributes": {
-      "POSITION": 8,
-      "NORMAL": 9,
-      "TEXCOORD_0": 10
-     },
-     "indices": 11,
-     "material": 2
     }
    ]
   }
@@ -136,204 +66,79 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 712,
+   "count": 2306,
    "max": [
-    0.28999999165534973,
-    0.07999999821186066,
-    0.7096999883651733
+    0.29361799359321594,
+    0.03400000184774399,
+    0.5930335521697998
    ],
    "min": [
-    -0.28999999165534973,
-    -1.902500033378601,
-    -0.20999999344348907
+    -0.2924559712409973,
+    -1.9860429763793945,
+    -0.19071942567825317
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 712,
+   "count": 2306,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 712,
+   "count": 2306,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 984,
-   "type": "SCALAR"
-  },
-  {
-   "bufferView": 4,
-   "componentType": 5126,
-   "count": 466,
-   "max": [
-    0.28999999165534973,
-    -0.25,
-    0.7178125381469727
-   ],
-   "min": [
-    -0.28999999165534973,
-    -2.36212420463562,
-    -0.026000000536441803
-   ],
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 5,
-   "componentType": 5126,
-   "count": 466,
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 6,
-   "componentType": 5126,
-   "count": 466,
-   "type": "VEC2"
-  },
-  {
-   "bufferView": 7,
-   "componentType": 5123,
-   "count": 984,
-   "type": "SCALAR"
-  },
-  {
-   "bufferView": 8,
-   "componentType": 5126,
-   "count": 192,
-   "max": [
-    0.28999999165534973,
-    -1.3464999198913574,
-    0.7096999883651733
-   ],
-   "min": [
-    -0.28999999165534973,
-    -1.902500033378601,
-    0.14250001311302185
-   ],
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 9,
-   "componentType": 5126,
-   "count": 192,
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 10,
-   "componentType": 5126,
-   "count": 192,
-   "type": "VEC2"
-  },
-  {
-   "bufferView": 11,
-   "componentType": 5123,
-   "count": 288,
+   "count": 5256,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 8544,
+   "byteLength": 27672,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8544,
-   "byteOffset": 8544,
+   "byteLength": 27672,
+   "byteOffset": 27672,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5696,
-   "byteOffset": 17088,
+   "byteLength": 18448,
+   "byteOffset": 55344,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1968,
-   "byteOffset": 22784,
-   "target": 34963
-  },
-  {
-   "buffer": 0,
-   "byteLength": 5592,
-   "byteOffset": 24752,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 5592,
-   "byteOffset": 30344,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 3728,
-   "byteOffset": 35936,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 1968,
-   "byteOffset": 39664,
-   "target": 34963
-  },
-  {
-   "buffer": 0,
-   "byteLength": 2304,
-   "byteOffset": 41632,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 2304,
-   "byteOffset": 43936,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 1536,
-   "byteOffset": 46240,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 576,
-   "byteOffset": 47776,
+   "byteLength": 10512,
+   "byteOffset": 73792,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 48352,
+   "byteLength": 84304,
    "uri": "SingleChairCarrier.bin"
   }
  ],
  "images": [
   {
-   "uri": "../../../Materials/Library/PaintedSteelColor.png"
+   "uri": "../../../Materials/Library/TrimLiftColor.png"
   },
   {
-   "uri": "../../../Materials/Library/PaintedSteelORM.png"
+   "uri": "../../../Materials/Library/TrimLiftORM.png"
   },
   {
-   "uri": "../../../Materials/Library/PaintedSteelNormal.png"
-  },
-  {
-   "uri": "../../../Materials/Library/LarchBoardsColor.png"
-  },
-  {
-   "uri": "../../../Materials/Library/LarchBoardsORM.png"
-  },
-  {
-   "uri": "../../../Materials/Library/LarchBoardsNormal.png"
+   "uri": "../../../Materials/Library/TrimLiftNormal.png"
   }
  ],
  "textures": [
@@ -347,18 +152,6 @@
   },
   {
    "source": 2,
-   "sampler": 0
-  },
-  {
-   "source": 3,
-   "sampler": 0
-  },
-  {
-   "source": 4,
-   "sampler": 0
-  },
-  {
-   "source": 5,
    "sampler": 0
   }
  ],

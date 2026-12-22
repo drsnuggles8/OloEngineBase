@@ -1,0 +1,241 @@
+# Asset catalogue: what the slice needs through about 1965
+
+Status: first version, 2026-12-22 (#2147 part 1). **Proposed**: the owner has not approved it yet. Rows whose *Basis*
+names a decision, an issue or a content definition follow from the design; rows marked **P** are proposals of this
+catalogue and need the owner's yes before anyone makes them. How good each asset has to be:
+[asset quality standard](asset-quality-standard.md). How an asset is made and checked:
+[art pipeline](../../../../docs/guides/kestrel-art-pipeline.md).
+
+No asset below the three reference assets is produced until the owner has approved those three.
+
+## How to read the tables
+
+- **Prio**: P0 the checkpoint fails without it; P1 the slice looks unfinished without it; P2 variety; P3 later.
+- **Needed by**: the [checkpoint](../validation/production-checkpoints.md) that first shows it (CP1 to CP6).
+- **Count**: instances in the busiest view the slice plans for. The
+  [stress scene](../../Benchmarks/README.md) draws 10 lifts with 190 towers and 800 carriers, and 40 buildings.
+- **Distance**: *close* 3–15 m (a guest's view, a screenshot), *station* 50 m, *slope* 250 m and beyond (the strategy
+  camera's [poses](../../Benchmarks/mountain.yaml)). An asset is judged at the nearest one named.
+- **State**: *reference* (made to the standard by #2147), *below bar* (a #1930 model exists, see
+  [the audit](#how-far-the-existing-models-are)), *stand-in* (the game draws another model or a box), *none*.
+- **Source**: *kit* (Blender generator from the shared kits), *CC0* (scan or model under CC0, may be committed),
+  *buy* (needs an owner decision, see [sources](#sources-and-what-they-cost)).
+- **Effort**: S, M or L, sized in [effort](#effort).
+- Budgets are LOD 0 triangles; textures and LOD levels per kind are in the standard's
+  [budget table](asset-quality-standard.md#budgets).
+
+## Buildings
+
+Every building has three states that are the same model with a part added or a material changed: bare, **snow**, and
+**lit windows** for the night. *Worn* means a visibly neglected version, wanted by [D-003](../VISION.md#d-003)'s run-down resorts
+and not by the slice.
+
+| Asset | Basis | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
+|---|---|---|---|---:|---|---|---|---|---:|---|---|
+| Ticket office | `kestrel.building.ticket_office` | P0 | CP1 | 1–4 | close | snow, lit | none | kit | 40,000 | M | **reference** |
+| Hut (shelter) | `kestrel.building.hut`; [warm-up stops](../gameplay/guests.md) | P0 | CP1 | 5–20 | close | snow, lit; log and stone versions | chimney smoke (effect) | kit | 40,000 | M | below bar |
+| Restaurant with sun terrace | `kestrel.building.restaurant` | P0 | CP2 | 2–6 | close | snow, lit; summer terrace | smoke, terrace guests | kit | 40,000 | L | below bar |
+| Parking | `kestrel.building.parking` | P1 | CP2 | 1–4 | station | snow-cleared, full and empty | none | kit | 8,000 | S | below bar |
+| Ski school with meeting place | `kestrel.building.ski_school`; #1859 | P1 | CP4 | 1–3 | close | snow, lit | none | kit | 40,000 | M | below bar |
+| First-aid hut | `kestrel.building.first_aid_hut`; #1857 | P1 | CP4 | 2–6 | close | snow, lit | none | kit | 30,000 | S | below bar |
+| Groomer depot | `kestrel.building.groomer_depot`; #1738 | P1 | CP4 | 1–2 | station | snow, lit, doors open | doors | kit | 40,000 | M | stand-in (ticket office) |
+| Pump house | `kestrel.building.reservoir`; [W-06](../gameplay/snow-and-weather.md#w-06) | P1 | CP4 | 1–3 | station | snow | none | kit | 25,000 | S | stand-in (ticket office) |
+| Maintenance workshop | #1856 (pool only, no building decided) **P** | P2 | CP4 | 1 | station | snow, lit | none | kit | 40,000 | M | none |
+| Ski rental shop | **P** | P2 | CP5 | 1–2 | close | snow, lit | none | kit | 30,000 | S | none |
+| Kiosk (tea, sausages) | **P** | P2 | CP3 | 2–6 | close | snow, lit | none | kit | 15,000 | S | none |
+| Patrol lookout at the summit | #1857, **P** | P2 | CP4 | 1–3 | slope | snow | none | kit | 15,000 | S | none |
+| Farmhouses (3) | the valley is inhabited, **P** ([D-001](../VISION.md#d-001), [U-01](../experience/art-direction.md#u-01)) | P1 | CP5 | 30–80 | slope | snow, lit | none | kit | 15,000 | M for three | none |
+| Hay barns (2) | **P**; on every slope in the period photographs | P1 | CP5 | 40–120 | station | snow | none | kit | 5,000 | S | none |
+| Village church | **P** | P2 | CP5 | 1–2 | slope | snow, lit | none | kit | 20,000 | M | none |
+| Gasthof (scenery only) | **P**; functional hotels are full-game ([C-07](../gameplay/construction.md#c-07)) | P2 | CP5 | 2–5 | station | snow, lit | none | kit | 40,000 | M | none |
+
+## Lifts and carriers
+
+Interface (pivots, gauges, rope heights): [Lifts/README.md](../../Assets/Models/Lifts/README.md). A lift part uses **one material**
+(the TrimLift sheet), because the game draws carriers and towers in instanced batches of one material each.
+
+| Asset | Basis | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
+|---|---|---|---|---:|---|---|---|---|---:|---|---|
+| Single chair: tower | `kestrel.lift.single_chair`; #1744 | P0 | CP1 | 190 (all types) | close | snow on the arms | sheaves turn (#1744) | kit | 12,000 | M | **reference** |
+| Single chair: chair | same | P0 | CP1 | 800 (all types) | close | snow on the seat, blanket | swing (#1744) | kit | 2,500 | S | **reference** |
+| Single chair: valley and top station | same | P0 | CP1 | 2 per lift | close | snow, lit | bullwheel turns | kit | 24,000 | L for two | **reference** |
+| Rope tow: drive, posts, return, handle | `kestrel.lift.rope_tow` | P0 | CP1 | 1–3 lifts | close | snow | pulley, handles | kit | 12,000 / 4,000 / 600 | M | below bar; the handle is three boxes in code |
+| T-bar: tower, bar, two stations | `kestrel.lift.t_bar` | P0 | CP1 | 2–4 lifts | close | snow | spring box, bar | kit | 12,000 / 2,500 / 24,000 | M | below bar |
+| Double chair: tower, chair, two stations | `kestrel.lift.double_chair` | P0 | CP3 | 2–4 lifts | close | snow | as the single | kit | 12,000 / 3,000 / 24,000 | M | below bar |
+| Tall and short tower heads | [lift tool](../gameplay/lift-tool.md) stretches 7–20 m | P1 | CP3 | in the 190 | station | — | — | kit | 12,000 | S | none; one mast is stretched |
+| Compression (hold-down) tower | real lines need one under a convex rope, **P** | P2 | CP5 | 10–20 | station | snow | — | kit | 12,000 | S | none |
+| Material ropeway with a goods basket | **P**, period supply of huts | P3 | — | 1–2 | slope | snow | basket | kit | 8,000 | M | none |
+
+## Groomers and snowmaking
+
+| Asset | Basis | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
+|---|---|---|---|---:|---|---|---|---|---:|---|---|
+| Wooden snow roller, drawn by hand | `kestrel.tech.roller_packing` (1952) | P1 | CP4 | 2–8 | close | — | roller turns, crew (#1748) | kit | 6,000 | S | none |
+| Tracked groomer with slatted drag | `kestrel.tech.machine_grooming` (1962); [W-07](../gameplay/snow-and-weather.md#w-07) | P1 | CP4 | 2–8 | close | headlamps on | tracks, drag | kit (own design, no maker's shape) | 25,000 | L | none |
+| Snow gun of the early 1960s (compressed air and water, on a tripod) | `kestrel.tech.snow_guns` (1963); [W-06](../gameplay/snow-and-weather.md#w-06) | P1 | CP4 | 10–60 | close | running (plume effect), iced up | none | kit | 6,000 | S | stand-in: the game draws a **hut** |
+| Hydrant and hose run | [W-06](../gameplay/snow-and-weather.md#w-06) keeps pipes abstract, **P** | P3 | CP4 | 10–60 | station | snow | none | kit | 1,500 | S | none |
+
+## Piste furniture
+
+Nothing in this group exists. It is what makes a slope read as a piste rather than a white field.
+
+| Asset | Basis | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
+|---|---|---|---|---:|---|---|---|---|---:|---|---|
+| Piste marker (disc on a pole: blue, red, black) | [named pistes](../gameplay/piste-network.md#building-a-named-trail), `PisteRules.olocontent` | P0 | CP3 | 300–1,000 | station | 3 colours, snowed | none | kit | 400 | S | none |
+| Bamboo edge pole | same | P1 | CP3 | 1,000–3,000 | station | — | sway | kit | 60 | S | none |
+| Signpost with arrow boards | same | P0 | CP3 | 20–60 | close | text per piste, snow | none | kit | 1,500 | S | none |
+| Closed-run rope and board | [AUD-24](../gameplay/snow-and-weather.md#aud-24); #1739 | P1 | CP4 | 5–30 | close | — | rope sags | kit | 1,000 | S | none |
+| Avalanche warning board and flag | #1739, #1857 | P1 | CP4 | 5–20 | close | danger levels | flag | kit | 1,000 | S | none |
+| Snow fence (slatted, on the ridges) | wind-blown snow, **P** | P1 | CP5 | 50–300 m | slope | half buried | none | kit | 300 per 3 m | S | none |
+| Queue fence and rope lanes | #1861's queues | P1 | CP3 | 10–40 | close | snow | none | kit | 800 | S | none |
+| Safety net and straw bales at towers | **P**, period practice | P2 | CP5 | 20–60 | station | snow | none | kit + CC0 straw | 1,200 | S | none |
+| Panorama board with the piste map | **P** ([W-15](../gameplay/snow-and-weather.md#w-15) shows maps in the UI) | P2 | CP3 | 2–6 | close | snow | none | kit | 2,000 | S | none |
+| Race gates and finish banner | [D-009](../VISION.md#d-009), later | P3 | — | 30 | station | — | flags | kit | 300 | S | none |
+
+## Props
+
+| Asset | Basis | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
+|---|---|---|---|---:|---|---|---|---|---:|---|---|
+| Ski rack with skis and poles | **P**; [U-15](../experience/art-direction.md#u-15), [U-13](../experience/art-direction.md#u-13) | P0 | CP2 | 20–60 | close | empty, half full, full | none | kit | 15,000 | M | **reference** |
+| Skis stuck in the snow, singles and pairs | **P** | P1 | CP2 | 50–200 | close | 5 lacquers | none | kit (the rack's skis) | 1,500 | S | none; parts exist |
+| Terrace table and benches | restaurant terrace, **P** | P1 | CP2 | 20–80 | close | snow, laid | none | kit | 2,000 | S | in the restaurant model |
+| Deck chair | **P**, the period's sun terrace | P1 | CP2 | 20–100 | close | 3 canvases, folded | none | kit | 1,200 | S | none |
+| Bench | **P** | P1 | CP1 | 20–60 | close | snow | none | kit | 1,000 | S | part of the kit |
+| Lamp post, floodlight mast | [W-13](../gameplay/snow-and-weather.md#w-13) night skiing | P1 | CP5 | 10–60 | station | lit | none | kit | 2,500 | S | none |
+| Telephone and power poles with wire | **P**; beside every lift in the photographs | P1 | CP5 | 50–150 | slope | snow | wire sags | kit | 800 | S | insulators exist |
+| Rescue sled | #1857 | P1 | CP4 | 2–10 | close | with patient | follows patrol | kit | 3,000 | S | none |
+| Wooden sled | sledding, [U-15](../experience/art-direction.md#u-15) | P2 | CP5 | 10–40 | close | — | — | kit | 1,500 | S | none |
+| Flagpole and flags | **P** | P2 | CP3 | 5–15 | station | own designs, no real emblems | cloth | kit | 600 | S | none |
+| Firewood, barrels, crates, milk cans, tools | **P** | P2 | CP5 | 50–150 | close | snow | none | CC0 (Poly Haven, reduced) and kit | 500–2,000 | S | firewood in the kit |
+| Loudspeaker, station clock, weather box | **P** | P2 | CP5 | 5–20 | close | — | clock hands | kit | 1,000 | S | none |
+
+## Vehicles
+
+| Asset | Basis | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
+|---|---|---|---|---:|---|---|---|---|---:|---|---|
+| Small cars of the 1950s (4 shapes) | parking fills with arrivals, **P** | P1 | CP2 | 40–200 | station | 6 paints, snow on the roof, chains | wheels (P3) | buy or kit, own shapes | 10,000 | L for four | none |
+| Post coach | **P**, how most guests arrived | P1 | CP2 | 1–4 | close | snow, lit | wheels, door | buy or kit, own shape | 18,000 | L | none |
+| Delivery lorry | **P** | P2 | CP5 | 1–4 | station | — | wheels | buy or kit | 12,000 | M | none |
+| Farm tractor, horse sledge | **P** | P3 | CP5 | 1–5 | station | — | — | buy | 12,000 | M | none |
+
+No vehicle copies a real maker's body or badge: those shapes are protected ([D-009](../VISION.md#d-009) leaves licensed branding
+undecided), so each needs an invented body in period proportions.
+
+## Vegetation and rocks
+
+Forest placement and its levels of detail are #1734's, the seasonal look #1736's; the models are this catalogue's.
+
+| Asset | Basis | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
+|---|---|---|---|---:|---|---|---|---|---:|---|---|
+| Spruce, larch, stone pine (3 each) | [distant forest](../../../../docs/guides/terrain-at-scale.md#forest-at-strategy-distance) | P0 | CP3 | 100,000s | station | snow-laden; larch gold and bare | wind | CC0 scan reduced, or buy | 6,000 + impostor | L | below bar (one of each, no snow) |
+| Young trees and forest edge (3) | same | P1 | CP5 | 10,000s | station | snow | wind | as above | 2,500 | M | none |
+| Mountain pine scrub (2) | tree line, **P** | P1 | CP5 | 10,000s | station | snow-covered humps | — | CC0 or buy | 2,000 | M | none |
+| Stumps, felled trunks, log piles | trails cut through forest, #1742 | P1 | CP3 | 100s | close | snow | — | CC0 (Poly Haven `tree_stump_01`, `tree_stump_02`) | 1,500 | S | none |
+| Alpine meadow: grass, flowers, rust-leaved alpenrose | [U-01](../experience/art-direction.md#u-01), a full year | P1 | CP5 | 10,000s | close | summer, autumn | wind | CC0 or buy | 300 | M | none |
+| Boulders (5) and scree (2) | **P** | P0 | CP3 | 1,000s | close | snow-capped | — | CC0 (Poly Haven `boulder_01`, `rock_moss_set_01/02`) | 1,500 | M | none |
+| Outcrops and cliff pieces (3) | steep ground the 30 m elevation data cannot show, **P** | P1 | CP5 | 100s | station | snow ledges | — | CC0 | 6,000 | M | none |
+| Dry-stone walls, pasture fences | **P** | P2 | CP5 | 100s of metres | station | snow | — | kit | 600 per 3 m | S | none |
+
+## People
+
+Owned by #1748 (character and clips) and #1863 (who is drawn). Listed for the total only.
+
+| Asset | Basis | Prio | Needed by | Count | Distance | Variants | Source | Budget | State |
+|---|---|---|---|---:|---|---|---|---:|---|
+| Day skiers, women and men (6 outfits) | [U-15](../experience/art-direction.md#u-15) | P0 | CP1 | 20,000 | close | 5+ colours | #1748 | 9,000 + crowd tiers | 3 variants, stand-in quality |
+| Lift attendant, patroller, instructor, groomer crew | #1750, #1857, #1859, #1738 | P1 | CP4 | 20–80 | close | winter, rain cape | #1748 | 9,000 | none |
+| Seated and standing visitors on foot | restaurant terrace, **P** | P1 | CP2 | 50–200 | close | — | #1748 | 6,000 | none |
+| Children | **P** | P2 | CP5 | 1,000s | station | — | #1748 | 6,000 | none |
+
+## Not models
+
+| Need | Owner | Note |
+|---|---|---|
+| Avalanche slide, powder cloud, debris | #1858 | effects |
+| Snow-gun plume, chimney smoke, breath | **P** | particle presets; none planned in an issue yet |
+| Haul rope, telephone wires | #1744 | drawn by code; the TrimLift sheet has a rope strip for them |
+
+## How far the existing models are
+
+Judged on 2026-12-22 against the [eight tests](asset-quality-standard.md#the-eight-tests), from close previews of every model.
+All of them pass the validator; that is a different question.
+
+| Model (#1930) | Distance from the bar | Why |
+|---|---|---|
+| Hut | far, but the nearest | The log walls and the stone-weighted roof are the right idea. Log ends are cubes, the logs have gaps of black, stones are twenty-sided dice, surfaces are noise. The snow variant is flat slabs. |
+| Restaurant | far | One huge smooth roof, a wall with windows stuck on it, no rafters, no reveals. The terrace is a good layout to keep. |
+| Ski school | far | The same shell as the restaurant. Sticks stand in for skis. |
+| First-aid hut | far | The same shell; an unmarked board where a sign belongs. |
+| Parking | far | A framed slab with dashes. Needs ploughed snow, tyre tracks and vehicles more than detail. |
+| Ticket office | replaced | Now a reference. |
+| Single chair | replaced | Now a reference. The old chair's pole went through the rider's place. |
+| Double chair, T-bar | far | Towers have the right outline with flat bars for angles; stations are four poles, a slab and a wheel; the T-bar's box and bar are plain cylinders. The new lift kit covers most of both. |
+| Rope tow | far | Posts and pulleys read, the shed does not. The handle is three boxes drawn by code. |
+| Conifers | far | One of each species, no snow. Good enough at 250 m, not at 50 m. |
+| Skier | far | A jointed mannequin; faceless, no folds, no hair or gloves. #1748's. |
+
+Beyond the models, two things in the game itself keep lifts from looking finished, both in #1744's area: stations are
+drawn as boxes instead of the station models, and towers and chairs have no levels of detail and cast no shadows.
+
+## Sources and what they cost
+
+**This repository is public.** Anything committed here is redistributed to everyone, so a file may be stored here only
+if its licence allows passing it on by itself. That decides most of the table:
+
+| Source | Licence | May be committed here? | Price | Good for |
+|---|---|---|---|---|
+| Our kits and generators | KESTREL's own | yes | session time | buildings, lifts, machines, furniture, props |
+| [Poly Haven](https://polyhaven.com/license) scans and models | CC0 1.0 | yes | 0 | every surface; stumps, boulders, moss rocks, crates, barrels, a picnic table |
+| [ambientCG](https://docs.ambientcg.com/license/) surfaces | CC0 1.0 | yes | 0 | surfaces Poly Haven lacks |
+| [Quixel Megascans on Fab](https://www.cgchannel.com/?p=179945) | [Fab Standard](https://dev.epicgames.com/documentation/en-us/fab/licenses-and-pricing-in-fab): in a product yes, standalone redistribution no | **no** | reported free since 12 November 2026 | rocks, meadow plants, trees |
+| CGTrader, TurboSquid, Fab sellers | royalty-free, in a product only; many vintage models are "editorial use only", which rules a game out | **no** | see below | vehicles, trees |
+| Own photogrammetry | ours | yes | a day in the mountains and a camera | the rocks, walls and barns of the real valley |
+
+Candidates found on 2026-12-22, **not bought**; prices as listed or as a search result reported them, licence to be read
+on the listing before any purchase:
+
+| For | Candidate | Listed price | Catch |
+|---|---|---:|---|
+| Post coach | [vintage bus pack](https://www.cgtrader.com/3d-models/vehicle/bus/vintage-bus-d-model-pack) (three detail levels) | $60 | not an Alpine coach; no 1950s post bus turned up |
+| Post coach | [Saurer C type of 1934](https://cgtrader.com/3d-models/vehicle/bus/saurer-autobus-1930s) | not shown | a real maker's vehicle |
+| Cars | [five classic cars](https://www.cgtrader.com/3d-models/car/antique-car/5-in-1-classic-cars-collection-game-ready-3d-models) | $7 | quality and brands to be checked |
+| Cars | [generic 1950s car](https://www.cgtrader.com/3d-models/vehicle/other/saturn-1950s-car) | not shown | 57,000 polygons, needs reduction |
+| Groomer | [generic snowcat](https://www.cgtrader.com/3d-models/vehicle/industrial-vehicle/snowy-snowcat-generic) | $15 to $179 for this kind | all found are modern shapes; build our own |
+
+**Decisions for the owner:**
+
+1. **Where licensed files live.** Buying anything, or using Megascans, needs a private place for the files (a private
+   repository or storage the build reads) and a build that says clearly when they are missing. Without that, the slice
+   stays on our kits plus CC0. Recommendation: stay on kits plus CC0 through CP3, and decide when trees and vehicles are due.
+2. **Vehicles: buy or build.** Recommendation: build invented bodies from a small vehicle kit; nothing found fits the
+   period, the region and a public repository.
+3. **Trees.** The Poly Haven spruce and pine scans hold 8 to 17 million triangles and would need heavy reduction.
+   Recommendation: a tree generator with scanned bark and needle photographs, tried on one spruce first.
+
+## Effort
+
+Measured while making the three references on 2026-12-22, as the wall clock of one agent session (Opus 5.6), without
+the waits for the build queue and the GPU. No person's modelling time went into them; a human artist's hours would be a
+different number, and this page has none.
+
+| Made | Session time | What it bought |
+|---|---:|---|
+| Foundations: finding and checking photographs and scans, the eight material sets, the builder's trim sheets, preview | about 35 min | used by every later asset; not paid again |
+| Ticket office, plain and snow, with the Alpine kit | about 17 min | most of the kit for every other building |
+| Single chairlift, four parts, with the lift kit | about 12 min | most of the kit for the double chair and the T-bar |
+| Ski rack, with the ski kit | about 6 min | the skis and poles for other props |
+
+Three assets are a small sample, all made while the maker had the whole problem in mind. The estimate below therefore
+does not multiply those minutes. It allows for writing, validating, capturing on both backends, looking, and **one round
+of the owner's corrections** per asset:
+
+| Size | Meaning | Allowed per row | Rows left | P0 and P1 rows |
+|---|---|---:|---:|---:|
+| S | reuses kit parts, one new idea | 20 min | 35 | 22 |
+| M | a new building or machine from the kits | 45 min | 18 | 12 |
+| L | new technique, or several models in one row | 90 min | 5 | 5 |
+| **Total** | | | **about 33 h** | **about 24 h** |
+
+This is session time, not calendar time: each batch also waits for a GPU slot and for the owner's eye. Not included: people
+(#1748), anything bought, and the risk in the two rows without a proven method, trees and tracked vehicles, which could
+each take several times their allowance. Re-measure after the first batch and replace these figures.

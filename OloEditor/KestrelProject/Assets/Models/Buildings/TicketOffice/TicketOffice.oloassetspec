@@ -1,7 +1,8 @@
-# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2147).
 # Size is kestrel.building.ticket_office's Size in Content/Buildings.olocontent: the bounding box,
 # roof overhang included, in metres (x, y up, z).
 # Footprint is the definition's ground rectangle, +/- Size/2 in x and z, which placement reserves.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
 AssetSpec:
   Version: 1
   Parts:
@@ -9,3 +10,14 @@ AssetSpec:
       Kind: Building
       Size: [10, 5, 8]
       Footprint: [-5, -4, 5, 4]
+      CloseUps:
+        - [1.5, 1.7, 6.5, 0.4, 1.9, 2, 48]
+        - [6.2, 2.0, 3.4, 4, 1.7, 0.6, 45]
+        - [7, 8.5, 8, 0.5, 3.2, 0.5, 42]
+    - Mesh: TicketOfficeSnow.gltf
+      Kind: Building
+      Size: [10, 5.2, 8]
+      Footprint: [-5, -4, 5, 4]
+      CloseUps:
+        - [2.8, 2.2, 6.0, 1.6, 2.4, 2.2, 46]
+        - [8, 7.5, 8, 0.5, 3.2, 0.5, 42]

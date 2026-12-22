@@ -388,7 +388,7 @@ namespace
     TEST(KestrelArtPipeline, RejectsAMapWithoutSavedImportSettings)
     {
         const fs::path project = StageProject("sidecar");
-        fs::remove(project / "Assets" / "Materials" / "Library" / "PaintedSteelColor.png.oloimport");
+        fs::remove(project / "Assets" / "Materials" / "Library" / "TrimLiftColor.png.oloimport");
         const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "has no saved import settings")) << report.Describe().ToView();

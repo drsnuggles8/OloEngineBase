@@ -33,6 +33,8 @@ class Material:
     size: int = 0  # texture budget (pixels per side); 0 = factor-only
     maps: str = ""  # texture set name; a tint shares its parent's maps
     snow: bool = False  # a snow-dusted variant
+    scanned: bool = False  # built by build_scans.py from CC0 scans (kestrel_scans.SETS), not here
+    sheet: bool = False  # a trim sheet: faces name a band of it, "<Material>:<band>" (kestrel_scans.TRIMS)
 
     @property
     def textured(self) -> bool:
@@ -68,6 +70,16 @@ LIBRARY: dict[str, Material] = {
         _m("BlackRubber", "Sheave liner rubber", color=(0.025, 0.025, 0.025), metallic=0.0, roughness=0.75),
         _m("Canvas", "Weathered canvas", color=(0.55, 0.50, 0.40), metallic=0.0, roughness=0.9),
         _m("Signboard", "Painted signboard", color=(0.80, 0.76, 0.62), metallic=0.0, roughness=0.7),
+        _m("Ice", "Icicles", color=(0.72, 0.82, 0.88), metallic=0.0, roughness=0.06),
+        # The quality bar's set (#2147), built from CC0 scans.
+        _m("RubbleStone", "Gneiss rubble in lime mortar", repeat=2.0, size=1024, maps="RubbleStone", scanned=True),
+        _m("LimeRender", "Limewashed render; V spans one 3 m storey", repeat=3.0, size=1024, maps="LimeRender", scanned=True),
+        _m("ShingleRoof", "Split larch shingles in 20 cm courses", repeat=2.4, size=1024, maps="ShingleRoof", scanned=True),
+        _m("SnowSettled", "Settled snow", repeat=2.0, size=512, maps="SnowSettled", scanned=True),
+        _m("TrimTimber", "Weathered boards, beams and end grain", repeat=2.0, size=1024, maps="TrimTimber", scanned=True, sheet=True),
+        _m("TrimJoinery", "Painted joinery, ironwork, panes and signs", repeat=2.0, size=1024, maps="TrimJoinery", scanned=True, sheet=True),
+        _m("TrimLift", "Lift enamel, machinery, rope, slats and concrete", repeat=2.0, size=1024, maps="TrimLift", scanned=True, sheet=True),
+        _m("TrimSki", "Skis, bindings, poles and rack timber", repeat=2.0, size=1024, maps="TrimSki", scanned=True, sheet=True),
     ]
 }
 
@@ -333,12 +345,18 @@ class TextureSet:
 
 
 def map_sets() -> dict[str, int]:
-    """Each texture set and its size (the largest budget among the materials sharing it)."""
+    """Each synthesised set and its size (the largest budget among the materials sharing it)."""
     sets: dict[str, int] = {}
     for material in LIBRARY.values():
-        if material.textured:
+        if material.textured and not material.scanned:
             sets[material.maps] = max(sets.get(material.maps, 0), material.size)
     return sets
+
+
+def import_settings(kind: str) -> str:
+    """The .oloimport text of a Color, Normal or ORM map."""
+    fmt, space = {"Color": ("BC7", "sRGB"), "Normal": ("BC5", "Linear"), "ORM": ("BC7", "Linear")}[kind]
+    return f"TextureImportSettings:\n  Version: 2\n  Format: {fmt}\n  ColorSpace: {space}\n  GenerateMips: true\n"
 
 
 def bake_set(name: str, size: int, out: Path) -> list[str]:
@@ -349,15 +367,12 @@ def bake_set(name: str, size: int, out: Path) -> list[str]:
     color = np.broadcast_to(color, (size, size, 3))
     height, rough, metal, occ = (np.broadcast_to(c, (size, size)) for c in (height, rough, metal, occ))
     files = {
-        f"{name}Color.png": (color, "BC7", "sRGB"),
-        f"{name}Normal.png": (normal_from_height(height, strength * size / 512), "BC5", "Linear"),
-        f"{name}ORM.png": (_rgb(occ, rough, metal), "BC7", "Linear"),
+        "Color": color,
+        "Normal": normal_from_height(height, strength * size / 512),
+        "ORM": _rgb(occ, rough, metal),
     }
-    for file, (pixels, fmt, space) in files.items():
+    names = [f"{name}{kind}.png" for kind in files]
+    for file, (kind, pixels) in zip(names, files.items()):
         write_png(out / file, pixels)
-        (out / (file + ".oloimport")).write_text(
-            f"TextureImportSettings:\n  Version: 2\n  Format: {fmt}\n  ColorSpace: {space}\n  GenerateMips: true\n",
-            encoding="utf-8",
-            newline="\n",
-        )
-    return list(files) + [f + ".oloimport" for f in files]
+        (out / (file + ".oloimport")).write_text(import_settings(kind), encoding="utf-8", newline="\n")
+    return names + [f + ".oloimport" for f in names]
