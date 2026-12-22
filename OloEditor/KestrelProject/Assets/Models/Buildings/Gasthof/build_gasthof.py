@@ -2,9 +2,10 @@
 
     blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_gasthof.py
 
-The biggest house of the village, after the inn at Sistrans in 1960: thick rendered walls with round-headed windows on the ground
-floor, two bay windows on carved brackets above them, a painted frieze, shutters, a balcony under the boarded gable and a gilded
-star on a wrought-iron arm. Only GASTHOF is written on it, no name. The player never enters it.
+The biggest house of the village and the finish the others are measured against. After the inn at Sistrans in 1960: walls thrown by
+hand, round-headed dining-room windows in deep splayed reveals with a turned post, a nailed door in a stone portal, two carved bay
+windows on plaster corbels with a small gallery of turned balusters, a painted garland, a gilded star on a wrought arm, slabs and
+trodden snow along the street. Only GASTHOF is written on it, no name. The player never enters it.
 """
 
 import math
@@ -25,11 +26,11 @@ CHIMNEYS = ((-3.4, -2.2), (0.9, 1.4), (4.2, -3.6))
 GREEN = "TrimJoinery:green"
 kit.FOUNDATION = kit.foundation(W / 2 + 0.2, D / 2 + 1.6)
 
-PORTAL = (6.25, BASE, 8.15, 3.30, "arch")
-ARCHED = [(x - 0.72, 1.18, x + 0.72, 3.22, "arch") for x in (1.75, 4.25, 10.15, 12.65)]
-BAYS = (2.60, 11.80)  # middles of the two bay windows
+PORTAL = (6.25, BASE, 8.15, 3.28, "arch")
+ARCHED = [(x - 0.74, 1.12, x + 0.74, 3.14, "arch") for x in (1.62, 4.22, 10.18, 12.78)]
+BAYS = (2.92, 11.48)  # middles of the two bay windows
 BALCONY = (3.90, 10.50)
-FRONT = {"first": [(x - 0.45, FIRST + 0.95, x + 0.45, FIRST + 2.30) for x in (5.15, 7.20, 9.25)],
+FRONT = {"first": [(x - 0.45, FIRST + 0.95, x + 0.45, FIRST + 2.30) for x in (5.55, 7.20, 8.85)],
          "second": [(x - 0.46, SECOND + 0.72, x + 0.46, SECOND + 1.86) for x in (1.45, 3.75, 6.05, 8.35, 10.65, 12.95)],
          "gable": [(6.72, EAVE + 0.10, 7.68, EAVE + 2.10), (4.75, EAVE + 0.55, 5.55, EAVE + 1.50), (8.85, EAVE + 0.55, 9.65, EAVE + 1.50)]}
 SIDE = [(x - 0.48, y, x + 0.48, y + h) for y, h in ((1.45, 1.35), (FIRST + 0.95, 1.35), (SECOND + 0.72, 1.14)) for x in (1.70, 4.25, 6.80, 9.30)]
@@ -49,8 +50,8 @@ def gasthof(snow: bool) -> art.Builder:
         gabled = name in ("front", "back")
         with wall as w:
             top = EAVE + 0.05 if gabled else ROOF.y(W / 2) - 0.02
-            holes = {"front": [PORTAL, *ARCHED, *FRONT["first"], *FRONT["second"]], "back": [*REAR, YARD]}.get(name, SIDE)
-            kit.rendered_wall(b, w, BASE, top, holes, reveal=0.24, foot=BASE, tall=True)
+            holes = {"front": [(PORTAL[0] - 0.10, BASE, PORTAL[2] + 0.10, PORTAL[3] + 0.10, "arch", 0.0), *ARCHED, *FRONT["first"], *FRONT["second"]], "back": [*REAR, YARD]}.get(name, SIDE)
+            village.plaster_wall(b, w, BASE, top, holes, reveal=0.24 if name != "front" else 0.30, foot=BASE, cell=0.62 if name == "front" else 1.5)
             if gabled:
                 kit.board_wall(b, w, EAVE, lambda x: ROOF.y(x - W / 2) - 0.015, rng, openings=FRONT["gable"] if name == "front" else [(6.7, EAVE + 0.55, 7.7, EAVE + 1.5)], storey=EAVE - 0.95)
             if name == "front":
@@ -60,7 +61,7 @@ def gasthof(snow: bool) -> art.Builder:
                     low = box[1] < 3 and name != "back"
                     village.plain_window(b, box[0], box[1], box[2] - box[0], box[3] - box[1], reveal=0.24, shutter=GREEN if name != "back" and box[1] > 3 else None, snow=snow)
                     if low:
-                        village.surround(b, *box, arch=False, width=0.13, sill=False)
+                        b.box(((box[0] + box[2]) / 2, box[1] - 0.045, 0.01), (box[2] - box[0] + 0.22, 0.09, 0.15), "LimeRenderGrey", bevel=0.014)
             if name == "back":
                 village.plain_window(b, 6.7, EAVE + 0.55, 1.0, 0.95, reveal=0.05, casing="TrimJoinery:stain", snow=snow)
                 kit.plank_door(b, YARD[0], YARD[1], YARD[2] - YARD[0], YARD[3] - YARD[1], rng, reveal=0.24, paint="TrimTimber:grey", glazed=False)
@@ -68,13 +69,11 @@ def gasthof(snow: bool) -> art.Builder:
                 for x, paint in ((7.4, "TrimJoinery:zinc"), (8.05, "TrimVillage:rust")):
                     village.drum(b, x, 0.0, 0.45, paint)
             elif name == "left":
-                kit.firewood(b, 2.6, 0.02, 0.12, 3.0, 1.15, rng, r=0.10)
-            corners(b, w.length)
+                kit.firewood(b, 2.6, 0.02, 0.12, 3.0, 1.15, rng, r=0.115)
     kit.roof_frame(b, ROOF, W / 2, rear, front, rng, purlins=(0.0, 0.34, 0.68, 0.98), rafter=0.95, bevel=0.0)
     kit.shingles(b, ROOF, rng, covered=snow, piece=1.3)
-    if not snow:
-        for side in (-1, 1):
-            village.gutter(b, ROOF, side, down=rear + 0.25, foot=0.05, wall=W / 2)
+    for side in (-1, 1):
+        village.gutter(b, ROOF, side, down=front - 0.30 if side > 0 else rear + 0.25, foot=0.05, wall=W / 2)
     for x, z in CHIMNEYS:
         kit.chimney(b, x, z, ROOF.y(x) - 0.12, ROOF.y(x) + 1.30, size=0.70)
     if snow:
@@ -82,158 +81,283 @@ def gasthof(snow: bool) -> art.Builder:
     return b
 
 
-def corners(b, length):
-    """Painted corner stones, long and short in turn, up to the gable."""
-    y, k = BASE + 0.02, 0
-    while y + 0.42 < EAVE - 0.1:
-        wide = 0.52 if k % 2 else 0.34
-        for x0, x1 in ((0.0, wide), (length - wide, length)):
-            kit.member(b, x0, y, x1, y + 0.40, 0.0, 0.012, "LimeRenderGrey", 0.0, sides="lrbt")
-        y, k = y + 0.46, k + 1
-
-
 def facade(b, rng, snow):
     for x0, y0, x1, y1, _ in ARCHED:
-        village.surround(b, x0, y0, x1, y1, width=0.17)
         dining_window(b, x0, y0, x1, y1)
         if snow:
-            kit.snow_cap(b, x0 - 0.17, x1 + 0.17, -0.16, 0.09, y0 + 0.004, 0.09, x0, n=3)
+            kit.snow_cap(b, x0 - 0.05, x1 + 0.05, -0.17, 0.10, y0 - 0.013, 0.075, x0)
     entrance(b, rng)
     for x in BAYS:
         bay(b, x, rng, snow)
     for x0, y0, x1, y1 in FRONT["first"]:
-        kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassLace", rng, reveal=0.24, shutter=GREEN, bars=2, far=True, casing=False)
-        village.surround(b, x0, y0, x1, y1, arch=False, width=0.13, sill=False)
+        kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassLace", rng, reveal=0.20, shutters=False, bars=2)
+        cornice(b, x0, x1, y1)
         if snow:
-            kit.sill_snow(b, x0, x1, y0, x0, reveal=0.24)
+            kit.sill_snow(b, x0, x1, y0, x0, reveal=0.20)
+            kit.snow_cap(b, x0 - 0.15, x1 + 0.15, 0.01, 0.11, y1 + 0.158, 0.05, x0 + 2)
     for x0, y0, x1, y1 in FRONT["second"]:
-        village.plain_window(b, x0, y0, x1 - x0, y1 - y0, reveal=0.24, shutter=GREEN, snow=snow)
+        kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassLace", rng, reveal=0.20, shutter=GREEN, bars=1, far=True, casing=False)
+        if snow:
+            kit.sill_snow(b, x0, x1, y0, x0, reveal=0.20)
     for k, (x0, y0, x1, y1) in enumerate(FRONT["gable"]):
         if k == 0:
             kit.plank_door(b, x0, y0, x1 - x0, y1 - y0, rng, reveal=0.05, way=0.9)
         else:
             village.plain_window(b, x0, y0, x1 - x0, y1 - y0, reveal=0.05, casing="TrimJoinery:stain", shutter=GREEN, snow=snow)
-    # The painted frieze between the floors, stopping at the bays.
-    for a, c in ((4.0, 6.2), (6.2, 8.2), (8.2, 10.4)):
-        kit.member(b, a, SECOND - 0.22, c, SECOND + 0.10, 0.0, 0.010, "TrimVillage:fresco", 0.0, sides="")
-    b.picture(W / 2 - 1.87, FIRST - 0.24, 3.74, 0.66, 0.062, 0.050, "TrimVillage:signGasthof", "TrimJoinery:stain", margin=0.05)
+    # Painted on the wall: the inn's name over its door and a garland along the upper floor.
+    b.card([(W / 2 - 2.05, FIRST - 0.17, 0.012), (W / 2 + 2.05, FIRST - 0.17, 0.012), (W / 2 + 2.05, FIRST + 0.3425, 0.012), (W / 2 - 2.05, FIRST + 0.3425, 0.012)], "TrimWindow:innName")
+    village.stucco_frame(b, W / 2 - 2.05, FIRST - 0.17, W / 2 + 2.05, FIRST + 0.3425)
+    village.garland_strip(b, 0.45, W - 0.45, SECOND + 0.10, 0.30, 0.012)
     village.balcony(b, *BALCONY, EAVE + 0.08, 1.15, rng, brackets=1.6, post_top=None)
-    for x in (5.55, 8.85):
-        kit.lamp(b, x, 3.05, reach=0.36)
-    star(b, 0.70, 5.95)
-    b.picture(5.18, 1.32, 0.56, 0.815, 0.062, 0.040, "TrimVillage:menu", "TrimJoinery:stain", margin=0.035)
-    for x in (2.05, 9.95):
-        kit.bench(b, x, 0.0, 0.14, 2.3, rng)
-        if snow:
-            kit.snow_cap(b, x, x + 2.3, 0.13, 0.47, 0.466, 0.10, x)
+    for x in (5.38, 9.02):
+        kit.lamp(b, x, 3.02, reach=0.36)
+    star(b, 0.66, 6.02)
+    b.picture(5.10, 1.32, 0.56, 0.815, 0.062, 0.040, "TrimVillage:menu", "TrimJoinery:stain", margin=0.035)
+    street(b, rng, snow)
+    for x in (1.95, 10.15):
+        with b.push((0, 0.085, 0.10)):
+            kit.bench(b, x, 0.0, 0.10, 2.2, rng)
+            if snow:
+                kit.snow_cap(b, x, x + 2.2, 0.09, 0.43, 0.466, 0.085, x)
+
+
+def cornice(b, x0, x1, y):
+    """The small roof over an upper window: a moulding in two steps."""
+    kit.member(b, x0 - 0.13, y + 0.095, x1 + 0.13, y + 0.128, -0.01, 0.075, "TrimJoinery:stain", 0.008)
+    kit.member(b, x0 - 0.16, y + 0.128, x1 + 0.16, y + 0.156, -0.01, 0.112, "TrimJoinery:stain", 0.008)
+
+
+def slab(b, center, size, rng):
+    """A granite slab, sawn by hand a long time ago: its corners are a little up and down, its edges round."""
+    faces = b.box(center, size, "Concrete", bevel=0.018)
+    for v in dict.fromkeys(v for f in faces for v in f.verts):
+        x, y, z = v.co
+        v.co.z += 0.010 * kit.wild(x * 1.7, y * 1.7, 3.0)
+
+
+def street(b, rng, snow):
+    """Stone slabs along the front, laid by hand and worn, with what the feet of a winter's day leave before the door."""
+    x = -0.12
+    while x < W + 0.05:
+        long = min(rng.uniform(0.85, 1.45), W + 0.12 - x)
+        if W + 0.12 - x - long < 0.4:
+            long = W + 0.12 - x
+        if not PORTAL[0] - 0.75 < x + long / 2 < PORTAL[2] + 0.75:
+            top = 0.085 + rng.uniform(-0.008, 0.008)
+            slab(b, (x + long / 2, (top - 0.10) / 2, 0.66), (long - 0.010, top + 0.10, 1.12 + rng.uniform(-0.03, 0.03)), rng)
+        x += long
+    b.box((W / 2, (0.02 - kit.FOUNDATION) / 2, 0.63), (W + 0.16, 0.02 + kit.FOUNDATION, 1.04), "RubbleStone")
+    if snow:
+        m = (PORTAL[0] + PORTAL[2]) / 2
+        village.trodden(b, m - 1.95, m + 1.95, 0.98, 2.65, 4.2, [((m - 0.2, 0.95), (m + 0.3, 2.6)), ((m + 0.2, 0.95), (m - 1.4, 2.3)), ((m, 1.0), (m + 1.5, 2.1))])
+        # The broom left the snow in one line along the kerb, and a little in the corner by the wall.
+        kit.snow_cap(b, -0.05, 5.05, 0.80, 1.30, 0.086, 0.15, 1.0, whole=True)
+        kit.snow_cap(b, 9.35, 14.45, 0.78, 1.30, 0.086, 0.16, 4.0, whole=True)
+        for a, c, seed in ((0.1, 1.7, 5.0), (12.4, 14.3, 6.0)):
+            kit.snow_cap(b, a, c, 0.03, 0.17, 0.088, 0.06, seed)
 
 
 def dining_window(b, x0, y0, x1, y1):
-    """A round-headed window of the dining room: lace behind the lower panes, a fan of bars in the head."""
-    d, r, m = -0.228, (x1 - x0) / 2, (x0 + x1) / 2
+    """A round-headed window of the dining room, deep in its splay: a dark oak frame, a turned post and a transom that carry four
+    lights, thin cream sashes with small panes, and curtains behind the glass."""
+    back, splay = -0.30, 0.10
+    x0, x1, y1 = x0 + splay, x1 - splay, y1 - splay
+    r, m = (x1 - x0) / 2, (x0 + x1) / 2
     spring = y1 - r
-    b.card([(x0, y0, d), (x1, y0, d), (x1, y1, d), (x0, y1, d)], "TrimJoinery:glassLace")
-    paint, f = "TrimJoinery:cream", 0.06
-    for a, c, e, g, sides in ((x0, y0, x0 + f, spring, "r"), (x1 - f, y0, x1, spring, "l"), (x0 + f, y0, x1 - f, y0 + f, "t"), (m - 0.04, y0 + f, m + 0.04, spring, "lr"), (x0, spring - 0.04, x1, spring + 0.05, "tb")):
-        kit.member(b, a, c, e, g, d, d + 0.075, paint, 0.0, sides=sides)
-    for y in (y0 + (spring - y0) * 0.36, y0 + (spring - y0) * 0.68):
-        kit.member(b, x0 + f, y - 0.015, x1 - f, y + 0.015, d, d + 0.050, paint, 0.0, sides="tb")
-    for k in range(9):  # the round frame, just inside the soffit
-        a, c = math.pi * k / 9, math.pi * (k + 1) / 9
+    oak, sash, f = "TrimJoinery:stain", "TrimJoinery:cream", 0.075
+    kit.glazing(b, x0, y0, x1, y1, back + 0.028, "glassLace", 4, 5)
+    front = back + 0.105
+    for a, c, e, g, z, sides in ((x0, y0, x0 + f, spring, front, "r"), (x1 - f, y0, x1, spring, front, "l"), (x0 + f, y0, x1 - f, y0 + f, front - 0.004, "t"), (x0, spring - 0.055, x1, spring + 0.055, front + 0.022, "tb")):
+        kit.member(b, a, c, e, g, back, z, oak, 0.008, sides=sides)
+    n = 14
+    for k in range(n):  # the round head of the frame
+        a, c = math.pi * k / n, math.pi * (k + 1) / n
         ring = [(m + q * math.cos(t), spring + q * math.sin(t)) for q, t in ((r - f, a), (r, a), (r, c), (r - f, c))]
-        b.poly([(px, py, d + 0.075) for px, py in ring], paint)
-        b.poly([(*ring[0], d), (*ring[0], d + 0.075), (*ring[3], d + 0.075), (*ring[3], d)][::-1], paint)
-    for deg in (45, 90, 135):
-        a = math.radians(deg)
-        b.beam((m + 0.05 * math.cos(a), spring + 0.05 * math.sin(a), d + 0.03), (m + (r - 0.03) * math.cos(a), spring + (r - 0.03) * math.sin(a), d + 0.03), 0.032, 0.045, paint, up=(0, 0, 1))
+        b.poly([(px, py, front) for px, py in ring], oak)
+        b.poly([(*ring[3], back), (*ring[3], front), (*ring[0], front), (*ring[0], back)], oak)
+    # The post: square block, turned shaft with a swelling and two rings, square block.
+    b.box((m, y0 + 0.13, front - 0.01), (0.10, 0.26, 0.10), oak, bevel=0.010)
+    b.box((m, spring - 0.13, front - 0.01), (0.10, 0.15, 0.10), oak, bevel=0.010)
+    low, high = y0 + 0.26, spring - 0.205
+    shape = [(0.036, 0.0), (0.050, 0.025), (0.036, 0.05), (0.034, 0.09), (0.049, 0.45), (0.036, 0.86), (0.034, 0.91), (0.050, 0.945), (0.036, 1.0)]
+    b.lathe((m, low, front - 0.01), (0, 1, 0), [(q, (high - low) * h) for q, h in shape], oak, segments=12)
+    b.beam((m, spring + 0.05, front - 0.022), (m, y1 - f + 0.01, front - 0.022), 0.055, 0.05, oak)
+    for side in (-1, 1):
+        a0, a1 = sorted((m + side * 0.050, m + side * (r - f)))
+        s, z = 0.034, back + 0.072
+        for a, c, e, g, sides in ((a0, y0 + f, a0 + s, spring - 0.055, "r"), (a1 - s, y0 + f, a1, spring - 0.055, "l"), (a0 + s, y0 + f, a1 - s, y0 + f + s * 1.3, "t"), (a0 + s, spring - 0.055 - s, a1 - s, spring - 0.055, "b")):
+            kit.member(b, a, c, e, g, back + 0.02, z, sash, 0.005, sides=sides)
+        q0, q1 = y0 + f + s * 1.3, spring - 0.055 - s
+        for k in (1, 2):
+            y = q0 + (q1 - q0) * k / 3
+            kit.member(b, a0 + s, y - 0.011, a1 - s, y + 0.011, back + 0.022, z - 0.012, sash, 0.004, sides="tb")
+        kit.member(b, (a0 + a1) / 2 - 0.010, q0, (a0 + a1) / 2 + 0.010, q1, back + 0.022, z - 0.015, sash, 0.004, sides="lr")
+        b.box((a0 + 0.018 if side > 0 else a1 - 0.018, (q0 + q1) / 2, z + 0.006), (0.014, 0.075, 0.013), "TrimJoinery:brass", bevel=0.003)
+        # The head's quarter light: a sash that follows the curve, one bar fanning out.
+        rq = r - f
+        for k in range(7):
+            t0, t1 = (math.pi / 2 * k / 7, math.pi / 2 * (k + 1) / 7)
+            ring = [(m + side * q * math.cos(t), spring + q * math.sin(t)) for q, t in ((rq - s, t0), (rq, t0), (rq, t1), (rq - s, t1))]
+            b.poly([(px, py, z) for px, py in (ring if side > 0 else ring[::-1])], sash)
+        kit.member(b, *sorted((m + side * 0.028, m + side * rq))[:1], spring + 0.055, sorted((m + side * 0.028, m + side * rq))[1], spring + 0.055 + s, back + 0.02, z - 0.002, sash, 0.004, sides="t")
+        b.beam((m + side * 0.05, spring + 0.075, z - 0.018), (m + side * rq * math.cos(0.80), spring + rq * math.sin(0.80), z - 0.018), 0.022, 0.028, sash, up=(0, 0, 1))
+    b.box((m, y0 - 0.055, -0.10), (x1 - x0 + 2 * splay + 0.16, 0.085, 0.42), "LimeRenderGrey", bevel=0.016)  # the stone sill
 
 
 def entrance(b, rng):
     x0, y0, x1, y1, _ = PORTAL
     r, m, spring, d = (x1 - x0) / 2, (x0 + x1) / 2, y1 - (x1 - x0) / 2, -0.24
+    village.stone_arch(b, x0, y0, x1, y1, back=-0.30)
     b.card([(x0, spring, d + 0.012), (x1, spring, d + 0.012), (x1, y1, d + 0.012), (x0, y1, d + 0.012)], "TrimVillage:leaded")
-    for deg in (30, 60, 90, 120, 150):
-        a = math.radians(deg)
-        b.beam((m + 0.10 * math.cos(a), spring + 0.10 * math.sin(a), d + 0.04), (m + (r - 0.02) * math.cos(a), spring + (r - 0.02) * math.sin(a), d + 0.04), 0.03, 0.04, "TrimJoinery:iron", up=(0, 0, 1))
-    village.gate(b, x0, y0, x1 - x0, spring - y0 + 0.02, rng, reveal=0.20, tones=("TrimTimber:brown0", "TrimTimber:hewn"))
-    for side in (-1, 1):
-        for k in range(4):
-            h = (spring - y0) / 4
-            kit.dressed(b, (m + side * (r + 0.17), y0 + h * (k + 0.5), 0.03), (0.34 + 0.10 * (k % 2), h - 0.012, 0.22), 5 * k + side, bevel=0.018)
-    for k in range(9):
-        a = math.pi * (k + 0.5) / 9
-        out = (math.cos(a), math.sin(a), 0.0)
-        with b.push_axes((m + (r + 0.18) * out[0], spring + (r + 0.18) * out[1], 0.03), (out[1], -out[0], 0.0), out):
-            kit.dressed(b, (0, 0, 0), (math.pi * (r + 0.18) / 9 - 0.014, 0.34 + 0.10 * (k == 4), 0.22 + 0.05 * (k == 4)), k + 40, bevel=0.018)
-    village.steps(b, m, 3.0, BASE - 0.01, 0.10, 2, rng, going=0.40)
+    # A wrought grille in the fanlight: rays, a half ring and small scrolls between them.
+    for k in range(1, 8):
+        a = math.pi * k / 8
+        b.beam((m + 0.17 * math.cos(a), spring + 0.17 * math.sin(a), d + 0.05), (m + (r - 0.01) * math.cos(a), spring + (r - 0.01) * math.sin(a), d + 0.05), 0.013, 0.013, "TrimJoinery:iron", up=(0, 0, 1))
+    for q, thick in ((0.17, 0.009), (r * 0.62, 0.007)):
+        b.pipe([(m + q * math.cos(math.pi * k / 12), spring + q * math.sin(math.pi * k / 12), d + 0.055) for k in range(13)], thick, "TrimJoinery:iron", sides=5, caps=False)
+    for k in range(8):
+        a, q = math.pi * (k + 0.5) / 8, r * 0.80
+        b.torus((m + q * math.cos(a), spring + q * math.sin(a), d + 0.05), (0, 0, 1), 0.052, 0.006, "TrimJoinery:iron", segments=12, sides=5)
+    b.box((m, spring - 0.05, d + 0.045), (x1 - x0, 0.12, 0.12), "TrimTimber:hewn", bevel=0.012)
+    village.nailed_door(b, x0 + 0.02, y0, x1 - x0 - 0.04, spring - 0.11 - y0, rng, reveal=0.20)
+    for k, (top, near, far) in enumerate(((BASE - 0.005, 0.04, 0.55), (BASE - 0.155, 0.04, 1.00))):
+        wide = 2.9 + 0.35 * k
+        for i in range(2):
+            slab(b, (m + wide * (i - 0.5) / 2, top - 0.075, (near + far) / 2), (wide / 2 - 0.006, 0.15, far - near), rng)
+        b.box((m, (top - 0.15 - kit.FOUNDATION) / 2, (near + far) / 2 - 0.02), (wide - 0.06, top - 0.15 + kit.FOUNDATION, far - near - 0.04), "RubbleStone")
+    b.approach("steps", (m - 1.3, BASE + 0.15, 0.40), (m + 1.3, BASE + 1.55, 1.95))
 
 
 def bay(b, x, rng, snow):
-    """A bay window on the first floor: a rendered box on two carved brackets, glazed on three sides, under its own copper hood."""
-    half, deep, y0, y1 = 0.98, 0.78, FIRST + 0.02, FIRST + 2.62
-    sill, head = y0 + 0.86, y1 - 0.26
-    for side in (-1, 1):  # brackets
-        px = x + side * (half - 0.22)
-        outline = [(px - 0.10, y0, 0.0), (px - 0.10, y0, deep - 0.06), (px - 0.10, y0 - 0.16, deep - 0.10), (px - 0.10, y0 - 0.30, deep * 0.62), (px - 0.10, y0 - 0.52, deep * 0.34), (px - 0.10, y0 - 0.80, 0.0)]
-        b.plate(outline, (1, 0, 0), 0.20, kit.HEWN, bevel=0.012)
-    b.box((x, y0 + 0.05, deep / 2 + 0.02), (2 * half + 0.10, 0.12, deep + 0.10), kit.HEWN, bevel=0.012)
-    b.box((x, (y0 + 0.11 + sill) / 2, deep / 2), (2 * half, sill - y0 - 0.11, deep), "LimeRender")
-    kit.member(b, x - half + 0.12, y0 + 0.22, x + half - 0.12, y0 + 0.62, deep, deep + 0.012, "TrimVillage:fresco", 0.0, sides="lrbt")
-    b.box((x, sill + 0.02, deep / 2 + 0.02), (2 * half + 0.12, 0.07, deep + 0.12), "TrimJoinery:creamWorn", bevel=0.010)
-    b.box((x, (head + y1) / 2 + 0.02, deep / 2), (2 * half, y1 - head + 0.02, deep), kit.DARK[1])
-    # Glass on three sides behind posts and bars.
-    lo, hi = sill + 0.055, head + 0.01
-    with b.push((x, 0, deep - 0.06)):
-        b.card([(-half + 0.05, lo, 0.0), (half - 0.05, lo, 0.0), (half - 0.05, hi, 0.0), (-half + 0.05, hi, 0.0)], "TrimJoinery:glassLace")
-        for px in (-half + 0.055, -0.33, 0.33, half - 0.055):
-            kit.member(b, px - 0.055, lo, px + 0.055, hi, -0.02, 0.06, kit.HEWN if abs(px) > 0.5 else "TrimJoinery:cream", 0.0, sides="lr")
-        kit.member(b, -half + 0.1, lo + (hi - lo) * 0.66, half - 0.1, lo + (hi - lo) * 0.66 + 0.05, 0.0, 0.045, "TrimJoinery:cream", 0.0, sides="tb")
+    """A bay window: plaster swelling out of the wall as its corbel, and on it a carved timber box with a gallery of turned balusters,
+    glazed on three sides, under a hood of shingles that turns up at its foot."""
+    oak, sash = "TrimTimber:dark1", "TrimJoinery:cream"
+    half, deep, floor = 0.86, 0.66, FIRST + 0.74
+    # The corbel, drawn from below upwards: (height, half width, depth). Its three sides are one skin with soft corners.
+    rings = [(FIRST - 0.60, 0.05, 0.004), (FIRST - 0.52, 0.16, 0.055), (FIRST - 0.34, 0.33, 0.17), (FIRST - 0.14, 0.52, 0.33), (FIRST + 0.03, 0.68, 0.49), (FIRST + 0.13, 0.755, 0.575), (FIRST + 0.17, 0.77, 0.59), (floor - 0.03, 0.77, 0.59)]
+
+    def skin(u, v):
+        y, hx, dz = rings[round(v * (len(rings) - 1))]
+        e = min(0.05, dz * 0.4)
+        way = [(-hx, 0.0), (-hx, dz * 0.5), (-hx, dz - e), (-hx + 0.3 * e, dz - 0.3 * e), (-hx + e, dz), (0.0, dz), (hx - e, dz), (hx - 0.3 * e, dz - 0.3 * e), (hx, dz - e), (hx, dz * 0.5), (hx, 0.0)]
+        px, pz = way[round(u * 10)]
+        return (x + px, y + 0.004 * kit.wild(px * 3, y * 3, x), pz - 0.012)
+
+    b.sheet(skin, 10, len(rings) - 1, "LimeRender", facing=(0, 0, 1))
+    with b.push((x, 0, deep)):
+        village.garland_strip(b, -0.62, 0.62, FIRST + 0.27, 0.26, -0.069)
+    # The platform and its carved apron.
+    b.box((x, floor, (deep + 0.17) / 2), (2 * half + 0.34, 0.055, deep + 0.17), oak, bevel=0.012)
+    b.box((x, floor - 0.05, (deep + 0.10) / 2), (2 * half + 0.20, 0.05, deep + 0.10), oak, bevel=0.010)
+    village.scallops(b, x - half - 0.12, x + half + 0.12, floor - 0.072, deep + 0.125, oak)
     for side in (-1, 1):
-        with b.push((x + side * (half - 0.06), 0, deep / 2), yaw=90 * side):
-            b.card([(-deep / 2 + 0.02, lo, 0.0), (deep / 2 - 0.02, lo, 0.0), (deep / 2 - 0.02, hi, 0.0), (-deep / 2 + 0.02, hi, 0.0)], "TrimJoinery:glassLace", (0.0, 0.0, 0.5, 1.0))
-            for px in (-deep / 2 + 0.055, deep / 2 - 0.055):
-                kit.member(b, px - 0.055, lo, px + 0.055, hi, -0.02, 0.06, kit.HEWN, 0.0, sides="lr")
-            kit.member(b, -deep / 2 + 0.1, lo + (hi - lo) * 0.66, deep / 2 - 0.1, lo + (hi - lo) * 0.66 + 0.05, 0.0, 0.045, "TrimJoinery:cream", 0.0, sides="tb")
-    # The hood: shingles on three slopes.
-    e, rise = 0.16, 0.52
-    a, c, p, q = (x - half - e, y1, deep + e), (x + half + e, y1, deep + e), (x - half * 0.62, y1 + rise, 0.0), (x + half * 0.62, y1 + rise, 0.0)
-    village.shingled_face(b, a, c, p, q, rng, course=0.16, damp=False)
-    village.shingled_face(b, (x - half - e, y1, 0.0), a, p, p, rng, course=0.16, damp=False)
-    village.shingled_face(b, c, (x + half + e, y1, 0.0), q, q, rng, course=0.16, damp=False)
-    b.poly([(x - half - e, y1, 0.0), (x + half + e, y1, 0.0), c, a], kit.DARK[1])
-    for s, t in ((a, p), (c, q)):
-        village.hip_boards(b, s, t, width=0.08)
+        with b.push((x + side * (half + 0.12), 0, (deep + 0.13) / 2), yaw=90 * side):
+            village.scallops(b, -(deep + 0.13) / 2, (deep + 0.13) / 2, floor - 0.072, 0.0, oak)
+        px = x + side * (half - 0.03)  # a carved console under each corner
+        outline = [(px - 0.045, floor - 0.07, 0.56), (px - 0.045, floor - 0.07, deep + 0.09), (px - 0.045, floor - 0.13, deep + 0.075), (px - 0.045, floor - 0.19, deep + 0.03), (px - 0.045, floor - 0.27, deep + 0.02), (px - 0.045, floor - 0.34, deep - 0.05), (px - 0.045, floor - 0.36, 0.56)]
+        b.plate(outline, (1, 0, 0), 0.09, oak, bevel=0.008)
+    # The gallery stands a hand's breadth before the glass.
+    out, top = deep + 0.115, floor + 0.315
+    for y, thick, wide in ((floor + 0.05, 0.030, 0.050), (top, 0.036, 0.075)):
+        b.box((x, y, out), (2 * half + 0.26, thick, wide), oak, bevel=0.008)
+        for side in (-1, 1):
+            b.box((x + side * (half + 0.095), y, out / 2), (wide, thick, out), oak, bevel=0.008)
+    turned = [(0.012, 0.0), (0.019, 0.05), (0.012, 0.12), (0.022, 0.36), (0.011, 0.62), (0.018, 0.74), (0.011, 0.84), (0.017, 1.0)]
+    n = 17
+    spots = [(x - half - 0.06 + (2 * half + 0.12) * k / (n - 1), out) for k in range(n)] + [(x + side * (half + 0.095), 0.10 + (out - 0.18) * k / 5) for side in (-1, 1) for k in range(6)]
+    for px, pz in spots:
+        b.lathe((px, floor + 0.065, pz), (0, 1, 0), [(q, 0.232 * h) for q, h in turned], oak, segments=6)
+    # The box: posts, sill, head, and in each opening a sash with its own room behind it.
+    sill, head = floor + 0.30, floor + 1.62
+    for side in (-1, 1):
+        for pz in (0.05, deep - 0.05):
+            b.box((x + side * (half - 0.05), (floor + head + 0.10) / 2, pz), (0.10, head + 0.10 - floor, 0.10), oak, bevel=0.010)
+    b.box((x, (floor + sill) / 2 + 0.02, deep / 2 - 0.02), (2 * half - 0.10, sill - floor, deep - 0.05), oak)
+    with b.push((x, 0, deep - 0.07)):
+        lights(b, -half + 0.10, half - 0.10, sill, head, 3, oak, sash)
+    for side in (-1, 1):
+        with b.push((x + side * (half - 0.07), 0, deep / 2), yaw=90 * side):
+            lights(b, -deep / 2 + 0.10, deep / 2 - 0.10, sill, head, 1, oak, sash)
+    # Head beam, a row of dentils, a cornice in two steps.
+    b.box((x, head + 0.07, deep / 2), (2 * half + 0.02, 0.14, deep + 0.02), oak, bevel=0.010)
+    b.box((x, head + 0.215, deep / 2 + 0.035), (2 * half + 0.16, 0.05, deep + 0.09), oak, bevel=0.010)
+    b.box((x, head + 0.262, deep / 2 + 0.065), (2 * half + 0.27, 0.045, deep + 0.15), oak, bevel=0.010)
+    b.box((x, head + 0.165, deep / 2), (2 * half - 0.01, 0.06, deep - 0.005), kit.DARK[2])
+    for k in range(19):
+        b.box((x - half + 0.02 + (2 * half - 0.04) * k / 18, head + 0.165, deep + 0.018), (0.042, 0.050, 0.050), oak, bevel=0.004)
+    for side in (-1, 1):
+        for k in range(6):
+            b.box((x + side * (half + 0.018), head + 0.165, 0.05 + (deep - 0.10) * k / 5), (0.050, 0.050, 0.042), oak, bevel=0.004)
+    # The hood: flat at its foot, steep above.
+    y0, e = head + 0.285, 0.21
+    foot = [(x - half - e, y0, 0.0), (x - half - e, y0, deep + e), (x + half + e, y0, deep + e), (x + half + e, y0, 0.0)]
+    knee = [(x - half * 0.84, y0 + 0.17, 0.0), (x - half * 0.84, y0 + 0.17, deep * 0.80), (x + half * 0.84, y0 + 0.17, deep * 0.80), (x + half * 0.84, y0 + 0.17, 0.0)]
+    peak = [(x - half * 0.40, y0 + 0.66, 0.0), (x - half * 0.40, y0 + 0.66, 0.03), (x + half * 0.40, y0 + 0.66, 0.03), (x + half * 0.40, y0 + 0.66, 0.0)]
+    b.poly([foot[0], foot[3], foot[2], foot[1]], kit.DARK[1])
+    for low, high in ((foot, knee), (knee, peak)):
+        for k in range(3):
+            village.shingled_face(b, low[k], low[k + 1], high[k], high[k + 1], rng, course=0.135, damp=False)
+        for k in (1, 2):
+            village.hip_boards(b, (low[k][0], low[k][1] + 0.012, low[k][2]), (high[k][0], high[k][1] + 0.012, high[k][2]), "TrimTimber:grey1", 0.055)
     if snow:
-        kit.snow_cap(b, x - half - 0.10, x + half + 0.10, 0.02, deep + 0.12, y1 + 0.42, 0.20, x, tilt=-rise / (deep + e) * 0.86, n=6)
-        kit.snow_cap(b, x - half - 0.05, x + half + 0.05, deep + 0.01, deep + 0.07, sill + 0.055, 0.05, x + 1, n=3)
+        kit.snow_cap(b, x - half - 0.16, x + half + 0.16, deep * 0.60, deep + 0.19, y0 + 0.215, 0.13, x, tilt=-0.42, n=6)
+        kit.snow_cap(b, x - half - 0.12, x + half + 0.12, out - 0.036, out + 0.036, top + 0.018, 0.06, x + 1, n=5)
+        for side in (-1, 1):
+            kit.snow_cap(b, x + side * (half + 0.095) - 0.036, x + side * (half + 0.095) + 0.036, 0.05, out - 0.05, top + 0.018, 0.05, x + side, n=5)
+
+
+def lights(b, x0, x1, y0, y1, count, oak, sash):
+    """`count` tall lights side by side between dark posts, each with a cream sash of six panes."""
+    for k in range(count):
+        a, c = x0 + (x1 - x0) * k / count, x0 + (x1 - x0) * (k + 1) / count
+        if k:
+            kit.member(b, a - 0.032, y0, a + 0.032, y1, 0.0, 0.082, oak, 0.007, sides="lr")
+        a, c = a + (0.032 if k else 0.0), c - (0.032 if k < count - 1 else 0.0)
+        kit.glazing(b, a, y0, c, y1, 0.012, "glassLace", 2, 3)
+        s, z = 0.036, 0.050
+        for p, q, u, v, sides in ((a, y0, a + s, y1, "r"), (c - s, y0, c, y1, "l"), (a + s, y0, c - s, y0 + s * 1.3, "t"), (a + s, y1 - s, c - s, y1, "b")):
+            kit.member(b, p, q, u, v, 0.0, z, sash, 0.005, sides=sides)
+        kit.member(b, (a + c) / 2 - 0.011, y0 + s, (a + c) / 2 + 0.011, y1 - s, 0.004, z - 0.013, sash, 0.004, sides="lr")
+        for t in (0.36, 0.70):
+            y = y0 + (y1 - y0) * t
+            kit.member(b, a + s, y - 0.011, c - s, y + 0.011, 0.004, z - 0.010, sash, 0.004, sides="tb")
 
 
 def star(b, x, y):
-    """The inn's sign: a gilded star in a ring, hung from a wrought-iron arm."""
-    reach = 1.55
-    b.tube((x, y, 0.0), (x, y, reach), 0.020, "TrimJoinery:iron", sides=7)
-    b.box((x, y - 0.25, 0.012), (0.09, 0.95, 0.024), "TrimJoinery:iron", bevel=0.004)
-    b.pipe([(x, y - 0.62, 0.02), (x, y - 0.42, 0.45), (x, y - 0.06, 0.98)], 0.014, "TrimJoinery:iron", sides=6, bend=0.25, steps=4)
-    for z, r in ((0.38, 0.13), (1.40, 0.09)):
-        b.torus((x, y + r + 0.02, z), (1, 0, 0), r, 0.011, "TrimJoinery:iron", segments=14, sides=5)
-    z, low = reach - 0.52, y - 0.60
-    for dz in (-0.20, 0.20):
-        b.tube((x, y, z + dz), (x, low + 0.36, z + dz), 0.007, "TrimJoinery:iron", sides=4, caps=False)
-    b.torus((x, low, z), (1, 0, 0), 0.40, 0.020, "TrimJoinery:brass", segments=24, sides=6)
-    points = []
-    for k in range(16):
-        r = 0.36 if k % 2 == 0 else 0.15
-        points.append((x - 0.012, low + r * math.cos(math.tau * k / 16), z + r * math.sin(math.tau * k / 16)))
-    # Two pyramids back to back, so each ray has an edge that catches the light.
-    for side in (-1, 1):
-        tip = (x + side * 0.055, low, z)
+    """The inn's sign: a gilded star in a ring, hung on two links from a wrought arm full of scrolls."""
+    reach, iron = 1.62, "TrimJoinery:iron"
+    b.box((x, y - 0.28, 0.010), (0.075, 1.10, 0.020), iron, bevel=0.004)
+    for end in (0.24, -0.80):
+        b.plate([(x - 0.037, y + end, 0.0), (x + 0.037, y + end, 0.0), (x + 0.05, y + end + 0.05 * (1 if end > 0 else -1), 0.0), (x, y + end + 0.12 * (1 if end > 0 else -1), 0.0), (x - 0.05, y + end + 0.05 * (1 if end > 0 else -1), 0.0)][:: 1 if end > 0 else -1], (0, 0, 1), 0.012, iron)
+    for up in (0.12, -0.66):
+        b.lathe((x, y + up, 0.018), (0, 0, 1), [(0.016, 0.0), (0.012, 0.010), (0.0, 0.013)], iron, segments=8)
+    b.tube((x, y, 0.0), (x, y, reach), 0.016, iron, sides=8, radius_b=0.013)
+    b.lathe((x, y, reach), (0, 0, 1), [(0.013, 0.0), (0.030, 0.014), (0.036, 0.040), (0.026, 0.066), (0.010, 0.085), (0.0, 0.115)], "TrimJoinery:brass", segments=12)
+    b.pipe([(x, y - 0.74, 0.02), (x, y - 0.60, 0.42), (x, y - 0.30, 0.82), (x, y - 0.03, 1.06)], 0.012, iron, sides=7, bend=0.22, steps=4)
+    # Scrolls above the arm and in the corner under it.
+    for start, turn, size, way in (((x, y + 0.02, 0.10), 78, 0.30, -1), ((x, y + 0.02, 0.62), 78, 0.26, -1), ((x, y + 0.02, 1.06), 78, 0.21, -1), ((x, y - 0.03, 0.12), -62, 0.29, 1), ((x, y - 0.03, 0.80), 246, 0.24, -1), ((x, y - 0.50, 0.06), 40, 0.20, -1)):
+        village.scroll(b, start, turn, size, way, 0.0095)
+    z, low, ring = reach - 0.46, y - 0.62, 0.40
+    for dz in (-0.17, 0.17):
+        rise = math.sqrt(ring * ring - dz * dz)
+        for k in range(3):  # links, each turned across the last
+            h = (0.62 - rise) / 3
+            b.torus((x, low + rise + h * (k + 0.5), z + dz), (1, 0, 0) if k % 2 else (0, 0, 1), h * 0.52, 0.0055, iron, segments=12, sides=5)
+    b.torus((x, low, z), (1, 0, 0), ring, 0.017, "TrimJoinery:brass", segments=44, sides=8)
+    b.torus((x, low, z), (1, 0, 0), ring - 0.032, 0.006, "TrimJoinery:brass", segments=44, sides=5)
+    points = [(low + r * math.cos(math.tau * k / 16), z + r * math.sin(math.tau * k / 16)) for k in range(16) for r in (0.355 if k % 4 == 0 else 0.29 if k % 2 == 0 else 0.135,)]
+    for side in (-1, 1):  # two flat pyramids back to back: every ray has an edge that catches the light
+        tip = (x + side * 0.052, low, z)
         for s, t in zip(points, points[1:] + points[:1]):
-            s, t = (x, *s[1:]), (x, *t[1:])
-            b.poly([tip, s, t] if side > 0 else [tip, t, s], "TrimJoinery:brass")
+            b.poly([tip, (x, *s), (x, *t)] if side > 0 else [tip, (x, *t), (x, *s)], "TrimJoinery:brass")
+        b.lathe((x + side * 0.040, low, z), (side, 0, 0), [(0.050, 0.0), (0.046, 0.012), (0.024, 0.026), (0.0, 0.030)], "TrimJoinery:brass", segments=16)
+    for k in range(0, 16, 4):  # it is held in the ring at four points
+        a = math.tau * k / 16
+        b.tube((x, low + 0.35 * math.cos(a), z + 0.35 * math.sin(a)), (x, low + 0.385 * math.cos(a), z + 0.385 * math.sin(a)), 0.006, "TrimJoinery:brass", sides=6)
 
 
 def under_snow(b, walls):
-    kit.snow_roof(b, ROOF, 0.38, seed=6.1, holes=[(x, z, 0.52) for x, z in CHIMNEYS], nz=24, ns=30)
+    kit.snow_roof(b, ROOF, 0.38, seed=6.1, holes=[(x, z, 0.52) for x, z in CHIMNEYS], nz=36, ns=40)
     kit.icicles(b, ROOF, random.Random(4), count=22, longest=0.46)
     for x, z in CHIMNEYS:
         h = 0.35 + 0.10
@@ -242,10 +366,12 @@ def under_snow(b, walls):
     def bank(side, x):
         """The village street runs along the front and is swept to the wall; the rest lies."""
         if side == "front":
-            return 0.05
-        return {"right": 0.62, "back": 0.80 if x < 3.6 or x > 9.0 else 0.10, "left": 0.62 if x < 2.0 or x > 6.2 else 0.18}[side]
+            return 0.03
+        # Beside the slabs it is shovelled away; the sides' frames begin and end at the kerb, 1.24 m before the house.
+        open_ = kit.smooth01((x - 1.35) / 0.9) if side == "right" else kit.smooth01((D - 0.10 - x) / 0.9) if side == "left" else 1.0
+        return 0.03 + open_ * {"right": 0.62, "back": 0.80 if x < 3.6 or x > 9.0 else 0.10, "left": 0.62 if x < 2.0 or x > 6.2 else 0.18}[side]
 
-    kit.snow_bank(b, (-W / 2, BACK - D / 2, W / 2, BACK + D / 2), (-8.9, -7.7, 8.9, 7.2), bank, 3.8, step=0.95, rows=8)
+    kit.snow_bank(b, (-W / 2, BACK - D / 2, W / 2, BACK + D / 2 + 1.24), (-8.9, -7.7, 8.9, 7.9), bank, 3.8, step=0.62, rows=10)
     with walls["front"]:
         y = EAVE + 0.08
         kit.snow_cap(b, BALCONY[0] + 0.05, BALCONY[1] - 0.05, 0.05, 1.0, y + 0.02, 0.12, 7.0, n=6)

@@ -28,10 +28,11 @@ def wild(x: float, y: float, seed: float) -> float:
     return noise.noise(Vector((x + 13.7, y - 4.1, seed * 7.31 + 0.5)))
 
 
-def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, depth: float, seed: float, tilt: float = 0.0, n: int = 6, over: float = 0.015):
+def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, depth: float, seed: float, tilt: float = 0.0, n: int = 6, over: float = 0.015, whole: bool = False):
     """Snow on a ledge from (x0, z0) to (x1, z1) at height `y`: a sill, a rail, a bench, a post's head, a chimney's hood.
 
     `tilt` is the ledge's fall along Z. `over` is how far the snow may hang over. `n` of 4 or less is for scenery: half the cells.
+    `whole`: without gaps, for what a shovel or a broom left in one line.
     """
     swap = (z1 - z0) > (x1 - x0)  # work along the longer side
     long, wide = (z1 - z0, x1 - x0) if swap else (x1 - x0, z1 - z0)
@@ -39,7 +40,7 @@ def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, d
     rng = random.Random(round(seed * 9973) + round(long * 1000))
     step = 0.062 if n > 4 else 0.16
     count = max(5, min(56, math.ceil(long / step) + 2))
-    gaps = [(rng.uniform(0.18, 0.82) * long, rng.uniform(0.03, 0.12)) for _ in range(int(long / 1.7)) if rng.random() < 0.6]
+    gaps = [(rng.uniform(0.18, 0.82) * long, rng.uniform(0.03, 0.12)) for _ in range(0 if whole else int(long / 1.7)) if rng.random() < 0.6]
     run = [rng.uniform(0.7, 1.5) * max(0.05, min(depth * 1.3, long * 0.3)) for _ in range(2)]  # how the two ends run out
 
     def height(d: float) -> float:
@@ -62,6 +63,8 @@ def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, d
         side = 1.0 if c > 0 else -1.0
         hang = over * (0.35 + 1.5 * wild(d / 0.28, side * 2.0, seed + 1)) - 0.10 * wide * max(0.0, wild(d / 0.40, side * 5.0, seed + 2))
         hang *= min(1.0, t / (0.5 * depth + 1e-6))
+        if whole:
+            hang -= 0.30 * wide * max(0.0, 0.15 + wild(d / 0.8, side * 7.0, seed + 6))
         rim = wide / 2 + hang
         q = c * rim if abs(c) > 0.7 else c * wide / 2
         if share == 0.0:  # under the rim, back on the ledge
@@ -75,6 +78,33 @@ def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, d
         return (px, y + tilt * (pz - z0) + up - 0.003, pz)
 
     b.sheet(point, count, len(across) - 1, SNOW, facing=(0, 1, 0))
+
+
+def snow_disc(b: Builder, x: float, y: float, z: float, radius: float, depth: float, seed: float, over: float = 0.016, sides: int = 34):
+    """kestrel_snow.snow_cap for a round top (a barrel, a drum, a post): the rim wanders, hangs over and sags in places, has slid back in
+    others and shows two layers; it is thin at the rim and nowhere higher than about half the top is wide."""
+    depth = min(depth, 0.95 * radius)
+    # From the middle out: (share of the rim's radius, share of the height), then under the rim and back onto the top.
+    rows = [(0.0, 1.0), (0.22, 1.02), (0.44, 0.97), (0.64, 0.84), (0.80, 0.66), (0.91, 0.47), (0.975, 0.34), (1.0, 0.24), (1.035, 0.16), (1.03, 0.05), (0.93, 0.0)]
+    lee = math.tau * (0.5 + 0.5 * wild(seed, 1.0, 2.0))
+
+    def point(u: float, v: float):
+        q = math.tau * u
+        c, s = math.cos(q), math.sin(q)
+        share, up = rows[round(v * (len(rows) - 1))]
+        edge = wild(c * 1.7, s * 1.7, seed) + 0.45 * wild(c * 5.0, s * 5.0, seed + 1)
+        hang = over * (0.5 + 1.6 * edge) - 0.16 * radius * max(0.0, wild(c * 1.3, s * 1.3, seed + 2) - 0.12) / 0.4
+        rim = radius + hang
+        r = share * rim if share > 0.6 else share * radius
+        if v == 1.0:
+            r = min(radius - 0.006, rim - 0.03)
+        lump = 1 + 0.30 * wild(c * share * 1.6 + 3, s * share * 1.6, seed + 3) + 0.10 * wild(c * share * 6, s * share * 6, seed + 4) + 0.16 * share * math.cos(q - lee)
+        h = depth * up * lump
+        if share >= 1.0:
+            h -= 0.55 * max(0.0, hang) + 0.10 * depth * max(0.0, edge)
+        return (x + c * r, y + h - 0.003, z + s * r)
+
+    b.sheet(point, sides, len(rows) - 1, SNOW, facing=(0, 1, 0))
 
 
 def snow_foot(b: Builder, x: float, z: float, radius: float = 0.34, height: float = 0.17, y: float = 0.0):

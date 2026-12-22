@@ -131,6 +131,17 @@ TRIMS: dict[str, dict[str, Band]] = {
         "signMeeting": Band(928, 1024, (560, 928)),
         "signParking": Band(928, 1024, (928, 1024)),
     },
+    # What one sees through a window: six rooms with their curtains, and what is painted on an inn's wall.
+    "TrimWindow": {
+        "room0": Band(0, 400, (0, 341)),
+        "room1": Band(0, 400, (341, 682)),
+        "room2": Band(0, 400, (682, 1023)),
+        "room3": Band(400, 800, (0, 341)),
+        "room4": Band(400, 800, (341, 682)),
+        "room5": Band(400, 800, (682, 1023)),
+        "innName": Band(800, 928, (0, 1024)),
+        "garland": Band(928, 1024),
+    },
     # Everything on a lift that is not a building.
     "TrimLift": {
         **_stack(("green", 160), ("greenWorn", 128), ("cream", 96), ("grey", 96), ("zinc", 96), ("slat0", 64), ("slat1", 64), ("concrete", 128), ("steel", 32), ("rubber", 32)),
@@ -1352,6 +1363,216 @@ def trim_village(rng) -> Surface:
     return sheet.surface
 
 
+def roman(text: str, height: int, width: int, cap: float, thick: float, y: float = 0.5, spacing: float = 1.5) -> np.ndarray:
+    """A mask of `text` in painted Roman capitals: broad down strokes, fine cross strokes, serifs. The strokes are GLYPHS' own."""
+    from PIL import Image, ImageDraw
+
+    cap, thick = px(cap), px(thick)
+    k, unit, thin = 3, cap / 6, thick * 0.44
+    widths = [NARROW.get(g, 4.0) for g in text]
+    x = width / 2 - (sum(widths) + spacing * (len(text) - 1)) * unit / 2
+    base = height * y + cap / 2
+    image = Image.new("L", (width * k, height * k), 0)
+    draw = ImageDraw.Draw(image)
+
+    def brush(a, c):  # a flat brush held level: the width depends on where the stroke is going
+        dx, dy = c[0] - a[0], c[1] - a[1]
+        down = abs(dy) / (math.hypot(dx, dy) + 1e-9)
+        w = thin + (thick - thin) * down ** 1.5 * (0.42 if down < 0.985 and dx * dy < 0 and abs(dx) > 1.5 * unit * k else 1.0)
+        n = max(2, int(math.hypot(dx, dy) / k))
+        for i in range(n + 1):
+            px_, py_ = a[0] + dx * i / n, a[1] + dy * i / n
+            draw.ellipse((px_ - w * k / 2, py_ - max(w * 0.5, thin) * k / 2, px_ + w * k / 2, py_ + max(w * 0.5, thin) * k / 2), fill=255)
+
+    for glyph, advance in zip(text, widths):
+        for stroke in GLYPHS[glyph]:
+            points = [((x + gx * unit) * k, (base - gy * unit) * k) for gx, gy in _rounded(stroke)]
+            for a, c in zip(points, points[1:]):
+                brush(a, c)
+            closed = math.dist(points[0], points[-1]) < unit * k  # an O has no ends
+            for (ex, ey), (nx, ny) in () if closed else ((points[0], points[1]), (points[-1], points[-2])):
+                if abs(ey - ny) > 0.8 * abs(ex - nx):  # a serif where a down stroke ends
+                    s = thick * 0.95 * k
+                    draw.polygon([(ex - s, ey - thin * k / 2), (ex + s, ey - thin * k / 2), (ex + s, ey + thin * k / 2), (ex - s, ey + thin * k / 2)], fill=255)
+                elif abs(ex - nx) > abs(ey - ny):  # and a beak where a cross stroke ends
+                    draw.polygon([(ex - thin * k / 2, ey - thin * k), (ex + thin * k / 2, ey - thin * k), (ex + thin * k / 2, ey + thick * 0.7 * k), (ex - thin * k / 2, ey + thick * 0.7 * k)], fill=255)
+        x += (advance + spacing) * unit
+    return np.asarray(image.resize((width, height), Image.Resampling.BOX), np.float32) / 255.0
+
+
+def folds(x: np.ndarray, y: np.ndarray, count: float, rng, gather: float = 0.0) -> np.ndarray:
+    """How bright cloth hangs across x: uneven folds that wander a little as they fall, tighter towards the rod by `gather`."""
+    a, c, e = rng.uniform(0, 6.28, 3)
+    bend = x + 0.010 * np.sin(y * 5 + a) + 0.006 * np.sin(y * 11 + c)
+    wave = np.sin(bend * count * 6.283 + 1.1 * np.sin(bend * count * 1.9 + e)) + 0.45 * np.sin(bend * count * 14.9 + c)
+    return np.clip(0.76 + 0.20 * wave - gather * np.exp(-y * 9) * (0.12 + 0.10 * np.sin(bend * count * 25)), 0.25, 1.05)
+
+
+def net(x: np.ndarray, y: np.ndarray, hem: np.ndarray) -> np.ndarray:
+    """How dense a lace curtain is at (x, y), both in curtain widths; `hem` is the distance above its lower edge."""
+    mesh = 0.50 + 0.10 * np.sin(x * 760) * np.sin(y * 760)
+    cx, cy = x * 13, y * 13
+    row = np.floor(cy)
+    fx, fy = (cx + 0.5 * (row % 2)) % 1 - 0.5, cy % 1 - 0.5
+    r, a = np.hypot(fx, fy), np.arctan2(fy, fx)
+    bloom = np.clip((0.20 + 0.075 * np.cos(5 * a) - r) * 22, 0, 1) * np.clip((r - 0.045) * 40, 0, 1)
+    leaf = np.clip((0.055 - np.abs(np.abs(fx) + np.abs(fy) - 0.48)) * 26, 0, 1) * (np.sin(a * 9) > -0.2)
+    dense = np.maximum(mesh, np.maximum(0.92 * bloom, 0.78 * leaf))
+    scallop = 0.020 * np.abs(np.sin(x * 56))
+    border = np.clip((0.085 - hem) * 60, 0, 1)
+    eyelets = np.clip((np.hypot((x * 36) % 1 - 0.5, (hem - 0.050) * 36) - 0.26) * 9, 0, 1)
+    dense = dense * (1 - border) + border * (0.55 + 0.40 * eyelets)
+    return dense * np.clip((hem - scallop) * 190, 0, 1)
+
+
+def room(rng, height: int, width: int, kind: int) -> Surface:
+    """What a window shows by day: the dim room, whatever stands in it, and its curtains, behind one sheet of old glass."""
+    x, y = np.meshgrid(np.linspace(0, 1, width, dtype=np.float32), np.linspace(0, 1, height, dtype=np.float32))
+    ratio = height / width
+    broad = noise(height, width, 5, rng, 4)
+    # Snow light comes in from below and lights the ceiling; the middle of the room stays dark.
+    tone = np.array([0.150, 0.125, 0.100], np.float32) * (0.42 + 0.75 * np.exp(-((y - 0.02) / 0.22) ** 2) + 0.30 * broad)[..., None]
+    fx, fy = (0.66, 0.40) if kind in (0, 2, 5) else (0.30, 0.42)  # a window in the far wall
+    far = blur(((np.abs(x - fx) < 0.085) & (np.abs(y - fy) < 0.105) & (np.abs(x - fx) > 0.008) & (np.abs(y - fy + 0.02) > 0.006)).astype(np.float32), px(4.5))
+    tone = tone + np.array([0.20, 0.215, 0.225], np.float32) * far[..., None]
+    if kind in (2, 5):  # a lamp over the table
+        lx = 0.36
+        t = np.clip((y - 0.235) / 0.085, 0, 1)  # an enamelled dome, lit from inside
+        shade = np.clip((0.018 + 0.098 * np.sqrt(np.clip(1 - (1 - t) ** 2, 0, 1)) - np.abs(x - lx)) * 120, 0, 1) * (y > 0.235) * (y < 0.320)
+        shade = blur(shade.astype(np.float32), px(1.2))
+        cord = blur(((np.abs(x - lx) < 0.004) & (y < 0.24)).astype(np.float32), px(0.6))
+        glow = np.exp(-(((x - lx) / 0.22) ** 2 + ((y - 0.36) * ratio / 0.24) ** 2))
+        tone = tone * (1 - 0.8 * cord[..., None]) + np.array([0.24, 0.145, 0.06], np.float32) * (0.55 * glow)[..., None]
+        tone = tone * (1 - shade[..., None]) + np.array([0.62, 0.40, 0.17], np.float32) * ((0.35 + 0.75 * t**2) * shade)[..., None]
+
+    def hang(tone, color, bright, dense):
+        return tone * (1 - dense[..., None]) + np.array(color, np.float32) * bright[..., None] * dense[..., None]
+
+    drawn = {0: (0.205, 0.105, (0.70, 0.655, 0.56)), 2: (0.27, 0.115, None), 4: (0.60, 0.50, (0.66, 0.61, 0.50))}.get(kind)
+    if kind == 1:  # thin gathered curtains, a hand's breadth apart in the middle
+        gap = 0.018 + 0.055 * y**1.6
+        cover = np.clip((np.abs(x - 0.5) - gap) * 90, 0, 1) * 0.86
+        tone = hang(tone, (0.86, 0.835, 0.77), folds(x, y, 17, rng, 0.9), cover)
+    if drawn:  # heavier curtains at both sides, tied back, or one of them half drawn
+        top, tied, color = drawn
+        for side in (0, 1):
+            q = x if side == 0 else 1 - x
+            if kind == 4 and side == 1:
+                top, tied = 0.16, 0.115
+            pull = np.clip((y - 0.10) / 0.52, 0, 1)
+            edge = top + (tied - top) * pull * pull * (3 - 2 * pull) + 0.05 * np.clip((y - 0.64) / 0.36, 0, 1)
+            cover = np.clip((edge - q) * 95, 0, 1)
+            light = folds(q / np.maximum(edge, 0.05) * 0.30, y, 14 if kind != 4 else 20, rng) * (1 - 0.30 * np.exp(-(((y - 0.63) / 0.035) ** 2)))
+            if color is None:  # red and white checks, printed on the cloth and therefore bent by its folds
+                u, v = q / np.maximum(edge, 0.05) * 9, y * ratio * 26
+                red = 0.5 * ((u % 1) < 0.5) + 0.5 * ((v % 1) < 0.5)
+                cloth_ = np.array([0.80, 0.76, 0.69], np.float32) * (1 - red[..., None]) + np.array([0.55, 0.075, 0.06], np.float32) * red[..., None]
+                tone = tone * (1 - cover[..., None]) + cloth_ * light[..., None] * cover[..., None]
+            else:
+                tone = hang(tone, color, light, cover)
+    if kind in (0, 3):  # lace on a rod across the lower half
+        rod = 0.50 if kind == 0 else 0.56
+        inside = np.clip((y - rod) * 200, 0, 1)
+        dense = net(x * 1.0 + 0.004 * np.sin(y * 40), (y - rod) * ratio, (0.985 - y) * ratio) * inside
+        tone = hang(tone, (0.88, 0.86, 0.80), folds(x, y - rod, 11, rng, 0.7), dense)
+        bar = np.exp(-(((y - rod) / 0.0045) ** 2))
+        tone = tone * (1 - bar[..., None]) + np.array([0.42, 0.31, 0.15], np.float32) * bar[..., None]
+    if kind == 5:  # only a short valance
+        dense = net(x, y * ratio, (0.17 - y) * ratio) * (y < 0.17)
+        tone = hang(tone, (0.84, 0.81, 0.74), folds(x, y, 13, rng, 0.8), dense)
+    if kind == 3:  # a plant on the inner sill, in front of the lace
+        leaves = np.zeros_like(x)
+        shine = np.zeros_like(x)
+        for _ in range(120):
+            a, r = rng.uniform(0, math.tau), 0.115 * math.sqrt(rng.uniform(0, 1))
+            px_, py_ = 0.60 + 1.15 * r * math.cos(a), 0.785 + r * math.sin(a) / ratio * 0.95
+            size, lean, slim = rng.uniform(0.013, 0.024), rng.uniform(0, math.pi), rng.uniform(1.2, 1.9)
+            du, dv = x - px_, (y - py_) * ratio
+            blob = np.clip((size - np.hypot(du * math.cos(lean) + dv * math.sin(lean), (dv * math.cos(lean) - du * math.sin(lean)) * slim)) * 160, 0, 1)
+            leaves = np.maximum(leaves, blob)
+            shine = np.where(blob > 0.5, rng.uniform(0.45, 1.45), shine)
+        tone = tone * (1 - leaves[..., None]) + np.array([0.115, 0.190, 0.075], np.float32) * (shine * leaves)[..., None]
+        pot = np.clip((0.070 - 0.20 * (y - 0.885) - np.abs(x - 0.60)) * 130, 0, 1) * np.clip((y - 0.885) * 160, 0, 1) * np.clip((0.985 - y) * 160, 0, 1)
+        tone = tone * (1 - pot[..., None]) + np.array([0.40, 0.185, 0.105], np.float32) * ((0.70 + 0.5 * (x - 0.55) / 0.12) * pot)[..., None]
+    # The frame throws its shadow a finger deep into the room; the glass itself has dust in its corners.
+    rim = np.minimum(np.minimum(x, 1 - x), np.minimum(y, 1 - y) * ratio)
+    tone = tone * (0.62 + 0.38 * np.clip(rim / 0.045, 0, 1))[..., None]
+    dust = 0.030 * np.clip(1 - rim / 0.10, 0, 1) * broad
+    s = blank(height, width)
+    s.color = np.clip(tone + np.array([0.9, 0.86, 0.78], np.float32) * dust[..., None], 0.004, 1).astype(np.float32)
+    # Drawn glass is never flat: long, lazy waves that pull every reflection out of line.
+    s.slope = gradient(0.0016 * noise(height, width, 3, rng, 2) + 0.00022 * noise(height, width, 14, rng, 2), working_pixel())
+    s.rough = np.clip(0.045 + 2.2 * dust, 0.03, 0.4).astype(np.float32)
+    s.metal[:] = 0
+    s.ao[:] = 1
+    return s
+
+
+def garland(rng, height: int, width: int) -> Surface:
+    """Leaves and berries on a wavy stem between two lines, painted straight onto the lime wall, faded by the sun."""
+    from PIL import Image, ImageDraw
+
+    s = scan("white_plaster_02").resized(width, width).rows(0, height)
+    regrade(s, (0.775, 0.750, 0.692), contrast=0.62, saturation=0.6, flatten=160)  # LimeRender's own mean: only the paint shows
+    k = 3
+    image = Image.new("RGB", (width * k, height * k), (0, 0, 0))
+    mask = Image.new("L", (width * k, height * k), 0)
+    d, m = ImageDraw.Draw(image), ImageDraw.Draw(mask)
+
+    def shape(points, color):
+        points = [(a * k, c * k) for a, c in points]
+        d.polygon(points, fill=tuple(int(255 * v) for v in color))
+        m.polygon(points, fill=235)
+
+    for at, thick in ((0.09, 0.034), (0.15, 0.012), (0.91, 0.034), (0.85, 0.012)):
+        shape([(0, (at - thick / 2) * height), (width, (at - thick / 2) * height), (width, (at + thick / 2) * height), (0, (at + thick / 2) * height)], (0.45, 0.13, 0.09))
+    waves = 8
+    line = lambda t: (t * width, height * (0.5 + 0.17 * math.sin(t * waves * math.tau)))  # noqa: E731
+    for i in range(waves * 60):
+        (ax, ay), (cx, cy) = line(i / (waves * 60)), line((i + 1) / (waves * 60))
+        shape([(ax, ay - height * 0.012), (cx, cy - height * 0.012), (cx, cy + height * 0.012), (ax, ay + height * 0.012)], (0.22, 0.27, 0.14))
+    for i in range(waves * 8):
+        t = (i + 0.5) / (waves * 8)
+        (ax, ay), (cx, cy) = line(t), line(t + 0.002)
+        a = math.atan2(cy - ay, cx - ax) + (1 if i % 2 else -1) * rng.uniform(0.7, 1.05)
+        long = height * rng.uniform(0.17, 0.23)
+        tone = rng.choice(((0.25, 0.34, 0.17), (0.32, 0.38, 0.19), (0.20, 0.29, 0.17)))
+        side = [(0.0, 0.0), (0.25, 0.17), (0.55, 0.20), (0.82, 0.11), (1.0, 0.0), (0.82, -0.11), (0.55, -0.20), (0.25, -0.17)]
+        shape([(ax + long * (u * math.cos(a) - v * math.sin(a)), ay + long * (u * math.sin(a) + v * math.cos(a))) for u, v in side], tone)
+        if i % 4 == 1:
+            for j in range(3):
+                bx, by, r = ax + height * 0.10 * math.cos(a + j), ay - height * 0.10 * math.sin(a + j * 2.1), height * 0.035
+                shape([(bx + r * math.cos(q * 0.785), by + r * math.sin(q * 0.785)) for q in range(8)], (0.55, 0.13, 0.09))
+    color = np.asarray(image.resize((width, height), Image.Resampling.BOX), np.float32) / 255
+    cover = np.asarray(mask.resize((width, height), Image.Resampling.BOX), np.float32) / 255
+    color = color / np.maximum(cover, 0.05)[..., None] * 0.92
+    wear = np.clip(1.05 - 1.1 * np.clip(noise(height, width, 60, rng, 4) - 0.52, 0, 1) * 4, 0.35, 0.92)
+    s.color = np.clip(s.color * (1 - (cover * wear)[..., None]) + color * (cover * wear)[..., None], 0, 1).astype(np.float32)
+    return s
+
+
+def trim_window(rng) -> Surface:
+    sheet = Sheet("TrimWindow", rng)
+    for k in range(6):
+        sheet.put(f"room{k}", room(rng, *sheet.size(f"room{k}"), k))
+    # The inn's name in a painted field: ochre, a double line, two small stars; no owner's name, only what the house is.
+    h, w = sheet.size("innName")
+    field = scan("white_plaster_02").resized(w, w).rows(0, h)
+    regrade(field, (0.80, 0.66, 0.40), contrast=0.7, saturation=0.9, flatten=160)
+    x, y = np.meshgrid(np.linspace(0, w / h, w, dtype=np.float32), np.linspace(0, 1, h, dtype=np.float32))
+    stars = np.zeros((h, w), np.float32)
+    for cx in (0.62, w / h - 0.62):
+        a, r = np.arctan2(y - 0.5, x - cx), np.hypot(x - cx, y - 0.5)
+        stars = np.maximum(stars, np.clip((0.115 + 0.085 * np.cos(8 * a) - r) * 60, 0, 1))
+    ink = (0.36, 0.085, 0.06)
+    picture(field, [(frame_mask(h, w, 9, 8), ink), (frame_mask(h, w, 25, 3), ink), (roman("GASTHOF", h, w, 138, 31, spacing=2.7), ink), (stars, ink)])
+    worn = np.clip((noise(h, w, 260, rng, 5) - 0.66) * 7, 0, 0.45)
+    field.color = np.clip(field.color * (1 - worn[..., None]) + np.array([0.86, 0.80, 0.68], np.float32) * worn[..., None], 0, 1).astype(np.float32)
+    sheet.put("innName", field)
+    sheet.put("garland", garland(rng, *sheet.size("garland")))
+    return sheet.surface
+
+
 def ski_poster(rng, height: int, width: int) -> Surface:
     """A tourist-office poster in four flat colours: a peak, a blue shadow, a skier's track. No place named."""
     from PIL import Image, ImageDraw
@@ -1477,6 +1698,7 @@ SETS = {
     "TrimTimber": (trim_timber, 21),
     "TrimJoinery": (trim_joinery, 22),
     "TrimVillage": (trim_village, 25),
+    "TrimWindow": (trim_window, 26),
     "TrimLift": (trim_lift, 23),
     "TrimSki": (trim_ski, 24),
 }

@@ -18,7 +18,7 @@ import random
 from mathutils import Vector
 
 from kestrel_art import Builder
-from kestrel_snow import snow_cap, snow_foot, snow_roof, wild  # noqa: E402,F401 - the kit passes them on
+from kestrel_snow import snow_cap, snow_disc, snow_foot, snow_roof, wild  # noqa: E402,F401 - the kit passes them on
 from kestrel_scans import SHINGLE_DAMP, SHINGLE_ROWS, WALL_BOARDS, WALL_STOREY
 
 COURSE = 0.2  # metres of shingle showing per course; ShingleRoof has SHINGLE_ROWS of them in its 2.4 m
@@ -264,8 +264,8 @@ def board_wall(b: Builder, wall: Wall, foot: float, top, rng: random.Random, boa
         f = b.bm.faces.new(verts)
         b._paint([f], "BoardWall")
         u = lambda x: (column + (0.98 - (x - x0) / 0.25 if flip else 0.02 + (x - x0) / 0.25) * (0.96 if (x - x0) / 0.25 > 0.96 else 1.0)) / WALL_BOARDS  # noqa: E731
-        # Sides and feet, seen edge on, take a sliver of the same board.
-        b._set_uv(f, {v: (u(p[0]) + 0.012 * p[2], level(p[1]) + 0.004 * p[2]) for v, p in zip(verts, points)})
+        # Sides and feet, seen edge on, take a strip of the same board at its true width (a board is 0.25 m, eight are in the map).
+        b._set_uv(f, {v: (u(p[0]) + 0.5 * p[2], level(p[1]) + 0.004 * p[2]) for v, p in zip(verts, points)})
 
     for xa, xb in (lambda c: zip(c, c[1:]))(sorted({0.0, wall.length / 2, wall.length, *(v for o in openings for v in (o[0], o[2]))})):
         start = foot + 0.6 * max(tip, 0.0)  # sheathing behind the joints, or daylight shows through them
@@ -374,6 +374,30 @@ def member(b: Builder, x0: float, y0: float, x1: float, y1: float, back: float, 
     b.poly(face, material)
 
 
+ROOMS = {"glassLace": (0, 1, 3, 4, 0, 1), "glassCheck": (2,), "glassDark": (5,)}
+
+
+def glazing(b: Builder, x0: float, y0: float, x1: float, y1: float, z: float, glass: str, columns: int = 2, rows: int = 3):
+    """What a window shows: a room behind its curtains as one picture, cut into panes. Every pane hangs a little differently in its
+    putty, so no two of them mirror the same piece of sky. `glass` names the kind of curtain; which room it is, the place decides."""
+    from kestrel_art import to_blender
+
+    at = b.world(((x0 + x1) / 2, (y0 + y1) / 2, z))
+    rng = random.Random(round(at[0] * 131 + at[1] * 577 + at[2] * 89))
+    room = rng.choice(ROOMS[glass])
+    mirror = rng.random() < 0.5
+    for i in range(columns):
+        for k in range(rows):
+            u0, u1, v0, v1 = i / columns, (i + 1) / columns, k / rows, (k + 1) / rows
+            lean = [rng.uniform(-0.0032, 0.0032) for _ in range(3)]
+            corners = [(u0, v0, lean[0]), (u1, v0, lean[1]), (u1, v1, lean[2]), (u0, v1, lean[0] + lean[2] - lean[1])]
+            verts = [b.bm.verts.new(to_blender(b.world((x0 + (x1 - x0) * u, y0 + (y1 - y0) * v, z + d)))) for u, v, d in corners]
+            face = b.bm.faces.new(verts)
+            b._paint([face], f"TrimWindow:room{room}")
+            a, c, e, g = b._band_rect(f"TrimWindow:room{room}")
+            b._set_uv(face, {vert: (a + (e - a) * (1 - u if mirror else u), c + (g - c) * v) for vert, (u, v, _) in zip(verts, corners)})
+
+
 def casement(b: Builder, x: float, y: float, width: float, height: float, glass: str = "glassLace", rng: random.Random | None = None,
              shutters: bool = True, reveal: float = 0.13, paint: str = "TrimJoinery:cream", shutter: str = "TrimJoinery:green", bars: int = 2, casing: bool = True, sill: bool = True, swing: float = 6.0, far: bool = False):
     """A two-leaf casement with its lower left corner at (x, y) in a wall frame.
@@ -388,7 +412,7 @@ def casement(b: Builder, x: float, y: float, width: float, height: float, glass:
     cx, cy = x + width / 2, y + height / 2
     low = paint + "Worn" if paint == "TrimJoinery:cream" else paint
     # What the glass shows sits just behind it; one picture spans both leaves.
-    b.card([(x + 0.03, y + 0.03, d + 0.018), (x + width - 0.03, y + 0.03, d + 0.018), (x + width - 0.03, y + height - 0.03, d + 0.018), (x + 0.03, y + height - 0.03, d + 0.018)], f"TrimJoinery:{glass}")
+    glazing(b, x + 0.03, y + 0.03, x + width - 0.03, y + height - 0.03, d + 0.018, glass, 2, bars + 1)
     f = 0.034
     member(b, x, y, x + f, y + height, d, d + 0.076, paint, edges="r", sides="" if far else "r")
     member(b, x + width - f, y, x + width, y + height, d, d + 0.076, paint, edges="l", sides="" if far else "l")
