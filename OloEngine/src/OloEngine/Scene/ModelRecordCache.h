@@ -68,6 +68,9 @@ namespace OloEngine
         struct CachedMesh
         {
             Ref<Mesh> Source; // null for a mesh the importer refused
+            // What Source named: SetMeshSource and SetSubmeshIndex change it in place.
+            Ref<MeshSource> Geometry;
+            u32 SubmeshIndex = 0;
             const Material* Imported = nullptr;
             const Material* Resolved = nullptr;
             GPUSceneMaterialKey MaterialKey;
@@ -124,6 +127,7 @@ namespace OloEngine
     {
         using Row = ModelRecordCache::CachedMesh;
         static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Row::Source)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Row::Geometry)> &&
                                       TIsTriviallyRelocatable_V<decltype(Row::MaterialKey)> &&
                                       TIsTriviallyRelocatable_V<decltype(Row::VertexArray)> &&
                                       TIsTriviallyRelocatable_V<decltype(Row::LocalBounds)>;

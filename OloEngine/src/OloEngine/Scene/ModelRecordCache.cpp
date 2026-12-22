@@ -58,8 +58,11 @@ namespace OloEngine
         for (sizet i = 0; i < meshes.size(); ++i)
         {
             const CachedMesh& mesh = entry.Meshes[static_cast<i32>(i)];
-            if (meshes[i].Raw() != mesh.Source.Raw())
+            if (meshes[i].Raw() != mesh.Source.Raw() || meshes[i]->GetMeshSource() != mesh.Geometry ||
+                meshes[i]->GetSubmeshIndex() != mesh.SubmeshIndex)
+            {
                 return false;
+            }
             const Material* imported = mesh.MaterialSlot < materials.size() ? materials[mesh.MaterialSlot].Raw() : nullptr;
             if (imported != mesh.Imported)
                 return false;
@@ -95,6 +98,8 @@ namespace OloEngine
                 continue;
             }
             mesh.Source = source;
+            mesh.Geometry = source->GetMeshSource();
+            mesh.SubmeshIndex = source->GetSubmeshIndex();
 
             // A model keeps its material table on the Model, not on the mesh
             // source — a cold-loaded model's per-mesh sources carry no imported
@@ -105,7 +110,7 @@ namespace OloEngine
             mesh.Imported = mesh.MaterialSlot < materials.size() ? materials[mesh.MaterialSlot].Raw() : nullptr;
             const Material* patched = ResolveMaterialPatch(materialPatches, mesh.Imported);
             mesh.Resolved = &ResolveSubmeshMaterial(overrideMaterial, patched, mesh.Imported, defaultMaterial);
-            const Ref<MeshSource> meshSource = source->GetMeshSource();
+            const Ref<MeshSource>& meshSource = mesh.Geometry;
             mesh.MaterialKey = Renderer3D::ResolveGPUSceneMaterialKey(overrideMaterial, patched, stableEntityId, meshSource,
                                                                       mesh.Imported, mesh.MaterialSlot);
             mesh.Use = &m_Materials[MaterialIdentity{ mesh.Resolved, mesh.MaterialKey }];

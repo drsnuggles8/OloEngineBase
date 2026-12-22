@@ -49,6 +49,7 @@
 #include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Model.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -397,12 +398,46 @@ namespace OloEngine::Tests
             Renderer3D::GetPostProcessSettings().TAAEnabled = false;
         }
 
-        void Tick(u32 frames = 1)
+        [[nodiscard]] static EditorCamera MakeCamera()
         {
             EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 500.0f);
             camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
             camera.SetPose({ 0.0f, 5.0f, 18.0f }, 0.0f, 0.22f);
+            return camera;
+        }
+
+        void Tick(u32 frames = 1)
+        {
+            EditorCamera camera = MakeCamera();
             RunEditorFrames(camera, frames);
+        }
+
+        // The ship at x = 9: inside the picture, past the large ship in the middle,
+        // and its shadow falls on the ground, which ends at x = 12.
+        [[nodiscard]] Entity ShipInView()
+        {
+            Entity ship = m_Fleet.at(6);
+            const glm::vec3 position = ship.GetComponent<TransformComponent>().Translation;
+            EXPECT_NEAR(position.x, 9.0f, 1e-4f) << "the fleet's layout changed: pick another ship";
+            const glm::vec4 clip = MakeCamera().GetViewProjection() * glm::vec4(position, 1.0f);
+            EXPECT_GT(clip.w, 0.0f);
+            EXPECT_LT(std::abs(clip.x), 0.8f * clip.w) << "an edit to a ship outside the picture proves nothing";
+            EXPECT_LT(std::abs(clip.y), 0.8f * clip.w);
+            return ship;
+        }
+
+        // The current frame against one that restages everything: the same frame.
+        void ExpectTheRestagedFrame(const char* what)
+        {
+            const std::vector<u8> kept = Read();
+            const bool saved = Levers::RestageModelRecords();
+            Levers::SetRestageModelRecords(true);
+            Tick();
+            EXPECT_EQ(Retained(), 0u) << what << ": the lever did not restage";
+            const std::vector<u8> restaged = Read();
+            Levers::SetRestageModelRecords(saved);
+            EXPECT_EQ(Rgba8Rmse(kept, restaged), 0.0) << what << ": the kept records and casters draw another frame";
+            Tick(2);
         }
 
         [[nodiscard]] static u32 Retained()
@@ -448,26 +483,14 @@ namespace OloEngine::Tests
     TEST_F(ModelFleetScene, RecordsAreKeptUntilSomethingAboutTheModelChanges)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        const auto expectTheRestagedFrame = [&](const char* what)
-        {
-            const std::vector<u8> kept = Read();
-            const bool saved = Levers::RestageModelRecords();
-            Levers::SetRestageModelRecords(true);
-            Tick();
-            EXPECT_EQ(Retained(), 0u) << what << ": the lever did not restage";
-            const std::vector<u8> restaged = Read();
-            Levers::SetRestageModelRecords(saved);
-            EXPECT_EQ(Rgba8Rmse(kept, restaged), 0.0) << what << ": the kept records and casters draw another frame";
-            Tick(2);
-        };
-
         Tick(3);
         EXPECT_EQ(Retained(), m_FleetMeshes) << "nothing changed, so every record is kept";
         EXPECT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
-        expectTheRestagedFrame("at rest");
+        ExpectTheRestagedFrame("at rest");
 
         // Moved: this model alone is staged, with one frame of motion.
-        Entity moved = m_Fleet.back();
+        Entity moved = ShipInView();
+        const std::vector<u8> atRest = Read();
         moved.GetComponent<TransformComponent>().Translation.z += 1.0f;
         Tick();
         EXPECT_EQ(Retained(), m_FleetMeshes - m_ModelMeshes);
@@ -480,7 +503,8 @@ namespace OloEngine::Tests
         ASSERT_NE(record, nullptr);
         EXPECT_NEAR(record->CurrentTransform.Row2.w - record->PreviousTransform.Row2.w, 0.0f, 1e-6f)
             << "a kept record must not keep last frame's motion";
-        expectTheRestagedFrame("after a move (shadow included)");
+        EXPECT_GT(Rgba8Rmse(atRest, Read()), 0.0) << "the move is not in the picture, so no edit below would be";
+        ExpectTheRestagedFrame("after a move (shadow included)");
 
         // Another material source: a MaterialComponent overrides every mesh.
         const u32 importedMaterial = FirstRecord(moved)->MaterialIndex;
@@ -490,7 +514,7 @@ namespace OloEngine::Tests
         EXPECT_NE(FirstRecord(moved)->MaterialIndex, importedMaterial);
         Tick(2);
         EXPECT_EQ(Retained(), m_FleetMeshes);
-        expectTheRestagedFrame("with an override");
+        ExpectTheRestagedFrame("with an override");
         {
             const std::vector<u8> picture = Read();
             const fs::path file = fs::path("assets") / "tests" / "visual" / (TestRenderBackend::EvidenceName("ModelFleet") + "Override.png");
@@ -508,7 +532,7 @@ namespace OloEngine::Tests
         Tick(2);
         EXPECT_EQ(Retained(), m_FleetMeshes);
         EXPECT_GT(Rgba8Rmse(red, Read()), 0.0) << "an in-place material edit did not reach the frame";
-        expectTheRestagedFrame("after an in-place material edit");
+        ExpectTheRestagedFrame("after an in-place material edit");
 
         // Hidden for a frame: its records go, and come back.
         moved.GetComponent<ModelComponent>().m_Visible = false;
@@ -519,6 +543,70 @@ namespace OloEngine::Tests
         EXPECT_NE(FirstRecord(moved), nullptr);
         EXPECT_EQ(Retained(), m_FleetMeshes - m_ModelMeshes);
         Tick(2);
-        expectTheRestagedFrame("after being hidden for a frame");
+        ExpectTheRestagedFrame("after being hidden for a frame");
+    }
+
+    // Mesh::SetMeshSource and Mesh::SetSubmeshIndex change what a mesh draws without
+    // changing the mesh, the model or the source it drew before. The colour draw
+    // follows at once; the record and the casters must follow in the same frame.
+    TEST_F(ModelFleetScene, AMeshThatNamesOtherGeometryInPlaceIsStagedAgain)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        // A box the size of a hull, in two submeshes of different length.
+        const Ref<MeshSource> cube = MeshPrimitives::CreateCube()->GetMeshSource();
+        TArray<Vertex> vertices = cube->GetVertices();
+        TArray<u32> indices = cube->GetIndices();
+        for (Vertex& vertex : vertices)
+            vertex.Position = vertex.Position * 6.0f + glm::vec3(0.0f, 3.0f, 0.0f);
+        const auto vertexCount = static_cast<u32>(vertices.Num());
+        const auto indexCount = static_cast<u32>(indices.Num());
+        const u32 split = (indexCount / 9u) * 3u;
+        ASSERT_GT(split, 0u);
+        auto box = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+        for (const u32 first : { 0u, split })
+        {
+            Submesh part;
+            part.m_BaseIndex = first;
+            part.m_IndexCount = first == 0u ? split : indexCount - split;
+            part.m_VertexCount = vertexCount;
+            box->AddSubmesh(part);
+        }
+        box->Build();
+
+        const auto expectStaged = [&](const char* what, u32 firstIndex, u32 count)
+        {
+            SCOPED_TRACE(what);
+            EXPECT_EQ(Retained(), 0u) << "every ship shares the model, so none of their records describe it any more";
+            const GPUSceneInstance* record = FirstRecord(m_ModelEntity);
+            ASSERT_NE(record, nullptr) << "the record still names the geometry from before the edit";
+            const GPUSceneGeometry* geometry = Renderer3D::GetGPUScene().GetLiveGeometryRecordBySlot(
+                record->GeometryIndex, record->GeometryGeneration);
+            ASSERT_NE(geometry, nullptr);
+            EXPECT_EQ(geometry->FirstIndex, firstIndex);
+            EXPECT_EQ(geometry->IndexCount, count);
+        };
+
+        Tick(3);
+        ASSERT_EQ(Retained(), m_FleetMeshes);
+        const std::vector<u8> hulls = Read();
+
+        Ref<Mesh> mesh = m_Model->GetMeshes()[0];
+        mesh->SetMeshSource(box);
+        ASSERT_EQ(mesh->GetSubmeshIndex(), 0u);
+        Tick();
+        expectStaged("another source", 0u, split);
+        Tick(2);
+        EXPECT_EQ(Retained(), m_FleetMeshes);
+        const std::vector<u8> firstPart = Read();
+        EXPECT_GT(Rgba8Rmse(hulls, firstPart), 0.0);
+        ExpectTheRestagedFrame("after SetMeshSource");
+
+        mesh->SetSubmeshIndex(1);
+        Tick();
+        expectStaged("another submesh", split, indexCount - split);
+        Tick(2);
+        EXPECT_EQ(Retained(), m_FleetMeshes);
+        EXPECT_GT(Rgba8Rmse(firstPart, Read()), 0.0);
+        ExpectTheRestagedFrame("after SetSubmeshIndex");
     }
 } // namespace OloEngine::Tests
