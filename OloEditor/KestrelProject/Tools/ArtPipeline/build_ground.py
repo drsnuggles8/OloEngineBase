@@ -1,0 +1,133 @@
+"""Build KESTREL's snow-free ground layers and the rock sheets from CC0 scans (#2166).
+
+    python build_ground.py [--stage DIR] [--check] [<Set> ...]
+
+Needs numpy, scipy and Pillow. Every set describes the ground WITHOUT snow: snow is laid on top by the
+winter look (#2165). A set is <Name>_Color.jpg (sRGB), <Name>_Normal.jpg (OpenGL, +Y up) and <Name>_ARM.jpg
+(R occlusion, G roughness, B metalness = 0), the three maps a terrain layer takes.
+"""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+from scipy.ndimage import gaussian_filter
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import kestrel_nature as nature  # noqa: E402
+from kestrel_needles import to_linear, to_srgb  # noqa: E402
+from kestrel_publish import publish, same_content  # noqa: E402
+
+ASSETS = HERE.parent.parent / "Assets"
+GREY = np.array([0.2126, 0.7152, 0.0722], np.float32)
+
+
+@dataclass(frozen=True)
+class Sheet:
+    scan: str
+    metres: float  # what one tile shows on the ground
+    size: int
+    mean: tuple[float, float, float]  # average colour, linear
+    saturation: float = 0.7
+    contrast: float = 1.0
+    flatten: float = 0.0  # metres: brightness changes wider than this are evened out, so the tile does not show
+    relief: float = 0.0  # metres: normals wider than this are removed because the mesh has them
+    folder: str = "Terrain/Ground"
+    source: str = "2k"
+    second: str = ""  # another scan mixed in by a noise mask
+    amount: float = 0.0
+
+
+SHEETS = {
+    # Mown and grazed Alpine grass outside the growing season: straw with green in it.
+    "Meadow": Sheet("withered_grass", 2.0, 1024, (0.135, 0.118, 0.055), 0.75, 1.0, 0.5, second="leafy_grass", amount=0.55),
+    # Under spruce: needles, twigs, dark earth.
+    "Litter": Sheet("forest_ground_06", 2.11, 1024, (0.060, 0.042, 0.027), 0.8, 1.1, 0.5),
+    # Broken schist and greywacke below a face.
+    "Scree": Sheet("gray_rocks", 1.8, 1024, (0.175, 0.170, 0.155), 0.22, 1.0, 0.6),
+    # The mountain's own rock, for slopes too steep to hold soil. The crag below uses the same scan.
+    "Cliff": Sheet("marble_cliff_05", 20.0, 1024, (0.160, 0.151, 0.133), 0.38, 1.25, 6.0),
+    "Crag": Sheet("marble_cliff_05", 13.0, 4096, (0.160, 0.151, 0.133), 0.38, 1.35, 6.0, relief=0.35, folder="Models/Rock/Crag", source="4k"),
+}
+
+
+def blur(a, sigma):
+    return gaussian_filter(a, (sigma, sigma) if a.ndim == 2 else (sigma, sigma, 0), mode="wrap")
+
+
+def load(asset, kind, resolution, size):
+    im = Image.open(nature.scan_file(asset, kind, resolution)).convert("RGB")
+    return np.asarray(im.resize((size, size), Image.Resampling.LANCZOS) if im.size[0] != size else im, np.float32) / 255
+
+
+def build(name: str, stage: Path) -> list[str]:
+    s = SHEETS[name]
+    color = to_linear(load(s.scan, "Diffuse", s.source, s.size))
+    normal = load(s.scan, "nor_gl", s.source, s.size) * 2 - 1
+    slope = normal[..., :2] / np.maximum(normal[..., 2:], 0.15)
+    arm = load(s.scan, "arm", s.source, s.size)
+    if s.second:
+        rng = np.random.default_rng(7)
+        mask = blur(rng.standard_normal((s.size, s.size)).astype(np.float32), s.size * 0.010)
+        mask = np.clip(0.5 + mask / mask.std() * 0.45 + (s.amount - 0.5), 0, 1)[..., None]
+        other = to_linear(load(s.second, "Diffuse", s.source, s.size))
+        other *= color.mean() / other.mean()
+        n2 = load(s.second, "nor_gl", s.source, s.size) * 2 - 1
+        color = color * (1 - mask) + other * mask
+        slope = slope * (1 - mask) + n2[..., :2] / np.maximum(n2[..., 2:], 0.15) * mask
+        arm = arm * (1 - mask) + load(s.second, "arm", s.source, s.size) * mask
+    pixels = s.size / s.metres
+    if s.flatten:
+        broad = blur(color @ GREY, s.flatten * pixels)
+        color = color * (broad.mean() / np.maximum(broad, 1e-3))[..., None] ** 0.8
+    grey = (color @ GREY)[..., None]
+    detail = (grey + (color - grey) * s.saturation) / np.maximum(color.mean((0, 1)), 1e-4)
+    color = np.asarray(s.mean, np.float32) * np.maximum(detail, 1e-3) ** s.contrast
+    color *= np.asarray(s.mean, np.float32) / color.mean((0, 1))
+    if s.relief:
+        slope = slope - blur(slope, s.relief * pixels)
+    normal = np.dstack([slope, np.ones(slope.shape[:2], np.float32)])
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    arm = np.dstack([arm[..., 0], np.clip(arm[..., 1], 0.55, 1), np.zeros(arm.shape[:2], np.float32)])
+    out = []
+    for kind, data in (("Color", to_srgb(color)), ("Normal", normal * 0.5 + 0.5), ("ARM", arm)):
+        im = Image.fromarray((np.clip(data, 0, 1) * 255 + 0.5).astype(np.uint8))
+        if kind == "ARM" and s.size > 1024:
+            im = im.resize((1024, 1024), Image.Resampling.BOX)
+        file = f"{name}_{kind}.jpg"
+        im.save(stage / file, quality=93, subsampling=0)
+        out.append(file)
+    return out
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    staged = Path(args[args.index("--stage") + 1]).resolve() if "--stage" in args else None
+    names = [a for a in args if a in SHEETS] or list(SHEETS)
+    status = 0
+    for name in names:
+        with tempfile.TemporaryDirectory(prefix="kestrel-ground-") as scratch:
+            stage = staged or Path(scratch)
+            stage.mkdir(parents=True, exist_ok=True)
+            files, target = build(name, stage), ASSETS / SHEETS[name].folder
+            if staged:
+                continue
+            if "--check" in args:
+                stale = [f for f in files if not (target / f).is_file() or not same_content(stage / f, target / f)]
+                status |= bool(stale)
+                print(f"{name}: {'stale ' + ', '.join(stale) if stale else 'up to date'}")
+                continue
+            target.mkdir(parents=True, exist_ok=True)
+            print(f"{name}: {len(publish(stage, target, files))} changed file(s)")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

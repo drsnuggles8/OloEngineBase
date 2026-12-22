@@ -170,6 +170,14 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Conifers/
     Licence: KESTREL-Proprietary
+  - Path: Models/Conifers/Spruce/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Conifers/Spruce/SpruceAtlasColor.png
+    Licence: CC0-1.0
+    Notice: Models/Conifers/Spruce/NOTICE.txt
+  - Path: Models/Conifers/Spruce/SpruceAtlasNormal.png
+    Licence: CC0-1.0
+    Notice: Models/Conifers/Spruce/NOTICE.txt
   - Path: Models/Lifts/DoubleChair/
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/README.md
@@ -180,12 +188,18 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/TBar/
     Licence: KESTREL-Proprietary
+  - Path: Models/Rock/Crag/
+    Licence: CC0-1.0
+    Notice: Models/Rock/Crag/NOTICE.txt
   - Path: Models/Skier/
     Licence: KESTREL-Proprietary
   - Path: Scenes/
     Licence: KESTREL-Proprietary
   - Path: Scripts/
     Licence: KESTREL-Proprietary
+  - Path: Terrain/Ground/
+    Licence: CC0-1.0
+    Notice: Terrain/Ground/NOTICE.txt
   - Path: Terrain/SliceValley/
     Licence: Copernicus-DEM-GLO-30
     Notice: Terrain/SliceValley/NOTICE.txt

@@ -1,0 +1,10 @@
+Scans used here, all by Poly Haven (https://polyhaven.com), dedicated to the public domain under
+CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/, https://polyhaven.com/license).
+Checked on 2026-12-22. No attribution is required; it is given with thanks.
+
+Meadow: withered_grass (https://polyhaven.com/a/withered_grass) and leafy_grass (https://polyhaven.com/a/leafy_grass).
+Litter: forest_ground_06 (https://polyhaven.com/a/forest_ground_06).
+Scree: gray_rocks (https://polyhaven.com/a/gray_rocks).
+Cliff: marble_cliff_05 (https://polyhaven.com/a/marble_cliff_05).
+
+Built by Tools/ArtPipeline/build_ground.py. URLs and SHA-256: Tools/ArtPipeline/nature_pins.json.
