@@ -50,7 +50,7 @@ layout(location = 2) in vec2 a_TexCoord;
 
 layout(location = 3) in vec4 a_PositionScale;  // xyz = terrain-local pos, w = scale
 layout(location = 4) in vec4 a_RotationHeight; // x = Y rotation (rad), y = height, z = fade, w = unused
-layout(location = 5) in vec4 a_ColorAlpha;     // rgb = tint, a = alpha cutoff
+layout(location = 5) in vec4 a_ColorAlpha;     // rgb = tint, a = source slot
 #endif
 
 // The shared camera block (include/CameraCommon.glsl), identical in every
@@ -59,13 +59,7 @@ layout(location = 5) in vec4 a_ColorAlpha;     // rgb = tint, a = alpha cutoff
 // lane (issue #1452).
 #include "CameraCommon.glsl"
 
-// Foliage uploads ONE shared InstanceData entry for all N pulled instances
-// (see FoliageRenderer::Render) — per-instance data rides the 48-byte
-// instance stream instead. OLO_INSTANCE_SINGLE keeps the include from
-// indexing that one entry by gl_InstanceIndex (GL: garbage read, Vulkan:
-// device-losing page fault at high instance counts).
-#define OLO_INSTANCE_SINGLE 1
-#include "InstanceBlock_Vertex.glsl"
+#include "GPUSceneFoliage.glsl"
 
 #include "FoliageParams.glsl"
 
@@ -116,11 +110,20 @@ void main()
     vec4 a_ColorAlpha = vec4(b_Instances.v[instBase + 8], b_Instances.v[instBase + 9],
                              b_Instances.v[instBase + 10], b_Instances.v[instBase + 11]);
 #endif
-    OLO_INSTANCE_FORWARD();
+#ifndef OLO_INSTANCE_NO_FORWARD
+    v_InstanceIndex = 0;
+#endif
+    uint sourceSlot = uint(a_ColorAlpha.w);
+    PlantMotion plant;
+    if (!resolvePlantMotion(sourceSlot, a_PositionScale, a_RotationHeight.xy, plant))
+    {
+        gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
+        return;
+    }
 
-    float scale = a_PositionScale.w;
-    float rotation = a_RotationHeight.x;
-    float height = a_RotationHeight.y;
+    float scale = plant.positionScale.w;
+    float rotation = plant.rotationHeight.x;
+    float height = plant.rotationHeight.y;
 
     // World-space card radius. u_ImpostorParams1.y is the OBJECT-space radius the
     // bake framed the mesh with, and the meshes are authored unit-height
@@ -148,11 +151,11 @@ void main()
     //
     // `instWorld` is the pivot and is computed below from the instance Transform alone, so it
     // is hoisted here; nothing above this point depends on it.
-    vec3 instWorldPivot = (instances[0].Transform * vec4(a_PositionScale.xyz, 1.0)).xyz;
-    vec3 instWorldPrev = (instances[0].PrevTransform * vec4(a_PositionScale.xyz, 1.0)).xyz;
+    vec3 instWorldPivot = (plantParent.current * vec4(plant.positionScale.xyz, 1.0)).xyz;
+    vec3 instWorldPrev = (plant.previousModel * vec4(plant.previousPositionScale.xyz, 1.0)).xyz;
     float lodDist = distance(instWorldPivot, u_MeshViewPos.xyz);
     float lodPrevDist = distance(instWorldPrev, u_PrevMeshViewPos.xyz);
-    float instanceSeed = foliageLodInstanceHash(a_PositionScale.xyz);
+    float instanceSeed = foliageLodInstanceHash(plant.positionScale.xyz);
     float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist);
     float lodScale = foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodDist);
     // The previous frame's compensation, so the growth reaches this card's
@@ -166,22 +169,6 @@ void main()
 
     float radius = u_ImpostorParams1.y * height * scale;
 
-    // Instance pivot. Foliage's per-instance positions are TERRAIN-LOCAL (x/z in
-    // [0, WorldSize], y the raw sampled height), so they only become world
-    // positions after the owning terrain's transform — which DrawFoliageLayer
-    // uploads as the single instance entry, already made render-relative by
-    // UploadModelInstance. Foliage_Instance.glsl has always multiplied through
-    // it; this stage did not, and subtracted the render origin directly instead
-    // on the belief that a_PositionScale was absolute world (issue #953). It is
-    // not: no island sits at the origin, so every impostor card rendered at its
-    // island's LOCAL coordinates — all six islands' pines piled into one heap
-    // over open water near (0,0,0), hanging above anything the terrain can
-    // reach, which from the boat reads as a swarm of dark specks in the sky.
-    //
-    // Reading instances[0] (with OLO_INSTANCE_SINGLE above) is what makes the
-    // transform safe here, rather than indexing by gl_InstanceIndex,
-    // which is the out-of-bounds hazard the old comment was really about (issue
-    // #433). The two got conflated, and the transform was dropped with them.
     vec3 instWorld = instWorldPivot;
 
     // Authored-mesh hand-over (issue #1233), decided per INSTANCE from the
@@ -216,13 +203,14 @@ void main()
     // Far field retains coherent whole-card trunk/branch motion. Fine leaf
     // flutter is baked away; the near mesh remains its detailed consumer.
     float influence = dot(u_WindWeights.xyz, vec3(1.0)) > 0.0 ? 0.5 : 0.15;
-    FoliageDeformation sway = foliageDeform(vec3(0.0), vec3(0.0, influence, 0.0), a_PositionScale.xyz, a_RotationHeight.w,
-                                            instances[0].Transform, instances[0].PrevTransform);
-    vec3 cardCenterCur = cardCenter + mat3(instances[0].Transform) * sway.Current;
-    vec3 prevInstWorld = (instances[0].PrevTransform * vec4(a_PositionScale.xyz, 1.0)).xyz;
+    FoliageDeformation sway = foliageDeform(vec3(0.0), vec3(0.0, influence, 0.0), plant.positionScale.xyz, a_RotationHeight.w,
+                                            plantParent.current, plant.previousModel, plant.previousPositionScale.xyz);
+    vec3 cardCenterCur = cardCenter + mat3(plantParent.current) * sway.Current;
+    vec3 prevInstWorld = (plant.previousModel * vec4(plant.previousPositionScale.xyz, 1.0)).xyz;
+    float previousSize = plant.previousRotationHeight.y * plant.previousPositionScale.w * lodScalePrev;
     vec3 cardCenterPrev = prevInstWorld +
-                          vec3(0.0, 0.5 * height * scale * (lodScale > 0.0 ? lodScalePrev / lodScale : 1.0), 0.0) +
-                          mat3(instances[0].PrevTransform) * sway.Previous;
+                          vec3(0.0, 0.5 * previousSize, 0.0) +
+                          mat3(plant.previousModel) * sway.Previous;
 
     // Camera-facing basis. u_CameraPosition is treated in the same space as the
     // render-relative pivot (renderOrigin ~ 0 for authored scenes) — matches the
@@ -236,11 +224,10 @@ void main()
     vec3 cardWorld = foliageImpostorPoint(cardCenterCur, cardCenterCur + toCam, offset);
     // Carry the previous main eye explicitly. VP alone cannot recover an
     // orthographic eye; a current-eye fallback loses camera-facing history.
-    // At the PREVIOUS frame's size: both the card's half-extent and the pivot
-    // offset that rides on it scale with the compensation, so a card that is
-    // growing reports the motion it actually has.
-    float scaleRatioPrev = lodScale > 0.0 ? (lodScalePrev / lodScale) : 1.0;
-    vec3 cardWorldPrev = foliageImpostorPoint(cardCenterPrev, u_PrevMeshViewPos.xyz, offset * scaleRatioPrev);
+    // The plant can change height or scale even when its LOD stays fixed.
+    // Use the same previous size for the card's extent and its centre.
+    vec2 previousOffset = (a_TexCoord - 0.5) * (2.0 * u_ImpostorParams1.y * previousSize);
+    vec3 cardWorldPrev = foliageImpostorPoint(cardCenterPrev, u_PrevMeshViewPos.xyz, previousOffset);
 
     v_CardWorld = cardWorld;
     #ifndef OLO_FOLIAGE_SHADOW
@@ -250,7 +237,7 @@ void main()
     v_InstanceTint = clamp(a_ColorAlpha.rgb / baseSafe, vec3(0.5), vec3(1.5));
 #endif
     v_PivotWorld = cardCenterCur;
-    v_AlphaCutoff = a_ColorAlpha.a;
+    v_AlphaCutoff = u_AlphaCutoff;
     v_Rotation = rotation;
     v_Radius = radius; // world-space half-size, needed by the fragment's virtual-plane UV
 

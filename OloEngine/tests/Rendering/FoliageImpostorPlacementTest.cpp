@@ -187,16 +187,31 @@ TEST(FoliageImpostorPlacementTest, BothFoliageStagesPlaceInstancesThroughTheTerr
         const std::string vertex = StripComments(VertexStageOf(source));
         ASSERT_FALSE(vertex.empty()) << shader << " has no #type vertex stage";
 
-        const bool transformsStreamPosition = vertex.find("instances[0].Transform * vec4(a_PositionScale.xyz") != std::string::npos;
-        const bool transformsNamedPosition = vertex.find("instancePos = a_PositionScale.xyz") != std::string::npos &&
-                                             vertex.find("instances[0].Transform * vec4(instancePos") != std::string::npos;
-        EXPECT_TRUE(transformsStreamPosition || transformsNamedPosition)
-            << shader
-            << ": the vertex stage must turn the TERRAIN-LOCAL instance position into a world "
-               "position through instances[0].Transform (the owning terrain's transform, uploaded by "
-               "CommandDispatch::DrawFoliageLayer and already made render-relative by "
-               "UploadModelInstance). Without it the plants render at their island's local "
-               "coordinates — see issue #953.";
+        EXPECT_NE(vertex.find("resolvePlantMotion(sourceSlot,"), std::string::npos) << shader;
+        EXPECT_TRUE(vertex.find("plantParent.current * vec4(plant.positionScale.xyz") != std::string::npos ||
+                    vertex.find("plantParent.current * vec4(instancePos") != std::string::npos)
+            << shader << " must place the canonical terrain-local pivot through its owner (#953)";
+        EXPECT_NE(vertex.find("plant.previousModel * vec4(plant.previousPositionScale.xyz"), std::string::npos)
+            << shader << " must reproject from the same plant's prior placement";
+        EXPECT_EQ(vertex.find("instances[0]"), std::string::npos) << shader;
+    }
+}
+
+TEST(FoliageImpostorPlacementTest, OnlyRefusedTablesUseUncompactedPoses)
+{
+    const auto motion = StripComments(ReadShader("include/GPUSceneFoliage.glsl"));
+    const auto refused = motion.find("if (plantTable.header.y == 0u)");
+    const auto stream = motion.find("PlantMotion(positionScale, positionScale, rotationHeight, rotationHeight");
+    const auto guard = motion.find("if (sourceSlot >= plantTable.header.y)");
+    const auto linked = motion.find("plant = plantMotion(sourceSlot)");
+    ASSERT_NE(linked, std::string::npos);
+    EXPECT_LT(refused, stream);
+    EXPECT_LT(stream, guard);
+    EXPECT_LT(guard, linked);
+    for (const char* shader : { "FoliageInstanceVertexStage", "FoliageImpostorVertexStage", "FoliageDepthVertexStage" })
+    {
+        const auto vertex = StripComments(ReadShader((std::string("include/") + shader + ".glsl").c_str()));
+        EXPECT_NE(vertex.find("resolvePlantMotion(sourceSlot, a_PositionScale, a_RotationHeight.xy, plant)"), std::string::npos) << shader;
     }
 }
 
@@ -213,12 +228,8 @@ TEST(FoliageImpostorPlacementTest, ImpostorDoesNotTreatInstancePositionsAsAbsolu
         const std::string vertex = StripComments(VertexStageOf(ReadShader(program)));
         ASSERT_FALSE(vertex.empty());
 
-        EXPECT_EQ(vertex.find("a_PositionScale.xyz - u_RenderOrigin"), std::string::npos)
-            << "Foliage_Impostor.glsl is subtracting the render origin from the instance position "
-               "again. That treats a TERRAIN-LOCAL position as absolute world (issue #953). Reading "
-               "instances[0].Transform here is safe: foliage uploads one entry (OLO_INSTANCE_SINGLE) and reads it at 0 rather than "
-               "indexing by gl_InstanceIndex, which is the out-of-bounds hazard from issue #433 that "
-               "the original comment conflated this with.";
+        EXPECT_EQ(vertex.find("plant.positionScale.xyz - u_RenderOrigin"), std::string::npos)
+            << "A plant's pivot is terrain-local. The parent record already accounts for the render origin.";
     }
 }
 
@@ -269,6 +280,21 @@ TEST(FoliageImpostorPlacementTest, ImpostorCardIsAnchoredOnTheMeshCentreNotItsRa
     }
 }
 
+TEST(FoliageImpostorPlacementTest, PreviousCardExtentUsesThePreviousPlantSize)
+{
+    for (const char* program : kImpostorPrograms)
+    {
+        SCOPED_TRACE(program);
+        const std::string vertex = StripComments(VertexStageOf(ReadShader(program)));
+        // A plant growing from 2 to 4 at unit scale and fixed LOD must still
+        // reproject its edges at radius 1 for a bake radius of 0.5.
+        EXPECT_NE(vertex.find("previousSize = plant.previousRotationHeight.y * plant.previousPositionScale.w * lodScalePrev;"), std::string::npos);
+        EXPECT_NE(vertex.find("previousOffset = (a_TexCoord - 0.5) * (2.0 * u_ImpostorParams1.y * previousSize);"), std::string::npos);
+        EXPECT_NE(vertex.find("cardWorldPrev = foliageImpostorPoint(cardCenterPrev, u_PrevMeshViewPos.xyz, previousOffset);"), std::string::npos);
+        EXPECT_NE(vertex.find("v_PrevCardWorld = cardWorldPrev;"), std::string::npos);
+    }
+}
+
 // The card has to carry the per-instance height, or it is short by the whole
 // unit-height-mesh factor.
 TEST(FoliageImpostorPlacementTest, ImpostorCardRadiusUsesThePerInstanceHeight)
@@ -279,7 +305,7 @@ TEST(FoliageImpostorPlacementTest, ImpostorCardRadiusUsesThePerInstanceHeight)
         const std::string vertex = StripComments(VertexStageOf(ReadShader(program)));
         ASSERT_FALSE(vertex.empty());
 
-        EXPECT_NE(vertex.find("a_RotationHeight.y"), std::string::npos)
+        EXPECT_NE(vertex.find("float height = plant.rotationHeight.y;"), std::string::npos)
             << "Foliage_Impostor.glsl never reads the per-instance height. The foliage meshes are "
                "authored unit-height (pine.obj spans y in [0,1]) and the near path applies the world "
                "height itself (`localPos.y *= height * scale`), so a card sized from the bake radius "

@@ -211,6 +211,15 @@ namespace OloEngine::Tests
             EXPECT_EQ(actual[index].m_StateHash, expected[index].m_StateHash);
             const auto& row = output->Layers[actual[index].m_LayerIndex].Instances[actual[index].m_BufferIndex];
             EXPECT_FLOAT_EQ(row.RotationHeight.w, FoliageWindPhase(actual[index].m_Id));
+            EXPECT_FLOAT_EQ(row.ColorAlpha.w, static_cast<f32>(actual[index].m_BufferIndex));
+            const auto& table = output->Layers[actual[index].m_LayerIndex].CullTable.Words;
+            ASSERT_GE(table.Num(), 12);
+            const auto offset = 12u + table[2] + table[1] + actual[index].m_BufferIndex * 16u;
+            ASSERT_GE(static_cast<u32>(table.Num()), offset + 16u);
+            GPUScenePlant plant{};
+            std::memcpy(&plant, table.GetData() + offset, sizeof(plant));
+            EXPECT_EQ((static_cast<u64>(plant.Identity.y) << 32u) | plant.Identity.x, actual[index].m_Id);
+            EXPECT_FLOAT_EQ(plant.PositionScale.y, row.PositionScale.y);
         }
     }
 
@@ -318,6 +327,35 @@ namespace OloEngine::Tests
     }
 
     // ── Terrain ──────────────────────────────────────────────────────────
+
+    TEST(FoliageInstanceIdentity, PreviousPoseFollowsPlacementAcrossReorderAndIsConsumedOnce)
+    {
+        FoliageInstanceRegistry registry;
+        const TArray<FoliageLayer> layers{ MakeLayer("Grass") };
+        Regenerate(registry, layers, FlatField(0.25f));
+        const auto before = registry.GetRecords();
+        ASSERT_GT(before.Num(), 1);
+        for (const auto& record : before)
+        {
+            EXPECT_EQ(record.RasterRecord().Identity.z, 0u);
+            EXPECT_FLOAT_EQ(record.RasterRecord().PreviousPositionScale.y, record.m_Position.y);
+        }
+        Regenerate(registry, layers, FlatField(0.75f), FoliageRepresentation::MeshCard, false, true);
+        for (const auto& record : before)
+        {
+            const auto* after = registry.Find(record.m_Id);
+            ASSERT_NE(after, nullptr);
+            const auto plant = after->RasterRecord();
+            EXPECT_EQ(plant.Identity.z, 1u);
+            EXPECT_FLOAT_EQ(plant.PreviousPositionScale.x, record.m_Position.x);
+            EXPECT_FLOAT_EQ(plant.PreviousPositionScale.y, record.m_Position.y);
+            EXPECT_FLOAT_EQ(plant.PreviousPositionScale.z, record.m_Position.z);
+            EXPECT_GT(plant.PositionScale.y, plant.PreviousPositionScale.y);
+        }
+        Regenerate(registry, layers, FlatField(0.75f));
+        for (const auto& record : registry.GetRecords())
+            EXPECT_FLOAT_EQ(record.RasterRecord().PreviousPositionScale.y, record.m_Position.y);
+    }
 
     TEST(FoliageInstanceIdentity, SculptKeepsIdentityAndMovesPosition)
     {

@@ -24,6 +24,7 @@
 // Initialize the HAL before gtest can introduce Windows Yield/MemoryBarrier macros.
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/GPUScene/GPUSceneFoliage.h"
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Renderer/Debug/RenderTargetCopyLedger.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
@@ -8790,10 +8791,12 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
         glm::vec4 ColorAlpha;
     };
     static_assert(sizeof(FoliageInstance) == 48, "V8 instance stride is 48 bytes");
+    // Reverse the source links and poison the culling positions. Reading
+    // either the compacted index or the VBO pose now fails the colour probes.
     const std::array<FoliageInstance, 3> instances{
-        FoliageInstance{ { -0.6f, -0.25f, 0.5f, 0.5f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f, 0.5f } },
-        FoliageInstance{ { 0.0f, -0.25f, 0.5f, 0.5f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.5f } },
-        FoliageInstance{ { 0.6f, -0.25f, 0.5f, 0.5f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.5f } },
+        FoliageInstance{ { 9.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f, 2.0f } },
+        FoliageInstance{ { 9.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 1.0f } },
+        FoliageInstance{ { 9.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f } },
     };
     auto instanceVB = VertexBuffer::Create(static_cast<u32>(sizeof(instances)));
     instanceVB->SetLayout({ { ShaderDataType::Float4, "a_PositionScale" },
@@ -8847,14 +8850,27 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     auto windUbo = UniformBuffer::Create(sizeof(windZeros), 15);
     windUbo->SetData(windZeros.data(), sizeof(windZeros));
 
-    // InstanceBlock_Vertex's SSBO 15: the shader indexes it by
-    // gl_InstanceIndex (the production path uploads ONE entry and relies on
-    // instance 0 — the impostor-card doc's known quirk), so give it three
-    // identity entries to keep every read in bounds and deterministic.
-    const std::array<InstanceData, 3> modelInstances{};
-    auto modelSSBO = StorageBuffer::Create(sizeof(modelInstances), 15);
-    modelSSBO->SetData(modelInstances.data(), sizeof(modelInstances));
-    modelSSBO->Bind();
+    const GPUScenePlantParent parent{};
+    auto parentBuffer = StorageBuffer::Create(sizeof(parent), 16);
+    parentBuffer->SetData(&parent, sizeof(parent));
+    parentBuffer->Bind();
+    // 12 header words, one group (8), three membership words, three records.
+    std::array<u32, 23 + 3 * sizeof(GPUScenePlant) / sizeof(u32)> table{};
+    table[0] = 1u;
+    table[1] = 3u;
+    table[2] = 8u;
+    for (u32 slot = 0; slot < 3u; ++slot)
+    {
+        GPUScenePlant plant{};
+        plant.PositionScale = { (1.0f - static_cast<f32>(slot)) * 0.6f, -0.25f, 0.5f, 0.5f };
+        plant.PreviousPositionScale = plant.PositionScale;
+        plant.RotationHeight = { 0.0f, 1.0f, 0.0f, 1.0f };
+        plant.Identity.x = slot + 1u;
+        std::memcpy(table.data() + 23u + slot * 16u, &plant, sizeof(plant));
+    }
+    auto plantBuffer = StorageBuffer::Create(sizeof(table), 19);
+    plantBuffer->SetData(table.data(), sizeof(table));
+    plantBuffer->Bind();
 
     auto whiteTexture = MakeSolidTexture(4, 255, 255, 255, 255);
     ASSERT_TRUE(whiteTexture);
@@ -8876,32 +8892,32 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     Ref<Framebuffer> sceneFramebuffer = Framebuffer::Create(sceneSpec);
     ASSERT_TRUE(sceneFramebuffer);
 
-    SubmitFrame(
-        [&]()
-        {
-            sceneFramebuffer->Bind();
-            RenderCommand::SetViewport(0, 0, kSize, kSize);
-            RenderCommand::SetClearColor({ 0.0f, 0.0f, 0.0f, 1.0f });
-            RenderCommand::Clear();
-            RenderCommand::SetDepthTest(true);
-            RenderCommand::SetDepthFunc(RHI::CompareOp::Less);
-            RenderCommand::SetDepthMask(true);
-            RenderCommand::SetBlendState(false);
-            RenderCommand::DisableCulling();
+    const auto drawCards = [&]()
+    {
+        sceneFramebuffer->Bind();
+        RenderCommand::SetViewport(0, 0, kSize, kSize);
+        RenderCommand::SetClearColor({ 0.0f, 0.0f, 0.0f, 1.0f });
+        RenderCommand::Clear();
+        RenderCommand::SetDepthTest(true);
+        RenderCommand::SetDepthFunc(RHI::CompareOp::Less);
+        RenderCommand::SetDepthMask(true);
+        RenderCommand::SetBlendState(false);
+        RenderCommand::DisableCulling();
 
-            foliageShader->Bind();
-            RenderCommand::BindTexture(ShaderBindingLayout::TEX_DIFFUSE, whiteTexture->GetRHIHandle());
-            RenderCommand::BindTexture(29, windField->GetRHIHandle());
+        foliageShader->Bind();
+        RenderCommand::BindTexture(ShaderBindingLayout::TEX_DIFFUSE, whiteTexture->GetRHIHandle());
+        RenderCommand::BindTexture(29, windField->GetRHIHandle());
 
-            vao->Bind();
-            RenderCommand::DrawIndexedInstanced(vao, 6, 3);
+        vao->Bind();
+        RenderCommand::DrawIndexedInstanced(vao, 6, 3);
 
-            RHI::Barrier toSampled{};
-            toSampled.Resource = sceneFramebuffer->GetColorAttachmentHandle(0);
-            toSampled.Before = RHI::Access::ColorAttachmentWrite;
-            toSampled.After = RHI::Access::ShaderSampleRead;
-            api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &toSampled, 1 });
-        });
+        RHI::Barrier toSampled{};
+        toSampled.Resource = sceneFramebuffer->GetColorAttachmentHandle(0);
+        toSampled.Before = RHI::Access::ColorAttachmentWrite;
+        toSampled.After = RHI::Access::ShaderSampleRead;
+        api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &toSampled, 1 });
+    };
+    SubmitFrame(drawCards);
 
     EXPECT_EQ(api.GetPreparedDrawsThisRecording(), 1u);
     EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u);
@@ -8954,6 +8970,27 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     EXPECT_EQ(background[0], 0) << "uncovered pixels keep the clear";
     EXPECT_EQ(background[1], 0);
     EXPECT_EQ(background[2], 0);
+
+    // With no groups BuildLayer refuses compaction but must still supply
+    // a raster binding. Reverse the colours on screen so replaying the old
+    // table or retaining the old framebuffer cannot satisfy these probes.
+    FoliageGPUCuller culler;
+    FoliageGPUCuller::LayerResources refused;
+    FoliageInstanceRegistry empty;
+    ASSERT_FALSE(culler.BuildLayer(refused, empty, 0u, 3u, {}));
+    ASSERT_FALSE(refused.IsValid());
+    ASSERT_TRUE(refused.LayerBuffer);
+    auto rows = instances;
+    for (u32 i = 0; i < 3u; ++i)
+        rows[i].PositionScale = { (1.0f - static_cast<f32>(i)) * 0.6f, -0.25f, 0.5f, 0.5f };
+    instanceVB->SetData({ rows.data(), static_cast<u32>(sizeof(rows)) });
+    RenderCommand::BindStorageBuffer(19u, refused.LayerBuffer->GetRHIHandle());
+    SubmitFrame(drawCards);
+    ASSERT_TRUE(vkScene->GetColorAttachmentImage(0)->GetData(rendered, 0));
+    ASSERT_EQ(rendered.Num(), static_cast<sizet>(kSize) * kSize * 4);
+    EXPECT_NEAR(px(25, 64)[2], 8, 3);
+    EXPECT_NEAR(px(64, 64)[1], 8, 3);
+    EXPECT_NEAR(px(103, 64)[0], 8, 3);
 
     EXPECT_EQ(api.GetUnimplementedStubHitCount(), stubsBefore);
 }
