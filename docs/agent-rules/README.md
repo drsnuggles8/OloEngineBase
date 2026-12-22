@@ -131,7 +131,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [windows-sccache-warm-reuse.md](windows-sccache-warm-reuse.md): require native compiler statistics after a complete warm restore.
 - [self-hosted-ccache-slot-multiplier.md](self-hosted-ccache-slot-multiplier.md): size a self-hosted compiler cache by configurations x the runner slots that can build them.
 - [cache-entry-version-is-the-path-string.md](cache-entry-version-is-the-path-string.md): a cache's restore and its save must be handed the same path string, character for character.
-- [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md): print the cache statistics after every CI build and read the uncacheable line.
+- [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md): print the cache statistics after every CI build and read the uncacheable line, and keep commit hashes and worktree paths out of target definitions.
 - [ccache-pch-result-key-collision.md](ccache-pch-result-key-collision.md): never let ccache's `base_dir` share a precompiled header across checkout roots; run the PCH-producing compile without it.
 - [shader-pack-bake.md](shader-pack-bake.md): the CI-baked `.osp` pack, its content-hash invalidation, and why a fresh worktree does not fetch it.
 - [steamworks-platform-integration.md](steamworks-platform-integration.md): the SDK is developer-supplied, CI builds a stub, and exactly one TU may include a Valve header.

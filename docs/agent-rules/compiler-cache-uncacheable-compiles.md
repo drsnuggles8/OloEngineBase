@@ -40,6 +40,15 @@ CI run and on every local reconfigure. Only `BuildInfo.cpp` reads them; it now g
 from a generated header and the timestamp from a per-source definition. Anything that embeds a hash, a date or a counter must
 be scoped to the one file that consumes it.
 
+**A path that names the worktree is the same defect, seen from another worktree.** Seven such
+definitions on `OloEngine-Tests` cost every test object its direct hit from other worktrees, and the
+139 files that expanded one were compiled again in each
+([measurements](../analysis/build-layers-and-rebuilds-1574.md#what-this-branch-changed), #1574).
+`base_dir` rewrites include paths, never the value of a `-D`. Put the definition on one source file
+that hands the path out through a function, as `OloEngine/tests/TestPaths.cpp` does;
+`olo_refuse_worktree_paths_in_definitions()` in `cmake/CompilerCache.cmake` stops the configure when
+a target of the engine, the editor core or the tests has one.
+
 ## 3. The counters are shared, so per-build statistics need a stats log
 
 `CCACHE_DIR` on this box is deliberately shared by every job (one Unix account, one LRU).
