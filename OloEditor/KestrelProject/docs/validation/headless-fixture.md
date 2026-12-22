@@ -282,6 +282,27 @@ response table and writes `cp2-summary.json`. `KestrelFirstBusiness.*` in `Kestr
 valley season and a four-group region through the same fixture, and checks that the audit fails when a pass, a
 wage or a lift cost is posted twice or a day, a wage or a visitor goes missing.
 
+<a id="reputation-lab"></a>
+
+## Reputation lab
+
+Any First Business configuration takes `"reputation": 1`, which switches on [reputation](../gameplay/reputation.md)
+(#1860); without it, or with 0, the load is the CP2 one. The report then has `metrics.reputation` (the rating, the stars,
+the six categories, every cause with its share and cost, and the day log) and two more invariants:
+
+| invariant | holds when |
+|---|---|
+| `reputation_days` | every day the economy logged with visitors is in the reputation's day log once, with the same visitors, from the day the resort is rated (the last 60) |
+| `reputation_explained` | the causes' costs add up to what the rating lacks, up to rounding |
+
+[`cp4-reputation-season.json`](../../Fixtures/cp4-reputation-season.json) runs four winters of a four-group region on
+the `cp2-region.json` fixture: without reputation, with it, with three times the market, and with a day pass at three
+times the price. From `OloEditor/`:
+
+```powershell
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj --run-fixture KestrelProject/Fixtures/cp2-region.json --seeds 42 --config KestrelProject/Fixtures/cp4-reputation-season.json --report ../build-cached/cp4-reputation.json
+```
+
 <a id="guest-fixture"></a>
 
 ## Guest fixture

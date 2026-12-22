@@ -8,6 +8,7 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Reputation/KestrelReputationInputs.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
@@ -208,6 +209,8 @@ namespace Kestrel::Guests
             TArray<u32>& Options;
             Snow::Field* Snowpack = Snow::Find(World);
             const KestrelWeatherComponent* Climate = Weather::Find(World);
+            // What the resort's reputation counts (#1860), null without one. Write-only here.
+            Reputation::Inputs* Reported = Reputation::FindInputs(World);
             std::array<u32, 24> Exposure{}; // shared hourly weather, lazy within the tick
         };
 
@@ -320,7 +323,8 @@ namespace Kestrel::Guests
             guest.Since = at;
             guest.WakeAt = at + SpeedTravel(guest, segment.Travel);
             const Snow::Quality surface = SkiSurface(context, segment, guest.Id);
-            const i32 quality = RunMood(guest, segment.AssessedRank) - (surface == Snow::Quality::Ice ? 8 : 0);
+            const i32 fit = RunMood(guest, segment.AssessedRank);
+            const i32 quality = fit - (surface == Snow::Quality::Ice ? 8 : 0);
             if (quality < 0)
             {
                 guest.Day.PoorRun = segment.Id;
@@ -329,8 +333,10 @@ namespace Kestrel::Guests
             else
                 AddMood(context.Guests, guest, quality);
             const u32 occupancy = ++context.Guests.Occupancy[segment.Id];
-            if (segment.Capacity && occupancy > segment.Capacity)
+            const bool crowded = segment.Capacity && occupancy > segment.Capacity;
+            if (crowded)
                 Complain(context.Guests, guest, Reason::Crowding, 6);
+            Reputation::CountRun(context.Reported, surface, fit < 0, crowded);
             const auto speed = static_cast<u32>(1'000ull * segment.Travel / (guest.WakeAt - at));
             // Derive a local PCG from the Guests domain. Sampling risk
             // must not spend the next visitor's arrival or route draw.

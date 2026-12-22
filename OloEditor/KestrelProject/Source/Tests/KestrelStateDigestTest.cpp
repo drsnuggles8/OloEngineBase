@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(24); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750); 23: snow operations (#1738); 24: market size and business days (#1866)
+            hasher.WriteU32(25); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750); 23: snow operations (#1738); 24: market size and business days (#1866); 25: reputation (#1860)
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -191,6 +191,9 @@ namespace Kestrel::Tests
                 hasher.WriteF32(0.0f);
                 hasher.WriteU32(0);
             }
+            // Version 25: the reputation (#1860), absent in these scenes.
+            hasher.BeginSection("Kestrel.Reputation");
+            hasher.WriteU8(0);
             // Version 12: the researched list (#1752), empty in these scenes.
             hasher.BeginSection("Kestrel.Research");
             hasher.WriteU64(0);

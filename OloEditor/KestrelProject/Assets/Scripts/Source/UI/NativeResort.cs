@@ -104,7 +104,10 @@ namespace Kestrel.UI
         /// <summary>Meals sold today and what they brought in, at every kitchen; null without guests.</summary>
         internal ulong? MealsToday { get; private set; }
         internal long? FoodIncomeToday { get; private set; }
-        public float? Rating => null; // #1860
+        public float? Rating { get; private set; }
+        /// <summary>The views behind the rating (#1860), which the rating panel shows.</summary>
+        internal KestrelReputation Reputation { get; } = new KestrelReputation();
+        internal string MissingRating { get; private set; } = "unavailable";
         public IReadOnlyList<ILiftView> Lifts => m_Lifts.Available ? m_Lifts.Rows : null;
         public IReadOnlyList<ResortNotification> Notifications => null; // #1864 supplies the first lift disruption alerts.
         public ILiftView FindLift(int id) => m_Lifts.ById.TryGetValue(id, out ILiftView lift) ? lift : null;
@@ -192,6 +195,18 @@ namespace Kestrel.UI
             {
                 Money = money;
                 ++Revision;
+            }
+
+            if (Reputation.RefreshIfStale())
+            {
+                float? rating = Reputation.Rated ? Reputation.Stars : (float?)null;
+                string missing = ReputationText.Missing(Reputation);
+                if (Rating != rating || MissingRating != missing)
+                {
+                    Rating = rating;
+                    MissingRating = missing;
+                    ++Revision;
+                }
             }
 
             m_Names.RefreshIfStale();

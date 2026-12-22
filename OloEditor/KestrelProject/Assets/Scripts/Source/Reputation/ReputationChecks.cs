@@ -1,0 +1,70 @@
+using System;
+using System.Collections.Generic;
+using Kestrel.UI;
+
+namespace Kestrel
+{
+    /// <summary>The rating panel's sentences and figures, run by Kestrel-Tests through Mono (#1860).
+    /// Pure: no game module and no scene. Throws on the first broken expectation.</summary>
+    public static class ReputationChecks
+    {
+        private static void Require(bool good, string description)
+        {
+            if (!good)
+                throw new InvalidOperationException("Reputation check failed: " + description);
+        }
+
+        private static CauseReputation Cause(ReputationCause cause, bool ofRuns, float share, float lost, float today = 0) =>
+            new CauseReputation(cause, ReputationCategory.Snow, ofRuns, share, today, lost);
+
+        public static void Text()
+        {
+            Require(ReputationText.Stars(4.04f) == "4.0" && ReputationText.Stars(4.25f) == "4.3" && ReputationText.Stars(9) == "5.0" &&
+                    ReputationText.Stars(-1) == "0.0", "stars are 0 to 5 with one decimal");
+            Require(ReputationText.Share(0.234f, true) == "23 % of runs" && ReputationText.Share(0.004f, false) == "under 1 % of guests" &&
+                    ReputationText.Share(0, false) == "0 % of guests", "a small share is not shown as none");
+            Require(ReputationText.Line(Cause(ReputationCause.IcyRuns, true, 0.23f, 0.4f, today: 0.5f), today: false) == "Icy runs: 23 % of runs" &&
+                    ReputationText.Line(Cause(ReputationCause.IcyRuns, true, 0.23f, 0.4f, today: 0.5f), today: true) == "Icy runs: 50 % of runs",
+                    "a driver names how many it touched");
+            Require(ReputationText.Line(Cause(ReputationCause.SlowRescue, false, 0.5f, 0.2f), today: false) == "The injured waited for help",
+                    "an average wait is not a number of guests");
+            Require(ReputationText.Cost(0.42f) == "-0.4", "a cost carries its minus sign");
+
+            for (ReputationCategory category = ReputationCategory.Snow; category <= ReputationCategory.Safety; ++category)
+                Require(!string.IsNullOrEmpty(ReputationText.Category(category)), $"{category} has a name");
+            Require(ReputationText.Category(ReputationCategory.Safety + 1) == null, "six categories");
+            for (ReputationCause cause = ReputationCause.BareRuns; cause <= ReputationCause.Stranded; ++cause)
+            {
+                (string what, string remedy, MapOverlay _) = ReputationText.Cause(cause);
+                Require(!string.IsNullOrEmpty(what) && !string.IsNullOrEmpty(remedy), $"{cause} says what happened and what helps");
+            }
+            Require(ReputationText.Cause(ReputationCause.Stranded + 1).What == null, "sixteen causes");
+            Require(ReputationText.Cause(ReputationCause.IcyRuns).Map == MapOverlay.SnowQuality && ReputationText.Cause(ReputationCause.BareRuns).Map == MapOverlay.SnowDepth &&
+                    ReputationText.Cause(ReputationCause.LongWaits).Map == MapOverlay.Guests, "what lies on the mountain is shown on the mountain");
+
+            Require(ReputationText.Headline(false, 32, 50, 0) == "Not rated yet: 32 of the 50 guests it takes have gone home.", "a new resort says how far it is");
+            Require(ReputationText.Headline(false, 32, 50, 7).EndsWith("Below is today so far.") && ReputationText.Headline(true, 1_234, 50, 7).Contains("1,234 guests"),
+                    "the headline says whose experience it is");
+            Require(ReputationText.Trend(0.31f, 7) == "Up 0.3 in 7 days" && ReputationText.Trend(-0.2f, 1) == "Down 0.2 since the day before" &&
+                    ReputationText.Trend(0.01f, 3) == "Steady in 3 days" && ReputationText.Trend(1, 0) == "", "the trend names its span");
+
+            var categories = new[]
+            {
+                new CategoryReputation(ReputationCategory.Snow, 25, 4.8f, 0, null), new CategoryReputation(ReputationCategory.Lifts, 20, 3.0f, 0, null),
+                new CategoryReputation(ReputationCategory.Value, 10, 4.5f, 0, null), new CategoryReputation(ReputationCategory.Safety, 10, null, 0, null)
+            };
+            Require(ReputationText.Praise(categories) == "Guests praise: snow, value.", ReputationText.Praise(categories));
+            Require(ReputationText.Praise(new CategoryReputation[0]) == "", "no praise is no sentence");
+
+            var causes = new List<CauseReputation>
+            {
+                Cause(ReputationCause.LongWaits, false, 0.1f, 0.2f), Cause(ReputationCause.IcyRuns, true, 0.1f, 0.5f), Cause(ReputationCause.Hunger, false, 0.1f, 0.2f, today: 0.9f)
+            };
+            ReputationText.Sort(causes, rated: true);
+            Require(causes[0].Cause == ReputationCause.IcyRuns && causes[1].Cause == ReputationCause.LongWaits, "the dearest first, equal ones in a fixed order");
+            ReputationText.Sort(causes, rated: false);
+            Require(causes[0].Cause == ReputationCause.Hunger, "before a rating, today's most common first");
+            Require(ReputationText.Missing(new KestrelReputation()) == "unavailable", "a world without reputation is not an unrated resort");
+        }
+    }
+}

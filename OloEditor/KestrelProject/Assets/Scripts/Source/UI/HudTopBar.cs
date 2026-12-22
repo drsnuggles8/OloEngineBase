@@ -85,9 +85,7 @@ namespace Kestrel.UI
             SetText(m_GuestsLabel, "GUESTS");
             SetText(m_Guests, view.Guests is int count ? HudFormat.Number(count) : "unavailable");
             SetText(m_RatingLabel, "RATING");
-            SetText(m_Rating, view.Rating is float score
-                ? HudFormat.Rating(score).Substring("Rating ".Length)
-                : "unavailable");
+            SetText(m_Rating, HudFormat.RatingValue(view));
 
             // Rows grow with the player's UI text scale, as the labels do.
             m_RowHeight = Math.Max(RowHeight, KestrelChrome.RenderedFontSize(KestrelChrome.ValueType) * 2.2f);
@@ -104,13 +102,24 @@ namespace Kestrel.UI
             x = Place(m_GuestsLabel?.Entity, guests, x, Width(m_GuestsLabel), ref right, gap: GroupGap);
             x = Place(m_Guests?.Entity, guests, x, Width(m_Guests), ref right, gap: CaptionGap);
             x = Place(m_RatingLabel?.Entity, rating, x, Width(m_RatingLabel), ref right, gap: GroupGap);
-            Place(m_Rating?.Entity, rating, x, Width(m_Rating), ref right, gap: CaptionGap);
+            int captionRow = m_Row;
+            float ratingStart = x - Width(m_RatingLabel);
+            x = Place(m_Rating?.Entity, rating, x, Width(m_Rating), ref right, gap: CaptionGap);
+            // Around the caption and its value, or the value alone when it wrapped to the next row.
+            if (captionRow != m_Row)
+                ratingStart = Inset;
+            RatingPosition = new Vector2(ratingStart - 4, m_Row * m_RowHeight + 5);
+            RatingSize = new Vector2(x - ratingStart + 8, m_RowHeight - 10);
 
             var barRect = m_Bar.GetComponent<UIRectTransformComponent>();
             var size = new Vector2(Math.Max(MinWidth, right + Inset + 4), (m_Row + 1) * m_RowHeight);
             if (barRect != null && (Math.Abs(barRect.SizeDelta.X - size.X) > 0.5f || Math.Abs(barRect.SizeDelta.Y - size.Y) > 0.5f))
                 barRect.SizeDelta = size;
         }
+
+        /// <summary>Where the RATING readout was laid out, in the bar's own units, for the button under it (#1860).</summary>
+        public Vector2 RatingPosition { get; private set; }
+        public Vector2 RatingSize { get; private set; }
 
         /// <summary>The bar's right edge in canvas units, so the Research and Theme buttons follow it.</summary>
         public float Right

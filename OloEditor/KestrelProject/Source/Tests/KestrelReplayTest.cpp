@@ -35,6 +35,7 @@
 #include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelRngDomains.h"
@@ -1166,6 +1167,8 @@ namespace Kestrel::Tests
             // so the trace's initial checkpoint also exercises KestrelEconomyComponent save/load.
             advance(30 * kSecondsPerDay + 8 * 3'600);
             (void)Economy::Ensure(*scene);
+            // And the reputation (#1860): the trace crosses a midnight with guests, at every speed.
+            (void)Reputation::Ensure(*scene);
             frames(1);
 
             GameTraceRecorder::Options options;
@@ -1203,6 +1206,8 @@ namespace Kestrel::Tests
                 << "demand admitted visitors while exercising the no-visit option";
             EXPECT_TRUE(economy && (economy->ReturningPool > 0 || economy->ReturningVisitorsToday > 0))
                 << "satisfied January 31 guests fed the returning pool";
+            const auto* reputation = Reputation::Find(*scene);
+            EXPECT_TRUE(reputation && reputation->GuestsRated > 0 && reputation->Memory.Runs > 0) << "January 31 was counted";
             const auto* ledger = Ledger::Find(*scene);
             EXPECT_GT(ledger ? Ledger::MonthSummary(*ledger, Construction::kBook, { 1950, 1 }).Interest : 0, 0)
                 << "January month close posted loan interest";
@@ -2057,6 +2062,7 @@ namespace Kestrel::Tests
         // v11 excludes yellow pistes in construction 8 (#2068).
         // v12 adds snow operations to snowpack 3 (#1738).
         // v13 adds the market size and business days to economy 2 (#1866).
+        // v14 adds reputation 1 (#1860). PROVISIONAL until it merges.
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 8 },
@@ -2067,12 +2073,13 @@ namespace Kestrel::Tests
             { "KestrelLiftsComponent", 2 },
             { "KestrelPisteNetworkComponent", 2 },
             { "KestrelProbeComponent", 2 },
+            { "KestrelReputationComponent", 1 },
             { "KestrelResearchComponent", 1 },
             { "KestrelSimulationComponent", 2 },
             { "KestrelSnowpackComponent", 3 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 13u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 14u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

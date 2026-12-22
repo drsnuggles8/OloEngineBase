@@ -149,6 +149,9 @@ the lift ID. A poor run retains the segment ID. Crowding, crashes, a pass taking
 bad weather and unmet needs also reduce the score. A meal adds 60 points. The report retains the final
 scores and complaints of guests who left, so sending unhappy visitors home cannot improve the average.
 
+With [reputation](reputation.md) switched on (#1860), each run also reports the surface, whether it was too hard and
+whether it was crowded, and midnight reads the day report before it is reset. Neither changes a guest.
+
 ## Lifts
 
 Guests join a lift through `Lifts::JoinAt` at their decision second, with their loading skill
