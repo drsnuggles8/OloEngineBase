@@ -36,6 +36,7 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Commands/CommandBucket.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
+#include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Renderer/GBuffer.h"
@@ -473,6 +474,17 @@ namespace OloEngine::Tests
         RunFrames(4);
         ASSERT_TRUE(Renderer3D::IsEngineTAAWanted());
         ASSERT_EQ(Renderer3D::GetRetainedOcclusionHZB().IsUsable(), hiZ);
+        auto& profiler = RendererProfiler::GetInstance();
+        struct RestoreRecording
+        {
+            RendererProfiler& Profiler;
+            bool Recording = Profiler.IsRecordingInstancedDraws();
+            ~RestoreRecording()
+            {
+                Profiler.SetRecordInstancedDraws(Recording);
+            }
+        } restoreRecording{ profiler };
+        profiler.SetRecordInstancedDraws(true);
         const auto name = TestRenderBackend::EvidenceName(compute ? "ComputeInstanceHistory" : "InstanceHistory") +
                           PathName(GetParam()) + (hiZ ? "_HiZ" : "");
         const auto capture = [&](const char* suffix, f32& peak)
@@ -486,9 +498,14 @@ namespace OloEngine::Tests
                 const auto& stats = Renderer3D::GetStats();
                 EXPECT_GE(stats.LinkedCullBatches, 2u);
                 EXPECT_EQ(stats.FallbackCullBatches, 0u);
-                // Each occlusion phase is its own draw through the records.
-                EXPECT_GE(CommandDispatch::GetGPUSceneConsumedDrawCount(),
-                          stats.LinkedCullBatches + stats.OcclusionPhase2Batches);
+                // Both walls take this route, so each culled replay is one
+                // consumed draw: either occlusion phase, prepass or colour.
+                const auto& records = profiler.GetInstancedDrawRecords();
+                const auto culledDraws = static_cast<u32>(std::ranges::count_if(
+                    records, [](const auto& record)
+                    { return record.m_Source == "Scene (GPU cull)"; }));
+                EXPECT_GE(culledDraws, stats.LinkedCullBatches + stats.OcclusionPhase2Batches);
+                EXPECT_EQ(profiler.GetCurrentFrameData().m_GPUSceneConsumedDraws, culledDraws);
             }
             else
             {
