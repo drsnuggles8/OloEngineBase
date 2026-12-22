@@ -2804,6 +2804,30 @@ namespace OloEngine
         return (morphComp != nullptr) ? morphComp->ResolveSurface(baseSource) : baseSource;
     }
 
+    // A null fallback means the asset's cluster DAG owns the draw. Both the
+    // submitter and the animated census need the same decision, but only the
+    // submitter may prepare the entity's material cache.
+    [[nodiscard]] static Ref<MeshSource> VirtualMeshFallback(const entt::registry& registry, entt::entity entity,
+                                                             const Ref<MeshSource>& source, bool virtualGeometryEnabled)
+    {
+        const auto* morph = registry.try_get<MorphTargetComponent>(entity);
+        if (virtualGeometryEnabled && !(morph && morph->DeformedSurface))
+        {
+            return nullptr;
+        }
+
+        // The DAG is cooked once per asset handle. Only a classic draw can
+        // consume an entity's changing overlay, including its selected LOD.
+        if (const auto* mesh = registry.try_get<MeshComponent>(entity);
+            mesh && mesh->m_MeshSource == source)
+        {
+            const auto base = AnimatedSurfaceSource(registry.try_get<LODGroupComponent>(entity), *mesh);
+            const auto surface = MorphSurfaceSource(base, morph);
+            return virtualGeometryEnabled && surface == base ? nullptr : surface;
+        }
+        return virtualGeometryEnabled ? nullptr : source;
+    }
+
     Scene::VirtualMeshDraw Scene::PrepareVirtualMeshDraw(entt::entity entity, const Ref<MeshSource>& source,
                                                          bool virtualGeometryEnabled)
     {
@@ -2811,23 +2835,9 @@ namespace OloEngine
         {
             return {};
         }
-        // The cluster DAG is cooked once per asset handle. Only a classic draw
-        // can consume an entity's changing overlay, including its selected LOD.
-        const auto* morph = m_Registry.try_get<MorphTargetComponent>(entity);
-        if (!virtualGeometryEnabled || (morph && morph->DeformedSurface))
-        {
-            if (const auto* mesh = m_Registry.try_get<MeshComponent>(entity);
-                mesh && mesh->m_MeshSource == source)
-            {
-                const auto base = AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(entity), *mesh);
-                const auto surface = MorphSurfaceSource(base, morph);
-                if (!virtualGeometryEnabled || surface != base)
-                {
-                    return { surface, PrepareMaterialOverrides(entity, surface->GetImportedMaterials()), false };
-                }
-            }
-        }
-        return { source, PrepareMaterialOverrides(entity, source->GetImportedMaterials()), virtualGeometryEnabled };
+        const auto fallback = VirtualMeshFallback(m_Registry, entity, source, virtualGeometryEnabled);
+        const auto& selected = fallback ? fallback : source;
+        return { selected, PrepareMaterialOverrides(entity, selected->GetImportedMaterials()), !fallback };
     }
 
     // Write the cached rest surface back to the entity's own DeformedSurface
@@ -18545,7 +18555,7 @@ namespace OloEngine
                         "'scripts/Fetch-Assets.ps1' (see scripts/assets/asset-manifest.json); "
                         "otherwise check the per-asset warnings above. Do NOT treat a VG measurement "
                         "taken on this scene as meaningful.",
-                        vgDiagnostics.EnabledComponents, vgDiagnostics.UnresolvedAssets,
+                        vgDiagnostics.EnabledComponents - vgDiagnostics.MorphFallbacks, vgDiagnostics.UnresolvedAssets,
                         vgDiagnostics.RegistrationFailures);
                 }
             }
@@ -19178,39 +19188,21 @@ namespace OloEngine
                 // cost. There was no way to reach that before: a skinned entity
                 // could not be a virtual mesh at all.
                 //
-                // Skipping HERE rather than there keeps the entity drawn exactly
-                // once in BOTH master-switch states, because the virtual loop's
-                // own classic fallback poses it when the switch is off.
-                if (virtualPathOwnsMeshEntities && m_Registry.all_of<VirtualMeshComponent>(entity))
+                // Only a cluster draw belongs in the unsupported variant count.
+                // Classic fallbacks already reported their canonical records.
+                if (virtualPathOwnsMeshEntities)
                 {
-                    if (const auto& vm = m_Registry.get<VirtualMeshComponent>(entity);
-                        vm.m_Enabled && static_cast<u64>(vm.m_MeshSource) != 0 &&
-                        AssetManager::GetAsset<MeshSource>(vm.m_MeshSource))
+                    if (const auto* vm = m_Registry.try_get<VirtualMeshComponent>(entity);
+                        vm && vm->m_Enabled && static_cast<u64>(vm->m_MeshSource) != 0)
                     {
-                        // An animated VARIANT the canonical path does not
-                        // attempt (issue #1228): this entity is drawn by the
-                        // cluster-LOD DAG, which has no per-submesh triangle
-                        // identity in the records at all and is already counted
-                        // under Virtualized. Counted here too, as a variant
-                        // rather than an instance, so a scene whose characters
-                        // are all virtual reads as "0 canonical, N variants
-                        // elsewhere" instead of as an empty animated census
-                        // that looks like nothing was ever offered.
-                        //
-                        // ...but ONLY when the virtual path really drew it.
-                        // virtualPathOwnsMeshEntities is gated on Deferred
-                        // alone, so with virtual geometry switched OFF that
-                        // loop takes its classic fallback, which stages
-                        // canonical records through SubmitMeshSourceClassic and
-                        // counts this entity as a canonical instance. Ticking a
-                        // variant here as well would count one entity twice,
-                        // under two contradictory headings, in the census whose
-                        // whole job is to say which of the two happened.
-                        if (Renderer3D::GetRendererSettings().VirtualGeometryEnabled)
+                        if (const auto source = AssetManager::GetAsset<MeshSource>(vm->m_MeshSource))
                         {
-                            ++animatedCensus.m_UnsupportedVariants;
+                            if (!VirtualMeshFallback(m_Registry, entity, source, rendererSettings.VirtualGeometryEnabled))
+                            {
+                                ++animatedCensus.m_UnsupportedVariants;
+                            }
+                            continue;
                         }
-                        continue;
                     }
                 }
 

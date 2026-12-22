@@ -26,6 +26,7 @@
 #include "Functional/FunctionalTest.h"
 #include "PropertyTests/ScopedWarningCapture.h"
 
+#include "OloEngine/Animation/MorphTargets/MorphTargetComponents.h"
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneTypes.h"
 #include "OloEngine/Renderer/Material.h"
@@ -185,6 +186,25 @@ TEST_F(MaterialOverridesPatchImportedMaterialsTest, VirtualFallbackPatchesTheSel
     ASSERT_NE(clusters.Patches, nullptr);
     EXPECT_NE(clusters.Patches->Find(m_ImportedNose.Raw()), nullptr);
     EXPECT_EQ(clusters.Patches->Find(levelNose), nullptr);
+
+    auto& morph = m_Dog.AddComponent<MorphTargetComponent>();
+    morph.BaseCacheSource = level;
+    morph.DeformedSurface = MeshSource::CreateDeformedOverlay(level);
+    ASSERT_TRUE(morph.DeformedSurface);
+    const auto overlay = GetScene().PrepareVirtualMeshDraw(entity, m_Source, true);
+    EXPECT_FALSE(overlay.UseVirtualGeometry);
+    ASSERT_EQ(overlay.Source.Raw(), morph.DeformedSurface.Raw());
+    ASSERT_NE(overlay.Patches, nullptr);
+    EXPECT_NE(overlay.Patches->Find(levelNose), nullptr);
+    EXPECT_EQ(overlay.Patches->Find(m_ImportedNose.Raw()), nullptr);
+
+    // LOD changes before the morph producer refreshes the overlay.
+    lod.m_ActiveAnimatedMesh = nullptr;
+    const auto stale = GetScene().PrepareVirtualMeshDraw(entity, m_Source, true);
+    EXPECT_TRUE(stale.UseVirtualGeometry);
+    EXPECT_EQ(stale.Source.Raw(), m_Source.Raw());
+    ASSERT_NE(stale.Patches, nullptr);
+    EXPECT_NE(stale.Patches->Find(m_ImportedNose.Raw()), nullptr);
 }
 
 TEST_F(MaterialOverridesPatchImportedMaterialsTest, ThePatchedSubmeshShadesWithACopyAndTheOtherKeepsItsImportedMaterial)

@@ -5812,6 +5812,7 @@ namespace OloEngine::MCP
                     { "unresolvedAssets", diagnostics.UnresolvedAssets },
                     { "registrationFailures", diagnostics.RegistrationFailures },
                     { "submitted", diagnostics.Submitted },
+                    { "morphFallbacks", diagnostics.MorphFallbacks },
                     { "fellBackToClassic", diagnostics.FellBackToClassic },
                     { "silentlyDrewNothing", diagnostics.SilentlyDrewNothing() },
                     { "rayTracedProxyParts", diagnostics.ProxyParts },
@@ -5822,22 +5823,19 @@ namespace OloEngine::MCP
                     j["note"] = "Virtual geometry only renders on the Deferred path; the scene does not submit "
                                 "VirtualMeshComponents on Forward/Forward+, so every counter reads zero.";
                 else if (diagnostics.SilentlyDrewNothing())
-                    j["note"] = "WARNING: this scene contains " + std::to_string(diagnostics.EnabledComponents) +
-                                " enabled VirtualMeshComponent(s) but submitted ZERO virtual-geometry instances (" +
-                                std::to_string(diagnostics.UnresolvedAssets) +
-                                " mesh-source asset(s) did not load, " +
-                                std::to_string(diagnostics.RegistrationFailures) +
-                                " failed to build a cluster DAG). Every counter below reads zero for that reason, "
-                                "NOT because virtual geometry is working and finding nothing to draw. A missing "
-                                "asset is usually a fetch-on-demand one — run scripts/Fetch-Assets.ps1 (see "
-                                "scripts/assets/asset-manifest.json) — otherwise check OloEngine.log. Do NOT treat "
-                                "an A/B or performance measurement taken on this scene as meaningful: it will pass "
-                                "vacuously because nothing draws in either mode.";
+                    j["note"] = "No virtual instances were submitted. " +
+                                std::to_string(diagnostics.UnresolvedAssets) + " mesh-source asset(s) did not load, " +
+                                std::to_string(diagnostics.RegistrationFailures) + " cluster DAG(s) failed to build, and " +
+                                std::to_string(diagnostics.MorphFallbacks) + " morphing mesh(es) used classic draws. "
+                                "Check OloEngine.log and fetch missing assets with scripts/Fetch-Assets.ps1 "
+                                "before measuring virtual geometry.";
                 else if (diagnostics.FellBackToClassic && diagnostics.EnabledComponents > 0)
                     j["note"] = "The virtual-geometry master switch is OFF, so this scene's " +
                                 std::to_string(diagnostics.EnabledComponents) +
                                 " VirtualMeshComponent(s) were drawn through the CLASSIC mesh path instead. Zero "
                                 "counters are expected here — this is the intended A/B baseline, not a fault.";
+                else if (diagnostics.MorphFallbacks > 0 && diagnostics.MorphFallbacks == diagnostics.EnabledComponents)
+                    j["note"] = "All enabled virtual meshes used classic draws for their per-entity morph surfaces.";
                 else if (registry.GetFrameInstances().empty())
                     j["note"] = "No virtual-mesh instances were submitted this frame: the scene contains no "
                                 "VirtualMeshComponent, or every one of them is disabled or has no mesh assigned.";
