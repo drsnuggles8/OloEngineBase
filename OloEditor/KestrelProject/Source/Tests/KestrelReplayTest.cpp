@@ -433,7 +433,9 @@ namespace Kestrel::Tests
         // closing while the last guests go home. Hourly checkpoints cover every
         // guest's choices, the queues and the pass revenue.
         // With a ski patrol (#1857) the same day has a crew that sweeps the runs,
-        // two casualties, one beyond the crew's reach at once, and a policy change.
+        // two casualties, one beyond the crew's reach at once, and a policy change. The
+        // ski school (#1859) is in both, and the reputation (#1860) counts the patrolled
+        // day and closes it at midnight, so that one has all three together.
         template<bool WithPatrol>
         GameTrace RecordGuestsTrace()
         {
@@ -443,6 +445,9 @@ namespace Kestrel::Tests
             scene->OnRuntimeStart();
             Clock::Find(*scene)->StepBudgetMicroseconds = 8000;
             EXPECT_EQ(Ledger::ContributeCapital(*Ledger::Find(*scene), Construction::kBook, { 1950, 1 }, 10'000'000), Ledger::PostingError::None);
+            // Before the recorder starts: no command switches it on, and the trace begins from a save.
+            if constexpr (WithPatrol)
+                (void)Reputation::Ensure(*scene);
 
             GameTraceRecorder::Options options;
             options.CheckpointInterval = kHourCheckpoints;
@@ -594,6 +599,9 @@ namespace Kestrel::Tests
             {
                 const auto response = Patrol::ResponseOf(*scene);
                 EXPECT_TRUE(response && response->Today.Reached >= 2) << "both casualties were reached";
+                advance(25 * 3'600);
+                const auto* reputation = Reputation::Find(*scene);
+                EXPECT_TRUE(reputation && reputation->Days.Num() == 1 && reputation->Memory.Runs > 0) << "midnight closed the day";
             }
 
             auto trace = recorder->Finish(*scene, &error);

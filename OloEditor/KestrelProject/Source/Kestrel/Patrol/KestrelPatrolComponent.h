@@ -173,8 +173,9 @@ namespace Kestrel::Patrol
 namespace Kestrel
 {
     // The resort's ski patrol (issue #1857). One per scene, on the world entity.
-    // Its presence switches the patrol on: a scene authors it, or the
-    // Kestrel.SetPatrol command creates it. Without it injured guests get the
+    // Its presence switches the patrol on: a scene authors it, a new world starts with
+    // `"patrol": 1` (World::NewWorld), or the Kestrel.SetPatrol command creates it.
+    // Without it injured guests get the
     // abstract recovery at the run's end and runs open unswept (#1746).
     //
     // Everything below the two authored policies is runtime state, saved with a
@@ -239,6 +240,10 @@ namespace Kestrel
         u64 Revision = 0;
         OLO_SERIALIZE(Skip)
         u64 PublishedRevision = ~0ull;
+        // Seconds paid patrollers have been on duty, all together: the audit's count,
+        // like KestrelLiftsComponent::OperatorSeconds.
+        OLO_SERIALIZE(Skip)
+        u64 PaidSeconds = 0;
         OLO_SERIALIZE(Skip)
         bool WageErrorReported = false;
         OLO_SERIALIZE(Skip)

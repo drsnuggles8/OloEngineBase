@@ -13,7 +13,9 @@
 //   2. the clock beside it (data "clock_rate", "clock_start_month", "clock_start_year" override the
 //      authored pacing and calendar start);
 //   3. the ledger beside it, with the opening book at the clock's start month:
-//      data "opening_capital_minor", or else the authored site's OpeningCapital.
+//      data "opening_capital_minor", or else the authored site's OpeningCapital;
+//   4. the research, lifts and ski school records, empty, and with data "reputation": 1
+//      or "patrol": 1 the resort's reputation or ski patrol, which are off otherwise.
 //
 // The authored site's ground is read by the module's StartWorld, which the
 // runtime start calls right after.

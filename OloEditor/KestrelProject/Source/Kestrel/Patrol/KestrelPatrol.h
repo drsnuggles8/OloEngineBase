@@ -141,6 +141,9 @@ namespace Kestrel::Patrol
         ResponseDay Yesterday;
     };
     [[nodiscard]] std::optional<Response> ResponseOf(const OloEngine::Scene& scene);
+    // The day so far had it ended at `at`: whoever still waits then has waited until
+    // `at` and was reached by nobody the resort sent. Midnight closes the day with it.
+    [[nodiscard]] ResponseDay DayEndingAt(const KestrelPatrolComponent& patrol, u64 at);
 
     // ── Calls, from native simulation at a second of the tick being simulated ─
 

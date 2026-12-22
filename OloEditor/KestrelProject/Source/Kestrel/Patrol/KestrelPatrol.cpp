@@ -183,9 +183,8 @@ namespace Kestrel::Patrol
 
         // ── Calls ───────────────────────────────────────────────────────────
 
-        void CountResponse(Component& patrol, u64 waited, bool outside)
+        void CountResponse(ResponseDay& day, u64 waited, bool outside)
         {
-            ResponseDay& day = patrol.Today;
             ++day.Reached;
             day.OutsideHelp += outside ? 1 : 0;
             day.WaitedSeconds += waited;
@@ -232,7 +231,7 @@ namespace Kestrel::Patrol
                     task.State = TaskState::Working;
                     task.DoneAt = task.ReachedAt + task.WorkSeconds;
                     if (IsRescue(task))
-                        CountResponse(patrol, task.ReachedAt - task.ReportedAt, outside);
+                        CountResponse(patrol.Today, task.ReachedAt - task.ReportedAt, outside);
                 }
                 if (!Reached(task) || task.DoneAt > now)
                 {
@@ -428,7 +427,9 @@ namespace Kestrel::Patrol
 
         void AccrueWages(Component& patrol, u64 seconds)
         {
-            const i64 wages = Ledger::AccrueHourly(patrol.Ways.HourlyWage, seconds * static_cast<u64>(patrol.Crew.Num()), patrol.WageRemainder);
+            const u64 paid = seconds * static_cast<u64>(patrol.Crew.Num());
+            const i64 wages = Ledger::AccrueHourly(patrol.Ways.HourlyWage, paid, patrol.WageRemainder);
+            patrol.PaidSeconds += paid;
             patrol.WagesToday += wages;
             patrol.UnpostedWages += wages;
         }
@@ -496,16 +497,14 @@ namespace Kestrel::Patrol
             Component* patrol = Find(scene);
             if (!patrol)
                 return;
+            patrol->Yesterday = DayEndingAt(*patrol, state.Now);
+            patrol->Today = {};
             i32 kept = 0;
             for (i32 i = 0; i < patrol->Tasks.Num(); ++i)
             {
                 Task task = patrol->Tasks[i];
                 if (IsRescue(task))
-                {
-                    if (!Reached(task))
-                        CountResponse(*patrol, state.Now - std::min(state.Now, task.ReportedAt), true);
                     continue;
-                }
                 // Control work nobody finished waits for the next shift.
                 task.State = TaskState::Waiting;
                 task.Patroller = 0;
@@ -521,7 +520,6 @@ namespace Kestrel::Patrol
                 run.State = SweepState::Pending;
                 run.At = 0;
             }
-            patrol->Yesterday = std::exchange(patrol->Today, {});
             patrol->WagesToday = 0;
             ++patrol->SweepRevision;
             ++patrol->Revision;
@@ -713,6 +711,17 @@ namespace Kestrel::Patrol
     {
         const Component* patrol = Find(scene);
         return patrol ? std::optional(Response{ patrol->Today, patrol->Yesterday }) : std::nullopt;
+    }
+
+    ResponseDay DayEndingAt(const KestrelPatrolComponent& patrol, u64 at)
+    {
+        ResponseDay day = patrol.Today;
+        for (const Task& task : patrol.Tasks)
+        {
+            if (IsRescue(task) && !Reached(task))
+                CountResponse(day, at - std::min(at, task.ReportedAt), true);
+        }
+        return day;
     }
 
     // ── Calls ───────────────────────────────────────────────────────────────

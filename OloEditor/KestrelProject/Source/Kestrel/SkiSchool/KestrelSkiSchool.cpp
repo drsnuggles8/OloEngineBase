@@ -228,6 +228,7 @@ namespace Kestrel::SkiSchool
                     instructors += school.Staffed() ? school.Instructors : 0;
                 const u64 open = Calendar::PhaseSecondsBetween(start, start + seconds, config).LiftsOpen;
                 const i64 wages = Ledger::AccrueHourly(desk.Rules->HourlyWage, instructors * open, office->WageRemainder);
+                office->PaidSeconds += instructors * open;
                 office->UnpostedWages += wages;
                 office->WagesToday += wages;
             }
@@ -617,6 +618,7 @@ namespace Kestrel::SkiSchool
                   .State = Lesson::Learning };
         guest.Budget -= pupil.Paid;
         office.UnpostedIncome += pupil.Paid;
+        office.LessonTakings += pupil.Paid;
         Count(desk, pupil, true);
         ++office.Revision;
         return Answer::Booked;

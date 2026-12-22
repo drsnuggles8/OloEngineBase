@@ -679,6 +679,19 @@ namespace Kestrel
             }
         }
 
+        // The ski patrol of a lab (#1857): "patrol" 1 switches it on, with the automatic
+        // crew or exactly "patrollers". Empty without one.
+        std::optional<Patrol::SetPatrolCommand> ReadPatrol(const Json& config)
+        {
+            const bool wanted = config.contains("patrol") && ReadUnsigned(config, "patrol", 0, 1) != 0;
+            const bool counted = config.contains("patrollers");
+            if (counted && !wanted)
+                throw std::invalid_argument("A number of patrollers needs \"patrol\": 1.");
+            if (!wanted)
+                return std::nullopt;
+            return Patrol::SetPatrolCommand{ counted ? 0u : 1u, counted ? ReadUnsigned(config, "patrollers", 0, Patrol::kMaxPatrollers) : 0, 0, 0 };
+        }
+
         // Day visitors arrive at the base area over the arrival window.
         void PrepareGuests(Scene& scene, const Json& fixture, const Json& config)
         {
@@ -706,20 +719,14 @@ namespace Kestrel
             const u32 speed = config.contains("speed") ? ReadUnsigned(config, "speed", 0, Clock::kMaxSpeed) : 0;
             if (config.contains("speed") != config.contains("warm_to_minute"))
                 throw std::invalid_argument("A guest rate sample needs both a speed and a starting minute.");
-            // The ski patrol lab (#1857): "patrol" 1 switches the patrol on, with the
-            // automatic crew or exactly "patrollers".
-            const bool patrol = config.contains("patrol") && ReadUnsigned(config, "patrol", 0, 1) != 0;
-            const bool counted = config.contains("patrollers");
-            const u32 patrollers = counted ? ReadUnsigned(config, "patrollers", 0, Patrol::kMaxPatrollers) : 0;
-            if (counted && !patrol)
-                throw std::invalid_argument("A number of patrollers needs \"patrol\": 1.");
+            const auto patrol = ReadPatrol(config);
             const u32 warmTo = config.contains("warm_to_minute") ? ReadUnsigned(config, "warm_to_minute", 1, 1'439) : 0;
             BuildRegion(scene, { .Groups = groups,
                                  .Restaurants = config.contains("restaurant") ? ReadUnsigned(config, "restaurant", 0, 1) : 0,
                                  .TestStaffing = true,
                                  .SlopePercent = config.contains("slope_percent") ? ReadUnsigned(config, "slope_percent", 1, 100) : 0 });
             if (patrol)
-                ApplyNetworkEdit(scene, Patrol::kSetPatrolCommand, Patrol::SetPatrolCommand{ counted ? 0u : 1u, patrollers, 0, 0 });
+                ApplyNetworkEdit(scene, Patrol::kSetPatrolCommand, *patrol);
             ApplyNetworkEdit(scene, Guests::kSetArrivalsCommand,
                              Guests::SetArrivalsCommand{ kGuestAccessNode, visitors, static_cast<u16>(beginners), static_cast<u16>(intermediates) });
 
@@ -743,15 +750,17 @@ namespace Kestrel
             for (const auto& [key, value] : config.items())
             {
                 if (key != "day_pass_price" && key != "season_pass_price" && key != "min_peak" && key != "season" && key != "reputation" &&
-                    std::ranges::find(extra, key) == extra.end())
+                    key != "patrol" && key != "patrollers" && std::ranges::find(extra, key) == extra.end())
                     throw std::invalid_argument("unexpected field in the First Business configuration: " + key);
             }
             (void)ReadUnsigned(config, "season", 0, 1);
             if (config.contains("min_peak"))
                 (void)ReadUnsigned(config, "min_peak", 1, Guests::kMaxGuests);
-            // Off unless asked for, so the CP2 loads run as they always have (#1860).
+            // Off unless asked for, so the CP2 loads run as they always have (#1860, #1857).
             if (config.contains("reputation") && ReadUnsigned(config, "reputation", 0, 1) == 1)
                 (void)Reputation::Ensure(scene);
+            if (const auto patrol = ReadPatrol(config))
+                ApplyNetworkEdit(scene, Patrol::kSetPatrolCommand, *patrol);
             auto& economy = Economy::Ensure(scene);
             if (config.contains("market_percent"))
                 economy.MarketPercent = ReadUnsigned(config, "market_percent", 1, Economy::kMaxMarketPercent);
@@ -799,8 +808,9 @@ namespace Kestrel
             (void)Economy::Ensure(scene);
             BuildRegion(scene, { .Groups = ReadUnsigned(config, "groups", 1, kMaxGuestGroups),
                                  .Restaurants = ReadUnsigned(config, "restaurants", 0, kMaxRegionRestaurants),
+                                 .Schools = config.contains("schools") ? ReadUnsigned(config, "schools", 0, kMaxRegionRestaurants) : 0,
                                  .TestStaffing = false });
-            ReadBusiness(scene, fixture, config, { "groups", "restaurants", "market_percent" });
+            ReadBusiness(scene, fixture, config, { "groups", "restaurants", "schools", "market_percent" });
         }
 
         // ── The ski school lab (#1859) ──────────────────────────────────────

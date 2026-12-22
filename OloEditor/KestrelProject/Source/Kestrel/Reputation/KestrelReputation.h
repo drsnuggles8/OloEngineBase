@@ -2,7 +2,7 @@
 
 // The resort's reputation and star rating (issue #1860, G-11).
 //
-//   what guests experienced today          Guests::DayReport and Inputs
+//   what guests experienced today          Guests::DayReport, Patrol::ResponseDay and Inputs
 //     -> each cause's share of the guests or runs
 //     -> remembered, recent days most      Evidence, at midnight
 //     -> points each cause costs           Assess
@@ -18,6 +18,7 @@
 //
 // The contract is OloEditor/KestrelProject/docs/gameplay/reputation.md.
 
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Reputation/KestrelReputationComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -50,6 +51,10 @@ namespace Kestrel::Reputation
         inline constexpr u64 kMemoryDays = 16;
         // The change the panel names is against this many rated days ago.
         inline constexpr i32 kTrendDays = 7;
+        // Injured guests who on average waited no longer than this were reached promptly;
+        // a day that left them all to the mountain rescue is as bad as it gets.
+        inline constexpr u64 kPromptRescueSeconds = 10 * 60;
+        inline constexpr u64 kSlowRescueSeconds = Patrol::Tuning::kOutsideHelpSeconds;
 
         // Percent of the rating, by Category. Snow leads: it is what the game is about (D-21).
         inline constexpr std::array<u32, kCategories> kWeights{ 25, 20, 20, 15, 10, 10 };
@@ -130,9 +135,18 @@ namespace Kestrel::Reputation
     // The reputation the evidence supports. Pure.
     [[nodiscard]] Assessment Assess(const Evidence& memory);
 
-    // The day in progress. Null guests (a world without any) count nothing.
-    // `stillOut` are the guests midnight finds on the mountain, whom staff bring home.
-    [[nodiscard]] DayCounts CountsOf(const KestrelGuestsComponent* guests, const Inputs& inputs, u64 stillOut = 0);
+    // What only the midnight that ends a day finds: guests still on the mountain, whom
+    // staff bring home, and how many of them lie injured.
+    struct Overnight
+    {
+        u64 StillOut = 0;
+        u64 Injured = 0;
+    };
+
+    // The day in progress. Null guests (a world without any) count nothing. `rescues` is
+    // the ski patrol's record of the same day, empty in a world without a patrol.
+    [[nodiscard]] DayCounts CountsOf(const KestrelGuestsComponent* guests, const Inputs& inputs, const Patrol::ResponseDay& rescues = {},
+                                     const Overnight& overnight = {});
 
     // Rated: enough guests have been here to say anything.
     [[nodiscard]] bool IsRated(const KestrelReputationComponent& reputation);
@@ -162,8 +176,8 @@ namespace Kestrel::Reputation
 
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
 
-    // Closes each day at midnight. Runs before the guests' listener, which resets
-    // the counts it reads.
+    // Closes each day at midnight. Runs before the guests' and the ski patrol's
+    // listeners, which reset the counts it reads.
     [[nodiscard]] Clock::SceneListener ClockListener();
 
     // The save-game serializer, the publisher and the views. There is no command:

@@ -113,9 +113,9 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         u64 Revision = 0;
 
-        // The reputation and guest revisions the views were published from.
+        // The reputation, guest and patrol revisions the views were published from.
         OLO_SERIALIZE(Skip)
-        std::array<u64, 2> Published{ ~0ull, ~0ull };
+        std::array<u64, 3> Published{ ~0ull, ~0ull, ~0ull };
 
         OLO_SERIALIZE(Skip)
         bool ViewErrorReported = false;

@@ -156,6 +156,14 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         u64 PublishedContent = ~0ull;
 
+        // Seconds paid instructors have worked, all together, and everything guests have
+        // paid for lessons: the audit's counts, like KestrelLiftsComponent::OperatorSeconds.
+        // Neither saved nor digested.
+        OLO_SERIALIZE(Skip)
+        u64 PaidSeconds = 0;
+        OLO_SERIALIZE(Skip)
+        i64 LessonTakings = 0;
+
         // Whether a refusal was already logged. Not state.
         OLO_SERIALIZE(Skip)
         bool IncomeErrorReported = false;

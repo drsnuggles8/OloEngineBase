@@ -218,7 +218,6 @@ namespace Kestrel::Tests
         Ref<Scene> region = PrepareRegion(RegionDays(1, std::nullopt));
         EXPECT_EQ(R::Find(*region), nullptr);
         R::CountRun(R::FindInputs(*region), Snow::Quality::Ice, true, true);
-        R::CountRescue(*region, 5'000);
         Step(*region);
         const auto& views = region->GetGameState().Views;
         for (const auto view : { R::kView, R::kCategoriesView, R::kCausesView })
@@ -312,10 +311,11 @@ namespace Kestrel::Tests
         using enum Snow::Quality;
         for (const auto surface : { Bare, Powder, Packed, Crud, Ice, Slush, Wet })
             R::CountRun(inputs, surface, surface == Powder, surface == Packed);
-        // Reached at once, after half the time to the worst, and never in good time.
-        R::CountRescue(*m_Scene, 0);
-        R::CountRescue(*m_Scene, (R::kPromptRescueSeconds + R::kSlowRescueSeconds) / 2);
-        R::CountRescue(*m_Scene, 100'000);
+        // The ski patrol's own record of the day: one reached in good time, one by outside help.
+        const Patrol::ResponseDay rescues{ .Reached = 2,
+                                           .OutsideHelp = 1,
+                                           .WaitedSeconds = R::Tuning::kPromptRescueSeconds + R::Tuning::kSlowRescueSeconds,
+                                           .WorstSeconds = static_cast<u32>(R::Tuning::kSlowRescueSeconds) };
 
         KestrelGuestsComponent guests;
         guests.ArrivedToday = 200;
@@ -324,7 +324,8 @@ namespace Kestrel::Tests
         guests.LeftToday[At(Guests::Departure::Recovered)] = 5;
         for (u32 i = 0; i < Guests::kReasons; ++i)
             guests.Day.Complaints[i] = 10 + i;
-        const auto day = R::CountsOf(&guests, *inputs, 2);
+        guests.Day.Crashes = 6; // fewer than the guests who complain of a crash: some only saw one
+        const auto day = R::CountsOf(&guests, *inputs, rescues, { .StillOut = 3, .Injured = 1 });
         const std::map<R::Cause, u64> expected{
             { R::Cause::BareRuns, 1 },
             { R::Cause::IcyRuns, 1 },
@@ -338,8 +339,8 @@ namespace Kestrel::Tests
             { R::Cause::Cold, 10 + At(Guests::Reason::Cold) },
             { R::Cause::Fatigue, 10 + At(Guests::Reason::Fatigue) },
             { R::Cause::DearPass, 10 + At(Guests::Reason::Price) },
-            { R::Cause::Crashes, 10 + At(Guests::Reason::Crash) },
-            { R::Cause::Injuries, 4 },
+            { R::Cause::Crashes, 6 },
+            { R::Cause::Injuries, 5 },     // the four taken down and the one midnight found on the snow
             { R::Cause::SlowRescue, 100 }, // on average half as slow as the worst
             { R::Cause::Stranded, 7 },
         };
@@ -349,6 +350,13 @@ namespace Kestrel::Tests
         for (const auto& [cause, count] : expected)
             EXPECT_EQ(day.Causes[At(cause)], count) << static_cast<u32>(cause);
         EXPECT_EQ(R::CountsOf(nullptr, *inputs).Guests, 0u);
+
+        const auto slow = [&](u64 average)
+        { return R::CountsOf(&guests, *inputs, { .Reached = 1, .WaitedSeconds = average }).Causes[At(R::Cause::SlowRescue)]; };
+        EXPECT_EQ(R::CountsOf(&guests, *inputs).Causes[At(R::Cause::SlowRescue)], 0u) << "nobody needed help, or there is no patrol";
+        EXPECT_EQ(slow(R::Tuning::kPromptRescueSeconds), 0u);
+        EXPECT_EQ(slow(R::Tuning::kSlowRescueSeconds), 200u) << "everybody has heard of it";
+        EXPECT_EQ(slow(100'000), 200u) << "and it cannot get worse than that";
     }
 
     // ── No guest decision reads the stars (G-03) ────────────────────────────
@@ -447,7 +455,7 @@ namespace Kestrel::Tests
         KestrelReputationComponent Sample()
         {
             KestrelReputationComponent reputation;
-            reputation.Today = { .Runs = 100, .BareRuns = 1, .IcyRuns = 2, .CrudRuns = 3, .SoftRuns = 4, .TooHardRuns = 5, .CrowdedRuns = 6, .Rescues = 2, .RescueDelaySeconds = 700 };
+            reputation.Today = { .Runs = 100, .BareRuns = 1, .IcyRuns = 2, .CrudRuns = 3, .SoftRuns = 4, .TooHardRuns = 5, .CrowdedRuns = 6 };
             reputation.Memory.Guests = 5'000;
             reputation.Memory.Runs = 60'000;
             for (u32 i = 0; i < R::kCauses; ++i)
@@ -506,8 +514,6 @@ namespace Kestrel::Tests
               { r.Today.IcyRuns = 101; } },
             { "more hard runs than runs", [](auto& r)
               { r.Today.TooHardRuns = 101; } },
-            { "a delay without a rescue", [](auto& r)
-              { r.Today.Rescues = 0; } },
             { "runs beyond any day", [](auto& r)
               { r.Today.Runs = R::kMaxDailyCount + 1; } },
             { "evidence beyond any resort", [](auto& r)
@@ -562,9 +568,9 @@ namespace Kestrel::Tests
             EXPECT_EQ(StateDigest::Compute(*m_Scene), before) << name;
         };
         const std::vector<std::pair<const char*, u64 R::Inputs::*>> counts{
-            { "Runs", &R::Inputs::Runs }, { "BareRuns", &R::Inputs::BareRuns }, { "IcyRuns", &R::Inputs::IcyRuns }, { "CrudRuns", &R::Inputs::CrudRuns }, { "SoftRuns", &R::Inputs::SoftRuns }, { "TooHardRuns", &R::Inputs::TooHardRuns }, { "CrowdedRuns", &R::Inputs::CrowdedRuns }, { "Rescues", &R::Inputs::Rescues }, { "RescueDelaySeconds", &R::Inputs::RescueDelaySeconds }
+            { "Runs", &R::Inputs::Runs }, { "BareRuns", &R::Inputs::BareRuns }, { "IcyRuns", &R::Inputs::IcyRuns }, { "CrudRuns", &R::Inputs::CrudRuns }, { "SoftRuns", &R::Inputs::SoftRuns }, { "TooHardRuns", &R::Inputs::TooHardRuns }, { "CrowdedRuns", &R::Inputs::CrowdedRuns }
         };
-        static_assert(sizeof(R::Inputs) == 9 * sizeof(u64), "a new count: add it above, to the digest and to the save");
+        static_assert(sizeof(R::Inputs) == 7 * sizeof(u64), "a new count: add it above, to the digest and to the save");
         for (const auto& [name, field] : counts)
             changes(name, [field](auto& r)
                     { ++(r.Today.*field); });

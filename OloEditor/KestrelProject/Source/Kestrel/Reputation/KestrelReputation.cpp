@@ -33,6 +33,7 @@ namespace Kestrel::Reputation
         static_assert(std::accumulate(Tuning::kWeights.begin(), Tuning::kWeights.end(), 0u) == 100, "the weights are percent");
         static_assert(kMaxEvidence <= ~0ull / kPerMillion, "a share is worked out without overflow");
         static_assert(kMaxRatedDays > Tuning::kTrendDays);
+        static_assert(Tuning::kPromptRescueSeconds < Tuning::kSlowRescueSeconds);
 
         constexpr sizet Index(auto value)
         {
@@ -74,6 +75,13 @@ namespace Kestrel::Reputation
             return now == kNoScore || before == kNoScore ? 0 : static_cast<i32>(now) - static_cast<i32>(before);
         }
 
+        Overnight StillOut(const KestrelGuestsComponent& guests)
+        {
+            const auto injured = std::ranges::count_if(guests.Present, [](const Guests::Guest& guest)
+                                                       { return guest.Act != Guests::Activity::Departed && guest.Day.Injured != 0; });
+            return { Guests::CensusOf(guests).Present, static_cast<u64>(injured) };
+        }
+
         void OnEvent(Scene& scene, const CalendarConfig&, ClockState& state, const ClockEvent& event)
         {
             if (event.Class != ClockEventClass::Day || event.Sequence != 0)
@@ -82,8 +90,11 @@ namespace Kestrel::Reputation
             if (!reputation)
                 return;
             const auto* guests = Guests::Find(scene);
-            // Guests::OnEvent has staff bring these home right after this.
-            const DayCounts day = CountsOf(guests, reputation->Today, guests ? Guests::CensusOf(*guests).Present : 0);
+            const auto* patrol = Patrol::Find(std::as_const(scene));
+            // Guests::OnEvent has staff bring these home right after this. Whoever still
+            // waits for the patrol then has waited until now.
+            const DayCounts day = CountsOf(guests, reputation->Today, patrol ? Patrol::DayEndingAt(*patrol, state.Now) : Patrol::ResponseDay{},
+                                           guests ? StillOut(*guests) : Overnight{});
             reputation->Today = {};
             ++reputation->Revision;
             // A midnight with guests has a day behind it.
@@ -109,13 +120,12 @@ namespace Kestrel::Reputation
         {
             const Inputs& today = reputation.Today;
             const u64 poorSnow = today.BareRuns + today.IcyRuns + today.CrudRuns + today.SoftRuns;
-            for (const u64 count : { today.Runs, today.BareRuns, today.IcyRuns, today.CrudRuns, today.SoftRuns, today.Rescues })
+            for (const u64 count : { today.Runs, today.BareRuns, today.IcyRuns, today.CrudRuns, today.SoftRuns })
             {
                 if (count > kMaxDailyCount)
                     return "a count of today is out of range";
             }
-            if (poorSnow > today.Runs || today.TooHardRuns > today.Runs || today.CrowdedRuns > today.Runs ||
-                today.RescueDelaySeconds > today.Rescues * (kSlowRescueSeconds - kPromptRescueSeconds))
+            if (poorSnow > today.Runs || today.TooHardRuns > today.Runs || today.CrowdedRuns > today.Runs)
                 return "today's counts do not fit each other";
             if (reputation.Memory.Guests > kMaxEvidence || reputation.Memory.Runs > kMaxEvidence)
                 return "the evidence is out of range";
@@ -159,8 +169,7 @@ namespace Kestrel::Reputation
                 return refuse(std::format("it is format {} and this build reads format {}", version, kSaveVersion));
 
             Inputs& today = reputation.Today;
-            ar << today.Runs << today.BareRuns << today.IcyRuns << today.CrudRuns << today.SoftRuns << today.TooHardRuns << today.CrowdedRuns
-               << today.Rescues << today.RescueDelaySeconds;
+            ar << today.Runs << today.BareRuns << today.IcyRuns << today.CrudRuns << today.SoftRuns << today.TooHardRuns << today.CrowdedRuns;
             ar << reputation.Memory.Guests << reputation.Memory.Runs;
             for (u64& cause : reputation.Memory.Causes)
                 ar << cause;
@@ -280,12 +289,13 @@ namespace Kestrel::Reputation
                 return;
             }
             const auto* guests = Guests::Find(scene);
-            const std::array<u64, 2> now{ reputation->Revision, guests ? guests->Revision : 0 };
+            const auto* patrol = Patrol::Find(std::as_const(scene));
+            const std::array<u64, 3> now{ reputation->Revision, guests ? guests->Revision : 0, patrol ? patrol->Revision : 0 };
             if (now == reputation->Published && views.GetVersion(kView) != 0 && views.GetRowCount(kView) == 1)
                 return;
 
             const Assessment standing = Assess(reputation->Memory);
-            const DayCounts today = CountsOf(guests, reputation->Today);
+            const DayCounts today = CountsOf(guests, reputation->Today, patrol ? patrol->Today : Patrol::ResponseDay{});
             Evidence alone;
             Remember(alone, today);
             const Assessment todayAlone = Assess(alone);
@@ -333,16 +343,6 @@ namespace Kestrel::Reputation
         }
         inputs->TooHardRuns += tooHard ? 1 : 0;
         inputs->CrowdedRuns += crowded ? 1 : 0;
-    }
-
-    void CountRescue(Scene& scene, u64 responseSeconds)
-    {
-        Component* reputation = FindWritable(scene);
-        if (!reputation)
-            return;
-        ++reputation->Today.Rescues;
-        reputation->Today.RescueDelaySeconds += std::clamp(responseSeconds, kPromptRescueSeconds, kSlowRescueSeconds) - kPromptRescueSeconds;
-        ++reputation->Revision;
     }
 
     // ── The model ───────────────────────────────────────────────────────────
@@ -416,7 +416,7 @@ namespace Kestrel::Reputation
         return result;
     }
 
-    DayCounts CountsOf(const KestrelGuestsComponent* guests, const Inputs& inputs, u64 stillOut)
+    DayCounts CountsOf(const KestrelGuestsComponent* guests, const Inputs& inputs, const Patrol::ResponseDay& rescues, const Overnight& overnight)
     {
         DayCounts day;
         if (!guests)
@@ -443,14 +443,19 @@ namespace Kestrel::Reputation
         at(Cause::Cold) = complaints(Guests::Reason::Cold);
         at(Cause::Fatigue) = complaints(Guests::Reason::Fatigue);
         at(Cause::DearPass) = complaints(Guests::Reason::Price);
-        at(Cause::Crashes) = complaints(Guests::Reason::Crash);
-        at(Cause::Injuries) = left(Guests::Departure::Injured);
-        at(Cause::Stranded) = left(Guests::Departure::Recovered) + stillOut;
+        // Not Reason::Crash, which guests who ski past an injured one raise too: what they
+        // saw is the slow rescue, and that is counted below.
+        at(Cause::Crashes) = guests->Day.Crashes;
+        // One who still lies on the run at midnight is brought home with the others, and is
+        // an injury, not a stranding.
+        at(Cause::Injuries) = left(Guests::Departure::Injured) + overnight.Injured;
+        at(Cause::Stranded) = left(Guests::Departure::Recovered) + overnight.StillOut - overnight.Injured;
         // How slow the average rescue was, as a share of the guests who heard of it: everyone.
-        if (inputs.Rescues > 0)
+        if (rescues.Reached > 0)
         {
-            const u64 slowness = inputs.RescueDelaySeconds * kPerMillion / (inputs.Rescues * (kSlowRescueSeconds - kPromptRescueSeconds));
-            at(Cause::SlowRescue) = std::min(day.Guests, kMaxDailyCount) * slowness / kPerMillion;
+            constexpr u64 prompt = Tuning::kPromptRescueSeconds, slow = Tuning::kSlowRescueSeconds;
+            const u64 late = std::clamp<u64>(rescues.AverageSeconds(), prompt, slow) - prompt;
+            at(Cause::SlowRescue) = std::min(day.Guests, kMaxDailyCount) * late / (slow - prompt);
         }
         // Bad weather (Reason::Weather) is no cause: the resort did not make it. What it
         // does to the snow and to guests without shelter is.
@@ -495,8 +500,7 @@ namespace Kestrel::Reputation
         if (!reputation)
             return;
         const Inputs& today = reputation->Today;
-        for (const u64 count : { today.Runs, today.BareRuns, today.IcyRuns, today.CrudRuns, today.SoftRuns, today.TooHardRuns, today.CrowdedRuns,
-                                 today.Rescues, today.RescueDelaySeconds })
+        for (const u64 count : { today.Runs, today.BareRuns, today.IcyRuns, today.CrudRuns, today.SoftRuns, today.TooHardRuns, today.CrowdedRuns })
             hasher.WriteU64(count);
         hasher.WriteU64(reputation->Memory.Guests);
         hasher.WriteU64(reputation->Memory.Runs);
@@ -529,6 +533,7 @@ namespace Kestrel::Reputation
             .After(Guests::kPublishSystem)
             .Reads(kStateChannel)
             .Reads(Guests::kStateChannel)
+            .Reads(Patrol::kStateChannel)
             .Reads(Clock::kClockChannel)
             .Writes("Kestrel.ReputationView");
         registry.AddStateView({ std::string(kView),
