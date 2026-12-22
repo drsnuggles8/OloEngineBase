@@ -49,7 +49,18 @@ The shared preview samples also drive an engine test of the imported graph.
   with its own generated mid and far tiers, so the authored LOD1 and LOD2 are
   not used there. It plays the `Straight`, snowplough and parallel turn,
   `Queue`, `Chair`, `TBar` and `Fall` clips directly, one clip per guest, not
-  through `Skier.oloanimgraph`'s blends. The mapping is in
+  through `Skier.oloanimgraph`'s blends. At the lifts (#2175) it holds a phase of these:
+
+  | clip | phases |
+  |---|---|
+  | `Shuffle` | 0, 0.5 and 1 stand as `Queue` begins; one ski slides ahead in each half |
+  | `Wait` | the first half looks along the queue and up the line, the second leans on the poles and stamps; 0, 0.5 and 1 stand |
+  | `BoardBar`, `BoardChair` | 0 stands, 0.5 is ready for the carrier, 1 is where `TBar` or `Chair` begins; backwards to get off |
+  | `Attendant` | in boots beside planted skis: the first half watches, the second takes a carrier and hands it over |
+
+  A pose that must be exact lies on an eighth of its clip: the crowd's middle distance keeps nine samples of one.
+
+  The mapping is in
   [guests.md](../../../docs/gameplay/guests.md#on-screen). #1748 swaps in the
   production character without changing it.
 
