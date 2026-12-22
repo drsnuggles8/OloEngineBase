@@ -142,6 +142,8 @@ namespace OloEngine
         const auto& sample = Evaluate(owner, member, rig, animation, Renderer3D::GetPhysicalFrameSerial());
         const Skeleton& pose = *sample.Pose;
         const auto& source = mesh->GetMeshSource();
+        // Only skinning needs the pose cache. For a rigid morph, ExtractGPUSceneMesh
+        // tracks writes to the actual vertex buffer, including a restore to rest.
         const bool skinned = source && source->HasBoneInfluences();
         const GPUSceneAnimatedSurface animated{
             .m_IsAnimated = skinned,

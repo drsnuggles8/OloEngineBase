@@ -609,12 +609,25 @@ namespace OloEngine
             deformed = s_Data.DeformedSurfaces.Acquire(deformedKey, animatedSurface.m_IsAnimated, meshSource,
                                                        bonePalette, animatedSurface.m_MorphStateHash);
         }
+        const bool cpuMorphDeformed = !animatedSurface.m_IsAnimated && meshSource->GetMorphWriteRevision() != 0u;
         const bool useDeformed = deformed.IsValid();
         // The producer's answer, not the caller's: only the cache knows whether
         // it actually rewrote this surface's vertices, and that is what the
-        // acceleration-structure policy compares.
+        // acceleration-structure policy compares. For a morph-only entity whose
+        // CPU morph pass wrote a per-entity overlay (#2126), the overlay's own
+        // vertex buffer IS the deformed stream and its write revision advances
+        // on every weight change or restore.
         GPUSceneAnimatedSurface resolvedAnimated = animatedSurface;
-        resolvedAnimated.m_DeformedContentRevision = deformed.ContentRevision;
+        if (cpuMorphDeformed)
+        {
+            const u32 rev32 = static_cast<u32>(meshSource->GetMorphWriteRevision());
+            resolvedAnimated.m_IsAnimated = true;
+            resolvedAnimated.m_DeformedContentRevision = rev32 != 0u ? rev32 : 1u;
+        }
+        else
+        {
+            resolvedAnimated.m_DeformedContentRevision = deformed.ContentRevision;
+        }
 
         const GPUSceneInstanceKey instanceKey =
             StageGeometryAndInstance(s_Data.SceneGPU, stableEntityId, stableInstanceId,
@@ -629,7 +642,7 @@ namespace OloEngine
                                          .m_IndexCount = submesh.m_IndexCount,
                                          .m_BaseVertex = static_cast<i32>(submesh.m_BaseVertex),
                                          .m_VertexCount = submesh.m_VertexCount,
-                                         .m_Flags = useDeformed ? GPUSceneGeometryFlagDeformed : 0u,
+                                         .m_Flags = (useDeformed || cpuMorphDeformed) ? GPUSceneGeometryFlagDeformed : 0u,
                                      },
                                      worldTransform, materialKey, visibilityMask,
                                      resolvedAnimated, tint);
