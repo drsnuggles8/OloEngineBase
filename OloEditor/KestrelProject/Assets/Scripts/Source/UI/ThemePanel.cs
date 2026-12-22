@@ -11,28 +11,19 @@ namespace Kestrel.UI
     /// </summary>
     internal sealed class ThemePanel
     {
-        public const int OptionCount = 3;
+        /// <summary>One row per theme.</summary>
+        public static int OptionCount => KestrelThemePresets.All.Count;
         internal const string SavedSubtitle = "Applies live; saved in player preferences";
         internal const string SaveFailedSubtitle = "Applied live; could not save preferences";
         private const float PanelWidth = 292.0f;
-        private const float CloseButtonWidth = 24.0f;
-        private const float CloseButtonHeight = 22.0f;
-        private const float TitleHeight = 24.0f;
-        private const float SubtitleHeight = 16.0f;
-        private const float OptionHeight = 36.0f;
-        private const float OptionTextInsetX = 8.0f;
-        private const float OptionLabelY = 2.0f;
-        private const float OptionLabelHeight = 17.0f;
-        private const float OptionHintY = 18.0f;
-        private const float OptionHintHeight = 14.0f;
-        private static readonly Vector2 s_Reference = new Vector2(1280, 720);
+        private static readonly Vector2 s_Reference = KestrelStyle.CanvasSize;
 
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
-        private readonly Entity m_OpenButton, m_Panel, m_TitleEntity, m_SubtitleEntity, m_CloseEntity;
+        private readonly PanelFrame m_Frame;
+        private readonly Entity m_OpenButton, m_Panel, m_CloseEntity;
         private readonly Entity[] m_OptionEntities = new Entity[OptionCount];
-        private readonly Entity[] m_OptionLabelEntities = new Entity[OptionCount];
-        private readonly Entity[] m_OptionHintEntities = new Entity[OptionCount];
-        private readonly UIButtonComponent m_OpenButtonComp, m_CloseButtonComp;
+        private readonly UIButtonComponent m_CloseButtonComp;
+        private readonly UIImageComponent m_CloseIcon;
         private readonly UITextComponent m_OpenLabel, m_Title, m_Subtitle, m_CloseLabel;
         private readonly ButtonClick m_OpenClick, m_CloseClick;
         private readonly ButtonClick[] m_OptionClicks = new ButtonClick[OptionCount];
@@ -46,20 +37,20 @@ namespace Kestrel.UI
 
         public bool IsOpen { get; private set; }
         public bool IsBound => m_Panel != null && m_OpenClick.IsBound;
+        public PanelFrame Frame => m_Frame;
 
         public ThemePanel(Func<string, Entity> find, string preferencesPath = null)
         {
             m_PreferencesPath = preferencesPath;
             m_OpenButton = find("Theme Button");
             m_OpenClick = new ButtonClick(m_OpenButton);
-            m_OpenButtonComp = m_OpenButton?.GetComponent<UIButtonComponent>();
             m_OpenLabel = find("Theme Button Label")?.GetComponent<UITextComponent>();
 
             m_Panel = find("Theme Panel");
-            m_TitleEntity = find("Theme Title");
-            m_Title = m_TitleEntity?.GetComponent<UITextComponent>();
-            m_SubtitleEntity = find("Theme Subtitle");
-            m_Subtitle = m_SubtitleEntity?.GetComponent<UITextComponent>();
+            m_Frame = new PanelFrame(find, m_Visibility, "Theme Panel");
+            m_Title = find("Theme Title")?.GetComponent<UITextComponent>();
+            m_Subtitle = find("Theme Subtitle")?.GetComponent<UITextComponent>();
+            m_CloseIcon = find("Theme Close Icon")?.GetComponent<UIImageComponent>();
             m_CloseEntity = find("Theme Close");
             m_CloseClick = new ButtonClick(m_CloseEntity);
             m_CloseButtonComp = m_CloseEntity?.GetComponent<UIButtonComponent>();
@@ -71,8 +62,6 @@ namespace Kestrel.UI
                 Entity optionLabel = find($"Theme Option Label {i}");
                 Entity optionHint = find($"Theme Option Hint {i}");
                 m_OptionEntities[i] = option;
-                m_OptionLabelEntities[i] = optionLabel;
-                m_OptionHintEntities[i] = optionHint;
                 m_OptionClicks[i] = new ButtonClick(option);
                 m_OptionButtons[i] = option?.GetComponent<UIButtonComponent>();
                 m_OptionLabels[i] = optionLabel?.GetComponent<UITextComponent>();
@@ -94,25 +83,6 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_Panel, open);
             if (open)
                 Present();
-            else
-                StyleOpenButton();
-        }
-
-        // The top-bar Theme button is a small floating card like the bar beside it.
-        private void StyleOpenButton()
-        {
-            KestrelChrome.Toggle(m_OpenButtonComp, m_OpenLabel, IsOpen);
-            if (m_OpenButtonComp != null)
-            {
-                if (!IsOpen)
-                    m_OpenButtonComp.NormalColor = KestrelStyle.Surface;
-                m_OpenButtonComp.CornerRadii = new Vector4(KestrelChrome.PanelRadius);
-                m_OpenButtonComp.ShadowBlur = KestrelChrome.Px(18);
-                m_OpenButtonComp.ShadowOffset = new Vector2(0, KestrelChrome.Px(6));
-                m_OpenButtonComp.ShadowColor = KestrelChrome.ShadowColor;
-            }
-            if (m_OpenLabel != null)
-                m_OpenLabel.FontSize = KestrelChrome.BodyType;
         }
 
         public void Close() => SetOpen(false);
@@ -152,74 +122,74 @@ namespace Kestrel.UI
                     SelectOption(i);
             }
 
+            m_Frame.Update();
             if (m_PresentedVersion != KestrelStyle.Version)
                 Present();
+            else if (IsOpen && (m_LaidLayout != HudLayout.Revision || Math.Abs(m_LaidGrowth - UiText.Growth) > 0.001f))
+                ApplyLayout();
 
             return opened;
         }
 
         public void ApplyStyle()
         {
-            KestrelChrome.Card(m_Panel?.GetComponent<UIPanelComponent>());
+            m_Frame.ApplyStyle(UiPart.Title);
             KestrelChrome.IconButton(m_CloseButtonComp);
-            KestrelChrome.Title(m_Title);
+            KestrelChrome.Icon(m_CloseIcon, "close", KestrelStyle.Text);
+            KestrelChrome.PlateTitle(m_Title);
             KestrelChrome.Body(m_CloseLabel, muted: true);
-            ApplyLayout();
             Present();
         }
 
+        // Title, where the choice is kept, then a row per theme: its name over what it looks like.
         private void ApplyLayout()
         {
-            float pad = KestrelStyle.PanelPadding;
-            float rowGap = KestrelStyle.RowGap;
-            float sectionGap = KestrelStyle.SectionGap;
-            float innerWidth = Math.Max(60.0f, PanelWidth - 2.0f * pad);
-            float topY = Math.Max(6.0f, pad * 0.6f);
-
-            SetChildRect(m_TitleEntity, pad, topY, Math.Max(40.0f, innerWidth - CloseButtonWidth - rowGap), TitleHeight);
-            SetChildRect(m_CloseEntity, PanelWidth - pad - CloseButtonWidth, topY, CloseButtonWidth, CloseButtonHeight);
-
-            float subtitleY = topY + TitleHeight;
-            SetChildRect(m_SubtitleEntity, pad, subtitleY, innerWidth, SubtitleHeight);
-
-            float optionY = subtitleY + SubtitleHeight + Math.Max(4.0f, sectionGap * 0.5f);
-            float optionTextWidth = Math.Max(40.0f, innerWidth - 2.0f * OptionTextInsetX);
+            m_LaidLayout = HudLayout.Revision;
+            m_LaidGrowth = UiText.Growth;
+            bool form = KestrelChrome.HasForm;
+            float g = UiText.Growth, width = HudLayout.Grow(form ? 330 : PanelWidth, 0.5f), pad = form ? PanelFrame.Pad : KestrelStyle.PanelPadding;
+            Vector2 close = form ? KestrelChrome.CloseSize : new Vector2(24, 22);
+            float head = m_Frame.Head(width, null, m_Title, m_Subtitle, m_CloseEntity, close, "theme");
+            m_Visibility.SetShown(m_CloseIcon?.Entity, form);
+            m_Visibility.SetShown(m_CloseLabel?.Entity, !form);
+            KestrelChrome.FitIcon(m_CloseIcon, close, g);
+            m_Visibility.Place(m_CloseLabel?.Entity, Vector2.Zero, close * g);
+            float inner = width - 2 * pad, inset = form ? KestrelChrome.Px(16) : 8, tip = form ? KestrelChrome.Px(30) : 0, y = 0;
             for (int i = 0; i < OptionCount; ++i)
             {
-                SetChildRect(m_OptionEntities[i], pad, optionY, innerWidth, OptionHeight);
-                SetChildRect(m_OptionLabelEntities[i], OptionTextInsetX, OptionLabelY, optionTextWidth, OptionLabelHeight);
-                SetChildRect(m_OptionHintEntities[i], OptionTextInsetX, OptionHintY, optionTextWidth, OptionHintHeight);
-                optionY += OptionHeight + rowGap;
+                float text = inner - 2 * inset - tip, padY = form ? KestrelChrome.Px(9) : 2;
+                float label = UiText.Wrap(m_OptionLabels[i], text, 17), hint = UiText.Wrap(m_OptionHints[i], text, 14);
+                float height = Math.Max(36, label + hint + 2 * padY);
+                m_Visibility.Place(m_OptionEntities[i], new Vector2(pad, y), new Vector2(inner, height));
+                m_Visibility.Place(m_OptionLabels[i]?.Entity, new Vector2(inset, padY), new Vector2(text, label));
+                m_Visibility.Place(m_OptionHints[i]?.Entity, new Vector2(inset, padY + label), new Vector2(text, hint));
+                y += height + KestrelStyle.RowGap * (form ? KestrelChrome.PxToCanvas : 1);
             }
-
-            // Update only SizeDelta on m_Panel (WidgetVisibility owns m_Panel's AnchoredPosition).
-            var panelRect = m_Panel?.GetComponent<UIRectTransformComponent>();
-            if (panelRect != null)
-            {
-                float panelHeight = optionY - rowGap + pad;
-                panelRect.SizeDelta = new Vector2(PanelWidth, panelHeight);
-            }
+            float left = Math.Min(544, HudLayout.Canvas.X - HudLayout.Margin - width), top = form ? HudLayout.LeftTop : Math.Max(46, HudLayout.LeftTop - 6);
+            if (form)
+                left = HudLayout.RailRight + KestrelChrome.Px(24);
+            m_Frame.Fit(head, y, form ? KestrelChrome.Px(24) : pad - KestrelStyle.RowGap, HudLayout.RoomBelow(top));
+            m_Frame.MoveTo(left, top);
         }
 
-        private static void SetChildRect(Entity entity, float x, float y, float width, float height)
-        {
-            var rect = entity?.GetComponent<UIRectTransformComponent>();
-            if (rect == null)
-                return;
-            rect.AnchoredPosition = new Vector2(x, y);
-            rect.SizeDelta = new Vector2(width, height);
-        }
+        private int m_LaidLayout;
+        private float m_LaidGrowth;
 
         private void Present()
         {
             m_PresentedVersion = KestrelStyle.Version;
-            StyleOpenButton();
-
             SetText(m_Subtitle, m_LastSaveFailed ? SaveFailedSubtitle : SavedSubtitle);
-            KestrelStyle.MicroLabel(m_Subtitle, muted: true);
+            if (KestrelChrome.HasForm)
+                KestrelChrome.PlateSmall(m_Subtitle);
+            else
+                KestrelStyle.MicroLabel(m_Subtitle, muted: true);
             if (m_Subtitle != null)
+            {
                 m_Subtitle.FontSize = KestrelChrome.SmallType;
-            if (m_Subtitle != null && m_LastSaveFailed)
+                m_Subtitle.Kerning = KestrelStyle.MicroLabelTracking;
+            }
+            // On a title plate the words alone say it: the caution ink would not read on cobalt.
+            if (m_Subtitle != null && m_LastSaveFailed && !KestrelChrome.HasForm)
                 m_Subtitle.Color = KestrelStyle.ToneText(BadgeTone.Caution);
 
             KestrelThemeId activeId = KestrelStyle.ActiveId;
@@ -230,7 +200,10 @@ namespace Kestrel.UI
                 // Shape/text indicator alongside colour so the active preset never depends on colour alone (U-21).
                 SetText(m_OptionLabels[i], (selected ? "> " : "  ") + preset.DisplayName);
                 SetText(m_OptionHints[i], preset.Summary);
-                KestrelChrome.Toggle(m_OptionButtons[i], m_OptionLabels[i], selected);
+                if (KestrelChrome.HasForm)
+                    KestrelChrome.Part(m_OptionButtons[i], m_OptionLabels[i], UiPart.Row, selected);
+                else
+                    KestrelChrome.Toggle(m_OptionButtons[i], m_OptionLabels[i], selected);
                 if (m_OptionLabels[i] != null)
                     m_OptionLabels[i].FontSize = KestrelChrome.BodyType;
                 if (m_OptionHints[i] != null)
@@ -241,6 +214,7 @@ namespace Kestrel.UI
                         m_OptionHints[i].Color = KestrelStyle.ActiveText;
                 }
             }
+            ApplyLayout();
         }
 
         private static void SetText(UITextComponent text, string value)

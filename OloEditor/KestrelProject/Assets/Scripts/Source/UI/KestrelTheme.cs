@@ -29,6 +29,8 @@ namespace Kestrel.UI
         public string DisplayName { get; }
         public string Summary { get; }
         public bool IsLight { get; }
+        /// <summary>How the theme cuts its parts and lays the HUD out (KestrelForms).</summary>
+        public KestrelForm Form { get; }
 
         // Surface tokens
         public Vector4 Surface { get; }
@@ -154,13 +156,15 @@ namespace Kestrel.UI
             float panelPadding,
             float sectionGap,
             float rowGap,
-            float edgeMargin)
+            float edgeMargin,
+            KestrelForm form = KestrelForm.Instrument)
         {
             Id = id;
             Key = key ?? throw new ArgumentNullException(nameof(key));
             DisplayName = displayName ?? throw new ArgumentNullException(nameof(displayName));
             Summary = summary ?? throw new ArgumentNullException(nameof(summary));
             IsLight = isLight;
+            Form = form;
 
             Surface = surface;
             SurfaceRaised = surfaceRaised;
@@ -227,9 +231,9 @@ namespace Kestrel.UI
 
     /// <summary>
     /// Built-in theme presets matching the three 2026-12 UI visual directions (#2071).
-    /// Glacier Instrument and Alpine Enamel use the engine-bundled Apache-2.0 Open Sans
-    /// and Roboto typefaces; Timber &amp; Brass pairs Open Sans with the bundled SIL OFL 1.1
-    /// Caladea transitional serif (all under OloEditor/assets/fonts/).
+    /// Alpine Enamel took the shapes of the "Enamel signs" design (#2095). Every typeface is
+    /// bundled under OloEditor/assets/fonts/ with its licence: Open Sans and Roboto (Apache 2.0),
+    /// Caladea and Barlow Semi Condensed (SIL OFL 1.1).
     /// </summary>
     public static class KestrelThemePresets
     {
@@ -295,59 +299,60 @@ namespace Kestrel.UI
             id: KestrelThemeId.AlpineEnamel,
             key: "alpine-enamel",
             displayName: "Alpine Enamel",
-            summary: "Light porcelain plaques with Alpine cobalt accent",
+            summary: "Enamelled signs in cream, cobalt and yellow",
             isLight: true,
-            surface: Rgba(246, 244, 238, 0.94f),
-            surfaceRaised: Rgba(230, 226, 215, 0.98f),
-            surfaceInset: Rgba(236, 233, 224, 0.96f),
-            hover: Rgba(219, 214, 200, 0.98f),
-            pressed: Rgba(201, 195, 179, 0.98f),
-            activeFill: Hex(0x1D4E89),
-            activeBorder: Hex(0x163E6E),
-            disabledFill: Rgba(232, 229, 220, 0.86f),
-            border: Hex(0xC5C0B4),
-            borderSubtle: Hex(0xDBD7CB),
-            borderStrong: Hex(0x18222D),
-            text: Hex(0x18222D),
-            textMuted: Hex(0x52606E),
-            textDisabled: Hex(0x8B939B),
-            textInverse: Hex(0xF8F7F3),
-            activeText: Hex(0xF8F7F3),
-            textOnState: Hex(0xF8F7F3),
-            accent: Hex(0x1D4E89),
-            accentHover: Hex(0x163E6E),
-            accentSoft: Hex(0xE4EDF7),
-            stateClosed: Hex(0xB92B27),
-            stateClosedSoft: Hex(0xFAE9E8),
-            stateClosedBorder: Hex(0xD99B99),
-            stateClosedText: Hex(0x8F1F1C),
-            stateTest: Hex(0xC67F0C),
-            stateTestSoft: Hex(0xFDF3DF),
-            stateTestBorder: Hex(0xD6A548),
-            stateTestText: Hex(0x8A5605),
-            stateOpen: Hex(0x1F7A4D),
-            stateOpenSoft: Hex(0xE6F4EC),
-            stateOpenBorder: Hex(0x97CBB0),
-            stateOpenText: Hex(0x165A38),
-            stateNeutral: Hex(0x52606E),
-            stateNeutralSoft: Hex(0xECE9E0),
-            stateNeutralBorder: Hex(0xC5C0B4),
-            stateNeutralText: Hex(0x18222D),
-            displayFont: "assets/fonts/roboto/Roboto-Bold.ttf",
-            bodyFont: "assets/fonts/roboto/Roboto-Regular.ttf",
-            numericFont: "assets/fonts/roboto/Roboto-Medium.ttf",
-            headingSize: 17.0f,
-            bodySize: 13.0f,
-            microLabelSize: 10.0f,
-            microLabelTracking: 0.08f,
+            surface: Hex(0xF6F2E6),
+            surfaceRaised: Hex(0xFBF8EF),
+            surfaceInset: Hex(0xECE7D8),
+            hover: Hex(0xFFFFFF),
+            pressed: Hex(0xDCD6C2),
+            activeFill: Hex(0x123D78),
+            activeBorder: Hex(0x0A2447),
+            disabledFill: Hex(0xD3D0C4),
+            border: Hex(0x123D78),
+            borderSubtle: Hex(0xB9B5A5),
+            borderStrong: Hex(0x0A2447),
+            text: Hex(0x12171D),
+            textMuted: Hex(0x444C55),
+            textDisabled: Hex(0x45494C),
+            textInverse: Hex(0xF6F2E6),
+            activeText: Hex(0xF6F2E6),
+            textOnState: Hex(0xFFFFFF),
+            accent: Hex(0x123D78),
+            accentHover: Hex(0x1C57A4),
+            accentSoft: Hex(0xDDE6F2),
+            stateClosed: Hex(0xAE1F19),
+            stateClosedSoft: Hex(0xF6E0DC),
+            stateClosedBorder: Hex(0x6E100C),
+            stateClosedText: Hex(0x8D1610),
+            stateTest: Hex(0xF2BB13),
+            stateTestSoft: Hex(0xFBEFC4),
+            stateTestBorder: Hex(0x171310),
+            stateTestText: Hex(0x6B4A00),
+            stateOpen: Hex(0x14603C),
+            stateOpenSoft: Hex(0xDCEBE0),
+            stateOpenBorder: Hex(0x0B3A24),
+            stateOpenText: Hex(0x0F5232),
+            stateNeutral: Hex(0x444C55),
+            stateNeutralSoft: Hex(0xE9E5D6),
+            stateNeutralBorder: Hex(0x8B8D8C),
+            stateNeutralText: Hex(0x12171D),
+            displayFont: "assets/fonts/barlow-semi-condensed/BarlowSemiCondensed-Bold.ttf",
+            bodyFont: "assets/fonts/barlow-semi-condensed/BarlowSemiCondensed-Medium.ttf",
+            numericFont: "assets/fonts/barlow-semi-condensed/BarlowSemiCondensed-SemiBold.ttf",
+            headingSize: 24.0f,
+            bodySize: 16.0f,
+            microLabelSize: 13.5f,
+            microLabelTracking: 0.0f,
             panelRadius: 4.0f,
-            controlRadius: 3.0f,
-            pillRadius: 2.0f,
-            borderWidth: 1.0f,
-            panelPadding: 13.0f,
-            sectionGap: 12.0f,
-            rowGap: 5.0f,
-            edgeMargin: 14.0f);
+            controlRadius: 4.0f,
+            pillRadius: 4.0f,
+            borderWidth: 1.5f,
+            panelPadding: 20.0f,
+            sectionGap: 14.0f,
+            rowGap: 10.0f,
+            edgeMargin: 20.0f,
+            form: KestrelForm.Signs);
 
         public static readonly KestrelTheme TimberAndBrass = new KestrelTheme(
             id: KestrelThemeId.TimberAndBrass,

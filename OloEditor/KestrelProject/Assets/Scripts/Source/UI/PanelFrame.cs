@@ -1,0 +1,324 @@
+using System;
+using OloEngine;
+
+namespace Kestrel.UI
+{
+    /// <summary>Text at the size the player sees it (#2097): every HUD layout measures its labels here
+    /// and gives them the room they take, instead of assuming a character width.</summary>
+    internal static class UiText
+    {
+        /// <summary>How much larger than authored the player's text is drawn: 1 at 100 % and below, up to
+        /// 3. Icons, buttons and panel widths grow with it.</summary>
+        public static float Growth
+        {
+            get
+            {
+                float authored = KestrelChrome.BodyType;
+                return Math.Max(1, KestrelChrome.RenderedFontSize(authored) / authored);
+            }
+        }
+
+        /// <summary>The canvas units a label takes, wrapped at <paramref name="width"/> (0: one line per
+        /// newline). An estimate where the font has no glyph data (a check without the engine's fonts).</summary>
+        public static Vector2 Measure(UITextComponent text, float width = 0)
+        {
+            string value = text?.Text;
+            if (string.IsNullOrEmpty(value))
+                return Vector2.Zero;
+            Vector2 size = text.Measure(width);
+            if (size.X > 0 && size.Y > 0)
+                return size;
+            float type = KestrelChrome.RenderedFontSize(text.FontSize);
+            float widest = 0;
+            int lines = 0;
+            foreach (string line in value.Split('\n'))
+            {
+                float w = KestrelChrome.EstimateWidth(line, type, text.Kerning) * KestrelChrome.DisplayFaceWidth;
+                lines += width > 0 ? Math.Max(1, (int)Math.Ceiling(w / width)) : 1;
+                widest = Math.Max(widest, width > 0 ? Math.Min(w, width) : w);
+            }
+            return new Vector2(widest, lines * type * 1.36f);
+        }
+
+        /// <summary>Lets a label wrap at <paramref name="width"/> and returns the height it needs, at
+        /// least <paramref name="least"/>.</summary>
+        public static float Wrap(UITextComponent text, float width, float least = 0)
+        {
+            if (text == null)
+                return least;
+            if (!text.WordWrap)
+                text.WordWrap = true;
+            return Math.Max(least, Measure(text, width).Y);
+        }
+
+        /// <summary>A one-line label's width with a hair's breadth to spare.</summary>
+        public static float Width(UITextComponent text) => text == null ? 0 : Measure(text).X + 1;
+
+        /// <summary>The height of one line of a label, whatever it says.</summary>
+        public static float Line(UITextComponent text, float least = 0) =>
+            text == null ? least : Math.Max(least, KestrelChrome.RenderedFontSize(text.FontSize) * 1.36f);
+    }
+
+    /// <summary>Where the HUD's fixed parts end, in canvas units, so panels start clear of them at every
+    /// text size (#2097). KestrelHud writes it; every panel reads it. Revision moves with any change.</summary>
+    internal static class HudLayout
+    {
+        public const float Margin = 11;
+        public const float AuthoredTop = 52;
+
+        public static Vector2 Canvas { get; private set; } = KestrelStyle.CanvasSize;
+        /// <summary>The first free line under the readouts on the left.</summary>
+        public static float LeftTop { get; private set; } = AuthoredTop;
+        /// <summary>The first free line under the speeds, and the problems sign where it stands there.</summary>
+        public static float RightTop { get; private set; } = AuthoredTop;
+        /// <summary>Where the tools and maps on the left edge end.</summary>
+        public static float RailRight { get; private set; } = 67;
+        /// <summary>Where the status feed starts, or the canvas' lower edge.</summary>
+        public static float FeedTop { get; private set; } = 600;
+        /// <summary>Where the build readout at the bottom left starts.</summary>
+        public static float ReadoutTop { get; private set; } = 628;
+        public static int Revision { get; private set; } = 1;
+
+        public static void Set(Vector2? canvas = null, float? leftTop = null, float? rightTop = null, float? railRight = null, float? feedTop = null, float? readoutTop = null)
+        {
+            bool moved = false;
+            Vector2 size = canvas ?? Canvas;
+            moved |= Differs(size.X, Canvas.X) || Differs(size.Y, Canvas.Y);
+            moved |= Differs(leftTop ?? LeftTop, LeftTop) || Differs(rightTop ?? RightTop, RightTop);
+            moved |= Differs(railRight ?? RailRight, RailRight) || Differs(feedTop ?? FeedTop, FeedTop) || Differs(readoutTop ?? ReadoutTop, ReadoutTop);
+            if (!moved)
+                return;
+            Canvas = size;
+            LeftTop = leftTop ?? LeftTop;
+            RightTop = rightTop ?? RightTop;
+            RailRight = railRight ?? RailRight;
+            FeedTop = feedTop ?? FeedTop;
+            ReadoutTop = readoutTop ?? ReadoutTop;
+            ++Revision;
+        }
+
+        private static bool Differs(float a, float b) => Math.Abs(a - b) > 0.25f;
+
+        /// <summary>How tall a panel on the left or in the middle that starts at <paramref name="top"/> can
+        /// be before it covers the build readout or the status feed.</summary>
+        public static float RoomBelow(float top) => Math.Min(FeedTop, ReadoutTop) - KestrelStyle.PanelGap - top;
+
+        /// <summary>A panel's width: the authored one grown with the text, up to a share of the canvas.</summary>
+        public static float Grow(float authored, float share)
+        {
+            float most = Math.Max(authored, Canvas.X * share);
+            return Math.Min(authored * UiText.Growth, most);
+        }
+
+        /// <summary>The canvas for a window, as UILayoutSystem scales it.</summary>
+        public static Vector2 CanvasOf(Vector2 viewport)
+        {
+            if (viewport.X <= 0 || viewport.Y <= 0)
+                return KestrelStyle.CanvasSize;
+            float scale = CanvasRect.Scale(viewport, KestrelStyle.CanvasSize);
+            return new Vector2(viewport.X / scale, viewport.Y / scale);
+        }
+    }
+
+    /// <summary>A panel that grows with its content, then scrolls its middle (#2097): the head with the
+    /// title and the foot with the buttons stay in view. The scene names its parts after the panel:
+    /// "&lt;panel&gt; Plate" and "&lt;panel&gt; Badge" (the title plate of a theme with a form),
+    /// "&lt;panel&gt; Body" (the scroll view the middle's widgets are children of), "&lt;panel&gt; Fade"
+    /// and "&lt;panel&gt; More" ("More below").</summary>
+    internal sealed class PanelFrame
+    {
+        private readonly WidgetVisibility m_Visibility;
+        private readonly string m_Name;
+        private readonly UIRectTransformComponent m_Rect;
+        private readonly Entity m_Body, m_Plate, m_Badge, m_Fade, m_More;
+        private readonly UIImageComponent m_BadgeIcon;
+        private readonly UITextComponent m_MoreLabel;
+        private readonly UIScrollViewComponent m_Scroll;
+        private readonly ButtonClick m_MoreClick;
+        private float m_ContentHeight, m_ViewHeight;
+        private UiPart m_Title;
+        private bool m_MoreShown;
+
+        public Entity Panel { get; }
+        public float Width { get; private set; }
+        public float Height { get; private set; }
+        /// <summary>Whether the middle holds more than it shows.</summary>
+        public bool Scrolls => m_Scroll != null && m_ContentHeight > m_ViewHeight + 0.5f;
+
+        public PanelFrame(Func<string, Entity> find, WidgetVisibility visibility, string name)
+        {
+            m_Visibility = visibility;
+            m_Name = name;
+            Panel = find(name);
+            m_Rect = Panel?.GetComponent<UIRectTransformComponent>();
+            m_Plate = find(name + " Plate");
+            m_Badge = find(name + " Badge");
+            m_BadgeIcon = find(name + " Badge Icon")?.GetComponent<UIImageComponent>();
+            m_Body = find(name + " Body");
+            m_Scroll = m_Body?.GetComponent<UIScrollViewComponent>();
+            m_Fade = find(name + " Fade");
+            m_More = find(name + " More");
+            m_MoreLabel = find(name + " More Label")?.GetComponent<UITextComponent>();
+            m_MoreClick = new ButtonClick(m_More);
+            if (m_MoreLabel != null)
+                m_MoreLabel.Text = "More below";
+            m_Visibility.SetShown(m_Fade, false);
+            m_Visibility.SetShown(m_More, false);
+        }
+
+        /// <summary>Dresses the panel, its title plate and its scroll parts for the active theme.</summary>
+        public void ApplyStyle(UiPart title)
+        {
+            m_Title = title;
+            KestrelChrome.Card(Panel?.GetComponent<UIPanelComponent>());
+            bool form = KestrelChrome.HasForm;
+            m_Visibility.SetShown(m_Plate, form);
+            if (form)
+            {
+                KestrelChrome.Dress(m_Plate?.GetComponent<UIPanelComponent>(), title, KestrelChrome.Paint(UiPaint.Main));
+                KestrelChrome.Dress(m_Badge?.GetComponent<UIPanelComponent>(), UiPart.Disc, KestrelChrome.Paint(UiPaint.Plain));
+            }
+            if (m_Scroll != null)
+            {
+                m_Scroll.ScrollbarTrackColor = Vector4.Zero;
+                m_Scroll.ScrollbarColor = form ? KestrelStyle.Border : KestrelStyle.BorderStrong;
+                m_Scroll.ScrollSpeed = 28;
+            }
+            KestrelChrome.Fade(m_Fade?.GetComponent<UIPanelComponent>());
+            KestrelChrome.Chip(m_More?.GetComponent<UIButtonComponent>(), m_MoreLabel);
+        }
+
+        private static void Rect(Entity entity, float x, float y, float width, float height)
+        {
+            var rect = entity?.GetComponent<UIRectTransformComponent>();
+            if (rect == null)
+                return;
+            if (Math.Abs(rect.AnchoredPosition.X - x) > 0.01f || Math.Abs(rect.AnchoredPosition.Y - y) > 0.01f)
+                rect.AnchoredPosition = new Vector2(x, y);
+            if (Math.Abs(rect.SizeDelta.X - width) > 0.01f || Math.Abs(rect.SizeDelta.Y - height) > 0.01f)
+                rect.SizeDelta = new Vector2(width, height);
+        }
+
+        /// <summary>The panel's inner margin.</summary>
+        public static float Pad => KestrelChrome.HasForm ? KestrelChrome.Px(20) : 12;
+
+        /// <summary>Lays out the title: small caps, the name and a line under it, the close button on the
+        /// right. In a theme with a form they stand on the title plate, beside the badge when
+        /// <paramref name="icon"/> names one. Returns where the middle starts.</summary>
+        public float Head(float width, UITextComponent eyebrow, UITextComponent title, UITextComponent subtitle, Entity close, Vector2 closeSize,
+                          string icon = null, float reserve = 0)
+        {
+            Width = width;
+            float g = UiText.Growth;
+            float closeWidth = closeSize.X * g, closeHeight = closeSize.Y * g;
+            bool form = KestrelChrome.HasForm;
+            m_Visibility.SetShown(m_Badge, form && icon != null);
+            m_Visibility.SetShown(eyebrow?.Entity, !form);
+            if (!form)
+            {
+                float inner = width - 2 * Pad, beside = inner - closeWidth - 4 - reserve;
+                float y = 9;
+                if (eyebrow != null)
+                {
+                    float caps = UiText.Line(eyebrow, 9);
+                    m_Visibility.Place(eyebrow.Entity, new Vector2(Pad, y), new Vector2(beside, caps));
+                    y += caps - 1;
+                }
+                float name = UiText.Wrap(title, beside, 17);
+                m_Visibility.Place(title?.Entity, new Vector2(Pad, y), new Vector2(beside, name));
+                y += name + 1;
+                m_Visibility.Place(close, new Vector2(width - Pad - closeWidth, 12), new Vector2(closeWidth, closeHeight));
+                if (subtitle != null)
+                {
+                    float line = UiText.Wrap(subtitle, y >= 12 + closeHeight ? inner : beside, 12);
+                    m_Visibility.Place(subtitle.Entity, new Vector2(Pad, y), new Vector2(y >= 12 + closeHeight ? inner : beside, line));
+                    y += line;
+                }
+                return Math.Max(y, 12 + closeHeight) + 5;
+            }
+
+            float side = KestrelChrome.Px(14), top = -KestrelChrome.Px(6);
+            float left = m_Title == UiPart.Subject ? KestrelChrome.Px(28) : KestrelChrome.Px(20);
+            float badge = icon != null ? KestrelChrome.Px(54) * g : 0;
+            float textLeft = left + (icon != null ? badge + KestrelChrome.Px(14) : 0);
+            float textWidth = width - textLeft - closeWidth - KestrelChrome.Px(28) - reserve;
+            float titleHeight = UiText.Wrap(title, textWidth), subtitleHeight = subtitle != null ? UiText.Wrap(subtitle, textWidth) : 0;
+            float rise = m_Title == UiPart.Title ? KestrelChrome.Px(12) : 0;
+            float text = titleHeight + subtitleHeight, room = Math.Max(text, Math.Max(badge, closeHeight));
+            float plate = rise + room + KestrelChrome.Px(24), middle = top + rise + KestrelChrome.Px(11) + room * 0.5f;
+            m_Visibility.Place(m_Plate, new Vector2(-side, top), new Vector2(width + 2 * side, plate));
+            m_Visibility.Place(m_Badge, new Vector2(left, middle - badge * 0.5f), new Vector2(badge, badge));
+            KestrelChrome.Icon(m_BadgeIcon, icon ?? "", KestrelStyle.Accent);
+            Rect(m_BadgeIcon?.Entity, badge * 0.2f, badge * 0.2f, badge * 0.6f, badge * 0.6f);
+            m_Visibility.Place(title?.Entity, new Vector2(textLeft, middle - text * 0.5f), new Vector2(textWidth, titleHeight));
+            m_Visibility.Place(subtitle?.Entity, new Vector2(textLeft, middle - text * 0.5f + titleHeight), new Vector2(textWidth, subtitleHeight));
+            m_Visibility.Place(close, new Vector2(width - closeWidth - KestrelChrome.Px(14), middle - closeHeight * 0.5f), new Vector2(closeWidth, closeHeight));
+            return top + plate + KestrelChrome.Px(12);
+        }
+
+        /// <summary>Sizes the panel: the middle takes <paramref name="content"/> if the panel then ends by
+        /// <paramref name="most"/>, else what is left, and scrolls. Returns where the foot starts.</summary>
+        public float Fit(float head, float content, float foot, float most)
+        {
+            // Never less than two lines of the middle: below that the panel runs past its limit instead.
+            float least = Math.Min(content, 2.5f * KestrelChrome.RenderedFontSize(KestrelChrome.BodyType) * 1.36f);
+            float view = Math.Max(least, Math.Min(content, most - head - foot));
+            if (m_Scroll == null)
+                view = content;
+            m_ContentHeight = content;
+            m_ViewHeight = view;
+            Height = head + view + foot;
+            if (m_Scroll != null)
+            {
+                m_Visibility.Place(m_Body, new Vector2(0, head), new Vector2(Width, view));
+                m_Scroll.ContentSize = new Vector2(Width, content);
+                m_Scroll.ShowVerticalScrollbar = Scrolls;
+                float last = Math.Max(0, content - view);
+                if (m_Scroll.ScrollPosition.Y > last)
+                    m_Scroll.ScrollPosition = new Vector2(0, last);
+                float fade = Math.Min(view * 0.5f, 18 * UiText.Growth);
+                float chip = UiText.Line(m_MoreLabel) + 4, chipWidth = UiText.Width(m_MoreLabel) + 16;
+                m_Visibility.Place(m_Fade, new Vector2(KestrelChrome.Px(6), head + view - fade), new Vector2(Width - KestrelChrome.Px(12) - 8, fade));
+                m_Visibility.Place(m_More, new Vector2((Width - chipWidth) * 0.5f, head + view - chip), new Vector2(chipWidth, chip));
+                Rect(m_MoreLabel?.Entity, 0, 0, chipWidth, chip);
+            }
+            if (m_Rect != null && (Math.Abs(m_Rect.SizeDelta.X - Width) > 0.25f || Math.Abs(m_Rect.SizeDelta.Y - Height) > 0.25f))
+                m_Rect.SizeDelta = new Vector2(Width, Height);
+            return head + view;
+        }
+
+        /// <summary>Puts the panel at a canvas position (its anchor and pivot are the scene's).</summary>
+        public void MoveTo(float x, float y) => m_Visibility.Place(Panel, new Vector2(x, y), m_Rect?.SizeDelta ?? Vector2.Zero);
+
+        /// <summary>Back to the top: what the panel shows is another thing now.</summary>
+        public void Rewind()
+        {
+            if (m_Scroll != null && m_Scroll.ScrollPosition.Y > 0)
+                m_Scroll.ScrollPosition = Vector2.Zero;
+        }
+
+        /// <summary>Once per frame: "More below" while there is more, and its click, a page down.</summary>
+        public void Update()
+        {
+            bool clicked = m_MoreClick.Poll();
+            if (m_Scroll == null)
+                return;
+            float last = Math.Max(0, m_ContentHeight - m_ViewHeight);
+            if (clicked && m_MoreShown)
+                m_Scroll.ScrollPosition = new Vector2(0, Math.Min(last, m_Scroll.ScrollPosition.Y + m_ViewHeight * 0.8f));
+            bool more = Scrolls && m_Scroll.ScrollPosition.Y < last - 1;
+            if (more == m_MoreShown)
+                return;
+            m_MoreShown = more;
+            m_Visibility.SetShown(m_Fade, more);
+            m_Visibility.SetShown(m_More, more);
+        }
+
+        /// <summary>Whether the wheel turns this panel's middle rather than the camera.</summary>
+        public bool TakesWheel(Vector2 cursor, Vector2 viewport) =>
+            Scrolls && m_Visibility.IsShown(Panel) && CanvasRect.Contains(Panel, cursor, viewport, KestrelStyle.CanvasSize);
+
+        /// <summary>A panel's measurements in words, for a check: its size and whether it scrolls.</summary>
+        public string Describe() => $"{m_Name} {Width:0}x{Height:0}{(Scrolls ? " scrolls" : "")}";
+    }
+}

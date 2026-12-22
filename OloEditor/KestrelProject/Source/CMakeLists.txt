@@ -150,6 +150,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelProbeScriptTest.cpp
         Tests/KestrelBoundaryTest.cpp
         Tests/KestrelBusinessTest.cpp
+        Tests/KestrelHudLayoutTest.cpp
         Tests/KestrelContentTest.cpp
         Tests/KestrelEconomyTest.cpp
         Tests/KestrelLedgerTestSupport.h

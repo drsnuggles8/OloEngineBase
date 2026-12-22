@@ -4,11 +4,12 @@ using OloEngine;
 
 namespace Kestrel.UI
 {
-    // The top bar of the 2026-12 mockups (#2071): a clock icon, the date and the time in the
-    // accent, a weather icon and the forecast, then FUNDS, GUESTS and RATING as small caps
-    // over their values. The readouts are laid out left to right from their estimated widths,
-    // and the bar grows to hold them. Indicators switched off on the HUD script are hidden
-    // with their captions and icons (U-04).
+    // The readouts at the top left: the date and time, the weather with the forecast, funds, guests
+    // and rating. In Glacier Instrument they share one card with small caps beside their values
+    // (the 2026-12 mockups, #2071). A theme with a form (#2095) puts each on its own plate, with a
+    // clock beside the first. Laid out from the labels' measured widths at the player's text size;
+    // what does not fit a row starts the next (#2097). Indicators switched off on the HUD script
+    // are hidden with their captions and plates (U-04).
     internal sealed class HudTopBar
     {
         private const float Inset = 8;
@@ -18,17 +19,24 @@ namespace Kestrel.UI
         private const float CaptionGap = 3;
         private const float MinWidth = 220;
         private const float RowHeight = 31;
-        // Room left of Finance, Research, Theme and the speed panel on the 1280-wide canvas: past it
-        // the readouts wrap to a second row instead of running under those controls.
-        private const float MaxWidth = 745;
+        private const int Plates = 4, ClockTicks = 12;
+        private static readonly HudIndicators[] s_Figures = { HudIndicators.Money, HudIndicators.Guests, HudIndicators.Rating };
         private int m_Row;
         private float m_RowHeight = RowHeight;
+        private float m_MaxWidth = 745;
 
         private readonly WidgetVisibility m_Visibility;
         private readonly Dictionary<ulong, string> m_LastText = new Dictionary<ulong, string>();
         private readonly Entity m_Bar;
         private readonly Entity m_ClockIcon, m_WeatherIcon;
-        private readonly UITextComponent m_Date, m_Time, m_Weather, m_FundsLabel, m_Funds, m_GuestsLabel, m_Guests, m_RatingLabel, m_Rating;
+        private readonly UITextComponent m_Date, m_Time, m_Weather;
+        // Caption and value of the funds, the guests and the rating.
+        private readonly UITextComponent[] m_Captions = new UITextComponent[3], m_Values = new UITextComponent[3];
+        private readonly Entity[] m_Plates = new Entity[Plates];
+        private readonly Entity m_Face, m_Hours, m_Minutes, m_Hub;
+        private readonly Entity[] m_Ticks = new Entity[ClockTicks];
+        private readonly Entity m_Stars;
+        private int m_ShownMinute = -1;
 
         public HudTopBar(Func<string, Entity> find, WidgetVisibility visibility)
         {
@@ -40,12 +48,21 @@ namespace Kestrel.UI
             m_Date = Text("HUD Date");
             m_Time = Text("HUD Time");
             m_Weather = Text("HUD Weather");
-            m_FundsLabel = Text("HUD Funds Label");
-            m_Funds = Text("HUD Funds");
-            m_GuestsLabel = Text("HUD Guests Label");
-            m_Guests = Text("HUD Guests");
-            m_RatingLabel = Text("HUD Rating Label");
-            m_Rating = Text("HUD Rating");
+            string[] names = { "Funds", "Guests", "Rating" };
+            for (int i = 0; i < names.Length; ++i)
+            {
+                m_Captions[i] = Text($"HUD {names[i]} Label");
+                m_Values[i] = Text($"HUD {names[i]}");
+            }
+            for (int i = 0; i < Plates; ++i)
+                m_Plates[i] = find($"HUD Plate {i}");
+            m_Face = find("HUD Clock Face");
+            m_Hours = find("HUD Clock Hours");
+            m_Minutes = find("HUD Clock Minutes");
+            m_Hub = find("HUD Clock Hub");
+            for (int i = 0; i < ClockTicks; ++i)
+                m_Ticks[i] = find($"HUD Clock Tick {i}");
+            m_Stars = find("HUD Rating Stars");
         }
 
         /// <summary>False in a scene authored before the segmented bar: the HUD keeps its one-line readout.</summary>
@@ -53,66 +70,261 @@ namespace Kestrel.UI
 
         public void ApplyStyle()
         {
-            KestrelChrome.Card(m_Bar?.GetComponent<UIPanelComponent>());
+            m_ShownMinute = -1;
+            bool form = KestrelChrome.HasForm;
+            var bar = m_Bar?.GetComponent<UIPanelComponent>();
+            if (form)
+                KestrelChrome.Clear(bar);
+            else
+                KestrelChrome.Card(bar);
             KestrelChrome.Icon(m_ClockIcon?.GetComponent<UIImageComponent>(), "clock", KestrelStyle.TextMuted);
-            KestrelChrome.Icon(m_WeatherIcon?.GetComponent<UIImageComponent>(), "snow", KestrelStyle.TextMuted);
-            KestrelChrome.Strong(m_Date);
-            KestrelChrome.Value(m_Time, accent: true);
-            KestrelChrome.Strong(m_Weather);
-            foreach (var caption in new[] { m_FundsLabel, m_GuestsLabel, m_RatingLabel })
+            KestrelChrome.Icon(m_WeatherIcon?.GetComponent<UIImageComponent>(), "snow", form ? KestrelStyle.ActiveText : KestrelStyle.TextMuted);
+            foreach (Entity part in m_Ticks)
+                m_Visibility.SetShown(part, form);
+            foreach (Entity part in new[] { m_Face, m_Hours, m_Minutes, m_Hub })
+                m_Visibility.SetShown(part, form);
+            if (!form)
+            {
+                foreach (Entity plate in m_Plates)
+                    m_Visibility.SetShown(plate, false);
+                m_Visibility.SetShown(m_Stars, false);
+                KestrelChrome.Strong(m_Date);
+                KestrelChrome.Value(m_Time, accent: true);
+                KestrelChrome.Strong(m_Weather);
+                foreach (var caption in m_Captions)
+                    KestrelChrome.Caps(caption, accent: true);
+                KestrelChrome.Value(m_Values[0]);
+                KestrelChrome.Value(m_Values[1]);
+                KestrelChrome.Small(m_Values[2], muted: true);
+                foreach (var line in new[] { m_Date, m_Time, m_Weather, m_Captions[0], m_Captions[1], m_Captions[2], m_Values[0], m_Values[1], m_Values[2] })
+                    if (line != null)
+                        line.WordWrap = false;
+                return;
+            }
+
+            KestrelChrome.Dress(m_Plates[0]?.GetComponent<UIPanelComponent>(), UiPart.Station, KestrelChrome.Paint(UiPaint.Main));
+            for (int i = 1; i < Plates; ++i)
+                KestrelChrome.Dress(m_Plates[i]?.GetComponent<UIPanelComponent>(), UiPart.Figure, KestrelChrome.Paint(UiPaint.Plain));
+            KestrelChrome.Value(m_Time);
+            KestrelChrome.Small(m_Date, muted: false);
+            KestrelChrome.Small(m_Weather, muted: false);
+            Vector4 onPlate = KestrelChrome.Paint(UiPaint.Main).Ink;
+            foreach (var line in new[] { m_Time, m_Date, m_Weather })
+                if (line != null)
+                    line.Color = onPlate;
+            if (m_Time != null)
+            {
+                m_Time.SetFont(KestrelStyle.DisplayFont);
+                m_Time.FontSize = KestrelChrome.BodyType * 1.22f;
+            }
+            foreach (var caption in m_Captions)
                 KestrelChrome.Caps(caption, accent: true);
-            foreach (var value in new[] { m_Funds, m_Guests })
+            foreach (var value in m_Values)
+            {
                 KestrelChrome.Value(value);
-            KestrelChrome.Small(m_Rating, muted: true);
+                if (value == null)
+                    continue;
+                value.SetFont(KestrelStyle.DisplayFont);
+                value.FontSize = KestrelChrome.BodyType * 1.45f;
+            }
+            KestrelChrome.Clock(m_Face?.GetComponent<UIPanelComponent>(), m_Hours?.GetComponent<UIPanelComponent>(),
+                                m_Minutes?.GetComponent<UIPanelComponent>(), m_Hub?.GetComponent<UIPanelComponent>());
+            foreach (Entity tick in m_Ticks)
+                KestrelChrome.Stroke(tick?.GetComponent<UIPanelComponent>(), KestrelStyle.Text, 1);
+            KestrelChrome.Figures(m_Stars?.GetComponent<UIProgressBarComponent>(), "star", KestrelStyle.Accent, KestrelStyle.BorderSubtle, 5, 0, 2);
         }
 
-        public void Present(IResortStateView view, HudIndicators shown)
+        /// <summary>Fills and lays out the readouts within <paramref name="maxWidth"/> canvas units.</summary>
+        public void Present(IResortStateView view, HudIndicators shown, float maxWidth)
         {
             if (!IsBound)
                 return;
-            bool date = (shown & HudIndicators.Date) != 0;
-            bool weather = (shown & HudIndicators.Weather) != 0;
-            bool money = (shown & HudIndicators.Money) != 0;
-            bool guests = (shown & HudIndicators.Guests) != 0;
-            bool rating = (shown & HudIndicators.Rating) != 0;
-
+            m_MaxWidth = Math.Max(MinWidth, maxWidth);
+            bool form = KestrelChrome.HasForm;
             bool clock = view.ClockAvailable && view.Date.Year != 0;
             SetText(m_Date, clock ? HudFormat.Day(view.Date) : "Date unavailable");
             SetText(m_Time, clock ? HudFormat.Time(view.Date) : "");
-            SetText(m_Weather, view.Weather is WeatherView w ? HudFormat.Weather(w) : "Weather unavailable");
-            SetText(m_FundsLabel, "FUNDS");
-            SetText(m_Funds, view.Money is long funds ? KestrelMoney.FormatMoney(funds) : "unavailable");
-            SetText(m_GuestsLabel, "GUESTS");
-            SetText(m_Guests, view.Guests is int count ? HudFormat.Number(count) : "unavailable");
-            SetText(m_RatingLabel, "RATING");
-            SetText(m_Rating, view.Rating is float score
-                ? HudFormat.Rating(score).Substring("Rating ".Length)
-                : "unavailable");
+            string weather = view.Weather is WeatherView w ? HudFormat.Weather(w) : "Weather unavailable";
+            // On a plate the forecast is the second line.
+            SetText(m_Weather, form ? weather.Replace(", tomorrow ", "\nTomorrow ") : weather);
+            string[] captions = { "Funds", "Guests", "Rating" };
+            for (int i = 0; i < captions.Length; ++i)
+                SetText(m_Captions[i], form ? captions[i] : captions[i].ToUpperInvariant());
+            SetText(m_Values[0], view.Money is long funds ? KestrelMoney.FormatMoney(funds) : "unavailable");
+            SetText(m_Values[1], view.Guests is int count ? HudFormat.Number(count) : "unavailable");
+            SetText(m_Values[2], view.Rating is float score ? HudFormat.Rating(score).Substring("Rating ".Length) : "unavailable");
+            KestrelChrome.Icon(m_WeatherIcon?.GetComponent<UIImageComponent>(), form ? WeatherIcon(view.Weather) : "snow",
+                               form ? KestrelStyle.ActiveText : KestrelStyle.TextMuted);
 
-            // Rows grow with the player's UI text scale, as the labels do.
-            m_RowHeight = Math.Max(RowHeight, KestrelChrome.RenderedFontSize(KestrelChrome.ValueType) * 2.2f);
-            m_Row = 0;
-            float right = 0;
-            float x = Inset;
-            x = Place(m_ClockIcon, date, x, IconSize, ref right, icon: true);
-            x = Place(m_Date?.Entity, date, x, Width(m_Date, display: true), ref right, gap: IconGap);
-            x = Place(m_Time?.Entity, date && clock, x, Width(m_Time), ref right, gap: 5);
-            x = Place(m_WeatherIcon, weather, x, IconSize, ref right, icon: true, gap: GroupGap);
-            x = Place(m_Weather?.Entity, weather, x, Width(m_Weather, display: true), ref right, gap: IconGap);
-            x = Place(m_FundsLabel?.Entity, money, x, Width(m_FundsLabel), ref right, gap: GroupGap);
-            x = Place(m_Funds?.Entity, money, x, Width(m_Funds), ref right, gap: CaptionGap);
-            x = Place(m_GuestsLabel?.Entity, guests, x, Width(m_GuestsLabel), ref right, gap: GroupGap);
-            x = Place(m_Guests?.Entity, guests, x, Width(m_Guests), ref right, gap: CaptionGap);
-            x = Place(m_RatingLabel?.Entity, rating, x, Width(m_RatingLabel), ref right, gap: GroupGap);
-            Place(m_Rating?.Entity, rating, x, Width(m_Rating), ref right, gap: CaptionGap);
-
+            Vector2 size = form ? PresentPlates(view, shown, clock) : PresentCard(shown, clock);
             var barRect = m_Bar.GetComponent<UIRectTransformComponent>();
-            var size = new Vector2(Math.Max(MinWidth, right + Inset + 4), (m_Row + 1) * m_RowHeight);
             if (barRect != null && (Math.Abs(barRect.SizeDelta.X - size.X) > 0.5f || Math.Abs(barRect.SizeDelta.Y - size.Y) > 0.5f))
                 barRect.SizeDelta = size;
         }
 
-        /// <summary>The bar's right edge in canvas units, so the Research and Theme buttons follow it.</summary>
+        internal static string WeatherIcon(WeatherView? weather) => weather?.Kind switch
+        {
+            WeatherKind.Clear => "clear",
+            WeatherKind.Cloudy => "cloudy",
+            WeatherKind.Fog => "fog",
+            WeatherKind.Rain => "rain",
+            WeatherKind.Sleet => "rain",
+            WeatherKind.Storm => "storm",
+            _ => "snow"
+        };
+
+        // One card, left to right.
+        private Vector2 PresentCard(HudIndicators shown, bool clock)
+        {
+            bool date = (shown & HudIndicators.Date) != 0, weather = (shown & HudIndicators.Weather) != 0;
+            m_RowHeight = Math.Max(RowHeight, KestrelChrome.RenderedFontSize(KestrelChrome.ValueType) * 2.2f);
+            m_Row = 0;
+            float right = 0;
+            float x = Inset;
+            float icon = IconSize * UiText.Growth;
+            x = Place(m_ClockIcon, date, x, icon, ref right, icon: true);
+            x = Place(m_Date?.Entity, date, x, UiText.Width(m_Date) + 1, ref right, gap: IconGap);
+            x = Place(m_Time?.Entity, date && clock, x, UiText.Width(m_Time) + 1, ref right, gap: 5);
+            x = Place(m_WeatherIcon, weather, x, icon, ref right, icon: true, gap: GroupGap);
+            x = Place(m_Weather?.Entity, weather, x, UiText.Width(m_Weather) + 1, ref right, gap: IconGap);
+            for (int i = 0; i < s_Figures.Length; ++i)
+            {
+                bool on = (shown & s_Figures[i]) != 0;
+                x = Place(m_Captions[i]?.Entity, on, x, UiText.Width(m_Captions[i]) + 1, ref right, gap: GroupGap);
+                x = Place(m_Values[i]?.Entity, on, x, UiText.Width(m_Values[i]) + 1, ref right, gap: CaptionGap);
+            }
+            return new Vector2(Math.Max(MinWidth, right + Inset + 4), (m_Row + 1) * m_RowHeight);
+        }
+
+        // Each readout on its own plate, in rows. The clock hangs over the first plate's left end.
+        private Vector2 PresentPlates(IResortStateView view, HudIndicators shown, bool clock)
+        {
+            float gap = KestrelChrome.Px(10), padX = KestrelChrome.Px(20), padY = KestrelChrome.Px(9);
+            bool date = (shown & HudIndicators.Date) != 0, weather = (shown & HudIndicators.Weather) != 0;
+            float x = 0, y = 0, row = 0, right = 0, face = 0;
+            foreach (Entity part in new[] { m_Face, m_Hours, m_Minutes, m_Hub })
+                m_Visibility.SetShown(part, date && clock);
+            foreach (Entity tick in m_Ticks)
+                m_Visibility.SetShown(tick, date && clock);
+            m_Visibility.SetShown(m_ClockIcon, false);
+            m_Visibility.SetShown(m_Date?.Entity, date);
+            m_Visibility.SetShown(m_Time?.Entity, date && clock);
+            m_Visibility.SetShown(m_WeatherIcon, weather);
+            m_Visibility.SetShown(m_Weather?.Entity, weather);
+            m_Visibility.SetShown(m_Plates[0], date || weather);
+            if (date || weather)
+            {
+                face = date && clock ? KestrelChrome.Px(88) : 0;
+                float plateX = face > 0 ? face - KestrelChrome.Px(34) : 0;
+                float left = plateX + (face > 0 ? KestrelChrome.Px(48) : padX);
+                float when = date ? Math.Max(UiText.Width(m_Date), clock ? UiText.Width(m_Time) : 0) : 0;
+                float timeHeight = date && clock ? UiText.Line(m_Time) : 0, dateHeight = date ? UiText.Line(m_Date) : 0;
+                float icon = weather ? KestrelChrome.Px(26) * UiText.Growth : 0;
+                float weatherX = left + when + (date && weather ? KestrelChrome.Px(24) : 0) + icon + (weather ? KestrelChrome.Px(11) : 0);
+                float weatherRoom = Math.Max(KestrelChrome.Px(120) * UiText.Growth, m_MaxWidth - weatherX - padX);
+                Vector2 forecast = weather ? UiText.Measure(m_Weather, weatherRoom) : Vector2.Zero;
+                if (m_Weather != null)
+                    m_Weather.WordWrap = true;
+                float inner = Math.Max(timeHeight + dateHeight, Math.Max(forecast.Y, icon));
+                float height = inner + 2 * padY + KestrelChrome.Px(3);
+                row = Math.Max(height, face);
+                float top = (row - height) * 0.5f, middle = row * 0.5f;
+                float width = (weather ? weatherX + forecast.X + 1 : left + when) + padX - plateX;
+                m_Visibility.Place(m_Plates[0], new Vector2(plateX, top), new Vector2(width, height));
+                m_Visibility.Place(m_Time?.Entity, new Vector2(left, middle - (timeHeight + dateHeight) * 0.5f), new Vector2(when, timeHeight));
+                m_Visibility.Place(m_Date?.Entity, new Vector2(left, middle - (timeHeight + dateHeight) * 0.5f + timeHeight), new Vector2(when, dateHeight));
+                m_Visibility.Place(m_WeatherIcon, new Vector2(weatherX - icon - KestrelChrome.Px(11), middle - icon * 0.5f), new Vector2(icon, icon));
+                m_Visibility.Place(m_Weather?.Entity, new Vector2(weatherX, middle - forecast.Y * 0.5f), new Vector2(forecast.X + 1, forecast.Y));
+                x = right = plateX + width;
+                if (face > 0)
+                    PlaceClock(view, face, middle);
+            }
+
+            float firstRow = row;
+            for (int i = 0; i < s_Figures.Length; ++i)
+            {
+                bool on = (shown & s_Figures[i]) != 0;
+                bool stars = on && i == 2 && view.Rating.HasValue;
+                Entity plate = m_Plates[i + 1];
+                m_Visibility.SetShown(plate, on);
+                m_Visibility.SetShown(m_Captions[i]?.Entity, on);
+                m_Visibility.SetShown(m_Values[i]?.Entity, on);
+                if (i == 2)
+                    m_Visibility.SetShown(m_Stars, stars);
+                if (!on)
+                    continue;
+                // A value that is not known is said in small type, like a caption.
+                bool known = i == 0 ? view.Money.HasValue : i == 1 ? view.Guests.HasValue : view.Rating.HasValue;
+                if (m_Values[i] != null)
+                    m_Values[i].FontSize = known && !stars ? KestrelChrome.BodyType * 1.45f : KestrelChrome.SmallType;
+                float caption = UiText.Line(m_Captions[i]), value = UiText.Line(m_Values[i]);
+                float captionWidth = UiText.Width(m_Captions[i]), valueWidth = UiText.Width(m_Values[i]);
+                float star = stars ? KestrelChrome.Px(20) * UiText.Growth : 0;
+                // The rating stands beside its caption, over the stars.
+                float inner = stars ? Math.Max(captionWidth + KestrelChrome.Px(6) + valueWidth, 5 * star + KestrelChrome.Px(8)) : Math.Max(captionWidth, valueWidth);
+                float width = Math.Max(KestrelChrome.Px(104), inner + 2 * padX);
+                float height = caption + (stars ? star + KestrelChrome.Px(5) : value) + 2 * padY;
+                float from = right > 0 ? x + gap : 0;
+                if (from > 0 && from + width > m_MaxWidth)
+                {
+                    y += row + gap;
+                    row = firstRow = 0;
+                    from = 0;
+                }
+                row = Math.Max(row, height);
+                float top = y + (firstRow > 0 ? (firstRow - height) * 0.5f : 0);
+                m_Visibility.Place(plate, new Vector2(from, top), new Vector2(width, height));
+                m_Visibility.Place(m_Captions[i]?.Entity, new Vector2(from + padX, top + padY), new Vector2(captionWidth, caption));
+                if (stars)
+                {
+                    m_Visibility.Place(m_Values[i]?.Entity, new Vector2(from + padX + captionWidth + KestrelChrome.Px(6), top + padY), new Vector2(valueWidth, caption));
+                    m_Visibility.Place(m_Stars, new Vector2(from + padX, top + padY + caption + KestrelChrome.Px(3)), new Vector2(5 * star + KestrelChrome.Px(8), star));
+                    var bar = m_Stars?.GetComponent<UIProgressBarComponent>();
+                    if (bar != null)
+                        bar.Value = Math.Max(0, Math.Min(1, view.Rating.Value / 5));
+                }
+                else
+                {
+                    m_Visibility.Place(m_Values[i]?.Entity, new Vector2(from + padX, top + padY + caption), new Vector2(valueWidth, value));
+                }
+                x = from + width;
+                right = Math.Max(right, x);
+            }
+            return new Vector2(right, y + row);
+        }
+
+        private void PlaceClock(IResortStateView view, float face, float middle)
+        {
+            foreach (Entity part in new[] { m_Face, m_Hours, m_Minutes })
+                m_Visibility.Place(part, new Vector2(0, middle - face * 0.5f), new Vector2(face, face));
+            float hub = KestrelChrome.Px(9);
+            m_Visibility.Place(m_Hub, new Vector2((face - hub) * 0.5f, middle - hub * 0.5f), new Vector2(hub, hub));
+            for (int i = 0; i < ClockTicks; ++i)
+            {
+                // From the rim inwards, thicker at the quarters. A stroke runs through its rect's
+                // diagonal, so a negative size turns it.
+                double angle = i * Math.PI / 6;
+                float dx = (float)Math.Sin(angle), dy = -(float)Math.Cos(angle);
+                float thick = KestrelChrome.Px(i % 3 == 0 ? 3.6f : 2.2f), outer = face * 0.5f - KestrelChrome.Px(9), inner = outer - KestrelChrome.Px(i % 3 == 0 ? 9 : 6);
+                float x0 = face * 0.5f + dx * outer, y0 = middle + dy * outer, x1 = face * 0.5f + dx * inner, y1 = middle + dy * inner;
+                KestrelChrome.PlaceStroke(m_Visibility, m_Ticks[i], x0, y0, x1, y1, thick);
+            }
+            int minute = view.Date.MinuteOfDay;
+            if (minute == m_ShownMinute)
+                return;
+            m_ShownMinute = minute;
+            Turn(m_Hours, minute / 720.0f * 360, 0.2f);
+            Turn(m_Minutes, minute % 60 * 6, 0.2f);
+        }
+
+        private static void Turn(Entity hand, float degrees, float tail)
+        {
+            var panel = hand?.GetComponent<UIPanelComponent>();
+            if (panel != null)
+                panel.OutlineAngles = new Vector2(degrees % 360, tail);
+        }
+
+        /// <summary>The readouts' right edge in canvas units, so what stands beside them follows.</summary>
         public float Right
         {
             get
@@ -122,18 +334,17 @@ namespace Kestrel.UI
             }
         }
 
-        // The date and the forecast use the theme's display face, which can run wider than Open Sans.
-        // At the size the renderer draws it (the player's UI text scale included). The date and the
-        // forecast use the theme's display face, which can run wider than Open Sans.
-        private static float Width(UITextComponent text, bool display = false)
+        /// <summary>Their lower edge: the left column starts below it.</summary>
+        public float Bottom
         {
-            if (text == null)
-                return 0;
-            float face = display ? KestrelChrome.DisplayFaceWidth : 1.0f;
-            return KestrelChrome.EstimateWidth(text.Text, KestrelChrome.RenderedFontSize(text.FontSize), text.Kerning) * face + 2;
+            get
+            {
+                var rect = m_Bar?.GetComponent<UIRectTransformComponent>();
+                return rect == null ? 0 : rect.AnchoredPosition.Y + rect.SizeDelta.Y;
+            }
         }
 
-        // Left to right; a readout that would pass MaxWidth starts the next row.
+        // Left to right; a readout that would pass the width starts the next row.
         private float Place(Entity entity, bool shown, float x, float width, ref float right, bool icon = false, float gap = 0)
         {
             if (entity == null)
@@ -142,18 +353,29 @@ namespace Kestrel.UI
             if (!shown)
                 return x;
             x += x > Inset ? gap : 0;
-            // One label wider than a row (a long forecast at a large text scale) is clamped to the
-            // row, so the bar, and Research and Theme after it, never pass MaxWidth (#2097: the rest
-            // of the HUD does not follow the text scale yet).
-            width = Math.Min(width, MaxWidth - Inset);
-            if (x > Inset && x + width > MaxWidth)
+            // One label wider than a row (a long forecast at a large text scale) is clamped to it and
+            // wraps inside: the bar never passes the width it was given.
+            float most = m_MaxWidth - Inset;
+            float height = m_RowHeight;
+            var text = entity.GetComponent<UITextComponent>();
+            bool wraps = text != null && width > most;
+            if (text != null && text.WordWrap != wraps)
+                text.WordWrap = wraps;
+            width = Math.Min(width, most);
+            if (x > Inset && x + width > m_MaxWidth)
             {
                 ++m_Row;
                 x = Inset;
             }
             float top = m_Row * m_RowHeight;
-            m_Visibility.Place(entity, new Vector2(x, icon ? top + (m_RowHeight - IconSize) * 0.5f : top),
-                               new Vector2(width, icon ? IconSize : m_RowHeight));
+            if (wraps)
+            {
+                height = Math.Max(m_RowHeight, UiText.Measure(text, width).Y);
+                m_Row += (int)Math.Ceiling(height / m_RowHeight) - 1;
+                height = (float)Math.Ceiling(height / m_RowHeight) * m_RowHeight;
+            }
+            float size = icon ? width : height;
+            m_Visibility.Place(entity, new Vector2(x, icon ? top + (m_RowHeight - size) * 0.5f : top), new Vector2(width, size));
             right = Math.Max(right, x + width);
             return x + width;
         }

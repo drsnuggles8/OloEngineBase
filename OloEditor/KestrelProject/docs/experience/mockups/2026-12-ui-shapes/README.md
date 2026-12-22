@@ -1,6 +1,6 @@
 # KESTREL UI: three designs with their own shapes (December 2026)
 
-Status: **the owner chooses** (#2095 and #2097, solved together). Designs only, no game code. They follow the first round, the [colour themes of 2026-12](../2026-12-ui/README.md), and keep its layout: the HUD at the edges, the mountain free.
+Status: **approved by the owner on 2026-12-22** (#2095, comment "They're fine, you can push them into the game"). Enamel signs is the shape of the Alpine Enamel theme, Wood and brass that of Timber and Brass, Map and notebook a theme of its own; Glacier Instrument stays as it is. What the game draws: [kestrel-game-ui.md](../../../../../../docs/guides/kestrel-game-ui.md#style-and-layout). They follow the first round, the [colour themes of 2026-12](../2026-12-ui/README.md), and keep its layout: the HUD at the edges, the mountain free.
 
 | Page | Shapes and material | How numbers are shown |
 |---|---|---|

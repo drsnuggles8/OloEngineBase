@@ -8,6 +8,9 @@ namespace Kestrel.UI
     // the Closed/Test/Open state tiles with lamps. Every value comes from the active
     // KestrelTheme, so a theme swap reshapes the panels as well as recolouring them.
     //
+    // A theme with a form of its own (KestrelForm, #2095) takes its cuts and paints from
+    // KestrelForms instead: every function below asks for it first, so the panels never do.
+    //
     // Theme lengths and type sizes are the mockups' pixels at 1920x1080. The HUD canvas is
     // authored at 1280x720 and scaled up 1.5x at 1080p, so each length is converted once here.
     public static class KestrelChrome
@@ -23,6 +26,133 @@ namespace Kestrel.UI
 
         private static float Type(float mockupPixels) => Px(mockupPixels) * CssToEngineType;
 
+        /// <summary>Whether the active theme is cut from its own parts instead of rounded cards.</summary>
+        public static bool HasForm => KestrelStyle.Form != KestrelForm.Instrument;
+
+        public static PartPaint Paint(UiPaint paint) => KestrelForms.Paint(KestrelStyle.Theme, paint);
+
+        /// <summary>Cuts and paints a panel as one of the form's parts.</summary>
+        public static void Dress(UIPanelComponent panel, UiPart part, PartPaint paint)
+        {
+            if (panel == null)
+                return;
+            PartShape shape = KestrelForms.Shape(KestrelStyle.Form, part);
+            panel.BackgroundColor = paint.Fill;
+            panel.CornerRadii = Px(shape.Corners);
+            panel.BorderWidth = Px(shape.Rim);
+            panel.BorderColor = paint.Rim;
+            panel.DashedBorder = false;
+            panel.Gradient = false;
+            panel.Pill = false;
+            panel.Outline = (int)shape.Outline;
+            panel.OutlineSize = Px(Math.Max(0, shape.Size));
+            panel.OutlineAngles = Vector2.Zero;
+            panel.LineColor = paint.Line;
+            panel.LineWidth = paint.Line.W > 0 ? Px(shape.LineWidth) : 0;
+            panel.LineInset = Px(shape.LineInset);
+            panel.Sheen = shape.Sheen;
+            panel.Depth = Px(shape.Depth);
+            panel.Hatch = 0;
+            panel.Radial = false;
+            panel.TextureTile = 0;
+            panel.ShadowOffset = new Vector2(Px(1), Px(shape.ShadowDrop));
+            panel.ShadowBlur = Px(shape.ShadowBlur);
+            panel.ShadowColor = new Vector4(0.03f, 0.06f, 0.10f, shape.ShadowAlpha);
+        }
+
+        /// <summary>Cuts and paints a button as one of the form's parts, with its states: a lighter fill
+        /// under the pointer, a darker one that sinks when pressed, grey when it cannot be used.</summary>
+        public static void Dress(UIButtonComponent button, UiPart part, PartPaint paint)
+        {
+            if (button == null)
+                return;
+            PartShape shape = KestrelForms.Shape(KestrelStyle.Form, part);
+            PartPaint off = Paint(UiPaint.Off);
+            bool usable = button.Interactable;
+            button.NormalColor = paint.Fill;
+            button.HoveredColor = paint.Hover;
+            button.PressedColor = paint.Pressed;
+            button.DisabledColor = off.Fill;
+            button.CornerRadii = Px(shape.Corners);
+            button.BorderWidth = Px(shape.Rim);
+            button.BorderColor = usable ? paint.Rim : off.Rim;
+            button.DashedBorder = false;
+            button.DisabledDashed = false;
+            button.Gradient = false;
+            button.Pill = false;
+            button.Selected = false;
+            button.Outline = (int)shape.Outline;
+            button.OutlineSize = Px(Math.Max(0, shape.Size));
+            button.OutlineAngles = Vector2.Zero;
+            button.LineColor = usable ? paint.Line : Vector4.Zero;
+            button.LineWidth = usable && paint.Line.W > 0 ? Px(shape.LineWidth) : 0;
+            button.LineInset = Px(shape.LineInset);
+            button.Sheen = shape.Sheen;
+            button.Depth = Px(shape.Depth);
+            button.Hatch = 0;
+            button.Radial = false;
+            button.ShadowOffset = new Vector2(Px(1), Px(shape.ShadowDrop));
+            button.ShadowBlur = Px(shape.ShadowBlur);
+            button.ShadowColor = new Vector4(0.03f, 0.06f, 0.10f, shape.ShadowAlpha);
+        }
+
+        /// <summary>Gives an outline whose size is a share of its height (KestrelForms) its size at
+        /// this height. Call it where a part is laid out.</summary>
+        public static void FitOutline(UIButtonComponent button, UiPart part, float height)
+        {
+            if (button == null || !HasForm)
+                return;
+            float size = KestrelForms.Shape(KestrelStyle.Form, part).Size;
+            if (size < 0)
+                button.OutlineSize = Math.Min(-size * height, Px(34));
+        }
+
+        public static void FitOutline(UIPanelComponent panel, UiPart part, float height)
+        {
+            if (panel == null || !HasForm)
+                return;
+            float size = KestrelForms.Shape(KestrelStyle.Form, part).Size;
+            if (size < 0)
+                panel.OutlineSize = Math.Min(-size * height, Px(34));
+        }
+
+        // What a rounded card has none of: a theme swap must leave nothing of the last form behind.
+        private static void Plain(UIPanelComponent panel)
+        {
+            panel.Outline = (int)UIOutline.Rounded;
+            panel.LineWidth = 0;
+            panel.Sheen = 0;
+            panel.Depth = 0;
+            panel.Hatch = 0;
+            panel.Radial = false;
+            panel.TextureTile = 0;
+        }
+
+        private static void Plain(UIButtonComponent button)
+        {
+            button.Outline = (int)UIOutline.Rounded;
+            button.LineWidth = 0;
+            button.Sheen = 0;
+            button.Depth = 0;
+            button.Hatch = 0;
+            button.Radial = false;
+        }
+
+        /// <summary>Draws nothing: a holder of other widgets.</summary>
+        public static void Clear(UIPanelComponent panel)
+        {
+            if (panel == null)
+                return;
+            Plain(panel);
+            panel.BackgroundColor = Vector4.Zero;
+            panel.BorderWidth = 0;
+            panel.Gradient = false;
+            panel.ShadowBlur = 0;
+            panel.ShadowColor = Vector4.Zero;
+        }
+
+        private static Vector4 Px(Vector4 v) => new Vector4(Px(v.X), Px(v.Y), Px(v.Z), Px(v.W));
+
         // Type scale, in canvas units.
         public static float TitleType => Type(KestrelStyle.HeadingSize + 2);
         public static float BodyType => Type(KestrelStyle.BodySize);
@@ -34,7 +164,7 @@ namespace Kestrel.UI
         public static float ControlRadius => Px(KestrelStyle.ControlRadius);
         public static float BorderWidth => Px(KestrelStyle.BorderWidth);
 
-        private static Vector4 Corners(float radius) => new Vector4(radius, radius, radius, radius);
+        internal static Vector4 Corners(float radius) => new Vector4(radius, radius, radius, radius);
 
         private static Vector4 Darken(Vector4 color, float factor) =>
             new Vector4(color.X * factor, color.Y * factor, color.Z * factor, color.W);
@@ -51,6 +181,12 @@ namespace Kestrel.UI
         {
             if (panel == null)
                 return;
+            if (HasForm)
+            {
+                Dress(panel, UiPart.Board, Paint(UiPaint.Board));
+                return;
+            }
+            Plain(panel);
             Vector4 surface = KestrelStyle.Surface;
             panel.BackgroundColor = surface;
             panel.CornerRadii = Corners(PanelRadius);
@@ -72,6 +208,13 @@ namespace Kestrel.UI
         {
             if (panel == null)
                 return;
+            if (HasForm)
+            {
+                Dress(panel, UiPart.Card, new PartPaint(fill, fill, fill, border, Vector4.Zero, KestrelStyle.Text));
+                panel.DashedBorder = dashed;
+                return;
+            }
+            Plain(panel);
             panel.BackgroundColor = fill;
             panel.CornerRadii = Corners(ControlRadius);
             panel.BorderWidth = BorderWidth;
@@ -83,12 +226,16 @@ namespace Kestrel.UI
             panel.Pill = false;
         }
 
-        /// <summary>A one-pixel divider.</summary>
-        public static void Rule(UIPanelComponent panel)
+        /// <summary>How thick a divider is, in canvas units.</summary>
+        public static float RuleHeight => HasForm ? Px(3) : 1;
+
+        /// <summary>A divider.</summary>
+        public static void Rule(UIPanelComponent panel, bool subtle = false)
         {
             if (panel == null)
                 return;
-            panel.BackgroundColor = KestrelStyle.BorderSubtle;
+            Plain(panel);
+            panel.BackgroundColor = HasForm && !subtle ? KestrelStyle.Border : KestrelStyle.BorderSubtle;
             panel.CornerRadii = Vector4.Zero;
             panel.BorderWidth = 0;
             panel.Gradient = false;
@@ -102,6 +249,7 @@ namespace Kestrel.UI
         {
             if (panel == null)
                 return;
+            Plain(panel);
             panel.BackgroundColor = fill;
             panel.BorderWidth = border.W > 0 ? BorderWidth : 0;
             panel.BorderColor = border;
@@ -117,13 +265,58 @@ namespace Kestrel.UI
         {
             if (button == null)
                 return;
+            if (HasForm)
+            {
+                Dress(button, UiPart.Button, Paint(UiPaint.Plain));
+                return;
+            }
             KestrelStyle.Button(button);
             Shape(button, KestrelStyle.Border, pill);
+        }
+
+        /// <summary>A button as one of the form's parts, with its label's ink; on is the chosen one. In
+        /// a theme without a form it is a Toggle, or a Quiet one.</summary>
+        public static void Part(UIButtonComponent button, UITextComponent label, UiPart part, bool on, UiPaint rest = UiPaint.Plain, bool quiet = false)
+        {
+            if (!HasForm)
+            {
+                if (quiet)
+                    Quiet(button, label, on);
+                else
+                    Toggle(button, label, on);
+                return;
+            }
+            PartPaint paint = Paint(on ? UiPaint.Main : rest);
+            Dress(button, part, paint);
+            if (label != null)
+            {
+                KestrelStyle.Heading(label, applySize: false);
+                label.SetFont(on ? KestrelStyle.DisplayFont : KestrelStyle.NumericFont);
+                label.Color = button == null || button.Interactable ? paint.Ink : KestrelStyle.TextDisabled;
+            }
+        }
+
+        /// <summary>Enables or disables a button and gives it the look that goes with it.</summary>
+        public static void Enable(UIButtonComponent button, UITextComponent label, bool enabled)
+        {
+            if (button == null || button.Interactable == enabled)
+                return;
+            button.Interactable = enabled;
+            if (!HasForm)
+                return;
+            Control(button);
+            if (label != null)
+                label.Color = enabled ? KestrelStyle.Text : KestrelStyle.TextDisabled;
         }
 
         /// <summary>A tab, rail tool or option that is on or off: active fill and accent border when on.</summary>
         public static void Toggle(UIButtonComponent button, UITextComponent label, bool on, bool pill = false)
         {
+            if (HasForm)
+            {
+                Part(button, label, UiPart.Button, on);
+                return;
+            }
             KestrelStyle.ToggleButton(button, label, on);
             if (button == null)
                 return;
@@ -135,6 +328,11 @@ namespace Kestrel.UI
         /// <summary>A transparent button that only shows a fill on hover (tabs, rail tools at rest).</summary>
         public static void Quiet(UIButtonComponent button, UITextComponent label, bool on, bool pill = false)
         {
+            if (HasForm)
+            {
+                Part(button, label, pill ? UiPart.Disc : UiPart.Tab, on);
+                return;
+            }
             Toggle(button, label, on, pill);
             if (button != null && !on)
             {
@@ -148,6 +346,11 @@ namespace Kestrel.UI
         {
             if (button == null)
                 return;
+            if (HasForm)
+            {
+                Dress(button, UiPart.Disc, Paint(UiPaint.Plain));
+                return;
+            }
             KestrelStyle.Button(button);
             button.NormalColor = WithAlpha(KestrelStyle.SurfaceRaised, 0.0f);
             Shape(button, KestrelStyle.Border, pill: false);
@@ -155,6 +358,7 @@ namespace Kestrel.UI
 
         private static void Shape(UIButtonComponent button, Vector4 border, bool pill)
         {
+            Plain(button);
             button.CornerRadii = Corners(ControlRadius);
             button.BorderWidth = BorderWidth;
             button.BorderColor = border;
@@ -165,6 +369,101 @@ namespace Kestrel.UI
             button.Pill = pill;
             button.Selected = false;
             button.DisabledDashed = true;
+        }
+
+        /// <summary>A plain clock face with two hands and a red hub.</summary>
+        public static void Clock(UIPanelComponent face, UIPanelComponent hours, UIPanelComponent minutes, UIPanelComponent hub)
+        {
+            Dress(face, UiPart.Disc, Paint(UiPaint.Plain));
+            if (face != null)
+                face.BorderWidth = Px(5);
+            foreach (var (hand, reach) in new[] { (hours, 6.5f), (minutes, 4.5f) })
+            {
+                if (hand == null)
+                    continue;
+                Clear(hand);
+                hand.BackgroundColor = KestrelStyle.Text;
+                hand.Outline = (int)UIOutline.Needle;
+                hand.OutlineSize = Px(reach);
+            }
+            if (hub != null)
+            {
+                Clear(hub);
+                hub.BackgroundColor = KestrelStyle.StateClosed;
+                hub.Outline = (int)UIOutline.Ellipse;
+            }
+        }
+
+        /// <summary>A straight stroke with round ends (UIOutline.Line).</summary>
+        public static void Stroke(UIPanelComponent panel, Vector4 color, float mockupThickness)
+        {
+            if (panel == null)
+                return;
+            Clear(panel);
+            panel.BackgroundColor = color;
+            panel.Outline = (int)UIOutline.Line;
+            panel.OutlineSize = Px(mockupThickness);
+        }
+
+        /// <summary>Puts a stroke's widget so that it runs from one canvas point to another.</summary>
+        internal static void PlaceStroke(WidgetVisibility visibility, Entity entity, float x0, float y0, float x1, float y1, float thickness)
+        {
+            var panel = entity?.GetComponent<UIPanelComponent>();
+            if (panel == null)
+                return;
+            // The stroke's ends lie half its thickness inside the rect's corners; a rect mirrored
+            // left to right (a negative width) turns the diagonal.
+            float left = Math.Min(x0, x1) - thickness * 0.5f, right = Math.Max(x0, x1) + thickness * 0.5f;
+            float top = Math.Min(y0, y1) - thickness * 0.5f, bottom = Math.Max(y0, y1) + thickness * 0.5f;
+            bool rising = (x1 - x0) * (y1 - y0) < 0;
+            panel.OutlineSize = thickness;
+            visibility.Place(entity, new Vector2(rising ? right : left, top), new Vector2(rising ? left - right : right - left, bottom - top));
+        }
+
+        /// <summary>A bar of counted icons: the first ones in one colour, the rest in another.</summary>
+        public static void Figures(UIProgressBarComponent bar, string icon, Vector4 color, Vector4 rest, int count, float share, float mockupGap)
+        {
+            if (bar == null)
+                return;
+            bar.MinValue = 0;
+            bar.MaxValue = 1;
+            bar.Value = Math.Max(0, Math.Min(1, share));
+            bar.FillColor = color;
+            bar.BackgroundColor = rest;
+            bar.Segments = Math.Max(1, Math.Min(256, count));
+            bar.SegmentGap = Px(mockupGap);
+            bar.SegmentIcon = icon;
+        }
+
+        /// <summary>Fades the last lines of a scrolling middle into the panel.</summary>
+        public static void Fade(UIPanelComponent panel)
+        {
+            if (panel == null)
+                return;
+            Clear(panel);
+            Vector4 surface = HasForm ? KestrelStyle.Surface : Darken(KestrelStyle.Surface, KestrelStyle.Theme.IsLight ? 0.965f : 0.72f);
+            panel.CornerRadii = Vector4.Zero;
+            panel.BackgroundColor = WithAlpha(surface, 0);
+            panel.Gradient = true;
+            panel.GradientEnd = WithAlpha(surface, 1);
+        }
+
+        /// <summary>A small label that can be pressed: "More below".</summary>
+        public static void Chip(UIButtonComponent button, UITextComponent label)
+        {
+            if (button == null)
+                return;
+            if (HasForm)
+            {
+                PartPaint paint = Paint(UiPaint.Map);
+                Dress(button, UiPart.Chip, paint);
+                Small(label, muted: false);
+                if (label != null)
+                    label.Color = paint.Ink;
+                return;
+            }
+            Control(button, pill: true);
+            Small(label, muted: false);
         }
 
         /// <summary>A vector icon from the engine's instrument atlas, tinted.</summary>
@@ -184,7 +483,9 @@ namespace Kestrel.UI
                 return;
             KestrelStyle.MicroLabel(text, muted: true);
             text.FontSize = MicroType;
-            text.Kerning = Math.Max(KestrelStyle.MicroLabelTracking, 0.06f);
+            text.Kerning = HasForm ? 0 : Math.Max(KestrelStyle.MicroLabelTracking, 0.06f);
+            if (HasForm)
+                text.SetFont(KestrelStyle.NumericFont);
             if (accent)
                 text.Color = AccentInk;
         }
@@ -204,6 +505,36 @@ namespace Kestrel.UI
                 return;
             KestrelStyle.Heading(text, applySize: false);
             text.FontSize = TitleType;
+        }
+
+        /// <summary>A panel's title: on its plate in the plate's ink, else an ordinary title.</summary>
+        public static void PlateTitle(UITextComponent text)
+        {
+            Title(text);
+            if (text != null && HasForm)
+                text.Color = Paint(UiPaint.Main).Ink;
+        }
+
+        /// <summary>The line under a panel's title.</summary>
+        public static void PlateSmall(UITextComponent text)
+        {
+            Small(text, muted: !HasForm);
+            if (text != null && HasForm)
+                text.Color = Paint(UiPaint.Main).Ink;
+        }
+
+        /// <summary>A panel's close button: a small square, or a disc in a theme with a form.</summary>
+        public static Vector2 CloseSize => HasForm ? new Vector2(Px(38), Px(38)) : new Vector2(18, 18);
+
+        /// <summary>Centres a close button's icon at the player's text size.</summary>
+        public static void FitIcon(UIImageComponent icon, Vector2 button, float growth)
+        {
+            var rect = icon?.Entity?.GetComponent<UIRectTransformComponent>();
+            if (rect == null)
+                return;
+            float side = Math.Min(button.X, button.Y) * growth * 0.46f;
+            rect.AnchoredPosition = new Vector2((button.X * growth - side) * 0.5f, (button.Y * growth - side) * 0.5f);
+            rect.SizeDelta = new Vector2(side, side);
         }
 
         public static void Body(UITextComponent text, bool muted = false)
@@ -313,6 +644,13 @@ namespace Kestrel.UI
                                      UITextComponent key, string icon, BadgeTone tone, bool current)
         {
             bool enabled = button == null || button.Interactable;
+            if (HasForm)
+            {
+                StateSign(button, label, lamp, key, icon, tone, enabled || current);
+                return;
+            }
+            if (button != null)
+                Plain(button);
             var fills = StateFills(tone, current);
             if (button != null)
             {
@@ -347,6 +685,36 @@ namespace Kestrel.UI
             Icon(lamp, icon, enabled || current ? KestrelStyle.Tone(tone) : WithAlpha(KestrelStyle.Tone(tone), 0.45f));
         }
 
+        // The same tile as a road sign: a disc to close or open, a diamond to test, the word and its
+        // shortcut under it. The current state's sign is the larger one (KestrelHud lays it out); a
+        // state that is not possible now is grey, and its label says what to do first.
+        private static void StateSign(UIButtonComponent button, UITextComponent label, UIImageComponent lamp,
+                                      UITextComponent key, string icon, BadgeTone tone, bool lit)
+        {
+            PartPaint paint = Paint(!lit ? UiPaint.Off : tone == BadgeTone.Alert ? UiPaint.Stop : tone == BadgeTone.Good ? UiPaint.Go : UiPaint.Trial);
+            Dress(button, tone == BadgeTone.Caution ? UiPart.Trial : UiPart.Order, paint);
+            if (button != null && lit)
+            {
+                // The current state's button cannot be pressed, and still shows its colour.
+                button.DisabledColor = paint.Fill;
+                button.BorderColor = paint.Rim;
+                button.LineColor = paint.Line;
+                button.LineWidth = paint.Line.W > 0 ? Px(KestrelForms.Shape(KestrelStyle.Form, UiPart.Order).LineWidth) : 0;
+            }
+            Icon(lamp, icon, paint.Ink);
+            if (label != null)
+            {
+                KestrelStyle.Heading(label, applySize: false);
+                label.FontSize = BodyType;
+                label.Color = lit ? KestrelStyle.Text : KestrelStyle.TextMuted;
+            }
+            if (key != null)
+            {
+                KestrelStyle.MicroLabel(key, muted: true);
+                key.FontSize = MicroType;
+            }
+        }
+
         /// <summary>A segmented progress bar in a state colour.</summary>
         public static void Progress(UIProgressBarComponent bar, BadgeTone tone, float value)
         {
@@ -357,6 +725,7 @@ namespace Kestrel.UI
             bar.Value = Math.Max(0, Math.Min(1, value));
             bar.FillColor = KestrelStyle.Tone(tone);
             bar.BackgroundColor = KestrelStyle.Theme.IsLight ? new Vector4(0, 0, 0, 0.10f) : new Vector4(0, 0, 0, 0.35f);
+            bar.SegmentIcon = "";
             bar.Segments = 18;
             bar.SegmentGap = Px(2);
             bar.CornerRadius = Px(2);

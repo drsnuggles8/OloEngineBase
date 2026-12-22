@@ -79,20 +79,20 @@ namespace OloEngine
             }
         }
 
-        // A bar of counted icons. Each stands in the middle of its segment at the height the
-        // segment allows; the filled share takes the fill colour, the rest the background's.
+        // A bar of counted icons, each as tall as the bar and centred on its segment: a narrow icon
+        // may stand closer than it is wide. The filled share takes the fill colour, the rest the
+        // background's.
         void DrawFigures(glm::vec2 position, glm::vec2 size, const UIProgressBarComponent& bar, const UIShapes::Bar& layout, int axis, UIShape shape, int entityID)
         {
             const int across = 1 - axis;
-            const f32 side = std::min(layout.Length, std::abs(size[across]));
+            const f32 side = std::abs(size[across]);
             for (i32 i = 0; i < layout.Segments; ++i)
             {
                 const f32 from = layout.Direction * static_cast<f32>(i) * layout.Step;
                 auto start = position;
                 start[axis] += from + 0.5f * layout.Direction * (layout.Length - side);
-                start[across] += 0.5f * (size[across] - side);
-                glm::vec2 cell(side);
-                cell[axis] *= layout.Direction;
+                glm::vec2 cell = size;
+                cell[axis] = layout.Direction * side;
                 const f32 filled = std::clamp(layout.Fraction * static_cast<f32>(layout.Segments) - static_cast<f32>(i), 0.0f, 1.0f);
                 if (filled < 1.0f)
                 {

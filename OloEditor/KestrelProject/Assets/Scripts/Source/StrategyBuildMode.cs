@@ -201,6 +201,17 @@ namespace Kestrel
         internal const float OpeningDistance = 500;
         private Vector3 m_Focus;
 
+        /// <summary>Turns the camera to a place on the mountain, at the opening view's distance. A look, not
+        /// a command: nothing the simulation reads changes.</summary>
+        internal void LookAt(Vector3 absolute)
+        {
+            Vector3 origin = ConstructionCommands.WorldOrigin;
+            Vector3 focus = m_Focus;
+            m_Focus = new Vector3(absolute.X - origin.X, absolute.Y - origin.Y, absolute.Z - origin.Z);
+            ViewFrom(OpeningDistance);
+            m_Focus = focus;
+        }
+
         /// <summary>Looks at the opening view's place from <paramref name="distance"/> metres.</summary>
         internal void ViewFrom(float distance)
         {
@@ -317,12 +328,36 @@ namespace Kestrel
         {
             m_StyledVersion = KestrelStyle.Version;
             // A compact card in the mockups' type scale (#2071): the status over the key help.
-            KestrelChrome.Card(m_Readout);
+            if (KestrelChrome.HasForm)
+                KestrelChrome.Dress(m_Readout, UiPart.Station, KestrelChrome.Paint(UiPaint.Main));
+            else
+                KestrelChrome.Card(m_Readout);
             KestrelChrome.Strong(m_Status);
             KestrelChrome.Small(m_Controls);
-            SetRect(m_Readout?.Entity, new Vector2(12, -12), new Vector2(520, 80));
-            SetRect(m_Status?.Entity, new Vector2(24, -50), new Vector2(496, 28));
-            SetRect(m_Controls?.Entity, new Vector2(24, -18), new Vector2(496, 30));
+            if (KestrelChrome.HasForm)
+                foreach (var line in new[] { m_Status, m_Controls })
+                    if (line != null)
+                        line.Color = KestrelChrome.Paint(UiPaint.Main).Ink;
+            m_LaidReadout = default;
+            LayReadout();
+        }
+
+        private (string Status, string Controls, float Growth, int Layout) m_LaidReadout;
+
+        // Bottom left, growing upwards with its words and the player's text size (#2097).
+        private void LayReadout()
+        {
+            var now = (m_LastStatus, m_Controls?.Text, UiText.Growth, HudLayout.Revision);
+            if (now.Equals(m_LaidReadout))
+                return;
+            float pad = KestrelChrome.HasForm ? 14 : 12, width = HudLayout.Grow(520, 0.62f), inner = width - 2 * pad;
+            float status = UiText.Wrap(m_Status, inner, 28), controls = UiText.Wrap(m_Controls, inner, 30);
+            float height = Math.Max(80, 10 + status + 4 + controls + 8);
+            SetRect(m_Readout?.Entity, new Vector2(12, -12), new Vector2(width, height));
+            SetRect(m_Controls?.Entity, new Vector2(12 + pad, -20), new Vector2(inner, controls));
+            SetRect(m_Status?.Entity, new Vector2(12 + pad, -24 - controls), new Vector2(inner, status));
+            HudLayout.Set(readoutTop: HudLayout.Canvas.Y - 12 - height);
+            m_LaidReadout = (m_LastStatus, m_Controls?.Text, UiText.Growth, HudLayout.Revision);
         }
 
         private void OnUpdate(float dt)
@@ -403,9 +438,10 @@ namespace Kestrel
                       "Snap top to base. Leave each station sideways, clear of the tow."
                     : m_OrdinaryControls;
             }
+            LayReadout();
 
             if (!naming && !m_Trail.Naming)
-                m_Camera.StepFromInput(this, dt, cursor, viewport);
+                m_Camera.StepFromInput(this, dt, cursor, viewport, m_Hud?.TakesWheel(cursor, viewport) == true);
         }
 
         private void UpdateToolAndHistory(bool active)

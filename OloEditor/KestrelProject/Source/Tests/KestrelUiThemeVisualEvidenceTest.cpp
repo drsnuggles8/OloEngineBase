@@ -2,11 +2,12 @@
 
 // Headless 1920x1080 visual evidence capture for all three KESTREL UI themes (#2071).
 // Run in its own process with OLO_KESTREL_THEME_VISUAL=gl or OLO_KESTREL_THEME_VISUAL=vulkan.
-// Writes PNGs into git-ignored OloEditor/assets/tests/visual/: nine stages per theme
-// (the mockup view with the Build menu and a testing lift, Research with an overlay
+// Writes PNGs into git-ignored OloEditor/assets/tests/visual/: eleven stages per theme
+// (the normal view, the list of problems, the mockup view with the Build menu and a testing lift, Research with an overlay
 // legend, the Theme popover, the Advance dialog and a night shift, then, twelve days
 // into the business, the three finance tabs and an open restaurant's panel, #1866), so
 // every HUD panel is captured
+// and the build menu, lift, problems, research and results again at 200 and 300 % UI text (#2097)
 // (the pause menu is the app shell's: KestrelMenuVisualEvidenceTest, #1759) in Glacier Instrument, Alpine Enamel and Timber & Brass. Asserts
 // the themes differ measurably and the top bar's polarity on KestrelStart.olo.
 
@@ -22,6 +23,7 @@
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -80,16 +82,17 @@ namespace Kestrel::Tests
             return metrics;
         }
 
-        // Mean luminance inside the top HUD bar at 1920x1080 (1.5x of the 1280x720 canvas: the bar
-        // starts at x=16, y=14, is 46 px tall and at least 330 px wide). Proves Alpine Enamel is
-        // genuinely light and Glacier/Timber are dark.
-        f64 MeanHudBarLuminance(const std::vector<u8>& pixels)
+        // Mean luminance inside a widget at 1920x1080: the top bar, or the funds plate in a theme that
+        // puts each readout on its own. Proves Alpine Enamel is genuinely light and Glacier/Timber dark.
+        f64 MeanLuminance(const std::vector<u8>& pixels, const UIResolvedRectComponent& rect)
         {
             f64 sum = 0.0;
             u64 count = 0;
-            for (u32 y = 20; y < 55; ++y)
+            const auto x0 = static_cast<u32>(std::clamp(rect.m_Position.x + 8.0f, 0.0f, kWidth - 1.0f)), y0 = static_cast<u32>(std::clamp(rect.m_Position.y + 8.0f, 0.0f, kHeight - 1.0f));
+            const auto x1 = static_cast<u32>(std::clamp(rect.m_Position.x + rect.m_Size.x - 8.0f, 0.0f, kWidth - 1.0f)), y1 = static_cast<u32>(std::clamp(rect.m_Position.y + rect.m_Size.y - 8.0f, 0.0f, kHeight - 1.0f));
+            for (u32 y = y0; y < y1; ++y)
             {
-                for (u32 x = 24; x < 340; ++x)
+                for (u32 x = x0; x < x1; ++x)
                 {
                     const sizet idx = (static_cast<sizet>(y) * kWidth + x) * 4;
                     sum += 0.2126 * pixels[idx] + 0.7152 * pixels[idx + 1] + 0.0722 * pixels[idx + 2];
@@ -238,8 +241,10 @@ namespace Kestrel::Tests
                 const char* Name;
             };
             // The pause menu is the app shell's (#1759): KestrelMenuVisualEvidenceTest captures it.
-            constexpr std::array<StageCase, 5> kStages = { {
+            constexpr std::array<StageCase, 7> kStages = { {
+                { 14, "Normal" },
                 { 0, "BuildAndLift" },
+                { 13, "Problems" },
                 { 1, "ResearchAndLegend" },
                 { 2, "ThemePopover" },
                 { 3, "AdvanceDialog" },
@@ -258,8 +263,11 @@ namespace Kestrel::Tests
             std::array<f64, 3> buildStatusContrast{};
 
             // Puts the HUD in a stage under a theme and reads the frame a player would see.
-            const auto capture = [&](const ThemeCase& themeCase, const StageCase& stage, u64 idArg) -> std::vector<u8>
+            const auto capture = [&](const ThemeCase& themeCase, const StageCase& stage, u64 idArg, f32 textScale = 1.0f) -> std::vector<u8>
             {
+                auto accessibility = AccessibilitySettings::Get();
+                accessibility.UITextScale = textScale;
+                AccessibilitySettings::Set(accessibility);
                 i32 themeArg = themeCase.Id;
                 i32 stageArg = stage.Id;
                 void* args[3] = { &idArg, &themeArg, &stageArg };
@@ -267,7 +275,7 @@ namespace Kestrel::Tests
                 (void)themeChecks.InvokeMethod(nullptr, prepareStage, args, &threw);
                 EXPECT_FALSE(threw) << "PrepareVisualStage threw for " << themeCase.Name << " " << stage.Name;
 
-                for (int frame = 0; frame < 3; ++frame)
+                for (int frame = 0; frame < 5; ++frame)
                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
 
                 {
@@ -286,7 +294,8 @@ namespace Kestrel::Tests
                 scene->SetRenderingEnabled(false);
 
                 const std::filesystem::path pngPath =
-                    outDir / ("KestrelUiTheme_" + backendName + "_" + themeCase.Name + "_" + stage.Name + ".png");
+                    outDir / ("KestrelUiTheme_" + backendName + "_" + themeCase.Name + "_" + stage.Name +
+                              (textScale > 1.0f ? "_Text" + std::to_string(static_cast<int>(textScale * 100.0f)) : "") + ".png");
                 std::vector<u8> pixels = CaptureUIComposite(pngPath);
                 EXPECT_EQ(pixels.size(), static_cast<sizet>(kWidth) * kHeight * 4);
                 std::cout << "[KestrelUiTheme] " << backendName << " " << themeCase.Name << " " << stage.Name
@@ -303,13 +312,21 @@ namespace Kestrel::Tests
                     if (stage.Id != 0)
                         continue;
                     captures[i] = std::move(pixels);
-                    hudLuminance[i] = MeanHudBarLuminance(captures[i]);
+                    const char* readout = kThemes[i].Id == 1 ? "HUD Plate 1" : "HUD Bar";
+                    hudLuminance[i] = MeanLuminance(captures[i], scene->FindEntityByName(readout).GetComponent<UIResolvedRectComponent>());
                     buildStatusContrast[i] = MaxBuildStatusTextContrast(captures[i]);
                     std::cout << "[KestrelUiTheme] " << backendName << " " << kThemes[i].Name
                               << " hud_bar_lum=" << hudLuminance[i]
                               << " build_status_contrast=" << buildStatusContrast[i] << '\n';
                 }
             }
+
+            // Large text (#2097): what grows, wraps and scrolls, in each theme.
+            for (const ThemeCase& themeCase : kThemes)
+                for (const f32 textScale : { 2.0f, 3.0f })
+                    for (const StageCase& stage : { StageCase{ 0, "BuildAndLift" }, StageCase{ 13, "Problems" }, StageCase{ 1, "ResearchAndLegend" } })
+                        (void)capture(themeCase, stage, liftId, textScale);
+            ASSERT_FALSE(::testing::Test::HasFailure());
 
             // Twelve days of business with a restaurant opened on the sixth, then the
             // finance tabs and that restaurant's panel.
@@ -347,6 +364,9 @@ namespace Kestrel::Tests
                 for (const ThemeCase& themeCase : kThemes)
                     for (const StageCase& stage : kBusinessStages)
                         (void)capture(themeCase, stage, restaurant);
+                for (const ThemeCase& themeCase : kThemes)
+                    (void)capture(themeCase, kBusinessStages[0], restaurant, 2.0f);
+                AccessibilitySettings::Reset();
             }
 
             // Restore default theme before stopping scene.
