@@ -160,6 +160,10 @@ namespace Kestrel::Tests
         // The ground falls 0.2 m per metre behind the bottom station.
         for (u32 i = 0; i < 32; ++i)
             chair.QueueGround.Add(-0.2f * GC::kQueueGroundStep * static_cast<f32>(i));
+        Lifts::Machine machine;
+        machine.Aerial = true;
+        machine.CarrierCapacity = 1;
+        chair.Queue = LiftBoarding::PlanValley(machine, 1.5f, 0.0f, false);
         GC::Line tbar = chair;
         tbar.Aerial = false;
         world.Lifts.emplace(30, chair);
@@ -167,7 +171,7 @@ namespace Kestrel::Tests
         const u64 queueing = Lifts::kGuestRiderBit | 1;
         const u64 seated = Lifts::kGuestRiderBit | 2;
         const u64 towed = Lifts::kGuestRiderBit | 3;
-        world.Riders.Add({ queueing, 30, 4, 0, 0.0f, false });
+        world.Riders.Add({ queueing, 30, 4, 0, 0.0f, false, 104 });
         world.Riders.Add({ seated, 30, 0, 2'250, 0.0f, true });
         world.Riders.Add({ towed, 31, 0, 2'250, 0.45f, true });
 
@@ -179,16 +183,19 @@ namespace Kestrel::Tests
         guest.Id = queueing;
         ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
         EXPECT_EQ(proxy.Pose, GC::Clip::Queue);
-        EXPECT_NEAR(proxy.Position.z, -3.1f, 1e-3f) << "the fifth in line stands in the second row";
-        EXPECT_NEAR(proxy.Position.x, 0.0f, 1e-3f) << "in the middle of its row";
-        EXPECT_NEAR(proxy.Position.y, -0.62f, 1e-3f) << "standing on the ground behind the station, not at its height";
+        const auto fifth = LiftBoarding::Waiting(chair.Queue, {}, 4, 104, queueing, 2'000.0).Place.At;
+        EXPECT_NEAR(proxy.Position.x, fifth.x, 1e-3f) << "the fifth in line stands in the fifth place";
+        EXPECT_NEAR(proxy.Position.z, fifth.z, 1e-3f);
+        EXPECT_LT(proxy.Position.z, chair.Queue.Queue.Points[0].At.z - 3.0f) << "behind the four ahead of it";
+        EXPECT_NEAR(proxy.Position.y, 0.2f * fifth.z, 1e-3f) << "standing on the ground behind the station, not at its height";
+        EXPECT_NEAR(proxy.Yaw, 0.0f, 0.3f) << "facing up the line, more or less";
 
         // A queue longer than the sampled ground carries on along its slope.
-        world.Riders[0].Index = 600; // row 200: 2 + 1.1 x 200 = 222 m behind, past the 124 m sampled
+        world.Riders[0].Index = 600; // past the 124 m sampled
         ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
-        EXPECT_NEAR(proxy.Position.y, -0.2f * 222.0f, 1e-2f) << "on the continued slope, not level with the last sample";
+        EXPECT_LT(proxy.Position.z, -200.0f);
+        EXPECT_NEAR(proxy.Position.y, 0.2f * proxy.Position.z, 2e-2f) << "on the continued slope, not level with the last sample";
         world.Riders[0].Index = 4;
-        EXPECT_NEAR(proxy.Yaw, 0.0f, 1e-3f) << "facing up the line";
 
         guest.Id = seated;
         ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
@@ -223,6 +230,64 @@ namespace Kestrel::Tests
         const f32 distance = glm::distance(proxy.Position, glm::vec3(0.0f, 100.0f, 0.0f));
         EXPECT_GE(distance, 2.0f - 1e-3f);
         EXPECT_LE(distance, 6.0f + 1e-3f);
+    }
+
+    // #2175: a guest is handed back, or ends a run, inside a tick, and what it does
+    // next is known only at the tick's end. It waits in its own place until then and
+    // sets off from there, instead of appearing part-way down its next run.
+    TEST(GuestCrowd, AGuestSetsOffFromItsPlaceWhenItsRunIsKnownAndStillArrivesOnTime)
+    {
+        GC::ProxyWorld world = OneRun(7, 1, 2);
+        world.TickSeconds = 60.0;
+        world.Runs.at(7).From = 1;
+        world.Runs.at(7).To = 2;
+        for (u64 serial = 1; serial <= 40; ++serial)
+        {
+            SCOPED_TRACE(serial);
+            G::Guest guest = Skier(serial, static_cast<u16>(25 * serial), 7, 2);
+            guest.Since = 1'000 + serial; // known from 1 020 or 1 080
+            guest.WakeAt = guest.Since + 150;
+            const f64 known = guest.Since <= 1'020 ? 1'020.0 : 1'080.0;
+            G::Guest waiting = guest;
+            waiting.Act = G::Activity::Deciding;
+            GC::Proxy place, proxy, last;
+            waiting.Where = 1;
+            ASSERT_TRUE(GC::MapGuest(waiting, world, known, 0.0f, place));
+            ASSERT_TRUE(GC::MapGuest(guest, world, known, 0.0f, last));
+            EXPECT_TRUE(Same(last.Position, place.Position)) << "where it stood while it chose";
+            EXPECT_TRUE(Same(last.Yaw, place.Yaw));
+            f32 fastest = 0.0f;
+            for (f64 now = known; now <= static_cast<f64>(guest.WakeAt); now += 1.0 / 60.0)
+            {
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                const f32 step = glm::distance(proxy.Position, last.Position);
+                fastest = std::max(fastest, step * 60.0f);
+                ASSERT_LT(step, 0.3f) << now;
+                last = proxy;
+            }
+            EXPECT_GT(fastest, 1.0f) << "control: it skis";
+            waiting.Where = 2;
+            ASSERT_TRUE(GC::MapGuest(waiting, world, static_cast<f64>(guest.WakeAt), 0.0f, place));
+            EXPECT_LT(glm::distance(last.Position, place.Position), 0.05f) << "in its own place at the bottom, in its own second";
+        }
+    }
+
+    // The clips the mapping plays are in every body, held ones long enough to hold.
+    TEST(GuestCrowd, EveryBodyHasEveryClip)
+    {
+        for (const std::string_view body : GC::BodyModels())
+        {
+            SCOPED_TRACE(body);
+            std::ifstream input(ProjectDirectory() / "Assets" / body);
+            const auto document = nlohmann::json::parse(input);
+            for (const std::string_view name : GC::ClipNames())
+            {
+                const auto& animations = document.at("animations");
+                EXPECT_TRUE(std::any_of(animations.begin(), animations.end(), [&](const auto& clip)
+                                        { return clip.at("name").template get<std::string>() == name; }))
+                    << name;
+            }
+        }
     }
 
     TEST(GuestCrowd, AMemberCarriesItsClipPhaseIdentityAndLastTransform)
@@ -443,6 +508,11 @@ namespace Kestrel::Tests
             if (guest.Act != G::Activity::Skiing || !GC::MapGuest(guest, world, now, 0.0f, proxy))
                 continue;
             const auto& path = world.Runs.at(guest.Where);
+            // The first and last stretch join it to where people stand by the stations.
+            const auto apart = [&](const glm::vec3& end)
+            { return glm::distance(glm::vec2(proxy.Position.x, proxy.Position.z), glm::vec2(end.x, end.z)); };
+            if (apart(path.Points[0]) < 40.0f || apart(path.Points.Last()) < 40.0f)
+                continue;
             f32 nearest = 1e9f;
             for (i32 i = 1; i < path.Points.Num(); ++i)
             {

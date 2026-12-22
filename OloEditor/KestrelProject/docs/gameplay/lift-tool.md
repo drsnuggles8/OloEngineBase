@@ -193,13 +193,19 @@ the bottom station; **Escape** puts the tool away. The preview keeps the simple 
 
 The frame callback draws the stored supports and the loaded catenary (#1744). Both rope runs pass
 over the tower sheaves and wrap around the station wheels. The shafts adjust to the stored heights.
-The [1950s parts](../../Assets/Models/Lifts/README.md) set the gauge and grip pivots. A compact
-station frame replaces the wide buildings so the feet stay inside the reserved corridor even at a
-parcel boundary. The lift leaves the ground, ownership and existing rights unchanged.
+The [1950s parts](../../Assets/Models/Lifts/README.md) set the gauge and grip pivots. The lift leaves
+the ground, ownership and existing rights unchanged.
+
+A station is drawn with its model where the model's wheel is at the height the type carries the rope
+(`StationRopeHeightMetres`): the T-bar at 5.0 m and the rope tow at 1.0 m (#2175). The chairs' models have
+their wheels at 3.2 m and 3.6 m and their types ask for 5.0 m and 5.5 m, so a chair keeps a compact frame of
+boxes with a deck, a ramp up to it and a ramp down from it. The wheel is cut out of the model and turns at
+the rope's speed. A model may stand outside the corridor the tool reserved, which is still the line's alone.
 
 The [machine](lifts.md) sets the speed, seats and dispatch interval. The two runs keep this spacing.
 The turns take up the remainder of an interval so a whole number of carriers can circulate. The
-rope tow has coloured bindings and a high return strand. The station arm is horizontal when
+rope tow has coloured bindings and a high return strand. A T-bar is drawn down only behind its riders and is wound in on
+the rest of its way. The station arm is horizontal when
 stopped, diagonal on an empty test run and upright in service. Stations show the operating cause,
 queue and rider counts. A closing lift drains its queue. A gate that shuts the line stops travel
 and the machine releases its riders at the next tick.

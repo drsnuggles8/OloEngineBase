@@ -77,6 +77,8 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/GuestCrowd.h
         Kestrel/Presentation/GuestFlow.cpp
         Kestrel/Presentation/GuestFlow.h
+        Kestrel/Presentation/LiftBoarding.cpp
+        Kestrel/Presentation/LiftBoarding.h
         Kestrel/Presentation/LiftVisuals.cpp
         Kestrel/Presentation/LiftVisuals.h
         Kestrel/Presentation/SkierAnimation.cpp
@@ -133,6 +135,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelGuestFlowTestSupport.h
         Tests/KestrelGuestFlowCostTest.cpp
         Tests/KestrelGuestFlowVisualEvidenceTest.cpp
+        Tests/LiftBoardingTest.cpp
         Tests/LiftVisualBenchmark.cpp
         Tests/KestrelConstructionTest.cpp
         Tests/KestrelConstructionRecordsTest.cpp

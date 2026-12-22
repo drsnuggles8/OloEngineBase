@@ -358,7 +358,7 @@ namespace Kestrel::Tests
             EXPECT_EQ(counts["Lift carriers"], std::make_pair(1, 680));
             EXPECT_EQ(counts["Lift tower"], std::make_pair(3, 30));
             EXPECT_EQ(counts["Lift rope"], std::make_pair(10, 10));
-            EXPECT_EQ(counts["Bullwheels and signals"], std::make_pair(1, 880));
+            EXPECT_EQ(counts["Bullwheels and signals"], std::make_pair(1, 920)); // 41 parts and 5 of the signal at each station
             const auto owners = world.SharedOwners;
             ASSERT_FALSE(owners.IsEmpty());
             const auto carrier = scene->TryGetEntityWithUUID(OloEngine::UUID(world.Lines.begin()->second.Moving));

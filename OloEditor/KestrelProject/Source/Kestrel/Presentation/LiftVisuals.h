@@ -2,6 +2,7 @@
 
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Presentation/LiftBoarding.h"
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 
 #include <array>
@@ -25,6 +26,51 @@ namespace Kestrel::LiftVisuals
         u64 Lift = 0;
         i32 Grip = -1; // unloading
         bool Seated = false;
+        // What the rider's own movement at the stations is worked out from (LiftBoarding).
+        u32 Seat = 0;
+        f64 Since = 0.0;    // drive seconds since its carrier passed the lower wheel
+        f64 Delivery = 0.0; // when the lift hands it back
+        f32 FromTop = 0.0f; // where the carrier puts it along the line, metres past the upper wheel's axle
+    };
+
+    // The ground around a station in the station's own frame, one height every Step metres.
+    struct GroundGrid
+    {
+        glm::vec2 First{ 0.0f };
+        f32 Step = 2.0f;
+        i32 Across = 0;
+        i32 Down = 0;
+        OloEngine::TArray<f32> Heights;
+
+        // Carried on along the last cell outside it.
+        [[nodiscard]] f32 At(glm::vec2 local) const;
+    };
+
+    // One end of a built line.
+    struct Station
+    {
+        glm::vec3 Origin{ 0.0f }; // absolute, the ground under the wheel
+        GroundGrid Ground;
+        bool Modelled = false; // drawn with its model, not from boxes
+        // The model's turning wheel: its instance in each batch.
+        struct WheelPart
+        {
+            u64 Owner = 0;
+            i32 Slot = 0;
+        };
+        OloEngine::TArray<WheelPart> Wheel;
+
+        // Where a stance in its frame is in the world.
+        [[nodiscard]] glm::vec3 PointAt(const LiftBoarding::Stance& stance, f32 yaw) const;
+    };
+
+    // Somebody at work on the lift, drawn with the guests.
+    struct Attendant
+    {
+        u64 Lift = 0;
+        glm::vec3 Position{ 0.0f }; // absolute
+        f32 Yaw = 0.0f;
+        f32 Share = 0.0f; // of the Attendant clip
     };
 
     struct Line
@@ -72,6 +118,17 @@ namespace Kestrel::LiftVisuals
         OloEngine::TArray<f64> Arcs;
         OloEngine::TArray<f32> Ground;       // under the rope going up
         OloEngine::TArray<f32> ReturnGround; // under the rope coming back
+        std::array<Station, 2> Stations;     // valley, top
+        f32 Yaw = 0.0f;                      // the line's heading
+        u64 GroundRevision = ~0ull;          // the construction site's when Stations were read
+        LiftBoarding::Valley Bottom;
+        LiftBoarding::Summit Top;
+        // Whether the camera is near enough to a station to see how people move there.
+        bool Near = true;
+        u64 Boarded = 0;                                    // today, as of the last tick: numbers the queue
+        OloEngine::TArray<LiftBoarding::Departure> Leaving; // from the queue's head; empty when not Near
+        OloEngine::TArray<f32> DrawnDown;                   // per grip: 0 a T-bar wound in, 1 behind its riders
+        f64 LastBoarded = 1.0e9;                            // drive seconds since a carrier passed the wheel for somebody
         OloEngine::TArray<u64> Owners;
         u64 Moving = 0;
         i32 FirstCarrier = 0;
@@ -100,6 +157,8 @@ namespace Kestrel::LiftVisuals
         OloEngine::TArray<u64> SharedOwners;       // one owner per compatible mesh batch
         std::unordered_map<u64, RiderPose> Riders; // guest or fixture rider ID
         std::unordered_map<u64, u32> Boarded;      // queue entries projected since this tick
+        std::unordered_map<u64, u64> Records;      // the construction object of each operated lift drawn
+        OloEngine::TArray<Attendant> Attendants;
         OloEngine::TArray<LabelSlot> LabelCandidates;
         OloEngine::TArray<glm::vec4> PlacedLabelRects;
     };
