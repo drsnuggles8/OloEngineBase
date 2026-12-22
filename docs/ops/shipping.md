@@ -307,7 +307,8 @@ overwrites the one under `bin/`.
 
 The builder refuses, with the reason: a checkout with changed or new files, or one that moved during the cook; a
 `-dirty` build ID; a cook that left content out (the log's *will not find*, *NOT in the pack* and *Failed to load
-asset* warnings); a build without symbols; and `-OwnerZip` without `-IncludeVulkan`. If a cook warning is known to be
+asset* warnings); a packaged executable of another build than the manifest names (it is started once, without a
+window, to say its own build); a build without symbols; and `-OwnerZip` without `-IncludeVulkan`. If a cook warning is known to be
 harmless, name it with `-AcceptCookWarning '<regex>'`; each accepted line is printed. The checks are in
 `scripts/steam/KestrelPackage.psm1` and tested by `scripts/test_kestrel_package.py`.
 

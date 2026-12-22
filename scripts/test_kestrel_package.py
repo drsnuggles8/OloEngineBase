@@ -192,6 +192,49 @@ class PackageChecks(unittest.TestCase):
         self.assertFalse(output.exists())
 
 
+# A packaged game that says which build it is, as OloRuntime does under --smoke-test.
+RUNTIME_STUB = r"""
+using System; using System.IO;
+class Stub {
+  static int Main(string[] args) {
+    if (args.Length != 1 || args[0] != "--smoke-test") return 4;
+    File.WriteAllText(Environment.GetEnvironmentVariable("OLO_LOG_FILE"),
+        "[12:00:00] [info] OloEngine: [OloEngine Game] Build: 0.0.1+0123456789\n");
+    return 0;
+  }
+}
+"""
+
+
+def build_stub(folder: Path, source: str, name: str = "KESTREL.exe") -> Path:
+    code = folder / "stub.cs"
+    code.write_text(source, encoding="utf-8")
+    executable = folder / name
+    subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+         f"Add-Type -Path '{code}' -OutputAssembly '{executable}' -OutputType WindowsApplication"],
+        check=True, capture_output=True, timeout=120, creationflags=NO_WINDOW,
+    )
+    return executable
+
+
+@unittest.skipUnless(sys.platform == "win32" and PWSH, "needs Windows and PowerShell 7")
+class PackagedRuntime(unittest.TestCase):
+    def test_an_executable_of_another_build_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            executable = build_stub(root, RUNTIME_STUB)
+            check = (
+                "param($Exe, $Root, $Build)\n#body\nAssert-KestrelRuntimeBuild -Executable $Exe "
+                "-WorkingDirectory $Root -BuildId $Build -Log (Join-Path $Root 'check.log')"
+            )
+            same = powershell(check, str(executable), folder, "0.0.1+0123456789")
+            self.assertEqual(same.returncode, 0, same.stderr)
+            stale = powershell(check, str(executable), folder, "0.0.1+abcdefabcd")
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertIn("0.0.1+0123456789", stale.stderr)
+
+
 # What RunBenchmark.cmd starts. It behaves as `mode.txt` in its folder says.
 STUB = r"""
 using System; using System.IO;
@@ -223,14 +266,7 @@ class RunBenchmark(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.build = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.build.cleanup)
-        source = Path(cls.build.name) / "stub.cs"
-        source.write_text(STUB, encoding="utf-8")
-        cls.stub = Path(cls.build.name) / "KESTREL.exe"
-        subprocess.run(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-             f"Add-Type -Path '{source}' -OutputAssembly '{cls.stub}' -OutputType WindowsApplication"],
-            check=True, capture_output=True, timeout=120, creationflags=NO_WINDOW,
-        )
+        cls.stub = build_stub(Path(cls.build.name), STUB)
 
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()

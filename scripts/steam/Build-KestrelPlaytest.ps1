@@ -73,6 +73,8 @@ Assert-KestrelScenes $package
 
 $manifest = Get-Content -LiteralPath (Join-Path $package 'game.manifest') -Raw
 $buildId = Assert-KestrelManifest $manifest $commit
+Assert-KestrelRuntimeBuild -Executable (Join-Path $package 'KESTREL.exe') -WorkingDirectory "$repo/OloEditor" `
+    -BuildId $buildId -Log (Join-Path $candidate 'runtime-self-check.log')
 Save-KestrelSymbols -Runtime $runtime -Destination (Join-Path $candidate 'symbols') -BuildId $buildId
 
 $credits = 'Assets/Credits/Credits.yaml'

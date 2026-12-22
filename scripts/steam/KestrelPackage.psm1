@@ -89,6 +89,39 @@ function Assert-KestrelManifest {
     return $buildId
 }
 
+# The packaged executable's own build, asked of the executable: it starts without a window, runs a
+# few ticks and exits. An OloRuntime.exe left from an earlier build would otherwise be shipped under
+# this build's name.
+function Assert-KestrelRuntimeBuild {
+    param(
+        [Parameter(Mandatory)] [string]$Executable,
+        [Parameter(Mandatory)] [string]$WorkingDirectory,
+        [Parameter(Mandatory)] [string]$BuildId,
+        [Parameter(Mandatory)] [string]$Log
+    )
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $Executable
+    $start.WorkingDirectory = $WorkingDirectory
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.Environment['OLO_LOG_FILE'] = $Log
+    $start.ArgumentList.Add('--smoke-test')
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        if (-not $process.WaitForExit(120000)) {
+            $process.Kill($true)
+            throw "The packaged executable did not end its self-check (see $Log)."
+        }
+        if ($process.ExitCode -ne 0) { throw "The packaged executable's self-check exited with $($process.ExitCode) (see $Log)." }
+    } finally {
+        $process.Dispose()
+    }
+    $own = [regex]::Match((Get-Content -LiteralPath $Log -Raw), '\[OloEngine Game\] Build: (?<id>[^\r\n]+)')
+    if (-not $own.Success -or $own.Groups['id'].Value -cne $BuildId) {
+        throw "The packaged executable is build '$($own.Groups['id'].Value)', but the package says '$BuildId'. Build OloRuntime again."
+    }
+}
+
 # A crash dump from a tester is unreadable without the PDB of the exact executable, and the next
 # build overwrites it. Kept beside the package, never in it.
 function Save-KestrelSymbols {
@@ -135,7 +168,10 @@ PLAY
 Esc opens the pause menu. Save there keeps a save under a name you choose.
 F5 quick-saves. Every new game has three quick saves of its own, so a new
 sandbox never replaces the saves of another one. Load in the main menu lists
-all saves by resort and can delete them. F8 opens the feedback form.
+all saves by resort and can delete them.
+To keep your saves when you get a new build, copy the Saves folder from the old
+KESTREL folder into the new one. Saves of another version are listed, but the
+new build may not be able to load them. F8 opens the feedback form.
 Settings > Controls lists the keys. They cannot be changed in this build.
 
 BENCHMARK
