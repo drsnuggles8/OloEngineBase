@@ -14,6 +14,7 @@
 #include "OloEngine/Core/Base.h"
 
 #include <atomic>
+#include <latch>
 #include <thread>
 #include <chrono>
 #include <vector>
@@ -189,14 +190,18 @@ TEST_F(SharedMutexTest, ConcurrentReaders)
     std::atomic<i32> MaxConcurrentReaders{ 0 };
     std::vector<std::thread> Threads;
     Threads.reserve(ReaderCount);
-    // A mutex that admits one reader at a time never reaches two, so its
-    // readers stop waiting for the second one here.
-    const auto Deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    // Every reader is running before the first one locks, so the time threads
+    // take to start does not count against the wait below.
+    std::latch Started(ReaderCount);
 
     for (i32 i = 0; i < ReaderCount; ++i)
     {
         Threads.emplace_back([&]
                              {
+            Started.arrive_and_wait();
+            // A mutex that admits one reader at a time never shows two, so its
+            // readers stop waiting for the second one here.
+            const auto Deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
             Mutex.LockShared();
 
             i32 Current = CurrentReaderCount.fetch_add(1) + 1;
