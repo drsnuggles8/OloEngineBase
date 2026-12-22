@@ -259,20 +259,22 @@ and how the riders arriving at a lift compare with what it carries.
 
 | shown | read from |
 |---|---|
-| a run's band | the guests skiing it now against its capacity: quiet under 10 %, 10 to 40 %, busy over 40 %, full at 100 %, where route choice starts to avoid it. A closed run is not drawn once it is empty |
+| a run's band | the guests skiing it now against its capacity: quiet under 10 %, 10 to 39 %, busy from 40 %, full at 100 %, where route choice starts to avoid it. A closed run is not drawn once it is empty. Where runs meet, the fullest is on top, and the pointer reads that one |
 | arrows along runs and lift lines | guests an hour: each skier on a run passes once per its own run time, so the rate is the sum of 3,600 / run seconds; a lift's is its last hour's boardings. One arrow every 240 m, every 120 m from 300 an hour, every 60 m from 900 |
-| a mark at a lift's bottom station | its queue. It grows with each doubling from 10 waiting, and changes class when the wait passes the 10 minutes after which guests lose mood |
+| a mark at a lift's bottom station | its queue. It grows with each doubling from 10 waiting, and changes class when the wait passes the 10 minutes after which guests lose mood. A closing lift's wait is the time until the last of its queue boards |
 | on their way | guests whose chosen lift it is and who are skiing to it or deciding |
-| the cause | nobody waits; a wait guests accept; more riders than the lift carries; the same with 5 % or more of today's seats missed (G-07's loading); or a lift that takes no riders |
+| the cause | nobody waits; a wait guests accept; about as many riders joining as the lift carries, or more; the same with 5 % or more of the seats missed by the riders waiting now (G-07's loading; none with the disruption off); a queue getting shorter; or a lift that takes no riders |
+| riders joining | those who joined the queue in the last ten minutes, or since its front rider did. Under 80 % of what the lift can carry, the queue is getting shorter and nothing needs fixing |
 
-The four run bands, the arrow steps and the mark's sizes are inspection aids, like the snow bands
+The four run bands, the arrow steps, the mark's sizes and the 80 % are inspection aids, like the snow bands
 ([EXP-05](../OPEN_QUESTIONS.md) tunables); the capacity and the tolerated wait are the simulation's own.
 The remedies name what the game offers today: a second lift, a type that carries more or that less skilled
 riders load more easily, or a run to another lift. Whether a player finds the cause of a queue from this
 without help is the human-validation question of #1867.
 
-`KestrelInvariance` replays every scenario with the overlay read before each step (`*_GuestFlow`,
-`*_GuestFlowSpeed1MovingCamera`) to the recorded digest.
+`KestrelInvariance` replays every scenario to the recorded digest while the overlay is placed on the terrain
+and taken off again every few frames, and its texts are read before each step (`*_GuestFlow`,
+`*_GuestFlowSpeed1MovingCamera`).
 
 ## Scale
 

@@ -214,6 +214,7 @@ namespace Kestrel.UI
         string StatusCause { get; }
         int RidersPerHour { get; }
         int QueueLength { get; }
+        /// <summary>For a rider joining now; while the lift closes, until the last of its queue boards.</summary>
         int WaitMinutes { get; }
         /// <summary>Mechanical condition, 0-1; null until lifts wear (#1864).</summary>
         float? Condition { get; }

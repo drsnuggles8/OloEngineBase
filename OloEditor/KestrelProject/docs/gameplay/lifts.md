@@ -133,8 +133,8 @@ object exists) and `BuiltAt`,
 `Kind` (0 surface, 1 aerial), `State` (`Running`, `Closing`, `TestRun`, `Stopped`), `Cause`,
 `RatedPerHour`, `ActualPerHour` (boarded in the whole-minute buckets of the last 60 minutes: exact on
 the 60 s grid; at a sub-minute instant the oldest bucket counts whole), `QueueLength`, `QueueBeginners`, `QueueIntermediates` (the rest are experts),
-`WaitSeconds` (0 unless the lift is running; then an estimate for a rider joining now: the next carrier, then the seats the queue ahead
-needs at its loading shares; the joining rider's own missed seats and the lift's loading credit are not
+`WaitSeconds` (0 unless the lift is running or closing; then an estimate for a rider joining now, or while closing until the last of the
+queue boards: the next carrier, then the seats the queue ahead needs at its loading shares; the joining rider's own missed seats and the lift's loading credit are not
 counted), `OnLine`,
 `LengthMetres`, `RiseMetres`, `RideSeconds`, and today's `BoardedToday`, `TurnedAwayToday`,
 `SeatsOfferedToday`, `SeatsMissedToday`, `AverageWaitSecondsToday` and `CostToday`, with `CostPerHour` and
@@ -145,8 +145,8 @@ reset at midnight. The [Guests overlay and the panel's queue section](guests.md#
 
 The HUD's services line reads them: lifts running, riders an hour against capacity, and the longest
 queue with its wait. The lift panel gives the queue's skill mix, the guests on their way, the cause in
-words (demand above capacity, with the share of seats less skilled riders missed today when it is 5 % or
-more) and what shortens it. Condition (#1864) remains unavailable.
+words (demand above capacity, with the share of seats the less skilled riders in the queue miss when it
+is 5 % or more; or a queue getting shorter) and what shortens it. Condition (#1864) remains unavailable.
 The lift has no revenue line because passes are sold for the domain (#1751).
 
 ## Save and digest

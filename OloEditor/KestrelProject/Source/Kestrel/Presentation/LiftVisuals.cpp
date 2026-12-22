@@ -1189,7 +1189,7 @@ namespace Kestrel::LiftVisuals
                 }
                 present.insert(record.Id);
                 line.Status = lift ? Lifts::StatusOf(scene, *lift) : Lifts::Status{ Lifts::LiftState::Stopped, Lifts::StopCause::NotInNetwork };
-                line.WaitSeconds = line.Status.State == Lifts::LiftState::Running ? Lifts::WaitEstimateSeconds(scene, *lift) : 0;
+                line.WaitSeconds = lift && Lifts::ServesQueue(line.Status.State) ? Lifts::WaitEstimateSeconds(scene, *lift) : 0;
                 Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, scene.GetWindSettings());
                 if (lift)
                 {
@@ -1235,13 +1235,13 @@ namespace Kestrel::LiftVisuals
 
     std::string StationSign(u64 record, const Line& line)
     {
+        const std::string_view alert = WaitsTooLong(line) ? "!  " : "";
         switch (line.Status.State)
         {
             case Lifts::LiftState::Running:
-                return std::format("{}Lift #{} open   {}   {} riding", WaitsTooLong(line) ? "!  " : "", record,
-                                   GuestFlow::QueueLine(line.Queue, line.WaitSeconds, true), line.Occupied);
+                return std::format("{}Lift #{} open   {}   {} riding", alert, record, GuestFlow::QueueLine(line.Queue, line.WaitSeconds, true), line.Occupied);
             case Lifts::LiftState::Closing:
-                return std::format("Lift #{} closing   {}", record, GuestFlow::QueueLine(line.Queue, 0, false));
+                return std::format("{}Lift #{} closing   {}", alert, record, GuestFlow::QueueLine(line.Queue, line.WaitSeconds, true));
             case Lifts::LiftState::TestRun:
             case Lifts::LiftState::Stopped:
                 break;

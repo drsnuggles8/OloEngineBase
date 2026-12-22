@@ -48,6 +48,11 @@ namespace Kestrel::GuestFlow
     inline constexpr u32 kStrongFlow = 900;
     // Below this share of missed seats, loading is not what holds a lift back.
     inline constexpr u32 kSlowLoadingPercent = 5;
+    // How far back a queue's arrivals are counted, and the share of what the lift carries
+    // below which they say that the queue is clearing. A resort whose guests ride and queue
+    // again hovers near 100, so a queue that only wavers keeps one explanation.
+    inline constexpr u32 kArrivalWindowSeconds = 10 * 60;
+    inline constexpr u32 kClearingPercent = 80;
 
     enum class Crowding : u8
     {
@@ -71,8 +76,9 @@ namespace Kestrel::GuestFlow
     {
         None,       // nobody waits
         Accepted,   // the wait is one guests accept
-        Full,       // riders arrive faster than the lift carries them
+        Full,       // riders join at least about as fast as the lift carries them
         Loading,    // the same, and less skilled riders miss a share of the seats
+        Clearing,   // the wait is long, but clearly fewer join now than the lift carries
         NotServing, // the lift takes no new riders
     };
 
@@ -86,10 +92,11 @@ namespace Kestrel::GuestFlow
         Lifts::StopCause Cause = Lifts::StopCause::None;
         u32 Waiting = 0;
         std::array<u32, Lifts::kSkillCount> Skills{}; // of those waiting
-        u32 WaitSeconds = 0;
+        u32 WaitSeconds = 0;                          // 0 unless the lift serves its queue
+        u32 JoiningPerHour = 0;                       // riders who joined the queue, over the last ten minutes
         u32 RatedPerHour = 0;
         u32 ActualPerHour = 0;
-        u32 MissedPercent = 0; // of the seats offered today
+        u32 MissedPercent = 0; // of the seats those waiting are offered (Lifts::QueueMissedPercent)
         u32 OnTheirWay = 0;
     };
 
@@ -110,15 +117,18 @@ namespace Kestrel::GuestFlow
     [[nodiscard]] bool WaitsTooLong(const LiftFlow& lift);
     // 0 without a queue, else 1 to 7: how big the queue's mark is.
     [[nodiscard]] u32 QueueLevel(u32 waiting);
+    // What the lift can carry of the riders it has: its rating, less the seats they miss when
+    // that is what holds it back.
+    [[nodiscard]] u32 CarriesPerHour(const LiftFlow& lift);
     [[nodiscard]] QueueReason ReasonOf(const LiftFlow& lift);
 
     // In words: why the queue is what it is, and what shortens it (empty when
     // nothing needs to).
     [[nodiscard]] std::string DescribeQueue(const LiftFlow& lift);
     [[nodiscard]] std::string DescribeRemedy(const LiftFlow& lift);
-    // "120 waiting, 14 min"; without the wait for a lift that takes no riders. The words
+    // "120 waiting, 14 min"; without the wait for a lift that serves nobody. The words
     // of the station sign too (LiftVisuals::StationSign).
-    [[nodiscard]] std::string QueueLine(u32 waiting, u32 waitSeconds, bool running);
+    [[nodiscard]] std::string QueueLine(u32 waiting, u32 waitSeconds, bool serving);
 
     // ── The Guests overlay (Overlays::Kind::Guests) ─────────────────────────
 
@@ -128,7 +138,7 @@ namespace Kestrel::GuestFlow
     // them, so a queue one longer does not redraw a mountain.
     void HashOverlay(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hash);
 
-    // The run or lift drawn at a point (absolute metres; its height is ignored) in two
+    // The run or lift drawn on top at a point (absolute metres; its height is ignored) in two
     // lines, what it is with how many guests, then its flow. Empty where nothing is drawn.
     [[nodiscard]] std::string DescribeAt(const OloEngine::Scene& scene, const glm::vec3& absolute);
     // The lift whose queue or line is drawn at the point, or 0: from strategy distance its

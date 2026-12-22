@@ -105,7 +105,7 @@ A selected lift's panel explains its queue (#1861). **Queue** gives the length a
 throughput of the last hour against the rating. Under them, **Who is waiting** splits the queue into
 beginners, intermediates and experts, as a bar and as numbers with percentages, beside the guests
 who chose this lift and are still on their way. Then one sentence says why the queue is what it is and,
-when the wait is past what guests accept, one says what helps. The sign over the valley station gives the
+when the wait is past what guests accept and the queue is not already getting shorter, one says what helps. The sign over the valley station gives the
 lift's name, its queue and wait at any distance, with `!` and a red ground past that limit; where signs
 would overlap, one with a `!` keeps its place.
 

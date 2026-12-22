@@ -19,6 +19,7 @@
 #include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Presentation/OverlayPlacement.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -90,12 +91,13 @@ namespace Kestrel::Tests
             return numbers;
         }
 
-        LiftFlow QueueOf(u32 waiting, u32 waitMinutes, u32 missedPercent, Lifts::LiftState state = Lifts::LiftState::Running)
+        LiftFlow QueueOf(u32 waiting, u32 waitMinutes, u32 missedPercent, u32 joining = 900, Lifts::LiftState state = Lifts::LiftState::Running)
         {
             LiftFlow lift;
             lift.State = state;
             lift.Waiting = waiting;
             lift.WaitSeconds = waitMinutes * 60;
+            lift.JoiningPerHour = joining;
             lift.RatedPerHour = 600;
             lift.MissedPercent = missedPercent;
             return lift;
@@ -321,8 +323,9 @@ namespace Kestrel::Tests
         line.WaitSeconds = Guests::Tuning::kToleratedWaitSeconds;
         EXPECT_EQ(LiftVisuals::StationSign(1, line), "Lift #1 open   120 waiting, 10 min   30 riding") << "a wait guests accept is no alarm";
         line.Status = { Lifts::LiftState::Closing, Lifts::StopCause::AfterHours };
-        line.WaitSeconds = 0;
-        EXPECT_EQ(LiftVisuals::StationSign(1, line), "Lift #1 closing   120 waiting");
+        EXPECT_EQ(LiftVisuals::StationSign(1, line), "Lift #1 closing   120 waiting, 10 min");
+        line.WaitSeconds = 90 * 60;
+        EXPECT_EQ(LiftVisuals::StationSign(1, line), "!  Lift #1 closing   120 waiting, 90 min") << "its last riders still wait";
         line.Status = { Lifts::LiftState::Stopped, Lifts::StopCause::NoOperators };
         EXPECT_EQ(LiftVisuals::StationSign(1, line), Lifts::Describe(Lifts::StopCause::NoOperators));
     }
@@ -333,11 +336,16 @@ namespace Kestrel::Tests
         EXPECT_EQ(ReasonOf(QueueOf(80, 10, 40)), QueueReason::Accepted) << "guests lose no mood up to ten minutes";
         EXPECT_EQ(ReasonOf(QueueOf(120, 11, 4)), QueueReason::Full);
         EXPECT_EQ(ReasonOf(QueueOf(120, 11, 5)), QueueReason::Loading);
-        EXPECT_EQ(ReasonOf(QueueOf(120, 0, 0, Lifts::LiftState::Closing)), QueueReason::NotServing);
+        EXPECT_EQ(ReasonOf(QueueOf(120, 90, 0, 0, Lifts::LiftState::Closing)), QueueReason::NotServing);
+        EXPECT_EQ(ReasonOf(QueueOf(120, 11, 0, 479)), QueueReason::Clearing) << "clearly fewer join than the 600 it carries";
+        EXPECT_EQ(ReasonOf(QueueOf(120, 11, 0, 480)), QueueReason::Full) << "a queue that only wavers keeps its cause";
+        EXPECT_EQ(ReasonOf(QueueOf(120, 11, 50, 300)), QueueReason::Loading) << "300 join and 300 are carried";
 
-        EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 0)), "More riders arrive than the 600 an hour it can carry.");
-        EXPECT_NE(DescribeQueue(QueueOf(120, 11, 28)).find("missed 28 % of the seats"), std::string::npos);
-        for (const auto& lift : { QueueOf(0, 0, 0), QueueOf(5, 2, 0), QueueOf(120, 0, 0, Lifts::LiftState::Closing) })
+        EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 0)), "More riders join than the 600 an hour it can carry.");
+        EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 0, 590)), "About as many riders join as the 600 an hour it can carry.");
+        EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 0, 0)), "Getting shorter: fewer riders join than the 600 an hour it can carry.");
+        EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 28)), "More riders join than the 432 an hour it can carry: less skilled riders miss 28 % of its seats.");
+        for (const auto& lift : { QueueOf(0, 0, 0), QueueOf(5, 2, 0), QueueOf(120, 11, 0, 0), QueueOf(120, 90, 0, 0, Lifts::LiftState::Closing) })
             EXPECT_TRUE(DescribeRemedy(lift).empty()) << "nothing to fix, nothing offered: " << DescribeQueue(lift);
         for (const auto& lift : { QueueOf(120, 11, 0), QueueOf(120, 11, 28) })
             EXPECT_FALSE(DescribeRemedy(lift).empty()) << DescribeQueue(lift);
@@ -349,10 +357,18 @@ namespace Kestrel::Tests
         { return CrowdingOf(RunFlow{ 1, skiers, capacity, 0, true }); };
         EXPECT_EQ(crowding(9, 100), Crowding::Quiet);
         EXPECT_EQ(crowding(10, 100), Crowding::Some);
+        EXPECT_EQ(crowding(39, 100), Crowding::Some);
         EXPECT_EQ(crowding(40, 100), Crowding::Busy);
         EXPECT_EQ(crowding(99, 100), Crowding::Busy);
         EXPECT_EQ(crowding(100, 100), Crowding::Full) << "where route choice starts to avoid the run";
         EXPECT_EQ(crowding(5'000, 0), Crowding::Quiet) << "no capacity is no limit";
+        TerrainOverlayLegend legend;
+        TArray<FString> notes;
+        DescribeOverlay(*Scene::Create(), legend, notes);
+        ASSERT_EQ(legend.Classes.Num(), 7);
+        EXPECT_EQ(std::string_view(legend.Classes[static_cast<i32>(Crowding::Quiet)].Label), "Quiet run: under 10 % full");
+        EXPECT_EQ(std::string_view(legend.Classes[static_cast<i32>(Crowding::Some)].Label), "10 to 39 % full");
+        EXPECT_EQ(std::string_view(legend.Classes[static_cast<i32>(Crowding::Busy)].Label), "Busy: 40 % full or more");
         EXPECT_EQ(FlowLevel(0), 0u);
         EXPECT_EQ(FlowLevel(kMediumFlow - 1), 1u);
         EXPECT_EQ(FlowLevel(kMediumFlow), 2u);
@@ -395,5 +411,50 @@ namespace Kestrel::Tests
         std::string reason;
         ASSERT_TRUE(Overlays::Describe(*scene, Overlays::Kind::Guests, description, reason)) << reason;
         EXPECT_EQ(std::string_view(description.Notes[0]), "No guests on the mountain now.");
+    }
+
+    // Two stretches of First Descent's run meet at this point, one 2 m and one 8 m from it. The
+    // pointer reads the one the picture shows there, the fuller, and not always the nearer.
+    TEST(KestrelGuestFlow, ThePointerReadsTheRunPaintedOnTopWhereRunsMeet)
+    {
+        Ref<Scene> scene;
+        ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(scene));
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kOpen, Construction::ObjectCommand{ Construction::Find(*scene)->Records.Last().Id }));
+        const glm::vec2 meeting(373.0f, -2'068.0f);
+        std::string reason;
+        Overlays::ParcelTerrain parcel;
+        ASSERT_TRUE(Overlays::FindParcelTerrain(*scene, parcel, reason)) << reason;
+        auto& guests = Guests::Ensure(*scene);
+        const auto runs = Read(*scene).Runs;
+        u32 onTop = 0;
+        for (const RunFlow& run : runs)
+        {
+            // Half of what this stretch holds stand on it and one skier on every other, so all
+            // of them are drawn. They stand too long to draw an arrow.
+            ASSERT_GT(run.Capacity, 4u);
+            const u32 crowd = (run.Capacity + 1) / 2;
+            guests.Present.Reset();
+            for (const RunFlow& other : runs)
+            {
+                Guests::Guest skier;
+                skier.Act = Guests::Activity::Skiing;
+                skier.Where = other.Segment;
+                skier.WakeAt = std::numeric_limits<u64>::max();
+                for (u32 i = 0; i < (other.Segment == run.Segment ? crowd : 1u); ++i)
+                    guests.Present.Add(skier);
+            }
+            TerrainOverlayField field;
+            u64 terrain = 0;
+            ASSERT_TRUE(Overlays::BuildField(*scene, Overlays::Kind::Guests, field, terrain, reason)) << reason;
+            auto placement = Overlays::PlanPlacement::Create(*scene, parcel, field, reason);
+            ASSERT_TRUE(placement) << reason;
+            const glm::uvec2 cell(placement->CellOf(meeting));
+            const bool busy = field.At(cell.x, cell.y) == static_cast<u8>(Crowding::Busy);
+            const std::string text = DescribeAt(*scene, { meeting.x, 0.0f, meeting.y });
+            EXPECT_TRUE(text.starts_with(busy ? std::format("Larch Meadow: {} skiers\n", crowd) : std::string("Larch Meadow: 1 skier\n")))
+                << "stretch " << run.Segment << (busy ? " is" : " is not") << " on top: " << text;
+            onTop += busy ? 1u : 0u;
+        }
+        EXPECT_EQ(onTop, 2u) << "both stretches cover the point, so each is on top when it is the full one";
     }
 } // namespace Kestrel::Tests

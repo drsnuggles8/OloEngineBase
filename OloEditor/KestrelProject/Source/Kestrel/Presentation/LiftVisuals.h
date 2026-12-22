@@ -44,7 +44,7 @@ namespace Kestrel::LiftVisuals
         u64 Lift = 0;
         u32 Queue = 0;
         u32 Occupied = 0;
-        u32 WaitSeconds = 0; // for a rider joining now; 0 unless the lift takes riders
+        u32 WaitSeconds = 0; // the view's estimate; 0 unless the lift serves its queue
         f32 Gauge = 0.0f;
         f32 UnloadDeck = 0.0f; // metres above the upper support's ground
         f32 SwingLimit = 0.0f;

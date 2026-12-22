@@ -199,6 +199,21 @@ namespace Kestrel::GuestFlow
             bool m_Measured = true;
         };
 
+        // Riders an hour who joined the queue over the last ten minutes, or since the rider at
+        // its front joined if that is less. The queue is first come, first served, so everyone
+        // who joined since then still stands in it.
+        u32 JoiningPerHour(const Lifts::Lift& lift, u64 now)
+        {
+            if (lift.QueueLength() == 0)
+                return 0;
+            const auto head = static_cast<i32>(lift.QueueHead);
+            const u64 from = std::max(now - std::min<u64>(now, kArrivalWindowSeconds), std::min(now, lift.Queue[head].Since));
+            u64 joined = 0;
+            for (i32 i = lift.Queue.Num() - 1; i >= head && lift.Queue[i].Since >= from; --i)
+                ++joined;
+            return static_cast<u32>(std::min<u64>(joined * 3'600 / std::max<u64>(now - from, 60), std::numeric_limits<u32>::max()));
+        }
+
         // One operated lift, by the functions its Kestrel.Lifts row is published from.
         LiftFlow ReadRow(const Scene& scene, const Lifts::Lift& lift)
         {
@@ -211,10 +226,11 @@ namespace Kestrel::GuestFlow
             row.Cause = status.Cause;
             row.Waiting = lift.QueueLength();
             row.Skills = lift.Queued;
-            row.WaitSeconds = status.State == Lifts::LiftState::Running ? Lifts::WaitEstimateSeconds(scene, lift) : 0;
+            row.WaitSeconds = Lifts::ServesQueue(status.State) ? Lifts::WaitEstimateSeconds(scene, lift) : 0;
+            row.JoiningPerHour = JoiningPerHour(lift, Clock::Now(scene));
             row.RatedPerHour = Lifts::RatedPerHour(scene, lift);
             row.ActualPerHour = Lifts::ActualPerHour(lift, Clock::Now(scene));
-            row.MissedPercent = lift.SeatsOfferedToday == 0 ? 0u : static_cast<u32>(lift.SeatsMissedToday * 100 / lift.SeatsOfferedToday);
+            row.MissedPercent = Lifts::QueueMissedPercent(scene, lift);
             return row;
         }
 
@@ -246,19 +262,24 @@ namespace Kestrel::GuestFlow
             return "Unnamed run";
         }
 
-        // Lifts with a queue, the longest wait first, then the longest queue.
+        // The longest wait first, then the longest queue: the order the notes name queues in,
+        // and which mark is drawn on top.
+        bool QueueBefore(const LiftFlow& a, const LiftFlow& b)
+        {
+            return a.WaitSeconds != b.WaitSeconds ? a.WaitSeconds > b.WaitSeconds : a.Waiting > b.Waiting;
+        }
+
         TArray<LiftFlow> Queues(TArray<LiftFlow> lifts)
         {
             lifts.RemoveAll([](const LiftFlow& lift)
                             { return lift.Waiting == 0; });
-            std::ranges::stable_sort(lifts, [](const LiftFlow& a, const LiftFlow& b)
-                                     { return a.WaitSeconds != b.WaitSeconds ? a.WaitSeconds > b.WaitSeconds : a.Waiting > b.Waiting; });
+            std::ranges::stable_sort(lifts, QueueBefore);
             return lifts;
         }
 
         std::string QueueLine(const LiftFlow& lift)
         {
-            return GuestFlow::QueueLine(lift.Waiting, lift.WaitSeconds, lift.State == Lifts::LiftState::Running);
+            return GuestFlow::QueueLine(lift.Waiting, lift.WaitSeconds, Lifts::ServesQueue(lift.State));
         }
 
         struct Drawn
@@ -267,8 +288,9 @@ namespace Kestrel::GuestFlow
             const RunFlow* Run = nullptr;
         };
 
-        // What is drawn at a point. What is painted on top is what the pointer is over: a
-        // queue, then a lift's line or a run, whichever centre line is nearer.
+        // What is drawn at a point, in the order BuildOverlay paints it: a queue's mark over
+        // everything, the fullest of the runs that meet there, and a lift's line where it is
+        // nearer than that run's centre line.
         Drawn DrawnAt(const Scene& scene, const Reading& reading, const glm::vec3& absolute)
         {
             Drawn drawn;
@@ -280,13 +302,37 @@ namespace Kestrel::GuestFlow
             {
                 glm::vec2 bottom, top;
                 if (lift.Waiting > 0 && LiftLine(*network, lift.Id, bottom, top) && glm::length(at - bottom) <= QueueMarkRadius(lift.Waiting) &&
-                    (!drawn.Lift || lift.WaitSeconds > drawn.Lift->WaitSeconds))
+                    (!drawn.Lift || QueueBefore(lift, *drawn.Lift)))
                     drawn.Lift = &lift;
             }
             if (drawn.Lift)
                 return drawn;
-            f32 nearest = std::numeric_limits<f32>::max();
+            constexpr f32 kFar = std::numeric_limits<f32>::max();
+            f32 nearest = kFar;
             f32 t = 0.0f;
+            for (const RunFlow& run : reading.Runs)
+            {
+                if (!run.Open && run.Skiers == 0)
+                    continue;
+                const TArray<PlanPoint> points = CentreLine(network->GetCorridors().at(run.Segment));
+                f32 inside = kFar;
+                for (i32 i = 0; i + 1 < points.Num(); ++i)
+                {
+                    if (const f32 distance = DistanceTo(at, points[i].At, points[i + 1].At, t);
+                        distance <= std::lerp(points[i].HalfWidth, points[i + 1].HalfWidth, t))
+                        inside = std::min(inside, distance);
+                }
+                if (!(inside < kFar))
+                    continue;
+                // Runs in one class look the same where they meet: the nearer one.
+                const Crowding crowding = CrowdingOf(run);
+                if (const Crowding shown = drawn.Run ? CrowdingOf(*drawn.Run) : crowding;
+                    !drawn.Run || crowding > shown || (crowding == shown && inside < nearest))
+                {
+                    nearest = inside;
+                    drawn.Run = &run;
+                }
+            }
             for (const LiftFlow& lift : reading.Lifts)
             {
                 glm::vec2 bottom, top;
@@ -295,22 +341,7 @@ namespace Kestrel::GuestFlow
                 if (const f32 distance = DistanceTo(at, bottom, top, t); distance <= kLiftHalfWidth && distance < nearest)
                 {
                     nearest = distance;
-                    drawn.Lift = &lift;
-                }
-            }
-            for (const RunFlow& run : reading.Runs)
-            {
-                if (!run.Open && run.Skiers == 0)
-                    continue;
-                const TArray<PlanPoint> points = CentreLine(network->GetCorridors().at(run.Segment));
-                for (i32 i = 0; i + 1 < points.Num(); ++i)
-                {
-                    const f32 distance = DistanceTo(at, points[i].At, points[i + 1].At, t);
-                    if (distance <= std::lerp(points[i].HalfWidth, points[i + 1].HalfWidth, t) && distance < nearest)
-                    {
-                        nearest = distance;
-                        drawn = { nullptr, &run };
-                    }
+                    drawn = { &lift, nullptr };
                 }
             }
             return drawn;
@@ -318,7 +349,7 @@ namespace Kestrel::GuestFlow
 
         u32 LiftRate(const LiftFlow& lift)
         {
-            return lift.State == Lifts::LiftState::Running || lift.State == Lifts::LiftState::Closing ? lift.ActualPerHour : 0;
+            return Lifts::ServesQueue(lift.State) ? lift.ActualPerHour : 0;
         }
     } // namespace
 
@@ -418,6 +449,12 @@ namespace Kestrel::GuestFlow
         return waiting == 0 ? 0u : std::min(1u + static_cast<u32>(std::bit_width(waiting / 10)), 7u);
     }
 
+    u32 CarriesPerHour(const LiftFlow& lift)
+    {
+        return lift.MissedPercent < kSlowLoadingPercent ? lift.RatedPerHour
+                                                        : static_cast<u32>(static_cast<u64>(lift.RatedPerHour) * (100 - std::min(lift.MissedPercent, 100u)) / 100);
+    }
+
     QueueReason ReasonOf(const LiftFlow& lift)
     {
         if (lift.Waiting == 0)
@@ -426,13 +463,17 @@ namespace Kestrel::GuestFlow
             return QueueReason::NotServing;
         if (!WaitsTooLong(lift))
             return QueueReason::Accepted;
-        // A running lift with people waiting fills every seat they can take, so a long
-        // wait always means more riders than seats; missed seats make it worse.
+        // A running lift with people waiting fills every seat they can take, so a long wait
+        // that is not going away means as many riders as seats, or more; missed seats make it worse.
+        if (100ull * lift.JoiningPerHour < static_cast<u64>(kClearingPercent) * CarriesPerHour(lift))
+            return QueueReason::Clearing;
         return lift.MissedPercent >= kSlowLoadingPercent ? QueueReason::Loading : QueueReason::Full;
     }
 
     std::string DescribeQueue(const LiftFlow& lift)
     {
+        const u32 carries = CarriesPerHour(lift);
+        const std::string_view joining = lift.JoiningPerHour > carries ? "More riders join than" : "About as many riders join as";
         switch (ReasonOf(lift))
         {
             case QueueReason::None:
@@ -440,9 +481,11 @@ namespace Kestrel::GuestFlow
             case QueueReason::Accepted:
                 return std::format("Guests accept a wait of up to {} min.", kToleratedWaitMinutes);
             case QueueReason::Full:
-                return std::format("More riders arrive than the {} an hour it can carry.", lift.RatedPerHour);
+                return std::format("{} the {} an hour it can carry.", joining, carries);
             case QueueReason::Loading:
-                return std::format("More riders arrive than it carries: less skilled riders missed {} % of the seats today.", lift.MissedPercent);
+                return std::format("{} the {} an hour it can carry: less skilled riders miss {} % of its seats.", joining, carries, lift.MissedPercent);
+            case QueueReason::Clearing:
+                return std::format("Getting shorter: fewer riders join than the {} an hour it can carry.", carries);
             case QueueReason::NotServing:
                 return lift.State == Lifts::LiftState::Closing ? std::string("Closing: it serves this queue, then stops.")
                                                                : std::string(Lifts::Describe(lift.Cause));
@@ -460,16 +503,17 @@ namespace Kestrel::GuestFlow
                 return "A second lift here, or a type less skilled riders load more easily.";
             case QueueReason::None:
             case QueueReason::Accepted:
+            case QueueReason::Clearing:
             case QueueReason::NotServing:
                 break;
         }
         return {};
     }
 
-    std::string QueueLine(u32 waiting, u32 waitSeconds, bool running)
+    std::string QueueLine(u32 waiting, u32 waitSeconds, bool serving)
     {
-        // The view estimates a wait only for a lift riders can join.
-        return running ? std::format("{} waiting, {} min", waiting, (waitSeconds + 30) / 60) : std::format("{} waiting", waiting);
+        // The view estimates a wait only for a lift that serves its queue.
+        return serving ? std::format("{} waiting, {} min", waiting, (waitSeconds + 30) / 60) : std::format("{} waiting", waiting);
     }
 
     void DescribeOverlay(const Scene& scene, TerrainOverlayLegend& legend, TArray<FString>& notes)
@@ -477,8 +521,8 @@ namespace Kestrel::GuestFlow
         using Pattern = TerrainOverlayPattern;
         legend.Title = "Guests: crowding and flow";
         legend.Classes.Add({ FString(std::format("Quiet run: under {} % full", kSomePercent)), { 0.10f, 0.55f, 0.42f }, Pattern::Solid });
-        legend.Classes.Add({ FString(std::format("{} to {} % full", kSomePercent, kBusyPercent)), { 0.98f, 0.78f, 0.10f }, Pattern::Vertical });
-        legend.Classes.Add({ FString(std::format("Busy: over {} % full", kBusyPercent)), { 0.95f, 0.38f, 0.02f }, Pattern::Diagonal });
+        legend.Classes.Add({ FString(std::format("{} to {} % full", kSomePercent, kBusyPercent - 1)), { 0.98f, 0.78f, 0.10f }, Pattern::Vertical });
+        legend.Classes.Add({ FString(std::format("Busy: {} % full or more", kBusyPercent)), { 0.95f, 0.38f, 0.02f }, Pattern::Diagonal });
         legend.Classes.Add({ "Full: guests avoid it", { 0.72f, 0.02f, 0.05f }, Pattern::CrossHatch });
         legend.Classes.Add({ FString(std::format("Lift queue: up to {} min", kToleratedWaitMinutes)), { 0.05f, 0.28f, 0.85f }, Pattern::Dots });
         legend.Classes.Add({ FString(std::format("Lift queue: over {} min", kToleratedWaitMinutes)), { 0.55f, 0.02f, 0.50f }, Pattern::Horizontal });
@@ -600,7 +644,7 @@ namespace Kestrel::GuestFlow
         {
             const auto content = Content::ForScene(scene);
             const std::string first = std::format("{}: {}", LiftName(content.Raw(), *lift), QueueLine(*lift));
-            if (lift->State != Lifts::LiftState::Running && lift->State != Lifts::LiftState::Closing)
+            if (!Lifts::ServesQueue(lift->State))
                 return first + '\n' + std::string(Lifts::Describe(lift->Cause));
             return std::format("{}\n{} of {} riders an hour up, {} on their way", first, lift->ActualPerHour, lift->RatedPerHour, lift->OnTheirWay);
         }
