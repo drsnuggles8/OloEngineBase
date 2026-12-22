@@ -140,13 +140,15 @@ void main()
     }
 
 
-    // Reconstruct the view ray in absolute world space.
+    // Reconstruct the view ray in absolute world space. The inverse of the world
+    // view-projection already gives absolute positions: only the camera position
+    // needs the origin added (camera-relative-rendering.md rule 5).
     float depth = cloudConservativeDepth(ivec2(gl_FragCoord.xy));
     vec4 ndc = vec4(oloFrameUV(v_TexCoord) * 2.0 - 1.0, 1.0, 1.0); // far plane for direction
     vec4 worldFar = u_InverseViewProjection * ndc;
     worldFar.xyz /= worldFar.w;
     vec3 cameraPos = u_CameraPosition + u_RenderOrigin;
-    vec3 rayDir = normalize((worldFar.xyz + u_RenderOrigin) - cameraPos);
+    vec3 rayDir = normalize(worldFar.xyz - cameraPos);
 
     // Geometry distance (absolute world) — clouds render behind geometry.
     float geomT = 1.0e12;
@@ -155,7 +157,7 @@ void main()
         vec4 geomNdc = vec4(oloFrameUV(v_TexCoord) * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
         vec4 geomWorld = u_InverseViewProjection * geomNdc;
         geomWorld.xyz /= geomWorld.w;
-        geomT = length((geomWorld.xyz + u_RenderOrigin) - cameraPos);
+        geomT = length(geomWorld.xyz - cameraPos);
     }
 
     vec2 slab = cloudLayerIntersect(cameraPos, rayDir);

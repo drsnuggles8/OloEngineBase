@@ -420,6 +420,11 @@ namespace OloEngine::MCP::PostProcess
         OLO_PP_BOOL(FXAAEnabled, "antialiasing", "Run the FXAA post-AA pass."),
         OLO_PP_BOOL(ColorGradingEnabled, "colorgrading", "Apply the colour-grading LUT."),
 
+        // ---- clouds -------------------------------------------------------------
+        OLO_PP_NUM(CloudGroundFade, "clouds", FieldType::Float, 0.0, 1.0,
+                   "How far clouds in front of geometry fade for a camera inside or above the cloud layer; "
+                   "0 = off. Clouds against the sky and views from below the layer do not change."),
+
         // ---- depth of field / motion blur -------------------------------------
         OLO_PP_BOOL(DOFEnabled, "dof", "Run the depth-of-field pass."),
         OLO_PP_NUM(DOFFocusDistance, "dof", FieldType::Float, 0.0, 10000.0, "Distance to the focal plane, world units."),

@@ -6715,6 +6715,7 @@ namespace OloEngine
             out << YAML::Key << "ChromaticAberrationEnabled" << YAML::Value << pp.ChromaticAberrationEnabled;
             out << YAML::Key << "ChromaticAberrationIntensity" << YAML::Value << pp.ChromaticAberrationIntensity;
             out << YAML::Key << "FXAAEnabled" << YAML::Value << pp.FXAAEnabled;
+            out << YAML::Key << "CloudGroundFade" << YAML::Value << pp.CloudGroundFade;
             out << YAML::Key << "DOFEnabled" << YAML::Value << pp.DOFEnabled;
             out << YAML::Key << "DOFFocusDistance" << YAML::Value << pp.DOFFocusDistance;
             out << YAML::Key << "DOFFocusRange" << YAML::Value << pp.DOFFocusRange;
@@ -7002,6 +7003,7 @@ namespace OloEngine
             TrySet(pp.ChromaticAberrationEnabled, ppNode["ChromaticAberrationEnabled"]);
             TrySet(pp.ChromaticAberrationIntensity, ppNode["ChromaticAberrationIntensity"]);
             TrySet(pp.FXAAEnabled, ppNode["FXAAEnabled"]);
+            TrySet(pp.CloudGroundFade, ppNode["CloudGroundFade"]);
             TrySet(pp.DOFEnabled, ppNode["DOFEnabled"]);
             TrySet(pp.DOFFocusDistance, ppNode["DOFFocusDistance"]);
             TrySet(pp.DOFFocusRange, ppNode["DOFFocusRange"]);
@@ -7230,6 +7232,7 @@ namespace OloEngine
             SanitizeSSGI(pp);
             SanitizeContactShadow(pp);
             SanitizeCAS(pp);
+            SanitizeCloudGroundFade(pp);
             SanitizeUpscale(pp);
             SanitizeSphereProxyAO(pp);
         }
