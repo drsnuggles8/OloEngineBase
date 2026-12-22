@@ -1,0 +1,17 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Namoe: Test
+      Actions:
+        - Names:
+  - Context: Gameplay
+    Map:
+      : Tes:   
+      Actions:
+        - Names:
+  - Context: Gameplay
+    Map:
+      : Test!
+      Actions:
+        - N: Tes6t
+65

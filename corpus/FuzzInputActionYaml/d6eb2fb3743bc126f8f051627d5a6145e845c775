@@ -1,0 +1,34 @@
+InputActionContexts:
+  - Coaÿÿÿÿÿÿÿÿs9
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿnt Name: Te
+      Actions:
+        - Name: e{}
+          Bindings:
+            - Ten g}
+          Bindings:
+          ÿÿap:
+      :
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:son g}
+          Bindings:
+            - Ten g}
+          Bindinngs:
+            - Ten g}
+          Bontext: Gameplay
+    Map:
+      :
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:son g}
+          Bindings:
+            - Ten g}
+          Bindings:
+          ÿTests:
+  -    -mmmm

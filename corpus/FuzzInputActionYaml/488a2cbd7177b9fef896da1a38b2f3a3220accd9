@@ -1,0 +1,13 @@
+InputActionContexts:
+  - Context: Menu
+    nulnt: Gameplay
+    Map:
+      tesN : Tÿÿÿÿÿÿt
+      Actions:
+        -   Name: Test
+      Act     ActionsaonContexts:
+  - Context: Gameplay
+    Map:
+      Nt     : ^ÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Tes'

@@ -1,0 +1,12 @@
+InputActionContexts:
+  - Con  
+  - Context: Gameplay
+    Map:
+     Name: !-exs:
+  - Context: Gameplay
+    Map:
+      Name: !-=ente
+  - Context: Gameplay
+    Map:
+      Name: !exts:
+

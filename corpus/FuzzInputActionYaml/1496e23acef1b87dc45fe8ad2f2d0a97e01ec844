@@ -1,0 +1,12 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      A iCop:
+      es:
+  - Context: Gameplay
+    Map:
+      Name: seTt
+      Actions:
+
+      Name:

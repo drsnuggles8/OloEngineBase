@@ -1,0 +1,13 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+        -     TypeeyB   :
+        - Name: e{d:sen g}
+          Bindings:
+        -   ionCo      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+        -         5d
