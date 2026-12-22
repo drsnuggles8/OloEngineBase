@@ -62,6 +62,7 @@ namespace Kestrel::LiftVisuals
         OloEngine::TArray<u64> Owners;
         u64 Moving = 0;
         i32 FirstCarrier = 0;
+        std::array<u64, 2> Drawn{}; // a T-bar's cable and its T, at the same slots as Moving
         u64 Signals = 0;
         i32 FirstSignal = 0;
         std::array<u64, 2> Labels{};

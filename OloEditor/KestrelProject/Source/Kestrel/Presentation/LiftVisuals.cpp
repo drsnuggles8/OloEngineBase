@@ -58,6 +58,13 @@ namespace Kestrel::LiftVisuals
         constexpr f32 kMastClearanceAboveWheel = 0.85f;
         constexpr f32 kSemaphoreArmLength = 0.90f;
 
+        // A T-bar's carrier is modelled wound in, and the game pays out its cable. Metres below the
+        // rope: the drum hangs above kDrumEnd, the T starts at kShankTop, and only the cable between
+        // them stretches (DRUM_END, SHANK_TOP and BAR in kestrel_lift_kit.py).
+        constexpr f32 kDrumEnd = 1.54f;
+        constexpr f32 kShankTop = 1.62f;
+        constexpr f32 kBarDrop = 2.97f;
+
         // Registry handles and the #1930 attachment table in Assets/Models/Lifts.
         struct Parts
         {
@@ -270,6 +277,42 @@ namespace Kestrel::LiftVisuals
                 FitTower(vertices, nominal, height);
             Look look;
             look.Mesh = RigidMesh(std::move(vertices), model->GetIndices());
+            if (model->GetSubmeshes().Num() == 1)
+                look.Paint = model->GetImportedMaterialForSubmesh(0);
+            return look;
+        }
+
+        // The triangles of a part between two heights, as their own mesh with the part's material.
+        Look RigidPiece(u64 asset, bool loadModels, f32 low, f32 high)
+        {
+            const auto model = Part(asset, loadModels);
+            if (!model)
+                return {};
+            const auto& all = model->GetVertices();
+            const auto& order = model->GetIndices();
+            TArray<Vertex> vertices;
+            TArray<u32> indices;
+            std::unordered_map<u32, u32> kept;
+            for (i32 i = 0; i + 2 < order.Num(); i += 3)
+            {
+                const f32 y = (all[order[i]].Position.y + all[order[i + 1]].Position.y + all[order[i + 2]].Position.y) / 3.0f;
+                if (y < low || y >= high)
+                    continue;
+                for (i32 corner = 0; corner < 3; ++corner)
+                {
+                    const auto [slot, fresh] = kept.try_emplace(order[i + corner], static_cast<u32>(vertices.Num()));
+                    if (fresh)
+                        vertices.Add(all[order[i + corner]]);
+                    indices.Add(slot->second);
+                }
+            }
+            if (indices.IsEmpty())
+            {
+                OLO_CORE_ERROR("[Kestrel] Lift part {} has nothing between {} and {} m", asset, low, high);
+                return {};
+            }
+            Look look;
+            look.Mesh = RigidMesh(std::move(vertices), std::move(indices));
             if (model->GetSubmeshes().Num() == 1)
                 look.Paint = model->GetImportedMaterialForSubmesh(0);
             return look;
@@ -704,13 +747,28 @@ namespace Kestrel::LiftVisuals
                     frame[3] -= origin;
                     towers.Instances.Add(MakeRopeInstance(static_cast<u64>(towers.Instances.Num() + 1), frame, glm::vec4(1)));
                 }
+                const bool bar = !line.Tow && !line.Machine.Aerial;
                 auto& moving = batches[{ parts.CarrierAsset, 0.0f }];
                 auto& carriers = group(moving, line.Grips.Num(), line.Tow ? "Rope bindings" : "Lift carriers",
                                        [&]()
-                                       { return line.Tow ? Look{ cube ? BuildTowHandleMesh(*cube) : Ref<MeshSource>{}, {} } : RigidPart(parts.CarrierAsset, loadModels); });
+                                       {
+                                           if (line.Tow)
+                                               return Look{ cube ? BuildTowHandleMesh(*cube) : Ref<MeshSource>{}, {} };
+                                           return bar ? RigidPiece(parts.CarrierAsset, loadModels, -kDrumEnd, 1.0f) : RigidPart(parts.CarrierAsset, loadModels); });
                 line.Moving = moving;
                 line.FirstCarrier = carriers.Instances.Num();
                 carriers.Instances.SetNum(line.FirstCarrier + line.Grips.Num());
+                line.Drawn = {};
+                for (i32 piece = 0; bar && piece < 2; ++piece)
+                {
+                    // Every T-bar line adds as many to each of the three, so the slots agree.
+                    auto& id = batches[{ parts.CarrierAsset, static_cast<f32>(piece + 1) }];
+                    auto& drawn = group(id, line.Grips.Num(), "Lift carriers", [&]()
+                                        { return piece == 0 ? RigidPiece(parts.CarrierAsset, loadModels, -kShankTop, -kDrumEnd)
+                                                            : RigidPiece(parts.CarrierAsset, loadModels, -100.0f, -kShankTop); });
+                    line.Drawn[piece] = id;
+                    drawn.Instances.SetNum(line.FirstCarrier + line.Grips.Num());
+                }
 
                 TArray<InstanceData> fixed;
                 for (i32 end = 0; end < 2; ++end)
@@ -1022,6 +1080,12 @@ namespace Kestrel::LiftVisuals
             auto signals = *scene.TryGetEntityWithUUID(UUID(line.Signals));
             auto& carriers = moving.GetComponent<InstancedMeshComponent>();
             auto& wheels = signals.GetComponent<InstancedMeshComponent>();
+            std::array<InstancedMeshComponent*, 2> drawn{};
+            for (sizet piece = 0; piece < drawn.size(); ++piece)
+            {
+                if (line.Drawn[piece])
+                    drawn[piece] = &scene.TryGetEntityWithUUID(UUID(line.Drawn[piece]))->GetComponent<InstancedMeshComponent>();
+            }
             const auto write = [&](InstancedMeshComponent& batch, i32 index, glm::mat4 transform, glm::vec4 tint)
             {
                 transform[3] -= origin;
@@ -1042,14 +1106,25 @@ namespace Kestrel::LiftVisuals
                 }
                 else if (line.Machine.Aerial)
                     frame = glm::rotate(frame, std::numbers::pi_v<f32>, kUp);
-                else if (line.Arcs[i] <= line.Rope.Outgoing())
+                else
                 {
-                    const f32 drop = frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f;
-                    frame = glm::scale(frame, glm::vec3(1, std::max(drop, 0.1f) / 2.97f, 1));
+                    // Uphill the bar rides 0.83 m above the snow. Coming back it is wound in.
+                    f32 paid = 0.0f;
+                    if (line.Arcs[i] <= line.Rope.Outgoing())
+                        paid = std::max(0.0f, frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f - kBarDrop);
+                    auto cable = glm::translate(frame, glm::vec3(0, -kDrumEnd, 0));
+                    cable = glm::scale(cable, glm::vec3(1, 1.0f + paid / (kShankTop - kDrumEnd), 1));
+                    write(*drawn[0], line.FirstCarrier + i, glm::translate(cable, glm::vec3(0, kDrumEnd, 0)), glm::vec4(1));
+                    write(*drawn[1], line.FirstCarrier + i, glm::translate(frame, glm::vec3(0, -paid, 0)), glm::vec4(1));
                 }
                 write(carriers, line.FirstCarrier + i, frame, line.Tow ? kTowHandle : glm::vec4(1));
             }
             carriers.InvalidateMergedCache();
+            for (auto* piece : drawn)
+            {
+                if (piece)
+                    piece->InvalidateMergedCache();
+            }
             const f32 wheelRadius = WheelRadius(line);
             const f32 spokeLength = 2.0f * (wheelRadius - kRimOffset);
             const auto angle = static_cast<f32>(std::remainder(-line.Travel * line.ArcScale / wheelRadius, 2.0 * std::numbers::pi));
