@@ -30,8 +30,9 @@ namespace OloEngine
         inline constexpr std::array<f32, 4> kTileMetres{ 24.0f, 16.0f, 32.0f, 8.0f };
         inline constexpr f32 kMaxSlope = 0.8f;
 
-        // RGBA8 texels of one layer, row-major, `size` across.
-        [[nodiscard]] TArray<u8> Bake(Layer layer, u32 size = kSize);
+        // Half-float RGBA texels of one layer, row-major, `size` across. Eight bits
+        // are too few: a low sun shows each step of the slope as a patch.
+        [[nodiscard]] TArray<u16> Bake(Layer layer, u32 size = kSize);
 
         // Render thread. An invalid handle when the texture could not be created.
         [[nodiscard]] RHI::ResourceHandle GetTexture();

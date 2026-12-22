@@ -8,8 +8,10 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/packing.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace OloEngine::SnowRelief
@@ -49,10 +51,46 @@ namespace OloEngine::SnowRelief
             return 1.5f * std::lerp(std::lerp(corner(0, 0), corner(1, 0), s.x), std::lerp(corner(0, 1), corner(1, 1), s.x), s.y);
         }
 
+        // Waves of whole periods per tile in every direction, about as strong as Noise.
+        // Lattice noise lines its bumps up with the tile, and on wide smooth snow in a
+        // low sun that shows as a pattern of squares.
+        struct Waves
+        {
+            static constexpr u32 kCount = 28;
+            std::array<glm::vec2, kCount> Turns;
+            std::array<f32, kCount> Phase;
+
+            // Wavelengths of 1/`low` to 1/`high` of a tile.
+            Waves(f32 low, f32 high, u32 seed)
+            {
+                for (u32 i = 0, tries = 0; i < kCount; ++tries)
+                {
+                    const f32 angle = glm::two_pi<f32>() * Random(tries, 0, seed);
+                    const f32 length = std::lerp(low, high, Random(tries, 1, seed));
+                    const glm::vec2 turns = glm::round(length * glm::vec2(std::cos(angle), std::sin(angle)));
+                    if (const f32 rounded = glm::length(turns); rounded < low || rounded > high)
+                        continue;
+                    Turns[i] = glm::two_pi<f32>() * turns;
+                    Phase[i++] = glm::two_pi<f32>() * Random(tries, 2, seed);
+                }
+            }
+
+            f32 operator()(glm::vec2 uv) const
+            {
+                f32 sum = 0.0f;
+                for (u32 i = 0; i < kCount; ++i)
+                    sum += std::cos(glm::dot(Turns[i], uv) + Phase[i]);
+                return 0.1f * sum;
+            }
+        };
+
         f32 Soft(glm::vec2 uv)
         {
-            return 0.230f * Noise(uv, { 3, 3 }, 1) + 0.095f * Noise(uv, { 7, 7 }, 2) + 0.012f * Noise(uv, { 19, 19 }, 3) +
-                   0.0020f * Noise(uv, { 64, 64 }, 4);
+            static const Waves s_Swells(1.4f, 3.7f, 1);
+            static const Waves s_Humps(3.7f, 8.0f, 2);
+            static const Waves s_Lumps(9.0f, 20.0f, 3);
+            static const Waves s_Grain(30.0f, 60.0f, 4);
+            return 0.230f * s_Swells(uv) + 0.095f * s_Humps(uv) + 0.012f * s_Lumps(uv) + 0.0020f * s_Grain(uv);
         }
 
         f32 Wind(glm::vec2 uv)
@@ -192,7 +230,7 @@ namespace OloEngine::SnowRelief
         }
     } // namespace
 
-    TArray<u8> Bake(Layer layer, u32 size)
+    TArray<u16> Bake(Layer layer, u32 size)
     {
         OLO_PROFILE_FUNCTION();
         TArray<f32> heights;
@@ -232,12 +270,10 @@ namespace OloEngine::SnowRelief
         const f32 lowest = *low;
         const f32 range = std::max(*high - lowest, 1e-6f);
         const f32 perMetre = static_cast<f32>(size) / (2.0f * kTileMetres[static_cast<u32>(layer)]);
-        TArray<u8> pixels;
+        TArray<u16> pixels;
         pixels.SetNumUninitialized(static_cast<i32>(4 * size * size));
         const auto at = [&](u32 x, u32 y)
         { return heights[static_cast<i32>((y % size) * size + x % size)]; };
-        const auto quantise = [](f32 value)
-        { return static_cast<u8>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f)); };
         for (u32 y = 0; y < size; ++y)
         {
             for (u32 x = 0; x < size; ++x)
@@ -247,11 +283,11 @@ namespace OloEngine::SnowRelief
                 // Clamp the vector, not its parts, so alpha never disagrees with it.
                 if (const f32 length = glm::length(slope); length > 1.0f)
                     slope /= length;
-                u8* pixel = pixels.GetData() + 4 * (static_cast<sizet>(y) * size + x);
-                pixel[0] = quantise(0.5f + 0.5f * slope.x);
-                pixel[1] = quantise(0.5f + 0.5f * slope.y);
-                pixel[2] = quantise((at(x, y) - lowest) / range);
-                pixel[3] = quantise(glm::dot(slope, slope));
+                u16* pixel = pixels.GetData() + 4 * (static_cast<sizet>(y) * size + x);
+                pixel[0] = glm::packHalf1x16(slope.x);
+                pixel[1] = glm::packHalf1x16(slope.y);
+                pixel[2] = glm::packHalf1x16((at(x, y) - lowest) / range);
+                pixel[3] = glm::packHalf1x16(glm::dot(slope, slope));
             }
         }
         return pixels;
@@ -275,7 +311,7 @@ namespace OloEngine::SnowRelief
             spec.Width = kSize;
             spec.Height = kSize;
             spec.Layers = static_cast<u32>(Layer::Count);
-            spec.Format = Texture2DArrayFormat::RGBA8;
+            spec.Format = Texture2DArrayFormat::RGBA16F;
             spec.GenerateMipmaps = true;
             spec.RepeatWrap = true;
             spec.MaxAnisotropy = 8.0f;

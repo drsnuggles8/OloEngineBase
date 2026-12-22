@@ -102,9 +102,22 @@ vec4 oloSnowRelief(float layer, float tile, vec2 p, vec2 dx, vec2 dy, vec2 axis)
     vec2 side = vec2(-axis.y, axis.x);
     vec4 texel = textureGrad(u_SnowReliefMap, vec3(vec2(dot(p, axis), dot(p, side)) / tile, layer),
                              vec2(dot(dx, axis), dot(dx, side)) / tile, vec2(dot(dy, axis), dot(dy, side)) / tile);
-    vec2 slope = texel.rg * 2.0 - 1.0;
+    vec2 slope = texel.rg;
     float lost = max(texel.a - dot(slope, slope), 0.0);
     return vec4((axis * slope.x + side * slope.y) * OLO_SNOW_MAX_SLOPE, texel.b, lost * OLO_SNOW_MAX_SLOPE * OLO_SNOW_MAX_SLOPE);
+}
+
+// The same without the repeat. A small tile laid side by side shows as a grid of
+// squares on smooth snow, so each patch of ground reads it from another place and
+// neighbours cross-fade. `where` in [0, 1] is any slower noise: it draws the patches.
+vec4 oloSnowReliefScattered(float layer, float tile, vec2 p, vec2 dx, vec2 dy, vec2 axis, float where)
+{
+    float patches = where * 9.0;
+    float first = floor(patches);
+    float blend = smoothstep(0.15, 0.85, patches - first);
+    vec4 a = oloSnowRelief(layer, tile, p + tile * sin(vec2(3.0, 7.0) * first), dx, dy, axis);
+    vec4 b = oloSnowRelief(layer, tile, p + tile * sin(vec2(3.0, 7.0) * (first + 1.0)), dx, dy, axis);
+    return mix(a, b, blend);
 }
 
 // The signed distance from the run's centre line and its gradient per metre, at
@@ -158,15 +171,15 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     int detail = int(u_SnowMapInfo.z + 0.5);
 
     // Two scales of the same swells: 24 m, and 151 m turned well away from it.
-    vec4 soft = oloSnowRelief(0.0, OLO_SNOW_TILE_SOFT, p, dx, dy, vec2(0.8, 0.6));
     vec4 broad = oloSnowRelief(0.0, OLO_SNOW_TILE_SOFT * 6.3, p, dx, dy, vec2(-0.28, 0.96));
+    vec4 soft = oloSnowReliefScattered(0.0, OLO_SNOW_TILE_SOFT, p, dx, dy, vec2(0.8, 0.6), broad.z);
     float swell = soft.z - 0.5;
     float wide = broad.z - 0.5;
 
     // Thin snow stays in the hollows the ground's own occlusion marks.
     float roughGround = 0.5 + 0.9 * swell + 1.3 * wide - 0.35 * (1.0 - layerAO);
     // Along the edge itself, a hand's breadth of the same noise: tufts and stones.
-    vec4 fine = oloSnowRelief(0.0, OLO_SNOW_TILE_SOFT * 0.13, p, dx, dy, vec2(0.51, -0.86));
+    vec4 fine = oloSnowReliefScattered(0.0, OLO_SNOW_TILE_SOFT * 0.13, p, dx, dy, vec2(0.51, -0.86), soft.z);
     if (ground.Depth < 4.0 * u_SnowSurfaceShape.z)
         roughGround += 0.5 * (fine.z - 0.5);
     // Never at the ends of its range: snow as deep as the clamped end asks for would lie
@@ -211,29 +224,36 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     if (detail > 0)
     {
         float softness = mix(0.55, 1.0, powder) * (1.0 - 0.85 * groomed) * mix(u_SnowLookRelief[0].y, u_SnowLookRelief[0].x, powder);
-        slope += softness * (soft.xy + broad.xy + 0.45 * fine.xy);
+        // Every tile goes before its repeat is small enough on screen to read as a grid of
+        // squares, and the swells calm down with distance: snow seen from afar is smooth,
+        // and the shape in it is the mountain's.
+        float fineShare = 0.45 * (1.0 - smoothstep(0.015, 0.06, footprint));
+        float softShare = mix(0.8, 0.22, smoothstep(0.03, 0.35, footprint));
+        slope += softness * (softShare * soft.xy + 0.7 * broad.xy + fineShare * fine.xy);
         lost += softness * softness * (soft.w + broad.w + 0.2 * fine.w);
         // A hand's breadth: without it fresh snow at one's feet has no surface at all.
         if (detail > 1 && footprint < 0.12)
         {
-            vec4 grain = oloSnowRelief(0.0, OLO_SNOW_TILE_SOFT * 0.021, p, dx, dy, vec2(-0.77, 0.64));
-            slope += 0.40 * softness * grain.xy;
+            vec4 grain = oloSnowReliefScattered(0.0, OLO_SNOW_TILE_SOFT * 0.021, p, dx, dy, vec2(-0.77, 0.64), fine.z);
+            // Gone before its half-metre tile is small enough on screen to read as a weave.
+            float near = 1.0 - smoothstep(0.012, 0.045, footprint);
+            slope += 0.40 * softness * near * grain.xy;
             lost += 0.16 * softness * softness * grain.w;
         }
 
         float gusts = wind * u_SnowLookRelief[0].y;
         if (gusts > 0.02)
         {
-            vec4 r = oloSnowRelief(1.0, OLO_SNOW_TILE_WIND, p, dx, dy, u_SnowWindAndOutside.xy);
-            slope += gusts * r.xy;
+            vec4 r = oloSnowReliefScattered(1.0, OLO_SNOW_TILE_WIND, p, dx, dy, u_SnowWindAndOutside.xy, broad.z);
+            slope += gusts * (1.0 - smoothstep(0.04, 0.2, footprint)) * r.xy;
             lost += gusts * gusts * r.w;
         }
 
         float melt = max(wet * u_SnowLookRelief[1].y, 0.35 * ice * u_SnowLookRelief[1].x);
         if (melt > 0.02 && detail > 1)
         {
-            vec4 r = oloSnowRelief(3.0, OLO_SNOW_TILE_PITS, p, dx, dy, vec2(0.6, 0.8));
-            slope += melt * r.xy;
+            vec4 r = oloSnowReliefScattered(3.0, OLO_SNOW_TILE_PITS, p, dx, dy, vec2(0.6, 0.8), soft.z);
+            slope += melt * (1.0 - smoothstep(0.03, 0.15, footprint)) * r.xy;
             lost += melt * melt * r.w;
             albedo *= 1.0 - 0.10 * melt * (1.0 - r.z);
         }

@@ -137,6 +137,9 @@ void main()
     {
         float snowCover = oloFoliageSnowCoverSpread(oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz), worldN, card.NormalLength, V,
                                               v_CardWorld - v_PivotWorld);
+        vec2 foot = v_PivotWorld.xz + u_WindFlags.xz;
+        snowCover = oloImpostorCrownSnow(snowCover, oloFoliageSnowLump(v_CardWorld - v_PivotWorld, foot),
+                                         oloFoliageSnowNoise(vec3(foot.x, 3.7, foot.y) * 0.9));
         oloFoliageSnowApply(snowCover, card.Albedo, worldN, roughness, leafThickness);
         card.Albedo *= oloImpostorCrownShade();
     }

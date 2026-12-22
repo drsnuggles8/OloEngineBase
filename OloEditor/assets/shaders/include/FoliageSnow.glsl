@@ -51,6 +51,14 @@ float oloFoliageSnowClump(vec3 plantPos, float pixel)
     return smoothstep(0.24, 0.76, 0.4 * pads + 0.6 * frost);
 }
 
+// Lumps a few boughs wide, for a crown too far off to show its pads. 0 to 1, mean 0.5.
+float oloFoliageSnowLump(vec3 plantPos, vec2 foot)
+{
+    float pixel = length(fwidth(plantPos));
+    float lump = oloFoliageSnowNoise(plantPos * vec3(0.42, 0.55, 0.42) + vec3(foot.x, 0.0, foot.y));
+    return mix(smoothstep(0.25, 0.75, lump), 0.5, smoothstep(0.7, 2.0, pixel));
+}
+
 // Load in [0, 1] at a plant whose foot is at absolute world `absXZ`. 0 when no
 // map is published.
 float oloFoliageSnowLoad(vec2 absXZ)

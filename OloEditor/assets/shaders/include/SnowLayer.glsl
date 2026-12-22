@@ -208,4 +208,17 @@ vec3 oloSnowLayerSparkle(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 absWorldPos
     return vec3(weight * sparkle * F) * radiance * max(dot(N, L), 0.0);
 }
 
+// Diffuse light that travels inside mapped snow past the edge of its own shade.
+// Added to the cosine it makes one smooth curve; from a cosine of 0.3 up it is zero.
+vec3 oloSnowLayerSoftEdge(vec3 N, vec3 L, vec3 radiance, vec3 albedo, float weight)
+{
+    if (!oloSnowLayerMapped() || !oloSnowLayerActive(weight))
+        return vec3(0.0);
+    const float reach = 0.3;
+    float facing = dot(N, L);
+    float inner = clamp(facing + reach, 0.0, 2.0 * reach);
+    float extra = max(inner * inner / (4.0 * reach) - max(facing, 0.0), 0.0) * step(facing, reach);
+    return albedo * radiance * (weight * extra * 0.31830989);
+}
+
 #endif // SNOW_LAYER_GLSL

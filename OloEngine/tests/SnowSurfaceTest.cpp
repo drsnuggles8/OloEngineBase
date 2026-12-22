@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/packing.hpp>
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
@@ -247,7 +248,7 @@ TEST(SnowRelief, EveryLayerTilesAndKeepsItsSlope)
         const auto pixels = SnowRelief::Bake(static_cast<SnowRelief::Layer>(layer), kSize);
         ASSERT_EQ(pixels.Num(), static_cast<i32>(4 * kSize * kSize));
         const auto at = [&](u32 x, u32 y, u32 channel)
-        { return static_cast<f64>(pixels[static_cast<i32>(4 * ((y % kSize) * kSize + x % kSize) + channel)]); };
+        { return static_cast<f64>(glm::unpackHalf1x16(pixels[static_cast<i32>(4 * ((y % kSize) * kSize + x % kSize) + channel)])); };
         f64 inside = 0.0;
         f64 border = 0.0;
         f64 meanX = 0.0;
@@ -258,13 +259,13 @@ TEST(SnowRelief, EveryLayerTilesAndKeepsItsSlope)
         {
             for (u32 j = 0; j < kSize; ++j)
             {
-                const f64 x = at(j, i, 0) / 127.5 - 1.0;
-                const f64 y = at(j, i, 1) / 127.5 - 1.0;
+                const f64 x = at(j, i, 0);
+                const f64 y = at(j, i, 1);
                 meanX += x;
                 meanY += y;
                 square += x * x + y * y;
-                ASSERT_NEAR(at(j, i, 3) / 255.0, x * x + y * y, 0.02);
-                clipped += at(j, i, 3) >= 254.0;
+                ASSERT_NEAR(at(j, i, 3), x * x + y * y, 0.002);
+                clipped += at(j, i, 3) >= 0.996;
             }
             border += std::abs(at(kSize, i, 2) - at(kSize - 1, i, 2)) + std::abs(at(i, kSize, 2) - at(i, kSize - 1, 2));
             inside += std::abs(at(kSize / 2, i, 2) - at(kSize / 2 - 1, i, 2)) + std::abs(at(i, kSize / 2, 2) - at(i, kSize / 2 - 1, 2));

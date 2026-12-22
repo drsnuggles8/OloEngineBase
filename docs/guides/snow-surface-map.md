@@ -22,7 +22,7 @@ A cell can be far larger than what is drawn: KESTREL's are 62.5 m. The shader ad
 |---|---|---|
 | State map | `include/SnowSurfaceMap.glsl` | Two RGBA8 images side by side, read with a cubic spline. The plain interpolation bounds the depth, so a bare cell stays bare |
 | Run map | same C++ class | RGBA16F, 2048 across: signed distance from the centre line, half width, distance inside the edge, a seed. A negative seed means no machine works the run |
-| Relief | `Snow/SnowRelief.h` | Four tileable textures baked once: soft, wind, tracks, pits. Alpha holds the squared slope, so detail a mip loses comes back as roughness |
+| Relief | `Snow/SnowRelief.h` | Four tileable half-float textures baked once: soft, wind, tracks, pits. Alpha holds the squared slope, so detail a mip loses comes back as roughness |
 | Terrain | `include/SnowSurface.glsl` | One evaluation for Terrain_PBR and Terrain_GBuffer, after the virtual texture resolves |
 | Trees | `include/FoliageSnow.glsl` | One rule for mesh, card and impostor: the visible side's normal and the place's canopy load. No extra draw and nothing extra baked |
 | Glints | `include/SnowLayer.glsl` | Single crystals per directional light, on every path |
@@ -36,6 +36,11 @@ A cell can be far larger than what is drawn: KESTREL's are 62.5 m. The shader ad
   to 1/256 of a texel, two centimetres here, and tears comb lines of 4.5 cm.
 - **Never turn a relief by a direction that changes across the ground.** It smears far from the origin.
   Cross-fade two fixed directions, as the tracks do.
+- **Never lay a relief tile of a few metres side by side.** Smooth snow shows the repeat as a grid of
+  squares. Read it with `oloSnowReliefScattered`, and fade a tile out before it is a few pixels wide.
+- **A far crown needs its own snow pattern.** Boughs smaller than a pixel average to one grey, so the distance
+  impostor puts more snow on the open top, less low down, in lumps, and varies it by tree (`oloImpostorCrownSnow`).
+- **Keep the relief in half floats.** Eight bits step the slope, and a low sun draws the steps as facets.
 - **A leaf thickness map also carries snow catch in green** ([foliage-leaf-material.md](foliage-leaf-material.md)).
 - The far forest is a colour on the terrain. `oloSnowMeanTreeCover` keeps it as white as the trees in
   front of it: change it together with `oloFoliageSnowCoverFromUp`.

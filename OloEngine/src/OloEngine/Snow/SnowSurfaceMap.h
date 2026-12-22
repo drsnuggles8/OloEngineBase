@@ -98,6 +98,11 @@ namespace OloEngine
         // Move the picture toward the target. A simulation that steps once per
         // game hour would otherwise pop.
         void Advance(f32 seconds);
+        // Moves with every change of the shown snow.
+        [[nodiscard]] u64 GetRevision() const
+        {
+            return m_Revision;
+        }
         [[nodiscard]] bool IsSettled() const
         {
             return m_Settled;
@@ -180,6 +185,7 @@ namespace OloEngine
         TArray<Cell> m_Presented;
         bool m_Settled = true;
         bool m_StateDirty = true;
+        u64 m_Revision = 0;
         f32 m_SinceStep = 0.0f;
 
         u32 m_RunColumns = 0;

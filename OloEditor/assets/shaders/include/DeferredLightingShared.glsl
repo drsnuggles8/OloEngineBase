@@ -732,8 +732,11 @@ vec3 ComputeDeferredLitSplit(
         // Snow sparkle (issue #1451) — the forward paths' lobe, for the same
         // directional lights, gated by the same visibility.
         if (lightType == DIRECTIONAL_LIGHT && lightHasDirection)
+        {
             lightContrib.Specular += oloSnowLayerSparkle(N, V, lightL, lightRadiance, worldPos + u_RenderOrigin,
                                                          snowWeight, snowRoughness, distance(u_CameraPosition, worldPos));
+            lightContrib.Diffuse += oloSnowLayerSoftEdge(N, lightL, lightRadiance, albedo, snowWeight);
+        }
 #endif
 
         // The primary sun's full visibility, for the lighting tap (#1526).

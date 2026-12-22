@@ -86,6 +86,7 @@ namespace OloEngine
             m_Presented = m_Target;
             m_Settled = true;
             m_StateDirty = true;
+            ++m_Revision;
         }
         m_Origin = origin;
         m_EdgeU = edgeU;
@@ -111,6 +112,7 @@ namespace OloEngine
         m_Presented = m_Target;
         m_Settled = true;
         m_StateDirty = true;
+        ++m_Revision;
         m_SinceStep = 0.0f;
     }
 
@@ -140,6 +142,7 @@ namespace OloEngine
         }
         m_Settled = settled;
         m_StateDirty = true;
+        ++m_Revision;
     }
 
     void SnowSurfaceMap::SetRuns(std::span<const Run> runs, u32 resolution)

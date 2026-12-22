@@ -6,6 +6,7 @@
 // Off unless asked for, one process per backend:
 //   OLO_KESTREL_WINTER_VISUAL=gl|vulkan        the captures, on every rendering path
 //   OLO_KESTREL_WINTER_DEFERRED_ONLY=1         one path, for a quick look
+//   OLO_KESTREL_WINTER_SHOTS=After_EyeHeight,Thaw_25m   these pictures alone
 //   Kestrel-Tests --gtest_filter=KestrelWinterLookVisualEvidence.*
 // PNGs: OloEditor/assets/tests/visual/KestrelWinter[Off]_<Backend>_<Path>_<Weather>_<Distance>.png
 #include "OloEnginePCH.h"
@@ -221,6 +222,9 @@ namespace Kestrel::Tests
                 Renderer3D::ApplyRendererSettings();
                 for (const Shot& shot : shots)
                 {
+                    if (const auto wanted = Env::Get("OLO_KESTREL_WINTER_SHOTS");
+                        wanted && ("," + *wanted + ",").find("," + weather + "_" + shot.Name + ",") == std::string::npos)
+                        continue;
                     ASSERT_NO_FATAL_FAILURE(Aim(*scene, shot));
                     scene->SetRenderingEnabled(true);
                     const auto frames = [&](u32 count)
