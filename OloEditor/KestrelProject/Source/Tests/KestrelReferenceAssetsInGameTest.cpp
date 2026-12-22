@@ -8,12 +8,11 @@
 // Run in its own process with OLO_KESTREL_INGAME=vulkan or gl.
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/ingame/.
 // OLO_KESTREL_INGAME_LIFT=t_bar or double_chair builds that lift instead (#2150) and takes only its
-// views, on either backend; its stations stay the game's boxes.
+// views, on either backend.
 //
 // The lift and the ticket offices are built through the player's commands. Two things are this
-// test's own, because the game does not draw them yet (#1744): the two station models, which
-// replace the game's box stations here, with the rope lowered to their wheel height; and the
-// snow-covered office and the racks, which nothing in the game places.
+// test's own: the rope is lowered to the wheels of the single chair's station models, where the game
+// then draws them (#2175); and the snow-covered office and the racks, which nothing in the game places.
 //
 // The base lies in the mountain's shadow around noon until late February: on 7 March at 11:00 the
 // sun stands 35 degrees high, 17 above the ridge.
@@ -30,7 +29,6 @@
 #include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Core/Environment.h"
-#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
@@ -247,7 +245,6 @@ namespace Kestrel::Tests
             const auto layout = C::LiftLineOf(*scene, lift);
             ASSERT_TRUE(layout);
             ASSERT_GE(layout->Supports.Num(), 3);
-            const auto heading = static_cast<f32>(layout->Heading());
             const auto supportAt = [&](const LiftLine::Support& support, f32 above)
             {
                 const auto p = layout->PointAt(support.Distance);
@@ -258,11 +255,6 @@ namespace Kestrel::Tests
             const auto& firstTower = layout->Supports[1];
             const glm::vec3 tower = supportAt(firstTower, 0.0f);
             const glm::vec3 towerHead = supportAt(firstTower, static_cast<f32>(firstTower.Height));
-            if (reference)
-            {
-                ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, models + "Lifts/SingleChair/SingleChairValleyStation.gltf", valley, heading));
-                ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, models + "Lifts/SingleChair/SingleChairTopStation.gltf", top, heading));
-            }
             for (const auto& support : layout->Supports)
                 std::cout << "[InGame] support at " << support.Distance << " m, ground " << support.Ground << ", rope " << support.Height << " m\n";
 
@@ -276,6 +268,11 @@ namespace Kestrel::Tests
             LiftVisuals::World lifts;
             LiftVisuals::Present(*scene, lifts, shown, true);
             ASSERT_EQ(lifts.Lines.size(), 1u);
+            if (reference)
+            {
+                for (const auto& station : lifts.Lines.begin()->second.Stations)
+                    ASSERT_TRUE(station.Modelled) << "the game draws the station models at their own rope height";
+            }
             glm::vec3 chair(0.0f);
             f32 nearest = 1.0e9f;
             for (const auto& grip : lifts.Lines.begin()->second.Grips)
@@ -349,13 +346,7 @@ namespace Kestrel::Tests
                 transform.Translation = scene->AbsoluteToRebased(view.Eye);
                 transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0, 1, 0)));
                 LiftVisuals::Present(*scene, lifts, shown, true);
-                // The box stations give way to the station models; the labels are HUD.
-                for (const u64 id : lifts.SharedOwners)
-                {
-                    auto owner = scene->TryGetEntityWithUUID(OloEngine::UUID(id));
-                    if (reference && owner && owner->GetName() == "Bullwheels and signals")
-                        owner->GetComponent<InstancedMeshComponent>().MeshSource = nullptr;
-                }
+                // The labels are HUD.
                 for (const auto& [id, cable] : lifts.Lines)
                 {
                     for (const u64 label : cable.Labels)

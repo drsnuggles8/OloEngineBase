@@ -137,10 +137,9 @@ namespace Kestrel::Tests
         }
     };
 
-    // Reads the UI composite (the frame as the player sees it) and writes it to `file`; returns
-    // its RGBA rows top-down, or nothing when the frame could not be read (no PNG is written then,
-    // so a good screenshot is never overwritten by bytes that are not the frame).
-    inline std::vector<u8> CaptureUIComposite(const std::filesystem::path& file)
+    // The UI composite (the frame as the player sees it) as RGBA rows top-down, or nothing when it
+    // could not be read.
+    inline std::vector<u8> ReadUIComposite()
     {
         using namespace OloEngine;
         const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
@@ -163,8 +162,18 @@ namespace Kestrel::Tests
                 std::swap_ranges(pixels.data() + static_cast<sizet>(row) * y, pixels.data() + static_cast<sizet>(row) * (y + 1),
                                  pixels.data() + static_cast<sizet>(row) * (kCaptureHeight - 1 - y));
         }
+        return pixels;
+    }
+
+    // Reads the UI composite and writes it to `file`. No PNG is written when it could not be read,
+    // so a good screenshot is never overwritten by bytes that are not the frame.
+    inline std::vector<u8> CaptureUIComposite(const std::filesystem::path& file)
+    {
+        const auto pixels = ReadUIComposite();
+        if (pixels.empty())
+            return {};
         std::filesystem::create_directories(file.parent_path());
-        EXPECT_NE(stbi_write_png(file.string().c_str(), kCaptureWidth, kCaptureHeight, 4, pixels.data(), row), 0);
+        EXPECT_NE(stbi_write_png(file.string().c_str(), kCaptureWidth, kCaptureHeight, 4, pixels.data(), kCaptureWidth * 4), 0);
         return pixels;
     }
 

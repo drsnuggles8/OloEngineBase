@@ -250,6 +250,9 @@ renderer does not blend two clips of a member. The crowd bakes a clip for a body
 
 Beyond 400 m from the camera a guest stands in its place in the queue until its carrier has it; nothing else changes.
 
+`KestrelLiftFilm.*` in `Kestrel-Tests` (opt-in) films both stations of one lift type at eye height, at one simulated
+second a second. `LiftBoarding.*` and `KestrelLiftTool.*` check the motion by numbers.
+
 What this cannot show: the clock moves in ticks of 60 s, and a guest's choice inside one is known at its end. A guest who
 reaches a lift with nobody waiting joins and boards inside one tick and is first seen on its carrier. #1928's
 interpolation between two ticks is where that ends. At speed 1 a second of the lift is a sixtieth of a second on screen,
