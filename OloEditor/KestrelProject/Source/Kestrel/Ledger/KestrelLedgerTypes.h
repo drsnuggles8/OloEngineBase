@@ -205,8 +205,17 @@ namespace Kestrel::Ledger
     }
     [[nodiscard]] constexpr Money ClampedSubtract(Money a, Money b) noexcept
     {
-        return ClampedAdd(a, b == std::numeric_limits<Money>::min() ? std::numeric_limits<Money>::max() : -b);
+        // Not ClampedAdd(a, -b): the least Money has no negation.
+        constexpr Money kMax = std::numeric_limits<Money>::max();
+        constexpr Money kMin = std::numeric_limits<Money>::min();
+        if (b > 0 && a < kMin + b)
+            return kMin;
+        if (b < 0 && a > kMax + b)
+            return kMax;
+        return a - b;
     }
+    static_assert(ClampedSubtract(-1, std::numeric_limits<Money>::min()) == std::numeric_limits<Money>::max());
+    static_assert(ClampedSubtract(std::numeric_limits<Money>::min(), std::numeric_limits<Money>::min()) == 0);
 
     // Operating revenue and expense as a player reads them: the one grouping of the
     // operating accounts that the finance views, the business day log (#1866) and
