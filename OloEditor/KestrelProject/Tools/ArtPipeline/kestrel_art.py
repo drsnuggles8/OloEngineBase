@@ -566,6 +566,22 @@ class Builder:
         width = (high - low) * PIXELS_PER_METRE / SHEET
         centre = sum(points.values(), Vector((0, 0, 0))) / len(points)
         shift = _hash01(centre.x, centre.y, centre.z)
+        spec = TRIMS[self._bands[face[self._band] - 1][0]][self._bands[face[self._band] - 1][1]]
+        if spec.whole:
+            # The lower end of an upright member starts at the band's worn end; a level one starts at either.
+            begin, reach = min(along.values()), max(along.values()) - min(along.values())
+            if (abs(axis.y) > 0.7 and axis.y < 0) or (abs(axis.y) <= 0.7 and shift > 0.5):
+                along = {k: begin + reach - (a - begin) for k, a in along.items()}
+            lane = 0.5 * round(_hash01(centre.y, centre.z, centre.x)) if reach < 1.0 else 0.0
+            u = {k: lane + (a - begin) / SHEET_METRES for k, a in along.items()}
+            if high - low < 0.013:  # a chamfer: the band's own worn edge
+                t = {k: 0.07 * (s - low) / max(high - low, 1e-9) for k, s in side.items()}
+            else:
+                t = {k: (s - low) / max(high - low, 1e-9) for k, s in side.items()}
+            if _hash01(centre.z, centre.y, centre.x) > 0.5:
+                t = {k: 1 - c for k, c in t.items()}
+            self._set_uv(face, {k: (u[k], v0 + band * t[k]) for k in points})
+            return
         if TRIMS[self._bands[face[self._band] - 1][0]][self._bands[face[self._band] - 1][1]].cell:
             u0, _, u1, _ = self._band_rect(material)  # a cell does not tile: stay inside it
             start, length = min(along.values()), max(max(along.values()) - min(along.values()), 1e-6)

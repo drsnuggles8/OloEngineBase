@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "Tools" / "ArtPipel
 
 import kestrel_alpine_kit as kit  # noqa: E402
 import kestrel_art as art  # noqa: E402
+import kestrel_village_kit as village  # noqa: E402
 
 W, D = 8.0, 5.4  # walls, metres
 BACK = -0.35  # the walls stand back so the porch is deeper than the rear eave
@@ -43,7 +44,7 @@ def office(snow: bool) -> art.Builder:
 
     with walls["front"] as w:
         kit.rendered_wall(b, w, PLINTH, FLOOR + 0.05, [door, *hatches], foot=PLINTH)
-        kit.board_gable(b, w, FLOOR, lambda x: ROOF.y(x - W / 2) - 0.015, rng, openings=[attic])
+        village.board_wall(b, w, FLOOR, lambda x: ROOF.y(x - W / 2) - 0.015, rng, openings=[attic])
         kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng)
         kit.casement(b, attic[0], attic[1], attic[2] - attic[0], attic[3] - attic[1], "glassCheck", rng, bars=1, reveal=0.05, casing=True)
         for x0, y0, x1, y1 in hatches:
@@ -60,9 +61,9 @@ def office(snow: bool) -> art.Builder:
         with walls[name] as w:
             kit.rendered_wall(b, w, PLINTH, FLOOR + 0.05, side_windows[name], foot=PLINTH)
             if name == "back":
-                kit.board_gable(b, w, FLOOR, lambda x: ROOF.y(x - W / 2) - 0.015, rng)
+                village.board_wall(b, w, FLOOR, lambda x: ROOF.y(x - W / 2) - 0.015, rng)
             else:
-                kit.board_gable(b, w, FLOOR, lambda x: ROOF.y(W / 2) - 0.015, rng)
+                village.board_wall(b, w, FLOOR, lambda x: ROOF.y(W / 2) - 0.015, rng)
             for x0, y0, x1, y1 in side_windows[name]:
                 small = x1 - x0 < 0.6
                 kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassDark" if small else "glassLace", rng, shutters=not small, bars=1 if small else 2)
@@ -70,7 +71,7 @@ def office(snow: bool) -> art.Builder:
                 kit.firewood(b, 2.05, 0.02, 0.10, 1.12, 0.92, rng)
 
     kit.roof_frame(b, ROOF, W / 2, rear, front, rng)
-    kit.shingles(b, ROOF, rng)
+    kit.shingles(b, ROOF, rng, covered=snow)
     kit.snow_guard(b, ROOF, ROOF.length - 0.62, rng)
     kit.chimney(b, 1.9, -1.3, ROOF.y(1.9) - 0.12, 4.99)
     insulators(b, walls["left"], rng)
@@ -194,7 +195,7 @@ def under_snow(b, walls, rng):
     for name in ("right", "back", "left"):
         with walls[name]:
             for wx in {"right": (0.95, 3.45), "left": (1.0, 3.4), "back": (1.2, 5.9)}[name]:
-                kit.snow_cap(b, wx - 0.12, wx + 1.02, -0.06, 0.09, 1.175, 0.075, wx, tilt=-0.15)
+                kit.sill_snow(b, wx, wx + 0.90, 1.22, wx)
             if name == "right":
                 kit.snow_cap(b, 2.04, 3.18, 0.10, 0.46, 0.985, 0.13, 2.7)
 
