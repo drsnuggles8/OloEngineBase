@@ -391,7 +391,7 @@ namespace OloEngine::RayTracing
         TArray<GpuRay> gpuRays(rayCount);
         for (u32 i = 0; i < rayCount; ++i)
         {
-            gpuRays[i].OriginAndTMin = glm::vec4(batch.Rays[i].Origin, batch.Rays[i].TMin);
+            gpuRays[i].OriginAndTMin = glm::vec4(RelativeOrigin(batch.Rays[i], gpuScene.GetRenderOrigin()), batch.Rays[i].TMin);
             gpuRays[i].DirectionAndTMax = glm::vec4(batch.Rays[i].Direction, batch.Rays[i].TMax);
         }
         m_RayBuffer->SetData(gpuRays.GetData(), rayCount * static_cast<u32>(sizeof(GpuRay)));

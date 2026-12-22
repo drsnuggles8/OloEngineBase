@@ -377,11 +377,11 @@ namespace OloEngine::Tests
                 EXPECT_EQ(Renderer3D::GetRayTracingScene().GetStats().Resident.TlasInstances, traceable) << cell;
         }
 
-        [[nodiscard]] static EditorCamera CrowdCamera()
+        [[nodiscard]] static EditorCamera CrowdCamera(const glm::vec3& offset = glm::vec3(0.0f))
         {
             EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
             camera.SetViewportSize(640.0f, 360.0f);
-            camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
+            camera.SetPose(offset + glm::vec3(0, 4, 12), 0, std::atan2(4.0f, 20.0f));
             return camera;
         }
 
@@ -1036,7 +1036,6 @@ namespace OloEngine::Tests
         const auto& rayTracing = Renderer3D::GetRayTracingScene();
         if (!rayTracing.IsAvailable())
             GTEST_SKIP() << "no ray-tracing device in this process";
-        PlaceFrozenCrowd();
         Renderer3D::GetRendererSettings().Path = RenderingPath::Forward;
         Renderer3D::ApplyRendererSettings();
         auto& animation = Owner.GetComponent<AnimationStateComponent>();
@@ -1046,14 +1045,21 @@ namespace OloEngine::Tests
         {
             const char* Name;
             bool PoseChanges; // another consumer runs, and the guest leaves its proxy
+            f32 East;         // past the first render-origin cell, the TLAS is not in world space
         };
+        const TArray<InstanceData> home = Placements;
         u32 batchId = 2167u;
-        for (const Case& test : { Case{ "Alone", false }, Case{ "PoseChanges", true } })
+        for (const Case& test : { Case{ "Alone", false, 0.0f }, Case{ "PoseChanges", true, 0.0f }, Case{ "FarFromTheOrigin", false, 3000.0f } })
         {
             SCOPED_TRACE(test.Name);
-            const auto camera = CrowdCamera();
+            const glm::vec3 offset(test.East, 0.0f, 0.0f);
+            for (i32 i = 0; i < home.Num(); ++i)
+                Placements[i].Transform[3] = home[i].Transform[3] + glm::vec4(offset, 0.0f);
+            PlaceFrozenCrowd();
+            const auto camera = CrowdCamera(offset);
             RunEditorFrames(camera, 3);
             ASSERT_EQ(rayTracing.GetTlasDeviceAddress(), 0u);
+            ASSERT_EQ(glm::length(Renderer3D::GetGPUScene().GetRenderOrigin()) > 0.0f, test.East > 0.0f);
             std::optional<Renderer3D::ScopedRayTracingRequest> other;
             if (test.PoseChanges)
                 other.emplace();

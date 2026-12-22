@@ -177,6 +177,15 @@ namespace OloEngine::RayTracing
         // GetUnavailableReason() then says which.
         bool Dispatch(const RayTracingScene& scene, const GPUScene& gpuScene);
 
+        // Where a world-space ray starts in the TLAS's coordinates. The TLAS is
+        // built from GPU Scene's transforms, which are relative to the render
+        // origin (issue #429): 0 near the world origin, the camera's 1024 m grid
+        // cell further out.
+        [[nodiscard]] static glm::vec3 RelativeOrigin(const Ray& ray, const glm::vec3& renderOrigin)
+        {
+            return ray.Origin - renderOrigin;
+        }
+
         // Release the ring's fences and buffers. Must be called while the
         // context is still alive.
         void Shutdown();
