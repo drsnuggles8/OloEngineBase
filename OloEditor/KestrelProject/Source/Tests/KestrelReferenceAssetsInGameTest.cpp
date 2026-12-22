@@ -6,6 +6,8 @@
 // judgement of the assets, so the frames are written as rendered.
 // Run in its own process with OLO_KESTREL_INGAME=vulkan (every view) or gl (the wide view).
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/ingame/.
+// OLO_KESTREL_INGAME_LIFT=t_bar or double_chair builds that lift instead (#2150) and takes only its
+// views, on either backend; its stations stay the game's boxes.
 //
 // The lift and the ticket offices are built through the player's commands. Two things are this
 // test's own, because the game does not draw them yet (#1744): the two station models, which
@@ -37,6 +39,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
@@ -72,6 +75,20 @@ namespace Kestrel::Tests
             glm::vec3 Target;
         };
 
+        struct LiftKind
+        {
+            std::string_view Key;
+            const char* Name; // of its pictures
+            std::string_view Type;
+            f32 Corridor; // LiftTypes.olocontent, CorridorHalfWidthMetres
+            glm::vec2 Top;
+        };
+        constexpr std::array<LiftKind, 3> kLiftKinds{ {
+            { "single_chair", "SingleChair", "kestrel.lift.single_chair", 3.0f, kLiftTop },
+            { "t_bar", "TBar", "kestrel.lift.t_bar", 3.0f, kLiftTop },
+            { "double_chair", "DoubleChair", "kestrel.lift.double_chair", 3.5f, kLiftTop },
+        } };
+
         KestrelConstructionComponent& WritableSite(Scene& scene)
         {
             auto sites = scene.GetAllEntitiesWith<KestrelConstructionComponent>();
@@ -100,6 +117,10 @@ namespace Kestrel::Tests
                 GTEST_SKIP() << "Set OLO_KESTREL_INGAME=vulkan or gl to capture the reference assets in the start valley";
             ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
             const bool vulkan = *mode == "vulkan";
+            const std::string wanted = Env::Get("OLO_KESTREL_INGAME_LIFT").value_or("single_chair");
+            const auto kind = std::ranges::find(kLiftKinds, std::string_view(wanted), &LiftKind::Key);
+            ASSERT_NE(kind, kLiftKinds.end()) << wanted;
+            const bool reference = kind == kLiftKinds.begin();
 
             VisualCaptureDevice device;
             ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL reference assets in the start valley"));
@@ -114,7 +135,7 @@ namespace Kestrel::Tests
             for (Entity canvas : canvases)
                 scene->DestroyEntity(canvas);
             ASSERT_NE(C::Find(*scene), nullptr) << "KestrelStart.olo has no construction site";
-            WritableSite(*scene).OpeningCapital = 10'000'000;
+            WritableSite(*scene).OpeningCapital = 30'000'000;
 
             scene->PinGameContent();
             // Chairlifts can be researched from 1955.
@@ -132,7 +153,7 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(Apply(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
             const auto content = GameModuleHost::GetActiveContent();
             ASSERT_TRUE(content && content->Database);
-            for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift" })
+            for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift", "kestrel.tech.double_chairlift" })
             {
                 const auto* definition = content->Database->Find(tech);
                 ASSERT_NE(definition, nullptr) << tech;
@@ -140,7 +161,7 @@ namespace Kestrel::Tests
                                               Research::ResearchCommand{ ContentRef::FromId(tech), definition->GetInteger("ResearchCost").value() }));
             }
             ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
-            auto line = Shaped(*scene, C::Kind::Lift, "kestrel.lift.single_chair", { kLiftBottom, kLiftTop }, 3.0f);
+            auto line = Shaped(*scene, C::Kind::Lift, kind->Type, { kLiftBottom, kind->Top }, kind->Corridor);
             const auto quote = C::QuotePlacement(*scene, line);
             ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
             line.Uses = quote.Required;
@@ -206,7 +227,7 @@ namespace Kestrel::Tests
             // The station models, with the rope brought to their wheels.
             for (auto& record : WritableSite(*scene).Records)
             {
-                if (record.Id != lift)
+                if (record.Id != lift || !reference)
                     continue;
                 record.Supports[0].Height = kStationWheelMetres;
                 record.Supports.Last().Height = kStationWheelMetres;
@@ -225,8 +246,11 @@ namespace Kestrel::Tests
             // The lowest tower: its chairs pass closest to eye height.
             const auto& lowTower = layout->Supports[layout->Supports.Num() - 2];
             const glm::vec3 tower = supportAt(lowTower, 0.0f);
-            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, models + "Lifts/SingleChair/SingleChairValleyStation.gltf", valley, heading));
-            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, models + "Lifts/SingleChair/SingleChairTopStation.gltf", top, heading));
+            if (reference)
+            {
+                ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, models + "Lifts/SingleChair/SingleChairValleyStation.gltf", valley, heading));
+                ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, models + "Lifts/SingleChair/SingleChairTopStation.gltf", top, heading));
+            }
             for (const auto& support : layout->Supports)
                 std::cout << "[InGame] support at " << support.Distance << " m, ground " << support.Ground << ", rope " << support.Height << " m\n";
 
@@ -236,7 +260,7 @@ namespace Kestrel::Tests
             { return onGround(at.x + dx, at.z + dz, above); };
             const glm::vec3 up(0, 1, 0);
             const glm::vec3 middle = 0.5f * (valley + offices[1]);
-            const std::vector<View> views{
+            std::vector<View> views{
                 { "Wide_AllTogether", beside(offices[0], 20.0f, 31.0f, 5.0f), middle + up * 3.0f },
                 { "TicketOffice_1_EyeHeight", beside(offices[0], 4.0f, 10.0f, 1.7f), offices[0] + up * 2.1f },
                 { "TicketOffice_2_20m", beside(offices[0], 9.0f, 17.0f, 5.0f), offices[0] + up * 2.0f },
@@ -254,6 +278,19 @@ namespace Kestrel::Tests
                 { "SkiRack_3_StrategyCamera", strategy(rack, 80.0f), rack },
                 { "StartCamera", glm::vec3(362.0f, 570.0f, -1666.0f), glm::vec3(362.0f, 570.0f, -1666.0f) - strategy(glm::vec3(0.0f), 1.0f) },
             };
+
+            if (!reference)
+            {
+                const std::string name = kind->Name;
+                // The first tower stands in the open; the lowest one stands in the wood.
+                const auto& firstTower = layout->Supports[1];
+                const glm::vec3 open = supportAt(firstTower, 0.0f);
+                const auto p = layout->PointAt(30.0);
+                const glm::vec3 carrier = onGround(static_cast<f32>(p.x), static_cast<f32>(p.y));
+                views = { { name + "_1_Tower_EyeHeight", beside(open, -7.0f, 14.0f, 1.7f), open + up * (0.5f * static_cast<f32>(firstTower.Height)) },
+                          { name + "_1_Carrier_EyeHeight", beside(carrier, 7.0f, 6.0f, 1.7f), carrier + up * 3.0f },
+                          { name + "_2_Line_25m", beside(valley, -12.0f, 19.0f, 6.0f), valley + up * 5.0f + glm::vec3(3.0f, 0, -20.0f) } };
+            }
 
             scene->SetGridVisible(false);
             scene->SetWorldAxisHelperVisible(false);
@@ -287,7 +324,7 @@ namespace Kestrel::Tests
                 for (const u64 id : lifts.SharedOwners)
                 {
                     auto owner = scene->TryGetEntityWithUUID(OloEngine::UUID(id));
-                    if (owner && owner->GetName() == "Bullwheels and signals")
+                    if (reference && owner && owner->GetName() == "Bullwheels and signals")
                         owner->GetComponent<InstancedMeshComponent>().MeshSource = nullptr;
                 }
                 for (const auto& [id, cable] : lifts.Lines)
@@ -305,7 +342,7 @@ namespace Kestrel::Tests
             };
             for (const View& view : views)
             {
-                if (!vulkan && view.Name != "Wide_AllTogether")
+                if (reference && !vulkan && view.Name != "Wide_AllTogether")
                     continue;
                 for (int i = 0; i < kWarmupFrames; ++i)
                     ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
