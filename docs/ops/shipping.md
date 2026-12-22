@@ -340,8 +340,9 @@ The launcher is KESTREL's code: it lives in the game module
 
 Start `KESTREL.exe` from the installed game directory. It opens borderless fullscreen at the
 desktop's resolution (the owner's CP1 decision on #1759) on the main menu. Choose **New sandbox**
-to open the current KESTREL start scene, or **First Descent lab** for the same scene at 1950's
-first morning with test operators. Press **F5** in the game to quick-save. **Continue** loads the
+to open the current KESTREL start scene on 1 November 1950, or **First Descent lab** for the same scene
+at 08:25 on 1 January 1950 with the snow since October and test operators. The benchmark's start view
+opens on that 1 January too. Press **F5** in the game to quick-save. **Continue** loads the
 newest save this build can read. **Load** lists every save the game's loader can enumerate from
 the installation's `Saves` folder, says why one cannot be loaded, and keeps the menu open if a
 restore fails.

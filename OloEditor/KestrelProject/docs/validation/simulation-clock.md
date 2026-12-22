@@ -44,6 +44,19 @@ Every simulated second is in exactly one **operating phase**: `LiftsOpen` (ski s
 
 The calendar fields are rules: they are in the state digest and in every save. An unusable calendar (a date that does not exist, a tick that does not divide a day, lifts that open at midnight) stops the clock with one error in the log rather than running on a guess. So does a tick changed during play that leaves the current second off the new grid.
 
+### The start of a world
+
+`Scenes/KestrelStart.olo` authors the day a new game starts: 1 November 1950 ([D-25](../gameplay/time-and-history.md#d-25)), 44 days before the lifts can open, on the snow of a [simulated October](../gameplay/snowpack.md#before-the-first-day). A world without an authored clock keeps the default above, so a synthetic fixture or test scene is unaffected.
+
+`NewWorld` can start a scene on another day. Its parameters are a fixture's `data`, or what the playtest launcher passes with the scene:
+
+| parameter | range | meaning |
+|---|---|---|
+| `clock_start_month`, `clock_start_year` | 1 to 12, 1900 to 2100 | replace the authored month and year; the day stays |
+| `snow_from_month` | 0 to 12 | replaces the authored `SnowFromMonth`: 0 for bare ground, or the month whose first the snow is simulated from |
+
+`World::MidwinterStart()` is 1 January 1950 with the snow since October: the First Descent lab and the start view of the launcher's benchmark. The fixtures on the start scene state 1 January and bare ground, as they have played since they were written. Both parameters apply only to a clock that has not started. A save carries its own calendar, so a game begun in January goes on from January.
+
 ## Speeds
 
 Pause and five speeds (T-01). A speed is a rate of simulated seconds per real second and nothing else (T-04):

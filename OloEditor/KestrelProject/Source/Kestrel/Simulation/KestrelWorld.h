@@ -11,12 +11,19 @@
 //   1. the simulation component on kSimulationEntityId; a given seed (the
 //      fixture's) replaces the authored WorldSeed, which stands without one;
 //   2. the clock beside it (data "clock_rate", "clock_start_month", "clock_start_year" override the
-//      authored pacing and calendar start);
+//      authored pacing and calendar start; a month or year moves the authored day);
 //   3. the ledger beside it, with the opening book at the clock's start month:
-//      data "opening_capital_minor", or else the authored site's OpeningCapital.
+//      data "opening_capital_minor", or else the authored site's OpeningCapital;
+//   4. how the ground looks on the first day (data "snow_from_month", 0 to 12,
+//      overrides the authored KestrelWeatherComponent::SnowFromMonth): 0 for bare
+//      ground, or the month whose first the weather and the snow are simulated from.
 //
-// The authored site's ground is read by the module's StartWorld, which the
-// runtime start calls right after.
+// The authored site's ground is read, and that weather simulated, by the module's
+// StartWorld, which the runtime start calls right after.
+//
+// The start scene authors the game a player starts: 1 November 1950 after a
+// simulated October (#2169). A fixture, a trace or a lab that plays another day
+// states it in its data, so it keeps that day whatever the game's start is.
 //
 // The replay hooks key everything by the clock's simulated second, and drive the
 // clock through its KestrelClockRate drive fields.
@@ -34,6 +41,11 @@ namespace Kestrel::World
 {
     // A recorder's periodic checkpoints: one simulated day apart.
     inline constexpr u64 kCheckpointInterval = 86'400;
+
+    // The start scene in the middle of the winter instead: 1 January 1950, with the
+    // snow that fell since October. The First Descent lab and the benchmark's start
+    // view open with it.
+    [[nodiscard]] nlohmann::json MidwinterStart();
 
     // Throws std::invalid_argument for a malformed data value.
     void NewWorld(OloEngine::Scene& scene, const OloEngine::GameNewWorldParams& params);

@@ -490,7 +490,7 @@ namespace Kestrel::Tests
     TEST(KestrelFixture, FirstDescentPanelIgnoresAClosedJunctionOnAShorterReturn)
     {
         ASSERT_TRUE(StartScriptRuntimeOnce());
-        auto scene = PrepareGameFixtureScene(LoadDocument("cp0-start.json"),
+        auto scene = PrepareGameFixtureScene(LoadDocument("cp0-start-january.json"),
                                              LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
         const SceneSession session(*scene);
         UseOneTickPerStep(*scene);
@@ -541,7 +541,7 @@ namespace Kestrel::Tests
     TEST(KestrelFixture, FirstDescentPanelFollowsTheSelectedBranchAndItsClosures)
     {
         ASSERT_TRUE(StartScriptRuntimeOnce());
-        auto scene = PrepareGameFixtureScene(LoadDocument("cp0-start.json"),
+        auto scene = PrepareGameFixtureScene(LoadDocument("cp0-start-january.json"),
                                              LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
         const SceneSession session(*scene);
         UseOneTickPerStep(*scene);
@@ -671,7 +671,7 @@ namespace Kestrel::Tests
 
     TEST(KestrelFixture, FirstDescentSandboxAutomaticallyStaffsTheOpenTow)
     {
-        const auto fixture = LoadDocument("cp0-start.json");
+        const auto fixture = LoadDocument("cp0-start-january.json");
         auto scene = PrepareGameFixtureScene(fixture, LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
         const SceneSession session(*scene);
         UseOneTickPerStep(*scene);

@@ -5,6 +5,7 @@
 
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
 #include "Kestrel/Weather/KestrelMicroclimate.h"
@@ -12,11 +13,13 @@
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
+#include "OloEngine/Core/Log.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <span>
 
@@ -270,6 +273,61 @@ namespace Kestrel::Snow
                  static_cast<i32>(std::lround(local.WindMetresPerSecond * 10.0f)) };
     }
 
+    u32 SimulateAutumn(Scene& scene)
+    {
+        auto* weather = Weather::Find(scene);
+        const auto* clock = Clock::Find(scene);
+        if (!weather || !clock || weather->SnowFromMonth == 0 || weather->DayStart != kNoWeatherDay || Find(scene) ||
+            clock->State.StartDelivered || clock->State.Now != 0)
+            return 0;
+        const CalendarConfig config = Clock::ConfigOf(*clock);
+        if (!IsCalendarConfigUsable(config))
+            return 0; // the clock reports it and never starts
+
+        // The last first of that month before the start date, or on it.
+        CalendarConfig before = config;
+        before.StartMonth = std::min(weather->SnowFromMonth, 12u);
+        before.StartDay = 1;
+        if (before.StartMonth > config.StartMonth)
+            --before.StartYear;
+        if (!IsCalendarConfigUsable(before))
+        {
+            OLO_CORE_ERROR("[Kestrel] No weather is simulated before the start date: the calendar has no month {} before {:04}-{:02}-{:02}.",
+                           weather->SnowFromMonth, config.StartYear, config.StartMonth, config.StartDay);
+            return 0;
+        }
+        const u64 start = Calendar::SecondsOf(config.StartYear, config.StartMonth, config.StartDay, 0, before);
+        if (start == 0)
+            return 0;
+
+        const auto begin = std::chrono::steady_clock::now();
+        Field* field = nullptr;
+        for (u64 day = 0; day < start; day += kSecondsPerDay)
+        {
+            Weather::OpenDay(scene, *weather, before, day);
+            if (weather->DayStart != day)
+                return 0; // no climate; loading it said why
+            const auto geo = GeoReference::Find(scene);
+            if (!weather->Microclimate || !geo)
+                continue; // a flat fixture has weather and no mountain
+            if (!field)
+                field = &Simulation::WorldEntity(scene).AddComponent<KestrelSnowpackComponent>().Mountain;
+            const auto date = Calendar::DateOf(day, before);
+            for (u32 hour = 0; hour < 24; ++hour)
+                Step(*field, *weather, *geo, date, hour);
+        }
+        // The start date follows its eve like any other day. From here on the days
+        // count from the world's own first second.
+        Weather::OpenDay(scene, *weather, before, start);
+        weather->DayStart = 0;
+
+        const auto days = static_cast<u32>(start / kSecondsPerDay);
+        OLO_CORE_INFO("[Kestrel] Simulated {} days of weather and snow before {:04}-{:02}-{:02} in {:.1f} ms", days, config.StartYear,
+                      config.StartMonth, config.StartDay,
+                      std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count());
+        return days;
+    }
+
     void Step(Field& field, const KestrelWeatherComponent& weather, const GeoReference::Frame& geo, const CalendarDate& date, u32 hour)
     {
         const auto& terrain = *weather.Microclimate;
@@ -366,7 +424,22 @@ namespace Kestrel::Snow
 
     Clock::SceneListener ClockListener()
     {
-        static constexpr std::array writes{ kChannel };
-        return { .Name = "Snowpack", .Writes = writes, .RngDomains = {}, .NextTick = &NextTick, .Tick = &Tick, .Event = &OnEvent };
+        // The autumn draws the weather and writes its first day. A runtime start has
+        // already done it (KestrelModule.cpp); a host that steps a prepared world
+        // without one gets it here, before the first instant.
+        static constexpr std::array writes{ kChannel, Weather::kChannel };
+        static constexpr std::array domains{ RngDomain::Weather };
+        return {
+            .Name = "Snowpack",
+            .Writes = writes,
+            .RngDomains = domains,
+            .Prepare = [](Scene& scene, const CalendarConfig&, const ClockState& state)
+            {
+                if (!state.StartDelivered)
+                    (void)SimulateAutumn(scene); },
+            .NextTick = &NextTick,
+            .Tick = &Tick,
+            .Event = &OnEvent,
+        };
     }
 } // namespace Kestrel::Snow

@@ -11,6 +11,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Core/Timestep.h"
+#include "OloEngine/Project/GameModule/GameWorld.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Entity.h"
@@ -40,6 +41,17 @@ namespace Kestrel::Tests
     [[nodiscard]] std::filesystem::path FreshTempDir(std::string_view name);
     // Removes every FreshTempDir of this process (KestrelTestMain, after the run).
     void RemoveProcessTempRoot();
+
+    // The start scene on 1 January 1950 with bare ground, the winter day most tests on
+    // it play: PrepareNewGameWorld(BareJanuary()) before the runtime starts. A new
+    // game itself starts on 1 November after a simulated October (#2169,
+    // KestrelNovemberStartTest.cpp). Fixtures/cp0-start-january.json states the same.
+    inline OloEngine::GameNewWorldParams BareJanuary()
+    {
+        OloEngine::GameNewWorldParams params;
+        params.Data = { { "clock_start_month", 1 }, { "snow_from_month", 0 } };
+        return params;
+    }
 
     // A lift-kind record's corridor half width wide enough for every shipped lift
     // type's (CorridorHalfWidthMetres, at most 3.5 m; #1741).

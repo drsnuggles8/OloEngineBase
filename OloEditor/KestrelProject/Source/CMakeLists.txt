@@ -102,6 +102,8 @@ olo_add_game_module(Kestrel
         Kestrel/Simulation/KestrelSimulationComponent.h
         Kestrel/Simulation/KestrelStateDigest.cpp
         Kestrel/Simulation/KestrelStateDigest.h
+        Kestrel/Simulation/KestrelWinterAudit.cpp
+        Kestrel/Simulation/KestrelWinterAudit.h
         Kestrel/Simulation/KestrelWorld.cpp
         Kestrel/Simulation/KestrelWorld.h
         Kestrel/Snow/KestrelSnowOperations.cpp
@@ -150,6 +152,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelProbeScriptTest.cpp
         Tests/KestrelBoundaryTest.cpp
         Tests/KestrelBusinessTest.cpp
+        Tests/KestrelNovemberStartTest.cpp
         Tests/KestrelContentTest.cpp
         Tests/KestrelEconomyTest.cpp
         Tests/KestrelLedgerTestSupport.h

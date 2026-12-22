@@ -11,7 +11,8 @@ EXP-06 proposals.** The experiment does not settle the design question.
 ## Clock and water
 
 The first delivered day with [terrain weather](../validation/climate-weather.md)
-creates a bare field. A new January game has no invented autumn history. The station
+creates a bare field, unless the world asks for the weeks
+[before its first day](#before-the-first-day). The station
 experiment starts in May so it builds a winter from precipitation. The clock
 listener integrates every **completed** local solar hour, including the outgoing
 23:00 bin before the next midnight rolls weather. It handles elementary ticks that
@@ -44,6 +45,24 @@ occupies pore space. A completely melted column drains and resets.
 - Wind can move loose, dry snow to a more sheltered downwind neighbour.
   All sources reserve before any deposits arrive. Transport uses only whole
   units common to both cell areas. Edges retain material.
+
+### Before the first day
+
+A new game starts on 1 November on the snow of its own October ([D-25](time-and-history.md#d-25)).
+`KestrelWeatherComponent::SnowFromMonth` names a month (0: none): before the world's first instant,
+`Snow::SimulateAutumn` runs the ordinary weather draw and the ordinary hourly snow step from the first of
+that month up to the start date, while the scene loads. Nothing is invented and no clock time passes:
+
+- The result equals the snow, the weather and the `Kestrel.Weather` stream of a world that started on 1 October
+  and was played to 1 November. `KestrelNovemberStart.TheOctoberIsTheOneAWorldStartedInOctoberLivesThrough`
+  compares the two digests, on the first day and three days later. Every other random stream is untouched.
+- It runs only for a world that has not started and holds no weather or snow yet, so a loaded save keeps
+  its own mountain. The field is therefore neither saved nor digested; the snow and weather it leaves are both.
+- The log line `Simulated 31 days of weather and snow before 1950-11-01 in ... ms` gives its cost.
+
+The start scene authors 10. The [First Descent lab](../validation/headless-fixture.md#first-descent-lab) starts
+on 1 January with the same field, so it opens on the snow since October. A fixture on the start scene states
+`"snow_from_month": 0` for bare ground.
 
 ## Traffic and inspection
 
@@ -129,8 +148,9 @@ remaining ground layers. Keep the two inspection maps independent.
 Run `KestrelSnowpack.BareGroundRendersBare` per backend and path. It checks
 the bare start and the authored high-altitude counterexample today. To
 activate the render comparison in #1736, set `OLO_KESTREL_COVER_MASKS` to a
-directory containing `start.r8` and `noon.r8` from the default KestrelStart
-world at second 0 and 43,200. Read the final snow weight before lighting,
+directory containing `start.r8` and `noon.r8` from the KestrelStart world on
+1 January with bare ground (`clock_start_month` 1, `snow_from_month` 0)
+at second 0 and 43,200. Read the final snow weight before lighting,
 160 × 160 unsigned bytes per file, one per fine cell centre, terrain UV row-major with X fastest.
 The first mask must be zero everywhere. The second must show some snow and
 none on bare cells. The test skips the readback check without these files.

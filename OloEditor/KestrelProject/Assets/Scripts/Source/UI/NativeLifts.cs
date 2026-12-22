@@ -42,7 +42,7 @@ namespace Kestrel.UI
             LiftCause.TestRun => "test run, no public riders until it opens",
             LiftCause.TemporaryClosure => "temporarily closed",
             LiftCause.NoOperators => "no operator. See details",
-            LiftCause.OutOfSeason => "out of season",
+            LiftCause.OutOfSeason => "closed until the ski season opens",
             LiftCause.AfterHours => "outside operating hours",
             LiftCause.UnknownType => "its lift type is not in this world's content",
             LiftCause.LineRebound => "its line was rebound to another construction object; restore the binding, or remove and register the lift again",

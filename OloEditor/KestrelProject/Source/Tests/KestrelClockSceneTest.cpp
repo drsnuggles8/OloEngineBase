@@ -307,7 +307,8 @@ namespace Kestrel::Tests
         ASSERT_EQ(listeners[4].RngDomains.size(), 1u);
         EXPECT_EQ(listeners[4].RngDomains.front(), RngDomain::Guests);
         EXPECT_EQ(listeners[5].Name, "Snowpack");
-        EXPECT_TRUE(listeners[5].RngDomains.empty());
+        ASSERT_EQ(listeners[5].RngDomains.size(), 1u);
+        EXPECT_EQ(listeners[5].RngDomains.front(), RngDomain::Weather) << "the autumn before a new world draws the weather's days (#2169)";
 
         const auto systems = GameModuleHost::GetActive()->GetSystems();
         const auto clock = std::ranges::find(systems, Clock::kClockSystem, &GameSystemInfo::Name);

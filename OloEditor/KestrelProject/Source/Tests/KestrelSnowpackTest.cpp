@@ -76,7 +76,7 @@ namespace Kestrel::Tests
         // include lighting, atmosphere and overlays, so cannot prove this.
         ASSERT_TRUE(SceneSerializer(m_Scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
         m_Scene->PinGameContent();
-        m_Scene->PrepareNewGameWorld({});
+        m_Scene->PrepareNewGameWorld(BareJanuary());
         RunFrames(1, 0.0f);
         const auto* field = Snow::Find(*m_Scene);
         ASSERT_NE(field, nullptr);
@@ -150,7 +150,7 @@ namespace Kestrel::Tests
             ASSERT_TRUE(depth && quality);
             EXPECT_EQ(depth->GetName(), "Dock Depth");
             EXPECT_EQ(quality->GetName(), "Dock Quality");
-            scene->PrepareNewGameWorld({});
+            scene->PrepareNewGameWorld(BareJanuary());
             scene->OnUpdateRuntime(Timestep{ 0.0f });
             const auto* lifts = Lifts::Find(*scene);
             ASSERT_NE(lifts, nullptr);
@@ -340,7 +340,7 @@ namespace Kestrel::Tests
     {
         ASSERT_TRUE(SceneSerializer(m_Scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
         m_Scene->PinGameContent();
-        m_Scene->PrepareNewGameWorld({});
+        m_Scene->PrepareNewGameWorld(BareJanuary());
         RunFrames(1, 0.0f);
         auto* weather = Weather::Find(*m_Scene);
         ASSERT_TRUE(weather && weather->Microclimate);

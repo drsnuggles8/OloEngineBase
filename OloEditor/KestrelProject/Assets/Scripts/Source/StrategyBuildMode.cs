@@ -62,6 +62,9 @@ namespace Kestrel
         private bool m_Valley;
         private uint[] m_Staffing;
         private ulong[] m_ClockNow;
+        private int[] m_StartYear;
+        private uint[] m_StartMonth;
+        private uint[] m_StartDay;
         private int m_PreviousControls;
         private bool m_LeftWasDown;
         private string m_LastStatus;
@@ -251,7 +254,9 @@ namespace Kestrel
         }
 
         // Loose editor Play has no package launcher. F6 explicitly opts an empty
-        // valley into the same lab before the first morning.
+        // valley into the same lab before the first morning. The launcher's lab opens in
+        // January; a world that starts before it runs on to the next one, so there is
+        // snow and the lifts are open.
         private string ValleyStatus(bool active)
         {
             bool lab = GameState.ReadColumn("Kestrel.LiftPolicy", "Staffing", ref m_Staffing) == 1 && m_Staffing[0] == 1;
@@ -266,9 +271,21 @@ namespace Kestrel
                 var staff = GameCommands.Submit("Kestrel.Test.SatisfyLiftStaffing", 1UL);
                 Track(staff, "First Descent lab");
                 if (staff.Accepted)
-                    GameCommands.Submit("Kestrel.AdvanceTo", new AdvanceRequest(30300, 0));
+                    GameCommands.Submit("Kestrel.AdvanceTo", new AdvanceRequest(LabMorning(), 0));
             }
-            return "Sandbox   ·   F6 start First Descent lab with test operators";
+            return "Sandbox   ·   F6 start First Descent lab in January with test operators";
+        }
+
+        // 08:25 on the first 1 January the world has.
+        private ulong LabMorning()
+        {
+            const int Morning = 30300;
+            if (GameState.ReadColumn("Kestrel.Clock", "StartYear", ref m_StartYear) != 1 ||
+                GameState.ReadColumn("Kestrel.Clock", "StartMonth", ref m_StartMonth) != 1 ||
+                GameState.ReadColumn("Kestrel.Clock", "StartDay", ref m_StartDay) != 1)
+                return Morning;
+            var calendar = new ResortCalendar(m_StartYear[0], (int)m_StartMonth[0], (int)m_StartDay[0], 0);
+            return calendar.SecondsOf(m_StartYear[0], 1, 1, Morning) ?? calendar.SecondsOf(m_StartYear[0] + 1, 1, 1, Morning) ?? Morning;
         }
 
         // Refused or absent content is an error once per distinct reason, not once a frame.

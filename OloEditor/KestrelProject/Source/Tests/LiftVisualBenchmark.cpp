@@ -1347,7 +1347,7 @@ namespace Kestrel::Tests
                 }
             }
             scene->PinGameContent();
-            scene->PrepareNewGameWorld({});
+            scene->PrepareNewGameWorld(BareJanuary());
             auto& clock = Clock::Ensure(*scene);
             clock.Pacing.Speed = 0;
             clock.DriveTimeOfDay = false;

@@ -94,6 +94,7 @@ namespace Kestrel::Tests
         scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
         Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
         scene->PinGameContent();
+        scene->PrepareNewGameWorld(BareJanuary());
         scene->OnRuntimeStart();
         struct StopRuntimeOnExit
         {

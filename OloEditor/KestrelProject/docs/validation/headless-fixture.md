@@ -76,11 +76,15 @@ The first three are the interactive-versus-headless cells of the
 ## The start scene
 
 The [start fixture](../../Fixtures/cp0-start.json) names `Scenes/KestrelStart.olo` and adds nothing:
-NewWorld builds its starting state, as it does for the editor's Play and a new game.
+NewWorld builds its starting state, as it does for the editor's Play and a new game, so it starts on
+1 November 1950 after a [simulated October](../gameplay/snowpack.md#before-the-first-day). The
+[January fixture](../../Fixtures/cp0-start-january.json) is the same scene on 1 January with bare ground,
+for tests that need the lifts open on the first morning. A fixture on the start scene that needs its own
+day states it in `data` ([parameters](simulation-clock.md#the-start-of-a-world)).
 `KestrelWorld.TheStartSceneAndAFixtureNamingItBuildTheSameWorld` proves the two paths give the same
 digest at the start and after 120 steps, and the driver runs the fixture in OloServer.
 
-The Snowpack row of `KestrelInvariance` starts this fixture with seed 42. A six-hour
+The Snowpack row of `KestrelInvariance` starts the January fixture with seed 42. A six-hour
 storm supplies the initial snow. A save after the first hour includes traffic, then
 the trace advances through hours two and three on every replay variant. See the
 [layout and station experiments](snowpack-evidence.md).
@@ -180,8 +184,9 @@ Run the [playable fixture](../../Fixtures/cp1-first-descent.json) against the sa
 `Scenes/KestrelStart.olo` as a new sandbox. The 10 km Slice Valley DEM supplies the
 ground for every quote. Neither the scene nor the launcher builds anything. In the
 **First Descent lab**, the launcher submits the test staffing command and advances
-to 08:25 on 1 January 1950. F6 offers the same opt-in in an empty valley before
-that instant in loose Play. New sandbox [hires operators automatically](../gameplay/lifts.md).
+to 08:25 on 1 January 1950, on the snow since October. In loose Play, which starts on
+1 November, F6 offers the same opt-in in an empty valley on the first morning and advances to
+08:25 on 1 January. The fixture starts on 1 January with bare ground. New sandbox [hires operators automatically](../gameplay/lifts.md).
 An eligible lift without coverage under the resort limit stops with `NoOperators`.
 Continue restores the saved policy. Both use the native economy's morning visitors.
 
@@ -281,6 +286,27 @@ lie inside the price range, and the restaurant sells meals and raises satisfacti
 response table and writes `cp2-summary.json`. `KestrelFirstBusiness.*` in `Kestrel-Tests` runs the
 valley season and a four-group region through the same fixture, and checks that the audit fails when a pass, a
 wage or a lift cost is posted twice or a day, a wage or a visitor goes missing.
+
+<a id="first-winter"></a>
+
+## First winter
+
+The [first winter](../../Fixtures/cp2-first-winter.json) (#2169) plays a new game's own start: it states no day, so it
+follows the start scene. The First Descent tow and piste are built and opened on the first morning with the opening
+money, and nobody touches the resort after that. The lifts then open with the season on 15 December whatever the
+snow, the dearest thing a player can do in a late winter. The [second configuration](../../Fixtures/cp2-first-winter-season.json)
+also draws the whole bank credit line on the first morning and leaves it unspent, so the difference is the loan's cost.
+Every day at 08:00 `WinterAudit` (`Source/Kestrel/Simulation/KestrelWinterAudit.cpp`) records the depth along the run,
+the median depth and the white share of four altitude bands, and the cash; the First Business audit checks the money.
+
+```powershell
+python OloEditor/KestrelProject/Fixtures/run_headless.py --server bin/Release/OloServer/OloServer.exe --output build-cached/cp2 --first-winter
+```
+
+The default seeds are the start scene's own, which every new sandbox has today, and the 30 climate fixture seeds
+1735 to 1764. A day is **skiable** when at least 20 cm lie at 08:00, on average along the run or as the median above
+1,800 m. The driver prints how the first such day, the first guests and the lowest cash are spread, and writes one row
+per seed to `cp2-first-winter-summary.json`.
 
 <a id="guest-fixture"></a>
 

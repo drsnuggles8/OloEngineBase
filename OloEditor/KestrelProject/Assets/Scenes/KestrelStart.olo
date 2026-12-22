@@ -197,6 +197,14 @@ Entities:
       BaseElevationMetres: 800.0
       NorthOffsetDegrees: 180.0
       MirrorAzimuth: true
+  # The day a new game starts (#2169). The fixed id of the world's simulation entity.
+  - Entity: 5423832947860261971
+    TagComponent:
+      Tag: KESTREL Simulation
+    KestrelClockComponent:
+      StartYear: 1950
+      StartMonth: 11
+      StartDay: 1
   - Entity: 185000000000001
     TagComponent:
       Tag: Construction Site
@@ -251,6 +259,7 @@ Entities:
     KestrelWeatherComponent:
       CloudBaseAltitudeMetres: 2600
       CloudTopAltitudeMetres: 3700
+      SnowFromMonth: 10
   - Entity: 173000000000005
     TagComponent:
       Tag: Build HUD

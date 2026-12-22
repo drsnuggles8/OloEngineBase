@@ -32,6 +32,8 @@
 #include "OloEngine/Scene/Scene.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Simulation/FirstDescent.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -446,7 +448,8 @@ namespace Kestrel
             choice = Choice::NewSandbox;
         if (ui.Button("First Descent lab"))
             choice = Choice::FirstDescent;
-        ui.Note("The lab starts in 1950 with test operators provided. F5 quick-saves in game.");
+        ui.Note("A new sandbox starts on 1 November 1950: build before the lifts open on 15 December. "
+                "The lab starts in January with snow and test operators. F5 quick-saves in game.");
         if (m_LoadError)
             ui.Warning("The game could not be started. See OloEngine.log for details.");
         if (ui.Button("Continue", m_Newest.has_value()) && m_Newest)
@@ -766,7 +769,8 @@ namespace Kestrel
                 session.Shell.StartBenchmark();
                 QueueBenchmarkResize(true);
                 session.Opening = true;
-                return GameAppShellRequest::Open(PlaytestShell::SandboxScene);
+                // Midwinter: the view the reports have always measured, with snow on it.
+                return GameAppShellRequest::OpenNewGame(PlaytestShell::SandboxScene, World::MidwinterStart());
             }
             if (session.LauncherFailed)
                 return GameAppShellRequest::Fail("[Playtest] Could not return to the launcher. See OloEngine.log for the report path.");
@@ -837,9 +841,10 @@ namespace Kestrel
             {
                 const auto* site = Construction::Find(running);
                 const auto* lifts = Lifts::Find(running);
+                const auto* clock = Clock::Find(running);
                 if (session.DescentFrames >= SmokeTestTickCount && site && site->Parcel == FirstDescent::kParcel &&
                     site->TerrainFingerprint && site->Records.IsEmpty() && lifts && lifts->Staffing == Lifts::StaffingPolicy::FixtureSatisfied &&
-                    Clock::Now(running) == FirstDescent::kMorning)
+                    clock && clock->StartMonth == 1 && clock->State.Now == FirstDescent::kMorning && Snow::Find(running))
                 {
                     OLO_CORE_INFO("[Playtest] First Descent rendered and exiting");
                     return GameAppShellRequest::Quit();
@@ -848,7 +853,7 @@ namespace Kestrel
             if (choice == Choice::FirstDescent)
             {
                 session.StartDescent = true;
-                return GameAppShellRequest::Open(PlaytestShell::SandboxScene, {});
+                return GameAppShellRequest::OpenNewGame(PlaytestShell::SandboxScene, World::MidwinterStart());
             }
             if (choice == Choice::NewSandbox || choice == Choice::Continue)
                 return GameAppShellRequest::Open(PlaytestShell::SandboxScene,

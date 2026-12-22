@@ -160,6 +160,7 @@ namespace Kestrel::Tests
             scene->OnViewportResize(kWidth, kHeight);
             Renderer3D::OnWindowResize(kWidth, kHeight);
             scene->PinGameContent();
+            scene->PrepareNewGameWorld(BareJanuary());
             scene->OnRuntimeStart();
             // A fatal assertion returns early: stop Play while the scene and the device are alive, so
             // the shared script runtime lets go of this scene before it is destroyed.

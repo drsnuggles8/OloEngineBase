@@ -1007,7 +1007,7 @@ namespace Kestrel::Tests
     {
         GameTrace RecordSnowTrace()
         {
-            const auto fixture = LoadDocument("cp0-start.json");
+            const auto fixture = LoadDocument("cp0-start-january.json");
             const auto configuration = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
             auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
             scene->OnRuntimeStart();
@@ -1431,7 +1431,7 @@ namespace Kestrel::Tests
         {
             static const GameTrace s_Trace = []
             {
-                const auto fixture = LoadDocument("cp0-start.json");
+                const auto fixture = LoadDocument("cp0-start-january.json");
                 const auto config = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
                 auto scene = PrepareGameFixtureScene(fixture, config, kSeed);
                 const SceneSession session(*scene);

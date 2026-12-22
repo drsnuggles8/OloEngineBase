@@ -1,0 +1,323 @@
+// OLO_TEST_LAYER: Functional
+
+#include "OloEnginePCH.h"
+
+// How a new game starts (#2169): on 1 November 1950, on the snow of a simulated
+// October. The October must be exactly the one a world started on 1 October lives
+// through, must draw from no random stream but the weather's, and must never touch a
+// world that has already started. A fixture or a lab that states another day keeps it.
+
+#include "KestrelSceneSession.h"
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
+#include "Kestrel/Time/KestrelCalendar.h"
+#include "Kestrel/Weather/KestrelMicroclimate.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
+
+#include "OloEngine/Project/GameModule/GameFixture.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+
+#include <nlohmann/json.hpp>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        using Json = nlohmann::json;
+        constexpr u64 kOctober = 31;
+
+        Ref<Scene> StartScene()
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            EXPECT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            scene->PinGameContent();
+            return scene;
+        }
+
+        // The start scene as a new game with these parameters, up to its first instant.
+        Ref<Scene> NewGame(const Json& data = Json::object(), std::optional<u64> seed = std::nullopt)
+        {
+            auto scene = StartScene();
+            scene->PrepareNewGameWorld({ .Seed = seed, .Data = data });
+            GameModuleHost::GetActive()->StartWorld(*scene);
+            return scene;
+        }
+
+        void AdvanceTo(Scene& scene, u64 second)
+        {
+            auto& clock = Clock::Ensure(scene);
+            clock.StepBudgetMicroseconds = 0;
+            const auto receipt = scene.GetGameState().Commands.Submit(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ second, 0, 0 });
+            ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+            for (u32 i = 0; i < 10'000 && Clock::Now(scene) < second; ++i)
+                scene.OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+            ASSERT_EQ(Clock::Now(scene), second);
+        }
+
+        u64 Part(const Scene& scene, std::string_view name)
+        {
+            for (const auto& part : StateDigest::ComputeParts(scene))
+            {
+                if (part.Name == name)
+                    return part.Value;
+            }
+            ADD_FAILURE() << "the digest has no part " << name;
+            return 0;
+        }
+
+        CalendarDate Today(const Scene& scene)
+        {
+            return Calendar::DateOf(Clock::Now(scene), Clock::ConfigOf(*Clock::Find(scene)));
+        }
+    } // namespace
+
+    TEST(KestrelNovemberStart, ANewGameOpensOnTheFirstOfNovemberOnTheSnowOfItsOctober)
+    {
+        ResetWaterSystems();
+        auto scene = StartScene();
+        const auto begin = std::chrono::steady_clock::now();
+        scene->PrepareNewGameWorld({});
+        const auto prepared = std::chrono::steady_clock::now();
+        GameModuleHost::GetActive()->StartWorld(*scene);
+        RecordProperty("prepare_ms", std::to_string(std::chrono::duration<f64, std::milli>(prepared - begin).count()));
+        RecordProperty("start_world_ms", std::to_string(std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - prepared).count()));
+
+        const auto* field = Snow::Find(*scene);
+        ASSERT_NE(field, nullptr) << "the snow is there before the first frame";
+        EXPECT_EQ(field->Hours, kOctober * 24);
+        EXPECT_EQ(Clock::Now(*scene), 0u) << "no time passed for the player";
+        EXPECT_FALSE(Clock::Find(*scene)->State.StartDelivered);
+        const u64 october = Part(*scene, "Kestrel.Snowpack");
+
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto date = Today(*scene);
+        EXPECT_EQ(date.Year, 1950);
+        EXPECT_EQ(date.Month, 11u);
+        EXPECT_EQ(date.Day, 1u);
+        EXPECT_FALSE(Calendar::IsSkiSeasonDay(date.Month, date.Day, Clock::ConfigOf(*Clock::Find(*scene)))) << "the player builds before the season";
+        EXPECT_EQ(Weather::Find(*scene)->DayStart, 0u);
+        EXPECT_EQ(Part(*scene, "Kestrel.Snowpack"), october) << "the first instant adds no second autumn";
+        const auto* book = Ledger::FindBook(*Ledger::Find(*scene), Construction::kBook);
+        ASSERT_NE(book, nullptr);
+        EXPECT_EQ(Ledger::MonthSummary(*Ledger::Find(*scene), Construction::kBook, { 1950, 11 }).OwnerContributions,
+                  Ledger::ToMinorUnits(Construction::Find(*scene)->OpeningCapital));
+    }
+
+    // The proof that the October is not invented: the same seed, started on 1 October
+    // and played to 1 November, holds the same snow and the same weather, and both go
+    // on alike.
+    TEST(KestrelNovemberStart, TheOctoberIsTheOneAWorldStartedInOctoberLivesThrough)
+    {
+        for (const u64 seed : { u64{ 42 }, u64{ 1737 } })
+        {
+            SCOPED_TRACE(seed);
+            ResetWaterSystems();
+            auto november = NewGame(Json::object(), seed);
+            auto october = NewGame({ { "clock_start_month", 10 }, { "snow_from_month", 0 } }, seed);
+            EXPECT_EQ(Snow::Find(*october), nullptr);
+            november->OnUpdateRuntime(Timestep{ 0.0f });
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*october, kOctober * kSecondsPerDay));
+            EXPECT_EQ(Today(*october).Month, 11u);
+            for (const u64 days : { u64{ 0 }, u64{ 3 } })
+            {
+                SCOPED_TRACE(days);
+                if (days > 0)
+                {
+                    ASSERT_NO_FATAL_FAILURE(AdvanceTo(*november, days * kSecondsPerDay));
+                    ASSERT_NO_FATAL_FAILURE(AdvanceTo(*october, (kOctober + days) * kSecondsPerDay));
+                }
+                EXPECT_EQ(Part(*november, "Kestrel.Snowpack"), Part(*october, "Kestrel.Snowpack"));
+                EXPECT_EQ(Part(*november, "rng:Kestrel.Weather"), Part(*october, "rng:Kestrel.Weather"));
+            }
+        }
+    }
+
+    TEST(KestrelNovemberStart, TheOctoberDrawsOnlyTheWeatherAndFollowsTheSeed)
+    {
+        ResetWaterSystems();
+        const auto scene = NewGame(Json::object(), 7);
+        const auto again = NewGame(Json::object(), 7);
+        const auto other = NewGame(Json::object(), 8);
+        EXPECT_EQ(StateDigest::Compute(*scene), StateDigest::Compute(*again));
+        EXPECT_NE(Part(*scene, "Kestrel.Snowpack"), Part(*other, "Kestrel.Snowpack"));
+        const auto& simulation = *Simulation::Find(*scene);
+        for (sizet i = 0; i < kRngDomainCount; ++i)
+        {
+            const auto domain = static_cast<RngDomain>(i);
+            const bool untouched = simulation.Rng[domain] == Simulation::SeedDomain(7, domain);
+            EXPECT_EQ(untouched, domain != RngDomain::Weather) << RngDomainName(domain);
+        }
+    }
+
+    // Saved before the first instant or in the middle of a day, a world comes back with
+    // the snow it had, even where the loading scene asks for an autumn.
+    TEST(KestrelNovemberStart, ALoadedSaveKeepsItsSnowAndItsDate)
+    {
+        ResetWaterSystems();
+        auto scene = NewGame();
+        for (const bool started : { false, true })
+        {
+            SCOPED_TRACE(started);
+            if (started)
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, 2 * kSecondsPerDay + 7'200));
+            const auto digest = StateDigest::Compute(*scene);
+            const auto save = SaveGameSerializer::CaptureSceneState(*scene);
+            auto loaded = StartScene();
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, save));
+            Weather::Find(*loaded)->SnowFromMonth = 10;
+            const SceneSession session(*loaded);
+            EXPECT_EQ(Snow::SimulateAutumn(*loaded), 0u);
+            EXPECT_EQ(StateDigest::Compute(*loaded), digest);
+            EXPECT_EQ(Today(*loaded).Month, 11u);
+        }
+    }
+
+    // A fixture that states January and bare ground plays the world the scene gave
+    // before it named a start: nothing of the new start reaches it.
+    TEST(KestrelNovemberStart, AStatedJanuaryIsTheWorldTheSceneGaveBefore)
+    {
+        ResetWaterSystems();
+        auto stated = StartScene();
+        stated->PrepareNewGameWorld(BareJanuary());
+        auto before = StartScene();
+        Weather::Find(*before)->SnowFromMonth = 0;
+        before->TryGetEntityWithUUID(UUID(Simulation::kSimulationEntityId))->RemoveComponent<KestrelClockComponent>();
+        before->PrepareNewGameWorld({});
+        for (Scene* scene : { stated.Raw(), before.Raw() })
+        {
+            GameModuleHost::GetActive()->StartWorld(*scene);
+            EXPECT_EQ(Snow::Find(*scene), nullptr);
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            ASSERT_NE(Snow::Find(*scene), nullptr);
+            EXPECT_EQ(Snow::Find(*scene)->Grid.IntegratedMass(), 0);
+            EXPECT_EQ(Today(*scene).Month, 1u);
+        }
+        EXPECT_EQ(StateDigest::Compute(*stated), StateDigest::Compute(*before));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*stated, 2 * kSecondsPerDay));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*before, 2 * kSecondsPerDay));
+        EXPECT_EQ(StateDigest::Compute(*stated), StateDigest::Compute(*before));
+    }
+
+    // The First Descent lab and the benchmark's start view: 1 January, with the snow
+    // since October under the skis.
+    TEST(KestrelNovemberStart, MidwinterOpensInJanuaryWithSnowToSkiOn)
+    {
+        ResetWaterSystems();
+        auto scene = NewGame(World::MidwinterStart());
+        const auto* field = Snow::Find(*scene);
+        ASSERT_NE(field, nullptr);
+        EXPECT_EQ(field->Hours, (31u + 30u + 31u) * 24u);
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_EQ(Today(*scene).Year, 1950);
+        EXPECT_EQ(Today(*scene).Month, 1u);
+        EXPECT_EQ(Today(*scene).Day, 1u);
+        // The tile under the lab's base area, x 342 m and z -1,816 m.
+        const auto uv = Weather::TerrainUV(*Weather::Find(*scene)->Microclimate, { 342.0f, -1816.0f });
+        ASSERT_TRUE(uv);
+        const auto cell = [](f32 fraction)
+        { return static_cast<i32>(fraction * Snow::kResolution); };
+        const i32 depth = field->Grid[field->Grid.Index(cell(uv->x), cell(uv->y))].Snow.DepthMm();
+        RecordProperty("lab_depth_mm", depth);
+        EXPECT_GE(depth, 200) << "the lab promises snow to ski on";
+    }
+
+    TEST(KestrelNovemberStart, TheAutumnReachesBackAcrossTheNewYearAndStopsAtTheFirstOfItsMonth)
+    {
+        ResetWaterSystems();
+        struct Case
+        {
+            u32 Start;
+            u32 From;
+            u64 Days;
+        };
+        for (const auto& [start, from, days] : { Case{ 1, 11, 61 }, Case{ 11, 11, 0 }, Case{ 11, 9, 61 }, Case{ 12, 0, 0 } })
+        {
+            SCOPED_TRACE(from);
+            const auto scene = NewGame({ { "clock_start_month", start }, { "snow_from_month", from } });
+            const auto* field = Snow::Find(*scene);
+            EXPECT_EQ(field ? field->Hours : 0, days * 24);
+        }
+    }
+
+    TEST(KestrelNovemberStart, AStartThatCannotBePlayedIsRefusedBeforeTheWorldChanges)
+    {
+        ResetWaterSystems();
+        auto scene = StartScene();
+        EXPECT_THROW(scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = { { "snow_from_month", 13 } } }), std::invalid_argument);
+        EXPECT_EQ(Weather::Find(*scene)->SnowFromMonth, 10u);
+        EXPECT_EQ(Ledger::Find(*scene), nullptr);
+
+        auto flat = Scene::Create();
+        flat->SetRenderingEnabled(false);
+        EXPECT_THROW(flat->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = { { "snow_from_month", 10 } } }), std::invalid_argument);
+        EXPECT_NO_THROW(flat->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = { { "snow_from_month", 0 } } }));
+
+        auto running = NewGame();
+        running->OnUpdateRuntime(Timestep{ 0.0f });
+        running->GetGameState().WorldPrepared = false;
+        EXPECT_THROW(running->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = { { "snow_from_month", 9 } } }), std::invalid_argument);
+    }
+
+    // One seed of the thirty the report plays (Fixtures/cp2-first-winter*.json): the
+    // tow and its run, built on the first morning with the opening money and opened with
+    // the season, stay in the black until spring, and every day is observed.
+    TEST(KestrelNovemberStart, TheOpeningMoneyLastsThroughTheGamesFirstWinter)
+    {
+        const auto load = [](const char* name)
+        {
+            std::ifstream input(ProjectDirectory() / "Fixtures" / name);
+            return Json::parse(input);
+        };
+        const Json fixture = load("cp2-first-winter.json");
+        const Json configuration = load("cp2-first-winter-season.json").at("configurations").at(0);
+        ResetWaterSystems();
+        auto scene = PrepareGameFixtureScene(fixture, configuration, KestrelSimulationComponent{}.WorldSeed);
+        const auto& hooks = GameModuleHost::GetActive()->GetFixtureHooks();
+        Json metrics = Json::object(), invariants = Json::object();
+        const u32 steps = configuration.at("engine_steps").get<u32>();
+        for (u32 step = 0; step < steps; ++step)
+        {
+            scene->OnUpdateRuntimeFixed(Timestep{ 1.0f / 60.0f }, 1.0f / 60.0f);
+            hooks.Observe(*scene, fixture, metrics);
+        }
+        hooks.Inspect(*scene, fixture, configuration.at("data"), metrics, invariants);
+        for (const auto& [name, result] : invariants.items())
+            EXPECT_EQ(result, Json(true)) << name;
+        const Json& winter = metrics.at("winter");
+        RecordProperty("winter", winter.dump());
+        const auto cash = winter.at("cash_minor").get<std::vector<i64>>();
+        ASSERT_EQ(cash.size(), 181u);
+        EXPECT_GT(*std::ranges::min_element(cash), 0);
+        const auto visitors = winter.at("visitors").get<std::vector<u64>>();
+        const auto firstGuests = std::ranges::find_if(visitors, [](u64 count)
+                                                      { return count > 0; });
+        ASSERT_NE(firstGuests, visitors.end());
+        EXPECT_GE(firstGuests - visitors.begin(), 44) << "nobody comes before the season opens on 15 December";
+    }
+} // namespace Kestrel::Tests
