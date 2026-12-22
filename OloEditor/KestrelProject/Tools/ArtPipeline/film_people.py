@@ -637,6 +637,11 @@ def films(name, scene, camera, bodies, fps):
     if name in ("abilities-gentle", "abilities-steep"):
         steep = name.endswith("steep")
         return side_by_side(scene, camera, bodies, abilities(steep), 28 if steep else 11, 2.8, (FRONT, GAME), fps)
+    if name.startswith("close-"):
+        # One skier large, from the front, the side and behind: close-good, close-expert-steep.
+        ability, _, steep = name.removeprefix("close-").partition("-")
+        row = [lane for lane in abilities(bool(steep)) if lane.title.lower() == ability]
+        return side_by_side(scene, camera, bodies, row, 28 if steep else 11, 4.4, ((3.3, 12, 7), (3.3, 84, 6), (3.3, 168, 16)), fps)
     groups = {"flat-and-speed": film_flat, "stop-and-jump": film_air, "falls": film_falls, "queue": film_queue, "lifts": film_lifts, "on-foot": film_foot, "at-work": film_work}
     if name in groups:
         return groups[name](scene, camera, bodies, fps)
