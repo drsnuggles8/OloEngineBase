@@ -1,0 +1,462 @@
+// OLO_TEST_LAYER: Functional
+
+#include "OloEnginePCH.h"
+
+// The resort's sound (#1756), heard on the kestrel.cp1.guests fixture through a
+// device-free audio engine: nothing plays, every level is measured. Zooming from
+// the massif to a busy lift station fades machinery and murmur in one way only;
+// twenty thousand guests take no more voices than there are beds; a lift that
+// stops is heard stopping at once; a paused world is quiet but for its weather;
+// and listening changes nothing the digest covers.
+//
+// The runs write what they rendered to OloEditor/assets/tests/visual/
+// KestrelResortSound_*.wav (git-ignored), for a person to listen to, and the
+// zoom's levels to KestrelResortSound_Zoom.csv.
+
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Presentation/ResortSound.h"
+#include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Research/KestrelResearchComponent.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
+
+#include "OloEngine/Audio/Ambience/AmbientBeds.h"
+#include "OloEngine/Audio/AudioEngine.h"
+#include "OloEngine/Audio/VoiceManager.h"
+#include "OloEngine/Project/GameModule/GameFixture.h"
+#include "OloEngine/Scene/Components.h"
+
+#include <nlohmann/json.hpp>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    namespace RS = ResortSound;
+
+    namespace
+    {
+        constexpr f32 kFixedStep = 1.0f / 60.0f;
+        constexpr u32 kRate = 48'000;
+        constexpr u32 kFrameSamples = kRate / 60;
+
+        f64 Decibels(f64 value)
+        {
+            return 20.0 * std::log10(std::max(value, 1e-9));
+        }
+
+        f64 Rms(std::span<const f32> samples)
+        {
+            f64 sum = 0.0;
+            for (const f32 sample : samples)
+                sum += static_cast<f64>(sample) * sample;
+            return std::sqrt(sum / static_cast<f64>(std::max<sizet>(samples.size(), 1)));
+        }
+
+        // What was rendered, as a 16-bit stereo WAV.
+        void WriteWav(const std::string& name, std::span<const f32> stereo)
+        {
+            static_assert(std::endian::native == std::endian::little);
+            const auto directory = RepositoryRoot() / "OloEditor" / "assets" / "tests" / "visual";
+            std::filesystem::create_directories(directory);
+            std::ofstream out(directory / ("KestrelResortSound_" + name + ".wav"), std::ios::binary);
+            const auto put = [&out]<typename T>(T value)
+            { out.write(reinterpret_cast<const char*>(&value), sizeof(value)); };
+            const u32 bytes = static_cast<u32>(stereo.size() * sizeof(i16));
+            out << "RIFF";
+            put(36u + bytes);
+            out << "WAVEfmt ";
+            put(16u);
+            put(u16{ 1 });
+            put(u16{ 2 });
+            put(kRate);
+            put(kRate * 4u);
+            put(u16{ 4 });
+            put(u16{ 16 });
+            out << "data";
+            put(bytes);
+            for (const f32 sample : stereo)
+                put(static_cast<i16>(std::lround(std::clamp(sample, -1.0f, 1.0f) * 32'767.0f)));
+        }
+
+        Audio::AmbientListener LookingAt(const glm::vec3& eye, const glm::vec3& target)
+        {
+            return { eye, glm::normalize(target - eye), { 0.0f, 1.0f, 0.0f } };
+        }
+
+        class ResortSoundTest : public ::testing::Test
+        {
+          protected:
+            void SetUp() override
+            {
+                Audio::VoiceManager::Get().Reset();
+                ASSERT_TRUE(AudioEngine::Init({ .Offline = true, .Channels = 2, .SampleRate = kRate }));
+            }
+            void TearDown() override
+            {
+                // The scene owns the beds, and their sources must go before the engine.
+                m_Scene.Reset();
+                AudioEngine::Shutdown();
+                Audio::VoiceManager::Get().Reset();
+            }
+
+            // A rung of the guest ladder, on a slope so that the stations stand on the
+            // ground, simulated to `minute` of the first day.
+            void Open(const std::string& rung, u32 minute)
+            {
+                const auto load = [](const char* name)
+                {
+                    std::ifstream input(ProjectDirectory() / "Fixtures" / name);
+                    return nlohmann::json::parse(input);
+                };
+                const auto fixture = load("cp1-guests.json");
+                const auto ladder = load("cp1-guests-ladder.json").at("configurations");
+                const auto found = std::ranges::find_if(ladder, [&rung](const auto& entry)
+                                                        { return entry.at("id") == rung; });
+                ASSERT_NE(found, ladder.end());
+                auto configuration = *found;
+                configuration["data"]["slope_percent"] = 25u;
+                m_Scene = PrepareGameFixtureScene(fixture, configuration, 42);
+                while (Clock::Now(*m_Scene) < 60ull * minute)
+                    m_Scene->OnUpdateRuntimeFixed(Timestep{ kFixedStep }, kFixedStep);
+                Clock::Find(*m_Scene)->Pacing.Speed = 1;
+                auto& wind = m_Scene->GetWindSettings();
+                wind.Enabled = true;
+                wind.Speed = 5.0f;
+                wind.GustStrength = 0.6f;
+                m_Scene->GetPrecipitationSettings().Enabled = false;
+                RS::Refresh(*m_Scene, m_Map);
+            }
+
+            // One displayed frame, appended to `mix`.
+            void Frame(const Audio::AmbientListener& listener, std::vector<f32>& mix)
+            {
+                RS::Present(*m_Scene, listener, kFixedStep);
+                const sizet at = mix.size();
+                mix.resize(at + 2 * kFrameSamples);
+                ASSERT_TRUE(AudioEngine::RenderOffline(std::span(mix).subspan(at)));
+            }
+
+            std::vector<f32> Hold(const Audio::AmbientListener& listener, f32 seconds)
+            {
+                std::vector<f32> mix;
+                for (u32 i = 0; i < static_cast<u32>(seconds * 60.0f); ++i)
+                    Frame(listener, mix);
+                return mix;
+            }
+
+            [[nodiscard]] f32 Gain(RS::Bed bed) const
+            {
+                const auto* beds = RS::Beds(*m_Scene);
+                return beds ? beds->GetGain(beds->Find(RS::NameOf(bed))) : 0.0f;
+            }
+
+            // The bottom station of the lift with the longest queue.
+            [[nodiscard]] glm::vec3 BusiestStation() const
+            {
+                const Lifts::Lift* busiest = nullptr;
+                for (const auto& lift : Lifts::Find(*m_Scene)->Operated)
+                {
+                    if (!busiest || lift.QueueLength() > busiest->QueueLength())
+                        busiest = &lift;
+                }
+                EXPECT_NE(busiest, nullptr);
+                EXPECT_GT(busiest->QueueLength(), 0u) << "the fixture has a queue";
+                return m_Map.Lifts.at(busiest->Id).Bottom;
+            }
+
+            Ref<Scene> m_Scene;
+            RS::SoundMap m_Map;
+        };
+    } // namespace
+
+    // Acceptance 1 of #1756, as far as it can be measured.
+    TEST_F(ResortSoundTest, ZoomingFromTheMassifToABusyStationCrossfadesWithoutPumping)
+    {
+        ASSERT_NO_FATAL_FAILURE(Open("guests-1k", 12 * 60 + 30));
+        const glm::vec3 station = BusiestStation();
+        const glm::vec3 look = station + glm::vec3(0.0f, 2.0f, 0.0f);
+        const glm::vec3 back = glm::normalize(glm::vec3(0.35f, 0.75f, 0.6f));
+        constexpr f32 kFar = 3'000.0f;
+        constexpr f32 kNear = 20.0f; // the strategy camera's closest
+
+        std::vector<f32> mix = Hold(LookingAt(look + back * kFar, look), 3.0f);
+        const f64 massif = Rms(std::span(mix).last(2 * kRate));
+        const f32 farWind = Gain(RS::Bed::Wind);
+
+        std::string log = "second,distance_m,mix_db";
+        for (u32 bed = 0; bed < RS::kBedCount; ++bed)
+            log += std::format(",{}_db", RS::NameOf(static_cast<RS::Bed>(bed)));
+        log += ",voices\n";
+
+        // Four seconds of zoom, the distance falling at a constant ratio like the wheel's, then settle.
+        constexpr u32 kZoomFrames = 240;
+        f32 lastCrowd = Gain(RS::Bed::Crowd);
+        f32 lastMotor = Gain(RS::Bed::LiftMotor);
+        f64 total = 0.0;      // the beds' summed power, in dB
+        f64 wandering = 0.0;  // its ups and downs, added up
+        f64 first = 0.0;
+        for (u32 i = 0; i < kZoomFrames + 180; ++i)
+        {
+            const f32 part = std::min(static_cast<f32>(i) / kZoomFrames, 1.0f);
+            const f32 distance = kFar * std::pow(kNear / kFar, part);
+            Frame(LookingAt(look + back * distance, look), mix);
+
+            EXPECT_GE(Gain(RS::Bed::Crowd), lastCrowd * 0.999f) << "the murmur only rises, frame " << i;
+            EXPECT_GE(Gain(RS::Bed::LiftMotor), lastMotor * 0.999f) << "the motor only rises, frame " << i;
+            lastCrowd = Gain(RS::Bed::Crowd);
+            lastMotor = Gain(RS::Bed::LiftMotor);
+
+            f64 power = 0.0;
+            for (u32 bed = 0; bed < RS::kBedCount; ++bed)
+                power += std::pow(static_cast<f64>(Gain(static_cast<RS::Bed>(bed))), 2.0);
+            const f64 now = 10.0 * std::log10(std::max(power, 1e-12));
+            if (i == 0)
+                first = now;
+            else
+            {
+                EXPECT_LT(std::abs(now - total), 1.0) << "a step at frame " << i;
+                wandering += std::abs(now - total);
+            }
+            total = now;
+
+            if (i % 6 == 0)
+            {
+                log += std::format("{:.2f},{:.1f},{:.2f}", static_cast<f32>(i) / 60.0f, distance, Decibels(Rms(std::span(mix).last(12 * 2 * kFrameSamples))));
+                for (u32 bed = 0; bed < RS::kBedCount; ++bed)
+                    log += std::format(",{:.1f}", Decibels(Gain(static_cast<RS::Bed>(bed))));
+                log += std::format(",{}\n", Audio::VoiceManager::Get().GetStats().Playing);
+            }
+        }
+        // A pure rise travels exactly its own height. One dip on the way (the wind drops
+        // before the station is loud) travels twice its depth more; pumping travels far more.
+        EXPECT_LT(wandering - std::abs(total - first), 6.0) << "the level goes up and down on the way in";
+        EXPECT_LT(Gain(RS::Bed::Wind), 0.7f * farWind) << "sheltered near the ground";
+        const f64 close = Rms(std::span(mix).last(2 * kRate));
+        EXPECT_GT(Decibels(close / massif), 3.0) << "a busy station is louder than the massif";
+
+        f32 peak = 0.0f;
+        for (const f32 sample : mix)
+            peak = std::max(peak, std::abs(sample));
+        EXPECT_LT(peak, 0.9f) << "headroom for single sounds on top";
+        RecordProperty("massif_db", std::format("{:.1f}", Decibels(massif)));
+        RecordProperty("station_db", std::format("{:.1f}", Decibels(close)));
+        RecordProperty("wandering_db", std::format("{:.2f}", wandering - std::abs(total - first)));
+        RecordProperty("peak", std::format("{:.3f}", peak));
+
+        WriteWav("Zoom", mix);
+        std::ofstream(RepositoryRoot() / "OloEditor" / "assets" / "tests" / "visual" / "KestrelResortSound_Zoom.csv", std::ios::binary) << log;
+    }
+
+    // Acceptance 2 of #1756. The population changes the levels, never the voices.
+    TEST_F(ResortSoundTest, TwentyThousandGuestsTakeNoMoreVoicesThanThereAreBeds)
+    {
+        ASSERT_NO_FATAL_FAILURE(Open("guests-20k", 12 * 60));
+        const auto* guests = Guests::Find(*m_Scene);
+        ASSERT_NE(guests, nullptr);
+        ASSERT_GE(Guests::CensusOf(*guests).Present, 20'000u);
+        // Everything at once: storm, snow and rain are heard with the busiest station.
+        m_Scene->GetWindSettings().Speed = 15.0f;
+        auto& precipitation = m_Scene->GetPrecipitationSettings();
+        precipitation.Enabled = true;
+        precipitation.Type = PrecipitationType::Sleet;
+        precipitation.Intensity = 1.0f;
+
+        const glm::vec3 station = BusiestStation();
+        const auto mix = Hold(LookingAt(station + glm::vec3(15.0f, 12.0f, 25.0f), station), 4.0f);
+        const auto stats = Audio::VoiceManager::Get().GetStats();
+        EXPECT_LE(stats.Playing + stats.Virtual, RS::kBedCount);
+        EXPECT_LT(stats.Playing, stats.MaxVoices / 2) << "the rest of the budget is for single sounds";
+        EXPECT_EQ(stats.Virtual, 0u) << "no bed had to wait for a voice";
+        EXPECT_GE(stats.Playing, 7u) << "wind, gusts, snow, rain, crowd, skis and lifts are all there";
+        RecordProperty("voices", std::to_string(stats.Playing));
+        RecordProperty("guests", std::to_string(Guests::CensusOf(*guests).Present));
+        WriteWav("BusyStorm", mix);
+    }
+
+    TEST_F(ResortSoundTest, ALiftThatStopsIsHeardStoppingAtOnceAndRunsUpAgain)
+    {
+        ASSERT_NO_FATAL_FAILURE(Open("guests-1k", 12 * 60 + 30));
+        const glm::vec3 station = BusiestStation();
+        const auto listener = LookingAt(station + glm::vec3(10.0f, 12.0f, 20.0f), station);
+        std::vector<f32> mix = Hold(listener, 3.0f);
+        const f32 running = Gain(RS::Bed::LiftMotor);
+        ASSERT_GT(running, 0.05f);
+
+        auto& lifts = Lifts::Ensure(*m_Scene);
+        const auto operators = [&lifts](Lifts::StaffingPolicy policy, u32 limit)
+        {
+            lifts.Staffing = policy;
+            lifts.OperatorLimit = limit;
+            lifts.Roster.Valid = false;
+        };
+        operators(Lifts::StaffingPolicy::Required, 0);
+        ASSERT_EQ(Lifts::StatusOf(*m_Scene, lifts.Operated[0]).State, Lifts::LiftState::Stopped);
+        for (u32 i = 0; i < 6; ++i)
+            Frame(listener, mix);
+        EXPECT_LT(Gain(RS::Bed::LiftMotor), 0.998f * running) << "within a tenth of a second";
+        const auto* beds = RS::Beds(*m_Scene);
+        EXPECT_LT(beds->GetState(beds->Find("LiftMotor")).TargetPitch, 0.98f) << "and it slows down";
+        const auto rundown = Hold(listener, 12.0f);
+        mix.insert(mix.end(), rundown.begin(), rundown.end());
+        EXPECT_EQ(Gain(RS::Bed::LiftMotor), 0.0f) << "a stopped lift is silent";
+        EXPECT_EQ(Gain(RS::Bed::LiftSheaves), 0.0f);
+
+        operators(Lifts::StaffingPolicy::FixtureSatisfied, Lifts::kMaxLifts);
+        for (u32 i = 0; i < 6; ++i)
+            Frame(listener, mix);
+        EXPECT_GT(Gain(RS::Bed::LiftMotor), 0.0f) << "within a tenth of a second";
+        const auto again = Hold(listener, 6.0f);
+        mix.insert(mix.end(), again.begin(), again.end());
+        EXPECT_NEAR(Gain(RS::Bed::LiftMotor), running, 0.03f * running);
+        WriteWav("LiftStopsAndStarts", mix);
+    }
+
+    TEST_F(ResortSoundTest, APausedWorldKeepsOnlyItsWeatherAndTheMenuPauseToo)
+    {
+        ASSERT_NO_FATAL_FAILURE(Open("guests-1k", 12 * 60 + 30));
+        const glm::vec3 station = BusiestStation();
+        const auto listener = LookingAt(station + glm::vec3(10.0f, 12.0f, 20.0f), station);
+        const auto expectOnlyWeather = [&]
+        {
+            (void)Hold(listener, 8.0f);
+            EXPECT_GT(Gain(RS::Bed::Wind), 0.0f);
+            for (const auto bed : { RS::Bed::Crowd, RS::Bed::Skis, RS::Bed::LiftMotor, RS::Bed::LiftSheaves, RS::Bed::LiftClatter })
+                EXPECT_EQ(Gain(bed), 0.0f) << RS::NameOf(bed);
+        };
+        (void)Hold(listener, 2.0f);
+        const f32 crowd = Gain(RS::Bed::Crowd);
+        ASSERT_GT(crowd, 0.0f);
+
+        Clock::Find(*m_Scene)->Pacing.Speed = 0;
+        expectOnlyWeather();
+        Clock::Find(*m_Scene)->Pacing.Speed = 1;
+        (void)Hold(listener, 4.0f);
+        EXPECT_NEAR(Gain(RS::Bed::Crowd), crowd, 0.1f * crowd);
+        m_Scene->SetPaused(true);
+        expectOnlyWeather();
+        m_Scene->SetPaused(false);
+    }
+
+    TEST_F(ResortSoundTest, ListeningChangesNoSimulationState)
+    {
+        ASSERT_NO_FATAL_FAILURE(Open("guests-1k", 12 * 60 + 30));
+        const auto digest = StateDigest::Compute(*m_Scene);
+        const glm::vec3 station = BusiestStation();
+        (void)Hold(LookingAt(station + glm::vec3(0.0f, 40.0f, 60.0f), station), 1.0f);
+        EXPECT_GT(RS::Beds(*m_Scene)->PlayingCount(), 0u);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), digest);
+    }
+
+    // The night shift: heard along the runs it packed, from the roller era on.
+    TEST_F(ResortSoundTest, AtNightAVehicleWorksThePackedRuns)
+    {
+        ASSERT_NO_FATAL_FAILURE(Open("guests-1k", 12 * 60 + 30));
+        auto& field = Simulation::WorldEntity(*m_Scene).HasComponent<KestrelSnowpackComponent>()
+                          ? Simulation::WorldEntity(*m_Scene).GetComponent<KestrelSnowpackComponent>().Mountain
+                          : Simulation::WorldEntity(*m_Scene).AddComponent<KestrelSnowpackComponent>().Mountain;
+        constexpr u64 kTrail = 900'001;
+        const u64 run = m_Map.Runs.begin()->first;
+        m_Map.RunOf[kTrail] = run;
+        Snow::Operation shift;
+        shift.Id = kTrail;
+        shift.Kind = Snow::Service::Piste;
+        shift.Result = Snow::Outcome::Packed;
+        field.Operations.Empty();
+        field.Operations.Add(shift);
+
+        auto& clock = *Clock::Find(*m_Scene);
+        const auto groomer = [&](u64 secondOfDay) -> f32
+        {
+            clock.State.Now = secondOfDay;
+            const auto& points = m_Map.Runs.at(run);
+            const glm::vec3 middle = points[points.Num() / 2];
+            return RS::Listen(*m_Scene, m_Map, RS::Memory{}, LookingAt(middle + glm::vec3(0.0f, 60.0f, 80.0f), middle), true)[RS::Bed::Groomer].Level;
+        };
+        auto& research = Research::Ensure(*m_Scene);
+        const auto known = [&research](const char* node)
+        {
+            Research::ResearchRecord record;
+            record.Node = FString(node);
+            research.Researched.Add(std::move(record));
+            std::sort(research.Researched.GetData(), research.Researched.GetData() + research.Researched.Num(),
+                      [](const auto& a, const auto& b)
+                      { return a.Node.ToView() < b.Node.ToView(); });
+        };
+        EXPECT_EQ(groomer(20 * 3'600), 0.0f) << "crews on foot are not heard";
+        known("kestrel.tech.roller_packing");
+        const f32 roller = groomer(20 * 3'600);
+        EXPECT_GT(roller, 0.0f);
+        EXPECT_EQ(groomer(12 * 3'600), 0.0f) << "not while the lifts run";
+        EXPECT_EQ(groomer(3 * 3'600), 0.0f) << "the eight-hour shift has ended";
+        field.Operations[0].Result = Snow::Outcome::NoShift;
+        EXPECT_EQ(groomer(20 * 3'600), 0.0f) << "a run nobody packed";
+    }
+
+    // The shipped bed file against the shipped clips: every bed is there, at the
+    // level the file says, and loops without a click.
+    TEST_F(ResortSoundTest, EveryShippedBedLoadsLoopsAndHasItsLevel)
+    {
+        std::ifstream input(ProjectDirectory() / "Assets" / "Audio" / "ResortSound.yaml", std::ios::binary);
+        const std::string text{ std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
+        std::string error;
+        auto definitions = Audio::ParseAmbientBeds(text, error);
+        ASSERT_TRUE(definitions) << error;
+        ASSERT_EQ(definitions->Num(), static_cast<i32>(RS::kBedCount)) << "a bed nothing drives";
+        const auto authored = *definitions;
+        Audio::AmbientBeds beds;
+        ASSERT_TRUE(beds.Open(std::move(*definitions), ProjectDirectory() / "Assets"));
+        for (u32 bed = 0; bed < RS::kBedCount; ++bed)
+        {
+            const std::string name(RS::NameOf(static_cast<RS::Bed>(bed)));
+            SCOPED_TRACE(name);
+            const i32 index = beds.Find(name);
+            ASSERT_GE(index, 0);
+            for (i32 i = 0; i < beds.Num(); ++i)
+                beds.SetTarget(i, { .Level = i == index ? 1.0f : 0.0f });
+            for (u32 i = 0; i < 20; ++i)
+                beds.Update(1.0f);
+            ASSERT_EQ(beds.PlayingCount(), 1u);
+            // Longer than any clip, so the seam is in it.
+            std::vector<f32> mix(sizet{ 2 } * kRate * 30);
+            ASSERT_TRUE(AudioEngine::RenderOffline(mix));
+            const f64 level = Decibels(Rms(mix)) - authored[index].GainDb;
+            RecordProperty(name + "_db", std::format("{:.1f}", level));
+            EXPECT_NEAR(level, -23.0, 1.5);
+            f32 loudest = 0.0f;
+            for (const f32 sample : mix)
+                loudest = std::max(loudest, std::abs(sample));
+            EXPECT_LT(Decibels(loudest) - authored[index].GainDb, -2.5) << "no clipping";
+        }
+    }
+
+    TEST_F(ResortSoundTest, TheCameraHearsInAbsoluteCoordinatesWhereItLooks)
+    {
+        m_Scene = Scene::Create();
+        EXPECT_FALSE(RS::CameraListener(*m_Scene)) << "no camera, no ears";
+        auto camera = m_Scene->CreateEntity("Camera");
+        camera.AddComponent<CameraComponent>().Primary = true;
+        auto& transform = camera.GetComponent<TransformComponent>();
+        transform.Translation = { 2'100.0f, 300.0f, 50.0f };
+        transform.SetRotationEuler({ 0.0f, 1.5707963f, 0.0f }); // looking along -X
+        m_Scene->RebaseOrigin({ 2'000.0f, 0.0f, 0.0f });
+        const auto ears = RS::CameraListener(*m_Scene);
+        ASSERT_TRUE(ears);
+        EXPECT_NEAR(ears->Position.x, 2'100.0f, 1e-2f) << "absolute, whatever the render origin";
+        EXPECT_NEAR(ears->Forward.x, -1.0f, 1e-4f);
+    }
+} // namespace Kestrel::Tests

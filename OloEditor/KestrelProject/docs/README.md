@@ -37,6 +37,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [User experience and interaction](experience/UX.md)
 - [Advisors, automation and onboarding](experience/advisors-and-onboarding.md)
 - [Art direction, animation and audio](experience/art-direction.md)
+- [Resort sound](experience/resort-sound.md): what drives each ambience bed, where the sounds come from and what a person must still judge (#1756).
 - [Modding, content integrity and sharing](content/modding-and-sharing.md)
 - [Regional and historical data](content/regional-and-historical-data.md)
 - [Human playtesting and findings](validation/playtesting.md)

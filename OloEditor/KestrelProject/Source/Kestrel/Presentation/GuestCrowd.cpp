@@ -469,17 +469,17 @@ namespace Kestrel::GuestCrowd
             }
         }
 
-        // Once per displayed frame (GameModuleRegistry::SetFramePresentation).
-        void PresentFrame(Scene& scene, f32 frameSeconds)
-        {
-            const Application* app = Application::TryGet();
-            if (!app || app->IsHeadless())
-                return;
-            OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
-            if (!Stress::Preview(scene, frameSeconds))
-                Present(scene, -1.0f, true);
-        }
     } // namespace
+
+    void PresentFrame(Scene& scene, f32 frameSeconds)
+    {
+        const Application* app = Application::TryGet();
+        if (!app || app->IsHeadless())
+            return;
+        OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
+        if (!Stress::Preview(scene, frameSeconds))
+            Present(scene, -1.0f, true);
+    }
 
     std::span<const std::string_view> ClipNames()
     {
@@ -944,7 +944,6 @@ namespace Kestrel::GuestCrowd
 
     void Register(GameModuleRegistry& registry)
     {
-        registry.SetFramePresentation(&PresentFrame);
         // No scene names the bodies: the module opens them, so Build Game ships them.
         for (const std::string_view body : kBodyModels)
             registry.AddPackagedContent(std::string(body));
