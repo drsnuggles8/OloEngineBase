@@ -143,6 +143,16 @@ namespace OloEngine::RayTracing
         ForgetWorld();
     }
 
+    void RayTracingScene::SkipFrame()
+    {
+        // Every Update sets the origin and only ForgetWorld clears it, so this
+        // also covers an Update whose builds all failed.
+        if (m_HasRenderOrigin)
+        {
+            ReleaseWorld();
+        }
+    }
+
     void RayTracingScene::ForgetWorld()
     {
         m_Blas.clear();

@@ -231,3 +231,31 @@ traced through one FIXED proxy mesh built from the DAG's coarsest cut, so it cla
 takes the build-once path — see [ADR 0023](../adr/0023-virtual-geometry-is-ray-traced-through-a-fixed-proxy.md).
 Tracing the live per-frame cut instead is what would have needed a new class here, and that is the
 main reason it was not done.
+
+## 11. No consumer, no ray-only work
+
+Until #2167 the crowd wrote one GPU Scene record per guest and body part every frame, 213,130 in
+KESTREL's busy view, and Vulkan built acceleration structures over them on the Forward path, where
+nothing traces. On an RTX 4090 the zones involved summed to 18.7 ms of a 66 ms OpenGL frame and
+48.1 ms of a 101 ms Vulkan frame (upper bounds: summed zones can overstate what a frame gains). The
+pass stayed on because the render graph caches its shape without looking at device capabilities, and
+nobody asked the other question, whether anything reads the result.
+
+`Renderer3D::ResolveRayTracingDemand` answers it at `BeginGPUSceneExtraction`, before anything is
+extracted: every view's techniques as the memory budget realised them, the ray probe, and any open
+`ScopedRayTracingRequest`. Three things follow from deciding it there:
+
+- **The producers and the build cannot disagree.** The crowd's proxies, the virtual meshes' proxies,
+  vegetation, coats and `RayTracingScenePass` read one stored answer. A setting that changes
+  between extraction and `EndScene` counts from the next frame. Its pass finds no TLAS address
+  until then and falls back, as it does on a scene's first frame.
+- **A returning consumer cannot trace something stale.** `RayTracingScene::SkipFrame` releases the
+  structures and withdraws both TLAS addresses. The first `Update` after it builds everything from
+  the records of its own frame. The tiers that check readiness while the frame is configured
+  (ReSTIR, reflections, the path tracer) therefore start one frame after the switch.
+- **The graph never caches "nobody traces".** The pass stays enabled and asks in `Execute`.
+
+A record the raster path links its draws to is not ray-only and is always written: meshes, animated
+surfaces and their deformed streams, CPU morph overlays. Turning the deformed stream off with the
+consumers would change the record's key, and the raster draw would lose one frame of motion history
+each time a consumer came or went.

@@ -11,10 +11,8 @@
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Passes/GpuPathTracerPass.h"
-#include "OloEngine/Renderer/RayTracing/VegetationPolicy.h"
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/Renderer3DInternal.h"
-#include "OloEngine/Renderer/Shadow/ShadowTechnique.h"
 #include "OloEngine/Renderer/SubmeshMaterialResolve.h"
 #include "OloEngine/Snow/SnowAccumulationSystem.h"
 #include "OloEngine/Utils/PlatformUtils.h"
@@ -290,6 +288,10 @@ namespace OloEngine
         }
         frame.SceneOwnerToken = ownerToken;
 
+        // Before anything is extracted, so every producer of this frame and the
+        // acceleration-structure build act on one answer (#2167).
+        s_Data.RayTracingDemand = ResolveRayTracingDemand();
+
         s_Data.SceneGPU.BeginExtraction(ownerToken, s_Data.View.RenderOrigin);
         s_Data.Frame.GPUSceneExtractionActive = true;
         // The deformed-vertex producer (#1229) rides the same extraction: every
@@ -466,7 +468,9 @@ namespace OloEngine
                                               std::span<const InstanceData> members, std::span<const u32> proxyIndices,
                                               std::span<const Ref<MeshSource>> proxies)
     {
-        if (!s_Data.Frame.GPUSceneExtractionActive)
+        // One record per member and body part: the busy KESTREL crowd is 213,130
+        // of them a frame, and only rays read them (#2167).
+        if (!WantsRayTracingRecords())
             return;
 
         // Two rigid tiers, including both endpoints of each clip. Resolve
@@ -1388,34 +1392,55 @@ namespace OloEngine
         return s_Data.VegetationSurfaces;
     }
 
+    const RayTracing::Demand& Renderer3D::GetRayTracingDemand()
+    {
+        return s_Data.RayTracingDemand;
+    }
+
+    Renderer3D::ScopedRayTracingRequest::ScopedRayTracingRequest()
+    {
+        ++s_Data.RayTracingRequests;
+    }
+
+    Renderer3D::ScopedRayTracingRequest::~ScopedRayTracingRequest()
+    {
+        --s_Data.RayTracingRequests;
+    }
+
+    RayTracing::Demand Renderer3D::ResolveRayTracingDemand()
+    {
+        RayTracing::Demand demand;
+        // Every view, not only this one (ADR 0026): the scene is extracted and
+        // its structures are built once a frame, by the primary view, and a
+        // later view of the frame traces what was built then.
+        if (s_Data.SceneRT.IsAvailable())
+        {
+            u32 techniques = 0u;
+            ForEachViewResident([&techniques](const RendererViewResident& view)
+                                { techniques |= RealizedMemoryTechniques(view); });
+            demand = RayTracing::DemandFromTechniques(techniques);
+            if (s_Data.ProbeRT.NeedsScene())
+                demand.Add(RayTracing::Consumer::Probe);
+        }
+        if (s_Data.RayTracingRequests != 0u)
+            demand.Add(RayTracing::Consumer::Explicit);
+        return demand;
+    }
+
+    bool Renderer3D::WantsRayTracingRecords()
+    {
+        return s_Data.Frame.GPUSceneExtractionActive && s_Data.RayTracingDemand.Any();
+    }
+
     bool Renderer3D::WantsRayTracingVegetation()
     {
         // Gated on the lights' requests alone, a scene whose lights ask for
         // ray-traced shadows built vegetation and groom proxies on a
         // raster-shadowed Deferred frame that no ray read: 24-58 ms of CPU in the
-        // #1259 acceptance scene.
-        //
-        // Asked of every view (ADR 0026): the proxies are built once per frame,
-        // while its primary view extracts, and a later view of the frame whose
-        // settings ask for a hybrid consumer traces what was built then.
-        bool wanted = false;
-        ForEachViewResident([&wanted](const RendererViewResident& view)
-                            {
-                                if (!view.Shadow)
-                                    return;
-                                // What the view renders with, not what it asked for: a technique
-                                // the memory budget has put on its fallback traces nothing (#1343).
-                                wanted = wanted ||
-                                         RayTracing::HybridProducersWanted(
-                                             s_Data.Frame.GPUSceneExtractionActive, s_Data.SceneRT.IsAvailable(),
-                                             view.Settings.Path == RenderingPath::Deferred,
-                                             !s_Data.Frame.RayTracedShadowLightRequests.IsEmpty(),
-                                             view.Shadow->GetSettings().Enabled &&
-                                                 view.Shadow->GetSettings().Technique == ShadowTechnique::RayTraced &&
-                                                 !IsMemoryTechniqueWithheld(view, MemoryTechnique::RayTracedShadows),
-                                             view.PostProcess.RayTracedReflection.Enabled &&
-                                                 !IsMemoryTechniqueWithheld(view, MemoryTechnique::RayTracedReflections)); });
-        return wanted;
+        // #1259 acceptance scene. The lights are gathered after the demand is
+        // decided, so their half is asked here.
+        return s_Data.Frame.GPUSceneExtractionActive &&
+               s_Data.RayTracingDemand.WantsVegetationAndCoats(!s_Data.Frame.RayTracedShadowLightRequests.IsEmpty());
     }
 
     RayTracing::GroomSurfaceCache& Renderer3D::GetGroomSurfaceCache()

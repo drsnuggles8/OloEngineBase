@@ -294,6 +294,14 @@ namespace OloEngine::RayTracing
         // ended with incomplete casters must not withhold the next one's TLAS.
         void ReleaseWorld();
 
+        // In place of Update on a frame nobody traces (#2167): drops the last
+        // structures once, then costs one predicate a frame. Nothing is kept for
+        // a consumer that comes back. It gets no TLAS address until an Update
+        // rebuilds from the records of its own frame, so it can trace neither a
+        // stale nor a partial structure, and a technique the memory budget
+        // withdrew also gives back the memory of its structures.
+        void SkipFrame();
+
         // Test seam: install a backend directly. Not used by production code.
         void SetBackendForTesting(std::unique_ptr<IRayTracingBackend> backend);
 

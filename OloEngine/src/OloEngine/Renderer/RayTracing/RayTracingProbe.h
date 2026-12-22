@@ -183,6 +183,18 @@ namespace OloEngine::RayTracing
             return m_HasPendingBatch;
         }
 
+        // Frames the probe keeps counting as a consumer after its last batch
+        // was dispatched (#2167). A hit names GPU Scene slots, and a caller
+        // looks those up after the answer arrives, some frames later.
+        static constexpr u32 kSceneHoldFrames = 300;
+
+        // Whether the frame about to be extracted must hold the traceable scene
+        // for this probe: a batch waits, or one was dispatched recently.
+        [[nodiscard]] bool NeedsScene() const
+        {
+            return m_HasPendingBatch || (m_LastDispatchFrame != 0u && m_FrameIndex - m_LastDispatchFrame < kSceneHoldFrames);
+        }
+
         [[nodiscard]] u32 GetPendingBatchId() const
         {
             return m_PendingBatch.BatchId;
@@ -286,6 +298,7 @@ namespace OloEngine::RayTracing
         u32 m_NextSlot = 0;
         u32 m_SlotsInFlight = 0;
         u64 m_FrameIndex = 0;
+        u64 m_LastDispatchFrame = 0; ///< 0 before the first; Poll has counted to 1 by then.
 
         Batch m_PendingBatch{};
         bool m_HasPendingBatch = false;

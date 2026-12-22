@@ -99,6 +99,22 @@ namespace
         EXPECT_FALSE(report.contains("frame"));
     }
 
+    // #2167: both have no TLAS. The consumers say whether that is by design.
+    TEST(McpRayTracingStats, NoTlasBecauseNothingTracesNamesNoConsumer)
+    {
+        RayTracingStats::Snapshot snapshot = ReadySnapshot();
+        snapshot.State.HasData = false;
+        auto report = RayTracingStats::BuildReport(snapshot);
+        EXPECT_EQ(report.at("availability").at("status"), "noData");
+        EXPECT_TRUE(report.at("consumers").is_array());
+        EXPECT_TRUE(report.at("consumers").empty());
+
+        snapshot.Demand.Add(RT::Consumer::RayTracedShadows);
+        snapshot.Demand.Add(RT::Consumer::Probe);
+        report = RayTracingStats::BuildReport(snapshot);
+        EXPECT_EQ(report.at("consumers"), nlohmann::json::array({ "RayTracedShadows", "Probe" }));
+    }
+
     TEST(McpRayTracingStats, AnEmptySceneIsNoDataNotAnAllZeroReadySample)
     {
         // An unsupported GPU and a scene with no traceable geometry produce

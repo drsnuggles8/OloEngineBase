@@ -235,6 +235,7 @@ namespace OloEngine::RayTracing
         m_PendingBatch = {};
         m_Latest = {};
         m_FrameIndex = 0;
+        m_LastDispatchFrame = 0;
         m_UnavailableReason.Reset();
         m_UnavailableBatchId = 0;
     }
@@ -429,6 +430,8 @@ namespace OloEngine::RayTracing
 
         m_Shader->Bind();
         RenderCommand::DispatchCompute((rayCount + kWorkgroupSize - 1u) / kWorkgroupSize, 1u, 1u);
+
+        m_LastDispatchFrame = m_FrameIndex;
 
         m_UnavailableReason.Reset();
         m_UnavailableBatchId = 0;

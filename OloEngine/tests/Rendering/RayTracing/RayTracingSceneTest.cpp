@@ -1507,6 +1507,48 @@ namespace OloEngine::Tests
         EXPECT_EQ(m_Backend->LastInstances.size(), 1u);
     }
 
+    // #2167: a frame nobody traces drops the structures once and publishes no
+    // address. The next consumer's first Update builds the whole scene as it is
+    // then, including what changed while nothing was built.
+    TEST_F(RayTracingSceneFixture, AFrameNobodyTracesDropsTheStructuresAndTheNextConsumerRebuildsThemAll)
+    {
+        m_Scene.SkipFrame();
+        EXPECT_EQ(m_Backend->WorldRetires, 0u) << "nothing was ever built";
+
+        const auto stage = [this](u32 instances)
+        {
+            BeginFrame();
+            for (u32 i = 0; i < instances; ++i)
+                StageInstance(i + 1u, MakeGeometryKey(10 + i, 20), MakeTraceableGeometry(), MakeMaterial());
+            EndFrame();
+        };
+        stage(2u);
+        m_Scene.Update(m_GPUScene);
+        ASSERT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
+        ASSERT_EQ(m_Scene.GetStats().Resident.TlasInstances, 2u);
+
+        m_Backend->ClearRecording();
+        for (u32 frame = 0; frame < 3u; ++frame)
+        {
+            stage(3u);
+            m_Scene.SkipFrame();
+            EXPECT_EQ(m_Scene.GetTlasDeviceAddress(), 0u);
+            EXPECT_EQ(m_Scene.GetShadowTlasDeviceAddress(), 0u);
+            EXPECT_FALSE(m_Scene.IsTlasWithheld()) << "nothing is held back, there is nothing";
+            EXPECT_EQ(m_Scene.GetStats(), RT::SceneStats{});
+        }
+        EXPECT_EQ(m_Backend->WorldRetires, 1u) << "released once, not every idle frame";
+        EXPECT_EQ(m_Backend->TlasBuildCalls, 0u);
+        EXPECT_TRUE(m_Backend->Builds.empty());
+
+        stage(3u);
+        m_Scene.Update(m_GPUScene);
+        EXPECT_EQ(m_Backend->Builds.size(), 3u);
+        EXPECT_EQ(m_Backend->LastRequestedReason, TlasBuildReason::FirstBuild);
+        EXPECT_EQ(m_Backend->LastInstances.size(), 3u);
+        EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
+    }
+
     TEST_F(RayTracingSceneFixture, ARenderOriginRebaseForcesAWholeTlasRebuild)
     {
         // Crossing a camera-relative grid cell re-encodes every transform in

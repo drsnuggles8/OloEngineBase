@@ -23,11 +23,13 @@
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshOptimization.h"
 #include "OloEngine/Renderer/Passes/SceneRenderPass.h"
+#include "OloEngine/Renderer/Passes/GpuPathTracerPass.h"
 #include "OloEngine/Renderer/Passes/RayTracedShadowPass.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/RayTracing/RayTracingProbe.h"
 #include "OloEngine/Renderer/RayTracing/RayTracingTypes.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Scene/Components.h"
@@ -51,6 +53,21 @@ namespace OloEngine::Tests
             u32 Width = 0, Height = 0;
             std::vector<u8> Pixels;
         };
+
+        [[nodiscard]] std::string PathName(RenderingPath path)
+        {
+            switch (path)
+            {
+                case RenderingPath::Forward:
+                    return "Forward";
+                case RenderingPath::ForwardPlus:
+                    return "ForwardPlus";
+                case RenderingPath::Deferred:
+                    return "Deferred";
+                default:
+                    return "Other";
+            }
+        }
 
         u32 ChangedPixels(const Frame& a, const Frame& b)
         {
@@ -172,6 +189,8 @@ namespace OloEngine::Tests
     TEST_F(CrowdUploadEvidence, QuickLoadRetiresTheMovingCrowd)
     {
         OLO_ENSURE_GPU_OR_SKIP();
+        // The table is crowd-sized only while something traces rays (#2167).
+        const Renderer3D::ScopedRayTracingRequest traced;
         auto& scene = GetScene();
         const auto empty = SaveGameSerializer::CaptureSceneState(scene);
         ASSERT_FALSE(empty.empty());
@@ -300,6 +319,25 @@ namespace OloEngine::Tests
         {
             RunEditorFrames(camera, 5);
             ASSERT_TRUE(ReadbackComposite(out.Pixels, out.Width, out.Height));
+        }
+
+        // The eighteen guests, held still. Returns the ray records they need:
+        // one per guest and body part.
+        u32 PlaceFrozenCrowd()
+        {
+            Owner.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+            auto& instances = Owner.GetComponent<InstancedMeshComponent>();
+            instances.Instances = Placements;
+            instances.InvalidateMergedCache();
+            return static_cast<u32>(Placements.Num() * Owner.GetComponent<MeshComponent>().m_MeshSource->GetSubmeshes().Num());
+        }
+
+        [[nodiscard]] static EditorCamera CrowdCamera()
+        {
+            EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
+            camera.SetViewportSize(640.0f, 360.0f);
+            camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
+            return camera;
         }
 
         void CheckCell(RenderingPath path, const std::string& cell, u32 width = 640, u32 height = 360, f32 eyeHeight = 4.0f)
@@ -887,6 +925,182 @@ namespace OloEngine::Tests
         }
     }
 
+    // #2167: a guest's ray records exist exactly while something traces rays,
+    // the whole crowd from the consumer's first frame, and the picture does not
+    // depend on them.
+    TEST_F(CrowdVisualEvidence, RayRecordsExistOnlyWhileSomethingTraces)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const auto& rayTracing = Renderer3D::GetRayTracingScene();
+        const u32 crowdRecords = PlaceFrozenCrowd();
+        for (const auto path : { RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred })
+        {
+            const std::string cell = PathName(path);
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::ApplyRendererSettings();
+            const auto camera = CrowdCamera();
+            const auto live = []
+            { return Renderer3D::GetGPUSceneStats().m_Instances.m_Live; };
+            const auto expectNothingBuilt = [&]
+            {
+                EXPECT_FALSE(Renderer3D::GetRayTracingDemand().Any()) << cell;
+                EXPECT_EQ(rayTracing.GetTlasDeviceAddress(), 0u) << cell;
+                EXPECT_EQ(rayTracing.GetStats(), RayTracing::SceneStats{}) << cell;
+            };
+
+            Frame idle, traced;
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, idle));
+            const u32 raster = live();
+            expectNothingBuilt();
+            {
+                const Renderer3D::ScopedRayTracingRequest request;
+                RunEditorFrames(camera, 1);
+                EXPECT_EQ(live(), raster + crowdRecords) << cell << ": the first traced frame is not the whole crowd";
+                if (rayTracing.IsAvailable())
+                {
+                    EXPECT_NE(rayTracing.GetTlasDeviceAddress(), 0u) << cell;
+                    EXPECT_GE(rayTracing.GetStats().Resident.TlasInstances, crowdRecords) << cell;
+                }
+                ASSERT_NO_FATAL_FAILURE(Capture(camera, traced));
+            }
+            RunEditorFrames(camera, 1);
+            EXPECT_EQ(live(), raster) << cell << ": the last consumer left its records behind";
+            expectNothingBuilt();
+
+            ASSERT_EQ(idle.Pixels.size(), traced.Pixels.size());
+            const u32 changed = ChangedPixels(idle, traced);
+            std::cout << "[ CROWD ] " << cell << " rasterRecords=" << raster << " rayRecords=" << crowdRecords
+                      << " tlas=" << rayTracing.IsAvailable() << " changedPixels=" << changed << '\n';
+            EXPECT_EQ(changed, 0u) << cell;
+            ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(idle, "CrowdRayRecordsOff", cell));
+            ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(traced, "CrowdRayRecords", cell));
+        }
+    }
+
+    // #2167: olo_rt_trace_ray's probe is a consumer. On Forward, where nothing
+    // else traces, its batch brings the structures into being for its own frame
+    // and hits a guest whose record is still there when the answer arrives.
+    TEST_F(CrowdVisualEvidence, TheRayProbeHitsAGuestOnForward)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        if (!Renderer3D::GetRayTracingScene().IsAvailable())
+            GTEST_SKIP() << "no ray-tracing device in this process";
+        PlaceFrozenCrowd();
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Forward;
+        Renderer3D::ApplyRendererSettings();
+        const auto camera = CrowdCamera();
+        RunEditorFrames(camera, 3);
+        ASSERT_EQ(Renderer3D::GetRayTracingScene().GetTlasDeviceAddress(), 0u);
+
+        // The probe stays a consumer after its answer. The next test must not
+        // inherit that.
+        auto& probe = Renderer3D::GetRayTracingProbe();
+        struct Reset
+        {
+            RayTracing::RayTracingProbe& Probe;
+            ~Reset()
+            {
+                Probe.Shutdown();
+            }
+        } const reset{ probe };
+        const glm::vec3 guest = Placements[2].Transform[3];
+        RayTracing::RayTracingProbe::Batch batch;
+        batch.BatchId = 2167u;
+        batch.Rays.Add({ guest + glm::vec3(0.0f, 10.0f, 0.0f), 0.0f, { 0.0f, -1.0f, 0.0f }, 20.0f });
+        std::string error;
+        ASSERT_TRUE(probe.SubmitBatch(batch, error)) << error;
+        for (u32 frame = 0; frame < 8u && !probe.GetLatest().Valid; ++frame)
+            RunEditorFrames(camera, 1);
+        ASSERT_TRUE(probe.GetLatest().Valid) << probe.GetUnavailableReason().ToStdString();
+        ASSERT_EQ(probe.GetLatest().BatchId, batch.BatchId);
+        const auto& hit = probe.GetLatest().Hits[0];
+        ASSERT_TRUE(hit.IsHit);
+        EXPECT_GT(hit.Position.y, 0.2f) << "the ray went through the guest and hit the ground";
+        EXPECT_TRUE(Renderer3D::GetRayTracingDemand().Has(RayTracing::Consumer::Probe));
+        const auto* record = Renderer3D::GetGPUScene().GetLiveInstanceRecordBySlot(hit.InstanceSlot);
+        ASSERT_NE(record, nullptr) << "the slot the answer names is gone";
+        const glm::vec3 origin = DecodeGPUSceneTransform(record->CurrentTransform)[3] + glm::vec4(Renderer3D::GetRenderOrigin(), 0.0f);
+        EXPECT_LT(glm::distance(origin, guest), 0.01f) << "the hit is another object";
+    }
+
+    // #2167: a consumer switched on in the middle of a session traces the whole
+    // crowd from its first traced frame, and switching it off drops everything.
+    TEST_F(CrowdVisualEvidence, AConsumerTurnedOnMidSessionTracesTheWholeCrowdFirst)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const auto& rayTracing = Renderer3D::GetRayTracingScene();
+        if (!rayTracing.IsAvailable() || !HeapBinding::ShaderHeapIndexingSupported())
+            GTEST_SKIP() << "no ray-tracing device in this process";
+        const u32 crowdRecords = PlaceFrozenCrowd();
+        auto& scene = GetScene();
+        for (auto entity : scene.GetAllEntitiesWith<DirectionalLightComponent>())
+            Entity(entity, &scene).GetComponent<DirectionalLightComponent>().m_RayTracedShadows = true;
+        const auto camera = CrowdCamera();
+        auto& map = Renderer3D::GetShadowMap();
+        auto& tracer = Renderer3D::GetPostProcessSettings().GpuPathTracer;
+        struct Restore
+        {
+            ShadowMap& Map;
+            ShadowSettings Shadows;
+            GpuPathTracerSettings& Tracer;
+            GpuPathTracerSettings TracerSettings;
+            ~Restore()
+            {
+                Map.SetSettings(Shadows);
+                Tracer = TracerSettings;
+            }
+        } const restore{ map, map.GetSettings(), tracer, tracer };
+        const auto rasterFrames = [&](RenderingPath path)
+        {
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::ApplyRendererSettings();
+            map.SetSettings(restore.Shadows);
+            tracer.Enabled = false;
+            RunEditorFrames(camera, 3);
+            ASSERT_FALSE(Renderer3D::GetRayTracingDemand().Any());
+            ASSERT_EQ(rayTracing.GetTlasDeviceAddress(), 0u);
+        };
+        // How many frames after the switch the consumer traced first. The scene
+        // it traced then must already be the complete one.
+        const auto firstTraced = [&](const std::string& cell, auto&& traces)
+        {
+            u32 frame = 0;
+            do
+            {
+                ASSERT_LT(frame, 10u) << cell << " never traced";
+                RunEditorFrames(camera, 1);
+                ++frame;
+                EXPECT_GE(rayTracing.GetStats().Resident.TlasInstances, crowdRecords) << cell << " frame " << frame;
+            } while (!traces());
+            std::cout << "[ CROWD ] " << cell << " traced from frame " << frame << " with "
+                      << rayTracing.GetStats().Resident.TlasInstances << " instances\n";
+            Frame settled;
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, settled));
+            ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(settled, "CrowdMidSession", cell));
+        };
+
+        ASSERT_NO_FATAL_FAILURE(rasterFrames(RenderingPath::Forward));
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
+        Renderer3D::ApplyRendererSettings();
+        auto settings = restore.Shadows;
+        settings.Enabled = true;
+        settings.VSM.Enabled = false;
+        settings.Technique = ShadowTechnique::RayTraced;
+        map.SetSettings(settings);
+        ASSERT_NO_FATAL_FAILURE(firstTraced("Deferred_RayTracedShadows", []
+                                            { return Renderer3D::GetRayTracedShadowPass()->GetStats().RayTracedLights == 1u; }));
+
+        for (const auto path : { RenderingPath::Forward, RenderingPath::Deferred })
+        {
+            ASSERT_NO_FATAL_FAILURE(rasterFrames(path));
+            tracer.Enabled = true;
+            ASSERT_NO_FATAL_FAILURE(firstTraced(std::string(PathName(path)) + "_PathTracer", []
+                                                { return Renderer3D::GetGpuPathTracerPass()->GetStats().Active; }));
+        }
+        ASSERT_NO_FATAL_FAILURE(rasterFrames(RenderingPath::Forward));
+        EXPECT_EQ(rayTracing.GetStats(), RayTracing::SceneStats{});
+    }
+
     TEST_F(CrowdVisualEvidence, RigidMorphWritesReachBothCrowdRayInstances)
     {
         OLO_ENSURE_GPU_OR_SKIP();
@@ -1118,6 +1332,7 @@ namespace OloEngine::Tests
 
         Owner.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
         auto& instances = Owner.GetComponent<InstancedMeshComponent>();
+        const Renderer3D::ScopedRayTracingRequest traced; // the crowd's ray records need a consumer (#2167)
         const auto nonShadowRayInstances = []
         {
             const auto& gpuScene = Renderer3D::GetGPUScene();
@@ -1427,24 +1642,6 @@ namespace OloEngine::Tests
         EXPECT_EQ(vsmAllVsNear, 0u);
         EXPECT_GT(vsmDiff, 20u);
     }
-
-    namespace
-    {
-        [[nodiscard]] std::string PathName(RenderingPath path)
-        {
-            switch (path)
-            {
-                case RenderingPath::Forward:
-                    return "Forward";
-                case RenderingPath::ForwardPlus:
-                    return "ForwardPlus";
-                case RenderingPath::Deferred:
-                    return "Deferred";
-                default:
-                    return "Other";
-            }
-        }
-    } // namespace
 
     // Issue #2126: a morphing entity's main draw and shadow map must deform by the
     // same amount, while an unmorphed sibling sharing the same base MeshSource keeps
