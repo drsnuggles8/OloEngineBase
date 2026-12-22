@@ -540,6 +540,7 @@ add_executable(OloEngine-Tests
 		# tables + the image-layout tracker. Headless (no device — fabricated
 		# handles); compiles to a single SKIP when OLO_WITH_VULKAN=OFF.
 		Rendering/VulkanBarrierLoweringTest.cpp
+		Rendering/VulkanBufferHeapTest.cpp
 		# #808: the async-compute queue — the queue-family selection policy
 		# (including every reason a device has no async queue, which is what
 		# CI hardware exercises) and the queue-family ownership-transfer

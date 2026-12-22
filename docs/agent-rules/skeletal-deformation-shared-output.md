@@ -120,8 +120,8 @@ The fix has two halves and both are necessary:
 
   The frame boundary is also the right semantics under a fixed-tick clock: whether the frame ran no
   ticks or several, `prev` is the pose the last *rendered* frame drew and `current` is the pose this
-  one draws — which is what a motion vector means. It matches `Renderer3D::GetAndRecordPrevTransform`,
-  whose per-entity transform history rotates in `RenderPipeline::PrepareFrame`, once per frame.
+  one draws — which is what a motion vector means. GPU Scene commits
+  each instance's transform history once per physical frame in `GPUScene::EndExtraction`.
 
 **A discontinuity is a separate concept from a pause, and must be explicit.** After a skeleton swap,
 a bone-count change, a teleport or a play-mode transition, the previous palette is not a pose this

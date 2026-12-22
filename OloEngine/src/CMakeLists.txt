@@ -2199,6 +2199,8 @@ set(SOURCES
 		"Platform/Vulkan/VulkanSecondaryCommandPools.cpp"
 		"Platform/Vulkan/VulkanSecondaryCommandPools.h"
 		"Platform/Vulkan/VulkanWarnOnce.h"
+		"Platform/Vulkan/VulkanBufferHeap.cpp"
+		"Platform/Vulkan/VulkanBufferHeap.h"
 		"Platform/Vulkan/VulkanBufferResources.cpp"
 		"Platform/Vulkan/VulkanBufferResources.h"
 		"Platform/Vulkan/VulkanCapabilities.cpp"

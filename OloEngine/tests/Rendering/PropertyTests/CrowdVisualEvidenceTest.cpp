@@ -9,10 +9,17 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Commands/CommandDispatch.h"
+#include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/GBuffer.h"
+#include "OloEngine/Renderer/HeapBindingSeam.h"
+#include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Renderer/Crowd/CrowdLod.h"
 #include "OloEngine/Renderer/Crowd/CrowdRenderer.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/Passes/SceneRenderPass.h"
+#include "OloEngine/Renderer/Passes/RayTracedShadowPass.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -775,6 +782,233 @@ namespace OloEngine::Tests
         Frame nearResult;
         ASSERT_TRUE(ReadbackComposite(nearResult.Pixels, nearResult.Width, nearResult.Height));
         WriteCrowdFrame(nearResult, "Crowd", "Kestrel5000Near");
+    }
+
+    TEST_F(CrowdVisualEvidence, AtlasAndIndividualReplayKeepMemberMotionAndPicking)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& animation = Owner.GetComponent<AnimationStateComponent>();
+        animation.m_IsPlaying = false;
+        auto& batch = Owner.GetComponent<InstancedMeshComponent>();
+        batch.CastShadows = false;
+        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
+        camera.SetViewportSize(640, 360);
+        camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
+        for (auto path : kRenderingPaths)
+        {
+            const bool deferred = path == RenderingPath::Deferred;
+            const std::string name = ToToken(path);
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::GetPostProcessSettings().TAAEnabled = true;
+            Renderer3D::ApplyRendererSettings();
+            animation.m_RootMotion = false;
+            batch.Instances = Placements;
+            constexpr i32 pick = 707;
+            batch.Instances[2].EntityID = pick;
+            batch.InvalidateMergedCache();
+            RunEditorFrames(camera, 4);
+
+            const auto check = [&](const std::string& phase, bool moving)
+            {
+                SCOPED_TRACE(name + phase);
+                RunEditorFrames(camera, 1);
+                RHI::ResourceHandle ids, motion;
+                if (deferred)
+                {
+                    auto* pass = static_cast<SceneRenderPass*>(Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry));
+                    ASSERT_TRUE(pass && pass->GetGBuffer());
+                    ids = pass->GetGBuffer()->GetColorAttachmentHandle(GBuffer::EntityID);
+                    motion = pass->GetGBuffer()->GetColorAttachmentHandle(GBuffer::Velocity);
+                }
+                else
+                {
+                    auto fb = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+                    ASSERT_TRUE(fb);
+                    ids = fb->GetColorAttachmentHandle(1);
+                    motion = fb->GetColorAttachmentHandle(3);
+                }
+                ASSERT_TRUE(ids.IsValid() && motion.IsValid());
+                std::vector<i32> picks(640u * 360u);
+                std::vector<f32> velocity;
+                ReadbackR32Int(ids, 640, 360, picks);
+                ReadbackRgbaFloat(motion, 640, 360, velocity);
+                ASSERT_EQ(velocity.size(), picks.size() * 4u);
+                u32 pixels = 0;
+                f32 peak = 0.0f;
+                for (sizet i = 0; i < picks.size(); ++i)
+                {
+                    if (picks[i] != pick)
+                        continue;
+                    ++pixels;
+                    ASSERT_TRUE(std::isfinite(velocity[4u * i]));
+                    peak = std::max(peak, std::abs(velocity[4u * i]));
+                }
+                std::cout << "[ CROWD ] " << name << phase << " picked=" << pixels << " peakX=" << peak << '\n';
+                EXPECT_GT(pixels, 10u);
+                if (moving)
+                {
+                    EXPECT_GT(peak, 0.005f);
+                }
+                else
+                {
+                    EXPECT_LT(peak, 0.002f);
+                }
+                EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
+                if (animation.m_RootMotion)
+                {
+                    EXPECT_GE(Renderer3D::GetGPUSceneLinkedDrawCount(), static_cast<u32>(batch.Instances.Num()));
+                    EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);
+                }
+                Frame image;
+                ASSERT_TRUE(ReadbackComposite(image.Pixels, image.Width, image.Height));
+                WriteCrowdFrame(image, "CrowdHistory", name + phase);
+            };
+            // Change the draw route, order and position in the very same
+            // frame. The newly acquired surface has no geometry history.
+            std::swap(batch.Instances[2], batch.Instances[3]);
+            animation.m_RootMotion = true;
+            batch.Instances[3].Transform[3].x += 0.4f;
+            batch.InvalidateMergedCache();
+            ASSERT_NO_FATAL_FAILURE(check("IndividualMoved", true));
+            ASSERT_NO_FATAL_FAILURE(check("IndividualHeld", false));
+            animation.m_RootMotion = false;
+            batch.Instances[3].Transform[3].x -= 0.4f;
+            batch.InvalidateMergedCache();
+            ASSERT_NO_FATAL_FAILURE(check("AtlasMoved", true));
+            ASSERT_NO_FATAL_FAILURE(check("AtlasHeld", false));
+        }
+    }
+
+    TEST_F(CrowdVisualEvidence, RigidMorphWritesReachBothCrowdRayInstances)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Owner.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+        auto& source = Owner.GetComponent<MeshComponent>().m_MeshSource;
+        ASSERT_NO_FATAL_FAILURE(RunInFrame([&]
+                                           { source = MeshPrimitives::CreateCube()->GetMeshSource(); }));
+        ASSERT_FALSE(source->HasBoneInfluences());
+        auto& batch = Owner.GetComponent<InstancedMeshComponent>();
+        for (u32 i = 0; i < 2; ++i)
+        {
+            InstanceData member;
+            member.StableID = i + 1;
+            member.Transform = glm::translate(glm::mat4(1), glm::vec3(i ? 2.0f : -2.0f, 0.5f, 0.0f));
+            batch.Instances.Add(member);
+        }
+        batch.InvalidateMergedCache();
+        MorphTarget lift("Lift", static_cast<u32>(source->GetVertices().Num()));
+        for (auto& delta : lift.Vertices)
+            delta.DeltaPosition = { 0.0f, 2.0f, 0.0f };
+        auto& morph = Owner.AddComponent<MorphTargetComponent>();
+        morph.MorphTargets = Ref<MorphTargetSet>::Create();
+        morph.MorphTargets->AddTarget(lift);
+
+        const bool trace = RenderCommand::SupportsRayTracing() && HeapBinding::ShaderHeapIndexingSupported();
+        auto& map = Renderer3D::GetShadowMap();
+        struct Restore
+        {
+            ShadowMap& Map;
+            ShadowSettings Settings;
+            ~Restore()
+            {
+                Map.SetSettings(Settings);
+            }
+        } restore{ map, map.GetSettings() };
+        if (trace)
+        {
+            auto& scene = GetScene();
+            for (auto entity : scene.GetAllEntitiesWith<DirectionalLightComponent>())
+            {
+                auto& sun = Entity(entity, &scene).GetComponent<DirectionalLightComponent>();
+                sun.m_Direction = glm::normalize(glm::vec3(0, -1, -1));
+                sun.m_RayTracedShadows = true;
+            }
+            auto settings = map.GetSettings();
+            settings.Enabled = true;
+            settings.VSM.Enabled = false;
+            settings.Technique = ShadowTechnique::RayTraced;
+            settings.RayTraced.LightAngularRadiusDegrees = 0.0f;
+            map.SetSettings(settings);
+        }
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
+        Renderer3D::ApplyRendererSettings();
+        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
+        camera.SetViewportSize(640, 360);
+        camera.SetPose({ 0, 12, 2 }, 0, std::atan2(12.0f, 3.0f));
+        batch.CastShadows = true;
+        morph.SetWeight("Lift", 0.25f);
+        RunEditorFrames(camera, 24);
+
+        // The two members share one CPU-written stream. Neither has a skinning
+        // dispatch, and a held pose must leave the producer revision alone.
+        const auto check = [](u32& revision)
+        {
+            const auto& scene = Renderer3D::GetGPUScene();
+            u32 count = 0;
+            const u32 slots = scene.GetInstanceSlotCount();
+            for (u32 slot = 0; slot < slots; ++slot)
+            {
+                const auto* record = scene.GetLiveInstanceRecordBySlot(slot);
+                if (!record || !(record->Flags & GPUSceneInstanceFlagAnimated))
+                    continue;
+                const auto* geometry = scene.GetLiveGeometryRecordBySlot(record->GeometryIndex, record->GeometryGeneration);
+                ASSERT_NE(geometry, nullptr);
+                EXPECT_NE(geometry->Flags & GPUSceneGeometryFlagDeformed, 0u);
+                EXPECT_NE(record->DeformedContentRevision, 0u);
+                if (count++ == 0u)
+                    revision = record->DeformedContentRevision;
+                EXPECT_EQ(record->DeformedContentRevision, revision);
+            }
+            EXPECT_EQ(count, 2u);
+        };
+        u32 low = 0, high = 0, held = 0;
+        Frame before, after, lowOff, highOff;
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, before));
+        ASSERT_NO_FATAL_FAILURE(check(low));
+        if (trace)
+        {
+            batch.CastShadows = false;
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, lowOff));
+            batch.CastShadows = true;
+        }
+        morph.SetWeight("Lift", 1.0f);
+        RunEditorFrames(camera, 1);
+        ASSERT_NO_FATAL_FAILURE(check(high));
+        EXPECT_NE(high, low);
+        if (trace)
+        {
+            EXPECT_EQ(Renderer3D::GetRayTracingStats().Frame.BlasRefits, 1u);
+            const auto* pass = Renderer3D::GetRayTracedShadowPass();
+            ASSERT_NE(pass, nullptr);
+            EXPECT_EQ(pass->GetStats().RayTracedLights, 1u);
+            EXPECT_EQ(pass->GetStats().FallbackLights, 0u);
+        }
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, after));
+        ASSERT_NO_FATAL_FAILURE(check(held));
+        EXPECT_EQ(held, high);
+        EXPECT_GT(ChangedPixels(before, after), 100u);
+        WriteCrowdFrame(before, "Crowd", "RigidMorphLow");
+        WriteCrowdFrame(after, "Crowd", "RigidMorphHigh");
+        if (trace)
+        {
+            // Subtract the same pose without casting to isolate the floor
+            // shadow. A stale BLAS would leave it at the original height.
+            batch.CastShadows = false;
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, highOff));
+            EXPECT_GT(ChangedPixels(before, lowOff), kMinGuestShadowPixels);
+            EXPECT_GT(ChangedPixels(after, highOff), kMinGuestShadowPixels);
+            const f64 shift = std::abs(ChangedPixelsMeanRow(before, lowOff) - ChangedPixelsMeanRow(after, highOff));
+            EXPECT_GT(shift, 10.0);
+            std::cout << "[ CROWD ] RigidMorph shadow shift=" << shift << " px\n";
+            WriteCrowdFrame(lowOff, "CrowdOff", "RigidMorphLow");
+            WriteCrowdFrame(highOff, "CrowdOff", "RigidMorphHigh");
+            batch.CastShadows = true;
+        }
+        camera.SetPose({ 0, 5, 10 }, 0, std::atan2(4.0f, 10.0f));
+        Frame front;
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, front));
+        WriteCrowdFrame(front, "Crowd", "RigidMorphFront");
+        std::cout << "[ CROWD ] RigidMorph rayTracing=" << trace << " revisions=" << low << '/' << high << '/' << held << '\n';
     }
 
     TEST_F(CrowdVisualEvidence, ResetFrameSequencesDropsCrowdMotionForOneFrame)

@@ -775,6 +775,39 @@ namespace OloEngine::Tests
         EXPECT_EQ(m_Scene.GetStats().Resident.BlasByClass[static_cast<sizet>(GeometryClass::Deformed)], 2u);
     }
 
+    TEST_F(RayTracingSceneFixture, RigidCrowdMembersShareOneRefitPerMorphWrite)
+    {
+        const auto key = MakeGeometryKey(10, 20);
+        const auto frame = [&](u32 revision)
+        {
+            m_Backend->ClearRecording();
+            BeginFrame();
+            for (u64 member : { 1u, 2u })
+            {
+                if (revision == 0u)
+                    StageInstance(member, key, MakeTraceableGeometry(), MakeMaterial());
+                else
+                    StageDeformedInstance(member, key, MakeTraceableGeometry(), MakeMaterial(), revision);
+            }
+            EndFrame();
+            m_Scene.Update(m_GPUScene);
+        };
+
+        frame(0);
+        ASSERT_EQ(m_Backend->Builds.size(), 1u);
+        EXPECT_EQ(m_Backend->Builds[0].Class, GeometryClass::Static);
+        frame(1);
+        ASSERT_EQ(m_Backend->Builds.size(), 1u);
+        EXPECT_EQ(m_Backend->Builds[0].Reason, BuildReason::ClassChanged);
+        EXPECT_EQ(m_Backend->Builds[0].Class, GeometryClass::Deformed);
+        frame(1);
+        EXPECT_TRUE(m_Backend->Builds.empty());
+        frame(2);
+        ASSERT_EQ(m_Backend->Builds.size(), 1u);
+        EXPECT_EQ(m_Backend->Builds[0].Reason, BuildReason::DeformedRefit);
+        EXPECT_EQ(m_Backend->LastInstances.size(), 2u);
+    }
+
     TEST_F(RayTracingSceneFixture, AnAdvancingPoseRefitsRatherThanRebuilds)
     {
         const GPUSceneGeometryKey key = MakeGeometryKey(10, 20);
