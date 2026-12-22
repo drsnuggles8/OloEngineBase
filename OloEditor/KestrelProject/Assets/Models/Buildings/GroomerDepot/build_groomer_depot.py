@@ -108,7 +108,9 @@ def inside(b, front, rear, rng):
             n = round(length / 0.24)
             for k in range(n):
                 a, c = length * k / n, length * (k + 1) / n
-                b.poly([(a, 0.05, 0.0), (c, 0.05, 0.0), (c, 3.5, 0.0), (a, 3.5, 0.0)], rng.choice(kit.DARK))
+                # The back wall goes up into the gable, the side walls to the eave.
+                ya, yc = (ROOF.y(x0 + a) - 0.02, ROOF.y(x0 + c) - 0.02) if yaw == 0 else (ROOF.y(x1) - 0.02,) * 2
+                b.poly([(a, 0.05, 0.0), (c, 0.05, 0.0), (c, yc, 0.0), (a, ya, 0.0)], rng.choice(kit.DARK))
     kit.plank(b, (-2.1, 0.90, z0 + 0.38), (2.9, 0.06, 0.62), "TrimTimber:brown0", rng, bevel=0.01)
     for x in (-3.4, -0.8):
         for z in (z0 + 0.14, z0 + 0.62):

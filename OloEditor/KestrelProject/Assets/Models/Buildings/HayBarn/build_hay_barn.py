@@ -26,6 +26,7 @@ def sides(b, w, d):
 
 def leaf(b, x0, y0, x1, y1, rng, z=0.03, hinge=0):
     """A ledged door of rough boards on two long straps; `hinge`: 0 left, 1 right."""
+    b.poly([(x0 - 0.10, y0 - 0.10, z - 0.045), (x1 + 0.10, y0 - 0.10, z - 0.045), (x1 + 0.10, y1 + 0.08, z - 0.045), (x0 - 0.10, y1 + 0.08, z - 0.045)], kit.DARK[2])  # behind the joints
     n = max(3, round((x1 - x0) / 0.19))
     w = (x1 - x0) / n
     for k in range(n):

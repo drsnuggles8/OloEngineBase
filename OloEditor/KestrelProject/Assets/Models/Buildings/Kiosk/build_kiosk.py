@@ -110,7 +110,7 @@ def inside(b, rng):
         x = -1.22
         while x < 1.15:
             if rng.random() < 0.80:
-                bottle(b, x, level + 0.013, z0 + 0.12 + rng.uniform(-0.02, 0.03), rng.choice(("TrimJoinery:green0", "TrimJoinery:green1", "TrimVillage:oxblood", "TrimJoinery:brass", "TrimJoinery:cream")), rng.uniform(0.85, 1.15))
+                bottle(b, x, level + 0.013, z0 + 0.12 + rng.uniform(-0.02, 0.03), rng.choice(("TrimJoinery:green0", "TrimJoinery:green1", "TrimVillage:oxblood", "TrimJoinery:stain")), rng.uniform(0.85, 1.15))
             x += rng.uniform(0.10, 0.17)
     b.tube((0.2, 2.50, z0 + 0.75), (0.2, 2.24, z0 + 0.75), 0.006, "TrimJoinery:iron", sides=5)
     b.lathe((0.2, 2.24, z0 + 0.75), (0, -1, 0), [(0.02, 0.0), (0.04, 0.02), (0.13, 0.085), (0.12, 0.085), (0.03, 0.03), (0.0, 0.03)], "TrimJoinery:white", segments=12)
