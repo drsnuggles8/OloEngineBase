@@ -16,6 +16,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -156,8 +157,9 @@ namespace
 
     struct PictureTriangle
     {
+        u32 FirstIndex;
         glm::vec3 Normal;
-        glm::vec3 Centre;
+        std::array<glm::vec3, 3> Corners;
     };
 
     std::vector<PictureTriangle> TrianglesOf(const MeshSource& mesh, const Picture& picture)
@@ -180,7 +182,7 @@ namespace
                 const glm::vec2 uv = glm::vec2(middle.x, 1.0f - middle.y) * 1024.0f;
                 if (glm::any(glm::lessThan(uv, picture.Min)) || glm::any(glm::greaterThan(uv, picture.Max)))
                     continue;
-                out.push_back({ glm::normalize(glm::cross(b.Position - a.Position, c.Position - a.Position)), (a.Position + b.Position + c.Position) / 3.0f });
+                out.push_back({ i, glm::normalize(glm::cross(b.Position - a.Position, c.Position - a.Position)), { a.Position, b.Position, c.Position } });
             }
         }
         return out;
@@ -192,6 +194,8 @@ namespace
     TEST(KestrelArtPipeline, PicturesHaveNoSurfaceCloseBehindThem)
     {
         constexpr f32 kClose = 0.01f;
+        constexpr f32 kSame = 1.0e-5f; // rounding of a surface that touches the picture's plane
+        constexpr i32 kSteps = 12;     // samples along each side of a picture's triangle
         const fs::path project = StageProject("pictures-behind");
         sizet checked = 0;
         for (const char* spec : kReferenceSpecs)
@@ -216,16 +220,31 @@ namespace
                                 for (u32 k = 0; k < 3; ++k)
                                     p[k] = vertices[static_cast<i32>(indices[static_cast<i32>(i + k)])].Position;
                                 const glm::vec3 cross = glm::cross(p[1] - p[0], p[2] - p[0]);
-                                if (glm::length(cross) < 1.0e-6f || glm::dot(glm::normalize(cross), front.Normal) < 0.9f)
+                                if (i == front.FirstIndex || glm::length(cross) < 1.0e-6f)
                                     continue;
-                                const f32 behind = glm::dot(front.Centre - p[0], glm::normalize(cross));
-                                if (behind < 1.0e-4f || behind > kClose)
+                                const glm::vec3 normal = glm::normalize(cross);
+                                if (glm::dot(normal, front.Normal) < 0.9f)
                                     continue;
-                                const glm::vec3 at = front.Centre - behind * glm::normalize(cross);
-                                bool inside = true;
-                                for (u32 k = 0; k < 3; ++k)
-                                    inside = inside && glm::dot(glm::cross(p[(k + 1) % 3] - p[k], at - p[k]), cross) >= 0.0f;
-                                EXPECT_FALSE(inside) << picture.Name << ": a surface " << behind * 1000.0f << " mm behind it";
+                                f32 found = -1.0f;
+                                for (i32 u = 0; u < kSteps && found < 0.0f; ++u)
+                                {
+                                    for (i32 v = 0; u + v < kSteps && found < 0.0f; ++v)
+                                    {
+                                        const f32 x = (static_cast<f32>(u) + 1.0f / 3.0f) / static_cast<f32>(kSteps);
+                                        const f32 y = (static_cast<f32>(v) + 1.0f / 3.0f) / static_cast<f32>(kSteps);
+                                        const glm::vec3 sample = front.Corners[0] * (1.0f - x - y) + front.Corners[1] * x + front.Corners[2] * y;
+                                        const f32 behind = glm::dot(sample - p[0], normal);
+                                        if (behind < -kSame || behind > kClose)
+                                            continue;
+                                        const glm::vec3 at = sample - behind * normal;
+                                        bool inside = true;
+                                        for (u32 k = 0; k < 3; ++k)
+                                            inside = inside && glm::dot(glm::cross(p[(k + 1) % 3] - p[k], at - p[k]), cross) >= 0.0f;
+                                        if (inside)
+                                            found = std::max(behind, 0.0f);
+                                    }
+                                }
+                                EXPECT_LT(found, 0.0f) << picture.Name << ": a surface " << found * 1000.0f << " mm behind it";
                             }
                         }
                     }
