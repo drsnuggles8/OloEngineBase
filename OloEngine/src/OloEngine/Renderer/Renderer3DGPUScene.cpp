@@ -620,7 +620,8 @@ namespace OloEngine
         if (cpuMorphDeformed)
         {
             const u32 rev32 = static_cast<u32>(meshSource->GetMorphWriteRevision());
-            resolvedAnimated.m_IsAnimated = true;
+            // CPU overlays need BLAS refits but have no bone history to publish.
+            // Keep the instance rigid and mark the geometry deformed below.
             resolvedAnimated.m_DeformedContentRevision = rev32 != 0u ? rev32 : 1u;
         }
         else

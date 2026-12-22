@@ -226,7 +226,10 @@ namespace OloEngine::RayTracing
         // revisions: both lanes are 0 on a rigid instance and 0 == 0 is the
         // DISCONTINUOUS reading, so inference would classify every rigid mesh
         // as a deforming one (animated-surface-records.md §3).
-        if ((instance.Flags & GPUSceneInstanceFlagAnimated) != 0u)
+        // CPU morph overlays already contain the final vertices. They need
+        // refits without claiming a skinned instance's pose history.
+        const bool deformedStream = (geometry->Flags & GPUSceneGeometryFlagDeformed) != 0u;
+        if (deformedStream || (instance.Flags & GPUSceneInstanceFlagAnimated) != 0u)
         {
             RendererSupport::Request request;
             request.Api = RendererSupport::Backend::Vulkan;
@@ -236,7 +239,7 @@ namespace OloEngine::RayTracing
             request.ShadowTechnique = RendererSupport::Shadow::RayTraced;
             RendererSupport::Capabilities capabilities;
             capabilities.RayQueries = true;
-            capabilities.DeformedRayStream = (geometry->Flags & GPUSceneGeometryFlagDeformed) != 0u;
+            capabilities.DeformedRayStream = deformedStream;
             return RendererSupport::Evaluate(request, capabilities).Status == RendererSupport::Outcome::Unsupported
                        ? GeometryClass::Unsupported
                        : GeometryClass::Deformed;

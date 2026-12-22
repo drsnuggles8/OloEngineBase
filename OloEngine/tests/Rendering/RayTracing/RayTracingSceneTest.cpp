@@ -725,6 +725,38 @@ namespace OloEngine::Tests
         EXPECT_EQ(m_Scene.GetStats().Resident.BlasByClass[static_cast<sizet>(GeometryClass::Deformed)], 2u);
     }
 
+    TEST_F(RayTracingSceneFixture, CpuMorphRefitsOnWritesWithoutClaimingBoneHistory)
+    {
+        const auto key = MakeGeometryKey(10, 20);
+        const auto stage = [&](u32 revision)
+        {
+            m_Backend->ClearRecording();
+            BeginFrame();
+            auto geometry = MakeTraceableGeometry();
+            geometry.m_Flags |= GPUSceneGeometryFlagDeformed;
+            m_GPUScene.ExtractGeometry(key, geometry);
+            m_GPUScene.ExtractMaterial(MakeMaterialKey(1), MakeMaterial());
+            GPUSceneInstanceInput instance{};
+            instance.m_Material = MakeMaterialKey(1);
+            instance.m_VisibilityMask = std::numeric_limits<u32>::max();
+            instance.m_DeformedContentRevision = revision;
+            m_GPUScene.ExtractInstance(MakeInstanceKey(1, key), instance);
+            EndFrame();
+            m_Scene.Update(m_GPUScene);
+        };
+
+        stage(1);
+        ASSERT_EQ(m_Backend->Builds.size(), 1u);
+        EXPECT_EQ(m_Backend->Builds[0].Class, GeometryClass::Deformed);
+        stage(1);
+        EXPECT_TRUE(m_Backend->Builds.empty());
+        stage(2); // Restore to neutral rewrites the same overlay.
+        ASSERT_EQ(m_Backend->Builds.size(), 1u);
+        EXPECT_EQ(m_Backend->Builds[0].Reason, BuildReason::DeformedRefit);
+        stage(2);
+        EXPECT_TRUE(m_Backend->Builds.empty());
+    }
+
     TEST_F(RayTracingSceneFixture, AnAdvancingPoseRefitsRatherThanRebuilds)
     {
         const GPUSceneGeometryKey key = MakeGeometryKey(10, 20);

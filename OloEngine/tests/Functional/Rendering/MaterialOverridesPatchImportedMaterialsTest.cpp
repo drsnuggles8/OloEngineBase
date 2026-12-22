@@ -30,6 +30,7 @@
 #include "OloEngine/Renderer/GPUScene/GPUSceneTypes.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MaterialOverride.h"
+#include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/SubmeshMaterialResolve.h"
@@ -160,6 +161,31 @@ class MaterialOverridesPatchImportedMaterialsTest : public FunctionalTest
     Material m_Default;
     Entity m_Dog;
 };
+
+TEST_F(MaterialOverridesPatchImportedMaterialsTest, VirtualFallbackPatchesTheSelectedLevelsOwnMaterial)
+{
+    const auto level = MakeTwoSubmeshSource();
+    const auto* levelNose = level->GetImportedMaterialPtrForSubmesh(0);
+    ASSERT_NE(levelNose, m_ImportedNose.Raw());
+    auto& lod = m_Dog.AddComponent<LODGroupComponent>();
+    lod.m_ActiveAnimatedMesh = Ref<Mesh>::Create(level);
+    const auto entity = static_cast<entt::entity>(m_Dog);
+
+    const auto classic = GetScene().PrepareVirtualMeshDraw(entity, m_Source, false);
+    EXPECT_FALSE(classic.UseVirtualGeometry);
+    ASSERT_EQ(classic.Source.Raw(), level.Raw());
+    ASSERT_NE(classic.Patches, nullptr);
+    ASSERT_NE(classic.Patches->Find(levelNose), nullptr);
+    EXPECT_FLOAT_EQ(classic.Patches->Find(levelNose)->GetRoughnessFactor(), 0.35f);
+    EXPECT_EQ(classic.Patches->Find(m_ImportedNose.Raw()), nullptr);
+
+    const auto clusters = GetScene().PrepareVirtualMeshDraw(entity, m_Source, true);
+    EXPECT_TRUE(clusters.UseVirtualGeometry);
+    ASSERT_EQ(clusters.Source.Raw(), m_Source.Raw());
+    ASSERT_NE(clusters.Patches, nullptr);
+    EXPECT_NE(clusters.Patches->Find(m_ImportedNose.Raw()), nullptr);
+    EXPECT_EQ(clusters.Patches->Find(levelNose), nullptr);
+}
 
 TEST_F(MaterialOverridesPatchImportedMaterialsTest, ThePatchedSubmeshShadesWithACopyAndTheOtherKeepsItsImportedMaterial)
 {

@@ -134,9 +134,9 @@ namespace OloEngine
     {
         GPUSceneGeometryFlagActive = 1u << 0,
         // This record's vertex stream is a DEFORMED one (issue #1229): a
-        // per-surface buffer holding the skinned-and-morphed vertices a compute
-        // dispatch wrote this frame, not the shared rest surface the mesh asset
-        // owns.
+        // per-surface buffer written by skinning, a CPU morph overlay, or
+        // another deformation producer. A CPU overlay needs refits even when
+        // the instance has no animated bone palette.
         //
         // It is a GEOMETRY flag rather than an instance flag because it
         // describes the stream, and because that is the level the consumer asks
@@ -338,8 +338,8 @@ namespace OloEngine
         // re-deriving it from CPU state they cannot see.
         u32 DeformationResetCause = 0;
         // How many times this surface's DEFORMED VERTEX STREAM has actually
-        // been rewritten (issue #1229). Zero on a rigid instance and on an
-        // animated one with no deformed stream.
+        // been rewritten (issue #1229). Zero without a deformed stream.
+        // CPU morphs advance this independently of bone history (#2126).
         //
         // This lane was `DeformationPad0`, so it costs no bytes and moves no
         // offset — the std430 mirror declared the same padding word.

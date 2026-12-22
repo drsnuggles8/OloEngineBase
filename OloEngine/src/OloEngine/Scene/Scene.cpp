@@ -2794,9 +2794,6 @@ namespace OloEngine
         return meshComp.m_MeshSource;
     }
 
-    // Write the cached base surface back into a mesh and re-upload it.
-    //
-    // The morph pass deforms the MeshSource's vertex buffer IN PLACE, and a
     // Resolve the surface an entity actually draws / binds / extracts (#2126).
     // When this entity has evaluated morph targets against `baseSource`, it
     // owns a per-entity `DeformedSurface` overlay; otherwise it reads the
@@ -2805,6 +2802,32 @@ namespace OloEngine
                                                             const MorphTargetComponent* morphComp)
     {
         return (morphComp != nullptr) ? morphComp->ResolveSurface(baseSource) : baseSource;
+    }
+
+    Scene::VirtualMeshDraw Scene::PrepareVirtualMeshDraw(entt::entity entity, const Ref<MeshSource>& source,
+                                                         bool virtualGeometryEnabled)
+    {
+        if (!source)
+        {
+            return {};
+        }
+        // The cluster DAG is cooked once per asset handle. Only a classic draw
+        // can consume an entity's changing overlay, including its selected LOD.
+        const auto* morph = m_Registry.try_get<MorphTargetComponent>(entity);
+        if (!virtualGeometryEnabled || (morph && morph->DeformedSurface))
+        {
+            if (const auto* mesh = m_Registry.try_get<MeshComponent>(entity);
+                mesh && mesh->m_MeshSource == source)
+            {
+                const auto base = AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(entity), *mesh);
+                const auto surface = MorphSurfaceSource(base, morph);
+                if (!virtualGeometryEnabled || surface != base)
+                {
+                    return { surface, PrepareMaterialOverrides(entity, surface->GetImportedMaterials()), false };
+                }
+            }
+        }
+        return { source, PrepareMaterialOverrides(entity, source->GetImportedMaterials()), virtualGeometryEnabled };
     }
 
     // Write the cached rest surface back to the entity's own DeformedSurface
@@ -18366,11 +18389,7 @@ namespace OloEngine
                 const Material* overrideMaterial = m_Registry.all_of<MaterialComponent>(entity)
                                                        ? &m_Registry.get<MaterialComponent>(entity).m_Material
                                                        : nullptr;
-                // The entity's patches of this source's imported materials (issue
-                // #1533) — handed to BOTH arms of the master switch below, so the
-                // A/B differs only in the renderer, as it must.
-                const MaterialOverrideCache* materialPatches =
-                    PrepareMaterialOverrides(entity, meshSource->GetImportedMaterials());
+                const auto draw = PrepareVirtualMeshDraw(entity, meshSource, virtualGeometryEnabled);
 
                 const glm::mat4 worldTransform = GetWorldTransform(entity);
                 const i32 entityID = static_cast<i32>(std::to_underlying(entity));
@@ -18423,13 +18442,12 @@ namespace OloEngine
                                            : boneMatrices;
                 }
 
-                // Master switch off (RendererSettings::VirtualGeometryEnabled): draw the very
-                // same MeshSource through the classic mesh path instead of dropping it. Same
-                // geometry, same material-resolution rule, same shadow-caster rule, same baked
-                // lightmap region — the only difference is the renderer. That is what makes the
-                // toggle a usable A/B.
-                if (!virtualGeometryEnabled)
+                if (!draw.UseVirtualGeometry)
                 {
+                    if (virtualGeometryEnabled)
+                    {
+                        ++vgDiagnostics.MorphFallbacks;
+                    }
                     if (Renderer3D::IsPrimaryViewFrame())
                     {
                         Renderer3D::StageVirtualSourceRanges(stableEntityId, virtualMesh.m_MeshSource, *meshSource, worldTransform);
@@ -18446,19 +18464,12 @@ namespace OloEngine
                         fallbackSkeleton = skeletonComponent->m_Skeleton.Raw();
                     }
                     const auto* morph = m_Registry.try_get<MorphTargetComponent>(entity);
-                    Ref<MeshSource> baseFallback = meshSource;
-                    if (const auto* meshComp = m_Registry.try_get<MeshComponent>(entity);
-                        meshComp != nullptr && meshComp->m_MeshSource == meshSource)
-                    {
-                        baseFallback = AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(entity), *meshComp);
-                    }
-                    const Ref<MeshSource> fallbackSource = MorphSurfaceSource(baseFallback, morph);
-                    SubmitMeshSourceClassic(fallbackSource, worldTransform, overrideMaterial, entityID, stableEntityId,
+                    SubmitMeshSourceClassic(draw.Source, worldTransform, overrideMaterial, entityID, stableEntityId,
                                             /*lodGroup*/ nullptr,
                                             meshHasActiveShadows && virtualMesh.m_CastShadows,
                                             lightmapScaleOffset, boneMatrices, prevBoneMatrices,
                                             fallbackSkeleton, &animatedCensus,
-                                            morph, materialPatches);
+                                            morph, draw.Patches);
                     continue;
                 }
 
@@ -18490,10 +18501,10 @@ namespace OloEngine
                 // so the shadow caches redraw a character whose skeleton was
                 // swapped or reset in place (#2091).
                 const bool queued = Renderer3D::SubmitVirtualMesh(
-                    virtualMesh.m_MeshSource, meshSource, worldTransform, overrideMaterial,
+                    virtualMesh.m_MeshSource, draw.Source, worldTransform, overrideMaterial,
                     GetDefaultMaterial(), entityID, stableEntityId, virtualMesh.m_ErrorThresholdPixels,
                     castsShadow, lightmapScaleOffset, boneMatrices,
-                    boneHistory ? prevBoneMatrices : std::span<const glm::mat4>{}, materialPatches);
+                    boneHistory ? prevBoneMatrices : std::span<const glm::mat4>{}, draw.Patches);
                 if (queued)
                 {
                     ++vgDiagnostics.Submitted;

@@ -1,6 +1,10 @@
 // OLO_TEST_LAYER: integration
 #include "OloEnginePCH.h"
 #include "RendererAttachedTest.h"
+#include "ProjectIsolation.h"
+#include "TestTempDir.h"
+#include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.h"
 #include "VisualEvidenceGuards.h"
 #include "TestRenderBackend.h"
 #include "OloEngine/Renderer/AnimatedModel.h"
@@ -1381,6 +1385,23 @@ namespace OloEngine::Tests
         ASSERT_NE(surface.Raw(), sharedBase.Raw());
         EXPECT_FALSE(surface->HasShadowIndices()) << "the overlay kept the base's welded shadow indices";
 
+        const auto& gpuScene = Renderer3D::GetGPUScene();
+        u32 overlays = 0;
+        const u32 slots = gpuScene.GetInstanceSlotCount();
+        for (u32 slot = 0; slot < slots; ++slot)
+        {
+            const auto* instance = gpuScene.GetLiveInstanceRecordBySlot(slot);
+            if (!instance || instance->DeformedContentRevision == 0u)
+                continue;
+            const auto* geometry = gpuScene.GetLiveGeometryRecordBySlot(instance->GeometryIndex, instance->GeometryGeneration);
+            ASSERT_NE(geometry, nullptr);
+            EXPECT_NE(geometry->Flags & GPUSceneGeometryFlagDeformed, 0u);
+            EXPECT_EQ(instance->Flags & GPUSceneInstanceFlagAnimated, 0u);
+            EXPECT_EQ(instance->DeformedContentRevision, surface->GetMorphWriteRevision());
+            ++overlays;
+        }
+        EXPECT_EQ(overlays, 1u) << "only the morphing cube has a deformed stream";
+
         const auto expectHeights = [&](const Frame& frame, const char* what, f32 z, f32 height)
         {
             const f32 drawn = DrawnHeight(frame, z);
@@ -1396,6 +1417,31 @@ namespace OloEngine::Tests
         expectHeights(morphed, "morpher at weight 1", kMorpherZ, kRestHeight + kMorphRaise);
         expectHeights(morphed, "sibling at weight 1", kSiblingZ, kRestHeight);
         EXPECT_EQ(SiblingHalfChangedPixels(rest, morphed), 0u) << "the unmorphed sibling changed when the other entity morphed";
+
+        if (GetParam() == RenderingPath::Deferred)
+        {
+            ProjectIsolation::ScopedProjectRestore project;
+            ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(TempDir("project"), "MorphFallback"));
+            const auto handle = AssetManager::AddMemoryOnlyAsset(sharedBase);
+            ASSERT_NE(static_cast<u64>(handle), 0u);
+            morpher.AddComponent<VirtualMeshComponent>().m_MeshSource = handle;
+            struct RestoreVirtualGeometry
+            {
+                bool Enabled = Renderer3D::GetRendererSettings().VirtualGeometryEnabled;
+                ~RestoreVirtualGeometry()
+                {
+                    Renderer3D::GetRendererSettings().VirtualGeometryEnabled = Enabled;
+                    Renderer3D::ApplyRendererSettings();
+                }
+            } restore;
+            Renderer3D::GetRendererSettings().VirtualGeometryEnabled = true;
+            Renderer3D::ApplyRendererSettings();
+            Frame fallback;
+            ASSERT_NO_FATAL_FAILURE(capture(1.0f, "PerEntityMorphShadowVirtual", fallback));
+            EXPECT_EQ(VirtualMeshRegistry::Get().GetSubmissionDiagnostics().MorphFallbacks, 1u);
+            expectHeights(fallback, "virtual morpher", kMorpherZ, kRestHeight + kMorphRaise);
+            expectHeights(fallback, "sibling beside virtual morpher", kSiblingZ, kRestHeight);
+        }
     }
 
     INSTANTIATE_TEST_SUITE_P(

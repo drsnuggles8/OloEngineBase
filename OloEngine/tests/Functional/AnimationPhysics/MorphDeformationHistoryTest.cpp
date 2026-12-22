@@ -477,6 +477,29 @@ TEST_F(MorphDeformationHistoryTest, SwappingTheSurfaceDropsTheCachedBaseSurface)
 // Issue #2126: per-entity deformed output isolation.
 // ---------------------------------------------------------------------------
 
+TEST_F(MorphDeformationHistoryTest, DeferredVirtualDrawFallsBackOnlyForTheMatchingOverlay)
+{
+    const auto shared = BaseSource();
+    Entity sibling = GetScene().CreateEntity("VirtualSibling");
+    sibling.AddComponent<MeshComponent>(shared);
+    ASSERT_TRUE(Morph().SetWeight("Smile", 1.0f));
+    RunFrames(4);
+
+    const auto draw = GetScene().PrepareVirtualMeshDraw(static_cast<entt::entity>(m_Entity), shared, true);
+    EXPECT_FALSE(draw.UseVirtualGeometry);
+    ASSERT_EQ(draw.Source.Raw(), ActiveSurface().Raw());
+    EXPECT_NEAR(draw.Source->GetVertices()[0].Position.y, kSmileDelta.y, 1e-4f);
+
+    const auto other = GetScene().PrepareVirtualMeshDraw(static_cast<entt::entity>(sibling), shared, true);
+    EXPECT_TRUE(other.UseVirtualGeometry);
+    EXPECT_EQ(other.Source.Raw(), shared.Raw());
+
+    const auto differentAsset = MakeMorphableQuad();
+    const auto unrelated = GetScene().PrepareVirtualMeshDraw(static_cast<entt::entity>(m_Entity), differentAsset, true);
+    EXPECT_TRUE(unrelated.UseVirtualGeometry);
+    EXPECT_EQ(unrelated.Source.Raw(), differentAsset.Raw());
+}
+
 TEST_F(MorphDeformationHistoryTest, AnUnmorphedEntitySharingTheSourceDrawsTheBaseShape)
 {
     Ref<MeshSource> shared = BaseSource();
