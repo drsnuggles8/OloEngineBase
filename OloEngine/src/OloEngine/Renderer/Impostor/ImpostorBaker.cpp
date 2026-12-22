@@ -305,9 +305,13 @@ namespace OloEngine
         // between here and ScenePass sets it again (see the guard's header).
         // The bake uses its own UBO binding, so the camera UBO is left alone.
         CaptureStateGuard stateGuard{ framebuffer, /*restoreCameraUBO=*/false };
-        // Depth test + write on so per-tile silhouettes resolve correctly.
+        // The nearest surface wins each texel, whatever the last pass left set.
         RenderCommand::SetDepthTest(true);
         RenderCommand::SetDepthMask(true);
+        RenderCommand::SetDepthFunc(RHI::CompareOp::Less);
+        // The second target's alpha is a depth. Blended by it, a normal mixes with
+        // what lies behind it and the card is lit from the wrong side.
+        RenderCommand::SetBlendState(false);
         // Culling OFF like every face bake — winding caveat in
         // RHIProjectionSeam.h, two-sided leaves in Impostor_Bake.glsl.
         RenderCommand::DisableCulling();
