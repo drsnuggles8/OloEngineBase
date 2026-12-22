@@ -34,7 +34,7 @@ void main()
         s_PlantDispatch = uvec4(min(total, kPlantDispatchWidth), (total + kPlantDispatchWidth - 1u) / kPlantDispatchWidth, 1u, 0u);
         if (s_EmitStats != 0u)
         {
-            oloStatAdd(OLO_STAT_FoliageCullGenerated, t_Counts.z);
+            oloStatAdd(OLO_STAT_FoliageCullGenerated, t_Reserved[0].x); // plants, without the rows a clearing left empty
             oloStatAdd(OLO_STAT_FoliageCullGroupsTested, s_ChunkCount);
             oloStatAdd(OLO_STAT_FoliageCullGroupsVisible, total);
         }

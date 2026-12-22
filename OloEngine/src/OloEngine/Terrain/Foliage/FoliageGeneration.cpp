@@ -49,8 +49,10 @@ namespace OloEngine
         TArray<TArray<FoliagePlacement::Placement>> placements;
         if (input->ForestRows.IsEmpty() &&
             !FoliageKinds::GenerateLayers(input->Layers, input->Heights, input->Resolution, input->Masks, input->WorldSizeX,
-                                          input->WorldSizeZ, input->HeightScale, placements, &input->Cancelled))
+                                          input->WorldSizeZ, input->HeightScale, placements, &input->Cancelled, &result->Edge))
             return {};
+        if (!input->ForestRows.IsEmpty())
+            result->Edge = input->ForestRowsEdge;
         finish(result->PlacementMs);
         // Rows are in chunk order and records in the generator's, so a plant keeps the id it always
         // got; m_BufferIndex joins the two.

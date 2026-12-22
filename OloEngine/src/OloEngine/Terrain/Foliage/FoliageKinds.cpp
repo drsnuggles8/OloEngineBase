@@ -269,9 +269,33 @@ namespace OloEngine::FoliageKinds
         return -1;
     }
 
+    i32 FirstKind(const TArray<FoliageLayer>& layers, i32 parent)
+    {
+        for (i32 i = 0; i < layers.Num(); ++i)
+            if (layers[i].KindOf == parent)
+                return i;
+        return -1;
+    }
+
+    i32 DealToKind(const TArray<FoliageLayer>& layers, i32 parent, i32 firstKind, const ForestEdge& edge,
+                   FoliagePlacement::Placement& plant)
+    {
+        if (firstKind < 0)
+            return parent;
+        const FoliageLayer& layer = layers[parent];
+        const auto& position = plant.m_Row.PositionScale;
+        const i32 kind = ChooseKind(layer, plant.m_CellX, plant.m_CellZ, PlacementSeed(layers, parent),
+                                    edge.Weight({ position.x, position.z }, layer.ForestEdgeWidth));
+        if (kind < 0)
+            return parent;
+        plant.m_Row.RotationHeight.y *= HeightScaleOf(layer.Kinds[kind]);
+        return firstKind + kind;
+    }
+
     bool GenerateLayers(const TArray<FoliageLayer>& layers, const TArray<f32>& heights, u32 resolution,
                         const FoliagePlacement::MaskSnapshot& masks, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
-                        TArray<TArray<FoliagePlacement::Placement>>& out, const std::atomic<bool>* cancelled)
+                        TArray<TArray<FoliagePlacement::Placement>>& out, const std::atomic<bool>* cancelled,
+                        ForestEdge* edgeOut)
     {
         OLO_PROFILE_FUNCTION();
         const auto stopped = [cancelled]()
@@ -290,6 +314,8 @@ namespace OloEngine::FoliageKinds
                                                 worldSizeZ, heightScale, out[i], anyKinds && layers[i].ForestEdgeWidth > 0.0f); });
         if (stopped())
             return false;
+        if (edgeOut)
+            *edgeOut = {};
         if (!anyKinds)
             return true;
 
@@ -297,40 +323,27 @@ namespace OloEngine::FoliageKinds
         if (stopped())
             return false;
         // The kinds of a layer follow each other in the expanded list, in order.
-        TArray<i32> firstKind;
-        firstKind.Init(-1, layers.Num());
-        for (i32 i = layers.Num() - 1; i >= 0; --i)
-            if (layers[i].KindOf >= 0)
-                firstKind[layers[i].KindOf] = i;
         ParallelFor("FoliageKinds", layers.Num(), 1, [&](i32 i)
                     {
-            const FoliageLayer& layer = layers[i];
-            if (layer.KindOf >= 0)
+            if (layers[i].KindOf >= 0)
                 return;
+            const i32 firstKind = FirstKind(layers, i);
             auto& trees = out[i];
-            const u32 seed = PlacementSeed(layers, i);
             i32 kept = 0;
             for (i32 t = 0; t < trees.Num(); ++t)
             {
                 if (trees[t].m_Cleared)
                     continue;
-                i32 kind = -1;
-                if (firstKind[i] >= 0)
-                {
-                    const auto& position = trees[t].m_Row.PositionScale;
-                    kind = ChooseKind(layer, trees[t].m_CellX, trees[t].m_CellZ, seed,
-                                      edge.Weight({ position.x, position.z }, layer.ForestEdgeWidth));
-                }
-                if (kind < 0)
-                {
-                    trees[kept++] = trees[t];
-                    continue;
-                }
                 auto tree = trees[t];
-                tree.m_Row.RotationHeight.y *= HeightScaleOf(layer.Kinds[kind]);
-                out[firstKind[i] + kind].Add(tree);
+                const i32 to = DealToKind(layers, i, firstKind, edge, tree);
+                if (to == i)
+                    trees[kept++] = tree;
+                else
+                    out[to].Add(tree);
             }
             trees.SetNum(kept, EAllowShrinking::No); });
+        if (edgeOut)
+            *edgeOut = edge;
         return !stopped();
     }
 } // namespace OloEngine::FoliageKinds

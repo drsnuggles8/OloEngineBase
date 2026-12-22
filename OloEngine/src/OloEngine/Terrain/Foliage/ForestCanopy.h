@@ -30,6 +30,10 @@ namespace OloEngine
                                                    const TArray<FoliageLayer>& layers,
                                                    const ForestPlacements& trees,
                                                    std::span<const ForestCorridor> clearings);
+        // Brings a FromTrees image up to date after `change` (ForestCanopy::Repaint, without a GPU).
+        [[nodiscard]] bool Repaint(glm::vec2 extent, const TArray<FoliageLayer>& layers, const ForestPlacements& trees,
+                                   std::span<const ForestCorridor> clearings, const FoliagePlacement::ClearingChange& change,
+                                   i32 squares);
         [[nodiscard]] static ForestImage FromHabitat(u32 size, const TerrainData& tile,
                                                      glm::vec2 origin, glm::vec3 dimensions,
                                                      const TArray<FoliageLayer>& layers,
@@ -77,6 +81,18 @@ namespace OloEngine
                                    const TArray<FoliageLayer>& layers, const ForestPlacements& trees,
                                    const TArray<Ref<TerrainTile>>& tiles, bool refuseUpload,
                                    std::span<const CanopyLayerTextureSource> layerTextureSources = {});
+        // The published map after a construction edit (#2092): every texel the edit can have changed,
+        // painted again exactly as Prepare paints it, in the texture the terrain already has.
+        //
+        // CanRepaint says whether that covers the edit: not when it changes a clearing on the horizon,
+        // which is painted from the habitat, or when anything but the clearings changed.
+        [[nodiscard]] bool CanRepaint(const TerrainData& terrain, glm::vec3 dimensions) const;
+        // The farthest a crown of these layers paints from its tree, in metres.
+        [[nodiscard]] static f32 CrownReach(const TArray<FoliageLayer>& layers);
+        // `squares` is CrownReach in squares of `change`, rounded up. `trees` holds, in the
+        // generator's order, every tree within twice that of a mark.
+        void Repaint(const TerrainData& terrain, const ForestPlacements& trees, const FoliagePlacement::ClearingChange& change,
+                     i32 squares);
         // Computes the linear mean opaque albedo (rgb) and visibility flag (a = 1 or 0)
         // from a resident GPU Texture2D's mip 0 at `alphaCutoff`, converting native
         // readback formats (RGB8, RG8, R8, RGBA8, float, decoded compressed) cleanly.

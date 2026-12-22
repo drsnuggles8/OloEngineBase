@@ -777,6 +777,9 @@ namespace OloEngine::Tests
         auto superseded = cuts;
         superseded[0].Width = 24;
         ASSERT_TRUE(surface.m_TerrainData->SetForestClearings(superseded));
+        // A whole rebuild first, which is what an edit that is not local falls back to, and how it
+        // fails. The local edit has its turn below.
+        foliage.m_NeedsRebuild = true;
         renderer.RefuseNextCanopyUploadForTesting();
         Look(overhead, 1);
         EXPECT_EQ(renderer.GetPublishedRebuildSerial(), published);
@@ -824,6 +827,7 @@ namespace OloEngine::Tests
         EXPECT_GE(renderer.GetRebuildLatencyMs(), renderer.GetRebuildTimings().PlacementMs);
         EXPECT_NE(renderer.GetCanopy().Find(surface.m_TerrainData.get()), oldCanopy);
         EXPECT_LT(renderer.GetTotalInstanceCount(), initial);
+        const auto clearedInstances = renderer.GetTotalInstanceCount();
         for (const auto& tree : renderer.GetInstanceRegistry().GetRecords())
             ASSERT_FALSE(cuts[0].Contains({ tree.m_Position.x, tree.m_Position.z }));
         EXPECT_TRUE(VerifyTileCanopiesRetained(neighbourCanopies, renderer.GetCanopy()));
@@ -873,6 +877,48 @@ namespace OloEngine::Tests
         const auto restoredVsBeforeCentre = stripDiff(before, restored, kWidth / 2);
         const auto restoredVsBeforeOutside = stripDiff(before, restored, kWidth / 2 + 64);
         EXPECT_LE(restoredVsBeforeCentre, restoredVsBeforeOutside + 100u);
+
+        // The same cut and the same undo as edits of the published forest (#2092): the trees, the canopy
+        // and the picture a whole rebuild gave, in the frame after the edit.
+        {
+            const u64 edits = renderer.GetClearingEditCount();
+            const auto serial = renderer.GetPublishedRebuildSerial();
+            ASSERT_TRUE(surface.m_TerrainData->SetForestClearings(cuts));
+            Look(overhead, 1);
+            EXPECT_EQ(renderer.GetClearingEditCount(), edits + 1u) << "a thirty metre strip is not a rebuild";
+            EXPECT_GT(renderer.GetPublishedRebuildSerial(), serial);
+            EXPECT_FALSE(foliage.m_NeedsRebuild);
+            EXPECT_EQ(renderer.GetTotalInstanceCount(), clearedInstances);
+            for (const auto& tree : renderer.GetInstanceRegistry().GetRecords())
+                ASSERT_FALSE(cuts[0].Contains({ tree.m_Position.x, tree.m_Position.z }));
+            EXPECT_TRUE(VerifyTileCanopiesRetained(neighbourCanopies, renderer.GetCanopy()));
+            const auto editedCanopy = renderer.GetCanopy().Find(surface.m_TerrainData.get());
+            EXPECT_EQ(editedCanopy, restoredCanopy) << "the map is painted in place";
+            const auto samePixels = [&](const Ref<Texture2D>& lhs, const Ref<Texture2D>& rhs, const char* what)
+            {
+                TArray64<u8> a;
+                TArray64<u8> b;
+                ASSERT_TRUE(lhs && rhs && lhs->GetData(a) && rhs->GetData(b)) << what;
+                ASSERT_EQ(a.Num(), b.Num()) << what;
+                EXPECT_EQ(std::memcmp(a.GetData(), b.GetData(), static_cast<sizet>(a.Num())), 0) << what;
+            };
+            RunInFrame([&]()
+                       { samePixels(editedCanopy, clearedCanopy, "the edited canopy is not the rebuilt one"); });
+            Look(overhead, 23);
+            std::vector<u8> edited;
+            ASSERT_NO_FATAL_FAILURE(Save("ValleyClearedByEdit", edited));
+            const auto againstRebuild = stripDiff(valleyCleared, edited, kWidth / 2);
+            std::cout << "[Forest edit] " << renderer.GetRebuildLatencyMs() << " ms, strip against the rebuild=" << againstRebuild << '\n';
+            EXPECT_LE(againstRebuild, stripDiff(before, restored, kWidth / 2 + 64) + 100u);
+
+            ASSERT_TRUE(surface.m_TerrainData->SetForestClearings({}));
+            Look(overhead, 1);
+            EXPECT_EQ(renderer.GetClearingEditCount(), edits + 2u);
+            EXPECT_EQ(renderer.GetTotalInstanceCount(), initial);
+            EXPECT_TRUE(VerifyForestUndoRestoresInstances(savedInstances, renderer.GetInstanceRegistry().GetRecords()));
+            RunInFrame([&]()
+                       { samePixels(renderer.GetCanopy().Find(surface.m_TerrainData.get()), oldCanopy, "the undo left the canopy changed"); });
+        }
 
         struct Restore
         {

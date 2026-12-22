@@ -14,9 +14,9 @@ layout(std430, binding = 16) readonly buffer OloPlantParent
 // The tree table the cull read (FoliageTreeTable.h), immutable for this publication.
 layout(std430, binding = 19) readonly buffer OloTreeTable
 {
-    uvec4 t_Counts;  // layers, chunks, plants, moved poses
+    uvec4 t_Counts;  // layers, chunks, rows, moved poses
     uvec4 t_Offsets; // where each of the four starts in t_Words
-    uvec4 t_Reserved[2];
+    uvec4 t_Reserved[2]; // x of the first: plants
     uint t_Words[];
 };
 #include "FoliageTreeTable.glsl"

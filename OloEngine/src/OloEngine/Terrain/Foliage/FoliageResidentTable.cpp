@@ -341,29 +341,42 @@ namespace OloEngine
             m_Writes.Add({ offset, first, bytes });
     }
 
-    void FFoliageResidentTable::StageChunks(u32 tileIndex)
+    void FFoliageResidentTable::StageHeader()
+    {
+        FFoliageTreeTableHeader header = m_Source->GetHeader();
+        constexpr u32 kWord = sizeof(u32);
+        header.LayerOffset = 0;
+        header.ChunkOffset = header.LayerCount * static_cast<u32>(sizeof(FFoliageLayerRecord) / kWord);
+        header.RowOffset = header.ChunkOffset + header.ChunkCount * static_cast<u32>(sizeof(FFoliageChunkRecord) / kWord);
+        header.MovedOffset = header.RowOffset; // moved poses lie in the pool, counted in its rows
+        Stage(0, &header, sizeof(header));
+    }
+
+    void FFoliageResidentTable::StageChunk(u32 tileIndex, u32 index)
     {
         const FFoliageTreeTile& tile = m_Source->GetTiles()[static_cast<i32>(tileIndex)];
         const u32 firstRow = m_Residency.GetFirstRow(tileIndex);
-        const bool hasMoved = m_Residency.HasMoved(tileIndex);
+        FFoliageChunkRecord chunk = m_Source->GetChunks()[static_cast<i32>(index)];
+        if (firstRow == FoliageTreeTable::kNotResident)
+            chunk.FirstRow = FoliageTreeTable::kNotResident;
+        else
+            chunk.FirstRow = firstRow + (chunk.FirstRow - tile.FirstRow);
+        // The poses lie behind the tile's plants, two rows each. Without them a plant
+        // starts at rest where it stands now.
+        if (m_Residency.HasMoved(tileIndex))
+            chunk.FirstMoved = firstRow + tile.RowCount + 2u * (chunk.FirstMoved - tile.FirstMoved);
+        else
+            chunk.Moved[0] = chunk.Moved[1] = 0u;
+        Stage(sizeof(FFoliageTreeTableHeader) + static_cast<u64>(m_Source->GetHeader().LayerCount) * sizeof(FFoliageLayerRecord) +
+                  static_cast<u64>(index) * sizeof(FFoliageChunkRecord),
+              &chunk, sizeof(chunk));
+    }
+
+    void FFoliageResidentTable::StageChunks(u32 tileIndex)
+    {
+        const FFoliageTreeTile& tile = m_Source->GetTiles()[static_cast<i32>(tileIndex)];
         for (u32 i = 0; i < tile.ChunkCount; ++i)
-        {
-            const u32 index = tile.FirstChunk + i;
-            FFoliageChunkRecord chunk = m_Source->GetChunks()[static_cast<i32>(index)];
-            if (firstRow == FoliageTreeTable::kNotResident)
-                chunk.FirstRow = FoliageTreeTable::kNotResident;
-            else
-                chunk.FirstRow = firstRow + (chunk.FirstRow - tile.FirstRow);
-            // The poses lie behind the tile's plants, two rows each. Without them a plant
-            // starts at rest where it stands now.
-            if (hasMoved)
-                chunk.FirstMoved = firstRow + tile.RowCount + 2u * (chunk.FirstMoved - tile.FirstMoved);
-            else
-                chunk.Moved[0] = chunk.Moved[1] = 0u;
-            Stage(sizeof(FFoliageTreeTableHeader) + static_cast<u64>(m_Source->GetHeader().LayerCount) * sizeof(FFoliageLayerRecord) +
-                      static_cast<u64>(index) * sizeof(FFoliageChunkRecord),
-                  &chunk, sizeof(chunk));
-        }
+            StageChunk(tileIndex, tile.FirstChunk + i);
     }
 
     void FFoliageResidentTable::StageRows(u32 tileIndex)
@@ -381,14 +394,8 @@ namespace OloEngine
     {
         if (change.Resized)
         {
-            FFoliageTreeTableHeader header = m_Source->GetHeader();
-            constexpr u32 kWord = sizeof(u32);
-            header.LayerOffset = 0;
-            header.ChunkOffset = header.LayerCount * static_cast<u32>(sizeof(FFoliageLayerRecord) / kWord);
-            header.RowOffset = header.ChunkOffset + header.ChunkCount * static_cast<u32>(sizeof(FFoliageChunkRecord) / kWord);
-            header.MovedOffset = header.RowOffset; // moved poses lie in the pool, counted in its rows
-            Stage(0, &header, sizeof(header));
-            Stage(sizeof(header), m_Source->GetLayers().GetData(), static_cast<u64>(m_Source->GetLayers().Num()) * sizeof(FFoliageLayerRecord));
+            StageHeader();
+            Stage(sizeof(FFoliageTreeTableHeader), m_Source->GetLayers().GetData(), static_cast<u64>(m_Source->GetLayers().Num()) * sizeof(FFoliageLayerRecord));
             for (i32 tile = 0; tile < m_Source->GetTiles().Num(); ++tile)
                 StageChunks(static_cast<u32>(tile));
         }
@@ -525,6 +532,29 @@ namespace OloEngine
         m_Residency.Recount();
         Stage(sizeof(FFoliageTreeTableHeader) + static_cast<u64>(layer) * sizeof(FFoliageLayerRecord),
               &m_Source->GetLayers()[static_cast<i32>(layer)], sizeof(FFoliageLayerRecord));
+        if (Advance(std::numeric_limits<u64>::max()))
+            return true;
+        DropBuffer();
+        return false;
+    }
+
+    bool FFoliageResidentTable::WriteChunks(std::span<const u32> chunks)
+    {
+        if (!IsValid())
+            return false;
+        StageHeader();
+        for (const u32 index : chunks)
+        {
+            const u32 tileIndex = m_Source->GetTileOf(index);
+            StageChunk(tileIndex, index);
+            const u32 firstRow = m_Residency.GetFirstRow(tileIndex);
+            if (firstRow == FoliageTreeTable::kNotResident)
+                continue;
+            const FFoliageChunkRecord& chunk = m_Source->GetChunks()[static_cast<i32>(index)];
+            const u32 inTile = chunk.FirstRow - m_Source->GetTiles()[static_cast<i32>(tileIndex)].FirstRow;
+            Stage(m_Source->GetChunkBytes() + static_cast<u64>(firstRow + inTile) * sizeof(FFoliageTreeRow),
+                  m_Source->GetRows().GetData() + chunk.FirstRow, static_cast<u64>(chunk.Count()) * sizeof(FFoliageTreeRow));
+        }
         if (Advance(std::numeric_limits<u64>::max()))
             return true;
         DropBuffer();

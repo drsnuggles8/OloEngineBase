@@ -640,6 +640,18 @@ namespace OloEngine
             const TerrainMaterial* material,
             f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
 
+        // Brings the published forest up to date after a construction edit, in this frame: a trail
+        // cut or taken back, or a terrain clearing (#2092). Only the chunks and the canopy texels it touches
+        // are written. False, with nothing changed, when that is not all that differs from what is
+        // published or the edit is not a small one; RequestRebuild does it then.
+        [[nodiscard]] bool TryEditClearings(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+                                            const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
+        // How many edits TryEditClearings has made since creation.
+        [[nodiscard]] u64 GetClearingEditCount() const
+        {
+            return m_ClearingEdits;
+        }
+
         // Warm authored edits retain the complete published generation until
         // CPU preparation and staged uploads finish. Cold/source-height changes
         // use the synchronous path to keep roots coherent with the terrain.
@@ -1143,6 +1155,12 @@ namespace OloEngine
         TArray<FoliageLayer> m_PublishedLayers;
         u32 m_PublishedResolution = 0;
         glm::vec3 m_PublishedTerrainSize{ 0.0f };
+        // What was built when the published forest was placed, and what chose its kinds; the
+        // next construction edit is compared with them. The painted planes are not kept.
+        FoliagePlacement::MaskSnapshot m_PublishedMasks;
+        FoliageKinds::ForestEdge m_PublishedEdge;
+        void KeepPublishedMasks(FoliagePlacement::MaskSnapshot& masks);
+        u64 m_ClearingEdits = 0;
         void CancelRebuild();
         void FenceIdentityReaders();
         void ShutdownRebuilds();

@@ -48,7 +48,8 @@ namespace OloEngine
         u32 ChunkOffset = 0;
         u32 RowOffset = 0;
         u32 MovedOffset = 0;
-        u32 Pad0[8]{};
+        u32 PlantCount = 0; // rows with a plant: a clearing edit leaves rows empty
+        u32 Pad0[7]{};
     };
     static_assert(sizeof(FFoliageTreeTableHeader) == 64);
 
@@ -246,6 +247,26 @@ namespace OloEngine
         [[nodiscard]] FFoliageDecodedTree Decode(u32 ref) const;
         // The chunk's box as the cull tests it.
         [[nodiscard]] BoundingBox GetChunkBounds(u32 chunk) const;
+        // ── A clearing edit (#2092) ───────────────────────────────────────
+        //
+        // A chunk keeps its square and its rows whatever is cut in it or grows back, so an edit
+        // rewrites the chunks it touches and moves nothing else.
+        struct FSlot
+        {
+            // The slot the plant has now, or below 0 for one that comes back.
+            i32 From = -1;
+            const FoliageInstanceRecord* Record = nullptr; // of one that comes back
+            glm::vec3 Tint{ 1.0f };
+        };
+        // The rows a chunk was given when the table was built.
+        [[nodiscard]] u32 GetChunkCapacity(u32 chunk) const;
+        // Whether a plant that comes back fits the ranges the chunk and its layer were built with. One
+        // that was there at the last build always does.
+        [[nodiscard]] bool CanHold(u32 chunk, const FoliagePlacement::Placement& plant) const;
+        void RewriteChunk(u32 chunk, std::span<const FSlot> slots);
+        // The tile a chunk is in.
+        [[nodiscard]] u32 GetTileOf(u32 chunk) const;
+
         // The refs of a layer's plants, for a draw that was not culled.
         void AppendRefs(u32 layer, TArray<u32>& out) const;
         // A ref's row within its layer, which is what the registry's m_BufferIndex names.

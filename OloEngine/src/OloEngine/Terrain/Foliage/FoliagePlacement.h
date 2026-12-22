@@ -158,4 +158,56 @@ namespace OloEngine::FoliagePlacement
                        const MaskSnapshot& masks,
                        f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                        TArray<Placement>& out, bool keepCleared = false);
+
+    // Generator cells, half open.
+    struct CellRange
+    {
+        u32 X0 = 0;
+        u32 Z0 = 0;
+        u32 X1 = 0;
+        u32 Z1 = 0;
+    };
+    // Appends the plants of some cells, each exactly as GenerateLayer places it.
+    void GenerateCells(const FoliageLayer& layer, u32 layerIndex,
+                       const TArray<f32>& heights, u32 resolution,
+                       const MaskSnapshot& masks,
+                       f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
+                       const TArray<CellRange>& cells,
+                       TArray<Placement>& out, bool keepCleared = false);
+
+    // Where a construction edit can have removed a plant or given one back: a map of
+    // kSize x kSize squares over the terrain.
+    class ClearingChange
+    {
+      public:
+        static constexpr i32 kSize = 256;
+
+        explicit ClearingChange(glm::vec2 extent);
+        [[nodiscard]] bool IsEmpty() const
+        {
+            return !m_Any;
+        }
+        // The size of one square in metres.
+        [[nodiscard]] glm::vec2 GetSquare() const
+        {
+            return m_Square;
+        }
+        // Whether a rectangle, in terrain metres and grown by `squares` squares, touches a mark.
+        [[nodiscard]] bool Touches(glm::vec2 low, glm::vec2 high, i32 squares = 0) const;
+        void Mark(glm::vec2 low, glm::vec2 high);
+        void MarkAll();
+        // The marks, each grown by `squares` squares, as rectangles that do not overlap:
+        // first square, then one past the last.
+        [[nodiscard]] TArray<glm::ivec4> Rectangles(i32 squares) const;
+
+      private:
+        [[nodiscard]] glm::ivec2 SquareOf(glm::vec2 point) const;
+
+        glm::vec2 m_Square{ 1.0f };
+        TArray<u8> m_Marks;
+        bool m_Any = false;
+    };
+    // What differs between two snapshots of one terrain in what is built on it. The painted
+    // planes and the forest have to be the same in both.
+    [[nodiscard]] ClearingChange CompareClearings(const MaskSnapshot& before, const MaskSnapshot& after, glm::vec2 extent);
 } // namespace OloEngine::FoliagePlacement

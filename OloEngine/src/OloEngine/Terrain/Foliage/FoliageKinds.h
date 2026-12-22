@@ -65,10 +65,19 @@ namespace OloEngine::FoliageKinds
     // `edge` is ForestEdge::Weight at the plant.
     [[nodiscard]] i32 ChooseKind(const FoliageLayer& layer, u32 cellX, u32 cellZ, u32 placementSeed, f32 edge);
 
+    // The first of an authored layer's kinds in an expanded list, or -1.
+    [[nodiscard]] i32 FirstKind(const TArray<FoliageLayer>& layers, i32 parent);
+    // The layer of an expanded list that a plant of `parent` belongs to. Gives the plant that
+    // kind's height. `firstKind` is FirstKind of the parent.
+    [[nodiscard]] i32 DealToKind(const TArray<FoliageLayer>& layers, i32 parent, i32 firstKind, const ForestEdge& edge,
+                                 FoliagePlacement::Placement& plant);
+
     // Places every layer of an expanded list and gives each plant to its kind's layer.
     // `out` is parallel to `layers`. Runs the authored layers in parallel; the result
     // does not depend on the thread count. Returns false when `cancelled` was set.
+    // `edgeOut` gets the edge the kinds were chosen by, for a later edit of single cells.
     bool GenerateLayers(const TArray<FoliageLayer>& layers, const TArray<f32>& heights, u32 resolution,
                         const FoliagePlacement::MaskSnapshot& masks, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
-                        TArray<TArray<FoliagePlacement::Placement>>& out, const std::atomic<bool>* cancelled = nullptr);
+                        TArray<TArray<FoliagePlacement::Placement>>& out, const std::atomic<bool>* cancelled = nullptr,
+                        ForestEdge* edgeOut = nullptr);
 } // namespace OloEngine::FoliageKinds

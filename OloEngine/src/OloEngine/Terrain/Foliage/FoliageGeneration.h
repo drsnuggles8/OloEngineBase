@@ -2,6 +2,7 @@
 
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
+#include "OloEngine/Terrain/Foliage/FoliageKinds.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/Foliage/FoliageTreeTable.h"
 
@@ -35,6 +36,7 @@ namespace OloEngine
         // For a forest the exact placements have already been rasterised
         // into the pending canopy. Reuse them for identity and compaction.
         TArray<TArray<FoliagePlacement::Placement>> ForestRows;
+        FoliageKinds::ForestEdge ForestRowsEdge; // what GenerateLayers measured for them
         TArray<FFoliageGenerationLayerSpec> Specs;
         Ref<FFoliageCanonicalState> Previous;
         u32 Resolution = 0;
@@ -61,6 +63,8 @@ namespace OloEngine
         // Every layer's plants for the GPU, in the layers' order.
         Ref<FFoliageTreeTable> Table;
         TArray<FFoliageGeneratedLayer> Layers;
+        // What chose the plants' kinds. A clearing edit asks it again for the plants it gives back.
+        FoliageKinds::ForestEdge Edge;
         f64 PlacementMs = 0;
         f64 RegistryMs = 0;
         f64 BoundsMs = 0;

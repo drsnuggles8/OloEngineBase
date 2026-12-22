@@ -47,6 +47,21 @@ are not there is rejected by its record alone, and a ref into it draws nothing.
 
 The forest of the start mountain is drawn to 1,400 m on a 10 km map, so about an eighth of its trees are on the GPU.
 
+## Cutting a trail
+
+A construction edit (`FoliageRenderer::SetExclusion`, `TerrainData::SetForestClearings`) changes the published forest in the frame it is
+made, without a rebuild ([FoliageClearingEdit.h](../../OloEngine/src/OloEngine/Terrain/Foliage/FoliageClearingEdit.h)):
+
+1. `CompareClearings` marks where what is built differs, on a map of 256 by 256 squares.
+2. The cells of the chunks under a mark are generated again and compared with the plants that stand there.
+3. The registry removes and adds those plants in place, and each chunk with other plants is written again. A chunk keeps its square and its
+   rows, so nothing else moves. A tree that comes back gets a new id, as after a rebuild.
+4. The canopy map is painted again around the marks, in the texture the terrain already has.
+
+The result is the forest a rebuild places, plant for plant. `TryEditClearings` says no, and the whole forest is rebuilt, when anything
+else changed too, when the edit touches more than a quarter of the plants, when a clearing reaches past the terrain, and when a tree
+comes back where none stood at the last rebuild (a trail that was already there when the save was loaded).
+
 ## One cull a view
 
 Five dispatches, whatever the number of layers:

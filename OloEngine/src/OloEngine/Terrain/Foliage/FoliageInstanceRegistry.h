@@ -420,6 +420,27 @@ namespace OloEngine
         // publishes the census and delta.
         void EndGeneration();
 
+        // ── A construction edit, in place ─────────────────────────────────
+        //
+        // BeginEdit / (RemovePlant | AddPlant)* / SetBufferRow* / EndEdit. For the plants a trail
+        // removes or an undo gives back, a few hundred out of a million, where a
+        // regeneration would copy and match every one (#2092). The survivors keep their record, id
+        // and generation-independent state; a plant that comes back is a new
+        // plant with a new id, exactly as after a regeneration.
+        //
+        // The order of the records is not kept: the last one takes a removed one's place.
+        void BeginEdit();
+        void RemovePlant(FoliageInstanceId id);
+        // `sibling` is any live plant of the same layer: they share everything but their place.
+        // `layer` and `profile` are what that layer was generated with.
+        FoliageInstanceId AddPlant(FoliageInstanceId sibling, const FoliageLayer& layer, const FoliageBoundsProfile& profile,
+                                   u32 cellX, u32 cellZ, const FoliageInstanceData& row);
+        // Puts a plant, or nothing with an invalid id, at a row of its layer's part of the table.
+        void SetBufferRow(u32 layerIndex, u32 row, FoliageInstanceId id);
+        void EndEdit();
+        // Any live plant of a layer, or invalid.
+        [[nodiscard]] FoliageInstanceId FindAnyPlant(u32 layerIndex) const;
+
         // Every instance goes. Used when the owning component or renderer is
         // torn down, or a scene unloads. Ids are NOT reused afterwards.
         void Clear();
@@ -588,6 +609,11 @@ namespace OloEngine
             GPUScenePlantPose m_Pose;
         };
         std::unordered_map<FoliagePlacementKey, PreviousRecord, FoliagePlacementKeyHash> m_Previous;
+        // Cell -> group, built by the first AddPlant of an edit.
+        std::unordered_map<GroupKey, u32, GroupKeyHash> m_EditGroups;
+        void CountRepresentation(FoliageRepresentation representation, i32 by);
+        [[nodiscard]] static GroupKey GroupOf(const FoliageInstanceRecord& record);
+
         bool m_Generating = false;
         bool m_InLayer = false;
         // Per layer index, its ordinal among layers sharing its name.

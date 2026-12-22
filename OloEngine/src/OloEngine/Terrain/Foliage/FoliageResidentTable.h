@@ -174,6 +174,8 @@ namespace OloEngine
         [[nodiscard]] bool Require(const FFoliageTileResidency::FEye& eye, std::span<const f32> reaches, u64 frame);
         // The layer's record changed: its plants occupy more or less than they did.
         [[nodiscard]] bool WriteLayer(u32 layer);
+        // A clearing edit rewrote these chunks of the CPU table (FFoliageTreeTable::RewriteChunk).
+        [[nodiscard]] bool WriteChunks(std::span<const u32> chunks);
 
         [[nodiscard]] bool IsValid() const
         {
@@ -211,6 +213,8 @@ namespace OloEngine
         void Retire();
         void Stage(u64 offset, const void* data, u64 bytes);
         void StageChange(const FFoliageTileResidency::FChange& change);
+        void StageHeader();
+        void StageChunk(u32 tile, u32 chunk);
         void StageChunks(u32 tile);
         void StageRows(u32 tile);
 

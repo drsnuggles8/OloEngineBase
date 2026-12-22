@@ -19,8 +19,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -458,6 +460,18 @@ namespace OloEngine
                                 const TArray<FoliageLayer>& layers, const TArray<glm::vec4>& crownColors,
                                 const ForestMask& mask, std::span<const ForestCorridor> clearings);
 
+        constexpr u32 kCentreMapSize = 4096;
+
+        // Whether a clearing leaves the terrain, and so shows on the tiles around it.
+        bool ReachesHorizon(std::span<const ForestCorridor> clearings, glm::vec3 dimensions)
+        {
+            return std::ranges::any_of(clearings, [dimensions](const ForestCorridor& cut)
+                                       {
+                const auto lo = glm::min(cut.From, cut.To) - 0.5f * cut.Width;
+                const auto hi = glm::max(cut.From, cut.To) + 0.5f * cut.Width;
+                return lo.x < 0 || lo.y < 0 || hi.x > dimensions.x || hi.y > dimensions.y; });
+        }
+
         ForestImage EmptyImage(u32 size)
         {
             ForestImage image;
@@ -495,23 +509,24 @@ namespace OloEngine
             RenderCommand::SetTextureWrap(texture->GetRHIHandle(), RHI::AddressMode::ClampToEdge);
             return texture;
         }
-        ForestImage BakeTrees(u32 size, glm::vec2 extent, const TArray<FoliageLayer>& layers,
-                              const TArray<glm::vec4>& crownColors, const ForestPlacements& trees,
-                              std::span<const ForestCorridor> clearings)
+        // Paints the texels of `rect` (first, then one past the last) of a size x size map into
+        // `pixels`, which holds just them. A tree outside the rectangle paints the part of its
+        // crown that is in it.
+        bool PaintTrees(u8* pixels, const glm::ivec4& rect, u32 size, glm::vec2 extent, const TArray<FoliageLayer>& layers,
+                        const TArray<glm::vec4>& crownColors, const ForestPlacements& trees, std::span<const ForestCorridor> clearings)
         {
-            auto image = EmptyImage(size);
-            if (!image.Size || !std::isfinite(extent.x) || !std::isfinite(extent.y) ||
-                !(extent.x > 0.0f && extent.y > 0.0f))
-                return {};
+            if (!std::isfinite(extent.x) || !std::isfinite(extent.y) || !(extent.x > 0.0f && extent.y > 0.0f))
+                return false;
             const auto step = extent / static_cast<f32>(size);
             if (!(step.x > 0.0f && step.y > 0.0f))
-                return {};
+                return false;
+            const i32 width = rect.z - rect.x;
             const auto texel = [step, size](glm::vec2 p)
             {
                 return glm::ivec2(glm::clamp(p / step, glm::vec2(0), glm::vec2(size - 1)));
             };
             if (trees.Num() != layers.Num() || crownColors.Num() != layers.Num())
-                return {};
+                return false;
             // Keep the baked canopy sun-independent: directional lighting and
             // shading are evaluated dynamically against the live sun/moon in
             // TerrainLayerSampling.glsl via the coverage-gradient normal relief,
@@ -530,7 +545,7 @@ namespace OloEngine
                 // order at every pixel, including ties in quantized coverage.
                 constexpr i32 bandHeight = 64;
                 TArray<TArray<i32>> bands;
-                bands.SetNum((static_cast<i32>(size) + bandHeight - 1) / bandHeight);
+                bands.SetNum((rect.w - rect.y + bandHeight - 1) / bandHeight);
                 for (i32 i = 0; i < placements.Num(); ++i)
                 {
                     const auto& row = placements[i].m_Row;
@@ -540,9 +555,12 @@ namespace OloEngine
                         !std::isfinite(root.y) || IsForestCleared(clearings, root))
                         continue;
                     const f32 reach = radius * (kCrownMaxStarFactor + 0.02f);
-                    const i32 last = texel(root + reach).y / bandHeight;
-                    for (i32 band = texel(root - reach).y / bandHeight; band <= last; ++band)
-                        bands[band].Add(i);
+                    const auto lo = glm::max(texel(root - reach), glm::ivec2(rect));
+                    const auto hi = glm::min(texel(root + reach), glm::ivec2(rect.z, rect.w) - 1);
+                    if (lo.x > hi.x)
+                        continue;
+                    for (i32 y = lo.y; y <= hi.y; y = ((y - rect.y) / bandHeight + 1) * bandHeight + rect.y)
+                        bands[(y - rect.y) / bandHeight].Add(i);
                 }
                 const auto paintBand = [&](i32 band)
                 {
@@ -557,16 +575,16 @@ namespace OloEngine
                         const f32 heightBoost = glm::mix(0.84f, 1.14f, std::clamp((height - 9.0f) / 14.0f, 0.0f, 1.0f));
                         const glm::vec3 treeColor = crownBase * relTint * heightBoost;
                         const f32 reach = radius * (kCrownMaxStarFactor + 0.02f);
-                        const auto lo = texel(root - reach);
-                        const auto hi = texel(root + reach);
-                        const i32 lastRow = std::min(hi.y, (band + 1) * bandHeight - 1);
-                        for (i32 y = std::max(lo.y, band * bandHeight); y <= lastRow; ++y)
+                        const auto lo = glm::max(texel(root - reach), glm::ivec2(rect));
+                        const auto hi = glm::min(texel(root + reach), glm::ivec2(rect.z, rect.w) - 1);
+                        const i32 lastRow = std::min(hi.y, rect.y + (band + 1) * bandHeight - 1);
+                        for (i32 y = std::max(lo.y, rect.y + band * bandHeight); y <= lastRow; ++y)
                             for (i32 x = lo.x; x <= hi.x; ++x)
                             {
                                 const auto point = (glm::vec2(x, y) + 0.5f) * step;
                                 if (IsForestCleared(clearings, point))
                                     continue;
-                                auto* pixel = image.Pixels.GetData() + (y * size + x) * 4;
+                                auto* pixel = pixels + (static_cast<sizet>(y - rect.y) * width + (x - rect.x)) * 4u;
                                 const glm::vec2 delta = point - root;
                                 const f32 dist = glm::length(delta);
                                 if (dist > reach)
@@ -592,7 +610,61 @@ namespace OloEngine
                 };
                 ParallelFor("ForestCrownBands", bands.Num(), paintBand);
             }
+            return true;
+        }
+
+        ForestImage BakeTrees(u32 size, glm::vec2 extent, const TArray<FoliageLayer>& layers,
+                              const TArray<glm::vec4>& crownColors, const ForestPlacements& trees,
+                              std::span<const ForestCorridor> clearings)
+        {
+            auto image = EmptyImage(size);
+            const auto side = static_cast<i32>(image.Size);
+            if (!side || !PaintTrees(image.Pixels.GetData(), { 0, 0, side, side }, size, extent, layers, crownColors, trees, clearings))
+                return {};
             return image;
+        }
+
+        // Paints every texel `change` can have touched and hands the pieces out: a rectangle
+        // (first texel, then one past the last) and its pixels.
+        template<typename TakeFn>
+        bool RepaintTrees(u32 size, glm::vec2 extent, const TArray<FoliageLayer>& layers, const TArray<glm::vec4>& crownColors,
+                          const ForestPlacements& trees, std::span<const ForestCorridor> clearings,
+                          const FoliagePlacement::ClearingChange& change, i32 squares, TakeFn&& take)
+        {
+            const i32 texelsASquare = static_cast<i32>(size) / FoliagePlacement::ClearingChange::kSize;
+            if (texelsASquare * FoliagePlacement::ClearingChange::kSize != static_cast<i32>(size))
+                return false;
+            const TArray<glm::ivec4> rectangles = change.Rectangles(squares);
+            if (rectangles.IsEmpty())
+                return true;
+            glm::ivec2 low(std::numeric_limits<i32>::max());
+            glm::ivec2 high(0);
+            for (const glm::ivec4& rectangle : rectangles)
+            {
+                low = glm::min(low, glm::ivec2(rectangle));
+                high = glm::max(high, glm::ivec2(rectangle.z, rectangle.w));
+            }
+            low *= texelsASquare;
+            high *= texelsASquare;
+
+            // One picture around all of them. Only what lies in the rectangles is complete.
+            const i32 width = high.x - low.x;
+            TArray<u8> pixels;
+            pixels.Init(0, width * (high.y - low.y) * 4);
+            if (!PaintTrees(pixels.GetData(), { low, high }, size, extent, layers, crownColors, trees, clearings))
+                return false;
+            TArray<u8> piece;
+            for (const glm::ivec4& rectangle : rectangles)
+            {
+                const glm::ivec4 texels = rectangle * texelsASquare;
+                const sizet rowBytes = static_cast<sizet>(texels.z - texels.x) * 4u;
+                piece.SetNumUninitialized(static_cast<i32>(rowBytes) * (texels.w - texels.y));
+                for (i32 y = texels.y; y < texels.w; ++y)
+                    std::memcpy(piece.GetData() + static_cast<sizet>(y - texels.y) * rowBytes,
+                                pixels.GetData() + (static_cast<sizet>(y - low.y) * width + (texels.x - low.x)) * 4u, rowBytes);
+                take(texels, piece);
+            }
+            return true;
         }
 
         ForestImage BakeHabitat(u32 size, const TerrainData& tile, glm::vec2 origin, glm::vec3 dimensions,
@@ -650,6 +722,19 @@ namespace OloEngine
                                        std::span<const ForestCorridor> clearings)
     {
         return BakeTrees(size, extent, layers, ResolveAllCrownColors(layers), trees, clearings);
+    }
+
+    bool ForestImage::Repaint(glm::vec2 extent, const TArray<FoliageLayer>& layers, const ForestPlacements& trees,
+                              std::span<const ForestCorridor> clearings, const FoliagePlacement::ClearingChange& change, i32 squares)
+    {
+        return RepaintTrees(Size, extent, layers, ResolveAllCrownColors(layers), trees, clearings, change, squares,
+                            [this](const glm::ivec4& texels, const TArray<u8>& piece)
+                            {
+                                const sizet rowBytes = static_cast<sizet>(texels.z - texels.x) * 4u;
+                                for (i32 y = texels.y; y < texels.w; ++y)
+                                    std::memcpy(Pixels.GetData() + (static_cast<sizet>(y) * Size + texels.x) * 4u,
+                                                piece.GetData() + static_cast<sizet>(y - texels.y) * rowBytes, rowBytes);
+                            });
     }
 
     ForestImage ForestImage::FromHabitat(u32 size, const TerrainData& tile, glm::vec2 origin, glm::vec3 dimensions,
@@ -873,11 +958,7 @@ namespace OloEngine
         // horizon uploads unless either projection crosses the rim, the
         // habitat changes, a resolved foliage crown texture changes, or a
         // grade might have moved a shared post.
-        const bool exterior = std::ranges::any_of(clearings, [dimensions](const ForestCorridor& cut)
-                                                  {
-            const auto lo = glm::min(cut.From, cut.To) - 0.5f * cut.Width;
-            const auto hi = glm::max(cut.From, cut.To) + 0.5f * cut.Width;
-            return lo.x < 0 || lo.y < 0 || hi.x > dimensions.x || hi.y > dimensions.y; });
+        const bool exterior = ReachesHorizon(clearings, dimensions);
         if (!m_Maps.contains(centreId) || (clearingChanged && (exterior || m_ClearsHorizon)) ||
             m_HeightRevision != terrain.GetHeightRevision() || !Math::BitwiseEqual(m_Dimensions, dimensions) ||
             !(layers == m_Layers) || !SameCrownColors(resolvedColors, m_ResolvedCrownColors) ||
@@ -922,7 +1003,7 @@ namespace OloEngine
         ForestImage image;
         const LaunchTimeline::ScopedActivity forest(LaunchTimeline::Activity::Forest);
         RunForestPreparation([&]()
-                             { image = BakeTrees(4096, glm::vec2(dimensions), layers, m_ResolvedCrownColors, trees, clearings); });
+                             { image = BakeTrees(kCentreMapSize, glm::vec2(dimensions), layers, m_ResolvedCrownColors, trees, clearings); });
         if (auto map = refuseUpload ? Ref<Texture2D>{} : Upload(std::move(image)))
             m_Maps.emplace(centreId, std::move(map));
         else
@@ -943,6 +1024,54 @@ namespace OloEngine
             }
         }
         return true;
+    }
+
+    bool ForestCanopy::CanRepaint(const TerrainData& terrain, glm::vec3 dimensions) const
+    {
+        const auto map = m_Maps.find(m_CentreId);
+        if (map == m_Maps.end() || !map->second || m_CentreId != terrain.GetRuntimeId() ||
+            m_HeightRevision != terrain.GetHeightRevision() || !Math::BitwiseEqual(m_Dimensions, dimensions) ||
+            map->second->GetWidth() != kCentreMapSize || map->second->GetHeight() != kCentreMapSize)
+            return false;
+        return m_ClearingRevision == terrain.GetClearingRevision() ||
+               (!m_ClearsHorizon && !ReachesHorizon(terrain.GetForestClearings(), dimensions));
+    }
+
+    f32 ForestCanopy::CrownReach(const TArray<FoliageLayer>& layers)
+    {
+        f32 reach = 0.0f;
+        for (const auto& layer : layers)
+        {
+            // A clump can grow its trees by half (FoliagePlacement::GenerateCells).
+            const f32 scale = layer.MaxScale * (layer.ClumpScaleInfluence > 0.0f ? 1.5f : 1.0f);
+            if (layer.Enabled && layer.Density > 0.0f)
+                reach = std::max(reach, kCrownRadiusRatio * (kCrownMaxStarFactor + 0.02f) * std::max(scale, layer.MinScale) *
+                                            std::max(layer.MinHeight, layer.MaxHeight));
+        }
+        return std::isfinite(reach) ? reach : 0.0f;
+    }
+
+    void ForestCanopy::Repaint(const TerrainData& terrain, const ForestPlacements& trees,
+                               const FoliagePlacement::ClearingChange& change, i32 squares)
+    {
+        OLO_PROFILE_FUNCTION();
+        const auto map = m_Maps.find(m_CentreId);
+        m_ClearingRevision = terrain.GetClearingRevision();
+        if (map == m_Maps.end())
+            return;
+        const auto upload = [&map](const glm::ivec4& texels, const TArray<u8>& piece)
+        {
+            map->second->SubImage(static_cast<u32>(texels.x), static_cast<u32>(texels.y), static_cast<u32>(texels.z - texels.x),
+                                  static_cast<u32>(texels.w - texels.y), piece.GetData(), static_cast<u32>(piece.Num()));
+        };
+        if (!RepaintTrees(kCentreMapSize, glm::vec2(m_Dimensions), m_Layers, m_ResolvedCrownColors, trees,
+                          terrain.GetForestClearings(), change, squares, upload))
+        {
+            OLO_CORE_ERROR("Forest canopy: a clearing could not be painted; the map keeps the trees that stood there");
+            return;
+        }
+        if (!map->second->RegenerateMips())
+            OLO_CORE_ERROR("Forest canopy: the mips of a repainted map were not made again; far views keep the trees that stood there");
     }
 
     Ref<Texture2D> ForestCanopy::Find(const TerrainData* tile) const

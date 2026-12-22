@@ -18,16 +18,34 @@ namespace OloEngine::Tests
         // Added to every height sample: a sculpt that lifts the whole field.
         f32 Lift = 0.0f;
 
+        static constexpr u32 kResolution = 129;
+
+        [[nodiscard]] TArray<f32> Heights() const
+        {
+            TArray<f32> heights;
+            for (u32 z = 0; z < kResolution; ++z)
+                for (u32 x = 0; x < kResolution; ++x)
+                    heights.Add(0.4f + 0.2f * std::sin(static_cast<f32>(x) * 0.09f) * std::cos(static_cast<f32>(z) * 0.07f) +
+                                Lift / HeightScale);
+            return heights;
+        }
+
+        [[nodiscard]] static FoliageBoundsProfile Profile()
+        {
+            FoliageBoundsProfile profile;
+            profile.m_HalfExtentXZHeightScaled = 0.3f;
+            profile.m_MinY = -0.05f;
+            profile.m_MaxY = 1.1f;
+            profile.m_WindDisplacement = 0.4f;
+            return profile;
+        }
+
         [[nodiscard]] Ref<FFoliageGenerationPayload> Build(const Ref<FFoliageCanonicalState>& previous = {}) const
         {
             auto input = Ref<FFoliageGenerationInput>::Create();
             input->Layers = Layers;
             input->Masks = Masks;
-            constexpr u32 kResolution = 129;
-            for (u32 z = 0; z < kResolution; ++z)
-                for (u32 x = 0; x < kResolution; ++x)
-                    input->Heights.Add(0.4f + 0.2f * std::sin(static_cast<f32>(x) * 0.09f) * std::cos(static_cast<f32>(z) * 0.07f) +
-                                       Lift / HeightScale);
+            input->Heights = Heights();
             input->Resolution = kResolution;
             input->WorldSizeX = Extent;
             input->WorldSizeZ = Extent;
@@ -35,12 +53,7 @@ namespace OloEngine::Tests
             input->Previous = previous;
             input->Specs.SetNum(Layers.Num());
             for (auto& spec : input->Specs)
-            {
-                spec.BoundsProfile.m_HalfExtentXZHeightScaled = 0.3f;
-                spec.BoundsProfile.m_MinY = -0.05f;
-                spec.BoundsProfile.m_MaxY = 1.1f;
-                spec.BoundsProfile.m_WindDisplacement = 0.4f;
-            }
+                spec.BoundsProfile = Profile();
             return PrepareFoliageGeneration(input);
         }
     };

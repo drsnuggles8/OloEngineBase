@@ -12,6 +12,7 @@
 #include "OloEngine/Terrain/Foliage/FoliageInteraction.h"
 #include "OloEngine/Wind/WindSystem.h"
 #include "FoliageRenderer.h"
+#include "OloEngine/Terrain/Foliage/FoliageClearingEdit.h"
 #include "FoliageKinds.h"
 #include "ForestLoading.h"
 #include "FoliageStreamingPayload.h"
@@ -3487,6 +3488,117 @@ namespace OloEngine
         return surfaceChanged;
     }
 
+    void FoliageRenderer::KeepPublishedMasks(FoliagePlacement::MaskSnapshot& masks)
+    {
+        m_PublishedMasks = std::move(masks);
+        for (auto& plane : m_PublishedMasks.Planes)
+            plane.Empty();
+    }
+
+    bool FoliageRenderer::TryEditClearings(const TArray<FoliageLayer>& authored, const TerrainData& terrainData,
+                                           const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale)
+    {
+        OLO_PROFILE_FUNCTION();
+        // A rebuild on its way was started for the ground as it was; the next request replaces it.
+        if (m_Rebuild || !m_Table.GetSource())
+            return false;
+        const TArray<FoliageLayer>& layers = WithKinds(authored);
+        const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
+        const TerrainSource now(terrainData, material, dimensions, m_ExclusionRevision);
+        TerrainSource published = m_RequestedSource;
+        if (published == now)
+            return false;
+        published.ClearingRevision = now.ClearingRevision;
+        published.ExclusionRevision = now.ExclusionRevision;
+        if (!(published == now) || m_PublishedLayers != layers || m_Layers.Num() != layers.Num())
+            return false;
+
+        const auto started = std::chrono::steady_clock::now();
+        auto masks = FoliagePlacement::SnapshotMasks(material, &terrainData);
+        FoliagePlacement::ApplyExclusion(masks, m_ExclusionChannel, m_ExclusionWeights);
+        const bool paintsCanopy = masks.Forest && !m_Canopy.IsEmpty();
+        if (paintsCanopy && !m_Canopy.CanRepaint(terrainData, dimensions))
+            return false;
+        const glm::vec2 extent(worldSizeX, worldSizeZ);
+        const glm::vec2 square = FoliagePlacement::ClearingChange(extent).GetSquare();
+        const i32 crownSquares = static_cast<i32>(std::ceil(ForestCanopy::CrownReach(layers) / std::min(square.x, square.y)));
+
+        auto edit = FFoliageClearingEdit::Prepare({
+            .Layers = layers,
+            .Heights = terrainData.GetHeightData(),
+            .Resolution = terrainData.GetResolution(),
+            .Extent = extent,
+            .HeightScale = heightScale,
+            .Before = m_PublishedMasks,
+            .After = masks,
+            .Edge = m_PublishedEdge,
+            .Table = *m_Table.GetSource(),
+            .Registry = m_Canonical->Registry,
+            .TreesAround = paintsCanopy ? 2 * crownSquares : -1,
+        });
+        if (!edit)
+            return false;
+
+        const RendererMemoryOwnerScope memoryOwner("Foliage pinned representations", MemoryLifetime::Asset);
+        FenceIdentityReaders();
+        TArray<FoliageBoundsProfile> profiles;
+        for (const auto& layer : m_Layers)
+            profiles.Add(layer.BoundsProfile);
+        Ref<FFoliageTreeTable> source = m_Table.GetSource();
+        edit->Apply(layers, { profiles.GetData(), static_cast<sizet>(profiles.Num()) }, *source, m_Canonical->Registry);
+        if (paintsCanopy)
+            m_Canopy.Repaint(terrainData, edit->GetTrees(), edit->GetChange(), crownSquares);
+        KeepPublishedMasks(masks);
+        RecordTerrainSources(terrainData, material, worldSizeX, worldSizeZ, heightScale);
+        ++m_ClearingEdits;
+        if (edit->GetChunks().IsEmpty())
+            return true;
+
+        const auto& registry = m_Canonical->Registry;
+        for (const FoliageInstanceId id : registry.GetLastDelta().m_Added)
+        {
+            const FoliageInstanceRecord& record = *registry.Find(id);
+            auto& layer = m_Layers[static_cast<i32>(record.m_LayerIndex)];
+            layer.Bounds = layer.Bounds.Union(record.m_LocalBounds);
+            const auto reach = glm::max(record.m_LocalBounds.Max - record.m_Position, record.m_Position - record.m_LocalBounds.Min);
+            layer.PlantReach = std::max({ layer.PlantReach, reach.x, reach.y, reach.z });
+        }
+        for (i32 i = 0; i < m_Layers.Num(); ++i)
+        {
+            auto& layer = m_Layers[i];
+            const i32 growth = edit->GetGrowth()[i];
+            layer.InstanceCount = static_cast<u32>(static_cast<i64>(layer.InstanceCount) + growth);
+            // The streams of all plants name places in the chunks that changed; the next view without a cull
+            // makes them again.
+            if (layer.AllRefs)
+            {
+                layer.AllRefs.Reset();
+                RebuildVertexArrays(layer);
+            }
+        }
+        // A failure leaves no buffer, and the next view writes the whole table.
+        if (m_Table.IsValid())
+            (void)m_Table.WriteChunks({ edit->GetChunks().GetData(), static_cast<sizet>(edit->GetChunks().Num()) });
+        // No slot's refs outlive the plants they were taken from.
+        for (auto& slot : m_CullSlots)
+            slot.Active = false;
+        m_MainViewCulled = false;
+        if (edit->GetAdded() > 0)
+            ResetCullSizing();
+
+        // As after a rebuild that changes what is seen, but every plant stands where it stood, so there is
+        // no earlier pose to move from: the frame is not a publication to StageGPUScene.
+        m_PublishedRebuildSerial = m_NextRebuildSerial++;
+        m_LastStagedPublication = m_PublishedRebuildSerial;
+        m_WindHistory.Reset();
+        m_ReflectionSplit.Valid = false;
+        Renderer3D::InvalidateWorldTemporalHistories();
+        m_RebuildLatencyMs = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - started).count();
+        OLO_CORE_TRACE("Foliage: a construction edit removed {} and gave back {} plants in {} chunks in {:.2f} ms", edit->GetRemoved(),
+                       edit->GetAdded(), edit->GetChunks().Num(), m_RebuildLatencyMs);
+        return true;
+    }
+
     bool FoliageRenderer::RequestRebuild(const TArray<FoliageLayer>& authored, const TerrainData& terrainData,
                                          const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                          const TerrainStreamer* streamer, bool synchronous)
@@ -3510,6 +3622,7 @@ namespace OloEngine
         FoliagePlacement::ApplyExclusion(masks, m_ExclusionChannel, m_ExclusionWeights);
         const auto placementStart = std::chrono::steady_clock::now();
         ForestPlacements forestRows;
+        FoliageKinds::ForestEdge forestEdge;
         ForestCanopy pending;
         TArray<CanopyLayerSync> layerSyncs;
         if (masks.Forest)
@@ -3542,7 +3655,7 @@ namespace OloEngine
             const u32 resolution = terrainData.GetResolution();
             RunForestPreparation([&]()
                                  { FoliageKinds::GenerateLayers(layers, heights, resolution, masks, worldSizeX, worldSizeZ,
-                                                                heightScale, forestRows); });
+                                                                heightScale, forestRows, nullptr, &forestEdge); });
             LaunchProgressChannel::Report({ "Building canopy", 1, 2 });
             TArray<Ref<TerrainTile>> tiles;
             if (streamer)
@@ -3617,6 +3730,7 @@ namespace OloEngine
         next.Input->Heights = heights;
         next.Input->Masks = std::move(masks);
         next.Input->ForestRows = std::move(forestRows);
+        next.Input->ForestRowsEdge = std::move(forestEdge);
         // Warm requests remember the source while the worker runs. An
         // immediate replacement records it only after successful publication.
         if (!immediate)
@@ -4088,6 +4202,8 @@ namespace OloEngine
         }
         m_PublishedLayers = next.Input->Layers;
         m_PublishedRebuildSerial = next.Serial;
+        KeepPublishedMasks(next.Input->Masks);
+        m_PublishedEdge = std::move(next.Ready->Edge);
         PreparePlantParent();
         m_RebuildLatencyMs = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - next.Started).count();
         // Drop the child's alias before scheduling retirement: otherwise a
@@ -4206,6 +4322,8 @@ namespace OloEngine
         m_RebuildLatencyMs = m_RebuildTimings.TotalMs;
         m_PublishedHeights = std::move(input->Heights);
         m_PublishedLayers = layers;
+        KeepPublishedMasks(input->Masks);
+        m_PublishedEdge = std::move(ready->Edge);
         m_PublishedResolution = input->Resolution;
         m_PublishedTerrainSize = glm::vec3(worldSizeX, worldSizeZ, heightScale);
         m_PublishedRebuildSerial = m_NextRebuildSerial++;

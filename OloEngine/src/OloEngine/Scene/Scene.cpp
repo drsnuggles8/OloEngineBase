@@ -15960,6 +15960,8 @@ namespace OloEngine
                     foliage.m_Renderer->SetTerrainTransform(
                         GetWorldTransform(entity));
 
+                    // Asked for by someone, as opposed to found out below: then it is done in full.
+                    const bool rebuildAsked = foliage.m_NeedsRebuild;
                     if (terrain.m_TerrainData && foliage.m_Renderer->HasTerrainSourceChanges(
                                                      *terrain.m_TerrainData, terrain.m_Material.get(),
                                                      terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale))
@@ -15981,12 +15983,16 @@ namespace OloEngine
                         Renderer3D::CountSceneAdvance(Renderer3D::SceneAdvanceStep::FoliageWorld);
                         if (foliage.m_NeedsRebuild && terrain.m_TerrainData)
                         {
-                            foliage.m_NeedsRebuild = !foliage.m_Renderer->RequestRebuild(
-                                foliage.m_Layers,
-                                *terrain.m_TerrainData,
-                                terrain.m_Material.get(),
-                                terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
-                                terrain.m_StreamingEnabled ? nullptr : terrain.m_Streamer.get());
+                            // A trail that was cut, or taken back, changes a few chunks of the forest.
+                            const bool edited = !rebuildAsked && foliage.m_Renderer->TryEditClearings(
+                                                                     foliage.m_Layers, *terrain.m_TerrainData, terrain.m_Material.get(),
+                                                                     terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale);
+                            foliage.m_NeedsRebuild = !edited && !foliage.m_Renderer->RequestRebuild(
+                                                                    foliage.m_Layers,
+                                                                    *terrain.m_TerrainData,
+                                                                    terrain.m_Material.get(),
+                                                                    terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
+                                                                    terrain.m_StreamingEnabled ? nullptr : terrain.m_Streamer.get());
                         }
 
                         foliage.m_Renderer->AdvanceRebuild();
