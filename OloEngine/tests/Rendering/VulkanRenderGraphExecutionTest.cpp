@@ -821,7 +821,7 @@ TEST(VulkanRenderGraphExecutionContext, GraphDependencyFencePairOrdersProduction
             },
             [&]()
             {
-                vkCmdFillBuffer(api.CurrentCommandBuffer(), vkSource->GetVkBuffer(), 0u, sizeof(kPattern), kPattern);
+                vkCmdFillBuffer(api.CurrentCommandBuffer(), vkSource->GetVkBuffer(), vkSource->GetBufferOffset(), sizeof(kPattern), kPattern);
             });
         graph.AddNode(producer);
 
@@ -835,6 +835,8 @@ TEST(VulkanRenderGraphExecutionContext, GraphDependencyFencePairOrdersProduction
             [&]()
             {
                 VkBufferCopy copy{};
+                copy.srcOffset = vkSource->GetBufferOffset();
+                copy.dstOffset = vkDestination->GetBufferOffset();
                 copy.size = sizeof(kPattern);
                 vkCmdCopyBuffer(api.CurrentCommandBuffer(), vkSource->GetVkBuffer(),
                                 vkDestination->GetVkBuffer(), 1u, &copy);

@@ -249,6 +249,8 @@ OLO_LEVER_TRISTATE(BindingContract, "OLO_BINDING_CONTRACT",
 OLO_LEVER_TOGGLE(BindlessDescriptorHeap, "OLO_RHI_BINDLESS",
                  "Route texture binding through the bindless descriptor heap. Defaults off so a machine "
                  "without the extension, and every headless test, takes the slot-based path.")
+OLO_LEVER_TOGGLE(VulkanDedicatedBuffers, "OLO_VK_DEDICATED_BUFFERS",
+                 "Use one VMA allocation per persistent vertex, index and storage buffer for heap A/B measurements.")
 OLO_LEVER_TOGGLE(VulkanTraceBuffers, "OLO_VK_TRACE_BUFFERS",
                  "Log every Vulkan vertex/index/raw buffer's device-address range and VkBuffer at create "
                  "time, and every index BIND's range, buffer and resolved addressFlags — the currency for "

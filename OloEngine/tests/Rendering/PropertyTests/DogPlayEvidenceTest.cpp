@@ -38,6 +38,7 @@
 #include "OloEngine/Groom/GroomGuideSimulation.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Debug/RenderGraphDebugRuntime.h"
+#include "OloEngine/Renderer/Debug/RenderGraphPassSnapshot.h"
 #include "OloEngine/Renderer/Passes/GroomRenderPass.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/RenderGraph.h"
@@ -48,9 +49,9 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #include "OloEngine/Scripting/Lua/LuaScriptEngine.h"
+#include "TestRenderBackend.h"
 #include "TestTempDir.h"
 
-#include <glad/gl.h>
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
 
@@ -156,6 +157,15 @@ namespace OloEngine::Tests
         Entity m_Ball;
         Entity m_Hand;
         Entity m_Coat;
+        // The last TickUntilStreamed's length, for StreamingReport.
+        f64 m_StreamingWaitSeconds = 0.0;
+        u32 m_StreamingWaitFrames = 0;
+        RenderGraphPassSnapshot m_EntityIdSnapshot;
+
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
 
         void BuildScene() override
         {
@@ -184,6 +194,8 @@ namespace OloEngine::Tests
                 std::error_code ec;
                 std::filesystem::remove(path, ec);
             }
+            m_EntityIdSnapshot.Disarm();
+            m_EntityIdSnapshot.ReleaseScratch();
             RendererAttachedTest::TearDown();
             if (!m_StateCaptured)
                 return;
@@ -291,8 +303,75 @@ namespace OloEngine::Tests
             }
         }
 
+        // How long a wait for a streamed coat tier lasts. The tier is prepared
+        // on a worker in wall time, so the wait is wall time too, and it follows
+        // the worker: it goes on while the groom pass still has a load pending
+        // or the coat already draws its detail, and gives up after
+        // kStreamingIdleLimit with neither, or at kStreamedTierCap. A flat 60 s
+        // ended a Debug run 17 frames in (3-9 s a frame) with the Samoyed's
+        // strand tier (its groom holds two million curves) still pending, and
+        // read as a tier that never completes (#2103).
+        static constexpr auto kStreamingIdleLimit = std::chrono::seconds(60);
+        static constexpr auto kStreamedTierCap = std::chrono::minutes(20);
+
+        // Ticks until `done()` holds after a tick; false when the wait above
+        // runs out. StreamingReport() then says what the worker was doing.
+        template<typename Done>
+        [[nodiscard]] bool TickUntilStreamed(Done&& done)
+        {
+            const auto* pass = Renderer3D::GetGroomRenderPass();
+            const auto start = std::chrono::steady_clock::now();
+            auto lastProgress = start;
+            m_StreamingWaitFrames = 0;
+            while (true)
+            {
+                Tick();
+                ++m_StreamingWaitFrames;
+                const auto now = std::chrono::steady_clock::now();
+                m_StreamingWaitSeconds = std::chrono::duration<f64>(now - start).count();
+                if (done())
+                {
+                    return true;
+                }
+                if (pass != nullptr &&
+                    (pass->GetStreamingStats().Pending > 0u || pass->GetStreamingStats().DetailDraws >= 1u))
+                {
+                    lastProgress = now;
+                }
+                if (now - lastProgress > kStreamingIdleLimit || now - start > kStreamedTierCap)
+                {
+                    return false;
+                }
+            }
+        }
+
+        // The streaming picture after a wait. The groom's pending count alone
+        // cannot tell a tier still being prepared from one that never will be;
+        // the loads completed and the time spent preparing them can.
+        [[nodiscard]] std::string StreamingReport() const
+        {
+            const auto* pass = Renderer3D::GetGroomRenderPass();
+            if (pass == nullptr)
+            {
+                return "no groom pass";
+            }
+            const auto& groom = pass->GetStreamingStats();
+            const auto loads = RepresentationStreaming::Get().GetStats();
+            char text[512];
+            std::snprintf(text, sizeof(text),
+                          "waited %.1f s over %u frames; groom %u detail, %u fallback (reason %u), %u pending; "
+                          "representation loads %u pending, %llu completed (%u not yet retrieved), %llu failed, "
+                          "%.1f s preparing in all",
+                          m_StreamingWaitSeconds, m_StreamingWaitFrames, groom.DetailDraws, groom.FallbackDraws,
+                          static_cast<u32>(groom.LastFallback), groom.Pending, loads.PendingLoads,
+                          static_cast<unsigned long long>(loads.CompletedLoads), loads.CompletedUnretrievedLoads,
+                          static_cast<unsigned long long>(loads.FailedLoads),
+                          static_cast<f64>(loads.PreparationMicroseconds) / 1.0e6);
+            return text;
+        }
+
         // Ticks until every groom draws the detail it asked for, nothing
-        // pending, for a few frames in a row; false past the deadline. A
+        // pending, for a few frames in a row; false when the wait runs out. A
         // streamed level lands on a worker in wall time, so a capture placed a
         // fixed number of FRAMES after a camera or settings change met the
         // hand-over at a frame that depended on how fast those frames ran: a
@@ -305,19 +384,14 @@ namespace OloEngine::Tests
             {
                 return false;
             }
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
             u32 settled = 0;
-            while (std::chrono::steady_clock::now() < deadline)
-            {
-                Tick();
-                const auto& stats = pass->GetStreamingStats();
-                settled = (stats.Pending == 0u && stats.FallbackDraws == 0u && stats.DetailDraws >= 1u) ? settled + 1u : 0u;
-                if (settled >= 4u)
+            return TickUntilStreamed(
+                [&]
                 {
-                    return true;
-                }
-            }
-            return false;
+                    const auto& stats = pass->GetStreamingStats();
+                    settled = (stats.Pending == 0u && stats.FallbackDraws == 0u && stats.DetailDraws >= 1u) ? settled + 1u : 0u;
+                    return settled >= 4u;
+                });
         }
 
         [[nodiscard]] Entity ParentOf(Entity entity) const
@@ -529,41 +603,43 @@ namespace OloEngine::Tests
             auto graph = RenderGraphDebugRuntime::GetActiveGraph();
             ASSERT_TRUE(graph);
             out.Ids.assign(static_cast<sizet>(kWidth) * kHeight, -1);
-            struct RemoveHook
+            struct DisarmSnapshot
             {
-                Ref<RenderGraph> Graph;
-                ~RemoveHook()
+                RenderGraphPassSnapshot& Snapshot;
+                ~DisarmSnapshot()
                 {
-                    Graph->RemovePostPassHook("DogPlayEvidence");
+                    Snapshot.Disarm();
                 }
-            } removeHook{ graph };
-            graph->AddPostPassHook("DogPlayEvidence", [&](std::string_view pass, RenderGraph& g)
-                                   {
-                if (pass != "GroomPass")
-                    return;
-                const u32 texture = g.ResolveTexture(g.GetTextureHandle("SceneEntityID"));
-                if (texture == 0u)
-                    return;
-                // At a reduced render scale the id target is smaller than the
-                // composite: read it at its own size and map it onto the frame.
-                GLint w = 0;
-                GLint h = 0;
-                glGetTextureLevelParameteriv(texture, 0, GL_TEXTURE_WIDTH, &w);
-                glGetTextureLevelParameteriv(texture, 0, GL_TEXTURE_HEIGHT, &h);
-                if (w <= 0 || h <= 0)
-                    return;
-                std::vector<i32> ids(static_cast<sizet>(w) * static_cast<sizet>(h), -1);
-                glGetTextureImage(texture, 0, GL_RED_INTEGER, GL_INT, static_cast<GLsizei>(ids.size() * sizeof(i32)), ids.data());
-                for (u32 row = 0; row < kHeight; ++row)
-                    for (u32 col = 0; col < kWidth; ++col)
-                        out.Ids[static_cast<sizet>(row) * kWidth + col] =
-                            ids[static_cast<sizet>(row * static_cast<u32>(h) / kHeight) * static_cast<sizet>(w) + col * static_cast<u32>(w) / kWidth]; });
+            } disarmSnapshot{ m_EntityIdSnapshot };
+
+            TDoubleLinkedList<RenderGraphPassSnapshot::Request> requests;
+            requests.AddTail(RenderGraphPassSnapshot::Request(
+                "SceneEntityID",
+                [graph]()
+                { return graph->ResolveTextureHandle(graph->GetTextureHandle("SceneEntityID")); }));
+            m_EntityIdSnapshot.Arm(graph.Raw(), "GroomPass", std::move(requests));
             Tick(1);
+            const auto& results = m_EntityIdSnapshot.GetResults();
+            ASSERT_EQ(results.Num(), 1);
+            const auto& result = results[0];
+            ASSERT_TRUE(result.Captured) << result.Error.ToStdString();
+            ASSERT_GT(result.Width, 0u);
+            ASSERT_GT(result.Height, 0u);
+            // At a reduced render scale the id target is smaller than the
+            // composite: read it at its own size and map it onto the frame.
+            std::vector<i32> ids(static_cast<sizet>(result.Width) * static_cast<sizet>(result.Height), -1);
+            ReadbackR32Int(result.Handle, result.Width, result.Height, ids);
+            for (u32 row = 0; row < kHeight; ++row)
+                for (u32 col = 0; col < kWidth; ++col)
+                    out.Ids[static_cast<sizet>(row) * kWidth + col] =
+                        ids[static_cast<sizet>(row * result.Height / kHeight) * static_cast<sizet>(result.Width) +
+                            col * result.Width / kWidth];
             u32 width = 0;
             u32 height = 0;
             ASSERT_TRUE(ReadbackComposite(out.Pixels, width, height));
             ASSERT_EQ(width, kWidth);
             ASSERT_EQ(height, kHeight);
+            ASSERT_EQ(out.Pixels.size(), static_cast<sizet>(kWidth) * kHeight * 4u);
         }
 
         // `frames` consecutive runtime frames, averaged: a stochastic coat changes
@@ -582,9 +658,10 @@ namespace OloEngine::Tests
             for (u32 f = 0; f < frames; ++f)
             {
                 Frame frame;
-                CaptureFrame(frame);
+                ASSERT_NO_FATAL_FAILURE(CaptureFrame(frame));
                 if (sum.empty())
                     sum.assign(frame.Pixels.size(), 0u);
+                ASSERT_EQ(frame.Pixels.size(), sum.size());
                 for (sizet i = 0; i < frame.Pixels.size(); ++i)
                     sum[i] += frame.Pixels[i];
                 for (sizet i = 0; i < frame.Ids.size(); ++i)
@@ -599,6 +676,13 @@ namespace OloEngine::Tests
         // Evidence stays out of git (generated-evidence-stays-out-of-git.md).
         static void WritePng(const Frame& frame, const std::string& name)
         {
+            const sizet expectedBytes = static_cast<sizet>(kWidth) * kHeight * 4u;
+            if (frame.Pixels.size() != expectedBytes)
+            {
+                ADD_FAILURE() << "Refusing to write PNG '" << name << "' with " << frame.Pixels.size()
+                              << " bytes (expected " << expectedBytes << ")";
+                return;
+            }
             const auto directory = kEditor.parent_path() / ".v-build/1559/visual";
             std::filesystem::create_directories(directory);
             stbi_flip_vertically_on_write(1);
@@ -1611,15 +1695,13 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
         PlaceCamera(dogYaw + 0.6f, 0.2f, 1.0f);
         const auto* pass = Renderer3D::GetGroomRenderPass();
         ASSERT_NE(pass, nullptr);
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
         u32 frames = 0;
-        while (std::chrono::steady_clock::now() < deadline)
-        {
-            Tick();
-            ++frames;
-            if (pass->GetStreamingStats().DetailDraws >= 1u && frames > 60u)
-                break;
-        }
+        (void)TickUntilStreamed(
+            [&]
+            {
+                ++frames;
+                return pass->GetStreamingStats().DetailDraws >= 1u && frames > 60u;
+            });
         const auto stats = pass->GetStreamingStats();
         const auto& render = pass->GetStats();
         const auto budget = RepresentationStreaming::Get().GetStats();
@@ -1632,11 +1714,29 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
                     budget.MaxUploadBytesPerFrame >> 20u, budget.StagingCpuBytes >> 20u,
                     budget.MaxStagingCpuBytes >> 20u, budget.DeniedForResident, budget.DeniedForUpload,
                     budget.DeniedForStaging, budget.FailedLoads);
+        std::printf("[dog-play] %s close-up streaming: %s\n", GetParam().Name, StreamingReport().c_str());
         Frame frame;
-        CaptureAveraged(frame);
-        WritePng(frame, std::string("DogCloseUp_") + GetParam().Name);
-        EXPECT_GE(stats.DetailDraws, 1u) << "the coat never left the card floor close up";
-        EXPECT_EQ(stats.FallbackDraws, 0u) << "the coat is still drawn on its streaming floor close up";
+        ASSERT_NO_FATAL_FAILURE(CaptureAveraged(frame));
+        WritePng(frame, TestRenderBackend::EvidenceName("DogCloseUp") + GetParam().Name);
+        EXPECT_GE(stats.DetailDraws, 1u) << "the coat never left the card floor close up; " << StreamingReport();
+        EXPECT_EQ(stats.FallbackDraws, 0u) << "the coat is still drawn on its streaming floor close up; "
+                                           << StreamingReport();
+        // Negative control for the mid-frame SceneEntityID readback: the close-up
+        // sees the coat's entity id on many pixels, and turning the camera away
+        // from the dog drops that count to zero.
+        const auto coatId = static_cast<i32>(static_cast<u32>(static_cast<entt::entity>(m_Coat)));
+        const auto coatPixels = static_cast<u32>(std::ranges::count(frame.Ids, coatId));
+        EXPECT_GT(coatPixels, 20000u) << "SceneEntityID readback after GroomPass did not see the coat close up";
+        {
+            auto& transform = m_Camera.GetComponent<TransformComponent>();
+            const glm::vec3 savedRotation = transform.GetRotationEuler();
+            transform.SetRotationEuler(savedRotation + glm::vec3(0.0f, 3.14159265f, 0.0f));
+            Tick(1);
+            Frame turnedAway;
+            ASSERT_NO_FATAL_FAILURE(CaptureFrame(turnedAway));
+            const auto awayCoatPixels = static_cast<u32>(std::ranges::count(turnedAway.Ids, coatId));
+            EXPECT_EQ(awayCoatPixels, 0u) << "SceneEntityID readback still saw the coat with the camera turned away";
+        }
     }
 
     TEST_P(DogPlayEvidenceTest, ACoatComingBackCloseDoesNotMarkItsBodyAgain)
@@ -1683,12 +1783,26 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
         {
             PlaceCamera(dogYaw + 0.6f, 0.2f, distance);
             Marks marks;
-            for (u32 i = 0; i < frames; ++i)
+            const auto tick = [&]
             {
                 Tick();
                 const auto& shadow = pass->GetStats().CoatShadow;
                 marks.Fresh += shadow.BakeBodyMicroseconds > 0u ? 1u : 0u; // a reused body takes no marking time
                 marks.Reused += shadow.BodyBakesReused;
+            };
+            for (u32 i = 0; i < frames; ++i)
+            {
+                tick();
+            }
+            // On while the coat's next tier, or its bake, is still on a worker:
+            // the bake counted here comes with that tier, and a leg of a fixed
+            // frame count let a slow preparation land after it, so the return
+            // read "baked no coat at all" (#2103).
+            const auto start = std::chrono::steady_clock::now();
+            while ((pass->GetStreamingStats().Pending > 0u || RepresentationStreaming::Get().GetStats().PendingLoads > 0u) &&
+                   std::chrono::steady_clock::now() - start < kStreamedTierCap)
+            {
+                tick();
             }
             return marks;
         };
@@ -1758,14 +1872,15 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
         PlaceCamera(dogYaw + 0.6f, 0.2f, 1.0f);
         const auto* pass = Renderer3D::GetGroomRenderPass();
         ASSERT_NE(pass, nullptr);
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
         u32 settle = 0;
-        while (std::chrono::steady_clock::now() < deadline && settle < 60u)
-        {
-            Tick();
-            settle = pass->GetStreamingStats().DetailDraws >= 1u ? settle + 1u : 0u;
-        }
-        ASSERT_GE(settle, 60u) << "the coat never came onto strands close up: this measures nothing";
+        (void)TickUntilStreamed(
+            [&]
+            {
+                settle = pass->GetStreamingStats().DetailDraws >= 1u ? settle + 1u : 0u;
+                return settle >= 60u;
+            });
+        ASSERT_GE(settle, 60u) << "the coat never came onto strands close up: this measures nothing; "
+                               << StreamingReport();
         const u32 strands = pass->GetStats().StrandsDrawn;
 
         struct Leg
@@ -1814,12 +1929,12 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
         Tick(60);
 
         const std::array cells{
-            Cell{ "GL_Forward", RenderingPath::Forward },
-            Cell{ "GL_ForwardPlus", RenderingPath::ForwardPlus },
-            Cell{ "GL_Deferred", RenderingPath::Deferred },
-            Cell{ "GL_Forward_Cards", RenderingPath::Forward, true },
-            Cell{ "GL_Forward_NoTAA", RenderingPath::Forward, false, false },
-            Cell{ "GL_Forward_Upscaled", RenderingPath::Forward, false, true, true },
+            Cell{ "Forward", RenderingPath::Forward },
+            Cell{ "ForwardPlus", RenderingPath::ForwardPlus },
+            Cell{ "Deferred", RenderingPath::Deferred },
+            Cell{ "Forward_Cards", RenderingPath::Forward, true },
+            Cell{ "Forward_NoTAA", RenderingPath::Forward, false, false },
+            Cell{ "Forward_Upscaled", RenderingPath::Forward, false, true, true },
         };
         struct Angle
         {
@@ -1876,7 +1991,7 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
                 ASSERT_TRUE(std::isfinite(handAt.x)) << "the back is not under the camera";
                 // Every arm below on the coat's final strands, so the repeat
                 // measures the coat's own noise, not a hand-over (#1594).
-                ASSERT_TRUE(SettleStreaming()) << "the coat never finished streaming in";
+                ASSERT_TRUE(SettleStreaming()) << "the coat never finished streaming in; " << StreamingReport();
 
                 Frame off;
                 Frame repeat;
@@ -1886,17 +2001,21 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
                 // hand-off arm, the comparison's noise floor.
                 SetHand(false, handAt);
                 Tick(48);
-                CaptureAveraged(off);
+                ASSERT_NO_FATAL_FAILURE(CaptureAveraged(off));
                 Tick(32);
-                CaptureAveraged(repeat);
+                ASSERT_NO_FATAL_FAILURE(CaptureAveraged(repeat));
                 SetHand(true, handAt);
                 Tick(48);
-                CaptureAveraged(on);
+                ASSERT_NO_FATAL_FAILURE(CaptureAveraged(on));
                 SetHand(false, handAt);
                 Tick(48);
 
-                const std::string stem = std::string("DogPetting_") + GetParam().Name + "_" + cell.Name + "_" + angle.Name;
-                WritePng(off, std::string("DogPettingOff_") + GetParam().Name + "_" + cell.Name + "_" + angle.Name);
+                const std::string stem =
+                    TestRenderBackend::EvidenceName(std::string("DogPetting_") + GetParam().Name) + cell.Name + "_" +
+                    angle.Name;
+                WritePng(off,
+                         TestRenderBackend::EvidenceName(std::string("DogPettingOff_") + GetParam().Name) + cell.Name +
+                             "_" + angle.Name);
                 WritePng(on, stem);
 
                 // Where the hand is on screen, and how far its reach extends there.

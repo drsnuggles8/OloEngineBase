@@ -718,6 +718,15 @@ namespace OloEngine::Tests
         EXPECT_TRUE(Math::BitwiseEqual(debug.prevTransform, pose));
     }
 
+    TEST(GPUSceneAntiDuplicationRatchet, VirtualPartsAndGroomCurvesStayOffTheAdapterList)
+    {
+        for (const auto& adapter : GPUSceneLegacyAdapters::kAdapters)
+        {
+            EXPECT_NE(adapter.m_File, "OloEngine/src/OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.cpp");
+            EXPECT_NE(adapter.m_File, "OloEngine/src/OloEngine/Scene/Scene.cpp");
+        }
+    }
+
     TEST(GPUSceneAntiDuplicationRatchet, EveryDuplicatingSourceIsANamedLegacyAdapter)
     {
         const fs::path root = ResolveRepoRoot();
@@ -748,6 +757,14 @@ namespace OloEngine::Tests
             << "new code assembles previous-frame transform truth outside the GPU Scene records.\n"
                "Consume a GPUSceneDrawLink (see Scene::SubmitMeshSourceClassic). Unnamed: "
             << unnamed;
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, ShadowDepthCannotReintroduceMotionHistory)
+    {
+        for (const auto& adapter : GPUSceneLegacyAdapters::kAdapters)
+        {
+            EXPECT_NE(adapter.m_File, "OloEngine/src/OloEngine/Renderer/Passes/ShadowRenderPass.cpp");
+        }
     }
 
     TEST(GPUSceneAntiDuplicationRatchet, EveryNamedLegacyAdapterStillDuplicates)

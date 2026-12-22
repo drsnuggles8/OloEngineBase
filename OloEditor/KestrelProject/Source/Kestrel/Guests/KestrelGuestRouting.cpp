@@ -298,6 +298,7 @@ namespace Kestrel::Guests
                     const auto& b = samples[samples.Num() / 2].Position;
                     // Preserve half centimetres across snow-cell boundaries,
                     // independent of which direction the skier travels.
+                    routed.SnowWidthMetres = std::max(1, static_cast<i32>(samples[samples.Num() / 2].Width / 100));
                     routed.SnowX = static_cast<f32>(static_cast<i64>(a.X) + b.X) / 200.0f;
                     routed.SnowZ = static_cast<f32>(static_cast<i64>(a.Z) + b.Z) / 200.0f;
                 }

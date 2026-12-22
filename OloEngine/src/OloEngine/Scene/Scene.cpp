@@ -11575,7 +11575,8 @@ namespace OloEngine
                                     worldTransform, cmd->boneBufferOffset, cmd->boneCount,
                                     SkinnedPoseBounds(MorphPaddedBounds(submesh->GetShadowBoundingBox(),
                                                                         MorphDisplacementOf(meshSource.Raw(), morph)),
-                                                      worldTransform, bones));
+                                                      worldTransform, bones),
+                                    0xFFu, skinnedLink);
                             }
                         }
                     }
@@ -11637,7 +11638,7 @@ namespace OloEngine
                         GetShadowVaoID(submesh),
                         MorphPaddedBounds(submesh->GetShadowBoundingBox(), MorphDisplacementOf(meshSource.Raw(), morph))
                             .Transform(worldTransform),
-                        material.GetFlag(MaterialFlag::TwoSided), 0xFFu, morphed);
+                        material.GetFlag(MaterialFlag::TwoSided), 0xFFu, morphed, gpuSceneDrawLink);
                 }
             }
 
@@ -12243,6 +12244,7 @@ namespace OloEngine
             auto groom = AssetManager::GetAsset<GroomAsset>(groomComponent.m_Groom);
             if (!groom)
             {
+                Renderer3D::ReportUnsupportedGPUScene(GPUSceneUnsupportedCategory::Groom);
                 continue; // the asset manager already logged the miss
             }
 
@@ -12254,11 +12256,6 @@ namespace OloEngine
             request.Groom = groom;
             request.Handle = groomComponent.m_Groom;
             request.Transform = worldTransform;
-            // The shared per-entity cache, so a groom that MOVES emits real
-            // motion vectors rather than the zero a self-aliased transform would
-            // give. It aliases on an entity's first frame, which is what makes a
-            // newly spawned groom's velocity zero instead of undefined.
-            request.PreviousTransform = Renderer3D::GetAndRecordPrevTransform(entityID, worldTransform);
             request.Color = groomComponent.m_StrandColor;
             request.WidthScale = groomComponent.m_WidthScale;
             if (const auto* intersection = m_Registry.try_get<GroomSoftIntersectionComponent>(entity))
@@ -12742,6 +12739,15 @@ namespace OloEngine
             dropIneffectiveWidthCap(request);
 
             request.Build.CoatDigest = GroomCoatDigest(request.Coat);
+
+            // Stage before the view cull. A second view can see a coat the
+            // primary missed. Both LOD tiers copy the same base-curve link.
+            const auto geometry = GPUSceneRasterGeometry::Curves(
+                static_cast<u64>(request.Handle), groom->GetProvenance().SourceContentHash,
+                groom->GetCurveCount(), groom->GetPointCount(), groom->GetBasis() == GroomCurveBasis::BSpline);
+            request.DrawLink = Renderer3D::ExtractGPUSceneRasterGeometry(
+                groomEntity.GetUUID(), geometry, worldTransform,
+                viewRelevant ? GPUSceneDrawLinkRequest::Link : GPUSceneDrawLinkRequest::None);
 
             liveGrooms.insert(groomComponent.m_Groom);
 
@@ -14378,15 +14384,6 @@ namespace OloEngine
         Renderer3D::ReportUnsupportedGPUScene(
             GPUSceneUnsupportedCategory::Foliage,
             static_cast<u32>(m_Registry.view<FoliageComponent>().size()));
-        // One tick per groom, meaning "this path does not consume GPU Scene
-        // instance records" — a groom is curves, and the records have no
-        // representation for one (issue #1246). Counted rather than silent so
-        // a coat appears in the profiler's inventory; see
-        // GPUSceneLegacyAdapters for why the path still owns its own
-        // previous-frame transforms.
-        Renderer3D::ReportUnsupportedGPUScene(
-            GPUSceneUnsupportedCategory::Groom,
-            static_cast<u32>(m_Registry.view<GroomComponent>().size()));
         Renderer3D::ReportUnsupportedGPUScene(
             GPUSceneUnsupportedCategory::Particles,
             static_cast<u32>(m_Registry.view<ParticleSystemComponent>().size()));
@@ -18270,6 +18267,18 @@ namespace OloEngine
                 if (virtualMesh.m_Enabled && static_cast<u64>(virtualMesh.m_MeshSource) != 0)
                 {
                     ++unsupportedVirtualMeshCount;
+                    // A Deferred view can follow a Forward primary. Stage the
+                    // source ranges for that view without cooking a DAG, creating
+                    // a proxy or emitting draw links for this unsupported path.
+                    if (Renderer3D::IsPrimaryViewFrame())
+                    {
+                        const auto source = AssetManager::GetAsset<MeshSource>(virtualMesh.m_MeshSource);
+                        if (source)
+                        {
+                            Renderer3D::StageVirtualSourceRanges(GetStableGPUSceneEntityId(m_Registry, entity),
+                                                                 virtualMesh.m_MeshSource, *source, GetWorldTransform(entity));
+                        }
+                    }
                 }
             }
             // Still the whole population on this path, and correctly so: the
@@ -18405,6 +18414,10 @@ namespace OloEngine
                 // toggle a usable A/B.
                 if (!virtualGeometryEnabled)
                 {
+                    if (Renderer3D::IsPrimaryViewFrame())
+                    {
+                        Renderer3D::StageVirtualSourceRanges(stableEntityId, virtualMesh.m_MeshSource, *meshSource, worldTransform);
+                    }
                     // The skeleton travels with the palette (#1228) so the
                     // fallback arm stages the same canonical records the
                     // dedicated animated loop does. Without it the A/B this
@@ -18788,17 +18801,12 @@ namespace OloEngine
                                          material.GetAlphaMode() == AlphaMode::Opaque &&
                                          !material.GetFlag(MaterialFlag::DisableShadowCasting);
 
-                // CPU submissions hold their links until extraction commits.
-                // Compute compaction still uploads before that boundary. A
-                // producer requiring history always takes the linked route.
-                const bool linkInstances = imc.UseGPUSceneHistory || !Renderer3D::UsesGPUInstanceCull(totalCount, true);
                 if (!imc.MeshSource->GetSubmeshes().IsEmpty())
                 {
                     for (i32 i = 0; i < imc.MeshSource->GetSubmeshes().Num(); ++i)
                     {
                         drawLinks.Reset();
-                        if (linkInstances)
-                            drawLinks.Reserve(static_cast<i32>(totalCount));
+                        drawLinks.Reserve(static_cast<i32>(totalCount));
                         for (sizet k = 0; k < totalCount; ++k)
                         {
                             const u64 sourceNamespace = k < inlineCount
@@ -18812,10 +18820,9 @@ namespace OloEngine
                             const u32 link = Renderer3D::ExtractGPUSceneMesh(
                                 stableEntityId, stableInstanceId, imc.MeshSource, static_cast<u32>(i),
                                 instData[k].Transform, materialKey,
-                                linkInstances ? GPUSceneDrawLinkRequest::Link : GPUSceneDrawLinkRequest::None,
+                                GPUSceneDrawLinkRequest::Link,
                                 {}, InstanceTint(instData[k].Color));
-                            if (linkInstances)
-                                drawLinks.Add(link);
+                            drawLinks.Add(link);
                         }
                         auto submesh = Ref<Mesh>::Create(imc.MeshSource, i);
                         auto* packet = Renderer3D::DrawMeshInstanced(
@@ -18848,7 +18855,7 @@ namespace OloEngine
                                                                     submesh->GetBaseIndex(), instData[k].Transform,
                                                                     shadowVao, local.Transform(instData[k].Transform),
                                                                     material.GetFlag(MaterialFlag::TwoSided), 0xFFu,
-                                                                    morphed);
+                                                                    morphed, drawLinks[static_cast<i64>(k)]);
                                 }
                             }
                         }
@@ -18872,21 +18879,10 @@ namespace OloEngine
         {
             OLO_PERF_SCOPE_AUTO("Submit3D::Models");
 
-            // Three passes over the model entities, each its own CPU-ring zone
-            // (#2088): gather and gate, draw, then stage the records and
-            // casters. One interleaved loop read as 20 ms of Submit3D::Models
-            // self time in the KESTREL stress scene's 945 lift and building
-            // models, with nothing to say which part was which.
-            //
-            // The split changes no output. Every model's draws still go to
-            // Model::DrawParallel on their own, so each picks the serial or
-            // the worker branch of SubmitMeshesParallel by its own mesh count
-            // exactly as before, and the records and casters keep their entity
-            // order. The draw pass and the record pass write separate
-            // consumers (the command buckets, against the GPU Scene staging,
-            // the DDGI capture and the shadow caster list) and neither reads
-            // what the other writes. Nothing between the passes adds or
-            // removes a component, so the ModelComponent pointers stay valid.
+            // Keep the three CPU zones (#2088). Stage records before drawing so
+            // each model can pass its links in mesh order, including null slots.
+            // Each model still selects serial or worker submission independently.
+            // No component is added or removed between passes.
             struct ModelSubmission
             {
                 entt::entity Entity;
@@ -18895,6 +18891,7 @@ namespace OloEngine
                 glm::mat4 Transform;
                 u64 StableEntityId;
                 const MaterialOverrideCache* MaterialPatches;
+                sizet FirstLink = 0;
             };
             TArray<ModelSubmission> modelSubmissions;
             {
@@ -18953,6 +18950,104 @@ namespace OloEngine
                 }
             }
 
+            TArray<u32> modelLinks;
+            {
+                OLO_PERF_SCOPE_AUTO("Submit3D::ModelRecords");
+                for (ModelSubmission& submission : modelSubmissions)
+                {
+                    const ModelComponent& model = *submission.Model;
+                    const Material* overrideMaterial = submission.OverrideMaterial;
+                    const glm::mat4& modelTransform = submission.Transform;
+                    const u64 stableEntityId = submission.StableEntityId;
+                    const MaterialOverrideCache* materialPatches = submission.MaterialPatches;
+
+                    // ONE pass over the model's meshes, feeding three consumers:
+                    // the canonical GPU Scene records, the DDGI capture, and the
+                    // shadow caster list. Model::DrawParallel only enqueues colour
+                    // draws, so without this loop a ModelComponent reaches neither
+                    // ShadowRenderPass nor — before issue #1065 — the GPU Scene at
+                    // all.
+                    //
+                    // The loop itself is no longer gated on the shadow / DDGI
+                    // toggles: ray tracing must see this geometry whether or not
+                    // the scene casts shadows. Each of those two consumers keeps
+                    // its own gate inside.
+                    const bool collectCasters = meshHasActiveShadows || Renderer3D::IsDDGICollectingCasters();
+                    const auto& meshes = model.m_Model->GetMeshes();
+                    const auto& materials = model.m_Model->GetMaterials();
+                    submission.FirstLink = static_cast<sizet>(modelLinks.Num());
+                    for (const auto& submesh : meshes)
+                    {
+                        if (!submesh)
+                        {
+                            modelLinks.Add(GPUSceneDrawLinkNone);
+                            // Model::ProcessMesh returns null on a mesh it refuses
+                            // (index or vertex count past u32, no material mapping)
+                            // and ProcessNode pushes that null into m_Meshes
+                            // unfiltered, so this is real authored geometry that
+                            // produced no record. It never reaches
+                            // ExtractGPUSceneMesh to be counted there, and the
+                            // per-entity LegacyModel report that used to cover it
+                            // is gone — so count it here or the scene inventory
+                            // silently loses a mesh.
+                            Renderer3D::ReportUnsupportedGPUScene(GPUSceneUnsupportedCategory::NotExtractable);
+                            continue;
+                        }
+
+                        // A model keeps its material table on the Model, not on the
+                        // mesh source — a cold-loaded model's per-mesh sources carry
+                        // no imported materials at all — so the resolved material
+                        // and its slot are handed to the staging helper explicitly.
+                        // Resolving it off the mesh source instead would stage every
+                        // Sponza submesh under the flat engine default.
+                        const u32 matIdx = submesh->GetSubmesh().m_MaterialIndex;
+                        const Material* imported = (matIdx < materials.size() && materials[matIdx]) ? materials[matIdx].get() : nullptr;
+                        const Material* patched = ResolveMaterialPatch(materialPatches, imported);
+                        const Material& submeshMaterial =
+                            ResolveSubmeshMaterial(overrideMaterial, patched, imported, GetDefaultMaterial());
+
+                        // The model's node transforms are baked into its vertices
+                        // (Assimp's aiProcess_PreTransformVertices) and
+                        // Model::DrawParallel draws every mesh with the entity
+                        // transform alone, so the entity transform IS each
+                        // submesh's world transform. Anything else here would put
+                        // the traced geometry where the raster frame did not draw
+                        // it — counters up, shadows in the wrong place.
+                        //
+                        modelLinks.Add(StageGPUSceneSubmesh(stableEntityId, submesh->GetMeshSource(),
+                                                            submesh->GetSubmeshIndex(), modelTransform, overrideMaterial,
+                                                            patched, imported, matIdx, submeshMaterial,
+                                                            GPUSceneDrawLinkRequest::Link));
+
+                        if (!collectCasters)
+                        {
+                            continue;
+                        }
+
+                        SubmitDDGICasterIfCollecting(submesh, modelTransform, submeshMaterial);
+
+                        // ShadowDepth.glsl has no UV/albedo sampling, so an alpha-masked
+                        // banner would otherwise project its full geometry as a solid
+                        // shadow. Skip until a separate alpha-aware shadow shader exists.
+                        if (!meshHasActiveShadows || !MaterialCastsShadows(submeshMaterial))
+                            continue;
+
+                        auto va = submesh->GetVertexArray();
+                        if (!va)
+                            continue;
+
+                        // A source a morph rewrites (#2091): its record, never static.
+                        const Ref<MeshSource> submeshSource = submesh->GetMeshSource();
+                        Renderer3D::AddMeshShadowCaster(
+                            va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(), modelTransform,
+                            GetShadowVaoID(submesh),
+                            MorphPaddedBounds(submesh->GetShadowBoundingBox(), MorphDisplacementOf(submeshSource.Raw(), nullptr))
+                                .Transform(modelTransform),
+                            submeshMaterial.GetFlag(MaterialFlag::TwoSided), 0xFFu, MorphDeforms(submeshSource.Raw(), nullptr), modelLinks.Last());
+                    }
+                }
+            }
+
             {
                 OLO_PERF_SCOPE_AUTO("Submit3D::ModelDraws");
                 for (const ModelSubmission& submission : modelSubmissions)
@@ -18984,111 +19079,12 @@ namespace OloEngine
                         }
                     }
 
-                    // Pass entity ID for mouse picking support
+                    // Workers copy link indices only. EndScene resolves them after commit.
+                    const auto links = std::span<const u32>{ modelLinks.GetData(), static_cast<sizet>(modelLinks.Num()) }
+                                           .subspan(submission.FirstLink, model.m_Model->GetMeshes().size());
                     model.m_Model->DrawParallel(submission.Transform, submission.OverrideMaterial, GetDefaultMaterial(),
                                                 static_cast<int>(std::to_underlying(entity)),
-                                                lightmapRegionForMesh, submission.MaterialPatches);
-                }
-            }
-
-            OLO_PERF_SCOPE_AUTO("Submit3D::ModelRecords");
-            for (const ModelSubmission& submission : modelSubmissions)
-            {
-                const ModelComponent& model = *submission.Model;
-                const Material* overrideMaterial = submission.OverrideMaterial;
-                const glm::mat4& modelTransform = submission.Transform;
-                const u64 stableEntityId = submission.StableEntityId;
-                const MaterialOverrideCache* materialPatches = submission.MaterialPatches;
-
-                // ONE pass over the model's meshes, feeding three consumers:
-                // the canonical GPU Scene records, the DDGI capture, and the
-                // shadow caster list. Model::DrawParallel only enqueues colour
-                // draws, so without this loop a ModelComponent reaches neither
-                // ShadowRenderPass nor — before issue #1065 — the GPU Scene at
-                // all.
-                //
-                // The loop itself is no longer gated on the shadow / DDGI
-                // toggles: ray tracing must see this geometry whether or not
-                // the scene casts shadows. Each of those two consumers keeps
-                // its own gate inside.
-                const bool collectCasters = meshHasActiveShadows || Renderer3D::IsDDGICollectingCasters();
-                const auto& meshes = model.m_Model->GetMeshes();
-                const auto& materials = model.m_Model->GetMaterials();
-                for (const auto& submesh : meshes)
-                {
-                    if (!submesh)
-                    {
-                        // Model::ProcessMesh returns null on a mesh it refuses
-                        // (index or vertex count past u32, no material mapping)
-                        // and ProcessNode pushes that null into m_Meshes
-                        // unfiltered, so this is real authored geometry that
-                        // produced no record. It never reaches
-                        // ExtractGPUSceneMesh to be counted there, and the
-                        // per-entity LegacyModel report that used to cover it
-                        // is gone — so count it here or the scene inventory
-                        // silently loses a mesh.
-                        Renderer3D::ReportUnsupportedGPUScene(GPUSceneUnsupportedCategory::NotExtractable);
-                        continue;
-                    }
-
-                    // A model keeps its material table on the Model, not on the
-                    // mesh source — a cold-loaded model's per-mesh sources carry
-                    // no imported materials at all — so the resolved material
-                    // and its slot are handed to the staging helper explicitly.
-                    // Resolving it off the mesh source instead would stage every
-                    // Sponza submesh under the flat engine default.
-                    const u32 matIdx = submesh->GetSubmesh().m_MaterialIndex;
-                    const Material* imported = (matIdx < materials.size() && materials[matIdx]) ? materials[matIdx].get() : nullptr;
-                    const Material* patched = ResolveMaterialPatch(materialPatches, imported);
-                    const Material& submeshMaterial =
-                        ResolveSubmeshMaterial(overrideMaterial, patched, imported, GetDefaultMaterial());
-
-                    // The model's node transforms are baked into its vertices
-                    // (Assimp's aiProcess_PreTransformVertices) and
-                    // Model::DrawParallel draws every mesh with the entity
-                    // transform alone, so the entity transform IS each
-                    // submesh's world transform. Anything else here would put
-                    // the traced geometry where the raster frame did not draw
-                    // it — counters up, shadows in the wrong place.
-                    //
-                    // GPUSceneDrawLinkRequest::None: the record is staged for
-                    // ray tracing and diagnostics, but the raster draw still
-                    // goes out through Model::DrawParallel /
-                    // SubmitMeshesParallel, which carries no draw-link lane
-                    // yet. Giving it one is the raster half of #994
-                    // (Renderer3DMeshSubmission.cpp is the named adapter), not
-                    // this fix — and asking for a link nothing consumes would
-                    // report a permanently unlinked draw every frame.
-                    (void)StageGPUSceneSubmesh(stableEntityId, submesh->GetMeshSource(),
-                                               submesh->GetSubmeshIndex(), modelTransform, overrideMaterial,
-                                               patched, imported, matIdx, submeshMaterial,
-                                               GPUSceneDrawLinkRequest::None);
-
-                    if (!collectCasters)
-                    {
-                        continue;
-                    }
-
-                    SubmitDDGICasterIfCollecting(submesh, modelTransform, submeshMaterial);
-
-                    // ShadowDepth.glsl has no UV/albedo sampling, so an alpha-masked
-                    // banner would otherwise project its full geometry as a solid
-                    // shadow. Skip until a separate alpha-aware shadow shader exists.
-                    if (!meshHasActiveShadows || !MaterialCastsShadows(submeshMaterial))
-                        continue;
-
-                    auto va = submesh->GetVertexArray();
-                    if (!va)
-                        continue;
-
-                    // A source a morph rewrites (#2091): its record, never static.
-                    const Ref<MeshSource> submeshSource = submesh->GetMeshSource();
-                    Renderer3D::AddMeshShadowCaster(
-                        va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(), modelTransform,
-                        GetShadowVaoID(submesh),
-                        MorphPaddedBounds(submesh->GetShadowBoundingBox(), MorphDisplacementOf(submeshSource.Raw(), nullptr))
-                            .Transform(modelTransform),
-                        submeshMaterial.GetFlag(MaterialFlag::TwoSided), 0xFFu, MorphDeforms(submeshSource.Raw(), nullptr));
+                                                lightmapRegionForMesh, submission.MaterialPatches, links);
                 }
             }
         }
@@ -19321,7 +19317,8 @@ namespace OloEngine
                                             worldTransform,
                                             cmd->boneBufferOffset, cmd->boneCount,
                                             SkinnedPoseBounds(MorphPaddedBounds(submesh->GetShadowBoundingBox(), morphDisplacement),
-                                                              worldTransform, boneMatrices));
+                                                              worldTransform, boneMatrices),
+                                            0xFFu, gpuSceneDrawLink);
                                     }
                                     else
                                     {

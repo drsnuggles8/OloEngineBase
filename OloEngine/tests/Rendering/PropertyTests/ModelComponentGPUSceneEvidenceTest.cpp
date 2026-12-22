@@ -319,6 +319,10 @@ namespace OloEngine::Tests
             const GPUSceneFrameStats& stats = Renderer3D::GetGPUSceneStats();
             const sizet meshCount = m_Model->GetMeshCount();
 
+            // Model draws and the ground plane must all request a raster link.
+            EXPECT_GE(Renderer3D::GetGPUSceneLinkedDrawCount(), static_cast<u32>(meshCount) + 1u);
+            EXPECT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
+
             // The ground plane is one more instance on top of the model's.
             EXPECT_GE(stats.m_Instances.m_Live, static_cast<u32>(meshCount) + 1u)
                 << "pose '" << pose.Name << "': the canonical scene holds " << stats.m_Instances.m_Live

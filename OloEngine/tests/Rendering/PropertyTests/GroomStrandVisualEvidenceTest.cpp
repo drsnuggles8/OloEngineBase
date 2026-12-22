@@ -37,6 +37,7 @@
 #include "../../TestOptions.h"
 
 #include "RendererAttachedTest.h"
+#include "GPUSceneMotionEvidence.h"
 #include "ScopedWarningCapture.h"
 #include "TestTempDir.h"
 
@@ -64,12 +65,14 @@
 #include <stb_image/stb_image.h>
 #include <stb_image/stb_image_write.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -385,6 +388,67 @@ namespace OloEngine::Tests
     };
 
     // ── Criterion 2: the strands draw, on every path ────────────────────────
+
+    class GroomCurveMotionEvidence : public GroomStrandVisualEvidenceTest
+    {
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+    };
+
+    TEST_F(GroomCurveMotionEvidence, MovingAndHeldCoatReachTemporalResolve)
+    {
+        for (const auto& [path, name] : std::array{
+                 std::pair{ RenderingPath::Forward, "Forward" },
+                 std::pair{ RenderingPath::ForwardPlus, "ForwardPlus" },
+                 std::pair{ RenderingPath::Deferred, "Deferred" } })
+        {
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1;
+            Renderer3D::GetPostProcessSettings().TAAEnabled = true;
+            Renderer3D::GetPostProcessSettings().Upscale = UpscaleMode::Off;
+            Renderer3D::ApplyRendererSettings();
+            EditorCamera camera(60.0f, static_cast<f32>(kWidth) / kHeight, 0.05f, 1000.0f);
+            camera.SetViewportSize(kWidth, kHeight);
+            for (const f32 yaw : { 0.0f, -0.5f })
+            {
+                auto& position = m_GroomEntity.GetComponent<TransformComponent>().Translation;
+                position.x = 0.0f;
+                camera.SetPose({ -4.6f * std::sin(yaw), 0.9f, 4.6f * std::cos(yaw) }, yaw, 0.1f);
+                RunEditorFrames(camera, 4);
+                const auto cell = TestRenderBackend::EvidenceName("GroomCurveMotion") + name +
+                                  (yaw < 0.0f ? "_Side" : "_Front");
+                for (const bool moved : { true, false })
+                {
+                    position.x = 0.25f;
+                    RunEditorFrames(camera, 1);
+                    const auto& requests = Renderer3D::GetGroomStrandRequests();
+                    ASSERT_EQ(requests.Num(), 1);
+                    const auto* link = Renderer3D::GetGPUSceneDrawLink(requests[0].DrawLink);
+                    ASSERT_TRUE(link && link->m_Resolved);
+                    EXPECT_EQ(link->m_InstanceKey.m_Geometry.m_Kind, GPUSceneGeometryKind::Curves);
+                    EXPECT_FLOAT_EQ(link->m_CurrentTransform[3].x - link->m_PreviousTransform[3].x, moved ? 0.25f : 0.0f);
+                    const auto stem = cell + (moved ? "_Moved" : "_Held");
+                    ASSERT_NO_FATAL_FAILURE(CheckGPUSceneMotion(stem, moved));
+                    std::vector<u8> pixels;
+                    u32 width = 0, height = 0;
+                    ASSERT_TRUE(ReadbackComposite(pixels, width, height));
+                    ASSERT_EQ(width, kWidth);
+                    ASSERT_EQ(height, kHeight);
+                    ASSERT_EQ(pixels.size(), static_cast<sizet>(width) * height * 4u);
+                    EXPECT_GT(MeanLuminance(pixels), 0.02);
+                    const sizet stride = static_cast<sizet>(width) * 4;
+                    for (u32 y = 0; y < height / 2; ++y)
+                    {
+                        auto* row = pixels.data() + y * stride;
+                        std::swap_ranges(row, row + stride, pixels.data() + (height - 1 - y) * stride);
+                    }
+                    WriteEvidence(stem, pixels);
+                }
+            }
+        }
+    }
 
     TEST_F(GroomStrandVisualEvidenceTest, StrandsRenderOnEveryRenderingPath)
     {

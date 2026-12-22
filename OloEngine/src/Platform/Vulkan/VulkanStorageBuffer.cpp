@@ -41,7 +41,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
         OLO_CORE_ASSERT(VulkanDevice::Get() != nullptr, "VulkanStorageBuffer requires a live VulkanDevice");
 
-        CreateBuffer();
+        CreateBuffer(size);
         VulkanUpload::TrackLive(this, "VulkanStorageBuffer");
     }
 
@@ -77,7 +77,7 @@ namespace OloEngine
         }
     }
 
-    void VulkanStorageBuffer::CreateBuffer()
+    void VulkanStorageBuffer::CreateBuffer(u32 size)
     {
         auto* device = VulkanDevice::Get();
         OLO_CORE_ASSERT(device != nullptr, "VulkanStorageBuffer::CreateBuffer requires a live VulkanDevice");
@@ -86,11 +86,6 @@ namespace OloEngine
             throw std::runtime_error("VulkanStorageBuffer::CreateBuffer: no live VulkanDevice");
         }
 
-        VkBufferCreateInfo bufferInfo{};
-        bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        // Vulkan refuses a zero-sized buffer; clamp defensively (GetSize keeps
-        // reporting the authored size).
-        bufferInfo.size = std::max<VkDeviceSize>(m_Size, 1u);
         // SHADER_DEVICE_ADDRESS: the root-data model (ADR 0011 §4)
         // addresses buffers by VkDeviceAddress embedded in the root struct, so
         // every storage buffer must be addressable. bufferDeviceAddress is
@@ -102,19 +97,9 @@ namespace OloEngine
         // feed vkCmdDrawIndexedIndirectCount; GPU particles' indirect-draw
         // SSBO) — #691. Costs nothing on buffers never drawn
         // from.
-        bufferInfo.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-                           VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
-                           VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-        bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        // #808: a buffer both queues can reach must be CONCURRENT — the set a
-        // compute dispatch touches is not statically known on a bindless
-        // backend, so no ownership transfer can cover it. No-op without an
-        // async compute queue. See VulkanQueueSelection.h.
-        const VulkanQueueSelection::CrossQueueBufferSharing crossQueueSharing;
-        crossQueueSharing.ApplyTo(bufferInfo);
-
-        VmaAllocationCreateInfo allocInfo{};
-        allocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+        const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                                         VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+                                         VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
         // DynamicDraw means "CPU writes, GPU reads": let VMA prefer a
         // host-writable (BAR/host-visible) placement when one exists, falling
         // back to device-local + a transfer path otherwise. DynamicCopy is
@@ -122,44 +107,19 @@ namespace OloEngine
         // StreamCommandOrdered: every CPU write to it is a recorded transfer
         // (SetData), so a host-visible placement would never be written
         // through and would only cost the GPU its reads over the bus.
-        if (!IsTransferWritten())
-        {
-            allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                              VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT |
-                              VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        }
-
-        VmaAllocationInfo outInfo{};
-        VulkanUpload::VkCheck(TrackedVmaCreateBuffer(device->GetAllocator(), &bufferInfo, &allocInfo, &m_Buffer, &m_Allocation, &outInfo),
-                              "vmaCreateBuffer (VulkanStorageBuffer)");
         // Owner tag for the teardown leak dump (VulkanDevice::Shutdown). The
         // class name alone does not identify anything -- every storage buffer in
         // the engine reports it -- so carry the binding point and size, which
         // together name the tenant via ShaderBindingLayout.
-        m_DebugAllocationName = "VulkanStorageBuffer(binding=" +
-                                (m_Binding == StorageBuffer::kNoBinding ? std::string("none")
-                                                                        : std::to_string(m_Binding)) +
-                                ", " + std::to_string(m_Size) + "B)";
-        TrackedVmaSetAllocationName(device->GetAllocator(), m_Allocation, m_DebugAllocationName.c_str());
+        auto name = "VulkanStorageBuffer(binding=" +
+                    (m_Binding == StorageBuffer::kNoBinding ? std::string("none")
+                                                            : std::to_string(m_Binding)) +
+                    ", " + std::to_string(size) + "B)";
+        m_Slice.Create(size, usage, !IsTransferWritten(), name.c_str());
+        m_Size = size;
+        m_DebugAllocationName.swap(name);
 
-        m_Mapped = nullptr;
-        m_NeedsFlush = false;
-        m_MappedIsCached = false;
-        VkMemoryPropertyFlags memProps = 0;
-        vmaGetAllocationMemoryProperties(device->GetAllocator(), m_Allocation, &memProps);
-        if ((memProps & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0)
-        {
-            m_Mapped = outInfo.pMappedData;
-            m_NeedsFlush = (memProps & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0;
-            m_MappedIsCached = (memProps & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) != 0;
-        }
-
-        VkBufferDeviceAddressInfo addressInfo{};
-        addressInfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
-        addressInfo.buffer = m_Buffer;
-        m_DeviceAddress = vkGetBufferDeviceAddress(device->GetDevice(), &addressInfo);
-
-        m_RHIHandle.Sync(RHI::ResourceKind::Buffer, VulkanUpload::VkHandleToU64(m_Buffer), RHI::Backend::Vulkan);
+        m_RHIHandle.Sync(RHI::ResourceKind::Buffer, VulkanUpload::VkHandleToU64(m_Slice.View.Buffer), RHI::Backend::Vulkan);
         // Root-object registration so the dispatch path can resolve a
         // BindStorageBuffer packet's handle back to this object (#691).
         // Identity is preserved across Resize (Sync), so
@@ -174,12 +134,7 @@ namespace OloEngine
 
     void VulkanStorageBuffer::ReleaseBuffer()
     {
-        if (m_Buffer != VK_NULL_HANDLE || m_Allocation != VK_NULL_HANDLE)
-        {
-            VulkanDeferredReclaim::Get().Enqueue(m_Buffer, m_Allocation);
-            m_Buffer = VK_NULL_HANDLE;
-            m_Allocation = VK_NULL_HANDLE;
-        }
+        m_Slice.Reset();
     }
 
     void VulkanStorageBuffer::Bind() const
@@ -273,12 +228,12 @@ namespace OloEngine
         // range. Current DynamicDraw call sites write at load/setup time or
         // rewrite whole per-frame ranges whose consumers are recorded after
         // the write; a streaming ring lands with the wave that needs it.
-        if (m_Mapped != nullptr)
+        if (m_Slice.Mapped != nullptr)
         {
-            std::memcpy(static_cast<u8*>(m_Mapped) + offset, data, size);
-            if (m_NeedsFlush)
+            std::memcpy(static_cast<u8*>(m_Slice.Mapped) + offset, data, size);
+            if (m_Slice.NeedsFlush)
             {
-                vmaFlushAllocation(VulkanDevice::Get()->GetAllocator(), m_Allocation, offset, size);
+                vmaFlushAllocation(VulkanDevice::Get()->GetAllocator(), m_Slice.Allocation, m_Slice.View.Offset + offset, size);
             }
         }
         else
@@ -313,7 +268,7 @@ namespace OloEngine
                                    m_Binding, size, m_Size, count);
                 }
             }
-            VulkanOneShot::UploadToBuffer(m_Buffer, offset, data, size, "VulkanStorageBuffer::SetData");
+            VulkanOneShot::UploadToBuffer(m_Slice.View, offset, data, size, "VulkanStorageBuffer::SetData");
         }
 
         // Command-ordered draw reads (#691): draws recorded after
@@ -444,13 +399,13 @@ namespace OloEngine
         // read the persistent buffer, which is the pre-snapshot behaviour.
         // Zero-filling the gap instead would be worse than either — it hands
         // the shader defined-looking bytes that no writer ever wrote.
-        // ...and m_Mapped only counts while it still tells the truth. A GPU-side
+        // ...and m_Slice.Mapped only counts while it still tells the truth. A GPU-side
         // write recorded earlier this frame (a mid-frame ClearData, an external
         // UploadBufferSubData / CopyBufferSubData) executes at submit and never
         // touches the host mapping, so filling from it would resurrect the very
         // bytes that write was issued to replace — a cleared range reappearing
         // for every draw recorded after the next partial SetData.
-        const void* fillSource = liveWholeSnapshot ? m_Snapshot.Cpu : (GpuWroteThisFrame() ? nullptr : m_Mapped);
+        const void* fillSource = liveWholeSnapshot ? m_Snapshot.Cpu : (GpuWroteThisFrame() ? nullptr : m_Slice.Mapped);
         const bool coversWholeBuffer = exactUpload || (offset == 0 && size == backingBytes);
         if (!coversWholeBuffer && fillSource == nullptr)
         {
@@ -482,7 +437,7 @@ namespace OloEngine
         // Said once per binding (#1533): the fill above read uncached mapped
         // memory, which runs at a few tens of MB/s. A buffer that writes a
         // prefix every frame belongs on DynamicDrawExactUpload.
-        if (fillSource == m_Mapped && !m_MappedIsCached && newBytes - size >= 4096u)
+        if (fillSource == m_Slice.Mapped && !m_Slice.Cached && newBytes - size >= 4096u)
         {
             static std::mutex s_WarnedFillMutex;
             static std::set<u32> s_WarnedFillBindings;
@@ -511,7 +466,7 @@ namespace OloEngine
     {
         if (!HasLiveSnapshot())
         {
-            return m_DeviceAddress;
+            return m_Slice.View.Address;
         }
         // This draw is about to embed the snapshot's address, so its contents
         // become observable from here on: a later SetData in the same frame
@@ -563,7 +518,7 @@ namespace OloEngine
         }
 
         auto* device = VulkanDevice::Get();
-        if (device == nullptr || m_Buffer == VK_NULL_HANDLE)
+        if (device == nullptr || m_Slice.View.Buffer == VK_NULL_HANDLE)
         {
             std::memset(outData, 0, size);
             return false;
@@ -627,8 +582,8 @@ namespace OloEngine
                 pre.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
                 pre.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
                 pre.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                pre.buffer = m_Buffer;
-                pre.offset = offset;
+                pre.buffer = m_Slice.View.Buffer;
+                pre.offset = m_Slice.View.Offset + offset;
                 pre.size = size;
                 VkDependencyInfo dep{};
                 dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
@@ -640,7 +595,7 @@ namespace OloEngine
                 // construction); the readback target is TRANSFER_DST +
                 // SHADER_DEVICE_ADDRESS only, so it pairs with Absent.
                 VulkanAddressCommands::CmdCopyRange(
-                    cmd, m_DeviceAddress + offset, VulkanAddressCommands::StorageUsage::Present, readbackAddress,
+                    cmd, m_Slice.View.Address + offset, VulkanAddressCommands::StorageUsage::Present, readbackAddress,
                     VulkanAddressCommands::StorageUsage::Absent, size);
             });
 
@@ -662,7 +617,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         auto* device = VulkanDevice::Get();
-        if (device == nullptr || m_Buffer == VK_NULL_HANDLE || m_Size == 0)
+        if (device == nullptr || m_Slice.View.Buffer == VK_NULL_HANDLE || m_Size == 0)
         {
             return;
         }
@@ -694,10 +649,10 @@ namespace OloEngine
         if (auto* vk = VulkanUpload::TryGetRecordingVulkanAPI(); vk != nullptr)
         {
             // ONLY this arm marks the mapping stale. The recorded fill executes at
-            // submit and never touches m_Mapped, so from here to the end of the
+            // submit and never touches m_Slice.Mapped, so from here to the end of the
             // frame the host mapping would hand a later partial SetData exactly the
             // pre-clear bytes this call is removing. The mapped arm below, by
-            // contrast, memsets m_Mapped itself — the mapping stays truthful there,
+            // contrast, memsets m_Slice.Mapped itself — the mapping stays truthful there,
             // and marking it stale would refuse later snapshots (and bump the
             // refusal counter) for no reason.
             NoteGpuWriteThisFrame();
@@ -705,12 +660,12 @@ namespace OloEngine
             return;
         }
 
-        if (m_Mapped != nullptr)
+        if (m_Slice.Mapped != nullptr)
         {
-            std::memset(m_Mapped, 0, m_Size);
-            if (m_NeedsFlush)
+            std::memset(m_Slice.Mapped, 0, m_Size);
+            if (m_Slice.NeedsFlush)
             {
-                vmaFlushAllocation(device->GetAllocator(), m_Allocation, 0, m_Size);
+                vmaFlushAllocation(device->GetAllocator(), m_Slice.Allocation, m_Slice.View.Offset, m_Size);
             }
             return;
         }
@@ -720,7 +675,10 @@ namespace OloEngine
         VulkanOneShot::Submit("VulkanStorageBuffer::ClearData",
                               [&](VkCommandBuffer cmd)
                               {
-                                  vkCmdFillBuffer(cmd, m_Buffer, 0, VK_WHOLE_SIZE, 0u);
+                                  const VkDeviceSize bytes = m_Slice.View.FillSize(0, VK_WHOLE_SIZE);
+                                  if (!bytes)
+                                      return;
+                                  vkCmdFillBuffer(cmd, m_Slice.View.Buffer, m_Slice.View.Offset, bytes, 0u);
 
                                   VkBufferMemoryBarrier2 post{};
                                   post.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
@@ -730,9 +688,9 @@ namespace OloEngine
                                   post.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
                                   post.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
                                   post.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                                  post.buffer = m_Buffer;
-                                  post.offset = 0;
-                                  post.size = VK_WHOLE_SIZE;
+                                  post.buffer = m_Slice.View.Buffer;
+                                  post.offset = m_Slice.View.Offset;
+                                  post.size = bytes;
                                   VkDependencyInfo dep{};
                                   dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
                                   dep.bufferMemoryBarrierCount = 1u;
@@ -746,7 +704,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         auto* device = VulkanDevice::Get();
-        if (device == nullptr || m_Buffer == VK_NULL_HANDLE || m_Size == 0 || size == 0)
+        if (device == nullptr || m_Slice.View.Buffer == VK_NULL_HANDLE || m_Size == 0 || size == 0)
         {
             return;
         }
@@ -771,18 +729,18 @@ namespace OloEngine
         if (auto* vk = VulkanUpload::TryGetRecordingVulkanAPI(); vk != nullptr)
         {
             // Same split as the whole-buffer clear: only the RECORDED fill bypasses
-            // m_Mapped and so invalidates it as a fill source.
+            // m_Slice.Mapped and so invalidates it as a fill source.
             NoteGpuWriteThisFrame();
             vk->ClearBufferUInt(m_RHIHandle.Get(), 0u, offset, size);
             return;
         }
 
-        if (m_Mapped != nullptr)
+        if (m_Slice.Mapped != nullptr)
         {
-            std::memset(static_cast<u8*>(m_Mapped) + offset, 0, size);
-            if (m_NeedsFlush)
+            std::memset(static_cast<u8*>(m_Slice.Mapped) + offset, 0, size);
+            if (m_Slice.NeedsFlush)
             {
-                vmaFlushAllocation(device->GetAllocator(), m_Allocation, offset, size);
+                vmaFlushAllocation(device->GetAllocator(), m_Slice.Allocation, m_Slice.View.Offset + offset, size);
             }
             return;
         }
@@ -790,7 +748,7 @@ namespace OloEngine
         VulkanOneShot::Submit("VulkanStorageBuffer::ClearData(range)",
                               [&](VkCommandBuffer cmd)
                               {
-                                  vkCmdFillBuffer(cmd, m_Buffer, offset, size, 0u);
+                                  vkCmdFillBuffer(cmd, m_Slice.View.Buffer, m_Slice.View.Offset + offset, size, 0u);
 
                                   VkBufferMemoryBarrier2 post{};
                                   post.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
@@ -800,8 +758,8 @@ namespace OloEngine
                                   post.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
                                   post.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
                                   post.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                                  post.buffer = m_Buffer;
-                                  post.offset = offset;
+                                  post.buffer = m_Slice.View.Buffer;
+                                  post.offset = m_Slice.View.Offset + offset;
                                   post.size = size;
                                   VkDependencyInfo dep{};
                                   dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
@@ -827,17 +785,13 @@ namespace OloEngine
             return;
         }
 
-        if (newSize == m_Size && m_Buffer != VK_NULL_HANDLE)
+        if (newSize == m_Size && m_Slice.View.Buffer != VK_NULL_HANDLE)
         {
             return;
         }
 
-        // Same contract as the GL twin: Resize invalidates existing data.
-        ReleaseBuffer();
-        m_Size = newSize;
-        // Sync inside CreateBuffer PRESERVES the identity — same object, new
-        // storage.
-        CreateBuffer();
+        // CreateBuffer preserves the handle and publishes only after allocation.
+        CreateBuffer(newSize);
         // Resize invalidates content; a stale snapshot must not outlive it.
         InvalidateSnapshot();
     }

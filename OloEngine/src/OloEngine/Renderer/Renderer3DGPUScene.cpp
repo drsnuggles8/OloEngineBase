@@ -258,6 +258,7 @@ namespace OloEngine
         // draw packets, so it is cleared here and nowhere else: a stale entry
         // would give this frame's draw another frame's, or another view's,
         // record.
+        s_Data.Frame.PendingInstanceCulls.Reset();
         s_Data.Frame.GPUSceneDrawLinks.Reset();
         s_Data.Frame.GPUSceneDrawLinksResolved = false;
         s_Data.Frame.GPUSceneLinkedDraws = 0;
@@ -410,6 +411,51 @@ namespace OloEngine
             return;
         }
         s_Data.SceneGPU.ExtractMaterial(key, BuildMaterialInput(material, RHI::DescriptorHeap::Get().IsEnabled()));
+    }
+
+    void Renderer3D::StageVirtualSourceRanges(u64 stableEntityId, AssetHandle mesh, const MeshSource& source,
+                                              const glm::mat4& worldTransform)
+    {
+        const auto& parts = source.GetSubmeshes();
+        const u32 count = parts.IsEmpty() ? 1u : static_cast<u32>(parts.Num());
+        for (u32 i = 0; i < count; ++i)
+        {
+            const u32 indices = parts.IsEmpty() ? static_cast<u32>(source.GetIndices().Num()) : parts[i].m_IndexCount;
+            if (indices >= 3 && indices % 3 == 0)
+            {
+                const auto geometry = GPUSceneRasterGeometry::VirtualTriangles(static_cast<u64>(mesh), i, indices / 3);
+                (void)ExtractGPUSceneRasterGeometry(stableEntityId, geometry, worldTransform, GPUSceneDrawLinkRequest::None);
+            }
+        }
+    }
+
+    u32 Renderer3D::ExtractGPUSceneRasterGeometry(u64 stableEntityId, const GPUSceneRasterGeometry& geometry,
+                                                  const glm::mat4& worldTransform, GPUSceneDrawLinkRequest linkRequest)
+    {
+        const GPUSceneInstanceKey key{ .m_EntityId = stableEntityId, .m_Geometry = geometry.m_Key };
+        if (s_Data.Frame.GPUSceneExtractionActive)
+        {
+            s_Data.SceneGPU.ExtractGeometry(geometry.m_Key, geometry.m_Input);
+            // These passes bind their own material. Never alias the default
+            // indexed-mesh material just because its key is all zeros.
+            s_Data.SceneGPU.ExtractInstance(key, GPUSceneInstanceInput{
+                                                     .m_WorldTransform = worldTransform,
+                                                     .m_Material = { .m_Source = std::to_underlying(GPUSceneMaterialSource::Unresolvable) } });
+        }
+        else if (!s_Data.PhysicalFrame.LinkingDraws)
+        {
+            return GPUSceneDrawLinkNone;
+        }
+
+        if (linkRequest == GPUSceneDrawLinkRequest::None)
+        {
+            return GPUSceneDrawLinkNone;
+        }
+
+        // Later views share the committed record without advancing history.
+        const auto link = static_cast<u32>(s_Data.Frame.GPUSceneDrawLinks.Num());
+        s_Data.Frame.GPUSceneDrawLinks.Add(GPUSceneDrawLink{ .m_InstanceKey = key });
+        return link;
     }
 
     void Renderer3D::ExtractGPUSceneCrowdPart(u64 owner, u32 part, const GPUSceneMaterialKey& material, u32 visibilityMask,
@@ -837,6 +883,7 @@ namespace OloEngine
         // this frame produced now names a retired slot. Dropping the table is
         // what stops a resolved link from outliving its record: after this a
         // consumer sees "no link" until the next extraction rebuilds one.
+        s_Data.Frame.PendingInstanceCulls.Reset();
         s_Data.Frame.GPUSceneDrawLinks.Reset();
         s_Data.Frame.GPUSceneDrawLinksResolved = false;
         s_Data.Frame.GPUSceneLinkedDraws = 0;
@@ -1078,16 +1125,6 @@ namespace OloEngine
             transform[3] += offset;
         for (auto& [id, transform] : s_Data.Scene.CurrEntityTransforms)
             transform[3] += offset;
-        for (auto& [key, transforms] : s_Data.Scene.PrevInstanceTransforms)
-        {
-            for (glm::mat4& transform : transforms)
-                transform[3] += offset;
-        }
-        for (auto& [key, transforms] : s_Data.Scene.CurrInstanceTransforms)
-        {
-            for (glm::mat4& transform : transforms)
-                transform[3] += offset;
-        }
         s_Data.SceneGPU.ShiftOrigin(shift);
 
         // Notify scene-owned pose-history consumers (e.g. CrowdRenderer::Owner)

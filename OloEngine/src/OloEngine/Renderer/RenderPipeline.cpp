@@ -580,8 +580,6 @@ namespace OloEngine
         {
             data.Scene.PrevEntityTransforms = std::move(data.Scene.CurrEntityTransforms);
             data.Scene.CurrEntityTransforms.clear();
-            data.Scene.PrevInstanceTransforms = std::move(data.Scene.CurrInstanceTransforms);
-            data.Scene.CurrInstanceTransforms.clear();
             ++data.PhysicalFrame.Counters.PoseHistoryRotations;
         }
         // A frame with no motion history of its own (#1348): every submission
@@ -594,7 +592,6 @@ namespace OloEngine
         if (primaryView && data.Scene.PoseHistoryResetPending)
         {
             data.Scene.PrevEntityTransforms.clear();
-            data.Scene.PrevInstanceTransforms.clear();
             data.SceneGPU.ForgetMotionHistory();
             ++data.PhysicalFrame.PoseHistoryResetGeneration;
             data.Scene.PoseHistoryResetPending = false;
@@ -2488,6 +2485,9 @@ namespace OloEngine
                     (TemporalUpscalePolicy::ShouldRunEngineTAA(data.Frame.EngineTAAWanted, data.View.TemporalUpscaleActive) &&
                      PostProcessPasses.TAA && PostProcessPasses.TAA->IsReadyForExecution());
                 groomFrame.OITTargetsAvailable = oitEnabled;
+                const auto& links = data.Frame.GPUSceneDrawLinks;
+                groomFrame.DrawLinks = { links.GetData(), static_cast<sizet>(links.Num()) };
+                groomFrame.OriginDelta = data.SceneGPU.GetRenderOrigin() - data.View.RenderOrigin;
                 RenderStreamPasses.Groom->SetFrameState(groomFrame);
                 RenderStreamPasses.Groom->SetCoatRebakePolicy(Renderer3D::GetGroomCoatRebakePolicy());
                 RenderStreamPasses.Groom->SetGpuDeformationEnabled(data.Settings.GroomGpuDeformation);
