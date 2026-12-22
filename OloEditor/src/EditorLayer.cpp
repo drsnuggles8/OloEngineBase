@@ -5477,6 +5477,12 @@ namespace OloEngine
         m_PickingReadPending = false; // Discard stale PBO data from the old scene
 
         m_ActiveScene = m_EditorScene;
+        if (m_SceneInstallations != m_EditorSceneInstallation)
+        {
+            // Play had switched to another scene, so the authored one replaces that.
+            MarkSceneInstalled();
+            m_EditorSceneInstallation = m_SceneInstallations;
+        }
         ResetRendererForSceneSwap();
         if (m_RestoreRenderSettingsOnStop)
         {
@@ -5530,6 +5536,7 @@ namespace OloEngine
     void EditorLayer::SetEditorScene(const Ref<Scene>& scene, bool clearHistory)
     {
         MarkSceneInstalled();
+        m_EditorSceneInstallation = m_SceneInstallations;
         OLO_CORE_ASSERT(scene, "EditorLayer ActiveScene cannot be null");
 
         // Reset hovered entity before changing scenes to prevent accessing stale registry

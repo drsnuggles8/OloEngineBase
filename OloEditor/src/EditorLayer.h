@@ -210,8 +210,8 @@ namespace OloEngine
         void SyncPrefsFromMembers();
 
         void SetEditorScene(const Ref<Scene>& scene, bool clearHistory = true);
-        // A newly loaded scene became the active one. Not for Play, Simulate or Stop,
-        // which swap between copies of the scene that is already open.
+        // Another scene became the active one. Not for Play and Simulate, which swap to a
+        // copy of the scene that is already open, nor for the Stop that returns from it.
         void MarkSceneInstalled();
         void FitEditorCameraClipToScene(const Scene& scene);
         void ApplyEditorHistory(bool redo);
@@ -557,7 +557,8 @@ namespace OloEngine
         u64 m_SceneInstalledFrame = 0;
         bool m_SceneInstallPending = false;
         MCP::McpRenderedView m_McpRenderedView;
-        u64 m_SceneInstallations = 0; // scenes installed so far; names the current one
+        u64 m_SceneInstallations = 0;      // scenes installed so far; names the current one
+        u64 m_EditorSceneInstallation = 0; // m_EditorScene's own; differs once Play has switched scenes
         // The groom pass's frame tick at the last OnUpdate, and the coats the
         // last frame left waiting for their first build (#1591).
         u64 m_GroomFrameTick = 0;

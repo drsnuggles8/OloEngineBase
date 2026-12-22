@@ -63,23 +63,41 @@ namespace
         u64 Frame = 100;
         f32 RenderedYaw = kUserYaw;
         u64 RenderedInARow = 0;
+        u64 Rendered = 0;
+        u64 FrameAtRequest = 0; // when a tool last placed the camera
+        u64 RenderedAtRequest = 0;
+        u64 RenderedAtCapture = 0;
         std::function<bool()> Iconified = []
         { return false; };
         std::function<bool()> Stalled = []
+        { return false; };
+        // An update that draws nothing: the frame index moves, the picture does not.
+        std::function<bool()> Throttled = []
         { return false; };
         // The target turns unready between the wait and the readback until the
         // wait has answered this many times.
         int ReadyPolls = 0;
         int UnreadyUntilPoll = 0;
-        int ViewReads = 0; // times a tool asked what the last frame drew
+        int ViewReads = 0; // times a tool asked what the last frame drew: once with its request, then per readback
 
         void Tick()
         {
             if (Iconified() || Stalled())
                 return;
             ++Frame;
+            if (Throttled())
+                return;
+            ++Rendered;
             RenderedInARow = std::abs(RenderedYaw - Yaw) < 1e-6f ? RenderedInARow + 1 : 1;
             RenderedYaw = Yaw;
+        }
+
+        // Stops the frames `frames` after the request until the tool has looked at what
+        // the last one drew, so its first readback finds exactly this frame.
+        void HoldForTheFirstReadback(u64 frames)
+        {
+            Stalled = [this, frames]
+            { return FrameAtRequest != 0 && Frame >= FrameAtRequest + frames && ViewReads < 2; };
         }
 
         [[nodiscard]] bool TargetUnready() const
@@ -107,7 +125,11 @@ namespace
                 return pose;
             };
             context.SetCameraPose = [this](const glm::vec3&, f32 yaw, f32, f32, OloEngine::MCP::CameraPoseTransition)
-            { Yaw = yaw; };
+            {
+                Yaw = yaw;
+                FrameAtRequest = Frame;
+                RenderedAtRequest = Rendered;
+            };
             context.OrbitCamera = [this](const glm::vec3&, f32 yaw, f32, f32)
             { Yaw = yaw; };
             context.RestoreCameraPose = [this](const McpCameraPose& pose)
@@ -129,6 +151,7 @@ namespace
                 view.EditorCamera = true;
                 view.Pose.YawRadians = RenderedYaw;
                 view.Frames = RenderedInARow;
+                view.Rendered = Rendered;
                 return view;
             };
             context.GetFrameIndex = [this]() -> u64
@@ -149,6 +172,7 @@ namespace
             };
             context.CaptureViewportPng = [this](int, OloEngine::MCP::McpCaptureRegion)
             {
+                RenderedAtCapture = Rendered;
                 const std::string png = TargetUnready() ? "unready target" : Png(RenderedYaw);
                 return std::vector<u8>(png.begin(), png.end());
             };
@@ -186,13 +210,18 @@ namespace
             DrainQueue();
             OloEngine::MCP::RegisterBuiltinTools(m_Server);
             m_Server.SetWriteConsentMode(OloEngine::MCP::WriteConsentMode::AllowSession);
+            ASSERT_TRUE(StartOnAFreePort(m_Server));
+        }
+
+        [[nodiscard]] static bool StartOnAFreePort(McpServer& server)
+        {
             // A process-varying base, striding past Windows' excluded port blocks.
             static int anchor = 0;
             const auto base = static_cast<u32>(reinterpret_cast<std::uintptr_t>(&anchor) % 40000u);
             bool started = false;
             for (u32 attempt = 0; attempt < 40 && !started; ++attempt)
-                started = m_Server.Start(static_cast<u16>(20000u + (base + attempt * 769u) % 40000u));
-            ASSERT_TRUE(started);
+                started = server.Start(static_cast<u16>(20000u + (base + attempt * 769u) % 40000u));
+            return started;
         }
 
         void TearDown() override
@@ -210,13 +239,13 @@ namespace
 
         // Runs the tool on a worker and this thread's frame loop beside it.
         // `perFrame` sees the editor after each drain.
-        Json Call(const std::string& tool, const Json& arguments, const std::function<void()>& perFrame = {})
+        Json Call(const std::string& tool, const Json& arguments, const std::function<void()>& perFrame = {}, McpServer* server = nullptr)
         {
-            auto result = std::async(std::launch::async, [this, tool, arguments]
-                                     { return m_Server.HandleMessage(Json{ { "jsonrpc", "2.0" },
-                                                                           { "id", "borrow" },
-                                                                           { "method", "tools/call" },
-                                                                           { "params", { { "name", tool }, { "arguments", arguments } } } }); });
+            auto result = std::async(std::launch::async, [server = server ? server : &m_Server, tool, arguments]
+                                     { return server->HandleMessage(Json{ { "jsonrpc", "2.0" },
+                                                                          { "id", "borrow" },
+                                                                          { "method", "tools/call" },
+                                                                          { "params", { { "name", tool }, { "arguments", arguments } } } }); });
             while (result.wait_for(1ms) != std::future_status::ready)
             {
                 m_Editor.Tick();
@@ -517,9 +546,9 @@ TEST_F(McpStaleGolden, ACameraBorrowedDuringTheWaitIsWaitedOut)
     ExpectWritten(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "camera", Pose() } }, [this]
                        {
         if (m_Editor.Yaw > 1.0f)
-            m_Editor.Yaw = m_Editor.ViewReads == 0 ? 2.5f : glm::radians(90.0f); }),
+            m_Editor.Yaw = m_Editor.ViewReads < 2 ? 2.5f : glm::radians(90.0f); }),
                   glm::radians(90.0f));
-    EXPECT_GE(m_Editor.ViewReads, 2);
+    EXPECT_GE(m_Editor.ViewReads, 3);
     EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
 }
 
@@ -528,27 +557,53 @@ TEST_F(McpStaleGolden, ACameraBorrowedDuringTheWaitIsWaitedOut)
 TEST_F(McpStaleGolden, SettleFramesAreCountedInARow)
 {
     u64 returnedAt = 0;
-    u64 writtenAt = 0;
+    m_Editor.HoldForTheFirstReadback(10);
     ExpectWritten(Call("olo_render_compare_golden",
                        { { "goldenPath", "probe.png" }, { "rebase", true }, { "settleFrames", 10 }, { "camera", Pose() } }, [&]
                        {
         if (m_Editor.Yaw < 1.0f)
-        {
-            if (returnedAt != 0 && writtenAt == 0)
-                writtenAt = m_Editor.Frame;
             return;
-        }
         // Away for the first frames of the wait, back before its tenth.
         if (returnedAt == 0 && m_Editor.Yaw < 2.0f)
             m_Editor.Yaw = 2.5f;
         else if (returnedAt == 0 && m_Editor.RenderedInARow >= 5)
         {
             m_Editor.Yaw = glm::radians(90.0f);
-            returnedAt = m_Editor.Frame;
+            returnedAt = m_Editor.Rendered;
         } }),
                   glm::radians(90.0f));
     ASSERT_NE(returnedAt, 0u);
-    EXPECT_GE(writtenAt - returnedAt, 10u);
+    EXPECT_GE(m_Editor.RenderedAtCapture - returnedAt, 10u);
+}
+
+// The camera already stood at the requested pose, so its frames in a row reach back
+// before the request, which cut the history. Half the updates draw nothing.
+TEST_F(McpStaleGolden, SettleFramesAreRenderedAfterTheRequest)
+{
+    m_Editor.Yaw = m_Editor.RenderedYaw = glm::radians(90.0f);
+    m_Editor.RenderedInARow = m_Editor.Rendered = 50;
+    m_Editor.Throttled = [this]
+    { return m_Editor.Frame % 2 == 0; };
+    m_Editor.HoldForTheFirstReadback(10);
+    ExpectWritten(Call("olo_render_compare_golden",
+                       { { "goldenPath", "probe.png" }, { "rebase", true }, { "settleFrames", 10 }, { "camera", Pose() } }),
+                  glm::radians(90.0f));
+    EXPECT_GE(m_Editor.RenderedAtCapture - m_Editor.RenderedAtRequest, 10u);
+}
+
+// Such a host answers the frame wait at once, so only the call's own deadline ends it.
+TEST_F(McpStaleGolden, AHostWithoutAFrameCounterEndsAtTheDeadline)
+{
+    EditorMcpContext context = m_Editor.Context();
+    context.GetFrameIndex = nullptr;
+    McpServer server{ std::move(context) };
+    OloEngine::MCP::RegisterBuiltinTools(server);
+    server.SetWriteConsentMode(OloEngine::MCP::WriteConsentMode::AllowSession);
+    ASSERT_TRUE(StartOnAFreePort(server));
+    m_Editor.Stalled = []
+    { return true; };
+    ExpectRefused(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "camera", Pose() } }, {}, &server));
+    server.Stop();
 }
 
 TEST(McpRenderedView, ShowsOnlyTheSameLiveSceneThroughTheSameCamera)
@@ -575,6 +630,11 @@ TEST(McpRenderedView, ShowsOnlyTheSameLiveSceneThroughTheSameCamera)
     rendered = far;
     rendered.Pose.Position.x += 0.5f;
     EXPECT_FALSE(Shows(rendered, far)) << "half a unit off is another picture, however far out the scene is";
+    McpRenderedView turned = requested;
+    turned.Pose.YawRadians = glm::radians(10'000'000.0f);
+    rendered = turned;
+    rendered.Pose.YawRadians = glm::radians(10'000'004.0f);
+    EXPECT_FALSE(Shows(rendered, turned)) << "four degrees off is another picture, however many turns round";
     rendered = requested;
     rendered.Pose.FovDegrees += 1.0f;
     EXPECT_FALSE(Shows(rendered, requested));
@@ -594,6 +654,12 @@ TEST(McpRenderedView, ShowsOnlyTheSameLiveSceneThroughTheSameCamera)
     NoteRenderedView(last, rendered);
     NoteRenderedView(last, requested);
     EXPECT_EQ(last.Frames, 1u);
+    EXPECT_EQ(last.Rendered, 4u);
+    McpRenderedView resized = requested;
+    resized.Pose.ViewportWidth = 1024;
+    EXPECT_TRUE(Shows(resized, requested)) << "no call asks for a size";
+    NoteRenderedView(last, resized);
+    EXPECT_EQ(last.Frames, 1u) << "a resize restarts the history";
 
     scene.Reset();
     EXPECT_FALSE(Shows(requested, requested)) << "the scene is gone, so nothing says two frames drew the same one";

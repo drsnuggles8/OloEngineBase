@@ -2766,6 +2766,8 @@ namespace OloEngine::MCP
                         }
                         // Unposed in Play: whatever the game shows, through its own camera.
                         capture->Requested = CurrentView(host.Context(), posed || !host.Context().IsPlaying || !host.Context().IsPlaying());
+                        if (host.Context().GetRenderedView)
+                            capture->Requested.Rendered = host.Context().GetRenderedView().Rendered;
                         return Json{ { "frame", host.Context().GetFrameIndex ? host.Context().GetFrameIndex() : 0 } }; })
                                     .value("frame", static_cast<u64>(0));
                 Json cap;
@@ -2773,14 +2775,16 @@ namespace OloEngine::MCP
                 // unready again (a throttle-skipped frame, a resize), or draw another
                 // view (a second capture borrowing the camera, the user moving it):
                 // go back to the wait. One deadline covers every round; once it has
-                // passed, the next wait times out at once and the readback goes ahead
-                // as stale.
+                // passed, the readback goes ahead as stale. Checked here too: without the
+                // host's frame hooks the wait returns at once and never times out.
                 const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
                 for (;;)
                 {
                     if (needsFrame)
                         waitTimedOut = !AwaitRenderedFrames(host, baseFrame, settleFrames,
                                                             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()));
+                    if (needsFrame && std::chrono::steady_clock::now() >= deadline)
+                        waitTimedOut = true;
                     const bool mayRetry = needsFrame && !waitTimedOut;
                     cap = host.MarshalRead([&host, maxWidth, settleFrames, needsFrame, mayRetry, priorView, capture]() -> Json
                                            {
@@ -2792,8 +2796,8 @@ namespace OloEngine::MCP
                     {
                         const McpRenderedView rendered = host.Context().GetRenderedView();
                         capture->OtherView = !Shows(rendered, capture->Requested);
-                        // Another view drawn in between restarts the settle frames.
-                        if (mayRetry && (capture->OtherView || rendered.Frames < static_cast<u64>(settleFrames)))
+                        // Another view drawn in between, or a resize, restarts the settle frames.
+                        if (mayRetry && (capture->OtherView || SettledFrames(rendered, capture->Requested) < static_cast<u64>(settleFrames)))
                             return Json{ { "retry", true } };
                     }
                     // Whole viewport, never a region: a golden was recorded whole,

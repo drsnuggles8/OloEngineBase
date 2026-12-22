@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -95,7 +94,7 @@ namespace OloEngine::MCP
     {
         McpRenderedView view;
         view.EditorCamera = editorCamera && context.GetCameraPose;
-        if (view.EditorCamera)
+        if (context.GetCameraPose)
             view.Pose = context.GetCameraPose();
         if (const Ref<Scene> scene = context.GetActiveScene ? context.GetActiveScene() : nullptr)
         {
@@ -121,10 +120,10 @@ namespace OloEngine::MCP
         }
         if (!requested.EditorCamera)
             return true;
-        // The camera rebuilds its position from the same state every update, so a few
-        // rounding steps at the coordinate's own size cover it.
+        // A camera nobody moved rebuilds the same pose bit for bit, so the tolerance does
+        // not grow with the value: far from the origin, or many turns round, that hid a move.
         const auto same = [](f32 a, f32 b)
-        { return std::abs(a - b) <= 4.0f * std::numeric_limits<f32>::epsilon() * std::max(1.0f, std::abs(b)); };
+        { return std::abs(a - b) <= 1e-6f; };
         const McpCameraPose& a = rendered.Pose;
         const McpCameraPose& b = requested.Pose;
         return same(a.Position.x, b.Position.x) && same(a.Position.y, b.Position.y) && same(a.Position.z, b.Position.z) &&
@@ -132,11 +131,22 @@ namespace OloEngine::MCP
     }
 
     // Main thread only. `now` was just rendered after `last`: counts the frames in a
-    // row that drew one view, which is how long its temporal history has settled.
+    // row that drew one view at one size, which is how long its temporal history has
+    // settled. The size is not part of Shows(): no call asks for one, and an override set
+    // just before a capture reaches the viewport a frame later.
     inline void NoteRenderedView(McpRenderedView& last, McpRenderedView now)
     {
-        now.Frames = Shows(now, last) ? last.Frames + 1 : 1;
+        const bool resized = now.Pose.ViewportWidth != last.Pose.ViewportWidth || now.Pose.ViewportHeight != last.Pose.ViewportHeight;
+        now.Frames = !resized && Shows(now, last) ? last.Frames + 1 : 1;
+        now.Rendered = last.Rendered + 1;
         last = std::move(now);
+    }
+
+    // The frames that settled `requested` since the call asked for it: placing a camera
+    // cuts the temporal history, also when it already stood there.
+    [[nodiscard]] inline u64 SettledFrames(const McpRenderedView& rendered, const McpRenderedView& requested)
+    {
+        return std::min(rendered.Frames, rendered.Rendered - std::min(rendered.Rendered, requested.Rendered));
     }
 
     // Main thread only.
