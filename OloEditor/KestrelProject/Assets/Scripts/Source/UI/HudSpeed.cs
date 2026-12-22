@@ -81,8 +81,7 @@ namespace Kestrel.UI
             SimSpeed speed = available ? view.Speed : (SimSpeed)(-1);
             bool marker = available && (!view.Advancing || view.Speed != SimSpeed.Paused);
             int most = Math.Min(Buttons - 1, (int)view.MaxSpeed);
-            // The drawn size, not Growth, which stops at 3: larger words still need another layout.
-            var now = (state, speed, available, marker, most, KestrelChrome.RenderedFontSize(KestrelChrome.BodyType), KestrelStyle.Version, HudLayout.Revision, beside, below);
+            var now = (state, speed, available, marker, most, UiText.Drawn, KestrelStyle.Version, HudLayout.Revision, beside, below);
             if (now.Equals(m_Laid))
                 return;
             m_Laid = now;
@@ -143,7 +142,8 @@ namespace Kestrel.UI
             float fixedWidth = 19 + 1 + trackWidth + 6 + advance + 6, want = UiText.Width(m_State) + 2, most = HudLayout.Canvas.X * 0.62f - fixedWidth;
             bool under = most < Math.Min(want, 60 * g);
             float room = under ? trackWidth + 6 + advance - 11 : Math.Max(46, Math.Min(want, most));
-            float text = UiText.Wrap(m_State, room), row = Math.Max(32, trackHeight + 8);
+            // Words larger than the track is tall push the state's line down.
+            float text = UiText.Wrap(m_State, room), row = Math.Max(32, Math.Max(trackHeight, UiText.Line(m_AdvanceLabel)) + 8);
             float height = under ? row + text + 6 : Math.Max(row, text + 6), middle = (under ? row : height) * 0.5f;
             float line = under ? row + text * 0.5f : middle;
             m_Visibility.Place(m_State?.Entity, new Vector2(19, under ? row : 0), new Vector2(room, under ? text : height));
@@ -191,7 +191,7 @@ namespace Kestrel.UI
             float plateHeight = UiText.Wrap(m_State, textWidth) + KestrelChrome.Px(16);
             float width = under ? Math.Max(controls, plate) : controls + gap + plate, row = Math.Max(running, plateHeight);
             if (under)
-                row = running;
+                row = Math.Max(running, available ? advanceHeight : 0);
             float middle = row * 0.5f, x = width - controls;
             if (paper && available)
             {

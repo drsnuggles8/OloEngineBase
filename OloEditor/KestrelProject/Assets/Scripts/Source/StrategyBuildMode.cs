@@ -353,11 +353,11 @@ namespace Kestrel
             var now = (m_LastStatus, m_Controls?.Text, UiText.Growth, HudLayout.Revision);
             if (now.Equals(m_LaidReadout))
                 return;
-            float pad = KestrelChrome.HasForm ? 14 : 12, full = HudLayout.Grow(520, 0.62f), width = Math.Min(full, HudLayout.FreeRight - 12);
+            float pad = KestrelChrome.HasForm ? 14 : 12, full = HudLayout.Grow(520, 0.62f), width = System.Math.Min(full, HudLayout.FreeRight - 12);
             (float Status, float Controls, float Height) Size(float inner, bool help)
             {
                 float status = UiText.Wrap(m_Status, inner, 28), controls = help ? UiText.Wrap(m_Controls, inner, 30) + 4 : 0;
-                return (status, controls, Math.Max(80, 10 + status + controls + 8));
+                return (status, controls, System.Math.Max(80, 10 + status + controls + 8));
             }
             var rest = Size(full - 2 * pad, true);
             var laid = width < full - 0.5f ? Size(width - 2 * pad, true) : rest;

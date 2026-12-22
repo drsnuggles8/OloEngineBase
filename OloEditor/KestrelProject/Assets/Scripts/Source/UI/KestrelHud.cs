@@ -325,12 +325,12 @@ namespace Kestrel.UI
         private void PlaceHover(Vector2 cursor, Vector2 viewport, float height)
         {
             // The label's own size, at least the authored one: measured only when the words change.
-            float scale = CanvasRect.Scale(viewport, s_Reference), growth = UiText.Growth;
+            float scale = CanvasRect.Scale(viewport, s_Reference), drawn = UiText.Drawn;
             string words = m_HoverText?.Text ?? "";
-            if (words != m_HoverMeasured || Math.Abs(growth - m_HoverGrowth) > 0.001f || m_HoverStyle != KestrelStyle.Version)
+            if (words != m_HoverMeasured || Math.Abs(drawn - m_HoverDrawn) > 0.01f || m_HoverStyle != KestrelStyle.Version)
             {
                 m_HoverMeasured = words;
-                m_HoverGrowth = growth;
+                m_HoverDrawn = drawn;
                 m_HoverStyle = KestrelStyle.Version;
                 float room = HudLayout.Canvas.X * 0.45f, most = Math.Max(KestrelStyle.HoverWidth, Math.Min(UiText.Width(m_HoverText) + 20, room));
                 m_HoverSize = new Vector2(most, UiText.Wrap(m_HoverText, most - 16) + 10);
@@ -341,7 +341,7 @@ namespace Kestrel.UI
         }
 
         private string m_HoverMeasured;
-        private float m_HoverGrowth;
+        private float m_HoverDrawn;
         private int m_HoverStyle;
         private Vector2 m_HoverSize;
 
@@ -716,7 +716,7 @@ namespace Kestrel.UI
             HandlePanelInput(PollLiftShortcut(cursor, viewport));
             m_LiftFrame.Update();
             m_AdvanceFrame.Update();
-            HudLayout.Set(canvas: HudLayout.CanvasOf(viewport));
+            HudLayout.Set(canvas: HudLayout.CanvasOf(viewport), text: UiText.Drawn);
 
             // Rebuild the strings only when the view or the UI's own state changed:
             // formatting every tick allocated a dozen strings per tick for nothing.
@@ -1315,7 +1315,8 @@ namespace Kestrel.UI
             Vector4 selection = m_LiftFrame.Box;
             bool Covers(PanelFrame frame) => selection.Z > 0 && frame != null && PanelFrame.Overlap(selection, frame.Box);
             bool menu = Covers(m_Dock?.MenuFrame), research = Covers(m_Research.Frame), finance = Covers(m_Finance.Frame), theme = Covers(m_Theme.Frame), advance = Covers(m_AdvanceFrame);
-            if (m_PanelIsNewer && (menu || research || finance || theme || advance))
+            bool any = menu || research || finance || theme || advance;
+            if (m_PanelIsNewer && any)
             {
                 Select(-1, 0);
             }
@@ -1331,6 +1332,12 @@ namespace Kestrel.UI
                     m_Theme.Close();
                 if (advance)
                     m_Advance.Close();
+            }
+            // Before this frame is drawn: neither is ever seen over the other.
+            if (any)
+            {
+                PresentInfoPanel();
+                PresentAdvance();
             }
 
             float edge = HudLayout.Canvas.X - HudLayout.Margin + KestrelStyle.PanelGap, above = 0;

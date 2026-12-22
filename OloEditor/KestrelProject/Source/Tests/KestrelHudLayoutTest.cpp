@@ -138,17 +138,30 @@ namespace Kestrel::Tests
                 Accessibility::Set(settings);
             }
 
-            // A press and a release over the button, one script tick each.
+            void Hold(const char* name, const UIButtonState state)
+            {
+                Entity widget = m_Scene->FindEntityByName(name);
+                ASSERT_TRUE(static_cast<bool>(widget)) << name;
+                widget.GetComponent<UIButtonComponent>().m_State = state;
+                Steps(1);
+                UILayoutSystem::ResolveLayout(*m_Scene, kWidth, kHeight);
+            }
+
+            // A press and a release over the button, one script tick each. What is there on the tick the
+            // click completes, before anything settled, goes to `first`.
+            template<typename First>
+            void Click(const char* name, const First& first)
+            {
+                ASSERT_NO_FATAL_FAILURE(Hold(name, UIButtonState::Pressed));
+                ASSERT_NO_FATAL_FAILURE(Hold(name, UIButtonState::Hovered));
+                first();
+                ASSERT_NO_FATAL_FAILURE(Hold(name, UIButtonState::Normal));
+                Settle();
+            }
+
             void Click(const char* name)
             {
-                for (const auto state : { UIButtonState::Pressed, UIButtonState::Hovered, UIButtonState::Normal })
-                {
-                    Entity widget = m_Scene->FindEntityByName(name);
-                    ASSERT_TRUE(static_cast<bool>(widget)) << name;
-                    widget.GetComponent<UIButtonComponent>().m_State = state;
-                    Steps(1);
-                }
-                Settle();
+                Click(name, [] {});
             }
 
             // The build readout, and the rows of the feed that are shown.
@@ -305,7 +318,13 @@ namespace Kestrel::Tests
                     SetTextSize(scale);
                     ASSERT_NO_FATAL_FAILURE(Show(theme, 8));
                     ASSERT_TRUE(BoxOf("Lift Panel"));
-                    ASSERT_NO_FATAL_FAILURE(Click("Advance Button"));
+                    const auto neverTogether = [&]
+                    {
+                        const auto advance = BoxOf("Advance Dialog"), lift = BoxOf("Lift Panel");
+                        if (advance && lift)
+                            ExpectApart(*advance, *lift);
+                    };
+                    ASSERT_NO_FATAL_FAILURE(Click("Advance Button", neverTogether));
                     const auto advance = BoxOf("Advance Dialog"), lift = BoxOf("Lift Panel");
                     ASSERT_TRUE(advance);
                     EXPECT_EQ(lift.has_value(), theme == 0 && scale < 1.5f);
@@ -361,7 +380,26 @@ namespace Kestrel::Tests
                 const auto bar = BoxOf("HUD Bar"), speeds = BoxOf("HUD Speed");
                 ASSERT_TRUE(bar && speeds);
                 ExpectApart(*bar, *speeds);
+                // The clock's state goes under the row where it has no room in it. In Glacier Instrument the
+                // track is the row itself, so the state is measured there.
+                const auto state = BoxOf(theme == 0 ? "HUD Clock" : "Speed Track"), button = BoxOf("Advance Button");
+                ASSERT_TRUE(state && button);
+                ExpectApart(*state, *button);
             }
+        }
+
+        // A minimum font size above three times the authored one changes no panel's growth, only its words:
+        // the layout must follow all the same.
+        TEST_F(KestrelHudLayout, AnotherMinimumFontSizeLaysTheHudOutAgain)
+        {
+            SetTextSize(1.0f, 48.0f);
+            ASSERT_NO_FATAL_FAILURE(Show(0, 14));
+            const auto before = BoxOf("Advance Button");
+            SetTextSize(1.0f, kMaxMinimumFontSize);
+            Settle();
+            const auto after = BoxOf("Advance Button");
+            ASSERT_TRUE(before && after);
+            EXPECT_GT(after->Max.x - after->Min.x, 1.5f * (before->Max.x - before->Min.x)) << "its word is drawn twice as wide";
         }
 
         // The middle scrolls and says so, and what is out of view cannot be pressed (#2097).

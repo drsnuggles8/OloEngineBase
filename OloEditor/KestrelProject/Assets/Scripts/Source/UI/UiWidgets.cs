@@ -42,26 +42,35 @@ namespace Kestrel.UI
     internal sealed class RowClicks<T> where T : struct
     {
         private readonly T?[] m_Held;
+        private readonly bool[] m_IsHeld;
 
         public RowClicks(int rows)
         {
             m_Held = new T?[rows];
+            m_IsHeld = new bool[rows];
         }
 
         /// <summary>Call once per frame and row with what the row shows. The item that was pressed, on the
         /// frame the click completes; else null.</summary>
         public T? Poll(int row, ButtonClick click, T? shown)
         {
-            bool before = click.IsPressed;
             bool clicked = click.Poll();
-            return Note(row, !before && click.IsPressed, clicked, shown);
+            return Note(row, click.IsPressed, m_IsHeld[row] && !click.IsPressed && Input.IsMouseButtonDown(0), clicked, shown);
         }
 
-        internal T? Note(int row, bool pressed, bool clicked, T? shown)
+        // With the mouse button still down the pointer can leave the row's button and come back: that is
+        // the same press, so it keeps its item until the mouse is up.
+        internal T? Note(int row, bool pressed, bool dragged, bool clicked, T? shown)
         {
-            if (pressed)
+            if (pressed && !m_IsHeld[row])
+            {
                 m_Held[row] = shown;
-            return clicked ? m_Held[row] : null;
+                m_IsHeld[row] = true;
+            }
+            T? result = clicked ? m_Held[row] : null;
+            if (!pressed && !dragged)
+                m_IsHeld[row] = false;
+            return result;
         }
     }
 

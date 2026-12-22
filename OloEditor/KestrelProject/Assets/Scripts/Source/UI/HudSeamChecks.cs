@@ -796,13 +796,17 @@ namespace Kestrel.UI
         private static void AClickMeansTheRowThatWasPressed()
         {
             var rows = new RowClicks<int>(2);
-            Expect(rows.Note(0, true, false, 7) == null, "a press is no click");
-            Expect(rows.Note(0, false, false, 9) == null, "another item moves into the row while the button is down");
-            Expect(rows.Note(0, false, true, 9) == 7, "the click is the pressed item's");
-            rows.Note(0, true, false, 9);
-            Expect(rows.Note(0, false, true, 9) == 9, "the next click is the row's new item's");
-            rows.Note(1, true, false, null);
-            Expect(rows.Note(1, false, true, 9) == null, "a row that was empty when pressed gives nothing");
+            Expect(rows.Note(0, true, false, false, 7) == null, "a press is no click");
+            Expect(rows.Note(0, true, false, false, 9) == null, "another item moves into the row while the button is down");
+            Expect(rows.Note(0, false, false, true, 9) == 7, "the click is the pressed item's");
+            rows.Note(0, true, false, false, 9);
+            Expect(rows.Note(0, false, false, true, 9) == 9, "the next click is the row's new item's");
+            rows.Note(0, true, false, false, 7);
+            rows.Note(0, false, true, false, 9);
+            rows.Note(0, true, false, false, 9);
+            Expect(rows.Note(0, false, false, true, 9) == 7, "leaving the button and coming back is still the same press");
+            rows.Note(1, true, false, false, null);
+            Expect(rows.Note(1, false, false, true, 9) == null, "a row that was empty when pressed gives nothing");
         }
 
         private static void AdvanceStopConditionsAndRefusalsAreInWords()

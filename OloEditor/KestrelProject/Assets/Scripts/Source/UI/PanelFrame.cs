@@ -21,6 +21,10 @@ namespace Kestrel.UI
 
         private const float MostGrowth = 3;
 
+        /// <summary>Another number whenever the player's text settings draw any label at another size: the
+        /// smallest type tells a minimum size, a large one the scale. HudLayout.Revision moves with it.</summary>
+        public static float Drawn => KestrelChrome.RenderedFontSize(KestrelChrome.MicroType) + KestrelChrome.RenderedFontSize(100);
+
         /// <summary>The canvas units a label takes, wrapped at <paramref name="width"/> (0: one line per
         /// newline). An estimate where the font has no glyph data (a check without the engine's fonts).</summary>
         public static Vector2 Measure(UITextComponent text, float width = 0)
@@ -93,17 +97,19 @@ namespace Kestrel.UI
         /// <summary>The least height the overlay legend can have, 0 while no overlay is on, and its left edge.</summary>
         public static float LegendLeast { get; private set; }
         public static float LegendLeft { get; private set; } = 1280;
+        /// <summary>UiText.Drawn as last seen, so that every panel lays out again with the player's text.</summary>
+        public static float Text { get; private set; }
         public static int Revision { get; private set; } = 1;
 
         public static void Set(Vector2? canvas = null, float? leftTop = null, float? rightTop = null, float? railRight = null, float? feedTop = null, float? feedLeft = null,
                                float? feedRight = null, float? readoutTop = null, float? readoutRight = null, float? toolsBottom = null, float? freeRight = null,
-                               float? legendLeast = null, float? legendLeft = null)
+                               float? legendLeast = null, float? legendLeft = null, float? text = null)
         {
             Vector2 size = canvas ?? Canvas;
             bool moved = Moves(size.X, Canvas.X) || Moves(size.Y, Canvas.Y) || Moves(leftTop, LeftTop) || Moves(rightTop, RightTop) || Moves(railRight, RailRight) ||
                          Moves(feedTop, FeedTop) || Moves(feedLeft, FeedLeft) || Moves(feedRight, FeedRight) || Moves(readoutTop, ReadoutTop) ||
                          Moves(readoutRight, ReadoutRight) || Moves(toolsBottom, ToolsBottom) || Moves(freeRight, FreeRight) ||
-                         Moves(legendLeast, LegendLeast) || Moves(legendLeft, LegendLeft);
+                         Moves(legendLeast, LegendLeast) || Moves(legendLeft, LegendLeft) || (text is float drawn && Math.Abs(drawn - Text) > 0.01f);
             if (!moved)
                 return;
             Canvas = size;
@@ -119,6 +125,7 @@ namespace Kestrel.UI
             FreeRight = freeRight ?? FreeRight;
             LegendLeast = legendLeast ?? LegendLeast;
             LegendLeft = legendLeft ?? LegendLeft;
+            Text = text ?? Text;
             ++Revision;
         }
 
