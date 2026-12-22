@@ -203,11 +203,21 @@ namespace Kestrel::Tests
                         SCOPED_TRACE(std::format("theme {} at {} %, {}", theme, static_cast<int>(scale * 100), stage.Name));
                         ASSERT_NO_FATAL_FAILURE(Show(theme, stage.Id));
                         std::vector<Box> edges;
-                        for (const char* name : { "HUD Bar", "HUD Speed", "Dock Build", "Finance Button", "Research Button", "Theme Button", "Dock Slope", "Dock Runs",
-                                                  "Dock Depth", "Dock Quality", "Dock Guests", "Problems Button" })
+                        std::vector<const char*> names{ "HUD Bar", "Dock Build", "Finance Button", "Research Button", "Theme Button", "Dock Slope", "Dock Runs",
+                                                        "Dock Depth", "Dock Quality", "Dock Guests", "Problems Button" };
+                        // Timber & Brass hangs its beam and its dial over the window's edges, and stands Advance
+                        // and the problems sign beside the dial, inside the speed controls' own rect.
+                        const bool boards = theme == 2;
+                        if (boards)
+                            names.insert(names.end(), { "Speed Dial", "Speed Track", "Advance Button" });
+                        else
+                            names.push_back("HUD Speed");
+                        for (const char* name : names)
                         {
-                            const auto box = BoxOf(name);
+                            auto box = BoxOf(name);
                             ASSERT_TRUE(box) << name << " is shown at every text size";
+                            if (boards && (std::string_view(name) == "HUD Bar" || std::string_view(name) == "Speed Dial"))
+                                box->Min = glm::max(box->Min, glm::vec2(0.0f));
                             ExpectOnScreen(*box);
                             for (const Box& other : edges)
                                 ExpectApart(*box, other);

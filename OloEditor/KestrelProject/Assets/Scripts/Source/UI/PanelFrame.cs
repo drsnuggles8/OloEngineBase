@@ -103,6 +103,10 @@ namespace Kestrel.UI
         /// be before it covers the build readout or the status feed.</summary>
         public static float RoomBelow(float top) => Math.Min(FeedTop, ReadoutTop) - KestrelStyle.PanelGap - top;
 
+        /// <summary>How much larger a round instrument is drawn at the player's text size: a share of what
+        /// the words beside it grow by, so that dials and knobs do not crowd them out.</summary>
+        public static float Instrument(float share) => 1 + (UiText.Growth - 1) * share;
+
         /// <summary>A panel's width: the authored one grown with the text, up to a share of the canvas.</summary>
         public static float Grow(float authored, float share)
         {
@@ -131,6 +135,8 @@ namespace Kestrel.UI
         private readonly string m_Name;
         private readonly UIRectTransformComponent m_Rect;
         private readonly Entity m_Body, m_Plate, m_Badge, m_Fade, m_More;
+        // The gable of a form with a roof: two beams and the snow on them.
+        private readonly Entity[] m_Roof = new Entity[4];
         private readonly UIImageComponent m_BadgeIcon;
         private readonly UITextComponent m_MoreLabel;
         private readonly UIScrollViewComponent m_Scroll;
@@ -142,6 +148,8 @@ namespace Kestrel.UI
         public Entity Panel { get; }
         public float Width { get; private set; }
         public float Height { get; private set; }
+        /// <summary>The height it takes from where MoveTo put it, a gable included.</summary>
+        public float Taken => Height + Ridge;
         /// <summary>Whether the middle holds more than it shows.</summary>
         public bool Scrolls => m_Scroll != null && m_ContentHeight > m_ViewHeight + 0.5f;
 
@@ -156,6 +164,8 @@ namespace Kestrel.UI
             m_BadgeIcon = find(name + " Badge Icon")?.GetComponent<UIImageComponent>();
             m_Body = find(name + " Body");
             m_Scroll = m_Body?.GetComponent<UIScrollViewComponent>();
+            for (int i = 0; i < m_Roof.Length; ++i)
+                m_Roof[i] = find($"{name} Roof {i}");
             m_Fade = find(name + " Fade");
             m_More = find(name + " More");
             m_MoreLabel = find(name + " More Label")?.GetComponent<UITextComponent>();
@@ -173,10 +183,16 @@ namespace Kestrel.UI
             KestrelChrome.Card(Panel?.GetComponent<UIPanelComponent>());
             bool form = KestrelChrome.HasForm;
             m_Visibility.SetShown(m_Plate, form);
+            for (int i = 0; i < m_Roof.Length; ++i)
+            {
+                m_Visibility.SetShown(m_Roof[i], HasRoof);
+                if (HasRoof)
+                    KestrelChrome.Stroke(m_Roof[i]?.GetComponent<UIPanelComponent>(), i < 2 ? new Vector4(0.29f, 0.19f, 0.10f, 1) : new Vector4(0.93f, 0.96f, 0.99f, 1), i < 2 ? 15 : 9);
+            }
             if (form)
             {
-                KestrelChrome.Dress(m_Plate?.GetComponent<UIPanelComponent>(), title, KestrelChrome.Paint(UiPaint.Main));
-                KestrelChrome.Dress(m_Badge?.GetComponent<UIPanelComponent>(), UiPart.Disc, KestrelChrome.Paint(UiPaint.Plain));
+                KestrelChrome.Dress(m_Plate?.GetComponent<UIPanelComponent>(), title, UiPaint.Title);
+                KestrelChrome.Dress(m_Badge?.GetComponent<UIPanelComponent>(), UiPart.Disc, UiPaint.Plain);
             }
             if (m_Scroll != null)
             {
@@ -200,7 +216,12 @@ namespace Kestrel.UI
         }
 
         /// <summary>The panel's inner margin.</summary>
-        public static float Pad => KestrelChrome.HasForm ? KestrelChrome.Px(20) : 12;
+        public static float Pad => KestrelChrome.HasForm ? KestrelChrome.Px(KestrelStyle.PanelPadding) : 12;
+
+        private static bool HasRoof => KestrelStyle.Form == KestrelForm.Boards;
+
+        /// <summary>How far the title stands above the panel's own edge: a gable's ridge and its snow.</summary>
+        private static float Ridge => HasRoof ? KestrelChrome.Px(40) : 0;
 
         /// <summary>Lays out the title: small caps, the name and a line under it, the close button on the
         /// right. In a theme with a form they stand on the title plate, beside the badge when
@@ -237,6 +258,9 @@ namespace Kestrel.UI
                 return Math.Max(y, 12 + closeHeight) + 5;
             }
 
+            if (HasRoof)
+                return Gable(width, title, subtitle, close, closeWidth, closeHeight, icon, reserve, g);
+
             float side = KestrelChrome.Px(14), top = -KestrelChrome.Px(6);
             float left = m_Title == UiPart.Subject ? KestrelChrome.Px(28) : KestrelChrome.Px(20);
             float badge = icon != null ? KestrelChrome.Px(54) * g : 0;
@@ -248,7 +272,7 @@ namespace Kestrel.UI
             float plate = rise + room + KestrelChrome.Px(24), middle = top + rise + KestrelChrome.Px(11) + room * 0.5f;
             m_Visibility.Place(m_Plate, new Vector2(-side, top), new Vector2(width + 2 * side, plate));
             m_Visibility.Place(m_Badge, new Vector2(left, middle - badge * 0.5f), new Vector2(badge, badge));
-            KestrelChrome.Icon(m_BadgeIcon, icon ?? "", KestrelStyle.Accent);
+            KestrelChrome.Icon(m_BadgeIcon, icon ?? "", form ? KestrelChrome.Paint(UiPart.Disc, UiPaint.Plain).Ink : KestrelStyle.Accent);
             Rect(m_BadgeIcon?.Entity, badge * 0.2f, badge * 0.2f, badge * 0.6f, badge * 0.6f);
             m_Visibility.Place(title?.Entity, new Vector2(textLeft, middle - text * 0.5f), new Vector2(textWidth, titleHeight));
             m_Visibility.Place(subtitle?.Entity, new Vector2(textLeft, middle - text * 0.5f + titleHeight), new Vector2(textWidth, subtitleHeight));
@@ -256,10 +280,42 @@ namespace Kestrel.UI
             return top + plate + KestrelChrome.Px(12);
         }
 
+        // The title board under its gable: the ridge stands above the panel, the beams run down past its
+        // sides, and snow lies on them.
+        private float Gable(float width, UITextComponent title, UITextComponent subtitle, Entity close, float closeWidth, float closeHeight, string icon, float reserve, float g)
+        {
+            float side = KestrelChrome.Px(8), over = KestrelChrome.Px(20), ridge = Ridge, pad = Pad;
+            float badge = icon != null ? KestrelChrome.Px(46) * g : 0, textLeft = pad + (icon != null ? badge + KestrelChrome.Px(12) : 0);
+            float textWidth = width - textLeft - closeWidth - pad - KestrelChrome.Px(8) - reserve;
+            float titleHeight = UiText.Wrap(title, textWidth), subtitleHeight = subtitle != null ? UiText.Wrap(subtitle, textWidth) : 0;
+            float text = titleHeight + subtitleHeight, room = Math.Max(text, Math.Max(badge, closeHeight)), plate = room + KestrelChrome.Px(26);
+            float middle = KestrelChrome.Px(15) + room * 0.5f;
+            m_Visibility.Place(m_Plate, new Vector2(-side, -ridge), new Vector2(width + 2 * side, ridge + plate));
+            var gable = m_Plate?.GetComponent<UIPanelComponent>();
+            if (gable != null)
+                gable.OutlineSize = ridge;
+            m_Visibility.Place(m_Badge, new Vector2(pad, middle - badge * 0.5f), new Vector2(badge, badge));
+            KestrelChrome.Icon(m_BadgeIcon, icon ?? "", KestrelChrome.Paint(UiPart.Disc, UiPaint.Plain).Ink);
+            Rect(m_BadgeIcon?.Entity, badge * 0.2f, badge * 0.2f, badge * 0.6f, badge * 0.6f);
+            m_Visibility.Place(title?.Entity, new Vector2(textLeft, middle - text * 0.5f), new Vector2(textWidth, titleHeight));
+            m_Visibility.Place(subtitle?.Entity, new Vector2(textLeft, middle - text * 0.5f + titleHeight), new Vector2(textWidth, subtitleHeight));
+            m_Visibility.Place(close, new Vector2(width - pad - closeWidth, middle - closeHeight * 0.5f), new Vector2(closeWidth, closeHeight));
+            // The beams follow the gable's slope and end beyond the walls; the snow lies on their upper edge.
+            float slope = ridge / (width * 0.5f + side), beam = KestrelChrome.Px(15), snow = KestrelChrome.Px(9), half = width * 0.5f;
+            for (int i = 0; i < m_Roof.Length; ++i)
+            {
+                bool right = i % 2 == 1, white = i >= 2;
+                float reach = half + (white ? over - KestrelChrome.Px(6) : over), lift = white ? beam * 0.5f + snow * 0.35f : 0;
+                KestrelChrome.PlaceStroke(m_Visibility, m_Roof[i], half, -ridge - lift, right ? half + reach : half - reach, -ridge + slope * reach - lift, white ? snow : beam);
+            }
+            return plate + KestrelChrome.Px(14);
+        }
+
         /// <summary>Sizes the panel: the middle takes <paramref name="content"/> if the panel then ends by
         /// <paramref name="most"/>, else what is left, and scrolls. Returns where the foot starts.</summary>
         public float Fit(float head, float content, float foot, float most)
         {
+            most -= Ridge;
             // Never less than two lines of the middle: below that the panel runs past its limit instead.
             float least = Math.Min(content, 2.5f * KestrelChrome.RenderedFontSize(KestrelChrome.BodyType) * 1.36f);
             float view = Math.Max(least, Math.Min(content, most - head - foot));
@@ -288,7 +344,7 @@ namespace Kestrel.UI
         }
 
         /// <summary>Puts the panel at a canvas position (its anchor and pivot are the scene's).</summary>
-        public void MoveTo(float x, float y) => m_Visibility.Place(Panel, new Vector2(x, y), m_Rect?.SizeDelta ?? Vector2.Zero);
+        public void MoveTo(float x, float y) => m_Visibility.Place(Panel, new Vector2(x, y + Ridge), m_Rect?.SizeDelta ?? Vector2.Zero);
 
         /// <summary>Back to the top: what the panel shows is another thing now.</summary>
         public void Rewind()

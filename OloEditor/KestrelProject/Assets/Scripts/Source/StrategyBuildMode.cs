@@ -329,7 +329,7 @@ namespace Kestrel
             m_StyledVersion = KestrelStyle.Version;
             // A compact card in the mockups' type scale (#2071): the status over the key help.
             if (KestrelChrome.HasForm)
-                KestrelChrome.Dress(m_Readout, UiPart.Station, KestrelChrome.Paint(UiPaint.Main));
+                KestrelChrome.Dress(m_Readout, UiPart.Station, UiPaint.Title);
             else
                 KestrelChrome.Card(m_Readout);
             KestrelChrome.Strong(m_Status);
@@ -337,7 +337,7 @@ namespace Kestrel
             if (KestrelChrome.HasForm)
                 foreach (var line in new[] { m_Status, m_Controls })
                     if (line != null)
-                        line.Color = KestrelChrome.Paint(UiPaint.Main).Ink;
+                        line.Color = KestrelChrome.Paint(UiPart.Station, UiPaint.Title).Ink;
             m_LaidReadout = default;
             LayReadout();
         }

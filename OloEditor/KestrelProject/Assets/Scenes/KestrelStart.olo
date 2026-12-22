@@ -401,6 +401,17 @@ Entities:
         - 174000000000010
         - 174000000000011
         - 209500000000036
+        - 209500000000226
+        - 209500000000227
+        - 209500000000228
+        - 209500000000229
+        - 209500000000230
+        - 209500000000231
+        - 209500000000232
+        - 209500000000233
+        - 209500000000234
+        - 209500000000235
+        - 209500000000236
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -432,6 +443,10 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
+        - 209500000000237
+        - 209500000000238
+        - 209500000000239
+        - 209500000000240
         - 174000000000013
         - 174000000000012
         - 173000000001005
@@ -760,6 +775,10 @@ Entities:
       ParentHandle: 173000000001001
       Children:
         - 209500000000092
+        - 209500000000218
+        - 209500000000219
+        - 209500000000220
+        - 209500000000221
         - 209500000000093
         - 173000000001051
         - 209500000000095
@@ -1971,6 +1990,10 @@ Entities:
       ParentHandle: 173000000001001
       Children:
         - 209500000000046
+        - 209500000000194
+        - 209500000000195
+        - 209500000000196
+        - 209500000000197
         - 209500000000047
         - 174000000000059
         - 173000000001038
@@ -2170,6 +2193,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
+        - 209500000000187
         - 209500000000009
         - 173000000001201
     UIRectTransformComponent:
@@ -2208,6 +2232,10 @@ Entities:
       ParentHandle: 173000000001001
       Children:
         - 209500000000069
+        - 209500000000206
+        - 209500000000207
+        - 209500000000208
+        - 209500000000209
         - 209500000000070
         - 173000000001203
         - 173000000001204
@@ -3254,6 +3282,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000002001
       Children:
+        - 209500000000185
         - 174000000000015
         - 173000000002003
     UIRectTransformComponent:
@@ -3291,6 +3320,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173800000000000
       Children:
+        - 209500000000189
         - 174000000000016
         - 173000000002005
     UIRectTransformComponent:
@@ -3328,6 +3358,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173800000000000
       Children:
+        - 209500000000190
         - 174000000000017
         - 173000000002007
     UIRectTransformComponent:
@@ -3365,6 +3396,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173800000000000
       Children:
+        - 209500000000191
         - 174000000000018
         - 173700000000002
     UIRectTransformComponent:
@@ -3402,6 +3434,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173800000000000
       Children:
+        - 209500000000192
         - 174000000000019
         - 173700000000004
     UIRectTransformComponent:
@@ -3440,6 +3473,10 @@ Entities:
       ParentHandle: 173000000001001
       Children:
         - 209500000000055
+        - 209500000000198
+        - 209500000000199
+        - 209500000000200
+        - 209500000000201
         - 209500000000056
         - 174000000000020
         - 174000000000021
@@ -4179,6 +4216,10 @@ Entities:
       ParentHandle: 173000000001001
       Children:
         - 209500000000062
+        - 209500000000202
+        - 209500000000203
+        - 209500000000204
+        - 209500000000205
         - 209500000000063
         - 173000000002078
         - 173000000002048
@@ -4710,6 +4751,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
+        - 209500000000186
         - 209500000000008
         - 186600000001001
     UIRectTransformComponent:
@@ -4748,6 +4790,10 @@ Entities:
       ParentHandle: 173000000001001
       Children:
         - 209500000000085
+        - 209500000000214
+        - 209500000000215
+        - 209500000000216
+        - 209500000000217
         - 209500000000086
         - 186600000001003
         - 186600000001004
@@ -7781,6 +7827,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
+        - 209500000000188
         - 209500000000010
         - 173000000001301
     UIRectTransformComponent:
@@ -7819,6 +7866,10 @@ Entities:
       ParentHandle: 173000000001001
       Children:
         - 209500000000077
+        - 209500000000210
+        - 209500000000211
+        - 209500000000212
+        - 209500000000213
         - 209500000000078
         - 173000000001303
         - 173000000001304
@@ -9405,6 +9456,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173800000000000
       Children:
+        - 209500000000193
         - 186100000000002
         - 186100000000003
     UIRectTransformComponent:
@@ -9728,6 +9780,15 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
+        - 209500000000176
+        - 209500000000177
+        - 209500000000178
+        - 209500000000179
+        - 209500000000180
+        - 209500000000181
+        - 209500000000182
+        - 209500000000183
+        - 209500000000184
         - 209500000000002
         - 209500000000003
         - 209500000000004
@@ -11474,6 +11535,10 @@ Entities:
       ParentHandle: 173000000001001
       Children:
         - 209500000000169
+        - 209500000000222
+        - 209500000000223
+        - 209500000000224
+        - 209500000000225
         - 209500000000170
         - 209500000000100
         - 209500000000101
@@ -12802,3 +12867,992 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
+  - Entity: 209500000000176
+    TagComponent:
+      Tag: Rail Bulge 0
+    RelationshipComponent:
+      ParentHandle: 209500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000177
+    TagComponent:
+      Tag: Rail Bulge 1
+    RelationshipComponent:
+      ParentHandle: 209500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000178
+    TagComponent:
+      Tag: Rail Bulge 2
+    RelationshipComponent:
+      ParentHandle: 209500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000179
+    TagComponent:
+      Tag: Rail Bulge 3
+    RelationshipComponent:
+      ParentHandle: 209500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000180
+    TagComponent:
+      Tag: Rail Bulge 4
+    RelationshipComponent:
+      ParentHandle: 209500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000181
+    TagComponent:
+      Tag: Rail Bulge 5
+    RelationshipComponent:
+      ParentHandle: 209500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000182
+    TagComponent:
+      Tag: Rail Bulge 6
+    RelationshipComponent:
+      ParentHandle: 209500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000183
+    TagComponent:
+      Tag: Rail Bulge 7
+    RelationshipComponent:
+      ParentHandle: 209500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000184
+    TagComponent:
+      Tag: Rail Bulge 8
+    RelationshipComponent:
+      ParentHandle: 209500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000185
+    TagComponent:
+      Tag: Dock Build Knob
+    RelationshipComponent:
+      ParentHandle: 173000000002002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000186
+    TagComponent:
+      Tag: Finance Button Knob
+    RelationshipComponent:
+      ParentHandle: 186600000001000
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000187
+    TagComponent:
+      Tag: Research Button Knob
+    RelationshipComponent:
+      ParentHandle: 173000000001200
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000188
+    TagComponent:
+      Tag: Theme Button Knob
+    RelationshipComponent:
+      ParentHandle: 173000000001300
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000189
+    TagComponent:
+      Tag: Dock Slope Knob
+    RelationshipComponent:
+      ParentHandle: 173000000002004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000190
+    TagComponent:
+      Tag: Dock Runs Knob
+    RelationshipComponent:
+      ParentHandle: 173000000002006
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000191
+    TagComponent:
+      Tag: Dock Depth Knob
+    RelationshipComponent:
+      ParentHandle: 173700000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000192
+    TagComponent:
+      Tag: Dock Quality Knob
+    RelationshipComponent:
+      ParentHandle: 173700000000003
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000193
+    TagComponent:
+      Tag: Dock Guests Knob
+    RelationshipComponent:
+      ParentHandle: 186100000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000194
+    TagComponent:
+      Tag: Lift Panel Roof 0
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000195
+    TagComponent:
+      Tag: Lift Panel Roof 1
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000196
+    TagComponent:
+      Tag: Lift Panel Roof 2
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000197
+    TagComponent:
+      Tag: Lift Panel Roof 3
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000198
+    TagComponent:
+      Tag: Build Menu Roof 0
+    RelationshipComponent:
+      ParentHandle: 173000000002008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000199
+    TagComponent:
+      Tag: Build Menu Roof 1
+    RelationshipComponent:
+      ParentHandle: 173000000002008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000200
+    TagComponent:
+      Tag: Build Menu Roof 2
+    RelationshipComponent:
+      ParentHandle: 173000000002008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000201
+    TagComponent:
+      Tag: Build Menu Roof 3
+    RelationshipComponent:
+      ParentHandle: 173000000002008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000202
+    TagComponent:
+      Tag: Overlay Legend Roof 0
+    RelationshipComponent:
+      ParentHandle: 173000000002047
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000203
+    TagComponent:
+      Tag: Overlay Legend Roof 1
+    RelationshipComponent:
+      ParentHandle: 173000000002047
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000204
+    TagComponent:
+      Tag: Overlay Legend Roof 2
+    RelationshipComponent:
+      ParentHandle: 173000000002047
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000205
+    TagComponent:
+      Tag: Overlay Legend Roof 3
+    RelationshipComponent:
+      ParentHandle: 173000000002047
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000206
+    TagComponent:
+      Tag: Research Panel Roof 0
+    RelationshipComponent:
+      ParentHandle: 173000000001202
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000207
+    TagComponent:
+      Tag: Research Panel Roof 1
+    RelationshipComponent:
+      ParentHandle: 173000000001202
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000208
+    TagComponent:
+      Tag: Research Panel Roof 2
+    RelationshipComponent:
+      ParentHandle: 173000000001202
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000209
+    TagComponent:
+      Tag: Research Panel Roof 3
+    RelationshipComponent:
+      ParentHandle: 173000000001202
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000210
+    TagComponent:
+      Tag: Theme Panel Roof 0
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000211
+    TagComponent:
+      Tag: Theme Panel Roof 1
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000212
+    TagComponent:
+      Tag: Theme Panel Roof 2
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000213
+    TagComponent:
+      Tag: Theme Panel Roof 3
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000214
+    TagComponent:
+      Tag: Finance Panel Roof 0
+    RelationshipComponent:
+      ParentHandle: 186600000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000215
+    TagComponent:
+      Tag: Finance Panel Roof 1
+    RelationshipComponent:
+      ParentHandle: 186600000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000216
+    TagComponent:
+      Tag: Finance Panel Roof 2
+    RelationshipComponent:
+      ParentHandle: 186600000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000217
+    TagComponent:
+      Tag: Finance Panel Roof 3
+    RelationshipComponent:
+      ParentHandle: 186600000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000218
+    TagComponent:
+      Tag: Advance Dialog Roof 0
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000219
+    TagComponent:
+      Tag: Advance Dialog Roof 1
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000220
+    TagComponent:
+      Tag: Advance Dialog Roof 2
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000221
+    TagComponent:
+      Tag: Advance Dialog Roof 3
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000222
+    TagComponent:
+      Tag: Problems Panel Roof 0
+    RelationshipComponent:
+      ParentHandle: 209500000000099
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000223
+    TagComponent:
+      Tag: Problems Panel Roof 1
+    RelationshipComponent:
+      ParentHandle: 209500000000099
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000224
+    TagComponent:
+      Tag: Problems Panel Roof 2
+    RelationshipComponent:
+      ParentHandle: 209500000000099
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000225
+    TagComponent:
+      Tag: Problems Panel Roof 3
+    RelationshipComponent:
+      ParentHandle: 209500000000099
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000226
+    TagComponent:
+      Tag: HUD Gauge Face
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000227
+    TagComponent:
+      Tag: HUD Gauge Tick 0
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000228
+    TagComponent:
+      Tag: HUD Gauge Tick 1
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000229
+    TagComponent:
+      Tag: HUD Gauge Tick 2
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000230
+    TagComponent:
+      Tag: HUD Gauge Tick 3
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000231
+    TagComponent:
+      Tag: HUD Gauge Tick 4
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000232
+    TagComponent:
+      Tag: HUD Gauge Label 0
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 209500000000233
+    TagComponent:
+      Tag: HUD Gauge Label 1
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 209500000000234
+    TagComponent:
+      Tag: HUD Gauge Label 2
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 209500000000235
+    TagComponent:
+      Tag: HUD Gauge Hand
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000236
+    TagComponent:
+      Tag: HUD Gauge Hub
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000237
+    TagComponent:
+      Tag: Speed Dial
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000238
+    TagComponent:
+      Tag: Speed Dial Plate
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000239
+    TagComponent:
+      Tag: Speed Dial Hand
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000240
+    TagComponent:
+      Tag: Speed Dial Hub
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000241
+    TagComponent:
+      Tag: UI Materials
+    RelationshipComponent:
+      ParentHandle: 0
+      Children:
+        - 209500000000242
+        - 209500000000243
+        - 209500000000244
+        - 209500000000245
+  - Entity: 209500000000242
+    TagComponent:
+      Tag: UI Material Wood Dark
+    RelationshipComponent:
+      ParentHandle: 209500000000241
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+      BackgroundTextureHandle: 15170209480030616001
+  - Entity: 209500000000243
+    TagComponent:
+      Tag: UI Material Wood Light
+    RelationshipComponent:
+      ParentHandle: 209500000000241
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+      BackgroundTextureHandle: 4104756637174435833
+  - Entity: 209500000000244
+    TagComponent:
+      Tag: UI Material Parchment
+    RelationshipComponent:
+      ParentHandle: 209500000000241
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+      BackgroundTextureHandle: 6591510429373263325
+  - Entity: 209500000000245
+    TagComponent:
+      Tag: UI Material Wood Upright
+    RelationshipComponent:
+      ParentHandle: 209500000000241
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+      BackgroundTextureHandle: 13611667068108009401

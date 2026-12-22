@@ -199,9 +199,7 @@ namespace Kestrel
                 if (KestrelChrome.HasForm)
                 {
                     // A pass as it comes off the roll.
-                    PartPaint ticket = KestrelChrome.Paint(UiPaint.Board);
-                    KestrelChrome.Dress(m_PassCards[i]?.GetComponent<UIPanelComponent>(), UiPart.Ticket,
-                                        new PartPaint(KestrelStyle.StateTestSoft, ticket.Hover, ticket.Pressed, ticket.Rim, KestrelStyle.StateTestText, ticket.Ink));
+                    KestrelChrome.Dress(m_PassCards[i]?.GetComponent<UIPanelComponent>(), UiPart.Ticket, UiPaint.Plain);
                 }
                 else
                 {
@@ -213,12 +211,23 @@ namespace Kestrel
                 foreach (Entity step in new[] { m_PassLess[i], m_PassMore[i] })
                 {
                     if (KestrelChrome.HasForm)
-                        KestrelChrome.Dress(step?.GetComponent<UIButtonComponent>(), UiPart.Disc, KestrelChrome.Paint(UiPaint.Plain));
+                        KestrelChrome.Dress(step?.GetComponent<UIButtonComponent>(), UiPart.Disc, UiPaint.Plain);
                     else
                         KestrelChrome.Control(step?.GetComponent<UIButtonComponent>());
                 }
-                KestrelChrome.Strong(m_FindText($"Finance Pass Less Label {i}"));
-                KestrelChrome.Strong(m_FindText($"Finance Pass More Label {i}"));
+                UITextComponent less = m_FindText($"Finance Pass Less Label {i}"), more = m_FindText($"Finance Pass More Label {i}");
+                KestrelChrome.Strong(less);
+                KestrelChrome.Strong(more);
+                if (KestrelChrome.HasForm)
+                {
+                    foreach (var sign in new[] { less, more })
+                        if (sign != null)
+                            sign.Color = KestrelChrome.KnobInk;
+                    // The pass is its own sheet, with its own ink.
+                    foreach (var line in new[] { m_PassTitles[i], m_PassValues[i], m_PassNotes[i] })
+                        if (line != null)
+                            line.Color = KestrelChrome.Paint(UiPart.Ticket, UiPaint.Plain).Ink;
+                }
             }
             for (int i = 0; i < Offers + Owed; ++i)
             {
@@ -971,7 +980,7 @@ namespace Kestrel
                 return;
             // A theme with a form paints what cannot be used now grey, rim and all.
             bool step = Array.IndexOf(m_PassLess, entity) >= 0 || Array.IndexOf(m_PassMore, entity) >= 0;
-            KestrelChrome.Dress(button, step ? UiPart.Disc : UiPart.Button, KestrelChrome.Paint(UiPaint.Plain));
+            KestrelChrome.Dress(button, step ? UiPart.Disc : UiPart.Button, UiPaint.Plain);
         }
 
         private void Place(Entity entity, float x, float y, float width, float height) =>

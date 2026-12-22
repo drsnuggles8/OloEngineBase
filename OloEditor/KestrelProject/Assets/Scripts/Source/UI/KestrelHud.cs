@@ -403,6 +403,7 @@ namespace Kestrel.UI
 
             m_Bar = FindEntityByName("HUD Bar");
             m_Indicators = Text("HUD Indicators");
+            KestrelMaterials.Bind(FindEntityByName);
             m_TopBar = new HudTopBar(FindEntityByName, m_Visibility);
             // The segmented bar replaces the one-line readout; the line stays filled for tools and tests.
             if (m_TopBar.IsBound)
@@ -736,7 +737,7 @@ namespace Kestrel.UI
         {
             m_Rail.Update(new RailState(m_Dock?.IsMenuOpen == true, m_Finance.IsOpen, m_Research.IsOpen, m_Theme.IsOpen, m_Problems.IsOpen,
                                         m_Dock?.ActiveOverlay ?? MapOverlay.None, m_Problems.Problems.Count),
-                          m_TopBar.Right, m_TopBar.Bottom, m_SpeedControls.Left, m_SpeedControls.Bottom);
+                          m_TopBar.Right, m_TopBar.Bottom, m_SpeedControls.Left, m_SpeedControls.Bottom, m_SpeedControls.SignTop);
         }
 
         /// <summary>Whether the wheel turns a panel under the pointer rather than the camera (#2097).</summary>
@@ -1104,7 +1105,7 @@ namespace Kestrel.UI
                                   (ShowMoney ? HudIndicators.Money : 0) | (ShowGuests ? HudIndicators.Guests : 0) |
                                   (ShowRating ? HudIndicators.Rating : 0);
             SetText(m_Indicators, HudFormat.Indicators(m_View, shown));
-            m_SpeedControls.Present(m_View, HudFormat.ClockState(m_View));
+            m_SpeedControls.Present(m_View, HudFormat.ClockState(m_View), m_Rail.SignWidth);
             m_TopBar.Present(m_View, shown, m_SpeedControls.Left - HudLayout.Margin - TopBarGap());
             LayEdges();
             PresentFeed();
@@ -1309,8 +1310,8 @@ namespace Kestrel.UI
                 if (row != null && KestrelChrome.HasForm)
                 {
                     // A row that cannot be pressed is still read, so it keeps the plate's own colours.
-                    PartPaint plate = KestrelChrome.Paint(UiPaint.Plain);
-                    KestrelChrome.Dress(row, UiPart.Figure, plate);
+                    PartPaint plate = KestrelChrome.Paint(UiPart.Station, UiPaint.Plain);
+                    KestrelChrome.Dress(row, UiPart.Station, plate);
                     row.DisabledColor = plate.Fill;
                     row.BorderColor = plate.Rim;
                 }
@@ -1360,7 +1361,7 @@ namespace Kestrel.UI
             foreach (var panel in new[] { m_Notice, m_Hover })
             {
                 if (KestrelChrome.HasForm)
-                    KestrelChrome.Dress(panel?.GetComponent<UIPanelComponent>(), UiPart.Figure, KestrelChrome.Paint(UiPaint.Plain));
+                    KestrelChrome.Dress(panel?.GetComponent<UIPanelComponent>(), UiPart.Station, UiPaint.Plain);
                 else
                     KestrelChrome.Card(panel?.GetComponent<UIPanelComponent>());
             }

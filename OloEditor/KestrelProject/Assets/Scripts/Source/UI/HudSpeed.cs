@@ -6,18 +6,22 @@ namespace Kestrel.UI
     // The clock's state in words, pause and the speeds, and Advance, at the top right. In Glacier
     // Instrument a segmented track in a card (#2071): the running speed's segment is filled and
     // underlined. In a theme with a form (#2095) each speed is a disc, the running one larger, with a
-    // painted ring. Laid out from the right edge at the player's text size (#2097).
+    // painted ring. In Timber & Brass a brass dial hangs from the upper edge and its hand points at the
+    // running speed. Laid out from the right edge at the player's text size (#2097).
     internal sealed class HudSpeed
     {
         public const int Buttons = 6; // pause + five levels (#1842)
 
         private readonly WidgetVisibility m_Visibility;
         private readonly Entity m_Panel, m_Track, m_Marker, m_Lamp, m_Advance;
+        private readonly Entity m_Dial, m_DialPlate, m_Hand, m_Hub;
         private readonly Entity[] m_Buttons = new Entity[Buttons];
         private readonly UITextComponent[] m_Labels = new UITextComponent[Buttons];
         private readonly Entity m_PauseIcon;
         private readonly UITextComponent m_State, m_AdvanceLabel;
-        private (string State, SimSpeed Speed, bool Available, bool Marker, int Max, float Growth, int Style, int Layout) m_Laid = (null, 0, false, false, 0, 0, 0, 0);
+        private (string State, SimSpeed Speed, bool Available, bool Marker, int Max, float Growth, int Style, int Layout, float Beside) m_Laid = (null, 0, false, false, 0, 0, 0, 0, 0);
+        // Where the next sign at the right edge can start, from the controls' top; negative: below them.
+        private float m_SignTop = -1;
 
         public HudSpeed(Func<string, Entity> find, WidgetVisibility visibility)
         {
@@ -27,6 +31,10 @@ namespace Kestrel.UI
             m_Marker = find("Speed Marker");
             m_Lamp = find("Speed Lamp");
             m_Advance = find("Advance Button");
+            m_Dial = find("Speed Dial");
+            m_DialPlate = find("Speed Dial Plate");
+            m_Hand = find("Speed Dial Hand");
+            m_Hub = find("Speed Dial Hub");
             m_AdvanceLabel = find("Advance Label")?.GetComponent<UITextComponent>();
             m_State = find("HUD Clock")?.GetComponent<UITextComponent>();
             m_PauseIcon = find("Speed Pause Icon");
@@ -60,14 +68,18 @@ namespace Kestrel.UI
             }
         }
 
-        /// <summary>Shows the clock's state and lays the controls out when anything about them changed.</summary>
-        public void Present(IResortStateView view, string state)
+        /// <summary>The first free line at the right edge: under the controls, or beside a dial.</summary>
+        public float SignTop => m_SignTop < 0 ? Bottom + KestrelChrome.Px(10) : (PanelRect?.AnchoredPosition.Y ?? 0) + m_SignTop;
+
+        /// <summary>Shows the clock's state and lays the controls out when anything about them changed.
+        /// <paramref name="beside"/> is the room a sign at the right edge needs next to a dial.</summary>
+        public void Present(IResortStateView view, string state, float beside)
         {
             bool available = view.ClockAvailable;
             SimSpeed speed = available ? view.Speed : (SimSpeed)(-1);
             bool marker = available && (!view.Advancing || view.Speed != SimSpeed.Paused);
             int most = Math.Min(Buttons - 1, (int)view.MaxSpeed);
-            var now = (state, speed, available, marker, most, UiText.Growth, KestrelStyle.Version, HudLayout.Revision);
+            var now = (state, speed, available, marker, most, UiText.Growth, KestrelStyle.Version, HudLayout.Revision, beside);
             if (now.Equals(m_Laid))
                 return;
             m_Laid = now;
@@ -80,7 +92,13 @@ namespace Kestrel.UI
             KestrelChrome.Strong(m_AdvanceLabel);
             BadgeTone tone = !available ? BadgeTone.Neutral : speed == SimSpeed.Paused ? BadgeTone.Caution : BadgeTone.Good;
             KestrelChrome.Pill(m_Lamp?.GetComponent<UIPanelComponent>(), KestrelStyle.Tone(tone), Vector4.Zero);
-            if (KestrelChrome.HasForm)
+            bool dial = KestrelStyle.Form == KestrelForm.Boards;
+            foreach (Entity part in new[] { m_Dial, m_DialPlate, m_Hand, m_Hub })
+                m_Visibility.SetShown(part, dial);
+            m_SignTop = -1;
+            if (dial)
+                LayDial(speed, available ? most : -1, available, beside);
+            else if (KestrelChrome.HasForm)
                 LayDiscs(speed, available ? most : -1, available);
             else
                 LayTrack(speed, marker);
@@ -172,7 +190,7 @@ namespace Kestrel.UI
                 if (i == 0)
                 {
                     float icon = size * 0.46f;
-                    KestrelChrome.Icon(m_PauseIcon?.GetComponent<UIImageComponent>(), "pause", KestrelChrome.Paint(on ? UiPaint.Main : UiPaint.Plain).Ink);
+                    KestrelChrome.Icon(m_PauseIcon?.GetComponent<UIImageComponent>(), "pause", KestrelChrome.Paint(UiPart.Disc, on ? UiPaint.Main : UiPaint.Plain).Ink);
                     m_Visibility.Place(m_PauseIcon, new Vector2((size - icon) * 0.5f, (size - icon) * 0.5f), new Vector2(icon, icon));
                 }
                 x += size + gap;
@@ -183,13 +201,108 @@ namespace Kestrel.UI
                 KestrelChrome.FitOutline(m_Advance?.GetComponent<UIButtonComponent>(), UiPart.Arm, advanceHeight);
                 m_Visibility.Place(m_AdvanceLabel?.Entity, new Vector2(KestrelChrome.Px(15), 0), new Vector2(advance - KestrelChrome.Px(15) - tip, advanceHeight));
             }
-            KestrelChrome.Dress(m_Track?.GetComponent<UIPanelComponent>(), UiPart.Figure, KestrelChrome.Paint(UiPaint.Plain));
+            KestrelChrome.Dress(m_Track?.GetComponent<UIPanelComponent>(), UiPart.Figure, UiPaint.Plain);
             m_Visibility.SetShown(m_Track, true);
             float plateX = under ? width - plate : 0, plateY = under ? row + KestrelChrome.Px(8) : middle - plateHeight * 0.5f;
             m_Visibility.Place(m_Track, new Vector2(plateX, plateY), new Vector2(plate, plateHeight));
             m_Visibility.Place(m_Lamp, new Vector2(plateX + pad, plateY + (plateHeight - lamp) * 0.5f), new Vector2(lamp, lamp));
             m_Visibility.Place(m_State?.Entity, new Vector2(plateX + pad + lamp + KestrelChrome.Px(8), plateY), new Vector2(textWidth, plateHeight));
             Resize(width, under ? plateY + plateHeight : row);
+        }
+
+        // The lower half of a dial hangs from the canvas' upper edge: pause at its left, the fastest speed
+        // at its right. Advance and the problems sign stand beside it, the clock's state under it.
+        private void LayDial(SimSpeed speed, int most, bool available, float beside)
+        {
+            const float first = 258, step = 31.2f; // degrees clockwise from up
+            float grown = HudLayout.Instrument(0.52f), radius = KestrelChrome.Px(120) * grown;
+            KestrelChrome.Clear(m_Panel?.GetComponent<UIPanelComponent>());
+            KestrelChrome.Pill(m_Marker?.GetComponent<UIPanelComponent>(), KestrelStyle.Accent, Vector4.Zero);
+            m_Visibility.SetShown(m_Marker, false);
+            m_Visibility.SetShown(m_Labels[0]?.Entity, false);
+            m_Visibility.SetShown(m_PauseIcon, true);
+            KestrelChrome.Part(m_Advance?.GetComponent<UIButtonComponent>(), m_AdvanceLabel, UiPart.Button, false, UiPaint.Main);
+            float advance = available ? UiText.Width(m_AdvanceLabel) + KestrelChrome.Px(36) : 0;
+            float advanceHeight = UiText.Line(m_AdvanceLabel) + KestrelChrome.Px(14);
+            float width = 2 * radius + KestrelChrome.Px(14) + Math.Max(advance, beside);
+            float up = -(PanelRect?.AnchoredPosition.Y ?? 0); // the canvas' edge, seen from the panel
+
+            PartPaint face = KestrelChrome.Paint(UiPart.Dial, UiPaint.Plain);
+            KestrelChrome.Dress(m_Dial?.GetComponent<UIPanelComponent>(), UiPart.Dial, face);
+            m_Visibility.Place(m_Dial, new Vector2(0, up - radius), new Vector2(2 * radius, 2 * radius));
+            KestrelChrome.Dress(m_DialPlate?.GetComponent<UIPanelComponent>(), UiPart.Disc, UiPaint.Plain);
+            float plateRadius = radius * 0.6f;
+            m_Visibility.Place(m_DialPlate, new Vector2(radius - plateRadius, up - plateRadius), new Vector2(2 * plateRadius, 2 * plateRadius));
+            int running = Math.Max(0, Math.Min(Buttons - 1, (int)speed));
+            var hand = m_Hand?.GetComponent<UIPanelComponent>();
+            if (hand != null)
+            {
+                KestrelChrome.Clear(hand);
+                hand.BackgroundColor = face.Ink;
+                hand.Outline = (int)UIOutline.Needle;
+                hand.OutlineSize = KestrelChrome.Px(8) * grown;
+                hand.OutlineAngles = new Vector2(first - step * running, 0);
+            }
+            float reach = radius * 0.62f;
+            m_Visibility.Place(m_Hand, new Vector2(radius - reach, up - reach), new Vector2(2 * reach, 2 * reach));
+            KestrelChrome.Dress(m_Hub?.GetComponent<UIPanelComponent>(), UiPart.Disc, UiPaint.Plain);
+            float hub = KestrelChrome.Px(24) * grown;
+            m_Visibility.Place(m_Hub, new Vector2(radius - hub * 0.5f, up - hub * 0.5f), new Vector2(hub, hub));
+
+            float size = radius * 0.32f;
+            PartPaint off = KestrelChrome.Paint(UiPart.Disc, UiPaint.Plain);
+            for (int i = 0; i <= most; ++i)
+            {
+                bool on = (int)speed == i;
+                double angle = (first - step * i) * Math.PI / 180;
+                float x = radius + (float)Math.Sin(angle) * radius * 0.775f, y = up - (float)Math.Cos(angle) * radius * 0.775f;
+                var button = m_Buttons[i]?.GetComponent<UIButtonComponent>();
+                // A number printed on the face: a lamp behind it while it runs, a brass knob under the pointer.
+                KestrelChrome.Part(button, m_Labels[i], UiPart.Disc, on);
+                if (button != null && !on)
+                {
+                    button.NormalColor = Vector4.Zero;
+                    button.Gradient = false;
+                    button.HoveredColor = off.Fill;
+                    button.PressedColor = off.Pressed;
+                    button.BorderWidth = 0;
+                    button.LineWidth = 0;
+                    button.ShadowBlur = 0;
+                    button.ShadowColor = Vector4.Zero;
+                    button.Sheen = 0;
+                }
+                if (m_Labels[i] != null)
+                {
+                    m_Labels[i].SetFont(KestrelStyle.DisplayFont);
+                    // The figures grow with the dial they are printed on, not with the words around it.
+                    m_Labels[i].FontSize = KestrelChrome.BodyType * 1.2f * grown / UiText.Growth;
+                }
+                m_Visibility.Place(m_Buttons[i], new Vector2(x - size * 0.5f, y - size * 0.5f), new Vector2(size, size));
+                m_Visibility.Place(m_Labels[i]?.Entity, Vector2.Zero, new Vector2(size, size));
+                if (i == 0)
+                {
+                    float icon = size * 0.5f;
+                    KestrelChrome.Icon(m_PauseIcon?.GetComponent<UIImageComponent>(), "pause", KestrelChrome.Paint(UiPart.Disc, on ? UiPaint.Main : UiPaint.Plain).Ink);
+                    m_Visibility.Place(m_PauseIcon, new Vector2((size - icon) * 0.5f, (size - icon) * 0.5f), new Vector2(icon, icon));
+                }
+            }
+            if (available)
+            {
+                m_Visibility.Place(m_Advance, new Vector2(width - advance, 0), new Vector2(advance, advanceHeight));
+                m_Visibility.Place(m_AdvanceLabel?.Entity, Vector2.Zero, new Vector2(advance, advanceHeight));
+            }
+            m_SignTop = (available ? advanceHeight : 0) + KestrelChrome.Px(12);
+
+            // The state in words on a small board under the dial.
+            KestrelChrome.Dress(m_Track?.GetComponent<UIPanelComponent>(), UiPart.Button, UiPaint.Plain);
+            m_Visibility.SetShown(m_Track, true);
+            float pad = KestrelChrome.Px(14), lamp = KestrelChrome.Px(11), before = pad + lamp + KestrelChrome.Px(8);
+            float board = Math.Min(UiText.Width(m_State) + before + pad, 2 * radius), textWidth = board - before - pad;
+            float boardHeight = UiText.Wrap(m_State, textWidth) + KestrelChrome.Px(12), boardX = radius - board * 0.5f, boardY = up + radius + KestrelChrome.Px(8);
+            m_Visibility.Place(m_Track, new Vector2(boardX, boardY), new Vector2(board, boardHeight));
+            m_Visibility.Place(m_Lamp, new Vector2(boardX + pad, boardY + (boardHeight - lamp) * 0.5f), new Vector2(lamp, lamp));
+            m_Visibility.Place(m_State?.Entity, new Vector2(boardX + before, boardY), new Vector2(textWidth, boardHeight));
+            Resize(width, boardY + boardHeight);
         }
 
         private void Resize(float width, float height)

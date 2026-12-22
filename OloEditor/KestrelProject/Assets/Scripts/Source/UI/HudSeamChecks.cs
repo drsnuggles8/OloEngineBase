@@ -759,12 +759,22 @@ namespace Kestrel.UI
                     Expect(Enum.IsDefined(typeof(OloEngine.UIOutline), shape.Outline) && shape.Rim >= 0 && shape.Rim < 12 && shape.Depth >= 0 &&
                            shape.Sheen >= 0 && shape.Sheen <= 1 && shape.LineInset >= 0 && shape.Size > -1, $"{theme.Key} {part} is cut within its plate");
                 }
-                foreach (UiPaint paint in Enum.GetValues(typeof(UiPaint)))
+                var pressable = new[] { UiPart.Arm, UiPart.Disc, UiPart.Button, UiPart.Tab, UiPart.Row, UiPart.Order, UiPart.Trial };
+                foreach (UiPart part in Enum.GetValues(typeof(UiPart)))
                 {
-                    PartPaint p = KestrelForms.Paint(theme, paint);
-                    foreach (OloEngine.Vector4 fill in new[] { p.Fill, p.Hover, p.Pressed })
-                        Expect(KestrelStyle.ContrastRatio(p.Ink, fill) >= 4.5f, $"{theme.Key} {paint}: ink at {KestrelStyle.ContrastRatio(p.Ink, fill):0.00}:1");
-                    Expect(paint == UiPaint.Off || paint == UiPaint.Board || !p.Fill.Equals(p.Hover), $"{theme.Key} {paint} answers the pointer");
+                    foreach (UiPaint paint in Enum.GetValues(typeof(UiPaint)))
+                    {
+                        PartPaint p = KestrelForms.Paint(theme, part, paint);
+                        // A clear part shows the board it stands on. A gradient from the middle keeps its ink there.
+                        bool across = p.HasEnd && !KestrelForms.Shape(theme.Form, part).Radial;
+                        foreach (OloEngine.Vector4 fill in new[] { p.Fill, p.Hover, p.Pressed, across ? p.End : p.Fill })
+                        {
+                            float ratio = KestrelStyle.ContrastRatio(p.Ink, KestrelStyle.CompositeOver(fill, theme.Surface));
+                            Expect(ratio >= 4.5f, $"{theme.Key} {part} {paint}: ink at {ratio:0.00}:1");
+                        }
+                        if (Array.IndexOf(pressable, part) >= 0 && (paint == UiPaint.Plain || paint == UiPaint.Main))
+                            Expect(!p.Fill.Equals(p.Hover), $"{theme.Key} {part} {paint} answers the pointer");
+                    }
                 }
             }
         }

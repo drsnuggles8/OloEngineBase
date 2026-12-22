@@ -202,7 +202,7 @@ A theme also has a **form** (`KestrelForm`): how its parts are cut and laid out.
 | --- | --- | --- |
 | Glacier Instrument (default) | `Instrument` | rounded glass cards, pills, icon tiles |
 | Alpine Enamel | `Signs` | enamelled signs (#2095): arrows on a signpost, notched plates, discs, triangles; the queue counted out in figures |
-| Timber & Brass | `Instrument` | rounded cards in its own colours |
+| Timber & Brass | `Boards` | larch boards under a snowy gable (#2095): one beam for the readouts, brass knobs on a board, a dial for the speeds, lamps for the states |
 
 `KestrelForms` holds each form's cuts (`UiPart` to `PartShape`) and paints (`UiPaint` to `PartPaint`), drawn
 with the engine's [outlines](ui-shapes.md#outlines). `KestrelChrome` asks it first, so a panel says what a
@@ -226,9 +226,16 @@ its labels sits under them (`KestrelStartSceneUiOrder`). The mockups:
 [2026-12-ui](../../OloEditor/KestrelProject/docs/experience/mockups/2026-12-ui/README.md) and
 [2026-12-ui-shapes](../../OloEditor/KestrelProject/docs/experience/mockups/2026-12-ui-shapes/README.md).
 
-Fonts lie in `OloEditor/assets/fonts/` with their licences: Open Sans and Roboto (Apache 2.0), Caladea and
-Barlow Semi Condensed (SIL OFL 1.1). A font a theme adds also goes into
-`Assets/Credits/FONTS.txt` and `Credits.yaml`, which the Credits page shows.
+Fonts lie in `OloEditor/assets/fonts/` with their licences: Open Sans and Roboto (Apache 2.0), the
+others SIL OFL 1.1. A font a theme adds also goes into `Assets/Credits/FONTS.txt` and `Credits.yaml`,
+which the Credits page shows. The engine applies no OpenType features, so `Tools/ArtPipeline/build_fonts.py`
+cuts a font whose digits are old-style to its lining figures.
+
+A form's **materials** (wood, paper) are textures in `Assets/Materials/UI/`, made and registered by
+`Tools/ArtPipeline/build_ui_textures.py`. The start scene names each on a widget outside its canvases
+("UI Material Wood Dark"), so it loads with the scene and goes into a game's asset pack;
+`KestrelMaterials` binds them and `KestrelChrome.Dress` puts them on a part. Without one the part shows
+its plain fill.
 
 Checks: `ThemeChecks` (tokens, contrast, live swaps), `HudSeamChecks` (problems, figures, every part and
 paint of a form), `KestrelHudLayout.*` (every panel at 100, 200 and 300 % in every theme: labels fit,

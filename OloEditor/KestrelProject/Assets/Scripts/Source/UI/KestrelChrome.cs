@@ -29,7 +29,12 @@ namespace Kestrel.UI
         /// <summary>Whether the active theme is cut from its own parts instead of rounded cards.</summary>
         public static bool HasForm => KestrelStyle.Form != KestrelForm.Instrument;
 
-        public static PartPaint Paint(UiPaint paint) => KestrelForms.Paint(KestrelStyle.Theme, paint);
+        /// <summary>What a part is painted with in the active theme.</summary>
+        public static PartPaint Paint(UiPart part, UiPaint paint) => KestrelForms.Paint(KestrelStyle.Theme, part, paint);
+
+        public static void Dress(UIPanelComponent panel, UiPart part, UiPaint paint) => Dress(panel, part, Paint(part, paint));
+
+        public static void Dress(UIButtonComponent button, UiPart part, UiPaint paint) => Dress(button, part, Paint(part, paint));
 
         /// <summary>Cuts and paints a panel as one of the form's parts.</summary>
         public static void Dress(UIPanelComponent panel, UiPart part, PartPaint paint)
@@ -37,12 +42,17 @@ namespace Kestrel.UI
             if (panel == null)
                 return;
             PartShape shape = KestrelForms.Shape(KestrelStyle.Form, part);
-            panel.BackgroundColor = paint.Fill;
+            // A material brings its own colours; without one (a scene that names none) the paint's fill.
+            ulong texture = KestrelMaterials.Handle(paint.Material);
+            panel.BackgroundTexture = texture;
+            panel.TextureTile = texture != 0 ? Px(KestrelMaterials.Tile(paint.Material)) : 0;
+            panel.BackgroundColor = texture != 0 ? new Vector4(1, 1, 1, paint.Fill.W) : paint.Fill;
             panel.CornerRadii = Px(shape.Corners);
             panel.BorderWidth = Px(shape.Rim);
             panel.BorderColor = paint.Rim;
             panel.DashedBorder = false;
-            panel.Gradient = false;
+            panel.Gradient = paint.HasEnd;
+            panel.GradientEnd = paint.HasEnd ? paint.End : paint.Fill;
             panel.Pill = false;
             panel.Outline = (int)shape.Outline;
             panel.OutlineSize = Px(Math.Max(0, shape.Size));
@@ -53,8 +63,7 @@ namespace Kestrel.UI
             panel.Sheen = shape.Sheen;
             panel.Depth = Px(shape.Depth);
             panel.Hatch = 0;
-            panel.Radial = false;
-            panel.TextureTile = 0;
+            panel.Radial = shape.Radial;
             panel.ShadowOffset = new Vector2(Px(1), Px(shape.ShadowDrop));
             panel.ShadowBlur = Px(shape.ShadowBlur);
             panel.ShadowColor = new Vector4(0.03f, 0.06f, 0.10f, shape.ShadowAlpha);
@@ -67,7 +76,7 @@ namespace Kestrel.UI
             if (button == null)
                 return;
             PartShape shape = KestrelForms.Shape(KestrelStyle.Form, part);
-            PartPaint off = Paint(UiPaint.Off);
+            PartPaint off = Paint(part, UiPaint.Off);
             bool usable = button.Interactable;
             button.NormalColor = paint.Fill;
             button.HoveredColor = paint.Hover;
@@ -78,7 +87,9 @@ namespace Kestrel.UI
             button.BorderColor = usable ? paint.Rim : off.Rim;
             button.DashedBorder = false;
             button.DisabledDashed = false;
-            button.Gradient = false;
+            PartPaint shown = usable ? paint : off;
+            button.Gradient = shown.HasEnd;
+            button.GradientEnd = shown.HasEnd ? shown.End : shown.Fill;
             button.Pill = false;
             button.Selected = false;
             button.Outline = (int)shape.Outline;
@@ -90,7 +101,7 @@ namespace Kestrel.UI
             button.Sheen = shape.Sheen;
             button.Depth = Px(shape.Depth);
             button.Hatch = 0;
-            button.Radial = false;
+            button.Radial = shape.Radial;
             button.ShadowOffset = new Vector2(Px(1), Px(shape.ShadowDrop));
             button.ShadowBlur = Px(shape.ShadowBlur);
             button.ShadowColor = new Vector4(0.03f, 0.06f, 0.10f, shape.ShadowAlpha);
@@ -126,6 +137,8 @@ namespace Kestrel.UI
             panel.Hatch = 0;
             panel.Radial = false;
             panel.TextureTile = 0;
+            if (panel.BackgroundTexture != 0)
+                panel.BackgroundTexture = 0;
         }
 
         private static void Plain(UIButtonComponent button)
@@ -183,7 +196,7 @@ namespace Kestrel.UI
                 return;
             if (HasForm)
             {
-                Dress(panel, UiPart.Board, Paint(UiPaint.Board));
+                Dress(panel, UiPart.Board, UiPaint.Board);
                 return;
             }
             Plain(panel);
@@ -267,7 +280,7 @@ namespace Kestrel.UI
                 return;
             if (HasForm)
             {
-                Dress(button, UiPart.Button, Paint(UiPaint.Plain));
+                Dress(button, UiPart.Button, UiPaint.Plain);
                 return;
             }
             KestrelStyle.Button(button);
@@ -286,7 +299,7 @@ namespace Kestrel.UI
                     Toggle(button, label, on);
                 return;
             }
-            PartPaint paint = Paint(on ? UiPaint.Main : rest);
+            PartPaint paint = Paint(part, on ? UiPaint.Main : rest);
             Dress(button, part, paint);
             if (label != null)
             {
@@ -348,7 +361,7 @@ namespace Kestrel.UI
                 return;
             if (HasForm)
             {
-                Dress(button, UiPart.Disc, Paint(UiPaint.Plain));
+                Dress(button, UiPart.Disc, UiPaint.Plain);
                 return;
             }
             KestrelStyle.Button(button);
@@ -374,15 +387,14 @@ namespace Kestrel.UI
         /// <summary>A plain clock face with two hands and a red hub.</summary>
         public static void Clock(UIPanelComponent face, UIPanelComponent hours, UIPanelComponent minutes, UIPanelComponent hub)
         {
-            Dress(face, UiPart.Disc, Paint(UiPaint.Plain));
-            if (face != null)
-                face.BorderWidth = Px(5);
+            Dress(face, UiPart.Dial, UiPaint.Plain);
+            Vector4 ink = HasForm ? Paint(UiPart.Dial, UiPaint.Plain).Ink : KestrelStyle.Text;
             foreach (var (hand, reach) in new[] { (hours, 6.5f), (minutes, 4.5f) })
             {
                 if (hand == null)
                     continue;
                 Clear(hand);
-                hand.BackgroundColor = KestrelStyle.Text;
+                hand.BackgroundColor = ink;
                 hand.Outline = (int)UIOutline.Needle;
                 hand.OutlineSize = Px(reach);
             }
@@ -455,7 +467,7 @@ namespace Kestrel.UI
                 return;
             if (HasForm)
             {
-                PartPaint paint = Paint(UiPaint.Map);
+                PartPaint paint = Paint(UiPart.Chip, UiPaint.Map);
                 Dress(button, UiPart.Chip, paint);
                 Small(label, muted: false);
                 if (label != null)
@@ -490,6 +502,12 @@ namespace Kestrel.UI
                 text.Color = AccentInk;
         }
 
+        /// <summary>The ink on a disc or knob: a close button's cross, a step button's sign, a badge's icon.</summary>
+        public static Vector4 KnobInk => HasForm ? Paint(UiPart.Disc, UiPaint.Plain).Ink : KestrelStyle.TextMuted;
+
+        /// <summary>The ink on a list row while it is the chosen one.</summary>
+        public static Vector4 ChosenRowInk => HasForm ? Paint(UiPart.Row, UiPaint.Main).Ink : KestrelStyle.ActiveText;
+
         /// <summary>The accent as ink: the theme's accent where it reads on the panel, else the text colour.</summary>
         public static Vector4 AccentInk =>
             KestrelStyle.ContrastRatio(KestrelStyle.Accent, KestrelStyle.CompositeOver(KestrelStyle.Surface, Backdrop)) >= 4.5f
@@ -512,7 +530,7 @@ namespace Kestrel.UI
         {
             Title(text);
             if (text != null && HasForm)
-                text.Color = Paint(UiPaint.Main).Ink;
+                text.Color = Paint(UiPart.Title, UiPaint.Title).Ink;
         }
 
         /// <summary>The line under a panel's title.</summary>
@@ -520,7 +538,7 @@ namespace Kestrel.UI
         {
             Small(text, muted: !HasForm);
             if (text != null && HasForm)
-                text.Color = Paint(UiPaint.Main).Ink;
+                text.Color = Paint(UiPart.Title, UiPaint.Title).Ink;
         }
 
         /// <summary>A panel's close button: a small square, or a disc in a theme with a form.</summary>
@@ -691,15 +709,18 @@ namespace Kestrel.UI
         private static void StateSign(UIButtonComponent button, UITextComponent label, UIImageComponent lamp,
                                       UITextComponent key, string icon, BadgeTone tone, bool lit)
         {
-            PartPaint paint = Paint(!lit ? UiPaint.Off : tone == BadgeTone.Alert ? UiPaint.Stop : tone == BadgeTone.Good ? UiPaint.Go : UiPaint.Trial);
-            Dress(button, tone == BadgeTone.Caution ? UiPart.Trial : UiPart.Order, paint);
+            UiPart part = tone == BadgeTone.Caution ? UiPart.Trial : UiPart.Order;
+            PartPaint paint = Paint(part, !lit ? UiPaint.Off : tone == BadgeTone.Alert ? UiPaint.Stop : tone == BadgeTone.Good ? UiPaint.Go : UiPaint.Trial);
+            Dress(button, part, paint);
             if (button != null && lit)
             {
                 // The current state's button cannot be pressed, and still shows its colour.
                 button.DisabledColor = paint.Fill;
+                button.Gradient = paint.HasEnd;
+                button.GradientEnd = paint.HasEnd ? paint.End : paint.Fill;
                 button.BorderColor = paint.Rim;
                 button.LineColor = paint.Line;
-                button.LineWidth = paint.Line.W > 0 ? Px(KestrelForms.Shape(KestrelStyle.Form, UiPart.Order).LineWidth) : 0;
+                button.LineWidth = paint.Line.W > 0 ? Px(KestrelForms.Shape(KestrelStyle.Form, part).LineWidth) : 0;
             }
             Icon(lamp, icon, paint.Ink);
             if (label != null)
@@ -772,15 +793,13 @@ namespace Kestrel.UI
         private const float MeasuredEm = 0.75f;
 
         /// <summary>How much wider a display face runs than Open Sans, for EstimateWidth callers:
-        /// Roboto Bold (Alpine Enamel) about 8 %, Caladea Bold (Timber &amp; Brass) about 12 %.</summary>
+        /// Vollkorn Bold (Timber &amp; Brass) about 12 %, the narrow Barlow (Alpine Enamel) no wider.</summary>
         public static float DisplayFaceWidth
         {
             get
             {
                 string face = KestrelStyle.DisplayFont ?? "";
-                if (face.IndexOf("Caladea", StringComparison.OrdinalIgnoreCase) >= 0)
-                    return 1.12f;
-                return face.IndexOf("Roboto", StringComparison.OrdinalIgnoreCase) >= 0 ? 1.08f : 1.0f;
+                return face.IndexOf("Vollkorn", StringComparison.OrdinalIgnoreCase) >= 0 ? 1.12f : 1.0f;
             }
         }
 

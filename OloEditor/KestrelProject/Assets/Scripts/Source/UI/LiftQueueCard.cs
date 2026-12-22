@@ -279,7 +279,7 @@ namespace Kestrel.UI
             KestrelChrome.Small(m_Key);
             if (form)
             {
-                PartPaint limit = KestrelChrome.Paint(UiPaint.Main), helps = KestrelChrome.Paint(UiPaint.Map);
+                PartPaint limit = KestrelChrome.Paint(UiPart.Chip, UiPaint.Main), helps = KestrelChrome.Paint(UiPart.Tip, UiPaint.Map);
                 KestrelChrome.Dress(m_Limit?.GetComponent<UIPanelComponent>(), UiPart.Chip, limit);
                 KestrelChrome.Dress(m_Tip?.GetComponent<UIPanelComponent>(), UiPart.Tip, helps);
                 KestrelChrome.Strong(m_LimitText);
@@ -294,7 +294,8 @@ namespace Kestrel.UI
             }
             m_Visibility.SetShown(m_Tip, false);
             // A form's own paints for the three skills; order and names tell them apart there too.
-            Vector4[] colors = form ? new[] { KestrelStyle.AccentHover, KestrelStyle.StateTest, KestrelStyle.Text } : s_Colors;
+            Vector4[] colors = !form ? s_Colors
+                : new[] { KestrelStyle.Form == KestrelForm.Boards ? KestrelStyle.StateOpen : KestrelStyle.AccentHover, KestrelStyle.StateTest, KestrelStyle.Text };
             for (int i = 0; i < Skills; ++i)
             {
                 foreach (Entity part in new[] { m_Bars[i], m_Swatches[i] })

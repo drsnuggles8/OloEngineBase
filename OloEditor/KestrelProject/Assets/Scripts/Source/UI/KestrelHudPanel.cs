@@ -153,7 +153,7 @@ namespace Kestrel.UI
                 m_Visibility.Place(remove.Entity, new Vector2(stacked ? pad : pad + width - demolish, at + top + (stacked ? buttonHeight + 5 : 0)), new Vector2(demolish, buttonHeight));
                 SetRect(remove.Label?.Entity, 0, 0, demolish, buttonHeight);
             }
-            m_Dock?.LeaveRoomBelow(HudLayout.RightTop + m_LiftFrame.Height);
+            m_Dock?.LeaveRoomBelow(HudLayout.RightTop + m_LiftFrame.Taken);
         }
 
         private int ShownStates()
@@ -380,7 +380,7 @@ namespace Kestrel.UI
             }
             m_QueueCard?.ApplyStyle();
             KestrelChrome.IconButton(m_LiftCloseEntity?.GetComponent<UIButtonComponent>());
-            KestrelChrome.Icon(m_LiftCloseIcon, "close", form ? KestrelStyle.Text : KestrelStyle.TextMuted);
+            KestrelChrome.Icon(m_LiftCloseIcon, "close", KestrelChrome.KnobInk);
             KestrelChrome.Control(m_LiftDetailsButton?.GetComponent<UIButtonComponent>());
             KestrelChrome.Small(m_LiftDetailsLabel, muted: false);
         }

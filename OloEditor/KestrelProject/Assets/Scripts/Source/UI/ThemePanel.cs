@@ -135,7 +135,7 @@ namespace Kestrel.UI
         {
             m_Frame.ApplyStyle(UiPart.Title);
             KestrelChrome.IconButton(m_CloseButtonComp);
-            KestrelChrome.Icon(m_CloseIcon, "close", KestrelStyle.Text);
+            KestrelChrome.Icon(m_CloseIcon, "close", KestrelChrome.KnobInk);
             KestrelChrome.PlateTitle(m_Title);
             KestrelChrome.Body(m_CloseLabel, muted: true);
             Present();
@@ -211,7 +211,7 @@ namespace Kestrel.UI
                     KestrelStyle.MicroLabel(m_OptionHints[i], muted: true);
                     m_OptionHints[i].FontSize = KestrelChrome.SmallType;
                     if (selected)
-                        m_OptionHints[i].Color = KestrelStyle.ActiveText;
+                        m_OptionHints[i].Color = KestrelChrome.ChosenRowInk;
                 }
             }
             ApplyLayout();

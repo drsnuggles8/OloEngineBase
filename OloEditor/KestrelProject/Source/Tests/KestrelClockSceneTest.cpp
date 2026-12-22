@@ -1447,30 +1447,41 @@ namespace Kestrel::Tests
                 << "disabled selected row must not receive near-white ActiveText on Alpine's pale DisabledFill";
         }
 
-        // Direction 2 — Timber & Brass (dark timber + warm parchment + brass accent + Caladea Bold serif)
+        // Direction 2 — Timber & Brass (larch boards + cream lettering + brass + Vollkorn, #2095)
         setTheme(2);
         RunFrames(1);
-        const glm::vec4 timberBg = bar.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        const UIPanelComponent timberBeam = bar.GetComponent<UIPanelComponent>();
         const glm::vec4 timberText = indicators.GetComponent<UITextComponent>().m_Color;
         const glm::vec4 timberAccent = speedMarker.GetComponent<UIPanelComponent>().m_BackgroundColor;
-        EXPECT_GT(timberBg.r, timberBg.b);
-        EXPECT_LT(timberBg.r, 0.25f);
+        // A beam with a cut end. The wood's texture brings its colour; without one the fill is its average.
+        EXPECT_EQ(timberBeam.m_Outline, UIOutline::ArrowRight);
+        if (timberBeam.m_BackgroundTexture)
+        {
+            EXPECT_GT(timberBeam.m_TextureTile, 0.0f);
+            EXPECT_GT(timberBeam.m_BackgroundColor.r, 0.99f) << "a tinted fill would darken the wood's own colour";
+        }
+        else
+        {
+            EXPECT_GT(timberBeam.m_BackgroundColor.r, timberBeam.m_BackgroundColor.b);
+            EXPECT_LT(timberBeam.m_BackgroundColor.r, 0.25f);
+        }
         EXPECT_GT(timberText.r, 0.90f);
         EXPECT_GT(timberAccent.r, 0.70f);
         EXPECT_GT(timberAccent.g, 0.55f);
-        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Caladea-Bold"), std::string::npos);
+        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Vollkorn-Bold"), std::string::npos);
         EXPECT_EQ(themeOptionLabel2.GetComponent<UITextComponent>().m_Text, "> Timber & Brass");
-        EXPECT_EQ(themePanel.GetComponent<UIPanelComponent>().m_Outline, UIOutline::Rounded) << "the sign's cut does not outlive its theme";
-        EXPECT_FLOAT_EQ(themeOption1.GetComponent<UIButtonComponent>().m_Sheen, 0.0f);
+        EXPECT_EQ(themePanel.GetComponent<UIPanelComponent>().m_Outline, UIOutline::Scalloped) << "the sign's cut does not outlive its theme";
+        EXPECT_EQ(themeOption1.GetComponent<UIButtonComponent>().m_Outline, UIOutline::Pennant);
         {
             const auto& activeBtn = themeOption2.GetComponent<UIButtonComponent>();
             const auto& inactiveBtn = themeOption1.GetComponent<UIButtonComponent>();
-            EXPECT_LT(glm::length(activeBtn.m_PressedColor - activeBtn.m_NormalColor), 1e-3f)
-                << "active toggle pressed fill must stay legible under dark ActiveText in Timber & Brass";
-            EXPECT_GT(glm::length(inactiveBtn.m_PressedColor - activeBtn.m_NormalColor), 0.30f)
-                << "inactive toggle must keep its own Pressed fill in Timber & Brass";
+            // The chosen plank is lighter wood in a brass edge, and keeps cream lettering.
+            EXPECT_GT(activeBtn.m_NormalColor.r, inactiveBtn.m_NormalColor.r);
+            EXPECT_GT(activeBtn.m_BorderColor.r, 0.85f);
+            EXPECT_LT(activeBtn.m_PressedColor.r, activeBtn.m_NormalColor.r) << "a pressed plank darkens under its cream lettering";
+            EXPECT_GT(themeOptionLabel2.GetComponent<UITextComponent>().m_Color.r, 0.90f);
         }
-        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.05f, 1e-3f);
+        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.0f, 1e-3f);
         ASSERT_NO_FATAL_FAILURE(styleBadge(2)); // Caution in Timber & Brass
         EXPECT_LT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.20f)
             << "Timber & Brass Caution badge glyph must use dark ink";
@@ -1593,8 +1604,8 @@ namespace Kestrel::Tests
             std::filesystem::create_directories(altDir, ec);
             ASSERT_FALSE(ec);
             const std::filesystem::path altFont = altDir / "BarlowSemiCondensed-Medium.ttf";
-            const std::filesystem::path caladeaSrc = RepositoryRoot() / "OloEditor" / "assets" / "fonts" / "caladea" / "Caladea-Bold.ttf";
-            ASSERT_TRUE(std::filesystem::copy_file(caladeaSrc, altFont, std::filesystem::copy_options::overwrite_existing, ec)) << ec.message();
+            const std::filesystem::path otherSrc = RepositoryRoot() / "OloEditor" / "assets" / "fonts" / "vollkorn" / "Vollkorn-Bold.ttf";
+            ASSERT_TRUE(std::filesystem::copy_file(otherSrc, altFont, std::filesystem::copy_options::overwrite_existing, ec)) << ec.message();
 
             const std::string altFontStr = altFont.string();
             checkSetFont(altFontStr.c_str(), true);

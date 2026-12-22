@@ -71,7 +71,7 @@ namespace Kestrel.UI
         {
             m_Frame.ApplyStyle(UiPart.Title);
             KestrelChrome.IconButton(m_CloseEntity?.GetComponent<UIButtonComponent>());
-            KestrelChrome.Icon(m_CloseIcon, "close", KestrelChrome.HasForm ? KestrelStyle.Text : KestrelStyle.TextMuted);
+            KestrelChrome.Icon(m_CloseIcon, "close", KestrelChrome.KnobInk);
             KestrelChrome.PlateTitle(m_Title);
             KestrelChrome.PlateSmall(m_Subtitle);
             KestrelChrome.Body(m_Empty);
@@ -233,8 +233,9 @@ namespace Kestrel.UI
             BadgeTone tone = level == ProblemLevel.Serious ? BadgeTone.Alert : level == ProblemLevel.Warning ? BadgeTone.Caution : BadgeTone.Neutral;
             if (KestrelChrome.HasForm)
             {
-                PartPaint paint = KestrelChrome.Paint(level == ProblemLevel.Serious ? UiPaint.Stop : level == ProblemLevel.Warning ? UiPaint.Trial : UiPaint.Plain);
-                KestrelChrome.Dress(panel, level == ProblemLevel.Serious ? UiPart.Alarm : level == ProblemLevel.Warning ? UiPart.Trial : UiPart.Disc, paint);
+                UiPart part = level == ProblemLevel.Serious ? UiPart.Alarm : level == ProblemLevel.Warning ? UiPart.Trial : UiPart.Disc;
+                PartPaint paint = KestrelChrome.Paint(part, level == ProblemLevel.Serious ? UiPaint.Stop : level == ProblemLevel.Warning ? UiPaint.Trial : UiPaint.Plain);
+                KestrelChrome.Dress(panel, part, paint);
                 if (panel != null && level == ProblemLevel.Serious)
                     panel.BorderWidth = KestrelChrome.Px(3);
                 if (m_Numbers[row] != null)

@@ -439,8 +439,8 @@ namespace Kestrel.UI
             ExpectEqual(3, surfaces.Count, "all three presets have distinct surface colours");
             ExpectEqual(3, accents.Count, "all three presets have distinct brand accents");
             ExpectEqual(3, displayFonts.Count, "all three presets map to distinct display fonts");
-            Expect(KestrelThemePresets.TimberAndBrass.DisplayFont.IndexOf("Caladea", StringComparison.OrdinalIgnoreCase) >= 0,
-                   "Timber & Brass DisplayFont maps to the bundled Caladea transitional serif");
+            Expect(KestrelThemePresets.TimberAndBrass.DisplayFont.IndexOf("Vollkorn", StringComparison.OrdinalIgnoreCase) >= 0,
+                   "Timber & Brass is lettered in the bundled Vollkorn");
             Expect(KestrelThemePresets.AlpineEnamel.IsLight, "Alpine Enamel is a light theme");
             Expect(!KestrelThemePresets.GlacierInstrument.IsLight, "Glacier Instrument is a dark theme");
             Expect(!KestrelThemePresets.TimberAndBrass.IsLight, "Timber & Brass is a dark theme");

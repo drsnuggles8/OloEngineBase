@@ -86,6 +86,15 @@ namespace Kestrel.UI
                 rect.SizeDelta = size;
         }
 
+        /// <summary>Moves a placed widget by an offset, once, after Place put it somewhere.</summary>
+        public void Nudge(Entity entity, float x, float y)
+        {
+            var rect = entity?.GetComponent<UIRectTransformComponent>();
+            if (rect == null || !m_Authored.TryGetValue(entity.ID, out Vector2 authored))
+                return;
+            Place(entity, new Vector2(authored.X + x, authored.Y + y), rect.SizeDelta);
+        }
+
         public bool IsShown(Entity entity)
         {
             var rect = entity?.GetComponent<UIRectTransformComponent>();

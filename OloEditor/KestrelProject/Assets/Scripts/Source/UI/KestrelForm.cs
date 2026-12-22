@@ -11,7 +11,20 @@ namespace Kestrel.UI
         /// <summary>Rounded glass cards (Glacier Instrument).</summary>
         Instrument = 0,
         /// <summary>Enamelled steel signs: arrows on a post, notched plates, discs, triangles.</summary>
-        Signs = 1
+        Signs = 1,
+        /// <summary>Notice boards of dark larch with a snowy gable, brass knobs and dials, lamps.</summary>
+        Boards = 2
+    }
+
+    /// <summary>What a part is made of, beyond its paint: a texture that repeats inside its outline.</summary>
+    public enum UiMaterial
+    {
+        None = 0,
+        WoodDark = 1,
+        WoodLight = 2,
+        Parchment = 3,
+        /// <summary>The dark boards with their grain running down.</summary>
+        WoodUpright = 4
     }
 
     /// <summary>A part of the HUD that a form cuts its own way.</summary>
@@ -23,8 +36,12 @@ namespace Kestrel.UI
         Title,
         /// <summary>The title of the selected thing: it points at the mountain.</summary>
         Subject,
-        /// <summary>The date and the weather at the top.</summary>
+        /// <summary>The date and the weather at the top, the build readout and the notices.</summary>
         Station,
+        /// <summary>The beam all readouts stand on, in a form that has one.</summary>
+        Beam,
+        /// <summary>The board the tools on the left edge stand on, in a form that has one.</summary>
+        Rail,
         /// <summary>One figure at the top: funds, guests, rating.</summary>
         Figure,
         /// <summary>A tool or map on the left edge.</summary>
@@ -39,6 +56,8 @@ namespace Kestrel.UI
         Card,
         /// <summary>What helps.</summary>
         Tip,
+        /// <summary>The face of a clock or a gauge.</summary>
+        Dial,
         /// <summary>A small label: "More below", the selected mark.</summary>
         Chip,
         /// <summary>How many problems there are.</summary>
@@ -66,9 +85,11 @@ namespace Kestrel.UI
         public readonly float ShadowDrop;
         public readonly float ShadowBlur;
         public readonly float ShadowAlpha;
+        /// <summary>The paint's gradient runs from the middle to the edge.</summary>
+        public readonly bool Radial;
 
         public PartShape(UIOutline outline, Vector4 corners, float rim, float size = 0, float lineInset = 0, float lineWidth = 0,
-                         float sheen = 1, float depth = 2, float shadowDrop = 6, float shadowBlur = 6, float shadowAlpha = 0.42f)
+                         float sheen = 1, float depth = 2, float shadowDrop = 6, float shadowBlur = 6, float shadowAlpha = 0.42f, bool radial = false)
         {
             Outline = outline;
             Size = size;
@@ -81,6 +102,7 @@ namespace Kestrel.UI
             ShadowDrop = shadowDrop;
             ShadowBlur = shadowBlur;
             ShadowAlpha = shadowAlpha;
+            Radial = radial;
         }
     }
 
@@ -89,9 +111,11 @@ namespace Kestrel.UI
     {
         /// <summary>A panel.</summary>
         Board,
+        /// <summary>A panel's title, and the plates that carry words over the mountain.</summary>
+        Title,
         /// <summary>An ordinary plate or button.</summary>
         Plain,
-        /// <summary>Titles, the main action and whatever is chosen.</summary>
+        /// <summary>The main action and whatever is chosen.</summary>
         Main,
         /// <summary>A map, and what helps.</summary>
         Map,
@@ -110,8 +134,13 @@ namespace Kestrel.UI
         public readonly Vector4 Rim;
         public readonly Vector4 Line;
         public readonly Vector4 Ink;
+        /// <summary>Where the fill's gradient ends, below or at the edge; none with alpha 0.</summary>
+        public readonly Vector4 End;
+        /// <summary>The fill is then the material's average colour, for whatever has to know it.</summary>
+        public readonly UiMaterial Material;
 
-        public PartPaint(Vector4 fill, Vector4 hover, Vector4 pressed, Vector4 rim, Vector4 line, Vector4 ink)
+        public PartPaint(Vector4 fill, Vector4 hover, Vector4 pressed, Vector4 rim, Vector4 line, Vector4 ink, Vector4 end = default,
+                         UiMaterial material = UiMaterial.None)
         {
             Fill = fill;
             Hover = hover;
@@ -119,7 +148,34 @@ namespace Kestrel.UI
             Rim = rim;
             Line = line;
             Ink = ink;
+            End = end;
+            Material = material;
         }
+
+        public bool HasEnd => End.W > 0;
+    }
+
+    /// <summary>The materials' textures. The start scene names them on widgets outside its canvases ("UI
+    /// Material Wood Dark"), so they load with it and go into a game's asset pack; the HUD binds them once.</summary>
+    public static class KestrelMaterials
+    {
+        private static readonly ulong[] s_Handles = new ulong[8];
+
+        public static void Bind(Func<string, Entity> find)
+        {
+            void Take(UiMaterial material, string name) =>
+                s_Handles[(int)material] = find("UI Material " + name)?.GetComponent<UIPanelComponent>()?.BackgroundTexture ?? 0;
+            Take(UiMaterial.WoodDark, "Wood Dark");
+            Take(UiMaterial.WoodLight, "Wood Light");
+            Take(UiMaterial.Parchment, "Parchment");
+            Take(UiMaterial.WoodUpright, "Wood Upright");
+        }
+
+        /// <summary>The texture asset, or 0: the part then shows its plain fill.</summary>
+        public static ulong Handle(UiMaterial material) => s_Handles[(int)material];
+
+        /// <summary>How wide one repeat is, in mockup pixels.</summary>
+        public static float Tile(UiMaterial material) => 700;
     }
 
     /// <summary>Each form's cuts and paints. Instrument has none here: KestrelChrome draws it as
@@ -134,6 +190,7 @@ namespace Kestrel.UI
         public static PartShape Shape(KestrelForm form, UiPart part) => form switch
         {
             KestrelForm.Signs => Sign(part),
+            KestrelForm.Boards => Board(part),
             _ => throw new ArgumentOutOfRangeException(nameof(form), form, "Instrument has no parts of its own (KestrelChrome)")
         };
 
@@ -157,6 +214,8 @@ namespace Kestrel.UI
                     return new PartShape(UIOutline.ArrowRight, All(4), 2.6f, size: -0.42f);
                 case UiPart.Disc:
                     return new PartShape(UIOutline.Ellipse, All(0), 3.4f, lineInset: 5.5f, lineWidth: 1.6f);
+                case UiPart.Dial:
+                    return new PartShape(UIOutline.Ellipse, All(0), 5);
                 case UiPart.Button:
                     return new PartShape(UIOutline.Notched, All(7), 2.8f, lineInset: 5, lineWidth: 1.4f, shadowDrop: 4, shadowBlur: 4);
                 case UiPart.Tab:
@@ -181,12 +240,133 @@ namespace Kestrel.UI
             }
         }
 
-        public static PartPaint Paint(KestrelTheme theme, UiPaint paint)
+        // Smoked larch boards under a gable, trimmed and lettered in brass. What can be used is brass or
+        // has a brass edge; what is on glows like a lamp.
+        private static PartShape Board(UiPart part)
+        {
+            switch (part)
+            {
+                case UiPart.Board: // its lower edge is cut into scallops, as on a chalet's eaves
+                    return new PartShape(UIOutline.Scalloped, new Vector4(0, 0, 9, 0), 3, size: 26, sheen: 0.12f, depth: 3, shadowBlur: 9, shadowAlpha: 0.5f);
+                case UiPart.Title:
+                case UiPart.Subject:
+                    return new PartShape(UIOutline.Gabled, All(0), 3, size: 44, sheen: 0.12f, depth: 3);
+                case UiPart.Station:
+                    return new PartShape(UIOutline.Notched, All(10), 4, sheen: 0.12f, depth: 3);
+                case UiPart.Beam:
+                    return new PartShape(UIOutline.ArrowRight, All(4), 3, size: 26, lineInset: 7, lineWidth: 1.2f, sheen: 0.15f, depth: 4, shadowBlur: 9);
+                case UiPart.Rail:
+                    return new PartShape(UIOutline.Rounded, All(4), 3, lineInset: 7, lineWidth: 1.2f, sheen: 0.12f, depth: 4, shadowBlur: 9);
+                case UiPart.Figure: // a counter's drums behind their window
+                    return new PartShape(UIOutline.Rounded, All(5), 3, sheen: 0, depth: 0, shadowDrop: 2, shadowBlur: 3);
+                case UiPart.Arm:
+                    return new PartShape(UIOutline.Rounded, All(8), 0, sheen: 0, depth: 0, shadowAlpha: 0);
+                case UiPart.Disc:
+                    return new PartShape(UIOutline.Ellipse, All(0), 2, lineInset: 4.5f, lineWidth: 1.2f, sheen: 0.45f, depth: 2, shadowDrop: 3, shadowBlur: 3, shadowAlpha: 0.55f, radial: true);
+                case UiPart.Dial:
+                    return new PartShape(UIOutline.Ellipse, All(0), 7, lineInset: 7.5f, lineWidth: 1.5f, sheen: 0.35f, depth: 2, shadowDrop: 4, shadowBlur: 5, shadowAlpha: 0.5f);
+                case UiPart.Button:
+                    return new PartShape(UIOutline.Cut, All(8), 3, sheen: 0.4f, shadowDrop: 4, shadowBlur: 4);
+                case UiPart.Tab:
+                    return new PartShape(UIOutline.Cut, new Vector4(0, 0, 10, 10), 2, sheen: 0.35f, depth: 1, shadowDrop: 2, shadowBlur: 3);
+                case UiPart.Row: // a cut plank, its end shaped like a tail
+                    return new PartShape(UIOutline.Pennant, All(2), 3, size: 9, sheen: 0.25f, shadowDrop: 4, shadowBlur: 4);
+                case UiPart.Card:
+                    return new PartShape(UIOutline.Cut, All(7), 1.5f, sheen: 0, depth: 0, shadowAlpha: 0);
+                case UiPart.Tip: // a sheet of paper on the boards
+                    return new PartShape(UIOutline.Cut, All(11), 1, sheen: 0, depth: 0, shadowDrop: 4, shadowBlur: 4, shadowAlpha: 0.5f);
+                case UiPart.Ticket:
+                    return new PartShape(UIOutline.Cut, All(11), 1, sheen: 0, depth: 0, shadowDrop: 3, shadowBlur: 3);
+                case UiPart.Alarm:
+                case UiPart.Order:
+                case UiPart.Trial: // lamps: coloured glass in a brass ring
+                    return new PartShape(UIOutline.Ellipse, All(0), 5, sheen: 0.55f, depth: 2, shadowDrop: 3, shadowBlur: 4, shadowAlpha: 0.55f, radial: true);
+                default:
+                    return new PartShape(UIOutline.Cut, All(5), 1.5f, sheen: 0.4f, shadowDrop: 3, shadowBlur: 3);
+            }
+        }
+
+        public static PartPaint Paint(KestrelTheme theme, UiPart part, UiPaint paint) =>
+            theme.Form == KestrelForm.Boards ? BoardPaint(theme, part, paint) : SignPaint(theme, part, paint);
+
+        private static Vector4 Rgb(uint rgb, float alpha = 1) =>
+            new Vector4(((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f, alpha);
+
+        private static PartPaint BoardPaint(KestrelTheme theme, UiPart part, UiPaint paint)
+        {
+            Vector4 none = Vector4.Zero, dark = Rgb(0x1A0F06), soot = theme.TextInverse, brassLine = Rgb(0xFFF2C0, 0.7f);
+            bool lamp = part == UiPart.Alarm || part == UiPart.Order || part == UiPart.Trial;
+            if (lamp || (part == UiPart.Disc && paint != UiPaint.Plain))
+            {
+                // Glass over a lamp, brightest in the middle.
+                PartPaint Glass(uint middle, uint edge, Vector4 ink) =>
+                    new PartPaint(Rgb(middle), Tint(Rgb(middle), 0.08f), Shade(Rgb(middle), 0.75f), theme.Border, none, ink, Rgb(edge));
+                switch (paint)
+                {
+                    case UiPaint.Stop:
+                        return Glass(0xB5301C, 0x4B0A04, theme.TextOnState);
+                    case UiPaint.Go:
+                    case UiPaint.Main:
+                        return Glass(0x226F30, 0x072911, theme.TextOnState);
+                    case UiPaint.Trial:
+                        return Glass(0xF4C768, 0xA86D0C, soot);
+                    case UiPaint.Off:
+                        return new PartPaint(Rgb(0x4A4136), Rgb(0x4A4136), Rgb(0x4A4136), theme.StateNeutralBorder, none, theme.TextDisabled, Rgb(0x2A231B));
+                    default: // an unlit lamp: nothing is wrong
+                        return new PartPaint(Rgb(0xF3EAD6), Rgb(0xFFFDF2), Rgb(0xD8CDB4), theme.Border, none, soot, Rgb(0xB5AA90));
+                }
+            }
+            switch (part)
+            {
+                case UiPart.Board:
+                    return new PartPaint(theme.Surface, theme.Surface, theme.Surface, dark, none, theme.Text, none, UiMaterial.WoodDark);
+                case UiPart.Title:
+                case UiPart.Subject:
+                    return new PartPaint(Rgb(0x684625), Rgb(0x684625), Rgb(0x684625), dark, none, theme.Text, none, UiMaterial.WoodLight);
+                case UiPart.Beam:
+                case UiPart.Rail:
+                    return new PartPaint(theme.Surface, theme.Surface, theme.Surface, dark, new Vector4(theme.Border.X, theme.Border.Y, theme.Border.Z, 0.7f), theme.Text, none,
+                                         part == UiPart.Rail ? UiMaterial.WoodUpright : UiMaterial.WoodDark);
+                case UiPart.Station:
+                    return new PartPaint(theme.Surface, theme.Hover, theme.Pressed, theme.Border, none, theme.Text, none, UiMaterial.WoodDark);
+                case UiPart.Figure:
+                    return paint == UiPaint.Main ? new PartPaint(theme.Hover, Tint(theme.Hover, 0.1f), theme.Pressed, theme.BorderStrong, none, theme.Text)
+                                                 : new PartPaint(Rgb(0x2B2117), theme.Hover, theme.Pressed, theme.Border, none, theme.Text);
+                case UiPart.Arm:
+                    return paint == UiPaint.Main ? new PartPaint(Rgb(0xFFE0A0, 0.10f), Rgb(0xFFE0A0, 0.18f), Rgb(0x000000, 0.25f), none, none, Rgb(0xFFE08A))
+                                                 : new PartPaint(none, Rgb(0xFFE0A0, 0.14f), Rgb(0x000000, 0.25f), none, none, paint == UiPaint.Off ? theme.TextDisabled : theme.Text);
+                case UiPart.Disc: // a brass knob
+                    return new PartPaint(Rgb(0xF0CF80), Rgb(0xFFE9A8), Rgb(0xC9A04E), Rgb(0x3D2B0C), brassLine, soot, Rgb(0xA57D34));
+                case UiPart.Dial: // a printed face in a brass ring
+                    return new PartPaint(Rgb(0xF9F1DC), Rgb(0xFFFAEA), Rgb(0xE4D9BE), theme.Border, Rgb(0x3D2B0C), soot);
+                case UiPart.Tip:
+                case UiPart.Ticket:
+                    return new PartPaint(Rgb(0xE9DBBC), Rgb(0xE9DBBC), Rgb(0xE9DBBC), Rgb(0x8D7446), none, soot, none, UiMaterial.Parchment);
+                case UiPart.Chip:
+                    return new PartPaint(Rgb(0xE8C97C), Rgb(0xF6DB96), Rgb(0xC9A04E), Rgb(0x3D2B0C), none, soot, Rgb(0xB98F42));
+            }
+            switch (paint)
+            {
+                case UiPaint.Main when part != UiPart.Row: // polished brass
+                    return new PartPaint(Rgb(0xE8C97C), Rgb(0xF6DB96), Rgb(0xC9A04E), Rgb(0x3D2B0C), brassLine, soot, Rgb(0xB98F42));
+                case UiPaint.Main:
+                    return new PartPaint(Rgb(0x6B4826), Rgb(0x7A5430), Rgb(0x573A1D), theme.BorderStrong, none, theme.Text);
+                case UiPaint.Off:
+                    return new PartPaint(theme.DisabledFill, theme.DisabledFill, theme.DisabledFill, theme.StateNeutralBorder, none, theme.TextDisabled);
+                default:
+                    return new PartPaint(theme.SurfaceRaised, theme.Hover, theme.Pressed, part == UiPart.Row ? dark : theme.Border, none, theme.Text);
+            }
+        }
+
+        private static PartPaint SignPaint(KestrelTheme theme, UiPart part, UiPaint paint)
         {
             switch (paint)
             {
                 case UiPaint.Board:
                     return new PartPaint(theme.Surface, theme.Surface, theme.Surface, theme.Border, Vector4.Zero, theme.Text);
+                case UiPaint.Plain when part == UiPart.Ticket: // printed on yellow card
+                    return new PartPaint(theme.StateTestSoft, theme.StateTestSoft, theme.StateTestSoft, theme.Border, theme.StateTestText, theme.Text);
+                case UiPaint.Title:
                 case UiPaint.Main:
                     return new PartPaint(theme.ActiveFill, theme.AccentHover, Shade(theme.ActiveFill, 0.7f), theme.ActiveBorder, theme.ActiveText, theme.ActiveText);
                 case UiPaint.Map:

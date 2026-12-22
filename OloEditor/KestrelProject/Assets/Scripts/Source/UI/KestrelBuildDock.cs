@@ -415,7 +415,7 @@ namespace Kestrel.UI
                 {
                     if (activeHighlight)
                     {
-                        m_RowDetail[i].Color = KestrelStyle.ActiveText;
+                        m_RowDetail[i].Color = KestrelChrome.ChosenRowInk;
                         m_RowDetail[i].SetFont(KestrelStyle.NumericFont);
                     }
                     else if (disabledRow)
@@ -431,7 +431,7 @@ namespace Kestrel.UI
                 {
                     if (activeHighlight)
                     {
-                        m_RowReason[i].Color = KestrelStyle.ActiveText;
+                        m_RowReason[i].Color = KestrelChrome.ChosenRowInk;
                         m_RowReason[i].SetFont(KestrelStyle.BodyFont);
                     }
                     else
@@ -440,7 +440,7 @@ namespace Kestrel.UI
                     }
                 }
                 if (m_RowGlyph[i] != null)
-                    m_RowGlyph[i].Color = activeHighlight ? KestrelStyle.ActiveText
+                    m_RowGlyph[i].Color = activeHighlight ? KestrelChrome.ChosenRowInk
                         : m_Tab == BuildMenuTab.Built ? KestrelStyle.Tone(row.Tone) : KestrelStyle.TextMuted;
                 PresentRowCard(i, row, interactable, activeHighlight, disabledRow);
             }
@@ -574,13 +574,17 @@ namespace Kestrel.UI
             return height;
         }
 
+        // The disc a row's icon stands on. In Enamel signs it stays plain on the chosen row; elsewhere it lights up.
+        private static UiPaint RowTile(bool active, bool disabled) =>
+            disabled ? UiPaint.Off : active && KestrelStyle.Form != KestrelForm.Signs ? UiPaint.Main : UiPaint.Plain;
+
         // A row is a card: an icon tile, the name with a SELECTED pill, the price on the right with its
         // rates under it, and the reason (what it needs) in the alert ink when it cannot be built.
         private void PresentRowCard(int i, BuildMenuRow row, bool interactable, bool active, bool disabled)
         {
             UIButtonComponent button = m_RowButtons[i];
             bool form = KestrelChrome.HasForm;
-            PartPaint paint = form ? KestrelChrome.Paint(active ? UiPaint.Main : disabled ? UiPaint.Off : UiPaint.Plain) : default;
+            PartPaint paint = form ? KestrelChrome.Paint(UiPart.Row, active ? UiPaint.Main : disabled ? UiPaint.Off : UiPaint.Plain) : default;
             if (form)
             {
                 KestrelChrome.Dress(button, UiPart.Row, paint);
@@ -600,10 +604,10 @@ namespace Kestrel.UI
                 button.DisabledDashed = disabled;
             }
             if (form)
-                KestrelChrome.Dress(m_RowTile[i], UiPart.Disc, KestrelChrome.Paint(disabled ? UiPaint.Off : UiPaint.Plain));
+                KestrelChrome.Dress(m_RowTile[i], UiPart.Disc, RowTile(active, disabled));
             else if (m_RowTile[i] != null)
                 KestrelChrome.Inset(m_RowTile[i], active ? KestrelStyle.Accent : KestrelStyle.SurfaceRaised, KestrelStyle.BorderSubtle);
-            KestrelChrome.Icon(m_RowIcon[i], RowIcon(row), form ? disabled ? KestrelStyle.TextDisabled : KestrelStyle.Accent
+            KestrelChrome.Icon(m_RowIcon[i], RowIcon(row), form ? KestrelChrome.Paint(UiPart.Disc, RowTile(active, disabled)).Ink
                                                           : active ? KestrelStyle.ContrastInkOn(KestrelStyle.Accent)
                                                           : disabled ? KestrelStyle.TextDisabled : KestrelStyle.TextMuted);
 
@@ -625,7 +629,7 @@ namespace Kestrel.UI
                 m_RowExtra[i].FontSize = KestrelChrome.MicroType;
                 m_RowExtra[i].Alignment = 5;
                 if (active)
-                    m_RowExtra[i].Color = KestrelStyle.ActiveText;
+                    m_RowExtra[i].Color = KestrelChrome.ChosenRowInk;
             }
             if (m_RowName[i] != null)
             {
@@ -857,7 +861,7 @@ namespace Kestrel.UI
             KestrelChrome.Rule(FindEntityByName("Build Menu Rule")?.GetComponent<UIPanelComponent>());
             KestrelChrome.Rule(FindEntityByName("Build Menu Footer Rule")?.GetComponent<UIPanelComponent>());
             KestrelChrome.IconButton(m_MenuCloseEntity?.GetComponent<UIButtonComponent>());
-            KestrelChrome.Icon(m_MenuCloseIcon, "close", KestrelChrome.HasForm ? KestrelStyle.Text : KestrelStyle.TextMuted);
+            KestrelChrome.Icon(m_MenuCloseIcon, "close", KestrelChrome.KnobInk);
             foreach (UIButtonComponent button in m_RowButtons)
                 KestrelChrome.Control(button);
             KestrelChrome.Caps(m_MenuEyebrow, accent: true);
