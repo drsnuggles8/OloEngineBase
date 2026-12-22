@@ -11,6 +11,7 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Core/UTF8.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Task/NamedThreads.h"
 #include "Platform/Windows/WindowsHWrapper.h"
 
 #include <algorithm>
@@ -76,7 +77,7 @@ namespace Kestrel::ResortSaves
         {
             Made,
             Taken,
-            // The folder cannot be written: a save into it fails too, and says so.
+            // The marker could not be made, so another game may hold the name: nothing is saved to it.
             Failed,
         };
 
@@ -222,12 +223,7 @@ namespace Kestrel::ResortSaves
     {
         if (save.Metadata.TimestampUTC > 0)
             return save.Metadata.TimestampUTC;
-        std::error_code ec;
-        const auto written = std::filesystem::last_write_time(save.FilePath, ec);
-        if (ec)
-            return 0;
-        const auto system = std::chrono::clock_cast<std::chrono::system_clock>(written);
-        return std::chrono::duration_cast<std::chrono::seconds>(system.time_since_epoch()).count();
+        return save.ShownTimestampUTC();
     }
 
     std::string CleanName(const std::string_view typed)
@@ -260,14 +256,14 @@ namespace Kestrel::ResortSaves
         if (IsNamed(slot) && !metadata.DisplayName.empty())
         {
             row.Label = metadata.DisplayName;
-            row.Detail = "Named save, " + LocalTime(SavedAt(save));
+            row.Detail = "Named save, " + LocalTime(save.ShownTimestampUTC());
             return row;
         }
         // Another file in the folder is named by its slot.
         const bool quick = slot.starts_with("quicksave_");
         row.Label = std::format("{}, {}", quick ? "Quick save" : IsNamed(slot) ? "Named save"
                                                                                : slot,
-                                LocalTime(SavedAt(save)));
+                                LocalTime(save.ShownTimestampUTC()));
         // The display name repeats the resort for readers without this page (the editor's list).
         const std::string prefix = ResortName(slot) + ": ";
         if (metadata.DisplayName.starts_with(prefix))
@@ -323,10 +319,10 @@ namespace Kestrel::ResortSaves
         return m_Id;
     }
 
-    void CurrentResort::ReserveId()
+    bool CurrentResort::ReserveId()
     {
         if (*m_Held)
-            return;
+            return true;
         u32 number = ParseId(Id())->Number;
         for (; number < kMaxAttempts; ++number)
         {
@@ -335,14 +331,16 @@ namespace Kestrel::ResortSaves
             const auto reservation = Reserve(ResortMarker(number));
             if (reservation == Reservation::Taken)
                 continue;
-            // Not reserved is logged. No save has the number, so using it replaces nothing.
-            if (reservation == Reservation::Made)
-                m_IdMarker = MarkerPath(ResortMarker(number));
-            break;
+            if (reservation == Reservation::Failed)
+                return false;
+            m_IdMarker = MarkerPath(ResortMarker(number));
+            m_Id = std::format("{}{}", m_Kind == Kind::Lab ? kLab : kSandbox, number);
+            *m_Held = true;
+            OLO_CORE_INFO("[Playtest] This game's saves are {}", m_Id);
+            return true;
         }
-        m_Id = std::format("{}{}", m_Kind == Kind::Lab ? kLab : kSandbox, number);
-        *m_Held = true;
-        OLO_CORE_INFO("[Playtest] This game's saves are {}", m_Id);
+        OLO_CORE_ERROR("[Playtest] No free number for a new resort");
+        return false;
     }
 
     SaveLoadCompletionCallback CurrentResort::WhenEnded(SaveLoadCompletionCallback then)
@@ -367,12 +365,13 @@ namespace Kestrel::ResortSaves
         return ResortName("quicksave_" + Id() + "_0");
     }
 
-    QuickSaveOptions CurrentResort::QuickSave(const Scene& scene)
+    std::optional<QuickSaveOptions> CurrentResort::QuickSave(const Scene& scene)
     {
-        ReserveId();
+        if (!ReserveId())
+            return std::nullopt;
         const std::string progress = Progress(scene);
         const std::string name = Name();
-        return { Id(), progress.empty() ? name : name + ": " + progress };
+        return QuickSaveOptions{ Id(), progress.empty() ? name : name + ": " + progress };
     }
 
     std::string CurrentResort::DefaultName(const Scene& scene)
@@ -395,7 +394,8 @@ namespace Kestrel::ResortSaves
 
     std::string CurrentResort::NewNamedSlot()
     {
-        ReserveId();
+        if (!ReserveId())
+            return {};
         const std::string prefix = std::string(kNamed) + Id() + "_";
         // Each name is tested itself: a listing that failed or was incomplete would offer the
         // name of an existing save, which would be overwritten without the question.
@@ -407,12 +407,41 @@ namespace Kestrel::ResortSaves
             const auto reservation = Reserve(slot);
             if (reservation == Reservation::Taken)
                 continue;
-            if (reservation == Reservation::Made)
-                m_SlotMarker = MarkerPath(slot);
+            if (reservation == Reservation::Failed)
+                return {};
+            // Another game can have reserved the slot, written its save and removed the marker
+            // since the test above.
+            if (MayExist(slot))
+            {
+                RemoveMarker(MarkerPath(slot));
+                continue;
+            }
+            m_SlotMarker = MarkerPath(slot);
             return slot;
         }
         OLO_CORE_ERROR("[Playtest] No free slot for a named save of {}", Id());
         return {};
+    }
+
+    void Refuse(SaveLoadCompletionCallback ended)
+    {
+        Tasks::EnqueueGameThreadTask([ended = std::move(ended)]()
+                                     { ended(SaveLoadResult::IOError, "no slot"); },
+                                     "ResortSaveRefused");
+    }
+
+    void QuickSave(Scene& scene, CurrentResort& resort, Notice& notice)
+    {
+        const auto options = resort.QuickSave(scene);
+        auto ended = resort.WhenEnded(notice.Begin(resort.Name()));
+        if (!options)
+        {
+            Refuse(std::move(ended));
+            return;
+        }
+        // Every refusal reaches the callback too, so the notice always ends with a result.
+        if (const auto queued = SaveGameManager::QuickSave(scene, {}, std::move(ended), *options); queued != SaveLoadResult::Pending)
+            OLO_CORE_WARN("[Playtest] Could not queue quick save ({})", ToString(queued));
     }
 
     std::string ResultText(const SaveLoadResult result, const std::string_view subject)

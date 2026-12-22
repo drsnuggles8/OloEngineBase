@@ -60,14 +60,6 @@ namespace Kestrel
 
     namespace
     {
-        // Whether the file is still the save the list described. A save that ended since then can
-        // have replaced it under the same name.
-        [[nodiscard]] bool IsUnchanged(const SaveFileInfo& save)
-        {
-            std::error_code ec;
-            return std::filesystem::last_write_time(save.FilePath, ec) == save.WrittenAt && !ec;
-        }
-
         // Why the last load failed, as the save manager worded it.
         [[nodiscard]] std::string LoadFailure()
         {
@@ -470,7 +462,8 @@ namespace Kestrel
                 ui.BeginRow(2, 0.8f);
                 if (ui.Button(save.Compatible ? row.Label : row.Label + ": cannot be loaded", save.Compatible))
                 {
-                    if (IsUnchanged(save))
+                    // A save that ended since the list was read can have replaced it under the same name.
+                    if (save.IsUnchanged())
                     {
                         m_SaveSlot = slot;
                         choice = Choice::Continue;
@@ -615,7 +608,7 @@ namespace Kestrel
         // The yes was for the save on the screen.
         if (m_SaveRunning)
             result = "Nothing was deleted: a save is still being written. Try again in a moment.";
-        else if (!IsUnchanged(shown))
+        else if (!shown.IsUnchanged())
             result = std::format("Nothing was deleted: {} has changed since this page was opened.", label);
         else if (!SaveGameManager::DeleteSave(slot))
             result = std::format("{} could not be deleted. See OloEngine.log.", label);
@@ -1180,7 +1173,9 @@ namespace Kestrel
                 session.Screens.Toast("Saving... KESTREL closes when the save is written.", false);
             else
                 session.Screens.Toast(session.SaveNotice.Text(), session.SaveNotice.Failed());
-            session.SaveNotice.Drawn();
+            // The feedback form can cover the notice, so what is shown under it counts as unread.
+            if (!session.Feedback->IsOpen())
+                session.SaveNotice.Drawn();
             session.Screens.End();
             // Held while a screen with controls is up, the feedback form open over it included: a
             // gap when the form closes would let the wheel reach the camera.
@@ -1272,12 +1267,7 @@ namespace Kestrel
             // One save at a time: the notice on screen says the last one is still being written.
             if (s_Session->SaveNotice.Saving())
                 return true;
-            // Every refusal reaches the callback too, so the notice always ends with a result.
-            const auto options = s_Session->Resort.QuickSave(running);
-            const auto queued = SaveGameManager::QuickSave(running, {}, s_Session->Resort.WhenEnded(s_Session->SaveNotice.Begin(s_Session->Resort.Name())),
-                                                           options);
-            if (queued != SaveLoadResult::Pending)
-                OLO_CORE_WARN("[Playtest] Could not queue quick save ({})", ToString(queued));
+            ResortSaves::QuickSave(running, s_Session->Resort, s_Session->SaveNotice);
             return true;
         }
 

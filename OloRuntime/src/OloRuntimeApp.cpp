@@ -857,7 +857,7 @@ namespace OloEngine
             if (const auto* shell = GetAppShell(); shell && shell->TextTyped && m_ActiveScene && !m_PendingScene)
             {
                 dispatcher.Dispatch<KeyTypedEvent>([shell](const KeyTypedEvent& typed)
-                                                   { return shell->TextTyped(static_cast<u32>(typed.GetKeyCode())); });
+                                                   { return shell->TextTyped(typed.GetCodepoint()); });
             }
             dispatcher.Dispatch<WindowResizeEvent>(OLO_BIND_EVENT_FN(RuntimeLayer::OnWindowResize));
             dispatcher.Dispatch<KeyPressedEvent>(OLO_BIND_EVENT_FN(RuntimeLayer::OnKeyPressed));

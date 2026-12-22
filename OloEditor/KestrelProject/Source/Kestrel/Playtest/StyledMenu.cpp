@@ -1111,16 +1111,6 @@ namespace Kestrel::Menu
         if (m_FocusScreen != m_FirstWindow && m_FocusId == 0)
             m_FocusId = id;
         const auto state = Interact(id, field, true);
-        if (m_Active == id || state.Clicked)
-        {
-            // A click in the field keeps the text and puts the caret at its end.
-            m_FocusId = id;
-            selected = selected && state.Activated;
-        }
-        const bool focused = m_FocusId == id;
-        if (focused)
-            m_TextField = id;
-
         // Enter that reached the field as a key: it came after another key or click.
         bool entered = state.Activated;
         // A character is its lead byte with the continuation bytes after it.
@@ -1162,6 +1152,16 @@ namespace Kestrel::Menu
                     OloEngine::UTF8::EncodeCodepoint(codepoint, text);
             }
         }
+        // After the characters: OnCharacter takes none while a click waits, so they came before it.
+        if (m_Active == id || state.Clicked)
+        {
+            // A click in the field keeps the text and puts the caret at its end.
+            m_FocusId = id;
+            selected = selected && state.Activated;
+        }
+        const bool focused = m_FocusId == id;
+        if (focused)
+            m_TextField = id;
 
         AddText({ row.Min, { split, row.Max.y } }, label, Font::Body, size, m_Theme->Text, UITextAlignment::MiddleLeft, 0.0f, /*fit=*/true);
         auto panel = Control(m_Theme->SurfaceInset, m_Theme->Border);

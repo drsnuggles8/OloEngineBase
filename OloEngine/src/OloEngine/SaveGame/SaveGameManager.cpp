@@ -295,6 +295,7 @@ namespace OloEngine
                 case SaveGameFile::HeaderStatus::Ok:
                     if (!SaveGameFile::ReadMetadata(path, header, info.Metadata))
                         return std::nullopt;
+                    info.Checksum = header.ChecksumCRC32;
                     if (const auto incompatible = GameModuleIncompatibility(header))
                     {
                         info.Compatible = false;
@@ -302,6 +303,7 @@ namespace OloEngine
                     }
                     break;
                 case SaveGameFile::HeaderStatus::UnsupportedVersion:
+                    info.Checksum = header.ChecksumCRC32;
                     info.Compatible = false;
                     info.IncompatibleReason = FormatIncompatibility(header).Reason;
                     break;
@@ -1096,6 +1098,28 @@ namespace OloEngine
         return saves;
     }
 
+    bool SaveFileInfo::IsUnchanged() const
+    {
+        std::error_code ec;
+        if (std::filesystem::last_write_time(FilePath, ec) != WrittenAt || ec)
+        {
+            return false;
+        }
+        SaveGameHeader header;
+        return SaveGameFile::ProbeHeader(FilePath, header) != SaveGameFile::HeaderStatus::Unreadable && header.ChecksumCRC32 == Checksum;
+    }
+
+    i64 SaveFileInfo::ShownTimestampUTC() const
+    {
+        if (WrittenAt == std::filesystem::file_time_type{})
+        {
+            return Metadata.TimestampUTC;
+        }
+        const auto written = std::chrono::clock_cast<std::chrono::system_clock>(WrittenAt);
+        const i64 seconds = std::chrono::duration_cast<std::chrono::seconds>(written.time_since_epoch()).count();
+        return Metadata.TimestampUTC > 0 ? std::min(Metadata.TimestampUTC, seconds) : seconds;
+    }
+
     bool SaveGameManager::GetSaveInfo(const std::string& slotName, SaveFileInfo& outInfo)
     {
         OLO_PROFILE_FUNCTION();
@@ -1112,10 +1136,12 @@ namespace OloEngine
         }
 
         outInfo.WrittenAt = WriteTimeOf(path);
-        if (SaveGameHeader header; !SaveGameFile::ReadMetadata(path, header, outInfo.Metadata))
+        SaveGameHeader header;
+        if (!SaveGameFile::ReadMetadata(path, header, outInfo.Metadata))
         {
             return false;
         }
+        outInfo.Checksum = header.ChecksumCRC32;
 
         std::error_code ec;
         outInfo.FilePath = path;

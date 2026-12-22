@@ -251,7 +251,7 @@ namespace Kestrel::Tests
         SetMarker(4.0f);
         for (int i = 0; i < 4; ++i)
         {
-            (void)SaveGameManager::QuickSave(*m_Scene, {}, m_Notice.Begin("Sandbox 1"), m_Resort.QuickSave(*m_Scene));
+            ResortSaves::QuickSave(*m_Scene, m_Resort, m_Notice);
             WaitForTheSave();
         }
         EXPECT_EQ(Saves().size(), 4u) << "three quick saves and the named one";
@@ -442,9 +442,25 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 9.0f);
     }
 
+    TEST_F(KestrelDeleteSave, ASaveReplacedWithinTheFileSystemsTimeStepIsKept)
+    {
+        // FAT and exFAT count 2 seconds: the other game's save has the same file time.
+        const auto shown = Saves().at(0);
+        SetMarker(9.0f);
+        (void)SaveGameManager::Save(*m_Scene, "save_sandbox-1_1", "Sandbox 1", {}, m_Notice.Begin("Sandbox 1"));
+        WaitForTheSave();
+        std::filesystem::last_write_time(shown.FilePath, shown.WrittenAt);
+        ASSERT_EQ(std::filesystem::last_write_time(shown.FilePath), shown.WrittenAt);
+        DrawShell();
+        DrawShell();
+        AnswerDelete();
+        ASSERT_EQ(Saves().size(), 1u) << "deleted a save the player never saw";
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 9.0f);
+    }
+
     TEST_F(KestrelDeleteSave, KeepingTheSaveReadsTheListAgain)
     {
-        (void)SaveGameManager::QuickSave(*m_Scene, {}, m_Notice.Begin("Sandbox 1"), m_Resort.QuickSave(*m_Scene));
+        ResortSaves::QuickSave(*m_Scene, m_Resort, m_Notice);
         WaitForTheSave();
         m_Shell.SavesChanged();
         EXPECT_EQ(m_Shell.Saves().size(), 1u) << "the question keeps the list it was asked from";
@@ -542,7 +558,7 @@ namespace Kestrel::Tests
         }
         void QuickSave()
         {
-            (void)SaveGameManager::QuickSave(*m_Scene, {}, m_Notice.Begin("Sandbox 1"), m_Resort.QuickSave(*m_Scene));
+            ResortSaves::QuickSave(*m_Scene, m_Resort, m_Notice);
         }
         // Every write into the save folder fails, as on a full or read-only disk.
         static void BreakTheFolder()
@@ -667,6 +683,57 @@ namespace Kestrel::Tests
         EXPECT_TRUE(m_Closed);
     }
 
+    TEST_F(KestrelCloseGame, AReplaceKeepsASaveThatAnotherGameWroteOverTheQuestion)
+    {
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        Type("Opening day");
+        Press(Key::Enter);
+        WaitForTheSave();
+        const auto ask = [&]()
+        {
+            Press(Key::Down);
+            Press(Key::Down);
+            Press(Key::Enter);
+            Type("Opening day");
+            Press(Key::Enter);
+        };
+        const auto otherGameSaves = [&](const f32 marker)
+        {
+            SetMarker(marker);
+            (void)SaveGameManager::Save(*m_Scene, "save_sandbox-1_1", "Opening day", {}, m_Notice.Begin("the other game's"));
+            ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+            SetMarker(1.0f);
+        };
+        ask();
+        otherGameSaves(8.0f);
+        Press(Key::Down);
+        Press(Key::Down);
+        Press(Key::Enter); // Replace.
+        EXPECT_FALSE(m_Notice.Saving());
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 8.0f) << "replaced a save the player never saw";
+
+        // Asked again from the save page, now about the other game's save. Closing the window right
+        // after the answer keeps the game open: what the player wanted saved is not saved.
+        Press(Key::Enter);
+        otherGameSaves(9.0f);
+        ASSERT_TRUE(m_Ui.OnKey(Key::Down));
+        DrawMenu();
+        ASSERT_TRUE(m_Ui.OnKey(Key::Down));
+        DrawMenu();
+        ASSERT_TRUE(m_Ui.OnKey(Key::Enter));
+        EXPECT_EQ(Ask(), Answer::Stay);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 9.0f);
+
+        // The question about the save that is there now replaces it.
+        Frame();
+        Press(Key::Enter);
+        Press(Key::Down);
+        Press(Key::Down);
+        Press(Key::Enter);
+        WaitForTheSave();
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 1.0f) << "positive control";
+    }
+
     TEST_F(KestrelCloseGame, AReplaceAnsweredDuringAQuickSaveWaitsItsTurn)
     {
         SetMarker(1.0f);
@@ -700,7 +767,7 @@ namespace Kestrel::Tests
         PlaytestShell shell;
         shell.RefreshSaves(); // The launcher opened with nothing saved yet.
         EXPECT_FALSE(shell.SelectNewestSave());
-        (void)SaveGameManager::QuickSave(*m_Scene, {}, m_Notice.Begin("Sandbox 1"), m_Resort.QuickSave(*m_Scene));
+        ResortSaves::QuickSave(*m_Scene, m_Resort, m_Notice);
         WaitForTheSave();
         EXPECT_EQ(m_Notice.Finished(), 1u);
         shell.SavesChanged();

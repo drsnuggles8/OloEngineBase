@@ -22,8 +22,11 @@ namespace OloEngine
         SaveGameMetadata Metadata;
         u64 FileSizeBytes = 0;
         // When the file was written. TimestampUTC counts whole seconds, so this orders two saves
-        // of the same second, and tells whether the file is still the one described here.
+        // of the same second.
         std::filesystem::file_time_type WrittenAt{};
+        // The header's checksum of everything after it. With WrittenAt it tells whether the file is
+        // still the one described here (IsUnchanged): file times alone can be 2 seconds coarse.
+        u32 Checksum = 0;
         bool HasThumbnail = false;
         // False for a save this build cannot load: another save format, another
         // game module or another module save version (#1755). It is listed so the
@@ -39,6 +42,15 @@ namespace OloEngine
                 return Metadata.TimestampUTC > other.Metadata.TimestampUTC;
             return WrittenAt > other.WrittenAt;
         }
+
+        // Whether the file on disk is still the save described here.
+        [[nodiscard]] bool IsUnchanged() const;
+
+        // When the save was made, for display (seconds since the epoch, 0 when unknown).
+        // TimestampUTC orders saves, so a quick save made after the clock was set back carries a
+        // time that has not come yet; the file has the real one. A copied file can be younger
+        // than its save, so the earlier of the two is shown.
+        [[nodiscard]] i64 ShownTimestampUTC() const;
     };
 
     // Save/Load operation result

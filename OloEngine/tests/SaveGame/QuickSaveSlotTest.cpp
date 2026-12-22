@@ -228,7 +228,32 @@ TEST_F(QuickSaveSlot, WithTheClockSetBackEachSaveIsStillTheNewest)
     EXPECT_EQ(QuickSave().second, "quicksave_0");
     EXPECT_EQ(QuickSave().second, "quicksave_1") << "the save just made was replaced";
     EXPECT_EQ(QuickSave().second, "quicksave_2");
-    EXPECT_EQ(SaveGameManager::EnumerateSaves().at(0).FilePath.stem().string(), "quicksave_2");
+    const auto newest = SaveGameManager::EnumerateSaves().at(0);
+    EXPECT_EQ(newest.FilePath.stem().string(), "quicksave_2");
+    EXPECT_GT(newest.Metadata.TimestampUTC, Now() + 3000) << "the stamp keeps the order";
+    EXPECT_LE(newest.ShownTimestampUTC(), Now() + 2) << "the player reads when it was saved";
+    EXPECT_GT(newest.ShownTimestampUTC(), Now() - 600);
+}
+
+TEST_F(QuickSaveSlot, ASaveOverwrittenWithinOneFileTimeIsAnotherSave)
+{
+    WriteSave("quicksave_0", 60);
+    SaveFileInfo listed;
+    ASSERT_TRUE(SaveGameManager::GetSaveInfo("quicksave_0", listed));
+    EXPECT_TRUE(listed.IsUnchanged());
+    const auto enumerated = SaveGameManager::EnumerateSaves().at(0);
+    EXPECT_TRUE(enumerated.IsUnchanged());
+    m_Scene->FindEntityByName("Marker").GetComponent<TransformComponent>().Translation.x = 3.0f;
+    WriteSave("quicksave_0", 60);
+    fs::last_write_time(listed.FilePath, listed.WrittenAt);
+    EXPECT_FALSE(listed.IsUnchanged());
+    EXPECT_FALSE(enumerated.IsUnchanged());
+    fs::remove(listed.FilePath);
+    EXPECT_FALSE(listed.IsUnchanged());
+
+    // A save of another format is listed too, and can be deleted.
+    WriteSave("quicksave_1", 60, kSaveGameFormatVersion - 1);
+    EXPECT_TRUE(SaveGameManager::EnumerateSaves().at(0).IsUnchanged());
 }
 
 TEST_F(QuickSaveSlot, ShutdownWaitsForEveryKindOfSave)

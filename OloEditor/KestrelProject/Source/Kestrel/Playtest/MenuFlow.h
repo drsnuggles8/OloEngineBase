@@ -83,7 +83,8 @@ namespace Kestrel
             Close,
             // A save is being written. The end of it asks again (Notice::OnEnded).
             Wait,
-            // The last save failed and the player has not read why: the reason is on screen.
+            // The last save failed and the player has not read why, or the save just asked for needs
+            // another look: the reason is on screen.
             Stay,
         };
         // The one decision every way to close goes through: Quit, the window's close button, and
@@ -136,7 +137,8 @@ namespace Kestrel
         void DrawSavePage(Menu::Ui& ui);
         void DrawReplacePage(Menu::Ui& ui);
         void SubmitName();
-        void SaveNamed(OloEngine::Scene& running);
+        // False when nothing was started: the save page says why.
+        bool SaveNamed(OloEngine::Scene& running);
 
         void Pause(OloEngine::Scene& running);
         void Resume(OloEngine::Scene& running);

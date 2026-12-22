@@ -11,9 +11,11 @@
 #include "Kestrel/Playtest/ResortSaves.h"
 
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Task/NamedThreads.h"
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <ctime>
 #include <filesystem>
@@ -22,6 +24,8 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -88,9 +92,9 @@ namespace Kestrel::Tests
         ResortSaves::CurrentResort second;
         first.StartNew(Kind::Sandbox);
         second.StartNew(Kind::Lab);
-        EXPECT_EQ(first.QuickSave(*m_Scene).Group, "sandbox-1");
-        EXPECT_EQ(second.QuickSave(*m_Scene).Group, "lab-2");
-        EXPECT_EQ(first.QuickSave(*m_Scene).Group, "sandbox-1") << "the ID of a saved game never changes";
+        EXPECT_EQ(first.QuickSave(*m_Scene).value().Group, "sandbox-1");
+        EXPECT_EQ(second.QuickSave(*m_Scene).value().Group, "lab-2");
+        EXPECT_EQ(first.QuickSave(*m_Scene).value().Group, "sandbox-1") << "the ID of a saved game never changes";
 
         // Two games continued from the same save share the resort, but not a named slot while one is written.
         second.Continue("quicksave_sandbox-1_0");
@@ -116,18 +120,79 @@ namespace Kestrel::Tests
         EXPECT_EQ(Markers(), 1u) << "a saved resort keeps its number";
         ResortSaves::CurrentResort next;
         next.StartNew(Kind::Sandbox);
-        EXPECT_EQ(next.QuickSave(*m_Scene).Group, "sandbox-2");
+        EXPECT_EQ(next.QuickSave(*m_Scene).value().Group, "sandbox-2");
     }
 
-    TEST_F(KestrelResortIds, WithoutReservationsAnExistingResortIsStillNotReused)
+    TEST_F(KestrelResortIds, WithoutAReservationNothingIsSavedAndTheNoticeSaysSo)
     {
-        // A file where the markers' folder belongs: nothing can be reserved.
-        std::ofstream(SaveGameManager::GetSaveDirectory() / "Reserved") << "x";
-        std::ofstream(SaveGameManager::GetSaveFilePath("quicksave_lab-1_2")) << "x";
+        // A file where the markers' folder belongs: the save folder can be written, but nothing
+        // can be reserved, so a second game would get the same resort.
+        const auto blocked = SaveGameManager::GetSaveDirectory() / "Reserved";
+        std::ofstream(blocked) << "x";
         ResortSaves::CurrentResort resort;
+        ResortSaves::Notice notice;
         resort.StartNew(Kind::Sandbox);
-        EXPECT_EQ(resort.QuickSave(*m_Scene).Group, "sandbox-2");
-        EXPECT_EQ(resort.NewNamedSlot(), "save_sandbox-2_1");
+        EXPECT_FALSE(resort.QuickSave(*m_Scene));
+        EXPECT_EQ(resort.NewNamedSlot(), "");
+        ResortSaves::QuickSave(*m_Scene, resort, notice);
+        Tasks::FNamedThreadManager::Get().GetQueue(Tasks::ENamedThread::GameThread).ProcessAll(true);
+        EXPECT_FALSE(notice.Saving());
+        EXPECT_TRUE(notice.Failed());
+        EXPECT_NE(notice.Text().find("could not be written"), std::string_view::npos) << notice.Text();
+        EXPECT_TRUE(SaveGameManager::EnumerateSaves().empty());
+
+        // A resort continued from a save has its number, but not the slot of a new named save.
+        ResortSaves::CurrentResort continued;
+        continued.Continue("quicksave_sandbox-7_0");
+        EXPECT_EQ(continued.QuickSave(*m_Scene).value().Group, "sandbox-7");
+        EXPECT_EQ(continued.NewNamedSlot(), "");
+
+        // It works again as soon as the folder does.
+        std::filesystem::remove(blocked);
+        EXPECT_EQ(resort.NewNamedSlot(), "save_sandbox-1_1");
+    }
+
+    TEST_F(KestrelResortIds, TwoGamesNeverGetANamedSlotTheOtherJustFilled)
+    {
+        // Both continue one resort and save as fast as they can: a slot can be reserved, written
+        // and released by one game while the other is between its look and its reservation.
+        std::atomic<u32> occupied{ 0 };
+        std::atomic<u32> refused{ 0 };
+        const auto play = [&]()
+        {
+            ResortSaves::CurrentResort resort;
+            resort.Continue("quicksave_sandbox-1_0");
+            for (int i = 0; i < 100; ++i)
+            {
+                const std::string slot = resort.NewNamedSlot();
+                const auto path = SaveGameManager::GetSaveFilePath(slot);
+                if (slot.empty())
+                    ++refused;
+                else if (std::filesystem::exists(path))
+                    ++occupied;
+                else
+                    std::ofstream(path) << "x";
+                resort.WhenEnded({})(SaveLoadResult::Success, slot);
+            }
+        };
+        std::thread other(play);
+        play();
+        other.join();
+        EXPECT_EQ(occupied.load(), 0u) << "a named save was overwritten without a question";
+        EXPECT_EQ(refused.load(), 0u);
+        EXPECT_EQ(Markers(), 0u);
+    }
+
+    TEST(KestrelResortSaves, TheRowShowsTheFilesTimeWhenTheClockWasSetBack)
+    {
+        // The stamp keeps the save the newest of its resort; it was written an hour before that.
+        auto save = Save("quicksave_sandbox-4_1", 1'797'940'800 + 3600);
+        save.WrittenAt = std::chrono::clock_cast<std::chrono::file_clock>(std::chrono::sys_seconds(std::chrono::seconds(1'797'940'800)));
+        EXPECT_EQ(ResortSaves::Describe(save).Label, "Quick save, " + ResortSaves::LocalTime(1'797'940'800));
+        EXPECT_EQ(ResortSaves::SavedAt(save), 1'797'940'800 + 3600);
+        // A file copied later than the save was made: the save's own time.
+        save.Metadata.TimestampUTC = 1'797'940'800 - 86'400;
+        EXPECT_EQ(ResortSaves::Describe(save).Label, "Quick save, " + ResortSaves::LocalTime(1'797'940'800 - 86'400));
     }
 
     TEST_F(KestrelResortIds, ContinueKeepsTheResortOfTheSave)

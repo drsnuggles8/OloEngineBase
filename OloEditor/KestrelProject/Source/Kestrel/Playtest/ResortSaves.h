@@ -55,7 +55,8 @@ namespace Kestrel::ResortSaves
     [[nodiscard]] std::string Progress(const OloEngine::Scene& scene);
     // A UTC timestamp in this computer's time zone: "22 Dec 2026, 11:02".
     [[nodiscard]] std::string LocalTime(i64 utcSeconds);
-    // When the save was made; its file's time when the header does not say.
+    // Where the save stands among the others; its file's time when the header does not say. The
+    // menus show SaveFileInfo::ShownTimestampUTC, which a clock set back does not move.
     [[nodiscard]] i64 SavedAt(const OloEngine::SaveFileInfo& save);
 
     // The longest name a player can give a save.
@@ -94,8 +95,10 @@ namespace Kestrel::ResortSaves
         [[nodiscard]] const std::string& Id();
         // "Sandbox 4".
         [[nodiscard]] std::string Name();
-        // The slots and the display name of a quick-save of `scene` now. Reserves the ID.
-        [[nodiscard]] OloEngine::QuickSaveOptions QuickSave(const OloEngine::Scene& scene);
+        // The slots and the display name of a quick-save of `scene` now. Reserves the ID. Empty
+        // when it could not be reserved: another game could have the same one, so nothing may be
+        // written then (Refuse reports it).
+        [[nodiscard]] std::optional<OloEngine::QuickSaveOptions> QuickSave(const OloEngine::Scene& scene);
         // The callback for the save that QuickSave or NewNamedSlot was just called for: it
         // settles what they reserved, then calls `then`. It may outlive this object.
         [[nodiscard]] OloEngine::SaveLoadCompletionCallback WhenEnded(OloEngine::SaveLoadCompletionCallback then);
@@ -105,11 +108,11 @@ namespace Kestrel::ResortSaves
         // The save this resort already has under `name`, a name CleanName returned.
         [[nodiscard]] std::optional<OloEngine::SaveFileInfo> FindNamed(const std::string& name);
         // A slot reserved for one new save, and the ID: no file has its name. Empty when none could be
-        // proven free, and nothing may be written then.
+        // reserved and proven free, and nothing may be written then (Refuse reports it).
         [[nodiscard]] std::string NewNamedSlot();
 
       private:
-        void ReserveId();
+        [[nodiscard]] bool ReserveId();
 
         std::string m_Id;
         Kind m_Kind = Kind::Sandbox;
@@ -120,6 +123,10 @@ namespace Kestrel::ResortSaves
         std::filesystem::path m_IdMarker;
         std::filesystem::path m_SlotMarker;
     };
+
+    // Ends a save that got no slot of its own: `ended` is called with an I/O error on the game
+    // thread's queue, where the save manager reports its own refusals.
+    void Refuse(OloEngine::SaveLoadCompletionCallback ended);
 
     // What F5 did, shown for a few seconds over any screen. A save finishes on a later frame,
     // and may finish after the session that asked for it: the callback shares this state and
@@ -154,8 +161,9 @@ namespace Kestrel::ResortSaves
         {
             m_State->Ended = std::move(ended);
         }
-        // The text was drawn at `now`: a failure counts as seen after kReadTime of frames that
-        // showed it. A minimized window draws none, so that time does not count.
+        // The player could read the text at `now`: a failure counts as seen after kReadTime of
+        // frames that showed it. A minimized window draws none, and the feedback form can cover
+        // it, so neither counts.
         void Drawn(Clock::time_point now = Clock::now());
         // Whether the last save failed and the player has not had the time to read it. If so, the
         // reason is shown again, however long ago the save failed.
@@ -177,6 +185,8 @@ namespace Kestrel::ResortSaves
         };
         std::shared_ptr<State> m_State = std::make_shared<State>();
     };
+    // F5: saves `scene` to the resort's next quick-save slot. `notice` shows how it ends, always.
+    void QuickSave(OloEngine::Scene& scene, CurrentResort& resort, Notice& notice);
     // What the player is told about a save of `subject` that ended with `result`.
     [[nodiscard]] std::string ResultText(OloEngine::SaveLoadResult result, std::string_view subject);
 } // namespace Kestrel::ResortSaves

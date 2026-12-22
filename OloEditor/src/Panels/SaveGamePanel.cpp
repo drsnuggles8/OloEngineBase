@@ -132,7 +132,7 @@ namespace OloEngine
             ImGui::PushID(static_cast<int>(i));
 
             char timeStr[64];
-            FormatTimestamp(save.Metadata.TimestampUTC, timeStr, sizeof(timeStr));
+            FormatTimestamp(save.ShownTimestampUTC(), timeStr, sizeof(timeStr));
 
             // Save entry. One this build cannot load is listed with its reason (#1755).
             const std::string title = save.Metadata.DisplayName.empty() ? save.FilePath.stem().string() : save.Metadata.DisplayName;

@@ -315,6 +315,27 @@ namespace Kestrel::Tests
         draw();
         EXPECT_EQ(name, "A ") << "Backspace takes a whole character";
 
+        // A click after the character ends the selection only once the character has replaced it.
+        glm::vec2 field{ kWidth * 0.5f, 0.0f };
+        selected = true;
+        for (; selected && field.y < static_cast<f32>(kHeight); field.y += selected ? 4.0f : 0.0f)
+        {
+            ui.OnMouseButton(true, field);
+            ui.OnMouseButton(false, field);
+            draw();
+        }
+        ASSERT_FALSE(selected) << "no point on the centre line clicks the field";
+        selected = true;
+        ASSERT_TRUE(ui.OnCharacter('A'));
+        ui.OnMouseButton(true, field);
+        ui.OnMouseButton(false, field);
+        draw();
+        EXPECT_EQ(name, "A");
+        EXPECT_FALSE(selected);
+        ASSERT_TRUE(ui.OnCharacter(' '));
+        draw();
+        EXPECT_EQ(name, "A ");
+
         // A character typed before Down still counts; Enter after it is the button's.
         ASSERT_TRUE(ui.OnCharacter('b'));
         ASSERT_TRUE(ui.OnKey(Key::Down));

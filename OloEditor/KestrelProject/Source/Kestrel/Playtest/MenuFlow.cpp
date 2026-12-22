@@ -332,7 +332,7 @@ namespace Kestrel
             m_Requested = PauseAction::Save;
     }
 
-    void MenuFlow::SaveNamed(Scene& running)
+    bool MenuFlow::SaveNamed(Scene& running)
     {
         // F5 can start a save between the question and its answer. One save at a time, or the first
         // to end would read as the end of both.
@@ -341,15 +341,30 @@ namespace Kestrel
             m_Page = Page::Save;
             m_NameError = kStillSaving;
             m_Replacing.reset();
-            return;
+            return false;
         }
-        // The player's yes covers the save they were shown, so only its slot is written over.
+        // The player's yes covers the save they were shown, so only its slot is written over, and
+        // only while it still holds that save: a second game can have replaced it since.
+        if (m_Replacing && !m_Replacing->IsUnchanged())
+        {
+            m_Page = Page::Save;
+            m_NameError = "That save has changed since the question was asked. Nothing was replaced. Save again to see it.";
+            m_Replacing.reset();
+            return false;
+        }
         const std::string slot = m_Replacing ? m_Replacing->FilePath.stem().string() : m_Resort->NewNamedSlot();
         m_Replacing.reset();
         m_Page = Page::Menu;
-        const auto queued = SaveGameManager::Save(running, slot, m_Name, {}, m_Resort->WhenEnded(m_Notice->Begin(m_Name)));
+        auto ended = m_Resort->WhenEnded(m_Notice->Begin(m_Name));
+        if (slot.empty())
+        {
+            ResortSaves::Refuse(std::move(ended));
+            return true;
+        }
+        const auto queued = SaveGameManager::Save(running, slot, m_Name, {}, std::move(ended));
         if (queued != SaveLoadResult::Pending)
             OLO_CORE_WARN("[Menu] Could not queue the save to {} ({})", slot, ToString(queued));
+        return true;
     }
 
     MenuFlow::CloseAnswer MenuFlow::AskToClose(Menu::Ui& ui, const bool onGame, SettingsScreen& settings,
@@ -369,7 +384,9 @@ namespace Kestrel
             if (m_Requested == PauseAction::Save)
             {
                 m_Requested = PauseAction::None;
-                SaveNamed(*m_PausedScene);
+                // Closing now would lose what the player just asked to keep.
+                if (!SaveNamed(*m_PausedScene) && !m_Notice->Saving())
+                    return CloseAnswer::Stay;
             }
         }
         m_ClosesAfterSave = m_Notice->Saving();
@@ -522,7 +539,12 @@ namespace Kestrel
         {
             Pause(running);
             m_SaveOutcome = std::make_shared<SaveOutcome>();
-            const auto options = m_Resort ? m_Resort->QuickSave(running) : QuickSaveOptions{};
+            const auto options = m_Resort ? m_Resort->QuickSave(running) : std::optional<QuickSaveOptions>(std::in_place);
+            if (!options)
+            {
+                step.Request = GameAppShellRequest::Fail("[Menu] No resort number could be reserved for the quick save");
+                return step;
+            }
             SaveLoadCompletionCallback done = [outcome = m_SaveOutcome](SaveLoadResult result, const std::string& slot)
             {
                 outcome->Result = result;
@@ -531,7 +553,7 @@ namespace Kestrel
             };
             if (m_Resort)
                 done = m_Resort->WhenEnded(std::move(done));
-            const auto queued = SaveGameManager::QuickSave(running, {}, std::move(done), options);
+            const auto queued = SaveGameManager::QuickSave(running, {}, std::move(done), *options);
             m_SaveQueued = true;
             if (queued != SaveLoadResult::Pending)
                 step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format("[Menu] Quick save was not queued ({})", static_cast<int>(queued)))));
