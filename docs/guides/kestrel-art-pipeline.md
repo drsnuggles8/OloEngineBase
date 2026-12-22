@@ -128,9 +128,10 @@ layout, and a generator names a strip as `TrimLift:green` wherever it would name
 builder maps each face along its longest edge onto the strip at the sheet's 512 pixels per metre,
 with a repeatable random offset so neighbours differ; swept and turned parts wrap it. All strips of
 a sheet are one material, so a tower or a chair is one draw call, and the lift renderer's
-one-material batches can draw it textured. `LiftVisualBenchmark.SingleChairsDrawTheirTrimSheet`
+one-material batches can draw it textured. `LiftVisualBenchmark.LiftsDrawTheirTrimSheet`
 (Kestrel-Tests, `OLO_LIFT_BENCH=gl` or `vulkan`, `OLO_LIFT_COOKED=1` for the asset pack) checks that in the game:
-it draws ten single chairs with and without the material on every render path.
+it draws ten T-bars, single chairs and double chairs with and without the material on every render path, and
+saves a close-up of riders on each.
 
 Every triangle needs texture area: one whose corners share a texture line has no gradient, and the
 renderer drops its normal map. `KestrelArtPipeline.GeneratedPartsKeepTextureAreaOnTheirTriangles` fails
