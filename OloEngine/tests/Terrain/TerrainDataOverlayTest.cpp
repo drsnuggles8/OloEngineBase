@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -333,5 +334,84 @@ namespace OloEngine::Tests
         ASSERT_EQ(image.Width, 16u);
         for (u32 x = 0; x < 16; ++x)
             EXPECT_TRUE(outlined(x, 8)) << "texel " << x << " lies within a width wider than the field";
+    }
+
+    // A game that draws a few runs on a mountain bakes and uploads the runs (#1861): the
+    // crop's image is, texel for texel, the part of the whole field's image at its region,
+    // in both of the default bake's styles, for a field of any shape and texels per cell.
+    TEST(TerrainDataOverlay, ACropBakesTheWholeFieldsTexelsWhereTheFieldIsCovered)
+    {
+        const TerrainOverlayLegend legend = TwoClassLegend(TerrainOverlayPattern::CrossHatch, TerrainOverlayPattern::Diagonal);
+        for (const glm::uvec2 cells : { glm::uvec2(256, 256), glm::uvec2(2400, 2400), glm::uvec2(1024, 256), glm::uvec2(250, 97), glm::uvec2(1733, 2560) })
+        {
+            SCOPED_TRACE(std::to_string(cells.x) + " x " + std::to_string(cells.y));
+            const glm::vec2 unit = glm::vec2(cells) / 256.0f;
+            const f32 width = std::min(unit.x, unit.y);
+            TerrainOverlayField field = TerrainOverlayField::Empty(cells.x, cells.y);
+            ASSERT_TRUE(PaintStrip(field, glm::vec2(90.0f, 60.0f) * unit, glm::vec2(130.0f, 95.0f) * unit, 5.0f * width, 3.0f * width, 0));
+            ASSERT_TRUE(PaintStrip(field, glm::vec2(130.0f, 95.0f) * unit, glm::vec2(120.0f, 110.0f) * unit, 3.0f * width, 6.0f * width, 1));
+            // A strip one cell high keeps the height the whole image gives it.
+            for (u32 x = cells.x * 100 / 256; x < cells.x * 120 / 256; ++x)
+                field.Classes[static_cast<i32>(cells.y * 50 / 256 * cells.x + x)] = 1;
+            const TerrainOverlayImage whole = BakeTerrainOverlay(field, legend);
+            const TerrainOverlayCrop crop = CropTerrainOverlay(field);
+            const TerrainOverlayImage part = BakeTerrainOverlay(field, legend, crop.Settings);
+            ASSERT_GT(part.Width, 0u);
+            ASSERT_LT(part.Width * 2, whole.Width) << "a small picture for a small shape";
+            const auto left = static_cast<u32>(std::lround(crop.Region.Min.x * static_cast<f32>(whole.Width)));
+            const auto top = static_cast<u32>(std::lround(crop.Region.Min.y * static_cast<f32>(whole.Height)));
+            EXPECT_EQ(static_cast<u32>(std::lround(crop.Region.Max.x * static_cast<f32>(whole.Width))), left + part.Width);
+            EXPECT_EQ(static_cast<u32>(std::lround(crop.Region.Max.y * static_cast<f32>(whole.Height))), top + part.Height);
+            u32 wrong = 0, covered = 0, coveredWhole = 0;
+            for (u32 y = 0; y < part.Height; ++y)
+            {
+                for (u32 x = 0; x < part.Width; ++x)
+                {
+                    const Texel a = At(part, x, y), b = At(whole, left + x, top + y);
+                    wrong += a.R != b.R || a.G != b.G || a.B != b.B || a.A != b.A ? 1u : 0u;
+                    covered += a.A > 0 ? 1u : 0u;
+                }
+            }
+            for (i32 i = 3; i < whole.Rgba.Num(); i += 4)
+                coveredWhole += whole.Rgba[i] > 0 ? 1u : 0u;
+            EXPECT_EQ(wrong, 0u);
+            EXPECT_GT(covered, 0u);
+            EXPECT_EQ(covered, coveredWhole) << "nothing the field covers is left outside the crop";
+        }
+    }
+
+    TEST(TerrainDataOverlay, ACropKeepsAMostlyCoveredFieldAndShrinksAnEmptyOne)
+    {
+        TerrainOverlayField field = TerrainOverlayField::Empty(256, 256);
+        const TerrainOverlayLegend legend = TwoClassLegend(TerrainOverlayPattern::Solid, TerrainOverlayPattern::Diagonal);
+        const TerrainOverlayImage none = BakeTerrainOverlay(field, legend, CropTerrainOverlay(field).Settings);
+        EXPECT_GT(none.Width, 0u);
+        EXPECT_LE(none.Width, 64u) << "nothing to draw costs next to nothing";
+        std::ranges::fill(field.Classes, u8{ 0 });
+        const TerrainOverlayCrop whole = CropTerrainOverlay(field);
+        EXPECT_FLOAT_EQ(whole.Region.Min.x, 0.0f);
+        EXPECT_FLOAT_EQ(whole.Region.Min.y, 0.0f);
+        EXPECT_FLOAT_EQ(whole.Region.Max.x, 1.0f);
+        EXPECT_FLOAT_EQ(whole.Region.Max.y, 1.0f);
+        EXPECT_EQ(BakeTerrainOverlay(field, legend, whole.Settings).Width, DefaultTerrainOverlayBakeSettings(field).Resolution);
+
+        // A shape in the far corner stays inside the field.
+        TerrainOverlayField corner = TerrainOverlayField::Empty(250, 250);
+        corner.Classes.Last() = 1;
+        const TerrainOverlayCrop end = CropTerrainOverlay(corner);
+        const TerrainOverlayImage last = BakeTerrainOverlay(corner, legend, end.Settings);
+        ASSERT_GT(last.Width, 0u);
+        EXPECT_LT(last.Width, 256u);
+        EXPECT_FLOAT_EQ(end.Region.Max.x, 1.0f);
+        EXPECT_FLOAT_EQ(end.Region.Max.y, 1.0f);
+        EXPECT_GT(At(last, last.Width - 1, last.Height - 1).A, 0);
+        EXPECT_EQ(BakeTerrainOverlay({}, legend, CropTerrainOverlay({}).Settings).Width, 0u);
+
+        // A window past the image's edge is refused, not read.
+        TerrainOverlayBakeSettings outside = end.Settings;
+        outside.WindowOrigin.x += 1;
+        EXPECT_EQ(BakeTerrainOverlay(corner, legend, outside).Width, 0u);
+        outside.WindowOrigin = glm::uvec2(std::numeric_limits<u32>::max());
+        EXPECT_EQ(BakeTerrainOverlay(corner, legend, outside).Width, 0u);
     }
 } // namespace OloEngine::Tests

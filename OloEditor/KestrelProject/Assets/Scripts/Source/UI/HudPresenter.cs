@@ -229,8 +229,6 @@ namespace Kestrel.UI
             text.Append(lift.Status == LiftStatus.BrokenDown
                 ? $"{Number(lift.QueueLength)} skiers waiting for evacuation"
                 : $"Queue {Number(lift.QueueLength)}, wait {Number(lift.WaitMinutes)} min");
-            if (!string.IsNullOrEmpty(lift.QueueCause))
-                text.Append('\n').Append(lift.QueueCause);
             return text.ToString();
         }
 

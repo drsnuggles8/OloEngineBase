@@ -16,6 +16,7 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -276,6 +277,48 @@ namespace Kestrel::Tests
             EXPECT_EQ(Published<u32>(*m_Scene, 10 + i, "State"), static_cast<u32>(L::LiftState::Running));
             RecordProperty(std::string(kTypes[i]), std::format("{} riders in an hour, rated {}", hour, rated));
         }
+
+        // The panel's words for that queue (#1861), and for the same one once nobody joins it:
+        // the wait is still over an hour, and no longer a sign of too many riders.
+        auto flow = GuestFlow::ReadLift(*m_Scene, 10);
+        ASSERT_TRUE(flow);
+        EXPECT_EQ(flow->Joined, flow->RatedPerHour * 3 / 12) << "five minutes of the demand";
+        EXPECT_EQ(flow->Boarded, flow->RatedPerHour / 12) << "and of the lift";
+        EXPECT_EQ(GuestFlow::ReasonOf(*flow), GuestFlow::QueueReason::Full);
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 10, 0, 0, 0 });
+        RunUntil(*m_Scene, At(10, 35));
+        flow = GuestFlow::ReadLift(*m_Scene, 10);
+        ASSERT_TRUE(flow);
+        EXPECT_EQ(flow->Joined, 0u);
+        EXPECT_EQ(flow->Boarded, flow->RatedPerHour / 12);
+        EXPECT_GT(flow->WaitSeconds, kHour);
+        EXPECT_EQ(GuestFlow::ReasonOf(*flow), GuestFlow::QueueReason::Clearing) << GuestFlow::DescribeQueue(*flow);
+        EXPECT_EQ(GuestFlow::DescribeRemedy(*flow), "");
+    }
+
+    // Boardings are kept per minute, and a 30 s tick ends inside one: a queue's arrivals and its
+    // boardings are counted over the same time all the same (#1861).
+    TEST_F(KestrelLifts, AQueuesArrivalsAndBoardingsAreCountedOverTheSameTimeInsideAMinute)
+    {
+        CalendarSetup calendar;
+        calendar.TickSeconds = 30;
+        StartWorld(*m_Scene, kStartYear, true, calendar);
+        AddLift(*m_Scene, 10, "kestrel.lift.rope_tow", 0);
+        const auto rated = static_cast<u32>(ContentInteger("kestrel.lift.rope_tow", "RatedCapacity"));
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 10, rated * 3, 0, 0 });
+        RunUntil(*m_Scene, At(10));
+        // 78 arrive for each 100 the tow takes: getting shorter, whichever second it is read at.
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 10, rated * 78 / 100, 0, 0 });
+        for (const u64 second : { 0u, 30u })
+        {
+            RunUntil(*m_Scene, At(10, 30) + second);
+            const auto flow = GuestFlow::ReadLift(*m_Scene, 10);
+            ASSERT_TRUE(flow);
+            EXPECT_EQ(flow->TrendSeconds, 300 + second);
+            EXPECT_EQ(flow->Boarded, rated * (300 + second) / kHour) << "at " << second << " s";
+            EXPECT_NEAR(flow->Joined, 0.78 * flow->Boarded, 1.0) << "at " << second << " s";
+            EXPECT_EQ(GuestFlow::ReasonOf(*flow), GuestFlow::QueueReason::Clearing) << GuestFlow::DescribeQueue(*flow);
+        }
     }
 
     // The machine's own figure agrees with the catalogue: spacing and rope speed
@@ -346,12 +389,46 @@ namespace Kestrel::Tests
         EXPECT_GT(Published<u32>(*m_Scene, 21, "QueueBeginners"), 0u);
         EXPECT_GT(Published<u32>(*m_Scene, 21, "WaitSeconds"), Published<u32>(*m_Scene, 20, "WaitSeconds") / 2)
             << "a queue of beginners waits longer per rider";
+        // The share of seats they miss is what the panel explains the queue with (#1861).
+        auto flow = GuestFlow::ReadLift(*m_Scene, 21);
+        ASSERT_TRUE(flow);
+        EXPECT_NEAR(rated * (1.0 - flow->MissedPercent / 100.0), disrupted[1], rated * 0.02);
+        EXPECT_EQ(GuestFlow::ReasonOf(*flow), GuestFlow::QueueReason::Loading);
 
         // G-07's toggle: the player switches the disruption off.
         Apply(*m_Scene, L::kSetLoadingDisruptionCommand, L::LoadingDisruptionCommand{ 0, 0 });
         const auto smooth = measure(At(11), At(12));
         for (u32 i = 0; i < kMixes.size(); ++i)
             EXPECT_NEAR(smooth[i], rated, rated * 0.02) << "mix " << i << " without the disruption";
+        flow = GuestFlow::ReadLift(*m_Scene, 21);
+        ASSERT_TRUE(flow);
+        EXPECT_GT(LiftOf(*m_Scene, 21).SeatsMissedToday * 20, LiftOf(*m_Scene, 21).SeatsOfferedToday) << "the morning's misses still count today";
+        EXPECT_EQ(flow->MissedPercent, 0u);
+        EXPECT_EQ(GuestFlow::ReasonOf(*flow), GuestFlow::QueueReason::Full) << "loading no longer holds the lift back: " << GuestFlow::DescribeQueue(*flow);
+    }
+
+    // The seats a queue will miss are its type's loading share to the percent, down to the
+    // 5 % from which the panel names loading as the cause (#1861).
+    TEST_F(KestrelLifts, AQueuesMissedSeatsAreItsTypesLoadingShare)
+    {
+        StartWorld(*m_Scene);
+        u32 fives = 0;
+        for (u32 i = 0; i < kTypes.size() * 2; ++i)
+        {
+            const std::string_view type = kTypes[i / 2];
+            const bool beginners = i % 2 == 0;
+            AddLift(*m_Scene, 80 + i, type, i);
+            Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 80 + i, 3'000, static_cast<u16>(beginners ? 100 : 0), static_cast<u16>(beginners ? 0 : 100) });
+        }
+        RunUntil(*m_Scene, At(8, 40));
+        for (u32 i = 0; i < kTypes.size() * 2; ++i)
+        {
+            const auto missed = static_cast<u32>(100 - ContentInteger(kTypes[i / 2], i % 2 == 0 ? "BeginnerLoading" : "IntermediateLoading"));
+            ASSERT_GT(LiftOf(*m_Scene, 80 + i).QueueLength(), 0u);
+            EXPECT_EQ(L::QueueMissedPercent(*m_Scene, LiftOf(*m_Scene, 80 + i)), missed) << kTypes[i / 2];
+            fives += missed == 5 ? 1u : 0u;
+        }
+        EXPECT_GT(fives, 0u) << "a type sits right on the threshold";
     }
 
     // Acceptance (#1850): a yellow lift takes no public riders. It runs its test
@@ -588,18 +665,36 @@ namespace Kestrel::Tests
     {
         StartWorld(*m_Scene);
         AddLift(*m_Scene, 60, "kestrel.lift.t_bar", 0);
+        AddLift(*m_Scene, 61, "kestrel.lift.rope_tow", 1);
         const auto rated = static_cast<u32>(ContentInteger("kestrel.lift.t_bar", "RatedCapacity"));
         Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 60, rated * 6 / 5, 20, 40 });
 
         RunUntil(*m_Scene, At(8, 29));
         EXPECT_EQ(LiftOf(*m_Scene, 60).QueueLength(), 0u) << "nobody queues before the lifts open";
         EXPECT_EQ(Published<u32>(*m_Scene, 60, "Cause"), static_cast<u32>(L::StopCause::AfterHours));
+        // A rope tow takes one rider every six seconds: 110 now, 100 when the lifts close, whose
+        // last boards ten minutes later to the second.
+        RunUntil(*m_Scene, At(16, 29));
+        for (u64 rider = 0; rider < 110; ++rider)
+            ASSERT_TRUE(L::Join(*m_Scene, 61, 1'000'000 + rider, L::Skill::Expert));
         RunUntil(*m_Scene, At(16, 30));
+        ASSERT_EQ(LiftOf(*m_Scene, 61).QueueLength(), 100u);
+        EXPECT_EQ(Published<u32>(*m_Scene, 61, "State"), static_cast<u32>(L::LiftState::Closing));
+        EXPECT_EQ(Published<u32>(*m_Scene, 61, "WaitSeconds"), 600u);
+        EXPECT_FALSE(GuestFlow::WaitsTooLong(*GuestFlow::ReadLift(*m_Scene, 61)));
         const u64 joined = L::Find(*m_Scene)->NextTestRider;
         ASSERT_GT(LiftOf(*m_Scene, 60).QueueLength(), 0u);
         RunUntil(*m_Scene, At(16, 45));
         EXPECT_EQ(L::Find(*m_Scene)->NextTestRider, joined) << "the queue is closed to newcomers";
         EXPECT_EQ(Published<u32>(*m_Scene, 60, "State"), static_cast<u32>(L::LiftState::Closing));
+        // Those left still wait, and the view, the overlay and the sign say how long (#1861).
+        const auto flow = GuestFlow::ReadLift(*m_Scene, 60);
+        ASSERT_TRUE(flow);
+        EXPECT_TRUE(GuestFlow::WaitsTooLong(*flow)) << flow->Waiting << " waiting, " << flow->WaitSeconds << " s";
+        EXPECT_EQ(Published<u32>(*m_Scene, 60, "WaitSeconds"), flow->WaitSeconds);
+        EXPECT_EQ(GuestFlow::ReasonOf(*flow), GuestFlow::QueueReason::NotServing);
+        EXPECT_EQ(LiftOf(*m_Scene, 61).QueueLength(), 0u) << "the tow's last rider is up";
+        EXPECT_EQ(Published<u32>(*m_Scene, 61, "WaitSeconds"), 0u);
 
         RunUntil(*m_Scene, At(23));
         const L::Lift& lift = LiftOf(*m_Scene, 60);
@@ -1155,7 +1250,8 @@ namespace Kestrel::Tests
         for (sizet at = grouped.size(); at > 3; at -= 3)
             grouped.insert(at - 3, ",");
         EXPECT_NE(line.find("longest queue " + grouped + " at"), std::string::npos) << line;
-        EXPECT_NE(line.find("at T-bar 120"), std::string::npos) << line;
+        // Named as the construction panel and the map name it.
+        EXPECT_NE(line.find(std::format("at Lift #{} (", LiftOf(*m_Scene, 120).ConstructionObject)), std::string::npos) << line;
         EXPECT_NE(line.find("min)"), std::string::npos) << line;
     }
 #endif
