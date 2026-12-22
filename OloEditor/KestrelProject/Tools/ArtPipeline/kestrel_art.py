@@ -601,7 +601,9 @@ class Builder:
         Blender lights both sides of a face, so a preview hides it. The engine draws the back face with
         its normal pointing away, which turns any material into a mirror.
         """
-        # Blender's own triangles: a fan would misjudge a bent face with a notch.
+        # Blender's own triangles, which it picks by face normal: a fan would misjudge a bent face
+        # with a notch, and so would stale normals.
+        self.bm.normal_update()
         triangles = {}
         for loops in self.bm.calc_loop_triangles():
             triangles.setdefault(loops[0].face, []).append([loop.vert.co for loop in loops])
@@ -610,15 +612,19 @@ class Builder:
             if start in seen:
                 continue
             seen.add(start)
-            shell, open_edges = [start], False
+            # An edge with more than two faces is where parts touch: a shell does not grow across it.
+            # It is closed when its faces walk each edge as often one way as the other.
+            shell, walked = [start], {}
             for face in shell:  # grows while it is walked
-                for edge in face.edges:
-                    open_edges |= len(edge.link_faces) != 2 or not edge.is_contiguous
-                    for other in edge.link_faces:
-                        if other not in seen:
-                            seen.add(other)
-                            shell.append(other)
-            if open_edges:
+                for loop in face.loops:
+                    way = 1 if loop.vert is loop.edge.verts[0] else -1
+                    walked[loop.edge] = walked.get(loop.edge, 0) + way
+                    if len(loop.edge.link_faces) == 2:
+                        for other in loop.edge.link_faces:
+                            if other not in seen:
+                                seen.add(other)
+                                shell.append(other)
+            if any(walked.values()):
                 continue
             middle = shell[0].calc_center_median()
             # Each triangle and the point `middle` span a tetrahedron; their signed volumes add up.
