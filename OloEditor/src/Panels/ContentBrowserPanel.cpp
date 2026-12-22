@@ -4,6 +4,7 @@
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/MaterialAsset.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Core/YAMLConverters.h"
 #include "OloEngine/Dialogue/DialogueTreeAsset.h"
@@ -1258,18 +1259,11 @@ namespace OloEngine
                     }
                     std::filesystem::path currentDir =
                         m_DirectoryTree.GetAssetRoot() / (m_CurrentDirectory ? m_CurrentDirectory->RelativePath : "");
-                    std::filesystem::path matPath = currentDir / (std::string(matName) + ".material");
-                    YAML::Emitter out;
-                    out << YAML::BeginMap;
-                    out << YAML::Key << "Material" << YAML::Value << YAML::BeginMap;
-                    out << YAML::Key << "Name" << YAML::Value << matName;
-                    out << YAML::Key << "BaseColor" << YAML::Value << glm::vec4(1.0f, 1.0f, 1.0f, 1.0f);
-                    out << YAML::Key << "Metallic" << YAML::Value << 0.0f;
-                    out << YAML::Key << "Roughness" << YAML::Value << 0.5f;
-                    out << YAML::EndMap;
-                    out << YAML::EndMap;
-
-                    if (!FileSystem::WriteFileAtomically(matPath, out.c_str(), { .TextMode = true }))
+                    const std::filesystem::path matPath = currentDir / (std::string(matName) + ".olomaterial");
+                    // Through the asset manager, so the file has the format the
+                    // material serializer reads and is registered at once.
+                    auto assetManager = Project::GetAssetManager().As<EditorAssetManager>();
+                    if (!assetManager || !assetManager->CreateOrReplaceAsset<MaterialAsset>(matPath))
                     {
                         OLO_CORE_ERROR("Failed to create material file: {}", matPath.string());
                         ImGui::CloseCurrentPopup();
