@@ -1481,7 +1481,7 @@ void main()
             << "These shaders build as the Vulkan material heap arm but still declare one of the five\n"
                "material-local samplers. CommandDispatch::BindPBRTextures skips those five binds for such a\n"
                "program, so the declaration is a sampler NOTHING binds — it samples whatever that unit last\n"
-               "held and the frame still looks plausible. Convert it with OLO_HEAP_MATERIAL_TEX_2D, or take\n"
+               "held and the frame still looks plausible. Convert it with OLO_HEAP_SURFACE_TEX_2D, or take\n"
                "the shader off the arm (ADR 0011 amendment (96))."
             << report;
     }

@@ -114,6 +114,12 @@ namespace OloEngine
         // (binding-cache-cold); engine code calls InvalidateBindingCaches.
         static void ForgetBindingCaches();
 
+        // Take the material samplers of the slot path off their texture units
+        // (issue #2168) and forget the binds that used them. The end of a view
+        // calls it, so nothing that binds a texture behind the engine afterwards
+        // is sampled with a material's state.
+        static void ReleaseMaterialSamplers();
+
         // Apply a command's PODRenderState (skipped when the index matches the
         // last one applied -- InvalidateRenderStateCache() is how a pass that
         // touched state behind the queue's back forces a re-apply).

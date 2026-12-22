@@ -2572,7 +2572,9 @@ sampler state into the `uvec2` handle, so a GL offset is a complete descriptor.
 (`HeapBinding::MaterialTexture2DSampler()`), so one lane covers all five and it is frame-uniform
 rather than per-material. `PBRMaterialUBO::HeapOffsets[2].w` is already reserved unused and is where
 it goes; on GL it stays `kNullHeapOffset` and means nothing, which is correct, because a GL handle
-needs no sampler.
+needs no sampler. (Since #2168 there are two: `[2].w` is the anisotropic state of every mipped map,
+`HeapBinding::MaterialSurfaceSampler`, and `[2].y` the isotropic one for a map with a single level.
+Bit 0 of a map's offset picks.)
 
 **`nonuniformEXT` is required by the declaration, not by today's divergence.** In a raster draw the
 material is uniform across the draw and its offsets come from a UBO, so the index is already

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/MaterialFiltering.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 
@@ -75,6 +76,10 @@ namespace OloEngine
         // above; High is 1, the bias that leaves every coat as authored.
         f32 GroomDetailBias = 1.0f;
 
+        // Material texture anisotropy (issue #2168), see
+        // RendererSettings::MaterialAnisotropy.
+        u32 MaterialAnisotropy = kMaterialAnisotropyDefault;
+
         // Realtime DDGI (issue #632). Applied to RendererSettings via
         // ApplyTieringToRendererSettings — one-directional (not part of the
         // per-scene PP overlay StripTieringOverlay round-trips), since
@@ -108,6 +113,11 @@ namespace OloEngine
     //   OLO_GROOM_LOD_CROSSFADE_FRAMES   GroomLodCrossFadeFrames (#1612), 0..120
     //   OLO_GROOM_LOD_MAX_CROSSFADES     GroomLodMaxCrossFades (#1612), 0..64
     void RegisterGroomCVars();
+
+    // OLO_MATERIAL_ANISOTROPY: a view of RendererSettings::MaterialAnisotropy (#2168),
+    // a whole number in [kMaterialAnisotropyMin, kMaterialAnisotropyMax]. Same rules as
+    // the groom variables above.
+    void RegisterMaterialFilteringCVars();
 
     // Copy tier-owned PP fields from tiering into pp (single mapping used by Apply and Strip).
     void CopyTierPPFields(const QualityTieringSettings& tiering, PostProcessSettings& pp);

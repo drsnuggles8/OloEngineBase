@@ -644,6 +644,37 @@ namespace OloEngine
             changed = true;
     }
 
+    void RendererSettingsPanel::DrawTextureControls(QualityTieringSettings& qt, bool& changed)
+    {
+        ImGui::Spacing();
+        ImGui::TextDisabled("Textures");
+        static constexpr std::array<u32, 5> kDegrees{ 1u, 2u, 4u, 8u, 16u };
+        const std::string current =
+            qt.MaterialAnisotropy <= 1u ? std::string("Off") : std::to_string(qt.MaterialAnisotropy) + "x";
+        if (ImGui::BeginCombo("Anisotropic filtering##qt", current.c_str()))
+        {
+            for (const u32 degree : kDegrees)
+            {
+                const std::string label = degree == 1u ? std::string("Off") : std::to_string(degree) + "x";
+                const bool selected = qt.MaterialAnisotropy == degree;
+                if (ImGui::Selectable(label.c_str(), selected) && !selected)
+                {
+                    qt.MaterialAnisotropy = degree;
+                    changed = true;
+                }
+                if (selected)
+                    ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("Keeps mesh material textures sharp on floors, roads and walls seen at a\n"
+                              "flat angle. Limited by the graphics card. Terrain layers have their own.\n"
+                              "Console: OLO_MATERIAL_ANISOTROPY.");
+        }
+    }
+
     void RendererSettingsPanel::DrawGroomControls(QualityTieringSettings& qt, bool& changed)
     {
         ImGui::Spacing();
@@ -747,6 +778,7 @@ namespace OloEngine
             DrawShadowControls(qt, changed);
             DrawAOControls(qt, changed);
             DrawPostProcessControls(qt, changed);
+            DrawTextureControls(qt, changed);
             DrawGroomControls(qt, changed);
 
             if (changed)

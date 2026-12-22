@@ -112,7 +112,7 @@ is per-declaration.
 ...
 #ifdef OLO_MATERIAL_VULKAN_HEAP_READER
 #include "include/DescriptorHeapTextures.glsl"
-#define u_AlbedoMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
+#define u_AlbedoMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET)
 #elif defined(OLO_BINDLESS)                    // the GL arm, unchanged
 ...
 #else                                          // classic declarations
@@ -140,9 +140,14 @@ from the GL tier, which compiles the same source at vulkan_1_2 without the macro
   `HeapBinding::ShaderHeapGeneration()` moves on exactly the events that can reassign a slot, and
   `CommandDispatch`'s material-UBO cache key carries it alongside the heap epoch.
 - **A sampler offset is a SECOND index.** `GL_ARB_bindless_texture` bakes sampler state into its
-  handle; `GL_EXT_descriptor_heap` does not. One lane (`HeapOffsets[2].w`) serves all five, because
-  every material 2D descriptor is minted with `HeapBinding::MaterialTexture2DSampler()` — it is
-  frame-uniform, not per-material. On GL that lane means nothing and stays null.
+  handle; `GL_EXT_descriptor_heap` does not. Two lanes serve every map and are frame-uniform, not
+  per-material: `HeapOffsets[2].w` is `HeapBinding::MaterialSurfaceSampler()` at the current
+  anisotropy, `[2].y` the isotropic `MaterialTexture2DSampler()` for a map with one mip level
+  (#2168). Bit 0 of the map's own offset chooses (`HeapBinding::kShaderHeapIsotropicBit`); a byte
+  offset is a multiple of the descriptor stride, so the bit is free. `OLO_HEAP_SURFACE_TEX_2D` masks
+  it off. The offsets in `MaterialShaderHeapRecord` do NOT carry it, because the ray-query shaders
+  index with them as they are; `oloHeapSurfaceTextures` adds it from the record's flags for a raster
+  draw. On GL both lanes mean nothing and stay null.
 - **Only textures AT REST convert**, which is why the scope stops at the five: the environment
   cubemap and the IBL trio are baked into render targets, and this resolver cannot move a layout.
 - **A shared stage BODY cannot grant the arm: state the opt-in once per ENTRY POINT, and every

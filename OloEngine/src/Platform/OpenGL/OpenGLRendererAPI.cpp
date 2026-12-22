@@ -4,6 +4,7 @@
 #include "Platform/OpenGL/OpenGLDebug.h"
 #include "Platform/OpenGL/OpenGLUtilities.h"
 #include "Platform/OpenGL/OpenGLRHIConversions.h"
+#include "Platform/OpenGL/OpenGLSamplers.h"
 #include "Platform/OpenGL/OpenGLTextureCubemap.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
@@ -84,6 +85,8 @@ namespace OloEngine
         // inherits as the empty RendererAPI base default — and it runs while the context
         // is still current, which is exactly the deadline a GL delete has.
         OpenGLTextureCubemap::ShutdownSharedResources();
+        // The material samplers of the slot path, taken off their units first.
+        OpenGLSamplers::Shutdown();
         m_GpuResourcesReleased = true;
     }
 
@@ -836,7 +839,7 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        glBindTextureUnit(slot, textureID);
+        OpenGLSamplers::BindTextureUnit(slot, textureID);
     }
 
     void OpenGLRendererAPI::BindImageTexture(u32 unit, u32 textureID, u32 mipLevel, bool layered, u32 layer,
@@ -2873,6 +2876,20 @@ namespace OloEngine
     void OpenGLRendererAPI::BindTexture(u32 slot, RHI::ResourceHandle texture)
     {
         BindTexture(slot, Utils::ResolveNativeAs(texture, RHI::ResourceKind::Texture));
+    }
+
+    void OpenGLRendererAPI::BindTexture(u32 slot, RHI::ResourceHandle texture, const RHI::SamplerDesc& sampler)
+    {
+        const GLuint textureID = Utils::ResolveNativeAs(texture, RHI::ResourceKind::Texture);
+        if (sampler.Source == RHI::SamplerSource::Explicit && sampler.MaxAnisotropy > 1.0f && textureID != 0u)
+            OpenGLSamplers::BindTextureUnitSampled(slot, textureID, sampler);
+        else
+            BindTexture(slot, textureID);
+    }
+
+    void OpenGLRendererAPI::ReleaseTextureSamplers()
+    {
+        OpenGLSamplers::ReleaseUnits();
     }
 
     void OpenGLRendererAPI::BindImageTexture(u32 unit, RHI::ResourceHandle texture, u32 mipLevel, bool layered,

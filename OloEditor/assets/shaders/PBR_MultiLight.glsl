@@ -321,7 +321,7 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
 //     resolves an invalid handle to the reserved null and the mesh loses all
 //     ambient light.
 #ifdef OLO_MATERIAL_VULKAN_HEAP_READER
-// The heap arrays and OLO_HEAP_MATERIAL_TEX_2D. Guarded internally by
+// The heap arrays and OLO_HEAP_SURFACE_TEX_2D. Guarded internally by
 // `#ifdef OLO_VULKAN`, so it contributes nothing on any other route.
 #include "include/DescriptorHeapTextures.glsl"
 
@@ -339,12 +339,12 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
 // is the GL raw-GLSL route's marker, scanned by CreateProgramFromRawGLSL, and a
 // shader carrying it takes the ARB_bindless_texture arm. This arm's marker is
 // the one defined at the top of the stage.
-#define u_AlbedoMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_MetallicRoughnessMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_METALLIC_ROUGHNESS_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_NormalMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_NORMAL_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_AOMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_AO_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_EmissiveMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_EMISSIVE_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_ThicknessMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_THICKNESS_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
+#define u_AlbedoMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET)
+#define u_MetallicRoughnessMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_METALLIC_ROUGHNESS_OFFSET)
+#define u_NormalMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_NORMAL_OFFSET)
+#define u_AOMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_AO_OFFSET)
+#define u_EmissiveMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_EMISSIVE_OFFSET)
+#define u_ThicknessMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_THICKNESS_OFFSET)
 
 #elif defined(OLO_BINDLESS)
 // The opt-in marker CreateProgramFromRawGLSL scans for to decide that this

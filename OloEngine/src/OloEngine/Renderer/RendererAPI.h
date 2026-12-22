@@ -625,6 +625,13 @@ namespace OloEngine
         // Nearest/Repeat noise) must reach the backend or it silently samples
         // with the inherit state — the heap-off half of the §4f contract.
         virtual void BindTexture(u32 slot, RHI::ResourceHandle texture, const RHI::SamplerDesc& sampler);
+
+        // Take the sampler overrides of explicit-sampler binds off the texture
+        // units. OpenGL keeps one on a unit until the next engine bind there, and
+        // it would override whatever raw GL binds next (OpenGLSamplers.h). Called
+        // once a view has been drawn. Nothing to do where samplers are not unit
+        // state.
+        virtual void ReleaseTextureSamplers() {}
         virtual void BindImageTexture(u32 unit, RHI::ResourceHandle texture, u32 mipLevel, bool layered,
                                       u32 layer, RHI::Access access, RHI::Format format) = 0;
 

@@ -90,8 +90,8 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
 // uses, so they sample the same descriptor the colour pass does.
 #ifdef OLO_MATERIAL_VULKAN_HEAP_READER
 #include "DescriptorHeapTextures.glsl"
-#define u_AlbedoMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_NormalMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_NORMAL_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
+#define u_AlbedoMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET)
+#define u_NormalMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_NORMAL_OFFSET)
 #elif defined(OLO_BINDLESS)
 #define OLO_MATERIAL_HEAP_READER 1
 #define u_AlbedoMap OLO_MATERIAL_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET)
