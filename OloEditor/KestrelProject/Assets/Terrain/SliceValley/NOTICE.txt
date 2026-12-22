@@ -1,5 +1,8 @@
-SliceValley_GLO30_Crop.tif, SliceValley_Height.png and Horizon/*.png are third-party data under
-their own licence, not under KESTREL's proprietary licence or the engine's BSD licence.
+SliceValley_GLO30_Crop.tif, SliceValley_Height.png, SliceValley_Relief.png, SliceValley_Form.png and
+Horizon/*.png are third-party data under their own licences, not under KESTREL's proprietary licence
+or the engine's BSD licence. Two sources:
+
+1. Copernicus DEM GLO-30
 
 Source: Copernicus DEM GLO-30 Public, tiles Copernicus_DSM_COG_10_N47_00_E012_00_DEM
 and Copernicus_DSM_COG_10_N47_00_E013_00_DEM.
@@ -11,8 +14,8 @@ Article 6(a):
 
 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 
-SliceValley_Height.png and Horizon/*.png are adapted elevations. Notice required by
-Article 6(b):
+SliceValley_Height.png, SliceValley_Relief.png and Horizon/*.png are adapted elevations. Notice
+required by Article 6(b):
 
 produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved
 
@@ -23,3 +26,13 @@ The organisations in charge of the Copernicus programme by law or by delegation 
 Neither the Licensor, the Provider (Airbus Defence and Space GmbH) nor any other entity in charge
 of the Copernicus programme endorses KESTREL or OloEngine (Article 6(d)). Anyone we grant the
 right to redistribute this data must be bound by the same obligations (Article 6(e)).
+
+2. ALS DTM of the Austrian survey office
+
+SliceValley_Relief.png, SliceValley_Form.png and Horizon/*.png also contain, in changed form:
+
+Bundesamt für Eich- und Vermessungswesen (BEV), ALS DTM, Höhenraster 1 m, reference date
+15 September 2024. https://doi.org/10.48677/5f1a1cd9-1690-4b48-87ba-81016ce006fd
+Licence: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+Changes: the heights were resampled and merged with source 1 at the borders; slopes, rock, scree and
+open sky were derived from them. The BEV does not endorse KESTREL or OloEngine.

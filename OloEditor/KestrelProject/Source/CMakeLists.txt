@@ -184,6 +184,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelLiftsScaleTest.cpp
         Tests/KestrelUiThemeVisualEvidenceTest.cpp
         Tests/KestrelReferenceAssetsInGameTest.cpp
+        Tests/KestrelMountainInGameTest.cpp
         Tests/KestrelMenuVisualEvidenceTest.cpp
         Tests/KestrelVisualCapture.h
 )

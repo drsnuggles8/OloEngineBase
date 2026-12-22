@@ -45,6 +45,8 @@ share is not drawn. Leave one out and the height and slope rules keep deciding i
   the straight line between them. The edge to the play area carries every post of its rim.
 - The maps sit on `TEX_SPECULAR` and `TEX_NORMAL`, which no material uses under terrain. Bind them tracked, like the macro map.
 
+- **Foliage does not read the form.** Trees are placed by the height map's slope.
+
 ## Cost
 
 Two texture reads more per terrain pixel in the play area, one on the mountains. GPU memory: 22 MiB for a 2048 relief (two half

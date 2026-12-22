@@ -14,6 +14,23 @@
     "HorizontalCrs": "EPSG:4326 (WGS 84), PixelIsPoint, 1 arc-second posts",
     "VerticalDatum": "EGM2008 geoid, metres"
   },
+  "Survey": {
+    "Dataset": "ALS DTM, Höhenraster 1 m, reference date 15.09.2024",
+    "Publisher": "Bundesamt für Eich- und Vermessungswesen (BEV)",
+    "Licence": "CC-BY-4.0",
+    "LicenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "Record": "https://doi.org/10.48677/5f1a1cd9-1690-4b48-87ba-81016ce006fd",
+    "HorizontalCrs": "EPSG:3035, 1 m cells",
+    "UrlPrefix": "https://data.bev.gv.at/download/ALS/DTM/20240915/",
+    "Tiles": {
+      "ALS_DTM_CRS3035RES50000mN2650000E4450000.tif": "28ab06baa-6308e66a76680",
+      "ALS_DTM_CRS3035RES50000mN2650000E4500000.tif": "2e1fdb3a7-6308ece4e6f40",
+      "ALS_DTM_CRS3035RES50000mN2650000E4550000.tif": "2e578b03d-6308f31e7df00",
+      "ALS_DTM_CRS3035RES50000mN2700000E4450000.tif": "191fa03c3-6309173d51700",
+      "ALS_DTM_CRS3035RES50000mN2700000E4500000.tif": "195600879-63091b2b71cc0",
+      "ALS_DTM_CRS3035RES50000mN2700000E4550000.tif": "2d5dce95d-63092391fae80"
+    }
+  },
   "Crops": {
     "Gameplay": {
       "File": "SliceValley_GLO30_Crop.tif",
@@ -29,7 +46,8 @@
       "RadiusTiles": 3,
       "TileResolution": 257,
       "ApplyCurvature": true,
-      "Directory": "Horizon"
+      "Directory": "Horizon",
+      "Form": true
     }
   },
   "Import": {
@@ -46,6 +64,13 @@
     "Heightmap": "SliceValley_Height.png",
     "BaseElevationMetres": 800.0,
     "HeightScaleMetres": 1500.0,
+    "Form": {
+      "Relief": "SliceValley_Relief.png",
+      "Shares": "SliceValley_Form.png",
+      "NearMetres": 60,
+      "FarMetres": 320,
+      "RockLayer": "Rock"
+    },
     "Forest": {
       "Seed": 1734,
       "PatchMetres": 340,

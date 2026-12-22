@@ -1,0 +1,191 @@
+// OLO_TEST_LAYER: L6
+
+// The mountain look of #2173 as the game shows it, for the owner's judgement: one valley side at 500 m,
+// 2.5 km and 10 km and the horizon behind it, morning, noon and evening of one clear day, each view
+// twice:
+//   NoForm  the ground as the simulation has it, lit by its own slope;
+//   Form    with the surveyed relief, rock and scree, and open sky.
+// The horizon's heights and mesh are the same in both: for those, compare with a build from before #2173.
+// The eyes are those of tools/kestrel-terrain/preview_form.py.
+// Run in its own process with OLO_KESTREL_MOUNTAIN=vulkan or gl. Writes PNGs into git-ignored
+// OloEditor/assets/tests/visual/mountain/.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelConstructionTestSupport.h"
+#include "KestrelVisualCapture.h"
+#include "Kestrel/Simulation/FirstDescent.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+
+#include "OloEngine/Core/Environment.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/SceneTransition.h"
+#include "OloEngine/Terrain/TerrainForm.h"
+#include "OloEngine/Terrain/TerrainStreamer.h"
+
+#include <glm/gtc/quaternion.hpp>
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    namespace
+    {
+        using namespace OloEngine;
+        using namespace ConstructionFixture;
+
+        constexpr u64 kHour = 3600;
+        constexpr u64 kDay = 24 * kHour;
+        constexpr int kWarmupFrames = 90; // sky bake, terrain pages, clouds and foliage settle
+
+        struct View
+        {
+            const char* Name;
+            glm::vec3 Eye;
+            glm::vec3 Target;
+        };
+        constexpr f32 kClearance = 12.0f; // an eye below this over the ground is lifted to it
+        const View kViews[] = {
+            { "1_500m", { -2350.0f, 1420.0f, 2050.0f }, { -2920.0f, 1130.0f, 2560.0f } },
+            { "2_2500m", { -1300.0f, 1500.0f, 900.0f }, { -3000.0f, 1050.0f, 3100.0f } },
+            { "3_10km", { 3600.0f, 2350.0f, -3900.0f }, { -2600.0f, 700.0f, 3600.0f } },
+            { "4_Horizon", { -1200.0f, 1550.0f, 2300.0f }, { -1000.0f, 1330.0f, 9000.0f } },
+        };
+
+        struct Hour
+        {
+            const char* Name;
+            u64 Time;
+        };
+        constexpr Hour kHours[] = { { "Morning", 9 * kHour }, { "Noon", 12 * kHour }, { "Evening", 16 * kHour } };
+
+        void DropForm(TerrainComponent& terrain)
+        {
+            ASSERT_TRUE(terrain.m_TerrainData && terrain.m_TerrainData->GetForm()) << "the scene's terrain has no form to compare with";
+            terrain.m_TerrainData->SetForm(nullptr);
+            TArray<Ref<TerrainTile>> tiles;
+            terrain.m_Streamer->GetReadyTiles(tiles);
+            for (auto& tile : tiles)
+                tile->GetTerrainData()->SetForm(nullptr);
+            terrain.m_AutoSplatNeedsRebuild = true; // the weights had the form's rock in them, the tiles' too
+        }
+
+        TEST(KestrelMountainInGame, OneValleySideAndTheHorizonThroughAClearDay)
+        {
+            const auto mode = Env::Get("OLO_KESTREL_MOUNTAIN");
+            if (!mode || mode->empty())
+                GTEST_SKIP() << "Set OLO_KESTREL_MOUNTAIN=vulkan or gl to capture the mountain";
+            ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
+            const bool vulkan = *mode == "vulkan";
+
+            VisualCaptureDevice device;
+            ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL mountain look"));
+
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            // The HUD's scripts do not run here, so its canvases would only show placeholders.
+            TArray<Entity> canvases;
+            for (const auto entity : scene->GetAllEntitiesWith<UICanvasComponent>())
+                canvases.Add(Entity{ entity, scene.Raw() });
+            for (Entity canvas : canvases)
+                scene->DestroyEntity(canvas);
+
+            scene->PinGameContent();
+            scene->PrepareNewGameWorld({});
+            auto& clock = Clock::Ensure(*scene);
+            clock.Pacing.Speed = 0;
+            clock.StepBudgetMicroseconds = 0;
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+
+            // The first day of the campaign's own weather that is clear at all three hours.
+            const auto clearNow = [&]()
+            {
+                const auto sky = Weather::Sample(*scene, glm::vec3(0.0f, 800.0f, 0.0f));
+                return sky && sky->CloudFraction < 0.25f && Climate::Kind(*sky) == Climate::Precipitation::None;
+            };
+            u64 day = 0;
+            for (u64 candidate = 1; candidate < 90 && day == 0; ++candidate)
+            {
+                bool clear = true;
+                for (const Hour& hour : kHours)
+                {
+                    if (candidate * kDay + hour.Time > Clock::Now(*scene))
+                        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, candidate * kDay + hour.Time, 0));
+                    clear = clear && clearNow();
+                }
+                // Two clear days in a row: the capture needs the morning again.
+                day = clear ? candidate + 1 : 0;
+            }
+            ASSERT_NE(day, 0u) << "no clear day in the first 90";
+
+            scene->SetGridVisible(false);
+            scene->SetWorldAxisHelperVisible(false);
+            scene->SetLightGizmosVisible(false);
+            scene->SetIs3DModeEnabled(true);
+            scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
+            Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+            // What the runtime does when it opens a scene: its own render settings, then the
+            // project's quality tier.
+            SceneTransition::ApplySceneRenderSettings(*scene);
+            scene->SetRenderingEnabled(true);
+            std::cout << "[Mountain] preset=" << QualityPresetToString(Project::GetActive()->GetConfig().QualityTiering.Preset)
+                      << " path=" << ToToken(Renderer3D::GetRendererSettings().Path) << " day=" << day << '\n';
+
+            Entity camera = scene->GetPrimaryCameraEntity();
+            ASSERT_TRUE(camera);
+            auto terrains = scene->GetAllEntitiesWith<TerrainComponent>();
+            ASSERT_NE(terrains.begin(), terrains.end());
+            Entity ground{ *terrains.begin(), scene.Raw() };
+            const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/mountain";
+
+            for (const std::string_view stage : { "Form", "NoForm" })
+            {
+                if (stage == "NoForm")
+                    ASSERT_NO_FATAL_FAILURE(DropForm(ground.GetComponent<TerrainComponent>()));
+                for (const Hour& hour : kHours)
+                {
+                    const u64 time = (day + (stage == "NoForm" ? 1 : 0)) * kDay + hour.Time;
+                    ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, time, 0));
+                    std::cout << "[Mountain] " << stage << ' ' << hour.Name << " clear=" << clearNow() << '\n';
+                    // The shown sun follows a time jump at a capped pace, and the weather blends in.
+                    for (int i = 0; i < 12; ++i)
+                        ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                             { scene->OnUpdateRuntime(Timestep{ 1.0f }); }));
+                    for (const View& view : kViews)
+                    {
+                        glm::vec3 eye = view.Eye;
+                        const auto floor = C::GroundHeight(*scene, glm::vec2(eye.x, eye.z));
+                        ASSERT_TRUE(floor) << view.Name;
+                        eye.y = std::max(eye.y, *floor + kClearance);
+                        for (int i = 0; i < kWarmupFrames; ++i)
+                        {
+                            ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                                 {
+                                auto& transform = camera.GetComponent<TransformComponent>();
+                                transform.Translation = scene->AbsoluteToRebased(eye);
+                                transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - eye), glm::vec3(0, 1, 0)));
+                                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
+                        }
+                        const auto file = directory / (std::string(view.Name) + "_" + hour.Name + "_" + std::string(stage) +
+                                                       (vulkan ? "_Vulkan.png" : "_OpenGL.png"));
+                        const auto pixels = CaptureUIComposite(file);
+                        ASSERT_FALSE(pixels.empty()) << view.Name;
+                        const f64 luminance = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
+                        std::cout << "[Mountain] " << file.string() << " mean_luminance=" << luminance << '\n';
+                        EXPECT_GT(luminance, 12.0) << view.Name << " is black";
+                        EXPECT_LT(luminance, 250.0) << view.Name << " is blown out";
+                    }
+                }
+            }
+        }
+    } // namespace
+} // namespace Kestrel::Tests
