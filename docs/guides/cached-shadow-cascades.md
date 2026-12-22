@@ -146,6 +146,25 @@ and caster lists they already change. No separate invalidation call exists.
   path and both backends, with the negative control), and
   `VulkanPassSuite.ACachedCascadeRestoresItsStaticLayerUnderTheMovingCasters`.
 
+## Timing it
+
+`AllPaths/KestrelStartForestEvidence.StartViewAndHighZoomShadowCacheReport/Deferred` times the cache on
+the KESTREL start scene's terrain and forest at StartView and HighZoom, native 1080p. It runs with
+`OLO_KESTREL_FOREST_TIMING=1` or `--olo-perf-machine=<tag>`, on a hardware GPU, and prints
+`[KestrelShadowCache]` lines: median and p95 of the ShadowPass GPU time, its static redraw and copies,
+the cascades' CPU time on the render thread and the whole frame.
+
+- Arms: `Uncached` (before #2091), `Steady` (the cache as shipped) and `Rebuild` (every static layer
+  redrawn every frame, so each frame costs what an invalidation frame costs).
+- The arms run in a palindrome of twelve blocks. Compare two neighbouring blocks of one arm first: a
+  difference between arms that is no larger than that is noise.
+- A block fails when a frame did not do its arm's work (a steady frame that redrew a layer), because
+  its times are then not that arm's.
+- The scene holds no guests, lifts or buildings, so `Steady` measures a moving layer that is only the
+  uncached cascade and the foliage the near cascades animate.
+- Use a Release build, with nothing else on the GPU. The RX 5600 XT runs OpenGL only: the engine
+  refuses its Vulkan driver ([vulkan-support-matrix.md](../agent-rules/vulkan-support-matrix.md)).
+
 ## Limits
 
 - A static layer is redrawn whole; an edit in one corner costs a full cascade redraw.

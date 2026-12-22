@@ -4,6 +4,7 @@
 #include "OloEngine/Core/DebugLevers.h"
 #include "../../TestTempDir.h"
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
@@ -180,6 +181,47 @@ namespace OloEngine::Tests
             ScopedUncachedCascades& operator=(const ScopedUncachedCascades&) = delete;
             ScopedUncachedCascades(ScopedUncachedCascades&&) = delete;
             ScopedUncachedCascades& operator=(ScopedUncachedCascades&&) = delete;
+        };
+
+        [[nodiscard]] f64 SamplePercentile(std::vector<f64> values, f64 p)
+        {
+            if (values.empty())
+                return -1.0;
+            std::ranges::sort(values);
+            const sizet idx = static_cast<sizet>(std::ceil(p * static_cast<f64>(values.size())));
+            return values[std::min(values.size() - 1u, idx > 0u ? idx - 1u : 0u)];
+        }
+
+        [[nodiscard]] f64 SampleMedian(std::vector<f64> values)
+        {
+            if (values.empty())
+                return -1.0;
+            std::ranges::sort(values);
+            const sizet mid = values.size() / 2u;
+            return (values.size() % 2u == 1u) ? values[mid] : 0.5 * (values[mid - 1u] + values[mid]);
+        }
+
+        // Hands each resolved GPU frame of a measured window out once. Built
+        // after the warmup: it marks the last frame ISSUED (CurrentFrameNumber,
+        // not the lagged FrameNumber), so warmup queries that resolve on
+        // measured ticks are left out.
+        class MeasuredGpuFrames
+        {
+          public:
+            [[nodiscard]] bool Accept(const GPUPassTimerPool::FrameTimings& gpu, u64 maxFrame)
+            {
+                if (gpu.FrameNumber <= m_LastAccepted || gpu.FrameNumber > maxFrame || gpu.IsStale() || !gpu.Frame.IsValid())
+                    return false;
+                m_LastAccepted = gpu.FrameNumber;
+                return true;
+            }
+            [[nodiscard]] u64 LastAccepted() const
+            {
+                return m_LastAccepted;
+            }
+
+          private:
+            u64 m_LastAccepted = GPUPassTimerPool::GetInstance().GetLastFrameTimings().CurrentFrameNumber;
         };
 
         struct SavedTileCanopy
@@ -967,6 +1009,196 @@ namespace OloEngine::Tests
                               PathName(GetParam()) + "_" + angle;
             MountainEvidence::WriteFrame(name, image, w, h, Renderer3D::GetRenderScale());
         }
+
+        // Why a timing report does not run here; empty when it does.
+        [[nodiscard]] static std::string TimingSkipReason()
+        {
+            if (Options().PerfMachine.empty() && !Env::Get("OLO_KESTREL_FOREST_TIMING"))
+            {
+                return "pass --olo-perf-machine=<tag> or set OLO_KESTREL_FOREST_TIMING=1 to run the "
+                       "1080p frame-time report (keeps daytime sweeps off GPU timing)";
+            }
+            // Hardware-GPU timing report: skip on CPU software rasterizers (llvmpipe / lavapipe /
+            // SwiftShader / GDI Generic / Microsoft Basic Render Driver) so cross-vendor software CI
+            // does not spend tens of minutes timing 1080p frames.
+            if (TestRenderBackend::IsVulkanProcess())
+            {
+#if OLO_WITH_VULKAN
+                const VulkanDevice* device = VulkanDevice::Get();
+                if (device != nullptr && VulkanCapabilities::Evaluate(device->GetPhysicalDevice()).IsSoftware)
+                {
+                    return "hardware GPU required for KestrelStartForestEvidence frame-time report "
+                           "(software Vulkan device detected)";
+                }
+#endif
+            }
+            else if (const auto* glRenderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER)))
+            {
+                std::string lower(glRenderer);
+                for (char& ch : lower)
+                    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (lower.find("llvmpipe") != std::string::npos || lower.find("softpipe") != std::string::npos ||
+                    lower.find("swiftshader") != std::string::npos || lower.find("gdi generic") != std::string::npos ||
+                    lower.find("microsoft basic render driver") != std::string::npos)
+                {
+                    return std::format("hardware GPU required for KestrelStartForestEvidence frame-time report "
+                                       "(software OpenGL renderer: {})",
+                                       glRenderer);
+                }
+            }
+            return {};
+        }
+
+        struct RestoreProject
+        {
+            Ref<Project> Previous = Project::GetActive();
+            Ref<AssetManagerBase> PreviousAssets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+            ~RestoreProject()
+            {
+                Project::RestoreActive(Previous, PreviousAssets);
+            }
+        };
+
+        struct RestoreRenderer
+        {
+            RendererSettings Settings = Renderer3D::GetRendererSettings();
+            PostProcessSettings Post = Renderer3D::GetPostProcessSettings();
+            ShadowSettings Shadow = Renderer3D::GetShadowMap().GetSettings();
+            f32 Scale = Renderer3D::GetRenderScale();
+            ~RestoreRenderer()
+            {
+                Renderer3D::GetPostProcessSettings() = Post;
+                Renderer3D::SetRenderScale(Scale);
+                Renderer3D::GetRendererSettings() = Settings;
+                Renderer3D::ApplyRendererSettings();
+                Renderer3D::GetShadowMap().SetSettings(Shadow);
+            }
+        };
+
+        // KestrelStart.olo's terrain, forest, sun and camera for the timing
+        // reports: native 1080p, cascaded shadows, no TAA, no auto exposure.
+        // The scene goes before the renderer settings and the project it was
+        // loaded under are restored.
+        struct StartForest
+        {
+            RestoreProject ProjectBefore;
+            RestoreRenderer RendererBefore;
+            Ref<Scene> World;
+            Entity Terrain;
+            EditorCamera Camera;
+            StrategyPose StartView{};
+            StrategyPose HighZoom{};
+        };
+
+        void LoadStartForest(StartForest& forest)
+        {
+            ProjectConfig kestrelCfg;
+            kestrelCfg.Name = "KESTREL forest timing";
+            kestrelCfg.AssetDirectory = "Assets";
+            const auto kestrelDir = std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "KestrelProject";
+            ASSERT_TRUE(Project::NewInMemory(kestrelDir, kestrelCfg));
+
+            const auto startScenePath = kestrelDir / "Assets/Scenes/KestrelStart.olo";
+            const YAML::Node sourceRoot = YAML::LoadFile(startScenePath.string());
+            ASSERT_TRUE(sourceRoot["Entities"] && sourceRoot["Entities"].IsSequence());
+            YAML::Node filteredRoot;
+            filteredRoot["Scene"] = sourceRoot["Scene"];
+            filteredRoot["Version"] = sourceRoot["Version"];
+            YAML::Node filteredEntities(YAML::NodeType::Sequence);
+            for (const auto& ent : sourceRoot["Entities"])
+            {
+                const auto tagNode = ent["TagComponent"] ? ent["TagComponent"]["Tag"] : YAML::Node{};
+                if (!tagNode)
+                    continue;
+                const std::string tag = tagNode.as<std::string>("");
+                if (tag != "Strategy Camera" && tag != "Prototype Massif" && tag != "Sun")
+                    continue;
+                YAML::Node copy = YAML::Clone(ent);
+                copy.remove("ScriptComponent");
+                copy.remove("KestrelWeatherComponent");
+                filteredEntities.push_back(copy);
+            }
+            filteredRoot["Entities"] = filteredEntities;
+            ASSERT_EQ(filteredEntities.size(), 3u);
+
+            YAML::Emitter emitter;
+            emitter << filteredRoot;
+
+            Ref<Scene>& scene = forest.World;
+            scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(RunInFrame([&]()
+                                               { ASSERT_TRUE(SceneSerializer(scene).DeserializeFromYAML(emitter.c_str())); }));
+            scene->SetIs3DModeEnabled(true);
+            scene->SetGridVisible(false);
+            scene->SetWorldAxisHelperVisible(false);
+            scene->SetLightGizmosVisible(false);
+            scene->SetCameraFrustumsVisible(false);
+            scene->SetRenderingEnabled(true);
+            scene->OnViewportResize(kWidth, kHeight);
+            Renderer3D::OnWindowResize(kWidth, kHeight);
+
+            auto& settings = Renderer3D::GetRendererSettings();
+            settings.Path = GetParam();
+            settings.ShowGrid = false;
+            settings.Deferred.MSAASampleCount = 1;
+            auto& post = Renderer3D::GetPostProcessSettings();
+            post.AutoExposureEnabled = false;
+            post.Exposure = 1.0f;
+            post.TAAEnabled = false;
+            post.Upscale = UpscaleMode::Off;
+            Renderer3D::ApplyRendererSettings();
+
+            auto shadowSettings = Renderer3D::GetShadowMap().GetSettings();
+            shadowSettings.VSM.Enabled = false;
+            Renderer3D::GetShadowMap().SetSettings(shadowSettings);
+            ASSERT_FALSE(Renderer3D::GetShadowMap().IsVirtualShadowMapActive());
+
+            Entity cameraEntity;
+            for (auto e : scene->GetAllEntitiesWith<CameraComponent, TransformComponent>())
+            {
+                cameraEntity = Entity{ e, scene.get() };
+                break;
+            }
+            ASSERT_TRUE(cameraEntity);
+            const auto& camComp = cameraEntity.GetComponent<CameraComponent>();
+            const auto& camTx = cameraEntity.GetComponent<TransformComponent>();
+            const f32 startFovDeg = glm::degrees(camComp.Camera.GetPerspectiveVerticalFOV());
+            const f32 nearClip = camComp.Camera.GetPerspectiveNearClip();
+            const f32 farClip = camComp.Camera.GetPerspectiveFarClip();
+            const glm::vec3 camEuler = camTx.GetRotationEuler();
+            forest.StartView = {
+                "StartView",
+                camTx.Translation,
+                glm::degrees(-camEuler.y),
+                glm::degrees(-camEuler.x),
+            };
+            forest.HighZoom = { "HighZoom", { 0.0f, 1467.53f, 500.0f }, 0.0f, 60.0f };
+
+            for (auto e : scene->GetAllEntitiesWith<TerrainComponent, FoliageComponent>())
+            {
+                forest.Terrain = Entity{ e, scene.get() };
+                break;
+            }
+            ASSERT_TRUE(forest.Terrain);
+
+            forest.Camera = EditorCamera(startFovDeg, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), nearClip, farClip);
+            forest.Camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        }
+
+        // Runs frames until the forest has published nonzero instances.
+        void WaitForForest(StartForest& forest, const char* pose, const char* mode)
+        {
+            constexpr u32 kReadyDeadlineFrames = 240u;
+            const auto& foliage = forest.Terrain.GetComponent<FoliageComponent>();
+            for (u32 waitFrame = 0; waitFrame < kReadyDeadlineFrames; ++waitFrame)
+            {
+                RunEditorFramesOn(*forest.World, forest.Camera, 1u);
+                if (foliage.m_Renderer && !foliage.m_Renderer->IsRebuilding() && foliage.m_Renderer->GetTotalInstanceCount() > 0u)
+                    return;
+            }
+            FAIL() << pose << " " << mode << ": forest did not publish nonzero instances within " << kReadyDeadlineFrames
+                   << " frames";
+        }
     };
 
     TEST_P(KestrelStartForestEvidence, StartViewAndHighZoomAcrossMatrix)
@@ -1250,179 +1482,18 @@ namespace OloEngine::Tests
     TEST_P(KestrelStartForestEvidence, StartViewAndHighZoomFrameTimeReport)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        if (Options().PerfMachine.empty() && !Env::Get("OLO_KESTREL_FOREST_TIMING"))
-        {
-            GTEST_SKIP() << "pass --olo-perf-machine=<tag> or set OLO_KESTREL_FOREST_TIMING=1 to run the "
-                            "1080p frame-time report (keeps daytime sweeps off GPU timing)";
-        }
-        // Hardware-GPU timing report: skip on CPU software rasterizers (llvmpipe / lavapipe /
-        // SwiftShader / GDI Generic / Microsoft Basic Render Driver) so cross-vendor software CI
-        // does not spend tens of minutes timing 1080p frames.
-        if (TestRenderBackend::IsVulkanProcess())
-        {
-#if OLO_WITH_VULKAN
-            const VulkanDevice* device = VulkanDevice::Get();
-            if (device != nullptr && VulkanCapabilities::Evaluate(device->GetPhysicalDevice()).IsSoftware)
-            {
-                GTEST_SKIP() << "hardware GPU required for KestrelStartForestEvidence frame-time report "
-                                "(software Vulkan device detected)";
-            }
-#endif
-        }
-        else if (const auto* glRenderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER)))
-        {
-            std::string lower(glRenderer);
-            for (char& ch : lower)
-                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-            if (lower.find("llvmpipe") != std::string::npos || lower.find("softpipe") != std::string::npos ||
-                lower.find("swiftshader") != std::string::npos || lower.find("gdi generic") != std::string::npos ||
-                lower.find("microsoft basic render driver") != std::string::npos)
-            {
-                GTEST_SKIP() << "hardware GPU required for KestrelStartForestEvidence frame-time report "
-                                "(software OpenGL renderer: "
-                             << glRenderer << ")";
-            }
-        }
+        if (const std::string reason = TimingSkipReason(); !reason.empty())
+            GTEST_SKIP() << reason;
 #if OLO_WITH_VULKAN
         const u64 snapshots = VulkanStorageBuffer::GetSnapshotRefusedCount();
         const u64 transfers = VulkanStorageBuffer::GetTransferRefusedCount();
         const u64 overflows = TestRenderBackend::IsVulkanProcess() ? VulkanFrameArena::Get().GetOverflowCount() : 0;
 #endif
-        struct RestoreProject
-        {
-            Ref<Project> Previous = Project::GetActive();
-            Ref<AssetManagerBase> PreviousAssets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
-            ~RestoreProject()
-            {
-                Project::RestoreActive(Previous, PreviousAssets);
-            }
-        } project;
-
-        struct RestoreRenderer
-        {
-            RendererSettings Settings = Renderer3D::GetRendererSettings();
-            PostProcessSettings Post = Renderer3D::GetPostProcessSettings();
-            ShadowSettings Shadow = Renderer3D::GetShadowMap().GetSettings();
-            f32 Scale = Renderer3D::GetRenderScale();
-            ~RestoreRenderer()
-            {
-                Renderer3D::GetPostProcessSettings() = Post;
-                Renderer3D::SetRenderScale(Scale);
-                Renderer3D::GetRendererSettings() = Settings;
-                Renderer3D::ApplyRendererSettings();
-                Renderer3D::GetShadowMap().SetSettings(Shadow);
-            }
-        } rendererRestore;
-
-        ProjectConfig kestrelCfg;
-        kestrelCfg.Name = "KESTREL forest timing";
-        kestrelCfg.AssetDirectory = "Assets";
-        const auto kestrelDir = std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "KestrelProject";
-        ASSERT_TRUE(Project::NewInMemory(kestrelDir, kestrelCfg));
-
-        const auto startScenePath = kestrelDir / "Assets/Scenes/KestrelStart.olo";
-        const YAML::Node sourceRoot = YAML::LoadFile(startScenePath.string());
-        ASSERT_TRUE(sourceRoot["Entities"] && sourceRoot["Entities"].IsSequence());
-        YAML::Node filteredRoot;
-        filteredRoot["Scene"] = sourceRoot["Scene"];
-        filteredRoot["Version"] = sourceRoot["Version"];
-        YAML::Node filteredEntities(YAML::NodeType::Sequence);
-        for (const auto& ent : sourceRoot["Entities"])
-        {
-            const auto tagNode = ent["TagComponent"] ? ent["TagComponent"]["Tag"] : YAML::Node{};
-            if (!tagNode)
-                continue;
-            const std::string tag = tagNode.as<std::string>("");
-            if (tag != "Strategy Camera" && tag != "Prototype Massif" && tag != "Sun")
-                continue;
-            YAML::Node copy = YAML::Clone(ent);
-            copy.remove("ScriptComponent");
-            copy.remove("KestrelWeatherComponent");
-            filteredEntities.push_back(copy);
-        }
-        filteredRoot["Entities"] = filteredEntities;
-        ASSERT_EQ(filteredEntities.size(), 3u);
-
-        YAML::Emitter emitter;
-        emitter << filteredRoot;
-
-        Ref<Scene> scene = Scene::Create();
-        ASSERT_NO_FATAL_FAILURE(RunInFrame([&]()
-                                           { ASSERT_TRUE(SceneSerializer(scene).DeserializeFromYAML(emitter.c_str())); }));
-        scene->SetIs3DModeEnabled(true);
-        scene->SetGridVisible(false);
-        scene->SetWorldAxisHelperVisible(false);
-        scene->SetLightGizmosVisible(false);
-        scene->SetCameraFrustumsVisible(false);
-        scene->SetRenderingEnabled(true);
-        scene->OnViewportResize(kWidth, kHeight);
-        Renderer3D::OnWindowResize(kWidth, kHeight);
-
-        auto& settings = Renderer3D::GetRendererSettings();
-        settings.Path = GetParam();
-        settings.ShowGrid = false;
-        settings.Deferred.MSAASampleCount = 1;
-        auto& post = Renderer3D::GetPostProcessSettings();
-        post.AutoExposureEnabled = false;
-        post.Exposure = 1.0f;
-        post.TAAEnabled = false;
-        post.Upscale = UpscaleMode::Off;
-        Renderer3D::ApplyRendererSettings();
-
-        auto shadowSettings = Renderer3D::GetShadowMap().GetSettings();
-        shadowSettings.VSM.Enabled = false;
-        Renderer3D::GetShadowMap().SetSettings(shadowSettings);
-        ASSERT_FALSE(Renderer3D::GetShadowMap().IsVirtualShadowMapActive());
-
-        Entity cameraEntity;
-        for (auto e : scene->GetAllEntitiesWith<CameraComponent, TransformComponent>())
-        {
-            cameraEntity = Entity{ e, scene.get() };
-            break;
-        }
-        ASSERT_TRUE(cameraEntity);
-        const auto& camComp = cameraEntity.GetComponent<CameraComponent>();
-        const auto& camTx = cameraEntity.GetComponent<TransformComponent>();
-        const f32 startFovDeg = glm::degrees(camComp.Camera.GetPerspectiveVerticalFOV());
-        const f32 nearClip = camComp.Camera.GetPerspectiveNearClip();
-        const f32 farClip = camComp.Camera.GetPerspectiveFarClip();
-        const glm::vec3 camEuler = camTx.GetRotationEuler();
-        const StrategyPose startView{
-            "StartView",
-            camTx.Translation,
-            glm::degrees(-camEuler.y),
-            glm::degrees(-camEuler.x),
-        };
-        const StrategyPose highZoom{ "HighZoom", { 0.0f, 1467.53f, 500.0f }, 0.0f, 60.0f };
-
-        Entity terrainEntity;
-        for (auto e : scene->GetAllEntitiesWith<TerrainComponent, FoliageComponent>())
-        {
-            terrainEntity = Entity{ e, scene.get() };
-            break;
-        }
-        ASSERT_TRUE(terrainEntity);
-
-        EditorCamera camera(startFovDeg, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), nearClip, farClip);
-        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
-        auto& foliage = terrainEntity.GetComponent<FoliageComponent>();
-
-        const auto percentile = [](std::vector<f64> values, f64 p) -> f64
-        {
-            if (values.empty())
-                return -1.0;
-            std::ranges::sort(values);
-            const sizet idx = static_cast<sizet>(std::ceil(p * static_cast<f64>(values.size())));
-            return values[std::min(values.size() - 1u, idx > 0u ? idx - 1u : 0u)];
-        };
-        const auto medianOf = [](std::vector<f64> values) -> f64
-        {
-            if (values.empty())
-                return -1.0;
-            std::ranges::sort(values);
-            const sizet mid = values.size() / 2u;
-            return (values.size() % 2u == 1u) ? values[mid] : 0.5 * (values[mid - 1u] + values[mid]);
-        };
+        StartForest forest;
+        ASSERT_NO_FATAL_FAILURE(LoadStartForest(forest));
+        Ref<Scene>& scene = forest.World;
+        EditorCamera& camera = forest.Camera;
+        auto& foliage = forest.Terrain.GetComponent<FoliageComponent>();
 
         const char* backendTag = TestRenderBackend::IsVulkanProcess() ? "Vulkan" : "OpenGL";
         constexpr u32 kWarmupFrames = 24u;
@@ -1434,33 +1505,13 @@ namespace OloEngine::Tests
             Renderer3D::GetPostProcessSettings().Upscale = mode;
             camera.SetPose(pose.Eye, glm::radians(pose.Yaw), glm::radians(pose.Pitch));
 
-            // Confirm the forest has finished publishing nonzero instances before
-            // starting warmup so a retry window cannot contaminate measured frames.
+            // Before the warmup, so a retry window cannot contaminate measured frames.
             if (enableFoliage)
-            {
-                constexpr u32 kReadyDeadlineFrames = 240u;
-                bool forestReady = false;
-                for (u32 waitFrame = 0; waitFrame < kReadyDeadlineFrames; ++waitFrame)
-                {
-                    RunEditorFramesOn(*scene, camera, 1u);
-                    if (foliage.m_Renderer && !foliage.m_Renderer->IsRebuilding() &&
-                        foliage.m_Renderer->GetTotalInstanceCount() > 0u)
-                    {
-                        forestReady = true;
-                        break;
-                    }
-                }
-                ASSERT_TRUE(forestReady) << pose.Name << " " << modeLabel
-                                         << ": forest did not publish nonzero instances within "
-                                         << kReadyDeadlineFrames << " frames";
-            }
+                ASSERT_NO_FATAL_FAILURE(WaitForForest(forest, pose.Name, modeLabel));
 
             RunEditorFramesOn(*scene, camera, kWarmupFrames);
 
-            // Mark the last warmup frame issued (CurrentFrameNumber, not the lagged
-            // FrameNumber) so delayed warmup queries resolving on measured ticks are excluded.
-            const u64 warmupEndFrame = GPUPassTimerPool::GetInstance().GetLastFrameTimings().CurrentFrameNumber;
-            u64 lastAcceptedGpuFrame = warmupEndFrame;
+            MeasuredGpuFrames gpuFrames;
 
             std::vector<f64> gpuFrameSamples;
             std::vector<f64> cpuFrameSamples;
@@ -1475,10 +1526,8 @@ namespace OloEngine::Tests
 
             const auto recordMeasuredGpuSample = [&](const GPUPassTimerPool::FrameTimings& gpu, u64 maxFrame)
             {
-                if (gpu.FrameNumber <= lastAcceptedGpuFrame || gpu.FrameNumber <= warmupEndFrame ||
-                    gpu.FrameNumber > maxFrame || gpu.IsStale() || !gpu.Frame.IsValid())
+                if (!gpuFrames.Accept(gpu, maxFrame))
                     return;
-                lastAcceptedGpuFrame = gpu.FrameNumber;
                 gpuFrameSamples.push_back(gpu.Frame.GpuMs);
 
                 f64 folSum = 0.0;
@@ -1523,9 +1572,9 @@ namespace OloEngine::Tests
             }
 
             // Drain up to one ring of trailing frames to collect delayed queries
-            // that belong strictly to the measured frame range (warmupEndFrame, measureEndFrame].
+            // that belong strictly to the measured frames.
             const u64 measureEndFrame = GPUPassTimerPool::GetInstance().GetLastFrameTimings().CurrentFrameNumber;
-            for (u32 drain = 0; drain < GPUPassTimerPool::kSlotCount && lastAcceptedGpuFrame < measureEndFrame; ++drain)
+            for (u32 drain = 0; drain < GPUPassTimerPool::kSlotCount && gpuFrames.LastAccepted() < measureEndFrame; ++drain)
             {
                 RunEditorFramesOn(*scene, camera, 1u);
                 const auto gpu = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
@@ -1563,17 +1612,17 @@ namespace OloEngine::Tests
                 "cpuMed={:.3f}ms cpuP95={:.3f}ms folMed={:.3f}ms folP95={:.3f}ms csmMed={:.3f}ms "
                 "sceneColMed={:.3f}ms totalInst={} main={} shadows={}\n",
                 backendTag, PathName(GetParam()), pose.Name, modeLabel, activeW, activeH,
-                gpuFrameSamples.size(), medianOf(gpuFrameSamples), percentile(gpuFrameSamples, 0.95),
-                medianOf(cpuFrameSamples), percentile(cpuFrameSamples, 0.95),
-                medianOf(foliagePassSamples), percentile(foliagePassSamples, 0.95),
-                medianOf(csmCastersSamples), medianOf(sceneColorSamples),
+                gpuFrameSamples.size(), SampleMedian(gpuFrameSamples), SamplePercentile(gpuFrameSamples, 0.95),
+                SampleMedian(cpuFrameSamples), SamplePercentile(cpuFrameSamples, 0.95),
+                SampleMedian(foliagePassSamples), SamplePercentile(foliagePassSamples, 0.95),
+                SampleMedian(csmCastersSamples), SampleMedian(sceneColorSamples),
                 totalInst, mainSub, shadowSub);
 
             EXPECT_GT(gpuFrameSamples.size(), 50u) << pose.Name << " " << modeLabel;
             Renderer3D::GetPostProcessSettings().Upscale = UpscaleMode::Off;
         };
 
-        for (const auto& pose : std::array{ startView, highZoom })
+        for (const auto& pose : std::array{ forest.StartView, forest.HighZoom })
         {
             ASSERT_NO_FATAL_FAILURE(measureCase(pose, "FoliageOff_Native", UpscaleMode::Off, false));
             ASSERT_NO_FATAL_FAILURE(measureCase(pose, "Native", UpscaleMode::Off, true));
@@ -1590,6 +1639,180 @@ namespace OloEngine::Tests
             EXPECT_EQ(VulkanFrameArena::Get().GetOverflowCount(), overflows);
         }
 #endif
+    }
+
+    // The timing half of #2091's acceptance: what the static cascade cache
+    // saves on a steady frame and what a frame that redraws every static layer
+    // costs, at both poses. Three arms on one scene, camera and sun:
+    //
+    //   Uncached  OLO_CSM_STATIC_CACHE=0, the path before the cache.
+    //   Steady    the cache as shipped; no measured frame may redraw a layer.
+    //   Rebuild   every cached layer redrawn every frame, so each measured
+    //             frame is an invalidation frame (a sun step, a camera cell, an
+    //             edit that reaches every cached cascade).
+    //
+    // They run in a palindrome, so each arm sits at the same mean position in
+    // the run. Two neighbouring blocks of one arm are the identical-arms
+    // control: what they differ by is noise or drift, not the cache.
+    // Deferred only: the shadow pass is the same work on every path.
+    TEST_P(KestrelStartForestEvidence, StartViewAndHighZoomShadowCacheReport)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        if (GetParam() != RenderingPath::Deferred)
+            GTEST_SKIP() << "the shadow pass draws the same cascades on every path; Deferred is timed";
+        if (const std::string reason = TimingSkipReason(); !reason.empty())
+            GTEST_SKIP() << reason;
+
+        StartForest forest;
+        ASSERT_NO_FATAL_FAILURE(LoadStartForest(forest));
+        forest.Terrain.GetComponent<FoliageComponent>().m_Enabled = true;
+
+        struct RestoreLevers
+        {
+            Levers::Tristate Cache = Levers::CsmStaticCache();
+            bool Rebuild = Levers::CsmStaticCacheRebuildEveryFrame();
+            ~RestoreLevers()
+            {
+                Levers::SetCsmStaticCache(Cache);
+                Levers::SetCsmStaticCacheRebuildEveryFrame(Rebuild);
+            }
+        } levers;
+
+        enum Arm : u8
+        {
+            Uncached,
+            Steady,
+            Rebuild,
+            ArmCount
+        };
+        constexpr std::array<const char*, ArmCount> kArmNames{ "Uncached", "Steady", "Rebuild" };
+        constexpr std::array kOrder{ Uncached, Steady, Rebuild, Rebuild, Steady, Uncached,
+                                     Uncached, Steady, Rebuild, Rebuild, Steady, Uncached };
+        const CascadeCacheSettings& cache = Renderer3D::GetShadowMap().GetSettings().CascadeCache;
+        const u32 expectedCached = ShadowMap::MAX_CSM_CASCADES - std::min(cache.FirstCachedCascade, ShadowMap::MAX_CSM_CASCADES);
+        ASSERT_GT(expectedCached, 0u);
+        // Past the age at which a still mesh joins the static layers.
+        const u32 warmupFrames = cache.StaticAfterFrames + 24u;
+        constexpr u32 kMeasureFrames = 120u;
+        const char* backendTag = TestRenderBackend::IsVulkanProcess() ? "Vulkan" : "OpenGL";
+
+        // One arm's milliseconds at one pose, a sample per frame.
+        struct Samples
+        {
+            std::vector<f64> ShadowGpu;  // ShadowPass, whole
+            std::vector<f64> RebuildGpu; // of it, redrawing static layers
+            std::vector<f64> CopyGpu;    // of it, cache <-> live copies
+            std::vector<f64> FrameGpu;
+            std::vector<f64> ShadowCpu;  // the cascades' caster work on the render thread
+            std::vector<f64> RebuildCpu; // of it, redrawing static layers
+            std::vector<f64> FrameCpu;
+            void Append(const Samples& other)
+            {
+                for (const auto member : { &Samples::ShadowGpu, &Samples::RebuildGpu, &Samples::CopyGpu, &Samples::FrameGpu,
+                                           &Samples::ShadowCpu, &Samples::RebuildCpu, &Samples::FrameCpu })
+                    (this->*member).insert((this->*member).end(), (other.*member).begin(), (other.*member).end());
+            }
+        };
+        const auto print = [&](const char* pose, const char* arm, const std::string& block, const Samples& samples)
+        {
+            const auto pair = [](const std::vector<f64>& values)
+            { return std::format("{:.3f}/{:.3f}", SampleMedian(values), SamplePercentile(values, 0.95)); };
+            std::cout << std::format("[KestrelShadowCache] {} {} {} {} gpuN={} cpuN={} med/p95 ms: shadowGpu={} rebuildGpu={} "
+                                     "copyGpu={} frameGpu={} shadowCpu={} rebuildCpu={} frameCpu={}\n",
+                                     backendTag, pose, arm, block, samples.ShadowGpu.size(), samples.ShadowCpu.size(),
+                                     pair(samples.ShadowGpu), pair(samples.RebuildGpu), pair(samples.CopyGpu),
+                                     pair(samples.FrameGpu), pair(samples.ShadowCpu), pair(samples.RebuildCpu),
+                                     pair(samples.FrameCpu));
+        };
+
+        for (const StrategyPose& pose : { forest.StartView, forest.HighZoom })
+        {
+            forest.Camera.SetPose(pose.Eye, glm::radians(pose.Yaw), glm::radians(pose.Pitch));
+            ASSERT_NO_FATAL_FAILURE(WaitForForest(forest, pose.Name, "ShadowCache"));
+
+            std::array<Samples, ArmCount> pooled;
+            for (sizet block = 0; block < kOrder.size(); ++block)
+            {
+                const Arm arm = kOrder[block];
+                Levers::SetCsmStaticCache(arm == Uncached ? Levers::Tristate::Off : Levers::Tristate::On);
+                Levers::SetCsmStaticCacheRebuildEveryFrame(arm == Rebuild);
+                RunEditorFramesOn(*forest.World, forest.Camera, warmupFrames);
+
+                Samples samples;
+                u32 wrongFrames = 0u; // frames that did not do what the arm is named for
+                MeasuredGpuFrames gpuFrames;
+                const auto readGpu = [&](u64 maxFrame)
+                {
+                    const auto gpu = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
+                    if (!gpuFrames.Accept(gpu, maxFrame))
+                        return;
+                    f64 shadow = -1.0;
+                    f64 rebuild = 0.0;
+                    f64 copy = 0.0;
+                    for (const auto& pass : gpu.Passes)
+                    {
+                        if (!pass.IsValid())
+                            continue;
+                        const auto name = pass.Name.ToView();
+                        if (name == "ShadowPass")
+                            shadow = pass.Sample.GpuMs;
+                        else if (name == "ShadowPass/Csm/StaticRebuild")
+                            rebuild += pass.Sample.GpuMs;
+                        else if (name == "ShadowPass/Csm/CacheCopy")
+                            copy += pass.Sample.GpuMs;
+                    }
+                    samples.FrameGpu.push_back(gpu.Frame.GpuMs);
+                    // An untimed ShadowPass is a missing sample, not a free one.
+                    if (shadow < 0.0)
+                        return;
+                    samples.ShadowGpu.push_back(shadow);
+                    samples.RebuildGpu.push_back(rebuild);
+                    samples.CopyGpu.push_back(copy);
+                };
+
+                PerformanceProfiler profiler;
+                {
+                    const ScopedHeadlessProfiler binding(profiler);
+                    for (u32 frame = 0; frame < kMeasureFrames; ++frame)
+                    {
+                        const auto begin = std::chrono::steady_clock::now();
+                        RunEditorFramesOn(*forest.World, forest.Camera, 1u);
+                        samples.FrameCpu.push_back(
+                            std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count());
+                        profiler.EndFrame();
+                        const auto& zones = profiler.GetPreviousFrameData();
+                        if (const auto zone = zones.find("ShadowPass::Csm"); zone != zones.end())
+                        {
+                            samples.ShadowCpu.push_back(zone->second.Time);
+                            const auto rebuild = zones.find("ShadowPass::CsmStaticRebuild");
+                            samples.RebuildCpu.push_back(rebuild != zones.end() ? rebuild->second.Time : 0.0);
+                        }
+                        const CascadeShadowCache::Stats stats = Renderer3D::GetCascadeCacheStats();
+                        const u32 cached = arm == Uncached ? 0u : expectedCached;
+                        const u32 rebuilt = arm == Rebuild ? expectedCached : 0u;
+                        if (stats.CachedCascades != cached || stats.Rebuilt != rebuilt || stats.RebuildFailedMask != 0u)
+                            ++wrongFrames;
+                        readGpu(std::numeric_limits<u64>::max());
+                    }
+                }
+                // The queries of the last measured frames resolve a few frames later.
+                const u64 lastFrame = GPUPassTimerPool::GetInstance().GetLastFrameTimings().CurrentFrameNumber;
+                for (u32 drain = 0; drain < GPUPassTimerPool::kSlotCount && gpuFrames.LastAccepted() < lastFrame; ++drain)
+                {
+                    RunEditorFramesOn(*forest.World, forest.Camera, 1u);
+                    readGpu(lastFrame);
+                }
+
+                EXPECT_EQ(wrongFrames, 0u) << pose.Name << " " << kArmNames[arm] << " block " << block
+                                           << ": the cache did not do this arm's work, so its times are not this arm's";
+                EXPECT_GT(samples.ShadowGpu.size(), 50u) << pose.Name << " " << kArmNames[arm] << " block " << block;
+                EXPECT_EQ(samples.ShadowCpu.size(), kMeasureFrames) << "no ShadowPass::Csm CPU zone";
+                print(pose.Name, kArmNames[arm], std::format("block={}", block), samples);
+                pooled[arm].Append(samples);
+            }
+            for (sizet arm = 0; arm < pooled.size(); ++arm)
+                print(pose.Name, kArmNames[arm], "ALL", pooled[arm]);
+        }
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, KestrelStartForestEvidence,
