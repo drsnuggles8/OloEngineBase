@@ -678,6 +678,10 @@ namespace OloEngine
             const auto resolution = tile.GetResolution();
             if (!image.Size || resolution < 2 || heights.IsEmpty() || crownColors.Num() != layers.Num())
                 return {};
+            const ForestGround ground{ .Heights = { heights.GetData(), static_cast<sizet>(heights.Num()) },
+                                       .Resolution = resolution,
+                                       .Origin = origin,
+                                       .Size = dimensions };
             // The habitat image has no overlapping crowns to blend. Keep
             // layer order within a pixel, and fill independent rows together.
             ParallelFor("ForestHabitatRows", static_cast<i32>(size), 16, [&](i32 row)
@@ -687,12 +691,15 @@ namespace OloEngine
                 {
                     const auto uv = (glm::vec2(x, z) + 0.5f) / static_cast<f32>(size);
                     const auto point = origin + uv * glm::vec2(dimensions);
-                    const f32 weight = mask.Weight(point);
-                    if (weight <= 0.0f || IsForestCleared(clearings, point))
+                    if (IsForestCleared(clearings, point))
                         continue;
                     const f32 height = TerrainData::SampleHeight(heights, resolution, uv.x, uv.y);
                     const auto normal =
                         TerrainData::SampleNormal(heights, resolution, uv.x, uv.y, dimensions.x, dimensions.y, dimensions.z);
+                    // Most of a mountain grows no species, and the mask costs far
+                    // more than the habitat, so it is read at the first that grows.
+                    std::array<ForestStand, 4> stands;
+                    i32 standCount = 0;
                     glm::vec3 color(0);
                     f32 area = 0.0f;
                     for (i32 layerIdx = 0; layerIdx < layers.Num(); ++layerIdx)
@@ -701,9 +708,25 @@ namespace OloEngine
                         if (!layer.Enabled || !(layer.Density > 0.0f) || crownColors[layerIdx].a < 0.5f)
                             continue;
                         const f32 habitat = FoliagePlacement::HabitatSuitability(layer, height * dimensions.z, height, normal.y);
+                        if (!(habitat > 0.0f))
+                            continue;
+                        if (standCount == 0)
+                        {
+                            // A forest that follows the terrain has edges finer than
+                            // a texel: average four places in it.
+                            standCount = mask.FollowsTerrain ? 4 : 1;
+                            for (i32 i = 0; i < standCount; ++i)
+                            {
+                                const glm::vec2 inTexel = standCount == 1 ? glm::vec2(0.0f) : glm::vec2(i & 1, i >> 1) * 0.5f - 0.25f;
+                                stands[static_cast<sizet>(i)] = mask.At(point + inTexel * glm::vec2(dimensions) / static_cast<f32>(size), ground);
+                            }
+                        }
+                        f32 share = 0.0f;
+                        for (i32 i = 0; i < standCount; ++i)
+                            share += stands[static_cast<sizet>(i)].Share(habitat);
                         const f32 r =
                             kCrownRadiusRatio * 0.25f * (layer.MinHeight + layer.MaxHeight) * (layer.MinScale + layer.MaxScale);
-                        const f32 contribution = weight * habitat * layer.Density * layer.PopulationShare * kCrownAreaFactor * r * r;
+                        const f32 contribution = share / static_cast<f32>(standCount) * layer.Density * layer.PopulationShare * kCrownAreaFactor * r * r;
                         area += contribution;
                         // Instance tints vary around the layer tint, so BakeTrees's relative
                         // tint averages to the layer tint's own: 1 per channel, except the
@@ -1241,6 +1264,25 @@ namespace OloEngine
             handover = m_Handover;
         }
         return { -1.0f, handover.x, handover.y, horizon ? 1.0f : 0.0f };
+    }
+
+    f32 ForestCanopy::ShadowsACrown(glm::vec3 lightDirection)
+    {
+        constexpr f32 kLowestSine = 0.17364818f; // 10 degrees
+        const f32 length = glm::length(lightDirection);
+        const f32 sine = length > 0.0f ? std::clamp(-lightDirection.y / length, kLowestSine, 1.0f) : 1.0f;
+        const f32 cotangent = std::sqrt(1.0f - sine * sine) / sine;
+        // The map paints the crown of a tree of height h with area kCrownAreaFactor R^2, R = kCrownRadiusRatio h.
+        // The tree is a cone on a disc of that area, r = R * sqrt(kCrownAreaFactor / pi), so its shadow is a
+        // triangle of area r * h * cotangent. Its own footprint is the least it takes: there the sky is gone too.
+        const f32 perCotangent = 1.0f / (std::sqrt(glm::pi<f32>() * kCrownAreaFactor) * kCrownRadiusRatio);
+        return std::max(1.0f, cotangent * perCotangent);
+    }
+
+    glm::vec2 ForestCanopy::GroundShade(glm::vec3 lightDirection) const
+    {
+        const f32 shadowEnd = m_Mask.CasterDistance > 0.0f ? std::min(m_Mask.CasterDistance, m_End) : m_End;
+        return { shadowEnd, ShadowsACrown(lightDirection) };
     }
 
     bool ForestCanopy::HasSameVisibleSurface(const ForestCanopy& other) const

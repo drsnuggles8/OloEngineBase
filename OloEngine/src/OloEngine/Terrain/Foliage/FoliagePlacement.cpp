@@ -383,6 +383,11 @@ namespace OloEngine::FoliagePlacement
         {
             if (const auto& recipe = terrain->GetRecipe())
                 snapshot.Forest = recipe->Forest;
+            if (snapshot.Forest && snapshot.Forest->FollowsTerrain)
+            {
+                snapshot.Ground = terrain->GetForestGround();
+                snapshot.GroundResolution = terrain->GetForestGroundResolution();
+            }
             for (const auto& corridor : terrain->GetForestClearings())
                 snapshot.Clearings.Add(corridor);
         }
@@ -455,6 +460,10 @@ namespace OloEngine::FoliagePlacement
         const u32 seed = SeedForLayer(layerIndex);
         const SanitizedRules rules = Sanitize(layer, seed);
         const SlopeGate slopeGate = MakeSlopeGate(layer, rules.m_SlopeFeather);
+        const bool followsTerrain = masks.Forest && masks.Forest->FollowsTerrain;
+        const ForestGround ground{ .Heights = { masks.Ground.GetData(), static_cast<sizet>(masks.Ground.Num()) },
+                                   .Resolution = masks.GroundResolution,
+                                   .Size = { worldSizeX, worldSizeZ, heightScale } };
 
         const auto draw = [](u32 ix, u32 iz, u32 drawSeed) -> f32
         {
@@ -502,6 +511,16 @@ namespace OloEngine::FoliagePlacement
             if (suitability <= 0.0f)
                 return;
 
+            const glm::vec2 root{ worldX, worldZ };
+            // This mask takes the habitat in: it breaks the forest into groups
+            // where the habitat runs out.
+            if (followsTerrain)
+            {
+                suitability = masks.Forest->At(root, ground).Share(suitability);
+                if (suitability <= 0.0f)
+                    return;
+            }
+
             if (density.m_Data && density.m_Resolution > 0)
                 suitability *= SampleSplat(density, nx, nz);
 
@@ -537,8 +556,7 @@ namespace OloEngine::FoliagePlacement
                 }
             }
 
-            const glm::vec2 root{ worldX, worldZ };
-            if (masks.Forest)
+            if (masks.Forest && !followsTerrain)
             {
                 const f32 weight = masks.Forest->Weight(root);
                 suitability *= weight;

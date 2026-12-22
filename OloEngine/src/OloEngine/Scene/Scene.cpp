@@ -16359,6 +16359,12 @@ namespace OloEngine
                             {
                                 macroMapID = crowns->GetRHIHandle();
                                 terrainUBOData.MacroParams = canopy->Parameters(horizon, Levers::FoliageNoFarLevels() ? 0.0f : Renderer3D::GetCullPixelScale());
+                                if (!Levers::FoliageNoForestShade())
+                                {
+                                    const glm::vec2 shade = canopy->GroundShade(Renderer3D::GetPrimaryDirectionalLightDirection());
+                                    terrainUBOData.ForestShadowEnd = shade.x;
+                                    terrainUBOData.LayerScale.w = shade.y;
+                                }
                             }
 
                             // Virtual texturing (issue #715). PER TERRAIN, not per

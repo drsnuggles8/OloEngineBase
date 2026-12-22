@@ -73,7 +73,8 @@ namespace OloEngine::TerrainSurfaceShading
     // ── UBO packing ─────────────────────────────────────────────────────────
 
     // u_TerrainLayerScale: x = far tiling ratio (0 = single scale), y = near
-    // distance, z = far distance, w = unused.
+    // distance, z = far distance. w is a forest's (ForestCanopy::GroundShade)
+    // and is written after this.
     //
     // `twoScale` is false for a terrain that shades through the virtual
     // texture: a baked tile has no view distance, and the per-pixel fallback an

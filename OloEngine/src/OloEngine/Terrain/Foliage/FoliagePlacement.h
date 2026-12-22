@@ -41,6 +41,9 @@ namespace OloEngine::FoliagePlacement
         TArray<u8> Construction;
         u32 ConstructionChannel = 0;
         std::optional<ForestMask> Forest;
+        // TerrainData::GetForestGround, for a mask that follows the terrain.
+        TArray<f32> Ground;
+        u32 GroundResolution = 0;
         TArray<ForestCorridor> Clearings;
     };
 

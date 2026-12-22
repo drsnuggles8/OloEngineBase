@@ -400,6 +400,8 @@ OLO_LEVER_EXACT(FoliageNoDensityLod, "OLO_FOLIAGE_NO_DENSITY_LOD",
                 "distance thinning and no coverage-compensating scale-up. The other half of the foliage cost A/B "
                 "(#1391) beside OLO_FOLIAGE_CPU_CULL, live and without a rebuild; group bounds keep the authored "
                 "scale-up, so the cull can only keep more than it needs, never drop a drawn plant.")
+OLO_LEVER_EXACT(FoliageNoForestShade, "OLO_FOLIAGE_NO_FOREST_SHADE",
+                "Leave the ground between the trees of a far forest in full sun, instead of in the shade the trees no longer cast.")
 OLO_LEVER_EXACT(FoliageNoFarLevels, "OLO_FOLIAGE_NO_FAR_LEVELS",
                 "Draw far trees the way they were before #2093: every impostor on a full square card with three "
                 "blended pictures at any size, and no layer stops at a least height on the screen. The A/B for what "

@@ -233,6 +233,52 @@ void oloTerrainBlendLayers(OloTerrainLayerCoords c, vec3 worldNormal, float view
     normalMap = dot(normalMap, normalMap) > 1e-8 ? normalize(normalMap) : vec3(0.0, 0.0, 1.0);
 }
 
+// How much of the forest's far map a pixel shows, 0 while the trees themselves
+// are drawn. The horizon has no individual trees and always uses the full field.
+float oloTerrainForestFade(float viewDistance)
+{
+    return max(u_TerrainMacroParams.w, smoothstep(u_TerrainMacroParams.y, u_TerrainMacroParams.z, viewDistance));
+}
+
+// The share of the pixel that crowns cover, from the map's filtered alpha.
+// Resolve the crown edge only while a texture cell covers multiple pixels.
+// Further out preserve the filtered area.
+float oloTerrainForestCover(OloTerrainLayerCoords c, float alpha)
+{
+    float cell = max(length(c.TopDx), length(c.TopDy)) * float(textureSize(u_TerrainMacroMap, 0).x);
+    float detail = (1.0 - u_TerrainMacroParams.w) * (1.0 - smoothstep(0.25, 1.0, cell));
+    return mix(alpha, smoothstep(0.28, 0.64, alpha), detail);
+}
+
+// The light a forest leaves the ground between its trees, as a factor on the
+// albedo. Trees cast shadows only up to u_TerrainForestShadowEnd. Beyond it the
+// ground of a stand would lie in full sun, and on snow every crown would be a
+// dark speck on white: under a sun 20 degrees high, 150 trees a hectare shade
+// about nine tenths of it. Multiply AFTER the snow, which covers the ground the shade lies on.
+// 1 without a forest.
+const float kForestShadeMetres = 18.0; // about the length of a tree's shadow
+const float kForestSkyShare = 0.35;    // what the open sky still gives
+float oloTerrainForestShade(OloTerrainLayerCoords c, float viewDistance)
+{
+    if (u_TerrainMacroParams.x > -0.5 || u_TerrainLayerScale.w <= 0.0)
+        return 1.0;
+    float unshadowed = max(u_TerrainMacroParams.w,
+                           smoothstep(0.8 * u_TerrainForestShadowEnd, u_TerrainForestShadowEnd, viewDistance));
+    if (unshadowed <= 0.0)
+        return 1.0;
+    // The mean cover around the pixel, over a tree's shadow or the pixel itself.
+    vec2 around = max(vec2(max(length(c.TopDx), length(c.TopDy))),
+                      kForestShadeMetres / max(u_WorldSizeAndHeightScale.xy, vec2(1.0)));
+    float cover = textureGrad(u_TerrainMacroMap, c.P.Top, vec2(around.x, 0.0), vec2(0.0, around.y)).a;
+    // Crowns that stand at random leave exp(-area) of the ground free, and their
+    // shadows, w times as large, that to the power of w.
+    float sunlit = pow(max(1.0 - cover, 0.001), u_TerrainLayerScale.w);
+    // Not the crowns: only where the map paints them, they are the surface.
+    float crowns = oloTerrainForestCover(c, textureGrad(u_TerrainMacroMap, c.P.Top, c.TopDx, c.TopDy).a) *
+                   oloTerrainForestFade(viewDistance);
+    return mix(1.0, mix(mix(kForestSkyShare, 1.0, sunlit), 1.0, crowns), unshadowed);
+}
+
 // The macro map, applied to the surface the layer blend or the virtual-texture
 // resolve produced. Does nothing — to the bit — when the terrain has none:
 // u_TerrainMacroParams.x is a UBO value, so the branch is uniform over the draw.
@@ -241,18 +287,12 @@ void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 n
 {
     // Negative mode is a generated canopy. Its premultiplied mip chain
     // preserves small crowns and clearings as the ground footprint grows.
-    // The horizon has no individual trees and always uses the full field.
     if (u_TerrainMacroParams.x < -0.5)
     {
         vec4 forest = textureGrad(u_TerrainMacroMap, c.P.Top, c.TopDx, c.TopDy);
-        float fade = max(u_TerrainMacroParams.w,
-                         smoothstep(u_TerrainMacroParams.y, u_TerrainMacroParams.z, viewDistance));
-        // Resolve the crown edge only while a texture cell covers
-        // multiple pixels. Further out preserve the filtered area.
+        float fade = oloTerrainForestFade(viewDistance);
         float mapSize = float(textureSize(u_TerrainMacroMap, 0).x);
-        float cell = max(length(c.TopDx), length(c.TopDy)) * mapSize;
-        float detail = (1.0 - u_TerrainMacroParams.w) * (1.0 - smoothstep(0.25, 1.0, cell));
-        float cover = mix(forest.a, smoothstep(0.28, 0.64, forest.a), detail);
+        float cover = oloTerrainForestCover(c, forest.a);
         float blend = cover * fade;
         vec3 crowns = forest.rgb * (cover / max(forest.a, 0.0001));
         // Perturb the shading normal from the canopy coverage gradient so

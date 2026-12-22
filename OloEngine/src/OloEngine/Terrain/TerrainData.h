@@ -56,6 +56,18 @@ namespace OloEngine
         }
         [[nodiscard]] bool SetForestMask(std::optional<ForestMask> mask);
 
+        // The ground a forest mask reads: the recipe's own heights at 40 m or so,
+        // never the edited ones. A graded piste would otherwise move the trees
+        // around it. Empty without a forest.
+        [[nodiscard]] const TArray<f32>& GetForestGround() const
+        {
+            return m_ForestGround;
+        }
+        [[nodiscard]] u32 GetForestGroundResolution() const
+        {
+            return m_ForestGroundResolution;
+        }
+
         // Supply all segments after a commit, undo or load. An empty set
         // restores the authored forest. No view or GPU is needed.
         [[nodiscard]] bool SetForestClearings(std::span<const ForestCorridor> corridors);
@@ -241,9 +253,12 @@ namespace OloEngine
 
       private:
         [[nodiscard]] static u64 NextRuntimeId() noexcept;
+        void SurveyForestGround();
 
         u64 m_RuntimeId = NextRuntimeId();
         std::optional<TerrainRecipe> m_Recipe;
+        TArray<f32> m_ForestGround;
+        u32 m_ForestGroundResolution = 0;
         TArray<ForestCorridor> m_Clearings;
         u64 m_ClearingRevision = 0;
         u32 m_Resolution = 0; // Heightmap is m_Resolution × m_Resolution

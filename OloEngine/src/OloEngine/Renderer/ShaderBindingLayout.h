@@ -569,7 +569,9 @@ namespace OloEngine
             // from the GPU-built visible-node list at SSBO 59.
             i32 GpuDrivenMode = 0;
             i32 GpuPatchGridRes = 0; // vertices per patch edge (K) in GPU-driven mode
-            i32 Pad2 = 0;
+            // The distance in metres at which a forest's trees stop casting shadows,
+            // from ForestCanopy::GroundShade. Read only with LayerScale.w.
+            f32 ForestShadowEnd = 0.0f;
             glm::vec4 TessFactors;          // x = inner, y = +X edge, z = -X edge, w = +Z edge
             glm::vec4 TessFactors2;         // x = -Z edge, y = morphFactor, z = LODLevel, w = tessEnabled flag
             glm::vec4 LayerTilingScales0;   // Tiling scales for layers 0-3
@@ -613,7 +615,9 @@ namespace OloEngine
 
             // Two-scale layer sampling (issue #1721): x = far tiling ratio
             // (0 = each layer at its own tiling only), y = near distance,
-            // z = far distance, w = unused. Packing owner:
+            // z = far distance. w = how many times the area of its crown a tree
+            // of a forest recipe shades, 0 = none (ForestCanopy::GroundShade).
+            // Packing owner of the rest:
             // TerrainSurfaceShading::PackLayerScale (Terrain/TerrainSurfaceShading.h),
             // which is also where the constants live. Zero-initialised, so a
             // draw that fills nothing (the voxel shaders, the shadow casters)

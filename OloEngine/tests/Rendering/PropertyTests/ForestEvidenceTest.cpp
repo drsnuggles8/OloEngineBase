@@ -740,6 +740,54 @@ namespace OloEngine::Tests
         }
     }
 
+    // Trees stop casting shadows long before they stop being seen. Past that distance the terrain darkens
+    // the ground between them itself, or a stand on snow reads as dark specks on white. It must darken the
+    // forest, and leave ground without one alone.
+    TEST_P(ForestEvidence, AFarForestShadesTheGroundBetweenItsTrees)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        struct RestoreLever
+        {
+            ~RestoreLever()
+            {
+                Levers::SetFoliageNoForestShade(false);
+            }
+        } restoreLever;
+        ASSERT_TRUE(m_Terrain.HasComponent<FoliageComponent>());
+        auto& foliage = m_Terrain.GetComponent<FoliageComponent>();
+        const auto mean = [](const std::vector<u8>& frame)
+        {
+            f64 sum = 0.0;
+            for (sizet at = 0; at < frame.size(); at += 4u)
+                sum += 0.2126 * frame[at] + 0.7152 * frame[at + 1u] + 0.0722 * frame[at + 2u];
+            return sum / static_cast<f64>(frame.size() / 4u);
+        };
+        for (const bool forest : { true, false })
+        {
+            foliage.m_Enabled = forest;
+            std::array<std::vector<u8>, 2> frames;
+            for (sizet shaded = 0; shaded < frames.size(); ++shaded)
+            {
+                Levers::SetFoliageNoForestShade(shaded == 0);
+                Look(kStrategyPoses[2], 8);
+                ASSERT_NO_FATAL_FAILURE(Save(shaded == 0 ? "Ground_Sunlit" : "Ground_Shaded", frames[shaded], !forest));
+            }
+            const u32 changed = ChangedPixels(frames[1], frames[0]);
+            std::cout << "[Forest shade] " << PathName(GetParam()) << (forest ? " forest" : " no forest") << " changed=" << changed
+                      << " luminance=" << mean(frames[0]) << " -> " << mean(frames[1]) << '\n';
+            if (forest)
+            {
+                EXPECT_GT(changed, 10000u);
+                EXPECT_LT(mean(frames[1]), mean(frames[0]) - 1.0);
+            }
+            else
+            {
+                EXPECT_EQ(changed, 0u) << "ground without a forest";
+            }
+        }
+        foliage.m_Enabled = true;
+    }
+
     TEST_P(ForestEvidence, CoverSurvivesCutsAndFollowsConstruction)
     {
         OLO_ENSURE_GPU_OR_SKIP();

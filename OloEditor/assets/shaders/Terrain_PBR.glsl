@@ -566,6 +566,8 @@ void main()
     float snowWeight = oloTerrainSnowWeight(worldPosAbs, v_Normal, v_SnowClip, v_SnowAccumulation > 0.5);
     vec3 terrainEmissive = vec3(0.0);
     oloSnowLayerBlendMaterial(snowWeight, albedo, metallic, roughness, ao, terrainEmissive);
+    // A far forest shades the ground between its trees, snow included.
+    albedo *= oloTerrainForestShade(layerCoords, distance(u_CameraPosition, v_WorldPos));
     vec3 snowFilledN = oloSnowLayerFilledNormal(N, snowWeight);
     N = oloSnowLayerShadingNormal(snowFilledN, worldPosAbs, snowWeight);
 

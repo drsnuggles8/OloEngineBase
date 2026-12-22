@@ -30,7 +30,9 @@ layout(std140, binding = 10) uniform TerrainParams {
     int u_HeightmapResolution;
     int u_TerrainGpuDriven;
     int u_TerrainGpuGridRes;
-    int _terrainPad2;
+    // A forest recipe: the distance in metres at which the trees' own shadows
+    // end. See u_TerrainLayerScale.w.
+    float u_TerrainForestShadowEnd;
     vec4 u_TessFactors;
     vec4 u_TessFactors2;
     vec4 u_LayerTilingScales0;
@@ -57,8 +59,10 @@ layout(std140, binding = 10) uniform TerrainParams {
     vec4 u_TerrainAmbientLadder;
     // Two-scale layer sampling (issue #1721): x = far tiling ratio (0 = sample
     // each layer at its own tiling only), y = near distance, z = far distance,
-    // w = unused. Zero for a terrain shading through the virtual texture.
-    // Packed by TerrainSurfaceShading::PackLayerScale.
+    // all zero for a terrain shading through the virtual texture. Packed by
+    // TerrainSurfaceShading::PackLayerScale. w belongs to a forest recipe: how
+    // many times the area of its crown a tree shades (0 = no shaded ground),
+    // from ForestCanopy::GroundShade.
     vec4 u_TerrainLayerScale;
     // The macro map (issue #1721): x = bound (0/1), y = tint scale, z = wet
     // albedo factor, w = wet roughness. All zero with no map, and the macro

@@ -162,6 +162,12 @@ namespace OloEngine
         // at a height on the screen, needs nothing set here. `pixelScale` is
         // Renderer3D::GetCullPixelScale of the view.
         [[nodiscard]] glm::vec4 Parameters(bool horizon, f32 pixelScale) const;
+        // The shade a far stand lays on the ground between its trees: x = the distance in metres at which
+        // the trees' own shadows end, y = ShadowsACrown. TerrainUBO::ForestShadowEnd and LayerScale.w.
+        [[nodiscard]] glm::vec2 GroundShade(glm::vec3 lightDirection) const;
+        // How many times the area of its crown a tree shades on flat ground. `lightDirection` is the way
+        // the sun's light travels. A sun under 10 degrees counts as 10.
+        [[nodiscard]] static f32 ShadowsACrown(glm::vec3 lightDirection);
         // The share of the ground the trees of all layers cover at `dist`, of what they cover up close.
         [[nodiscard]] static f32 DrawnCover(const TArray<FoliageLayer>& layers, f32 pixelScale, f32 dist);
         // The two distances of a smoothstep that runs from 0 to 1 as DrawnCover runs from 1 to 0.

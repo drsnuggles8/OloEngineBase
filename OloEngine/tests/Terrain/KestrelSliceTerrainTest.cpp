@@ -840,6 +840,7 @@ namespace OloEngine::Tests
         ASSERT_EQ(packaged->Radius, 3);
         ASSERT_TRUE(packaged->Forest);
         EXPECT_EQ(packaged->Forest->Seed, 1734u);
+        EXPECT_TRUE(packaged->Forest->FollowsTerrain);
         EXPECT_NEAR(packaged->Forest->Weight({ 5000, 5000 }), 0.0f, 1e-6f);
         EXPECT_GT(packaged->Forest->CasterDistance, 0.0f);
         for (const auto& layer : only["Entities"][0]["FoliageComponent"]["Layers"])

@@ -85,7 +85,32 @@ For conifers at 150 trees a hectare, drawing about two thirds of the impostors t
 **The canopy's colour is the plant's.** It is the mean of the mesh's albedo weighed by the surface each texel is on, so the bark in a shared
 atlas counts for the one stem it covers and not for its half of the texture.
 
+**A far forest shades its own ground.** Trees cast shadows up to the recipe's `CasterDistance` only. Beyond it the terrain darkens the
+ground between the crowns by the cover around the pixel and the height of the sun, after the snow: under a sun 20 degrees high, 150 trees a
+hectare shade about nine tenths of the ground. Without this a stand on snow is dark specks on white. The crowns keep their colour.
+The shade ignores the slope and the sun's compass direction. `OLO_FOLIAGE_NO_FOREST_SHADE=1` turns it off.
+
 `OLO_FOLIAGE_NO_FAR_LEVELS=1` (or `olo_debug_levers_set`) draws far trees as before #2093, for a comparison in one session.
+
+## Where the forest ends
+
+Set `"FollowsTerrain": true` in the recipe's `Forest` object. Without it the forest is round patches with round openings, which read as
+spots from the strategy camera. With it:
+
+- **Edges run down the slope.** The patches are averaged along the fall line, so a slope has its trees and its gaps in strips from top to
+  bottom, like avalanche tracks. Flat ground keeps patches of any direction.
+- **Ribs carry more trees than gullies**, measured across the fall line over 70 m to each side.
+- **The tree line breaks into groups.** Where a species' altitude, slope or moisture band runs out, the forest shrinks to its densest
+  spots instead of losing every second tree everywhere. As many trees stand as before.
+- **Openings get an uneven outline**, only ever larger than the painted circle, so a building site stays clear.
+
+Switching it moves trees, on a map that is already built too. The number stays: within 3 % on Slice Valley. The mask reads the heights of the recipe
+and not the edited ones (`TerrainData::GetForestGround`), so grading a piste does not move the trees beside it. The horizon's tiles use the
+same mask with their own heights.
+
+**A forest reads as closed from about 500 trees a hectare.** At 150 with crowns 8 m wide about half of the ground is covered, and snow shows
+between all of them; at 500 it is nine tenths. An Alpine spruce forest has 400 to 800 trees a hectare. Raise `Density` when the budget allows it; the shade above
+narrows the gap and does not close it.
 
 ## In the code
 
