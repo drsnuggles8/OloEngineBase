@@ -21,6 +21,14 @@ results separate from human validation and from the busiest-view frame budget.
 The owner alone answers “Is watching guests use what I built satisfying, and is the
 pace right?” on the integrated Windows build. EXP-01 remains open.
 
+## CP2 technical evidence
+
+The [First Business lab](headless-fixture.md#first-business-lab) runs a season on the playable
+valley and on a region past 20,000 concurrent guests, reconciles every pass, meal and wage with the
+ledger, and measures demand against the day pass price. The [finance panel](../gameplay/economy.md#finance-panel-1866)
+puts the same figures in front of the player. The human question stays the owner's: “Do I understand
+why I made or lost money?” The price, demand and cost values are placeholders under EXP-05 and EXP-07.
+
 ## Decision records
 
 <a id="aud-18"></a>

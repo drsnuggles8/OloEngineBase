@@ -270,6 +270,7 @@ namespace OloEngine
             out << YAML::BeginMap; // KestrelEconomyComponent
             auto const& comp = entity.GetComponent<::Kestrel::KestrelEconomyComponent>();
             out << YAML::Key << "DistressSetting" << YAML::Value << comp.DistressSetting;
+            out << YAML::Key << "MarketPercent" << YAML::Value << comp.MarketPercent;
             out << YAML::EndMap; // KestrelEconomyComponent
         }
 
@@ -279,6 +280,7 @@ namespace OloEngine
             {
                 auto& comp = deserializedEntity.AddComponent<::Kestrel::KestrelEconomyComponent>();
                 comp.DistressSetting = std::clamp(node["DistressSetting"].as<u32>(comp.DistressSetting), static_cast<u32>(0), static_cast<u32>(1));
+                comp.MarketPercent = std::clamp(node["MarketPercent"].as<u32>(comp.MarketPercent), static_cast<u32>(0), static_cast<u32>(100000));
             }
         }
 
@@ -292,6 +294,16 @@ namespace OloEngine
             OLO_CORE_ASSERT(entity);
             auto const& comp = entity.GetComponent<::Kestrel::KestrelEconomyComponent>();
             return comp.DistressSetting;
+        }
+
+        unsigned int KestrelEconomyComponent_GetMarketPercent(UUID entityID)
+        {
+            Scene* scene = ScriptEngine::GetSceneContext();
+            OLO_CORE_ASSERT(scene);
+            Entity entity = scene->GetEntityByUUID(entityID);
+            OLO_CORE_ASSERT(entity);
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelEconomyComponent>();
+            return comp.MarketPercent;
         }
 
         // ── KestrelGeoReferenceComponent ──
@@ -941,6 +953,19 @@ namespace OloEngine
                 field.Max = static_cast<f64>(1);
                 info.Fields.push_back(std::move(field));
             }
+            {
+                GameFieldInfo field;
+                field.Name = "MarketPercent";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelEconomyComponent*>(component)->MarketPercent; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(0);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(100000);
+                info.Fields.push_back(std::move(field));
+            }
             registry.AddComponent(std::move(info));
         }
         {
@@ -1151,6 +1176,7 @@ namespace OloEngine
         }
 
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelEconomyComponent_GetDistressSetting", reinterpret_cast<const void*>(&KestrelEconomyComponent_GetDistressSetting));
+        registry.AddScriptBinding("Kestrel.InternalCalls::KestrelEconomyComponent_GetMarketPercent", reinterpret_cast<const void*>(&KestrelEconomyComponent_GetMarketPercent));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelLedgerComponent_GetPostingCount", reinterpret_cast<const void*>(&KestrelLedgerComponent_GetPostingCount));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetRate", reinterpret_cast<const void*>(&KestrelProbeComponent_GetRate));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetAccumulated", reinterpret_cast<const void*>(&KestrelProbeComponent_GetAccumulated));
