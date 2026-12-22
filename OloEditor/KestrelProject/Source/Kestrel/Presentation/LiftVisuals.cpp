@@ -1448,10 +1448,10 @@ namespace Kestrel::LiftVisuals
                     const auto board = [&](const Construction::GroundHeightQuery& ground)
                     { Board(world, line, *lift, now, lifts->LoadingDisruption, ground); };
                     if (line.Machine.Aerial || (lift->QueueLength() == 0 && lift->OnLine() == 0) ||
-                             !Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
-                                                              [&](const auto& query, const auto&, const auto&)
-                                                              { board(query); })
-                                  .Accepted)
+                        !Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
+                                                         [&](const auto& query, const auto&, const auto&)
+                                                         { board(query); })
+                             .Accepted)
                         board({});
                     world.Boarded.emplace(lift->Id, lift->QueueLength() - line.Queue);
                     ShowAttendant(world, line, *lift);

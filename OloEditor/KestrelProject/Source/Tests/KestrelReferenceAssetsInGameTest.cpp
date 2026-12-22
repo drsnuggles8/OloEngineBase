@@ -59,7 +59,7 @@ namespace Kestrel::Tests
 
         constexpr u64 kDay = 24 * 3600;
         constexpr u64 kHour = 11 * 3600;
-        constexpr u64 kFirstDay = 55; // from 6 January 1960
+        constexpr u64 kFirstDay = 55;        // from 6 January 1960
         constexpr f32 kStrategyPitch = 1.0f; // StrategyBuildMode's start camera
         constexpr int kWarmupFrames = 90;    // sky bake, terrain pages, clouds and foliage settle
 
