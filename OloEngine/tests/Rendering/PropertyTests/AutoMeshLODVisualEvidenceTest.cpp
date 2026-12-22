@@ -1631,7 +1631,7 @@ namespace OloEngine::Tests
         }
     }
 
-    // DrawMeshParallel selects on render workers, before culling, so every
+    // SubmitMeshesParallel selects on render workers, before culling, so every
     // off-screen entity reaches the level lookup. A level that is not resident
     // must not be loaded there (a load builds GPU buffers, a game-thread job):
     // the worker draws the base and hands the load to the game thread.

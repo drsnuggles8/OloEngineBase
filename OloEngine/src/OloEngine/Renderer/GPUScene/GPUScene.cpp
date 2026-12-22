@@ -747,13 +747,6 @@ namespace OloEngine
         };
         std::unordered_map<u64, Crowd> m_Crowds;
 
-        // See GPUScene::BeginStaticGroup. The pointers are map nodes, which live
-        // until RemoveUnstaged erases them: a group that was staged or retained
-        // in frame N has all of its nodes until frame N + 1 ends, and one that
-        // was not is dropped by EndExtraction before the erase.
-        struct StaticGroup;
-        std::unordered_map<u64, StaticGroup> m_StaticGroups;
-        StaticGroup* m_OpenGroup = nullptr;
         // What the instance records were last encoded against.
         glm::vec3 m_EncodedOrigin{ 0.0f };
         std::chrono::steady_clock::time_point m_ExtractionStart;
@@ -764,12 +757,18 @@ namespace OloEngine
         RecordTable<GPUSceneLightKey, GPUSceneLightInput, GPUSceneLight> m_Lights;
         RecordTable<GPUSceneEnvironmentKey, GPUSceneEnvironmentInput, GPUSceneEnvironment> m_Environments;
 
+        // See GPUScene::BeginStaticGroup. The pointers are map nodes, which live
+        // until RemoveUnstaged erases them: a group that was staged or retained
+        // in frame N has all of its nodes until frame N + 1 ends, and one that
+        // was not is dropped by EndExtraction before the erase.
         struct StaticGroup
         {
-            TArray<decltype(m_Geometries)::Entry*> m_Geometries;
-            TArray<decltype(m_Instances)::InstanceRange*> m_Instances;
+            TArray<decltype(Impl::m_Geometries)::Entry*> m_Geometries;
+            TArray<decltype(Impl::m_Instances)::InstanceRange*> m_Instances;
             u64 m_LastFrame = 0;
         };
+        std::unordered_map<u64, StaticGroup> m_StaticGroups;
+        StaticGroup* m_OpenGroup = nullptr;
 
         std::array<u32, GPUSceneUnsupportedCategoryCount> m_UnsupportedCounts{};
         GPUSceneFoliageStats m_FoliageCensus;
@@ -1095,10 +1094,7 @@ namespace OloEngine
             auto cursor = proxy < next.size() ? next[proxy] : entries.end();
             if (cursor == entries.end())
                 cursor = entries.try_emplace(key).first;
-            m_Impl->m_Instances.StageRow(cursor->second, member.StableID, { .m_WorldTransform = member.Transform,
-                                                    .m_Material = material,
-                                                    .m_VisibilityMask = visibilityMask,
-                                                    .m_Tint = InstanceTint(member.Color) });
+            m_Impl->m_Instances.StageRow(cursor->second, member.StableID, { .m_WorldTransform = member.Transform, .m_Material = material, .m_VisibilityMask = visibilityMask, .m_Tint = InstanceTint(member.Color) });
             if (proxy < next.size())
                 next[proxy] = cursor;
         }

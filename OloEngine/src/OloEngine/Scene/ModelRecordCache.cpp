@@ -10,6 +10,9 @@
 #include "OloEngine/Renderer/SkinnedPoseBounds.h"
 #include "OloEngine/Renderer/SubmeshMaterialResolve.h"
 
+#include <algorithm>
+#include <span>
+
 namespace OloEngine
 {
     namespace

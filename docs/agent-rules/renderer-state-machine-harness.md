@@ -22,7 +22,8 @@ pair of executions that must agree renders the same state both ways:
 | cached vs forced rebuild | `VerifyDeclarationCache` for one frame | a declaration input missing from the key |
 | alias vs no alias | `DisableTransientAliasing` + pool clear | two live transients shared a backing |
 | batch vs no batch | geometry bucket `EnableBatching` | batching changed a draw |
-| parallel vs serial submission | `SerialMeshSubmission` | `DrawMeshParallel` and `DrawMesh` disagree |
+| parallel vs serial submission | `SerialMeshSubmission` | a mesh batch depends on which thread built it |
+| the same, occlusion culling on, packets compared | `SerialMeshSubmission` | one branch culls or counts what the other does not; no pixel shows it (#2106) |
 | warm vs cold binding caches | `InvalidateBindingCaches` before the frame and after every pass | a pass relied on a binding nobody reset |
 | sequence vs fresh | canonical reset + direct configure | the frame depends on its history |
 | alone vs beside a second view | `Scene::RequestAdditionalView` for one frame, after and before the main view | a view read or advanced another view's state, or the world advanced per view (#1352) |

@@ -116,9 +116,11 @@ them, no zone under Scene::RenderRuntime keeps more than 1 ms of self time it ca
   `Material` into `MeshSubmitDesc` by value, twice per mesh, for 945 lift and building models with
   3,717 meshes: about 10 / 6 ms of copies and their destruction. The descriptor now borrows the
   material. What is left is split into Submit3D::ModelGate, ::ModelDraws (a serial `DrawMesh` per
-  mesh) and ::ModelRecords (GPU Scene records and casters per mesh). Batching the draws onto the
-  submission workers needs the worker branch to match `DrawMesh` first: it skips occlusion
-  culling and the debug route ([#2106](https://github.com/drsnuggles8/OloEngineBase/issues/2106)).
+  mesh) and ::ModelRecords (GPU Scene records and casters per mesh).
+  [#2106](https://github.com/drsnuggles8/OloEngineBase/issues/2106) then sent all models to the
+  submission workers as one batch and kept the records of models that do not change
+  ([mesh-submission-and-retained-records.md](../agent-rules/mesh-submission-and-retained-records.md));
+  its timing is not measured yet.
 - **The frame-fence wait** in `FrameResourceManager::BeginFrame`, which blocks when the GPU is
   behind. It had no zone, so it read as Renderer3D::BeginScene's and, before that, as
   Scene::RenderRuntime's own time. It is GPU time, not CPU work, and is now
