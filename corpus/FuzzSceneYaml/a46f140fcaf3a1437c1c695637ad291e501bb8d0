@@ -1,0 +1,6 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - EzedTexent:
+  - Entity: 1236
+    QuestJournalComponent

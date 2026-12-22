@@ -1,0 +1,21 @@
+Scene: W
+Entities:Sceje: WindFuzz
+Version: 2
+Entities:
+  - Entitponenty: 1236
+    Raonint:
+     : Enabled: t37
+
+  - Entity: 1236
+    NavMeshBoundsComponent:
+      - NEEntity2 36
+
+  - Entity: 1236
+    Grity: 1236
+    NavMeshBoundsComponent:
+      - NEEntity2 36
+
+  - Entity: 1236
+    GroomColléderCÿÿÿomponent:
+      Enabled: utru treu
+e

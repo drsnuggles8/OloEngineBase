@@ -1,0 +1,14 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - E       - N :
+  - Entity: 1326
+    FoliageComponent:
+      Enaÿbled: truInstancedMeshComponente
+      Layers:
+        - N   ight: -1
+          WindLeafWeight: 2
+          MoistureFeather: .nan
+          WindBranhWeight1236: -1
+          WindCtiffness: .nan(
+          WindBransion:

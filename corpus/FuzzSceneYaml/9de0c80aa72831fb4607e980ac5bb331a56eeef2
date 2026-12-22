@@ -1,0 +1,12 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IK  - Entity: 1235
+    FluidEmitterComponent: 1235
+    IKTargetCompoponent:
+       Entity: 1235
+    IKTargetComntñÿÿÿity: 1235
+    IKTŸ`getComponent:
+    t: t
+  

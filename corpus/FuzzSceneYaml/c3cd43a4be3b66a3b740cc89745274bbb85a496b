@@ -1,0 +1,20 @@
+Scene: WindFuzz
+Version: 2
+Enti.ties:
+  - ýnVenScene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 7974
+    TilemapComponent:
+      Enabled: true
+      Layers:
+        - Name: Wÿÿÿÿÿÿÿÿÿÿÿtrue
+        - Name: Wind
+          Wid   Layers:
+        - Name: Wÿÿÿÿÿÿÿÿÿÿÿtrue
+        - Name: Wind
+          WidS    WLocalizedTextComponent  Layers:
+        - N]YYS    WLocalizedTextComponent  Layers:
+        - N]YYYYYYYYYSeCInvertLookY 3
+Ena_seNennt   es:
+ nYYYY

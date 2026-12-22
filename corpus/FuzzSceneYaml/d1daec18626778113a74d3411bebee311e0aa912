@@ -1,0 +1,35 @@
+Scene: WinFÿzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprnen   E  erialComponeememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿ ay    WindDebugdisc|paememponeÿÿÿÿÿÿ     Enabled: true
+      Layers:
+        n    Enabdel: true
+    ClothComponent:
+  - Entity: 1236
+    Fo››››››™›››››››››››ty: 1236
+    TilemapCompon    n    Enabdel: true
+    ClothComponent:
+  - Component:
+  - Entiÿÿ Lay    t:
+    ? E     ememponent:
+      Enabled: true
+    Entittities:
+  - Entity: 1235
+    MateriComponent:
+      E        n    Enabdel: true
+    ClothComponent:
+  - Entiÿÿ Lay    t:
+    ? E     ememponent:
+      Enabled: true
+    Entittities:
+  - Entity: 8469
+    MaterialComponaterialCent:
+      E!   ÿÿÿÿÿÿÿÿÿÿÿÿÿÿ{{{{{{{{{{{MaterialComtrue
+    ClothComponent:
+  - Entity: 1eme
+    UIPanelComponentTilemapCompon?nt:
+      Layers:
+        - : Layent:
+        - Name:

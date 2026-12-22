@@ -1,0 +1,127 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - EMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMntity: 2470
+    IKTargetCompon^Entity: 1235
+    UISliderComponent:
+      Enabled: true
+    lShdoawFullPixelSizeiageC‘’pnt:
+      œnœnabled: true
+  
+  - Entity: 1234
+    IKTargetComntitie:
+  - Entity: 1236
+    FoliageCompo¼neDnt:
+      Enabls:
+        - Nabled: true
+      ities:
+  - Entity: 1235
+    GroomLodComponent:
+      Ena Enabled: true
+      LaymLodComponent:
+      Enabled: true
+      Layers:
+        - Nabled: true
+      ities:
+  - Entity: 1235
+    GroomLod  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      Layers:
+        - Nablebled: true
+      Layers:
+        - N  GroomLodComponent:
+      Enabled: true
+      Layers:
+        - Nabledities:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      Lent:
+      Enabed: true
+      Layers PlayerRigComéonent:
+  - Entity: 1236
+    TilemapComptnoen:
+      E  RagdollComponent:
+      EnableReta1rgetingComponentd: true
+      Layernt:
+      EnableRetargetingComponentd: true
+      LaropdownComponent:
+  - Entity: 1236
+    TilemapComponent:
+    ——————————————————ÿÿÿÿÿÿÿÿ————=/////////////——————————————  E  Ragdoity: 1236
+    L          Wantitietity: 1236
+    BoneAttachmentComponent:
+  - Entity: 1236
+    Fes:
+  - EnTTilEnabled: true
+    lShdoawFullPixelSizeiageC‘’pnt:
+      œnœnabled: true
+  
+  - EntiÃy: 1234
+    IKTargetComntitie:
+  - Ent  œnœnabled: true
+  
+  - Entity: 1234
+    IKTargetComntitie:
+  - Entity: 1236
+    FoliageCompo¼neDnt:
+      Enabled: true
+      Layers PlayerRigComponent:
+  - Entity: 1236
+    TilemapComptnoen:
+      E  RagdollComponent:
+      EnableReta1rgetingComponentd: true
+      Layernt:
+      EnableRetargetingCompone—————————————————————————————————  E  Ragdo—  E  Ragdoity: 1236
+    UICheckboxComponent:
+  - Entity: 1236
+    FoliageCdownComponent:
+  - Entity: 1236
+    TilemapComponent:
+    ——————————————————————————————————  E  Ragdoity: 1236
+    L          WantitieModelComponent      Y  RagdollComponent:
+      En^Entity: 1235
+    UISliderComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿIoliageComponentÿÿÿÿÿs:
+  - Entity: 1629
+    FoliageComponeoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    BoneAttachmentComponent:
+  - Entity: 1236
+    Fes:
+  - EnTTilEnabled: true
+    lShdoawFullPixelSizeiageC‘’pnt:
+      œnœnabled:ckboxComponent:
+  - Entity: 1236
+    FoliageCo`po¼neDnt:
+      Enabled: true
+      Layers PlayerRi////////leComponent:
+    UIDropdownComponent:
+  - Entity: 1236
+    TilemahComponent:
+    ——————————————————————/////////////////leComponent:
+    UIDropdownComponent:
+  - Entity: 1236
+    TilemapComponent:
+    ——————————————————————————————————  E  Ragdoity: 1236
+    L          WantitieModelComponent      Y  RagdollComponent:
+      En^Entity: 1235
+    UISliderComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿIoliageComponentÿÿÿÿÿs:
+  - Entity: 1629
+    FoliageComponeoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    BoneAttachmentComponent:
+  - Entity: 1236
+    Fes:
+  - EnTTilEnabled: true
+    lShdoawFullPixelSizeiageC‘’pnt:
+      œnœnabled: true
+  
+  - Ent  Ragdoity: 1236
+    UICheckboxComponent:
+  - Entity: ty:ietity: 1235
+    IKTargetComponent:
+      Enabl]d:q true
+    li'geC am

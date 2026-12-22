@@ -1,0 +1,25 @@
+Scene: WinFÿzz
+Version: 2
+Entities:
+  - Entity: 1235
+    rtE£tity: 1236
+    ntity: 1236
+    UIProgressBarComponent:
+  - Entity: 1236
+    FoliageCompÿÿÿÿÿÿÿÿÿÿÿÿÿÿ   Enabled: tr2¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        - Name: WDAensityLodFadeFractionind
+          WindStr- EntEntity: 2472
+    RagdollComponent:
+      Enabled  MaterialComponent:
+      E     Lay    WindDeb: 4005
+    GroomLodComponent:
+      EnablComÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿent10
+    BuoyancyComponent:
+    ugdisc|paememponent:
+      E     Lay    WindDÿÿÿÿ Enabdel: true
+    ClothComponent:
+  - Entity: 1236
+    Fo‹›››››™›››››››››››tIKTargetComScene: pW

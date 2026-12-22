@@ -1,0 +1,35 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContainer›››››››››››››››››››››omponent:
+      Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:e:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wint:
+      Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintitiesmponent:
+      mponeEntityeC‘    IKTargetComponeEntel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››››      Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    UIInputFieldCnoopmnet:
+      Enabled:om   E     ememponent:
+      : Layent:
+        - Name:

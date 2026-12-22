@@ -1,0 +1,25 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name:ength: .nan
+          WindSpeed: .ÿinf
+          WindStif`yers:
+        - Name: Wind
+          WindStrength: .nan
+          MinHeight: .ÿinf
+          WindStiffness: .(an
+          WinchWe11111111111      - Name: Wind
+          WindStre   WindStifí  Layers:
+        - N2me: Wind
+          WindStrength: .nan
+          MinHeight: .ÿinf
+          WbndStiffness: .(an
+          Winc]We11111011112 yLoScriptComponentdEndDista55555555ight: -1
+          Wind111111ight: -1
+          WindLeafWeight: 2
+          DensityLodEndDistance: true
+nne: {ing}

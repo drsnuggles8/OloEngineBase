@@ -1,0 +1,63 @@
+Scene: WinnulldNuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    ntity: 1236
+    FoliageComØØØØØØØØØØØØØØØØØØÿÿÿÿÿCom - Entity: 1236
+    ntity: 1236
+    UIProgressBarComponent:
+  - titn,Ey: 1236
+    F:
+        - N
+  - Entity: 1235
+    MeshCollider3DComponent:
+  - Entity: 1236
+    VehicleComponent:
+      Enablÿÿÿÿÿ         Wintities:
+  - Entity: 9552
+    MeshCollider3ressBarComponent:
+  - titn  Foliaponentÿblÿÿÿÿÿ         Wintities:
+  - Entity: 1280
+    MeshCollider3DComponent:
+  - Entity: 1236
+    AbilityComponent:
+      Enablÿÿÿÿÿÿaÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: tru~e
+      Layers:
+        - Name: Wind
+    
+    AbilityComponent:
+      Enablÿÿÿÿÿ         Wintities:
+  - Entity: 9552
+    MeshCollider1ressBarComponent:
+  - titn  Foliaponentÿÿÿÿÿs:
+  - Entitÿÿÿÿÿÿÿÿ:
+      EnabledUITog=leCoompnent: true
+      Layers:
+        - N
+  - Entity: 1235
+    MeshCollider3DComponent:
+  - Entity: 1236
+    AbilityComponent:
+      Enablÿÿÿÿÿ         ÿWintities:
+  - Entity: 1280
+    MeshCollider3DComponent:
+  - Entity: 1236
+    A2iØØØØØØØØØØØØØØØØØØÿÿÿÿÿCom - Entity: 1236
+    ntity: 1236
+    UIProgressBarComponent:
+  - titn,Ey: 1236
+    F:
+        - N
+  - Entity: 1235
+    MeshCollider3DComponent:
+  - Entity: 1236
+    VehicleComponent:
+      Enablÿÿÿÿÿ         Wintities:
+  - Entity: 9552
+    Meÿÿÿÿ         Wintities:
+  - Entity: 1235
+    MehCsollider3DCompo¾ent:
+  - EStateMachineComponentntity: 1236
+    AbilityComponent:
+      EnablÿÿÿÿÿÿÿonComponentÿ

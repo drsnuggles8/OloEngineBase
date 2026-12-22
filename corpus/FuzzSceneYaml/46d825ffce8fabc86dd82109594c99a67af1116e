@@ -1,0 +1,15 @@
+Scene: Winz
+Version: 2
+Entities:
+  - Entity: 1237
+    FoliageComponent:Entity: 1236
+    TilemapComponent:
+      Enablid: true
+      Layers:
+        nent:
+            Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Enabled: true
+      Layers:
+        nnti  FoliageComponenng}

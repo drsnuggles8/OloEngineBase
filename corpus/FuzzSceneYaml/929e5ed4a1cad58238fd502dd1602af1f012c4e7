@@ -1,0 +1,77 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - En- Entity: 7974
+    NavAgenttities:
+  - Entity: 7794
+    NavAgentComponent:
+   
+  - Entity: 7974
+    DialogueComponent:
+    Ities:
+  - Entity: 1235
+    AircraftComponent:
+      EmpostorStalacemen.ispl   Enabled‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹$‹‹‹‹‹‹: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    PhysicsJoint3DComponent:
+    9 +Enabl     L  - N- Entity: 1237
+
+  - Entity: 1236
+    TerrainComponent:
+      ed: true
+      L  ty: 1236
+
+  - Entity: 1236
+    PhysicsJoint3DComponent:
+    9 +Enabl     L  - N- Entity: 1237
+
+  - Entity: 1236
+    TerrainCompoComponent:
+      Enabled‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹$‹‹‹‹‹‹: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    PhysicsJoint3DComponent:
+    9 +Enabl     L  - N- Entity: 1237
+
+  - Entity: 1236
+    TerrainComponent:
+      ed: true
+      L  - N- Entity:ty: 1236
+
+  - Entity: 1236
+    AnimationStateComponent:
+      En  E   y   L a  WindDebugdisc|paememponent:
+      Enabled: tr$ue
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    t:
+      E     ememponent:
+      Enable^: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay  nullndDebugdisc|paememp  - N- Entity:ty: 1236
+
+  - Entity: 1236
+    PhysicsJoint3DComponent:
+      En  E   y   L a  WindDebugdisc|paememponent:
+      Enabled: tr$ue
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    t:
+      E     ememponent:
+      Enable^: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay  nullndDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|paeemmponent:
+      Enabled: true
+    Entities:
+  - Entitent:
+        - Name:

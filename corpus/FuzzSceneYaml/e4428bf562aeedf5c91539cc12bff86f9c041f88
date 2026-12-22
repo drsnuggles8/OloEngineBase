@@ -1,0 +1,69 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - EMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMeDnt:
+      Enabled: true
+      Layers PlayerRigComponent:
+  - Entity: 1236
+    TilemapComptnoen:
+      E  RagdollComponent:
+      EnableReta1rgetingComponentd: true
+      Layernt:
+      EnableRetargetingComponentd: true
+      LaropdownComponent:
+  - Entity: 1236
+    TilemapComponent:
+    ——————————————————————=////////////////leComponent:
+    UIDropdownComponent:
+  - EntityCameraComponentmapgdoity: 1236
+    UICheckboxComponent:
+  - Entity: 1236
+    FoliageCdownComponent:
+  - Entity: 1236
+    TilemapCornt:
+      EntingComponentd: true
+      LaropdownComponent:
+  -   SnowDeformerComponent:
+  - Entity: 1236
+ 
+    DebrisComponent:
+     u{{{{{{{ntity: 1rng}Wi 
+    GoapAgentComponent:
+     u{y: 1539
+    SnowDeformerComponentDeformerComponent:
+  - Entity: 1236
+ 
+    Deb—  E  Ragdoity: 1236
+    UICheckboxComponent:
+  - Entity: 1236
+    FoliageCompo¼neDnt:
+      Enabled: true
+      Layers PlayerRi////////leCopmonent:
+    UIDropdownComponent:
+  - Entity: 1236
+    TilemahComponent:
+    ——————————————————————/////////////////leComponent:
+    UIDropdownComponent:
+  - Entity: 1236
+    TilemapComponent:
+    ——————————————————————————————————  E  Ragdoity: 1236
+    L          WantitieModelComponent      Y  RagdollComponent:
+      En^Entity: 1235
+    UISliderComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿIoliageComponentÿÿÿ@ÿÿs:
+  - Entity: 1629
+    FoliageComponeoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    BoneAttachmentComponent:
+  - Entity: 1236
+    Fes:
+  - EnTTilEnabled: true
+    lShdoawFullPixelSizeiageC‘’pnt:
+      œnœnabled: true
+  
+  - Ent  Ragdoity: 1236
+    UICheckboxComponent:
+  - Entity: ty:ietity: 1235
+    IKTargetComponent:
+      Enabl]d:q true
+    li'geC am

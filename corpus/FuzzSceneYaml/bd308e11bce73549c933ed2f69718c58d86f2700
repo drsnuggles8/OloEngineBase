@@ -1,0 +1,67 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    Mate NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿWindBrÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿAnimalPathComponentÿÿÿÿÿÿÿÿÿÿÿ     LerRespawnComponentgdisc|paememponent:
+    àáEnabled: true
+    Entities:
+  - Entity: 1235
+    MaterialCont:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿdi|pat:
+      E§§§§§§§§§§§§§§§§§§§§\XXX§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§nent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    PointLightComponent:
+  - Entÿ     LerRespawnCled: true
+    Entitie§§§§ÿÿÿÿÿÿÿÿ     E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§ghtComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿL a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿûÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿL a  §§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ1ÿÿÿÿL a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿL a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿL a  §§§§§§§§§§§§§§§§§§§§§§§§§omponent:
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿL a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿL a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§nent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    PointLightComponent:
+  - Entÿ     LerRespaw§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿL a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿL a  WindDebugdi|patespawnCled: true
+    Entitie§§§§§§§§§§§§§§§§§§§§§leComponent:
+    Playe*rRigComponent:
+  - Entity: 1237
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ ememponent:
+      : Layent:
+        - Name:

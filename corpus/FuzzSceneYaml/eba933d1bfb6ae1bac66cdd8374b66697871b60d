@@ -1,0 +1,17 @@
+Scene: WindFuz'
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetCompon^   UISliderComponent:
+      Enabled: true
+    lShdoawFu///////leComponent:
+    UIDropdownComponent:
+  - Entity: 1236
+    Tile///////leComponent:
+    UIDropdownComponent:
+  - Entity: 1236
+    TilemaTorqueSplin s:
+
+    ent:
+      Enabl]d:q true
+    li'geC am

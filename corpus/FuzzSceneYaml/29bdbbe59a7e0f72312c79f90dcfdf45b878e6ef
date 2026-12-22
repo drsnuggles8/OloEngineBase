@@ -1,0 +1,141 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    VirtEntitygressBarComponent:
+  - E«tity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: null
+      Layers:
+        -:
+  - Entity: 1236
+    VirtualMeshComponent:
+   
+  - Entity: 1237
+    VirtualMeshComponent:
+      Enableÿÿÿÿÿÿÿÿ   Enableÿÿy: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: null
+      Layers:
+        -:
+  - Entity: 1236
+    VirtualMesWinNULLtities:
+  - Entityÿÿÿÿÿ: 1236
+    FoliageComponent:
+      Enabled:ompponent:
+      Enableÿÿÿÿÿÿÿÿ   Enableÿÿÿÿÿ Entity: 1236
+    VirtualMeshComponent:
+   
+  - En      Ls:
+      Wind     - N  (    WiFoliageCÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: null
+      Layers:
+        -:
+  - Entity: 1236
+    Vi  - FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: null
+      Layers:
+        -:
+  - Entity: 2472
+    VirtualMeshComponent:
+   
+  - Entity: 1237
+    VirtualMeshComponent:
+      Enableÿÿÿÿÿÿÿÿ   Enableÿÿy: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: null
+      Layers:
+        -:
+  - Entity: 1236
+    VirtualMeshComponent:
+   
+  - Entity: 1237
+    VirtualMeshComponent:
+      Enableÿÿÿÿÿÿÿÿ    -:
+  - Entity: 1236
+    VirtualMeshComponent:
+   
+  - Entity: 1237
+    VirtualMeshComponent:
+      Enableÿÿÿÿýÿÿÿ   Enableÿÿy: 1236
+    FoliageCompoÿÿÿÿ:
+      ÿÿÿ      Ls:
+      Wind     - N  (  sChomponent:
+   
+  - Entity: 1237
+    VirtualMeshComponent:
+      Enableÿÿÿÿÿÿÿÿ   Enableÿÿy: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: null
+      Layers:
+
+        -:
+  - Entity: 1236
+    VWind     - N  (    WiFoliageCÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: null
+      Layers:
+        -:
+  - Entity: 1236
+    Vi  - FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enable,d: null
+      Layers:
+        -:
+  - Entity: 2472
+    VirtualMeshComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿt:
+   
+  - Entity: 1237
+    VirtualMeshComponent:
+      Enableÿÿÿÿÿÿÿÿ   Enableÿÿy: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: null
+      Layers:
+        -:
+  - Entity: 1236
+    VirtualMeshComponent:
+   
+  - Entity: 1237
+    VirtualMeshComponent:
+      Enableÿÿÿÿÿÿÿÿ    -:
+  - Entity: 1236
+    VirtualMeshComponent:
+   
+  - En      Ls:
+      Wind     - N  (    WiFoliageCÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: null
+      Layers:
+        -:
+  - Entity: 1236
+    Vi  - FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: null
+      Layers:
+        -:
+  - Entity: 2472
+    VirtualMeshComponent:
+   
+  - Entity: 1237
+    VirtualMeshComponent:
+      Enableÿÿÿÿÿÿÿÿ   Enableÿÿy: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: null
+      Layers:
+        -:
+  - Entity: 1236
+    VirtualMeshComponent:
+   
+  - Entity: 1237
+    VirtualMeshComponent:
+      Enableÿÿÿÿÿÿÿÿ    -:
+  - Entity: 1236
+    VirtualMeshComponent:
+   
+  - Entity: 1237
+    VirtualMeshComponent:
+      Enableÿÿÿÿýÿÿÿ   Enableÿÿy: 1236
+    FoliageCompoÿÿÿÿ:
+      Enabl  - Entity: 4944
+    VirtualMeshComponent:
+   
+  - Entity: 1237
+    VirtualMeshComponent:
+      Enableÿÿÿÿÿÿÿÿ   Enableÿÿy: 1236
+    Foliag WindStrengthrue

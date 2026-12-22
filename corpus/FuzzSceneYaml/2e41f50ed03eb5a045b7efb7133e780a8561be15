@@ -1,0 +1,48 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    I        L  - N- Entity: 1236
+
+  - Entity: 1236
+    DirectionalLightComponent:
+  - Entity: 1236
+    ›F›››- Entity: 1236
+    GroomSceneShadowComponent:
+  - Entity: 1236
+    ›F›››››o››››››››››››››››››››››ty: 1235
+    Namty:d:ompo)nent:
+          L  - N- E‘‹ity: 1236
+
+  - Entity: 1236
+    DiscoveryReadoutComponent:
+  - Entity: 1236
+    ›F›››››o›››o›››››››››››››c››››››››ty: 1  
+    L     mponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿgeCTi   t:
+      E     005
+    ÿÿÿÿÿÿÿÿGroomLodComponent:
+     nent:
+      Enabled: true
+    En     eLodComponeÿÿÿÿÿÿÿL  - N- Entity: 1236
+
+  - Entity: 1236
+    GroomSceneShadowComponent:
+  - Entity: 1236
+    ›F›››››o››››››››››››››››››››››ty: 1235
+    Namty:d:ompo)nent:
+          L  - N- E‘‹ity: 1236
+
+  - Entity: 1236
+    DiscoveryReadoutComponent:
+  - Entity: 1236
+    ›F›››››o››››››››)››››››››››››››ty: 1235
+    IKTargetComponeEntityeC‘    IKTŸƒgetComponeEntity: 4005
+    ÿÿÿÿÿÿÿÿGroEntitEnabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    DirectionalLightComponent:
+  - Entity: 1236
+    ›F›››››o››››››››››››››››››››››ty: 1  
+    L     mponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿgeCTi   t:
+      E     emety: 40

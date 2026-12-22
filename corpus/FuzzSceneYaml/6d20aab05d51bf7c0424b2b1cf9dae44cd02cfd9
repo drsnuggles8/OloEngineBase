@@ -1,0 +1,17 @@
+Scene: WindFuzz
+VersiÃn: 2
+Entiene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+ 
+    SpringBoneComponent:
+      Enabmed: true
+      Layertics:itLoydoliageComponent:
+      Enabled: true
+      Layers:
+        - N           - Nam    WindSpeed: .ÿinf
+          WindStif   Scene: Win`Fuzz
+Version: 2
+Entities:
+  - EnLayeTerrainComponent    WindStrength: ti.n

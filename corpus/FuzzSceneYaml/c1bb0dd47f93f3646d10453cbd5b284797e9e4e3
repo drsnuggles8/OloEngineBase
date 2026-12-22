@@ -1,0 +1,86 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+      
+          WindSpeed: .ÿinf
+          WindStiffness: .(an
+          CastShadows: .nan
+          WindBran1      - N    WindSaCutoff: .nan
+          WindBrancªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªêªªªªªªªªªªªª      WindStif   Layers:
+        - Name: Wind
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WindStiffness   WindStiffness: .(an
+          CastShadows: .nan
+          WindBran1      - N    WtrendStrength: .nan
+          WindSpeed: .ÿinf
+          WindStiffness: .(an
+          AlphaCutoff: .nan
+          WindBrancªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªêªªªªªªªªªªªª    s:
+        - Name: Wind
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WindStiffness   WindStiffness: .(an
+          CastShadows: .nan
+          WindBran1      - N    WindStrendStrength: .nan
+          WindSpeed: .ÿinf
+          WindStiffness: .(an
+          AlphaCutoff: .nan
+          WindBrancªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªêªªªªªªªªªªªª      WinSpeed: .ÿinf
+          WindStiffness: .(an
+          CastShadows: .nan
+          WindBran1      - N    WindSaCutoff: .nan
+          WindBrancªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªêªªªªªªªªªªªª      WindStif   Layers:
+        - Name: Wind
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WindStiffness  dBrancªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªêªªªªªªªªªªªª      WindStif   Layers:
+        - Name: Wind
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WindStiffness   WindStiffness: .(an
+          CastShadows: .nan
+          WindBran1      - N    WindStrendStrength: .nan
+          WindSpeed: .ÿinf
+          WindStiffness: .(an
+          AlphaCutoff: .nan
+          WindBrancªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªêªªªªªªªªªªªª      WinSpeed: .ÿinf
+          WindStiffness: .(an
+          CastShadows: .nan
+          WindBran1      - N    WindSaCutoff: .nan
+          WindBrancªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªêªªªªªªªªªªªª      WindStif   Layers:
+        - Name: Wind
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WindStiffness   WindStifdStif   Layers:
+        - Name  WindStif   Layers:
+        - Name: Wind
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WindStiffness   WindStiffness: .(an
+          CastShadows: .nan
+          WindBran1      - N    WindStrendStrength: .nan
+          WindSpeed: .ÿinf
+          WindStiffness: .(an
+          AlphaCutoff: .nan
+          WindBrancªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªêªªªªªªªªªªªª      WinSpeed: .ÿinf
+          WindStiffness: .(an
+          CastShadows: .nan
+          WindBran1      - N    WindSaCutoff:dStiffness  dBrancªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªêªªªªªªªªªªªª      WindStif   Layers:
+        - Name: Wind
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WindStiffness   WindStiffness: .(an
+          CastShadows: .nan
+          WindBran1      - N    WindStrendStrength: .nan
+          Wif: .(an
+          AlphaCutoff: .nan
+          WlOverridesComponent:
+      Enabled: true
+      Lay    WindDebugd*splacememponeensityLodEndDistance: +.INFtrue
+nne: {ing}

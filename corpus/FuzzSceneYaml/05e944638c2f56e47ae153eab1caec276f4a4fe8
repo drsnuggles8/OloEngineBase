@@ -1,0 +1,46 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FCastShadotÿÿ     - Namtdisc|paememponent:
+      En  E   y    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebu E   y mempone     En  E   y   L a  WindDebugdi]sc|paememponity: 1236
+    ntitOOOOOOOOOOOONavMentity: 2472
+    RetargetingComponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    NavAgentComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ   Lay    WindDebugdiscbled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|paemempogity: 1236
+    ntitOOOOOOOOOOOONavMentity: 2472
+    RetargetingComponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ   Lay    WindDebugdiscbled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|paemempogity: 1236
+    ntitOOOOOOOOOOOONavMentity: 2472
+    RetargetingComponent:
+      Enablÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    E  åßÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     ememponent:
+      : Layent:
+        - NameTÕindDebugdisc|paememponent:
+      E     ememponent:
+      Enabled: true
+    Entitient:
+      En  E   y   L a  WindDebugdisc|paememponity: 1236
+    ntitOOOOOOOOy: 36
+    BoxCollider3DComponent:
+  - En    Folir

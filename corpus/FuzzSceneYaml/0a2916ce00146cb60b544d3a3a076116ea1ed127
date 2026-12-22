@@ -1,0 +1,35 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entiny: 1235
+    MaterialCobugdisc|paememponent:
+      Enbaled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    Materi:
+      Enabled: true
+    EntCompo    E  0  Lay    WindDebugdisc|paememponent:
+      Enabled: true
+      Layers:
+      abled: true
+      Layers:mprnent:ntity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDeanntity: 1236
+    FoliageCompyersGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG    U    MaterialCobugdisc|paememponent:
+      Enbaled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    Materi:
+      Enabled: true
+    Emprnent:
+      Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDeanntity: 1236
+    FoGGGGGGIInputFieldComponenô: 1236
+    ===============================Î==============     Layers:
+        - : Layers:
+        - Nam :

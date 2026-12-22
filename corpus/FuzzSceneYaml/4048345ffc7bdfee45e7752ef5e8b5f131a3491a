@@ -1,0 +1,11 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 2472
+    FoliageComponent:
+     
+      Layers:
+        - Name: Wind
+          WindStrength: .nan
+          Thickness: .inf
+      Wi„lacee

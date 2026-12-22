@@ -1,0 +1,9 @@
+Scene: Windz
+Version: 2
+Entities:
+  - Entity: 2472
+    FoliageComponent:
+    
+      Layers:
+n: 4
+Entitie

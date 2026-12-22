@@ -1,0 +1,61 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 5451
+    MaterialComprntne:
+      E   y   L a  WkndDebugdisc|pat:
+      E     Lay    WindDebugdisc|paememponenntity: 1235
+    c|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialCont:
+      E     Lay    WindDebugdisc|paememponent:
+      TurnRateDeg L a  WindDebugdisc|paememponent:
+      EnaBled: true
+    E   Lt:
+      E     ememponent:
+      Enabled: true
+    FluidComponentuidComponentEntity: 123NameplateComponent5
+    PlayerRespawnComponent:
+      y{{{{{{{{{{{{{{{{{ndDebugdisc|paememponenntity: 1235
+    Mat   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialCont:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|paememponent:
+      EnaBled: true
+    E   Lt:
+     MaxMoistureponent:
+      Enabled: true
+    FluidComponentEntity: 1235
+    PlayerRespawnComponent:
+      y: 1235
+    Lay    WindDe   Lay    WindDebugdi      E     ememponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:A      E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay  c|paememponent:
+      E{{{{{{{{{{{{{{{{{{{{{{{{Š„„„{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{n  E   y   L a  WindDebugdisc|paememponent:
+      EnaBled: true
+    E   Lt:
+      E     ememponent:
+      Enabled: true
+    FluidComponentEntity: 1235
+    PlayerRespawnComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|panabMaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ{{{n  E   y   L a  WindDebugdisc|paememponent:
+      EnaBled: true
+    E   Lt:
+      E     ememponent:
+      Enabled: true
+    Flui    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     ememponent:
+      : Layent:
+        - Name:

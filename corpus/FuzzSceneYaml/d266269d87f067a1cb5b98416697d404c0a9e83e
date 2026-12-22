@@ -1,0 +1,71 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargpontmeoCent:
+    Fities:
+  - Entity: 1235
+    IKTargetComponent:
+      Ent:
+      Enable: true
+      LayersLayers:
+        - Naoe: Wind
+      ÿÿÿô  - Wintities:
+  - Entity: 1236
+    DecalComponent:
+  - Entit   Lay   rs:TargetComponent:
+    Fities:
+  - Entity: 1235
+    IKTargetComponent:
+      Ent:
+      Enable: true
+      LayersLayers:
+        - NaoeConvexMeshCollider3DComponents:
+  - Entity: 1236
+    DecalComponent:
+  - Enponent:
+      Ent:
+      Enable: true
+      LayersLayers:
+        - Naoe: Wind
+      ÿÿÿô  - Wintities:
+  - Entity: 1236
+    DecalComponent:
+  - Entit   Lay   rs:TargetComponent:
+    Fities:
+  - ollider3DComponents:
+  - Entity: 1236
+    DecalComponent:
+  - Entit   Lay   rs:
+        -   Fities:
+  - Entity: 1235
+    IKTargetComponent:
+      Enabledent:
+      Enable: true
+      LayersLayers:
+        
+        -   Fities:
+  - Entity: 1235
+    IKTrgetComponent:
+      Enabledent:
+      Enable: true
+      Layerstit   Lay   rs:
+        -   Fities:
+  - Entity: 1235
+    IKTargetComponent:
+      Enabledent:
+      Enable: true
+      LayersLayers:
+        
+        -   Fities:
+  - Entity: 1235
+    IKTrgetComponent:
+      Enabledent:
+      Enable: true
+      LayersLayers:
+        - Naoe: Wind
+      ÿÿÿôW  - Wintities:
+  - Entity: 1236
+    DecalComponent:
+  - Entity: 1236
+    Foliag

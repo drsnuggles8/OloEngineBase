@@ -1,0 +1,12 @@
+Scene: WinFÿzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MateComdDebugdisc|paem:
+        n    Enabdel: true
+    ClothComponent:
+  - Entity: 1236
+    F›››››nent:
+    BoatComponent: 1237
+    LuaSent:
+        - Name:

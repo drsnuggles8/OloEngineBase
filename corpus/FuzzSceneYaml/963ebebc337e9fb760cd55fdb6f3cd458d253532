@@ -1,0 +1,10 @@
+Scene: WinnulldFuzA
+Version: 2
+Entities:
+  -   Layers:
+       ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageCompons:
+  - Entity: 1236
+    Foliagigidbody2DCompony: 1236
+    ntity: 2472
+    CircleCollider2DComponent:
+        - NaScenme: We

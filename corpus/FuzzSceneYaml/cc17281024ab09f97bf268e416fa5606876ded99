@@ -1,0 +1,139 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStrengt      WindStif   Layers:
+        - Name: Wind
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WifdSBrfness: .nan
+          Layers:
+        - Name: Wind
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WindStrength: .nan
+          Win11 ÿStiffness: .nan
+          AlbedoPath:
+  - Entity: 1232
+    FoliageComponent:
+      Enabled: true
+      Layers: 1232
+    Foliities:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WindStif   Layers:
+        - Name: Wind
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WifdSBrfness: .nan
+          Layers:
+        - Name: Wind
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WindStrength: .nan
+          Win11 ÿStiffness: .nan
+          AlbedoPath:
+  - Entity: 1232
+    FoliageComponent:
+      Enabled: true
+      Layers: 1232
+    FoliageComponent:
+      Enabled: true
+      Layers    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStr:
+        - Name: Wind
+          WindStrenGthe: Wind
+          WindStr:
+        - Name: Wind
+          AlbedoPath:
+  - Entity: 1232
+    FoliageComponent:
+      Enabled: true
+      Layers    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStr:
+        - Name:indStiffness: .nan
+          AlbedoPath:
+  - Entity: 1232
+    FoliageComponent:
+      Enabled: true
+      Layers    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStr:
+        - Name: Wind
+          WindageComponent:
+      Enabled: true
+      Layers    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStr:
+        - Name: Wind
+          WindStrenGthe: Wind
+          WindStr:
+        - Name: Wind
+          WindStMMMMMMMMMMMMMMMMMMMMrenGthÆpe!d: .inf
+          WindStiffness: .nan
+          WinindStr:
+        - Name: Vind
+          Stiffness: .nan
+          AlbedoPath:
+  - Entity: 1232
+    FoliageComponent:
+      Enabled: true
+      Layers    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N        WinindStr:
+        - Name: Vind
+          Stiffness: .nan
+          AlbedoPath:
+  - Entity: 1232
+    FoliageComponent:
+      Enabled: true
+      Layers    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStr:
+        - Name: Wind
+          WindStrenGWindStrenGthÆpe!d: .inf
+          WindStiffness: .nan
+          AlbedoPath:
+  - Entity: 1232
+    FoliageComponent:
+      Enabled: true
+      Layers    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStr:
+        - Name:indStiffness: .nan
+          AlbedoPath:
+  - Entity: 1232
+    FoliageComponent:
+      Enabled: true
+      Layers    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStr:
+        - Name: Wind
+          WindStrenWindL     tance: true
+nne: {ing}
