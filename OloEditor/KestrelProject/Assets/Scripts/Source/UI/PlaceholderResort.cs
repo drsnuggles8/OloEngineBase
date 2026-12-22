@@ -37,7 +37,6 @@ namespace Kestrel.UI
             public int RidersPerHour { get; set; }
             public int QueueLength { get; set; }
             public int WaitMinutes { get; set; }
-            public string QueueCause => null;
             public float Condition { get; set; }
             public long RevenueToday { get; set; }
             public long OperatingCostPerDay { get; set; }

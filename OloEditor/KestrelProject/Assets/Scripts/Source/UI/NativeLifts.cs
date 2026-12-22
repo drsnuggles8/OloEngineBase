@@ -59,17 +59,6 @@ namespace Kestrel.UI
                 ? LiftStatus.Stopped
                 : LiftStatus.Closed;
         }
-
-        /// <summary>Why the queue is what it is (G-07), in words, or null.</summary>
-        public static string QueueCause(int queue, int ridersPerHour, int ratedPerHour, ulong seatsOffered, ulong seatsMissed)
-        {
-            int missedPercent = seatsOffered == 0 ? 0 : (int)(seatsMissed * 100 / seatsOffered);
-            if (missedPercent >= 5)
-                return $"Slow loading: less skilled riders missed {missedPercent} % of the seats today";
-            if (queue > 0 && ridersPerHour * 100 >= ratedPerHour * 95)
-                return "More riders arrive than the lift can carry";
-            return null;
-        }
     }
 
     // The Kestrel.Lifts view (#1743) as the HUD's ILiftView rows. Every value is a
@@ -91,7 +80,7 @@ namespace Kestrel.UI
         internal static CommandReceipt SetOperatorLimit(uint limit) =>
             GameCommands.Submit("Kestrel.SetOperatorLimit", new LimitPayload { Limit = limit });
 
-        private sealed class Row : ILiftView, IOperatorCoverage
+        private sealed class Row : ILiftView, IOperatorCoverage, ILiftQueueView
         {
             public int Id { get; set; }
             public string Name { get; set; }
@@ -106,7 +95,6 @@ namespace Kestrel.UI
             public int RidersPerHour { get; set; }
             public int QueueLength { get; set; }
             public int WaitMinutes { get; set; }
-            public string QueueCause { get; set; }
             public float? Condition => null; // #1864
             public long? RevenueToday => null; // passes are sold for the domain (#1751)
             public long? RunningCostToday { get; set; }
@@ -119,16 +107,39 @@ namespace Kestrel.UI
             public long HourlyWage { get; set; }
             public bool FixtureStaffing { get; set; }
             public float? PowerKilowatts { get; set; }
+            public ulong LineId { get; set; }
+            public int Beginners { get; set; }
+            public int Intermediates { get; set; }
+            public int Experts => QueueLength - Beginners - Intermediates;
+
+            // Read when a panel asks, once per published row: only the lift on screen needs it.
+            private (string Cause, string Remedy, int OnTheirWay)? m_Queue;
+            private (string Cause, string Remedy, int OnTheirWay) Queue
+            {
+                get
+                {
+                    if (!m_Queue.HasValue)
+                    {
+                        string[] parts = (InternalCalls.Overlay_GetQueue(LineId, out uint coming) ?? "").Split('\n');
+                        m_Queue = (parts[0], parts.Length > 1 ? parts[1] : "", (int)Math.Min(coming, (uint)int.MaxValue));
+                    }
+                    return m_Queue.Value;
+                }
+            }
+            public string QueueCause => Queue.Cause;
+            public string QueueRemedy => Queue.Remedy;
+            public int OnTheirWay => Queue.OnTheirWay;
         }
 
-        private ulong[] m_Ids = new ulong[0], m_Types = new ulong[0], m_BuiltAt = new ulong[0], m_Offered = new ulong[0], m_Missed = new ulong[0];
+        private ulong[] m_Ids = new ulong[0], m_Types = new ulong[0], m_BuiltAt = new ulong[0];
         private ulong[] m_Objects = Array.Empty<ulong>();
         private uint[] m_Staff = Array.Empty<uint>(), m_Limit = Array.Empty<uint>(), m_Policy = Array.Empty<uint>(),
                        m_Hired = Array.Empty<uint>(), m_OnDuty = Array.Empty<uint>();
         private long[] m_Wage = Array.Empty<long>();
         private uint[] m_Built = new uint[0];
         private uint[] m_Kinds = new uint[0], m_States = new uint[0], m_Causes = new uint[0], m_Rated = new uint[0], m_Actual = new uint[0],
-                       m_Queue = new uint[0], m_Wait = new uint[0], m_Length = new uint[0], m_Rise = new uint[0], m_Power = new uint[0];
+                       m_Queue = new uint[0], m_Wait = new uint[0], m_Length = new uint[0], m_Rise = new uint[0], m_Power = new uint[0],
+                       m_Beginners = new uint[0], m_Intermediates = new uint[0];
         private long[] m_Cost = new long[0];
         private readonly Dictionary<ulong, string> m_TypeNames = new Dictionary<ulong, string>();
         // The HUD selects lifts by int; native lift IDs are u64 segment IDs. Each
@@ -182,8 +193,8 @@ namespace Kestrel.UI
             count = Math.Min(count, GameState.ReadColumn(View, "WaitSeconds", ref m_Wait));
             count = Math.Min(count, GameState.ReadColumn(View, "LengthMetres", ref m_Length));
             count = Math.Min(count, GameState.ReadColumn(View, "RiseMetres", ref m_Rise));
-            count = Math.Min(count, GameState.ReadColumn(View, "SeatsOfferedToday", ref m_Offered));
-            count = Math.Min(count, GameState.ReadColumn(View, "SeatsMissedToday", ref m_Missed));
+            count = Math.Min(count, GameState.ReadColumn(View, "QueueBeginners", ref m_Beginners));
+            count = Math.Min(count, GameState.ReadColumn(View, "QueueIntermediates", ref m_Intermediates));
             count = Math.Min(count, GameState.ReadColumn(View, "CostToday", ref m_Cost));
             count = Math.Min(count, GameState.ReadColumn(View, "PowerWatts", ref m_Power));
             for (int i = 0; i < count; ++i)
@@ -207,7 +218,9 @@ namespace Kestrel.UI
                     HourlyWage = m_Wage[0],
                     FixtureStaffing = m_Policy[0] != 0,
                     TypeName = typeName,
-                    Name = $"{typeName ?? "Lift"} {m_Ids[i]}",
+                    // As the construction panel and the map name it; by type and line for a lift
+                    // registered without a construction record.
+                    Name = m_Objects[i] != 0 ? $"Lift #{m_Objects[i]}" : $"{typeName ?? "Lift"} {m_Ids[i]}",
                     Kind = m_Kinds[i] == 1 ? LiftKind.Chairlift : LiftKind.SurfaceLift,
                     CapacityPerHour = (int)m_Rated[i],
                     LengthM = (int)m_Length[i],
@@ -220,7 +233,9 @@ namespace Kestrel.UI
                     RidersPerHour = (int)m_Actual[i],
                     QueueLength = (int)m_Queue[i],
                     WaitMinutes = (int)(((ulong)m_Wait[i] + 30) / 60), // to the nearest minute
-                    QueueCause = LiftCauses.QueueCause((int)m_Queue[i], (int)m_Actual[i], (int)m_Rated[i], m_Offered[i], m_Missed[i]),
+                    LineId = m_Ids[i],
+                    Beginners = (int)m_Beginners[i],
+                    Intermediates = (int)m_Intermediates[i],
                     RunningCostToday = m_Cost[i],
                     PowerKilowatts = m_Power[i] != 0 ? m_Power[i] / 1000.0f : (float?)null
                 };

@@ -18,6 +18,7 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "OloEngine/Terrain/TerrainProfile.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -434,6 +435,10 @@ namespace Kestrel::Tests
         const auto& line = frame.Lines.at(built.Record);
         EXPECT_EQ(line.Occupied, 1u);
         EXPECT_LT(glm::distance(line.Grips[grip][3], bottom), 1e-4f);
+        // The chair takes the guest before the next tick; until then the sign and the panel both
+        // say, at one instant, that it waits and nobody rides.
+        EXPECT_EQ(line.Queue, 0u);
+        EXPECT_EQ(LiftVisuals::StationSign(built.Record, line), std::format("Lift #{} open   1 waiting, 0 min   0 riding", built.Record));
         LiftVisuals::Present(scene, frame, tick + 2.76, false);
         EXPECT_EQ(frame.Riders.at(rider).Grip, grip);
     }
@@ -1202,10 +1207,23 @@ namespace Kestrel::Tests
         EXPECT_NE(LiftCause(*m_Scene, built.Segment), static_cast<u32>(Lifts::StopCause::UnderConstruction));
         ExpectRefusal(*m_Scene, C::kUndo, built.Record, "has opened");
 
+        const glm::vec3 middle(60.0f, 0.0f, 120.0f);
+        const GuestFlow::Reading picture = GuestFlow::Read(*m_Scene);
+        EXPECT_EQ(GuestFlow::LiftAt(*m_Scene, picture, middle), built.Segment);
+        EXPECT_NE(GuestFlow::DescribeAt(*m_Scene, picture, middle), "");
         const Ledger::Money beforeDemolition = Cash(*m_Scene);
         Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ built.Record });
         EXPECT_EQ(Cash(*m_Scene), beforeDemolition - Ledger::ToMinorUnits(site.DemolitionCost)) << "no recovery at the default 0 %";
         EXPECT_EQ(LiftCause(*m_Scene, built.Segment), static_cast<u32>(Lifts::StopCause::NotBuilt));
+        // It keeps its row, but the Guests overlay's pointer finds it neither in the picture that
+        // still shows it nor in the next one (#1861).
+        const GuestFlow::Reading next = GuestFlow::Read(*m_Scene);
+        ASSERT_EQ(next.Lifts.Num(), 1);
+        for (const GuestFlow::Reading* shown : { &picture, &next })
+        {
+            EXPECT_EQ(GuestFlow::LiftAt(*m_Scene, *shown, middle), 0u);
+            EXPECT_EQ(GuestFlow::DescribeAt(*m_Scene, *shown, middle), "");
+        }
     }
 
     // A plain aerial type for the engineering's own tests.
