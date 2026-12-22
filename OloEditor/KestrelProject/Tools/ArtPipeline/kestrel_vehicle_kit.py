@@ -29,24 +29,57 @@ from kestrel_publish import publish
 from kestrel_scans import SHEET, TRIMS
 from kestrel_shell import Faces, Leg, Shell, Spline, rounded, unit
 
-GLASS_ALPHA = 0.42
-SUNK = 0.015  # how deep a tyre stands in trodden snow
+ALPHA = {"CarGlass": 0.34, "CarLens": 0.24}
+SUNK = 0.028  # how deep a tyre stands in trodden snow
 
 # --- strips along the curves of a body ----------------------------------------------------------
 
-GAP = [Leg((-0.0068, 0), (-0.0025, -0.005), "paint", (0, 1), (1, 0)), Leg((-0.0025, -0.005), (0.0025, -0.005), "gap", (0, 1), (0, 1)), Leg((0.0025, -0.005), (0.0068, 0), "paint", (-1, 0), (0, 1))]
-GAP_AT = (-0.0068, 0.0068)
-# A window: a bright frame clipped onto the paint, then rubber down to the glass, which sits 7 mm in.
-SEAL = [Leg((-0.012, 0), (-0.002, 0.007), "chrome", (-1, 0.45), (0.25, 1)), Leg((-0.002, 0.007), (0.012, -0.007), "rubber", (0.15, 1), (0.9, 0.5))]
-SEAL_AT = (-0.012, 0.012)
-GLASS_IN = -0.007
-LIP = [Leg((0, 0), (0.007, -0.009), "paint", (0, 1), (1, 0)), Leg((0.007, -0.009), (0.007, -0.05), "black")]
+# Two sheets of steel meet: each edge is rolled over 6 mm, and it is dark between them.
+GAP = [
+    Leg((-0.0082, 0), (-0.0040, -0.0014), "paint", (0, 1), (0.62, 0.78)), Leg((-0.0040, -0.0014), (-0.0024, -0.0060), "paint", (0.62, 0.78), (1, 0)),
+    Leg((-0.0024, -0.0060), (0.0024, -0.0060), "gap", (0, 1), (0, 1)),
+    Leg((0.0024, -0.0060), (0.0040, -0.0014), "paint", (-1, 0), (-0.62, 0.78)), Leg((0.0040, -0.0014), (0.0082, 0), "paint", (-0.62, 0.78), (0, 1)),
+]
+GAP_AT = (-0.0082, 0.0082)
+# A window: a lip of rubber on the paint, a bright half-round frame, rubber down to the glass, which sits 9 mm in.
+SEAL = [
+    Leg((-0.0170, 0), (-0.0140, 0.0030), "rubber", (-1, 0.3), (-0.3, 1)),
+    Leg((-0.0140, 0.0030), (-0.0092, 0.0078), "chrome", (-0.9, 0.5), (-0.1, 1)), Leg((-0.0092, 0.0078), (-0.0035, 0.0045), "chrome", (-0.1, 1), (0.8, 0.6)),
+    Leg((-0.0035, 0.0045), (0.0120, -0.0090), "rubber", (0.1, 1), (0.8, 0.6)),
+]
+SEAL_AT = (-0.0170, 0.0120)
+GLASS_IN = -0.009
+# A body's lower edge and its wheel arches: the panel turns outwards to a pressed rim, then in.
+LIP = [Leg((-0.018, 0), (0, 0.006), "paint", (-0.05, 1), (0.75, 0.75)), Leg((0, 0.006), (0.003, -0.05), "black")]
+LIP_AT = -0.018
+# The same where the rim is part of the body's own shape: only the sheet's rolled edge.
+EDGE = [Leg((-0.0075, 0), (-0.0020, -0.0020), "paint", (0, 1), (0.7, 0.7)), Leg((-0.0020, -0.0020), (0, -0.0075), "paint", (0.7, 0.7), (1, 0)), Leg((0, -0.0075), (0.001, -0.055), "black")]
+EDGE_AT = -0.0075
 
 
 def moulding(width: float, height: float, token: str = "chrome") -> list[Leg]:
     """A half-round strip clipped onto the body."""
     w = width / 2
-    return [Leg((-w, 0), (-w * 0.55, height), token, (-1, 0.35), (-0.45, 1)), Leg((-w * 0.55, height), (w * 0.55, height), token, (-0.45, 1), (0.45, 1)), Leg((w * 0.55, height), (w, 0), token, (0.45, 1), (1, 0.35))]
+    at = [(-w, 0, (-1, 0.30)), (-w * 0.80, height * 0.68, (-0.80, 0.60)), (-w * 0.30, height, (-0.20, 1)), (w * 0.30, height, (0.20, 1)), (w * 0.80, height * 0.68, (0.80, 0.60)), (w, 0, (1, 0.30))]
+    return [Leg(a[:2], b[:2], token, a[2], b[2]) for a, b in zip(at, at[1:])]
+
+
+# --- what a press leaves in a panel: features for a Field -----------------------------------------
+
+
+def crest(line: Spline, height: float, width: float, ends: tuple[float, float], fade: float = 0.25):
+    """A pressed line along the flank, `line` its height over z: `height` metres proud, `width` to either side, fading out at `ends`."""
+    def push(p):
+        away = np.abs(p[:, 1] - line.near(p[:, 2])) / width
+        z = np.clip(np.minimum(p[:, 2] - ends[0], ends[1] - p[:, 2]) / fade, 0, 1)
+        return height * np.clip(1 - away, 0, None) ** 2 * z * z * (3 - 2 * z) * (np.abs(p[:, 0]) > 0.30)
+
+    return push
+
+
+def arch_band(z: float, y: float, radius: float, height: float, step: float = 0.010):
+    """A flat band pressed outwards round a wheel arch up to `radius`; its edge is a step of `step` metres with two sharp lines."""
+    return lambda p: height * np.clip((radius + step - np.hypot(p[:, 2] - z, p[:, 1] - y)) / step, 0, 1) * (np.abs(p[:, 0]) > 0.45)
 
 
 # --- surfaces -----------------------------------------------------------------------------------
@@ -55,6 +88,8 @@ def moulding(width: float, height: float, token: str = "chrome") -> list[Leg]:
 def named(token: str, paint: str) -> str:
     if token == "glass":
         return "CarGlass"
+    if token == "lens":
+        return "CarLens:headlamp"
     if token == "snow":
         return "SnowSettled"
     if token == "paint":
@@ -66,6 +101,7 @@ def named(token: str, paint: str) -> str:
 
 def rect(token: str) -> tuple[float, float, float, float]:
     """A strip's or cell's (u0, v0, u1, v1), a pixel inside its edges."""
+    token = "headlamp" if token == "lens" else token
     b = sheets.PAINT_TRIM["body" if token == "paint" else token] if token in sheets.PAINT_TRIM or token == "paint" else sheets.TRIMS["TrimVehicle"][token]
     x0, x1 = b.cell or (0, SHEET)
     e = 1.5 / SHEET
@@ -106,6 +142,10 @@ class BodyShell(Shell):
 
     uv = staticmethod(body_uv)
     strip_uv = staticmethod(strip_uv)
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.bumpers: list = []
 
     def side(self, points, **kw) -> np.ndarray:
         return self.lift("side", rounded(points, **kw))
@@ -190,7 +230,7 @@ def turned(centre, axis, profile, segments: int = 24, stretch=(1.0, 1.0), up=(0,
         points = np.concatenate([q[:, None, :1] * ring[None], np.broadcast_to(q[:, None, 1:], (len(q), segments + 1, 1))], -1)
         normals = np.concatenate([at[:, None, :1] * ring[None], np.broadcast_to(at[:, None, 1:], (len(q), segments + 1, 1))], -1)
         u0, v0, u1, v1 = rect(token)
-        cell = sheets.TRIMS["TrimVehicle"].get(token)
+        cell = sheets.TRIMS["TrimVehicle"].get("headlamp" if token == "lens" else token)
         if cell is not None and cell.cell:
             uv = np.stack([u0 + (u1 - u0) * (0.5 + 0.5 * points[..., 0] / biggest / stretch[0]), v0 + (v1 - v0) * (0.5 + 0.5 * points[..., 1] / biggest / stretch[1])], -1)
         else:
@@ -204,14 +244,14 @@ def turned(centre, axis, profile, segments: int = 24, stretch=(1.0, 1.0), up=(0,
 
 def swept(path, side, up, profile, token: str, smooth: bool = True, caps: bool = True) -> Faces:
     """A section carried along a path. `profile` is (along `side`, along `up`) pairs, the outside on the right of its run."""
-    path, side, up = np.asarray(path, float), unit(np.asarray(side, float)), np.asarray(up, float)  # `up` may be longer or shorter: the section with it
+    path, side, up = np.asarray(path, float), np.asarray(side, float), np.asarray(up, float)  # both of length 1; longer or shorter scales the section
     side, up = np.broadcast_to(side, path.shape), np.broadcast_to(up, path.shape)
     q = np.array(profile, float)
     steps = np.diff(q, axis=0)
     lean = unit(np.stack([steps[:, 1], -steps[:, 0]], -1))
     s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))])
     w = np.concatenate([[0], np.cumsum(np.linalg.norm(steps, axis=1))])
-    u0, v0, u1, v1 = rect(token)
+    u0, v0, u1, v1 = rect(token) if token != "snow" else (0.0, 0.0, 1.0, 1.0)
     points = path[None] + q[:, None, :1] * side[None] + q[:, None, 1:] * up[None]
     uv = np.stack([np.broadcast_to(s[None] / 2, (len(q), len(s))), np.broadcast_to((v0 + (v1 - v0) * np.minimum(w / 2 / (v1 - v0), 0.98) if w[-1] / 2 < (v1 - v0) else v0 + (v1 - v0) * 0.98 * w / w[-1])[:, None], (len(q), len(s)))], -1)
     if token in ("paint", "second"):
@@ -315,17 +355,67 @@ def pitched(degrees: float) -> np.ndarray:
 # --- wheels -------------------------------------------------------------------------------------
 
 
-def wheel(radius: float = 0.300, width: float = 0.135, rim: float = 0.195, disc: str = "wheel", cap: str = "chrome", segments: int = 24) -> Faces:
-    """A wheel round the origin, its outer side to +X: cross-ply tyre, pressed disc, rolled rim, domed hub cap."""
+def wheel(radius: float = 0.300, width: float = 0.135, rim: float = 0.195, disc: str = "wheel", cap: str = "chrome", segments: int = 32) -> Faces:
+    """A wheel round the origin, its outer side to +X: cross-ply tyre, rolled rim, pressed disc, a stepped hub cap, the valve."""
     w, r = width / 2, radius
     h = r - rim  # the tyre's height
-    tyre = [("tyre", [(rim, -w * 0.62), (rim + h * 0.5, -w), (r - 0.008, -w * 0.80)]), ("tread", [(r - 0.008, -w * 0.80), (r, 0.0), (r - 0.008, w * 0.80)]), ("tyre", [(r - 0.008, w * 0.80), (rim + h * 0.52, w), (rim + 0.004, w * 0.62)])]
-    out = turned((0, 0, 0), (1, 0, 0), tyre, segments)
-    # Rim lip, well, and the disc bulging out to the hub cap.
-    out.extend(turned((0, 0, 0), (1, 0, 0), [(disc, [(rim + 0.006, w * 0.60), (rim - 0.002, w * 0.78), (rim - 0.019, w * 0.42)]), (disc, [(rim - 0.019, w * 0.42), (rim * 0.68, w * 0.58), (rim * 0.45, w * 0.52)])], segments))
-    out.extend(turned((0, 0, 0), (1, 0, 0), [(cap, [(rim * 0.50, w * 0.50), (rim * 0.47, w * 0.72), (rim * 0.30, w * 0.92), (0.0, w * 0.97)])], max(12, segments * 2 // 3)))
-    # The drum behind closes it from the inside.
-    return out.extend(turned((0, 0, 0), (-1, 0, 0), [("black", [(rim + 0.004, w * 0.60), (0.0, w * 0.45)])], 10))
+    x = (1, 0, 0)
+    out = turned((0, 0, 0), x, [
+        ("tyre", [(rim, -w * 0.62), (rim + h * 0.5, -w), (r - 0.012, -w * 0.84), (r - 0.004, -w * 0.74)]),
+        ("tread", [(r - 0.004, -w * 0.74), (r, -w * 0.45), (r, w * 0.45), (r - 0.004, w * 0.74)]),
+        # Shoulder, a scuff rib that stands 2 mm proud, the wall, a fine ring at the bead.
+        ("tyre", [(r - 0.004, w * 0.74), (r - 0.014, w * 0.87), (rim + h * 0.76, w * 0.965), (rim + h * 0.73, w * 1.005), (rim + h * 0.67, w * 1.010), (rim + h * 0.64, w * 0.985), (rim + h * 0.46, w * 0.995), (rim + h * 0.27, w * 0.925), (rim + h * 0.24, w * 0.935), (rim + h * 0.20, w * 0.885), (rim + 0.008, w * 0.72), (rim + 0.004, w * 0.60)]),
+    ], segments)
+    out.extend(turned((0, 0, 0), x, [
+        (disc, [(rim + 0.006, w * 0.60), (rim + 0.009, w * 0.73), (rim + 0.005, w * 0.80), (rim - 0.003, w * 0.79), (rim - 0.008, w * 0.66), (rim - 0.016, w * 0.44), (rim - 0.028, w * 0.40)]),
+        (disc, [(rim * 0.70, w * 0.585), (rim * 0.65, w * 0.625), (rim * 0.58, w * 0.62), (rim * 0.50, w * 0.54)]),
+    ], segments))
+    out.extend(slotted((rim - 0.028, w * 0.40), (rim * 0.70, w * 0.585), segments, disc))
+    out.extend(turned((0, 0, 0), x, [
+        (cap, [(rim * 0.55, w * 0.56), (rim * 0.565, w * 0.63), (rim * 0.545, w * 0.70), (rim * 0.50, w * 0.72)]),
+        (cap, [(rim * 0.50, w * 0.72), (rim * 0.455, w * 0.86), (rim * 0.35, w * 0.98), (rim * 0.19, w * 1.045), (0.0, w * 1.07)]),
+    ], max(16, segments * 3 // 4)))
+    a = math.radians(30)  # between two slots
+    out.extend(rod([(w * 0.42, math.cos(a) * (rim - 0.022), math.sin(a) * (rim - 0.022)), (w * 0.72, math.cos(a) * (rim - 0.030), math.sin(a) * (rim - 0.030))], 0.0038, "rubber", 6))
+    return out.extend(turned((0, 0, 0), (-1, 0, 0), [("black", [(rim + 0.004, w * 0.60), (0.0, w * 0.45)])], 12)).extend(turned((0, 0, 0), x, [("black", [(rim - 0.020, -w * 0.02), (0.0, -w * 0.02)])], 12))
+
+
+def slotted(outer, inner, segments: int, token: str, depth: float = 0.007) -> Faces:
+    """The ring of a wheel disc between two (radius, height) circles with a slot through every other pair of its cells: cooling air
+    for the drum. Each slot has its rolled edge; behind it the drum is dark."""
+    out = Faces()
+    (ra, ha), (rb, hb) = outer, inner
+    a = np.linspace(0, math.tau, segments + 1)
+    lean = unit(np.array([ra - rb, hb - ha]))  # the ring's normal: (along the axis, outwards)
+    u0, v0, u1, v1 = rect(token)
+
+    def at(t, k):
+        r, h = ra + (rb - ra) * t, ha + (hb - ha) * t
+        return np.array([h, math.cos(a[k]) * r, math.sin(a[k]) * r])
+
+    normal = lambda k: np.array([lean[0], math.cos(a[k]) * lean[1], math.sin(a[k]) * lean[1]])  # noqa: E731
+    tex = lambda t, k: (a[k] * ra / 2, v0 + 0.004 + t * 0.018)  # noqa: E731
+    for k in range(segments):
+        spans = [(0.0, 0.26), (0.74, 1.0)] if k % 4 < 2 else [(0.0, 0.26), (0.26, 0.74), (0.74, 1.0)]
+        for s, t in spans:
+            q = [at(s, k), at(s, k + 1), at(t, k + 1), at(t, k)]
+            n = [normal(k), normal(k + 1), normal(k + 1), normal(k)]
+            c = [tex(s, k), tex(s, k + 1), tex(t, k + 1), tex(t, k)]
+            if np.cross(q[2] - q[0], q[3] - q[1]) @ n[0] < 0:
+                q, n, c = q[::-1], n[::-1], c[::-1]
+            out.add(q, n, c, token)
+        if k % 4 < 2:  # the slot's walls
+            back = np.array([-depth, 0, 0])
+            walls = [(at(0.26, k), at(0.26, k + 1), -1), (at(0.74, k), at(0.74, k + 1), 1)]
+            radial = np.array([0, math.cos((a[k] + a[k + 1]) / 2), math.sin((a[k] + a[k + 1]) / 2)])
+            for p, q, way in walls:
+                out.extend(sheet([p, q, q + back, p + back], token, radial * way))
+            for edge, way in ((k, 1), (k + 1, -1)):
+                if (edge - (k - k % 4)) in (0, 2):
+                    along = np.array([0, -math.sin(a[edge]), math.cos(a[edge])]) * way
+                    p, q = at(0.26, edge), at(0.74, edge)
+                    out.extend(sheet([p, q, q + back, p + back], token, along))
+    return out
 
 
 def wheel_well(x_in: float, x_out: float, y: float, z: float, radius: float, segments: int = 8) -> Faces:
@@ -346,18 +436,39 @@ def wheel_well(x_in: float, x_out: float, y: float, z: float, radius: float, seg
 # --- on the body --------------------------------------------------------------------------------
 
 
-def headlamp(centre, axis, radius: float = 0.085, stand: float = 0.017, segments: int = 24) -> Faces:
-    """A lamp let into a wing: chrome rim, domed fluted glass. `centre` is where its axis meets the body."""
+def headlamp(centre, axis, radius: float = 0.085, stand: float = 0.016, segments: int = 40, depth: float = 0.075) -> Faces:
+    """A headlamp let into its pod: a rolled bright rim with its screw, ribbed glass, and behind the glass the silvered bowl, the
+    bulb and the cap that shades it. `centre` is where its axis meets the body; the body behind it stays closed and unseen."""
+    r, c = radius, np.asarray(centre, float)
+    m = frame(axis)
+    out = turned(c, axis, [("chrome", [(r * 1.13, -0.012), (r * 1.145, stand * 0.25), (r * 1.125, stand * 0.70), (r * 1.07, stand), (r * 1.005, stand * 0.98), (r * 0.965, stand * 0.72), (r * 0.955, stand * 0.35)])], segments)
+    # The glass: a dome with a flat rim.
+    out.extend(turned(c, axis, [("lens", [(r * 0.958, stand * 0.45), (r * 0.90, stand * 0.80), (r * 0.72, stand * 1.30), (r * 0.42, stand * 1.72), (0.0, stand * 1.92)])], segments))
+    # The bowl is seen from its open side, so its profile runs inwards and back. Its floor stands clear of the pod's skin.
+    bowl = [(r * 0.955 * math.sqrt(1 - t), stand * 0.40 - depth * t) for t in (0.0, 0.12, 0.30, 0.52, 0.74, 0.90)] + [(0.0, stand * 0.40 - depth)]
+    out.extend(turned(c, axis, [("chrome", bowl)], segments * 3 // 4))
+    out.extend(turned(c, axis, [("bakelite", [(0.010, -depth * 0.80), (0.013, -depth * 0.55), (0.010, -depth * 0.36), (0.0, -depth * 0.30)])], 12))
+    out.extend(turned(c, axis, [("steel", [(0.015, -depth * 0.30), (0.0155, -depth * 0.16), (0.011, -depth * 0.08), (0.0, -depth * 0.05)])], 12))
+    return out.extend(dome(c - m[1] * r * 1.075 + m[2] * stand * 0.92, m[2] - m[1] * 0.3, 0.0042))
+
+
+def dome(at, axis, radius: float, token: str = "chrome", segments: int = 8) -> Faces:
+    """A round-headed screw or bolt."""
     r = radius
-    return turned(centre, axis, [("chrome", [(r * 1.16, -0.022), (r * 1.13, stand * 0.35), (r * 1.02, stand), (r * 0.955, stand * 0.62)]), ("headlamp", [(r * 0.955, stand * 0.62), (r * 0.60, stand * 1.25), (0.0, stand * 1.60)])], segments)
+    return turned(at, axis, [(token, [(r, -r * 0.4), (r * 0.94, r * 0.25), (r * 0.60, r * 0.58), (0.0, r * 0.70)])], segments)
 
 
-def small_lamp(centre, axis, radius: float, token: str, stretch=(1.0, 1.0), up=(0, 1, 0), stand: float = 0.022, segments: int = 12, base: str = "chrome") -> Faces:
+def small_lamp(centre, axis, radius: float, token: str, stretch=(1.0, 1.0), up=(0, 1, 0), stand: float = 0.024, segments: int = 24) -> Faces:
+    """A side, turn or tail lamp: a rubber pad on the paint, a cast bright foot, a domed coloured glass in its rim."""
     r = radius
-    return turned(centre, axis, [(base, [(r * 1.22, -0.020), (r * 1.16, stand * 0.38), (r * 0.98, stand * 0.45)]), (token, [(r * 0.98, stand * 0.45), (r * 0.76, stand * 1.05), (0.0, stand * 1.35)])], segments, stretch, up)
+    return turned(centre, axis, [
+        ("rubber", [(r * 1.36, -0.022), (r * 1.36, stand * 0.10), (r * 1.29, stand * 0.17)]),
+        ("chrome", [(r * 1.29, stand * 0.15), (r * 1.26, stand * 0.34), (r * 1.13, stand * 0.56), (r * 1.02, stand * 0.66), (r * 0.97, stand * 0.58)]),
+        (token, [(r * 0.97, stand * 0.56), (r * 0.93, stand * 0.92), (r * 0.72, stand * 1.28), (r * 0.40, stand * 1.50), (0.0, stand * 1.58)]),
+    ], segments, stretch, up)
 
 
-def bumper(shell: Shell, front: bool, y: float, off: float, reach: float, count: int = 10, height: float = 0.088, token: str = "chrome", stiff: int = 7) -> tuple[Faces, np.ndarray]:
+def bumper(shell: Shell, front: bool, y: float, off: float, reach: float, count: int = 22, height: float = 0.088, token: str = "chrome", stiff: int = 7) -> tuple[Faces, np.ndarray]:
     """A pressed blade that follows the body at one height, `off` metres before it, round to where the wing's side begins.
 
     `reach` is the z where it ends. Returns the whole blade and its line, middle plane first, on the left side."""
@@ -380,33 +491,68 @@ def bumper(shell: Shell, front: bool, y: float, off: float, reach: float, count:
     k = [np.interp(knots, s, line[:, i]) for i in range(3)]
     mirror = lambda v, sign: list(zip(-knots[:0:-1], sign * v[:0:-1])) + list(zip(knots, v))  # noqa: E731
     fx, fz = Spline(*mirror(k[0], -1)), Spline(*mirror(k[2], 1))
-    t = np.linspace(-knots[-1], knots[-1], 2 * count - 1)
+    whole = knots[-1]
+    half = np.concatenate([np.linspace(0, whole - 0.075, count), whole - 0.075 * (1 - np.sin(np.linspace(0, math.pi / 2, 9)[1:]))])
+    t = np.concatenate([-half[:0:-1], half])
+    middle = len(half) - 1
     path = np.stack([fx(t), np.full_like(t, y), fz(t)], -1)
     along = unit(np.gradient(path, axis=0))
     out = unit(np.cross(along, (0, 1.0, 0)))
-    if out[count - 1][2] * (1 if front else -1) < 0:
+    if out[middle][2] * (1 if front else -1) < 0:
         out = -out
+    # The ends are rounded and turned in towards the wing.
+    near = np.clip((whole - np.abs(t)) / 0.075, 0, 1)
+    round_off = np.sqrt(np.clip(1 - (1 - near) ** 2, 0.0, 1))
+    path = path - out * (0.030 * (1 - near) ** 2)[:, None]
     h = height / 2
-    blade = [(-0.008, -h), (0.016, -h * 0.72), (0.0245, 0), (0.016, h * 0.72), (-0.008, h)]
-    lift = np.array([0, 1.0, 0]) * (1 - 0.24 * (np.abs(t) / knots[-1])[:, None] ** 3)
-    faces = swept(path, out, lift, blade, token, caps=False)
-    faces.extend(swept(path, out, lift, [(-0.004, h * 0.97), (-0.004, -h * 0.97)], "steel", caps=False))
-    for e in (0, -1):  # the ends: folded in
-        q = np.array([path[e] + out[e] * a + lift[e] * b for a, b in blade])
+    side = [(-0.014, 1.0), (0.006, 0.95), (0.0190, 0.70), (0.0236, 0.30)]
+    blade = [(a, -h * b) for a, b in side] + [(0.0265, 0.0)] + [(a, h * b) for a, b in side[::-1]]
+    lift = np.array([0, 1.0, 0]) * ((1 - 0.16 * (np.abs(t) / whole) ** 3) * (0.10 + 0.90 * round_off))[:, None]
+    thick = out * (0.25 + 0.75 * round_off)[:, None]
+    faces = swept(path, thick, lift, blade, token, caps=False)
+    faces.extend(swept(path, out, lift, [(-0.012, h * 0.96), (-0.012, -h * 0.96)], "steel", caps=False))
+    for e in (0, -1):
+        q = np.array([path[e] + thick[e] * a + lift[e] * b for a, b in blade])
         faces.extend(sheet(q, token, along[e] * (-1 if e == 0 else 1)))
-    return faces, path[count - 1 :]
+    path = path[middle:]
+    shell.bumpers.append((path, front, height))  # where a night's snow finds them
+    return faces, path
 
 
 def on_bumper(path: np.ndarray, y: float, token: str, size=sheets.PLATE) -> Faces:
     """A number plate screwed before the front blade, wherever over its width that stands out most."""
     x = np.linspace(0, size[0] / 2, 8)
     z = float(np.interp(x, path[:, 0], path[:, 2]).max())
-    return lens_plate((0, y - 0.004, z + 0.033), (0, 0, 1), (0, 1, 0), token, size)
+    out = lens_plate((0, y - 0.004, z + 0.033), (0, 0, 1), (0, 1, 0), token, size)
+    for side in (-1, 1):  # two bolts, with their irons round the blade
+        out.extend(dome((side * size[0] * 0.44, y - 0.004 + size[1] * 0.40, z + 0.036), (0, 0, 1), 0.0055))
+        out.extend(rod([(side * size[0] * 0.40, y, z + 0.030), (side * size[0] * 0.40, y, z + 0.005)], 0.009, "steel", 6, caps=False))
+    return out
 
 
-def overrider(at, segments: int = 9, token: str = "chrome") -> Faces:
-    """The upright horn on a bumper, `at` a point of the blade's line."""
-    return turned(np.asarray(at, float) + (0, 0, 0), (0, 1, 0), [(token, [(0.0, -0.078), (0.017, -0.070), (0.027, -0.030), (0.028, 0.025), (0.019, 0.070), (0.0, 0.082)])], segments, (1.0, 1.45), up=(0, 0, 1))
+def overrider(at, sign: float = 1.0, segments: int = 16, token: str = "chrome") -> Faces:
+    """The upright horn on a bumper with a rubber strip down its front. `at`: a point of the blade's line; `sign`: +1 in front."""
+    at = np.asarray(at, float)
+    out = turned(at, (0, 1, 0), [(token, [(0.0, -0.080), (0.012, -0.077), (0.021, -0.066), (0.027, -0.040), (0.0290, 0.0), (0.0270, 0.040), (0.0205, 0.068), (0.011, 0.082), (0.0, 0.086)])], segments, (1.0, 1.55), up=(0, 0, 1))
+    y = np.linspace(-0.046, 0.050, 9)
+    z = np.sqrt(np.clip(1 - (y / 0.088) ** 2, 0, 1)) * 0.0290 * 1.55
+    line = at + np.stack([np.zeros_like(y), y, sign * (z - 0.0015)], -1)
+    return out.extend(swept(line, (sign, 0, 0), (0, 0, sign), [(0.0065, -0.004), (0.0060, 0.0040), (0.0030, 0.0060), (-0.0030, 0.0060), (-0.0060, 0.0040), (-0.0065, -0.004)], "rubber"))
+
+
+def spear(line, up, width: float, height: float, foot: float = 0.0015, tail: float = 0.35, token: str = "chrome") -> Faces:
+    """A bright strip lying on a panel, rounded at its head and drawn out to a point: `line` on the surface, `up` its normals.
+    Its foot is sunk `foot` metres into the paint, so it never hovers."""
+    p = np.asarray(line, float)
+    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+    head = np.sqrt(np.clip(1 - (1 - np.clip(s / width, 0, 1)) ** 2, 0, 1))
+    size = np.maximum(head * (1 - (1 - tail) * (s / s[-1])) * np.sqrt(np.clip((s[-1] - s) / (3 * width), 0, 1)), 0.03)
+    t = unit(np.gradient(p, axis=0))
+    u = unit(np.asarray(up, float))
+    side = unit(np.cross(u, t))
+    w = width / 2
+    q = [(w, -0.0), (w * 0.86, height * 0.55), (w * 0.45, height * 0.92), (0, height), (-w * 0.45, height * 0.92), (-w * 0.86, height * 0.55), (-w, -0.0)]
+    return swept(p - u * foot, side * size[:, None], u * size[:, None], q, token)
 
 
 def door_handle(p, n, along, token: str = "chrome", length: float = 0.115) -> Faces:
@@ -459,10 +605,12 @@ def steering_wheel(centre, axis, radius: float = 0.200) -> Faces:
 # --- snow ---------------------------------------------------------------------------------------
 
 
-def mound(centre, half, height: float, power: float = 3.0, wobble=(), steep: float = 1.0):
-    """A lying snow cap seen from above: a rounded block round `centre` (x, z) with half sizes `half`, `height` metres thick.
+def mound(centre, half, height: float, power: float = 3.0, wobble=(), slope: float = 0.20):
+    """Lying snow seen from above: round `centre` (x, z) with half sizes `half`, `height` metres thick in the middle.
 
-    Returns the thickness as a field feature, and a function of an angle that gives its outline. `wobble`: (waves, amount, phase).
+    It thins out over `slope` metres towards its edge and ends in a lip a finger high, so it follows the panel instead of lying on
+    it like a cushion. Returns the thickness as a field feature, and a function of an angle that gives its outline.
+    `wobble`: (waves, amount, phase).
     """
     def reach(angle):
         return 1 + sum(a * np.sin(k * angle + f) for k, a, f in wobble)
@@ -474,9 +622,12 @@ def mound(centre, half, height: float, power: float = 3.0, wobble=(), steep: flo
         return e / reach(a)
 
     def thickness(p):
-        inside = np.clip((1 - share(p)) * min(half) * steep / height, 0, 1)
+        inside = np.maximum(1 - share(p), 0) * min(half)
+        lip = min(0.012, height * 0.4)
+        rise = np.clip(inside / slope, 0, 1)
+        rise = rise * rise * (3 - 2 * rise)
         lumps = 1 + 0.10 * np.sin(p[:, 0] * 7.1 + 1.0) * np.sin(p[:, 2] * 5.3) + 0.07 * np.sin(p[:, 2] * 11.7 + p[:, 0] * 4.0)
-        return height * np.clip(1 - (1 - inside) ** 2.4, 0, 1) ** 0.62 * lumps
+        return lip * np.sqrt(np.clip(1 - (1 - np.clip(inside / 0.018, 0, 1)) ** 2, 0, 1)) + (height - lip) * rise * lumps
 
     def outline(angle, inner: float = 0.997):
         c, s = np.cos(angle), np.sin(angle)
@@ -487,17 +638,68 @@ def mound(centre, half, height: float, power: float = 3.0, wobble=(), steep: flo
 
 
 def snow_caps(body, chart: dict, *caps) -> Faces:
-    """Snow lying on a body, both sides. A cap: (centre (x, z), half sizes, thickness, power, wobble); it must cross the middle plane."""
+    """Snow lying on a body, both sides. A cap: (centre (x, z), half sizes, thickness, power, wobble), over the middle plane or, with
+    x > 0, one on each side."""
     out = Faces()
     for centre, half, height, power, wobble in caps:
-        thickness, outline = mound(centre, half, height, power, wobble)
-        s = BodyShell(body.grown(thickness), chord=0.0060, sizes=(0.050, 0.24), **chart)
-        ring = outline(np.linspace(math.pi / 2, -math.pi / 2, 240))
-        ring[[0, -1], 0] = 0.0
-        s.curve("rim", s.lift("top", ring), [], 0.0, closed=False, inside=(0, 1.6, centre[1]), chord=0.0028)
-        s.seed("top", (0.02, centre[1]), "snow")
+        thickness, outline = mound(centre, half, height, power, wobble, min(0.20, 0.75 * min(half)))
+        s = BodyShell(body.grown(thickness), chord=0.0060, sizes=(0.050, 0.26), **chart)
+        middle = centre[0] == 0
+        ring = outline(np.linspace(math.pi / 2, -math.pi / 2, 240) if middle else np.linspace(0, math.tau, 241)[:-1])
+        if middle:
+            ring[[0, -1], 0] = 0.0
+        s.curve("rim", s.lift("top", ring), [], 0.0, closed=not middle, inside=(centre[0], 1.6, centre[1]), chord=0.0034)
+        s.seed("top", (max(centre[0], 0.02), centre[1]), "snow")
         out.extend(s.build())
     return out.extend(out.mirrored())
+
+
+def snow_ledge(path, out, width: float, height: float, both: bool = True) -> Faces:
+    """The little that stays on a ledge: a ridge along `path`, `out` pointing off the body, that runs out at its ends.
+    With `both` it is mirrored to the other side."""
+    path = np.asarray(path, float)
+    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))])
+    t = s / s[-1]
+    ends = np.minimum(1, np.minimum(s, s[-1] - s) / min(0.12, s[-1] * 0.4)) if path[0][0] > 1e-6 or not both else np.minimum(1, (s[-1] - s) / 0.12)
+    size = (0.12 + 0.88 * np.sqrt(np.clip(ends, 0, 1))) * (1 + 0.18 * np.sin(23 * t + 5 * path[:, 0]) + 0.10 * np.sin(51 * t))
+    o = np.broadcast_to(np.asarray(out, float), path.shape)
+    # Its foot is sunk into the body, so no light shows under it.
+    ridge = swept(path, o * size[:, None], np.array([0, 1.0, 0]) * size[:, None], [(width, -height * 0.25), (width * 0.62, height * 0.80), (-width * 0.25, height * 0.85)], "snow", caps=False)
+    return ridge.extend(ridge.mirrored()) if both else ridge
+
+
+def window_ledge(shell: "BodyShell", curve, width: float = 0.030, height: float = 0.022, part: float = 0.92) -> Faces:
+    """Snow along the lower edge of a window. `part` of its width is covered."""
+    line = shell.edge(curve, 0.004, 0.004)
+    n = curve.normals.copy()
+    low = line[:, 1] < line[:, 1].min() + 0.045
+    if curve.closed:  # begin the run where the lower edge begins
+        k = next(i for i in range(len(line)) if low[i] and not low[i - 1])
+        line, n, low = np.roll(line, -k, 0), np.roll(n, -k, 0), np.roll(low, -k)
+    line, n = line[low], n[low]
+    n[:, 1] = 0
+    return snow_ledge(line, unit(n), width, height)
+
+
+def bumper_ledge(path: np.ndarray, front: bool, height: float = 0.088) -> Faces:
+    """Snow on a bumper's upper edge. `path` as `bumper` returns it."""
+    along = unit(np.gradient(path, axis=0))
+    out = unit(np.cross(along, (0, 1.0, 0)))
+    if out[0][2] * (1 if front else -1) < 0:
+        out = -out
+    out[0] = (0, 0, 1 if front else -1)
+    return snow_ledge(path + np.array([0, height * 0.42, 0]) - out * 0.006, out, 0.026, 0.030)
+
+
+def night_of_snow(body, chart: dict, shell: "BodyShell", *caps) -> Faces:
+    """What lies on a parked car in the morning: `caps` on its upper panels, a little on every window's lower edge and on the bumpers."""
+    out = snow_caps(body, chart, *caps)
+    for curve in shell.curves:
+        if curve.legs is SEAL:
+            out.extend(window_ledge(shell, curve))
+    for path, front, height in shell.bumpers:
+        out.extend(bumper_ledge(path, front, height))
+    return out
 
 
 # --- more that is bolted on ---------------------------------------------------------------------
@@ -517,6 +719,33 @@ def mirror(shell: Shell, z: float, y: float) -> Faces:
     head = p + (0.095, 0.075, 0.015)
     out = rod([p, p + (0.045, 0.030, 0.012), head + (-0.02, -0.012, 0.004)], 0.005, "chrome", 5, caps=False)
     return out.extend(turned(head, unit((-0.12, 0.02, -1)), [("chrome", [(0.0, -0.030), (0.036, -0.016), (0.050, 0.0), (0.050, 0.004)]), ("chrome", [(0.050, 0.004), (0.0, 0.005)])], 12))
+
+
+def lid_hinge(p, n, along, token: str = "chrome") -> Faces:
+    """An outside hinge of a boot or a bonnet: two leaves screwed to the panels and a barrel over the gap between them."""
+    p, n, a = np.asarray(p, float), unit(n), unit(along)
+    across = unit(np.cross(n, a))
+    out = rod([p - across * 0.026 + n * 0.007, p + across * 0.026 + n * 0.007], 0.0062, token, 10)
+    for way, long in ((1, 0.050), (-1, 0.036)):
+        q = p + a * way * long * 0.5
+        out.extend(swept([q - a * long * 0.5 + n * 0.0005, q + a * long * 0.5 + n * 0.0005], across, n, [(0.017, -0.004), (0.0160, 0.0028), (0.0120, 0.0042), (-0.0120, 0.0042), (-0.0160, 0.0028), (-0.017, -0.004)], token))
+        out.extend(dome(p + a * way * (long - 0.012) + n * 0.0045, n, 0.0042))
+    return out
+
+
+def filler_cap(p, n) -> Faces:
+    """A screwed fuel cap in its rubber ring."""
+    return turned(p, n, [("rubber", [(0.043, -0.012), (0.043, 0.004), (0.037, 0.006)]), ("chrome", [(0.036, 0.004), (0.036, 0.013), (0.032, 0.018), (0.016, 0.021), (0.0, 0.0215)])], 28)
+
+
+def quarter_light(shell: Shell, low, high) -> Faces:
+    """The post of a hinged quarter-light in a door's glass: `low` and `high` as (z, y) seen from the side, and its little catch."""
+    line = np.linspace(np.array(low, float), np.array(high, float), 7)
+    p = shell.lift("side", line)
+    n = shell.field.normal(p)
+    t = unit(np.gradient(p, axis=0))
+    out = swept(p + n * GLASS_IN, np.cross(t, n), n, [(0.0095, -0.004), (0.0080, 0.0035), (0.0035, 0.0065), (-0.0035, 0.0065), (-0.0080, 0.0035), (-0.0095, -0.004)], "chrome", caps=False)
+    return out.extend(swept((p + n * GLASS_IN)[::-1], np.cross(-t, -n)[::-1], -n[::-1], [(0.0095, -0.004), (0.0035, 0.0060), (-0.0035, 0.0060), (-0.0095, -0.004)], "rubber", caps=False))
 
 
 def plate_lamp(p, n) -> Faces:
@@ -539,6 +768,11 @@ def hinges(shell: Shell, z: float, heights) -> Faces:
         p, n = shell.place("side", z, y)
         out.extend(rod([p + n * 0.003 - (0, 0.024, 0), p + n * 0.003 + (0, 0.024, 0)], 0.008, "paint", 4))
     return out
+
+
+def twin(one: Faces, apart: float) -> Faces:
+    """Two wheels side by side on one hub, as on a lorry's driven axle: the outer one with its disc sunk, the inner one behind it."""
+    return Faces().extend(one).extend(one.moved((-apart, 0, 0)))
 
 
 def set_of_wheels(axles, track, axle_height: float, one: Faces) -> Faces:
@@ -630,11 +864,11 @@ def bind(descriptor: Path) -> None:
     """What the shared binder cannot say: window glass is see-through, and all paints share one relief and one ORM map."""
     doc = json.loads(descriptor.read_text(encoding="utf-8"))
     for mat in doc["materials"]:
-        if mat["name"] == "CarGlass":
+        if mat["name"] in ALPHA:
             mat["alphaMode"] = "BLEND"
-            mat["pbrMetallicRoughness"]["baseColorFactor"][3] = GLASS_ALPHA
+            mat["pbrMetallicRoughness"]["baseColorFactor"][3] = ALPHA[mat["name"]]
     for image in doc.get("images", []):
-        for paint in sheets.PAINTS:
+        for paint in sheets.COLOURS:
             for kind in ("Normal", "ORM"):
                 image["uri"] = image["uri"].replace(f"CarPaint{paint}{kind}", f"CarPaint{kind}")
     descriptor.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8", newline="\n")
@@ -643,7 +877,7 @@ def bind(descriptor: Path) -> None:
 def repaint(descriptor: Path, paint: str, name: str) -> Path:
     """The same model in another paint: a descriptor of a few kilobytes on the same buffer."""
     text = descriptor.read_text(encoding="utf-8")
-    first = next(p for p in sheets.PAINTS if f'"CarPaint{p}"' in text)
+    first = next(p for p in sheets.COLOURS if f'"CarPaint{p}"' in text)
     text = text.replace(f"CarPaint{first}", f"CarPaint{paint}")
     out = descriptor.with_name(f"{name}.gltf")
     out.write_text(text, encoding="utf-8", newline="\n")

@@ -26,32 +26,25 @@ CHART = dict(axis=(-1.42, 1.38), height=0.52, radius=0.66)
 def body(estate: bool) -> Field:
     hull = Solid(
         top=Spline((-2.15, 0.88), (-1.6, 0.955), (-1.0, 0.985), (0.0, 0.995), (0.9, 0.985), (1.4, 0.955), (1.8, 0.900), (2.15, 0.835)), waist=flat(0.60), base=flat(-0.1),
-        half=Spline((-2.15, 0.660), (-1.1, 0.735), (0.0, 0.760), (1.1, 0.740), (2.15, 0.655)), front=Spline((0.2, 1.98), (0.45, 2.060), (0.68, 2.080), (0.95, 1.940)), back=Spline((0.2, -2.00), (0.5, -2.105), (0.75, -2.100), (1.0, -1.940)),
+        half=Spline((-2.15, 0.665), (-1.1, 0.768), (0.0, 0.790), (1.1, 0.772), (2.15, 0.660)), front=Spline((0.2, 1.98), (0.45, 2.060), (0.68, 2.080), (0.95, 1.940)), back=Spline((0.2, -2.00), (0.5, -2.105), (0.75, -2.100), (1.0, -1.940)),
         side=3.4, up=2.6, down=2.8, nose=4.4, tail=4.6, tuck=0.05)
     wing = Solid(
         top=Spline((-0.4, 0.70), (0.4, 0.830), (1.1, 0.885), (1.7, 0.875), (2.1, 0.830)), waist=flat(0.58), base=flat(-0.1), half=Spline((-0.4, 0.17), (0.5, 0.195), (1.3, 0.210), (2.1, 0.200)), front=Spline((0.2, 1.97), (0.6, 2.085), (0.8, 2.085), (0.95, 1.960)), back=flat(-0.95),
-        middle=1.2, centre=0.580, side=2.5, up=2.4, down=2.8, nose=4.0, tail=2.6, blend=0.32)
+        middle=1.2, centre=0.580, side=2.8, up=2.8, down=2.8, nose=4.0, tail=2.6, blend=0.22)
     hip = Solid(
         top=Spline((-2.15, 0.835), (-1.7, 0.880), (-1.1, 0.875), (-0.4, 0.810), (0.3, 0.70)), waist=flat(0.58), base=flat(-0.1), half=Spline((-2.15, 0.190), (-1.2, 0.205), (0.3, 0.17)), front=flat(0.85), back=Spline((0.2, -2.00), (0.55, -2.120), (0.85, -2.120), (1.0, -2.010)),
-        middle=-1.2, centre=0.590, side=2.5, up=2.4, down=2.8, nose=2.6, tail=4.4, blend=0.32)
+        middle=-1.2, centre=0.590, side=2.8, up=2.8, down=2.8, nose=2.6, tail=4.4, blend=0.22)
     pod = Solid(top=flat(LAMP[1] + 0.120), waist=flat(LAMP[1]), base=flat(LAMP[1] - 0.120), half=flat(0.120), front=flat(2.095), back=flat(1.0), middle=1.6, centre=LAMP[0], side=2.0, up=2.0, down=2.0, nose=10.0, tail=2.0, blend=0.11)
     if estate:
         cabin = Solid(
             top=Spline((-2.05, 1.475), (-1.3, 1.520), (-0.4, 1.535), (0.2, 1.518), (0.8, 1.440)), waist=flat(0.82), base=flat(0.1), half=Spline((-2.05, 0.645), (-1.2, 0.680), (-0.2, 0.690), (0.8, 0.655)),
-            front=Spline((0.9, 0.985), (1.0, 0.915), (1.42, 0.590), (1.53, 0.500)), back=Spline((0.9, -2.080), (1.0, -2.065), (1.25, -2.000), (1.42, -1.930), (1.53, -1.880)), middle=-0.6, side=3.8, up=4.2, nose=5.4, tail=7.5, taper=0.10, blend=0.18)
+            front=Spline((0.9, 0.985), (1.0, 0.915), (1.42, 0.590), (1.53, 0.500)), back=Spline((0.9, -2.080), (1.0, -2.065), (1.25, -2.000), (1.42, -1.930), (1.53, -1.880)), middle=-0.6, side=3.8, up=4.2, nose=5.4, tail=7.5, taper=0.10, blend=0.14)
     else:
         cabin = Solid(
             top=Spline((-1.45, 1.40), (-0.9, 1.495), (-0.3, 1.530), (0.2, 1.518), (0.8, 1.440)), waist=flat(0.82), base=flat(0.1), half=Spline((-1.45, 0.620), (-0.2, 0.690), (0.8, 0.655)),
-            front=Spline((0.9, 0.985), (1.0, 0.915), (1.42, 0.590), (1.53, 0.500)), back=Spline((0.9, -1.500), (1.0, -1.440), (1.42, -1.130), (1.53, -1.030)), middle=-0.3, side=3.2, up=3.6, nose=5.2, tail=4.8, taper=0.12, blend=0.20)
+            front=Spline((0.9, 0.985), (1.0, 0.915), (1.42, 0.590), (1.53, 0.500)), back=Spline((0.9, -1.500), (1.0, -1.440), (1.42, -1.130), (1.53, -1.030)), middle=-0.3, side=3.2, up=3.6, nose=5.2, tail=4.8, taper=0.12, blend=0.15)
 
-    def flare(p):
-        out = 0
-        for z in (FRONT, REAR):
-            away = np.hypot(p[:, 2] - z, p[:, 1] - 0.315) - 0.372
-            out = out + 0.009 * np.exp(-((away / 0.060) ** 2)) * (np.abs(p[:, 0]) > 0.5) * np.clip((p[:, 1] - 0.26) / 0.2, 0, 1) ** 2
-        return out
-
-    return Field(hull, wing, hip, pod, cabin, features=[flare])
+    return Field(hull, wing, hip, pod, cabin)
 
 
 def windows(s: kit.BodyShell, estate: bool) -> dict:
@@ -77,7 +70,7 @@ def skin(estate: bool) -> tuple[kit.BodyShell, Faces]:
     rear, front = s.ends
     nose = s.lift("around", [(x, 0.275) for x in np.linspace(front, s.around(low[0]), 160)[:-1]])
     stern = s.lift("around", [(x, 0.285) for x in np.linspace(s.around(low[-1]), rear, 160)[1:]])
-    s.curve("lower edge", np.concatenate([nose, low, stern]), kit.LIP, 0.0, closed=False, inside=(0.5, 0.05, 0), chord=0.0070)
+    s.curve("lower edge", np.concatenate([nose, low, stern]), kit.LIP, kit.LIP_AT, closed=False, inside=(0.5, 0.05, 0), chord=0.0070)
     s.curve("front door", s.side([(0.605, 0.300, 0.07), (-0.258, 0.300, 0.05), (-0.258, 1.430, 0.05), (0.150, 1.438, 0.12), (0.605, 0.960, 0.10)]), kit.GAP, *kit.GAP_AT, chord=0.0045)
     if estate:
         rear_door = [(-0.303, 0.300, 0.05), (-0.775, 0.300, 0.08), (-0.945, 0.620, 0.35), (-1.065, 0.960, 0.30), (-1.012, 1.428, 0.06), (-0.303, 1.430, 0.05)]
@@ -202,13 +195,13 @@ def build(estate: bool) -> None:
     half.extend(left).extend(lining(estate)).extend(inside)
     whole = Faces().extend(half).extend(half.mirrored()).extend(once).extend(furniture)
     wheel = kit.wheel(RADIUS, 0.150, RIM, segments=22)
-    lids = [((0.0, 1.560), (0.680, 0.420), 0.055, 3.8, ((2, 0.020, 0.7), (5, 0.026, 1.3), (7, 0.018, 0.2), (11, 0.010, 1.1)))]
+    lids = [((0.0, 1.560), (0.690, 0.440), 0.042, 4.0, ((2, 0.020, 0.7), (5, 0.026, 1.3), (7, 0.018, 0.2), (11, 0.010, 1.1)))]
     if estate:
-        lids.append(((0.0, -0.760), (0.560, 1.060), 0.090, 4.2, ((3, 0.012, 1.9), (5, 0.012, 1.0), (9, 0.010, 0.4))))
+        lids.append(((0.0, -0.760), (0.575, 1.090), 0.075, 4.4, ((3, 0.012, 1.9), (5, 0.012, 1.0), (9, 0.010, 0.4))))
     else:
-        lids += [((0.0, -0.360), (0.560, 0.640), 0.090, 3.4, ((3, 0.016, 1.9), (5, 0.012, 1.0), (9, 0.010, 0.4))), ((0.0, -1.800), (0.610, 0.185), 0.055, 3.4, ((2, 0.03, 0.2), (5, 0.03, 1.4), (8, 0.02, 0.6)))]
+        lids += [((0.0, -0.360), (0.575, 0.690), 0.075, 3.6, ((3, 0.016, 1.9), (5, 0.012, 1.0), (9, 0.010, 0.4))), ((0.0, -1.800), (0.640, 0.215), 0.038, 3.4, ((2, 0.03, 0.2), (5, 0.03, 1.4), (8, 0.02, 0.6)))]
     skis = ((-0.30, 2.05, "blueLacquer", 0.008), (-0.21, 2.05, "blueLacquer", -0.010), (0.16, 2.00, "hickory", 0.010), (0.25, 2.00, "hickory", -0.006))
-    kit.states(__file__, "FamilyEstate" if estate else "FamilySaloon", whole, kit.set_of_wheels((FRONT, REAR), (TRACK, TRACK), AXLE, wheel), wheel, kit.snow_caps(body(estate), CHART, *lids),
+    kit.states(__file__, "FamilyEstate" if estate else "FamilySaloon", whole, kit.set_of_wheels((FRONT, REAR), (TRACK, TRACK), AXLE, wheel), wheel, kit.night_of_snow(body(estate), CHART, shell, *lids),
         lambda b, paint: kit.ski_rack(b, shell, paint, (0.02, -0.80), 1.475, 0.66, skis), first=("Fawn", "Night", "Ivory") if estate else ("Reed", "Dove", "Wine"))
 
 

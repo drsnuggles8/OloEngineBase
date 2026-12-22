@@ -5,7 +5,7 @@ says what keeps the shape from being anybody's real car.
 
 | Folder | Models | Length | Triangles |
 |---|---|---:|---:|
-| [RoundSaloon](RoundSaloon/README.md) | `RoundSaloon`: round two-door saloon, **the reference for all others** | 3.67 m | 9,300 |
+| [RoundSaloon](RoundSaloon/README.md) | `RoundSaloon`: round two-door saloon, **the reference for all others** | 3.73 m | 32,600 |
 | [BubbleCar](BubbleCar/README.md) | `BubbleCar`: egg-shaped two-seater | 2.65 m | 8,700 |
 | [FamilyCar](FamilyCar/README.md) | `FamilySaloon`, `FamilyEstate`: one four-door car with two tails | 4.35 m | 9,200 |
 

@@ -8,8 +8,8 @@ AssetSpec:
   Parts:
     - Mesh: RoundSaloonDove.gltf
       Kind: Car
-      Size: [1.57, 1.44, 3.67]
-      Footprint: [-0.75, -1.3, 0.75, 1.35]
+      Size: [1.65, 1.48, 3.73]
+      Footprint: [-0.75, -1.35, 0.75, 1.4]
       CloseUps:
         - [3.1, 1.45, 4.0, 0, 0.62, 0.1, 30]
         - [0.75, 1.05, 2.95, 0.25, 0.6, 1.6, 38]
@@ -25,8 +25,8 @@ AssetSpec:
           about 75 minutes of agent session, with the surface kernel, the vehicle kit and the texture sheets that every later vehicle uses.
     - Mesh: RoundSaloonSnowWine.gltf
       Kind: Car
-      Size: [1.57, 1.53, 3.67]
-      Footprint: [-0.75, -1.3, 0.75, 1.35]
+      Size: [1.65, 1.56, 3.73]
+      Footprint: [-0.75, -1.35, 0.75, 1.4]
       CloseUps:
         - [3.0, 1.75, 3.9, 0, 0.68, 0.1, 30]
         - [1.7, 1.5, 2.6, 0.1, 0.95, 0.8, 40]
@@ -40,8 +40,8 @@ AssetSpec:
           part of its car.
     - Mesh: RoundSaloonSkisReed.gltf
       Kind: Car
-      Size: [1.57, 1.69, 3.67]
-      Footprint: [-0.75, -1.3, 0.75, 1.35]
+      Size: [1.65, 1.74, 3.73]
+      Footprint: [-0.75, -1.35, 0.75, 1.4]
       CloseUps:
         - [3.3, 1.9, -3.7, 0, 0.8, -0.1, 30]
         - [2.1, 2.0, -2.4, 0, 1.35, -0.3, 40]
@@ -56,7 +56,7 @@ AssetSpec:
     - Mesh: RoundSaloonWheel.gltf
       Kind: Wheel
       Size: [0.14, 0.3, 0.6]
-      Footprint: [-0.1, -0.3, 0.1, 0.3]
+      Footprint: [-0.1, -0.35, 0.1, 0.35]
       CloseUps:
         - [0.75, 0.35, 0.55, 0, 0, 0, 40]
       Notes:

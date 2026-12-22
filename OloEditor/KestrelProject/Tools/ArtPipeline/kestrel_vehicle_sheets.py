@@ -71,15 +71,34 @@ PLATES = {
     "Night": ("R 1.146", "R 7.392", "R 4.875", "R 2.608"),
 }
 
+# Working vehicles wear one livery each: (body, second colour, seats) and what stands in the four plate cells: (text, ground, ink).
+BLACK, WHITE = (0.030, 0.031, 0.034), (0.860, 0.855, 0.820)
+WORK = {
+    "Post": (((0.735, 0.480, 0.070), (0.800, 0.770, 0.665), (0.330, 0.190, 0.115)),
+        (("R 20.153", BLACK, WHITE), ("TALPOST", (0.735, 0.480, 0.070), (0.060, 0.050, 0.045)), ("TALBAHNHOF", BLACK, WHITE), ("LINIE 4", WHITE, BLACK))),
+    "Lorry": (((0.155, 0.255, 0.290), (0.120, 0.120, 0.120), (0.270, 0.170, 0.110)),
+        (("R 14.902", BLACK, WHITE), ("KOHLEN", (0.155, 0.255, 0.290), WHITE), ("HOLZ", (0.155, 0.255, 0.290), WHITE), ("3,5 T", (0.155, 0.255, 0.290), WHITE))),
+    "Farm": (((0.470, 0.085, 0.045), (0.560, 0.500, 0.340), (0.300, 0.200, 0.130)),
+        (("R 877", BLACK, WHITE), ("R 877", BLACK, WHITE), ("16 PS", (0.470, 0.085, 0.045), WHITE), ("R 877", BLACK, WHITE))),
+}
+COLOURS = {**PAINTS, **{name: livery for name, (livery, _) in WORK.items()}}
+CELLS = {**{name: tuple((text, BLACK, WHITE) for text in numbers) for name, numbers in PLATES.items()}, **{name: cells for name, (_, cells) in WORK.items()}}
+
 scans.TRIMS.update(TRIMS)
 LIBRARY["TrimVehicle"] = _m("TrimVehicle", "Chrome, rubber, tyre, frame, cloth and lamps of vehicles", repeat=SHEET_METRES, size=SHEET * MAP_SCALE, maps="TrimVehicle", scanned=True, sheet=True)
-for _name in PAINTS:
+for _name in COLOURS:
     scans.TRIMS[f"CarPaint{_name}"] = PAINT_TRIM
     LIBRARY[f"CarPaint{_name}"] = _m(f"CarPaint{_name}", f"Vehicle paint, {_name.lower()}, with road dirt, a second colour, seats and plates", repeat=SHEET_METRES, size=SHEET, maps=f"CarPaint{_name}", scanned=True, sheet=True)
 # Window glass one looks through. `alpha` is read by kestrel_vehicle_kit: the shared binder writes opaque materials only.
-LIBRARY["CarGlass"] = _m("CarGlass", "Car window glass, seen through", color=(0.020, 0.028, 0.026), metallic=0.0, roughness=0.03)
+# It is written as a thin dark metal: a blended surface shows only `alpha` of its reflection, and as glass proper (4 %) that is nothing.
+# 0.34 x 0.24 gives the 8 % that the two faces of a pane throw back, and takes a third of the light from what is behind.
+LIBRARY["CarGlass"] = _m("CarGlass", "Car window glass, seen through", color=(0.235, 0.250, 0.245), metallic=1.0, roughness=0.02)
+# The ribbed glass before a headlamp's reflector: TrimVehicle's own maps, so no memory of its own, but blended.
+scans.TRIMS["CarLens"] = TRIMS["TrimVehicle"]
+LIBRARY["CarLens"] = _m("CarLens", "Ribbed lamp glass, seen through", repeat=SHEET_METRES, size=SHEET * MAP_SCALE, maps="TrimVehicle", scanned=True, sheet=True)
 
 GLYPHS = {
+    ",": [[(0.1, 0.1), (-0.3, -1.1)]],
     "4": [[(3.0, 0), (3.0, 6), (0, 1.8), (4.2, 1.8)]],
     "6": [[(3.6, 5.2), (2.8, 6), (1.2, 6), (0, 4.6), (0, 1.2), (1, 0), (3, 0), (4, 1.1), (4, 2.5), (3, 3.5), (1, 3.5), (0, 2.4)]],
     "8": [[(1.2, 3.2), (0.3, 4), (0.3, 5.2), (1.2, 6), (2.8, 6), (3.7, 5.2), (3.7, 4), (2.8, 3.2), (1.2, 3.2), (0, 2.2), (0, 1), (1, 0), (3, 0), (4, 1), (4, 2.2), (2.8, 3.2)]],
@@ -124,7 +143,7 @@ def painted_body(colour, film, rng, height: int, width: int) -> Surface:
     """Two coats of enamel, waxed once a year: colour, and the road's film on its lower part."""
     clean = round(height * CLEAN_ROW / 600)
     dust, salt, drops = (np.concatenate([np.zeros((clean, width), np.float32), f]) for f in film)
-    s = blank(height, width, colour, 0.17)
+    s = blank(height, width, colour, 0.065)
     s.color *= (0.985 + 0.03 * noise(height, width, 4, rng, 3))[..., None]
     # The film is thin: on a pale car it darkens a little, on a dark one it greys a lot.
     thin = 0.80 - 0.30 * float(np.dot(colour, (0.2126, 0.7152, 0.0722)))
@@ -132,7 +151,7 @@ def painted_body(colour, film, rng, height: int, width: int) -> Surface:
         k = (mask * strength)[..., None]
         s.color = s.color * (1 - k) + np.asarray(tone, np.float32) * k
     cover = np.clip(dust * 0.95 + 0.6 * drops + 0.7 * salt, 0, 1)
-    s.rough = np.clip(0.17 + 0.62 * cover, 0, 1)
+    s.rough = np.clip(0.065 + 0.70 * cover, 0, 1)
     grain = noise(height, width, 220, rng, 3)
     s.slope = gradient((0.00016 * grain + 0.00012 * drops) * cover, SHEET_METRES / width)
     s.ao = 1 - 0.10 * cover
@@ -151,21 +170,20 @@ def upholstery(colour, rng, height: int, width: int) -> Surface:
     return s
 
 
-def number_plate(text: str, film, rng, height: int, width: int) -> Surface:
-    """Pressed tin, black, with a white rim and white figures, spattered at its lower edge."""
+def number_plate(text: str, ground, colour, film, rng, height: int, width: int) -> Surface:
+    """Painted tin with a rim and letters, spattered at its lower edge: number plates, black with white figures, and signs."""
     from PIL import Image
 
-    s = blank(height, width, (0.030, 0.031, 0.034), 0.30)
+    s = blank(height, width, ground, 0.30)
     y, x = np.mgrid[0:height, 0:width].astype(np.float32)
     inset = np.minimum(np.minimum(x, width - 1 - x), np.minimum(y, height - 1 - y)) / height
     rim = np.clip((inset - 0.045) * 60, 0, 1) * np.clip((0.085 - inset) * 60, 0, 1)
-    cap = 0.56 * SHEET * PLATE[1] / SHEET_METRES  # the lettering counts in layout units; drawn wide and resized to the cell
-    w, h = round(width * 1.0), height
-    ink = scans.lettering(text, h * 2, w * 2, 0.56 * h * 2 / MAP_SCALE, 0.088 * h * 2 / MAP_SCALE, y=0.5, spacing=1.75)
+    w, h = width, height
+    wide = max(1.0, len(text) / 8.0)  # a long word is drawn on a wider board and narrowed to the cell
+    ink = scans.lettering(text, h * 2, round(w * 2 * wide), 0.56 * h * 2 / MAP_SCALE, 0.088 * h * 2 / MAP_SCALE, y=0.5, spacing=1.75)
     ink = np.asarray(Image.fromarray((ink * 255).astype(np.uint8)).resize((w, h), Image.Resampling.LANCZOS), np.float32) / 255
-    del cap
     white = np.maximum(rim, ink)[..., None]
-    s.color = s.color * (1 - white) + np.array([0.86, 0.855, 0.82], np.float32) * white
+    s.color = s.color * (1 - white) + np.asarray(colour, np.float32) * white
     dust = np.clip(film[0][-height:, :width] * 0.55 * np.linspace(0.15, 1, height, dtype=np.float32)[:, None] + 0.35 * film[2][-height:, :width], 0, 1)[..., None]
     s.color = s.color * (1 - dust) + np.array([0.42, 0.39, 0.35], np.float32) * dust
     s.rough = np.clip(0.30 + 0.45 * dust[..., 0], 0, 1)
@@ -174,7 +192,7 @@ def number_plate(text: str, film, rng, height: int, width: int) -> Surface:
 
 def paint_map(name: str) -> Surface:
     """One paint's whole map, SHEET pixels a side. The random numbers are the same for each paint, so their relief and ORM are too."""
-    body, second, seat = PAINTS[name]
+    body, second, seat = COLOURS[name]
     rng = np.random.default_rng(61)
     out = blank(SHEET, SHEET)
     k = 2  # painted at twice the size
@@ -187,7 +205,7 @@ def paint_map(name: str) -> Surface:
     for i in range(4):
         b = PAINT_TRIM[f"plate{i}"]
         h, w = b.y1 - b.y0, b.cell[1] - b.cell[0]
-        out.paste(number_plate(PLATES[name][i], film, rng, h * k, w * k).resized(h, w), b.y0, b.cell[0])
+        out.paste(number_plate(*CELLS[name][i], film, rng, h * k, w * k).resized(h, w), b.y0, b.cell[0])
     return out
 
 
@@ -195,12 +213,12 @@ def paint_map(name: str) -> Surface:
 
 
 def chrome(rng, height, width) -> Surface:
-    s = blank(height, width, (0.80, 0.805, 0.80), 0.10, 1.0)
+    s = blank(height, width, (0.86, 0.865, 0.86), 0.055, 1.0)
     haze = np.clip((noise(height, width, 12, rng, 5) - 0.50) * 2.6, 0, 1)
-    pits = np.clip((noise(height, width, 190, rng, 4) - 0.73) * 9, 0, 1) * np.clip((noise(height, width, 7, rng, 3) - 0.45) * 3, 0, 1)
+    pits = np.clip((noise(height, width, 190, rng, 4) - 0.76) * 9, 0, 1) * np.clip((noise(height, width, 7, rng, 3) - 0.52) * 3, 0, 1)
     s.color = np.clip(s.color * (1 - 0.16 * haze)[..., None], 0, 1)
     s.color = s.color * (1 - pits[..., None]) + np.array([0.34, 0.20, 0.12], np.float32) * pits[..., None]
-    s.rough = np.clip(0.10 + 0.20 * haze + 0.5 * pits, 0, 1)
+    s.rough = np.clip(0.055 + 0.16 * haze + 0.5 * pits, 0, 1)
     s.metal = 1 - 0.8 * pits
     s.slope = gradient(-0.00006 * pits, working_pixel())
     return s
@@ -229,14 +247,14 @@ def rubber(rng, height, width, tone=0.030) -> Surface:
 
 def tyre_wall(rng, height, width) -> Surface:
     """A tyre's side from the rim (last row) to the shoulder (row 0): scuff rib, fine ribs, dust thrown up from the road. No maker's name."""
-    s = rubber(rng, height, width)
+    s = rubber(rng, height, width, 0.052)
     v = np.arange(height, dtype=np.float32)[:, None] / height
     ribs = np.exp(-(((v - 0.30) / 0.030) ** 2)) + 0.8 * np.exp(-(((v - 0.86) / 0.035) ** 2)) + 0.35 * np.clip(np.sin(v * math.tau * 26), 0, 1) * ((v > 0.38) & (v < 0.52))
     x = np.arange(width, dtype=np.float32)[None, :] / width
     knobs = np.clip(np.sin(x * math.tau * 60) * 4, 0, 1) * ((v > 0.04) & (v < 0.22))
     height_map = (0.0020 * ribs + 0.0028 * knobs) * np.ones((height, width), np.float32)
     s.slope = s.slope + np.clip(gradient(blur(height_map, 2), working_pixel()), -1, 1)
-    dust = np.clip(0.42 * (1 - v) + 0.20 + 0.7 * (noise(height, width, 10, rng, 5) - 0.5), 0, 1) * (1 - 0.35 * knobs)
+    dust = np.clip(0.55 * (1 - v) + 0.34 + 0.8 * (noise(height, width, 10, rng, 5) - 0.5), 0, 1) * (1 - 0.35 * knobs)
     s.color = s.color * (1 - 0.45 * dust[..., None]) + np.array([0.36, 0.34, 0.315], np.float32) * 0.45 * dust[..., None]
     snow = np.clip((noise(height, width, 26, rng, 4) - 0.60) * 7, 0, 1) * np.clip(1.0 - v * 3.2, 0, 1)
     s.color = s.color * (1 - 0.8 * snow[..., None]) + np.array([0.80, 0.82, 0.85], np.float32) * 0.8 * snow[..., None]
@@ -283,19 +301,17 @@ def headliner(rng, height, width) -> Surface:
 
 
 def lamp_glass(rng, height: int, width: int) -> Surface:
-    """A headlamp seen from the front: fluted glass before a bright reflector, with the bulb's shield in the middle. Unlit."""
+    """The glass before a headlamp's bowl: upright ribs, a band of finer ones across the middle, a smooth rim. Clear: the bowl and
+    the bulb behind it are modelled."""
     y, x = np.mgrid[0:height, 0:width].astype(np.float32)
     u, v = (x + 0.5) / width * 2 - 1, (y + 0.5) / height * 2 - 1
     r = np.hypot(u, v)
-    s = blank(height, width, (0.60, 0.61, 0.60), 0.10, 0.35)
-    flute = 0.5 + 0.5 * np.cos(u * math.pi * 13)
-    bands = 0.5 + 0.5 * np.cos(v * math.pi * 5)
-    bowl = 0.50 + 0.34 * np.exp(-(((r - 0.52) / 0.20) ** 2)) - 0.13 * np.exp(-(((r - 0.27) / 0.09) ** 2)) - 0.24 * np.clip((r - 0.80) * 6, 0, 1) - 0.10 * v
-    s.color = np.clip(s.color * (bowl + 0.16 * (flute - 0.5) + 0.07 * (bands - 0.5))[..., None] * np.array([1.0, 1.0, 0.985], np.float32), 0.02, 1)
-    bulb = np.clip((0.135 - r) * 40, 0, 1)[..., None]
-    s.color = s.color * (1 - bulb) + np.array([0.88, 0.83, 0.62], np.float32) * bulb
-    s.slope = np.clip(gradient(0.0014 * flute * (r < 0.93) + 0.0008 * bands, working_pixel()), -0.6, 0.6)
-    s.metal = np.where(r < 0.13, 0.0, 0.35).astype(np.float32)
+    s = blank(height, width, (0.62, 0.64, 0.64), 0.04, 0.6)
+    middle = np.clip((0.30 - np.abs(v)) * 30, 0, 1)
+    broad, fine = np.abs(np.sin(u * math.pi * 7)), np.abs(np.sin(u * math.pi * 14))
+    ribs = (broad * (1 - middle) + 0.6 * fine * middle) * np.clip((0.95 - r) * 30, 0, 1)
+    s.slope = np.clip(gradient(0.0024 * ribs, 0.18 / width), -0.55, 0.55)
+    s.color = np.clip(s.color * (0.86 + 0.14 * ribs)[..., None], 0, 1)
     return s
 
 
@@ -357,13 +373,15 @@ def grille_mesh(rng, height: int, width: int) -> Surface:
 
 
 def radiator(rng, height: int, width: int) -> Surface:
-    s = blank(height, width, (0.035, 0.035, 0.036), 0.7)
+    """A radiator's core for a mouth three times as wide as high: upright gills a few millimetres apart, soldered to level tubes."""
+    s = blank(height, width, (0.105, 0.105, 0.108), 0.48, 0.55)
     x = np.arange(width, dtype=np.float32)[None, :] / width
     v = np.arange(height, dtype=np.float32)[:, None] / height
-    fins = (0.5 + 0.5 * np.cos(x * math.tau * 34)) * (0.75 + 0.25 * np.cos(v * math.tau * 90))
-    s.color = np.clip(s.color * (0.35 + 1.5 * fins)[..., None], 0, 1)
-    s.slope = np.clip(gradient(0.0015 * fins, working_pixel()), -0.7, 0.7)
-    s.metal = 0.4 * fins
+    gill = 0.5 + 0.5 * np.cos(x * math.tau * 78)
+    tube = np.clip(np.cos(v * math.tau * 11) * 3 - 1.6, 0, 1)
+    face = np.maximum(gill * (1 - tube), 0.75 * tube) * np.ones((height, width), np.float32)
+    s.color = np.clip(s.color * (0.18 + 1.05 * face + 0.25 * (noise(height, width, 14, rng, 4) - 0.5))[..., None], 0, 1)
+    s.ao = 0.35 + 0.65 * face
     return s
 
 
@@ -415,7 +433,7 @@ def bake_paints(stage: Path) -> list[str]:
         names.extend([file, file + ".oloimport"])
 
     shared = None
-    for name in PAINTS:
+    for name in COLOURS:
         s = paint_map(name)
         write(f"CarPaint{name}Color.png", "Color", s.color)
         n = np.stack([-s.slope[..., 0], -s.slope[..., 1], np.ones(s.shape, np.float32)], -1)

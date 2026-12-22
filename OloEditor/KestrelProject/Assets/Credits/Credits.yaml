@@ -220,16 +220,22 @@ Assets:
   - {Path: Materials/Library/NOTICE.txt, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintDoveColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintDoveColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFarmColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFarmColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintFawnColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintFawnColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintIvoryColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintIvoryColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintLorryColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintLorryColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintNightColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintNightColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintNormal.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintNormal.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintORM.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintORM.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintPostColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintPostColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintReedColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintReedColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintWineColor.png, Licence: KESTREL-Proprietary}

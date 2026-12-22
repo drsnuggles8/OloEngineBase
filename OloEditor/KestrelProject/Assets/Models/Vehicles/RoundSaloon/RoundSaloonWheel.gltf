@@ -66,67 +66,67 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 472,
+   "count": 1727,
    "max": [
-    0.0689999982714653,
-    0.30000001192092896,
-    0.30000001192092896
+    0.07490000128746033,
+    0.3019999861717224,
+    0.3019999861717224
    ],
    "min": [
-    -0.0689999982714653,
-    -0.30000001192092896,
-    -0.30000001192092896
+    -0.07000000029802322,
+    -0.3019999861717224,
+    -0.3019999861717224
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 472,
+   "count": 1727,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 472,
+   "count": 1727,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 1710,
+   "count": 6828,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 5664,
+   "byteLength": 20724,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5664,
-   "byteOffset": 5664,
+   "byteLength": 20724,
+   "byteOffset": 20724,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3776,
-   "byteOffset": 11328,
+   "byteLength": 13816,
+   "byteOffset": 41448,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3420,
-   "byteOffset": 15104,
+   "byteLength": 13656,
+   "byteOffset": 55264,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 18524,
+   "byteLength": 68920,
    "uri": "RoundSaloonWheel.bin"
   }
  ],

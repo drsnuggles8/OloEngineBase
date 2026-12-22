@@ -6,7 +6,9 @@ A car's paint is a mirror, so its body may not be modelled from boxes with chamf
    the field is zero, and the field's gradient is the exact surface normal at any point;
 2. curves on that surface: door gaps, window openings, wheel arches, the sill. A curve is drawn in a view (from the side, the
    front, above) and lifted onto the surface, so a door's outline is typed in as one would draw it on paper;
-3. a `Shell`: triangles for every piece between the curves, small where the surface bends and large where it is flat, and a
+3. guides: lines along which the field has an edge (a pressed crest, a raised band round a wheel arch). Triangle edges follow
+   them and the two sides keep their own normals, so a crease is crisp while the panels beside it stay smooth;
+4. a `Shell`: triangles for every piece between the curves, small where the surface bends and large where it is flat, and a
    strip along each curve with its own cross-section (a panel gap, a window rubber, a rolled wheel arch).
 
 Every corner carries the exact normal, which is why a body of 4,000 triangles reflects like a smooth one. Only the half with
@@ -141,21 +143,26 @@ def _melt(a, b, k: float):
 class Field:
     """A body: solids melted together, plus `features`: functions (points) -> metres outward, for swage lines, flares or lying snow."""
 
-    def __init__(self, *solids: Solid, features=()):
-        self.solids, self.features = solids, list(features)
+    def __init__(self, *solids: Solid, features=(), creases=()):
+        """`creases` are features with an edge in them: each needs a `Shell.guide` along it."""
+        self.solids, self.features, self.creases = solids, list(features), list(creases)
+
+    def smooth(self) -> "Field":
+        """The body without its creases: how far it bends between them, which is what decides the triangles' size."""
+        return Field(*self.solids, features=self.features) if self.creases else self
 
     def __call__(self, p: np.ndarray) -> np.ndarray:
         p = np.atleast_2d(np.asarray(p, float))
         d = self.solids[0].distance(p)
         for s in self.solids[1:]:
             d = _melt(d, s.distance(p), s.blend)
-        for f in self.features:
+        for f in (*self.features, *self.creases):
             d = d - f(p)
         return d
 
     def grown(self, *features) -> "Field":
         """The same body with more on it, or less: `lambda p: -0.03` is the surface 3 cm further in."""
-        return Field(*self.solids, features=[*self.features, *[f if callable(f) else (lambda p, d=f: np.full(len(p), d)) for f in features]])
+        return Field(*self.solids, features=[*self.features, *[f if callable(f) else (lambda p, d=f: np.full(len(p), d)) for f in features]], creases=self.creases)
 
     def normal(self, p: np.ndarray, e: float = 1.5e-3) -> np.ndarray:
         p = np.atleast_2d(np.asarray(p, float))
@@ -366,6 +373,7 @@ class Shell:
         self.chord, self.sizes, self.turn = chord, sizes, turn
         self.curves: list[Curve] = []
         self.seeds: list[tuple[np.ndarray, str, float, bool]] = []
+        self.guides: list[np.ndarray] = []
 
     # A chart of the half body without a seam: a point is seen from the nearest point of an axis through the car, and its
     # direction, measured from the +X side, gives its place on the chart. The middle plane x = 0 is the chart's edge.
@@ -427,9 +435,9 @@ class Shell:
         z = min(max(p[2], self.z0), self.z1)
         return z + self.radius * math.atan2(p[2] - z, max(p[0], 0.0))
 
-    def place(self, view: str, a: float, b: float) -> tuple[np.ndarray, np.ndarray]:
+    def place(self, view: str, *at: float) -> tuple[np.ndarray, np.ndarray]:
         """One surface point and its normal, to fix a part to."""
-        p = self.lift(view, [(a, b)])
+        p = self.lift(view, [at])
         return p[0], self.field.normal(p)[0]
 
     # --- curves ---------------------------------------------------------------------------------
@@ -490,13 +498,38 @@ class Shell:
             self.curves.append(curve)
         return curve
 
-    def edge(self, c: Curve, inward: float, out: float = 0.0) -> np.ndarray:
+    def guide(self, dense: np.ndarray, clear: float = 0.010, chord: float | None = None, longest: float | None = None) -> None:
+        """Let triangle edges follow this line, where the field itself has an edge. It may run across curves: it is cut at each,
+        `clear` metres before its strip. Call it after all curves are drawn."""
+        dense = self.field.onto(dense)
+        far = np.full(len(dense), 9.0)
+        for c in self.curves:
+            for inward in {c.outer, c.inner if c.inner is not None else c.outer}:
+                ring = self.edge(c, inward)
+                a = ring if c.closed else ring[:-1]
+                b = np.roll(ring, -1, 0) if c.closed else ring[1:]
+                for q, r in zip(a, b):
+                    along = np.clip(((dense - q) @ (r - q)) / max((r - q) @ (r - q), 1e-12), 0, 1)
+                    far = np.minimum(far, np.linalg.norm(dense - q - along[:, None] * (r - q), axis=1))
+        run: list[int] = []
+        for k in [*range(len(dense)), None]:
+            if k is not None and far[k] > clear:
+                run.append(k)
+                continue
+            if len(run) > 3 and np.linalg.norm(np.diff(dense[run], axis=0), axis=1).sum() > 0.02:
+                line = self.field.onto(self.sampled(dense[run], False, chord, longest))
+                line[np.abs(line[:, 0]) < 2e-4, 0] = 0.0
+                self.guides.append(line)
+            run = []
+
+    def edge(self, c: Curve, inward, out=0.0) -> np.ndarray:
         """The line `inward` metres beside a curve and `out` metres above the surface."""
-        p = c.points + c.inward * inward
-        if abs(inward) > 1e-9:
+        inward, out = np.broadcast_to(inward, len(c.points)), np.broadcast_to(out, len(c.points))
+        p = c.points + c.inward * inward[:, None]
+        if np.abs(inward).max() > 1e-9:
             p = self.field.onto(p, c.normals, 3)
         p[c.points[:, 0] == 0.0, 0] = 0.0
-        return p + c.normals * out
+        return p + c.normals * out[:, None]
 
     def seed(self, view: str, at, material: str, offset: float = 0.0, inwards: bool = False) -> None:
         """Keep the piece that contains this point, `offset` metres off the surface; `inwards` turns it round (a lining)."""
@@ -504,14 +537,14 @@ class Shell:
 
     # --- meshing --------------------------------------------------------------------------------
     def _bend(self, p: np.ndarray, n: np.ndarray) -> np.ndarray:
-        """The strongest curvature at each point."""
-        e = 0.012
+        """The strongest curvature at each point, creases apart."""
+        e, f = 0.012, self.field.smooth()
         helper = np.where(np.abs(n[:, 1:2]) < 0.9, np.array([[0, 1.0, 0]]), np.array([[1.0, 0, 0]]))
         u = unit(np.cross(n, helper))
         v = np.cross(n, u)
         worst = np.zeros(len(p))
-        for d in (u, v, unit(u + v), unit(u - v)):
-            worst = np.maximum(worst, np.linalg.norm(self.field.normal(p + d * e) - self.field.normal(p - d * e), axis=1) / (2 * e))
+        for d in (u, unit(u * 0.5 + v * 0.866), unit(u * 0.5 - v * 0.866)):
+            worst = np.maximum(worst, np.linalg.norm(f.normal(p + d * e) - f.normal(p - d * e), axis=1) / (2 * e))
         return worst
 
     def _triangulate(self, points: np.ndarray, edges: np.ndarray, names=()):
@@ -565,14 +598,39 @@ class Shell:
         a, b, c = (corners[triangles[:, k]] for k in range(3))
         area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
         out = np.full(len(points), -1)
-        for k, p in enumerate(points):
-            u = ((b[:, 0] - p[0]) * (c[:, 1] - p[1]) - (b[:, 1] - p[1]) * (c[:, 0] - p[0])) / area
-            v = ((c[:, 0] - p[0]) * (a[:, 1] - p[1]) - (c[:, 1] - p[1]) * (a[:, 0] - p[0])) / area
+        for first in range(0, len(points), 1500):
+            x, y = (points[first : first + 1500, k][:, None] for k in range(2))
+            u = ((b[:, 0] - x) * (c[:, 1] - y) - (b[:, 1] - y) * (c[:, 0] - x)) / area
+            v = ((c[:, 0] - x) * (a[:, 1] - y) - (c[:, 1] - y) * (a[:, 0] - x)) / area
             low = np.minimum(np.minimum(u, v), 1 - u - v)
-            best = int(np.argmax(low))
-            if low[best] >= slack:
-                out[k] = best
+            best = np.argmax(low, axis=1)
+            out[first : first + 1500] = np.where(low[np.arange(len(best)), best] >= slack, best, -1)
         return out
+
+    def _sizes(self, inside) -> object:
+        """The edge length each place wants, as a function of the chart: worked out on a coarse net, the smallest of its neighbours."""
+        reach = self.radius * math.pi / 2
+        g = 0.030
+        us, vs = np.arange(self.z0 - reach - g, self.z1 + reach + 2 * g, g), np.arange(-reach - g, reach + 2 * g, g)
+        net = np.stack(np.meshgrid(us, vs, indexing="ij"), -1).reshape(-1, 2)
+        ok = np.hypot(net[:, 0] - np.clip(net[:, 0], self.z0, self.z1), net[:, 1]) < reach - 1e-6
+        ok[ok] = inside(net[ok])
+        p = self.from_chart(net[ok])
+        bend = np.maximum(self._bend(p, self.field.normal(p)), 1e-6)
+        want = np.full(len(net), np.inf)
+        want[ok] = np.clip(np.minimum(np.sqrt(8 * self.chord / bend), self.turn / bend), *self.sizes)
+        want = want.reshape(len(us), len(vs))
+        padded = np.pad(want, 1, constant_values=np.inf)
+        least = np.min([padded[1 + i : padded.shape[0] - 1 + i, 1 + k : padded.shape[1] - 1 + k] for i in (-1, 0, 1) for k in (-1, 0, 1)], axis=0)
+        least = np.where(np.isfinite(want), 0.5 * (want + least), least)
+        least[~np.isfinite(least)] = self.sizes[1]
+
+        def size(c):
+            i = np.clip(np.round((c[:, 0] - us[0]) / g).astype(int), 0, len(us) - 1)
+            k = np.clip(np.round((c[:, 1] - vs[0]) / g).astype(int), 0, len(vs) - 1)
+            return least[i, k]
+
+        return size
 
     def build(self, relax: int = 4) -> Faces:
         """Triangles for every seeded piece and every curve's strip."""
@@ -589,6 +647,16 @@ class Shell:
                 names += [c.name] * len(ring)
                 lines.append((ring, c.closed))
                 at += len(ring)
+        on_ring = at
+        guides = []
+        for ring in self.guides:
+            k = np.arange(len(ring)) + at
+            guides += list(zip(k, k[1:]))
+            rings.append(ring)
+            names += ["guide"] * len(ring)
+            lines.append((ring, False))
+            at += len(ring)
+        edges = walls + guides
         fixed = np.concatenate(rings)
         fixed_chart = self.chart(fixed)
 
@@ -614,7 +682,7 @@ class Shell:
         rim = rim[far > 0.004]
 
         corners = np.concatenate([fixed_chart, rim])
-        rough = self._triangulate(corners, walls, names)
+        rough = self._triangulate(corners, edges, names)
         wall_set = {(min(int(a), int(b)), max(int(a), int(b))) for a, b in walls}
         label = self._regions(rough, wall_set)
         seeds = np.array([s[0] for s in self.seeds])
@@ -627,16 +695,27 @@ class Shell:
                 raise ValueError(f"seeds {wanted[label[t]]} and {k} ({self.seeds[k][1]}) are in one piece: a curve between them is open")
             wanted[int(label[t])] = k
 
-        rows = np.arange(-rim_radius, rim_radius, pitch * math.sqrt(3) / 2)
-        lattice = []
-        for j, v in enumerate(rows):
-            u = np.arange(self.z0 - rim_radius, self.z1 + rim_radius, pitch) + (pitch / 2 if j % 2 else 0)
-            lattice.append(np.stack([u, np.full(len(u), v)], -1))
+        def inside(c):
+            t = self._within(c, corners, rough)
+            return np.array([k >= 0 and int(label[k]) in wanted for k in t], bool)
+
+        size_at = self._sizes(inside)
+        # One lattice per size class, each used only where that size is wanted: many small places, few large ones.
+        lattice, level = [], 0
+        while pitch * 2**level < self.sizes[1]:
+            step = pitch * 2**level
+            for j, v in enumerate(np.arange(-rim_radius, rim_radius, step * math.sqrt(3) / 2)):
+                u = np.arange(self.z0 - rim_radius, self.z1 + rim_radius, step) + (step / 2 if j % 2 else 0)
+                c = np.stack([u, np.full(len(u), v)], -1)
+                want = size_at(c) * 0.8
+                last = step * 2 >= self.sizes[1]
+                lattice.append(c[((want >= step) | (level == 0)) & ((want < step * 2) | last)])
+            level += 1
         lattice = np.concatenate(lattice)
         outside = np.hypot(lattice[:, 0] - np.clip(lattice[:, 0], self.z0, self.z1), lattice[:, 1]) > rim_radius - 0.35 * pitch
         lattice = lattice[~outside]
-        inside = self._within(lattice, corners, rough)
-        piece = np.where(inside >= 0, label[inside], -1)
+        at_triangle = self._within(lattice, corners, rough)
+        piece = np.where(at_triangle >= 0, label[at_triangle], -1)
         keep = np.array([int(p) in wanted for p in piece])
         lattice, piece = lattice[keep], piece[keep]
         touching: dict[int, set] = {}
@@ -651,9 +730,7 @@ class Shell:
         piece = np.concatenate([rim_piece, piece])
         p = self.from_chart(chart)
         p[: len(rim), 0] = 0.0
-        n = self.field.normal(p)
-        bend = np.maximum(self._bend(p, n), 1e-6)
-        size = np.clip(np.minimum(np.sqrt(8 * self.chord / bend), self.turn / bend), *self.sizes)
+        size = size_at(chart)
         # The rim is an arc on the chart, and a long edge between two of its points would cut a piece off.
         size[: len(rim)] = np.minimum(size[: len(rim)], np.where(np.abs(rim[:, 1]) < rim_radius - 1e-6, 0.13, self.sizes[1]))
         # Clear of the strips: at least half an edge from every line.
@@ -664,31 +741,43 @@ class Shell:
             for q, r in zip(a, b):
                 along = np.clip(((p - q) @ (r - q)) / max((r - q) @ (r - q), 1e-12), 0, 1)
                 clear = np.minimum(clear, np.linalg.norm(p - q - along[:, None] * (r - q), axis=1))
+        # Smallest first, each where no other is nearer than its size. A grid of buckets finds the neighbours.
         order = np.lexsort((np.arange(len(p)), np.round(size, 3), np.arange(len(p)) >= len(rim)))
         chosen: list[int] = []
-        taken = np.zeros((0, 3))
-        for k in order:
-            if clear[k] < 0.55 * size[k]:
+        box = self.sizes[1]
+        cells: dict[tuple, list[int]] = {}
+        where = np.floor(p / box).astype(int)
+        spots, sizes, homes = p.tolist(), size.tolist(), [tuple(w) for w in where.tolist()]
+        beside = [(i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)]
+        for k in order.tolist():
+            if clear[k] < 0.55 * sizes[k]:
                 continue
-            if len(chosen):
-                near = np.linalg.norm(taken - p[k], axis=1) < 0.5 * (size[chosen] + size[k]) * 0.98
-                if (near & (piece[chosen] == piece[k])).any():
-                    continue
-            chosen.append(int(k))
-            taken = np.concatenate([taken, p[k : k + 1]])
+            (x, y, z), own, (a, b, c) = spots[k], sizes[k], homes[k]
+            free_here = True
+            for i, j, l in beside:
+                for m in cells.get((a + i, b + j, c + l), ()):
+                    q = spots[m]
+                    near = 0.49 * (sizes[m] + own)
+                    if (q[0] - x) ** 2 + (q[1] - y) ** 2 + (q[2] - z) ** 2 < near * near and piece[m] == piece[k]:
+                        free_here = False
+                        break
+                if not free_here:
+                    break
+            if free_here:
+                chosen.append(k)
+                cells.setdefault(homes[k], []).append(k)
         chosen = np.array(chosen, int)
         on_rim = chosen < len(rim)
         free = chart[chosen]
         for step in range(relax + 1):
             corners = np.concatenate([fixed_chart, free])
-            triangles = self._triangulate(corners, walls, names)
+            triangles = self._triangulate(corners, edges, names)
             if step == relax:
                 break
             total, weight = np.zeros((len(corners), 2)), np.zeros(len(corners))
-            for t in triangles:
-                for i in range(3):
-                    total[t[i]] += corners[t[(i + 1) % 3]] + corners[t[(i + 2) % 3]]
-                    weight[t[i]] += 2
+            for i in range(3):
+                np.add.at(total, triangles[:, i], corners[triangles[:, (i + 1) % 3]] + corners[triangles[:, (i + 2) % 3]])
+                np.add.at(weight, triangles[:, i], 2)
             moved = total / np.maximum(weight, 1)[:, None]
             free = np.where(on_rim[:, None], free, 0.4 * free + 0.6 * moved[len(fixed_chart) :])
         label = self._regions(triangles, wall_set)
@@ -702,12 +791,22 @@ class Shell:
         out = Faces()
         for k, (_, material, offset, inwards) in enumerate(self.seeds):
             q = p + n * offset
-            for t in triangles[label == label[hit[k]]]:
-                if np.cross(q[t[1]] - q[t[0]], q[t[2]] - q[t[0]]) @ (n[t[0]] + n[t[1]] + n[t[2]]) < 0:
-                    t = t[::-1]
+            mine = triangles[label == label[hit[k]]]
+            # A corner on a guide has two normals: each triangle takes its own side's, read a little way into it.
+            shade = n[mine].copy()
+            creased = (mine >= on_ring) & (mine < len(fixed))
+            if creased.any():
+                f, c = np.nonzero(creased)
+                centre = p[mine[f]].mean(1)
+                step = centre - p[mine[f, c]]
+                step *= np.minimum(1.0, 0.004 / np.maximum(np.linalg.norm(step, axis=1), 1e-9))[:, None]
+                shade[f, c] = self.field.normal(p[mine[f, c]] + step, 6e-4)
+            for t, m in zip(mine, shade):
+                if np.cross(q[t[1]] - q[t[0]], q[t[2]] - q[t[0]]) @ n[t].sum(0) < 0:
+                    t, m = t[::-1], m[::-1]
                 if inwards:
-                    t = t[::-1]
-                out.add(q[t], -n[t] if inwards else n[t], self.uv(material, q[t], n[t], corners[t]), material)
+                    t, m = t[::-1], -m[::-1]
+                out.add(q[t], m, self.uv(material, q[t], n[t], corners[t]), material)
         for c in self.curves:
             out.extend(self.strip(c))
         return out
@@ -720,15 +819,15 @@ class Shell:
         """Texture coordinates in a strip; `along` in metres, `across` in metres from the leg's outer edge."""
         return np.stack([along / 2.0, across / 2.0], -1)
 
-    def strip(self, c: Curve) -> Faces:
-        """The cross-section `c.legs` swept along the curve."""
+    def strip(self, c: Curve, size=1.0) -> Faces:
+        """The cross-section `c.legs` swept along the curve, `size` times as large at each point (a moulding that tapers)."""
         out = Faces()
         lines: dict[tuple[float, float], np.ndarray] = {}
 
         def line(at):
             key = (round(at[0], 6), round(at[1], 6))
             if key not in lines:
-                lines[key] = self.edge(c, at[0], at[1])
+                lines[key] = self.edge(c, at[0] * size, at[1] * size)
             return lines[key]
 
         side = unit(c.inward)
