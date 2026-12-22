@@ -44,7 +44,7 @@ for path in files:
     xs = [(o.matrix_world @ Vector(c)).x for o in new for c in o.bound_box]
     zs = [(o.matrix_world @ Vector(c)).z for o in new for c in o.bound_box]
     width = max(xs) - min(xs)
-    hangs = abs(max(zs)) < 0.15 and min(zs) < -0.5  # its top is at its pivot, its body below: not a low prop
+    hangs = max(zs) < 0.15  # its top is at its pivot (to 0.1 m); what stands is at least 0.2 m tall (ArtPipeline.yaml)
     # Up from the pivot to where the part is clear of the ground, also where the slope rises under it.
     lift = CLEARANCE - min(zs) + max(-math.tan(math.radians(slope)) * x for x in (min(xs), max(xs)))
     for o in new:
