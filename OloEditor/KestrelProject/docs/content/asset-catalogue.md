@@ -132,8 +132,8 @@ It is what makes a slope read as a piste rather than a white field. The game pla
 | Rescue sled | #1857 | 1950 | P1 | CP4 | 2–10 | close | with patient | follows patrol | kit | 4,000 | S | **made**, empty and packed; not with a patient |
 | Wooden sled | sledding, [U-15](../experience/art-direction.md#u-15) | 1950 | P2 | CP5 | 10–40 | close | — | — | kit | 2,500 | S | **made**, two kinds |
 | Flagpole and flags | approved 2026-12-22 | 1950 | P2 | CP3 | 5–15 | station | own designs, no real emblems | cloth | kit | 2,200 | S | **made**: flying, still, bare |
-| Firewood, barrels, crates, milk cans, tools | approved 2026-12-22 | 1950 | P2 | CP5 | 50–150 | close | snow | none | kit | 800–8,600 | S | **made**, all but tools |
-| Loudspeaker, station clock, weather box | approved 2026-12-22 | 1950 | P2 | CP5 | 5–20 | close | — | clock hands | kit | 2,500 | S | **made**, but no weather box |
+| Firewood, barrels, crates, milk cans, tools | firewood, barrels and milk cans approved 2026-12-22; crates and tools **P** | 1950 | P2 | CP5 | 50–150 | close | snow | none | kit | 800–8,600 | S | **made**, with snow: firewood, barrels (with two bottle crates), milk cans; no tools |
+| Loudspeaker, station clock, weather box | loudspeaker and clock approved 2026-12-22; weather box **P** | 1950 | P2 | CP5 | 5–20 | close | — | clock hands | kit | 2,500 | S | **made**, but no weather box |
 
 ## Vehicles
 
@@ -263,7 +263,7 @@ Three assets are a small sample, all made while the maker had the whole problem 
 does not multiply those minutes. It allows for writing, validating, capturing on both backends, looking, and **one round
 of the owner's corrections** per asset:
 
-| Size | Meaning | Allowed per row | Rows left | P0 and P1 rows |
+| Size | Meaning | Allowed per row | Rows left before part 2 | of them P0 and P1 |
 |---|---|---:|---:|---:|
 | S | reuses kit parts, one new idea | 20 min | 35 | 22 |
 | M | a new building or machine from the kits | 45 min | 18 | 12 |

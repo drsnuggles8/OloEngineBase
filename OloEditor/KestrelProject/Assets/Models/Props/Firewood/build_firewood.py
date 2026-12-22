@@ -82,7 +82,9 @@ def chopping(snow: float = 0.0) -> art.Builder:
     b = art.Builder(finish=True)
     rng = random.Random(1951)
     top = 0.46
-    b.lathe((0, 0, 0), (0, 1, 0), [(0.285, -0.10), (0.262, 0.0), (0.238, 0.10), (0.232, top - 0.012), (0.222, top)], slope.POLE, segments=16)
+    for a, c, wide, narrow in ((-0.10, 0.10, 0.285, 0.238), (0.10, top - 0.010, 0.238, 0.231)):  # swept, so that the grain stands upright
+        b.tube((0, a, 0), (0, c, 0), wide, slope.POLE, sides=16, radius_b=narrow, caps=False)
+    b.lathe((0, top - 0.010, 0), (0, 1, 0), [(0.231, 0.0), (0.223, 0.010)], slope.LARCH, segments=16)
     b.poly([(math.cos(math.tau * k / 16) * 0.223, top, -math.sin(math.tau * k / 16) * 0.223) for k in range(16)], END)
     # The axe: a wedge of steel let into the block, an ash helve that rises towards +X.
     head = (0.045, top + 0.048, 0.02)
