@@ -4481,13 +4481,13 @@ namespace OloEngine
         }
         // Everything the drain would refuse is refused here, with its reason; what is
         // left (the terrain removed before the drain) is what IsShown reports.
-        const TerrainOverlayCrop crop = CropTerrainOverlay(std::move(field));
+        const TerrainOverlayCrop crop = CropTerrainOverlay(field);
         TerrainOverlayPresentation presentation;
         presentation.Region = crop.Region;
         std::string reason;
         if (!CanPlaceTerrainOverlay(*terrain, presentation, reason))
             return ScriptEngine::CreateString(reason.c_str());
-        const TerrainOverlayImage image = BakeTerrainOverlay(crop.Field, legend, crop.Settings);
+        const TerrainOverlayImage image = BakeTerrainOverlay(field, legend, crop.Settings);
         if (image.Width == 0)
             return ScriptEngine::CreateString("the overlay could not be baked");
         Ref<Texture2D> texture = CreateTerrainOverlayTexture(image, reason);

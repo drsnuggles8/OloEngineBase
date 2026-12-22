@@ -106,9 +106,7 @@ namespace Kestrel::Tests
             measure(id, "BuildField", 30, [&]
                     { ASSERT_TRUE(Overlays::BuildField(scene, Overlays::Kind::Guests, field, terrain, reason)) << reason; });
             measure(id, "Bake", 30, [&]
-                    {
-                const TerrainOverlayCrop crop = CropTerrainOverlay(field);
-                image = BakeTerrainOverlay(crop.Field, description.Legend, crop.Settings); });
+                    { image = BakeTerrainOverlay(field, description.Legend, CropTerrainOverlay(field).Settings); });
             ASSERT_GT(image.Width, 0u);
             if (*mode != "cpu")
             {

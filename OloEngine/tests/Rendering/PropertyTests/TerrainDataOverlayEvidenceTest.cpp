@@ -494,8 +494,8 @@ namespace OloEngine::Tests
             return pixels;
         };
         const TerrainOverlayCrop crop = CropTerrainOverlay(field);
-        ASSERT_LT(crop.Field.Width, field.Width);
-        const TerrainOverlayImage cropped = BakeTerrainOverlay(crop.Field, Legend(), crop.Settings);
+        const TerrainOverlayImage cropped = BakeTerrainOverlay(field, Legend(), crop.Settings);
+        ASSERT_LT(cropped.Width, crop.Settings.Resolution);
         std::vector<u8> off, whole, part, stretched;
         ASSERT_NO_FATAL_FAILURE(Capture(off));
         ASSERT_NO_FATAL_FAILURE(capture(BakeTerrainOverlay(field, Legend()), {}, "Whole", whole));

@@ -114,9 +114,13 @@ namespace OloEngine
 
     struct TerrainOverlayBakeSettings
     {
-        // The square image's side in texels. The projection spans the whole terrain,
+        // The square image's side in texels. It spans the whole terrain,
         // so one texel covers the terrain's width / Resolution.
         u32 Resolution = 2048;
+        // Bake only a square window of that image: its first texel and its side (0: the whole
+        // image). The window holds the texels the whole image has there.
+        glm::uvec2 WindowOrigin{ 0u };
+        u32 WindowSide = 0;
         // Pattern repeat in texels, and the marks' width within it.
         u32 PatternPeriod = 12;
         u32 PatternWidth = 3;
@@ -157,17 +161,16 @@ namespace OloEngine
         glm::vec2 Max{ 1.0f };
     };
 
-    // What of a field needs an image: the square around its covered cells, where that lies
-    // on the terrain, and the settings that bake it texel for texel as the whole field's
-    // default bake would draw it there. A game that maps a few runs on a mountain then pays
-    // for the runs, not the mountain. The whole field when most of it is covered.
+    // What of a field needs an image: the settings that bake the window around its covered
+    // cells, texel for texel what the whole field's default bake draws there, and where that
+    // window lies on the terrain. A game that maps a few runs on a mountain then pays
+    // for the runs, not the mountain. The whole image when most of it is covered.
     struct TerrainOverlayCrop
     {
-        TerrainOverlayField Field;
         TerrainOverlayRegion Region;
         TerrainOverlayBakeSettings Settings;
     };
-    [[nodiscard]] TerrainOverlayCrop CropTerrainOverlay(TerrainOverlayField field);
+    [[nodiscard]] TerrainOverlayCrop CropTerrainOverlay(const TerrainOverlayField& field);
 
     // The field as an image: each texel takes the class of the cell under its centre
     // (nearest), coloured from the legend, with that class's pattern and the

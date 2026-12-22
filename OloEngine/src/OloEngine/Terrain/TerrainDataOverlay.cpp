@@ -12,7 +12,6 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
-#include <numeric>
 #include <optional>
 #include <utility>
 
@@ -283,15 +282,12 @@ namespace OloEngine
         return settings;
     }
 
-    TerrainOverlayCrop CropTerrainOverlay(TerrainOverlayField field)
+    TerrainOverlayCrop CropTerrainOverlay(const TerrainOverlayField& field)
     {
         TerrainOverlayCrop crop;
         crop.Settings = DefaultTerrainOverlayBakeSettings(field);
         if (!field.IsValid())
-        {
-            crop.Field = std::move(field);
             return crop;
-        }
         // The covered cells' bounds: whole empty rows first, then each covered row's ends.
         const u32 width = field.Width, height = field.Height;
         TArray<u8> empty;
@@ -316,29 +312,26 @@ namespace OloEngine
         }
         if (high.y == 0)
             low = glm::uvec2(0u);
-        // An uncovered margin, so filtering never meets the image's edge, on a grid of whole
-        // pattern periods: the marks stay where the whole field's bake puts them (but for a
-        // crop pushed back from the far edge), and the crop does not creep as a drawn shape
-        // grows by a cell.
-        constexpr u32 kMargin = 8;
-        const u32 longer = std::max(width, height);
-        const u32 texelsPerCell = std::max(1u, crop.Settings.Resolution / longer);
-        const u32 grid = crop.Settings.PatternPeriod / std::gcd(crop.Settings.PatternPeriod, texelsPerCell) * 4;
-        low = (low - glm::min(low, glm::uvec2(kMargin))) / grid * grid;
-        high = glm::min((high + kMargin + grid - 1u) / grid * grid, glm::uvec2(width, height));
+        // In texels of the whole image, whose cells are as wide and as high as the field's
+        // shape makes them, with an uncovered margin, so filtering never meets the window's
+        // edge. On a coarse grid, so the mip chain averages the blocks the whole image's does
+        // and the window does not creep as a drawn shape grows by a cell.
+        constexpr u32 kMargin = 16;
+        constexpr u32 kGrid = 64;
+        const u32 resolution = crop.Settings.Resolution;
+        const auto texel = [resolution](u32 cell, u32 cells, bool up)
+        { return static_cast<u32>((static_cast<u64>(cell) * resolution + (up ? cells - 1u : 0u)) / cells); };
+        low = { texel(low.x, width, false), texel(low.y, height, false) };
+        high = { texel(high.x, width, true), texel(high.y, height, true) };
+        low = (low - glm::min(low, glm::uvec2(kMargin))) / kGrid * kGrid;
+        high = glm::min((high + kMargin + kGrid - 1u) / kGrid * kGrid, glm::uvec2(resolution));
         const u32 side = std::max(high.x - low.x, high.y - low.y);
-        if (side > std::min(width, height) || side * 4 > longer * 3)
-        {
-            crop.Field = std::move(field);
+        if (side * 4 > resolution * 3)
             return crop;
-        }
-        low = glm::min(low, glm::uvec2(width - side, height - side));
-        crop.Field = TerrainOverlayField::Empty(side, side);
-        for (u32 y = 0; y < side; ++y)
-            std::memcpy(crop.Field.Classes.GetData() + static_cast<sizet>(y) * side, rowAt(low.y + y) + low.x, side);
-        const glm::vec2 cells(static_cast<f32>(width), static_cast<f32>(height));
-        crop.Region = { glm::vec2(low) / cells, glm::vec2(low + side) / cells };
-        crop.Settings.Resolution = std::max(1u, static_cast<u32>(static_cast<u64>(crop.Settings.Resolution) * side / longer));
+        low = glm::min(low, glm::uvec2(resolution - side));
+        crop.Settings.WindowOrigin = low;
+        crop.Settings.WindowSide = side;
+        crop.Region = { glm::vec2(low) / static_cast<f32>(resolution), glm::vec2(low + side) / static_cast<f32>(resolution) };
         return crop;
     }
 
@@ -350,9 +343,14 @@ namespace OloEngine
     TerrainOverlayImage BakeTerrainOverlay(const TerrainOverlayField& field, const TerrainOverlayLegend& legend,
                                            const TerrainOverlayBakeSettings& settings)
     {
-        const u32 resolution = settings.Resolution;
-        if (!field.IsValid() || resolution == 0 || resolution > 8192 || settings.PatternPeriod == 0 ||
+        const u32 whole = settings.Resolution;
+        if (!field.IsValid() || whole == 0 || whole > 8192 || settings.PatternPeriod == 0 ||
             settings.PatternWidth == 0 || settings.PatternWidth >= settings.PatternPeriod)
+            return {};
+        // The window's side is the baked image's; origin is where it starts in the whole image.
+        const u32 resolution = settings.WindowSide == 0 ? whole : settings.WindowSide;
+        const glm::uvec2 origin = settings.WindowOrigin;
+        if (resolution > whole || origin.x > whole - resolution || origin.y > whole - resolution)
             return {};
         // Clamping keeps a NaN a NaN, so every value that becomes a byte is checked first.
         const auto finite = [](glm::vec3 v)
@@ -402,13 +400,13 @@ namespace OloEngine
         column.SetNumUninitialized(rows);
         for (u32 x = 0; x < resolution; ++x)
             column[static_cast<i32>(x)] =
-                std::min(field.Width - 1, static_cast<u32>((static_cast<u64>(x) * 2 + 1) * field.Width / (2ull * resolution)));
+                std::min(field.Width - 1, static_cast<u32>((static_cast<u64>(origin.x + x) * 2 + 1) * field.Width / (2ull * whole)));
         TArray<u8> classes;
         classes.SetNumUninitialized(static_cast<i32>(resolution * resolution));
         ParallelFor("TerrainOverlayClasses", rows, kRows, [&](i32 row)
                     {
             const auto y = static_cast<u32>(row);
-            const u32 cy = std::min(field.Height - 1, static_cast<u32>((static_cast<u64>(y) * 2 + 1) * field.Height / (2ull * resolution)));
+            const u32 cy = std::min(field.Height - 1, static_cast<u32>((static_cast<u64>(origin.y + y) * 2 + 1) * field.Height / (2ull * whole)));
             const u8* source = &field.Classes[static_cast<i32>(cy * field.Width)];
             u8* target = &classes[static_cast<i32>(y * resolution)];
             for (u32 x = 0; x < resolution; ++x)
@@ -525,7 +523,7 @@ namespace OloEngine
                 // the outline width along either axis.
                 const bool boundary = settings.OutlineWidth > 0 && nearest[i] <= settings.OutlineWidth;
                 const Encoded& entry = palette[value];
-                const bool mark = IsMark(entry.Pattern, x, y, settings.PatternPeriod, settings.PatternWidth);
+                const bool mark = IsMark(entry.Pattern, origin.x + x, origin.y + y, settings.PatternPeriod, settings.PatternWidth);
                 const std::array<u8, 3>& rgb = boundary ? outline : (mark ? entry.Mark : entry.Base);
                 std::memcpy(texel, rgb.data(), 3);
                 texel[3] = boundary ? outlineAlpha : (mark ? markAlpha : baseAlpha);
