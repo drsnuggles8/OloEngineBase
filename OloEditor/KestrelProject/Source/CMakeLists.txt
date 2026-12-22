@@ -36,6 +36,7 @@ olo_add_game_module(Kestrel
         Kestrel/Construction/KestrelConstructionComponent.h
         Kestrel/Construction/KestrelConstructionGround.cpp
         Kestrel/Construction/KestrelConstructionGround.h
+        Kestrel/Construction/KestrelConstructionPad.h
         Kestrel/Construction/KestrelConstructionSave.cpp
         Kestrel/Construction/KestrelConstructionShape.cpp
         Kestrel/Construction/KestrelConstructionShape.h
@@ -130,6 +131,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelConstructionRecordsTest.cpp
         Tests/KestrelTrailToolTest.cpp
         Tests/KestrelConstructionTestSupport.h
+        Tests/KestrelLevelGroundTest.cpp
+        Tests/KestrelLevelGroundVisualEvidenceTest.cpp
         Tests/KestrelSceneTestGuardTest.cpp
         Tests/KestrelTestMain.cpp
         Tests/KestrelTestSupport.h

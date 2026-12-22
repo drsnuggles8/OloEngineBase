@@ -1930,9 +1930,10 @@ namespace Kestrel::Tests
         // v11 excludes yellow pistes in construction 8 (#2068).
         // v12 adds snow operations to snowpack 3 (#1738).
         // v13 adds the market size and business days to economy 2 (#1866).
+        // v14 gives construction 9 its level pads (#2157).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 8 },
+            { "KestrelConstructionComponent", 9 },
             { "KestrelEconomyComponent", 2 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGuestsComponent", 2 },
@@ -1945,7 +1946,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 3 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 13u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 14u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

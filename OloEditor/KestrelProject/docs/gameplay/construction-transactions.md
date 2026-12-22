@@ -1,7 +1,7 @@
 # Construction transactions: commands, lifecycle and refusals
 
 Status: technical contract of the native module (#1850), implemented by PR #1978 for buildings and generalised to
-every construction record kind by #1990. It implements [AUD-01](construction.md#aud-01) as refined by
+every construction record kind by #1990; #2157 levels the ground under buildings and lift stations. It implements [AUD-01](construction.md#aud-01) as refined by
 [D-7](construction.md#d-7), [AUD-13](construction.md#aud-13) (revalidate at placement), [AUD-22](construction.md#aud-22)
 (the 100 % pre-opening refund default), [C-04](construction.md#c-04) (volume-priced grading) and
 [D-3](construction.md#d-3) (terrain pinned at world start). It is not a design decision. Rates, costs, the test
@@ -39,8 +39,8 @@ replacement and demolition are the same for every kind.
 
 | kind | definition | footprint | price | effect |
 |---|---|---|---|---|
-| building | `Building` | the definition's `Size` as a rectangle around one anchor point | `Cost` | none |
-| lift | `LiftType` | a corridor along a straight line from its bottom station to its top station, with any pinned towers on it (2 to 16 points) | `BaseCost` + `CostPerMetre` × metres of line (station to station on the ground) + `CostPerTower` × towers | none; the line's engineered supports ([lift tool](lift-tool.md)) |
+| building | `Building` | the definition's `Size` as a rectangle around one anchor point | `Cost` + [earthworks](#level-ground) | a level pad under it |
+| lift | `LiftType` | a corridor along a straight line from its bottom station to its top station, with any pinned towers on it (2 to 16 points) | `BaseCost` + `CostPerMetre` × metres of line (station to station on the ground) + `CostPerTower` × towers + [earthworks](#level-ground) | a level pad under each station; the line's engineered supports ([lift tool](lift-tool.md)) |
 | trail | `Work` (`Kind: Trail`) | a corridor along a centre line | `BaseCost` + `UnitCost` × metres of centre line | named designs add a network route and mask trees |
 | grade | `Work` (`Kind: Grade`) | a convex polygon or a corridor, and a target height | `BaseCost` + `UnitCost` × cubic metres moved (cut plus fill) | a terrain delta |
 | clear | `Work` (`Kind: Clear`) | a convex polygon or a corridor | `BaseCost` + `UnitCost` × square metres cleared | a forest delta |
@@ -50,15 +50,55 @@ width (at most 100 m) of a polyline; an **area** is a convex polygon of 3 to 16 
 X/Z coordinates, as authored.
 
 - A **terrain delta** is the CPU region delta [#1855](https://github.com/drsnuggles8/OloEngineBase/issues/1855)
-  amends in: one height offset per height-field sample of the parcel, over the sample rectangle the grading
-  covers, bringing every sample strictly inside the footprint to the target world height. The ground every
-  placement, foundation and undo reads is the authored height field plus the delta of every present grade. The
-  renderer, physics and terrain LODs do not read it yet; #1855 derives them from it.
+  amends in: one height offset per height-field sample of the parcel, over the sample rectangle it
+  covers. A grading's brings every sample strictly inside the footprint to the target world height; a building's or
+  a lift station's is its [level pad](#level-ground). The ground every placement, foundation and undo reads is the
+  authored height field plus the deltas of every present record. Before each physics step `ProjectGround` writes
+  that ground into the parcel terrain's own height field (`Scene::EditTerrainHeights`), so the renderer, its LODs,
+  shadows and foliage, physics and every engine height query stand on it. The projection is derived: it is neither
+  saved nor digested, and a load writes it again. #1855 still owns grading as a player's tool on the full mountain.
 - A **forest delta** is the list of parcel samples strictly inside the footprint whose forest is cleared. The
   forest is cleared where a present clear's delta says so (`Construction::IsForestCleared`); #1855 writes it to
   the foliage exclusion channel.
 - **Asset ids** come from the ledger (`Ledger::AllocateAssetId`), so every system that capitalizes assets draws
   from one id space that rolls back with the ledger draft it was taken from.
+
+### Level ground
+
+**Placing a building or a lift levels the ground it stands on, in the same transaction and at a price the preview
+names** (#2157, owner decision of 2026-12-22, under [C-04](construction.md#c-04)). The record carries the pad as its own
+terrain delta (`Record::Terrain`: one for a building, one per station for a lift), so it is paid, undone, refunded,
+replaced and demolished with it. The rules are the content's first `Pad`
+([content definitions](../validation/content-definitions.md#pad)); all its numbers are first values for the owner's
+playtest.
+
+- **Which ground.** Every cell of the height field that the footprint and `MarginMetres` around it touch. On the real
+  mountain the samples are 9.8 m apart, so a hut's level ground is about 20 m wide. The outline in the preview is
+  that ground, not only the footprint.
+- **At what height.** The mean height of the ground inside the margin, so there is as much cut as fill. If the pad reaches
+  ground another building, a lift station or a tower stands on, it takes that level instead: neighbours share a
+  terrace. If that ground is not level, the site is refused.
+- **Banks.** Around the level cells the ground stays as it is wherever the bank is at most `MaxBankPercent`; otherwise it is
+  graded outwards until it meets the mountain. The track of a surface lift is graded to 95 % of the lift's
+  `MaxGradientPercent` near its stations, because a level station would otherwise leave a step the riders cannot be
+  pulled over.
+- **Limits.** The deepest cut and the highest fill inside the margin are at most `MaxCutMetres` and `MaxFillMetres`. A
+  building's ground also keeps the 18 degree rule, and a lift station's the type's `MaxStationSlopePercent`, measured as
+  the slope of the plane that fits its ground best. Both slopes are those of the mountain and its gradings: a
+  neighbour's bank does not count, since the new pad replaces it.
+- **Price.** `Pad.Grading`'s `UnitCost` × the cubic metres of cut and fill that the footprint, its margin and their banks
+  need, integrated over the ground's surface at 1 m steps. It is not the volume between the height field's samples: those reach
+  far past a small building, and the price must not depend on how fine the field is. Level ground costs nothing.
+- **Neighbours.** The change is checked against every record whose ground it reaches. A building never moves. A lift keeps
+  the ground under its stations, towers and surface track, and its rope clearance and gradient. A named trail follows the
+  ground: its profile is measured and its rating assessed again in the same transaction, and the change is refused if the trail
+  would be steeper than advertised or no longer clear a lift. An undo or a demolition returns the ground under
+  the same checks.
+- **Dependencies.** A record whose pad, towers or surface track stand on another record's moved ground lists it in
+  `Record::GroundSources`. That record cannot be undone, replaced or demolished first. Nothing has to be named in the
+  command. A trail lists none: it follows the ground.
+
+Lift towers get no pad: they stand on footings of at most 2.6 m, which reach below the ground.
 
 ### What may share ground
 
@@ -68,7 +108,7 @@ and neither may two clearings. Two lifts, or a lift and a named trail, may cross
 join a station or another trail. Touching footprints do not overlap because
 the test uses the exact boundaries.
 
-A record whose footprint lies on a present grade or clear **relies on it**: the placement must name that grade as
+A record whose footprint lies on a present grade-kind or clear-kind record **relies on it**: the placement must name that grade as
 its `TerrainSource` and that clear as its `ForestSource`, exactly, or it is refused with the reason ("The footprint
 lies on graded ground: the placement must name that grading."). A footprint on two gradings, or in two clearings,
 is refused. The preview quote says which records the footprint lies on, and the build tools send them. `Support`
@@ -152,7 +192,8 @@ demolition."). A placement is refused when:
 - the quoted cost differs from the current quote ("The construction price changed. Refresh the quote and try
   again.");
 - the footprint is not a valid shape for its kind, leaves the parcel, overlaps a record it may not share ground
-  with, lies on a grading or in a clearing it does not name, is too steep (buildings only, 18 degrees), or samples
+  with, lies on a grading or in a clearing it does not name, is too steep (buildings 18 degrees, lift stations their
+  type's limit), needs more cut or fill than the [level ground](#level-ground) rules allow, or samples
   invalid ground; a grading would move the ground under a record it does not rely on, or covers no ground sample;
 - the parcel's terrain differs from the terrain pinned when the world started
   ([D-3](construction.md#d-3)), or the parcel is procedural terrain with non-portable shaping that has not
@@ -160,7 +201,7 @@ demolition."). A placement is refused when:
 - a named support, terrain or forest source is not an older present record of the right kind, or the ledger
   cannot pay.
 
-Undo additionally refuses when another record relies on the target, when the land and rights reservation
+Undo additionally refuses when another record relies on the target or stands on the ground it levelled, when the land and rights reservation
 cannot be reversed, when the original payment cannot be verified in the ledger, or when the ground under the
 record (without its own terrain delta) changed since placement. Redo uses the content snapshot the world pinned at
 start ([D-1](../content/modding-and-sharing.md#d-1)), so a hot reload never changes a redo's price.
@@ -187,7 +228,10 @@ Anything that runs on a construction binds to its record ID and reads `QueryAvai
 
 C# reads a building's placement preview through `Construction_GetPlacementQuote` and a lift's through
 `Construction_GetLiftQuote` ([lift tool](lift-tool.md)), each running the same validation as the command with a
-preview terrain read and returning the grading and clearing the footprint lies on; C++ callers use `QuotePlacement`
+preview terrain read and returning the price, the earthworks in it, and the grading and clearing the footprint lies on.
+`Construction_GetPreviewPad` lists the last preview's pads. The build tools draw each as a string at the pad's height
+around four stakes (`PadOutline.cs`): where the string hangs over the slope the ground will be filled, where it runs into the
+slope it will be cut. The price line reads "Cost 710 (earthworks 260)". C++ callers use `QuotePlacement`
 for any kind, which reports the current price rather than refusing a stale one, and for a lift the engineered line
 and the kind of any refusal. Buildings appear as boxes and lifts as stand-in stations, towers and rope until #1744.
 The trail preview draws both corridor edges. The Runs overlay shows named pistes and the foliage exclusion channel
@@ -195,7 +239,7 @@ masks their trees on forested test parcels. Grading and full-mountain clearing s
 
 ## State, saves and the digest
 
-Construction block 8 rejects yellow trails and saves the site, records, footprints, deltas, lift supports, trail designs, undo and redo stacks and
+Construction block 9 rejects yellow trails and saves the site, records, footprints, deltas, ground sources, lift supports, trail designs, undo and redo stacks and
 pinned terrain fingerprint. It refuses other versions under [D-6](time-and-history.md#d-6).
 The `Kestrel.Construction` section of the [state digest](../validation/deterministic-core.md#the-state-digest)
 covers these fields. The ledger saves and digests the asset ID allocator. Published views, building meshes
@@ -210,5 +254,7 @@ at speed 1, speed 5 and advance-to. `KestrelConstructionRecordsTest.cpp` covers 
 (`KestrelConstructionShape.*`), the ledger's asset ids, a lift-kind and a trail-kind record through the whole
 lifecycle with refunds and replacement, the refusal reason of every kind, terrain and forest deltas rolled back at
 each injected stage, dependency-safe undo over gradings, network binding by kind, and every kind saved, restored
-and digested. The CP1 checks are listed in
+and digested. `KestrelLevelGroundTest.cpp` (`KestrelLevelGround.*`) covers the level pads on a 1 m and an 8 m height
+field: level ground under every lift type's stations and a building, price, refusals, neighbours, rated trails, and the
+same ground for the renderer's field, physics and a restored save. The CP1 checks are listed in
 [production checkpoints](../validation/production-checkpoints.md#cp1-construction-verification).

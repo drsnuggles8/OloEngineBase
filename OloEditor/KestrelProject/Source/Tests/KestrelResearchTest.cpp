@@ -514,7 +514,7 @@ namespace Kestrel::Tests
                 << "\n    ResearchCost: 5000\n    Prerequisites: [kestrel.tech.rope_tow]\n"
                    "  - Type: TechNode\n    Id: kestrel.tech.funicular\n    SchemaVersion: 2\n    Name: Funiculars\n    Year: 1950\n"
                    "    ResearchCost: 700\n    Prerequisites: [kestrel.tech.t_bar]\n"
-                   "  - Type: LiftType\n    Id: kestrel.lift.funicular\n    SchemaVersion: 4\n    Name: Funicular\n    Kind: Surface\n"
+                   "  - Type: LiftType\n    Id: kestrel.lift.funicular\n    SchemaVersion: 5\n    Name: Funicular\n    Kind: Surface\n"
                    "    CarrierCapacity: 40\n    RopeSpeed: 3\n    CarrierSpacing: 300\n    RatedCapacity: 1440\n"
                    "    BeginnerLoading: 100\n    IntermediateLoading: 100\n    ExpertLoading: 100\n"
                    "    UnloadSeconds: 5\n    PowerKilowatts: 200\n"
@@ -524,6 +524,7 @@ namespace Kestrel::Tests
                    "    MinTowerHeightMetres: 5\n    MaxTowerHeightMetres: 10\n    MinRopeClearanceMetres: 1\n    MaxRopeClearanceMetres: 12\n"
                    "    CatenaryMetres: 1000\n    CarrierDropMetres: 2\n    SwingDegrees: 0\n    CrossingClearanceMetres: 3\n"
                    "    MaxTowerSlopePercent: 100\n    CorridorHalfWidthMetres: 2\n    CostPerTower: 0\n"
+                   "    StationPadWidthMetres: 4\n    StationPadLengthMetres: 4\n    MaxStationSlopePercent: 50\n"
                    "    RequiresTech: [kestrel.tech.funicular]\n";
         };
 

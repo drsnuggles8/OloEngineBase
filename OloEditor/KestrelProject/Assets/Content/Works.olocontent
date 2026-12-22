@@ -1,4 +1,5 @@
-# KESTREL construction works (issue #1990). Schema: Work version 1,
+# KESTREL construction works (issue #1990) and the level pads under buildings and lift
+# stations (#2157). Schemas: Work version 1, Pad version 1,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md#work.
 #
 # PLACEHOLDER VALUES. A trail, grading or clearing record is priced BaseCost plus
@@ -7,6 +8,12 @@
 # uses the first definition (#1742). Every number here is experimental (EXP-03, and
 # C-04 for grading: volume pricing is approved, its coefficients and the substrate
 # factor are open). They exist so construction commands and tests run on real data.
+#
+# The game uses the first Pad. Its ground costs Grading's UnitCost per cubic metre, so
+# levelling a site by hand and having it levelled follow one price. MarginMetres of
+# level ground surround the footprint; the banks around that slope at most
+# MaxBankPercent (100 is 45 degrees); a site that needs more than MaxCutMetres or
+# MaxFillMetres inside the margin is refused. First values for the owner's playtest.
 Definitions:
   - Type: Work
     Id: kestrel.work.trail
@@ -31,3 +38,13 @@ Definitions:
     Kind: Clear
     BaseCost: 50
     UnitCost: 1
+
+  - Type: Pad
+    Id: kestrel.pad.standard
+    SchemaVersion: 1
+    Name: Level ground
+    Grading: [kestrel.work.grade]
+    MarginMetres: 1.0
+    MaxBankPercent: 100
+    MaxCutMetres: 3.0
+    MaxFillMetres: 3.0

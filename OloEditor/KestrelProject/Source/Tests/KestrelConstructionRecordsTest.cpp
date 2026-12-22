@@ -76,7 +76,7 @@ namespace Kestrel::Tests
                        "    Size: [7, 4, 7]\n    Cost: 250\n"
                        "  - Type: Building\n    Id: kestrel.building.post\n    SchemaVersion: 2\n    Name: Post\n    MenuOrder: 2\n"
                        "    Size: [0.1, 1, 0.1]\n    Cost: 1\n"
-                       "  - Type: LiftType\n    Id: kestrel.lift.test_line\n    SchemaVersion: 4\n    Name: Test line\n    Kind: Surface\n"
+                       "  - Type: LiftType\n    Id: kestrel.lift.test_line\n    SchemaVersion: 5\n    Name: Test line\n    Kind: Surface\n"
                        "    CarrierCapacity: 1\n    RopeSpeed: 2.5\n    CarrierSpacing: 15.0\n    RatedCapacity: 600\n"
                        "    BeginnerLoading: 70\n    IntermediateLoading: 90\n    ExpertLoading: 100\n    UnloadSeconds: 2\n"
                        "    PowerKilowatts: 20\n    EnergyCostPerHour: 1\n    MaintenanceCostPerHour: 1\n    BaseCost: 1000\n    CostPerMetre: 10\n"
@@ -84,8 +84,11 @@ namespace Kestrel::Tests
                        "    MinTowerHeightMetres: 5\n    MaxTowerHeightMetres: 10\n    MinRopeClearanceMetres: 1\n    MaxRopeClearanceMetres: 12\n"
                        "    CatenaryMetres: 1000\n    CarrierDropMetres: 2\n    SwingDegrees: 0\n    CrossingClearanceMetres: 3\n"
                        "    MaxTowerSlopePercent: 100\n    CorridorHalfWidthMetres: 2\n    CostPerTower: 0\n"
+                       "    StationPadWidthMetres: 4\n    StationPadLengthMetres: 4\n    MaxStationSlopePercent: 50\n"
                        "  - Type: Work\n    Id: kestrel.work.trail\n    SchemaVersion: 1\n    Name: Trail\n    Kind: Trail\n    BaseCost: 100\n    UnitCost: 2\n"
                        "  - Type: Work\n    Id: kestrel.work.grade\n    SchemaVersion: 1\n    Name: Grading\n    Kind: Grade\n    BaseCost: 200\n    UnitCost: 4\n"
+                       "  - Type: Pad\n    Id: kestrel.pad.standard\n    SchemaVersion: 1\n    Name: Level ground\n    Grading: [kestrel.work.grade]\n"
+                       "    MarginMetres: 1\n    MaxBankPercent: 100\n    MaxCutMetres: 3\n    MaxFillMetres: 3\n"
                        "  - Type: Work\n    Id: kestrel.work.clear\n    SchemaVersion: 1\n    Name: Clearing\n    Kind: Clear\n    BaseCost: 50\n    UnitCost: 1\n";
                 EXPECT_TRUE(Project::Load(m_Directory / "Kestrel.oloproj"));
                 const auto content = GameModuleHost::GetActiveContent();
@@ -719,15 +722,15 @@ namespace Kestrel::Tests
         auto& cleared = site.Records[3];
         ASSERT_EQ(grading.Kind, C::Kind::Grade);
         const auto graded = StateDigest::Compute(*m_Scene);
-        grading.Terrain.Offsets[0] += 0.25f;
+        grading.Terrain[0].Offsets[0] += 0.25f;
         EXPECT_NE(StateDigest::Compute(*m_Scene), graded) << "the terrain delta is digested";
-        grading.Terrain.Offsets[0] -= 0.25f;
+        grading.Terrain[0].Offsets[0] -= 0.25f;
         EXPECT_EQ(StateDigest::Compute(*m_Scene), graded);
 
         // A delta on a record that cannot carry one is a malformed save.
         cleared.Terrain = grading.Terrain;
         EXPECT_TRUE(SaveGameSerializer::CaptureSceneState(*m_Scene).empty()) << "a clearing with a terrain delta is refused";
-        cleared.Terrain = {};
+        cleared.Terrain.Reset();
         EXPECT_FALSE(SaveGameSerializer::CaptureSceneState(*m_Scene).empty());
     }
 } // namespace Kestrel::Tests

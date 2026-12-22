@@ -57,8 +57,9 @@ namespace Kestrel::Content
             // 3: the operated machine (#1743): spacing, rated capacity, loading by
             // skill and running cost. 4: the line's engineering (#1741): gradient,
             // spans, towers, rope clearance and sag, the carrier envelope a
-            // crossing is checked against, and the price of a tower.
-            schema.Version = 4;
+            // crossing is checked against, and the price of a tower. 5: the level
+            // pad under each station and the slope it takes (#2157).
+            schema.Version = 5;
             schema.IdPrefix = "kestrel.lift.";
             schema.Fields.Add(F::String("Name").Presentation());
             schema.Fields.Add(F::Enum("Kind", { "Surface", "Aerial" }));
@@ -121,6 +122,11 @@ namespace Kestrel::Content
             // lifts' towers keep out of.
             schema.Fields.Add(F::Number("CorridorHalfWidthMetres").Range(0.5, 50.0));
             schema.Fields.Add(Price("CostPerTower"));
+            // The level ground a station stands on, across and along the line, and
+            // the steepest ground it is levelled on.
+            schema.Fields.Add(F::Number("StationPadWidthMetres").Range(1.0, 50.0));
+            schema.Fields.Add(F::Number("StationPadLengthMetres").Range(1.0, 50.0));
+            schema.Fields.Add(F::Number("MaxStationSlopePercent").Range(1.0, 300.0));
             schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
             return schema;
         }
@@ -141,6 +147,26 @@ namespace Kestrel::Content
             schema.Fields.Add(Price("BaseCost"));
             schema.Fields.Add(Price("UnitCost"));
             schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
+            return schema;
+        }
+
+        // How the ground under a building or a lift station is levelled (#2157).
+        ContentTypeSchema Pad()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kPad);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.pad.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            // One Work of kind Grade, whose UnitCost prices each cubic metre.
+            schema.Fields.Add(F::ReferenceList("Grading", kWork));
+            // Level metres around the footprint.
+            schema.Fields.Add(F::Number("MarginMetres").Range(0.0, 20.0));
+            // The steepest bank between the level ground and the mountain.
+            schema.Fields.Add(F::Number("MaxBankPercent").Range(10.0, 300.0));
+            // The deepest cut and the highest fill inside the margin.
+            schema.Fields.Add(F::Number("MaxCutMetres").Range(0.1, 50.0));
+            schema.Fields.Add(F::Number("MaxFillMetres").Range(0.1, 50.0));
             return schema;
         }
 
@@ -306,6 +332,7 @@ namespace Kestrel::Content
         schemas.Add(Building());
         schemas.Add(LiftType());
         schemas.Add(Work());
+        schemas.Add(Pad());
         schemas.Add(PisteRule());
         schemas.Add(TechNode());
         schemas.Add(PassProduct());

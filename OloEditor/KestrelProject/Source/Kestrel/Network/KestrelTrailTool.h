@@ -70,6 +70,13 @@ namespace Kestrel::PisteNetwork
                                                                 const Network* network = nullptr,
                                                                 const Construction::Record* builtLift = nullptr);
 
+    // Measures a present named trail on the ground a visitor reads (#2157): refused
+    // when it is now steeper than its advertised rating or no longer clears a lift.
+    // `without` is a lift on its way out, which it need not clear.
+    [[nodiscard]] OloEngine::GameCommandVerdict FitPiste(const OloEngine::Scene& scene, const Construction::Record& trail, u64 without,
+                                                         const Construction::GroundHeightQuery& height, const LiftLine::Breaks& cells,
+                                                         const LiftLine::BandCeiling& ceiling, PisteFit& fit);
+
     // An edited piste can join only unowned nodes and older constructions.
     [[nodiscard]] Id SnapTrailPoint(const OloEngine::Scene& scene, glm::vec3& hit, u64 edit = 0);
 

@@ -101,6 +101,27 @@ namespace Kestrel::PisteNetwork
         ++component.Revision;
     }
 
+    void CommitFits(Scene& scene, const TArray<PisteFit>& fits)
+    {
+        if (fits.IsEmpty())
+            return;
+        auto& component = Ensure(scene);
+        for (const PisteFit& fit : fits)
+        {
+            NamedPiste& piste = component.State.m_Pistes.at(fit.Piste);
+            i32 next = 0;
+            for (const Id segment : piste.Segments)
+            {
+                for (Sample& sample : component.State.m_Corridors.at(segment).Samples)
+                    sample.Height = fit.Heights[next++];
+            }
+            if (piste.Current == piste.Assessed)
+                piste.Current = fit.Assessed;
+            piste.Assessed = fit.Assessed;
+        }
+        ++component.Revision;
+    }
+
     Graph Network::BuildGraph() const
     {
         Graph result;

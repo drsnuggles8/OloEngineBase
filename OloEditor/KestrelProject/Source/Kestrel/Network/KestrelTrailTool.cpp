@@ -119,6 +119,27 @@ namespace Kestrel::PisteNetwork
             return Verdict::Accept();
         }
 
+        // The trail against every present lift but `without`, as built.
+        std::optional<std::string> CheckLifts(const Scene& scene, const KestrelConstructionComponent& site, const ContentDatabase& content,
+                                              const Record& trail, u64 without, const Network& network, const LiftLine::Breaks& cells,
+                                              const LiftLine::BandCeiling& ceiling)
+        {
+            for (const auto& other : site.Records)
+            {
+                if (!other.Present || other.Kind != Construction::Kind::Lift || other.Id == without)
+                    continue;
+                const auto line = Construction::LiftLineOf(scene, other.Id);
+                const auto* definition = content.Find(other.Definition.ToView());
+                const auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
+                if (!line || !type)
+                    return "The lift clearance profile is missing.";
+                const LiftLine::CrossingLine lift{ &*line, &*type, other.Shape.HalfWidth };
+                if (auto conflict = CheckTrailCrossing(trail, lift, cells, ceiling, &network, &other))
+                    return conflict;
+            }
+            return std::nullopt;
+        }
+
         // A registered station is a permitted endpoint. Require the trail to
         // leave away from the lift, and check every other span as usual.
         bool LeavesStation(const Network& network, const Record& lift, Id join, glm::vec2 at, glm::vec2 away)
@@ -262,25 +283,8 @@ namespace Kestrel::PisteNetwork
             layout = LayOut(scene, record, quote, mode == Mode::Redo, height, piste);
             if (!layout.Accepted)
                 return;
-            for (const auto& other : site->Records)
-            {
-                if (!other.Present || other.Kind != Construction::Kind::Lift)
-                    continue;
-                const auto line = Construction::LiftLineOf(scene, other.Id);
-                const auto* definition = content->Find(other.Definition.ToView());
-                const auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
-                if (!line || !type)
-                {
-                    layout = Verdict::Refuse("The lift clearance profile is missing.");
-                    return;
-                }
-                const LiftLine::CrossingLine lift{ &*line, &*type, other.Shape.HalfWidth };
-                if (auto conflict = CheckTrailCrossing(record, lift, cells, ceiling, &State, &other))
-                {
-                    layout = Verdict::Refuse(std::move(*conflict));
-                    return;
-                }
-            }
+            if (auto conflict = CheckLifts(scene, *site, *content, record, 0, State, cells, ceiling))
+                layout = Verdict::Refuse(std::move(*conflict));
         };
         const auto ground = Construction::WithGroundHeights(scene, *site, read, check);
         if (!ground.Accepted)
@@ -340,6 +344,48 @@ namespace Kestrel::PisteNetwork
             if (const auto reason = CheckTrailJunctions(scene, State, design.From, design.To); !reason.empty())
                 return Verdict::Refuse(std::string(reason));
         }
+        return Verdict::Accept();
+    }
+
+    GameCommandVerdict FitPiste(const Scene& scene, const Record& trail, u64 without, const Construction::GroundHeightQuery& height,
+                                const LiftLine::Breaks& cells, const LiftLine::BandCeiling& ceiling, PisteFit& fit)
+    {
+        const auto* site = Construction::Find(scene);
+        const auto* network = Find(scene);
+        const auto content = Content::ForScene(scene);
+        const auto piste = network ? network->GetPistes().find(trail.Trail.Piste) : std::map<Id, NamedPiste>::const_iterator{};
+        if (!site || !network || !content || piste == network->GetPistes().end())
+            return Verdict::Refuse("The named piste has changed.");
+        fit.Piste = piste->first;
+        TrailQuote quote;
+        for (const Id segment : piste->second.Segments)
+        {
+            const auto corridor = network->GetCorridors().find(segment);
+            if (corridor == network->GetCorridors().end())
+                return Verdict::Refuse("The trail's network binding has changed.");
+            const auto& samples = corridor->second.Samples;
+            for (i32 i = 0; i < samples.Num(); ++i)
+            {
+                // Where and how the trail was profiled when it was built (Profile).
+                const Point at = samples[i].Position;
+                const auto ground = height({ static_cast<f32>(at.X / 100.0), static_cast<f32>(at.Z / 100.0) });
+                const auto cm = ground ? Centimetres(*ground) : std::nullopt;
+                if (!cm)
+                    return Verdict::Refuse("The trail profile leaves readable terrain.");
+                if (i > 0)
+                {
+                    const f64 rise = std::abs(static_cast<f64>(*cm) - fit.Heights.Last());
+                    quote.Gradient = std::max(quote.Gradient, 100.0 * rise / Distance(samples[i - 1].Position, at));
+                }
+                fit.Heights.Add(*cm);
+            }
+        }
+        PisteEdit rated;
+        if (auto verdict = Rate(*content, trail.Trail, quote, rated); !verdict.Accepted)
+            return verdict;
+        fit.Assessed = FString(rated.Assessed.data());
+        if (auto conflict = CheckLifts(scene, *site, *content, trail, without, *network, cells, ceiling))
+            return Verdict::Refuse(std::move(*conflict));
         return Verdict::Accept();
     }
 

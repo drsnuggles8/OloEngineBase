@@ -6,7 +6,7 @@ Status: technical contract of the native module (#1741), implemented 2026-12-13.
 [AUD-01](construction.md#aud-01) and [D-7](construction.md#d-7) through the
 [construction transactions](construction-transactions.md) (#1850, #1990), and registers stations in the
 [piste network](piste-network.md) (#1845) and the lift with [operated lifts](lifts.md) (#1743). It is not a
-design decision. Every number is a `LiftType` tunable (schema 4,
+design decision. Every number is a `LiftType` tunable (schema 5,
 [content definitions](../validation/content-definitions.md#lifttype)); the clearances are game tuning, not
 engineering certification. Nothing here is human-playtested.
 Code: `Source/Kestrel/Lifts/KestrelLiftLine.h` (the engineering), `KestrelLiftTool.h` (the command),
@@ -19,7 +19,7 @@ reason, and builds the record, the stations in the network and the operated lift
 ## The engineering
 
 The ground is sampled along the line (the engine's `TerrainProfile::SampleLine`, reading the construction
-ground: the parcel's pinned height field plus every present grading) every 2.5 m, at every pinned tower,
+ground: the parcel's pinned height field plus every present record's moved ground, the line's own level pads included) every 2.5 m, at every pinned tower,
 and wherever the line crosses a cell line of the height field. Between two samples the bilinear ground is
 then one quadratic, whose largest departure from the straight line between them is its departure at the
 midpoint, which is read too. The rope between two supports hangs as a catenary (the engine's `Catenary`)
@@ -53,7 +53,9 @@ of the type's `CatenaryMetres` when loaded, and is the straight chord between th
   is monotone, for the lowest height that can work, then tries the full bound from there up: a span still
   too low (the bound can fall as a tower grows) or too steep (a downhill span gets flatter as its end
   tower grows) tries the next height, and one that hangs too high ends the climb.
-- **Stations** carry the rope `StationRopeHeightMetres` above the ground.
+- **Stations** carry the rope `StationRopeHeightMetres` above the ground. Each stands on
+  [level ground](construction-transactions.md#level-ground) (#2157), `StationPadWidthMetres` across the line by
+  `StationPadLengthMetres` along it and a margin; the engineering reads the ground with both pads in it.
 - **Stored precision.** The record keeps each support's distance, ground and height as `f32`. The
   engineering works on supports rounded the same way, span lengths included, and checks the stored line
   once more, so the saved line is the one that keeps its clearance.
@@ -89,7 +91,7 @@ much. The order is the order they are checked:
 
 | kind | refused when |
 |---|---|
-| land | the corridor leaves the parcel, the resort has no rights there, it lies on more than one grading or clearing, it overlaps a building, or the line leaves the readable ground (the construction transaction's checks) |
+| land | the corridor leaves the parcel, the resort has no rights there, it lies on more than one grading or clearing, it overlaps a building, a station's ground is steeper than `MaxStationSlopePercent` or cannot be [levelled](construction-transactions.md#level-ground), or the line leaves the readable ground (the construction transaction's checks) |
 | line (`Shape`) | the line is shorter than one span, a pinned tower is off the line or out of order, or its corridor is narrower than the type's `CorridorHalfWidthMetres` |
 | gradient | the top station is lower than the bottom one; a surface lift's ground is steeper than `MaxGradientPercent` over a 10 m baseline; an aerial lift's line, or one of its spans, climbs more steeply |
 | span | a stretch longer than `MaxSpanMetres` has nowhere a tower may stand, or a pinned tower cannot stand where it was put |
@@ -136,7 +138,7 @@ Beyond the approach a wide departure must clear the cable like any other crossin
 ## Price
 
 `BaseCost` + `CostPerMetre` × the line's length in whole metres (station to station on the ground) +
-`CostPerTower` × towers. The preview shows it with the length, rise, capacity (the machine's hourly
+`CostPerTower` × towers + the [earthworks](construction-transactions.md#level-ground) of its two level pads. The preview shows it with the length, rise, capacity (the machine's hourly
 capacity), towers and least clearance.
 
 ## The command
@@ -195,7 +197,7 @@ The frame callback draws the stored supports and the loaded catenary (#1744). Bo
 over the tower sheaves and wrap around the station wheels. The shafts adjust to the stored heights.
 The [1950s parts](../../Assets/Models/Lifts/README.md) set the gauge and grip pivots. A compact
 station frame replaces the wide buildings so the feet stay inside the reserved corridor even at a
-parcel boundary. The lift leaves the ground, ownership and existing rights unchanged.
+parcel boundary. The drawing leaves the ground, ownership and existing rights unchanged.
 
 The [machine](lifts.md) sets the speed, seats and dispatch interval. The two runs keep this spacing.
 The turns take up the remainder of an interval so a whole number of carriers can circulate. The

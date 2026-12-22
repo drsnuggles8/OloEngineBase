@@ -53,11 +53,14 @@ check: [lift tool](../../OloEditor/KestrelProject/docs/gameplay/lift-tool.md).
 ## Building construction
 
 Select a building tool and click a site to submit `Kestrel.PlaceConstruction`. The preview reads the
-native placement validator for its pose and refusal reason, and names the grading and forest
-clearing the footprint lies on; the tool sends those as the command's `Uses`, so the module's
-dependency checks run on the game's own path. The command checks the current price, land rights,
+native placement validator for its pose, price and refusal reason, and names the grading and forest
+clearing the footprint lies on; the tool sends the price as `QuotedCost` and those as the command's
+`Uses`, so the module's checks run on the game's own path. On a slope the placement
+[levels the ground](../../OloEditor/KestrelProject/docs/gameplay/construction-transactions.md#level-ground):
+a string around four stakes marks the level ground at its height, and the price names its earthworks
+("Cost 710 (earthworks 260)"). The lift tool shows both stations the same way. The command checks the current price, land rights,
 terrain, footprint, dependencies and ledger again before committing the building. When both funds
-and terrain would prevent a placement, the quote reports insufficient funds first. A refusal shows
+and terrain would prevent a placement, the quote reports the terrain, since the price depends on it. A refusal shows
 its reason on the build status line. The HUD reads cash from the resort ledger.
 
 Press Esc to leave placement mode and click a building to select it. Ctrl+T starts a paid test
@@ -78,7 +81,7 @@ in words (`Closed`, `Test run`, `Open`, `Closed for now: <cause>`).
 The module publishes `Kestrel.ConstructionRecords` (`Id`, `Kind`, `DefinitionKey`, `Center`, `Size`, `Paid`,
 `Lifecycle`, `Closures`, `BuiltAt`), `Kestrel.ConstructionHistory` (`Undo`, `Undoable`, `Redo`) and
 `Kestrel.ConstructionSite` (`ResortId`, `OwnerId`: the ledger book the site pays from). The save
-block is version 7 (version 5 introduced generic records); any other
+block is version 9 (version 5 introduced generic records); any other
 version fails the load. Buildings are one kind of [construction record](../../OloEditor/KestrelProject/docs/gameplay/construction-transactions.md#records);
 lifts, trails, grading and clearing use the same commands.
 

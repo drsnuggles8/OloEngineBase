@@ -51,6 +51,7 @@ namespace Kestrel
         private StrategyCamera m_Camera;
 
         private Entity m_Terrain, m_Ghost;
+        private readonly PadOutline m_Pad = new PadOutline();
         private UIPanelComponent m_Readout;
         private UITextComponent m_Status;
         private UITextComponent m_Controls;
@@ -504,8 +505,8 @@ namespace Kestrel
             {
                 if (record.Id != selected)
                     continue;
-                ConstructionCommands.PlacementRefusal(m_Catalog.SelectedBuilding, record.Center, out _, out ConstructionCommands.Uses uses);
-                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, uses, selected), "Building modified", selected);
+                ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(m_Catalog.SelectedBuilding, record.Center, selected);
+                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, quote, selected), "Building modified", selected);
                 return;
             }
             m_Hint = "Select a building to modify";
@@ -576,18 +577,22 @@ namespace Kestrel
                     HideGhost();
                     return m_Catalog.ToolList;
                 }
-                // The quote names the grading and forest clearing under the footprint; the
-                // placement sends them, and the module refuses it if they no longer match.
-                ConstructionCommands.PlacementRefusal(definition, absoluteHit, out _, out ConstructionCommands.Uses uses);
-                Track(ConstructionCommands.Place(definition, absoluteHit, uses), $"{definition.Name} placed");
+                // The quote carries the price with its earthworks and the grading and forest
+                // clearing under the footprint; the placement sends them, and the module
+                // refuses it if they no longer match.
+                Track(ConstructionCommands.Place(definition, absoluteHit, ConstructionCommands.QuoteBuilding(definition, absoluteHit)),
+                      $"{definition.Name} placed");
             }
 
-            string refusal = ConstructionCommands.PlacementRefusal(definition, absoluteHit, out float centerY, out _);
-            centerY = refusal == null ? centerY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
+            ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(definition, absoluteHit);
+            string refusal = quote.Refusal;
+            float centerY = refusal == null ? quote.CenterY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
+            m_Pad.Show(worldOrigin, refusal == null ? KestrelStyle.Preview : KestrelStyle.Invalid);
             string verdict = ConstructionCommands.Advice(refusal) ??
                              (BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : "Valid");
-            return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   {verdict}";
+            // A site refused before it could be priced shows the building's own price.
+            return $"{definition.Name}   {ConstructionCommands.PriceText(System.Math.Max(quote.Cost, definition.Cost), quote.Earthworks)}   |   {verdict}";
         }
 
         // The lift tool's frame: the cursor's terrain point (absolute), Shift for fine-tuning, and a
@@ -641,6 +646,7 @@ namespace Kestrel
         {
             Entity.Destroy(m_Ghost);
             m_Ghost = null;
+            m_Pad.Hide();
         }
 
         private bool TryTerrainRay(Vector3 origin, Vector3 direction, float length, out RaycastHit hit) =>
