@@ -46,7 +46,8 @@ namespace Kestrel
         constexpr u32 kCheckHeight = 900;
         constexpr f32 kCheckVolume = 0.35f;
         constexpr auto kStillSaving = "The last save is still being written. Try again in a moment.";
-        // Half a second at 60 frames a second: a question about a save is seen, not only drawn.
+        // Half a second at 60 frames a second, less at a higher rate: long enough that a close asked
+        // for together with the save does not go through before the question is on screen.
         constexpr u32 kAnswerFrames = 30;
 
         [[nodiscard]] const char* EntryName(const u32 entry)
