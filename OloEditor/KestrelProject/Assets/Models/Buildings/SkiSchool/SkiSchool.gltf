@@ -368,7 +368,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 22417,
+   "count": 22415,
    "max": [
     7.522791385650635,
     6.079999923706055,
@@ -384,13 +384,13 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 22417,
+   "count": 22415,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 22417,
+   "count": 22415,
    "type": "VEC2"
   },
   {
@@ -542,10 +542,10 @@
    "max": [
     3.2199997901916504,
     3.9024999141693115,
-    4.903621673583984
+    4.861999988555908
    ],
    "min": [
-    -7.014814853668213,
+    -7.159999847412109,
     1.2200000286102295,
     3.559999942779541
    ],
@@ -665,200 +665,200 @@
   },
   {
    "buffer": 0,
-   "byteLength": 269004,
+   "byteLength": 268980,
    "byteOffset": 57304,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 269004,
-   "byteOffset": 326308,
+   "byteLength": 268980,
+   "byteOffset": 326284,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 179336,
-   "byteOffset": 595312,
+   "byteLength": 179320,
+   "byteOffset": 595264,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 73644,
-   "byteOffset": 774648,
+   "byteOffset": 774584,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 4560,
-   "byteOffset": 848292,
+   "byteOffset": 848228,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 4560,
-   "byteOffset": 852852,
+   "byteOffset": 852788,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3040,
-   "byteOffset": 857412,
+   "byteOffset": 857348,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1296,
-   "byteOffset": 860452,
+   "byteOffset": 860388,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 169440,
-   "byteOffset": 861748,
+   "byteOffset": 861684,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 169440,
-   "byteOffset": 1031188,
+   "byteOffset": 1031124,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 112960,
-   "byteOffset": 1200628,
+   "byteOffset": 1200564,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 43152,
-   "byteOffset": 1313588,
+   "byteOffset": 1313524,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 65304,
-   "byteOffset": 1356740,
+   "byteOffset": 1356676,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 65304,
-   "byteOffset": 1422044,
+   "byteOffset": 1421980,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 43536,
-   "byteOffset": 1487348,
+   "byteOffset": 1487284,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 16920,
-   "byteOffset": 1530884,
+   "byteOffset": 1530820,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 5952,
-   "byteOffset": 1547804,
+   "byteOffset": 1547740,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5952,
-   "byteOffset": 1553756,
+   "byteOffset": 1553692,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3968,
-   "byteOffset": 1559708,
+   "byteOffset": 1559644,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2448,
-   "byteOffset": 1563676,
+   "byteOffset": 1563612,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 192,
-   "byteOffset": 1566124,
+   "byteOffset": 1566060,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 192,
-   "byteOffset": 1566316,
+   "byteOffset": 1566252,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 128,
-   "byteOffset": 1566508,
+   "byteOffset": 1566444,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 48,
-   "byteOffset": 1566636,
+   "byteOffset": 1566572,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 168480,
-   "byteOffset": 1566684,
+   "byteOffset": 1566620,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 168480,
-   "byteOffset": 1735164,
+   "byteOffset": 1735100,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 112320,
-   "byteOffset": 1903644,
+   "byteOffset": 1903580,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 40752,
-   "byteOffset": 2015964,
+   "byteOffset": 2015900,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 24000,
-   "byteOffset": 2056716,
+   "byteOffset": 2056652,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 24000,
-   "byteOffset": 2080716,
+   "byteOffset": 2080652,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 16000,
-   "byteOffset": 2104716,
+   "byteOffset": 2104652,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 9600,
-   "byteOffset": 2120716,
+   "byteOffset": 2120652,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 2130316,
+   "byteLength": 2130252,
    "uri": "SkiSchool.bin"
   }
  ],

@@ -25,7 +25,7 @@ ROOF = kit.Roof(ridge=6.88, pitch=22.0, half_width=7.40, z0=-5.40, z1=5.40)
 CHIMNEYS = ((2.6, -2.2), (-3.4, -0.6))
 kit.FOUNDATION = kit.foundation(W / 2 + 0.2, D / 2 + 0.7)
 
-SIGN = (-6.23, 4.70)
+SIGN = (-6.47, 4.42)  # at the corner of the house, before blank wall, so it hides no door from any side
 DOOR = (1.55, PLINTH, 2.60, 2.52)
 GATE = (10.05, PLINTH, 11.55, 2.50)
 GROUND = {
@@ -96,7 +96,7 @@ def facade(b, rng):
 
 def meeting_place(b, rng, snow):
     """The board the classes gather under, on open ground beside the way to the door, and a rail with their skis."""
-    village.signpost(b, *SIGN, 12.0, "TrimVillage:signMeeting", 1.62, 0.4226, 1.86, rng)
+    village.signpost(b, *SIGN, 0.0, "TrimVillage:signMeeting", 1.38, 0.36, 1.92, rng)
     x0, x1, z = 0.75, 3.75, 5.02
     for x in (x0 + 0.15, (x0 + x1) / 2, x1 - 0.15):
         b.box((x, (0.98 - kit.FOUNDATION) / 2, z), (0.095, 0.98 + kit.FOUNDATION, 0.095), kit.HEWN, bevel=0.010)
@@ -141,10 +141,10 @@ def under_snow(b, walls):
                 kit.snow_cap(b, 7.51, 8.52, 0.0, 0.15, 2.46, 0.06, 5.0, n=4)
             elif name == "left":
                 kit.snow_cap(b, 4.94, 5.90, 0.10, 0.46, 1.065, 0.13, 2.7)
-    with b.push((SIGN[0], 0, SIGN[1]), 12.0):
-        for x in (-0.90, 0.90):
-            kit.snow_foot(b, x, 0.0)
-        kit.snow_cap(b, -1.04, 1.04, -0.19, 0.19, 1.86 + 0.4226 + 0.27, 0.13, 2.0, n=5)
+    with b.push((SIGN[0], 0, SIGN[1])):
+        for x in (-0.78, 0.78):
+            kit.snow_foot(b, x, 0.0, radius=0.24, height=0.13)
+        kit.snow_cap(b, -0.92, 0.92, -0.19, 0.19, 1.92 + 0.36 + 0.27, 0.13, 2.0, n=5)
     for x in (0.90, 2.25, 3.60):
         kit.snow_foot(b, x, 5.02, radius=0.26, height=0.13)
     kit.snow_cap(b, 1.60, 2.30, 4.98, 5.06, 1.055, 0.06, 1.0, n=4)
