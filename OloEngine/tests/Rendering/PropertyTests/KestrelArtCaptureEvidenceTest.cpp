@@ -229,12 +229,21 @@ namespace OloEngine::Tests
             ASSERT_FALSE(PlaceholderAssetManager::IsPlaceholderAsset(source));
 
             // Every map the glTF names loaded: the library maps resolve through ../ inside the project.
-            const nlohmann::json gltf = nlohmann::json::parse(std::ifstream(mesh));
+            // An OBJ keeps its materials in an .mtl beside it: there every material has a colour map.
+            const bool isGltf = mesh.extension() == ".gltf";
+            const nlohmann::json gltf = isGltf ? nlohmann::json::parse(std::ifstream(mesh)) : nlohmann::json{};
             sizet expectedMaps = 0, loadedMaps = 0;
             for (i32 submesh = 0; submesh < source->GetSubmeshes().Num(); ++submesh)
             {
                 const Ref<Material> material = source->GetImportedMaterialForSubmesh(submesh);
                 ASSERT_TRUE(material);
+                if (!isGltf)
+                {
+                    const Ref<Texture2D> albedo = material->GetAlbedoMap();
+                    EXPECT_TRUE(albedo && albedo->IsLoaded() && !PlaceholderAssetManager::IsPlaceholderAsset(albedo) && albedo->GetWidth() > 1)
+                        << material->GetName().ToView() << ": its colour map did not load";
+                    continue;
+                }
                 for (const auto& entry : gltf.at("materials"))
                 {
                     if (entry.value("name", std::string()) != material->GetName().ToView() || !entry.contains("pbrMetallicRoughness") ||
@@ -273,9 +282,9 @@ namespace OloEngine::Tests
             };
             std::vector<Pose> poses;
             for (int k = 0; k < 4; ++k)
-                poses.push_back({ "Turntable" + std::to_string(k), closeDistance, 25.0f, 35.0f + 90.0f * static_cast<f32>(k), kWidth * kHeight / 200 });
+                poses.push_back({ "Turntable" + std::to_string(k), closeDistance, 25.0f, 35.0f + 90.0f * static_cast<f32>(k), kWidth * kHeight / 250 });
             // Close up the part fills the frame's height, but a thin one (a T-bar, a post, a
-            // chair's hanger) covers little of it: 0.5 % of the frame proves it draws. From 60
+            // chair's hanger, a dead spruce) covers little of it: 0.4 % of the frame proves it draws. From 60
             // degrees up a hanging carrier is a speck, cream on snow: require 0.5 % of the projected box
             // only once the part's largest side spans 8 pixels or more.
             const auto strategyPixels = [&](f32 distance)
