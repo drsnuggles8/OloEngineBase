@@ -22,7 +22,7 @@ AssetSpec:
           part of the machines' session, about 40 minutes for 9 parts with their kit.
     - Mesh: SnowGunIced.gltf
       Kind: AnchoredProp
-      Size: [1.61, 1.23, 3.35]
+      Size: [1.68, 1.23, 3.39]
       Footprint: [-0.85, -2.5, 0.85, 0.9]
       CloseUps:
         - [0.95, 1.35, 1.0, 0.02, 0.95, -0.05, 42]

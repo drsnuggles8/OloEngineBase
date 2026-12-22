@@ -204,7 +204,7 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 726,
+   "count": 679,
    "max": [
     2.0299999713897705,
     1.5790539979934692,
@@ -220,13 +220,13 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 726,
+   "count": 679,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 726,
+   "count": 679,
    "type": "VEC2"
   },
   {
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 8712,
+   "byteLength": 8148,
    "byteOffset": 166520,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8712,
-   "byteOffset": 175232,
+   "byteLength": 8148,
+   "byteOffset": 174668,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5808,
-   "byteOffset": 183944,
+   "byteLength": 5432,
+   "byteOffset": 182816,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6984,
-   "byteOffset": 189752,
+   "byteOffset": 188248,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 196736,
+   "byteLength": 195232,
    "uri": "FirewoodStackSnow.bin"
   }
  ],

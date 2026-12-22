@@ -135,35 +135,35 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 353,
+   "count": 352,
    "max": [
     0.7720000147819519,
     3.0348000526428223,
-    0.5833151340484619
+    0.6708123683929443
    ],
    "min": [
     -1.1720000505447388,
     -0.5849999785423279,
-    -0.5544803738594055
+    -0.6376523971557617
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 353,
+   "count": 352,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 353,
+   "count": 352,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 1506,
+   "count": 1626,
    "type": "SCALAR"
   }
  ],
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 4236,
+   "byteLength": 4224,
    "byteOffset": 136972,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4236,
-   "byteOffset": 141208,
+   "byteLength": 4224,
+   "byteOffset": 141196,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2824,
-   "byteOffset": 145444,
+   "byteLength": 2816,
+   "byteOffset": 145420,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3012,
-   "byteOffset": 148268,
+   "byteLength": 3252,
+   "byteOffset": 148236,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 151280,
+   "byteLength": 151488,
    "uri": "RopeTowPostSnow.bin"
   }
  ],

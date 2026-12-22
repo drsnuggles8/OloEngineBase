@@ -204,35 +204,35 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 482,
+   "count": 481,
    "max": [
-    0.7674539685249329,
+    0.8285720348358154,
     2.1064369678497314,
-    0.44367340207099915
+    0.5102244019508362
    ],
    "min": [
-    -0.7863126993179321,
+    -0.8502596020698547,
     -0.4399999976158142,
-    -0.418830007314682
+    -0.48165449500083923
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 482,
+   "count": 481,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 482,
+   "count": 481,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 2304,
+   "count": 2544,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 5784,
+   "byteLength": 5772,
    "byteOffset": 43936,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5784,
-   "byteOffset": 49720,
+   "byteLength": 5772,
+   "byteOffset": 49708,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3856,
-   "byteOffset": 55504,
+   "byteLength": 3848,
+   "byteOffset": 55480,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4608,
-   "byteOffset": 59360,
+   "byteLength": 5088,
+   "byteOffset": 59328,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 63968,
+   "byteLength": 64416,
    "uri": "AvalancheBoardLowSnow.bin"
   }
  ],

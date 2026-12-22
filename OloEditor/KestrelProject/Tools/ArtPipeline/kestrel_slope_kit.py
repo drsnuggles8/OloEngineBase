@@ -240,22 +240,27 @@ def run_out(q: float) -> float:
     return 1 - q**3 * (10 - 15 * q + 6 * q * q)
 
 
-RIM = 0.007  # how far the run-out dips below the pivot's ground before it bends down for a slope
+RIM = 0.007  # how far the run-out lies below the pivot's ground where it ends
+# Beyond the run-out the snow goes on below the ground, gently first: (share of the way, depth). Where the ground lies a hand
+# lower than the pivot, a rounded edge shows and not a step. The last point is the foundation's depth.
+SKIRT = ((0.40, 0.022), (0.75, 0.070))
 
 
-def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: float, seed: float, below: float = PROP_FOUNDATION, rings: int = 7, sides: int = 20, reach: float = 1.0, hollow: float = 0.45):
+def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: float, seed: float, below: float = PROP_FOUNDATION, rings: int = 8, sides: int = 20, reach: float = 1.15, hollow: float = 0.45):
     """Snow gathered round something's foot: a round-shouldered heap with a long run-out, and a hollow the wind keeps open
     round the post itself. It bends down at its rim, below the pivot's ground, so it meets a slope as well as level snow."""
-    rows = [0.0, *[0.94 * ((k + 1) / (rings - 1)) ** 0.85 for k in range(rings - 1)], 1.0]
+    heap = 0.74  # of the radius; the rest is skirt
+    rows = [0.0, *[heap * ((k + 1) / (rings - 3)) ** 0.85 for k in range(rings - 3)], *[heap + (1 - heap) * share for share, _ in SKIRT], 1.0]
+    sunk = [0.0] * (rings - 3) + [RIM, *[depth for _, depth in SKIRT], below]
 
     def point(u: float, v: float):
         a = math.tau * u
         t = rows[round(v * rings)]
         wobble = 1 + 0.14 * ripple(math.cos(a) * 1.1 + x, math.sin(a) * 1.1 + z, seed)
-        shape = run_out(t / 0.94)
+        shape = run_out(t / heap)
         shape *= 1 - hollow * math.exp(-((t / 0.24) ** 2))
         up = height * shape * (1 + 0.16 * ripple(math.cos(a) * t * 1.6 + z, math.sin(a) * t * 1.6, seed))
-        up -= RIM * min(1.0, t / 0.94) ** 3 + (below - RIM) * max(0.0, (t - 0.94) / 0.06) ** 1.5
+        up -= sunk[round(v * rings)]
         return (x + math.cos(a) * rx * t * wobble * reach, up, z + math.sin(a) * rz * t * wobble * reach)
 
     b.sheet(point, sides, rings, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.37 + math.cos(math.tau * u) * v * (rx + height) / 2.0, seed * 0.21 + math.sin(math.tau * u) * v * (rz + height) / 2.0))
@@ -297,7 +302,7 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
         return level / weight
 
     levels = [soft(s) for *_, s in foot]
-    spacing = [(k / rows) ** 1.12 for k in range(rows + 1)]
+    heap = rows - 3
 
     def point(u: float, v: float):
         k = round(u * len(foot)) % len(foot)
@@ -308,16 +313,16 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
         # An ellipse between the two sides' room at a corner: a square limit would give the bank a pointed tip there.
         wide, deep_ = (limit[2] if nx > 0 else limit[0]) - px, (limit[3] if nz > 0 else limit[1]) - pz
         room = 1.0 / math.hypot(nx / wide if abs(nx) > 1e-6 else 0.0, nz / deep_ if abs(nz) > 1e-6 else 0.0) - 0.02
-        run = min(room - 0.10, (0.70 + 2.10 * h) * (1 + 0.28 * ripple(math.sin(turn) * total * 0.13, math.cos(turn) * total * 0.13, seed + 5)))
-        t = spacing[round(v * rows)]
-        r = room * t
-        q = min(1.0, r / run)
-        shape = run_out(q)
-        shape *= 1 - 0.34 * math.exp(-((r / 0.17) ** 2))  # the hollow at the wall
+        run = min(room * 0.80, (0.70 + 2.10 * h) * (1 + 0.28 * ripple(math.sin(turn) * total * 0.13, math.cos(turn) * total * 0.13, seed + 5)))
+        row = round(v * rows)
+        if row > heap:
+            share, depth = (*SKIRT, (1.0, deep))[row - heap - 1]
+            r = run + (min(room, run + 0.9) - run) * share if row < rows else room
+            return (px + nx * r, -depth, pz + nz * r)
+        q = (row / heap) ** 1.05
+        r = run * q
+        shape = run_out(q) * (1 - 0.34 * math.exp(-((r / 0.17) ** 2)))  # the hollow at the wall
         y = h * shape - RIM * q**3
-        if r > run:
-            past = (r - run) / (room - run)
-            y -= (deep - RIM) * past**2.2
         return (px + nx * r, y, pz + nz * r)
 
     def along(u: float, v: float) -> float:

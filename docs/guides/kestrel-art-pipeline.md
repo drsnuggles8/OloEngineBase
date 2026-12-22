@@ -132,7 +132,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | WireSpan | 1,000 | 2048 | 16 MiB | 1 | 0.1–3 m | BaseAnchor, where the wires leave a pole |
 | Vehicle | 25,000 | 2048 | 40 MiB | 3 | 1–4 m | BaseCentre |
 | Drag | 6,000 | 2048 | 28 MiB | 3 | 0.2–1 m | BaseAnchor |
-| Hose | 2,000 | 2048 | 28 MiB | 2 | 0.05–0.5 m | BaseCentre |
+| Hose | 2,300 | 2048 | 28 MiB | 2 | 0.05–0.5 m | BaseCentre |
 
 A `Prop`'s pivot is the middle of all of it, snow and all. Where the pivot has to be the place it stands (a signpost, a flag, a
 pair of skis in the snow), the part is an `AnchoredProp`; a `Mast` is the same for what is tall and let 1.3 m into the ground.

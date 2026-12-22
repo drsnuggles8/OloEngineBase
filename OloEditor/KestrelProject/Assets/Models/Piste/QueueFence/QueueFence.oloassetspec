@@ -23,8 +23,8 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: QueueFenceSnow.gltf
       Kind: Prop
-      Size: [3.36, 1.18, 0.77]
-      Footprint: [-1.75, -0.4, 1.7, 0.4]
+      Size: [3.48, 1.18, 0.89]
+      Footprint: [-1.8, -0.45, 1.75, 0.5]
       CloseUps:
         - [1.35, 1.45, 1.75, 0.35, 0.65, 0, 46]
       Reference: docs/content/reference/t-bar-drive-igls-1960.jpg
@@ -52,8 +52,8 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: RopeLaneSnow.gltf
       Kind: Prop
-      Size: [3.02, 1.04, 0.52]
-      Footprint: [-1.55, -0.3, 1.55, 0.3]
+      Size: [3.1, 1.04, 0.6]
+      Footprint: [-1.55, -0.35, 1.6, 0.3]
       CloseUps:
         - [1.35, 1.45, 1.75, 0.35, 0.65, 0, 46]
       Reference: docs/content/reference/lift-queue-axamer-lizum-1965.jpg
@@ -82,8 +82,8 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: QueueRailSnow.gltf
       Kind: Prop
-      Size: [3.27, 1.11, 0.69]
-      Footprint: [-1.7, -0.35, 1.65, 0.4]
+      Size: [3.39, 1.11, 0.79]
+      Footprint: [-1.75, -0.4, 1.7, 0.45]
       CloseUps:
         - [1.35, 1.45, 1.75, 0.35, 0.65, 0, 46]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg

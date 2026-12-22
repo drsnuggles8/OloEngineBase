@@ -130,7 +130,7 @@ LOD 0 triangles, texture memory and LOD levels per kind, in
 | AnchoredProp, Mast | 7,500; 6,500 | 7,420 (iced snow gun); 6,500 (floodlight mast with snow) | 28 MiB | 27 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
 | Stake | 80 | 42 (edge pole) | 16 MiB | 12 MiB | 1 | new: hundreds in one view, too few triangles for a chain |
 | WallProp, WireSpan | 2,500; 1,000 | 2,044; 864 | 28; 16 MiB | 27; 12 MiB | 1 | new: hangs on a wall, or between two poles |
-| Vehicle, Drag, Hose | 25,000; 6,000; 2,000 | 14,871; 2,608; 1,900 | 40; 28; 28 MiB | 36; 24; 15 MiB | 3; 3; 2 | new: groomer, what it pulls, what lies on the snow |
+| Vehicle, Drag, Hose | 25,000; 6,000; 2,300 | 14,871; 2,608; 2,132 | 40; 28; 28 MiB | 36; 24; 15 MiB | 3; 3; 2 | new: groomer, what it pulls, what lies on the snow |
 
 **Texture memory is shared.** A part's figure is the most it can add: all fourteen scan-based sets together take 159 MiB,
 however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The six

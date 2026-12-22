@@ -260,7 +260,7 @@ def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float,
                     return 0.05 + 0.34 * kit.smooth01(clear)
                 return 0.40
 
-            snow_bank(b, (-half_w, -half_d, half_w, half_d), limit, height, seed + 5, step=0.36, rows=7)
+            snow_bank(b, (-half_w, -half_d, half_w, half_d), limit, height, seed + 5, step=0.36, rows=9)
     return walls, roof
 
 

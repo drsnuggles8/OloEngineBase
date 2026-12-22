@@ -22,8 +22,8 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: BarrelSnow.gltf
       Kind: Prop
-      Size: [1.44, 1.01, 1.41]
-      Footprint: [-0.75, -0.7, 0.75, 0.75]
+      Size: [1.65, 1.01, 1.62]
+      Footprint: [-0.85, -0.8, 0.85, 0.85]
       CloseUps:
         - [1.0, 1.05, 1.35, 0, 0.42, 0, 42]
       Reference: docs/content/reference/ski-hut-engelberg-1961.jpg
@@ -51,8 +51,8 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: BarrelGroupSnow.gltf
       Kind: Prop
-      Size: [2.9, 1.01, 1.95]
-      Footprint: [-1.45, -1.0, 1.5, 1.0]
+      Size: [3.34, 1.01, 2.25]
+      Footprint: [-1.65, -1.15, 1.75, 1.15]
       CloseUps:
         - [1.8, 1.5, 2.5, 0, 0.4, 0, 44]
       Reference: docs/content/reference/ski-hut-engelberg-1961.jpg

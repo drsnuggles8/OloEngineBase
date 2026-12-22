@@ -22,8 +22,8 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: TelephonePoleSnow.gltf
       Kind: Mast
-      Size: [1.31, 7.34, 1.26]
-      Footprint: [-0.65, -0.65, 0.7, 0.7]
+      Size: [1.51, 7.34, 1.45]
+      Footprint: [-0.75, -0.7, 0.8, 0.8]
       CloseUps:
         - [1.1, 6.4, 1.9, 0, 6.75, 0.05, 42]
       Reference: docs/content/reference/telegraph-pole-schwalbach-1981.jpg
@@ -50,8 +50,8 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: TelephonePoleStrutSnow.gltf
       Kind: Mast
-      Size: [3.57, 7.34, 1.26]
-      Footprint: [-0.65, -0.65, 2.95, 0.7]
+      Size: [3.73, 7.34, 1.45]
+      Footprint: [-0.75, -0.7, 3.0, 0.8]
       CloseUps:
         - [4.6, 2.8, 6.6, 0, 3.5, 0, 52]
       Reference: docs/content/reference/telegraph-pole-schwalbach-1981.jpg

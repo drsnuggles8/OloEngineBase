@@ -204,35 +204,35 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 1146,
+   "count": 1144,
    "max": [
-    1.0690491199493408,
+    1.128906488418579,
     0.9071619510650635,
-    0.9838284254074097
+    1.0354026556015015
    ],
    "min": [
-    -1.0417345762252808,
+    -1.0974947214126587,
     -0.30000001192092896,
-    -1.0012578964233398
+    -1.0554466247558594
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 1146,
+   "count": 1144,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 1146,
+   "count": 1144,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 5652,
+   "count": 6132,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 13752,
+   "byteLength": 13728,
    "byteOffset": 81872,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13752,
-   "byteOffset": 95624,
+   "byteLength": 13728,
+   "byteOffset": 95600,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 9168,
-   "byteOffset": 109376,
+   "byteLength": 9152,
+   "byteOffset": 109328,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11304,
-   "byteOffset": 118544,
+   "byteLength": 12264,
+   "byteOffset": 118480,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 129848,
+   "byteLength": 130744,
    "uri": "TerraceTableSnow.bin"
   }
  ],

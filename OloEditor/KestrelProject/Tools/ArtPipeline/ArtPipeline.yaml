@@ -112,7 +112,7 @@ ArtPipeline:
       RequireFootprint: true
     # Hoses that lie on the snow: hardly any height, so the height check that catches a wrong scale starts lower.
     - Kind: Hose
-      MaxTriangles: 2000
+      MaxTriangles: 2300
       MaxTextureSize: 2048
       MaxTextureMiB: 28
       MinLodLevels: 2

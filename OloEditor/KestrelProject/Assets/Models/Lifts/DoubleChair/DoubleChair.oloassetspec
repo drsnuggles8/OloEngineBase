@@ -89,8 +89,8 @@ AssetSpec:
           part of the four stations' session, about 75 minutes with their kit and sheets.
     - Mesh: DoubleChairTopStationSnow.gltf
       Kind: LiftStation
-      Size: [11.31, 6.69, 9.53]
-      Footprint: [-5.4, -3.85, 5.95, 5.7]
+      Size: [11.31, 6.69, 9.72]
+      Footprint: [-5.4, -3.85, 5.95, 5.9]
       CloseUps:
         - [-1.2, 2.0, -9.0, 0.4, 2.6, 0, 46]
         - [7.6, 2.4, -5.4, 3.6, 1.4, -1.6, 44]
