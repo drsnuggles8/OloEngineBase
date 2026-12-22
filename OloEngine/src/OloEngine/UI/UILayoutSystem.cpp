@@ -249,6 +249,9 @@ namespace OloEngine
             if (childOpt->HasComponent<UIResolvedRectComponent>())
             {
                 auto& rect = childOpt->GetComponent<UIResolvedRectComponent>();
+                rect.m_ViewMin = rect.m_InScrollView ? glm::max(rect.m_ViewMin, min) : min;
+                rect.m_ViewMax = rect.m_InScrollView ? glm::min(rect.m_ViewMax, max) : max;
+                rect.m_InScrollView = true;
                 if (!rect.m_Clipped)
                 {
                     rect.m_VisibleMin = rect.m_Position;

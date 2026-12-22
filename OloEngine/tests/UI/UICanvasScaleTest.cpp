@@ -13,6 +13,7 @@
 // and the dropdown hit-test are the observable output.
 // =============================================================================
 
+#include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
@@ -252,6 +253,46 @@ TEST_F(UICanvasScaleTest, AScrollViewCutsOffWhatItDoesNotShowForDrawingAndForThe
     EXPECT_EQ(stateAt(top, { 100.0f, 30.0f }), UIButtonState::Hovered);
     EXPECT_EQ(stateAt(middle, { 100.0f, 230.0f }), UIButtonState::Normal);
     EXPECT_EQ(stateAt(middle, { 100.0f, 200.0f }), UIButtonState::Hovered);
+}
+
+TEST_F(UICanvasScaleTest, AnOpenListStopsAtItsScrollViewAndClosesWithItsField)
+{
+    // A 200 x 100 view at (10, 10) at scale 1, its field at 70..100: the list of six 30-unit rows starts
+    // at 100 and the view ends at 110, so only the first 10 units of the first row are there.
+    Entity canvas = MakeCanvas(UICanvasScaleMode::ConstantPixelSize);
+    Entity view = MakeChild(canvas, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 10.0f, 10.0f }, { 200.0f, 100.0f });
+    view.AddComponent<UIScrollViewComponent>().m_ContentSize = { 200.0f, 400.0f };
+    Entity field = MakeChild(view, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 60.0f }, { 200.0f, 30.0f });
+    field.AddComponent<UIDropdownComponent>();
+    // The scroll view and the field each add a component, so fetch the references last.
+    auto& dropdown = field.GetComponent<UIDropdownComponent>();
+    auto& scroll = view.GetComponent<UIScrollViewComponent>();
+    for (const char* label : { "A", "B", "C", "D", "E", "F" })
+        dropdown.m_Options.Add(UIDropdownOption{ FString(label) });
+    dropdown.m_ItemHeight = 30.0f;
+    dropdown.m_SelectedIndex = 5;
+    dropdown.m_IsOpen = true;
+
+    UILayoutSystem::ResolveLayout(*m_Scene, 1280, 720, glm::mat4(1.0f));
+    const auto& rect = field.GetComponent<UIResolvedRectComponent>();
+    EXPECT_FALSE(rect.m_Clipped) << "the field itself is whole";
+    ASSERT_TRUE(rect.m_InScrollView);
+    EXPECT_NEAR(rect.m_ViewMax.y, 110.0f, kTolerance);
+    UIInputSystem::ProcessInput(*m_Scene, { 50.0f, 140.0f }, false, false);
+    EXPECT_EQ(dropdown.m_HoveredIndex, -1) << "row B is below the view";
+    UIInputSystem::ProcessInput(*m_Scene, { 50.0f, 105.0f }, false, false);
+    EXPECT_EQ(dropdown.m_HoveredIndex, 0);
+    UIInputSystem::ProcessInput(*m_Scene, { 50.0f, 140.0f }, true, true);
+    EXPECT_EQ(dropdown.m_SelectedIndex, 5) << "a click below the view chooses nothing";
+    EXPECT_FALSE(dropdown.m_IsOpen);
+
+    // Scrolled out of view the field takes its list with it: no click chooses from what is not drawn.
+    dropdown.m_IsOpen = true;
+    scroll.m_ScrollPosition.y = 95.0f;
+    UILayoutSystem::ResolveLayout(*m_Scene, 1280, 720, glm::mat4(1.0f));
+    UIInputSystem::ProcessInput(*m_Scene, { 50.0f, 40.0f }, true, true);
+    EXPECT_FALSE(dropdown.m_IsOpen);
+    EXPECT_EQ(dropdown.m_SelectedIndex, 5);
 }
 
 TEST_F(UICanvasScaleTest, ANestedCanvasKeepsItsOwnScaleMode)

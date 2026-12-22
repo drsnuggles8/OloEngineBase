@@ -155,7 +155,8 @@ namespace OloEngine
 
                 const auto* state = scene.GetUIData().Find(entity);
                 const bool clipped = state && state->Clipped;
-                if (!dropdown.m_Interactable || (clipped && !state->Visible()))
+                // A field scrolled out of view takes its open list with it.
+                if (!dropdown.m_Interactable || !(clipped ? state->Visible() : resolved.IsVisible()))
                 {
                     dropdown.m_IsOpen = false;
                     dropdown.m_HoveredIndex = -1;
@@ -170,8 +171,11 @@ namespace OloEngine
                     const f32 itemHeight = glm::max(dropdown.m_ItemHeight * resolved.m_Scale, 1.0f);
                     const f32 listHeight = static_cast<f32>(dropdown.m_Options.Num()) * itemHeight;
                     const glm::vec2 listPos = { resolved.m_Position.x, resolved.m_Position.y + resolved.m_Size.y };
-                    const bool hoveredList = PointInRect(mousePos, listPos, { resolved.m_Size.x, listHeight }) &&
-                                             (!clipped || (mousePos.x >= state->Min.x && mousePos.x < state->Max.x && mousePos.y < state->ScrollBottom));
+                    // The list is there as far as the scroll view shows it (Scene::RenderUIOverlay).
+                    const bool shown = clipped ? mousePos.x >= state->Min.x && mousePos.x < state->Max.x && mousePos.y < state->ScrollBottom
+                                               : !resolved.m_InScrollView || (glm::all(glm::greaterThanEqual(mousePos, resolved.m_ViewMin)) &&
+                                                                              glm::all(glm::lessThan(mousePos, resolved.m_ViewMax)));
+                    const bool hoveredList = shown && PointInRect(mousePos, listPos, { resolved.m_Size.x, listHeight });
 
                     if (hoveredList)
                     {

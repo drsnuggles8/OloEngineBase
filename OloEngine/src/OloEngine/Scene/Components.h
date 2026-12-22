@@ -4209,6 +4209,11 @@ namespace OloEngine
         glm::vec2 m_VisibleMin = { 0.0f, 0.0f };
         glm::vec2 m_VisibleMax = { 0.0f, 0.0f };
         bool m_Clipped = false;
+        // Under a scroll view: what all the views above it show, in pixels, whether or not they cut
+        // this rect. What hangs out of the rect (a dropdown's list) stops there.
+        bool m_InScrollView = false;
+        glm::vec2 m_ViewMin = { 0.0f, 0.0f };
+        glm::vec2 m_ViewMax = { 0.0f, 0.0f };
 
         [[nodiscard]] bool IsVisible() const
         {
