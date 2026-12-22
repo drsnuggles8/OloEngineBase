@@ -73,8 +73,8 @@ def motion_buffer(rig, clips):
     matrices = [(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1) for _, (x, y, z) in rig.values()]
     buffer.accessor(matrices, "MAT4")
     animations = []
-    for name, duration, cycle, evaluate in clips:
-        count = ceil(duration * FPS)
+    for name, duration, cycle, evaluate, *rate in clips:
+        count = ceil(duration * (rate[0] if rate else FPS))
         times = [duration * i / count for i in range(count + 1)]
         poses = [evaluate(t) for t in times]
         if cycle:
@@ -272,7 +272,7 @@ def presentation_samples():
     )
     def descent_input(time):
         pitch = atan(SLOPE)
-        speed, rate = descent_path(time - RUN_START)[2:]
+        speed, rate = descent_path(time - RUN_START)[2:4]
         steering = clamp(rate / .19 * min(speed / 5, 1) * (.85 + .15 * min(pitch / .4, 1)), -1, 1)
         return pitch, speed, rate, steering
 
@@ -290,7 +290,7 @@ def presentation_samples():
 def build():
     files = {"SkierTwill.png": twill(), "PreviewSamples.json": presentation_samples()}
     clips = [(clip.name, clip.seconds, clip.cycle,
-              lambda t, clip=clip: skier_pose(clip_style(clip.name, t / clip.seconds))) for clip in CLIPS]
+              lambda t, clip=clip: skier_pose(clip_style(clip.name, t / clip.seconds)), clip.rate) for clip in CLIPS]
     motion = motion_buffer(JOINTS, clips)
     files["SkierMotion.bin"] = motion[0].payload
     for outfit in OUTFITS:
