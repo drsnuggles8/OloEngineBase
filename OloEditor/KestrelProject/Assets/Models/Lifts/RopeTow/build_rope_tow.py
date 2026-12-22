@@ -90,17 +90,17 @@ def post(snow: float = 0.0) -> art.Builder:
     b = art.Builder(finish=True)
     rng = random.Random(1950)
     foot = -lift.TOWER_FOUNDATION
-    slope.log(b, (0, foot, 0), (0, 2.80, 0), 0.152, 0.114, POLE, sides=20, seed=4.0, step=0.22, painted=(1.50 - foot, 1.62 - foot, slope.RED), cracks=((35, 1.45, 3.35), (160, 1.9, 3.95), (262, 0.9, 2.6)))  # the ring of paint at eye height
+    slope.log(b, (0, foot, 0), (0, 2.80, 0), 0.164, 0.108, POLE, sides=20, seed=4.0, step=0.13, painted=(1.50 - foot, 1.62 - foot, slope.RED), cracks=((35, 1.45, 3.35), (160, 1.9, 3.95), (262, 0.9, 2.6)))  # the ring of paint at eye height
     b.lathe((0, 2.775, 0), (0, 1, 0), [(0.120, -0.045), (0.131, -0.044), (0.134, -0.004), (0.140, 0.004), (0.134, 0.012), (0.070, 0.044), (0.0, 0.066)], ZINC, segments=24)  # a tin hat against the rain
     for k in range(6):  # oak wedges driven round the foot
         a = math.tau * (k + 0.4 * rng.random()) / 6
         c, q = math.cos(a), math.sin(a)
-        b.beam((c * 0.168, -0.40, q * 0.168), (c * 0.212, 0.10 + 0.05 * rng.random(), q * 0.212), 0.085, 0.050, slope.PLANKS[k % 2], up=(-q, 0, c), bevel=0.008)
+        b.beam((c * 0.168, -0.40, q * 0.168), (c * 0.212, 0.10 + 0.05 * rng.random(), q * 0.212), 0.085, 0.050, slope.PLANKS[1], up=(-q, 0, c), bevel=0.010)
     # The high arm: two halved beams let into the trunk on both sides, drawn together by rods, a strut under the long side.
     arm = RETURN - 0.009 - 0.15 - 0.194 - 0.0045 - 0.045
     for sz in (-1, 1):
         timber(b, -1.17, 0.18, arm, sz * 0.140, 0.145, 0.058, slope.PLANKS[0])
-        b.beam((0.012, arm - 0.64, sz * 0.112), (-0.72, arm - 0.070, sz * 0.084), 0.085, 0.052, slope.PLANKS[0], up=(0, 0, 1), bevel=0.006)
+        b.beam((0.012, arm - 0.64, sz * 0.112), (-0.72, arm - 0.070, sz * 0.084), 0.085, 0.052, slope.PLANKS[1], up=(0, 0, 1), bevel=0.006)
         threaded(b, (0.004, arm - 0.60, sz * 0.112), (0, 0, 1), 0.13)
     for px, py in ((-0.055, 0.035), (0.055, -0.035)):
         threaded(b, (px, arm + py, 0), (0, 0, 1), 0.40)
@@ -115,12 +115,14 @@ def post(snow: float = 0.0) -> art.Builder:
     # The low bracket: one beam past the trunk and a strut under it, open on the skiers' side.
     low = UPHILL - 0.009 - 0.15 - 0.194 - 0.0045 - 0.045
     timber(b, -0.16, 1.12, low, 0.160, 0.140, 0.062, slope.PLANKS[0])
-    b.beam((0.015, low - 0.44, 0.152), (0.66, low - 0.058, 0.160), 0.085, 0.052, slope.PLANKS[0], up=(0, 0, 1), bevel=0.006)
+    b.beam((0.015, low - 0.44, 0.152), (0.66, low - 0.058, 0.160), 0.085, 0.052, slope.PLANKS[1], up=(0, 0, 1), bevel=0.006)
     for px, py in ((-0.045, 0.030), (0.050, -0.030)):
         threaded(b, (px, low + py, 0.020), (0, 0, 1), 0.40)
     threaded(b, (0.015, low - 0.40, 0.03), (0, 0, 1), 0.36)
     threaded(b, (0.620, low - 0.050, 0.160), (0, 0, 1), 0.15)
-    b.box((HALF, low + 0.076, 0.050), (0.150, 0.012, 0.290), ZINC, bevel=0.002)
+    b.box((HALF, low + 0.076, 0.050), (0.150, 0.016, 0.290), ZINC, bevel=0.002)
+    for px in (-0.055, 0.055):  # gussets under the seat, or the pull would bend it
+        b.plate([(HALF + px - 0.004, low + 0.070, 0.112), (HALF + px - 0.004, low + 0.070, -0.085), (HALF + px - 0.004, low - 0.030, 0.112)], (1, 0, 0), 0.008, ZINC, bevel=0.001)
     b.box((HALF, low + 0.02, 0.196), (0.150, 0.124, 0.010), ZINC, bevel=0.002)
     b.box((HALF, low + 0.02, 0.124), (0.150, 0.124, 0.010), ZINC, bevel=0.002)
     for px in (-0.045, 0.045):
@@ -130,7 +132,7 @@ def post(snow: float = 0.0) -> art.Builder:
         slope.snow_pad(b, -0.70, -0.15, -0.169, 0.169, arm + 0.0725, snow * 0.36, 2.0)  # the running wheel keeps its own place free
         slope.snow_line(b, (-1.17, arm + 0.0725, 0.140), (-1.02, arm + 0.0725, 0.140), 0.058, snow * 0.14, 5.0)
         slope.snow_line(b, (0.17, low + 0.070, 0.160), (0.80, low + 0.070, 0.160), 0.060, snow * 0.26, 3.0)
-        slope.snow_disc(b, 0, 2.792, 0, 0.134, snow * 0.30, 2.6, over=0.026, sides=20)
+        slope.snow_disc(b, 0, 2.792, 0, 0.134, snow * 0.17, 2.6, over=0.030, sides=20)
         slope.snow_mound(b, 0, 0, 0.60, 0.52, 0.17, 4.0, below=lift.TOWER_FOUNDATION * 0.45)
     return b
 
@@ -160,7 +162,7 @@ def tow_wheel(b: art.Builder, y: float, radius: float, arms: int = 6):
     """
     r = radius
     b.lathe((0, y, 0), (0, 1, 0), [(r - 0.058, -0.046), (r + 0.026, -0.046), (r + 0.036, -0.038), (r + 0.036, -0.030), (r + 0.004, -0.0135), (r - 0.0095, -0.009), (r - 0.0095, 0.009), (r + 0.004, 0.0135), (r + 0.036, 0.030), (r + 0.036, 0.038), (r + 0.026, 0.046), (r - 0.058, 0.046), (r - 0.066, 0.036), (r - 0.050, 0.020), (r - 0.050, -0.020), (r - 0.066, -0.036), (r - 0.058, -0.046)],
-            [CAST, CAST, WORN, WORN, RUBBER, RUBBER, RUBBER, WORN, WORN, CAST, CAST, CAST, CAST, CAST, CAST, CAST], segments=72)
+            [CAST, CAST, CAST, CAST, RUBBER, RUBBER, RUBBER, CAST, CAST, CAST, CAST, CAST, CAST, CAST, CAST, CAST], segments=72)
     hub = 0.115
     for k in range(arms):
         a = math.tau * (k + 0.5) / arms
@@ -202,7 +204,7 @@ def upright_axle(b: art.Builder, foot: float):
         b.plate([(c * 0.076, y + s * 0.076, -0.255), (c * 0.150, y + s * 0.150, -0.075), (c * 0.110, y + s * 0.110, -0.075), (c * 0.060, y + s * 0.060, -0.255)], (-s, c, 0), 0.012, PAINT, bevel=0.003)
     # The brake: a back plate that stands still, the drum that turns with the wheel.
     b.lathe((0, 0.716, 0), (0, 1, 0), [(0.056, 0.0), (0.085, 0.004), (0.200, 0.014), (0.204, 0.020), (0.200, 0.026), (0.05, 0.026)], PAINT, segments=40)
-    b.lathe((0, 0.748, 0), (0, 1, 0), [(0.186, 0.0), (0.198, 0.0), (0.200, 0.010), (0.192, 0.014), (0.192, 0.026), (0.200, 0.030), (0.200, 0.040), (0.192, 0.044), (0.192, 0.056), (0.200, 0.060), (0.198, 0.074), (0.182, 0.086), (0.126, 0.094), (0.112, 0.122), (0.112, 0.156), (0.0, 0.156)], WORN, segments=48)
+    b.lathe((0, 0.748, 0), (0, 1, 0), [(0.186, 0.0), (0.198, 0.0), (0.200, 0.010), (0.192, 0.014), (0.192, 0.026), (0.200, 0.030), (0.200, 0.040), (0.192, 0.044), (0.192, 0.056), (0.200, 0.060), (0.198, 0.074), (0.182, 0.086), (0.126, 0.094), (0.112, 0.122), (0.112, 0.156), (0.0, 0.156)], [CAST] * 10 + ["TrimJoinery:iron"] * 5, segments=48)
     ring(b, (0, HUB + 0.082, 0), (0, 1, 0), 0.099, 8, 0.0105, height=0.018)
     b.lathe((0, HUB + 0.078, 0), (0, 1, 0), [(0.062, 0.0), (0.062, 0.040), (0.056, 0.052), (0.030, 0.060), (0.0, 0.061)], CAST, segments=24)  # the grease cap
 
@@ -251,8 +253,8 @@ def wheel_stand(b: art.Builder, slab: float, driven: bool = True):
     for sz in (-1, 1):
         for dz in (-0.022, 0.022):
             b.tube((-0.040, top + 0.024, sz * 0.125 + dz), (0.040, top + 0.024, sz * 0.125 + dz), 0.008, lift.ZINC, sides=6)
-    # The guard: a pipe round the back of the wheel, its ends bent outwards, on three brackets. Handles that come round lean on it,
-    # and three fingers over the rope catch it if it leaves the groove (they reach no nearer than 0.1 m to what turns).
+    # The guard: a pipe round the back of the wheel, down into the ground at both ends. Handles that come round lean on it, and
+    # nobody's sleeve gets between rope and wheel.
     g, low = RADIUS + 0.165, HUB - 0.06
     arc = [(g * math.cos(a), low, -g * math.sin(a)) for a in (math.radians(44 + 142 * k / 20) for k in range(21))]
     b.pipe([(arc[0][0] + 0.03, -0.35, arc[0][2] + 0.05), (arc[0][0] + 0.02, low - 0.04, arc[0][2] + 0.03), *arc[1:-1], (arc[-1][0] - 0.02, low - 0.04, arc[-1][2] + 0.03), (arc[-1][0] - 0.03, -0.35, arc[-1][2] + 0.05)], 0.0168, lift.ZINC, sides=10, bend=0.07, steps=3)
@@ -260,7 +262,7 @@ def wheel_stand(b: art.Builder, slab: float, driven: bool = True):
         a = math.radians(degrees)
         c, s = math.cos(a), -math.sin(a)
         knee = (c * (g + 0.012), 0.640, s * (g + 0.012))
-        b.pipe([(c * 0.19, 0.668, s * 0.19), (c * (g - 0.10), 0.640, s * (g - 0.10)), knee, (c * (g + 0.012), HUB + 0.115, s * (g + 0.012)), (c * (g - 0.052), HUB + 0.132, s * (g - 0.052))], 0.0135, PAINT, sides=8, bend=0.045, steps=3)
+        b.pipe([(c * 0.19, 0.668, s * 0.19), (c * (g - 0.10), 0.640, s * (g - 0.10)), knee, (c * (g + 0.012), low + 0.016, s * (g + 0.012))], 0.0135, PAINT, sides=8, bend=0.045, steps=3)
         b.lathe((c * (g + 0.004), low, s * (g + 0.004)), (0, 1, 0), [(0.0, -0.020), (0.026, -0.016), (0.026, 0.016), (0.0, 0.020)], PAINT, segments=10)
     b.pipe([(0.200, 0.728, 0.060), (0.232, 0.728, 0.066), (0.236, 0.700, 0.066)], 0.007, lift.ZINC, sides=6, bend=0.012, steps=2)
 
@@ -272,6 +274,10 @@ def crib(b: art.Builder, front: float, back: float, top: float, rng: random.Rand
         kit.end_grain(b, faces[4:6], rng)
         for z in (back + 0.22, 0.42, front - 0.16):
             slope.log(b, (sx * 0.45, -st.DEEP, z), (sx * 0.45, top - 0.20, z), 0.105, 0.098, WOOD, sides=12, seed=z + sx, step=0.4)
+    for sx in (-1, 1):  # what holds it against the ropes' pull: oak stakes driven before the beams, wired to them
+        slope.log(b, (sx * 0.45, -st.DEEP, front + 0.110), (sx * 0.45, top + 0.24, front + 0.085), 0.090, 0.082, OLD, sides=14, seed=9.0 + sx, step=0.2)
+        for y in (top - 0.02, top + 0.005):
+            b.pipe([(sx * 0.45 - 0.125, y, front - 0.30), (sx * 0.45 - 0.105, y + 0.02, front + 0.02), (sx * 0.45 - 0.085, y + 0.03, front + 0.13), (sx * 0.45, y + 0.03, front + 0.196), (sx * 0.45 + 0.085, y + 0.03, front + 0.13), (sx * 0.45 + 0.105, y + 0.02, front + 0.02), (sx * 0.45 + 0.125, y, front - 0.30)], 0.0065, lift.STEEL, sides=6, bend=0.05, steps=3)
     for z in (back + 0.16, 0.0, 0.62, front - 0.14):
         b.box((0, top - 0.095 - (0.0 if z == 0.0 else 0.012), z), (0.684, 0.170, 0.190), OLD if z else HEWN, bevel=0.010)
         for sx in (-1, 1):  # the rod's end on the outside of the long beam
@@ -379,13 +385,13 @@ def shed(b: art.Builder, rng: random.Random, snow: float):
     tones = kit.GREY * 3 + ("TrimTimber:brown0",)
     walls = {"front": kit.Wall(b, (-w / 2, 0, d / 2), 0, w), "right": kit.Wall(b, (w / 2, 0, d / 2), 90, d), "back": kit.Wall(b, (w / 2, 0, -d / 2), 180, w), "left": kit.Wall(b, (-w / 2, 0, -d / 2), 270, d)}
     x0, x1, head = 0.60, 1.60, 1.86  # the doorway: its middle is where the shaft leaves
-    holes = {"front": [(x0, plinth - 0.05, x1, head)], "right": [(0.62, 1.05, 1.32, 1.65)]}
+    holes = {"front": [(x0, plinth - 0.05, x1, head)], "right": [(0.62, 1.05, 1.32, 1.65)], "back": [(0.80, 1.05, 1.50, 1.65)]}
     for name, frame in walls.items():
         gable = name in ("front", "back")
         top = (lambda x: roof.y(x - w / 2) - 0.015) if gable else (lambda x: roof.y(w / 2) - 0.015)
         with frame:
             kit.board_wall(b, frame, plinth - 0.05, top, rng, tip=0.02, board=0.23, openings=holes.get(name, ()), storey=0.0)
-            seen = [(a, c, e - a, f - c) for a, c, e, f in holes.get(name, ())] if name == "right" else []
+            seen = [(a, c, e - a, f - c) for a, c, e, f in holes.get(name, ())] if name in ("right", "back") else []
             if name == "front":  # the inside of the wall either side of the doorway
                 for a, e in ((0.0, x0), (x1, w)):
                     b.poly([(e, plinth, -0.012), (a, plinth, -0.012), (a, top(a), -0.012), (e, top(e), -0.012)], tones[0])
@@ -399,7 +405,7 @@ def shed(b: art.Builder, rng: random.Random, snow: float):
         for side in (-1, 1):
             edge = [roof.at(side, roof.length + 0.04, roof.z0, 0.035), roof.at(side, roof.length + 0.04, roof.z1, 0.035), roof.at(side, 0.0, roof.z1, 0.035), roof.at(side, 0.0, roof.z0, 0.035)]
             b.roof_plane(*(edge if side > 0 else [edge[1], edge[0], edge[3], edge[2]]), 0.034, "ShingleRoof")
-        kit.snow_roof(b, roof, snow * 0.62, SNOW_SEED, holes=((-0.29, -0.38, 0.13),), nz=30, ns=26)
+        kit.snow_roof(b, roof, snow * 0.62, SNOW_SEED, holes=((-0.29, -0.10, 0.13),), nz=30, ns=26)
         kit.icicles(b, roof, rng, longest=0.20)
     else:
         kit.shingles(b, roof, rng)
@@ -462,10 +468,9 @@ def snow_shovel(b: art.Builder, foot, head):
 
 def clods(b: art.Builder, rng: random.Random, x: float, z: float, spread: float, count: int, size: float):
     """Lumps where snow was thrown from a shovel, the small ones farthest out."""
-    for k in range(count):
+    for _ in range(count):
         a, d = rng.uniform(0, math.tau), spread * rng.random() ** 0.6
-        r = size * (1.15 - 0.75 * d / spread) * rng.uniform(0.55, 1.1)
-        b.rock((x + math.cos(a) * d, 0.35 * r, z + math.sin(a) * d), r, kit.SNOW, rng.randrange(9999), squash=(1.0, 0.72, 0.9))
+        slope.snow_lump(b, x + math.cos(a) * d, z + math.sin(a) * d, size * (1.15 - 0.75 * d / spread) * rng.uniform(0.55, 1.1), rng.uniform(1, 90))
 
 
 def drive(snow: float = 0.0) -> art.Builder:
@@ -480,16 +485,16 @@ def drive(snow: float = 0.0) -> art.Builder:
     guide(b, GUIDE, slab)
     with b.push((SHED_X, 0, SHED_Z)):
         shed(b, rng, snow)
-    ez = -2.40
+    ez = -2.12
     engine(b, 0.0, AXLE - 0.34, ez)
     cardan(b, ez + 0.77, -0.300)
     # Boards beside the turning shaft keep skis and trouser legs out; from above one sees it turn, and gets at its joints with the grease gun.
     for sx in (-1, 1):
-        for z in (-1.28, -0.58):
+        for z in (-1.18, -0.58):
             b.box((sx * 0.175, (AXLE + 0.02 - st.DEEP) / 2, z), (0.055, AXLE + 0.02 + st.DEEP, 0.075), HEWN, bevel=0.005)
         for k, y in enumerate((AXLE - 0.185, AXLE - 0.045)):
-            b.box((sx * 0.213, y, -0.93 + 0.012 * k * sx), (0.022, 0.128, 0.88), WOOD if (sx + k) % 2 else OLD, bevel=0.004)
-            for z in (-1.28, -0.58):
+            b.box((sx * 0.213, y, -0.88 + 0.012 * k * sx), (0.022, 0.128, 0.76), WOOD if (sx + k) % 2 else OLD, bevel=0.004)
+            for z in (-1.18, -0.58):
                 slope.nail(b, (sx * 0.225, y, z), (sx, 0, 0), material="TrimJoinery:iron")
     # The hand brake by the door: a lever on its quadrant, a rod to the drum.
     lx, lz = 0.47, -1.18
@@ -514,9 +519,9 @@ def drive(snow: float = 0.0) -> art.Builder:
     dx, dz = -1.72, -1.24
     with b.push((dx, 0, dz)):
         st.block(b, 0, 0, 0.05, 0.72, 0.72, 0.02)
-        b.lathe((0, 0.05, 0), (0, 1, 0), [(0.0, 0.012), (0.275, 0.012), (0.290, 0.0), (0.292, 0.02), (0.285, 0.04), (0.285, 0.262), (0.291, 0.274), (0.298, 0.288), (0.291, 0.302), (0.285, 0.314), (0.285, 0.562), (0.291, 0.574), (0.298, 0.588), (0.291, 0.602), (0.285, 0.614), (0.285, 0.84), (0.292, 0.86), (0.290, 0.88), (0.275, 0.868), (0.0, 0.868)], PAINT, segments=48)
+        b.lathe((0, 0.05, 0), (0, 1, 0), [(0.0, 0.012), (0.275, 0.012), (0.290, 0.0), (0.292, 0.02), (0.285, 0.04), (0.285, 0.262), (0.291, 0.274), (0.298, 0.288), (0.291, 0.302), (0.285, 0.314), (0.285, 0.562), (0.291, 0.574), (0.298, 0.588), (0.291, 0.602), (0.285, 0.614), (0.285, 0.84), (0.292, 0.86), (0.290, 0.88), (0.275, 0.868), (0.0, 0.868)], lift.ZINC, segments=48)
         b.lathe((0.13, 0.917, 0.10), (0, 1, 0), [(0.034, 0.0), (0.034, 0.010), (0.028, 0.012), (0.028, 0.024), (0.0, 0.028)], "TrimLift:brass", segments=16)
-        b.lathe((-0.10, 0.917, -0.08), (0, 1, 0), [(0.040, 0.0), (0.040, 0.016), (0.024, 0.020), (0.024, 0.20), (0.034, 0.205), (0.034, 0.30), (0.012, 0.315), (0.0, 0.315)], "TrimLift:red", segments=18)
+        b.lathe((-0.10, 0.917, -0.08), (0, 1, 0), [(0.040, 0.0), (0.040, 0.016), (0.024, 0.020), (0.024, 0.20), (0.034, 0.205), (0.034, 0.30), (0.012, 0.315), (0.0, 0.315)], CAST, segments=18)
         b.pipe([(-0.10, 1.17, -0.08), (-0.10, 1.17, 0.10), (-0.10, 1.10, 0.33), (-0.10, 0.86, 0.36)], 0.014, "TrimLift:rubber", sides=10, bend=0.07, steps=4)
         b.lathe((-0.10, 0.865, 0.36), (0, -1, 0), [(0.0, -0.012), (0.018, -0.012), (0.018, 0.030), (0.010, 0.036), (0.010, 0.135), (0.007, 0.137), (0.0, 0.137)], lift.ZINC, segments=12)
         b.box((-0.10, 0.80, 0.318), (0.030, 0.045, 0.060), lift.ZINC, bevel=0.003)
@@ -529,10 +534,12 @@ def drive(snow: float = 0.0) -> art.Builder:
     fence = [(1.72, -0.42), (1.76, 0.62), (1.74, 1.62)]
     slope.plank_fence(b, fence, rng, below=st.DEEP, side=-1, snow=snow * 0.30, planks=st.PLANKS, post=kit.GREY[0], iron="TrimJoinery:iron")
     if snow:
-        slope.snow_disc(b, dx, 0.915, dz, 0.288, snow * 0.36, 5.0)
+        slope.snow_disc(b, dx, 0.915, dz, 0.288, snow * 0.23, 8.0, over=0.022)
+        for x0, x1, z0, z1, k in ((-0.55, -0.35, 0.98, 1.24, 1), (0.36, 0.55, 0.80, 1.20, 2), (0.35, 0.55, -0.72, -0.56, 3), (-0.55, -0.36, -0.10, 0.22, 4), (-0.30, 0.31, 1.33, 1.50, 5)):
+            slope.snow_pad(b, x0, x1, z0, z1, slab - (0.022 if k == 5 else 0.0), snow * (0.10 + 0.03 * (k % 3)), 30.0 + k)  # leftovers on the beams
         slope.snow_heap(b, -1.62, 0.78, 0.60, 1.15, 0.34, 21.0, yaw=12.0, below=st.DEEP * 0.3)  # what was cleared from the machine
         slope.snow_heap(b, 0.0, 0.32, 0.36, 0.52, 0.17, 27.0, below=0.5, rings=9, sides=24)  # and what drifted in between the beams again
-        for cx, cz, spread, count, size in ((-1.45, 0.70, 1.00, 30, 0.070), (0.35, 1.75, 0.65, 16, 0.045), (-0.95, -0.92, 0.42, 9, 0.045)):
+        for cx, cz, spread, count, size in ((-1.45, 0.70, 1.00, 15, 0.070), (0.35, 1.95, 0.65, 6, 0.045), (-0.95, -0.92, 0.42, 4, 0.045)):
             clods(b, rng, cx, cz, spread, count, size)
         for k, (x, z) in enumerate(fence):
             slope.snow_mound(b, x, z, 0.36, 0.40, 0.12, 12.0 + 3.3 * k, below=0.8)

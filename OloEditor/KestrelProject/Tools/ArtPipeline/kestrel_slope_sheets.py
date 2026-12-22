@@ -340,8 +340,11 @@ def split_ends(rng, h: int, w: int) -> Surface:
 
 def trim_slope(rng) -> Surface:
     sheet = Sheet("TrimSlope", rng)
-    for band, color, offset, wear in (("blue", BLUE, 200, 0.12), ("red", RED, 1300, 0.13), ("black", BLACK, 1700, 0.10), ("yellow", YELLOW, 500, 0.12)):
-        sheet.put(band, scans.enamel(rng, *sheet.size(band), color, offset, wear))
+    # Poles and markers are wood: brushed paint that has sunk into the grain and gone matt, not steel enamel.
+    for band, color, offset, keep in (("blue", BLUE, 200, 0.70), ("red", RED, 640, 0.68), ("black", BLACK, 380, 0.72), ("yellow", YELLOW, 500, 0.70)):
+        s = weather(scans.painted_wood(rng, *sheet.size(band), offset, color, keep), rng, 0.30, 0.2)
+        s.rough = np.clip(s.rough + 0.16, 0.5, 1)
+        sheet.put(band, s)
     sheet.put("white", weather(scans.painted_wood(rng, *sheet.size("white"), 720, IVORY, 0.60), rng, 0.35, 0.2))  # whitewashed wood, not steel
     sheet.put("pole", debarked(rng, *sheet.size("pole"), (0.47, 0.425, 0.365)))
     grey, old = scans._boards("wood_planks_grey", scans.GREY), scans._boards("old_planks_02", scans.OLD)
@@ -606,7 +609,7 @@ def track_belt(rng, height: int, width: int) -> Surface:
 
 def trim_machine(rng) -> Surface:
     sheet = Sheet("TrimMachine", rng)
-    sheet.put("body", coachwork(rng, *sheet.size("body"), (0.60, 0.115, 0.055), 0.75))
+    sheet.put("body", coachwork(rng, *sheet.size("body"), (0.51, 0.088, 0.046), 0.95))
     sheet.put("roof", coachwork(rng, *sheet.size("roof"), (0.80, 0.765, 0.66), 0.35))
     sheet.put("frame", scans.steel_paint(rng, *sheet.size("frame"), (0.135, 0.14, 0.145), 700, 0.22))
     sheet.put("track", track_belt(rng, *sheet.size("track")))

@@ -100,12 +100,13 @@ def log(b: Builder, a, c, radius: float, radius_c: float, material: str = POLE, 
     at = [0.0, *[chamfer + (length - 2 * chamfer) * k / n for k in range(n + 1)], length]
     if painted:
         at = sorted([d for d in at if min(abs(d - painted[0]), abs(d - painted[1])) > 0.03] + list(painted[:2]))
-    turns = [math.tau * k / sides for k in range(sides)]
-    for degrees, _, _ in cracks:
+    turns = [(math.tau * k / sides, -1, 0.0) for k in range(sides)]  # (angle, which crack, side of it)
+    for c, (degrees, _, _) in enumerate(cracks):
         w = math.radians(degrees) % math.tau
-        turns = [q for q in turns if abs((q - w + math.pi) % math.tau - math.pi) > 0.09] + [w - 0.045, w, (w + 0.045) % math.tau]
-    turns = sorted(q % math.tau for q in turns)
+        turns = [q for q in turns if q[1] >= 0 or abs((q[0] - w + math.pi) % math.tau - math.pi) > 0.17] + [(w, c, -0.040), (w, c, 0.0), (w, c, 0.040)]
+    turns = sorted(turns, key=lambda q: (q[0] % math.tau + q[2]) % math.tau)
     sides = len(turns)
+    knots = [(length * (0.10 + 0.86 * (0.5 + 0.69 * wild(k * 3.7, 1.0, seed + 8))), math.tau * (0.5 + 0.69 * wild(k * 5.1, 2.0, seed + 9))) for k in range(max(2, round(length / 0.55)))]
     rings = []
     for d in at:
         t = d / length
@@ -113,9 +114,16 @@ def log(b: Builder, a, c, radius: float, radius_c: float, material: str = POLE, 
         end = 1.0 - (0.13 if d in (0.0, length) else 0.0)
         off = u * (bow * length * 0.5 * wild(d / 1.9, 1.0, seed)) + v * (bow * length * 0.5 * wild(d / 1.6, 5.0, seed))
         ring = []
-        for w in turns:
-            deep = sum(smooth01((d - low) / 0.18) * smooth01((high - d) / 0.18) for degrees, low, high in cracks if abs((w - math.radians(degrees) + math.pi) % math.tau - math.pi) < 0.01)
-            g = 1 - 0.016 / r * deep + 0.045 * wild(math.cos(w) * 0.8, d / 0.7 + math.sin(w), seed + 1) + 0.035 * max(0.0, wild(math.cos(w) * 1.9, d / 0.22 + 2 * math.sin(w), seed + 2) - 0.22)
+        for w, c, aside in turns:
+            g = 1 + 0.060 * wild(math.cos(w) * 0.8, d / 0.7 + math.sin(w), seed + 1)
+            if c >= 0:  # a crack follows the grain: it wanders a little, and opens and closes gently
+                _, low, high = cracks[c]
+                open_ = smooth01((d - low) / 0.25) * smooth01((high - d) / 0.25)
+                w += 0.16 * wild(d / 0.65, c * 3.0, seed + 6) + aside * open_
+                g -= 0.017 / r * open_ if aside == 0.0 else 0.0
+            for low, turn in knots:  # where a branch sat: a swelling as wide as a hand
+                near = ((d - low) / 0.075) ** 2 + (((w - turn + math.pi) % math.tau - math.pi) * r / 0.050) ** 2
+                g += 0.075 * math.exp(-near)
             ring.append(b.bm.verts.new(to_blender(p + axis * d + off + (u * math.cos(w) + v * math.sin(w)) * r * g * end)))
         rings.append(ring)
     faces = [b.bm.faces.new([m[k], m[(k + 1) % sides], o[(k + 1) % sides], o[k]]) for m, o in zip(rings, rings[1:]) for k in range(sides)]
@@ -344,3 +352,14 @@ def snow_heap(b: Builder, x: float, z: float, rx: float, rz: float, height: floa
 
     with b.push((x, 0, z), yaw):
         b.sheet(point, sides, rings, SNOW, facing=(0, 1, 0))
+
+
+def snow_lump(b: Builder, x: float, z: float, r: float, seed: float, sides: int = 9, rings: int = 6):
+    """A lump that fell off a shovel: crumbled round, never a stone with flat faces."""
+    def point(u: float, v: float):
+        a, q = math.tau * u, math.pi * (0.02 + 0.80 * v)
+        n = (math.sin(q) * math.cos(a), math.cos(q), math.sin(q) * math.sin(a))
+        g = r * (1 + 0.55 * wild(n[0] * 1.6 + n[1], n[2] * 1.6 - n[1], seed) + 0.25 * wild(n[0] * 4 + n[1], n[2] * 4, seed + 1))
+        return (x + n[0] * g * 1.1, 0.42 * r + n[1] * g * 0.75, z + n[2] * g)
+
+    b.turn_out(b.sheet(point, sides, rings, SNOW), (x, 0.42 * r, z))
