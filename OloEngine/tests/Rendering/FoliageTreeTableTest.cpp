@@ -157,8 +157,8 @@ namespace OloEngine::Tests
         EXPECT_EQ(plants, table.GetHeader().RowCount);
         u32 sized = 0;
         for (const u32 layer : { 0u, 1u, 2u })
-            for (const auto& cell : table.GetSizingCells(layer))
-                sized += cell.Plants;
+            for (const auto& tile : table.GetTiles(layer))
+                sized += tile.Plants;
         EXPECT_EQ(sized, plants) << "the capacity estimate counts every plant once";
     }
 
@@ -277,5 +277,58 @@ namespace OloEngine::Tests
         EXPECT_EQ(chunks[1].Count, 36u);
         EXPECT_EQ(chunks[2].Count, 50u);
         EXPECT_EQ(chunks[2].CellX, 2u);
+    }
+
+    TEST(FoliageTreeTable, ATileIsASquareOfChunksWithItsPlantsInOneRun)
+    {
+        TreeTableForest forest;
+        forest.Extent = 1536.0f;
+        forest.Layers.Add(TreeTableLayer("Spruce", 0.04f)); // 5 m a cell, 40 m a chunk: 39 chunks across
+        forest.Layers.Add(TreeTableLayer("Larch", 0.004f));
+        const auto built = forest.Build();
+        ASSERT_TRUE(built && built->Table);
+        const auto& table = *built->Table;
+        EXPECT_EQ(FoliageTreeTable::TileEdge(32), 1u);
+        EXPECT_EQ(FoliageTreeTable::TileEdge(33), 2u);
+        EXPECT_EQ(FoliageTreeTable::TileEdge(300), 16u);
+
+        u32 chunk = 0;
+        u32 row = 0;
+        for (const u32 layer : { 0u, 1u })
+        {
+            u32 across = 0;
+            for (const auto& record : table.GetChunks())
+                if (record.Layer() == layer)
+                    across = std::max({ across, (record.Cell & 0xffffu) + 1u, (record.Cell >> 16u) + 1u });
+            const u32 edge = FoliageTreeTable::TileEdge(across);
+            EXPECT_EQ(edge, layer == 0u ? 2u : 1u);
+            ASSERT_LE(table.GetTiles(layer).size(), 1024u);
+            std::set<std::pair<u32, u32>> squares;
+            for (const FFoliageTreeTile& tile : table.GetTiles(layer))
+            {
+                EXPECT_EQ(tile.Layer, layer);
+                ASSERT_EQ(tile.FirstChunk, chunk);
+                ASSERT_EQ(tile.FirstRow, row);
+                const u32 first = table.GetChunks()[static_cast<i32>(chunk)].Cell;
+                EXPECT_TRUE(squares.insert({ (first & 0xffffu) / edge, (first >> 16u) / edge }).second) << "two tiles on one square";
+                const auto box = table.GetTileBounds(tile);
+                for (u32 i = 0; i < tile.ChunkCount; ++i, ++chunk)
+                {
+                    const auto& record = table.GetChunks()[static_cast<i32>(chunk)];
+                    EXPECT_EQ((record.Cell & 0xffffu) / edge, (first & 0xffffu) / edge);
+                    EXPECT_EQ((record.Cell >> 16u) / edge, (first >> 16u) / edge);
+                    EXPECT_EQ(record.FirstRow, row);
+                    row += record.Count();
+                    // The chunk's own box is rounded outwards by up to two 255ths of its square.
+                    const f32 slack = table.GetLayers()[static_cast<i32>(layer)].ChunkSize * 2.1f / 255.0f;
+                    const auto held = table.GetChunkBounds(chunk);
+                    EXPECT_TRUE(glm::all(glm::lessThanEqual(box.Min, held.Min + slack)));
+                    EXPECT_TRUE(glm::all(glm::greaterThanEqual(box.Max, held.Max - slack)));
+                }
+                EXPECT_EQ(row, tile.FirstRow + tile.RowCount);
+            }
+        }
+        EXPECT_EQ(chunk, table.GetHeader().ChunkCount);
+        EXPECT_EQ(row, table.GetHeader().RowCount);
     }
 } // namespace OloEngine::Tests

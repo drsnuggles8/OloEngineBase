@@ -11,7 +11,7 @@
 #include "OloEngine/Renderer/GPUScene/GPUSceneFoliage.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/StorageBuffer.h"
-#include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
+#include "OloEngine/Terrain/Foliage/FoliageResidentTable.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -85,8 +85,8 @@ namespace OloEngine::Tests
             Ref<StorageBuffer> results;
             RunInFrame([&]()
                        {
-                FoliageGPUCuller::TableResources resources;
-                ASSERT_TRUE(FoliageGPUCuller::UploadTable(resources, after->Table));
+                FFoliageResidentTable onGpu;
+                ASSERT_TRUE(onGpu.CreateWhole(after->Table));
                 auto parentBuffer = StorageBuffer::Create(sizeof(parent), 16u);
                 parentBuffer->SetData(&parent, sizeof(parent));
                 auto refBuffer = StorageBuffer::Create(static_cast<u32>(refs.Num()) * 4u, 17u);
@@ -97,7 +97,7 @@ namespace OloEngine::Tests
                 parentBuffer->Bind();
                 refBuffer->Bind();
                 results->Bind();
-                RenderCommand::BindStorageBuffer(19u, resources.Buffer->GetRHIHandle());
+                RenderCommand::BindStorageBuffer(19u, onGpu.GetHandle());
                 shader->Bind();
                 RenderCommand::DispatchCompute((plants + 2u + 63u) / 64u, 1, 1);
                 RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage | MemoryBarrierFlags::BufferUpdate); });

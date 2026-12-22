@@ -998,7 +998,7 @@ namespace OloEngine
         // The plants of every layer as the GPU has them, or null before the first build.
         [[nodiscard]] const FFoliageTreeTable* GetTreeTable() const
         {
-            return m_Table.Source.Raw();
+            return m_Table.GetSource().Raw();
         }
         [[nodiscard]] const FFoliageStreamingStats& GetStreamingStats() const
         {
@@ -1084,6 +1084,12 @@ namespace OloEngine
         // Put the tree table on the GPU if it is not there, and the layers' current bounds
         // into it. False when there is nothing to draw or the upload failed.
         bool EnsureTreeTable();
+        // How far from the main eye each layer is drawn, in world metres; below 0 for one without
+        // plants. `generated` stands in for the layers' own plant counts while they are staged.
+        static void LayerReaches(const TArray<LayerRenderData>& layers, const TArray<FFoliageGeneratedLayer>& generated,
+                                 TArray<f32>& out);
+        // Puts the plants this view can draw on the GPU (#2092). False when a transfer failed.
+        bool RequireTreeTiles(const FoliageGPUCuller::ViewInputs& inputs);
         // Retire every demand capture the GPU has finished and mark each slot
         // that overflowed to grow at its next cull (#1581).
         void PollCullDemand();
@@ -1122,7 +1128,6 @@ namespace OloEngine
             std::unordered_map<const Texture2D*, Ref<Texture2D>> PrivateAlbedos;
             u64 Serial = 0;
             i32 ResourceLayer = 0;
-            u64 UploadOffset = 0; // into the staged tree table
             bool Launched = false;
             bool Synchronous = false;
             bool ClearingChanged = false;
@@ -1238,7 +1243,8 @@ namespace OloEngine
         Ref<FFoliageCanonicalState> m_Canonical = Ref<FFoliageCanonicalState>::Create();
         FoliageGPUCuller m_Culler;
         // The plants on the GPU, one table for every layer (#2092).
-        FoliageGPUCuller::TableResources m_Table;
+        FFoliageResidentTable m_Table;
+        TArray<f32> m_LayerReaches; // scratch
         struct CullViewSlot
         {
             FoliageGPUCuller::ViewResources Resources;

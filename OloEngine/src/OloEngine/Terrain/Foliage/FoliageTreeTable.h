@@ -4,7 +4,6 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
-#include "OloEngine/Renderer/RHI/RHITypes.h"
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 
@@ -25,19 +24,26 @@ namespace OloEngine
     // of its height range, so the step is chunk size / 65535: 1.3 mm for a forest at 90 trees
     // a hectare (84 m chunks), less for anything denser.
     //
+    // A TILE is a square of chunks, up to 32 by 32 of them over a layer. The plants of a tile are
+    // consecutive rows, and it is the unit that is streamed (FoliageResidentTable.h) and the
+    // one the CPU counts a view's plants by.
+    //
     // A PLANT REF is `chunk << 6 | slot`. The cull writes refs, the vertex stages read the
     // plant through one, and nothing copies a plant.
     //
     // GLSL twin: OloEditor/assets/shaders/include/FoliageTreeTable.glsl. FoliageTreeTableTest
     // holds the encoder to its error bounds; FoliageTreeTableShaderTest decodes the
     // same words on the GPU and compares.
+    //
+    // The four structs below are the GPU's. In the CPU table FirstRow and FirstMoved count from
+    // the start of the table; FFoliageResidentTable writes where they are on the GPU.
     struct FFoliageTreeTableHeader
     {
         u32 LayerCount = 0;
         u32 ChunkCount = 0;
         u32 RowCount = 0;
         u32 MovedCount = 0;
-        // Word offsets of the four sections, counted from the end of this header.
+        // Word offsets of the four sections, counted from the end of this header. GPU only.
         u32 LayerOffset = 0;
         u32 ChunkOffset = 0;
         u32 RowOffset = 0;
@@ -75,7 +81,7 @@ namespace OloEngine
     struct FFoliageChunkRecord
     {
         u32 Cell = 0;       // x | z << 16, in chunks
-        u32 FirstRow = 0;   // in the table's rows
+        u32 FirstRow = 0;   // in the table's rows; kNotResident on the GPU while they are not there
         u32 LayerCount = 0; // layer | plants << 16
         u32 FirstMoved = 0; // in the table's moved poses
         f32 YMin = 0.0f;
@@ -135,6 +141,10 @@ namespace OloEngine
         inline constexpr u32 kChunkCells = 8;
         inline constexpr u32 kChunkPlants = kChunkCells * kChunkCells;
         inline constexpr u32 kRefSlotBits = 6;
+        // FFoliageChunkRecord::FirstRow of a chunk whose plants are not on the GPU.
+        inline constexpr u32 kNotResident = ~0u;
+        // Tiles across a layer, at most.
+        inline constexpr u32 kMaxTilesAcross = 32;
         // The scan kernel keeps one counter per layer in shared memory.
         inline constexpr u32 kMaxLayers = 64;
 
@@ -163,10 +173,30 @@ namespace OloEngine
             u32 First = 0;
             u32 Count = 0;
         };
+        // How many chunks one side of a tile has in a layer that is `chunksAcross` chunks wide.
+        [[nodiscard]] u32 TileEdge(u32 chunksAcross);
         // Which row each plant gets when a layer's plants are put into chunks: `rowOf` is
-        // parallel to `plants`, and `chunks` says which rows are a chunk. Rows count from 0.
+        // parallel to `plants`, and `chunks` says which rows are a chunk, tile after tile. Rows
+        // count from 0.
         void OrderIntoChunks(const TArray<FoliagePlacement::Placement>& plants, TArray<u32>& rowOf, TArray<FChunkSpan>& chunks);
     } // namespace FoliageTreeTable
+
+    // The chunks of one layer in one square, with what all their plants stay inside.
+    struct FFoliageTreeTile
+    {
+        u32 Layer = 0;
+        u32 FirstChunk = 0;
+        u32 ChunkCount = 0;
+        u32 FirstRow = 0;
+        u32 RowCount = 0;
+        u32 FirstMoved = 0;
+        u32 MovedCount = 0;
+        u32 Plants = 0;
+        glm::vec3 RootMin{};
+        glm::vec3 RootMax{};
+        f32 MaxScale = 0.0f;
+        f32 MaxHeightScale = 0.0f;
+    };
 
     class FFoliageTreeTable final : public RefCounted
     {
@@ -204,6 +234,7 @@ namespace OloEngine
         {
             return m_Moved;
         }
+        // With every plant on the GPU.
         [[nodiscard]] u64 GetGpuBytes() const;
         [[nodiscard]] u64 GetCpuBytes() const;
         // Of GetGpuBytes, what is not plant rows.
@@ -211,11 +242,6 @@ namespace OloEngine
 
         // Changes a layer's bounds. True when they differed, and the record then has to be uploaded.
         bool SetProfile(u32 layer, const FoliageBoundsProfile& profile);
-        [[nodiscard]] u64 GetLayerRecordOffset(u32 layer) const;
-
-        // Copies up to `maxBytes` from byte `cursor` on into `buffer`, advancing the cursor. False
-        // when a transfer fails. The upload is done when the cursor reaches GetGpuBytes().
-        [[nodiscard]] bool Upload(RHI::ResourceHandle buffer, u64& cursor, u64 maxBytes) const;
 
         [[nodiscard]] FFoliageDecodedTree Decode(u32 ref) const;
         // The chunk's box as the cull tests it.
@@ -225,20 +251,18 @@ namespace OloEngine
         // A ref's row within its layer, which is what the registry's m_BufferIndex names.
         [[nodiscard]] u32 GetLayerRow(u32 ref) const;
 
-        // A coarse cell of one layer, for counting on the CPU what a view can keep. Each merges
-        // the chunks under it, so a large map costs a few hundred box tests a layer.
-        struct FSizingCell
+        // Every layer's tiles, layer after layer.
+        [[nodiscard]] const TArray<FFoliageTreeTile>& GetTiles() const
         {
-            glm::vec3 RootMin{};
-            glm::vec3 RootMax{};
-            f32 MaxScale = 0.0f;
-            f32 MaxHeightScale = 0.0f;
-            u32 Plants = 0;
-        };
-        [[nodiscard]] const TArray<FSizingCell>& GetSizingCells(u32 layer) const
-        {
-            return m_Sizing[static_cast<i32>(layer)];
+            return m_Tiles;
         }
+        [[nodiscard]] std::span<const FFoliageTreeTile> GetTiles(u32 layer) const
+        {
+            const glm::uvec2 range = m_LayerTiles[static_cast<i32>(layer)];
+            return { m_Tiles.GetData() + range.x, range.y };
+        }
+        // The box every plant of a tile stays inside.
+        [[nodiscard]] BoundingBox GetTileBounds(const FFoliageTreeTile& tile) const;
 
       private:
         FFoliageTreeTableHeader m_Header;
@@ -246,7 +270,8 @@ namespace OloEngine
         TArray<FFoliageChunkRecord> m_Chunks;
         TArray<FFoliageTreeRow> m_Rows;
         TArray<FFoliageMovedPose> m_Moved;
-        TArray<TArray<FSizingCell>> m_Sizing;
+        TArray<FFoliageTreeTile> m_Tiles;
+        TArray<glm::uvec2> m_LayerTiles; // first tile, tiles
         bool m_CellOutOfRange = false;
     };
 } // namespace OloEngine

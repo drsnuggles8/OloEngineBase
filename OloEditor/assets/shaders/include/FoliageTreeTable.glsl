@@ -45,6 +45,12 @@ uint oloTreeChunkCount(uint chunkWord)
     return t_Words[chunkWord + 2u] >> 16u;
 }
 
+// False while the plants of a far chunk are not on the GPU (FFoliageResidentTable): only its box is.
+bool oloTreeChunkIsResident(uint chunkWord)
+{
+    return t_Words[chunkWord + 1u] != 0xffffffffu;
+}
+
 float oloTreeUnorm16(uint packed)
 {
     return float(packed & 0xffffu) * (1.0 / 65535.0);

@@ -53,7 +53,8 @@ void main()
     uint word = oloTreeChunk(chunk);
     float maxDistance = oloLayerViewFloat(oloTreeChunkLayer(word), 0u);
     bool visible = false;
-    if (maxDistance >= 0.0)
+    // Every chunk within the reach of a layer is resident, so one that is not is too far to draw.
+    if (maxDistance >= 0.0 && oloTreeChunkIsResident(word))
     {
         vec3 lo;
         vec3 hi;

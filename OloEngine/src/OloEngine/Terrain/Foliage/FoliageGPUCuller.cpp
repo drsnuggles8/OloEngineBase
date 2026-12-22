@@ -144,54 +144,6 @@ namespace OloEngine
         m_Initialised = true;
     }
 
-    bool FoliageGPUCuller::AllocateTable(TableResources& out, const Ref<FFoliageTreeTable>& source)
-    {
-        out = {};
-        if (!source || source->GetHeader().RowCount == 0)
-            return false;
-        const u64 bytes = source->GetGpuBytes();
-        try
-        {
-            // The table of a large forest can exceed
-            // Vulkan's whole frame arena. Upload into the persistent SSBO in
-            // command order, including when a rebuild spans multiple frames.
-            // GL uploads are ordered already. Keep the resident draw hint:
-            // a streaming hint made every Navi 10 cull read about 5x slower.
-            const auto usage = RendererAPI::GetAPI() == RendererAPI::API::Vulkan
-                                   ? StorageBufferUsage::StreamCommandOrdered
-                                   : StorageBufferUsage::DynamicDraw;
-            out.Buffer = StorageBuffer::Create(static_cast<u32>(bytes), kTableBinding, usage);
-        }
-        catch (const std::exception& error)
-        {
-            OLO_CORE_ERROR("FoliageGPUCuller: {} byte tree table allocation failed: {}", bytes, error.what());
-            out = {};
-            return false;
-        }
-        if (!out.Buffer || !out.Buffer->GetRHIHandle().IsValid())
-        {
-            OLO_CORE_ERROR("FoliageGPUCuller: could not allocate the {} byte tree table", bytes);
-            out = {};
-            return false;
-        }
-        out.Source = source;
-        return true;
-    }
-
-    bool FoliageGPUCuller::UploadTable(TableResources& out, const Ref<FFoliageTreeTable>& source)
-    {
-        OLO_PROFILE_FUNCTION();
-
-        if (!AllocateTable(out, source))
-            return false;
-        u64 cursor = 0;
-        if (source->Upload(out.Buffer->GetRHIHandle(), cursor, std::numeric_limits<u64>::max()))
-            return true;
-        OLO_CORE_ERROR("FoliageGPUCuller: the tree table upload failed at byte {} of {}", cursor, source->GetGpuBytes());
-        out = {};
-        return false;
-    }
-
     Ref<VertexBuffer> FoliageGPUCuller::CreateRefStream(u32 refs, const u32* data)
     {
         const u64 bytes = static_cast<u64>(std::max(refs, 1u)) * sizeof(u32);
@@ -223,17 +175,16 @@ namespace OloEngine
             if (view.MaxDistance < 0.0f)
                 continue;
             const f32 meshTo = std::max(view.NearTo, view.MiddleTo);
-            for (const auto& cell : table.GetSizingCells(static_cast<u32>(i)))
+            for (const FFoliageTreeTile& tile : table.GetTiles(static_cast<u32>(i)))
             {
-                // The chunk pass's test over a box that holds every chunk box of the cell.
+                // The chunk pass's test over a box that holds every chunk box of the tile.
                 // Distance first: it is the cheaper test and, on a terrain larger
-                // than the draw distance, rejects most cells.
-                const BoundingBox box = FoliageTreeTable::PlantBounds(cell.RootMin, cell.RootMax, cell.MaxScale, cell.MaxHeightScale,
-                                                                      table.GetLayers()[static_cast<i32>(i)]);
+                // than the draw distance, rejects most tiles.
+                const BoundingBox box = table.GetTileBounds(tile);
                 const f32 distance = glm::length(glm::clamp(inputs.DistanceOrigin, box.Min, box.Max) - inputs.DistanceOrigin) * inputs.MinStretch;
                 if (distance > view.MaxDistance || !inputs.ViewFrustum.IsBoundingBoxVisible(box))
                     continue;
-                refs += distance <= meshTo ? 2u * static_cast<u64>(cell.Plants) : cell.Plants;
+                refs += distance <= meshTo ? 2u * static_cast<u64>(tile.Plants) : tile.Plants;
             }
         }
         return static_cast<u32>(std::min<u64>(refs, MostRefs(table.GetHeader().RowCount)));
@@ -334,14 +285,14 @@ namespace OloEngine
         return recreated;
     }
 
-    bool FoliageGPUCuller::Cull(const TableResources& table, ViewResources& view, std::span<const Part> parts,
+    bool FoliageGPUCuller::Cull(const FFoliageResidentTable& table, ViewResources& view, std::span<const Part> parts,
                                 std::span<const LayerView> layers, const ViewInputs& inputs, bool emitStats)
     {
         OLO_PROFILE_FUNCTION();
 
         if (!m_Initialised || !table.IsValid() || !view.IsValid() || parts.empty())
             return false;
-        const FFoliageTreeTableHeader& header = table.Source->GetHeader();
+        const FFoliageTreeTableHeader& header = table.GetSource()->GetHeader();
         if (layers.size() != header.LayerCount || view.LayerCapacity != header.LayerCount ||
             view.ChunkCapacity != header.ChunkCount || view.PartCapacity < parts.size())
             return false;
@@ -413,7 +364,7 @@ namespace OloEngine
         view.State->SetData(layers.data(), static_cast<u32>(layers.size_bytes()), static_cast<u32>(sizeof(state)));
 
         // ── 3. Bind and dispatch ──
-        RenderCommand::BindStorageBuffer(kTableBinding, table.Buffer->GetRHIHandle());
+        RenderCommand::BindStorageBuffer(kTableBinding, table.GetHandle());
         view.State->Bind();    // 19
         view.DrawArgs->Bind(); // 17
         RenderCommand::BindStorageBuffer(ShaderBindingLayout::SSBO_INSTANCE_DATA, view.Stream->GetRHIHandle());

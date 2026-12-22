@@ -41,7 +41,7 @@ bool resolvePlantMotion(uint plantRef, out PlantMotion plant)
     if (chunkIndex >= t_Counts.y)
         return false;
     uint chunk = oloTreeChunk(chunkIndex);
-    if (slot >= oloTreeChunkCount(chunk))
+    if (slot >= oloTreeChunkCount(chunk) || !oloTreeChunkIsResident(chunk))
         return false;
     FoliageTree tree = oloTreeDecode(chunk, slot);
     plant.positionScale = vec4(tree.Position, tree.Scale);
@@ -66,7 +66,8 @@ bool resolvePlantMotion(uint plantRef, out PlantMotion plant)
         {
             uint below = uint(bitCount(t_Words[chunk + 10u + word] & (bit - 1u))) +
                          (word == 1u ? uint(bitCount(t_Words[chunk + 10u])) : 0u);
-            uint pose = t_Offsets.w + 8u * (t_Words[chunk + 3u] + below);
+            // The poses lie among the plants, two rows each.
+            uint pose = t_Offsets.w + 4u * t_Words[chunk + 3u] + 8u * below;
             plant.previousPositionScale = uintBitsToFloat(uvec4(t_Words[pose], t_Words[pose + 1u], t_Words[pose + 2u], t_Words[pose + 3u]));
             plant.previousRotationHeight = uintBitsToFloat(uvec2(t_Words[pose + 4u], t_Words[pose + 5u]));
         }

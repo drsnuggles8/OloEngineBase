@@ -14906,19 +14906,19 @@ TEST_F(VulkanPassSuite, FoliageTreeTableSurvivesADelayedRead)
         return head;
     };
 
-    FoliageGPUCuller::TableResources resources;
-    ASSERT_TRUE(FoliageGPUCuller::UploadTable(resources, first->Table));
+    FFoliageResidentTable table;
+    ASSERT_TRUE(table.CreateWhole(first->Table));
     SubmitFrame([]() {});
-    const auto oldBuffer = ResolveVulkanBufferView(resources.Buffer->GetRHIHandle());
+    const auto oldBuffer = ResolveVulkanBufferView(table.GetHandle());
     DelayedComputeRead read(*m_Device, oldBuffer.Buffer, oldBuffer.Offset, kHead);
     ASSERT_TRUE(read.IsPending());
 
-    ASSERT_TRUE(FoliageGPUCuller::UploadTable(resources, second->Table));
+    ASSERT_TRUE(table.CreateWhole(second->Table));
     SubmitFrame([]() {});
     {
         // The next version really carries the new bound, so the check below
         // cannot pass because nothing was written.
-        const auto newBuffer = ResolveVulkanBufferView(resources.Buffer->GetRHIHandle());
+        const auto newBuffer = ResolveVulkanBufferView(table.GetHandle());
         DelayedComputeRead current(*m_Device, newBuffer.Buffer, newBuffer.Offset, kHead, ReadTiming::Immediate);
         const std::vector<u8> now = current.Release();
         ASSERT_EQ(now.size(), kHead);

@@ -377,6 +377,7 @@ add_executable(OloEngine-Tests
 		Asset/TextureSourcePathResolutionTest.cpp
 		Rendering/FoliageImpostorPlacementTest.cpp
 		Rendering/FoliageLodTransitionContractTest.cpp
+		Rendering/FoliageTileResidencyTest.cpp
 		Rendering/FoliageTreeTableTest.cpp
 		Rendering/FoliageCullStreamSizingContractTest.cpp
 		Rendering/FoliageShadowInvalidationContractTest.cpp

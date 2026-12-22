@@ -1932,8 +1932,8 @@ namespace OloEngine
             out.InstanceBufferBytes += m_PlantParent->GetSize();
         if (m_Table.IsValid())
         {
-            out.CullLayerBytes = m_Table.Source->GetChunkBytes();
-            out.InstanceBufferBytes += m_Table.Source->GetGpuBytes() - out.CullLayerBytes;
+            out.CullLayerBytes = m_Table.GetChunkBytes();
+            out.InstanceBufferBytes += m_Table.GetGpuBytes() - out.CullLayerBytes;
         }
         for (u32 slot = 0; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
         {
@@ -2087,11 +2087,11 @@ namespace OloEngine
         for (i32 i = 0; i < m_Layers.Num(); ++i)
         {
             auto& layer = m_Layers[i];
-            if (layer.InstanceCount == 0 || layer.AllRefs || i >= m_Table.Source->GetLayers().Num())
+            if (layer.InstanceCount == 0 || layer.AllRefs || i >= m_Table.GetSource()->GetLayers().Num())
                 continue;
             const RendererMemoryOwnerScope memoryOwner("Foliage pinned representations", MemoryLifetime::Asset);
             refs.Reset();
-            m_Table.Source->AppendRefs(static_cast<u32>(i), refs);
+            m_Table.GetSource()->AppendRefs(static_cast<u32>(i), refs);
             layer.AllRefs = FoliageGPUCuller::CreateRefStream(static_cast<u32>(refs.Num()), refs.GetData());
             RebuildVertexArrays(layer);
         }
@@ -2644,6 +2644,7 @@ namespace OloEngine
             bytes += plane.GetAllocatedSize();
         if (m_Rebuild->Ready)
             bytes += m_Rebuild->Ready->GetCpuBytes();
+        bytes += m_Rebuild->Staged->m_Table.GetStagingBytes();
         return bytes;
     }
 
@@ -3812,17 +3813,24 @@ namespace OloEngine
             const bool empty = table->GetHeader().RowCount == 0;
             if (!empty)
             {
-                if (!staged.Buffer && !FoliageGPUCuller::AllocateTable(staged, table))
+                // Only what the cameras that are looking now can see; the first view adds the rest.
+                const u64 frame = Renderer3D::GetPhysicalFrameSerial();
+                TArray<f32> reaches;
+                LayerReaches(next.Staged->m_Layers, next.Ready->Layers, reaches);
+                const auto eyes = m_Table.GetResidency().GetLiveEyes(frame);
+                if (!staged.IsValid() &&
+                    !staged.Create(table, { reaches.GetData(), static_cast<sizet>(reaches.Num()) },
+                                   { eyes.GetData(), static_cast<sizet>(eyes.Num()) }, frame))
                     throw std::runtime_error("the tree table allocation failed");
                 constexpr u64 kUploadBytesPerFrame = 2u * 1024u * 1024u;
                 const bool refused = std::exchange(m_RefuseForestLayer, -1) >= 0;
-                if (refused || !table->Upload(staged.Buffer->GetRHIHandle(), next.UploadOffset, kUploadBytesPerFrame))
+                if (refused || !staged.Advance(kUploadBytesPerFrame))
                     throw std::runtime_error("the tree table transfer failed");
             }
             next.Staged->m_RebuildTimings.InstanceUploadMs += std::chrono::duration<f64, std::milli>(
                                                                   std::chrono::steady_clock::now() - started)
                                                                   .count();
-            if (!empty && next.UploadOffset < table->GetGpuBytes())
+            if (!empty && !staged.IsWritten())
                 return;
             for (i32 index = 0; index < next.Ready->Layers.Num(); ++index)
             {
@@ -3994,19 +4002,21 @@ namespace OloEngine
 
     u32 FoliageRenderer::GetCullSizingPlantCount(u32 layerIndex) const
     {
-        if (!m_Table.IsValid() || layerIndex >= m_Table.Source->GetHeader().LayerCount)
+        const auto& source = m_Table.GetSource();
+        if (!source || layerIndex >= source->GetHeader().LayerCount)
             return 0;
         u32 plants = 0;
-        for (const auto& cell : m_Table.Source->GetSizingCells(layerIndex))
-            plants += cell.Plants;
+        for (const FFoliageTreeTile& tile : source->GetTiles(layerIndex))
+            plants += tile.Plants;
         return plants;
     }
 
     f32 FoliageRenderer::GetPlantSeed(const FoliageInstanceRecord& record) const
     {
-        if (!m_Table.Source || record.m_LayerIndex >= m_Table.Source->GetHeader().LayerCount)
+        const auto& source = m_Table.GetSource();
+        if (!source || record.m_LayerIndex >= source->GetHeader().LayerCount)
             return 0.0f;
-        const auto& layer = m_Table.Source->GetLayers()[static_cast<i32>(record.m_LayerIndex)];
+        const auto& layer = source->GetLayers()[static_cast<i32>(record.m_LayerIndex)];
         return FoliageTreeTable::SeedOf(record, layer.ChunkSize / static_cast<f32>(FoliageTreeTable::kChunkCells), layer.Salt);
     }
 
@@ -4172,11 +4182,8 @@ namespace OloEngine
                 RebuildVertexArrays(data);
             }
         }
-        // The CPU copy is kept with an empty buffer when the upload fails: EnsureTreeTable
-        // tries again with the next view.
-        m_Table = {};
-        if (ready->Table && ready->Table->GetHeader().RowCount > 0 && !FoliageGPUCuller::UploadTable(m_Table, ready->Table))
-            m_Table.Source = ready->Table;
+        // EnsureTreeTable below makes the buffer, and with the next view again should that fail.
+        m_Table.SetSource(ready->Table && ready->Table->GetHeader().RowCount > 0 ? ready->Table : Ref<FFoliageTreeTable>{});
         RetireCulledViews();
         m_RebuildTimings.InstanceUploadMs = std::chrono::duration<f64, std::milli>(
                                                 std::chrono::steady_clock::now() - uploadStart)
@@ -4261,7 +4268,7 @@ namespace OloEngine
                 (void)Tasks::Launch("RetireClearedFoliageGeneration", [retired = std::move(retired)]() {}, Tasks::ETaskPriority::BackgroundNormal);
         }
         // The table and every view slot's refs name plants that are gone.
-        m_Table = {};
+        m_Table.SetSource({});
         RetireCulledViews();
         for (auto& layer : m_Layers)
         {
@@ -4291,17 +4298,48 @@ namespace OloEngine
         (void)EnsureTreeTable();
     }
 
+    void FoliageRenderer::LayerReaches(const TArray<LayerRenderData>& layers, const TArray<FFoliageGeneratedLayer>& generated,
+                                       TArray<f32>& out)
+    {
+        // No view draws a plant farther from the main eye than this, a shadow view included.
+        out.Reset();
+        for (i32 i = 0; i < layers.Num(); ++i)
+        {
+            const u32 plants = i < generated.Num() ? generated[i].InstanceCount : layers[i].InstanceCount;
+            out.Add(plants > 0 ? std::max(layers[i].ViewDistance, 0.0f) : -1.0f);
+        }
+    }
+
+    bool FoliageRenderer::RequireTreeTiles(const FoliageGPUCuller::ViewInputs& inputs)
+    {
+        LayerReaches(m_Layers, {}, m_LayerReaches);
+        const FFoliageTileResidency::FEye eye{ inputs.DistanceOrigin, inputs.MinStretch };
+        if (m_Table.Require(eye, { m_LayerReaches.GetData(), static_cast<sizet>(m_LayerReaches.Num()) }, Renderer3D::GetPhysicalFrameSerial()))
+            return true;
+        // It said why. EnsureTreeTable starts a new buffer with the next view.
+        return false;
+    }
+
     bool FoliageRenderer::EnsureTreeTable()
     {
-        if (!m_Table.Source || m_Table.Source->GetHeader().RowCount == 0)
+        Ref<FFoliageTreeTable> source = m_Table.GetSource();
+        if (!source || source->GetHeader().RowCount == 0)
             return false;
-        // An upload that failed once is tried again: a temporary allocation failure must not
+        // A transfer that failed is tried again: a temporary allocation failure must not
         // hide a whole generation.
-        Ref<FFoliageTreeTable> source = m_Table.Source;
-        if (!m_Table.Buffer && !FoliageGPUCuller::UploadTable(m_Table, source))
+        if (!m_Table.IsValid())
         {
-            m_Table.Source = source;
-            return false;
+            const u64 frame = Renderer3D::GetPhysicalFrameSerial();
+            LayerReaches(m_Layers, {}, m_LayerReaches);
+            const auto eyes = m_Table.GetResidency().GetLiveEyes(frame);
+            if (!m_Table.Create(source, { m_LayerReaches.GetData(), static_cast<sizet>(m_LayerReaches.Num()) },
+                                { eyes.GetData(), static_cast<sizet>(eyes.Num()) }, frame))
+                return false;
+            if (!m_Table.Advance(std::numeric_limits<u64>::max()))
+            {
+                m_Table.DropBuffer();
+                return false;
+            }
         }
         // A mesh going resident, or leaving, changes what a layer's plants occupy. That is one
         // 64-byte record; the plants and chunks do not depend on it.
@@ -4312,13 +4350,8 @@ namespace OloEngine
             if (layer.InstanceCount == 0 || !source->SetProfile(i, layer.BoundsProfile))
                 continue;
             ResetCullSizing();
-            if (!RenderCommand::TryUploadBufferSubData(m_Table.Buffer->GetRHIHandle(), source->GetLayerRecordOffset(i),
-                                                       sizeof(FFoliageLayerRecord), &source->GetLayers()[static_cast<i32>(i)]))
-            {
-                OLO_CORE_ERROR("FoliageRenderer: layer {}'s new bounds did not reach the tree table; uploading the whole table again.", i);
-                m_Table.Buffer.Reset();
-                return EnsureTreeTable();
-            }
+            if (!m_Table.WriteLayer(i))
+                return false; // the whole table is written again with the next view
         }
         return true;
     }
@@ -4377,10 +4410,10 @@ namespace OloEngine
             if (layer.InstanceCount == 0)
                 continue;
 
-            if (!m_PlantParent || !m_Table.Buffer)
+            if (!m_PlantParent || !m_Table.IsValid())
                 continue;
             m_PlantParent->Bind();
-            RenderCommand::BindStorageBuffer(19u, m_Table.Buffer->GetRHIHandle());
+            RenderCommand::BindStorageBuffer(19u, m_Table.GetHandle());
             EnumerateLayerDraws(layer, draws);
             for (const auto& draw : draws)
             {
@@ -4728,10 +4761,10 @@ namespace OloEngine
             if (layer.InstanceCount == 0 || !layer.CastShadows)
                 continue;
 
-            if (!m_PlantParent || !m_Table.Buffer)
+            if (!m_PlantParent || !m_Table.IsValid())
                 continue;
             m_PlantParent->Bind();
-            RenderCommand::BindStorageBuffer(19u, m_Table.Buffer->GetRHIHandle());
+            RenderCommand::BindStorageBuffer(19u, m_Table.GetHandle());
             EnumerateLayerDraws(layer, draws);
             const bool cardsOnly = LayerCastsCards(layer, cardCutover);
             const auto& arrays = layer.CulledArrays[shadowSlot];
@@ -5346,8 +5379,7 @@ namespace OloEngine
                 info.LayerIndex = layerIndex;
                 if (m_PlantParent)
                     info.PlantParent = m_PlantParent->GetRHIHandle();
-                if (m_Table.Buffer)
-                    info.PlantTable = m_Table.Buffer->GetRHIHandle();
+                info.PlantTable = m_Table.GetHandle();
                 info.VertexArrayID = draw.VAO->GetRHIHandle();
                 info.BaseIndex = draw.BaseIndex;
                 info.IndexCount = draw.IndexCount;
@@ -5629,7 +5661,7 @@ namespace OloEngine
         // otherwise be unattributed and the shadow views' booked as
         // ShadowPass's own (#1391).
         const RendererMemoryOwnerScope memoryOwner("Foliage pinned representations", MemoryLifetime::Asset);
-        if (!EnsureTreeTable())
+        if (!EnsureTreeTable() || !RequireTreeTiles(inputs))
             return false;
 
         if (!IsGPUCullingEnabled())
@@ -5660,7 +5692,7 @@ namespace OloEngine
         DescribeView(slotIndex, inputs, layers, parts, slot.FirstPart);
         if (parts.IsEmpty())
             return false;
-        const FFoliageTreeTable& table = *m_Table.Source;
+        const FFoliageTreeTable& table = *m_Table.GetSource();
         const std::span<const FoliageGPUCuller::LayerView> layerSpan(layers.GetData(), static_cast<sizet>(layers.Num()));
         const u32 most = FoliageGPUCuller::MostRefs(table.GetHeader().RowCount);
 
@@ -5768,7 +5800,7 @@ namespace OloEngine
                                        TArray<u32>& firstPart) const
     {
         const bool mainView = slotIndex == static_cast<u32>(FoliageGPUCuller::ViewSlot::Main);
-        const auto tableLayers = static_cast<i32>(m_Table.Source->GetHeader().LayerCount);
+        const auto tableLayers = static_cast<i32>(m_Table.GetSource()->GetHeader().LayerCount);
         layers.Reset();
         layers.SetNum(tableLayers);
         parts.Reset();

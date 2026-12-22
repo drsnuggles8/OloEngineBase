@@ -19,6 +19,8 @@ A **chunk** is a square of 8 by 8 generator cells of one layer. A cell holds at 
 compute work group, and a plant never changes its chunk. At 90 trees a hectare a chunk is 84 m wide and its positions are exact to
 1.3 mm; a denser layer has smaller chunks and a finer step.
 
+A **tile** is a square of chunks, the unit that is streamed.
+
 A **plant ref** is `chunk << 6 | slot`. It is the only thing the cull writes and the only thing a draw streams, so no plant is ever copied.
 
 Rules:
@@ -29,6 +31,21 @@ Rules:
   Two shader stages that hash a decoded float position can disagree in the last bit, and a plant then has a hole or a double.
 - **Change the layout in both files at once.** `FoliageTreeTableTest` holds the encoder to its error bounds and
   `FoliageTreeTableShaderTest` decodes the same words on the GPU and compares.
+
+## Only near plants are on the GPU
+
+The CPU keeps the whole table. The GPU has the header, every layer and every chunk, and behind them a pool with the rows of the plants
+some camera can draw ([FoliageResidentTable.h](../../OloEngine/src/OloEngine/Terrain/Foliage/FoliageResidentTable.h)). A chunk whose plants
+are not there is rejected by its record alone, and a ref into it draws nothing.
+
+- **The unit is a tile**, a square of chunks. A layer has at most 32 by 32 tiles, and a tile's plants are consecutive rows.
+- **What a camera needs** is every tile within its layer's `ViewDistance`. Shadow views measure from the same main camera, so they need
+  nothing of their own. All of it is written before the view is culled: a plant is never late, whatever the camera does.
+- **A tile leaves only when its rows are needed**, the longest unused first, and never while a view of the last four frames could
+  draw it. So standing still or going back costs nothing. The pool grows in steps of half and never shrinks.
+- **A forest up to 262,144 plants (4 MB) is kept whole.**
+
+The forest of the start mountain is drawn to 1,400 m on a 10 km map, so about an eighth of its trees are on the GPU.
 
 ## One cull a view
 
@@ -48,5 +65,6 @@ A stream that is too short drops from its end, so pictures are lost before meshe
 
 ## What it costs
 
-A plant costs 16 B, about 1.3 B of chunk record in a full layer, and 4 B in the stream of each view that sees it. Before #2092 it
-cost 136 B: a 48 B instance row, a 64 B scene record, 4 B in a group list and 20 B of scratch, and 48 B more in each view.
+A plant near a camera costs 16 B, and 4 B in the stream of each view that sees it. Every plant costs its share of a chunk record, 1.3 B in
+a full layer. Before #2092 every plant of the map cost 136 B: a 48 B instance row, a 64 B scene record, 4 B in a group list and 20 B of
+scratch, and 48 B more in each view.

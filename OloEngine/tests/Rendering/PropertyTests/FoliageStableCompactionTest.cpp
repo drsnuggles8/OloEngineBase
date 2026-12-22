@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <iostream>
+#include <limits>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -75,6 +76,25 @@ namespace OloEngine::Tests
         }
 
         FoliageGPUCuller m_Culler;
+        // Whether the table holds every plant or only the tiles this view can see.
+        bool m_Streamed = false;
+        u32 m_ResidentRows = 0;
+
+        [[nodiscard]] bool StreamInto(FFoliageResidentTable& table, const Ref<FFoliageTreeTable>& source,
+                                      const FoliageGPUCuller::ViewInputs& inputs, const std::vector<FoliageGPUCuller::LayerView>& layers)
+        {
+            if (!m_Streamed)
+                return table.CreateWhole(source);
+            std::vector<f32> reaches;
+            for (const auto& layer : layers)
+                reaches.push_back(layer.MaxDistance);
+            table.SetKeepWholeRowsForTesting(0);
+            // With no eye yet there are only chunks; the view then brings its own plants.
+            const bool ready = table.Create(source, reaches, {}, 1) && table.Advance(std::numeric_limits<u64>::max()) &&
+                               table.GetResidency().GetResidentRows() == 0 && table.Require({ inputs.DistanceOrigin, inputs.MinStretch }, reaches, 2);
+            m_ResidentRows = table.GetResidency().GetResidentRows();
+            return ready;
+        }
 
         using Layers = std::vector<FoliageGPUCuller::LayerView>;
 
@@ -88,16 +108,16 @@ namespace OloEngine::Tests
                 for (const Level level : { Level::Near, Level::Near, Level::Middle, Level::Picture })
                     parts.push_back({ 6u, static_cast<u32>(parts.size()), layer, level });
             }
-            FoliageGPUCuller::TableResources resources;
+            FFoliageResidentTable table;
             FoliageGPUCuller::ViewResources view;
             RunInFrame([&]()
                        {
                 m_Culler.EnsureInitialised();
                 ASSERT_TRUE(m_Culler.IsAvailable());
-                ASSERT_TRUE(FoliageGPUCuller::UploadTable(resources, source));
+                ASSERT_TRUE(StreamInto(table, source, inputs, layers));
                 m_Culler.EnsureViewCapacity(view, capacity, *source, static_cast<u32>(parts.size()));
                 ASSERT_EQ(view.Capacity, capacity);
-                ASSERT_TRUE(m_Culler.Cull(resources, view, parts, layers, inputs, false)); });
+                ASSERT_TRUE(m_Culler.Cull(table, view, parts, layers, inputs, false)); });
             ASSERT_FALSE(HasFatalFailure());
             ASSERT_TRUE(m_Culler.ReadbackResult(view, out));
         }
@@ -261,5 +281,36 @@ namespace OloEngine::Tests
         std::vector<u32> drawn;
         ASSERT_NO_FATAL_FAILURE(Check(built->Table, inputs, layers, FoliageLod::Params{}, drawn));
         EXPECT_GT(drawn.size(), 500u);
+    }
+
+    TEST_F(FoliageStableCompactionTest, AStreamedTableDrawsWhatTheWholeOneDoes)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        if (!RenderCommand::SupportsIndirectFirstInstance())
+            GTEST_SKIP() << "this device does not take a first instance from an indirect command";
+
+        TreeTableForest forest;
+        forest.Extent = 1024.0f;
+        forest.HeightScale = 40.0f;
+        forest.Layers.Add(TreeTableLayer("Spruce", 0.03f));
+        forest.Layers.Add(TreeTableLayer("Larch", 0.01f));
+        const auto built = forest.Build();
+        ASSERT_TRUE(built && built->Table);
+        std::vector<FoliageGPUCuller::LayerView> layers(2);
+        layers[0].MaxDistance = 200.0f;
+        layers[0].NearTo = 60.0f;
+        layers[0].PictureFrom = 50.0f;
+        layers[1].MaxDistance = 120.0f;
+        const auto inputs = Looking({ 300.0f, 60.0f, 400.0f }, { 400.0f, 20.0f, 500.0f }, 1000.0f);
+
+        std::vector<u32> whole;
+        ASSERT_NO_FATAL_FAILURE(Check(built->Table, inputs, layers, FoliageLod::Params{}, whole));
+        ASSERT_GT(whole.size(), 200u);
+        m_Streamed = true;
+        std::vector<u32> streamed;
+        ASSERT_NO_FATAL_FAILURE(Check(built->Table, inputs, layers, FoliageLod::Params{}, streamed));
+        EXPECT_EQ(streamed, whole);
+        EXPECT_LT(m_ResidentRows, built->Table->GetHeader().RowCount / 3u) << "almost everything was streamed in";
+        std::cout << "[foliage-cull] streamed rows=" << m_ResidentRows << " of " << built->Table->GetHeader().RowCount << '\n';
     }
 } // namespace OloEngine::Tests

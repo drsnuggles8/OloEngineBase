@@ -2,13 +2,12 @@
 #include "FoliageTreeTable.h"
 
 #include "OloEngine/Math/Math.h"
-#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Terrain/Foliage/FoliageWind.h"
 
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
-#include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 
@@ -97,39 +96,53 @@ namespace OloEngine
             return BoundingBox(rootMin - low - glm::vec3(layer.Displacement), rootMax + high + glm::vec3(layer.Displacement));
         }
 
+        u32 TileEdge(u32 chunksAcross)
+        {
+            return std::bit_ceil(std::max((chunksAcross + kMaxTilesAcross - 1u) / kMaxTilesAcross, 1u));
+        }
+
         void OrderIntoChunks(const TArray<FoliagePlacement::Placement>& plants, TArray<u32>& rowOf, TArray<FChunkSpan>& chunks)
         {
             const i32 count = plants.Num();
             rowOf.SetNumUninitialized(count);
             chunks.Reset();
-            TArray<u32> column;
-            // The generator walks z rows, so the plants of one row of chunks follow each
-            // other. Within it, count each chunk's plants, give each chunk its rows, then deal
-            // them out in the generator's order.
-            for (i32 begin = 0; begin < count;)
+            if (count == 0)
+                return;
+            u32 across = 0;
+            for (const auto& plant : plants)
+                across = std::max({ across, plant.m_CellX / kChunkCells + 1u, plant.m_CellZ / kChunkCells + 1u });
+            const u32 edge = TileEdge(across);
+            const u32 tiles = (across + edge - 1u) / edge;
+            // A chunk's place: tile after tile, and rows of chunks within a tile.
+            const auto place = [edge, tiles](const FoliagePlacement::Placement& plant)
             {
-                const u32 cellZ = plants[begin].m_CellZ / kChunkCells;
-                u32 columns = 0;
-                i32 end = begin;
-                for (; end < count && plants[end].m_CellZ / kChunkCells == cellZ; ++end)
-                    columns = std::max(columns, plants[end].m_CellX / kChunkCells + 1u);
-                column.Init(0u, static_cast<i32>(columns));
-                for (i32 i = begin; i < end; ++i)
-                    ++column[static_cast<i32>(plants[i].m_CellX / kChunkCells)];
-                u32 next = static_cast<u32>(begin);
-                for (u32 x = 0; x < columns; ++x)
-                {
-                    const u32 held = std::exchange(column[static_cast<i32>(x)], next);
-                    // One plant a cell makes 64 the most a chunk can hold. A caller that
-                    // repeats a cell gets a second chunk on the same square, never a lost plant.
-                    for (u32 first = 0; first < held; first += kChunkPlants)
-                        chunks.Add(FChunkSpan{ x, cellZ, next + first, std::min(held - first, kChunkPlants) });
-                    next += held;
-                }
-                for (i32 i = begin; i < end; ++i)
-                    rowOf[i] = column[static_cast<i32>(plants[i].m_CellX / kChunkCells)]++;
-                begin = end;
+                const u32 x = plant.m_CellX / kChunkCells;
+                const u32 z = plant.m_CellZ / kChunkCells;
+                return static_cast<i32>(((z / edge * tiles + x / edge) * edge + z % edge) * edge + x % edge);
+            };
+            // Count each chunk's plants, give each chunk its rows, then deal the rows out in the
+            // generator's order.
+            TArray<u32> next;
+            next.Init(0u, static_cast<i32>(tiles * tiles * edge * edge));
+            for (const auto& plant : plants)
+                ++next[place(plant)];
+            u32 row = 0;
+            for (i32 at = 0; at < next.Num(); ++at)
+            {
+                const u32 held = std::exchange(next[at], row);
+                if (held == 0)
+                    continue;
+                const u32 within = static_cast<u32>(at) % (edge * edge);
+                const u32 tile = static_cast<u32>(at) / (edge * edge);
+                // One plant a cell makes 64 the most a chunk can hold. A caller that
+                // repeats a cell gets a second chunk on the same square, never a lost plant.
+                for (u32 first = 0; first < held; first += kChunkPlants)
+                    chunks.Add(FChunkSpan{ tile % tiles * edge + within % edge, tile / tiles * edge + within / edge, row + first,
+                                           std::min(held - first, kChunkPlants) });
+                row += held;
             }
+            for (i32 i = 0; i < count; ++i)
+                rowOf[i] = next[place(plants[i])]++;
         }
     } // namespace FoliageTreeTable
 
@@ -139,7 +152,7 @@ namespace OloEngine
         layer.FirstChunk = static_cast<u32>(m_Chunks.Num());
         layer.FirstRow = static_cast<u32>(m_Rows.Num());
         m_Layers.Add(layer);
-        m_Sizing.AddDefaulted();
+        m_LayerTiles.Add({ static_cast<u32>(m_Tiles.Num()), 0u });
     }
 
     void FFoliageTreeTable::AddLayer(std::span<const FoliageInstanceRecord> records,
@@ -164,14 +177,11 @@ namespace OloEngine
         glm::vec2 scale(std::numeric_limits<f32>::max(), std::numeric_limits<f32>::lowest());
         glm::vec2 height = scale;
         f32 tint = 0.0f;
-        glm::vec2 roots(std::numeric_limits<f32>::max(), std::numeric_limits<f32>::lowest());
         for (sizet i = 0; i < records.size(); ++i)
         {
             const FoliageInstanceRecord& record = records[i];
             scale = { std::min(scale.x, record.m_Scale), std::max(scale.y, record.m_Scale) };
             height = { std::min(height.x, record.m_Height), std::max(height.y, record.m_Height) };
-            roots = { std::min({ roots.x, record.m_Position.x, record.m_Position.z }),
-                      std::max({ roots.y, record.m_Position.x, record.m_Position.z }) };
             const glm::vec4& color = plants[static_cast<i32>(i)].m_Row.ColorAlpha;
             tint = std::max({ tint, color.r, color.g, color.b });
         }
@@ -190,11 +200,12 @@ namespace OloEngine
         m_Rows.Reserve(m_Rows.Num() + plants.Num());
         m_Chunks.Reserve(m_Chunks.Num() + chunks.Num());
 
-        // About 32 sizing cells across what the layer covers, never finer than its chunks.
-        const f32 sizingSize = std::max(layer.ChunkSize, (roots.y - std::min(roots.x, 0.0f)) / 32.0f);
-        const auto sizingColumns = static_cast<i32>(std::max(roots.y, 0.0f) / sizingSize) + 1;
-        TArray<FSizingCell> sizing;
-        sizing.SetNum(sizingColumns * sizingColumns);
+        u32 across = 0;
+        for (const FChunkSpan& span : chunks)
+            across = std::max({ across, span.CellX + 1u, span.CellZ + 1u });
+        const u32 tileEdge = TileEdge(across);
+        glm::uvec2 tileAt(~0u);
+        u32& layerTiles = m_LayerTiles.Last().y;
 
         for (const FChunkSpan& span : chunks)
         {
@@ -257,31 +268,39 @@ namespace OloEngine
             }
             m_Chunks.Add(chunk);
 
-            const glm::ivec2 at = glm::clamp(glm::ivec2(glm::vec2(rootMin.x, rootMin.z) / sizingSize), glm::ivec2(0), glm::ivec2(sizingColumns - 1));
-            FSizingCell& cell = sizing[at.y * sizingColumns + at.x];
-            cell.RootMin = cell.Plants == 0 ? rootMin : glm::min(cell.RootMin, rootMin);
-            cell.RootMax = cell.Plants == 0 ? rootMax : glm::max(cell.RootMax, rootMax);
-            cell.MaxScale = std::max(cell.MaxScale, chunk.MaxScale);
-            cell.MaxHeightScale = std::max(cell.MaxHeightScale, chunk.MaxHeightScale);
-            cell.Plants += span.Count;
+            // Chunks come tile after tile, so a new tile starts where its square does.
+            const glm::uvec2 at(span.CellX / tileEdge, span.CellZ / tileEdge);
+            if (at != tileAt)
+            {
+                tileAt = at;
+                ++layerTiles;
+                FFoliageTreeTile tile;
+                tile.Layer = layerIndex;
+                tile.FirstChunk = static_cast<u32>(m_Chunks.Num()) - 1u;
+                tile.FirstRow = chunk.FirstRow;
+                tile.FirstMoved = chunk.FirstMoved;
+                tile.RootMin = rootMin;
+                tile.RootMax = rootMax;
+                m_Tiles.Add(tile);
+            }
+            FFoliageTreeTile& tile = m_Tiles.Last();
+            ++tile.ChunkCount;
+            tile.RowCount += span.Count;
+            tile.MovedCount = static_cast<u32>(m_Moved.Num()) - tile.FirstMoved;
+            tile.Plants += span.Count;
+            tile.RootMin = glm::min(tile.RootMin, rootMin);
+            tile.RootMax = glm::max(tile.RootMax, rootMax);
+            tile.MaxScale = std::max(tile.MaxScale, chunk.MaxScale);
+            tile.MaxHeightScale = std::max(tile.MaxHeightScale, chunk.MaxHeightScale);
         }
-        auto& kept = m_Sizing.Last();
-        for (const FSizingCell& cell : sizing)
-            if (cell.Plants > 0)
-                kept.Add(cell);
     }
 
     bool FFoliageTreeTable::Finish()
     {
-        constexpr u32 kWord = sizeof(u32);
         m_Header.LayerCount = static_cast<u32>(m_Layers.Num());
         m_Header.ChunkCount = static_cast<u32>(m_Chunks.Num());
         m_Header.RowCount = static_cast<u32>(m_Rows.Num());
         m_Header.MovedCount = static_cast<u32>(m_Moved.Num());
-        m_Header.LayerOffset = 0;
-        m_Header.ChunkOffset = m_Header.LayerCount * static_cast<u32>(sizeof(FFoliageLayerRecord) / kWord);
-        m_Header.RowOffset = m_Header.ChunkOffset + m_Header.ChunkCount * static_cast<u32>(sizeof(FFoliageChunkRecord) / kWord);
-        m_Header.MovedOffset = m_Header.RowOffset + m_Header.RowCount * static_cast<u32>(sizeof(FFoliageTreeRow) / kWord);
         if (m_Header.LayerCount > FoliageTreeTable::kMaxLayers)
         {
             OLO_CORE_ERROR("Foliage: {} layers, tree kinds included, and one system draws at most {}. None of its plants are drawn.",
@@ -313,10 +332,8 @@ namespace OloEngine
 
     u64 FFoliageTreeTable::GetCpuBytes() const
     {
-        u64 bytes = sizeof(*this) + m_Layers.GetAllocatedSize() + m_Chunks.GetAllocatedSize() + m_Rows.GetAllocatedSize() +
-                    m_Moved.GetAllocatedSize() + m_Sizing.GetAllocatedSize();
-        for (const auto& cells : m_Sizing)
-            bytes += cells.GetAllocatedSize();
+        const u64 bytes = sizeof(*this) + m_Layers.GetAllocatedSize() + m_Chunks.GetAllocatedSize() + m_Rows.GetAllocatedSize() +
+                          m_Moved.GetAllocatedSize() + m_Tiles.GetAllocatedSize() + m_LayerTiles.GetAllocatedSize();
         return bytes;
     }
 
@@ -332,39 +349,10 @@ namespace OloEngine
         return true;
     }
 
-    u64 FFoliageTreeTable::GetLayerRecordOffset(u32 layer) const
+    BoundingBox FFoliageTreeTable::GetTileBounds(const FFoliageTreeTile& tile) const
     {
-        return sizeof(FFoliageTreeTableHeader) + static_cast<u64>(layer) * sizeof(FFoliageLayerRecord);
-    }
-
-    bool FFoliageTreeTable::Upload(RHI::ResourceHandle buffer, u64& cursor, u64 maxBytes) const
-    {
-        struct Section
-        {
-            const void* Data;
-            u64 Bytes;
-        };
-        const std::array sections{ Section{ &m_Header, sizeof(m_Header) },
-                                   Section{ m_Layers.GetData(), static_cast<u64>(m_Layers.Num()) * sizeof(FFoliageLayerRecord) },
-                                   Section{ m_Chunks.GetData(), static_cast<u64>(m_Chunks.Num()) * sizeof(FFoliageChunkRecord) },
-                                   Section{ m_Rows.GetData(), static_cast<u64>(m_Rows.Num()) * sizeof(FFoliageTreeRow) },
-                                   Section{ m_Moved.GetData(), static_cast<u64>(m_Moved.Num()) * sizeof(FFoliageMovedPose) } };
-        u64 start = 0;
-        for (const Section& section : sections)
-        {
-            const u64 end = start + section.Bytes;
-            if (cursor < end && maxBytes > 0)
-            {
-                const u64 bytes = std::min(end - cursor, maxBytes);
-                if (!RenderCommand::TryUploadBufferSubData(buffer, cursor, bytes,
-                                                           static_cast<const u8*>(section.Data) + (cursor - start)))
-                    return false;
-                cursor += bytes;
-                maxBytes -= bytes;
-            }
-            start = end;
-        }
-        return true;
+        return FoliageTreeTable::PlantBounds(tile.RootMin, tile.RootMax, tile.MaxScale, tile.MaxHeightScale,
+                                             m_Layers[static_cast<i32>(tile.Layer)]);
     }
 
     FFoliageDecodedTree FFoliageTreeTable::Decode(u32 ref) const

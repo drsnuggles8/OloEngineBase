@@ -7,6 +7,7 @@
 #include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Renderer/RHI/RHITypes.h"
 #include "OloEngine/Renderer/Shadow/FoliageShadowInvalidation.h"
+#include "OloEngine/Terrain/Foliage/FoliageResidentTable.h"
 #include "OloEngine/Terrain/Foliage/FoliageTreeTable.h"
 
 #include <glm/glm.hpp>
@@ -201,18 +202,6 @@ namespace OloEngine
         // ShadowRenderPass static_asserts.
         static constexpr u32 kMaxSizingViewsPerSlot = 512;
 
-        // The table on the GPU, with the CPU copy it came from.
-        struct TableResources
-        {
-            Ref<StorageBuffer> Buffer;
-            Ref<FFoliageTreeTable> Source;
-
-            [[nodiscard]] bool IsValid() const
-            {
-                return Buffer != nullptr && Source != nullptr && Source->GetHeader().RowCount > 0;
-            }
-        };
-
         // Per view slot.
         struct ViewResources
         {
@@ -257,11 +246,6 @@ namespace OloEngine
             return m_LoadFailed;
         }
 
-        // Fresh backing for `source`, empty until FFoliageTreeTable::Upload has filled it. False
-        // when the allocation failed.
-        [[nodiscard]] static bool AllocateTable(TableResources& out, const Ref<FFoliageTreeTable>& source);
-        // Allocate and fill at once.
-        [[nodiscard]] static bool UploadTable(TableResources& out, const Ref<FFoliageTreeTable>& source);
         // A buffer of plant refs with the layout every foliage vertex array streams, or null.
         [[nodiscard]] static Ref<VertexBuffer> CreateRefStream(u32 refs, const u32* data = nullptr);
 
@@ -353,7 +337,7 @@ namespace OloEngine
         // Dispatch the five kernels. `layers` is parallel to the table's layers. Returns false
         // without dispatching when anything is missing, so the caller can take the
         // uncompacted path.
-        bool Cull(const TableResources& table, ViewResources& view, std::span<const Part> parts,
+        bool Cull(const FFoliageResidentTable& table, ViewResources& view, std::span<const Part> parts,
                   std::span<const LayerView> layers, const ViewInputs& inputs, bool emitStats);
 
         // Artificially shrink the capacity the stream is cut at, so
