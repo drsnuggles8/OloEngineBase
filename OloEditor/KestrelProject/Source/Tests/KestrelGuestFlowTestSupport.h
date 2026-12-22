@@ -31,6 +31,7 @@ namespace Kestrel::Tests
 
     inline void BuildFirstDescent(OloEngine::Ref<OloEngine::Scene>& scene)
     {
+        ResetWaterSystems();
         scene = OloEngine::Scene::Create();
         ASSERT_TRUE(OloEngine::SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
         scene->SetRenderingEnabled(false);

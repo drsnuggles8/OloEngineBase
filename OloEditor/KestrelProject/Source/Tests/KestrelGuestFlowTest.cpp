@@ -65,6 +65,7 @@ namespace Kestrel::Tests
                 std::ifstream input(ProjectDirectory() / "Fixtures" / name);
                 return nlohmann::json::parse(input);
             };
+            ResetWaterSystems();
             auto scene = PrepareGameFixtureScene(load("cp1-guests.json"), load("cp1-guests-ladder.json").at("configurations").at(0), 42);
             RunUntil(*scene, second);
             return scene;

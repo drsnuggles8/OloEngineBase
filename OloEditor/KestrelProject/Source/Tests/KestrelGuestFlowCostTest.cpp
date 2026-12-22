@@ -127,6 +127,7 @@ namespace Kestrel::Tests
             if (configuration.at("stress").get<bool>())
                 continue;
             const std::string id = configuration.at("id").get<std::string>();
+            ResetWaterSystems();
             auto scene = PrepareGameFixtureScene(fixture, configuration, 42);
             while (Clock::Now(*scene) < 12 * 3'600)
                 scene->OnUpdateRuntimeFixed(Timestep{ 1.0f / 60.0f }, 1.0f / 60.0f);
