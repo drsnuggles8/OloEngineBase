@@ -1400,6 +1400,7 @@ namespace OloEngine
                 rule.MaxSlopeDeg = ruleNode["MaxSlopeDeg"].as<f32>(rule.MaxSlopeDeg);
                 rule.SlopeBlend = ruleNode["SlopeBlend"].as<f32>(rule.SlopeBlend);
                 rule.Strength = ruleNode["Strength"].as<f32>(rule.Strength);
+                rule.SlopeNoiseDeg = ruleNode["SlopeNoiseDeg"].as<f32>(rule.SlopeNoiseDeg);
                 terrain.m_LayerRules.Add(rule);
             }
         }
@@ -1434,6 +1435,7 @@ namespace OloEngine
                 sanitize(r.MaxSlopeDeg, 0.0f, 90.0f, 90.0f);
                 sanitize(r.SlopeBlend, 0.0f, 90.0f, 0.0f);
                 sanitize(r.Strength, 0.0f, 16.0f, 1.0f);
+                sanitize(r.SlopeNoiseDeg, 0.0f, 45.0f, 0.0f);
                 if (r.MinHeight > r.MaxHeight)
                     std::swap(r.MinHeight, r.MaxHeight);
                 if (r.MinSlopeDeg > r.MaxSlopeDeg)
@@ -5638,6 +5640,7 @@ namespace OloEngine
                     out << YAML::Key << "MaxSlopeDeg" << YAML::Value << rule.MaxSlopeDeg;
                     out << YAML::Key << "SlopeBlend" << YAML::Value << rule.SlopeBlend;
                     out << YAML::Key << "Strength" << YAML::Value << rule.Strength;
+                    out << YAML::Key << "SlopeNoiseDeg" << YAML::Value << rule.SlopeNoiseDeg;
                     out << YAML::EndMap;
                 }
                 out << YAML::EndSeq;

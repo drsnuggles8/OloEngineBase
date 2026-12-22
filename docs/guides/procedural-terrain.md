@@ -84,6 +84,7 @@ struct TerrainLayerRule {
     f32 MinHeight, MaxHeight, HeightBlend;   // normalized [0,1] height + soft edge
     f32 MinSlopeDeg, MaxSlopeDeg, SlopeBlend; // surface slope in degrees + soft edge
     f32 Strength;                             // weight multiplier
+    f32 SlopeNoiseDeg;                        // breaks the slope edge into patches; same value on neighbouring bands
 };
 ```
 

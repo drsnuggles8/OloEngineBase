@@ -579,7 +579,7 @@ namespace OloEngine::Tests
         EXPECT_EQ(countOccurrences(samplingSrc, "smoothstep(0.01, 0.25, blend) * fade"), 1u);
         EXPECT_EQ(countOccurrences(samplingSrc, "float normalScale = length(normalMatrix[1]);"), 1u);
         EXPECT_EQ(countOccurrences(samplingSrc, "normal = normalize(normal + (normalMatrix * localRelief) / normalScale);"), 1u);
-        EXPECT_EQ(countOccurrences(pbrSrc, "oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix,"), 1u);
+        EXPECT_EQ(countOccurrences(pbrSrc, "oloTerrainApplyMacroMap(layerCoords, viewDistance, terrainNormalMatrix,"), 1u);
         EXPECT_EQ(countOccurrences(gbufSrc, "oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix,"), 1u);
 
         // Pin the exact GLSL canopy-relief math on a one-axis +U coverage ramp under

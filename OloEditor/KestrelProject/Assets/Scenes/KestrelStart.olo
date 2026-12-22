@@ -79,13 +79,14 @@ Entities:
       VTMaxTileBakesPerFrame: 16
       VTCompressedCache: true
       AutoMaterial: true
-      SplatmapGenResolution: 1024
+      SplatmapGenResolution: 2048
       LayerResolution: 1024
-      # Meadow, rock where it is too steep for soil, scree in the band between them.
+      # Meadow, rock where it is too steep for soil, scree in the band between them and above the trees.
       LayerRules:
-        - { LayerIndex: 0, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 0, MaxSlopeDeg: 36, SlopeBlend: 4, Strength: 1 }
-        - { LayerIndex: 2, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 37, MaxSlopeDeg: 43, SlopeBlend: 3, Strength: 1 }
-        - { LayerIndex: 1, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 44, MaxSlopeDeg: 90, SlopeBlend: 4, Strength: 1 }
+        - { LayerIndex: 0, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 0, MaxSlopeDeg: 36, SlopeBlend: 2, Strength: 1, SlopeNoiseDeg: 9 }
+        - { LayerIndex: 2, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 37, MaxSlopeDeg: 43, SlopeBlend: 2, Strength: 1, SlopeNoiseDeg: 9 }
+        - { LayerIndex: 1, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 44, MaxSlopeDeg: 90, SlopeBlend: 2, Strength: 1, SlopeNoiseDeg: 9 }
+        - { LayerIndex: 2, MinHeight: 0.74, MaxHeight: 1, HeightBlend: 0.12, MinSlopeDeg: 14, MaxSlopeDeg: 43, SlopeBlend: 6, Strength: 3, SlopeNoiseDeg: 9 }
       Layers:
         - Name: Meadow
           AlbedoPath: Assets/Terrain/Ground/Meadow_Color.jpg

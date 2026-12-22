@@ -6845,6 +6845,8 @@ namespace OloEngine
                             component.m_AutoSplatNeedsRebuild = true;
                         if (ImGui::DragFloat("Slope Blend (deg)", &rule.SlopeBlend, 0.2f, 0.0f, 45.0f))
                             component.m_AutoSplatNeedsRebuild = true;
+                        if (ImGui::DragFloat("Slope Noise (deg)", &rule.SlopeNoiseDeg, 0.1f, 0.0f, 45.0f))
+                            component.m_AutoSplatNeedsRebuild = true;
                         if (ImGui::DragFloat("Strength", &rule.Strength, 0.02f, 0.0f, 4.0f))
                             component.m_AutoSplatNeedsRebuild = true;
                         ImGui::TreePop();

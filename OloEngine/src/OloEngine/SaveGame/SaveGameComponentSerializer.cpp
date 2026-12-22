@@ -729,6 +729,7 @@ namespace OloEngine
         ar << r.MinHeight << r.MaxHeight << r.HeightBlend;
         ar << r.MinSlopeDeg << r.MaxSlopeDeg << r.SlopeBlend;
         ar << r.Strength;
+        ar << r.SlopeNoiseDeg;
     }
 
     // ========================================================================
@@ -2450,6 +2451,7 @@ namespace OloEngine
                 sanitize(r.MaxSlopeDeg, 0.0f, 90.0f, 90.0f);
                 sanitize(r.SlopeBlend, 0.0f, 90.0f, 0.0f);
                 sanitize(r.Strength, 0.0f, 16.0f, 1.0f);
+                sanitize(r.SlopeNoiseDeg, 0.0f, 45.0f, 0.0f);
                 if (r.MinHeight > r.MaxHeight)
                     std::swap(r.MinHeight, r.MaxHeight);
                 if (r.MinSlopeDeg > r.MaxSlopeDeg)
