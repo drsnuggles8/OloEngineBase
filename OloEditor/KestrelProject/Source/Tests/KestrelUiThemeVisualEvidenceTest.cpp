@@ -125,7 +125,7 @@ namespace Kestrel::Tests
             return maxDelta;
         }
 
-        TEST(KestrelUiThemeVisualEvidence, CapturesAllThreeSwappableThemesAt1080p)
+        TEST(KestrelUiThemeVisualEvidence, CapturesEverySwappableThemeAt1080p)
         {
 #if OLO_ENABLE_CSHARP_SCRIPTING
             const auto mode = Env::Get("OLO_KESTREL_THEME_VISUAL");
