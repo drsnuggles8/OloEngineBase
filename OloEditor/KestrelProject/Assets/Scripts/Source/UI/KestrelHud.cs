@@ -33,6 +33,8 @@ namespace Kestrel.UI
         private readonly Dictionary<ulong, string> m_LastText = new Dictionary<ulong, string>();
         private readonly ButtonClick[] m_SpeedClicks = new ButtonClick[SpeedButtons];
         private readonly ButtonClick[] m_FeedClicks = new ButtonClick[FeedRows];
+        // By notification: a new one moves the rows down, also while the button is held on one.
+        private readonly RowClicks<int> m_FeedPresses = new RowClicks<int>(FeedRows);
         private readonly Entity[] m_FeedRows = new Entity[FeedRows];
         private readonly UITextComponent[] m_FeedText = new UITextComponent[FeedRows];
         private readonly UITextComponent[] m_FeedGlyph = new UITextComponent[FeedRows];
@@ -961,16 +963,27 @@ namespace Kestrel.UI
                 HandleOperatorInput();
 
             // N opens what the newest notification is about, without the mouse.
-            int keyed = !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) && Input.IsKeyJustPressed(KeyCode.N) && m_Feed.Visible.Count > 0 ? 0 : -1;
+            bool keyed = !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) && Input.IsKeyJustPressed(KeyCode.N);
             for (int i = 0; i < FeedRows; ++i)
             {
-                if ((!m_FeedClicks[i].Poll() && i != keyed) || i >= m_Feed.Visible.Count)
+                int? shown = i < m_Feed.Visible.Count ? m_Feed.Visible[i].Id : (int?)null;
+                int? opened = m_FeedPresses.Poll(i, m_FeedClicks[i], shown) ?? (keyed && i == 0 ? shown : null);
+                if (opened is int id)
+                    OpenNotification(id);
+            }
+        }
+
+        private void OpenNotification(int id)
+        {
+            foreach (ResortNotification notification in m_View.Notifications ?? Array.Empty<ResortNotification>())
+            {
+                if (notification.Id != id)
                     continue;
-                ResortNotification notification = m_Feed.Visible[i];
                 if (notification.SubjectLiftId >= 0)
                     Select(notification.SubjectLiftId, 0);
-                m_Feed.Dismiss(notification.Id);
+                break;
             }
+            m_Feed.Dismiss(id);
         }
 
         // A tool cancelled by Escape still owns input for the rest of the tick,
