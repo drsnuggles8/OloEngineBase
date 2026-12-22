@@ -1101,6 +1101,52 @@ namespace Kestrel::Tests
         EXPECT_EQ(stop(200.0f, 600.0f).State, G::FoodStopState::NoWayThere) << "the lift is shut";
     }
 
+    // Guests at a stop go to the first building open there, so a second one is told.
+    TEST_F(KestrelGuests, ASecondRestaurantAtAStopIsToldItsGuestsGoToTheFirst)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Run(210, kHome, 10, 60, 1);
+        mountain.Run(211, 10, kHome, 60, 1);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut", 200, 130);
+        const u64 restaurant = PlaceFood(*m_Scene, "kestrel.building.restaurant", 200, 60);
+        RunUntil(*m_Scene, At(9));
+        const auto site = [&]
+        { return G::FindFoodStop(*m_Scene, 230.0f, 100.0f).State; };
+        const auto asks = [&](u64 id)
+        {
+            const auto stop = G::FindFoodStop(*m_Scene, 200.0f, id == hut ? 130.0f : 60.0f, id);
+            EXPECT_EQ(stop.Node, 10u);
+            return stop.State;
+        };
+        const auto eatsAt = [&]
+        {
+            auto& guest = OneVisitor(*m_Scene);
+            guest.Where = 10;
+            guest.Day.Hunger = G::Tuning::kLunch;
+            RunUntil(*m_Scene, Clock::Now(*m_Scene) + 180);
+            return guest.Day.Facility;
+        };
+        EXPECT_EQ(site(), G::FoodStopState::Open) << "neither is open yet";
+
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ restaurant });
+        EXPECT_EQ(site(), G::FoodStopState::Served);
+        EXPECT_EQ(asks(restaurant), G::FoodStopState::Open);
+        EXPECT_EQ(asks(hut), G::FoodStopState::Open) << "built first, it takes the guests when it opens";
+        EXPECT_EQ(eatsAt(), restaurant);
+
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
+        EXPECT_EQ(site(), G::FoodStopState::Served);
+        EXPECT_EQ(asks(hut), G::FoodStopState::Open);
+        EXPECT_EQ(asks(restaurant), G::FoodStopState::Served);
+        EXPECT_EQ(eatsAt(), hut);
+
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ hut });
+        EXPECT_EQ(asks(restaurant), G::FoodStopState::Open);
+        EXPECT_EQ(eatsAt(), restaurant);
+    }
+
     TEST_F(KestrelGuests, LunchAtClosingUsesEachRunsActualTravelTime)
     {
         const auto visit = [](Scene& scene, u64 second)

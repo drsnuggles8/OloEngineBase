@@ -146,6 +146,18 @@ namespace Kestrel::Guests
             return state;
         }
 
+        // The node an open restaurant or hut stands for: its nearest open one.
+        template<typename IsOpen>
+        std::optional<u64> StopOf(const Scene& scene, const PisteNetwork::Network& network, const Construction::Record& record, IsOpen&& open)
+        {
+            if (!record.Present || record.Kind != Construction::Kind::Building || !ServesFood(record.Definition.ToView()))
+                return std::nullopt;
+            if (const auto gate = Construction::QueryAvailability(scene, record.Id); !gate || !gate->AllowsPassengerRevenue())
+                return std::nullopt;
+            const auto nearest = NearestStop(network, record.Center.x, record.Center.z, open);
+            return nearest ? std::optional(nearest->first) : std::nullopt;
+        }
+
         // Associate a green facility with its nearest open network node.
         // Ties use the first node ID and then the first construction ID.
         template<typename IsOpen>
@@ -156,13 +168,8 @@ namespace Kestrel::Guests
                 return;
             for (const auto& record : site->Records)
             {
-                if (!record.Present || record.Kind != Construction::Kind::Building || !ServesFood(record.Definition.ToView()))
-                    continue;
-                if (const auto gate = Construction::QueryAvailability(scene, record.Id); !gate || !gate->AllowsPassengerRevenue())
-                    continue;
-
-                const auto nearest = NearestStop(network, record.Center.x, record.Center.z, open);
-                const u32 stop = nearest ? NodeIndex(cache, nearest->first) : kUnreachable;
+                const auto node = StopOf(scene, network, record, open);
+                const u32 stop = node ? NodeIndex(cache, *node) : kUnreachable;
                 if (stop == kUnreachable)
                     continue;
                 const i32 nodes = cache.NodeIds.Num();
@@ -581,7 +588,7 @@ namespace Kestrel::Guests
         return definition == "kestrel.building.restaurant" || definition == "kestrel.building.hut";
     }
 
-    FoodStop FindFoodStop(const Scene& scene, f32 x, f32 z)
+    FoodStop FindFoodStop(const Scene& scene, f32 x, f32 z, u64 building)
     {
         const auto* network = PisteNetwork::Find(scene);
         if (!network)
@@ -596,7 +603,21 @@ namespace Kestrel::Guests
             return {};
         // A building serves its nearest open stop only (LocateServices), so another
         // stop with a way home does not help one whose nearest is a dead end.
-        const FoodStopState state = open ? WaysAt(scene, *network, stop->first, isOpen) : FoodStopState::Closed;
+        FoodStopState state = open ? WaysAt(scene, *network, stop->first, isOpen) : FoodStopState::Closed;
+        // Guests at a stop go to the first open building recorded there (LocateServices).
+        if (const auto* site = Construction::Find(scene); site && state == FoodStopState::Open)
+        {
+            for (const auto& record : site->Records)
+            {
+                if (record.Id == building)
+                    break;
+                if (StopOf(scene, *network, record, isOpen) == stop->first)
+                {
+                    state = FoodStopState::Served;
+                    break;
+                }
+            }
+        }
         return { stop->first, state, static_cast<f32>(std::sqrt(stop->second)) };
     }
 

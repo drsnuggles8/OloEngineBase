@@ -1054,7 +1054,7 @@ namespace Kestrel.UI
             else if (operable)
             {
                 InternalCalls.Construction_GetOperation(building.Id, out ulong left, out _, out _, out long testCost);
-                content = BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center) : (FoodStop?)null,
+                content = BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center, building.Id) : (FoodStop?)null,
                                                    m_Resort.MealsToday, m_Resort.FoodIncomeToday);
             }
             SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : food ? "FOOD AND SHELTER" : PanelEyebrow(route, isLift, lift != null));

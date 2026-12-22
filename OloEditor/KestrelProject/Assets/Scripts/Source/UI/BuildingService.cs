@@ -8,7 +8,7 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern uint Guests_GetFoodStop(float x, float z, out float metres, out uint walk);
+        internal static extern uint Guests_GetFoodStop(float x, float z, ulong building, out float metres, out uint walk);
     }
 }
 
@@ -25,7 +25,8 @@ namespace Kestrel.UI
             Open,
             Closed,
             NoWayThere,
-            NoWayHome
+            NoWayHome,
+            Served
         }
 
         public readonly Reach State;
@@ -40,9 +41,10 @@ namespace Kestrel.UI
             Walk = walk;
         }
 
-        public static FoodStop At(Vector3 absolute)
+        /// <param name="building">The placed building that asks, or 0 for a site nothing stands on yet.</param>
+        public static FoodStop At(Vector3 absolute, ulong building = 0)
         {
-            uint state = InternalCalls.Guests_GetFoodStop(absolute.X, absolute.Z, out float metres, out uint walk);
+            uint state = InternalCalls.Guests_GetFoodStop(absolute.X, absolute.Z, building, out float metres, out uint walk);
             return new FoodStop((Reach)state, metres, walk);
         }
     }
@@ -64,6 +66,7 @@ namespace Kestrel.UI
             FoodStop.Reach.Closed => $"The stop {(int)Math.Round(stop.Metres)} m away is closed",
             FoodStop.Reach.NoWayThere => $"No open way to the stop {(int)Math.Round(stop.Metres)} m away",
             FoodStop.Reach.NoWayHome => $"No way home from the stop {(int)Math.Round(stop.Metres)} m away",
+            FoodStop.Reach.Served => $"The stop {(int)Math.Round(stop.Metres)} m away is already served",
             _ => $"No station or piste end within {stop.Walk} m"
         };
 
@@ -74,6 +77,7 @@ namespace Kestrel.UI
             FoodStop.Reach.Closed => "Valid. " + Reach(stop),
             FoodStop.Reach.NoWayThere => $"Valid, but no guests: no open way to the stop {(int)Math.Round(stop.Metres)} m away",
             FoodStop.Reach.NoWayHome => $"Valid, but no guests: no way home from the stop {(int)Math.Round(stop.Metres)} m away",
+            FoodStop.Reach.Served => $"Valid, but no guests: the stop {(int)Math.Round(stop.Metres)} m away is already served",
             _ => $"Valid, but no guests: no station or piste end within {stop.Walk} m"
         };
 

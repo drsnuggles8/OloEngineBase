@@ -369,15 +369,15 @@ namespace Kestrel::World
 
         // Where a restaurant or hut at an absolute X/Z point finds its guests, as
         // Guests::FoodStopState. The build tool and the building panel ask before the
-        // player pays.
-        u32 ReadFoodStop(f32 x, f32 z, f32* metres, u32* walk)
+        // player pays; `building` is the placed one that asks, or 0.
+        u32 ReadFoodStop(f32 x, f32 z, u64 building, f32* metres, u32* walk)
         {
             *metres = 0.0f;
             *walk = Guests::Tuning::kWalkMetres;
             const auto* scene = ScriptEngine::GetSceneContext();
             if (!scene || !std::isfinite(x) || !std::isfinite(z))
                 return 0;
-            const auto stop = Guests::FindFoodStop(*scene, x, z);
+            const auto stop = Guests::FindFoodStop(*scene, x, z, building);
             *metres = stop.Metres;
             return static_cast<u32>(stop.State);
         }
