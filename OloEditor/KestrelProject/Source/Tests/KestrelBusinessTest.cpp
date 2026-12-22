@@ -122,7 +122,7 @@ namespace Kestrel::Tests
         SCOPED_TRACE(run.Business().dump());
         run.ExpectAllHold();
         for (const char* name : { "business_days_complete", "visits_conserved", "pass_sales_reconcile", "food_sales_reconcile", "days_match_ledger",
-                                  "cash_explained", "running_costs_post", "season_closed", "native_demand", "paid_operators", "ledger_balanced" })
+                                  "cash_explained", "running_costs_post", "running_costs_once", "season_closed", "native_demand", "paid_operators", "ledger_balanced" })
             EXPECT_TRUE(run.Invariants.contains(name)) << name;
 
         const Json& business = run.Business();
@@ -195,6 +195,15 @@ namespace Kestrel::Tests
         EXPECT_TRUE(fails("pass_sales_reconcile")) << "a pass posted twice";
         ASSERT_EQ(Ledger::RecordRevenue(ledger, Construction::kBook, december, Ledger::RevenueCategory::FoodAndBeverage, 100), Ledger::PostingError::None);
         EXPECT_TRUE(fails("food_sales_reconcile")) << "a meal nobody ate";
+        // A running cost posted twice before midnight is in the day, the month and the
+        // cash alike: only the seconds the lifts counted say otherwise.
+        for (const auto category : { Ledger::ExpenseCategory::Wages, Ledger::ExpenseCategory::Energy, Ledger::ExpenseCategory::Maintenance })
+        {
+            ASSERT_EQ(Ledger::RecordExpense(ledger, Construction::kBook, december, category, 1), Ledger::PostingError::None);
+            EXPECT_TRUE(fails("running_costs_once")) << static_cast<u32>(category);
+            for (const char* blind : { "days_match_ledger", "cash_explained", "running_costs_post" })
+                EXPECT_EQ(run.Invariants.at(blind), Json(true)) << blind;
+        }
         ASSERT_FALSE(economy.Days.IsEmpty());
         economy.Days.Last().Flows.Wages -= 100;
         EXPECT_TRUE(fails("days_match_ledger")) << "a wage missing from its day";

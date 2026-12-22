@@ -250,6 +250,7 @@ these invariants:
 | `days_match_ledger` | the operating lines of a month's days equal the ledger's own month, line by line |
 | `cash_explained` | cash = owner's money + profit + depreciation - capex + loans, over every financial year |
 | `running_costs_post` | lifts and wages cost at least their full rate for every opening hour ([D-18](../gameplay/economy.md#d-18)) |
+| `running_costs_once` | energy, maintenance and wages equal, to the minor unit, their rates times the seconds the lifts counted themselves (`Lift::CostedSeconds`, `OperatorSeconds`), the last queue after closing included |
 | `season_closed` | the run ended in May with April closed, season passes expired and depreciation charged (season configurations) |
 | `native_demand`, `paid_operators` | no test arrival source and no test staffing took part |
 
@@ -278,8 +279,8 @@ The driver runs every configuration twice on the seed and requires equal digests
 configurations: each dearer day pass sells fewer passes and keeps more people at home, the best takings
 lie inside the price range, and the restaurant sells meals and raises satisfaction, visitors and the daily result. It prints the
 response table and writes `cp2-summary.json`. `KestrelFirstBusiness.*` in `Kestrel-Tests` runs the
-valley season and a four-group region through the same fixture, and checks that the audit fails when a pass is
-posted twice or a day, a wage or a visitor goes missing.
+valley season and a four-group region through the same fixture, and checks that the audit fails when a pass, a
+wage or a lift cost is posted twice or a day, a wage or a visitor goes missing.
 
 <a id="guest-fixture"></a>
 
