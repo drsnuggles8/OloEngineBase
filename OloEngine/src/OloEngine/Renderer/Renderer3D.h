@@ -385,7 +385,7 @@ namespace OloEngine
             // observed temporal projection, a consumed motion-history reset, a
             // valid Hi-Z pyramid, a non-zero render origin.
             u32 ViewHistoryFacts = 0;
-            // Previous and current entity and instance transform records.
+            // Live GPU Scene instances plus those with a previous pose.
             u32 ScenePoseRecords = 0;
             // Valid environment identities plus an enabled cloudscape.
             u32 ScenePublications = 0;
@@ -512,7 +512,7 @@ namespace OloEngine
         [[nodiscard]] static u64 GetPhysicalFrameSerial();
         // Physical frame in which the primary view last discarded object motion history.
         [[nodiscard]] static u64 GetLastPoseHistoryResetFrame();
-        // Translate the renderer's per-entity, per-instance, GPU-Scene and camera
+        // Translate the GPU Scene instance, crowd and camera
         // previous-frame pose histories by `shift` when `sceneOwnerToken` owns the
         // live GPU Scene, so the frame after Scene::RebaseOrigin carries no
         // shift-sized velocity (issue #2039).
@@ -875,10 +875,8 @@ namespace OloEngine
         // animated submesh (issue #1228), or GPUSceneDrawLinkNone. It reaches
         // exactly the same choke point a rigid DrawMesh link reaches
         // (CommandDispatch::UploadModelInstance), so a linked animated draw
-        // takes its transforms and its material slot from the canonical record
-        // rather than from the per-entity previous-transform cache -- which is
-        // keyed on the entity alone and therefore gave every submesh after the
-        // first a zero velocity.
+        // takes its poses and material from the resolved link. Each submesh
+        // retains its own history even when several share an entity ID.
         static CommandPacket* DrawAnimatedMesh(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix, const Material& material, std::span<const glm::mat4> boneMatrices, std::span<const glm::mat4> prevBoneMatrices, bool isStatic = false, i32 entityID = -1, u32 gpuSceneDrawLink = GPUSceneDrawLinkNone);
         static CommandPacket* DrawAnimatedMesh(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix, const Material& material, std::span<const glm::mat4> boneMatrices, std::span<const glm::mat4> prevBoneMatrices, bool isStatic, i32 entityID, u32 gpuSceneDrawLink, const InstanceData* member);
         static CommandPacket* DrawQuad(const glm::mat4& modelMatrix, const Ref<Texture2D>& texture);
@@ -3044,9 +3042,9 @@ namespace OloEngine
             // keep the levels it was cut with.
             LODViewParams LODView;
             glm::mat4 PrevViewProjectionMatrix = glm::mat4(1.0f);
-            // The next frame has no previous camera or object pose of its own
+            // The next frame has no previous camera pose of its own
             // (#1348): PrepareFrame aliases the previous view-projection and
-            // jitter to the current ones and drops the transform caches. True
+            // jitter to the current ones. Object history belongs to the scene. True
             // on a fresh renderer, whose identity "previous" VP is no pose.
             bool MotionHistoryResetPending = true;
             // Unjittered camera projection observed at BeginScene. A bitwise
@@ -3083,7 +3081,7 @@ namespace OloEngine
         struct RendererSceneState
         {
             // The next frame has no previous object pose (#1348): PrepareFrame
-            // drops the transform caches and the GPU Scene's motion history. True
+            // asks GPU Scene to forget motion history. True
             // for a fresh renderer and after ResetSceneState; the camera half is
             // RendererViewState::MotionHistoryResetPending.
             bool PoseHistoryResetPending = true;
