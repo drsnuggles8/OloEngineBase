@@ -57,7 +57,7 @@ The game places a building or a station at the ground height under its pivot and
 
 - **Everything that touches the ground reaches the lowest ground beside it**: walls, steps, posts, bench ends, rails. Depth
   below the pivot = distance from the pivot to the part's farthest foot x the steepest slope allowed. For the
-  references: 1.75 m for the ticket office, 1.3 m for a tower, 2.1 m for a station (ground up to about 30 %), 0.45 m
+  references: 1.8 m for the ticket office (2.1 m for the snow round it), 1.3 m for a tower, 2.1 m for a station (ground up to about 30 %), 0.45 m
   for a prop. The kits do this by default (`kestrel_alpine_kit.FOUNDATION`, `kestrel_lift_kit.TOWER_FOUNDATION` and
   `STATION_FOUNDATION`), and `MaxBelowGround` in [ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml) is the limit.
 - **A foundation looks like one where it shows**: the plinth's stone or the slab's concrete goes on down, leaning out a little.
@@ -79,10 +79,10 @@ LOD 0 triangles, texture memory and LOD levels per kind, in
 
 | Kind | Triangles | Reference uses | Maps | Reference uses | LOD levels | Change from #1930 |
 |---|---:|---:|---:|---:|---:|---|
-| Building | 40,000 | 29,148; snow 34,678 | 24 MiB | 20; snow 21 MiB | 3 (has 5) | triangles 30,000 → 40,000 for the snow variant; maps 40 → 24 MiB |
-| LiftStation | 24,000 | 15,664 and 12,922 | 24 MiB | 20 MiB | 3 (has 4) | maps 40 → 24 MiB |
-| LiftTower | 12,000 | 8,718 | 12 MiB | 4 MiB | 3 (has 6) | none; one trim sheet is the new norm |
-| LiftCarrier | 3,000 | 1,764 | 12 MiB | 4 MiB | 2 (has 4) | none |
+| Building | 40,000 | 29,154; snow 34,684 | 24 MiB | 20; snow 21 MiB | 3 (has 5) | triangles 30,000 → 40,000 for the snow variant; maps 40 → 24 MiB |
+| LiftStation | 24,000 | 15,666 and 12,922 | 24 MiB | 20 MiB | 3 (has 4) | maps 40 → 24 MiB |
+| LiftTower | 12,000 | 8,722 | 12 MiB | 4 MiB | 3 (has 6) | none; one trim sheet is the new norm |
+| LiftCarrier | 3,000 | 1,766 | 12 MiB | 4 MiB | 2 (has 4) | none |
 | Prop | 15,000 | 13,496 | 8 MiB | 4 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
 

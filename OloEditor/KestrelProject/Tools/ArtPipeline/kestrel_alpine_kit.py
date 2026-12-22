@@ -24,8 +24,9 @@ HEWN = "TrimTimber:hewn"
 SNOW = "SnowSettled"
 # The game puts a building at the ground height under its middle, on slopes up to 18 degrees, and does not level the
 # ground. Whatever stands on the ground therefore reaches this far below it, so no wall, post or step ends in the air:
-# the farthest foot of a small building is 5.1 m from the middle, and 5.1 x tan 18 is 1.66 m.
-FOUNDATION = 1.75
+# the ticket office's farthest foot, a plinth corner, is 5.4 m from the middle, and 5.4 x tan 18 is 1.76 m.
+STEEPEST = math.tan(math.radians(18.0))
+FOUNDATION = 1.8
 
 
 def smooth01(t: float) -> float:
@@ -129,7 +130,7 @@ def board_gable(b: Builder, wall: Wall, foot: float, top, rng: random.Random, to
     # Sheathing behind the boards and a board round each corner, or daylight shows through the joints.
     cuts = sorted({0.0, wall.length / 2, wall.length, *(v for o in openings for v in (o[0], o[2]))})
     for xa, xb in zip(cuts, cuts[1:]):
-        start = foot + tip
+        start = foot + 0.6 * tip  # behind the points, down over whatever the boards stand on
         for o in [*sorted((o for o in openings if o[0] < (xa + xb) / 2 < o[2]), key=lambda o: o[1]), None]:
             ya, yb = (o[1], o[1]) if o else (top(xa), top(xb))
             if min(ya, yb) - start > 0.01:
@@ -395,14 +396,14 @@ def lamp(b: Builder, x: float, y: float, reach: float = 0.42):
     b.lathe((x, y, reach), (0, -1, 0), [(0.022, 0.03), (0.034, 0.07), (0.026, 0.105), (0.0, 0.118)], "TrimJoinery:white", segments=8)
 
 
-def bench(b: Builder, x: float, y: float, z: float, length: float, rng: random.Random):
-    """A settle against a wall: two-board seat, slatted back, splayed plank ends that reach down to the foundation."""
+def bench(b: Builder, x: float, y: float, z: float, length: float, rng: random.Random, below: float = FOUNDATION):
+    """A settle against a wall: two-board seat, slatted back, splayed plank ends that reach `below` the ground's level."""
     for k in range(2):
         b.box((x + length / 2, y + 0.445, z + 0.15 + k * 0.185), (length, 0.042, 0.178), rng.choice(GREY), bevel=0.008)
     for up in (0.66, 0.84):
         b.box((x + length / 2, y + up, z + 0.025), (length, 0.115, 0.028), rng.choice(GREY), bevel=0.006)
     for sx in (x + 0.16, x + length - 0.16):
-        b.plate([(sx - 0.025, y - FOUNDATION, z + 0.03), (sx - 0.025, y - FOUNDATION, z + 0.40), (sx - 0.025, y, z + 0.40), (sx - 0.025, y + 0.424, z + 0.34), (sx - 0.025, y + 0.424, z + 0.03)], (1, 0, 0), 0.05, DARK[0], bevel=0.007)
+        b.plate([(sx - 0.025, y - below, z + 0.03), (sx - 0.025, y - below, z + 0.40), (sx - 0.025, y, z + 0.40), (sx - 0.025, y + 0.424, z + 0.34), (sx - 0.025, y + 0.424, z + 0.03)], (1, 0, 0), 0.05, DARK[0], bevel=0.007)
         b.box((sx, y + 0.68, z + 0.02), (0.06, 0.50, 0.04), DARK[0], bevel=0.006)
 
 
@@ -493,7 +494,7 @@ def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, d
     b.sheet(point, nx, nz, SNOW, facing=(0, 1, 0))
 
 
-def snow_drift(b: Builder, rect, limit, height, seed: float, below: float = FOUNDATION):
+def snow_drift(b: Builder, rect, limit, height, seed: float):
     """Snow banked round a building in one piece, over its corners, and down to wherever the ground is.
 
     `rect` and `limit` are (x0, z0, x1, z1): the walls and the ground rectangle to stay inside. `height(side, x)` is how
@@ -502,6 +503,7 @@ def snow_drift(b: Builder, rect, limit, height, seed: float, below: float = FOUN
     """
     x0, z0, x1, z1 = rect
     width, depth = x1 - x0, z1 - z0
+    below = STEEPEST * math.hypot(max(map(abs, limit[::2])), max(map(abs, limit[1::2]))) + 0.05  # the lowest ground at a corner of `limit`
     sides = [("front", (x0, z1), (1, 0), (0, 1), width), ("right", (x1, z1), (0, -1), (1, 0), depth),
              ("back", (x1, z0), (-1, 0), (0, -1), width), ("left", (x0, z0), (0, 1), (-1, 0), depth)]
     foot = []  # (position on the wall, outward direction, snow height)

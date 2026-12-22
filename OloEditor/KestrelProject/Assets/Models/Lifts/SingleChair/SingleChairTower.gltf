@@ -66,7 +66,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 13360,
+   "count": 13368,
    "max": [
     1.3399418592453003,
     8.929689407348633,
@@ -82,51 +82,51 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 13360,
+   "count": 13368,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 13360,
+   "count": 13368,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 26154,
+   "count": 26166,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 160320,
+   "byteLength": 160416,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 160320,
-   "byteOffset": 160320,
+   "byteLength": 160416,
+   "byteOffset": 160416,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 106880,
-   "byteOffset": 320640,
+   "byteLength": 106944,
+   "byteOffset": 320832,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 52308,
-   "byteOffset": 427520,
+   "byteLength": 52332,
+   "byteOffset": 427776,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 479828,
+   "byteLength": 480108,
    "uri": "SingleChairTower.bin"
   }
  ],

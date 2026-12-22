@@ -113,6 +113,7 @@ namespace Kestrel::Tests
                 canvases.Add(Entity{ entity, scene.Raw() });
             for (Entity canvas : canvases)
                 scene->DestroyEntity(canvas);
+            ASSERT_NE(C::Find(*scene), nullptr) << "KestrelStart.olo has no construction site";
             WritableSite(*scene).OpeningCapital = 10'000'000;
 
             scene->PinGameContent();

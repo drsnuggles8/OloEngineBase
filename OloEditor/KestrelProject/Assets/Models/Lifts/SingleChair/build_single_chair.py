@@ -117,7 +117,7 @@ def valley() -> art.Builder:
         with walls["front"]:
             b.picture(0.80, 2.68, 1.70, 0.567, 0.066, 0.028, "TrimJoinery:signLift", "TrimJoinery:stain", margin=0.03)
             kit.lamp(b, 0.42, 2.45)
-            kit.bench(b, 0.18, 0.0, 0.07, 1.45, rng)
+            kit.bench(b, 0.18, 0.0, 0.07, 1.45, rng, below=DEEP)
         with walls["right"]:
             b.box((2.75, slab + 0.27, 0.045), (0.34, 0.34, 0.02), "TrimJoinery:iron", bevel=0.004)
         # The exhaust of the reserve diesel.

@@ -517,6 +517,7 @@ class Builder:
             for i in range(4):
                 j = (i + 1) % 4
                 self.poly([outer[i], outer[j], inner[j], inner[i]], board)
+        self.poly(rings[0][::-1], board)  # its back, for a plate that can be seen from behind
         self.card(rings[-1], picture)
 
     def sheet(self, point, nu: int, nv: int, material: str, uv=None, smooth: bool = True, facing=None):
