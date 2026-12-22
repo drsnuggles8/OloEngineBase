@@ -1666,6 +1666,8 @@ set(SOURCES
 		"OloEngine/Scene/Pose.h"
 		"OloEngine/Scene/Scene.cpp"
 		"OloEngine/Scene/Scene.h"
+		"OloEngine/Scene/ModelRecordCache.cpp"
+		"OloEngine/Scene/ModelRecordCache.h"
 		"OloEngine/Scene/SceneCamera.cpp"
 		"OloEngine/Scene/SceneCamera.h"
 		"OloEngine/Scene/SceneCameraFraming.cpp"

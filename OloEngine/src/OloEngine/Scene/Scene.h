@@ -70,6 +70,7 @@ namespace OloEngine
     class FluidWorld;
     class SceneStreamer;
     class CrowdRenderer;
+    class ModelRecordCache;
     struct CrowdVisibilityCounts;
     struct IKTargetComponent;
     struct TerrainComponent;
@@ -1964,6 +1965,7 @@ namespace OloEngine
         // registry in place. The incoming staging scene supplies its token.
         UUID m_GPUSceneOwnerToken;
         std::unique_ptr<CrowdRenderer> m_CrowdRenderer;
+        std::unique_ptr<ModelRecordCache> m_ModelRecords;
 
         // Per-entity previous positions for velocity estimation (snow ejecta)
         TMap<u64, glm::vec3> m_RuntimeSnowPrevPositions;

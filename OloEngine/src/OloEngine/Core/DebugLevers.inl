@@ -83,6 +83,12 @@ OLO_LEVER_EXACT(SerialMeshSubmission, "OLO_RENDERER_SERIAL_MESH_SUBMISSION",
                 "(#1349). The two branches must produce the same packets; this is the A/B that says whether they "
                 "do. Read per call, so it applies to the next submitted batch.")
 
+OLO_LEVER_EXACT(RestageModelRecords, "OLO_RENDERER_RESTAGE_MODEL_RECORDS",
+                "Resolve and stage every ModelComponent's GPU Scene records and shadow and GI casters from scratch each "
+                "frame, instead of keeping them until the entity's transform, model or materials change (#2106). The two "
+                "must give the same frame; this is the A/B for a record or caster that should have changed and did not, "
+                "and for the Submit3D::ModelRecords time. Read per view frame.")
+
 // --- Grooms -----------------------------------------------------------------
 OLO_LEVER_EXACT(GroomNoDepthPrepass, "OLO_GROOM_NO_DEPTH_PREPASS",
                 "Draw each groom in ONE pass -- depth LESS with depth writes on, every passing fragment shaded -- "

@@ -204,6 +204,9 @@ namespace OloEngine
             // Batches handed to the second cull with this frame's depth.
             // A retained pyramid alone does not prove a two-phase route.
             u32 OcclusionPhase2Batches = 0;
+            // GPU Scene instance records this frame kept from the last one
+            // instead of staging them (RetainGPUSceneStaticGroup).
+            u32 RetainedSceneRecords = 0;
             TArray64<u32> ObjectsPerLODLevel;
 
             void Reset()
@@ -224,6 +227,7 @@ namespace OloEngine
                 LinkedCullBatches = 0;
                 FallbackCullBatches = 0;
                 OcclusionPhase2Batches = 0;
+                RetainedSceneRecords = 0;
                 ObjectsPerLODLevel.Reset();
             }
         };
@@ -566,6 +570,21 @@ namespace OloEngine
             GPUSceneDrawLinkRequest linkRequest = GPUSceneDrawLinkRequest::Link,
             const GPUSceneAnimatedSurface& animatedSurface = {},
             const glm::vec3& tint = glm::vec3(1.0f), u32 visibilityMask = std::numeric_limits<u32>::max());
+        // A static entity's records, kept from the previous extraction instead of
+        // staged again (GPUScene::BeginStaticGroup, #2106). Between Begin and End
+        // every ExtractGPUSceneMesh belongs to the entity's group. Retain appends
+        // one draw link per key to `outLinks` and returns true, or changes nothing
+        // and returns false: when no extraction is running (a later view links
+        // through ExtractGPUSceneMesh), when the path tracer gathers emissive
+        // submeshes from the staging calls, or when the group is not one the last
+        // extraction had.
+        static void BeginGPUSceneStaticGroup(u64 stableEntityId);
+        static void EndGPUSceneStaticGroup();
+        [[nodiscard]] static bool RetainGPUSceneStaticGroup(u64 stableEntityId, std::span<const GPUSceneInstanceKey> keys,
+                                                            TArray<u32>& outLinks);
+        // The key of a link this frame's staging returned. For keeping it, not for
+        // reading the record: that is GetGPUSceneDrawLink, after the commit.
+        [[nodiscard]] static const GPUSceneInstanceKey& GetStagedGPUSceneInstanceKey(u32 link);
         // Stages a virtual-geometry RAY-TRACING PROXY as a GPU Scene instance
         // (issue #1144): an ordinary rigid geometry + instance pair built from
         // the coarsest DAG cut, so a virtualized entity is present in the TLAS

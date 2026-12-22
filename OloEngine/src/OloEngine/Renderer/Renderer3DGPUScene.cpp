@@ -670,6 +670,39 @@ namespace OloEngine
         return link;
     }
 
+    void Renderer3D::BeginGPUSceneStaticGroup(u64 stableEntityId)
+    {
+        if (s_Data.Frame.GPUSceneExtractionActive)
+            s_Data.SceneGPU.BeginStaticGroup(stableEntityId);
+    }
+
+    void Renderer3D::EndGPUSceneStaticGroup()
+    {
+        s_Data.SceneGPU.EndStaticGroup();
+    }
+
+    bool Renderer3D::RetainGPUSceneStaticGroup(u64 stableEntityId, std::span<const GPUSceneInstanceKey> keys,
+                                               TArray<u32>& outLinks)
+    {
+        if (!s_Data.Frame.GPUSceneExtractionActive || s_Data.PathTracerEmissive.IsGathering() ||
+            !s_Data.SceneGPU.RetainStaticGroup(stableEntityId))
+        {
+            return false;
+        }
+        for (const GPUSceneInstanceKey& key : keys)
+        {
+            outLinks.Add(static_cast<u32>(s_Data.Frame.GPUSceneDrawLinks.Num()));
+            s_Data.Frame.GPUSceneDrawLinks.Add(GPUSceneDrawLink{ .m_InstanceKey = key });
+        }
+        s_Data.Frame.Stats.RetainedSceneRecords += static_cast<u32>(keys.size());
+        return true;
+    }
+
+    const GPUSceneInstanceKey& Renderer3D::GetStagedGPUSceneInstanceKey(u32 link)
+    {
+        return s_Data.Frame.GPUSceneDrawLinks[link].m_InstanceKey;
+    }
+
     void Renderer3D::ExtractGPUSceneFoliage(u64 owner, const glm::mat4& world, const Ref<StorageBuffer>& parent, bool newPublication)
     {
         if (!s_Data.Frame.GPUSceneExtractionActive && !s_Data.PhysicalFrame.LinkingDraws)
