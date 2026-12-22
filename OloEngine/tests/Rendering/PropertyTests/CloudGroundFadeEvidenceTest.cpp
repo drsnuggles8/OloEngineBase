@@ -370,10 +370,14 @@ namespace OloEngine::Tests
         EXPECT_GT(Difference(hidden, clear, kGround), 25.0) << "the deck does not hide the ground, so nothing below is measured";
         EXPECT_LT(Difference(faded, clear, kGround), 1.0) << "the ground is not clear";
         // Four pixels: one texel of the half-resolution depth and one of the half-resolution clouds.
-        for (u32 row = kEdgeRow - 12; row <= kEdgeRow - 4; ++row)
-            EXPECT_LT(kept(row), 0.1) << "clouds left on the ground at row " << row;
-        for (u32 row = kEdgeRow + 4; row <= kEdgeRow + 12; ++row)
-            EXPECT_GT(kept(row), 0.9) << "clouds lost against the sky at row " << row;
+        for (u32 row = kEdgeRow - 12; row <= kEdgeRow + 12; ++row)
+        {
+            EXPECT_GT(Difference(hidden, clear, { row, row + 1 }), 10.0) << "no clouds to measure at row " << row;
+            if (row <= kEdgeRow - 4)
+                EXPECT_LT(kept(row), 0.1) << "clouds left on the ground at row " << row;
+            else if (row >= kEdgeRow + 4)
+                EXPECT_NEAR(kept(row), 1.0, 0.1) << "the clouds against the sky changed at row " << row;
+        }
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, CloudGroundFadeEvidence,
