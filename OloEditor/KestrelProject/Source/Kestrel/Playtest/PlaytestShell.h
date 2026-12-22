@@ -183,6 +183,8 @@ namespace Kestrel
         }
         // Opens the Load page (--playtest-page=load).
         void ShowSaves();
+        // The same with a fixed list instead of the save folder: for the menu captures.
+        void ShowSaves(std::vector<OloEngine::SaveFileInfo> saves);
         // The Load page's saves, newest resort first.
         [[nodiscard]] const std::vector<OloEngine::SaveFileInfo>& Saves() const
         {

@@ -533,7 +533,12 @@ namespace Kestrel
 
     void PlaytestShell::ShowSaves()
     {
-        m_Saves = SaveGameManager::EnumerateSaves();
+        ShowSaves(SaveGameManager::EnumerateSaves());
+    }
+
+    void PlaytestShell::ShowSaves(std::vector<SaveFileInfo> saves)
+    {
+        m_Saves = std::move(saves);
         ResortSaves::SortByResort(m_Saves);
         m_ShowSaves = true;
         m_Deleting.reset();

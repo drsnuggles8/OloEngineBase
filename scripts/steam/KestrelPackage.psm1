@@ -118,9 +118,10 @@ The window title ends in [Vulkan] then. The first start on either one prepares
 shaders and can take a few minutes.
 
 PLAY
+Esc opens the pause menu. Save there keeps a save under a name you choose.
 F5 quick-saves. Every new game has three quick saves of its own, so a new
-sandbox never replaces the saves of another one. Load lists them by resort.
-Esc opens the pause menu. F8 opens the feedback form.
+sandbox never replaces the saves of another one. Load in the main menu lists
+all saves by resort and can delete them. F8 opens the feedback form.
 Settings > Controls lists the keys. They cannot be changed in this build.
 
 BENCHMARK
