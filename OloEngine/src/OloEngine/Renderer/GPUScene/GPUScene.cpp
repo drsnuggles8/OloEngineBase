@@ -187,12 +187,16 @@ namespace OloEngine
                 {
                     u64 m_ID;
                     GPUSceneHandle m_Handle;
+                    // This frame keeps the row as committed (GPUScene::RetainStaticGroup).
+                    bool m_Kept = false;
                 };
                 TArray<Pending> m_Pending;
                 TArray<Live> m_Live;
+                i32 m_KeptRows = 0; // m_Live rows with m_Kept set
                 bool m_Ordered = true;
-                // This frame keeps m_Live as committed (GPUScene::RetainStaticGroup).
-                // Never set together with pending rows: see StageRow and Retain.
+                // Every live row is kept and nothing is pending, so the commit
+                // leaves m_Live as it is. Decided by RemoveUnstaged, once every
+                // submission of the frame is in.
                 bool m_Retained = false;
                 // Every record was last encoded from an unchanged input, so its
                 // previous transform equals its current one and encoding it again
@@ -206,15 +210,36 @@ namespace OloEngine
                     m_Pending.Add(Pending{ id, Entry{ {}, input, true } });
                 }
 
-                [[nodiscard]] GPUSceneHandle Find(u64 id) const
+                [[nodiscard]] const Live* FindLive(u64 id) const
                 {
                     if (m_Live.IsEmpty())
-                        return {};
+                        return nullptr;
                     const auto* end = m_Live.GetData() + m_Live.Num();
                     const auto* it = std::lower_bound(m_Live.GetData(), end, id,
                                                       [](const Live& row, u64 value)
                                                       { return row.m_ID < value; });
-                    return it != end && it->m_ID == id ? it->m_Handle : GPUSceneHandle{};
+                    return it != end && it->m_ID == id ? it : nullptr;
+                }
+
+                [[nodiscard]] GPUSceneHandle Find(u64 id) const
+                {
+                    const Live* row = FindLive(id);
+                    return row ? row->m_Handle : GPUSceneHandle{};
+                }
+
+                // Keep one member. The others of the range are not the caller's.
+                void Keep(u64 id)
+                {
+                    if (auto* row = const_cast<Live*>(FindLive(id)); row && !row->m_Kept)
+                    {
+                        row->m_Kept = true;
+                        ++m_KeptRows;
+                    }
+                }
+
+                [[nodiscard]] bool KeepsEveryRow() const
+                {
+                    return m_KeptRows > 0 && m_KeptRows == m_Live.Num() && m_Pending.IsEmpty();
                 }
 
                 // Reconcile in one ordered walk. A duplicate keeps the last
@@ -258,7 +283,7 @@ namespace OloEngine
                 {
                     const u64 id = std::exchange(key.m_InstanceId, 0u);
                     InstanceRange& range = m_Entries[key];
-                    StageRow(range, id, input);
+                    range.Stage(id, input);
                     return range;
                 }
                 else
@@ -269,26 +294,6 @@ namespace OloEngine
                 }
             }
 
-            // A range is either retained or has pending rows. When both are asked
-            // for, the retained rows become pending ones, in submission order.
-            void StageRow(InstanceRange& range, u64 id, const Input& input)
-            {
-                if (range.m_Retained)
-                {
-                    range.m_Retained = false;
-                    StageLiveRows(range);
-                }
-                range.Stage(id, input);
-            }
-
-            void Retain(InstanceRange& range)
-            {
-                if (range.m_Pending.IsEmpty())
-                    range.m_Retained = true;
-                else
-                    StageLiveRows(range);
-            }
-
             void Retain(Entry& entry)
             {
                 // m_Pending still holds the committed input, or what another
@@ -296,10 +301,24 @@ namespace OloEngine
                 entry.m_Staged = true;
             }
 
-            void StageLiveRows(InstanceRange& range)
+            // A range that keeps some of its rows and not others, or that also has
+            // pending rows, is reconciled like a staged one. The kept rows go in
+            // FRONT: Prepare takes the last of two rows with one ID, and a key that
+            // was staged this frame wins whichever call came first.
+            void StageKeptRows(InstanceRange& range)
             {
+                if (std::exchange(range.m_KeptRows, 0) == 0)
+                    return;
+                auto staged = MoveTemp(range.m_Pending);
+                range.m_Pending.Reset();
+                range.m_Ordered = true;
                 for (const auto& row : range.m_Live)
-                    range.Stage(row.m_ID, m_Slots[row.m_Handle.m_Index].m_Input);
+                {
+                    if (row.m_Kept)
+                        range.Stage(row.m_ID, m_Slots[row.m_Handle.m_Index].m_Input);
+                }
+                for (const auto& row : staged)
+                    range.Stage(row.m_ID, row.m_Entry.m_Pending);
             }
 
             [[nodiscard]] bool IsStaged(const Key& key) const
@@ -382,11 +401,13 @@ namespace OloEngine
                 {
                     if constexpr (kInstances)
                     {
+                        it->second.m_Retained = it->second.KeepsEveryRow();
                         if (it->second.m_Retained)
                         {
                             ++it;
                             continue;
                         }
+                        StageKeptRows(it->second);
                         it->second.Prepare([&](u32 index)
                                            { Kill(index, frameNumber); });
                         if (it->second.m_Pending.IsEmpty())
@@ -522,11 +543,15 @@ namespace OloEngine
                         if (std::exchange(entry.m_Retained, false))
                         {
                             const auto rows = static_cast<u32>(entry.m_Live.Num());
+                            entry.m_KeptRows = 0;
                             if (reuseSettled && entry.m_Settled)
                             {
                                 m_LiveCount += rows;
-                                for (const auto& row : entry.m_Live)
+                                for (auto& row : entry.m_Live)
+                                {
+                                    row.m_Kept = false;
                                     m_LiveEnd = std::max(m_LiveEnd, row.m_Handle.m_Index + 1u);
+                                }
                                 if (onReused)
                                     onReused(rows);
                                 continue;
@@ -537,6 +562,7 @@ namespace OloEngine
                                 Entry kept{ row.m_Handle, m_Slots[row.m_Handle.m_Index].m_Input, true };
                                 commit(member, kept);
                                 row.m_Handle = kept.m_Handle;
+                                row.m_Kept = false;
                             }
                             entry.m_Settled = true;
                             continue;
@@ -764,7 +790,14 @@ namespace OloEngine
         struct StaticGroup
         {
             TArray<decltype(Impl::m_Geometries)::Entry*> m_Geometries;
-            TArray<decltype(Impl::m_Instances)::InstanceRange*> m_Instances;
+            // A range holds every member of one (entity, geometry); the group owns
+            // the ones it staged, not the range.
+            struct Member
+            {
+                decltype(Impl::m_Instances)::InstanceRange* m_Range;
+                u64 m_ID;
+            };
+            TArray<Member> m_Instances;
             u64 m_LastFrame = 0;
         };
         std::unordered_map<u64, StaticGroup> m_StaticGroups;
@@ -1035,7 +1068,7 @@ namespace OloEngine
         OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ExtractInstance requires BeginExtraction");
         auto& range = m_Impl->m_Instances.Stage(key, input);
         if (m_Impl->m_OpenGroup)
-            m_Impl->m_OpenGroup->m_Instances.Add(&range);
+            m_Impl->m_OpenGroup->m_Instances.Add({ &range, key.m_InstanceId });
     }
 
     void GPUScene::BeginStaticGroup(u64 group)
@@ -1064,8 +1097,8 @@ namespace OloEngine
             return false;
         for (auto* geometry : it->second.m_Geometries)
             impl.m_Geometries.Retain(*geometry);
-        for (auto* range : it->second.m_Instances)
-            impl.m_Instances.Retain(*range);
+        for (const auto& member : it->second.m_Instances)
+            member.m_Range->Keep(member.m_ID);
         it->second.m_LastFrame = impl.m_FrameNumber;
         return true;
     }
@@ -1094,7 +1127,7 @@ namespace OloEngine
             auto cursor = proxy < next.size() ? next[proxy] : entries.end();
             if (cursor == entries.end())
                 cursor = entries.try_emplace(key).first;
-            m_Impl->m_Instances.StageRow(cursor->second, member.StableID, { .m_WorldTransform = member.Transform, .m_Material = material, .m_VisibilityMask = visibilityMask, .m_Tint = InstanceTint(member.Color) });
+            cursor->second.Stage(member.StableID, { .m_WorldTransform = member.Transform, .m_Material = material, .m_VisibilityMask = visibilityMask, .m_Tint = InstanceTint(member.Color) });
             if (proxy < next.size())
                 next[proxy] = cursor;
         }

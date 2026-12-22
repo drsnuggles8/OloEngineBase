@@ -122,7 +122,9 @@ namespace OloEngine
         // The caller decides that nothing it staged has changed. Materials are
         // not part of a group: they are staged every frame, once per key. A
         // retained record is equal to a staged one in every respect, and staging
-        // a key that is also retained replaces it.
+        // a key that is also retained replaces it, before or after the Retain.
+        // Retaining keeps the group's own keys and no other instance ID of the
+        // same entity and geometry.
         //
         // Retain returns false when the group was not staged or retained in the
         // immediately preceding extraction (it was hidden for a frame, the scene

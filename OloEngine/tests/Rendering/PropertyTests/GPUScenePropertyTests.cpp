@@ -788,6 +788,90 @@ namespace OloEngine::Tests
         EXPECT_GT(retains, 1000u) << "the history hardly ever retained a group, so it compared staging with staging";
     }
 
+    // Records of one entity and geometry that differ in the instance ID alone share
+    // storage. Retaining a group must not keep the ones it does not own.
+    TEST(GPUScene, RetainingAGroupKeepsItsOwnMembersAndNoOthers)
+    {
+        GPUScene scene;
+        const GPUSceneGeometryKey geometry{ .m_VertexBuffer = 1, .m_IndexBuffer = 2 };
+        const auto member = [&geometry](u64 id)
+        { return GPUSceneInstanceKey{ .m_EntityId = 5, .m_Geometry = geometry, .m_InstanceId = id }; };
+        const auto at = [](f32 x)
+        { return GPUSceneInstanceInput{ .m_WorldTransform = glm::translate(glm::mat4(1.0f), glm::vec3(x, 0.0f, 0.0f)) }; };
+
+        scene.BeginExtraction(1, {});
+        scene.ExtractInstance(member(2), at(2.0f));
+        scene.BeginStaticGroup(5);
+        scene.ExtractGeometry(geometry, GPUSceneGeometryInput{ .m_IndexCount = 3 });
+        scene.ExtractInstance(member(1), at(1.0f));
+        scene.ExtractInstance(member(3), at(3.0f));
+        scene.EndStaticGroup();
+        (void)scene.EndExtraction();
+        const GPUSceneHandle first = scene.FindInstance(member(1));
+        const GPUSceneHandle third = scene.FindInstance(member(3));
+        ASSERT_TRUE(scene.FindInstance(member(2)).IsValid());
+
+        for (u32 frame = 0; frame < 3; ++frame)
+        {
+            SCOPED_TRACE("retained frame " + std::to_string(frame));
+            scene.BeginExtraction(1, {});
+            ASSERT_TRUE(scene.RetainStaticGroup(5));
+            const GPUSceneFrameUpdate update = scene.EndExtraction();
+            EXPECT_FALSE(scene.FindInstance(member(2)).IsValid()) << "nobody staged it";
+            EXPECT_EQ(scene.FindInstance(member(1)), first);
+            EXPECT_EQ(scene.FindInstance(member(3)), third);
+            EXPECT_EQ(update.m_Stats.m_Instances.m_Live, 2u);
+            const GPUSceneInstance* record = scene.GetInstanceRecord(third);
+            ASSERT_NE(record, nullptr);
+            EXPECT_NEAR(record->CurrentTransform.Row0.w, 3.0f, 1e-6f);
+        }
+
+        // And the other way round: the stranger is staged, the group is not kept.
+        scene.BeginExtraction(1, {});
+        scene.ExtractGeometry(geometry, GPUSceneGeometryInput{ .m_IndexCount = 3 });
+        scene.ExtractInstance(member(2), at(2.0f));
+        (void)scene.EndExtraction();
+        EXPECT_TRUE(scene.FindInstance(member(2)).IsValid());
+        EXPECT_FALSE(scene.FindInstance(member(1)).IsValid());
+        EXPECT_FALSE(scene.FindInstance(member(3)).IsValid());
+    }
+
+    TEST(GPUScene, AStagedKeyReplacesTheRetainedOneWhicheverComesFirst)
+    {
+        for (const bool stageFirst : { false, true })
+        {
+            SCOPED_TRACE(stageFirst ? "staged, then retained" : "retained, then staged");
+            GPUScene scene;
+            const GPUSceneInstanceKey key{ .m_EntityId = 5, .m_Geometry = GPUSceneGeometryKey{ 1, 2, 0 } };
+            const auto stage = [&](f32 x, u32 indices)
+            {
+                scene.ExtractGeometry(key.m_Geometry, GPUSceneGeometryInput{ .m_IndexCount = indices });
+                scene.ExtractInstance(key, GPUSceneInstanceInput{ .m_WorldTransform = glm::translate(glm::mat4(1.0f), glm::vec3(x, 0.0f, 0.0f)) });
+            };
+            scene.BeginExtraction(1, {});
+            scene.BeginStaticGroup(5);
+            stage(1.0f, 3u);
+            scene.EndStaticGroup();
+            (void)scene.EndExtraction();
+
+            scene.BeginExtraction(1, {});
+            if (stageFirst)
+                stage(4.0f, 6u);
+            ASSERT_TRUE(scene.RetainStaticGroup(5));
+            if (!stageFirst)
+                stage(4.0f, 6u);
+            (void)scene.EndExtraction();
+
+            const GPUSceneInstance* record = scene.GetInstanceRecord(scene.FindInstance(key));
+            ASSERT_NE(record, nullptr);
+            EXPECT_NEAR(record->CurrentTransform.Row0.w, 4.0f, 1e-6f) << "the retained transform won";
+            EXPECT_NEAR(record->PreviousTransform.Row0.w, 1.0f, 1e-6f);
+            const GPUSceneGeometry* geometry = scene.GetGeometryRecord(scene.FindGeometry(key.m_Geometry));
+            ASSERT_NE(geometry, nullptr);
+            EXPECT_EQ(geometry->IndexCount, 6u) << "the retained geometry won";
+        }
+    }
+
     TEST(GPUScene, OnlyTheLastExtractionsGroupsCanBeRetained)
     {
         GPUScene scene;
