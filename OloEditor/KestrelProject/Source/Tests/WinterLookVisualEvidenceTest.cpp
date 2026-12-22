@@ -183,19 +183,20 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(Command(*scene, PisteNetwork::kBuildTrail, trail));
         ASSERT_NO_FATAL_FAILURE(Command(*scene, Construction::kOpen, Construction::ObjectCommand{ Construction::Find(*scene)->Records.Last().Id }));
 
-        // Where to stand: beside the middle of the run, looking down it.
+        // Where to stand: beside the middle of the run's first leg, looking down it. The run
+        // bends, so the middle between its two ends lies off it.
         const TerrainGroundSampler ground(*scene);
         const auto at = [&](glm::vec2 xz, f32 above)
         { return glm::vec3(xz.x, ground.HeightAt(xz.x, xz.y).value_or(0.0f) + above, xz.y); };
         const auto point = [&](u32 index)
         { return glm::vec2(static_cast<f32>(trail.Points[index].X), static_cast<f32>(trail.Points[index].Z)) * 0.01f; };
         const glm::vec2 top = point(0);
-        const glm::vec2 bottom = point(trail.Count - 1);
+        const glm::vec2 bottom = point(1);
         const glm::vec2 down = glm::normalize(bottom - top);
         const glm::vec2 side(-down.y, down.x);
         const glm::vec2 middle = (top + bottom) * 0.5f;
         const std::array<Shot, 6> shots{ {
-            { "EyeHeight", at(middle + side * 14.0f - down * 6.0f, 1.8f), at(middle + down * 30.0f, 0.5f) },
+            { "EyeHeight", at(middle + side * 5.0f - down * 6.0f, 1.8f), at(middle + down * 14.0f, 0.5f) },
             { "25m", at(middle + side * 22.0f - down * 12.0f, 9.0f), at(middle, 0.0f) },
             { "100m", at(middle + side * 60.0f - down * 40.0f, 65.0f), at(middle, 0.0f) },
             { "Trees120m", at(middle + side * 190.0f, 30.0f), at(middle + side * 310.0f, 6.0f) },
@@ -207,6 +208,7 @@ namespace Kestrel::Tests
         auto& settings = Renderer3D::GetRendererSettings();
         const auto photograph = [&](const std::string& weather, bool everyPath)
         {
+            bool daylight = false;
             for (const auto& [path, pathName] : { std::pair{ RenderingPath::Deferred, "Deferred" }, { RenderingPath::Forward, "Forward" }, { RenderingPath::ForwardPlus, "ForwardPlus" } })
             {
                 if (path != RenderingPath::Deferred && !everyPath)
@@ -225,6 +227,17 @@ namespace Kestrel::Tests
                                              WinterLook::Present(*scene, 1.0f / 60.0f);
                                              scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
                     };
+                    // After an advance the shown sun follows the calendar's hour over some
+                    // seconds, and the exposure follows the sun.
+                    if (!daylight)
+                    {
+                        frames(2);
+                        for (u32 waited = 0; waited < 900 && Clock::Find(*scene)->Rate.SolarHandoff; ++waited)
+                            frames(1);
+                        ASSERT_FALSE(Clock::Find(*scene)->Rate.SolarHandoff) << "the sun never reached the calendar's hour";
+                        frames(240);
+                        daylight = true;
+                    }
                     frames(90); // the virtual texture, the streamed trees and the exposure settle
                     const std::string name = "_" + backend + "_" + pathName + "_" + weather + "_" + shot.Name + ".png";
                     const auto on = CaptureUIComposite(outDir / ("KestrelWinter" + name));

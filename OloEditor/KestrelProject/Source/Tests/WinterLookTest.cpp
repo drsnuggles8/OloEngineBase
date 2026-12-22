@@ -186,6 +186,8 @@ namespace Kestrel::Tests
     {
         ASSERT_NO_FATAL_FAILURE(StartValley(*m_Scene));
         auto& field = Mountain(*m_Scene);
+        // The hours below pass without the simulation that would record their wind.
+        field.WindHistory.SetNum(Snow::kHistoryHours * Snow::kSectors);
         WinterLook::Present(*m_Scene, 0.016f);
         const auto map = m_Scene->GetSnowSurface();
         const auto fall = [&](i32 mass, u64 hours)
@@ -237,7 +239,9 @@ namespace Kestrel::Tests
             WinterLook::Present(scene, 1.0f / 60.0f);
         at = map->SampleRun({ 40.0f, 60.0f });
         EXPECT_GT(at.Seed, 0.0f);
-        EXPECT_GT(map->SampleState({ 40.0f, 60.0f }).Groomed, 0.8f);
+        // The first crew packs 16 cells a night, here the top of the run.
+        EXPECT_GT(map->SampleState(Centre(25, 19)).Groomed, 0.8f);
+        EXPECT_LT(map->SampleState({ 40.0f, 60.0f }).Groomed, 0.1f) << "the night ended before the crew came this far";
 
         scene.RebaseOrigin({ 100.0f, 0.0f, -60.0f });
         WinterLook::Present(scene, 1.0f / 60.0f);
