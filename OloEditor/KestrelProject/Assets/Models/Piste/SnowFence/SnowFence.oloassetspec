@@ -1,0 +1,37 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: SnowFence.gltf
+      Kind: Sign
+      Size: [3.07, 1.38, 0.16]
+      Footprint: [-1.55, -0.1, 1.55, 0.1]
+      CloseUps:
+        - [1.9, 1.5, 2.1, 0.3, 0.55, 0, 46]
+        - [-0.5, 1.2, 0.95, -0.35, 0.8, 0, 42]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          The fence on the ridge in the 1963 photograph: split laths of uneven height, some broken, woven into three wires and bellied out by the wind.
+        Not there yet: >-
+          Every section is the same; turn every second one round.
+        Made in: >-
+          part of the safety group's session, about 30 minutes for 12 parts.
+    - Mesh: SnowFenceSnow.gltf
+      Kind: Sign
+      Size: [3.84, 1.44, 3.95]
+      Footprint: [-1.95, -1.55, 1.95, 2.4]
+      CloseUps:
+        - [3.6, 1.9, 4.6, 0.2, 0.5, 0.8, 44]
+        - [1.7, 1.3, -2.6, 0, 0.6, 0, 46]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          The drift lies where such a fence puts it: scoured at the laths, deepest a little way behind.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet. The drift's ends are cut straight where sections meet.
+        Made in: >-
+          part of the safety group's session, about 30 minutes for 12 parts.

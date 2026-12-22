@@ -1,0 +1,94 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: AvalancheBoardLow.gltf
+      Kind: Sign
+      Size: [1.04, 2.02, 0.29]
+      Footprint: [-0.45, -0.1, 0.45, 0.1]
+      CloseUps:
+        - [0.75, 1.65, 1.5, 0, 1.5, 0, 42]
+        - [0.35, 1.25, 0.75, 0, 1.2, 0, 40]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          The board under its own little roof, and a plate on hooks that the patrol changes every morning; one part per plate.
+        Not there yet: >-
+          The lettering follows a carved board of the Dolomite front, LAWINENGEFAHR, seen in the army museum in Vienna; no photograph of a resort's board of the 1950s has a usable licence. Three words for the danger are a guess: the numbered scale is of 1993.
+        Made in: >-
+          part of the safety group's session, about 30 minutes for 12 parts.
+    - Mesh: AvalancheBoardLowSnow.gltf
+      Kind: Sign
+      Size: [1.62, 2.11, 0.85]
+      Footprint: [-0.85, -0.45, 0.85, 0.45]
+      CloseUps:
+        - [0.75, 1.65, 1.5, 0, 1.5, 0, 42]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          Snow on the roof and at the posts; board and plate stay readable.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the safety group's session, about 30 minutes for 12 parts.
+    - Mesh: AvalancheBoardMid.gltf
+      Kind: Sign
+      Size: [1.04, 2.02, 0.29]
+      Footprint: [-0.45, -0.1, 0.45, 0.1]
+      CloseUps:
+        - [0.75, 1.65, 1.5, 0, 1.5, 0, 42]
+        - [0.35, 1.25, 0.75, 0, 1.2, 0, 40]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          The board under its own little roof, and a plate on hooks that the patrol changes every morning; one part per plate.
+        Not there yet: >-
+          The lettering follows a carved board of the Dolomite front, LAWINENGEFAHR, seen in the army museum in Vienna; no photograph of a resort's board of the 1950s has a usable licence. Three words for the danger are a guess: the numbered scale is of 1993.
+        Made in: >-
+          part of the safety group's session, about 30 minutes for 12 parts.
+    - Mesh: AvalancheBoardMidSnow.gltf
+      Kind: Sign
+      Size: [1.62, 2.11, 0.85]
+      Footprint: [-0.85, -0.45, 0.85, 0.45]
+      CloseUps:
+        - [0.75, 1.65, 1.5, 0, 1.5, 0, 42]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          Snow on the roof and at the posts; board and plate stay readable.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the safety group's session, about 30 minutes for 12 parts.
+    - Mesh: AvalancheBoardHigh.gltf
+      Kind: Sign
+      Size: [1.04, 2.02, 0.29]
+      Footprint: [-0.45, -0.1, 0.45, 0.1]
+      CloseUps:
+        - [0.75, 1.65, 1.5, 0, 1.5, 0, 42]
+        - [0.35, 1.25, 0.75, 0, 1.2, 0, 40]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          The board under its own little roof, and a plate on hooks that the patrol changes every morning; one part per plate.
+        Not there yet: >-
+          The lettering follows a carved board of the Dolomite front, LAWINENGEFAHR, seen in the army museum in Vienna; no photograph of a resort's board of the 1950s has a usable licence. Three words for the danger are a guess: the numbered scale is of 1993.
+        Made in: >-
+          part of the safety group's session, about 30 minutes for 12 parts.
+    - Mesh: AvalancheBoardHighSnow.gltf
+      Kind: Sign
+      Size: [1.62, 2.11, 0.85]
+      Footprint: [-0.85, -0.45, 0.85, 0.45]
+      CloseUps:
+        - [0.75, 1.65, 1.5, 0, 1.5, 0, 42]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          Snow on the roof and at the posts; board and plate stay readable.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the safety group's session, about 30 minutes for 12 parts.
