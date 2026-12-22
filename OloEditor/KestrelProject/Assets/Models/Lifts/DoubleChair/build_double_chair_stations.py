@@ -90,7 +90,7 @@ def valley(snow: float = 0.0) -> art.Builder:
         b.box((cx, 3.02, 0.0), (1.62, 0.18, 0.17), kit.HEWN, bevel=0.010)
         b.picture(cx - 0.80, 3.24, 1.60, 0.32, 0.075, 0.030, "TrimSigns:doppellift", "TrimJoinery:stain", margin=0.035)
         kit.lamp(b, cx, 3.78, reach=0.40)
-        b.picture(1.36, 1.42, 0.44, 0.4375, 0.072, 0.024, "TrimSigns:queue", slope.PLANKS[1], margin=0.015)
+        b.picture(1.36, 1.42, 0.44, 0.4375, 0.072, 0.024, "TrimSigns:queue", st.PLANKS[1], margin=0.015)
         kit.bench(b, 4.30, 0.0, 0.07, 1.45, rng, below=st.DEEP)
     with walls["back"]:
         b.picture(HALF + 0.11 - 0.95, PLATE + 0.28, 1.90, 0.38, 0.070, 0.030, "TrimSigns:doppellift", "TrimJoinery:stain", margin=0.035)
@@ -98,7 +98,7 @@ def valley(snow: float = 0.0) -> art.Builder:
     with b.push((-HALF + 0.30, 0, 2.2), 90):
         kit.bench(b, -0.7, FLOOR + 0.02, -0.12, 1.40, rng, below=0.0)
         for k in range(4):
-            b.box((-0.32 + rng.uniform(-0.02, 0.02), FLOOR + 0.515 + 0.055 * k, 0.14 + rng.uniform(-0.01, 0.01)), (0.46, 0.052, 0.34), "TrimProps:blanket" if k % 2 else "TrimJoinery:red", yaw=rng.uniform(-4, 4), bevel=0.018)
+            b.box((-0.32 + rng.uniform(-0.02, 0.02), FLOOR + 0.515 + 0.055 * k, 0.14 + rng.uniform(-0.01, 0.01)), (0.46, 0.052, 0.34), "TrimJoinery:red" if k % 2 else "TrimJoinery:stain", yaw=rng.uniform(-4, 4), bevel=0.018)
     if snow:
         limit = (-HALF - 1.10, z0 - 1.10, HALF + 1.35, z1 + 0.95)
 
@@ -169,7 +169,6 @@ def top(snow: float = 0.0) -> art.Builder:
     lift.railing(b, [(1.10, DECK, -3.42), (1.10, DECK, -2.3), (1.10, DECK, -1.15)])
     lift.signal_post(b, 1.28, DECK, -1.22)
     with walls["right"]:
-        kit.lamp(b, 3.60, 3.70, reach=0.40)
         kit.bench(b, 0.45, 0.0, 0.07, 1.40, rng, below=st.DEEP)
     with walls["back"]:  # it faces the arriving chairs
         b.picture(HALF + 0.11 - 0.85, PLATE + 0.30, 1.70, 0.34, 0.070, 0.030, "TrimSigns:doppellift", "TrimJoinery:stain", margin=0.035)

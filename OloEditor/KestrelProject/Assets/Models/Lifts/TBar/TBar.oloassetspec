@@ -20,6 +20,15 @@ AssetSpec:
         - [-1.9, 1.7, 3.1, 0.1, 2.3, 0, 48]
         - [-0.9, 1.7, 3.9, -2.72, 1.6, 2.05, 40]
         - [3.4, 2.0, -7.6, -0.2, 1.7, -4.2, 40]
+      Reference: docs/content/reference/t-bar-drive-igls-1960.jpg
+      MoreReferences: [docs/content/reference/t-bar-queue-igls-1960.jpg]
+      Notes:
+        Good: >-
+          The drive of the 1960 photograph: plate girder on splayed legs, spoked wheel hung under it, motor boarded in below, switch cabinet with its cable, plank fences for the queue.
+        Not there yet: >-
+          The attendant's hut is not in the photograph (it follows a T-bar of 1971); the gearbox above the boards is reasoned. The wheel is not a moving part; no lit windows.
+        Made in: >-
+          about 75 minutes of agent session for the four stations with their kit and texture sheets.
     - Mesh: TBarValleyStationSnow.gltf
       Kind: LiftStation
       Size: [7.02, 6.38, 10.0]
@@ -27,6 +36,14 @@ AssetSpec:
       CloseUps:
         - [2.6, 1.75, 5.2, -0.2, 3.0, 0, 52]
         - [3.4, 2.4, -7.6, -0.2, 1.7, -4.2, 40]
+      Reference: docs/content/reference/t-bar-drive-igls-1960.jpg
+      Notes:
+        Good: >-
+          Snow lies on the girder, the cabinet, the boards' lid, the fence and the roof, and banks up round every foot.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the four stations' session, about 75 minutes with their kit and sheets.
     - Mesh: TBarTopStation.gltf
       Kind: LiftStation
       Size: [6.26, 6.2, 8.05]
@@ -35,6 +52,14 @@ AssetSpec:
         - [1.6, 1.7, -5.6, 0.2, 4.2, 0, 52]
         - [2.3, 3.6, 6.6, 0.0, 4.2, 2.2, 46]
         - [1.9, 1.7, 6.0, 0, 2.2, 3.5, 40]
+      Reference: docs/content/reference/t-bar-portal-gries-1966.jpg
+      Notes:
+        Good: >-
+          The wheel hangs from a carriage on overhead rails; the rope from it runs over a sheave to a stack of concrete blocks, so the tension can be followed by eye.
+        Not there yet: >-
+          No licensed photograph shows a return station of the 1950s: the portals follow a line tower of 1966 and the drive of 1960, and the carriage and weight are reasoned.
+        Made in: >-
+          part of the four stations' session, about 75 minutes with their kit and sheets.
     - Mesh: TBarTopStationSnow.gltf
       Kind: LiftStation
       Size: [7.07, 6.37, 8.68]
@@ -42,3 +67,11 @@ AssetSpec:
       CloseUps:
         - [1.6, 1.7, -5.6, 0.2, 4.2, 0, 52]
         - [2.3, 3.6, 6.6, 0.0, 4.2, 2.2, 46]
+      Reference: docs/content/reference/t-bar-portal-gries-1966.jpg
+      Notes:
+        Good: >-
+          As the bare one, with snow on girders, rails, weight and shelter.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the four stations' session, about 75 minutes with their kit and sheets.

@@ -55,11 +55,11 @@ def drive_pedestal(b: art.Builder, rng: random.Random):
             for k in range(5):
                 x = -0.40 + 0.20 * k
                 tall = 1.02 + rng.uniform(-0.02, 0.02)
-                b.box((x, 1.24 + tall / 2, h + 0.045 + rng.uniform(-0.003, 0.003)), (0.194, tall, 0.022), rng.choice(slope.PLANKS), bevel=0.004)
+                b.box((x, 1.24 + tall / 2, h + 0.045 + rng.uniform(-0.003, 0.003)), (0.194, tall, 0.022), rng.choice(st.PLANKS), bevel=0.004)
             for y in (1.42, 2.06):
-                b.box((0, y, h + 0.070), (0.98, 0.075, 0.024), slope.PLANKS[0], bevel=0.004)
+                b.box((0, y, h + 0.070), (0.98, 0.075, 0.024), st.PLANKS[0], bevel=0.004)
                 for k in range(5 if side < 2 else 0):  # on the two sides a guest sees
-                    slope.nail(b, (-0.40 + 0.20 * k, y + 0.012 * (-1) ** k, h + 0.082), (0, 0, 1))
+                    slope.nail(b, (-0.40 + 0.20 * k, y + 0.012 * (-1) ** k, h + 0.082), (0, 0, 1), material="TrimJoinery:iron")
     b.box((0, 2.30, 0), (0.98, 0.020, 0.98), lift.ZINC, bevel=0.004)
     # Below the boards the brake and the drive's belly show; above them the gearbox and the shaft.
     st.motor(b, (0.0, 0.42, 0.0), length=0.74, radius=0.23, box_side=(1, 0, 0))
@@ -87,8 +87,8 @@ def valley(snow: float = 0.0) -> art.Builder:
     drive_pedestal(b, rng)
     st.switch_cabinet(b, -2.72, 2.05, faces=90, cable_to=[(-2.60, 6.24, 0.05), (-0.95, 6.24, 0.08), (0.36, 6.24, 0.10)], drop=0.55, snow=snow * 0.7)
     # The planks that lead the queue to the track, and the short rail on the other side of it.
-    slope.plank_fence(b, [(2.86, 0.62), (2.90, 2.10), (2.88, 3.55)], rng, below=st.DEEP, side=-1, snow=snow * 0.35)
-    slope.plank_fence(b, [(-2.74, 2.55), (-2.80, 3.70)], rng, below=st.DEEP, side=1, snow=snow * 0.35)
+    st.fence(b, [(2.86, 0.62), (2.90, 2.10), (2.88, 3.55)], rng, side=-1, snow=snow * 0.35)
+    st.fence(b, [(-2.74, 2.55), (-2.80, 3.70)], rng, side=1, snow=snow * 0.35)
     with b.push((-0.10, 0, -3.95)):
         walls, roof = st.hut(b, rng, 2.7, 2.3, 2.30, 3.20, 0.36, [("front", 0.75, 1.20, 1.20, 0.90), ("left", 0.70, 1.20, 0.80, 0.85)], ("right", 0.62, 0.30, 0.86, 1.90),
                              stovepipe=(-0.72, -0.35), snow=snow, limit=(-2.35, -1.95, 2.35, 1.75) if snow else None, seed=11.0)
@@ -165,14 +165,14 @@ def top(snow: float = 0.0) -> art.Builder:
         b.box((0.63, 1.2 + 0.3 * k, wz + 0.105), (0.055, 0.012 if k % 3 else 0.026, 0.008), "TrimLift:white")
     # Where the riders let go: the notice over the track and a sentry box with a window down the line.
     with b.push((1.55, UNDER - 0.34, front - 0.17), 180):
-        b.picture(-0.375, 0.0, 0.75, 0.25, 0.0, 0.028, "TrimSigns:loslassen", slope.PLANKS[1], margin=0.022)
+        b.picture(-0.375, 0.0, 0.75, 0.25, 0.0, 0.028, "TrimSigns:loslassen", st.PLANKS[1], margin=0.022)
         for sx in (-0.30, 0.30):
             b.box((sx, 0.31, -0.022), (0.035, 0.20, 0.006), lift.ZINC)
     with b.push((1.72, 0, 3.95), 180):
         st.shelter(b, rng, snow=snow * 0.8)
     lift.signal_post(b, 0.98, 0.0, 3.72)
     b.box((0.98, -st.DEEP / 2, 3.72), (0.16, st.DEEP, 0.16), lift.CONCRETE)
-    slope.plank_fence(b, [(-2.84, -3.30), (-2.84, -2.05)], rng, below=st.DEEP, side=1, snow=snow * 0.35)
+    st.fence(b, [(-2.84, -3.30), (-2.84, -2.05)], rng, side=1, snow=snow * 0.35)
     if snow:
         for z, seed in ((front, 1.0), (back, 4.0)):
             st.snow_on_girder(b, -LEG - 0.27, LEG + 0.27, BEAM + DEPTH / 2, z, 0.23, snow * 0.55, seed)
