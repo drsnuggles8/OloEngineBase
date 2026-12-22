@@ -5,8 +5,13 @@ import math
 
 
 PROBES = ("Full", "NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoForest", "NoLifts",
-          "NoShadows", "HalfResolution", "HoldClock")
+          "NoShadows", "HalfResolution", "HoldClock", "RayRecords")
 SPEED5_FRAMES = 24
+
+
+def probe_poses(probe):
+    """The parked poses a probe is paired at. #2167 needs the strategy view too."""
+    return ("close", "mountain") if probe == "RayRecords" else ("close",)
 
 
 def probe_arm(probe):
@@ -27,11 +32,12 @@ def profile_cells(cell, campaign, pairs, frames):
         return
 
     for probe in PROBES:
-        for trial in range(pairs):
-            for side in ("AB" if trial % 2 == 0 else "BA"):
-                change = "Full" if side == "A" else probe
-                yield cell("close", arm=probe_arm(change), probe=change, frames=frames,
-                           pair=f"close-{probe}-20000", trial=trial, side=side)
+        for pose in probe_poses(probe):
+            for trial in range(pairs):
+                for side in ("AB" if trial % 2 == 0 else "BA"):
+                    change = "Full" if side == "A" else probe
+                    yield cell(pose, arm=probe_arm(change), probe=change, frames=frames,
+                               pair=f"{pose}-{probe}-20000", trial=trial, side=side)
 
 
 def check(ok, reason):
@@ -110,15 +116,16 @@ def validate_profiles(plan, pairs):
     check(pairs and all(c.get("pair") for c in plan["cells"]), "unpaired probe")
     for cell in plan["cells"]:
         probe = cell["probe"]
+        paired = cell["pair"].split("-")[1]
         arm = probe if probe in ("NoCrowd", "NoForest", "NoLifts") else "Full"
-        check(cell["arm"] == arm and cell["speed"] == 1 and cell["pose"] == "close"
+        check(cell["arm"] == arm and cell["speed"] == 1 and cell["pose"] in probe_poses(paired)
               and cell["population"] == 20000 and cell["mode"] == "native" and cell["path"] == "Forward"
               and cell["preset"] == "default", "wrong integrated probe workload")
     for name, trials in pairs.items():
         check(len(trials) >= 2 and len(trials) % 2 == 0 and set(trials) == set(range(len(trials))),
               "incomplete AB/BA trials")
-        probe = name.removeprefix("close-").removesuffix("-20000")
-        check(probe in PROBES and name == f"close-{probe}-20000", "unknown probe")
+        pose, _, probe = name.removesuffix("-20000").partition("-")
+        check(probe in PROBES and pose in probe_poses(probe) and name == f"{pose}-{probe}-20000", "unknown probe")
         for trial, sides in trials.items():
             check(list(sides) == list("BA" if trial % 2 else "AB"), "wrong trial order")
             a, b = sides["A"], sides["B"]
@@ -130,6 +137,10 @@ def validate_profiles(plan, pairs):
                     check(a["simulation"][field] == b["simulation"][field], "different replay in pair")
             expected = left["shadows"]["resolution"] // (2 if probe == "HalfResolution" else 1)
             check(right["shadows"]["resolution"] == expected, "unexpected shadow resolution")
+            if probe == "RayRecords":
+                # Without a difference both sides ran the same renderer.
+                uploads = [s["times"]["instanceUploadBytes"]["p50"] for s in (a, b)]
+                check(uploads[0] < uploads[1], "the ray records were not requested")
         if probe in ("NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoLifts"):
             # Mesh instances count submesh submissions, not distinct guests.
             # Isolate the omitted family at the parked final pose.

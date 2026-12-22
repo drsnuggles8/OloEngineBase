@@ -213,6 +213,8 @@ namespace OloEngine::Tests
                 shadows.Enabled = false;
             if (m_Probe == "HalfResolution")
                 shadows.Resolution /= 2;
+            if (m_Probe == "RayRecords")
+                m_RayRecords.emplace();
             Renderer3D::GetShadowMap().SetSettings(shadows);
             Benchmark::ApplyManifestRendererState(*manifest);
             settings.Path = GetParam();
@@ -229,6 +231,8 @@ namespace OloEngine::Tests
         Json m_Cell;
         Stress::Run m_Run;
         std::string m_Arm, m_Pose, m_Probe;
+        // The "before" side of #2167 in the same binary.
+        std::optional<Renderer3D::ScopedRayTracingRequest> m_RayRecords;
         u32 m_Warmup = 0;
     };
 
@@ -356,6 +360,8 @@ namespace OloEngine::Tests
             row["sceneUploadBytes"] = scene.m_UploadBytes;
             row["instanceUploadBytes"] = scene.m_Instances.m_UploadBytes;
             row["extractionMs"] = scene.m_ExtractionTimeMs;
+            row["sceneInstances"] = scene.m_Instances.m_Live;
+            row["tlasInstances"] = Renderer3D::GetRayTracingStats().Resident.TlasInstances;
             row["crowdMappingMs"] = m_Run.MappingMs();
             row["members"] = m_Run.Members();
             row["simMs"] = m_Run.World() ? Json(m_Run.SimulationMs()) : Json(nullptr);

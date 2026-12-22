@@ -34,9 +34,11 @@ class ProfileTest(unittest.TestCase):
                 group = list(schedule("probes", backend, 2, 60, "close", probe))
                 self.assertEqual([c["probe"] for c in group], ["Full", probe, probe, "Full"])
                 self.assertTrue(all(c["speed"] == 1 and c["population"] == 20000 for c in group))
+            strategy = list(schedule("probes", backend, 2, 60, "mountain", None))
+            self.assertEqual([c["probe"] for c in strategy], ["Full", "RayRecords", "RayRecords", "Full"])
 
     def write_capture(self, root, probe, fault=None):
-        cells = list(schedule("probes", "opengl", 2, 3, None, probe))
+        cells = list(schedule("probes", "opengl", 2, 3, "close", probe))
         for i, cell in enumerate(cells):
             fixture = test_kestrel.StressTest()
             fixture.setUp()
@@ -92,6 +94,7 @@ class ProfileTest(unittest.TestCase):
             ("NoGuestShadows", lambda rows, end: end.update(digest="different"), "replay"),
             ("Full", lambda rows, end: end["timers"][1].update(nestedMs={}), "CSM timings"),
             ("HalfResolution", None, "resolution"),
+            ("RayRecords", None, "ray records"),
         ]:
             with self.subTest(probe=probe), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)

@@ -374,6 +374,7 @@ downstream effects. Never add its delta to the delta of another removal.
 | NoShadows | Disable shadow maps |
 | HalfResolution | Halve each cascade dimension with the same split scheme and count |
 | HoldClock | Repeat the initial presentation without advancing the world or carrier motion |
+| RayRecords | Write the crowd's ray records, and on Vulkan build the acceleration structures, although nothing traces them: the cost every frame paid before #2167. Paired at Close and Mountain |
 
 Read `report.json` for raw per-run percentiles, GPU subpasses, simulation and paired deltas.
 The census uses one extra frame at the final pose outside timing. Mesh instances count
@@ -382,7 +383,7 @@ to isolate each family. Terrain counts patch draws. Tree lists give card and mes
 outputs per layer. They can overlap during transitions and a missing readback stays null.
 Inspect the actual frames before accepting any optimization.
 
-The probes campaign only frames Close. For other poses, run `--campaign visual` or
+The probes campaign frames Close, and Mountain for RayRecords only. For other poses, run `--campaign visual` or
 `--campaign tour` twice with the same options and a new `--output`, once with `--probe <name>`
 and once with `--probe Full`. Both sides then take the same profiled path. Narrow a visual run
 with `--pose station --path Forward --mode native`; each path and mode otherwise adds a cell and a
