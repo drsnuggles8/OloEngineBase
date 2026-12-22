@@ -17,10 +17,12 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <ctime>
 #include <filesystem>
 #include <format>
 #include <optional>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 
@@ -81,16 +83,30 @@ namespace Kestrel::ResortSaves
             Failed,
         };
 
+        // At most 45 ms, and only when the marker cannot be made.
+        constexpr int kReserveAttempts = 10;
+        constexpr std::chrono::milliseconds kReservePause{ 5 };
+
         // Creates Saves/Reserved/`name`, which succeeds for one caller on this machine only.
         [[nodiscard]] Reservation Reserve(const std::string& name)
         {
             const auto marker = MarkerPath(name);
             std::error_code ec;
             std::filesystem::create_directories(marker.parent_path(), ec);
-            const HANDLE file = CreateFileW(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            HANDLE file = INVALID_HANDLE_VALUE;
+            DWORD error = ERROR_SUCCESS;
+            // Windows refuses access for a moment while another game removes a marker of this name.
+            for (int attempt = 0; attempt < kReserveAttempts; ++attempt)
+            {
+                if (attempt > 0)
+                    std::this_thread::sleep_for(kReservePause);
+                file = CreateFileW(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+                error = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+                if (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION)
+                    break;
+            }
             if (file == INVALID_HANDLE_VALUE)
             {
-                const DWORD error = GetLastError();
                 if (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS)
                     return Reservation::Taken;
                 OLO_CORE_WARN("[Playtest] {} could not be reserved in {} (error {})", name, marker.parent_path().string(), error);
