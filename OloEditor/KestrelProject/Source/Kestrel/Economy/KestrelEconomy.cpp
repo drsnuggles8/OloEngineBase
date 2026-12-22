@@ -1476,9 +1476,12 @@ namespace Kestrel::Economy
         {
             if (economy.MarketPercent > kMaxMarketPercent)
                 return "the market size is outside its range";
-            if (economy.DayPassAskedToday > economy.CandidatesToday || economy.DayPassAskedSum < 0 ||
-                (economy.DayPassAskedToday == 0 ? economy.DayPassAskedSum != 0
-                                                : static_cast<u64>(economy.DayPassAskedSum) / economy.DayPassAskedToday > static_cast<u64>(kMaxPassPrice)))
+            // The sum is at most the dearest price for each of them, without multiplying.
+            const u64 asked = economy.DayPassAskedToday;
+            const u64 sum = static_cast<u64>(economy.DayPassAskedSum);
+            constexpr u64 kDearest = static_cast<u64>(kMaxPassPrice);
+            if (asked > economy.CandidatesToday || economy.DayPassAskedSum < 0 ||
+                (asked == 0 ? sum != 0 : sum / asked > kDearest || (sum / asked == kDearest && sum % asked != 0)))
                 return "the day pass price asked today is outside its range";
             if (economy.DayOpeningStart != kNoBusinessDay && economy.DayOpeningStart % kSecondsPerDay != 0)
                 return "the current business day does not start at midnight";
@@ -1748,6 +1751,7 @@ namespace Kestrel::Economy
             const auto retToday = writer.Column<u64>("ReturningVisitorsToday");
             const auto seasonHolders = writer.Column<u64>("ActiveSeasonPassHolders");
             const auto seasonToday = writer.Column<u64>("SeasonPassVisitorsToday");
+            const auto askedToday = writer.Column<u64>("DayPassAskedToday");
             const auto snowMod = writer.Column<i32>("SnowModifierPoints");
             const auto weatherMod = writer.Column<i32>("WeatherModifierPoints");
             const auto weekdayBp = writer.Column<u32>("WeekdayBasisPoints");
@@ -1759,7 +1763,7 @@ namespace Kestrel::Economy
             const auto assistRem = writer.Column<i64>("DistressAssistanceRemaining");
             const auto unpostedSeason = writer.Column<i64>("UnpostedSeasonRevenue");
             if (present.size() != 1 || candidates.size() != 1 || visiting.size() != 1 || notVisiting.size() != 1 ||
-                retPool.size() != 1 || retToday.size() != 1 || seasonHolders.size() != 1 || seasonToday.size() != 1 ||
+                retPool.size() != 1 || retToday.size() != 1 || seasonHolders.size() != 1 || seasonToday.size() != 1 || askedToday.size() != 1 ||
                 snowMod.size() != 1 || weatherMod.size() != 1 || weekdayBp.size() != 1 || seasonBp.size() != 1 ||
                 distressMode.size() != 1 || distressStage.size() != 1 || distressMonths.size() != 1 ||
                 assistUsed.size() != 1 || assistRem.size() != 1 || unpostedSeason.size() != 1)
@@ -1773,6 +1777,7 @@ namespace Kestrel::Economy
             retToday[0] = economy.ReturningVisitorsToday;
             seasonHolders[0] = economy.ActiveSeasonPassHolders;
             seasonToday[0] = economy.SeasonPassVisitorsToday;
+            askedToday[0] = economy.DayPassAskedToday;
             snowMod[0] = economy.SnowModifierPoints;
             weatherMod[0] = economy.WeatherModifierPoints;
             weekdayBp[0] = economy.WeekdayBasisPoints;
@@ -2700,6 +2705,7 @@ namespace Kestrel::Economy
                                   { "ReturningVisitorsToday", GameViewColumnType::U64 },
                                   { "ActiveSeasonPassHolders", GameViewColumnType::U64 },
                                   { "SeasonPassVisitorsToday", GameViewColumnType::U64 },
+                                  { "DayPassAskedToday", GameViewColumnType::U64 },
                                   { "SnowModifierPoints", GameViewColumnType::I32 },
                                   { "WeatherModifierPoints", GameViewColumnType::I32 },
                                   { "WeekdayBasisPoints", GameViewColumnType::U32 },

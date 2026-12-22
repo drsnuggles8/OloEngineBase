@@ -1007,7 +1007,7 @@ namespace Kestrel::Tests
         refusesDays([](KestrelEconomyComponent& c)
                     { c.DayPassAskedToday = 0; }, "prices nobody was asked");
         refusesDays([](KestrelEconomyComponent& c)
-                    { c.DayPassAskedSum = static_cast<Ledger::Money>(c.DayPassAskedToday + 1) * E::kMaxPassPrice; }, "a price past its range");
+                    { c.DayPassAskedSum = static_cast<Ledger::Money>(c.DayPassAskedToday) * E::kMaxPassPrice + 1; }, "an average past the dearest price");
 
         // Digest perturbation check: every authoritative field changes the digest; publisher bookkeeping does not.
         auto& econ = E::Ensure(*m_Scene);

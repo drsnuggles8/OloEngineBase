@@ -1078,6 +1078,15 @@ namespace Kestrel::Tests
         EXPECT_EQ(stop(600.0f, 110.0f).State, G::FoodStopState::NoWayThere) << "a run leaves it, none leads to it";
         EXPECT_EQ(stop(1'000.0f, 1'000.0f).State, G::FoodStopState::None);
 
+        // In by one entrance and out only by another: a guest goes home to their own.
+        mountain.Node(15, 80'000, 10'000, N::NodeKind::Access);
+        mountain.Node(16, 100'000, 10'000);
+        mountain.Run(215, 15, 16, 60, 1);
+        mountain.Run(216, 16, kHome, 60, 1);
+        EXPECT_EQ(stop(1'000.0f, 110.0f).State, G::FoodStopState::NoWayHome);
+        mountain.Run(217, 16, 15, 60, 1);
+        EXPECT_EQ(stop(1'000.0f, 110.0f).State, G::FoodStopState::Open);
+
         // A stop only a lift serves: the hour does not change the advice, the lift does.
         const u64 lift = mountain.Lift(301, 10, 14, "kestrel.lift.t_bar", 200);
         EXPECT_EQ(stop(200.0f, 600.0f).State, G::FoodStopState::NoWayHome) << "nothing leads down from the top yet";

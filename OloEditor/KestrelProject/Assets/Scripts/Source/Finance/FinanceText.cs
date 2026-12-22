@@ -119,6 +119,13 @@ namespace Kestrel
             return $"{name}, {Money(most)}";
         }
 
+        /// <summary>The day pass price behind today's demand. The one in force can be newer than the choice of
+        /// those who decided; it counts only while nobody has. Null when those who decided all hold a season pass.</summary>
+        public static long? PriceAsked(DemandViewSnapshot? demand, PassProductViewRow? dayPass, BusinessDay? today) =>
+            !(demand is DemandViewSnapshot d) ? null
+            : d.CandidatesToday == 0 ? dayPass?.EffectivePrice
+            : d.DayPassAskedToday > 0 ? today?.DayPassPrice : null;
+
         /// <summary>Who considered a visit today and what decided it (G-03: staying at home is always an option).
         /// <paramref name="asked"/> is the day pass price they were asked and <paramref name="usual"/> the one the
         /// region is used to; the price is no reason when either is unknown.</summary>
@@ -251,7 +258,7 @@ namespace Kestrel
         /// <summary>One click's worth of a loan: a fifth of the facility, never below its smallest draw.</summary>
         public static long LoanLot(long minDraw, long maxPrincipal) => Math.Max(minDraw, maxPrincipal / 5);
 
-        /// <summary>What a click draws of the emergency credit <paramref name="left"/>: 0 when that is below the smallest draw.</summary>
-        public static long EmergencyLot(long lot, long minDraw, long left) => left < minDraw ? 0 : Math.Min(lot, left);
+        /// <summary>What a click draws when only <paramref name="left"/> may still be borrowed: 0 when that is below the smallest draw.</summary>
+        public static long LotLeft(long lot, long minDraw, long left) => left < minDraw ? 0 : Math.Min(lot, left);
     }
 }

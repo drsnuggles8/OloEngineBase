@@ -250,7 +250,7 @@ these invariants:
 | `days_match_ledger` | the operating lines of a month's days equal the ledger's own month, line by line |
 | `cash_explained` | cash = owner's money + profit + depreciation - capex + loans, over every financial year |
 | `running_costs_post` | lifts and wages cost at least their full rate for every opening hour ([D-18](../gameplay/economy.md#d-18)) |
-| `running_costs_once` | energy, maintenance and wages equal, to the minor unit, their rates times the seconds the lifts counted themselves (`Lift::CostedSeconds`, `OperatorSeconds`), the last queue after closing included |
+| `running_costs_once` | energy, maintenance and wages each equal, to the minor unit, their rates times the seconds the lifts counted themselves (`Lift::CostedSeconds`, `OperatorSeconds`), the last queue after closing included |
 | `season_closed` | the run ended in May with April closed, season passes expired and depreciation charged (season configurations) |
 | `native_demand`, `paid_operators` | no test arrival source and no test staffing took part |
 

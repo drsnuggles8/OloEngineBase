@@ -36,6 +36,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -204,6 +205,10 @@ namespace Kestrel::Tests
             for (const char* blind : { "days_match_ledger", "cash_explained", "running_costs_post" })
                 EXPECT_EQ(run.Invariants.at(blind), Json(true)) << blind;
         }
+        // Energy posted twice and as much maintenance never: the lifts' total is right.
+        ledger.Books[0].Balances[static_cast<sizet>(Ledger::Account::Energy)] += 1;
+        ledger.Books[0].Balances[static_cast<sizet>(Ledger::Account::Maintenance)] -= 1;
+        EXPECT_TRUE(fails("running_costs_once")) << "two errors that cancel out";
         ASSERT_FALSE(economy.Days.IsEmpty());
         economy.Days.Last().Flows.Wages -= 100;
         EXPECT_TRUE(fails("days_match_ledger")) << "a wage missing from its day";
@@ -424,6 +429,20 @@ namespace Kestrel::Tests
         EXPECT_EQ(Text("Finance Cell 1 3"), "5") << "today's visitors came before noon and paid 5";
         EXPECT_EQ(Text("Finance Headline").find("usual price"), std::string::npos)
             << "the new price kept nobody at home today: " << Text("Finance Headline");
+        // Had only season-pass holders decided today, no day pass price would be a reason.
+        {
+            auto& holders = Economy::Ensure(*m_Scene);
+            const u64 asked = std::exchange(holders.DayPassAskedToday, 0);
+            const Ledger::Money sum = std::exchange(holders.DayPassAskedSum, 0);
+            ++holders.Revision;
+            Steps(2);
+            EXPECT_EQ(Text("Finance Cell 1 3"), "7") << "nobody was asked: the price in force";
+            EXPECT_EQ(Text("Finance Headline").find("usual price"), std::string::npos) << Text("Finance Headline");
+            holders.DayPassAskedToday = asked;
+            holders.DayPassAskedSum = sum;
+            ++holders.Revision;
+            Steps(2);
+        }
         EXPECT_NE(Text("Finance Pass Note 0").find("Above the usual 5"), std::string::npos) << Text("Finance Pass Note 0");
         EXPECT_NE(Text("Finance Note").find("Day pass costs 7 from now on"), std::string::npos) << Text("Finance Note");
         Click("Finance Pass Less 1");
@@ -478,8 +497,12 @@ namespace Kestrel::Tests
         EXPECT_EQ(Text("Finance Loans Page"), "Loans 1 to 4 of 5");
         EXPECT_EQ(Text("Finance Loan Text 3").find("Alpine development loan"), 0u);
         EXPECT_FALSE(Widget("Finance Loans Previous").GetComponent<UIButtonComponent>().m_Interactable);
+        ASSERT_TRUE(Shown("Finance Loans Page"));
+        ASSERT_TRUE(Shown("Finance Loans Previous"));
+        ASSERT_TRUE(Shown("Finance Loans Next"));
         Click("Finance Loans Next");
         EXPECT_EQ(Text("Finance Loans Page"), "Loan 5 of 5");
+        ASSERT_TRUE(Shown("Finance Loan 3"));
         EXPECT_EQ(Text("Finance Loan Text 3").find("Local bank credit line"), 0u) << Text("Finance Loan Text 3");
         EXPECT_FALSE(Shown("Finance Loan 4"));
         Click("Finance Loan Button 3");

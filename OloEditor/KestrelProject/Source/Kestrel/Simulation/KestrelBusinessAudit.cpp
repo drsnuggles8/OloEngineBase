@@ -221,7 +221,7 @@ namespace Kestrel::BusinessAudit
         u64 staffed = 0;
         // What the seconds the lifts counted themselves come to, to the minor unit: a
         // posting made twice, or not at all, leaves the ledger off by its amount.
-        i64 countedLifts = 0;
+        i64 countedEnergy = 0, countedMaintenance = 0;
         const auto* lifts = Lifts::Find(scene);
         if (lifts)
         {
@@ -232,8 +232,8 @@ namespace Kestrel::BusinessAudit
                 if (!machine)
                     continue;
                 hourly += machine->EnergyPerHour + machine->MaintenancePerHour;
-                countedLifts += machine->EnergyPerHour * static_cast<i64>(lift.CostedSeconds) / 3'600 +
-                                machine->MaintenancePerHour * static_cast<i64>(lift.CostedSeconds) / 3'600;
+                countedEnergy += machine->EnergyPerHour * static_cast<i64>(lift.CostedSeconds) / 3'600;
+                countedMaintenance += machine->MaintenancePerHour * static_cast<i64>(lift.CostedSeconds) / 3'600;
                 staffed += lift.OperatorSlot != 0 ? 1 : 0;
             }
         }
@@ -243,8 +243,12 @@ namespace Kestrel::BusinessAudit
                                                    std::format("{} open days owe at least {} for lifts and {} in wages, posted {} and {}", openDays, leastLifts, leastWages, total.Lifts, total.Wages));
         const i64 countedWages = lifts ? lifts->Roster.HourlyWage * static_cast<i64>(lifts->OperatorSeconds) / 3'600 : 0;
         const i64 unposted = lifts ? lifts->UnpostedEnergy + lifts->UnpostedMaintenance + lifts->UnpostedWages : 0;
-        invariants["running_costs_once"] = Verdict(unposted == 0 && total.Lifts == countedLifts && total.Wages == countedWages,
-                                                   std::format("the lifts ran for {} and their operators earned {}, posted {} and {}, unposted {}", countedLifts, countedWages, total.Lifts, total.Wages, unposted));
+        const i64 energy = Ledger::Balance(*book, Ledger::Account::Energy);
+        const i64 maintenance = Ledger::Balance(*book, Ledger::Account::Maintenance);
+        const i64 wages = Ledger::Balance(*book, Ledger::Account::Wages);
+        invariants["running_costs_once"] = Verdict(unposted == 0 && energy == countedEnergy && maintenance == countedMaintenance && wages == countedWages,
+                                                   std::format("the lifts used {} of energy and {} of maintenance and their operators earned {}, posted {}, {} and {}, unposted {}",
+                                                               countedEnergy, countedMaintenance, countedWages, energy, maintenance, wages, unposted));
 
         const u32 minPeak = config.contains("min_peak") ? config.at("min_peak").get<u32>() : 0;
         const u32 peak = metrics.contains("season_peak_present") ? metrics.at("season_peak_present").get<u32>() : 0;

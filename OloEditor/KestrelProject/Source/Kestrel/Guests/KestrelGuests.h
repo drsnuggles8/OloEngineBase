@@ -242,7 +242,7 @@ namespace Kestrel::Guests
     struct DemandArrivalResult
     {
         u32 Admitted = 0;
-        u32 DeclinedBudget = 0;
+        u64 DeclinedBudget = 0;
         i64 Revenue = 0;
     };
 
@@ -286,7 +286,7 @@ namespace Kestrel::Guests
         Open,       // guests come past it and get home
         Closed,     // only closed nodes are near
         NoWayThere, // open, but no open run or operated lift leads to it from an access node
-        NoWayHome,  // open, but guests who came would be stranded, so they stay away
+        NoWayHome,  // open, but nobody who comes gets back to the access node they came in by
     };
     // The network node a facility at an absolute X/Z point serves: the nearest open
     // one within kWalkMetres (the first by ID on a tie), else the nearest closed one.

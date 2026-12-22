@@ -445,14 +445,18 @@ namespace Kestrel
             m_Result = "That loan is already paid back.";
         }
 
-        // One click's worth of an offer. Emergency credit has a limit for the whole game,
-        // and the last click takes what is left of it: 0 when that is too little to lend.
+        // One click's worth of an offer, or what is left of it: a loan's limit counts what is
+        // owed on it now, emergency credit also what was ever drawn. 0 when that is too
+        // little to lend.
         private long DrawLot(LoanOffer offer)
         {
-            long lot = FinanceText.LoanLot(offer.MinDraw, offer.MaxPrincipal);
-            return offer.Emergency && m_Demand.Current is DemandViewSnapshot demand
-                ? FinanceText.EmergencyLot(lot, offer.MinDraw, demand.DistressAssistanceRemaining)
-                : lot;
+            long left = offer.MaxPrincipal;
+            for (int i = 0; i < m_Loans.Count; ++i)
+                if (m_Loans.Row(i).ProductKey == offer.Key)
+                    left -= m_Loans.Row(i).Principal;
+            if (offer.Emergency && m_Demand.Current is DemandViewSnapshot demand)
+                left = Math.Min(left, demand.DistressAssistanceRemaining);
+            return FinanceText.LotLeft(FinanceText.LoanLot(offer.MinDraw, offer.MaxPrincipal), offer.MinDraw, left);
         }
 
         private long RepayLot(LoanViewRow loan)
@@ -679,10 +683,8 @@ namespace Kestrel
                 SetInteractable(m_PassLess[i], row != null && price > 0);
                 SetInteractable(m_PassMore[i], row != null);
             }
-            // The day in progress knows what today's visitors were asked; the price in
-            // force can be newer than their choice.
-            long? asked = m_Days.Count > 0 && !m_Days.Row(m_Days.Count - 1).Closed ? m_Days.Row(m_Days.Count - 1).DayPassPrice : (long?)null;
-            SetText(m_Headline, FinanceText.Wrap(FinanceText.Demand(m_Demand.Current, asked, Pass(0)?.ReferencePrice)));
+            BusinessDay? today = m_Days.Count > 0 && !m_Days.Row(m_Days.Count - 1).Closed ? m_Days.Row(m_Days.Count - 1) : (BusinessDay?)null;
+            SetText(m_Headline, FinanceText.Wrap(FinanceText.Demand(m_Demand.Current, FinanceText.PriceAsked(m_Demand.Current, Pass(0), today), Pass(0)?.ReferencePrice)));
 
             ResortCalendar? calendar = view?.Calendar;
             for (int column = 0; column < DayColumns; ++column)
@@ -735,7 +737,7 @@ namespace Kestrel
                 if (offer.Emergency)
                     emergency = emergency == true || lot > 0;
                 LoanRow(i, FinanceText.LoanOffer(offer.Name, offer.Rate, offer.Term, offer.MaxPrincipal, offer.Emergency),
-                        lot > 0 ? $"Borrow {FinanceText.Money(lot)}" : "Used up",
+                        lot > 0 ? $"Borrow {FinanceText.Money(lot)}" : "Limit reached",
                         lot > 0 && (!offer.Emergency || (m_Demand.Current?.DistressStage ?? KestrelDistressStage.Healthy) != KestrelDistressStage.Healthy));
             }
             SetText(m_Headline, FinanceText.Wrap(FinanceText.Standing(m_Demand.Current, cash, owed, overdue, emergency)));

@@ -209,6 +209,8 @@ namespace Kestrel
         public readonly ulong ReturningVisitorsToday;
         public readonly ulong ActiveSeasonPassHolders;
         public readonly ulong SeasonPassVisitorsToday;
+        /// <summary>Today's candidates who would have to buy a day pass.</summary>
+        public readonly ulong DayPassAskedToday;
         public readonly int SnowModifierPoints;
         public readonly int WeatherModifierPoints;
         public readonly uint WeekdayBasisPoints;
@@ -229,6 +231,7 @@ namespace Kestrel
             ulong returningVisitorsToday,
             ulong activeSeasonPassHolders,
             ulong seasonPassVisitorsToday,
+            ulong dayPassAskedToday,
             int snowModifierPoints,
             int weatherModifierPoints,
             uint weekdayBasisPoints,
@@ -248,6 +251,7 @@ namespace Kestrel
             ReturningVisitorsToday = returningVisitorsToday;
             ActiveSeasonPassHolders = activeSeasonPassHolders;
             SeasonPassVisitorsToday = seasonPassVisitorsToday;
+            DayPassAskedToday = dayPassAskedToday;
             SnowModifierPoints = snowModifierPoints;
             WeatherModifierPoints = weatherModifierPoints;
             WeekdayBasisPoints = weekdayBasisPoints;
@@ -271,6 +275,7 @@ namespace Kestrel
         private ulong[] m_ReturningToday;
         private ulong[] m_SeasonHolders;
         private ulong[] m_SeasonToday;
+        private ulong[] m_AskedToday;
         private int[] m_Snow;
         private int[] m_Weather;
         private uint[] m_Weekday;
@@ -302,6 +307,7 @@ namespace Kestrel
                 GameState.ReadColumn(KestrelEconomyViews.Demand, "ReturningVisitorsToday", ref m_ReturningToday) != 1 ||
                 GameState.ReadColumn(KestrelEconomyViews.Demand, "ActiveSeasonPassHolders", ref m_SeasonHolders) != 1 ||
                 GameState.ReadColumn(KestrelEconomyViews.Demand, "SeasonPassVisitorsToday", ref m_SeasonToday) != 1 ||
+                GameState.ReadColumn(KestrelEconomyViews.Demand, "DayPassAskedToday", ref m_AskedToday) != 1 ||
                 GameState.ReadColumn(KestrelEconomyViews.Demand, "SnowModifierPoints", ref m_Snow) != 1 ||
                 GameState.ReadColumn(KestrelEconomyViews.Demand, "WeatherModifierPoints", ref m_Weather) != 1 ||
                 GameState.ReadColumn(KestrelEconomyViews.Demand, "WeekdayBasisPoints", ref m_Weekday) != 1 ||
@@ -325,6 +331,7 @@ namespace Kestrel
                 m_ReturningToday[0],
                 m_SeasonHolders[0],
                 m_SeasonToday[0],
+                m_AskedToday[0],
                 m_Snow[0],
                 m_Weather[0],
                 m_Weekday[0],

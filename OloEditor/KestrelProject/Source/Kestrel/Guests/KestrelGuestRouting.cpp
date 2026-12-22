@@ -110,8 +110,8 @@ namespace Kestrel::Guests
                 const Lifts::StopCause cause = Lifts::StatusAt(scene, *lift, now).Cause;
                 return cause == Lifts::StopCause::None || cause == Lifts::StopCause::AfterHours || cause == Lifts::StopCause::OutOfSeason;
             };
-            // From the stop outward: along the segments to a home, or against them to one.
-            const auto meetsHome = [&](bool homeward)
+            // Every node a guest can come to the stop from, or go to from it.
+            const auto reach = [&](bool onward)
             {
                 std::vector<u64> pending{ stop };
                 std::unordered_set<u64> seen{ stop };
@@ -119,23 +119,31 @@ namespace Kestrel::Guests
                 {
                     const auto& links = graph.Nodes.at(pending.back());
                     pending.pop_back();
-                    for (const u64 id : homeward ? links.Outgoing : links.Incoming)
+                    for (const u64 id : onward ? links.Outgoing : links.Incoming)
                     {
                         const auto& segment = graph.Segments.at(id);
-                        const u64 next = homeward ? segment.To : segment.From;
+                        const u64 next = onward ? segment.To : segment.From;
                         if (seen.contains(next) || !usable(id, segment))
                             continue;
-                        if (IsHome(site, network, nodes.at(next)))
-                            return true;
                         seen.insert(next);
                         pending.push_back(next);
                     }
                 }
-                return false;
+                return seen;
             };
-            return !meetsHome(false)  ? FoodStopState::NoWayThere
-                   : !meetsHome(true) ? FoodStopState::NoWayHome
-                                      : FoodStopState::Open;
+            // A guest goes home to the access node they came in by, not to any other.
+            const auto from = reach(false);
+            const auto to = reach(true);
+            FoodStopState state = FoodStopState::NoWayThere;
+            for (const u64 id : from)
+            {
+                if (!IsHome(site, network, nodes.at(id)))
+                    continue;
+                if (to.contains(id))
+                    return FoodStopState::Open;
+                state = FoodStopState::NoWayHome;
+            }
+            return state;
         }
 
         // Associate a green facility with its nearest open network node.

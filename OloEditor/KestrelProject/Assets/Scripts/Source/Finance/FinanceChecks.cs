@@ -25,8 +25,8 @@ namespace Kestrel
         }
 
         private static DemandViewSnapshot Demand(ulong came, ulong stayed, int snow = 0, int weather = 0, uint weekday = 10_000, uint season = 10_000,
-                                                 KestrelDistressStage stage = KestrelDistressStage.Healthy) =>
-            new DemandViewSnapshot(true, came + stayed, came, stayed, 0, 0, 0, 0, snow, weather, weekday, season, KestrelDistressMode.Soft, stage, 0, 0, 0, 0);
+                                                 KestrelDistressStage stage = KestrelDistressStage.Healthy, ulong asked = 0) =>
+            new DemandViewSnapshot(true, came + stayed, came, stayed, 0, 0, 0, 0, asked, snow, weather, weekday, season, KestrelDistressMode.Soft, stage, 0, 0, 0, 0);
 
         private static PassProductViewRow Pass(long price, long usual) =>
             new PassProductViewRow(1, KestrelPassKind.Day, usual, usual, price, price != usual, 1, 1600, 12, 12 * price);
@@ -73,6 +73,10 @@ namespace Kestrel
             Require(FinanceText.Demand(Demand(0, 0, season: 0), 500, 500).Contains("ski season is over"), "off season is said");
             Require(!FinanceText.Demand(Demand(1, 1), 500, 500).Contains("pass"), "no season-pass holders and the usual price: nothing to say of either");
             Require(!FinanceText.Demand(Demand(1, 1), null, 500).Contains("price"), "a price nobody was asked is no reason");
+            var earlier = new BusinessDay(false, 0, 2, 1, 1, 0, 600, GuestComplaint.None, 0, 500, 0, 0, 0);
+            Require(FinanceText.PriceAsked(Demand(0, 0), Pass(800, 500), earlier) == 800, "before anyone decides, the price in force is the one that waits for them");
+            Require(FinanceText.PriceAsked(Demand(1, 1, asked: 2), Pass(800, 500), earlier) == 500, "a new price is no reason for those who decided before it");
+            Require(FinanceText.PriceAsked(Demand(1, 1), Pass(800, 500), earlier) == null, "season-pass holders were asked nothing");
             Require(FinanceText.Demand(null, null, null).Contains("unavailable"), "a world without an economy is said");
             Require(FinanceText.PassNote(Pass(300, 500)).StartsWith("Below the usual 5: more buy\nSold today 12, 36"), FinanceText.PassNote(Pass(300, 500)));
 
@@ -98,8 +102,8 @@ namespace Kestrel
             Require(free.Contains("until cash is not below zero.") && !free.Contains("owns") && !free.Contains("Emergency"), free);
             Require(FinanceText.Wrap(worthless).Split('\n').Length <= 3, "the longest standing fits above the loans");
             Require(FinanceText.Standing(null, null, null, false, null).Contains("unavailable"), "a missing book is never zero");
-            Require(FinanceText.EmergencyLot(300_000, 50_000, 1_500_000) == 300_000 && FinanceText.EmergencyLot(300_000, 50_000, 60_000) == 60_000 &&
-                    FinanceText.EmergencyLot(300_000, 50_000, 40_000) == 0, "the last of the emergency credit can be drawn, and no more");
+            Require(FinanceText.LotLeft(300_000, 50_000, 1_500_000) == 300_000 && FinanceText.LotLeft(300_000, 50_000, 60_000) == 60_000 &&
+                    FinanceText.LotLeft(300_000, 50_000, 40_000) == 0, "the last of a limit can be drawn, and no more");
             Require(FinanceText.LoanLot(50_000, 2_500_000) == 500_000 && FinanceText.LoanLot(600_000, 1_500_000) == 600_000, "a click borrows a fifth, never below the smallest draw");
             Require(FinanceText.LoanOffer("Credit", 750, 48, 1_500_000, true) == "Credit\n7.5 % a year, over 48 months, up to 15,000, only in financial trouble",
                     "emergency credit says when it is open");
