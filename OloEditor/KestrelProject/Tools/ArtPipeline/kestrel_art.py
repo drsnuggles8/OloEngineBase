@@ -167,17 +167,24 @@ class Builder:
         self._paint([face], material, smooth, self._projection(uv_axes))
         return face
 
-    def _bevel(self, geom, offset: float, material: str, mode: int = 0) -> None:
+    def _bevel(self, geom, offset: float, material: str, mode: int = 0) -> list:
         """Chamfer edges. The new faces take their neighbours' material (`material=-1`: the default is
-        the mesh's first one, whatever it is) but not our UV layers, so a trim sheet's part gets those here."""
+        the mesh's first one, whatever it is) but not our UV layers, so a trim sheet's part gets those here.
+
+        Returns every face of the chamfered piece. bmesh replaces the faces it was given, so whoever wants to
+        treat one of them (sawn ends, a stone's own picture) must look for it here and not keep the old one."""
         made = bmesh.ops.bevel(self.bm, geom=geom, offset=offset, segments=1, affect="EDGES", profile=0.5, clamp_overlap=True, material=-1)
         if self._bands:
             self._paint(made["faces"], material, None, mode)
             for f in made["faces"]:
                 f[self._explicit] = 0
+        return list(dict.fromkeys(f for c in made["faces"] for v in c.verts for f in v.link_faces))
 
     def box(self, center, size, material: str, yaw: float = 0.0, bevel: float = 0.0, uv_axes=None):
-        """An axis-aligned (after `yaw`) box; `bevel` chamfers its edges by that many metres."""
+        """An axis-aligned (after `yaw`) box; `bevel` chamfers its edges by that many metres.
+
+        Returns its faces, the six sides first, in the order -X, +X, -Y, +Y, -Z, +Z.
+        """
         hx, hy, hz = (s / 2 for s in size)
         with self.push(center, yaw):
             corners = [self.world((sx * hx, sy * hy, sz * hz)) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
@@ -187,8 +194,13 @@ class Builder:
         self._paint(faces, material, None, self._projection(uv_axes))
         bmesh.ops.recalc_face_normals(self.bm, faces=faces)
         if bevel > 0:
+            sides = [f.normal.copy() for f in faces]
             edges = list(dict.fromkeys(e for f in faces for e in f.edges))  # ordered: a set follows memory addresses
-            self._bevel(edges + verts, bevel, material, self._projection(uv_axes))
+            made = self._bevel(edges + verts, bevel, material, self._projection(uv_axes))
+            for f in made:
+                f.normal_update()
+            faces = [max(made, key=lambda f, n=n: f.normal.dot(n)) for n in sides]
+            faces += [f for f in made if f not in faces]
         return faces
 
     def beam(self, a, b, width: float, depth: float, material: str, up=(0, 1, 0), bevel: float = 0.0):

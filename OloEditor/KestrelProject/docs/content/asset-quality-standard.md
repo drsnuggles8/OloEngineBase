@@ -1,8 +1,9 @@
 # Asset quality standard: what "final quality" means
 
 Status: 2026-12-22 (#2147). **The owner approved the look of the three reference assets** on
-2026-12-22, from in-game pictures. How sharp the surfaces are up close ("a bit low resolution") was raised after that,
-see [sharpness](#sharpness); the owner has not judged it yet. It serves [U-01](../experience/art-direction.md#u-01) (photoreal,
+2026-12-22, from in-game pictures. The same day the owner asked for sharper surfaces and approved them, from Blender
+pictures: **roof, bench and window wood as they are now are the standard for all buildings** ([sharpness](#sharpness),
+[surfaces](#what-each-surface-has-to-show)). It serves [U-01](../experience/art-direction.md#u-01) (photoreal,
 romantic Alpine realism), [U-13](../experience/art-direction.md#u-13) (researched period identity) and
 [U-17](../experience/art-direction.md#u-17) (the expected preset looks amazing). What has to be made:
 [asset catalogue](asset-catalogue.md). How it is made and checked:
@@ -57,11 +58,11 @@ The game places a building or a station at the ground height under its pivot and
 
 - **Everything that touches the ground reaches the lowest ground beside it**: walls, steps, posts, bench ends, rails. Depth
   below the pivot = distance from the pivot to the part's farthest foot x the steepest slope allowed. For the
-  references: 1.8 m for the ticket office (2.1 m for the snow round it), 1.3 m for a tower, 2.1 m for a station (ground up to about 30 %), 0.45 m
+  references: 1.8 m for the ticket office (2.1 m for the snow round it), up to 4.2 m for the largest buildings (`kestrel_alpine_kit.foundation`), 1.3 m for a tower, 2.1 m for a station (ground up to about 30 %), 0.45 m
   for a prop. The kits do this by default (`kestrel_alpine_kit.FOUNDATION`, `kestrel_lift_kit.TOWER_FOUNDATION` and
   `STATION_FOUNDATION`), and `MaxBelowGround` in [ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml) is the limit.
 - **A foundation looks like one where it shows**: the plinth's stone or the slab's concrete goes on down, leaning out a little.
-- **Snow meets a wall as a bank, never as a straight cut.** `kit.snow_drift` lays one bank round the building and over
+- **Snow meets a wall as a bank, never as a straight cut.** `kit.snow_bank` lays one bank round the building and over
   its corners, knee-high where nobody walks and trodden down before doors, windows and benches. It runs on below the
   pivot's level, so on a slope it still ends in the ground.
 - **Check it on a slope:** `preview.py --slope=18` tilts the ground. Look at the downhill corner.
@@ -78,12 +79,13 @@ At one metre a 1080p picture shows about 1,000 pixels per metre, so that is what
 
 | Sheet | Colour and relief | Pixels per metre, before → now | Memory, before → now |
 |---|---:|---:|---:|
-| TrimTimber, TrimJoinery, TrimVillage (new), TrimLift, TrimSki, each | 2048 | 512 → 1,024 | 4 → 12 MiB |
+| TrimTimber, TrimJoinery, TrimLift, TrimSki, each; TrimVillage (new) | 2048 | 512 → 1,024 | 4 → 12 MiB |
+| BoardWall (new) | 2048 | — → 1,024 across the boards, 683 along them | 12 MiB |
 | RubbleStone | 2048 | 512 → 1,024 | 4 → 12 MiB |
 | LimeRender | 2048 | 341 → 1,024 along the wall, 683 up it | 4 → 12 MiB |
 | ShingleRoof | 2048 | 427 → 853 | 4 → 12 MiB |
 | SnowSettled | 1024 | 256 → 512 | 1 → 3 MiB |
-| **All nine** | | | **29 → 99 MiB**, 1.6 % of a 6 GB card |
+| **All ten** | | | **29 → 111 MiB**, 1.8 % of a 6 GB card |
 
 The ORM map (occlusion, roughness, metal) has half the pixels: nobody can see the difference, and it saves 4 MiB a sheet.
 Compared from the same camera before choosing: 4096-pixel sheets look the same from 0.85 m and a little crisper from 0.45 m, for
@@ -93,6 +95,20 @@ Compared from the same camera before choosing: 4096-pixel sheets look the same f
 size; weathered, unpainted boards made the difference. Look at a scan at full size, at the sheet's scale, before using it, take the
 version with more pixels per metre than the sheet, and never stretch it: the render had been stretched to three times its size.
 
+## What each surface has to show
+
+Agreed with the owner on 2026-12-22, each from a fault he saw. The kits do all of it; a part made by hand has to as well.
+
+- **Shingle roof:** no two shingles as wide, as long or as flat; ragged lower ends, gaps with their own shadow, some slipped,
+  missing or replaced; silver on the sunny side, darker and mossy at the eave. Never a tile that repeats up the roof.
+- **Boards:** long straight softwood grain, small knots, tones close together; at most 25 cm wide, so the map is not stretched; silver
+  and stained low down, brown under the eave. Oak or veneer figure is wrong here.
+- **Bench and planks:** sawn ends, a worn front edge, cracks along the grain, bolts, no two boards alike.
+- **Windows and shutters:** the grain under the paint, paint worn at edges and lower ends, sashes with joints, a weathered sill.
+- **Stone foot:** stones stand 2 to 5 cm out of recessed mortar, warm and cool greys, moss; the corners are single stones that wrap
+  round; the top edge is uneven. A flat picture of masonry is wrong. (Not judged by the owner yet.)
+- **Snow edges:** soft. A blanket rolls over the eave, a bank has a hollow at the wall, a round crest and a long run-out.
+
 ## Budgets
 
 LOD 0 triangles, texture memory and LOD levels per kind, in
@@ -100,16 +116,17 @@ LOD 0 triangles, texture memory and LOD levels per kind, in
 
 | Kind | Triangles | Reference uses | Maps | Reference uses | LOD levels | Change from #1930 |
 |---|---:|---:|---:|---:|---:|---|
-| Building | 40,000 | 29,146; snow 34,672 | 80 MiB | 60; snow 63 MiB | 3 (has 5) | triangles 30,000 → 40,000 for the snow variant; maps for six shared sheets and snow |
-| LiftStation | 24,000 | 15,658 and 12,914 | 80 MiB | 60 MiB | 3 (has 4) | maps as for a building |
+| Building | 40,000 | 21,302; snow 23,418 | 100 MiB | 72; snow 75 MiB | 3 (had 5) | triangles 30,000 → 40,000, which only a restaurant or a Gasthof needs; maps for eight shared sheets and snow |
+| LiftStation | 24,000 | 13,348 and 11,550 | 92 MiB | 72 MiB | 3 (had 4) | maps as for a building |
 | LiftTower | 12,000 | 8,722 | 16 MiB | 12 MiB | 3 (has 6) | one trim sheet, and snow |
 | LiftCarrier | 3,000 | 1,766 | 16 MiB | 12 MiB | 2 (has 4) | one trim sheet, and snow |
 | Prop | 15,000 | 13,336 | 28 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
 
-**Texture memory is shared.** A part's figure is the most it can add: all nine scan-based sets together take 99 MiB,
-however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The ninth,
-TrimVillage, holds what only some buildings carry: red shutters, copper, awning, painted window surrounds, signs, the church clock.
+**Texture memory is shared.** A part's figure is the most it can add: all ten scan-based sets together take 111 MiB,
+however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The two
+newest: TrimVillage holds what only some buildings carry (red shutters, copper, awning, painted window surrounds, signs, the church
+clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do.
 
 **Triangles at the planned counts** (all instances in view, before culling, from the validator's LOD chains):
 
@@ -157,7 +174,7 @@ time over the empty scene, mean of two repeats that differ by less than 0.1:
 ## Making an asset to this standard
 
 1. Collect photographs. Store one only if its licence is on the allowlist; otherwise link it.
-2. Use the kits: `kestrel_alpine_kit.py` (buildings), `kestrel_lift_kit.py` (lifts), `kestrel_ski_kit.py` (skis). Extend a
+2. Use the kits: `kestrel_alpine_kit.py` and `kestrel_village_kit.py` (buildings), `kestrel_lift_kit.py` (lifts), `kestrel_ski_kit.py` (skis). Extend a
    kit rather than writing a part twice.
 3. Use the scan-based sets and trim sheets (`kestrel_scans.TRIMS`). Lift parts use one sheet, so they draw as one batch.
 4. Iterate with `preview.py --shot=...` in Blender, against the photograph, until the eight tests pass.

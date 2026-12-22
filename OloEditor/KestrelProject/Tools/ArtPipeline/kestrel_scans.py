@@ -8,8 +8,9 @@ stone and render, cut, regraded and composed into the few sets the 1950s resort 
 Two kinds of set come out, both <Name>Color/Normal/ORM.png with the conventions of
 kestrel_materials.py:
 
-- A tile (RubbleStone, LimeRender, ShingleRoof, SnowSettled) repeats in both directions.
-- A trim sheet (TrimTimber, TrimJoinery, TrimLift, TrimSki) is a stack of horizontal bands, each
+- A tile (RubbleStone, SnowSettled) repeats in both directions; LimeRender and BoardWall only along a wall, their height being
+  one storey; ShingleRoof is twelve independent courses.
+- A trim sheet (TrimTimber, TrimJoinery, TrimVillage, TrimLift, TrimSki) is a stack of horizontal bands, each
   repeating along U only, plus cells that are used once. One sheet dresses a whole kit of parts,
   so a chair or a tower is one material and one draw call. `TRIMS` is the layout: the generators
   map a face to `<Sheet>:<band>` (kestrel_art.Builder), this module paints the same rectangle.
@@ -423,6 +424,18 @@ def lettering(text: str, height: int, width: int, cap: float, weight: float, y: 
 # --- tiles --------------------------------------------------------------------------------------
 
 
+def unscratched(s: Surface) -> Surface:
+    """The grey boards were a floor: pale scuffs run across their grain. Grain is even along a board, so whatever is brighter than
+    its own fibre a hand's breadth on is a scuff."""
+    from scipy.ndimage import gaussian_filter1d
+
+    tone = luma(s.color)
+    fibre = gaussian_filter1d(tone, 40, axis=1, mode="wrap")
+    excess = np.clip(tone - fibre * 1.10, 0, None)
+    s.color = np.clip(s.color * ((tone - 0.88 * excess) / np.maximum(tone, 1e-3))[..., None], 0, 1).astype(np.float32)
+    return s
+
+
 def _boards(asset: str, edges: list[tuple[int, int]]) -> list[Surface]:
     """The boards of a planked scan between their joints, each turned so its length runs along U."""
     s = scan(asset)
@@ -430,7 +443,7 @@ def _boards(asset: str, edges: list[tuple[int, int]]) -> list[Surface]:
     if asset == "wood_planks_grey":  # its cross-head screws are fifty years too young: grain from further along covers them
         x = np.arange(boards[0].shape[1], dtype=np.float32)[None, :]
         cover = np.clip((140 - np.abs(x - 614)) / 50, 0, 1)
-        boards = [mix(b, b.rolled(-840), np.broadcast_to(cover, b.shape)) for b in boards]
+        boards = [unscratched(mix(b, b.rolled(-840), np.broadcast_to(cover, b.shape))) for b in boards]
     return boards
 
 
@@ -441,11 +454,20 @@ WORN = [(446, 808), (1690, 2070), (2274, 2572), (2624, 2976), (3150, 3540)]
 
 
 def rubble_stone(rng) -> Surface:
-    s = scan("old_stone_wall")
-    # Alpine gneiss: cooler and darker than the scan's sandstone, with grey lime mortar.
-    regrade(s, (0.50, 0.485, 0.46), contrast=1.05, saturation=0.45, flatten=600)
-    s.slope *= 1.15
-    s.rough = np.clip(s.rough, 0.6, 1)
+    """Fieldstone in lime mortar: rounded stones that stand out of deep joints, some cool, some warm, moss where water stays."""
+    s = scan("stone_wall")
+    shade = np.clip(s.ao, 0, 1)
+    # Alpine gneiss is cooler and darker than the scan's limestone; what differs from stone to stone stays.
+    regrade(s, (0.44, 0.42, 0.385), contrast=1.05, saturation=0.85, flatten=900)
+    deep = np.clip((0.80 - shade) * 2.2, 0, 1)  # the joints
+    mortar = np.array([0.395, 0.370, 0.325], np.float32) * (0.75 + 0.5 * noise(4096, 4096, 120, rng, 4))[..., None]
+    s.color = s.color * (1 - 0.55 * deep[..., None]) + mortar * (0.36 * deep)[..., None]
+    fleck = np.clip((noise(4096, 4096, 46, rng, 5) - 0.63) * 8, 0, 1) * np.clip(noise(4096, 4096, 5, rng, 3) * 3 - 1.2, 0, 1) * (1 - deep)
+    s.color = s.color * (1 - 0.5 * fleck[..., None]) + np.array([0.60, 0.60, 0.53], np.float32) * (0.5 * fleck[..., None])  # lichen
+    s.slope = np.clip(s.slope * 1.25, -2.0, 2.0)
+    s.ao = np.clip(shade**1.15, 0.15, 1)
+    s.rough = np.clip(s.rough, 0.66, 1)
+    s.metal[:] = 0
     return s.resized(1024 * MAP_SCALE, 1024 * MAP_SCALE)
 
 
@@ -511,8 +533,8 @@ def shingle_roof(rng) -> Surface:
     size, metres = 2048 * MAP_SCALE, 2.4
     pixel = metres / size
     grey, worn = _boards("wood_planks_grey", GREY), _boards("wood_planks_dirt", WORN[1:])
-    silver = [regrade(b, tone, 1.25, 0.55, flatten=300) for b, tone in zip(grey, ((0.47, 0.455, 0.435), (0.43, 0.42, 0.405), (0.50, 0.485, 0.46), (0.40, 0.385, 0.365)))]
-    brown = [regrade(b, tone, 1.2, 0.45, flatten=160) for b, tone in zip(worn, ((0.37, 0.32, 0.27), (0.33, 0.285, 0.24), (0.40, 0.35, 0.295), (0.29, 0.255, 0.22)))]
+    silver = [regrade(b, tone, 1.25, 0.55, flatten=300) for b, tone in zip(grey, ((0.53, 0.510, 0.480), (0.485, 0.47, 0.445), (0.57, 0.55, 0.515), (0.44, 0.425, 0.40)))]
+    brown = [regrade(b, tone, 1.2, 0.45, flatten=160) for b, tone in zip(worn, ((0.42, 0.365, 0.31), (0.38, 0.33, 0.28), (0.45, 0.395, 0.335), (0.33, 0.29, 0.25)))]
     fresh = regrade(worn[2].copy(), (0.46, 0.345, 0.235), 0.9, 0.7, flatten=160)
     out = blank(size, size)
     height = np.zeros((size, size), np.float32)
@@ -533,7 +555,7 @@ def shingle_roof(rng) -> Surface:
         damp = r >= SHINGLE_ROWS - SHINGLE_DAMP
         # What lies under this course: the next one's upper part, in shadow.
         under = patch(brown[r % 4], tall, size)
-        out.color[y0:y1], out.slope[y0:y1], out.rough[y0:y1] = under.color * 0.40, under.slope * 0.6, 0.95
+        out.color[y0:y1], out.slope[y0:y1], out.rough[y0:y1] = under.color * 0.46, under.slope * 0.6, 0.95
         out.ao[y0:y1] = 0.35
         down = np.arange(tall, dtype=np.float32)[:, None]
         x = int(rng.integers(0, size))
@@ -603,6 +625,84 @@ def shingle_roof(rng) -> Surface:
     # Broad weathering over whole areas of roof, so the tile does not read as confetti.
     broad = noise(size, size, 3, rng, 4)
     out.color = np.clip(out.color * (0.88 + 0.24 * broad)[..., None], 0, 1)
+    return out.resized(1024 * MAP_SCALE, 1024 * MAP_SCALE)
+
+
+WALL_BOARDS = 8  # upright boards across the BoardWall tile, 25 cm each
+WALL_STOREY = 3.0  # metres its V spans, foot to eaves
+
+
+def board_wall(rng) -> Surface:
+    """Eight upright larch boards, V running once from the foot of a wall to its eaves, so the weather lies where it reaches:
+    burnt brown under the roof, silver lower down, dark and a little green where the ground splashes."""
+    size = 2048 * MAP_SCALE
+    grey = _boards("wood_planks_grey", GREY)
+    column = size // WALL_BOARDS
+    pieces = []
+    up = 1 - (np.arange(size, dtype=np.float32) + 0.5)[:, None] / size  # 0 at the foot
+    rows = np.arange(size)
+    for k in range(WALL_BOARDS):
+        # 3 m of board from two scans of 1.5 m, one running into the other over a hand's length.
+        halves = []
+        for source in (grey[k % 4], grey[(k + 2 + k // 4) % 4]):
+            g = source
+            if rng.random() < 0.5:
+                g = Surface(g.color[::-1], g.slope[::-1] * np.array([1, -1], np.float32), g.ao[::-1], g.rough[::-1], g.metal[::-1])
+            bh, bw = g.shape
+            take = round(0.25 * bw / 1.5)
+            g = g.rows((bh - take) // 2, (bh - take) // 2 + take).rolled(int(rng.integers(bw))).turned().resized(size // 2, column)
+            regrade(g, (0.42, 0.40, 0.37), 1.2, 0.35, flatten=px(170))
+            halves.append(Surface(*(x[rows % (size // 2)] for x in (g.color, g.slope, g.ao, g.rough, g.metal))))
+        seam = np.clip((np.abs((up * 2 + 0.03 * rng.normal()) % 2 - 1) - 0.5) * 9 + 0.5, 0, 1)
+        pieces.append(mix(halves[0], halves[1], np.broadcast_to(seam, (size, column))))
+    out = Surface(*(np.concatenate([getattr(p, name) for p in pieces], 1) for name in ("color", "slope", "ao", "rough", "metal")))
+    grain = luma(out.color) / 0.40
+    board = np.repeat(rng.normal(0, 1, WALL_BOARDS), column)[None, :].astype(np.float32)
+    streak = fbm(size, 150, rng, octaves=4, stretch=(1, 24)).astype(np.float32)
+    broad = noise(size, size, 6, rng, 5)
+    # How far each fibre has silvered: from the foot upwards, in tongues that follow the grain, further on some boards.
+    silver = np.clip(1.30 - up * 1.75 + 0.95 * (streak - 0.5) + 0.35 * (broad - 0.5) + 0.07 * board, 0, 1)
+    silver = silver * silver * (3 - 2 * silver) * 0.80
+    warm = np.array([0.335, 0.232, 0.158], np.float32) * (1 + 0.045 * board)[..., None]
+    ash = np.array([0.405, 0.372, 0.330], np.float32) * (1 + 0.03 * board)[..., None]
+    out.color = (warm * (1 - silver[..., None]) + ash * silver[..., None]) * np.clip(1 + (grain - 1) * 1.15, 0.25, 1.7)[..., None]
+    # Water that ran down from the eave, and what the ground throws up.
+    runs = np.clip((value_noise(size, 210, rng, stretch=(1, 40)).astype(np.float32) - 0.70) * 5, 0, 1) * np.clip(1.2 - up * 1.1, 0, 1)
+    splash = np.clip((0.115 + 0.10 * (streak - 0.5) + 0.05 * (broad - 0.5) - up) * 11, 0, 1)
+    out.color = out.color * (1 - 0.30 * runs - 0.42 * splash)[..., None] + np.array([0.075, 0.085, 0.045], np.float32) * (0.30 * splash * noise(size, size, 30, rng, 4))[..., None]
+    # A few small, sound knots, dark in the middle with the grain drawn round them.
+    y, x = np.arange(size, dtype=np.float32)[:, None], np.arange(size, dtype=np.float32)[None, :]
+    for k in range(WALL_BOARDS):
+        for _ in range(int(rng.integers(1, 4))):
+            cx, cy, r = (k + rng.uniform(0.25, 0.75)) * column, rng.uniform(0.04, 0.96) * size, px(rng.uniform(5, 10))
+            x0, x1, y0, y1 = int(max(0, cx - 5 * r)), int(cx + 5 * r), int(max(0, cy - 9 * r)), int(cy + 9 * r)
+            d = np.hypot((x[:, x0:x1] - cx) / r, (y[y0:y1] - cy) / (r * 1.5))
+            knot, ring = np.clip(1.35 - d, 0, 1), np.exp(-(((d - 1.6) / 0.35) ** 2)) * 0.5 + np.exp(-(((d - 2.6) / 0.45) ** 2)) * 0.25
+            here = out.color[y0:y1, x0:x1]
+            here *= (1 - 0.55 * knot - 0.35 * ring)[..., None]
+            out.slope[y0:y1, x0:x1] += np.clip(gradient(0.0012 * knot.astype(np.float32), 2.0 / size), -0.5, 0.5)
+    # Nail heads where the rails run behind, with their rust below.
+    for level in (0.10, 0.45, 0.80):
+        for k in range(WALL_BOARDS):
+            for side in (0.24, 0.76):
+                cx, cy = (k + side + rng.uniform(-0.03, 0.03)) * column, (1 - level + rng.uniform(-0.004, 0.004)) * size
+                r = px(2.6)
+                x0, x1, y0, y1 = int(cx - 5 * r), int(cx + 5 * r), int(max(0, cy - 3 * r)), int(min(size, cy + 40 * r))
+                across, below = (x[:, x0:x1] - cx) / r, (y[y0:y1] - cy) / r
+                head = np.clip(2.2 - 2 * np.hypot(across, below * 0.67), 0, 1)
+                rust = np.exp(-((across / 1.3) ** 2)) * np.clip(1 - below / 34, 0, 1) * (below > 0) * 0.5 * rng.uniform(0.3, 1.0)
+                here = out.color[y0:y1, x0:x1]
+                here *= (1 - 0.75 * head - 0.4 * rust)[..., None]
+                here += np.array([0.10, 0.05, 0.03], np.float32) * (0.5 * rust)[..., None]
+    out.color = np.clip(out.color, 0.01, 1).astype(np.float32)
+    # Each board's arris: worn, and a shade darker in the joint.
+    edge = np.minimum(np.arange(size) % column, column - 1 - np.arange(size) % column).astype(np.float32)[None, :]
+    joint = np.clip(1 - edge / px(5), 0, 1)
+    out.color *= (1 - 0.35 * joint)[..., None]
+    out.ao = np.clip(out.ao, 0.6, 1) * (1 - 0.3 * joint)
+    out.slope = np.clip(out.slope * 0.85, -1.6, 1.6)
+    out.rough = np.clip(0.74 + 0.14 * silver + 0.06 * (1 - grain), 0.6, 1).astype(np.float32)
+    out.metal = np.zeros_like(out.rough)
     return out.resized(1024 * MAP_SCALE, 1024 * MAP_SCALE)
 
 
@@ -752,12 +852,14 @@ def end_grain(rng, height, width) -> Surface:
 
 def trim_timber(rng) -> Surface:
     sheet = Sheet("TrimTimber", rng)
-    worn, grey = _boards("wood_planks_dirt", WORN), _boards("wood_planks_grey", GREY)
+    grey = _boards("wood_planks_grey", GREY)
+    # Straight-grained softwood only: the oak of wood_planks_dirt swirls like veneer on a board as wide as a hand is long.
+    flipped = [Surface(g.color[::-1], g.slope[::-1] * np.array([1, -1], np.float32), g.ao[::-1], g.rough[::-1], g.metal[::-1]).rolled(shift) for g, shift in zip(grey, (900, 1700, 2500, 3300))]
     # South walls burn nearly black-brown, north and weather sides go silver. The dark boards need raw, weathered grain:
     # a scan of varnished planks stayed soft at any resolution. Saturation and `flatten` take the scan's patches out.
     for band, piece, tone, contrast, saturation, flatten in (
-        ("dark0", grey[0], (0.350, 0.246, 0.170), 1.25, 0.6, 700), ("dark1", worn[2], (0.300, 0.212, 0.150), 1.15, 0.35, 90), ("dark2", worn[4], (0.390, 0.280, 0.194), 1.15, 0.35, 90),
-        ("grey0", grey[1], (0.445, 0.415, 0.375), 1.15, 0.9, 0), ("grey1", grey[2], (0.40, 0.37, 0.335), 1.15, 0.9, 0), ("brown0", worn[0], (0.42, 0.315, 0.225), 1.1, 0.5, 120)):
+        ("dark0", grey[0], (0.345, 0.242, 0.167), 1.2, 0.5, 500), ("dark1", grey[3], (0.318, 0.222, 0.154), 1.2, 0.5, 500), ("dark2", flipped[1], (0.368, 0.262, 0.181), 1.2, 0.5, 500),
+        ("grey0", grey[1], (0.445, 0.415, 0.375), 1.15, 0.9, 0), ("grey1", grey[2], (0.40, 0.37, 0.335), 1.15, 0.9, 0), ("brown0", flipped[2], (0.43, 0.320, 0.225), 1.15, 0.6, 500)):
         sheet.put(band, dried(timber(piece, rng, *sheet.size(band), tone, contrast, saturation, flatten=flatten), rng, 7 if band.startswith("grey") else 4))
     rough = scan("rough_wood").turned()  # a hewn beam's checks, at twice the scan's 0.5 m
     h, w = sheet.size("hewn")
@@ -1326,6 +1428,7 @@ SETS = {
     "RubbleStone": (rubble_stone, 11),
     "LimeRender": (lime_render, 12),
     "ShingleRoof": (shingle_roof, 13),
+    "BoardWall": (board_wall, 15),
     "SnowSettled": (snow_settled, 14),
     "TrimTimber": (trim_timber, 21),
     "TrimJoinery": (trim_joinery, 22),

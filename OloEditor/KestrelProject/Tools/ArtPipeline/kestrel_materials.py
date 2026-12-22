@@ -78,6 +78,7 @@ LIBRARY: dict[str, Material] = {
         _m("LimeRenderOchre", "Ochre limewash", color=(1.0, 0.84, 0.58), repeat=2.0, size=2048, maps="LimeRender", scanned=True),
         _m("LimeRenderGrey", "Grey cement render", color=(0.72, 0.72, 0.70), repeat=2.0, size=2048, maps="LimeRender", scanned=True),
         _m("ShingleRoof", "Split larch shingles in 20 cm courses", repeat=2.4, size=2048, maps="ShingleRoof", scanned=True),
+        _m("BoardWall", "Upright larch boards, eight in 2 m; V spans one 3 m storey, foot to eaves", repeat=2.0, size=2048, maps="BoardWall", scanned=True),
         _m("SnowSettled", "Settled snow", repeat=2.0, size=1024, maps="SnowSettled", scanned=True),
         _m("TrimTimber", "Weathered boards, beams and end grain", repeat=2.0, size=2048, maps="TrimTimber", scanned=True, sheet=True),
         _m("TrimJoinery", "Painted joinery, ironwork, panes and signs", repeat=2.0, size=2048, maps="TrimJoinery", scanned=True, sheet=True),

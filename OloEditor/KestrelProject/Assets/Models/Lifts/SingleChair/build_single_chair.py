@@ -52,10 +52,11 @@ def base(b: art.Builder, x: float, z: float, top: float, width: float, depth: fl
     b.box((x, (top - DEEP) / 2, z), (width, top + DEEP, depth), lift.CONCRETE, bevel=bevel)
 
 
-def hut(b: art.Builder, rng, width: float, depth: float, wall: float, ridge: float, over: float, windows, door, tones=kit.DARK, plinth: float = 0.35):
+def hut(b: art.Builder, rng, width: float, depth: float, wall: float, ridge: float, over: float, windows, door, storey: float | None = None, plinth: float = 0.35):
     """A boarded machine house or attendant's hut centred on the frame, ridge along Z.
 
-    `windows` and `door` are (wall name, x, y, width, height) in that wall's frame.
+    `windows` and `door` are (wall name, x, y, width, height) in that wall's frame. `storey` is board_wall's: below the ground
+    the boards show their sheltered brown, at the ground their silver.
     """
     pitch = 27.0
     roof = kit.Roof(ridge=ridge, pitch=pitch, half_width=width / 2 + over, z0=-depth / 2 - over, z1=depth / 2 + over)
@@ -72,7 +73,7 @@ def hut(b: art.Builder, rng, width: float, depth: float, wall: float, ridge: flo
             holes.append((door[1], door[2], door[1] + door[3], door[2] + door[4]))
         top = (lambda x: roof.y(x - width / 2) - 0.015) if name in ("front", "back") else (lambda x: roof.y(width / 2) - 0.015)
         with w:
-            kit.board_gable(b, w, plinth - 0.06, top, rng, tones=tones, openings=holes, tip=0.03)
+            kit.board_wall(b, w, plinth - 0.06, top, rng, openings=holes, tip=0.03, storey=storey)
             for where, x, y, ww, hh in windows:
                 if where == name:
                     kit.casement(b, x, y, ww, hh, "glassDark", rng, shutters=False, reveal=0.05, bars=1)
@@ -181,7 +182,7 @@ def top() -> art.Builder:
     lift.railing(b, [(0.62, 0.62, -4.24), (0.62, 0.62, -3.1), (0.62, 0.62, -2.02)])
     lift.signal_post(b, 0.80, 0.62, -1.98)
     with b.push((3.35, 0, 0.55), 180):
-        hut(b, rng, 2.2, 2.5, 2.2, 3.35, 0.38, [("right", 0.75, 1.30, 0.9, 0.8), ("back", 0.65, 1.30, 0.9, 0.8)], ("front", 0.30, 0.30, 0.85, 1.92), tones=kit.GREY, plinth=0.30)
+        hut(b, rng, 2.2, 2.5, 2.2, 3.35, 0.38, [("right", 0.75, 1.30, 0.9, 0.8), ("back", 0.65, 1.30, 0.9, 0.8)], ("front", 0.30, 0.30, 0.85, 1.92), storey=0.0, plinth=0.30)
     return b
 
 
