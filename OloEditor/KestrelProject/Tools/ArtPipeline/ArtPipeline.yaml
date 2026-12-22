@@ -4,6 +4,8 @@
 # the project directory. The figures are sized for the slice's GTX 1660 target at 20,000 skiers
 # (north star) and re-checked against the three reference assets of #2147: the figures and the
 # reasons are in OloEditor/KestrelProject/docs/content/asset-quality-standard.md#budgets.
+# A shared sheet takes 12 MiB (2048-pixel colour and relief, 1024-pixel ORM) and is in memory once, however many parts use it;
+# MaxTextureMiB counts all sheets one part names: six and snow for a building, two and snow for a prop.
 # MaxBelowGround is how deep a foundation may reach: the game places a part at the ground height of its
 # pivot and levels nothing, so its foot has to reach the lowest ground beside it (same document, #ground-and-snow).
 ArtPipeline:
@@ -15,8 +17,8 @@ ArtPipeline:
   Kinds:
     - Kind: LiftTower
       MaxTriangles: 12000
-      MaxTextureSize: 1024
-      MaxTextureMiB: 12
+      MaxTextureSize: 2048
+      MaxTextureMiB: 16
       MinLodLevels: 3
       Height: [2.5, 30]
       MaxBelowGround: 1.35
@@ -24,16 +26,16 @@ ArtPipeline:
       RequireFootprint: true
     - Kind: LiftCarrier
       MaxTriangles: 3000
-      MaxTextureSize: 1024
-      MaxTextureMiB: 12
+      MaxTextureSize: 2048
+      MaxTextureMiB: 16
       # 752 triangles at LOD 0: one level halves it, a second would buy nothing.
       MinLodLevels: 2
       Height: [0.3, 4]
       Pivot: TopAnchor
     - Kind: LiftStation
       MaxTriangles: 24000
-      MaxTextureSize: 1024
-      MaxTextureMiB: 24
+      MaxTextureSize: 2048
+      MaxTextureMiB: 80
       MinLodLevels: 3
       Height: [1.5, 16]
       MaxBelowGround: 2.15
@@ -42,8 +44,8 @@ ArtPipeline:
     - Kind: Building
       # The snow variant of the reference ticket office is 34,672 (#2147).
       MaxTriangles: 40000
-      MaxTextureSize: 1024
-      MaxTextureMiB: 24
+      MaxTextureSize: 2048
+      MaxTextureMiB: 80
       MinLodLevels: 3
       Height: [0.3, 25]
       MaxBelowGround: 2.15
@@ -52,8 +54,8 @@ ArtPipeline:
     # Furniture of the slope and the terrace: benches, racks, signs, fences, sleds. One trim sheet.
     - Kind: Prop
       MaxTriangles: 15000
-      MaxTextureSize: 1024
-      MaxTextureMiB: 8
+      MaxTextureSize: 2048
+      MaxTextureMiB: 28
       MinLodLevels: 3
       Height: [0.2, 6]
       MaxBelowGround: 0.45

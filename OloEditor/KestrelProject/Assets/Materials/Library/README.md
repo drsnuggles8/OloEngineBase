@@ -19,7 +19,7 @@ python OloEditor/KestrelProject/Tools/ArtPipeline/build_materials.py --check
 ## Scan-based sets (#2147)
 
 `RubbleStone`, `LimeRender`, `ShingleRoof` and `SnowSettled` tile; `TrimTimber`, `TrimJoinery`,
-`TrimLift` and `TrimSki` are trim sheets: stacks of strips that repeat along U, plus cells used once
+`TrimVillage`, `TrimLift` and `TrimSki` are trim sheets: stacks of strips that repeat along U, plus cells used once
 (panes, signs, plates). The layout is `TRIMS` in `Tools/ArtPipeline/kestrel_scans.py`, and a
 generator names a strip as `TrimLift:green`. They are what the
 [quality standard](../../../docs/content/asset-quality-standard.md) asks new assets to use.
@@ -29,7 +29,10 @@ python OloEditor/KestrelProject/Tools/ArtPipeline/build_scans.py          # need
 python OloEditor/KestrelProject/Tools/ArtPipeline/build_scans.py --check
 ```
 
-The scans (about 200 MB) are downloaded once into `~/.cache/kestrel-scans`, checked against the
+Colour and normal maps are 2048 pixels, about 1,024 per metre (snow: 1024 pixels), ORM maps half that: 12 MiB
+a set on the graphics card. The layout is counted in 1024 units whatever the map size (`MAP_SCALE`).
+
+The scans (about 700 MB) are downloaded once into `~/.cache/kestrel-scans`, checked against the
 pinned hashes, and never committed.
 
 The pipeline: [kestrel-art-pipeline.md](../../../../../docs/guides/kestrel-art-pipeline.md).

@@ -50,7 +50,8 @@ to be, with three reference assets and the budgets' reasons, in the
    Add a register entry for the new asset folder (see [the licence register](#the-licence-register)).
 4. Validate: `OloEngine-Tests --gtest_filter=KestrelArtPipeline*` (headless, about a second per
    asset). For the look, `Tools/ArtPipeline/preview.py` renders a Blender preview (`--shot=` takes a
-   close-up's seven numbers). For the pictures that get approved, one command validates, captures on
+   close-up's seven numbers) with Cycles on the processor, so it needs no GPU claim. Give Blender `-t 12` to leave
+   cores to other sessions; the tools themselves run below normal priority (`kestrel_process.py`). For the pictures that get approved, one command validates, captures on
    both backends and lays out a contact sheet per part in `OloEditor/assets/tests/visual/sheets/`:
 
    ```powershell
@@ -115,11 +116,11 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 
 | kind | LOD 0 triangles | largest map | maps | LOD levels | height | pivot |
 |---|---:|---:|---:|---:|---|---|
-| LiftTower | 12,000 | 1024 | 12 MiB | 3 | 2.5–30 m | BaseCentre |
-| LiftCarrier | 3,000 | 1024 | 12 MiB | 2 | 0.3–4 m | TopAnchor |
-| LiftStation | 24,000 | 1024 | 24 MiB | 3 | 1.5–16 m | BaseAnchor |
-| Building | 40,000 | 1024 | 24 MiB | 3 | 0.3–25 m | BaseCentre |
-| Prop | 15,000 | 1024 | 8 MiB | 3 | 0.2–6 m | BaseCentre |
+| LiftTower | 12,000 | 2048 | 16 MiB | 3 | 2.5–30 m | BaseCentre |
+| LiftCarrier | 3,000 | 2048 | 16 MiB | 2 | 0.3–4 m | TopAnchor |
+| LiftStation | 24,000 | 2048 | 80 MiB | 3 | 1.5–16 m | BaseAnchor |
+| Building | 40,000 | 2048 | 80 MiB | 3 | 0.3–25 m | BaseCentre |
+| Prop | 15,000 | 2048 | 28 MiB | 3 | 0.2–6 m | BaseCentre |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 
 Library maps are shared, so a part's map memory is the most it can add, not what it adds: a
@@ -127,10 +128,14 @@ second building with the same materials costs no texture memory.
 
 ## Trim sheets
 
-A trim sheet is one 1024-pixel set that dresses a whole kit: a stack of strips 2 m long that repeat
+A trim sheet is one set of maps that dresses a whole kit: a stack of strips 2 m long that repeat
 along U, plus cells used once (a window pane, a sign, a number plate). `kestrel_scans.TRIMS` is the
-layout, and a generator names a strip as `TrimLift:green` wherever it would name a material. The
-builder maps each face along its longest edge onto the strip at the sheet's 512 pixels per metre,
+layout, counted in 1024 units a side. The maps hold `MAP_SCALE` pixels per unit (2: 2048-pixel maps, 1,024
+pixels per metre), so a change of map size changes no model. A painter in `kestrel_scans.py` takes its working
+size from `Sheet.size(band)` and passes lengths in pixels through `px()`.
+
+A generator names a strip as `TrimLift:green` wherever it would name a material. The
+builder maps each face along its longest edge onto the strip at the sheet's own scale,
 with a repeatable random offset so neighbours differ; swept and turned parts wrap it. All strips of
 a sheet are one material, so a tower or a chair is one draw call, and the lift renderer's
 one-material batches can draw it textured. `LiftVisualBenchmark.SingleChairsDrawTheirTrimSheet`

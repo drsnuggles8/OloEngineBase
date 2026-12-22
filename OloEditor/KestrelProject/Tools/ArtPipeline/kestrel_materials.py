@@ -72,14 +72,18 @@ LIBRARY: dict[str, Material] = {
         _m("Signboard", "Painted signboard", color=(0.80, 0.76, 0.62), metallic=0.0, roughness=0.7),
         _m("Ice", "Icicles", color=(0.72, 0.82, 0.88), metallic=0.0, roughness=0.06),
         # The quality bar's set (#2147), built from CC0 scans.
-        _m("RubbleStone", "Gneiss rubble in lime mortar", repeat=2.0, size=1024, maps="RubbleStone", scanned=True),
-        _m("LimeRender", "Limewashed render; V spans one 3 m storey", repeat=3.0, size=1024, maps="LimeRender", scanned=True),
-        _m("ShingleRoof", "Split larch shingles in 20 cm courses", repeat=2.4, size=1024, maps="ShingleRoof", scanned=True),
-        _m("SnowSettled", "Settled snow", repeat=2.0, size=512, maps="SnowSettled", scanned=True),
-        _m("TrimTimber", "Weathered boards, beams and end grain", repeat=2.0, size=1024, maps="TrimTimber", scanned=True, sheet=True),
-        _m("TrimJoinery", "Painted joinery, ironwork, panes and signs", repeat=2.0, size=1024, maps="TrimJoinery", scanned=True, sheet=True),
-        _m("TrimLift", "Lift enamel, machinery, rope, slats and concrete", repeat=2.0, size=1024, maps="TrimLift", scanned=True, sheet=True),
-        _m("TrimSki", "Skis, bindings, poles and rack timber", repeat=2.0, size=1024, maps="TrimSki", scanned=True, sheet=True),
+        _m("RubbleStone", "Gneiss rubble in lime mortar", repeat=2.0, size=2048, maps="RubbleStone", scanned=True),
+        _m("LimeRender", "Limewashed render, 2 m along U; V spans one 3 m storey", repeat=2.0, size=2048, maps="LimeRender", scanned=True),
+        # Tints of the render: no texture memory of their own.
+        _m("LimeRenderOchre", "Ochre limewash", color=(1.0, 0.84, 0.58), repeat=2.0, size=2048, maps="LimeRender", scanned=True),
+        _m("LimeRenderGrey", "Grey cement render", color=(0.72, 0.72, 0.70), repeat=2.0, size=2048, maps="LimeRender", scanned=True),
+        _m("ShingleRoof", "Split larch shingles in 20 cm courses", repeat=2.4, size=2048, maps="ShingleRoof", scanned=True),
+        _m("SnowSettled", "Settled snow", repeat=2.0, size=1024, maps="SnowSettled", scanned=True),
+        _m("TrimTimber", "Weathered boards, beams and end grain", repeat=2.0, size=2048, maps="TrimTimber", scanned=True, sheet=True),
+        _m("TrimJoinery", "Painted joinery, ironwork, panes and signs", repeat=2.0, size=2048, maps="TrimJoinery", scanned=True, sheet=True),
+        _m("TrimVillage", "Red shutters, copper, awning, painted surrounds, signs, church clock and glass", repeat=2.0, size=2048, maps="TrimVillage", scanned=True, sheet=True),
+        _m("TrimLift", "Lift enamel, machinery, rope, slats and concrete", repeat=2.0, size=2048, maps="TrimLift", scanned=True, sheet=True),
+        _m("TrimSki", "Skis, bindings, poles and rack timber", repeat=2.0, size=2048, maps="TrimSki", scanned=True, sheet=True),
     ]
 }
 
@@ -91,11 +95,13 @@ def _smooth(t):
     return t * t * (3 - 2 * t)
 
 
-def value_noise(size: int, cells: int, rng: np.random.Generator, stretch: tuple[int, int] = (1, 1)) -> np.ndarray:
-    """Seamlessly tiling value noise in [0, 1]; stretch=(sx, sy) makes cells longer along an axis."""
+def value_noise(size: int, cells: int, rng: np.random.Generator, stretch: tuple[int, int] = (1, 1), rows: int | None = None) -> np.ndarray:
+    """Seamlessly tiling value noise in [0, 1]; stretch=(sx, sy) makes cells longer along an axis.
+
+    `rows` computes only the first rows of the square: a strip of a large sheet."""
     cx, cy = max(1, cells // stretch[0]), max(1, cells // stretch[1])
     grid = rng.random((cy, cx))
-    y = np.arange(size) * cy / size
+    y = np.arange(size if rows is None else rows) * cy / size
     x = np.arange(size) * cx / size
     y0, x0 = np.floor(y).astype(int), np.floor(x).astype(int)
     fy, fx = _smooth(y - y0)[:, None], _smooth(x - x0)[None, :]
@@ -107,27 +113,27 @@ def value_noise(size: int, cells: int, rng: np.random.Generator, stretch: tuple[
     return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
 
 
-def fbm(size, cells, rng, octaves=5, gain=0.5, stretch=(1, 1)) -> np.ndarray:
-    total, amp, norm = np.zeros((size, size)), 1.0, 0.0
+def fbm(size, cells, rng, octaves=5, gain=0.5, stretch=(1, 1), rows=None) -> np.ndarray:
+    total, amp, norm = np.zeros((size if rows is None else rows, size)), 1.0, 0.0
     for octave in range(octaves):
-        total += amp * value_noise(size, cells * (2**octave), rng, stretch)
+        total += amp * value_noise(size, cells * (2**octave), rng, stretch, rows)
         norm += amp
         amp *= gain
     return total / norm
 
 
-def voronoi(size: int, cells: int, rng: np.random.Generator, jitter=0.85):
+def voronoi(size: int, cells: int, rng: np.random.Generator, jitter=0.85, rows: int | None = None):
     """Tiling Worley cells: (distance to nearest, distance to second nearest, cell id) per pixel."""
     points = (np.arange(cells)[None, :, None] + 0.5 + (rng.random((cells, cells, 2)) - 0.5) * jitter)
     px = (np.arange(cells)[None, :] + 0.5 + (rng.random((cells, cells)) - 0.5) * jitter)
     py = (np.arange(cells)[:, None] + 0.5 + (rng.random((cells, cells)) - 0.5) * jitter)
     del points
     coords = np.arange(size) * cells / size
-    yy, xx = np.meshgrid(coords, coords, indexing="ij")
+    yy, xx = np.meshgrid(coords[:rows], coords, indexing="ij")
     cy, cx = np.floor(yy).astype(int), np.floor(xx).astype(int)
-    best = np.full((size, size), np.inf)
-    second = np.full((size, size), np.inf)
-    ident = np.zeros((size, size), dtype=np.int64)
+    best = np.full(yy.shape, np.inf)
+    second = np.full(yy.shape, np.inf)
+    ident = np.zeros(yy.shape, dtype=np.int64)
     for dy in (-1, 0, 1):
         for dx in (-1, 0, 1):
             ny, nx = cy + dy, cx + dx
@@ -151,8 +157,23 @@ def normal_from_height(height: np.ndarray, strength: float) -> np.ndarray:
     return np.stack([nx / length, ny / length, nz / length], axis=-1) * 0.5 + 0.5
 
 
-def write_png(path: Path, rgb: np.ndarray) -> None:
-    """A deterministic 8-bit RGB PNG; row 0 is the top of the image (glTF UV v = 0)."""
+def _filtered_rows(data: np.ndarray) -> bytes:
+    """Each row with the PNG filter that leaves the smallest differences: up to a fifth less than one filter for all."""
+    here = data.astype(np.int16)
+    left, up, corner = np.zeros_like(here), np.zeros_like(here), np.zeros_like(here)
+    left[:, 1:], up[1:], corner[1:, 1:] = here[:, :-1], here[:-1], here[:-1, :-1]
+    guess = left + up - corner
+    a, b, c = np.abs(guess - left), np.abs(guess - up), np.abs(guess - corner)
+    paeth = np.where((a <= b) & (a <= c), left, np.where(b <= c, up, corner))
+    tried = np.stack([(here - p).astype(np.uint8) for p in (np.zeros_like(here), left, up, (left + up) // 2, paeth)])
+    best = np.abs(tried.astype(np.int8).astype(np.int32)).sum((2, 3)).argmin(0)
+    return b"".join(bytes([best[y]]) + tried[best[y], y].tobytes() for y in range(len(data)))
+
+
+def write_png(path: Path, rgb: np.ndarray, best_filter: bool = False) -> None:
+    """A deterministic 8-bit RGB PNG; row 0 is the top of the image (glTF UV v = 0).
+
+    `best_filter` picks a filter per row; the synthesised sets keep Sub, or their committed files would change."""
     data = (np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8)
     height, width, _ = data.shape
     filtered = data.copy()
@@ -161,7 +182,7 @@ def write_png(path: Path, rgb: np.ndarray) -> None:
     def chunk(tag, payload):
         return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload))
 
-    rows = b"".join(b"\x01" + row.tobytes() for row in filtered)
+    rows = _filtered_rows(data) if best_filter else b"".join(b"\x01" + row.tobytes() for row in filtered)
     header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
 
