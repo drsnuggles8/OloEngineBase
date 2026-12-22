@@ -292,10 +292,11 @@ namespace Kestrel::LiftBoarding
     }
 
     TArray<Departure> Forecast(const Lifts::Lift& lift, const Lifts::Machine& machine, const Valley& plan, bool disruption,
-                               u64 now, u32 rideSeconds, f64 time, f64 horizon)
+                               u64 now, u32 rideSeconds, f64 time, f64 horizon, std::span<const Joiner> joining)
     {
         TArray<Departure> out;
-        const u32 waiting = lift.QueueLength();
+        const u32 queued = lift.QueueLength();
+        const u32 waiting = queued + static_cast<u32>(joining.size());
         if (waiting == 0 || machine.IntervalMs == 0 || machine.CarrierCapacity == 0)
             return out;
         const u32 phase = lift.CarrierPhaseMs % machine.IntervalMs;
@@ -312,7 +313,7 @@ namespace Kestrel::LiftBoarding
             u32 taken = 0;
             for (i32 i = lift.Line.Num() - 1; i >= static_cast<i32>(lift.LineHead) && lift.Line[i].Since == passed + rideSeconds; --i)
                 ++taken;
-            if (disruption && credit > 0 && taken < seats && lift.SeatsMissedToday > 0)
+            if (queued > 0 && disruption && credit > 0 && taken < seats && lift.SeatsMissedToday > 0)
             {
                 offered = static_cast<f64>(now) - static_cast<f64>(phase) * 0.001;
                 offeredSlot = taken;
@@ -327,7 +328,17 @@ namespace Kestrel::LiftBoarding
             u32 boarded = 0;
             for (u32 slot = 0; slot < seats && index < waiting; ++slot)
             {
-                const auto& front = lift.Queue[static_cast<i32>(lift.QueueHead + index)];
+                Lifts::Rider front;
+                if (index < queued)
+                    front = lift.Queue[static_cast<i32>(lift.QueueHead + index)];
+                else
+                {
+                    const Joiner& joiner = joining[index - queued];
+                    // A carrier at the very end of a tick still belongs to it.
+                    if (ms <= (joiner.From - now) * 1'000)
+                        break;
+                    front = { joiner.Id, joiner.Since, joiner.Level };
+                }
                 if (offered < 0.0)
                 {
                     offered = pass;

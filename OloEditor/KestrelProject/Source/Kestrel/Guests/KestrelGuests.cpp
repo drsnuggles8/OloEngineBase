@@ -1019,6 +1019,8 @@ namespace Kestrel::Guests
                 }
                 Decide(context, *guest, at);
             }
+            if (context.Guests.RecordActs)
+                context.Guests.Acts.Add({ at, *guest });
         }
 
         void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)

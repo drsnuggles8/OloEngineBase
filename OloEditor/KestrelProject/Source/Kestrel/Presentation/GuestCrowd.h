@@ -17,6 +17,7 @@
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Presentation/LookAhead.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Base.h"
@@ -137,6 +138,7 @@ namespace Kestrel::GuestCrowd
         f32 Across = 0.0f; // on the line: metres beside the line, for riders sharing a carrier
         bool OnLine = false;
         u64 Ordinal = 0; // in the queue: its number among the lift's riders today, which no boarding changes
+        u64 Since = 0;   // of one who will join (ProxyWorld::Joining): the second it does
     };
 
     // Everything MapGuest reads besides the guest: derived from the piste
@@ -152,7 +154,12 @@ namespace Kestrel::GuestCrowd
         // The clock's tick. What a guest decides inside one is known, and shown,
         // from its end. 0: shown from the second it happens (fixtures).
         f64 TickSeconds = 0.0;
-        OloEngine::TArray<RiderPlace> Riders; // sorted by Rider
+        // The watch speed (Clock::IsWatching): what a guest decides is known, and
+        // shown, at the second it happens (LookAhead).
+        bool Watching = false;
+        LookAhead::State Ahead;
+        OloEngine::TArray<RiderPlace> Riders;  // sorted by Rider
+        OloEngine::TArray<RiderPlace> Joining; // who joins a queue within Ahead, sorted by Rider and Since
         u64 NetworkRevision = ~0ull;
         u64 GroundKey = ~0ull;
         u64 ContentFingerprint = ~0ull;
@@ -168,10 +175,23 @@ namespace Kestrel::GuestCrowd
 
     // ── The seam (#1928) ────────────────────────────────────────────────────
 
+    // What is known around a guest's record at the watch speed: how it came to be
+    // where it began, and what it does next.
+    struct Passage
+    {
+        LookAhead::Came From = LookAhead::Came::Unknown;
+        const LookAhead::Act* Next = nullptr;
+    };
+
     // How guest `guest` is drawn at presentation second `now`, with `animation`
     // seconds of real playback time on its clips. False for a guest that is not
     // on the snow: resting inside a building or gone home.
-    [[nodiscard]] bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out);
+    [[nodiscard]] bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out, const Passage& passage = {});
+
+    // At the watch speed nobody moves faster than this, metres a real second: 0.29 m
+    // in a frame of 1/60 s. Skiing and riding stay below it. It only holds back a
+    // guest whose place an order has just changed, who then goes there.
+    inline constexpr f32 kWatchMetresPerSecond = 17.4f;
 
     // ── Crowd members ───────────────────────────────────────────────────────
 
@@ -197,8 +217,10 @@ namespace Kestrel::GuestCrowd
     {
         std::array<OloEngine::TArray<OloEngine::InstanceData>, kBodyCount> Members;
     };
+    // `reach` is how far anybody may be from where `previous` had them, metres;
+    // negative: anywhere.
     u32 BuildMembers(const OloEngine::Scene& scene, const ProxyWorld& world, f64 now, f32 animation,
-                     const std::array<BodyClips, kBodyCount>& clips, const Frame& previous, Frame& out);
+                     const std::array<BodyClips, kBodyCount>& clips, const Frame& previous, Frame& out, f32 reach = -1.0f);
 
     // Runs the whole presentation for one frame: refreshes the world, builds the
     // members and writes them to the crowd owners, creating the owners on first
@@ -209,6 +231,9 @@ namespace Kestrel::GuestCrowd
     void CreateRenderOwners(OloEngine::Scene& scene, std::array<OloEngine::UUID, kBodyCount>& owners,
                             std::array<BodyClips, kBodyCount>& clips);
     void Present(OloEngine::Scene& scene, f32 realSeconds, bool loadModels);
+
+    // How often the current crowd was looked ahead for (0 at the numbered speeds).
+    [[nodiscard]] u32 LookAheadRuns(const OloEngine::Scene& scene);
 
     // The sample the current crowd members were built from, until the next Present.
     [[nodiscard]] const LiftVisuals::World* LiftFrame(const OloEngine::Scene& scene);

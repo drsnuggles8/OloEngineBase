@@ -123,11 +123,21 @@ namespace Kestrel::LiftBoarding
         u32 Slot = 0; // the seat of First it was offered: the second of two sets off a moment later
     };
 
-    // Exactly what the machine will do with the queue it has now, in order from
-    // the queue's head, for everyone who leaves its place within `horizon`
-    // seconds of `time` (Lifts' Dispatch over the seconds from `now` on).
+    // Somebody who will join the queue before the clock's coming ticks end (LookAhead).
+    struct Joiner
+    {
+        u64 Id = 0;
+        u64 Since = 0; // the second it joins
+        u64 From = 0;  // the end of that tick: carriers after it have a seat for it
+        Lifts::Skill Level = Lifts::Skill::Expert;
+    };
+
+    // Exactly what the machine will do with the queue it has now and with those
+    // who are known to join it, in order from the queue's head, for everyone who
+    // leaves its place within `horizon` seconds of `time` (Lifts' Dispatch over
+    // the seconds from `now` on).
     [[nodiscard]] OloEngine::TArray<Departure> Forecast(const Lifts::Lift& lift, const Lifts::Machine& machine, const Valley& plan, bool disruption,
-                                                        u64 now, u32 rideSeconds, f64 time, f64 horizon);
+                                                        u64 now, u32 rideSeconds, f64 time, f64 horizon, std::span<const Joiner> joining = {});
 
     // How long before its first carrier a rider leaves the queue.
     [[nodiscard]] f32 LeadSeconds(const Valley& plan, u32 slot);

@@ -6,8 +6,9 @@ namespace Kestrel.UI
     // an IResortStateView and sends IResortCommands; it never writes
     // authoritative state. NativeResort implements both over the module boundary.
 
-    /// <summary>Pause plus numbered speed levels. A level changes only how much
-    /// simulated time passes per real second, never the outcome (constitution
+    /// <summary>Pause, numbered speed levels, and below them the watch speed at the pace of
+    /// life (#2182; an ID, not an order: SpeedControl.Slot orders them). A level changes only
+    /// how much simulated time passes per real second, never the outcome (constitution
     /// principle 5, #1842).</summary>
     public enum SimSpeed
     {
@@ -16,7 +17,8 @@ namespace Kestrel.UI
         Speed2 = 2,
         Speed3 = 3,
         Speed4 = 4,
-        Speed5 = 5
+        Speed5 = 5,
+        Watch = 6
     }
 
     public enum WeatherKind
@@ -349,7 +351,7 @@ namespace Kestrel.UI
         /// <summary>The level the clock last ran at; resuming returns to it, whoever
         /// stopped the clock and however late in a tick the level was set.</summary>
         SimSpeed LastRunningSpeed { get; }
-        /// <summary>Highest speed level the simulation offers.</summary>
+        /// <summary>Highest numbered speed level the simulation offers.</summary>
         SimSpeed MaxSpeed { get; }
         /// <summary>Why the clock stopped by itself (a stop condition fired), or
         /// null while it runs or when the player paused it.</summary>

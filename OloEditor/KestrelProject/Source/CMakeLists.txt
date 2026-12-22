@@ -81,6 +81,8 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/LiftBoarding.h
         Kestrel/Presentation/LiftVisuals.cpp
         Kestrel/Presentation/LiftVisuals.h
+        Kestrel/Presentation/LookAhead.cpp
+        Kestrel/Presentation/LookAhead.h
         Kestrel/Presentation/SkierAnimation.cpp
         Kestrel/Presentation/SkierAnimation.h
         Kestrel/Presentation/KestrelOverlays.cpp
@@ -175,6 +177,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelMenuThemeTest.cpp
         Tests/KestrelStyledMenuTest.cpp
         Tests/KestrelClockCostTest.cpp
+        Tests/KestrelWatchSpeedTest.cpp
         Tests/KestrelWeatherTest.cpp
         Tests/KestrelSnowOperationsTest.cpp
         Tests/KestrelSnowpackTest.cpp

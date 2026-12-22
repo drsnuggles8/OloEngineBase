@@ -254,13 +254,14 @@ namespace Kestrel.UI
             var commands = new RecordingCommands();
             SpeedControl.Step(view, commands, +1);
             SpeedControl.TogglePause(view, commands);
-            SpeedControl.Step(view, commands, -1); // already at the slowest level: nothing to send
+            SpeedControl.Step(view, commands, -1);
 
-            ExpectEqual(2, commands.Requests.Count, "two commands sent");
-            if (commands.Requests.Count == 2)
+            ExpectEqual(3, commands.Requests.Count, "three commands sent");
+            if (commands.Requests.Count == 3)
             {
                 ExpectEqual(SimSpeed.Speed2, commands.Requests[0], "faster asks for speed 2");
                 ExpectEqual(SimSpeed.Paused, commands.Requests[1], "pause asks for a pause");
+                ExpectEqual(SimSpeed.Watch, commands.Requests[2], "slower than speed 1 is the watch speed");
             }
             ExpectEqual(SimSpeed.Speed1, view.Speed, "the UI never sets the speed itself");
             ExpectEqual(0, resort.AppliedSpeedRequests, "the simulation saw no write");
@@ -274,6 +275,25 @@ namespace Kestrel.UI
             ExpectEqual(SimSpeed.Speed1, resort.Speed, "a request waits for the tick");
             resort.Advance(0);
             ExpectEqual(SimSpeed.Speed3, resort.Speed, "the tick applies it");
+            // The watch speed (#2182): the slowest, between pause and speed 1 on the track.
+            resort.RequestSpeed(SimSpeed.Watch);
+            resort.Advance(0);
+            ExpectEqual(SimSpeed.Watch, resort.Speed, "the watch speed is a speed");
+            ExpectEqual("Watch", HudFormat.ClockState(resort), "and named");
+            var commands = new RecordingCommands();
+            SpeedControl.Step(resort, commands, -1);
+            ExpectEqual(0, commands.Requests.Count, "nothing is slower");
+            SpeedControl.Step(resort, commands, +1);
+            ExpectEqual(SimSpeed.Speed1, commands.Requests[0], "faster than watching is speed 1");
+            SpeedControl.TogglePause(resort, resort);
+            resort.Advance(0);
+            SpeedControl.TogglePause(resort, resort);
+            resort.Advance(0);
+            ExpectEqual(SimSpeed.Watch, resort.Speed, "resuming goes back to watching");
+            ExpectEqual(1, SpeedControl.Slot(SimSpeed.Watch), "beside pause");
+            ExpectEqual(6, SpeedControl.Slot(SimSpeed.Speed5), "speed 5 ends the track");
+            resort.RequestSpeed(SimSpeed.Speed3);
+            resort.Advance(0);
             resort.RequestSpeed((SimSpeed)9);
             resort.Advance(0);
             ExpectEqual(SimSpeed.Speed3, resort.Speed, "an out-of-range level is refused");

@@ -171,6 +171,31 @@ namespace Kestrel::Tests
             EXPECT_DOUBLE_EQ(departure.Pass, departure.First);
     }
 
+    // Who is known to come is boarded as the machine will board them: behind the queue,
+    // and not before the end of the tick they join in, however many carriers pass empty.
+    TEST(LiftBoarding, ThoseWhoWillJoinAreForeseenBehindTheQueueAndNotBeforeTheirTickEnds)
+    {
+        const auto machine = Machine(LB::Kind::TBar, 2); // a carrier every 8 s
+        const auto valley = LB::PlanValley(machine, 1.5f);
+        Lifts::Lift lift;
+        for (u64 id = 1; id <= 3; ++id)
+            lift.Queue.Add({ id, 0, Lifts::Skill::Expert });
+        const std::array<LB::Joiner, 3> joining{ { { 11, 1'205, 1'260, Lifts::Skill::Expert },
+                                                   { 12, 1'250, 1'260, Lifts::Skill::Beginner },
+                                                   { 13, 1'261, 1'320, Lifts::Skill::Expert } } };
+        const auto departures = LB::Forecast(lift, machine, valley, false, 1'200, 60, 1'200.0, 1.0e4, joining);
+        ASSERT_EQ(departures.Num(), 6);
+        const std::array<f64, 6> passes{ 1'208.0, 1'208.0, 1'216.0, 1'264.0, 1'264.0, 1'328.0 };
+        for (i32 i = 0; i < 6; ++i)
+        {
+            EXPECT_EQ(departures[i].Rider, static_cast<u64>(i < 3 ? i + 1 : i + 8));
+            EXPECT_NEAR(departures[i].Pass, passes[static_cast<sizet>(i)], 1e-6) << i;
+            EXPECT_NEAR(departures[i].First, passes[static_cast<sizet>(i)], 1e-6) << "no seat is missed that was not theirs to take";
+        }
+        // Without them the queue alone, as before.
+        EXPECT_EQ(LB::Forecast(lift, machine, valley, false, 1'200, 60, 1'200.0, 1.0e4).Num(), 3);
+    }
+
     TEST(LiftBoarding, RidersLeaveTheTopAtTheRopesSpeedAndStopClearOfIt)
     {
         for (const auto& [name, valley, summit] : Stations())

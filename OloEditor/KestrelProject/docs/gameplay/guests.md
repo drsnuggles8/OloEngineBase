@@ -244,6 +244,19 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 | getting off | under the notice of the station (T-bar, rope tow) or on the deck (chairs), then out to one side, slower and upright, and over to its own place once the lift has handed it back |
 | the attendant | beside the mark; reaches for each carrier somebody boards, looks round otherwise |
 
+### At the watch speed
+
+At the watch speed (#2182) a tick takes a real minute, so nobody may wait for its end. `LookAhead` copies the module's
+components, runs the next two ticks on the copy and notes every guest's record at each second it acts; `GuestCrowd` shows
+those acts at their seconds. The world is only read. A command, or the next tick, makes it run again, so an order shows in
+the next frame. A guest skis on from run to run without a stop, ends its run in the queue (or walks to the back of a long
+one) and sets off from where the lift's way out ends. Nobody moves faster than 17.4 m a second (0.29 m in a frame of
+1/60 s): that only holds back guests whom an order has just moved. Choosing or leaving the watch speed is a cut.
+
+Left for #1928: speeds 1 to 5, which still show a guest standing until its tick ends. A guest who joins a queue boards
+from the next tick on, so at an empty lift bars pass it for up to a minute: that is the simulation's rule.
+A picture mode (#2183) can use `Clock::IsWatching` and the watch speed as they are.
+
 The poses are the clips `Shuffle`, `Wait`, `BoardBar`, `BoardChair` and `Attendant` of the skier, held at a phase.
 Getting off plays the boarding clip backwards. Each begins and ends in a pose of the clip next to it, because the crowd
 renderer does not blend two clips of a member. The crowd bakes a clip for a body only when somebody first plays it.

@@ -18,6 +18,9 @@ namespace Kestrel::LiftVisuals
     inline constexpr f32 kShankTop = 1.62f;
     inline constexpr f32 kBarDrop = 2.97f;
 
+    // How far ahead of its own time a queue's departures are worked out.
+    inline constexpr f64 kForecastSeconds = 5.0;
+
     // One sample per displayed world frame. All positions here are absolute,
     // including the attachment shared by the carrier and its occupants.
     struct RiderPose
@@ -148,6 +151,10 @@ namespace Kestrel::LiftVisuals
         std::unordered_map<u64, RiderPose> Riders; // guest or fixture rider ID
         std::unordered_map<u64, u32> Boarded;      // queue entries projected since this tick
         std::unordered_map<u64, u64> Records;      // the construction object of each operated lift drawn
+        // Who is known to join which operated lift's queue, set before Present, and how
+        // far ahead of its own time each queue's departures are worked out.
+        const std::unordered_map<u64, OloEngine::TArray<LiftBoarding::Joiner>>* Joining = nullptr;
+        f64 ForecastSeconds = kForecastSeconds;
         OloEngine::TArray<Attendant> Attendants;
         OloEngine::TArray<LabelSlot> LabelCandidates;
         OloEngine::TArray<glm::vec4> PlacedLabelRects;

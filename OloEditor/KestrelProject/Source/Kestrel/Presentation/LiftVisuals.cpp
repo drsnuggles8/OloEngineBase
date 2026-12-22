@@ -89,8 +89,6 @@ namespace Kestrel::LiftVisuals
         constexpr f32 kNearMetres = 400.0f;
         // A T-bar let go of is wound in again within this distance.
         constexpr f32 kBarUpMetres = 1.5f;
-        // How far ahead of its own time a queue's departures are worked out.
-        constexpr f64 kForecastSeconds = 5.0;
 
         const Parts& PartsFor(const Lifts::Machine& machine)
         {
@@ -1436,8 +1434,16 @@ namespace Kestrel::LiftVisuals
                     world.Records.emplace(lift->Id, record.Id);
                     line.Boarded = lift->BoardedToday;
                     if (line.Near && line.Status.State != Lifts::LiftState::TestRun)
+                    {
+                        std::span<const LiftBoarding::Joiner> joining;
+                        if (world.Joining)
+                        {
+                            if (const auto found = world.Joining->find(lift->Id); found != world.Joining->end())
+                                joining = { found->second.GetData(), static_cast<sizet>(found->second.Num()) };
+                        }
                         line.Leaving = LiftBoarding::Forecast(*lift, line.Machine, line.Bottom, lifts->LoadingDisruption, static_cast<u64>(now),
-                                                              Lifts::RideSeconds(line.Machine, lift->LengthMetres), line.RiderTime, kForecastSeconds);
+                                                              Lifts::RideSeconds(line.Machine, lift->LengthMetres), line.RiderTime, world.ForecastSeconds, joining);
+                    }
                     // Surface riders share one terrain overlay. A chair needs no ground.
                     const auto board = [&](const Construction::GroundHeightQuery& ground)
                     { Board(world, line, *lift, now, lifts->LoadingDisruption, ground); };
