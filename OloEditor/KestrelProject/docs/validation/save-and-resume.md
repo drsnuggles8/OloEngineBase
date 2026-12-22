@@ -21,6 +21,7 @@ Each system saves its component in its own block, and each block also refuses a 
 | Piste network | `KestrelPisteNetworkComponent` | 2 | [piste network](../gameplay/piste-network.md) |
 | Lifts | `KestrelLiftsComponent` | 2 | [lifts](../gameplay/lifts.md) |
 | Guests | `KestrelGuestsComponent` | 2 | [guests](../gameplay/guests.md) |
+| Ski patrol: crew, open calls, sweeps and response times, when switched on | `KestrelPatrolComponent` | 1 | [ski patrol](../gameplay/patrol.md#save-and-digest) |
 | Ski school: lesson price, instructors, today's pupils | `KestrelSkiSchoolComponent` | 1 | [ski school](../gameplay/ski-school.md#save-and-digest) |
 | Snow, refinement, fluxes, grooming orders and stored water | `KestrelSnowpackComponent` | 3 | [snowpack](../gameplay/snowpack.md) |
 | Weather | `KestrelWeatherComponent` | 2 | [weather](climate-weather.md) |

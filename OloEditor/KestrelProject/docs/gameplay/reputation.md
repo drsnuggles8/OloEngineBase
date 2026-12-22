@@ -15,7 +15,8 @@ Code: `Source/Kestrel/Reputation/` (`KestrelReputation.h` is the API) and `Asset
 ## Switching it on
 
 It is off by default, so the First Descent lab (CP1) and the First Business labs (CP2) play and look as before. A
-world has reputation when it has a `KestrelReputationComponent`. There are three ways to give it one:
+world has reputation when it has a `KestrelReputationComponent`. There are three ways to give it one, the same as for the
+[ski patrol](patrol.md#switching-it-on):
 
 | how | for |
 |---|---|
@@ -39,8 +40,8 @@ Without it nothing is counted, the views have no rows, the HUD says `unavailable
 | Lifts (20 %) | a wait past what they accept, or a queue turned away | guests | 1000 |
 | Food and shelter (15 %) | hunger, cold, exhaustion | guests | 1000, 700, 500 |
 | Value (10 %) | the pass took over half their budget | guests | 1000 |
-| Safety (10 %) | crashes, injuries | guests | 5000, 40000 |
-| | the injured waited for help ([below](#the-ski-patrols-input)) | the average rescue | 300 |
+| Safety (10 %) | crashes (every fall once), injuries | guests | 5000, 40000 |
+| | the injured waited for help ([below](#how-long-the-injured-waited)) | the average rescue | 300 |
 | | brought home by staff, at midnight or before | guests | 10000 |
 
 A run on ice counts against the snow only, although it also makes a guest complain about the run: the difficulty is
@@ -59,13 +60,21 @@ rating is 0 to 1000, shown as 0 to 5 stars. The causes' costs add up to what the
 
 All of it is integer arithmetic. It draws no random number.
 
-## The ski patrol's input
+A [ski school](ski-school.md) has no input of its own. What a lesson changes is the guest: it is ready for harder runs,
+so fewer of its later runs count as too hard.
 
-`Reputation::CountRescue(scene, responseSeconds)` (`KestrelReputationInputs.h`) is for the ski patrol (#1857): once per
-injured guest, when help reaches them, with the simulated seconds since the injury. Up to 10 minutes costs nothing, an
-hour or more costs the most, and in between in proportion. The day's average counts for all of the day's guests. In a
-world without reputation the call does nothing. Until the patrol calls it, safety is judged on crashes, injuries and
-strandings, which are counted today.
+## How long the injured waited
+
+The [ski patrol](patrol.md#response-time) keeps the one record of its response times, and the safety category reads it:
+the day's average wait counts for all of the day's guests. Up to 10 minutes costs nothing. 40 minutes, when the mountain
+rescue from the valley has to come, costs the most; in between it costs in proportion. A day on which nobody needed help costs
+nothing, and so does every day of a resort without a patrol, which is judged on its crashes, injuries and strandings.
+
+- **Whoever still waits at midnight has waited until then**, in the day that ends (`Patrol::DayEndingAt`), although the
+  reputation closes the day before the patrol does.
+- **A crash counts once.** Guests who ski past somebody nobody has reached yet complain of a crash too
+  ([guests](guests.md#crashes-and-satisfaction)); what they saw is the slow rescue, not another fall.
+- **A guest who lies injured at midnight is an injury, not a stranding**, though staff bring it home with the others.
 
 ## No guest decision reads it
 

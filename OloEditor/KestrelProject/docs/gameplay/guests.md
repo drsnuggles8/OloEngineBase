@@ -151,7 +151,8 @@ end of the run and receives unconditional abstract recovery (`Injured`). This ke
 it down. A lift fall can use the same response after hand-off (#2015).
 
 Mood is each visitor's 0–1000 satisfaction score. The day report counts each visitor once per
-complaint category ([G-11](guests-and-networks.md#g-11)). Long waits and turned-away queues retain
+complaint category ([G-11](guests-and-networks.md#g-11)). The crash complaint includes guests who only skied past
+an injured one nobody had reached ([ski patrol](patrol.md#injured-guests)); `CrashesToday` counts the falls. Long waits and turned-away queues retain
 the lift ID. A poor run retains the segment ID. Crowding, crashes, a pass taking over half the budget,
 bad weather and unmet needs also reduce the score. A meal adds 60 points. The report retains the final
 scores and complaints of guests who left, so sending unhappy visitors home cannot improve the average.

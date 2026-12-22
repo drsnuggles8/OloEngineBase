@@ -35,7 +35,8 @@ At every decision a guest who is staying (not hungry, cold or tired) asks, witho
 - **money**: the price is in its remaining budget;
 - **time**: the lesson ends before the lifts close, with a way home from the school ([G-05](guests-and-networks.md#g-05)).
 
-A guest who wants a lesson skis to the nearest ski school by runs it may ski, the way a hungry one goes to lunch
+A guest who wants a lesson skis to the nearest ski school by runs that are open to it (with a
+[ski patrol](patrol.md#opening-sweeps), swept ones) and that it may ski, the way a hungry one goes to lunch
 ([guests](guests.md#needs-and-breaks)), and pays when it starts. A school serves the nearest open node
 within 80 m. A shut school says so on the board, so nobody sets off for it; whether a place is free shows
 only at the school. **A guest who finds every place taken skis on**, and joins a class later only at a

@@ -250,7 +250,8 @@ these invariants:
 | `days_match_ledger` | the operating lines of a month's days equal the ledger's own month, line by line |
 | `cash_explained` | cash = owner's money + profit + depreciation - capex + loans, over every financial year |
 | `running_costs_post` | lifts and wages cost at least their full rate for every opening hour ([D-18](../gameplay/economy.md#d-18)) |
-| `running_costs_once` | energy, maintenance and wages each equal, to the minor unit, their rates times the seconds the lifts counted themselves (`Lift::CostedSeconds`, `OperatorSeconds`), the last queue after closing included |
+| `running_costs_once` | energy, maintenance and wages each equal, to the minor unit, their rates times the seconds counted where the work is done: the lifts (`Lift::CostedSeconds`, `OperatorSeconds`), the last queue after closing included, the [ski patrol](../gameplay/patrol.md) and the [ski school](../gameplay/ski-school.md) (`PaidSeconds` of each) |
+| `lesson_income_once` | the ledger's `SkiSchool` revenue equals what guests paid for lessons (a resort that had a staffed school) |
 | `season_closed` | the run ended in May with April closed, season passes expired and depreciation charged (season configurations) |
 | `native_demand`, `paid_operators` | no test arrival source and no test staffing took part |
 
@@ -302,6 +303,21 @@ times the price. From `OloEditor/`:
 ```powershell
 ../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj --run-fixture KestrelProject/Fixtures/cp2-region.json --seeds 42 --config KestrelProject/Fixtures/cp4-reputation-season.json --report ../build-cached/cp4-reputation.json
 ```
+
+## Resort services lab
+
+Any First Business configuration also takes `"patrol": 1`, with `patrollers` for a number instead of the automatic crew, and
+the region takes `schools` (0 to 10). [`cp4-resort-services-season.json`](../../Fixtures/cp4-resort-services-season.json) runs four
+winters of the same four-group region with reputation: nobody hired and no school, the automatic patrol, four schools, and
+both. They differ in nothing else, so the reports compare what each service does to `metrics.reputation` (safety and its
+`slow_rescue`, pistes and its `too_hard_runs`), to satisfaction and to the year's result. `metrics.business` has
+`patrol_wages_minor`, `instructor_wages_minor` and `lesson_income_minor`. From `OloEditor/`:
+
+```powershell
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj --run-fixture KestrelProject/Fixtures/cp2-region.json --seeds 42 --config KestrelProject/Fixtures/cp4-resort-services-season.json --report ../build-cached/cp4-resort-services.json
+```
+
+`KestrelResortServices.*` runs the first weeks of such a region, over a month's end, with every invariant.
 
 <a id="guest-fixture"></a>
 
