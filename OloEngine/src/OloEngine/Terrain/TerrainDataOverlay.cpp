@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <utility>
 
@@ -315,16 +316,17 @@ namespace OloEngine
         }
         if (high.y == 0)
             low = glm::uvec2(0u);
-        // An uncovered margin, so filtering never meets the image's edge, on a coarse grid of
-        // whole pattern periods: the marks stay where the whole field's bake puts them (but
-        // for a crop pushed back from the far edge), and the crop does not creep as a drawn
-        // shape grows by a cell.
+        // An uncovered margin, so filtering never meets the image's edge, on a grid of whole
+        // pattern periods: the marks stay where the whole field's bake puts them (but for a
+        // crop pushed back from the far edge), and the crop does not creep as a drawn shape
+        // grows by a cell.
         constexpr u32 kMargin = 8;
-        const u32 grid = crop.Settings.PatternPeriod * 4;
+        const u32 longer = std::max(width, height);
+        const u32 texelsPerCell = std::max(1u, crop.Settings.Resolution / longer);
+        const u32 grid = crop.Settings.PatternPeriod / std::gcd(crop.Settings.PatternPeriod, texelsPerCell) * 4;
         low = (low - glm::min(low, glm::uvec2(kMargin))) / grid * grid;
         high = glm::min((high + kMargin + grid - 1u) / grid * grid, glm::uvec2(width, height));
         const u32 side = std::max(high.x - low.x, high.y - low.y);
-        const u32 longer = std::max(width, height);
         if (side > std::min(width, height) || side * 4 > longer * 3)
         {
             crop.Field = std::move(field);
