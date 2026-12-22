@@ -90,31 +90,31 @@
  "buffers": [
   {
    "uri": "CragWall.bin",
-   "byteLength": 561498
+   "byteLength": 587578
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 179064,
+   "byteLength": 188844,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 179064,
-   "byteLength": 179064,
+   "byteOffset": 188844,
+   "byteLength": 188844,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 358128,
-   "byteLength": 119376,
+   "byteOffset": 377688,
+   "byteLength": 125896,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 477504,
+   "byteOffset": 503584,
    "byteLength": 83994,
    "target": 34963
   }
@@ -123,29 +123,29 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 14922,
+   "count": 15737,
    "type": "VEC3",
    "min": [
-    -13.417231559753418,
-    -2.2889881134033203,
-    -7.55272102355957
+    -14.052034378051758,
+    -2.1673429012298584,
+    -7.486659049987793
    ],
    "max": [
-    14.221869468688965,
-    10.713496208190918,
-    2.0988988876342773
+    14.248723983764648,
+    10.616231918334961,
+    2.1185169219970703
    ]
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 14922,
+   "count": 15737,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 14922,
+   "count": 15737,
    "type": "VEC2"
   },
   {

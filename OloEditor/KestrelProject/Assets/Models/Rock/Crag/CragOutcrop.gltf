@@ -90,31 +90,31 @@
  "buffers": [
   {
    "uri": "CragOutcrop.bin",
-   "byteLength": 113866
+   "byteLength": 110890
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 35952,
+   "byteLength": 34836,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 35952,
-   "byteLength": 35952,
+   "byteOffset": 34836,
+   "byteLength": 34836,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 71904,
-   "byteLength": 23968,
+   "byteOffset": 69672,
+   "byteLength": 23224,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 95872,
+   "byteOffset": 92896,
    "byteLength": 17994,
    "target": 34963
   }
@@ -123,29 +123,29 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 2996,
+   "count": 2903,
    "type": "VEC3",
    "min": [
-    -3.4227259159088135,
-    -2.158113956451416,
-    -2.011734962463379
+    -3.784990072250366,
+    -2.1218550205230713,
+    -2.0278921127319336
    ],
    "max": [
-    3.7906410694122314,
-    2.7890191078186035,
-    0.5024080276489258
+    3.953278064727783,
+    3.093801975250244,
+    0.7024819850921631
    ]
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 2996,
+   "count": 2903,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 2996,
+   "count": 2903,
    "type": "VEC2"
   },
   {

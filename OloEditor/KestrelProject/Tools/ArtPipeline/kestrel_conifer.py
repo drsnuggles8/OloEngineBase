@@ -53,7 +53,7 @@ class TreeShape:
     ragged: float = 0.20  # branch length variation
     lost: float = 0.07  # share of living branches missing
     curtain: float = 1.0  # length of hanging twigs
-    hang: tuple[float, float] = (22.0, 58.0)  # degrees the side sprays droop, at the top and at the crown's base
+    hang: tuple[float, float] = (28.0, 72.0)  # degrees the side sprays droop, at the top and at the crown's base
     dead: int = 26  # dead branches below the crown
     lean: tuple[float, float] = (0.25, -0.15)  # metres at the top
     thin_side: float = 0.0  # 0..1: one side has short branches (a forest-edge tree)
@@ -319,7 +319,7 @@ def add_leader(mesh: Mesh, shape: TreeShape, patch: Patch, size: int, material: 
     for k in range(sheets):
         a = k * math.pi / sheets + 0.4
         d = np.array([math.cos(a), 0, math.sin(a)])
-        half = patch.width * length / patch.length / 2 * 0.62
+        half = patch.width * length / patch.length / 2 * 0.40
         row = []
         for t in (0.0, 0.5, 1.0):
             c = trunk_axis(shape, base + length * t)

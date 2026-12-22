@@ -4,13 +4,13 @@ AssetSpec:
   Parts:
     - Mesh: CragWall.gltf
       Kind: Rock
-      Size: [27.639, 13.002, 9.652]
+      Size: [28.301, 12.784, 9.605]
     - Mesh: CragButtress.gltf
       Kind: Rock
-      Size: [14.322, 9.271, 5.218]
+      Size: [15.015, 9.714, 5.166]
     - Mesh: CragOutcrop.gltf
       Kind: Rock
-      Size: [7.213, 4.947, 2.514]
+      Size: [7.738, 5.216, 2.73]
     - Mesh: CragBlocks.gltf
       Kind: Rock
       Size: [6.926, 1.172, 4.22]

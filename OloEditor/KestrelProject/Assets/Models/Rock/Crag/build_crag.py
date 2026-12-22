@@ -42,8 +42,8 @@ MATERIAL = {
 IMAGES = ["Crag_Color.jpg", "Crag_Normal.jpg", "Crag_ARM.jpg"]
 # name: half width, height, course height, voxel, triangles, seed, dip of the bedding (degrees), relief (metres)
 SHAPES = {
-    "CragWall": (12.0, 9.5, 1.75, 0.10, 14000, 3, -13, 0.62),
-    "CragButtress": (6.0, 6.5, 1.35, 0.075, 7000, 8, -11, 0.50),
+    "CragWall": (12.0, 9.5, 2.3, 0.10, 14000, 3, -13, 0.95),
+    "CragButtress": (6.0, 6.5, 1.8, 0.075, 7000, 8, -11, 0.75),
     "CragOutcrop": (3.2, 2.4, 0.75, 0.045, 3000, 21, -16, 0.30),
     "CragBlocks": (3.6, 1.2, 0.0, 0.035, 2600, 5, 0, 0.16),  # course 0: fallen blocks lying about
 }
@@ -96,18 +96,18 @@ def courses(shape):
     row, y = 0, FOOT - abs(slope) * half
     while y < tall * 1.35 + abs(slope) * half:
         high = course * rng.uniform(0.6, 1.4)
-        setback = rng.uniform(-0.25, 0.75) * course * 0.62
+        setback = rng.uniform(-0.2, 0.7) * course * 0.36
         x = -half * 1.08 + rng.uniform(0, course)
         while x < half * 1.08:
-            wide = course * rng.uniform(0.9, 2.7)
+            wide = course * rng.uniform(1.1, 3.0)
             cx = x + wide / 2
             cy = y + high / 2 + slope * cx + rng.normal(0, 0.09) * course
-            if cy + high * 0.3 < envelope(cx) and rng.random() > 0.07:
-                jut = rng.normal(0, 0.13) * course
+            if cy + high * 0.3 < envelope(cx) and rng.random() > 0.04:
+                jut = rng.normal(0, 0.075) * course
                 deep = course * rng.uniform(2.6, 3.4)
                 z = front(cx, max(cy, 0)) - setback + jut - deep / 2
                 turn = (math.radians(rng.normal(-4, 5)), math.radians(rng.normal(0, 8) - 26 * cx / half), math.radians(dip + rng.normal(0, 4)))
-                block(out, rng, (cx, cy, z), (wide * 1.16, high * 1.18, deep), turn)
+                block(out, rng, (cx, cy, z), (wide * 1.22, high * 1.34, deep), turn)
             x += wide
         y += high
         row += 1
@@ -116,7 +116,7 @@ def courses(shape):
         top = envelope(x) - course * 0.6
         if top > FOOT + 0.5:
             deep = half * 0.55
-            block(out, rng, (x, (top + FOOT) / 2 - 0.2, front(x, top / 2) - course * 0.62 - deep / 2), (half * 0.21, top - FOOT, deep), (math.radians(-9), math.radians(-24 * x / half), math.radians(rng.normal(0, 3))))
+            block(out, rng, (x, (top + FOOT) / 2 - 0.2, front(x, top / 2) - course * 0.34 - deep / 2), (half * 0.21, top - FOOT, deep), (math.radians(-9), math.radians(-24 * x / half), math.radians(rng.normal(0, 3))))
     return out
 
 

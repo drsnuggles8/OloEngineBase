@@ -52,8 +52,8 @@ class NeedleStyle:
     needle_width: float = 0.0016
     per_metre: float = 1100.0
     spread: float = 55.0  # degrees between a needle and its twig
-    old: tuple = (0.050, 0.074, 0.030)
-    young: tuple = (0.104, 0.142, 0.048)
+    old: tuple = (0.060, 0.072, 0.028)
+    young: tuple = (0.120, 0.139, 0.046)
     wood: tuple = (0.095, 0.062, 0.040)
 
 

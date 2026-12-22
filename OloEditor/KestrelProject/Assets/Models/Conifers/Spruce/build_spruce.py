@@ -152,9 +152,9 @@ def paint_atlas(stage: Path) -> None:
 
 SHAPES = {
     # A tree from inside a closed stand: long clear stem with dead branches, narrow crown.
-    "SpruceStand": tree.TreeShape(height=25, dbh=0.42, crown_base=0.34, crown_radius=2.7, per_whorl=(5, 7), whorl_gap=0.42, between=2.0, fullness=0.72, seed=3, dead=34),
+    "SpruceStand": tree.TreeShape(height=25, dbh=0.42, crown_base=0.32, crown_radius=3.0, per_whorl=(5, 7), whorl_gap=0.42, between=2.0, fullness=0.72, seed=3, dead=34),
     # The forest edge or a clearing: branches nearly to the ground, wider, one side longer.
-    "SpruceEdge": tree.TreeShape(height=20, dbh=0.44, crown_base=0.045, crown_radius=4.3, hang=(24, 72), whorl_gap=0.46, per_whorl=(5, 7), between=2.0, fullness=0.80, seed=8, dead=5, thin_side=0.35, low_angle=-18, lean=(0.35, 0.1), lost=0.09),
+    "SpruceEdge": tree.TreeShape(height=20, dbh=0.44, crown_base=0.045, crown_radius=4.4, hang=(30, 80), whorl_gap=0.46, per_whorl=(5, 7), between=2.0, fullness=0.80, seed=8, dead=5, thin_side=0.35, low_angle=-18, lean=(0.35, 0.1), lost=0.09),
     # Regrowth: a dense small cone.
     "SpruceYoung": tree.TreeShape(height=8, dbh=0.13, crown_base=0.02, crown_radius=1.7, whorl_gap=0.36, per_whorl=(5, 7), between=3.0, hang=(16, 34), fullness=0.85, seed=5, dead=0, curtain=0.35, sag=0.08, low_angle=-8, lean=(0.06, 0.05), ragged=0.14),
     # Standing dead wood.
@@ -186,7 +186,7 @@ def build(shape: tree.TreeShape, level: int) -> tree.Mesh:
                 continue
             leaves = SPRAYS if b.level > 0.4 else SHADE
             tree.add_sprays(mesh, shape, b, leaves, SIZE, green, spacing=0.40 + 0.09 * max(b.length - 1.4, 0))
-            drop = shape.curtain * min(0.62, 0.24 * b.length) * (1 - 0.6 * b.level)
+            drop = shape.curtain * min(0.75, 0.30 * b.length) * (1 - 0.6 * b.level)
             if b.length > 1.3:
                 tree.add_curtain(mesh, shape, b, P["combA" if b.pick < 0.5 else "combB"], SIZE, green, 2, drop)
             if b.length > 0.9:

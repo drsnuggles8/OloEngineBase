@@ -39,6 +39,7 @@ class Sheet:
     contrast: float = 1.0
     flatten: float = 0.0  # metres: brightness changes wider than this are evened out, so the tile does not show
     relief: float = 0.0  # metres: normals wider than this are removed because the mesh has them
+    stains: float = 0.0  # darker streaks down the face, where water runs
     folder: str = "Terrain/Ground"
     source: str = "2k"
     second: str = ""  # another scan mixed in by a noise mask
@@ -53,8 +54,8 @@ SHEETS = {
     # Broken schist and greywacke below a face.
     "Scree": Sheet("gray_rocks", 1.8, 1024, (0.175, 0.170, 0.155), 0.22, 1.0, 0.6),
     # The mountain's own rock, for slopes too steep to hold soil. The crag below uses the same scan.
-    "Cliff": Sheet("marble_cliff_05", 20.0, 1024, (0.160, 0.151, 0.133), 0.38, 1.25, 6.0),
-    "Crag": Sheet("marble_cliff_05", 13.0, 4096, (0.160, 0.151, 0.133), 0.38, 1.35, 6.0, relief=0.35, folder="Models/Rock/Crag", source="4k"),
+    "Cliff": Sheet("marble_cliff_05", 20.0, 1024, (0.138, 0.131, 0.116), 0.38, 1.25, 6.0),
+    "Crag": Sheet("marble_cliff_05", 13.0, 4096, (0.138, 0.131, 0.116), 0.38, 1.35, 6.0, relief=0.35, stains=0.55, folder="Models/Rock/Crag", source="4k"),
 }
 
 
@@ -90,6 +91,12 @@ def build(name: str, stage: Path) -> list[str]:
     grey = (color @ GREY)[..., None]
     detail = (grey + (color - grey) * s.saturation) / np.maximum(color.mean((0, 1)), 1e-4)
     color = np.asarray(s.mean, np.float32) * np.maximum(detail, 1e-3) ** s.contrast
+    if s.stains:
+        rough = np.random.default_rng(3).standard_normal((512, 512)).astype(np.float32)
+        streak = gaussian_filter(rough, (60, 5), mode="wrap") * 1.0
+        streak = streak / streak.std() + 0.8 * (lambda a: a / a.std())(gaussian_filter(rough[::-1], (26, 2.2), mode="wrap"))
+        wide = np.asarray(Image.fromarray(np.tile(streak, (3, 3))).resize((s.size * 3, s.size * 3), Image.Resampling.BICUBIC))[s.size : 2 * s.size, s.size : 2 * s.size]
+        color *= 1 - s.stains * np.clip(wide * 0.42 - 0.10, 0, 1)[..., None] * np.array([1.0, 0.98, 0.92], np.float32)
     color *= np.asarray(s.mean, np.float32) / color.mean((0, 1))
     if s.relief:
         slope = slope - blur(slope, s.relief * pixels)

@@ -5,8 +5,8 @@ trees share one atlas. All are at unit height (y from 0 to 1, a little below for
 
 | Mesh | What it is | Real size | Triangles | Middle level (`...Mid`) |
 |---|---|---|---:|---:|
-| `SpruceStand` | forest tree: bare stem with dead branches below, narrow crown | 25 m, stem 42 cm | 9,156 | 2,940 |
-| `SpruceEdge` | forest edge or clearing: branches almost to the ground, one side longer | 20 m, stem 44 cm | 12,378 | 3,596 |
+| `SpruceStand` | forest tree: bare stem with dead branches below, narrow crown | 25 m, stem 42 cm | 10,368 | 3,178 |
+| `SpruceEdge` | forest edge or clearing: branches almost to the ground, one side longer | 20 m, stem 44 cm | 12,662 | 3,634 |
 | `SpruceYoung` | regrowth | 8 m, stem 13 cm | 3,296 | 1,382 |
 | `SpruceSnag` | standing dead tree | 16 m, stem 34 cm | 544 | 114 |
 

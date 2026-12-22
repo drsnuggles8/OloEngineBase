@@ -102,7 +102,7 @@
  "buffers": [
   {
    "uri": "SpruceEdgeMid.bin",
-   "byteLength": 248456
+   "byteLength": 251180
   }
  ],
  "bufferViews": [
@@ -133,25 +133,25 @@
   {
    "buffer": 0,
    "byteOffset": 1452,
-   "byteLength": 84648,
+   "byteLength": 85584,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 86100,
-   "byteLength": 84648,
+   "byteOffset": 87036,
+   "byteLength": 85584,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 170748,
-   "byteLength": 56432,
+   "byteOffset": 172620,
+   "byteLength": 57056,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 227180,
-   "byteLength": 21276,
+   "byteOffset": 229676,
+   "byteLength": 21504,
    "target": 34963
   }
  ],
@@ -193,35 +193,35 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 7054,
+   "count": 7132,
    "type": "VEC3",
    "min": [
-    -0.2920039892196655,
-    -0.021409999579191208,
-    -0.2594960033893585
+    -0.29842400550842285,
+    -0.024921000003814697,
+    -0.26377201080322266
    ],
    "max": [
-    0.19525200128555298,
+    0.1971060037612915,
     1.0,
-    0.2738969922065735
+    0.27973100543022156
    ]
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 7054,
+   "count": 7132,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 7054,
+   "count": 7132,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 10638,
+   "count": 10752,
    "type": "SCALAR"
   }
  ]

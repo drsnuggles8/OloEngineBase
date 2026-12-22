@@ -76,12 +76,12 @@ Each line is yes or no; one "no" sends the asset back.
 
 | Item | Triangles near / middle | Measured against |
 |---|---:|---|
-| [Spruce](../../Assets/Models/Conifers/Spruce/README.md): forest tree | 9,156 / 2,940 | Spertal group |
-| edge tree | 12,378 / 3,596 | open-grown spruce |
+| [Spruce](../../Assets/Models/Conifers/Spruce/README.md): forest tree | 10,368 / 3,178 | Spertal group |
+| edge tree | 12,662 / 3,634 | open-grown spruce |
 | young tree | 3,296 / 1,382 | the edges of the Schmittenhöhe slope |
 | dead tree | 544 / 114 | — |
 | [Crag](../../Assets/Models/Rock/Crag/README.md): wall, 28 m wide | 13,999 | St. Johann face |
-| buttress, outcrop, fallen blocks | 6,998; 2,999; 2,599 | same |
+| buttress, outcrop, fallen blocks | 6,999; 2,999; 2,599 | same |
 
 Ground layers without snow: meadow, forest litter, scree, cliff, 1024 pixels each (`Assets/Terrain/Ground`). The cliff
 layer and the crags use the same scan, so a face stands in rock of its own colour.
