@@ -50,6 +50,9 @@ namespace OloEngine
         return *this;
     }
 
+    AudioSoundGraphComponent::AudioSoundGraphComponent(AudioSoundGraphComponent&&) noexcept = default;
+    auto AudioSoundGraphComponent::operator=(AudioSoundGraphComponent&&) noexcept -> AudioSoundGraphComponent& = default;
+
     bool AudioSoundGraphComponent::SetParameter(const std::string& name, f32 value) const
     {
         auto* source = GetLiveSource(*this);

@@ -1379,6 +1379,8 @@ add_executable(OloEngine-Tests
 		Scene/AnimalSchedulingCensusTest.cpp
 		Scene/SystemSchedulerTest.cpp
 		Scene/PickVolumesTest.cpp
+		# Destroying one entity must not cost another its live sound or video.
+		Scene/ComponentPoolMoveTest.cpp
 		# Floating-origin / origin-rebasing math (issue #429)
 		Scene/WorldOriginRebaseTest.cpp
 		# Runtime scene load/switch resolution + loading (issue #642)

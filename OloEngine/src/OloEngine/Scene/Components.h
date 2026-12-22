@@ -2677,6 +2677,10 @@ namespace OloEngine
         ~AudioSoundGraphComponent();
         AudioSoundGraphComponent(const AudioSoundGraphComponent& other);
         auto operator=(const AudioSoundGraphComponent& other) -> AudioSoundGraphComponent&;
+        // A move keeps the live Sound. entt moves a pool's last element into the place of a removed
+        // one, and through the copy that element would fall silent.
+        AudioSoundGraphComponent(AudioSoundGraphComponent&&) noexcept;
+        auto operator=(AudioSoundGraphComponent&&) noexcept -> AudioSoundGraphComponent&;
 
         // Equality for undo/redo — compares serialized/editor-visible fields only.
         // Float fields use Math::BitwiseEqual per cpp-coding-quality §2a.
@@ -2743,6 +2747,10 @@ namespace OloEngine
             return *this;
         }
 
+        // A move keeps the live Player: entt moves a pool's last element into the place of a removed one.
+        VideoOverlayComponent(VideoOverlayComponent&&) noexcept = default;
+        auto operator=(VideoOverlayComponent&&) noexcept -> VideoOverlayComponent& = default;
+
         // Equality for undo/redo — compares serialized/editor-visible fields only.
         auto operator==(const VideoOverlayComponent& other) const -> bool
         {
@@ -2791,6 +2799,10 @@ namespace OloEngine
             }
             return *this;
         }
+
+        // A move keeps the live Player: entt moves a pool's last element into the place of a removed one.
+        VideoSurfaceComponent(VideoSurfaceComponent&&) noexcept = default;
+        auto operator=(VideoSurfaceComponent&&) noexcept -> VideoSurfaceComponent& = default;
 
         auto operator==(const VideoSurfaceComponent& other) const -> bool
         {
