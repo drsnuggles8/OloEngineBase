@@ -127,10 +127,18 @@ def group(snow: float = 0.0) -> art.Builder:
     if snow:
         for x, z, k in ((-0.62, -0.10, 1.0), (0.04, -0.22, 2.0)):
             b.lathe((x, HEIGHT - 0.030, z), (0, 1, 0), [(END - 0.014, 0.0), (END - 0.010, 0.034), (END + 0.006, 0.036 + snow * 0.10), (END * 0.82, 0.036 + snow * (0.28 + 0.03 * k)), (END * 0.45, 0.036 + snow * 0.40), (0.0, 0.036 + snow * 0.42)], "SnowSettled", segments=18)
-        a0, a1 = (0.30 - 0.36 * c, 2 * BELLY + 0.004, 0.50 + 0.36 * s), (0.30 + 0.36 * c, 2 * BELLY + 0.004, 0.50 - 0.36 * s)
-        slope.snow_line(b, a0, a1, 0.34, snow * 0.36, 3.0, sides=8)
+
+        def saddle(u: float, v: float):
+            """Snow along the lying barrel's back, thinning out to nothing down its flanks and towards its ends."""
+            t, g = 0.03 + 0.94 * u, math.radians(-50 + 100 * v)
+            thick = snow * 0.42 * slope.run_out(abs(2 * v - 1)) * slope.run_out(max(0.0, abs(2 * u - 1) - 0.72) / 0.28) - 0.004
+            r = swell(t) + 0.004 + thick
+            along = -0.43 + HEIGHT * t
+            return (0.30 + c * along + s * math.sin(g) * r, BELLY + 0.012 + math.cos(g) * r, 0.50 - s * along + c * math.sin(g) * r)
+
+        b.sheet(saddle, 14, 10, "SnowSettled", facing=(0, 1, 0))
         slope.snow_pad(b, 0.52, 0.95, -0.35, -0.03, 0.52, snow * 0.40, 4.0, nx=9, nz=8)
-        slope.snow_mound(b, 0.05, 0.05, 1.45, 1.05, 0.22, 8.0, hollow=0.7)
+        slope.snow_mound(b, 0.05, 0.24, 1.40, 1.00, 0.20, 8.0, sides=26, hollow=0.7)
     b.pop()
     return b
 

@@ -58,7 +58,7 @@ def stand(snow: float = 0.0) -> art.Builder:
             slope.nail(b, (x, deck, z), (0, 1, 0), 0.007)
     b.beam((-0.76, 0.20, 0.26), (0.76, 0.46, 0.26), 0.10, 0.026, kit.GREY[1], up=(0, 1, 0), bevel=0.004)
     b.beam((-half, deck + 0.055, -0.335), (half, deck + 0.055, -0.335), 0.10, 0.026, kit.GREY[0], up=(0, 1, 0), bevel=0.005)
-    cans = ((-0.66, -0.06, 20, "TrimSlope:yellow"), (-0.25, 0.02, -35, "TrimSlope:yellow"), (0.17, -0.07, 70, None), (0.62, 0.03, 5, "TrimSlope:red"))
+    cans = ((-0.66, -0.06, 20, "TrimSlope:red"), (-0.25, 0.02, -35, "TrimSlope:blue"), (0.17, -0.07, 70, None), (0.62, 0.03, 5, "TrimSlope:blue"))
     for x, z, yaw, mark in cans:
         with b.push((x, deck, z), yaw):
             can(b, mark, lid_turn=yaw * 1.7)

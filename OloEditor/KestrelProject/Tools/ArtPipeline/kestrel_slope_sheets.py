@@ -31,7 +31,8 @@ TRIMS = {
         "flagResort": Band(816, 1024, (0, 256)),
         "flagRed": Band(816, 1024, (256, 512)),
         "tarp": Band(816, 1024, (512, 768)),
-        "burlap": Band(816, 1024, (768, 1024)),
+        "burlap": Band(816, 1024, (768, 896)),
+        "splitEnd": Band(816, 1024, (896, 1024)),
     },
     "TrimSigns": {
         "schlepplift": Band(0, 128, (0, 640)),
@@ -282,6 +283,44 @@ IVORY, CREAM, INK, GREEN = (0.88, 0.86, 0.79), (0.82, 0.77, 0.63), (0.085, 0.080
 YELLOW = (0.86, 0.60, 0.05)
 
 
+def split_ends(rng, h: int, w: int) -> Surface:
+    """Sawn ends of split logs: pale wood with the arcs of its rings, checks from the pith, saw marks and some grey.
+
+    The pith lies outside the cell on its left, halfway up, so a log's end shows a wedge of the trunk whichever piece of the
+    cell it takes.
+    """
+    unit = w / 128.0
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32) / unit
+    cy = h / unit / 2
+    dx, dy = x + 14.0, y - cy
+    bend = noise(h, w, 5, rng, 3) * 7.0
+    r = np.hypot(dx, dy) + bend
+    a = np.arctan2(dy, dx)
+    rings = 0.5 + 0.5 * np.sin(r * 1.30 + 2.2 * noise(h, w, 4, rng, 2))
+    late = np.clip(rings - 0.62, 0, 1) / 0.38  # the narrow dark line of late wood
+    heart = np.clip((50.0 - r) / 8.0, 0, 1)
+    base = np.array((0.66, 0.515, 0.325), np.float32) * (1 - heart[..., None]) + np.array((0.56, 0.375, 0.22), np.float32) * heart[..., None]
+    color = base * (1 - 0.17 * late[..., None]) * (0.86 + 0.28 * noise(h, w, 30, rng, 4))[..., None]
+    height = -0.10 * late
+    stray = (noise(h, w, 6, rng, 3) - 0.5) * 9.0
+    for at in np.linspace(-1.25, 1.25, 7) + rng.uniform(-0.14, 0.14, 7):  # checks: cracks along the radius
+        start, end, width = rng.uniform(10, 60), rng.uniform(70, 150), rng.uniform(0.35, 0.75)
+        off = (a - at) * r + stray
+        line = np.exp(-((off / width) ** 2)) * np.clip((r - start) / 14.0, 0, 1) * np.clip((end - r) / 20.0, 0, 1)
+        color *= (1 - 0.66 * line)[..., None]
+        height -= 1.2 * line
+    saw = 0.5 + 0.5 * np.sin((x * 0.32 + y * 0.95) * 2.6 + 3 * noise(h, w, 3, rng, 2))
+    height += 0.10 * saw
+    color *= (1 - 0.06 * saw)[..., None]
+    grey = np.clip((noise(h, w, 2, rng, 3) - 0.46) * 3.2, 0, 1)[..., None] * 0.62
+    color = color * (1 - grey) + color.mean(axis=2, keepdims=True) * np.array((0.86, 0.84, 0.80), np.float32) * grey
+    s = blank(h, w, (0.6, 0.45, 0.28), 0.82)
+    s.color = np.clip(color, 0, 1).astype(np.float32)
+    s.slope = gradient(height * 0.0004, working_pixel())
+    s.rough = np.clip(0.74 + 0.18 * noise(h, w, 16, rng, 3), 0, 1)
+    return s
+
+
 def trim_slope(rng) -> Surface:
     sheet = Sheet("TrimSlope", rng)
     for band, color, offset, wear in (("blue", BLUE, 200, 0.12), ("red", RED, 1300, 0.13), ("black", BLACK, 1700, 0.10), ("yellow", YELLOW, 500, 0.12)):
@@ -313,6 +352,7 @@ def trim_slope(rng) -> Surface:
     wax.color = np.clip(wax.color * (1 - 0.22 * crease)[..., None], 0, 1)
     sheet.put("tarp", wax)
     sheet.put("burlap", cloth(rng, *sheet.size("burlap"), (0.50, 0.40, 0.26), 6.5, 0.12, 0.97, folds=0.8))
+    sheet.put("splitEnd", split_ends(rng, *sheet.size("splitEnd")))
     return sheet.surface
 
 

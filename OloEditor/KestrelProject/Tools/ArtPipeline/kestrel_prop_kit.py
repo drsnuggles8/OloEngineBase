@@ -83,10 +83,17 @@ def insulator(b: Builder, x: float, y: float, z: float, tall: float = 0.135, seg
     glazed(b, (x, y, z), (0, 1, 0), [(0.0, 0.020 * k), (0.031 * k, 0.012 * k), (0.037 * k, 0.0), (0.038 * k, 0.060 * k), (0.029 * k, 0.078 * k), (0.021 * k, 0.090 * k), (0.021 * k, 0.102 * k), (0.028 * k, 0.110 * k), (0.026 * k, 0.128 * k), (0.0, 0.135 * k)], segments)
 
 
-def horn(b: Builder, at, yaw: float, tilt: float, radius: float = 0.215, material: str = "TrimLift:grey"):
+def horn_foot(at, yaw: float, tilt: float) -> tuple[float, float, float]:
+    """The middle of the bracket below a `horn`, where its bolt goes through."""
+    a, t = math.radians(yaw), math.radians(tilt)
+    up = (math.sin(a) * math.sin(t), math.cos(t), math.cos(a) * math.sin(t))
+    face = (math.sin(a) * math.cos(t), -math.sin(t), math.cos(a) * math.cos(t))
+    return tuple(p - 0.125 * u - 0.195 * f for p, u, f in zip(at, up, face))
+
+
+def horn(b: Builder, at, yaw: float, tilt: float, radius: float = 0.215, material: str = "TrimLift:grey") -> None:
     """A horn loudspeaker of the 1950s: a flared bell folded back on itself, its driver behind, a U-bracket below."""
     a, t = math.radians(yaw), math.radians(tilt)
-    face = (math.sin(a) * math.cos(t), -math.sin(t), math.cos(a) * math.cos(t))
     b.push_axes(at, (math.cos(a), 0, -math.sin(a)), (math.sin(a) * math.sin(t), math.cos(t), math.cos(a) * math.sin(t)))
     r = radius
     b.lathe((0, 0, 0), (0, 0, 1), [(0.0, -0.250), (0.052, -0.246), (0.058, -0.150), (0.036, -0.138), (0.040, -0.090), (r * 0.34, -0.040), (r * 0.58, 0.030), (r * 0.86, 0.082), (r, 0.100), (r * 1.03, 0.108), (r * 1.00, 0.114)], material, segments=22)
@@ -97,4 +104,3 @@ def horn(b: Builder, at, yaw: float, tilt: float, radius: float = 0.215, materia
     for side in (-1, 1):
         b.lathe((side * 0.056, 0, -0.195), (side, 0, 0), [(0.014, 0.0), (0.014, 0.018), (0.0, 0.020)], "TrimLift:zinc", segments=6)
     b.pop()
-    return face

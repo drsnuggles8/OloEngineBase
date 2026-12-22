@@ -15,7 +15,8 @@ import random
 
 import kestrel_alpine_kit as kit
 import kestrel_lift_kit as lift
-from kestrel_art import Builder
+from kestrel_art import Builder, from_blender
+from kestrel_scans import SHEET_METRES
 from kestrel_slope_kit import hang, plank_fence, snow_bank, snow_line, snow_mound, snow_pad
 
 DEEP = lift.STATION_FOUNDATION
@@ -382,9 +383,23 @@ def boarding(b: Builder, width: float, foot: float, top, rng: random.Random, ton
             start, first = y + h, False
         return [*out, (start, ya, yb, first)]
 
+    def grain(face, tone: str, x0: float, start: float, turned: bool, base: float):
+        """One board's own piece of its strip: where along the strip it was cut, and whether it was turned end for end."""
+        _, v0, _, v1 = b._band_rect(tone)
+        lift = (v1 - v0 - w / SHEET_METRES) * base
+        turn, origin = b._stack[-1]
+        uv = {}
+        for vert in face.verts:
+            p = turn.transposed() @ (from_blender(vert.co) - origin)
+            across = min(1.0, max(0.0, (p.x - x0) / w)) * w / SHEET_METRES
+            up = p.y / SHEET_METRES
+            uv[vert] = (start - up, v0 + lift + w / SHEET_METRES - across) if turned else (start + up, v0 + lift + across)
+        b._set_uv(face, uv)
+
     for k in range(n):
         x0, x1 = k * w, (k + 1) * w
         z = 0.024 + rng.uniform(-0.003, 0.003)
+        cut_at, turned, base = rng.random(), rng.random() < 0.5, rng.random()
         cuts = sorted({x0, x1, *(v for o in windows for v in (o[0], o[0] + o[2]) if x0 + 0.004 < v < x1 - 0.004)})
         tone = pick()
         for xa, xb in zip(cuts, cuts[1:]):
@@ -394,7 +409,7 @@ def boarding(b: Builder, width: float, foot: float, top, rng: random.Random, ton
                     continue
                 pointed = stands and len(cuts) == 2
                 low = [(xa, y0 + tip, z), (m, y0, z), (xb, y0 + tip, z)] if pointed else [(xa, y0, z), (xb, y0, z)]
-                b.poly([*low, (xb, yb, z), (xa, ya, z)], tone)
+                grain(b.poly([*low, (xb, yb, z), (xa, ya, z)], tone), tone, x0, cut_at, turned, base)
                 for (ax, ay, _), (bx, by, _) in zip(low, low[1:]):  # the sawn foot
                     b.poly([(ax, ay, 0.0), (bx, by, 0.0), (bx, by, z), (ax, ay, z)], tone)
     for k in range(n + 1):

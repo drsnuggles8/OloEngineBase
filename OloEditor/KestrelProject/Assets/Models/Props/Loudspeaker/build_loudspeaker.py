@@ -30,7 +30,11 @@ def on_pole(snow: float = 0.0) -> art.Builder:
     for side in (-1, 1):
         # Each horn stands on the arm's end by its bracket: up the slope and down it.
         yaw = 52.0 * side
-        props.horn(b, (side * 0.360 + side * 0.154, arm + 0.155, 0.092 + 0.120), yaw, 9.0)
+        at = (side * 0.514, arm + 0.155, 0.212)
+        props.horn(b, at, yaw, 9.0)
+        foot = props.horn_foot(at, yaw, 9.0)
+        b.tube((foot[0], arm + 0.02, foot[2]), (foot[0], foot[1] + 0.012, foot[2]), 0.013, slope.ZINC, sides=8)
+        b.beam((side * 0.30, arm, 0.092), (foot[0] + side * 0.02, arm, foot[2]), 0.045, 0.028, slope.IRON, up=(0, 1, 0), bevel=0.004)
         slope.hang(b, (side * 0.30, arm + 0.10, 0.06), (side * 0.05, arm - 0.20, 0.080), 0.08, 0.005, slope.IRON, n=6, sides=5)
     b.box((0, 3.62, 0.110), (0.135, 0.185, 0.085), "TrimLift:grey", bevel=0.010)  # the transformer
     b.box((0, 3.725, 0.115), (0.165, 0.010, 0.115), slope.ZINC, bevel=0.002)
@@ -55,10 +59,12 @@ def on_wall() -> art.Builder:
     b.box((0, 0.0, 0.006), (0.11, 0.22, 0.012), lift.ZINC, bevel=0.003)
     for y in (-0.080, 0.080):
         lift.bolt(b, (0, y, 0.012), (0, 0, 1), 0.013)
-    b.pipe([(0, 0.02, 0.010), (0, 0.02, 0.150), (0, 0.075, 0.195)], 0.0135, lift.ZINC, sides=8, bend=0.05, steps=3)
-    b.beam((0, -0.075, 0.012), (0, 0.010, 0.120), 0.028, 0.006, lift.ZINC, up=(1, 0, 0))
-    props.horn(b, (0, 0.195, 0.400), 0.0, 14.0)
-    b.pipe([(0.0, 0.230, 0.150), (0.05, 0.10, 0.10), (0.05, -0.02, 0.02), (0.05, -0.20, 0.012)], 0.0055, "TrimLift:rubber", sides=5, bend=0.05, steps=2)
+    at = (0, 0.150, 0.420)
+    foot = props.horn_foot(at, 0.0, 14.0)
+    b.pipe([(0, 0.0, 0.010), (0, 0.0, foot[2]), (0, foot[1] + 0.010, foot[2])], 0.0135, lift.ZINC, sides=8, bend=0.035, steps=3)
+    b.beam((0, -0.085, 0.012), (0, -0.008, 0.120), 0.028, 0.006, lift.ZINC, up=(1, 0, 0))
+    props.horn(b, at, 0.0, 14.0)
+    b.pipe([(0.0, 0.200, 0.180), (0.05, 0.09, 0.10), (0.05, -0.02, 0.02), (0.05, -0.20, 0.012)], 0.0055, "TrimLift:rubber", sides=5, bend=0.05, steps=2)
     return b
 
 

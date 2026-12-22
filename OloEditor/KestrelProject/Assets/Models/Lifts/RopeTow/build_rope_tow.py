@@ -253,7 +253,7 @@ def drive(snow: float = 0.0) -> art.Builder:
         b.lathe((-1.95, 0.925, -1.20), (0, 1, 0), [(0.288, 0.0), (0.300, snow * 0.25), (0.22, snow * 0.50), (0.0, snow * 0.58)], kit.SNOW, segments=16)
         slope.snow_mound(b, -1.90, -1.30, 0.75, 0.62, 0.24, 5.0, below=st.DEEP * 0.3)
         for k, (x, z) in enumerate(((1.72, -1.10), (1.76, 0.30), (1.74, 1.60))):
-            slope.snow_mound(b, x, z, 0.36, 0.40, 0.16, 12.0 + k, below=0.8, sides=8, rings=3)
+            slope.snow_mound(b, x, z, 0.36, 0.40, 0.16, 12.0 + k, below=0.8, sides=12, rings=5)
         with b.push((-0.42, 0, -2.52)):
             slope.snow_bank(b, (-1.20, -1.125, 1.20, 1.125), (-1.95, -1.75, 2.0, 1.60), lambda side, x: 0.02 if side == "front" else 0.40, 6.0, step=0.36, rows=9)
     return b
@@ -338,10 +338,10 @@ def ret(snow: float = 0.0) -> art.Builder:
     if snow:
         slope.snow_pad(b, base_x - 0.86, base_x + 0.86, z - 0.075, z + 0.075, 2.885, snow * 0.45, 3.0, nx=14, nz=5)
         slope.snow_pad(b, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, cy + h + 0.02, snow * 0.6, 4.0)
-        slope.snow_mound(b, base_x, 0.1, 1.15, 1.75, 0.34, 5.0, below=st.DEEP * 0.35, rings=6, sides=16)
+        slope.snow_mound(b, base_x, 0.1, 1.15, 1.75, 0.34, 5.0, below=st.DEEP * 0.35)
         slope.snow_mound(b, base_x, z, 1.05, 0.70, 0.30, 7.0, below=st.DEEP * 0.4)
         for k, (x, zz) in enumerate(((0.52, STOP), (1.72, STOP), (1.96, NOTICE))):
-            slope.snow_mound(b, x, zz, 0.34, 0.34, 0.15, 9.0 + k, below=0.8, sides=8, rings=3)
+            slope.snow_mound(b, x, zz, 0.34, 0.34, 0.15, 9.0 + k, below=0.8, sides=12, rings=5)
             slope.snow_ball(b, x, (1.16, 1.16, 1.86)[k], zz, 0.055, snow * 0.28, k)
         slope.snow_line(b, (1.585, 1.69, NOTICE - 0.068), (2.335, 1.69, NOTICE - 0.068), 0.040, snow * 0.22, 2.0)
     return b
