@@ -239,7 +239,7 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 5260,
+   "count": 5268,
    "max": [
     3.9958250522613525,
     4.629125118255615,
@@ -255,19 +255,19 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 5260,
+   "count": 5268,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 5260,
+   "count": 5268,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 7920,
+   "count": 7932,
    "type": "SCALAR"
   },
   {
@@ -356,56 +356,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 63120,
+   "byteLength": 63216,
    "byteOffset": 53432,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 63120,
-   "byteOffset": 116552,
+   "byteLength": 63216,
+   "byteOffset": 116648,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 42080,
-   "byteOffset": 179672,
+   "byteLength": 42144,
+   "byteOffset": 179864,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 15840,
-   "byteOffset": 221752,
+   "byteLength": 15864,
+   "byteOffset": 222008,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 22008,
-   "byteOffset": 237592,
+   "byteOffset": 237872,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 22008,
-   "byteOffset": 259600,
+   "byteOffset": 259880,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 14672,
-   "byteOffset": 281608,
+   "byteOffset": 281888,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5364,
-   "byteOffset": 296280,
+   "byteOffset": 296560,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 301644,
+   "byteLength": 301924,
    "uri": "HayBarnBoards.bin"
   }
  ],

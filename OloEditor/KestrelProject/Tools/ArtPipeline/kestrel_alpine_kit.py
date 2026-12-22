@@ -467,6 +467,8 @@ def plank_door(b: Builder, x: float, y: float, width: float, height: float, rng:
     member(b, x, y, x + f, y + height, d, d + 0.10, "TrimJoinery:stain", 0.008, edges="lr", sides="lr")
     member(b, x + width - f, y, x + width, y + height, d, d + 0.10, "TrimJoinery:stain", 0.008, edges="lr", sides="lr")
     member(b, x + f, y + height - f, x + width - f, y + height, d, d + 0.10, "TrimJoinery:stain", 0.008, edges="bt", sides="b")
+    if reveal < 0.08:  # in a boarded wall: a head board over the joint with the boards
+        member(b, x - 0.07, y + height - 0.02, x + width + 0.07, y + height + 0.09, 0.0, 0.062, "TrimJoinery:stain", 0.006)
     inner, n = width - 2 * f, 5
     w = inner / n
     b.poly([(x + f, y, d + 0.008), (x + width - f, y, d + 0.008), (x + width - f, y + height - f, d + 0.008), (x + f, y + height - f, d + 0.008)], DARK[2])  # behind the joints

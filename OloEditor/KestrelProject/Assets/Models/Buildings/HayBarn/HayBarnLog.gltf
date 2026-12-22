@@ -239,7 +239,7 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 3874,
+   "count": 3878,
    "max": [
     2.875643253326416,
     4.059601783752441,
@@ -255,19 +255,19 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 3874,
+   "count": 3878,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 3874,
+   "count": 3878,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 6384,
+   "count": 6390,
    "type": "SCALAR"
   },
   {
@@ -356,56 +356,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 46488,
+   "byteLength": 46536,
    "byteOffset": 76000,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 46488,
-   "byteOffset": 122488,
+   "byteLength": 46536,
+   "byteOffset": 122536,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 30992,
-   "byteOffset": 168976,
+   "byteLength": 31024,
+   "byteOffset": 169072,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 12768,
-   "byteOffset": 199968,
+   "byteLength": 12780,
+   "byteOffset": 200096,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 16128,
-   "byteOffset": 212736,
+   "byteOffset": 212876,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 16128,
-   "byteOffset": 228864,
+   "byteOffset": 229004,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 10752,
-   "byteOffset": 244992,
+   "byteOffset": 245132,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3840,
-   "byteOffset": 255744,
+   "byteOffset": 255884,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 259584,
+   "byteLength": 259724,
    "uri": "HayBarnLog.bin"
   }
  ],

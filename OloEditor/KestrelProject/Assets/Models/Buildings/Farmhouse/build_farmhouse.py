@@ -255,6 +255,7 @@ def barn_wall(b, frame, top, rng, openings, stable=False):
 def leafs(b, x0, y0, x1, y1, rng, gap=0.13):
     """A pair of ledged barn doors of the wall's own boards."""
     m = (x0 + x1) / 2
+    b.poly([(x0 - 0.15, y0 - 0.05, -0.032), (x1 + 0.15, y0 - 0.05, -0.032), (x1 + 0.15, y1 + 0.12, -0.032), (x0 - 0.15, y1 + 0.12, -0.032)], kit.DARK[2])  # behind the joints
     for a, c, hinge in ((x0 + 0.03, m - 0.01, 0), (m + 0.01, x1 - 0.03, 1)):
         n = round((c - a) / 0.22)
         for k in range(n):
