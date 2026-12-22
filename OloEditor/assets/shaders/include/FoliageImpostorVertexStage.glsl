@@ -29,8 +29,7 @@
 #ifdef OLO_VULKAN
 // #691 (ADR 0011 §5): V8 foliage two-stream pull — stream 0 = the
 // 32-byte {vec3 position, vec3 normal, vec2 uv} geometry vertex on the
-// engine-wide binding 57, stream 1 = FoliageRenderer's
-// 48-byte per-instance VB {PositionScale, RotationHeight, ColorAlpha} on the
+// engine-wide binding 57, stream 1 = one plant ref per instance on the
 // reserved stream-1 binding 63, indexed by gl_InstanceIndex. Pulled locals
 // under the attribute names in main() keep the body shared (Foliage_Instance
 // carries the canonical comment).
@@ -40,7 +39,7 @@ layout(std430, binding = 57) readonly buffer OloVertexPull
 } b_Vertices;
 layout(std430, binding = 63) readonly buffer OloBonePull
 {
-    float v[];
+    int v[];
 } b_Instances;
 #define OLO_PULLED_VERTEX 1
 #else
@@ -48,9 +47,7 @@ layout(location = 0) in vec3 a_Position;
 layout(location = 1) in vec3 a_Normal;   // unread here — the card builds its own basis
 layout(location = 2) in vec2 a_TexCoord;
 
-layout(location = 3) in vec4 a_PositionScale;  // xyz = terrain-local pos, w = scale
-layout(location = 4) in vec4 a_RotationHeight; // x = Y rotation (rad), y = height, z = fade, w = unused
-layout(location = 5) in vec4 a_ColorAlpha;     // rgb = tint, a = source slot
+layout(location = 3) in int a_PlantRef; // FoliageTreeTable.glsl: chunk << 6 | slot
 #endif
 
 // The shared camera block (include/CameraCommon.glsl), identical in every
@@ -73,10 +70,10 @@ layout(location = 5) out float v_Rotation;  // instance Y rotation
 #ifndef OLO_FOLIAGE_SHADOW
 layout(location = 6) out vec3 v_PrevCardWorld;
 layout(location = 8) out float v_WindDisplacement;
-// Relative per-instance tint (a_ColorAlpha.rgb / u_FoliageBaseColor) so forest
+// Relative per-instance tint (the plant's tint / u_FoliageBaseColor) so forest
 // stands retain natural per-tree colour variation across the mesh-to-impostor
 // hand-over without double-applying layer.BaseColor (which is baked into the
-// atlas). Evaluates to vec3(1.0) whenever a_ColorAlpha.rgb == u_FoliageBaseColor.
+// atlas). Evaluates to vec3(1.0) whenever the two are equal.
 layout(location = 9) out vec3 v_InstanceTint;
 #endif
 layout(location = 7) out float v_Radius;    // WORLD-space card radius (object radius * scale)
@@ -102,20 +99,13 @@ void main()
     int vertBase = gl_VertexIndex * 8;
     vec3 a_Position = vec3(b_Vertices.v[vertBase + 0], b_Vertices.v[vertBase + 1], b_Vertices.v[vertBase + 2]);
     vec2 a_TexCoord = vec2(b_Vertices.v[vertBase + 6], b_Vertices.v[vertBase + 7]);
-    int instBase = gl_InstanceIndex * 12;
-    vec4 a_PositionScale = vec4(b_Instances.v[instBase + 0], b_Instances.v[instBase + 1],
-                                b_Instances.v[instBase + 2], b_Instances.v[instBase + 3]);
-    vec4 a_RotationHeight = vec4(b_Instances.v[instBase + 4], b_Instances.v[instBase + 5],
-                                 b_Instances.v[instBase + 6], b_Instances.v[instBase + 7]);
-    vec4 a_ColorAlpha = vec4(b_Instances.v[instBase + 8], b_Instances.v[instBase + 9],
-                             b_Instances.v[instBase + 10], b_Instances.v[instBase + 11]);
+    int a_PlantRef = b_Instances.v[gl_InstanceIndex];
 #endif
 #ifndef OLO_INSTANCE_NO_FORWARD
     v_InstanceIndex = 0;
 #endif
-    uint sourceSlot = uint(a_ColorAlpha.w);
     PlantMotion plant;
-    if (!resolvePlantMotion(sourceSlot, a_PositionScale, a_RotationHeight.xy, plant))
+    if (!resolvePlantMotion(uint(a_PlantRef), plant))
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
         return;
@@ -155,17 +145,15 @@ void main()
     vec3 instWorldPrev = (plant.previousModel * vec4(plant.previousPositionScale.xyz, 1.0)).xyz;
     float lodDist = distance(instWorldPivot, u_MeshViewPos.xyz);
     float lodPrevDist = distance(instWorldPrev, u_PrevMeshViewPos.xyz);
-    float instanceSeed = foliageLodInstanceHash(plant.positionScale.xyz);
+    float instanceSeed = plant.seed;
     float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist);
     float lodScale = foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodDist);
     // The previous frame's compensation, so the growth reaches this card's
     // motion vector too — see the twin note in FoliageInstanceVertexStage.glsl.
     float lodScalePrev = foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodPrevDist);
     scale *= lodScale;
-    // The impostor stage never read the instance fade lane, so the thinning
-    // alpha is carried explicitly alongside the seed the dither needs. The
-    // layer's own fade rides with it so the card honours both.
-    v_LodSeedFade = vec2(instanceSeed, densityAlpha * a_RotationHeight.z);
+    // The thinning alpha travels with the seed the dither needs.
+    v_LodSeedFade = vec2(instanceSeed, densityAlpha);
 
     float radius = u_ImpostorParams1.y * height * scale;
 
@@ -204,7 +192,7 @@ void main()
     // Far field retains coherent whole-card trunk/branch motion. Fine leaf
     // flutter is baked away; the near mesh remains its detailed consumer.
     float influence = dot(u_WindWeights.xyz, vec3(1.0)) > 0.0 ? 0.5 : 0.15;
-    FoliageDeformation sway = foliageDeform(vec3(0.0), vec3(0.0, influence, 0.0), plant.positionScale.xyz, a_RotationHeight.w,
+    FoliageDeformation sway = foliageDeform(vec3(0.0), vec3(0.0, influence, 0.0), plant.positionScale.xyz, plant.windPhase,
                                             plantParent.current, plant.previousModel, plant.previousPositionScale.xyz);
     vec3 cardCenterCur = cardCenter + mat3(plantParent.current) * sway.Current;
     vec3 prevInstWorld = (plant.previousModel * vec4(plant.previousPositionScale.xyz, 1.0)).xyz;
@@ -235,7 +223,7 @@ void main()
     v_PrevCardWorld = cardWorldPrev;
     v_WindDisplacement = clamp(length(sway.Current) / max(abs(u_WindStrength) * 2.5, 1e-5), 0.0, 1.0);
     vec3 baseSafe = max(u_FoliageBaseColor, vec3(1e-4));
-    v_InstanceTint = clamp(a_ColorAlpha.rgb / baseSafe, vec3(0.5), vec3(1.5));
+    v_InstanceTint = clamp(plant.tint / baseSafe, vec3(0.5), vec3(1.5));
 #endif
     v_PivotWorld = cardCenterCur;
     v_AlphaCutoff = u_AlphaCutoff;

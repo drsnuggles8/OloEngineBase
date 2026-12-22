@@ -367,14 +367,11 @@ namespace OloEngine::Tests
         {
             Tick(back, 4);
             u32 total = 0;
-            for (u32 i = 0; i < Plants().GetLayerCount(); ++i)
-            {
-                if (!FoliageOf().m_Layers[static_cast<i32>(i)].UseDensityLod)
-                    continue;
-                FoliageGPUCuller::Readback readback;
-                if (Plants().ReadbackCull(i, FoliageGPUCuller::ViewSlot::Main, readback))
-                    total += readback.Visible;
-            }
+            FoliageGPUCuller::Readback readback;
+            if (Plants().ReadbackCull(FoliageGPUCuller::ViewSlot::Main, readback))
+                for (i32 i = 0; i < FoliageOf().m_Layers.Num(); ++i)
+                    if (FoliageOf().m_Layers[i].UseDensityLod)
+                        total += readback.PlantsOf(static_cast<u32>(i));
             return total;
         };
 
@@ -426,17 +423,13 @@ namespace OloEngine::Tests
         };
 
         const auto [cullBefore, drawBefore] = medians();
-        u32 readLayers = 0;
-        for (u32 i = 0; i < Plants().GetLayerCount(); ++i)
-        {
-            FoliageGPUCuller::Readback readback;
-            readLayers += Plants().ReadbackCull(i, FoliageGPUCuller::ViewSlot::Main, readback) ? 1u : 0u;
-        }
+        FoliageGPUCuller::Readback readback;
+        const bool readBack = Plants().ReadbackCull(FoliageGPUCuller::ViewSlot::Main, readback) && readback.PlantsVisible > 0u;
         const auto [cullAfter, drawAfter] = medians();
         std::printf("[foliage-cost] main view before/after a cull readback: cull %.3f/%.3f ms, draw %.2f/%.2f ms\n",
                     cullBefore, cullAfter, drawBefore, drawAfter);
 
-        ASSERT_GT(readLayers, 0u) << "nothing was read back, so nothing was tested";
+        ASSERT_TRUE(readBack) << "nothing was read back, so nothing was tested";
         ASSERT_TRUE(std::isfinite(cullBefore) && std::isfinite(cullAfter))
             << "no valid 'FoliageCull' bracket to compare (see FoliageRenderer::DispatchMainViewCulling)";
         if (cullBefore <= 0.0)
@@ -1513,41 +1506,31 @@ namespace OloEngine::Tests
             const auto& plants = Plants();
             ASSERT_TRUE(plants.WasMainViewCulled());
             const auto inputs = plants.MakeCullInputs(Renderer3D::GetCullViewProjectionMatrix(), Renderer3D::GetCullViewPosition());
-            for (u32 layer = 0; layer < plants.GetLayerCount(); ++layer)
+            const auto* table = plants.GetTreeTable();
+            ASSERT_NE(table, nullptr);
+            for (u32 slot = 0; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
             {
-                const f32 meshReach = plants.GetLayerShadowMeshReach(layer);
-                for (u32 slot = 0; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
+                FoliageGPUCuller::Readback view;
+                if (!plants.ReadbackCull(static_cast<FoliageGPUCuller::ViewSlot>(slot), view))
+                    continue;
+                EXPECT_EQ(view.Demand, 0u) << pose.Name << " slot " << slot;
+                for (const auto& run : view.Runs)
                 {
-                    SCOPED_TRACE(::testing::Message() << pose.Name << " layer " << layer << " slot " << slot);
-                    FoliageGPUCuller::Readback list;
-                    if (!plants.ReadbackCull(layer, static_cast<FoliageGPUCuller::ViewSlot>(slot), list))
-                        continue;
-                    EXPECT_EQ(list.Reserved, list.Visible);
-                    EXPECT_EQ(list.Submitted, list.Visible);
-                    EXPECT_EQ(list.Submitted, list.SourceRows.Num());
-                    EXPECT_EQ(list.MeshSubmitted, list.MeshSourceRows.Num());
-                    // Strict ascending order proves canonical order and also
-                    // rejects duplicate output ranks. Mesh rows form a subset
-                    // of the ordered card list from the same view.
-                    ASSERT_EQ(std::adjacent_find(list.SourceRows.begin(), list.SourceRows.end(), std::greater_equal{}), list.SourceRows.end());
-                    ASSERT_EQ(std::adjacent_find(list.MeshSourceRows.begin(), list.MeshSourceRows.end(), std::greater_equal{}), list.MeshSourceRows.end());
-                    EXPECT_TRUE(std::ranges::includes(list.SourceRows, list.MeshSourceRows));
-                    if (meshReach > 0.0f && RenderCommand::SupportsIndirectFirstInstance())
+                    SCOPED_TRACE(::testing::Message() << pose.Name << " layer " << run.Layer << " slot " << slot << " level "
+                                                      << static_cast<u32>(run.DrawnLevel));
+                    // Strict ascending order proves the table's order and also
+                    // rejects a ref written twice.
+                    ASSERT_EQ(std::adjacent_find(run.Refs.begin(), run.Refs.end(), std::greater_equal{}), run.Refs.end());
+                    const bool mesh = run.DrawnLevel != FoliageGPUCuller::Level::Picture;
+                    if (mesh)
                     {
-                        u32 membershipErrors = 0;
-                        for (i32 row = 0; row < list.SourceRows.Num(); ++row)
-                        {
-                            const f32 distance = glm::distance(glm::vec3(list.Compacted[row].PositionScale), inputs.DistanceOrigin);
-                            if (std::abs(distance - meshReach) <= 1.0e-4f)
-                                continue;
-                            const bool found = std::ranges::binary_search(list.MeshSourceRows, list.SourceRows[row]);
-                            membershipErrors += (found != (distance <= meshReach)) ? 1u : 0u;
-                        }
-                        EXPECT_EQ(membershipErrors, 0u);
+                        // No plant past the reach of a mesh is handed to one.
+                        const f32 meshReach = plants.GetLayerShadowMeshReach(run.Layer);
+                        ASSERT_GT(meshReach, 0.0f);
+                        for (const u32 ref : run.Refs)
+                            EXPECT_LE(glm::distance(table->Decode(ref).Position, inputs.DistanceOrigin), meshReach + 1.0e-3f);
                     }
-                    const sizet kind = slot == 0u ? 0u : 1u;
-                    cardRows[kind] += list.Submitted;
-                    meshRows[kind] += list.MeshSubmitted;
+                    (mesh ? meshRows : cardRows)[slot == 0u ? 0u : 1u] += static_cast<u64>(run.Refs.Num());
                 }
             }
         }
@@ -1561,26 +1544,20 @@ namespace OloEngine::Tests
             EXPECT_GT(meshRows[1], 0u);
         }
 
-        // Reuse the main slot on a whole-layer frustum reject. The zero
+        // Reuse the main slot on a whole-forest frustum reject. The zero
         // commands must agree with the census even though the mark kernel
-        // did not write a new header this time.
+        // ran no work group this time.
         Pose away = traversal->back();
         away.Eye.y += 1000.0f;
         away.Pitch = -1.4f;
         Tick(away, 2u);
-        u32 rejectedLayers = 0;
-        for (u32 layer = 0; layer < Plants().GetLayerCount(); ++layer)
-        {
-            FoliageGPUCuller::Readback list;
-            if (!Plants().ReadbackCull(layer, FoliageGPUCuller::ViewSlot::Main, list))
-                continue;
-            ++rejectedLayers;
-            EXPECT_EQ(list.Visible, 0u);
-            EXPECT_EQ(list.Reserved, 0u);
-            EXPECT_EQ(list.Submitted, 0u);
-            EXPECT_EQ(list.MeshSubmitted, 0u);
-        }
-        EXPECT_GT(rejectedLayers, 0u) << "the fixture did not reuse a cull slot";
+        FoliageGPUCuller::Readback view;
+        ASSERT_TRUE(Plants().ReadbackCull(FoliageGPUCuller::ViewSlot::Main, view)) << "the fixture did not reuse a cull slot";
+        EXPECT_EQ(view.ChunksVisible, 0u);
+        EXPECT_EQ(view.PlantsVisible, 0u);
+        EXPECT_EQ(view.Wanted, 0u);
+        for (const auto& run : view.Runs)
+            EXPECT_TRUE(run.Refs.IsEmpty()) << "layer " << run.Layer;
     }
 
     TEST_F(FoliageStableOrder, CapacityKeepsTheFirstCanonicalSurvivors)
@@ -1598,26 +1575,38 @@ namespace OloEngine::Tests
         auto& plants = Plants();
         constexpr u32 capacity = 32u;
         FoliageGPUCuller::Readback full;
-        u32 layer = 0;
-        for (; layer < plants.GetLayerCount(); ++layer)
-        {
-            if (plants.ReadbackCull(layer, FoliageGPUCuller::ViewSlot::Main, full) && full.Submitted > capacity)
-                break;
-        }
-        ASSERT_LT(layer, plants.GetLayerCount());
-        ASSERT_EQ(full.Visible, full.Submitted);
+        ASSERT_TRUE(plants.ReadbackCull(FoliageGPUCuller::ViewSlot::Main, full));
+        ASSERT_GT(full.Wanted, capacity);
+        ASSERT_EQ(full.Demand, 0u);
         plants.SetDebugCullCapacity(capacity);
         Tick(pose, 2u);
         plants.SetDebugCullCapacity(0u);
 
         FoliageGPUCuller::Readback clipped;
-        ASSERT_TRUE(plants.ReadbackCull(layer, FoliageGPUCuller::ViewSlot::Main, clipped));
-        EXPECT_EQ(clipped.Visible, full.Visible);
-        EXPECT_EQ(clipped.Reserved, full.Visible);
-        EXPECT_EQ(clipped.Submitted, capacity);
-        ASSERT_EQ(clipped.SourceRows.Num(), capacity);
-        EXPECT_TRUE(std::equal(clipped.SourceRows.begin(), clipped.SourceRows.end(), full.SourceRows.begin()));
-        std::cout << "[foliage-order] overflow kept the first " << clipped.Submitted
-                  << " of " << clipped.Visible << " visible rows\n";
+        ASSERT_TRUE(plants.ReadbackCull(FoliageGPUCuller::ViewSlot::Main, clipped));
+        EXPECT_EQ(clipped.PlantsVisible, full.PlantsVisible);
+        EXPECT_EQ(clipped.Wanted, full.Wanted);
+        // What is left out is the end of the stream: every run keeps its front, and no picture
+        // is drawn while a mesh is short.
+        u32 drawn = 0;
+        bool streamFull = false;
+        for (const auto level : { FoliageGPUCuller::Level::Near, FoliageGPUCuller::Level::Middle, FoliageGPUCuller::Level::Picture })
+        {
+            for (u32 layer = 0; layer < plants.GetLayerCount(); ++layer)
+            {
+                const auto* whole = full.Find(layer, level);
+                const auto* kept = clipped.Find(layer, level);
+                ASSERT_EQ(whole != nullptr, kept != nullptr);
+                if (!whole)
+                    continue;
+                ASSERT_LE(kept->Refs.Num(), whole->Refs.Num());
+                EXPECT_TRUE(std::equal(kept->Refs.begin(), kept->Refs.end(), whole->Refs.begin()));
+                EXPECT_TRUE(!streamFull || kept->Refs.IsEmpty()) << "layer " << layer << " draws past the end of the stream";
+                streamFull |= kept->Refs.Num() < whole->Refs.Num();
+                drawn += static_cast<u32>(kept->Refs.Num());
+            }
+        }
+        EXPECT_EQ(drawn, capacity);
+        std::cout << "[foliage-order] overflow kept the first " << drawn << " of " << clipped.Wanted << " refs\n";
     }
 } // namespace OloEngine::Tests

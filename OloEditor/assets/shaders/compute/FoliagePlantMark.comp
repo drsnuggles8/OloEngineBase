@@ -1,0 +1,79 @@
+#version 450 core
+
+// Pass 3 of the foliage cull: one work group per visible chunk, one thread per plant. Leaves
+// three 64-bit masks a chunk: the plants the near mesh, the middle mesh and the picture
+// draw. A plant inside a hand-over is in two.
+
+layout(local_size_x = 64) in;
+#include "../include/FoliageCullCommon.glsl"
+#include "../include/FoliageLodTransition.glsl"
+#include "../include/GPUReadbackStats.glsl"
+
+shared uint g_Mask[6]; // low and high word: near, middle, picture
+
+uint oloPlantLevels(uint chunkWord, uint slot)
+{
+    uint layer = oloTreeChunkLayer(chunkWord);
+    FoliageLayerView view = oloLayerView(layer);
+    FoliageTree tree = oloTreeDecode(chunkWord, slot);
+
+    vec3 lo;
+    vec3 hi;
+    oloTreePlantBounds(oloTreeLayer(layer), tree.Position, tree.Position, tree.Scale, tree.Height * tree.Scale, lo, hi);
+    if (oloFoliageBoxDistance(lo, hi) > view.MaxDistance || !oloFoliageBoxVisible(lo, hi))
+        return 0u;
+
+    // From the ROOT, like the vertex stages: which level draws a plant and whether it is
+    // thinned away are decisions about the plant, while the box above answers whether any
+    // part of it can be seen.
+    float dist = oloFoliageRootDistance(tree.Position);
+
+    // Dropped only where the vertex stages would draw it at ALPHA ZERO: the same draw, the
+    // same keep fraction and the same ramp, from the include both sides compile.
+    if (foliageDensityEnabled(view.Lod0) && foliageDensityAlphaAt(view.Lod0, view.Lod1, tree.Seed, dist) <= 0.0)
+        return 0u;
+
+    // The limits already carry each band's spread and hysteresis, so a level gets
+    // every plant it owns a pixel of; the vertex stages decide the exact shares.
+    return (dist <= view.NearTo ? 1u : 0u) |
+           (dist >= view.MiddleFrom && dist <= view.MiddleTo ? 2u : 0u) |
+           (dist >= view.PictureFrom ? 4u : 0u);
+}
+
+void main()
+{
+    uint lane = gl_LocalInvocationIndex;
+    if (lane < 6u)
+        g_Mask[lane] = 0u;
+    memoryBarrierShared();
+    barrier();
+
+    uint index = oloVisibleChunkIndex();
+    bool live = index < s_VisibleChunks;
+    uint chunkWord = live ? oloTreeChunk(s_Tail[s_ListOffset + index]) : 0u;
+    uint plants = live ? oloTreeChunkCount(chunkWord) : 0u;
+    if (lane < plants)
+    {
+        uint levels = oloPlantLevels(chunkWord, lane);
+        for (uint level = 0u; level < 3u; ++level)
+            if ((levels & (1u << level)) != 0u)
+                atomicOr(g_Mask[2u * level + (lane >> 5u)], 1u << (lane & 31u));
+    }
+    memoryBarrierShared();
+    barrier();
+
+    if (lane == 0u && live)
+    {
+        uint mark = s_MarkOffset + 9u * index;
+        for (uint word = 0u; word < 6u; ++word)
+            s_Tail[mark + word] = g_Mask[word];
+        uint visible = uint(bitCount(g_Mask[0] | g_Mask[2] | g_Mask[4]) + bitCount(g_Mask[1] | g_Mask[3] | g_Mask[5]));
+        if (visible > 0u)
+            atomicAdd(s_VisiblePlants, visible);
+        if (s_EmitStats != 0u)
+        {
+            oloStatAdd(OLO_STAT_FoliageCullTested, plants);
+            oloStatAdd(OLO_STAT_FoliageCullVisible, visible);
+        }
+    }
+}

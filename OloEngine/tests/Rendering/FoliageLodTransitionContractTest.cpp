@@ -37,6 +37,7 @@
 
 #include "OloEngine/Terrain/Foliage/FoliageLayer.h"
 #include "OloEngine/Terrain/Foliage/FoliageLodTransition.h"
+#include "OloEngine/Terrain/Foliage/FoliageTreeTable.h"
 
 #include <gtest/gtest.h>
 
@@ -50,18 +51,20 @@ namespace OloEngine
 {
     namespace
     {
-        // A layer of plants laid out on a line, each with the hash it would get
-        // in the shader. Positions rather than indices: the hash is keyed on
-        // POSITION everywhere, which is what makes it survive compaction.
+        // A layer of plants, each with the draw it would get in the shader: the tree table's
+        // hash over the packed position of a plant somewhere in its chunk.
+        f32 PlantDraw(u32 x, u32 z)
+        {
+            const u32 plan = (x * 7919u & 0xffffu) | (z * 104729u & 0xffffu) << 16u;
+            return FoliageTreeTable::SeedFromHash(FoliageTreeTable::Hash(plan, (x / 8u) | (z / 8u) << 16u, 31u));
+        }
+
         std::vector<f32> MakeLayerHashes(u32 count)
         {
             std::vector<f32> hashes;
             hashes.reserve(count);
             for (u32 i = 0; i < count; ++i)
-            {
-                const auto fi = static_cast<f32>(i);
-                hashes.push_back(FoliageLod::InstanceHash(glm::vec3(fi * 0.37f, 1.5f, fi * -0.91f)));
-            }
+                hashes.push_back(PlantDraw(i % 97u, i / 97u));
             return hashes;
         }
     } // namespace
@@ -273,10 +276,9 @@ namespace OloEngine
         // both for SPREAD and for uniformity.
         std::vector<f32> values;
         values.reserve(80 * 80);
-        for (i32 x = 0; x < 80; ++x)
-            for (i32 z = 0; z < 80; ++z)
-                values.push_back(FoliageLod::InstanceHash(
-                    glm::vec3(static_cast<f32>(x) * 0.5f, 3.25f, static_cast<f32>(z) * 0.5f)));
+        for (u32 x = 0; x < 80; ++x)
+            for (u32 z = 0; z < 80; ++z)
+                values.push_back(PlantDraw(x, z));
 
         std::array<u32, 16> buckets{};
         for (const f32 v : values)
@@ -292,12 +294,11 @@ namespace OloEngine
             EXPECT_LT(static_cast<f32>(buckets[i]), expected * 1.25f) << "bucket " << i;
         }
 
-        // Stability: the same position hashes the same, which is what survives
-        // the GPU cull's compaction reordering the rows every frame.
-        EXPECT_FLOAT_EQ(FoliageLod::InstanceHash(glm::vec3(12.5f, 3.0f, -7.25f)),
-                        FoliageLod::InstanceHash(glm::vec3(12.5f, 3.0f, -7.25f)));
-        EXPECT_NE(FoliageLod::InstanceHash(glm::vec3(12.5f, 3.0f, -7.25f)),
-                  FoliageLod::InstanceHash(glm::vec3(12.5f, 3.0f, -7.24f)));
+        // One step of the packed position, another chunk or another layer is another draw.
+        const u32 plant = FoliageTreeTable::Hash(0x12345678u, 5u, 31u);
+        EXPECT_NE(plant, FoliageTreeTable::Hash(0x12345679u, 5u, 31u));
+        EXPECT_NE(plant, FoliageTreeTable::Hash(0x12345678u, 6u, 31u));
+        EXPECT_NE(plant, FoliageTreeTable::Hash(0x12345678u, 5u, 48u));
     }
 
     // ── 4. Hysteresis, and the bound it actually gives ──────────────────────

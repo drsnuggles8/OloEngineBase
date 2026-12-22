@@ -3,7 +3,7 @@
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
-#include "OloEngine/Terrain/Foliage/FoliageCullTable.h"
+#include "OloEngine/Terrain/Foliage/FoliageTreeTable.h"
 
 #include <atomic>
 
@@ -49,25 +49,17 @@ namespace OloEngine
 
     struct FFoliageGeneratedLayer
     {
-        TArray<FoliageInstanceData> Instances;
-        FFoliageCullTable CullTable;
+        u32 InstanceCount = 0;
         BoundingBox Bounds;
         f32 PlantReach = 0;
-    };
-
-    template<>
-    struct TIsTriviallyRelocatable<FFoliageGeneratedLayer>
-    {
-        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(FFoliageGeneratedLayer::Instances)> &&
-                                      TIsTriviallyRelocatable_V<decltype(FFoliageGeneratedLayer::CullTable)> &&
-                                      TIsTriviallyRelocatable_V<decltype(FFoliageGeneratedLayer::Bounds)> &&
-                                      TIsTriviallyRelocatable_V<decltype(FFoliageGeneratedLayer::PlantReach)>;
     };
 
     class FFoliageGenerationPayload final : public RefCounted
     {
       public:
         Ref<FFoliageCanonicalState> Canonical;
+        // Every layer's plants for the GPU, in the layers' order.
+        Ref<FFoliageTreeTable> Table;
         TArray<FFoliageGeneratedLayer> Layers;
         f64 PlacementMs = 0;
         f64 RegistryMs = 0;

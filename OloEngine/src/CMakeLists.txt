@@ -1633,6 +1633,8 @@ set(SOURCES
 		"OloEngine/Terrain/Foliage/FoliageAlphaCoverage.cpp"
 		"OloEngine/Terrain/Foliage/FoliageRenderer.h"
 		"OloEngine/Terrain/Foliage/FoliageRenderer.cpp"
+		"OloEngine/Terrain/Foliage/FoliageTreeTable.h"
+		"OloEngine/Terrain/Foliage/FoliageTreeTable.cpp"
 		"OloEngine/Terrain/Foliage/FoliageGeneration.cpp"
 		"OloEngine/Terrain/Foliage/FoliageStreamingPayload.h"
 		"OloEngine/Terrain/Foliage/FoliageStreamingPayload.cpp"

@@ -24,35 +24,35 @@ namespace OloEngine
         // The cull kernels every culler binds (see PreloadShaders).
         struct SharedCullKernels
         {
-            Ref<ComputeShader> Group;
-            Ref<ComputeShader> Instance;
-            Ref<ComputeShader> ScanBlocks;
-            Ref<ComputeShader> Scatter;
-            Ref<ComputeShader> GroupVsm; ///< Optional: the clip-level variant (#1580).
+            Ref<ComputeShader> ChunkCull;
+            Ref<ComputeShader> ChunkList;
+            Ref<ComputeShader> PlantMark;
+            Ref<ComputeShader> StreamScan;
+            Ref<ComputeShader> PlantScatter;
+            Ref<ComputeShader> ChunkCullVsm; ///< Optional: the clip-level variant (#1580).
         };
         SharedCullKernels s_CullKernels;
 
-        constexpr u32 kGroupWorkgroupSize = 64;
+        constexpr u32 kChunkCullWorkgroupSize = 64;
 
-        // The dispatch-local halves of the binding set. 15/16/17 are the
+        // The dispatch-local halves of the binding set. 15 and 17 are the
         // instance-cull family's own numbers used for their own roles; 18/19 are
         // the two dispatch-local slots GPUFrustumCuller already borrows. See the
         // binding note at the top of FoliageCullCommon.glsl.
-        constexpr u32 kLayerBinding = 18;
+        constexpr u32 kTableBinding = 18;
         constexpr u32 kStateBinding = 19;
 
-        // A row whose canonical record could not be found. The shader rejects
-        // any group index >= s_GroupCount, so a tail left at this value would
-        // make the plant vanish with no diagnostic — which is why BuildLayer
-        // refuses the whole layer instead (see its comment).
-        constexpr u32 kUnmappedRow = ~0u;
+        // The state buffer's tail, in words: a FoliageLayerView a layer, then a flag, a list entry
+        // and three masks with their offsets a chunk.
+        constexpr u32 kLayerViewWords = static_cast<u32>(sizeof(FoliageGPUCuller::LayerView) / sizeof(u32));
+        constexpr u32 kChunkWords = 1u + 1u + 9u;
 
         [[nodiscard]] glm::vec4 PlaneToVec4(const Plane& plane)
         {
             return { plane.Normal.x, plane.Normal.y, plane.Normal.z, plane.Distance };
         }
 
-        [[nodiscard]] u32 DispatchGroups(u32 items, u32 workgroupSize)
+        [[nodiscard]] constexpr u32 DispatchGroups(u32 items, u32 workgroupSize)
         {
             return items / workgroupSize + static_cast<u32>(items % workgroupSize != 0u);
         }
@@ -66,16 +66,18 @@ namespace OloEngine
                 kernel = ComputeShader::Create(path);
             return kernel && kernel->IsValid() ? 1u : 0u;
         };
-        return ensure(s_CullKernels.Group, "assets/shaders/compute/FoliageGroupCull.comp") +
-               ensure(s_CullKernels.Instance, "assets/shaders/compute/FoliageInstanceCull.comp") +
-               ensure(s_CullKernels.ScanBlocks, "assets/shaders/compute/FoliageCullScanBlocks.comp") +
-               ensure(s_CullKernels.Scatter, "assets/shaders/compute/FoliageCullScatter.comp") +
-               ensure(s_CullKernels.GroupVsm, "assets/shaders/compute/FoliageGroupCullVsm.comp");
+        return ensure(s_CullKernels.ChunkCull, "assets/shaders/compute/FoliageChunkCull.comp") +
+               ensure(s_CullKernels.ChunkList, "assets/shaders/compute/FoliageChunkList.comp") +
+               ensure(s_CullKernels.PlantMark, "assets/shaders/compute/FoliagePlantMark.comp") +
+               ensure(s_CullKernels.StreamScan, "assets/shaders/compute/FoliageStreamScan.comp") +
+               ensure(s_CullKernels.PlantScatter, "assets/shaders/compute/FoliagePlantScatter.comp") +
+               ensure(s_CullKernels.ChunkCullVsm, "assets/shaders/compute/FoliageChunkCullVsm.comp");
     }
 
-    std::array<const ComputeShader*, 4> FoliageGPUCuller::GetViewCullPrograms() const
+    std::array<const ComputeShader*, 5> FoliageGPUCuller::GetViewCullPrograms() const
     {
-        return { m_GroupCullShader.Raw(), m_InstanceCullShader.Raw(), m_ScanCullBlocksShader.Raw(), m_ScatterCullShader.Raw() };
+        return { m_ChunkCullShader.Raw(), m_ChunkListShader.Raw(), m_PlantMarkShader.Raw(), m_StreamScanShader.Raw(),
+                 m_PlantScatterShader.Raw() };
     }
 
     void FoliageGPUCuller::ReleaseSharedShaders()
@@ -90,248 +92,67 @@ namespace OloEngine
             return;
         }
 
+        // Every draw reads its run of the shared stream through the command's first instance.
+        if (!RenderCommand::SupportsIndirectFirstInstance())
+        {
+            OLO_CORE_ERROR("FoliageGPUCuller: the device ignores the first instance of an indirect draw — foliage submits "
+                           "every generated plant, uncompacted");
+            m_LoadFailed = true;
+            return;
+        }
+
         // Normally created at renderer init; a culler built without one (a
         // test, a tool) creates them here.
         (void)PreloadShaders();
-        m_GroupCullShader = s_CullKernels.Group;
-        m_InstanceCullShader = s_CullKernels.Instance;
-        m_ScanCullBlocksShader = s_CullKernels.ScanBlocks;
-        m_ScatterCullShader = s_CullKernels.Scatter;
+        m_ChunkCullShader = s_CullKernels.ChunkCull;
+        m_ChunkListShader = s_CullKernels.ChunkList;
+        m_PlantMarkShader = s_CullKernels.PlantMark;
+        m_StreamScanShader = s_CullKernels.StreamScan;
+        m_PlantScatterShader = s_CullKernels.PlantScatter;
 
-        const bool ok = m_GroupCullShader && m_GroupCullShader->IsValid() &&
-                        m_InstanceCullShader && m_InstanceCullShader->IsValid() &&
-                        m_ScanCullBlocksShader && m_ScanCullBlocksShader->IsValid() &&
-                        m_ScatterCullShader && m_ScatterCullShader->IsValid();
-        if (!ok)
+        const auto loaded = [](const Ref<ComputeShader>& kernel)
+        { return kernel && kernel->IsValid(); };
+        if (!loaded(m_ChunkCullShader) || !loaded(m_ChunkListShader) || !loaded(m_PlantMarkShader) ||
+            !loaded(m_StreamScanShader) || !loaded(m_PlantScatterShader))
         {
             // LOUD, once, and the caller keeps drawing every instance — a
             // correct frame that costs more, never a quietly empty one.
-            OLO_CORE_ERROR("FoliageGPUCuller: compute shader load failed (group={}, mark={}, scan={}, scatter={}) — foliage "
-                           "falls back to submitting every generated instance, uncompacted",
-                           m_GroupCullShader && m_GroupCullShader->IsValid(),
-                           m_InstanceCullShader && m_InstanceCullShader->IsValid(),
-                           m_ScanCullBlocksShader && m_ScanCullBlocksShader->IsValid(),
-                           m_ScatterCullShader && m_ScatterCullShader->IsValid());
+            OLO_CORE_ERROR("FoliageGPUCuller: compute shader load failed (chunk cull={}, chunk list={}, plant mark={}, stream "
+                           "scan={}, plant scatter={}) — foliage falls back to submitting every generated plant, uncompacted",
+                           loaded(m_ChunkCullShader), loaded(m_ChunkListShader), loaded(m_PlantMarkShader),
+                           loaded(m_StreamScanShader), loaded(m_PlantScatterShader));
             m_LoadFailed = true;
-            m_GroupCullShader.Reset();
-            m_InstanceCullShader.Reset();
-            m_ScanCullBlocksShader.Reset();
-            m_ScatterCullShader.Reset();
+            m_ChunkCullShader.Reset();
+            m_ChunkListShader.Reset();
+            m_PlantMarkShader.Reset();
+            m_StreamScanShader.Reset();
+            m_PlantScatterShader.Reset();
             return;
         }
 
         // Optional (#1580): the clip-level variant only adds the dirty-page
-        // test. Without it a clip level culls like any view -- every group in
+        // test. Without it a clip level culls like any view -- every chunk in
         // its frustum -- which draws more and is still correct; said once.
-        m_GroupCullVsmShader = s_CullKernels.GroupVsm;
-        if (!m_GroupCullVsmShader || !m_GroupCullVsmShader->IsValid())
+        m_ChunkCullVsmShader = s_CullKernels.ChunkCullVsm;
+        if (!loaded(m_ChunkCullVsmShader))
         {
-            OLO_CORE_ERROR("FoliageGPUCuller: FoliageGroupCullVsm.comp did not load -- virtual-shadow-map clip levels "
+            OLO_CORE_ERROR("FoliageGPUCuller: FoliageChunkCullVsm.comp did not load -- virtual-shadow-map clip levels "
                            "cull foliage without the dirty-page test and redraw every cached page they cover");
-            m_GroupCullVsmShader.Reset();
+            m_ChunkCullVsmShader.Reset();
         }
 
         m_Initialised = true;
     }
 
-    bool FoliageGPUCuller::BuildLayer(LayerResources& out, const FoliageInstanceRegistry& registry, u32 layerIndex,
-                                      u32 instanceCount, const FoliageBoundsProfile& profile)
-    {
-        OLO_PROFILE_FUNCTION();
-
-        if (instanceCount == 0)
-        {
-            out = {};
-            return false;
-        }
-
-        const u64 generation = registry.GetGeneration();
-        const bool sameLayer = out.BuiltGeneration == generation && out.InstanceCount == instanceCount;
-        if (sameLayer && out.IsValid())
-            return true;
-
-        // Cache the expensive refusal, but retry a missing raster descriptor.
-        // A temporary allocation failure must not hide this entire generation.
-        const bool retry = sameLayer && out.RefusedForBuiltGeneration;
-        if (retry && out.LayerBuffer)
-            return false;
-        const auto refuse = [&out, instanceCount, generation, layerIndex, retry]()
-        {
-            out = {};
-            out.InstanceCount = instanceCount;
-            out.BuiltGeneration = generation;
-            out.RefusedForBuiltGeneration = true;
-            // Raster still needs a bound descriptor. A zero count selects
-            // the uncompressed source rows in GPUSceneFoliage.glsl. Keep
-            // GroupCount zero so this can never be dispatched as a cull
-            // table. Include the first word of the runtime array, rounded
-            // up to the block's vec4 alignment.
-            constexpr u32 bytes = sizeof(FoliageCullLayerHeader) + 16u;
-            try
-            {
-                auto fallback = StorageBuffer::Create(bytes, kLayerBinding);
-                if (fallback && fallback->GetRHIHandle().IsValid())
-                {
-                    constexpr u32 emptyTable[bytes / sizeof(u32)]{};
-                    fallback->SetData(emptyTable, sizeof(emptyTable));
-                    out.LayerBuffer = std::move(fallback);
-                }
-            }
-            catch (const std::exception& error)
-            {
-                if (!retry)
-                    OLO_CORE_ERROR("FoliageGPUCuller: layer {} fallback allocation failed: {}", layerIndex, error.what());
-            }
-            return false;
-        };
-
-        if (retry)
-            return refuse();
-        const auto prepared = PrepareLayer(registry, layerIndex, instanceCount, profile);
-        if (!BeginLayerUpload(out, prepared))
-            return refuse();
-        if (!RenderCommand::TryUploadBufferSubData(out.LayerBuffer->GetRHIHandle(), 0,
-                                                   static_cast<u64>(prepared.Words.Num()) * sizeof(u32), prepared.Words.GetData()))
-        {
-            OLO_CORE_ERROR("FoliageGPUCuller: failed to upload layer {}. Using uncompacted draws for this generation.", layerIndex);
-            return refuse();
-        }
-        return true;
-    }
-
-    FoliageGPUCuller::PreparedLayer FoliageGPUCuller::PrepareLayer(const FoliageInstanceRegistry& registry,
-                                                                   u32 layerIndex, u32 instanceCount,
-                                                                   const FoliageBoundsProfile& profile)
-    {
-        PreparedLayer out;
-        out.InstanceCount = instanceCount;
-        out.Generation = registry.GetGeneration();
-        // Float source slots are exact only through 2^24. Reject larger
-        // tables before allocating any of the row or group scratch arrays.
-        if (instanceCount == 0 || instanceCount > (1u << 24u))
-            return out;
-        // Layer-local group indices. The registry's groups are a flat list over
-        // every layer, and the shader indexes the tail densely, so the two need
-        // a translation rather than a filter.
-        const auto& groups = registry.GetGroups();
-        TArray<u32> globalToLocal(groups.Num(), kUnmappedRow);
-        TArray<u32> localToGlobal;
-        localToGlobal.Reserve(groups.Num());
-        for (u32 g = 0; g < static_cast<u32>(groups.Num()); ++g)
-        {
-            if (groups[g].m_LayerIndex != layerIndex)
-                continue;
-            globalToLocal[g] = static_cast<u32>(localToGlobal.Num());
-            localToGlobal.Add(g);
-        }
-
-        const auto groupCount = static_cast<u32>(localToGlobal.Num());
-        if (groupCount == 0)
-        {
-            return out;
-        }
-
-        TArray<u32> rowGroup(instanceCount, kUnmappedRow);
-        for (const auto& record : registry.GetRecords())
-        {
-            if (record.m_LayerIndex != layerIndex || record.m_BufferIndex >= instanceCount)
-                continue;
-            if (record.m_GroupIndex >= globalToLocal.Num())
-                continue;
-            rowGroup[record.m_BufferIndex] = globalToLocal[record.m_GroupIndex];
-        }
-
-        // A row the registry does not account for would be rejected by the
-        // shader's `group >= s_GroupCount` guard, i.e. a plant that silently
-        // stops drawing. Refusing the whole layer keeps it on the uncompacted
-        // path — every plant still drawn — and says why, which is the only
-        // honest response to "the canonical records and the buffer disagree".
-        const auto unmapped = static_cast<u32>(std::count(rowGroup.GetData(), rowGroup.GetData() + rowGroup.Num(), kUnmappedRow));
-        if (unmapped != 0)
-        {
-            OLO_CORE_ERROR("FoliageGPUCuller: layer {} has {} of {} instance rows with no canonical record — GPU "
-                           "culling disabled for this layer (it would drop those plants silently). Logged once "
-                           "per regeneration.",
-                           layerIndex, unmapped, instanceCount);
-            return out;
-        }
-
-        // Tail: 8 uints of group AABB per group (min.xyz + pad, max.xyz + pad),
-        // then one group index per row and GPU Scene's local records. The
-        // compute prefix stays unchanged. Raster consumes the immutable tail
-        // by source slot, including on an uncompacted draw.
-        const u64 bytes = sizeof(FoliageCullLayerHeader) + static_cast<u64>(groupCount) * 32u +
-                          static_cast<u64>(instanceCount) * (sizeof(u32) + sizeof(GPUScenePlant));
-        if (bytes > std::numeric_limits<u32>::max())
-            return out;
-        const u32 boundsWords = groupCount * 8u;
-        const u32 sizeBytes = static_cast<u32>(bytes);
-
-        auto& scratch = out.Words;
-        scratch.Init(0u, sizeBytes / 4u);
-
-        FoliageCullLayerHeader header{};
-        header.GroupCount = groupCount;
-        header.InstanceCount = instanceCount;
-        header.RowGroupOffset = boundsWords;
-        header.HalfExtentXZ = profile.m_HalfExtentXZ;
-        header.HalfExtentXZHeightScaled = profile.m_HalfExtentXZHeightScaled;
-        header.MinY = profile.m_MinY;
-        header.MaxY = profile.m_MaxY;
-        header.WindDisplacement = profile.m_WindDisplacement;
-        header.InteractionDisplacement = profile.m_InteractionDisplacement;
-        std::memcpy(scratch.GetData(), &header, sizeof(header));
-
-        const u32 tailBase = static_cast<u32>(sizeof(FoliageCullLayerHeader)) / 4u;
-        glm::vec3 unionMin(std::numeric_limits<f32>::max());
-        glm::vec3 unionMax(std::numeric_limits<f32>::lowest());
-        for (u32 local = 0; local < groupCount; ++local)
-        {
-            // TERRAIN-LOCAL bounds, matching the space the instance rows are in.
-            // The registry's world bounds are the same box through the terrain
-            // transform; using them here would need the inverse transform on
-            // every test for no gain.
-            const BoundingBox& box = groups[localToGlobal[local]].m_LocalBounds;
-            const u32 base = tailBase + local * 8u;
-            scratch[base + 0] = std::bit_cast<u32>(box.Min.x);
-            scratch[base + 1] = std::bit_cast<u32>(box.Min.y);
-            scratch[base + 2] = std::bit_cast<u32>(box.Min.z);
-            scratch[base + 4] = std::bit_cast<u32>(box.Max.x);
-            scratch[base + 5] = std::bit_cast<u32>(box.Max.y);
-            scratch[base + 6] = std::bit_cast<u32>(box.Max.z);
-            unionMin = glm::min(unionMin, box.Min);
-            unionMax = glm::max(unionMax, box.Max);
-        }
-        std::memcpy(scratch.GetData() + tailBase + boundsWords, rowGroup.GetData(), instanceCount * sizeof(u32));
-
-        const u32 firstPlant = tailBase + boundsWords + instanceCount;
-        for (const auto& record : registry.GetRecords())
-        {
-            if (record.m_LayerIndex != layerIndex || record.m_BufferIndex >= instanceCount)
-                continue;
-            const auto plant = record.RasterRecord();
-            std::memcpy(scratch.GetData() + firstPlant + record.m_BufferIndex * (sizeof(plant) / sizeof(u32)), &plant, sizeof(plant));
-        }
-
-        out.LocalBounds = BoundingBox(unionMin, unionMax);
-        out.GroupCount = groupCount;
-        return out;
-    }
-
-    bool FoliageGPUCuller::BeginLayerUpload(LayerResources& out, const PreparedLayer& prepared)
+    bool FoliageGPUCuller::AllocateTable(TableResources& out, const Ref<FFoliageTreeTable>& source)
     {
         out = {};
-        out.InstanceCount = prepared.InstanceCount;
-        out.BuiltGeneration = prepared.Generation;
-        out.RefusedForBuiltGeneration = prepared.Words.IsEmpty();
-        if (prepared.Words.IsEmpty())
+        if (!source || source->GetHeader().RowCount == 0)
             return false;
-        const u64 bytes = static_cast<u64>(prepared.Words.Num()) * sizeof(u32);
-        if (bytes > std::numeric_limits<u32>::max())
-            return false;
+        const u64 bytes = source->GetGpuBytes();
         try
         {
-            // The immutable group tables of a large forest together exceed
+            // The table of a large forest can exceed
             // Vulkan's whole frame arena. Upload into the persistent SSBO in
             // command order, including when a rebuild spans multiple frames.
             // GL uploads are ordered already. Keep the resident draw hint:
@@ -339,88 +160,86 @@ namespace OloEngine
             const auto usage = RendererAPI::GetAPI() == RendererAPI::API::Vulkan
                                    ? StorageBufferUsage::StreamCommandOrdered
                                    : StorageBufferUsage::DynamicDraw;
-            out.LayerBuffer = StorageBuffer::Create(static_cast<u32>(bytes), kLayerBinding, usage);
+            out.Buffer = StorageBuffer::Create(static_cast<u32>(bytes), kTableBinding, usage);
         }
         catch (const std::exception& error)
         {
-            OLO_CORE_ERROR("FoliageGPUCuller: {} byte layer buffer allocation failed: {}", bytes, error.what());
-            out.LayerBuffer.Reset();
-            out.RefusedForBuiltGeneration = true;
+            OLO_CORE_ERROR("FoliageGPUCuller: {} byte tree table allocation failed: {}", bytes, error.what());
+            out = {};
             return false;
         }
-        if (!out.LayerBuffer || !out.LayerBuffer->GetRHIHandle().IsValid())
+        if (!out.Buffer || !out.Buffer->GetRHIHandle().IsValid())
         {
-            OLO_CORE_ERROR("FoliageGPUCuller: could not allocate the {} byte layer buffer", bytes);
-            out.LayerBuffer.Reset();
-            out.RefusedForBuiltGeneration = true;
+            OLO_CORE_ERROR("FoliageGPUCuller: could not allocate the {} byte tree table", bytes);
+            out = {};
             return false;
         }
-        out.GroupCount = prepared.GroupCount;
-        out.LocalBounds = prepared.LocalBounds;
+        out.Source = source;
         return true;
     }
 
-    namespace
-    {
-        // The same three tests FoliageGroupCull.comp applies to the same
-        // terrain-local boxes, so a group counted here is a group the GPU keeps
-        // (and the mesh test reads the box, which contains every member's
-        // pivot, where the kernel reads the pivot: never smaller). Distance
-        // first: it is the cheaper test and, on a terrain larger than the draw
-        // distance, rejects most groups (#1911 re-estimates on every moved view).
-        void CountSizingGroup(const BoundingBox& box, u32 members, const FoliageGPUCuller::ViewInputs& inputs,
-                              f32 meshReach, FoliageGPUCuller::SurvivorEstimate& out)
-        {
-            const glm::vec3 closest = glm::clamp(inputs.DistanceOrigin, box.Min, box.Max);
-            const f32 distance = glm::length(closest - inputs.DistanceOrigin);
-            if (distance > inputs.MaxDistance)
-                return;
-            if (!inputs.ViewFrustum.IsBoundingBoxVisible(box))
-                return;
-            out.List += members;
-            if (meshReach > 0.0f && distance <= meshReach)
-                out.Mesh += members;
-        }
-    } // namespace
-
-    FoliageGPUCuller::SurvivorEstimate FoliageGPUCuller::EstimateSurvivors(const FoliageInstanceRegistry& registry,
-                                                                           u32 layerIndex, const ViewInputs& inputs,
-                                                                           f32 meshReach)
+    bool FoliageGPUCuller::UploadTable(TableResources& out, const Ref<FFoliageTreeTable>& source)
     {
         OLO_PROFILE_FUNCTION();
 
-        SurvivorEstimate out;
-        for (const auto& group : registry.GetGroups())
-        {
-            if (group.m_LayerIndex == layerIndex)
-                CountSizingGroup(group.m_LocalBounds, static_cast<u32>(group.m_Instances.Num()), inputs, meshReach, out);
-        }
-        return out;
+        if (!AllocateTable(out, source))
+            return false;
+        u64 cursor = 0;
+        if (source->Upload(out.Buffer->GetRHIHandle(), cursor, std::numeric_limits<u64>::max()))
+            return true;
+        OLO_CORE_ERROR("FoliageGPUCuller: the tree table upload failed at byte {} of {}", cursor, source->GetGpuBytes());
+        out = {};
+        return false;
     }
 
-    void FoliageGPUCuller::CollectSizingGroups(const FoliageInstanceRegistry& registry, u32 layerIndex,
-                                               TArray<SizingGroup>& out)
+    Ref<VertexBuffer> FoliageGPUCuller::CreateRefStream(u32 refs, const u32* data)
     {
-        out.Reset();
-        for (const auto& group : registry.GetGroups())
+        const u64 bytes = static_cast<u64>(std::max(refs, 1u)) * sizeof(u32);
+        if (bytes > std::numeric_limits<u32>::max())
         {
-            if (group.m_LayerIndex == layerIndex)
-                out.Add(SizingGroup{ group.m_LocalBounds, static_cast<u32>(group.m_Instances.Num()) });
+            OLO_CORE_ERROR("FoliageGPUCuller: a stream of {} plant refs does not fit a 32-bit buffer size", refs);
+            return {};
         }
+        auto stream = data ? VertexBuffer::Create(static_cast<const void*>(data), static_cast<u32>(bytes))
+                           : VertexBuffer::Create(static_cast<u32>(bytes));
+        if (!stream || !stream->GetRHIHandle().IsValid())
+        {
+            OLO_CORE_ERROR("FoliageGPUCuller: could not allocate a {} byte plant ref stream", bytes);
+            return {};
+        }
+        stream->SetLayout({ { ShaderDataType::Int, "a_PlantRef" } });
+        return stream;
     }
 
-    FoliageGPUCuller::SurvivorEstimate FoliageGPUCuller::EstimateSurvivors(std::span<const SizingGroup> groups,
-                                                                           const ViewInputs& inputs, f32 meshReach)
+    u32 FoliageGPUCuller::EstimateRefs(const FFoliageTreeTable& table, const ViewInputs& inputs, std::span<const LayerView> layers)
     {
         OLO_PROFILE_FUNCTION();
 
-        SurvivorEstimate out;
-        for (const SizingGroup& group : groups)
-            CountSizingGroup(group.LocalBounds, group.Members, inputs, meshReach, out);
-        return out;
+        u64 refs = 0;
+        const auto count = std::min(layers.size(), static_cast<sizet>(table.GetLayers().Num()));
+        for (sizet i = 0; i < count; ++i)
+        {
+            const LayerView& view = layers[i];
+            if (view.MaxDistance < 0.0f)
+                continue;
+            const f32 meshTo = std::max(view.NearTo, view.MiddleTo);
+            for (const auto& cell : table.GetSizingCells(static_cast<u32>(i)))
+            {
+                // The chunk pass's test over a box that holds every chunk box of the cell.
+                // Distance first: it is the cheaper test and, on a terrain larger
+                // than the draw distance, rejects most cells.
+                const BoundingBox box = FoliageTreeTable::PlantBounds(cell.RootMin, cell.RootMax, cell.MaxScale, cell.MaxHeightScale,
+                                                                      table.GetLayers()[static_cast<i32>(i)]);
+                const f32 distance = glm::length(glm::clamp(inputs.DistanceOrigin, box.Min, box.Max) - inputs.DistanceOrigin) * inputs.MinStretch;
+                if (distance > view.MaxDistance || !inputs.ViewFrustum.IsBoundingBoxVisible(box))
+                    continue;
+                refs += distance <= meshTo ? 2u * static_cast<u64>(cell.Plants) : cell.Plants;
+            }
+        }
+        return static_cast<u32>(std::min<u64>(refs, MostRefs(table.GetHeader().RowCount)));
     }
 
-    FoliageGPUCuller::SizingView FoliageGPUCuller::MakeSizingView(const ViewInputs& inputs, f32 meshReach)
+    FoliageGPUCuller::SizingView FoliageGPUCuller::MakeSizingView(const ViewInputs& inputs, std::span<const LayerView> layers)
     {
         SizingView out;
         for (u32 i = 0; i < static_cast<u32>(out.Planes.size()); ++i)
@@ -429,25 +248,24 @@ namespace OloEngine
             out.Planes[i] = glm::vec4(plane.Normal, plane.Distance);
         }
         out.DistanceOrigin = inputs.DistanceOrigin;
-        out.MaxDistance = inputs.MaxDistance;
-        out.MeshReach = meshReach;
+        u64 key = 0xcbf29ce484222325ull;
+        const auto mix = [&key](f32 value)
+        { key = (key ^ std::bit_cast<u32>(value)) * 0x100000001b3ull; };
+        for (const LayerView& layer : layers)
+            for (const f32 value : { layer.MaxDistance, layer.NearTo, layer.MiddleFrom, layer.MiddleTo, layer.PictureFrom })
+                mix(value);
+        mix(inputs.MinStretch);
+        out.LayersKey = key;
         out.Valid = true;
         return out;
     }
 
     bool FoliageGPUCuller::SizingViewMoved(const SizingView& then, const SizingView& now)
     {
-        if (!then.Valid || !now.Valid)
+        if (!then.Valid || !now.Valid || then.LayersKey != now.LayersKey)
             return true;
         // Every comparison below is written so that a NaN fails it: a
         // non-finite view is never trusted to match.
-        // Authored numbers: any change at all is a different survivor set.
-        // Compared with a tolerance rather than == (floats), far tighter than
-        // anything an author types.
-        constexpr f32 kAuthoredEpsilon = 1.0e-3f;
-        if (!(std::abs(then.MaxDistance - now.MaxDistance) <= kAuthoredEpsilon) ||
-            !(std::abs(then.MeshReach - now.MeshReach) <= kAuthoredEpsilon))
-            return true;
         if (!(glm::length(now.DistanceOrigin - then.DistanceOrigin) <= kSizingMoveMetres))
             return true;
         for (sizet i = 0; i < then.Planes.size(); ++i)
@@ -464,137 +282,69 @@ namespace OloEngine
         return false;
     }
 
-    bool FoliageGPUCuller::EnsureViewCapacity(ViewResources& view, u32 listCapacity, u32 meshCapacity,
-                                              u32 groupCount, u32 instanceCount) const
+    u64 FoliageGPUCuller::ViewResources::GetGpuBytes() const
+    {
+        return static_cast<u64>(Stream ? Capacity : 0u) * sizeof(u32) + (State ? State->GetSize() : 0u) +
+               (DrawArgs ? DrawArgs->GetSize() : 0u);
+    }
+
+    bool FoliageGPUCuller::EnsureViewCapacity(ViewResources& view, u32 capacity, const FFoliageTreeTable& table, u32 partCount) const
     {
         OLO_PROFILE_FUNCTION();
 
-        bool compactedRecreated = false;
-
-        const u32 wantedList = std::max(std::max(view.ListCapacity, listCapacity), 1u);
-        const u32 wantedMesh = std::max(view.MeshCapacity, meshCapacity);
-        if (!view.Compacted || wantedList != view.ListCapacity || wantedMesh != view.MeshCapacity)
+        bool recreated = false;
+        const u32 wanted = std::max({ view.Capacity, capacity, 1u });
+        if (!view.Stream || wanted != view.Capacity)
         {
-            // No slack added here: the caller's capacities already carry
-            // StreamCapacityFor's headroom, and a view that outgrows them
+            // No slack added here: the caller's capacity already carries
+            // StreamCapacityFor's headroom, and a view that outgrows it
             // overflows (bounded, counted) and comes back through here with
             // what it asked for (#1581).
-            const u64 total = static_cast<u64>(wantedList) + wantedMesh;
-            const u64 bytes64 = total * sizeof(FoliageInstanceData);
-            if (bytes64 > std::numeric_limits<u32>::max())
-            {
-                OLO_CORE_ERROR("FoliageGPUCuller: a {} + {} instance compacted stream does not fit a 32-bit buffer size",
-                               wantedList, wantedMesh);
-                return false;
-            }
-            const auto bytes = static_cast<u32>(bytes64);
-            view.Compacted = VertexBuffer::Create(bytes);
-            if (!view.Compacted)
-            {
-                OLO_CORE_ERROR("FoliageGPUCuller: could not allocate a {} byte compacted instance buffer", bytes);
-                view.Capacity = 0;
-                view.ListCapacity = 0;
-                view.MeshCapacity = 0;
-                return false;
-            }
-            // The SAME layout FoliageRenderer gives its source instance VBO —
-            // the compacted buffer takes its place as VAO stream 1, so a
-            // mismatch here would feed the vertex stage a different struct.
-            view.Compacted->SetLayout({
-                { ShaderDataType::Float4, "a_PositionScale" },
-                { ShaderDataType::Float4, "a_RotationHeight" },
-                { ShaderDataType::Float4, "a_ColorAlpha" },
-            });
-            view.Capacity = static_cast<u32>(total);
-            view.ListCapacity = wantedList;
-            view.MeshCapacity = wantedMesh;
-            compactedRecreated = true;
+            view.Stream = CreateRefStream(wanted);
+            view.Capacity = view.Stream ? wanted : 0u;
+            recreated = true;
+            if (!view.Stream)
+                return true;
         }
 
-        const u64 stateBytes64 = sizeof(FoliageCullStateHeader) +
-                                 (groupCount + static_cast<u64>(view.Capacity)) * sizeof(u32) + ScratchBytesFor(instanceCount);
-        if (stateBytes64 > std::numeric_limits<u32>::max())
+        const u32 layers = table.GetHeader().LayerCount;
+        const u32 chunks = table.GetHeader().ChunkCount;
+        // A new stream gets a new State, so its demand starts over against the new capacity.
+        if (!view.State || recreated || view.LayerCapacity != layers || view.ChunkCapacity != chunks)
         {
+            const u64 bytes = sizeof(FoliageCullStateHeader) +
+                              (static_cast<u64>(layers) * kLayerViewWords + static_cast<u64>(chunks) * kChunkWords) * sizeof(u32);
             view.State.Reset();
-            return compactedRecreated;
-        }
-        const auto stateBytes = static_cast<u32>(stateBytes64);
-        if (!view.State || view.State->GetSize() != stateBytes || compactedRecreated)
-        {
-            view.State = StorageBuffer::Create(stateBytes, kStateBinding, StorageBufferUsage::DynamicCopy);
-            // Zeroed once, here, because nothing else ever seeds the demand
-            // pair: Cull() uploads the header only up to it. A recreated buffer
-            // is a new capacity, so its demand starts over against it.
+            if (bytes <= std::numeric_limits<u32>::max())
+                view.State = StorageBuffer::Create(static_cast<u32>(bytes), kStateBinding, StorageBufferUsage::DynamicCopy);
+            // Zeroed once, here, because nothing else ever seeds the demand.
             if (view.State)
                 view.State->ClearData();
+            view.LayerCapacity = layers;
+            view.ChunkCapacity = chunks;
         }
-        // Set unconditionally, not inside the branch above: two different
-        // (groupCount, capacity) pairs can land on the same byte size, and a
-        // GroupCapacity left describing the previous pair is exactly the kind of
-        // stale bound the Cull() precondition is there to catch.
-        view.GroupCapacity = groupCount;
-        view.ScratchRows = instanceCount;
 
-        if (!view.DrawArgs)
+        if (!view.DrawArgs || view.PartCapacity < partCount)
         {
-            view.DrawArgs = StorageBuffer::Create(kMaxParts * kDrawArgsStride,
+            view.PartCapacity = std::max(partCount, 1u);
+            view.DrawArgs = StorageBuffer::Create(view.PartCapacity * kDrawArgsStride,
                                                   ShaderBindingLayout::SSBO_INSTANCE_DRAW_INDIRECT,
                                                   StorageBufferUsage::DynamicCopy);
         }
-
-        return compactedRecreated;
+        return recreated;
     }
 
-    bool FoliageGPUCuller::Cull(const LayerResources& layer, ViewResources& view, RHI::ResourceHandle sourceInstances,
-                                std::span<const Part> parts, const ViewInputs& inputs, bool emitStats,
-                                const LodInputs& lod)
+    bool FoliageGPUCuller::Cull(const TableResources& table, ViewResources& view, std::span<const Part> parts,
+                                std::span<const LayerView> layers, const ViewInputs& inputs, bool emitStats)
     {
         OLO_PROFILE_FUNCTION();
 
-        if (!m_Initialised || !layer.IsValid() || !view.IsValid() || parts.empty() || !sourceInstances.IsValid() ||
-            view.ScratchRows != layer.InstanceCount)
-        {
+        if (!m_Initialised || !table.IsValid() || !view.IsValid() || parts.empty())
             return false;
-        }
-        // The stream no longer has to hold the whole layer (#1581): a list
-        // smaller than this view's survivors overflows the bounded, counted
-        // way and the caller grows it from the demand pair.
-        if (parts.size() > kMaxParts || view.ListCapacity == 0 || view.Capacity < view.ListCapacity + view.MeshCapacity ||
-            view.GroupCapacity < layer.GroupCount)
-        {
+        const FFoliageTreeTableHeader& header = table.Source->GetHeader();
+        if (layers.size() != header.LayerCount || view.LayerCapacity != header.LayerCount ||
+            view.ChunkCapacity != header.ChunkCount || view.PartCapacity < parts.size())
             return false;
-        }
-
-        const auto partCount = static_cast<u32>(parts.size());
-
-        // THE MESH REGION (#1533): a layer's mesh parts draw only the survivors
-        // the mesh band can reach, from a second region of the compacted stream
-        // that starts right after the all-survivor list (ListCapacity), through
-        // the command's BaseInstance. It needs that BaseInstance honoured, room
-        // for the region, and no debug capacity (that knob exercises the
-        // all-survivor list's overflow). Without it every part draws every
-        // survivor, as before.
-        bool anyMeshPart = false;
-        for (const Part& part : parts)
-            anyMeshPart = anyMeshPart || part.MeshRegion;
-        const bool meshRegion = anyMeshPart && lod.MeshReach > 0.0f && m_DebugOutputCapacity == 0 &&
-                                view.MeshCapacity > 0 && RenderCommand::SupportsIndirectFirstInstance();
-        const u32 meshRegionBase = meshRegion ? view.ListCapacity : 0u;
-
-        // A layer wholly outside this view rejects here, before dispatching
-        // any kernels. Launch and barrier costs are paid per layer and view.
-        //
-        // It must still SEED the args and report success, not `return false`:
-        // false means "no compacted set", which sends the draw down the
-        // uncompacted path and renders every instance of the layer that was just
-        // proven invisible. Seeding instanceCount = 0 makes the indirect draw
-        // draw nothing, which is the whole point. The bound is the union of the
-        // group bounds, each of which already carries the deformation padding,
-        // so it can only reject a layer the per-instance test would reject
-        // entirely.
-        const auto nearest = glm::clamp(inputs.DistanceOrigin, layer.LocalBounds.Min, layer.LocalBounds.Max);
-        const bool layerVisible = glm::distance(inputs.DistanceOrigin, nearest) <= inputs.MaxDistance &&
-                                  inputs.ViewFrustum.IsBoundingBoxVisible(layer.LocalBounds);
 
         // Write-after-READ. This slot's buffers may still be the source of a
         // draw recorded earlier in the frame -- the shadow regions run one after
@@ -604,124 +354,107 @@ namespace OloEngine
         RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage | MemoryBarrierFlags::VertexAttribArray |
                                      MemoryBarrierFlags::Command);
 
-        // ── 1. Seed the indirect args. Count / FirstIndex are CPU knowledge;
-        // instanceCount starts at zero and scatter publishes the clamped count. ──
-        std::array<FoliageCullDrawArgs, kMaxParts> args{};
-        for (u32 i = 0; i < partCount; ++i)
+        // ── 1. Seed the commands. The index range and the run are CPU knowledge;
+        // the scan publishes the instances. ──
+        TArray<FoliageCullDrawArgs> args;
+        args.SetNum(static_cast<i32>(parts.size()));
+        for (sizet i = 0; i < parts.size(); ++i)
         {
-            const bool drawsRegion = meshRegion && parts[i].MeshRegion;
-            args[i].Count = parts[i].IndexCount;
-            args[i].InstanceCount = 0;
-            args[i].FirstIndex = parts[i].BaseIndex;
-            args[i].BaseInstance = drawsRegion ? meshRegionBase : 0u;
-            args[i].MeshRegion = drawsRegion ? 1u : 0u;
+            auto& arg = args[static_cast<i32>(i)];
+            arg.Count = parts[i].IndexCount;
+            arg.FirstIndex = parts[i].BaseIndex;
+            arg.Layer = parts[i].Layer;
+            arg.Level = static_cast<u32>(parts[i].DrawnLevel);
         }
-        view.DrawArgs->SetData(args.data(), partCount * kDrawArgsStride, 0);
+        view.DrawArgs->SetData(args.GetData(), static_cast<u32>(args.Num()) * kDrawArgsStride, 0);
+        view.PartCount = static_cast<u32>(parts.size());
 
-        view.Dispatched = layerVisible;
-        if (!layerVisible)
-        {
-            view.PartCount = partCount;
-            return true;
-        }
-
-        // ── 2. Seed the state header. Only the header: the tail's group bits
-        // are fully rewritten by the group kernel every dispatch, and the
-        // survivor -> source row map is only read for slots the kernel wrote. ──
-        // The ALL-SURVIVOR LIST's bound: the mesh region past it has its own.
-        const u32 capacity = (m_DebugOutputCapacity != 0)
-                                 ? std::min(m_DebugOutputCapacity, view.ListCapacity)
-                                 : view.ListCapacity;
-
+        // ── 2. Seed the state: the header up to the demand, and the layers. The chunk
+        // lists behind them are rewritten by the kernels before they are read. ──
         FoliageCullStateHeader state{};
-        state.Planes[0] = PlaneToVec4(inputs.ViewFrustum.GetPlane(Frustum::Planes::Left));
-        state.Planes[1] = PlaneToVec4(inputs.ViewFrustum.GetPlane(Frustum::Planes::Right));
-        state.Planes[2] = PlaneToVec4(inputs.ViewFrustum.GetPlane(Frustum::Planes::Bottom));
-        state.Planes[3] = PlaneToVec4(inputs.ViewFrustum.GetPlane(Frustum::Planes::Top));
-        state.Planes[4] = PlaneToVec4(inputs.ViewFrustum.GetPlane(Frustum::Planes::Near));
-        state.Planes[5] = PlaneToVec4(inputs.ViewFrustum.GetPlane(Frustum::Planes::Far));
-        state.DistanceOrigin = glm::vec4(inputs.DistanceOrigin, inputs.MaxDistance);
-        // The instance kernel's density drop reads these (issue #1237), and it
-        // drops a row exactly where the vertex stages would have drawn it at
-        // alpha zero — the same shared include evaluates both sides.
-        state.LodTransition0 = lod.Transition0;
-        state.LodTransition1 = lod.Transition1;
-        state.InstanceCount = layer.InstanceCount;
-        state.GroupCount = layer.GroupCount;
-        state.OutputCapacity = capacity;
-        state.PartCount = partCount;
-        state.SourceRowOffset = layer.GroupCount;
+        constexpr std::array kPlanes{ Frustum::Planes::Left, Frustum::Planes::Right, Frustum::Planes::Bottom,
+                                      Frustum::Planes::Top, Frustum::Planes::Near, Frustum::Planes::Far };
+        for (sizet i = 0; i < kPlanes.size(); ++i)
+            state.Planes[i] = PlaneToVec4(inputs.ViewFrustum.GetPlane(kPlanes[i]));
+        state.Eye = glm::vec4(inputs.DistanceOrigin, inputs.MinStretch);
+        for (i32 row = 0; row < 3; ++row)
+            state.ToWorld[row] = glm::vec4(inputs.ToWorld[0][row], inputs.ToWorld[1][row], inputs.ToWorld[2][row], 0.0f);
+        state.ChunkCount = header.ChunkCount;
+        state.LayerCount = header.LayerCount;
+        state.ArgCount = static_cast<u32>(parts.size());
+        state.StreamCapacity = m_DebugOutputCapacity != 0u ? std::min(m_DebugOutputCapacity, view.Capacity) : view.Capacity;
         state.EmitStats = emitStats ? 1u : 0u;
-        state.MeshRegionBase = meshRegionBase;
-        state.MeshReach = meshRegion ? lod.MeshReach : 0.0f;
-        state.ScratchOffset = layer.GroupCount + view.Capacity;
-        state.MeshCapacity = meshRegion ? view.MeshCapacity : 0u;
+        state.LayerViewOffset = 0u;
+        state.FlagOffset = header.LayerCount * kLayerViewWords;
+        state.ListOffset = state.FlagOffset + header.ChunkCount;
+        state.MarkOffset = state.ListOffset + header.ChunkCount;
         // A clip level is culled against the VSM's dirty pages as well (#1580)
         // when the variant and the pyramid are both there.
-        const bool vsmLevel = inputs.VsmClipLevel >= 0 && inputs.VsmHPB.IsValid() && m_GroupCullVsmShader;
-        if (inputs.VsmClipLevel >= 0 && !vsmLevel && !m_WarnedVsmGroupCullUnavailable)
+        const bool vsmLevel = inputs.VsmClipLevel >= 0 && inputs.VsmHPB.IsValid() && m_ChunkCullVsmShader;
+        if (inputs.VsmClipLevel >= 0 && !vsmLevel && !m_WarnedVsmChunkCullUnavailable)
         {
             OLO_CORE_WARN("FoliageGPUCuller: clip level {} is culled without the dirty-page test (pyramid {}, variant "
                           "{}) -- its cached foliage pages are redrawn. Further levels not logged.",
-                          inputs.VsmClipLevel, inputs.VsmHPB.IsValid(), m_GroupCullVsmShader != nullptr);
-            m_WarnedVsmGroupCullUnavailable = true;
+                          inputs.VsmClipLevel, inputs.VsmHPB.IsValid(), m_ChunkCullVsmShader != nullptr);
+            m_WarnedVsmChunkCullUnavailable = true;
         }
         if (vsmLevel)
         {
             state.VsmLocalToClip = inputs.VsmLocalToClip;
             state.VsmLevel = glm::ivec4(inputs.VsmClipLevel + 1, inputs.VsmPageOffset.x, inputs.VsmPageOffset.y, 0);
         }
-        // Up to the demand pair, never over it -- see kFoliageCullSeededHeaderBytes.
+        // Up to the demand, never over it -- see kFoliageCullSeededHeaderBytes.
         view.State->SetData(&state, kFoliageCullSeededHeaderBytes, 0);
         if (vsmLevel)
         {
             view.State->SetData(reinterpret_cast<const u8*>(&state) + kFoliageCullVsmHeaderOffset,
                                 static_cast<u32>(sizeof(state)) - kFoliageCullVsmHeaderOffset, kFoliageCullVsmHeaderOffset);
         }
+        view.State->SetData(layers.data(), static_cast<u32>(layers.size_bytes()), static_cast<u32>(sizeof(state)));
 
         // ── 3. Bind and dispatch ──
-        layer.LayerBuffer->Bind(); // 18
-        view.State->Bind();        // 19
-        view.DrawArgs->Bind();     // 17
-        RenderCommand::BindStorageBuffer(ShaderBindingLayout::SSBO_INSTANCE_CULL_INPUT, sourceInstances);
-        RenderCommand::BindStorageBuffer(ShaderBindingLayout::SSBO_INSTANCE_DATA, view.Compacted->GetRHIHandle());
+        RenderCommand::BindStorageBuffer(kTableBinding, table.Buffer->GetRHIHandle());
+        view.State->Bind();    // 19
+        view.DrawArgs->Bind(); // 17
+        RenderCommand::BindStorageBuffer(ShaderBindingLayout::SSBO_INSTANCE_DATA, view.Stream->GetRHIHandle());
 
         if (vsmLevel)
         {
             RenderCommand::BindStorageBuffer(ShaderBindingLayout::SSBO_VSM_HPB, inputs.VsmHPB);
-            m_GroupCullVsmShader->Bind();
+            m_ChunkCullVsmShader->Bind();
         }
         else
         {
-            m_GroupCullShader->Bind();
+            m_ChunkCullShader->Bind();
         }
-        RenderCommand::DispatchCompute(DispatchGroups(layer.GroupCount, kGroupWorkgroupSize), 1, 1);
-
-        // The instance kernel READS the group bits this dispatch wrote. Without
-        // this barrier it reads whatever the previous frame left there, which is
+        RenderCommand::DispatchCompute(DispatchGroups(header.ChunkCount, kChunkCullWorkgroupSize), 1, 1);
+        // Each pass READS what the one before wrote. Without
+        // the barrier it reads whatever the previous frame left there, which is
         // the plausible-but-wrong result this whole class is written to avoid.
         RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage);
 
-        const u32 groups = DispatchGroups(layer.InstanceCount, kInstanceWorkgroupSize);
-        m_InstanceCullShader->Bind();
-        RenderCommand::DispatchCompute(groups, 1, 1);
-        RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage);
-
-        m_ScanCullBlocksShader->Bind();
+        m_ChunkListShader->Bind();
         RenderCommand::DispatchCompute(1, 1, 1);
+        RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage | MemoryBarrierFlags::Command);
+
+        const RHI::ResourceHandle dispatchArgs = view.State->GetRHIHandle();
+        m_PlantMarkShader->Bind();
+        RenderCommand::DispatchComputeIndirect(dispatchArgs, kFoliageCullDispatchOffset);
         RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage);
 
-        m_ScatterCullShader->Bind();
-        RenderCommand::DispatchCompute(groups, 1, 1);
+        m_StreamScanShader->Bind();
+        RenderCommand::DispatchCompute(1, 1, 1);
+        RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage | MemoryBarrierFlags::Command);
+
+        m_PlantScatterShader->Bind();
+        RenderCommand::DispatchComputeIndirect(dispatchArgs, kFoliageCullDispatchOffset);
 
         // Three consumers downstream, three barrier classes: the draw reads the
-        // compacted buffer as a VERTEX stream, reads the args as an INDIRECT
-        // command, and a later cull into the same scratch slot must not start
+        // stream as a VERTEX stream, reads the args as an INDIRECT
+        // command, and a later cull into the same slot must not start
         // before this one's draw has read it.
         RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage | MemoryBarrierFlags::Command |
                                      MemoryBarrierFlags::VertexAttribArray);
-
-        view.PartCount = partCount;
         return true;
     }
 
@@ -739,18 +472,34 @@ namespace OloEngine
         return m_Readback.Read(dest, size);
     }
 
-    bool FoliageGPUCuller::ReadbackResult(const LayerResources& layer, const ViewResources& view,
-                                          Readback& out) const
+    const FFoliageCullRun* FoliageGPUCuller::Readback::Find(u32 layer, Level level) const
+    {
+        for (const FFoliageCullRun& run : Runs)
+            if (run.Layer == layer && run.DrawnLevel == level)
+                return &run;
+        return nullptr;
+    }
+
+    u32 FoliageGPUCuller::Readback::PlantsOf(u32 layer) const
+    {
+        TArray<u32> refs;
+        for (const FFoliageCullRun& run : Runs)
+            if (run.Layer == layer)
+                refs.Append(run.Refs);
+        const std::span<u32> all(refs.GetData(), static_cast<sizet>(refs.Num()));
+        std::ranges::sort(all);
+        return static_cast<u32>(all.size() - std::ranges::unique(all).size());
+    }
+
+    bool FoliageGPUCuller::ReadbackResult(const ViewResources& view, Readback& out) const
     {
         OLO_PROFILE_FUNCTION();
 
         out = {};
-        if (!layer.IsValid() || !view.IsValid() || view.PartCount == 0)
-        {
+        if (!view.IsValid() || view.PartCount == 0)
             return false;
-        }
 
-        // The staging buffer grows to the whole compacted stream; a census is
+        // The staging buffer grows to the whole stream; a census is
         // occasional, so it is handed back after every read rather than held
         // as host-visible memory the memory report does not count.
         struct ReleaseStaging
@@ -762,85 +511,46 @@ namespace OloEngine
             }
         } releaseStaging{ m_Readback };
 
-        // A whole-layer rejection writes new indirect counts and leaves the
-        // header from the previous dispatch. Read the commands in both cases.
         FoliageCullStateHeader header{};
-        if (view.Dispatched)
-        {
-            if (!ReadStaged(view.State->GetRHIHandle(), 0, static_cast<u32>(sizeof(header)), &header))
-                return false;
-        }
-        else
-        {
-            // The counters describe an older view, but the demand pair is
-            // cumulative until this slot grows, even across a rejected layer.
-            FoliageCullDemand demand{};
-            if (!ReadStaged(view.State->GetRHIHandle(), kFoliageCullSeededHeaderBytes, sizeof(demand), &demand))
-                return false;
-            header.ListDemand = demand.List;
-            header.MeshDemand = demand.Mesh;
-        }
-
-        // The all-survivor list's count is on any part that does NOT draw the
-        // mesh region (#1533); a mesh part's count is the region's.
-        std::array<FoliageCullDrawArgs, kMaxParts> partArgs{};
-        const u32 readParts = std::min(view.PartCount, kMaxParts);
-        if (!ReadStaged(view.DrawArgs->GetRHIHandle(), 0, readParts * kDrawArgsStride, partArgs.data()))
+        if (!ReadStaged(view.State->GetRHIHandle(), 0, static_cast<u32>(sizeof(header)), &header))
             return false;
-        const FoliageCullDrawArgs* card = nullptr;
-        const FoliageCullDrawArgs* mesh = nullptr;
-        for (u32 i = 0; i < readParts; ++i)
+        out.ChunksVisible = header.VisibleChunks;
+        out.PlantsVisible = header.VisiblePlants;
+        out.Wanted = header.StreamWanted;
+        out.Demand = header.StreamDemand;
+
+        TArray<FoliageCullDrawArgs> args;
+        args.SetNum(static_cast<i32>(view.PartCount));
+        if (!ReadStaged(view.DrawArgs->GetRHIHandle(), 0, view.PartCount * kDrawArgsStride, args.GetData()))
+            return false;
+        for (const FoliageCullDrawArgs& arg : args)
         {
-            const auto& part = partArgs[i];
-            auto*& region = part.MeshRegion == 0u ? card : mesh;
-            if (region && (part.InstanceCount != region->InstanceCount || part.BaseInstance != region->BaseInstance))
+            const auto level = static_cast<Level>(arg.Level);
+            if (const FFoliageCullRun* known = out.Find(arg.Layer, level))
             {
-                OLO_CORE_ERROR("FoliageGPUCuller: indirect parts disagree on their shared instance range");
+                if (static_cast<u32>(known->Refs.Num()) != arg.InstanceCount)
+                {
+                    OLO_CORE_ERROR("FoliageGPUCuller: two draws of layer {} level {} disagree on their instances", arg.Layer, arg.Level);
+                    return false;
+                }
+                continue;
+            }
+            if (static_cast<u64>(arg.BaseInstance) + arg.InstanceCount > view.Capacity)
+            {
+                OLO_CORE_ERROR("FoliageGPUCuller: layer {} level {} draws past the stream ({} + {} of {})", arg.Layer, arg.Level,
+                               arg.BaseInstance, arg.InstanceCount, view.Capacity);
                 return false;
             }
-            region = &part;
-        }
-
-        out.GroupsVisible = header.GroupsVisible;
-        out.Visible = header.VisibleCount;
-        out.Reserved = header.ReserveCursor;
-        out.ListDemand = header.ListDemand;
-        out.MeshDemand = header.MeshDemand;
-        out.Submitted = card ? card->InstanceCount : std::min(header.VisibleCount, header.OutputCapacity);
-        out.MeshSubmitted = mesh ? mesh->InstanceCount : 0u;
-        if (!view.Dispatched)
-            return true;
-
-        if (out.Submitted > view.ListCapacity ||
-            (mesh && (mesh->BaseInstance != view.ListCapacity || out.MeshSubmitted > view.MeshCapacity ||
-                      out.MeshSubmitted > out.Submitted)))
-        {
-            OLO_CORE_ERROR("FoliageGPUCuller: indirect counts exceed the bounded card or mesh stream");
-            return false;
-        }
-
-        if (out.Submitted == 0)
-        {
-            return true;
-        }
-
-        out.SourceRows.SetNum(out.Submitted, EAllowShrinking::No);
-        const u32 rowByteOffset =
-            static_cast<u32>(sizeof(FoliageCullStateHeader)) + layer.GroupCount * static_cast<u32>(sizeof(u32));
-        if (!ReadStaged(view.State->GetRHIHandle(), rowByteOffset, out.Submitted * 4u, out.SourceRows.GetData()))
-            return false;
-
-        if (mesh && out.MeshSubmitted > 0u)
-        {
-            out.MeshSourceRows.SetNum(out.MeshSubmitted, EAllowShrinking::No);
-            if (!ReadStaged(view.State->GetRHIHandle(), rowByteOffset + mesh->BaseInstance * 4u,
-                            out.MeshSubmitted * 4u, out.MeshSourceRows.GetData()))
+            FFoliageCullRun run;
+            run.Layer = arg.Layer;
+            run.DrawnLevel = level;
+            run.Refs.SetNum(static_cast<i32>(arg.InstanceCount));
+            if (!ReadStaged(view.Stream->GetRHIHandle(), arg.BaseInstance * static_cast<u32>(sizeof(u32)),
+                            arg.InstanceCount * static_cast<u32>(sizeof(u32)), run.Refs.GetData()))
                 return false;
+            out.Runs.Add(std::move(run));
         }
-
-        out.Compacted.SetNum(out.Submitted, EAllowShrinking::No);
-        return ReadStaged(view.Compacted->GetRHIHandle(), 0,
-                          out.Submitted * static_cast<u32>(sizeof(FoliageInstanceData)), out.Compacted.GetData());
+        return true;
     }
 
     // ── FoliageCullDemandReadback (#1581) ────────────────────────────────────
@@ -887,13 +597,13 @@ namespace OloEngine
             return false;
 
         Slot& slot = m_Slots[m_Next];
-        // Every slot still in flight: skip rather than wait. The demand pairs
+        // Every slot still in flight: skip rather than wait. The demands
         // are running maxima that stay in the State buffers, so the next
         // capture still carries whatever this one would have.
         if (slot.Pending)
             return false;
 
-        const u64 bytes = static_cast<u64>(states.size()) * sizeof(FoliageCullDemand);
+        const u64 bytes = static_cast<u64>(states.size()) * sizeof(u32);
         if (!slot.Buffer.IsValid() || slot.Bytes < bytes)
         {
             if (slot.Buffer.IsValid())
@@ -908,7 +618,7 @@ namespace OloEngine
             slot.Bytes = bytes;
         }
 
-        // The pairs were written by the cull kernels' atomics (ShaderStorage),
+        // The demands were written by the cull kernels' atomics (ShaderStorage),
         // and a buffer copy is a BufferUpdate client: both, or the copy reads a
         // value that is right most of the time.
         RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage | MemoryBarrierFlags::BufferUpdate);
@@ -918,7 +628,7 @@ namespace OloEngine
             if (!states[i].IsValid())
                 continue;
             RenderCommand::CopyBufferSubData(states[i], slot.Buffer, kFoliageCullSeededHeaderBytes,
-                                             i * sizeof(FoliageCullDemand), sizeof(FoliageCullDemand));
+                                             i * sizeof(u32), sizeof(u32));
             slot.Valid[static_cast<i32>(i)] = 1u;
         }
 
@@ -935,13 +645,13 @@ namespace OloEngine
         return true;
     }
 
-    bool FoliageCullDemandReadback::Poll(TArray<FoliageCullDemand>& out)
+    bool FoliageCullDemandReadback::Poll(TArray<u32>& out)
     {
         OLO_PROFILE_FUNCTION();
 
         out.Reset();
         bool retired = false;
-        TArray<FoliageCullDemand> pairs;
+        TArray<u32> demands;
         for (auto& slot : m_Slots)
         {
             if (!slot.Pending || !RenderCommand::IsFenceSignaled(slot.Fence))
@@ -956,9 +666,9 @@ namespace OloEngine
                 continue;
             }
             const auto entries = static_cast<i32>(slot.Valid.Num());
-            pairs.SetNumZeroed(entries);
-            RenderCommand::ReadBufferSubData(slot.Buffer, 0, static_cast<u64>(entries) * sizeof(FoliageCullDemand),
-                                             pairs.GetData());
+            demands.SetNumZeroed(entries);
+            RenderCommand::ReadBufferSubData(slot.Buffer, 0, static_cast<u64>(entries) * sizeof(u32),
+                                             demands.GetData());
 
             if (out.Num() < entries)
                 out.SetNumZeroed(entries);
@@ -966,8 +676,7 @@ namespace OloEngine
             {
                 if (slot.Valid[i] == 0u)
                     continue;
-                out[i].List = std::max(out[i].List, pairs[i].List);
-                out[i].Mesh = std::max(out[i].Mesh, pairs[i].Mesh);
+                out[i] = std::max(out[i], demands[i]);
             }
             retired = true;
         }

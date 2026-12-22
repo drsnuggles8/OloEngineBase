@@ -316,6 +316,15 @@ namespace OloEngine::Tests
             ASSERT_NE(wrote, 0) << "stbi_write_png failed to write '" << path << "'";
         }
 
+        // Refs the view's draws read, over every layer and level.
+        [[nodiscard]] static u32 DrawnRefs(const FoliageGPUCuller::Readback& view)
+        {
+            u32 drawn = 0;
+            for (const auto& run : view.Runs)
+                drawn += static_cast<u32>(run.Refs.Num());
+            return drawn;
+        }
+
         Entity m_TerrainEntity;
     };
 
@@ -349,27 +358,6 @@ namespace OloEngine::Tests
 
         RendererState::Snapshot m_Saved;
     };
-
-    TEST_F(FoliageSceneMotion, RefusedLayerRetriesOnlyTheMissingRasterBinding)
-    {
-        OLO_ENSURE_GPU_OR_SKIP();
-        FoliageGPUCuller culler;
-        FoliageInstanceRegistry registry;
-        FoliageGPUCuller::LayerResources layer;
-        // State after both allocations failed on the current publication.
-        layer.InstanceCount = 1u;
-        layer.BuiltGeneration = registry.GetGeneration();
-        layer.RefusedForBuiltGeneration = true;
-        EXPECT_FALSE(culler.BuildLayer(layer, registry, 0u, 1u, {}));
-        ASSERT_TRUE(layer.LayerBuffer);
-        const auto handle = layer.LayerBuffer->GetRHIHandle();
-        EXPECT_TRUE(handle.IsValid());
-        EXPECT_EQ(layer.LayerBuffer->GetSize(), sizeof(FoliageCullLayerHeader) + 16u);
-        EXPECT_FALSE(layer.IsValid());
-        EXPECT_FALSE(culler.BuildLayer(layer, registry, 0u, 1u, {}));
-        ASSERT_TRUE(layer.LayerBuffer);
-        EXPECT_EQ(layer.LayerBuffer->GetRHIHandle(), handle);
-    }
 
     TEST_F(FoliageSceneMotion, LinkedPlantsMoveWithTheirTerrainForOneFrame)
     {
@@ -500,8 +488,8 @@ namespace OloEngine::Tests
                     << ": the control shows almost no vegetation, so the comparison proves nothing";
 
                 // THE assertion this fixture exists for. The cull's bounds are
-                // conservative (the registry's group AABBs are the union of the
-                // instances', each already padded for wind and interaction), so
+                // conservative (a chunk's box holds every box of its plants,
+                // each already padded for wind and interaction), so
                 // it must not remove a single plant the viewer can see. A small
                 // band is allowed for the alpha-cutout edge pixels a different
                 // draw ORDER produces, not for missing plants.
@@ -541,6 +529,16 @@ namespace OloEngine::Tests
             foliage->MakeCullInputs(Renderer3D::GetCullViewProjectionMatrix(), Renderer3D::GetCullViewPosition());
 
         const auto& registry = foliage->GetInstanceRegistry();
+        const FFoliageTreeTable* table = foliage->GetTreeTable();
+        ASSERT_NE(table, nullptr);
+        FoliageGPUCuller::Readback readback;
+        ASSERT_TRUE(foliage->ReadbackCull(FoliageGPUCuller::ViewSlot::Main, readback));
+        // The CHUNK level did work: a ground-level camera cannot see every
+        // chunk of a 256 m island. If it could, the chunk pass would
+        // be a no-op wearing the costume of an optimisation.
+        EXPECT_LT(readback.ChunksVisible, table->GetHeader().ChunkCount)
+            << "every chunk survived, so the chunk cull rejected nothing";
+
         u32 layersCompared = 0;
         for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
         {
@@ -549,74 +547,73 @@ namespace OloEngine::Tests
                                                   { return record.m_LayerIndex == layerIndex; });
             EXPECT_EQ(foliage->GetCullSizingPlantCount(layerIndex), static_cast<u32>(registered))
                 << "The initial synchronous publication must size every slot from its own plants";
-            FoliageGPUCuller::Readback readback;
-            if (!foliage->ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Main, readback))
+            const auto* run = readback.Find(layerIndex, FoliageGPUCuller::Level::Picture);
+            if (!run)
                 continue;
 
             // The survivor set is rebuilt from each record's OWN m_LocalBounds:
             // that box is what FoliageInstanceBounds produced for this instance
-            // with this layer's profile, which is precisely what the shader
-            // recomputes from the row. Comparing against the registry rather
-            // than against a second transcription of the GLSL is what makes an
-            // agreement mean something.
-            FoliageGPUCuller::ViewInputs inputs = base;
+            // with this layer's profile, which is what the shader recomputes from
+            // the table's row. Comparing against the registry rather than against a
+            // second transcription of the GLSL is what makes an agreement mean
+            // something. A row holds its place to 1.3 mm, so a plant whose box
+            // touches a plane to within kSlack may fall on either side.
+            constexpr f32 kSlack = 0.005f;
+            f32 maxDistance = 0.0f;
             // The draw info carries the layer's authored view distance, which is
             // the cutoff CullForView passes.
-            inputs.MaxDistance = 0.0f;
             for (const auto& info : foliage->GetActiveLayerDrawInfo())
             {
                 if (info.LayerIndex == layerIndex)
                 {
-                    inputs.MaxDistance = info.ViewDistance;
+                    maxDistance = info.ViewDistance;
                     break;
                 }
             }
-            ASSERT_GT(inputs.MaxDistance, 0.0f) << "layer " << layerIndex << " has no active draw";
+            ASSERT_GT(maxDistance, 0.0f) << "layer " << layerIndex << " has no active draw";
 
-            std::set<u32> expected;
+            const auto keeps = [&](const BoundingBox& box, f32 grow)
+            {
+                const glm::vec3 min = box.Min - grow;
+                const glm::vec3 max = box.Max + grow;
+                return base.ViewFrustum.IsBoxVisible(min, max) &&
+                       glm::length(glm::clamp(base.DistanceOrigin, min, max) - base.DistanceOrigin) <= maxDistance;
+            };
+            std::set<u32> certain;
+            std::set<u32> possible;
             for (const auto& record : registry.GetRecords())
             {
                 if (record.m_LayerIndex != layerIndex)
                     continue;
-                const BoundingBox& box = record.m_LocalBounds;
-                if (!inputs.ViewFrustum.IsBoxVisible(box.Min, box.Max))
-                    continue;
-                const glm::vec3 closest = glm::clamp(inputs.DistanceOrigin, box.Min, box.Max);
-                if (glm::length(closest - inputs.DistanceOrigin) > inputs.MaxDistance)
-                    continue;
-                expected.insert(record.m_BufferIndex);
+                if (keeps(record.m_LocalBounds, -kSlack))
+                    certain.insert(record.m_BufferIndex);
+                if (keeps(record.m_LocalBounds, kSlack))
+                    possible.insert(record.m_BufferIndex);
             }
 
-            const std::set<u32> actual(readback.SourceRows.begin(), readback.SourceRows.end());
-            EXPECT_EQ(actual.size(), readback.SourceRows.Num())
-                << "layer " << layerIndex << ": a source row appears twice in the compacted stream — the append "
+            std::set<u32> actual;
+            for (const u32 ref : run->Refs)
+                actual.insert(table->GetLayerRow(ref));
+            EXPECT_EQ(actual.size(), run->Refs.Num())
+                << "layer " << layerIndex << ": a plant appears twice in the stream — the scan "
                                              "handed two invocations the same slot";
 
             std::vector<u32> missing;
             std::vector<u32> extra;
-            std::set_difference(expected.begin(), expected.end(), actual.begin(), actual.end(),
+            std::set_difference(certain.begin(), certain.end(), actual.begin(), actual.end(),
                                 std::back_inserter(missing));
-            std::set_difference(actual.begin(), actual.end(), expected.begin(), expected.end(),
+            std::set_difference(actual.begin(), actual.end(), possible.begin(), possible.end(),
                                 std::back_inserter(extra));
 
-            std::printf("[foliage-cull] layer %u  expected %zu, gpu %zu, missing %zu, extra %zu (groups visible %u)\n",
-                        layerIndex, expected.size(), actual.size(), missing.size(), extra.size(),
-                        readback.GroupsVisible);
+            std::printf("[foliage-cull] layer %u  expected %zu..%zu, gpu %zu, missing %zu, extra %zu (chunks visible %u)\n",
+                        layerIndex, certain.size(), possible.size(), actual.size(), missing.size(), extra.size(),
+                        readback.ChunksVisible);
 
             EXPECT_TRUE(missing.empty()) << "layer " << layerIndex << ": the GPU cull dropped " << missing.size()
                                          << " plants the CPU reference keeps — plants popping at the frustum edge";
             EXPECT_TRUE(extra.empty()) << "layer " << layerIndex << ": the GPU cull kept " << extra.size()
                                        << " plants the CPU reference rejects";
-
-            // The PATCH level did work: a ground-level camera cannot see every
-            // 16 m bucket of a 256 m island. If it could, the group pass would
-            // be a no-op wearing the costume of an optimisation.
-            u32 totalGroups = 0;
-            for (const auto& group : registry.GetGroups())
-                if (group.m_LayerIndex == layerIndex)
-                    ++totalGroups;
-            EXPECT_LT(readback.GroupsVisible, totalGroups)
-                << "layer " << layerIndex << ": every spatial group survived, so the patch cull rejected nothing";
+            EXPECT_LT(possible.size() - certain.size(), 50u + certain.size() / 50u) << "the slack hides the comparison";
 
             ++layersCompared;
         }
@@ -635,8 +632,8 @@ namespace OloEngine::Tests
         Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
         Renderer3D::ApplyRendererSettings();
 
-        // Every compacted slot must carry the record of the id its source row
-        // names. That is the whole claim: slot N holds plant P's data and plant
+        // Every ref in the stream must name a plant that stands where the record of
+        // its id stands. That is the whole claim: slot N draws plant P with plant
         // P's identity, not plant Q's.
         // Out-parameter rather than a return value: the body uses ASSERT_*,
         // which returns void, so a value-returning lambda does not compile.
@@ -646,39 +643,31 @@ namespace OloEngine::Tests
             FoliageRenderer* foliage = Foliage();
             visibleIds.assign(foliage->GetLayerCount(), {});
             const auto& registry = foliage->GetInstanceRegistry();
-
-            for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
+            const FFoliageTreeTable* table = foliage->GetTreeTable();
+            ASSERT_NE(table, nullptr);
+            FoliageGPUCuller::Readback readback;
+            ASSERT_TRUE(foliage->ReadbackCull(FoliageGPUCuller::ViewSlot::Main, readback));
+            for (const auto& run : readback.Runs)
             {
-                FoliageGPUCuller::Readback readback;
-                if (!foliage->ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Main, readback))
-                    continue;
-
-                for (u32 slot = 0; slot < readback.Submitted; ++slot)
+                for (const u32 ref : run.Refs)
                 {
-                    const u32 row = readback.SourceRows[slot];
-                    const FoliageInstanceId id = registry.GetIdForBufferRow(layerIndex, row);
+                    const u32 row = table->GetLayerRow(ref);
+                    const FoliageInstanceId id = registry.GetIdForBufferRow(run.Layer, row);
                     ASSERT_NE(id, kInvalidFoliageInstanceId)
-                        << label << ": compacted slot " << slot << " of layer " << layerIndex
-                        << " names buffer row " << row << ", which resolves to no canonical instance";
-
+                        << label << ": ref " << ref << " of layer " << run.Layer << " names row " << row
+                        << ", which resolves to no canonical instance";
                     const FoliageInstanceRecord* record = registry.Find(id);
                     ASSERT_NE(record, nullptr) << label << ": id " << id << " is not live";
 
-                    EXPECT_FLOAT_EQ(readback.Compacted[slot].ColorAlpha.w, static_cast<f32>(row));
-                    // THE identity assertion. A compaction that reused another
-                    // instance's slot data would put plant Q's position in the
-                    // slot plant P's row points at, and this is where that shows
-                    // up — as coordinates that belong to a different plant.
-                    const glm::vec3 compactedPos{ readback.Compacted[slot].PositionScale };
-                    ASSERT_NEAR(compactedPos.x, record->m_Position.x, 1e-4f) << label << " slot " << slot;
-                    ASSERT_NEAR(compactedPos.y, record->m_Position.y, 1e-4f) << label << " slot " << slot;
-                    ASSERT_NEAR(compactedPos.z, record->m_Position.z, 1e-4f) << label << " slot " << slot;
-                    ASSERT_NEAR(readback.Compacted[slot].PositionScale.w, record->m_Scale, 1e-4f)
-                        << label << " slot " << slot;
-                    ASSERT_NEAR(readback.Compacted[slot].RotationHeight.y, record->m_Height, 1e-4f)
-                        << label << " slot " << slot;
+                    // THE identity assertion. An order of rows that disagrees between the table
+                    // and the registry would name plant Q for plant P's ref, and this is where
+                    // that shows up — as coordinates that belong to a different plant.
+                    const auto plant = table->Decode(ref);
+                    ASSERT_LT(glm::distance(plant.Position, record->m_Position), 0.005f) << label << " ref " << ref;
+                    ASSERT_NEAR(plant.Scale, record->m_Scale, 1e-3f) << label << " ref " << ref;
+                    ASSERT_NEAR(plant.Height, record->m_Height, 1e-3f) << label << " ref " << ref;
 
-                    visibleIds[layerIndex].insert(id);
+                    visibleIds[run.Layer].insert(id);
                 }
             }
         };
@@ -696,11 +685,10 @@ namespace OloEngine::Tests
         Capture("", kAway, pixels);
         ASSERT_FALSE(HasFatalFailure());
         u32 survivorsWhileAway = 0;
-        for (u32 layerIndex = 0; layerIndex < Foliage()->GetLayerCount(); ++layerIndex)
         {
             FoliageGPUCuller::Readback readback;
-            if (Foliage()->ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Main, readback))
-                survivorsWhileAway += readback.Submitted;
+            if (Foliage()->ReadbackCull(FoliageGPUCuller::ViewSlot::Main, readback))
+                survivorsWhileAway = readback.PlantsVisible;
         }
 
         // ── Return ──
@@ -747,20 +735,10 @@ namespace OloEngine::Tests
         ASSERT_NE(foliage, nullptr);
         ASSERT_TRUE(foliage->WasMainViewCulled());
 
-        u32 layerUnderTest = ~0u;
-        u32 visibleBefore = 0;
-        for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
-        {
-            FoliageGPUCuller::Readback readback;
-            if (foliage->ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Main, readback) &&
-                readback.Submitted > 64u)
-            {
-                layerUnderTest = layerIndex;
-                visibleBefore = readback.Submitted;
-                break;
-            }
-        }
-        ASSERT_NE(layerUnderTest, ~0u) << "no layer had enough visible plants to overflow meaningfully";
+        FoliageGPUCuller::Readback readback;
+        ASSERT_TRUE(foliage->ReadbackCull(FoliageGPUCuller::ViewSlot::Main, readback));
+        const u32 wantedBefore = readback.Wanted;
+        ASSERT_GT(wantedBefore, 64u) << "not enough visible plants to overflow meaningfully";
 
         // A REAL truncation, not a faked flag — see
         // FoliageGPUCuller::SetDebugOutputCapacity.
@@ -772,20 +750,17 @@ namespace OloEngine::Tests
         foliage->SetDebugCullCapacity(0); // restore before any assertion can leave it set
         ASSERT_FALSE(HasFatalFailure());
 
-        FoliageGPUCuller::Readback readback;
-        ASSERT_TRUE(foliage->ReadbackCull(layerUnderTest, FoliageGPUCuller::ViewSlot::Main, readback));
+        ASSERT_TRUE(foliage->ReadbackCull(FoliageGPUCuller::ViewSlot::Main, readback));
+        const u32 drawn = DrawnRefs(readback);
+        std::printf("[foliage-cull] overflow: wanted %u -> drawn %u of capacity %u (demand %u)\n", readback.Wanted, drawn,
+                    kCapacity, readback.Demand);
 
-        std::printf("[foliage-cull] overflow: visible %u -> submitted %u of capacity %u (reserved %u)\n",
-                    readback.Visible, readback.Submitted, kCapacity, readback.Reserved);
-
-        // BOUNDED: the draw count never exceeds what the buffer holds.
-        EXPECT_EQ(readback.Submitted, kCapacity)
-            << "the truncated draw does not fill the capacity it was given exactly";
-        // COUNTED: the reservation cursor still saw every survivor, so the
+        // BOUNDED: the draws never read past what the stream holds.
+        EXPECT_EQ(drawn, kCapacity) << "the truncated draws do not fill the capacity they were given exactly";
+        // COUNTED: the scan still saw every survivor, so the
         // difference is a real drop count rather than a lost measurement.
-        EXPECT_EQ(readback.Reserved, readback.Visible)
-            << "the monotonic append cursor and the visible count disagree — the two-counter split is broken";
-        EXPECT_GT(readback.Reserved, kCapacity) << "nothing actually overflowed, so this test measured nothing";
+        EXPECT_EQ(readback.Wanted, wantedBefore) << "the bound changed what the view asks for";
+        EXPECT_EQ(readback.Demand, wantedBefore) << "the shortfall is not what comes back to grow the stream";
 
         // EXPLICIT in the frame too: the truncation really reaches the draw.
         //
@@ -834,20 +809,15 @@ namespace OloEngine::Tests
         ASSERT_NE(foliage, nullptr);
         foliage->SetDebugPreemptiveCullSizing(false);
 
-        // Sized from the narrow view: far below the layer, which is what the
-        // whole issue is about.
-        u32 narrowTotal = 0;
+        // Sized from the narrow view: far below the whole forest, which is what
+        // the issue is about.
+        const u32 narrowTotal = foliage->GetCullStreamCapacity(kMain);
         u32 instancesTotal = 0;
-        for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
-        {
-            const auto capacity = foliage->GetCullStreamCapacity(layerIndex, kMain);
-            narrowTotal += capacity.List + capacity.Mesh;
-        }
         for (const auto& info : foliage->GetActiveLayerDrawInfo())
             instancesTotal += info.InstanceCount;
         std::printf("[foliage-cull] #1581 narrow main slot: %u entries for %u plants\n", narrowTotal, instancesTotal);
         ASSERT_GT(instancesTotal, 0u);
-        EXPECT_LT(narrowTotal, instancesTotal / 2u) << "a slot created looking at the sky still holds the whole layer";
+        EXPECT_LT(narrowTotal, instancesTotal / 2u) << "a slot created looking at the sky still holds every plant";
 
         // ── The wide frame: overflows, bounded and counted ──
         const u32 growsBefore = foliage->GetCullStreamGrowCount();
@@ -855,34 +825,20 @@ namespace OloEngine::Tests
         Capture("FoliageCullCutSizedOff_GL_Deferred_MSAA1_FirstFrame", wide, pixels, 1);
         ASSERT_FALSE(HasFatalFailure());
 
-        u32 overflowedLayer = ~0u;
-        u32 visibleWide = 0;
-        u32 capacityWide = 0;
-        for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
+        u32 wantedWide = 0;
         {
             FoliageGPUCuller::Readback readback;
-            if (!foliage->ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Main, readback))
-                continue;
-            const auto capacity = foliage->GetCullStreamCapacity(layerIndex, kMain);
-            if (readback.Reserved > capacity.List)
-            {
-                // BOUNDED: the draw holds exactly the list. COUNTED: the cursor
-                // saw every survivor, so Reserved - Submitted is the drop count.
-                EXPECT_EQ(readback.Submitted, capacity.List) << "layer " << layerIndex;
-                EXPECT_EQ(readback.Reserved, readback.Visible) << "layer " << layerIndex;
-                EXPECT_GE(readback.ListDemand, readback.Reserved) << "layer " << layerIndex;
-                if (overflowedLayer == ~0u)
-                {
-                    overflowedLayer = layerIndex;
-                    visibleWide = readback.Visible;
-                    capacityWide = capacity.List;
-                }
-            }
+            ASSERT_TRUE(foliage->ReadbackCull(FoliageGPUCuller::ViewSlot::Main, readback));
+            const u32 capacity = foliage->GetCullStreamCapacity(kMain);
+            wantedWide = readback.Wanted;
+            ASSERT_GT(wantedWide, capacity) << "the narrow-sized slot did not overflow at the wide pose, so this test "
+                                               "measured nothing";
+            // BOUNDED: the draws hold exactly the stream. COUNTED: the scan
+            // saw every survivor, so the difference is the drop count.
+            EXPECT_EQ(DrawnRefs(readback), capacity);
+            EXPECT_EQ(readback.Demand, wantedWide);
+            std::printf("[foliage-cull] #1581 wide frame: wanted %u, slot held %u\n", wantedWide, capacity);
         }
-        ASSERT_NE(overflowedLayer, ~0u) << "no layer's narrow-sized slot overflowed at the wide pose, so this test "
-                                           "measured nothing";
-        std::printf("[foliage-cull] #1581 wide frame: layer %u wanted %u, slot held %u\n", overflowedLayer, visibleWide,
-                    capacityWide);
 
         // ── The next frame: grown, and every survivor drawn ──
         Capture("", wide, pixels, 1);
@@ -890,19 +846,13 @@ namespace OloEngine::Tests
         EXPECT_GT(foliage->GetCullStreamGrowCount(), growsBefore) << "the overflow was never read back into a grow";
         {
             FoliageGPUCuller::Readback readback;
-            ASSERT_TRUE(foliage->ReadbackCull(overflowedLayer, FoliageGPUCuller::ViewSlot::Main, readback));
-            const auto capacity = foliage->GetCullStreamCapacity(overflowedLayer, kMain);
-            std::printf("[foliage-cull] #1581 next frame: layer %u submitted %u of %u visible, slot now %u\n",
-                        overflowedLayer, readback.Submitted, readback.Visible, capacity.List);
-            EXPECT_GE(capacity.List, visibleWide) << "the slot did not grow to what the view asked for";
-            EXPECT_EQ(readback.Submitted, readback.Visible) << "the frame after the overflow still drew short";
-            EXPECT_EQ(readback.Visible, visibleWide) << "the same pose kept a different survivor set";
-        }
-        for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
-        {
-            FoliageGPUCuller::Readback readback;
-            if (foliage->ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Main, readback))
-                EXPECT_EQ(readback.Submitted, readback.Visible) << "layer " << layerIndex << " still overflows";
+            ASSERT_TRUE(foliage->ReadbackCull(FoliageGPUCuller::ViewSlot::Main, readback));
+            const u32 capacity = foliage->GetCullStreamCapacity(kMain);
+            std::printf("[foliage-cull] #1581 next frame: drew %u of %u wanted, slot now %u\n", DrawnRefs(readback),
+                        readback.Wanted, capacity);
+            EXPECT_GE(capacity, wantedWide) << "the slot did not grow to what the view asked for";
+            EXPECT_EQ(DrawnRefs(readback), readback.Wanted) << "the frame after the overflow still drew short";
+            EXPECT_EQ(readback.Wanted, wantedWide) << "the same pose kept a different survivor set";
         }
 
         // ── Steady: nothing more to grow at the same pose ──
@@ -911,14 +861,8 @@ namespace OloEngine::Tests
         ASSERT_FALSE(HasFatalFailure());
         EXPECT_EQ(foliage->GetCullStreamGrowCount(), growsSettled) << "a slot kept growing at a pose it already holds";
 
-        // And the grown slot is still smaller than the old whole-layer-twice.
-        u32 wideTotal = 0;
-        for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
-        {
-            const auto capacity = foliage->GetCullStreamCapacity(layerIndex, kMain);
-            wideTotal += capacity.List + capacity.Mesh;
-        }
-        std::printf("[foliage-cull] #1581 grown main slot: %u entries for %u plants\n", wideTotal, instancesTotal);
+        std::printf("[foliage-cull] #1581 grown main slot: %u entries for %u plants\n", foliage->GetCullStreamCapacity(kMain),
+                    instancesTotal);
     }
 
     // ── #1911: a camera cut is sized before its first frame ──────────────────
@@ -945,32 +889,20 @@ namespace OloEngine::Tests
         FoliageRenderer* foliage = Foliage();
         ASSERT_NE(foliage, nullptr);
 
-        u32 narrowTotal = 0;
-        for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
-            narrowTotal += foliage->GetCullStreamCapacity(layerIndex, kMain).List;
+        const u32 narrowTotal = foliage->GetCullStreamCapacity(kMain);
 
         const u32 growsBefore = foliage->GetCullStreamGrowCount();
         const u32 preemptiveBefore = foliage->GetCullStreamPreemptiveGrowCount();
         Capture("FoliageCullCutSized_GL_Deferred_MSAA1_FirstFrame", kAngles[2], pixels, 1);
         ASSERT_FALSE(HasFatalFailure());
 
-        u32 visibleTotal = 0;
-        u32 checkedLayers = 0;
-        for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
-        {
-            FoliageGPUCuller::Readback readback;
-            if (!foliage->ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Main, readback))
-                continue;
-            ++checkedLayers;
-            visibleTotal += readback.Visible;
-            const auto capacity = foliage->GetCullStreamCapacity(layerIndex, kMain);
-            EXPECT_EQ(readback.Submitted, readback.Visible) << "layer " << layerIndex << " drew the cut's first frame short";
-            EXPECT_LE(readback.Reserved, capacity.List) << "layer " << layerIndex << " overflowed at the cut";
-        }
-        ASSERT_GT(checkedLayers, 0u);
-        std::printf("[foliage-cull] #1911 cut: %u survivors drawn on the first frame, slot held %u before the cut\n",
-                    visibleTotal, narrowTotal);
-        ASSERT_GT(visibleTotal, narrowTotal) << "the cut never outgrew the sky-sized slot, so this test measured nothing";
+        FoliageGPUCuller::Readback readback;
+        ASSERT_TRUE(foliage->ReadbackCull(FoliageGPUCuller::ViewSlot::Main, readback));
+        EXPECT_EQ(DrawnRefs(readback), readback.Wanted) << "the cut's first frame was drawn short";
+        EXPECT_LE(readback.Wanted, foliage->GetCullStreamCapacity(kMain)) << "the slot overflowed at the cut";
+        std::printf("[foliage-cull] #1911 cut: %u refs drawn on the first frame, slot held %u before the cut\n",
+                    readback.Wanted, narrowTotal);
+        ASSERT_GT(readback.Wanted, narrowTotal) << "the cut never outgrew the sky-sized slot, so this test measured nothing";
         EXPECT_GT(foliage->GetCullStreamPreemptiveGrowCount(), preemptiveBefore)
             << "the slot was not grown before the cut's cull";
 
@@ -997,28 +929,18 @@ namespace OloEngine::Tests
         FoliageRenderer* foliage = Foliage();
         ASSERT_NE(foliage, nullptr);
 
-        u32 shadowSubmitted = 0;
-        u32 mainSubmitted = 0;
-        u32 layersWithShadowCull = 0;
-        for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
-        {
-            FoliageGPUCuller::Readback shadow;
-            if (foliage->ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Shadow, shadow))
-            {
-                shadowSubmitted += shadow.Submitted;
-                ++layersWithShadowCull;
-            }
-            FoliageGPUCuller::Readback main;
-            if (foliage->ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Main, main))
-                mainSubmitted += main.Submitted;
-        }
-
-        std::printf("[foliage-cull] shadow view: %u layers culled, %u shadow casters vs %u main-view instances\n",
-                    layersWithShadowCull, shadowSubmitted, mainSubmitted);
-
-        EXPECT_GT(layersWithShadowCull, 0u)
+        FoliageGPUCuller::Readback shadow;
+        ASSERT_TRUE(foliage->ReadbackCull(FoliageGPUCuller::ViewSlot::Shadow, shadow))
             << "no shadow view ran the cull — the shadow-view acceptance criterion is not covered";
-        EXPECT_GT(shadowSubmitted, 0u)
+        FoliageGPUCuller::Readback main;
+        ASSERT_TRUE(foliage->ReadbackCull(FoliageGPUCuller::ViewSlot::Main, main));
+        std::printf("[foliage-cull] shadow view: %u shadow casters vs %u main-view plants\n", shadow.PlantsVisible,
+                    main.PlantsVisible);
+        EXPECT_GT(shadow.PlantsVisible, 0u)
             << "the shadow cull kept nothing, which would mean the foliage casts no shadow at all";
+        // A layer that casts nothing is in the main view's stream and not in the shadow's.
+        const auto& layers = m_TerrainEntity.GetComponent<FoliageComponent>().m_Layers;
+        for (const auto& run : shadow.Runs)
+            EXPECT_TRUE(layers[static_cast<i32>(run.Layer)].CastShadows) << "layer " << run.Layer;
     }
 } // namespace OloEngine::Tests

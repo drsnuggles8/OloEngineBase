@@ -738,13 +738,10 @@ namespace OloEngine::Tests
         [[nodiscard]] nlohmann::json MainViewCensus()
         {
             nlohmann::json out = nlohmann::json::object();
-            const FoliageRenderer& plants = Plants();
-            for (u32 i = 0; i < plants.GetLayerCount(); ++i)
-            {
-                FoliageGPUCuller::Readback readback;
-                if (plants.ReadbackCull(i, FoliageGPUCuller::ViewSlot::Main, readback))
-                    out[FoliageOf().m_Layers[static_cast<i32>(i)].Name.ToStdString()] = readback.Visible;
-            }
+            FoliageGPUCuller::Readback readback;
+            if (Plants().ReadbackCull(FoliageGPUCuller::ViewSlot::Main, readback))
+                for (i32 i = 0; i < FoliageOf().m_Layers.Num(); ++i)
+                    out[FoliageOf().m_Layers[i].Name.ToStdString()] = readback.PlantsOf(static_cast<u32>(i));
             return out;
         }
 

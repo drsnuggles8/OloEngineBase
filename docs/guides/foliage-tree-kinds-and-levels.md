@@ -56,4 +56,5 @@ is drawn in its place, at its full triangle count.
 
 `FoliageKinds::Expand` turns the authored layers into the renderer's list: the authored layers in their order, then one layer per kind
 (`KindOf` names its parent). So a kind has its own meshes, impostor, streaming state and canopy colour without any of those systems
-knowing about kinds. A layer index below the authored count is the authored layer everywhere.
+knowing about kinds. A layer index below the authored count is the authored layer everywhere. How the plants of all layers
+are stored and culled: [foliage-tree-table-and-cull.md](foliage-tree-table-and-cull.md).

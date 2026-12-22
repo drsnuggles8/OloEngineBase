@@ -209,17 +209,24 @@ namespace OloEngine::Tests
         for (i32 index = 0; index < actual.Num(); ++index)
         {
             EXPECT_EQ(actual[index].m_StateHash, expected[index].m_StateHash);
-            const auto& row = output->Layers[actual[index].m_LayerIndex].Instances[actual[index].m_BufferIndex];
-            EXPECT_FLOAT_EQ(row.RotationHeight.w, FoliageWindPhase(actual[index].m_Id));
-            EXPECT_FLOAT_EQ(row.ColorAlpha.w, static_cast<f32>(actual[index].m_BufferIndex));
-            const auto& table = output->Layers[actual[index].m_LayerIndex].CullTable.Words;
-            ASSERT_GE(table.Num(), 12);
-            const auto offset = 12u + table[2] + table[1] + actual[index].m_BufferIndex * 16u;
-            ASSERT_GE(static_cast<u32>(table.Num()), offset + 16u);
-            GPUScenePlant plant{};
-            std::memcpy(&plant, table.GetData() + offset, sizeof(plant));
-            EXPECT_EQ((static_cast<u64>(plant.Identity.y) << 32u) | plant.Identity.x, actual[index].m_Id);
-            EXPECT_FLOAT_EQ(plant.PositionScale.y, row.PositionScale.y);
+        }
+        // The table's rows name the same plants: every ref leads back to one record, and to where
+        // that record stands.
+        ASSERT_TRUE(output->Table);
+        TArray<u32> refs;
+        for (u32 layer = 0; layer < 2u; ++layer)
+        {
+            refs.Reset();
+            output->Table->AppendRefs(layer, refs);
+            ASSERT_EQ(static_cast<u32>(refs.Num()), output->Layers[static_cast<i32>(layer)].InstanceCount);
+            for (const u32 ref : refs)
+            {
+                const auto id = output->Canonical->Registry.GetIdForBufferRow(layer, output->Table->GetLayerRow(ref));
+                const auto* record = output->Canonical->Registry.Find(id);
+                ASSERT_NE(record, nullptr);
+                EXPECT_EQ(record->m_LayerIndex, layer);
+                EXPECT_LT(glm::distance(output->Table->Decode(ref).Position, record->m_Position), 0.002f);
+            }
         }
     }
 
@@ -337,24 +344,24 @@ namespace OloEngine::Tests
         ASSERT_GT(before.Num(), 1);
         for (const auto& record : before)
         {
-            EXPECT_EQ(record.RasterRecord().Identity.z, 0u);
-            EXPECT_FLOAT_EQ(record.RasterRecord().PreviousPositionScale.y, record.m_Position.y);
+            EXPECT_FALSE(record.m_Survived);
+            EXPECT_FLOAT_EQ(record.m_PreviousPose.PositionScale.y, record.m_Position.y);
         }
         Regenerate(registry, layers, FlatField(0.75f), FoliageRepresentation::MeshCard, false, true);
         for (const auto& record : before)
         {
             const auto* after = registry.Find(record.m_Id);
             ASSERT_NE(after, nullptr);
-            const auto plant = after->RasterRecord();
-            EXPECT_EQ(plant.Identity.z, 1u);
-            EXPECT_FLOAT_EQ(plant.PreviousPositionScale.x, record.m_Position.x);
-            EXPECT_FLOAT_EQ(plant.PreviousPositionScale.y, record.m_Position.y);
-            EXPECT_FLOAT_EQ(plant.PreviousPositionScale.z, record.m_Position.z);
-            EXPECT_GT(plant.PositionScale.y, plant.PreviousPositionScale.y);
+            EXPECT_TRUE(after->m_Survived);
+            const glm::vec3 previous(after->m_PreviousPose.PositionScale);
+            EXPECT_FLOAT_EQ(previous.x, record.m_Position.x);
+            EXPECT_FLOAT_EQ(previous.y, record.m_Position.y);
+            EXPECT_FLOAT_EQ(previous.z, record.m_Position.z);
+            EXPECT_GT(after->m_Position.y, previous.y);
         }
         Regenerate(registry, layers, FlatField(0.75f));
         for (const auto& record : registry.GetRecords())
-            EXPECT_FLOAT_EQ(record.RasterRecord().PreviousPositionScale.y, record.m_Position.y);
+            EXPECT_FLOAT_EQ(record.m_PreviousPose.PositionScale.y, record.m_Position.y);
     }
 
     TEST(FoliageInstanceIdentity, SculptKeepsIdentityAndMovesPosition)

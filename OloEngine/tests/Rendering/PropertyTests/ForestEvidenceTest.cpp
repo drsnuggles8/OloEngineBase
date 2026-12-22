@@ -89,45 +89,35 @@ namespace OloEngine::Tests
 
         template<typename IsActiveFn, typename ReadbackFn, typename CapacityFn>
         [[nodiscard]] FrameCullCheckResult VerifyCutFrameCullViews(
-            u32 layerCount, u32 expectedShadowSlots, IsActiveFn&& isViewActive, ReadbackFn&& readbackCull,
-            CapacityFn&& getCapacity)
+            u32 expectedShadowSlots, IsActiveFn&& isViewActive, ReadbackFn&& readbackCull, CapacityFn&& getCapacity)
         {
             FrameCullCheckResult result;
             const u32 clampedShadowSlots = std::min(expectedShadowSlots, FoliageGPUCuller::kMaxShadowViews);
-            for (u32 layer = 0u; layer < layerCount; ++layer)
+            for (u32 slot = 0u; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
             {
-                for (u32 slot = 0u; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
+                const bool isMain = slot == static_cast<u32>(FoliageGPUCuller::ViewSlot::Main);
+                const bool expectedActive = isMain || slot <= clampedShadowSlots;
+                if (!isViewActive(slot))
                 {
-                    const bool isMain = slot == static_cast<u32>(FoliageGPUCuller::ViewSlot::Main);
-                    const bool expectedActive = isMain || slot <= clampedShadowSlots;
-                    if (!isViewActive(layer, slot))
+                    if (expectedActive)
                     {
-                        if (expectedActive)
-                        {
-                            result.AllExpectedSlotsActive = false;
-                            if (isMain)
-                                ADD_FAILURE() << "main cull absent for layer " << layer;
-                            else
-                                ADD_FAILURE() << "expected CSM shadow cull slot " << slot << " absent for layer "
-                                              << layer;
-                        }
-                        continue;
+                        result.AllExpectedSlotsActive = false;
+                        if (isMain)
+                            ADD_FAILURE() << "main cull absent";
+                        else
+                            ADD_FAILURE() << "expected CSM shadow cull slot " << slot << " absent";
                     }
-                    FoliageGPUCuller::Readback rows{};
-                    if (!readbackCull(layer, static_cast<FoliageGPUCuller::ViewSlot>(slot), rows))
-                    {
-                        result.ReadbackSucceeded = false;
-                        ADD_FAILURE() << "ReadbackCull failed for layer " << layer << " slot " << slot;
-                        continue;
-                    }
-                    const auto capacity = getCapacity(layer, slot);
-                    result.Dropped |= rows.Reserved > capacity.List || rows.Visible != rows.Submitted ||
-                                      rows.ListDemand > 0u || rows.MeshDemand > 0u;
-                    if (isMain)
-                        result.MainSubmitted += rows.Submitted;
-                    else
-                        result.ShadowSubmitted += rows.Submitted;
+                    continue;
                 }
+                FoliageGPUCuller::Readback view{};
+                if (!readbackCull(static_cast<FoliageGPUCuller::ViewSlot>(slot), view))
+                {
+                    result.ReadbackSucceeded = false;
+                    ADD_FAILURE() << "ReadbackCull failed for slot " << slot;
+                    continue;
+                }
+                result.Dropped |= view.Wanted > getCapacity(slot) || view.Demand > 0u;
+                (isMain ? result.MainSubmitted : result.ShadowSubmitted) += view.PlantsVisible;
             }
             return result;
         }
@@ -638,13 +628,13 @@ namespace OloEngine::Tests
                 // frame after each cut. The asynchronous stats ring can skip
                 // captures when full, so its latest sample alone is insufficient.
                 const auto frameCull = VerifyCutFrameCullViews(
-                    renderer.GetLayerCount(), ShadowMap::MAX_CSM_CASCADES,
-                    [&](u32 layer, u32 slot)
-                    { return renderer.IsCullViewActive(layer, slot); },
-                    [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
-                    { return renderer.ReadbackCull(layer, slot, rows); },
-                    [&](u32 layer, u32 slot)
-                    { return renderer.GetCullStreamCapacity(layer, slot); });
+                    ShadowMap::MAX_CSM_CASCADES,
+                    [&](u32 slot)
+                    { return renderer.IsCullViewActive(slot); },
+                    [&](FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& view)
+                    { return renderer.ReadbackCull(slot, view); },
+                    [&](u32 slot)
+                    { return renderer.GetCullStreamCapacity(slot); });
                 ASSERT_TRUE(frameCull.ReadbackSucceeded);
                 overflow += frameCull.Dropped;
                 submitted += frameCull.MainSubmitted;
@@ -734,13 +724,13 @@ namespace OloEngine::Tests
             if (i == 1 || i == 2)
             {
                 const auto poseCull = VerifyCutFrameCullViews(
-                    renderer.GetLayerCount(), FoliageShadowCullSlots(renderer),
-                    [&](u32 layer, u32 slot)
-                    { return renderer.IsCullViewActive(layer, slot); },
-                    [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
-                    { return renderer.ReadbackCull(layer, slot, rows); },
-                    [&](u32 layer, u32 slot)
-                    { return renderer.GetCullStreamCapacity(layer, slot); });
+                    FoliageShadowCullSlots(renderer),
+                    [&](u32 slot)
+                    { return renderer.IsCullViewActive(slot); },
+                    [&](FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& view)
+                    { return renderer.ReadbackCull(slot, view); },
+                    [&](u32 slot)
+                    { return renderer.GetCullStreamCapacity(slot); });
                 ASSERT_TRUE(poseCull.ReadbackSucceeded);
                 EXPECT_FALSE(poseCull.Dropped) << pose.Name;
                 std::cout << "[Forest] " << pose.Name << " main=" << poseCull.MainSubmitted
@@ -1138,13 +1128,13 @@ namespace OloEngine::Tests
             const auto inventory = [&]()
             {
                 return VerifyCutFrameCullViews(
-                    renderer.GetLayerCount(), FoliageShadowCullSlots(renderer),
-                    [&](u32 layer, u32 slot)
-                    { return renderer.IsCullViewActive(layer, slot); },
-                    [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
-                    { return renderer.ReadbackCull(layer, slot, rows); },
-                    [&](u32 layer, u32 slot)
-                    { return renderer.GetCullStreamCapacity(layer, slot); });
+                    FoliageShadowCullSlots(renderer),
+                    [&](u32 slot)
+                    { return renderer.IsCullViewActive(slot); },
+                    [&](FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& view)
+                    { return renderer.ReadbackCull(slot, view); },
+                    [&](u32 slot)
+                    { return renderer.GetCullStreamCapacity(slot); });
             };
             // The captured frame, in its cache mode: its slots, drops and main survivors.
             const auto cull = inventory();
@@ -1540,13 +1530,13 @@ namespace OloEngine::Tests
                 auto& renderer = *foliage.m_Renderer;
                 totalInst = renderer.GetTotalInstanceCount();
                 const auto cull = VerifyCutFrameCullViews(
-                    renderer.GetLayerCount(), FoliageShadowCullSlots(renderer),
-                    [&](u32 layer, u32 slot)
-                    { return renderer.IsCullViewActive(layer, slot); },
-                    [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
-                    { return renderer.ReadbackCull(layer, slot, rows); },
-                    [&](u32 layer, u32 slot)
-                    { return renderer.GetCullStreamCapacity(layer, slot); });
+                    FoliageShadowCullSlots(renderer),
+                    [&](u32 slot)
+                    { return renderer.IsCullViewActive(slot); },
+                    [&](FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& view)
+                    { return renderer.ReadbackCull(slot, view); },
+                    [&](u32 slot)
+                    { return renderer.GetCullStreamCapacity(slot); });
                 if (cull.ReadbackSucceeded)
                 {
                     mainSub = cull.MainSubmitted;
@@ -3624,10 +3614,10 @@ namespace OloEngine::Tests
                 ADD_FAILURE() << "ReadbackCull failed for shadow view";
                 return { .Status = ShadowSurvivorCountStatus::ReadbackFailed, .Count = std::nullopt };
             }
-            return { .Status = ShadowSurvivorCountStatus::Ok, .Count = result.Submitted };
+            return { .Status = ShadowSurvivorCountStatus::Ok, .Count = result.PlantsVisible };
         }
 
-        ShadowSurvivorCountResult CountShadowSurvivors(FoliageRenderer& renderer, u32 layerIndex,
+        ShadowSurvivorCountResult CountShadowSurvivors(FoliageRenderer& renderer,
                                                        const glm::mat4& shadowVP, const glm::vec3& viewPos,
                                                        const std::function<void(const std::function<void()>&)>& runInFrame)
         {
@@ -3644,7 +3634,7 @@ namespace OloEngine::Tests
                 },
                 [&](FoliageGPUCuller::Readback& readback)
                 {
-                    return renderer.ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Shadow, readback);
+                    return renderer.ReadbackCull(FoliageGPUCuller::ViewSlot::Shadow, readback);
                 });
         }
 
@@ -3749,7 +3739,7 @@ namespace OloEngine::Tests
             { return true; },
             [](FoliageGPUCuller::Readback& out)
             {
-                out.Submitted = 0u;
+                out.PlantsVisible = 0u;
                 return true;
             });
         EXPECT_EQ(measuredZero.Status, ShadowSurvivorCountStatus::Ok);
@@ -3761,15 +3751,15 @@ namespace OloEngine::Tests
             { return true; },
             [](FoliageGPUCuller::Readback& out)
             {
-                out.Submitted = 37u;
+                out.PlantsVisible = 37u;
                 return true;
             });
         EXPECT_EQ(measuredPositive.Status, ShadowSurvivorCountStatus::Ok);
         ASSERT_TRUE(measuredPositive.Count.has_value());
         EXPECT_EQ(*measuredPositive.Count, 37u);
 
-        // Real FoliageRenderer paths: dispatch failure on an empty renderer, readback failure on an
-        // inactive layer, and a valid measured zero when the shadow frustum misses the forest.
+        // Real FoliageRenderer paths: dispatch failure on an empty renderer, nothing to read in a
+        // slot no view used, and a valid measured zero when the shadow frustum misses the forest.
         const auto runInFrame = [&](const auto& fn)
         { RunInFrame(fn); };
         const glm::mat4 onTerrainShadowVP =
@@ -3779,7 +3769,7 @@ namespace OloEngine::Tests
         ShadowSurvivorCountResult realDispatchFailure;
         EXPECT_NONFATAL_FAILURE(
             realDispatchFailure =
-                CountShadowSurvivors(*emptyRenderer, 0u, onTerrainShadowVP, glm::vec3(64.0f, 750.0f, 64.0f), runInFrame),
+                CountShadowSurvivors(*emptyRenderer, onTerrainShadowVP, glm::vec3(64.0f, 750.0f, 64.0f), runInFrame),
             "DispatchShadowViewCulling failed");
         EXPECT_EQ(realDispatchFailure.Status, ShadowSurvivorCountStatus::DispatchFailed);
         EXPECT_FALSE(realDispatchFailure.Count.has_value());
@@ -3798,20 +3788,16 @@ namespace OloEngine::Tests
                    { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
                                                           dimensions.z, nullptr, true)); });
 
-        ShadowSurvivorCountResult realReadbackFailure;
-        EXPECT_NONFATAL_FAILURE(
-            realReadbackFailure =
-                CountShadowSurvivors(*renderer, 1u, onTerrainShadowVP, glm::vec3(64.0f, 750.0f, 64.0f), runInFrame),
-            "ReadbackCull failed");
-        EXPECT_EQ(realReadbackFailure.Status, ShadowSurvivorCountStatus::ReadbackFailed);
-        EXPECT_FALSE(realReadbackFailure.Count.has_value());
+        // A slot no view culled into has nothing to read.
+        FoliageGPUCuller::Readback unused;
+        EXPECT_FALSE(renderer->ReadbackCull(static_cast<FoliageGPUCuller::ViewSlot>(FoliageGPUCuller::ShadowSlot(2u)), unused));
 
         const glm::mat4 offTerrainShadowVP =
             glm::ortho(-50.0f, 50.0f, -50.0f, 50.0f, -200.0f, 200.0f) *
             glm::lookAt(glm::vec3(10000.0f, 1500.0f, 10000.0f), glm::vec3(10000.0f, 750.0f, 10000.0f),
                         glm::vec3(0.0f, 0.0f, -1.0f));
         const auto realZero =
-            CountShadowSurvivors(*renderer, 0u, offTerrainShadowVP, glm::vec3(10000.0f, 750.0f, 10000.0f), runInFrame);
+            CountShadowSurvivors(*renderer, offTerrainShadowVP, glm::vec3(10000.0f, 750.0f, 10000.0f), runInFrame);
         EXPECT_EQ(realZero.Status, ShadowSurvivorCountStatus::Ok);
         ASSERT_TRUE(realZero.Count.has_value());
         EXPECT_EQ(*realZero.Count, 0u);
@@ -3837,7 +3823,7 @@ namespace OloEngine::Tests
             const glm::mat4 shadowVP = glm::ortho(-200.0f, 200.0f, -200.0f, 200.0f, -2000.0f, 2000.0f) *
                                        glm::lookAt(glm::vec3(64.0f, 1500.0f, 64.0f), glm::vec3(64.0f, 750.0f, 64.0f),
                                                    glm::vec3(0.0f, 0.0f, -1.0f));
-            return CountShadowSurvivors(*renderer, 0u, shadowVP, glm::vec3(64.0f, 750.0f, 64.0f),
+            return CountShadowSurvivors(*renderer, shadowVP, glm::vec3(64.0f, 750.0f, 64.0f),
                                         [&](const auto& fn)
                                         { RunInFrame(fn); });
         };
@@ -4305,25 +4291,25 @@ namespace OloEngine::Tests
 
     TEST_F(ForestContract, VerifyCutFrameCullViewsRequiresExpectedCsmSlotsAndAllowsZeroSurvivors)
     {
-        constexpr u32 kLayers = 2u;
         constexpr u32 kExpectedShadows = ShadowMap::MAX_CSM_CASCADES;
-        const auto capacityFn = [](u32, u32) -> FoliageRenderer::CullStreamCapacity
-        { return { .List = 100u, .Mesh = 50u }; };
+        const auto capacityFn = [](u32)
+        { return 100u; };
+        const auto readFive = [](FoliageGPUCuller::ViewSlot, FoliageGPUCuller::Readback& view)
+        {
+            view = { .PlantsVisible = 5u, .Wanted = 6u };
+            return true;
+        };
 
         // All expected slots active, with zero survivors on shadow cascades: must pass cleanly.
         const auto zeroSurvivorResult = VerifyCutFrameCullViews(
-            kLayers, kExpectedShadows,
-            [](u32, u32)
+            kExpectedShadows,
+            [](u32)
             { return true; },
-            [](u32, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
+            [](FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& view)
             {
-                rows = {};
+                view = {};
                 if (slot == FoliageGPUCuller::ViewSlot::Main)
-                {
-                    rows.Reserved = 10u;
-                    rows.Visible = 10u;
-                    rows.Submitted = 10u;
-                }
+                    view = { .PlantsVisible = 20u, .Wanted = 22u };
                 return true;
             },
             capacityFn);
@@ -4333,48 +4319,38 @@ namespace OloEngine::Tests
         EXPECT_EQ(zeroSurvivorResult.MainSubmitted, 20u);
         EXPECT_EQ(zeroSurvivorResult.ShadowSubmitted, 0u);
 
-        // Missing expected CSM cascade slot 2 on layer 1: must fail even when other cascades succeed.
+        // Missing expected CSM cascade slot 2: must fail even when other cascades succeed.
         FrameCullCheckResult missingCascadeResult;
         EXPECT_NONFATAL_FAILURE(
             missingCascadeResult = VerifyCutFrameCullViews(
-                kLayers, kExpectedShadows,
-                [](u32 layer, u32 slot)
-                { return !(layer == 1u && slot == FoliageGPUCuller::ShadowSlot(1u)); },
-                [](u32, FoliageGPUCuller::ViewSlot, FoliageGPUCuller::Readback& rows)
-                {
-                    rows = { .Visible = 5u, .Reserved = 5u, .Submitted = 5u };
-                    return true;
-                },
-                capacityFn),
+                kExpectedShadows,
+                [](u32 slot)
+                { return slot != FoliageGPUCuller::ShadowSlot(1u); },
+                readFive, capacityFn),
             "expected CSM shadow cull slot 2 absent");
         EXPECT_FALSE(missingCascadeResult.AllExpectedSlotsActive);
 
-        // Missing main slot 0 on layer 0: must fail.
+        // Missing main slot 0: must fail.
         FrameCullCheckResult missingMainResult;
         EXPECT_NONFATAL_FAILURE(
             missingMainResult = VerifyCutFrameCullViews(
-                kLayers, kExpectedShadows,
-                [](u32 layer, u32 slot)
-                { return !(layer == 0u && slot == static_cast<u32>(FoliageGPUCuller::ViewSlot::Main)); },
-                [](u32, FoliageGPUCuller::ViewSlot, FoliageGPUCuller::Readback& rows)
-                {
-                    rows = { .Visible = 5u, .Reserved = 5u, .Submitted = 5u };
-                    return true;
-                },
-                capacityFn),
+                kExpectedShadows,
+                [](u32 slot)
+                { return slot != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main); },
+                readFive, capacityFn),
             "main cull absent");
         EXPECT_FALSE(missingMainResult.AllExpectedSlotsActive);
 
         // Active cascade with overflow demand: must report Dropped.
         const auto overflowResult = VerifyCutFrameCullViews(
-            1u, kExpectedShadows,
-            [](u32, u32)
+            kExpectedShadows,
+            [](u32)
             { return true; },
-            [](u32, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
+            [&](FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& view)
             {
-                rows = { .Visible = 5u, .Reserved = 5u, .Submitted = 5u };
+                (void)readFive(slot, view);
                 if (static_cast<u32>(slot) == FoliageGPUCuller::ShadowSlot(2u))
-                    rows.ListDemand = 12u;
+                    view.Demand = 12u;
                 return true;
             },
             capacityFn);

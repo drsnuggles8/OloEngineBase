@@ -39,9 +39,9 @@
 // #691 (ADR 0011 §5): V8 foliage two-stream pull. Stream 0 is the 32-byte
 // {vec3 position, vec3 normal, vec2 uv} geometry vertex on the engine-wide
 // binding 57 — the card quad, or the layer's authored plant mesh; stream 1 is
-// FoliageRenderer's 48-byte per-instance VB {PositionScale, RotationHeight,
-// ColorAlpha} riding binding 63 (the reserved stream-1 pull binding — bone
-// influences are just its first tenant), indexed by gl_InstanceIndex. Pulled
+// one plant ref per instance riding binding 63 (the reserved stream-1 pull binding — bone
+// influences are just its first tenant), indexed by gl_InstanceIndex, which includes the
+// draw's BaseInstance as the GL attribute fetch does. Pulled
 // locals under the attribute names in main() keep the body shared; the GL
 // attribute branch below is untouched.
 layout(std430, binding = 57) readonly buffer OloVertexPull
@@ -50,7 +50,7 @@ layout(std430, binding = 57) readonly buffer OloVertexPull
 } b_Vertices;
 layout(std430, binding = 63) readonly buffer OloBonePull
 {
-    float v[];
+    int v[];
 } b_Instances;
 #define OLO_PULLED_VERTEX 1
 #else
@@ -60,9 +60,7 @@ layout(location = 1) in vec3 a_Normal;
 layout(location = 2) in vec2 a_TexCoord;
 
 // Per-instance attributes
-layout(location = 3) in vec4 a_PositionScale;  // xyz = terrain-local pos, w = scale
-layout(location = 4) in vec4 a_RotationHeight; // x = Y rotation (rad), y = height, z = fade, w = unused
-layout(location = 5) in vec4 a_ColorAlpha;     // rgb = tint, a = source slot
+layout(location = 3) in int a_PlantRef; // FoliageTreeTable.glsl: chunk << 6 | slot
 #endif
 
 // Camera UBO (binding 0)
@@ -93,8 +91,7 @@ layout(location = 6) out vec3 v_PrevWorldPos;
 // This plant's authored-mesh share (foliageLevelShare), decided per INSTANCE in this stage so the
 // fragment cannot re-derive it and disagree (issue #1233).
 layout(location = 7) out float v_MeshCoverage;
-// This plant's own draw in [0, 1) — foliageLodInstanceHash of its
-// terrain-local pivot (issue #1237). Carried rather than re-hashed in the
+// This plant's own draw in [0, 1), PlantMotion.seed (issue #1237). Carried rather than re-made in the
 // fragment stage for the same reason v_MeshCoverage is: it decorrelates the
 // hand-over dither PER PLANT, and a fragment that hashed its own interpolated
 // position would get a different number for every pixel, which is a
@@ -118,20 +115,13 @@ void main()
     vec3 a_Position = vec3(b_Vertices.v[vertBase + 0], b_Vertices.v[vertBase + 1], b_Vertices.v[vertBase + 2]);
     vec3 a_Normal = vec3(b_Vertices.v[vertBase + 3], b_Vertices.v[vertBase + 4], b_Vertices.v[vertBase + 5]);
     vec2 a_TexCoord = vec2(b_Vertices.v[vertBase + 6], b_Vertices.v[vertBase + 7]);
-    int instBase = gl_InstanceIndex * 12;
-    vec4 a_PositionScale = vec4(b_Instances.v[instBase + 0], b_Instances.v[instBase + 1],
-                                b_Instances.v[instBase + 2], b_Instances.v[instBase + 3]);
-    vec4 a_RotationHeight = vec4(b_Instances.v[instBase + 4], b_Instances.v[instBase + 5],
-                                 b_Instances.v[instBase + 6], b_Instances.v[instBase + 7]);
-    vec4 a_ColorAlpha = vec4(b_Instances.v[instBase + 8], b_Instances.v[instBase + 9],
-                             b_Instances.v[instBase + 10], b_Instances.v[instBase + 11]);
+    int a_PlantRef = b_Instances.v[gl_InstanceIndex];
 #endif
 #ifndef OLO_INSTANCE_NO_FORWARD
     v_InstanceIndex = 0;
 #endif
-    uint sourceSlot = uint(a_ColorAlpha.w);
     PlantMotion plant;
-    if (!resolvePlantMotion(sourceSlot, a_PositionScale, a_RotationHeight.xy, plant))
+    if (!resolvePlantMotion(uint(a_PlantRef), plant))
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
         return;
@@ -139,7 +129,6 @@ void main()
     float scale = plant.positionScale.w;
     float rotation = plant.rotationHeight.x;
     float height = plant.rotationHeight.y;
-    float fade = a_RotationHeight.z;
     bool isAuthoredMesh = u_MeshParams.x > 0.5;
 
     // ── LOD transition + density (issue #1237) ──────────────────────────────
@@ -154,14 +143,11 @@ void main()
     vec3 lodPivotPrev = (plant.previousModel * vec4(plant.previousPositionScale.xyz, 1.0)).xyz;
     float lodDist = distance(lodPivot, u_MeshViewPos.xyz);
     float lodPrevDist = distance(lodPivotPrev, u_PrevMeshViewPos.xyz);
-    float instanceSeed = foliageLodInstanceHash(lodInstancePos);
+    float instanceSeed = plant.seed;
 
-    // The thinning fade rides the EXISTING per-instance fade lane, so every
-    // consumer downstream (v_Fade in both fragment programs, the alpha the
-    // G-Buffer resolves) picks it up with no new plumbing — and a layer with
-    // the feature off multiplies by exactly 1.
+    // The thinning fade is v_Fade, which both fragment programs and the alpha the
+    // G-Buffer resolves already multiply by; with the feature off it is exactly 1.
     float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist);
-    fade *= densityAlpha;
     // Coverage preservation: the survivors grow by the factor that keeps the
     // layer covering what it covered unthinned. UNIFORM in `scale`, which is
     // the same lane the card's anisotropy and the mesh's uniform scaling both
@@ -202,7 +188,7 @@ void main()
     vec3 localNormal = meshLayerCard ? foliageCardNormal(u_MeshParams.w) : a_Normal;
     vec3 rotatedNormal = rotY * localNormal;
 
-    FoliageDeformation deformation = foliageDeform(rotatedPos, a_Position, plant.positionScale.xyz, a_RotationHeight.w,
+    FoliageDeformation deformation = foliageDeform(rotatedPos, a_Position, plant.positionScale.xyz, plant.windPhase,
                                                    plantParent.current, plant.previousModel, plant.previousPositionScale.xyz);
     vec3 rotatedPosPrev = deformation.Previous;
     rotatedPos = deformation.Current;
@@ -222,7 +208,7 @@ void main()
     {
         vec3 size = uniformScale ? vec3(height * scale) : vec3(scale, height * scale, scale);
         mat3 shapeJacobian = rotY * mat3(vec3(size.x, 0.0, 0.0), vec3(0.0, size.y, 0.0), vec3(0.0, 0.0, size.z));
-        rotatedNormal = foliageWindNormal(localNormal, a_Position, plant.positionScale.xyz, a_RotationHeight.w,
+        rotatedNormal = foliageWindNormal(localNormal, a_Position, plant.positionScale.xyz, plant.windPhase,
                                           shapeJacobian, displacement, plantParent.current);
     }
 
@@ -245,9 +231,9 @@ void main()
     v_PrevWorldPos = worldPosPrev;
     v_Normal = normalize(mat3(plantParent.normal) * rotatedNormal);
     v_TexCoord = a_TexCoord;
-    v_Color = u_WindWeights.w > 0.5 ? vec3(clamp(length(displacement) / max(abs(u_WindStrength) * 2.5, 1e-5), 0.0, 1.0), 0.0, 1.0) : a_ColorAlpha.rgb;
+    v_Color = u_WindWeights.w > 0.5 ? vec3(clamp(length(displacement) / max(abs(u_WindStrength) * 2.5, 1e-5), 0.0, 1.0), 0.0, 1.0) : plant.tint;
     v_AlphaCutoff = u_AlphaCutoff;
-    v_Fade = fade;
+    v_Fade = densityAlpha;
 
     gl_Position = u_ViewProjection * vec4(worldPos, 1.0);
 

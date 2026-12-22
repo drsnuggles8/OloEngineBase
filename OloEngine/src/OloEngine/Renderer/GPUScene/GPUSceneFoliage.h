@@ -6,25 +6,16 @@
 
 namespace OloEngine
 {
-    // GPU Scene's dense foliage records (#2118). A publication owns the
-    // immutable local poses. The parent is one ordinary GPU Scene instance
-    // per terrain, so moving a forest costs one transform update. A link is
-    // a source slot within the publication bound alongside the draw. Retiring
-    // that publication retires its VAOs, links and records together.
+    // GPU Scene's foliage records (#2118). A publication owns the
+    // immutable local poses, in the tree table (FoliageTreeTable.h). The parent is one ordinary
+    // GPU Scene instance per terrain, so moving a forest costs one transform update. A link is
+    // a plant ref into the table bound alongside the draw. Retiring
+    // that publication retires its VAOs, links and table together.
     struct GPUScenePlantPose
     {
         glm::vec4 PositionScale{};
         glm::vec2 RotationHeight{};
     };
-
-    struct alignas(16) GPUScenePlant
-    {
-        glm::vec4 PositionScale{};
-        glm::vec4 PreviousPositionScale{};
-        glm::vec4 RotationHeight{}; // current xy, previous zw
-        glm::uvec4 Identity{};      // stable id low/high, survived, reserved
-    };
-    static_assert(sizeof(GPUScenePlant) == 64);
 
     struct alignas(16) GPUScenePlantParent
     {

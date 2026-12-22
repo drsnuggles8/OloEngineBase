@@ -65,44 +65,16 @@ namespace OloEngine::FoliageLod
     // reciprocal square root in CoverageCompensation.
     inline constexpr f32 kMinKeepFraction = 1.0f / 256.0f;
 
-    // @brief Deterministic per-instance draw in [0, 1) from a plant's
-    // terrain-local position.
-    //
-    // Keyed on POSITION because a plant's compacted slot can change as other
-    // plants enter or leave the frustum, even with stable order. Its position
-    // is the plant's identity everywhere else in the foliage stack (wind phase,
-    // previous-frame deformation), and it is what makes this hash stable
-    // across a cull, a leave-and-return and a backend switch.
-    //
-    // An integer avalanche over the quantised position, for the reason
-    // FoliagePlacement::HashCell is one: a bit-reinterpreting float hash that
-    // finishes with a single multiply-and-shift collapsed an 80x80 grid onto 32
-    // distinct values (#1254). A thinning mask built on 32 values deletes
-    // plants in diagonal stripes.
-    [[nodiscard]] inline f32 InstanceHash(glm::vec3 terrainLocalPos)
-    {
-        // Quantise to a millimetre so the value is stable against the last
-        // bits of a position that has been through a terrain transform.
-        const auto qx = static_cast<u32>(static_cast<i32>(std::floor(terrainLocalPos.x * 1000.0f)));
-        const auto qy = static_cast<u32>(static_cast<i32>(std::floor(terrainLocalPos.y * 1000.0f)));
-        const auto qz = static_cast<u32>(static_cast<i32>(std::floor(terrainLocalPos.z * 1000.0f)));
-
-        u32 h = qx * 0x8DA6B343u ^ qy * 0xD8163841u ^ qz * 0xCB1AB31Fu;
-        h ^= h >> 16;
-        h *= 0x7FEB352Du;
-        h ^= h >> 15;
-        h *= 0x846CA68Bu;
-        h ^= h >> 16;
-        // 24 bits into [0, 1): exactly representable in f32, and the low bits
-        // of an avalanche hash are the ones worth keeping.
-        return static_cast<f32>(h >> 8) * (1.0f / 16777216.0f);
-    }
+    // The per-instance draw in [0, 1) every function here takes comes from the tree table
+    // (FoliageTreeTable::Hash): an integer hash of the plant's packed position, so the cull,
+    // every vertex stage and the CPU get the same number for the same plant whatever their
+    // float arithmetic does.
 
     // @brief This instance's own distance for a transition whose authored
     // threshold is `nominal`.
     //
     // @param nominal    the authored threshold, in world units
-    // @param offset01   this instance's InstanceHash
+    // @param offset01   this instance's own draw in [0, 1)
     // @param spread     world units the per-instance offsets spread over; 0
     //                   restores the pre-#1237 behaviour exactly (every plant
     //                   on the authored number)
@@ -344,9 +316,9 @@ namespace OloEngine::FoliageLod
     // authored-mesh coverage (#1533): MeshCoverageLod's far edge at its largest,
     // with the plant's spread offset at the top of its range and the receding
     // hysteresis shift. FoliageGPUCuller admits exactly the plants inside it into
-    // the mesh region, so a plant the region leaves out is one every mesh draw
-    // would have collapsed. Padded because the two sides measure in different
-    // spaces: terrain-local in the cull, render-relative in the vertex stage.
+    // a mesh level, so a plant the level leaves out is one every mesh draw
+    // would have collapsed. Padded because the two sides round differently: the cull
+    // measures from the terrain-local eye, the vertex stage render-relative.
     // 0 for a layer with no mesh band.
     [[nodiscard]] inline f32 MeshRegionReach(f32 bandStart, f32 bandEnd, f32 spread, f32 hysteresis)
     {
@@ -355,6 +327,19 @@ namespace OloEngine::FoliageLod
         const f32 end = glm::max(bandEnd, bandStart + 1e-3f);
         const f32 reach = end + (0.5f * glm::max(spread, 0.0f)) + (glm::max(bandStart, 0.0f) * glm::max(hysteresis, 0.0f));
         return (reach * 1.001f) + 0.05f;
+    }
+
+    // @brief The nearest a plant's root can be to the viewer and still have a pixel on the FAR
+    // side of a hand-over (#2092): the band's near edge with the spread at the bottom of its
+    // range and the approaching hysteresis shift, padded like MeshRegionReach. The cull
+    // leaves a plant nearer than this out of the coarser level's draw.
+    [[nodiscard]] inline f32 MeshRegionStart(f32 bandStart, f32 bandEnd, f32 spread, f32 hysteresis)
+    {
+        if (!(bandEnd > 0.0f))
+            return 0.0f;
+        const f32 start = glm::max(bandStart, 0.0f);
+        const f32 nearest = start - (0.5f * glm::max(spread, 0.0f)) - (start * glm::max(hysteresis, 0.0f));
+        return glm::max((nearest * 0.999f) - 0.05f, 0.0f);
     }
 
     // @brief Every authored density-LOD number, sanitised once so the shader
@@ -429,7 +414,7 @@ namespace OloEngine::FoliageLod
     };
 
     // @brief Evaluate the density LOD for one plant. THE function both the
-    // vertex stages and FoliageInstanceCull.comp call — the cull drops a row
+    // vertex stages and FoliagePlantMark.comp call — the cull drops a row
     // exactly when this says Alpha is 0, so a plant the cull removed is one
     // the draw would have drawn fully transparent and never one that was still
     // visible.

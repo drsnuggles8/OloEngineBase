@@ -5,12 +5,13 @@
 // stage assumptions — the same contract FoliageInstanceGeometry.glsl beside it
 // keeps, and for the same reason. EVERY consumer calls these: the beauty and
 // G-Buffer vertex stage, the impostor vertex stage, the shadow depth stage and
-// FoliageInstanceCull.comp. A stage that decided its own thinning would drop a
+// FoliagePlantMark.comp. A stage that decided its own thinning would drop a
 // plant from the colour pass and keep its shadow, which reads downstream as a
 // shadow with nothing casting it.
 //
-// The C++ header carries the full rationale — why the hash is keyed on
-// position, why the spread is centred, why the compensation inverts the
+// The per-instance draw in [0, 1) that several of these take is oloTreeDecode's Seed.
+//
+// The C++ header carries the full rationale — why the spread is centred, why the compensation inverts the
 // EFFECTIVE keep fraction rather than the raw one, and what the anti-
 // oscillation guarantee is and is not. Keep the two in step; the contract test
 // (tests/Rendering/FoliageLodTransitionContractTest.cpp) evaluates the C++
@@ -21,24 +22,6 @@
 
 // Twin of FoliageLod::kMinKeepFraction.
 #define OLO_FOLIAGE_MIN_KEEP_FRACTION (1.0 / 256.0)
-
-// Deterministic per-instance draw in [0, 1) from the plant's TERRAIN-LOCAL
-// position — the same lane (a_PositionScale.xyz) the cull kernel reads, so a
-// compacted row and its source row hash identically.
-float foliageLodInstanceHash(vec3 terrainLocalPos)
-{
-    uint qx = uint(int(floor(terrainLocalPos.x * 1000.0)));
-    uint qy = uint(int(floor(terrainLocalPos.y * 1000.0)));
-    uint qz = uint(int(floor(terrainLocalPos.z * 1000.0)));
-
-    uint h = qx * 0x8DA6B343u ^ qy * 0xD8163841u ^ qz * 0xCB1AB31Fu;
-    h ^= h >> 16;
-    h *= 0x7FEB352Du;
-    h ^= h >> 15;
-    h *= 0x846CA68Bu;
-    h ^= h >> 16;
-    return float(h >> 8) * (1.0 / 16777216.0);
-}
 
 // This instance's own threshold for a transition authored at `nominal`.
 // `spread` decorrelates the layer's ring into a band (mean is still

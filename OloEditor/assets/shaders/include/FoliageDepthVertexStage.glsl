@@ -5,8 +5,7 @@
 // #691 (ADR 0011 §5): V8 foliage two-stream pull — stream 0 = the
 // 32-byte {vec3 position, vec3 normal, vec2 uv} geometry vertex on the
 // engine-wide binding 57 (the card quad, or the layer's authored plant mesh),
-// stream 1 = FoliageRenderer's 48-byte per-instance VB {PositionScale,
-// RotationHeight, ColorAlpha} on the reserved stream-1 binding 63, indexed by
+// stream 1 = one plant ref per instance on the reserved stream-1 binding 63, indexed by
 // gl_InstanceIndex. Pulled locals under the attribute names in main() keep the
 // body shared (FoliageInstanceVertexStage.glsl carries the canonical comment).
 layout(std430, binding = 57) readonly buffer OloVertexPull
@@ -15,7 +14,7 @@ layout(std430, binding = 57) readonly buffer OloVertexPull
 } b_Vertices;
 layout(std430, binding = 63) readonly buffer OloBonePull
 {
-    float v[];
+    int v[];
 } b_Instances;
 #define OLO_PULLED_VERTEX 1
 #else
@@ -25,9 +24,7 @@ layout(location = 1) in vec3 a_Normal;
 layout(location = 2) in vec2 a_TexCoord;
 
 // Per-instance attributes
-layout(location = 3) in vec4 a_PositionScale;  // xyz = terrain-local pos, w = scale
-layout(location = 4) in vec4 a_RotationHeight; // x = Y rotation (rad), y = height, z = fade, w = unused
-layout(location = 5) in vec4 a_ColorAlpha;     // rgb = tint, a = source slot
+layout(location = 3) in int a_PlantRef; // FoliageTreeTable.glsl: chunk << 6 | slot
 #endif
 
 // Camera UBO (binding 0) — contains light VP during shadow pass
@@ -64,20 +61,13 @@ void main()
     int vertBase = gl_VertexIndex * 8;
     vec3 a_Position = vec3(b_Vertices.v[vertBase + 0], b_Vertices.v[vertBase + 1], b_Vertices.v[vertBase + 2]);
     vec2 a_TexCoord = vec2(b_Vertices.v[vertBase + 6], b_Vertices.v[vertBase + 7]);
-    int instBase = gl_InstanceIndex * 12;
-    vec4 a_PositionScale = vec4(b_Instances.v[instBase + 0], b_Instances.v[instBase + 1],
-                                b_Instances.v[instBase + 2], b_Instances.v[instBase + 3]);
-    vec4 a_RotationHeight = vec4(b_Instances.v[instBase + 4], b_Instances.v[instBase + 5],
-                                 b_Instances.v[instBase + 6], b_Instances.v[instBase + 7]);
-    vec4 a_ColorAlpha = vec4(b_Instances.v[instBase + 8], b_Instances.v[instBase + 9],
-                             b_Instances.v[instBase + 10], b_Instances.v[instBase + 11]);
+    int a_PlantRef = b_Instances.v[gl_InstanceIndex];
 #endif
 #ifndef OLO_INSTANCE_NO_FORWARD
     v_InstanceIndex = 0;
 #endif
-    uint sourceSlot = uint(a_ColorAlpha.w);
     PlantMotion plant;
-    if (!resolvePlantMotion(sourceSlot, a_PositionScale, a_RotationHeight.xy, plant))
+    if (!resolvePlantMotion(uint(a_PlantRef), plant))
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
         return;
@@ -95,10 +85,10 @@ void main()
     vec3 lodPivotPrev = (plant.previousModel * vec4(plant.previousPositionScale.xyz, 1.0)).xyz;
     float lodDist = distance(lodPivot, u_MeshViewPos.xyz);
     float lodPrevDist = distance(lodPivotPrev, u_PrevMeshViewPos.xyz);
-    float instanceSeed = foliageLodInstanceHash(plant.positionScale.xyz);
+    float instanceSeed = plant.seed;
     float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist);
     scale *= foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodDist);
-    v_LodSeedFade = vec2(instanceSeed, densityAlpha * a_RotationHeight.z);
+    v_LodSeedFade = vec2(instanceSeed, densityAlpha);
 
     // A mesh layer's far card faces the MAIN view and is scaled like the mesh,
     // exactly as the beauty stage places it (#1533), so it casts the shape the
@@ -110,7 +100,7 @@ void main()
     vec3 rotatedPos = foliageInstanceRotation(facing) *
                       foliageInstanceLocalPos(a_Position, scale, height, isAuthoredMesh || meshLayerCard);
 
-    rotatedPos = foliageDeform(rotatedPos, a_Position, plant.positionScale.xyz, a_RotationHeight.w,
+    rotatedPos = foliageDeform(rotatedPos, a_Position, plant.positionScale.xyz, plant.windPhase,
                                plantParent.current, plant.previousModel).Current;
 
     vec3 instancePos = plant.positionScale.xyz;

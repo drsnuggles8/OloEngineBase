@@ -228,7 +228,7 @@ bool foliageLevelIsEmpty(bool isMesh, float share)
 // DENSITY as well as shape. Interleaved gradient noise is uniform over a 3x3
 // neighbourhood by construction, which is the property the partition needs.
 //
-// `instanceSeed` is this plant's own draw (foliageLodInstanceHash). Without it
+// `instanceSeed` is this plant's own draw (PlantMotion.seed). Without it
 // two overlapping plants mid-hand-over at the same pixel make the SAME
 // keep/discard decision, so their bands correlate and the thinning shows up as
 // a moire between them rather than as noise. It must be a per-INSTANCE

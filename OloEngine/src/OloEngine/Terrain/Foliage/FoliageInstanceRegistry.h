@@ -17,14 +17,14 @@ namespace OloEngine
 {
     // Canonical identity for foliage instances (issue #1230).
     //
-    // Before this, a plant WAS its row index in the per-layer instance VBO:
+    // Before this, a plant WAS its row index in a per-layer instance buffer:
     // GenerateInstances rebuilt every layer wholesale, so every regeneration
     // renumbered every plant. Nothing downstream could say "this plant" across
     // two frames, which is what visibility and residency work (#1240, #1233)
     // needs to hang state off.
     //
     // The registry gives each plant a stable id that is INDEPENDENT of the
-    // instance-buffer row order. The GPU row stays a projection of the record;
+    // table's row order. The GPU row stays a projection of the record;
     // the record is the truth.
     //
     // ── What identity is keyed on ─────────────────────────────────────────
@@ -253,7 +253,7 @@ namespace OloEngine
         // Physical layer slot at generation time. Convenience for submission;
         // NOT identity — m_Key.m_LayerKey is.
         u32 m_LayerIndex = 0;
-        // Row in the layer's instance VBO. A PROJECTION of the record, not
+        // Row in the layer's part of the tree table. A PROJECTION of the record, not
         // identity: it changes freely between regenerations and the id does
         // not. Nothing may key state on it.
         u32 m_BufferIndex = 0;
@@ -275,11 +275,6 @@ namespace OloEngine
         [[nodiscard]] GPUScenePlantPose Pose() const
         {
             return { glm::vec4(m_Position, m_Scale), { m_Rotation, m_Height } };
-        }
-
-        [[nodiscard]] GPUScenePlant RasterRecord() const
-        {
-            return { Pose().PositionScale, m_PreviousPose.PositionScale, glm::vec4(m_Rotation, m_Height, m_PreviousPose.RotationHeight), { static_cast<u32>(m_Id), static_cast<u32>(m_Id >> 32u), m_Survived ? 1u : 0u, 0u } };
         }
 
         // Terrain-local AABB for this one plant.
@@ -416,7 +411,7 @@ namespace OloEngine
                         FoliageRepresentation representation, bool variantUnavailable,
                         const FoliageBoundsProfile& boundsProfile = {});
 
-        // bufferIndex is the row this instance occupies in the layer's VBO.
+        // bufferIndex is the row this instance occupies in the layer's part of the tree table.
         void AddInstance(u32 cellX, u32 cellZ, const FoliageInstanceData& row, u32 bufferIndex);
 
         void EndLayer();
@@ -463,7 +458,7 @@ namespace OloEngine
 
         [[nodiscard]] FoliageInstanceId FindByPlacement(const FoliagePlacementKey& key) const;
 
-        // The id occupying a row of a layer's instance VBO, or invalid. The
+        // The id occupying a row of a layer's part of the tree table, or invalid. The
         // reverse direction of m_BufferIndex — the only sanctioned way to get
         // from a buffer row back to identity.
         [[nodiscard]] FoliageInstanceId GetIdForBufferRow(u32 layerIndex, u32 row) const;

@@ -8,18 +8,18 @@ layout(std430, binding = 16) readonly buffer OloPlantParent
     mat4 current;
     mat4 previous;
     mat4 normal;
-    uvec4 link;
+    uvec4 link; // owner slot, generation, use the prior local pose, reserved
 } plantParent;
 
-// FoliageCullLayerHeader followed by group bounds, row-to-group indices,
-// then GPUScenePlant records. The tail need not start on a vec4 boundary.
-layout(std430, binding = 19) readonly buffer OloPlantTable
+// The tree table the cull read (FoliageTreeTable.h), immutable for this publication.
+layout(std430, binding = 19) readonly buffer OloTreeTable
 {
-    uvec4 header;
-    vec4 bounds0;
-    vec4 bounds1;
-    uint words[];
-} plantTable;
+    uvec4 t_Counts;  // layers, chunks, plants, moved poses
+    uvec4 t_Offsets; // where each of the four starts in t_Words
+    uvec4 t_Reserved[2];
+    uint t_Words[];
+};
+#include "FoliageTreeTable.glsl"
 
 struct PlantMotion
 {
@@ -28,43 +28,49 @@ struct PlantMotion
     vec2 rotationHeight;
     vec2 previousRotationHeight;
     mat4 previousModel;
+    vec3 tint;
+    float windPhase;
+    float seed; // the plant's own draw in [0, 1), the one the cull thinned it by
 };
 
-vec4 plantVector(uint start)
+// The plant behind a ref of the instance stream. False for a ref this table does not have.
+bool resolvePlantMotion(uint plantRef, out PlantMotion plant)
 {
-    return uintBitsToFloat(uvec4(plantTable.words[start], plantTable.words[start + 1u],
-                                 plantTable.words[start + 2u], plantTable.words[start + 3u]));
-}
-
-PlantMotion plantMotion(uint slot)
-{
-    // A row is local to this immutable publication. Never index the table
-    // with an indirect draw's compacted instance index.
-    uint base = plantTable.header.z + plantTable.header.y + 16u * slot;
-    vec4 position = plantVector(base);
-    vec4 shape = plantVector(base + 8u);
-    bool replaced = plantParent.link.z != 0u;
-    bool survived = !replaced || plantTable.words[base + 14u] != 0u;
-    bool usePrior = replaced && survived;
-    return PlantMotion(position, usePrior ? plantVector(base + 4u) : position,
-                       shape.xy, usePrior ? shape.zw : shape.xy,
-                       survived ? plantParent.previous : plantParent.current);
-}
-
-bool resolvePlantMotion(uint sourceSlot, vec4 positionScale, vec2 rotationHeight, out PlantMotion plant)
-{
-    // A refused cull publication has only a descriptor with a zero count.
-    // Its uncompacted VBO still has every local pose. On replacement there
-    // is no reliable correspondence, so reset history like a new plant.
-    if (plantTable.header.y == 0u)
-    {
-        plant = PlantMotion(positionScale, positionScale, rotationHeight, rotationHeight,
-                            plantParent.link.z != 0u ? plantParent.current : plantParent.previous);
-        return true;
-    }
-    if (sourceSlot >= plantTable.header.y)
+    uint chunkIndex = plantRef >> 6u;
+    uint slot = plantRef & 63u;
+    if (chunkIndex >= t_Counts.y)
         return false;
-    plant = plantMotion(sourceSlot);
+    uint chunk = oloTreeChunk(chunkIndex);
+    if (slot >= oloTreeChunkCount(chunk))
+        return false;
+    FoliageTree tree = oloTreeDecode(chunk, slot);
+    plant.positionScale = vec4(tree.Position, tree.Scale);
+    plant.rotationHeight = vec2(tree.Yaw, tree.Height);
+    plant.tint = tree.Tint;
+    plant.windPhase = tree.WindPhase;
+    plant.seed = tree.Seed;
+
+    // On the frame a new publication replaces the last, a plant that was already there moves
+    // from where it was, and a new one starts at rest. A plant without a moved pose of
+    // its own stood exactly here.
+    plant.previousPositionScale = plant.positionScale;
+    plant.previousRotationHeight = plant.rotationHeight;
+    plant.previousModel = plantParent.previous;
+    if (plantParent.link.z != 0u)
+    {
+        uint word = slot >> 5u;
+        uint bit = 1u << (slot & 31u);
+        if ((t_Words[chunk + 8u + word] & bit) == 0u)
+            plant.previousModel = plantParent.current;
+        else if ((t_Words[chunk + 10u + word] & bit) != 0u)
+        {
+            uint below = uint(bitCount(t_Words[chunk + 10u + word] & (bit - 1u))) +
+                         (word == 1u ? uint(bitCount(t_Words[chunk + 10u])) : 0u);
+            uint pose = t_Offsets.w + 8u * (t_Words[chunk + 3u] + below);
+            plant.previousPositionScale = uintBitsToFloat(uvec4(t_Words[pose], t_Words[pose + 1u], t_Words[pose + 2u], t_Words[pose + 3u]));
+            plant.previousRotationHeight = uintBitsToFloat(uvec2(t_Words[pose + 4u], t_Words[pose + 5u]));
+        }
+    }
     return true;
 }
 

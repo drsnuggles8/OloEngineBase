@@ -87,8 +87,8 @@ new keys in it is a regression report nobody asked for.
 
 - `OloEngine/src/OloEngine/Terrain/Foliage/FoliageLodTransition.h` — the math, and its GLSL twin
   `OloEditor/assets/shaders/include/FoliageLodTransition.glsl`. Every consumer compiles the same
-  functions: four vertex stages, three fragment stages and `FoliageInstanceCull.comp`, which drops a
-  row exactly where the vertex stages would have drawn it at alpha zero.
+  functions: four vertex stages, three fragment stages and `FoliagePlantMark.comp`, which drops a
+  plant exactly where the vertex stages would have drawn it at alpha zero.
 - `OloEngine/tests/Rendering/FoliageLodTransitionContractTest.cpp` — the contracts above.
 - `OloEngine/tests/Rendering/PropertyTests/FoliageLodCoverageEvidenceTest.cpp` — the dispersion, the
   three coverage arms and the cost, on a live GL context.

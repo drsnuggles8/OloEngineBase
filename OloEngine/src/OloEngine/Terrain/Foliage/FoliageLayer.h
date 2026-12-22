@@ -485,11 +485,13 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::CastShadows)>::Value;
     };
 
-    // Per-instance data for GPU (must match shader layout)
+    // One plant at full precision: what the generator places, and what the ray-traced vegetation
+    // uploads for the few plants near the eye (VegetationSurfaceCache). The raster passes read
+    // the tree table instead (FoliageTreeTable.h), 16 bytes a plant.
     struct FoliageInstanceData
     {
         glm::vec4 PositionScale;  // xyz = terrain-local pos, w = uniform scale
-        glm::vec4 RotationHeight; // x = Y-axis rotation (radians), y = height, z = fade, w = stable wind phase
-        glm::vec4 ColorAlpha;     // rgb = tint, a = cutoff at placement, source slot after registration
+        glm::vec4 RotationHeight; // x = Y-axis rotation (radians), y = height, z = fade, w = wind phase
+        glm::vec4 ColorAlpha;     // rgb = tint, a = alpha cutoff
     };
 } // namespace OloEngine

@@ -23,6 +23,7 @@
 
 // Initialize the HAL before gtest can introduce Windows Yield/MemoryBarrier macros.
 #include "OloEnginePCH.h"
+#include "FoliageTreeTableTestSupport.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneFoliage.h"
 #include "OloEngine/Core/DebugLevers.h"
@@ -48,8 +49,7 @@ TEST(VulkanPassSuite, SkipsWhenNotCompiledIn)
 #include "OloEngine/Renderer/RayTracing/DeformedSurfaceCache.h"
 #include "OloEngine/Renderer/RayTracing/GroomSurfaceCache.h"
 #include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
-#include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
-#include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
+#include "OloEngine/Terrain/Foliage/FoliageTreeTable.h"
 #include "OloEngine/Particle/ParticleBatchRenderer.h"
 #include "OloEngine/Precipitation/ScreenSpacePrecipitation.h"
 #include "OloEngine/Renderer/OITBlendState.h"
@@ -8781,29 +8781,14 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     vao->AddVertexBuffer(quadVB);
     vao->SetIndexBuffer(IndexBuffer::Create(quadIndices, 6));
 
-    // Three instances: red / green / blue cards at x -0.6 / 0 / +0.6, scale
-    // 0.5, height 1, fade 1, cutoff 0.5. Identity VP + identity u_Model =>
-    // card i spans x = pos.x +- 0.25, y = pos.y .. pos.y + 0.5 in NDC.
-    struct FoliageInstance
-    {
-        glm::vec4 PositionScale;
-        glm::vec4 RotationHeight;
-        glm::vec4 ColorAlpha;
-    };
-    static_assert(sizeof(FoliageInstance) == 48, "V8 instance stride is 48 bytes");
-    // Reverse the source links and poison the culling positions. Reading
-    // either the compacted index or the VBO pose now fails the colour probes.
-    const std::array<FoliageInstance, 3> instances{
-        FoliageInstance{ { 9.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f, 2.0f } },
-        FoliageInstance{ { 9.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 1.0f } },
-        FoliageInstance{ { 9.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f } },
-    };
-    auto instanceVB = VertexBuffer::Create(static_cast<u32>(sizeof(instances)));
-    instanceVB->SetLayout({ { ShaderDataType::Float4, "a_PositionScale" },
-                            { ShaderDataType::Float4, "a_RotationHeight" },
-                            { ShaderDataType::Float4, "a_ColorAlpha" } });
-    instanceVB->SetData({ instances.data(), static_cast<u32>(sizeof(instances)) });
-    vao->AddInstanceBuffer(instanceVB);
+    // Three plants of one chunk: red / green / blue cards, scale 0.5, height 1. Identity VP +
+    // identity u_Model => card i spans x = pos.x +- 0.25, y = pos.y .. pos.y + 0.5 in NDC.
+    // The stream lists them blue first, so a stage that takes the instance index for the slot
+    // fails the colour probes.
+    std::array<u32, 3> refs{ 2u, 1u, 0u };
+    auto refStream = FoliageGPUCuller::CreateRefStream(3u, refs.data());
+    ASSERT_TRUE(refStream);
+    vao->AddInstanceBuffer(refStream);
 
     // --- every binding the shader declares ----------------------------------
     ShaderBindingLayout::CameraUBO cameraData{};
@@ -8850,26 +8835,40 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     auto windUbo = UniformBuffer::Create(sizeof(windZeros), 15);
     windUbo->SetData(windZeros.data(), sizeof(windZeros));
 
-    const GPUScenePlantParent parent{};
+    // The middle of the plants' square over the middle of the frame, their feet at -0.25.
+    GPUScenePlantParent parent{};
+    parent.Current = parent.Previous = glm::translate(glm::mat4(1.0f), glm::vec3(-0.6f, -0.25f, -0.1f));
     auto parentBuffer = StorageBuffer::Create(sizeof(parent), 16);
     parentBuffer->SetData(&parent, sizeof(parent));
     parentBuffer->Bind();
-    // 12 header words, one group (8), three membership words, three records.
-    std::array<u32, 23 + 3 * sizeof(GPUScenePlant) / sizeof(u32)> table{};
-    table[0] = 1u;
-    table[1] = 3u;
-    table[2] = 8u;
+    // A table by hand: header, one layer, one chunk whose square is 1.2 wide, three plants.
+    struct SmallTable
+    {
+        FFoliageTreeTableHeader Header;
+        FFoliageLayerRecord Layer;
+        FFoliageChunkRecord Chunk;
+        std::array<FFoliageTreeRow, 3> Rows;
+    } table;
+    static_assert(sizeof(SmallTable) == 3 * 64 + 3 * 16);
+    table.Header.LayerCount = table.Header.ChunkCount = 1u;
+    table.Header.RowCount = 3u;
+    table.Header.ChunkOffset = 16u;
+    table.Header.RowOffset = 32u;
+    table.Header.MovedOffset = 44u;
+    table.Layer.ChunkCount = 1u;
+    table.Layer.PlantCount = 3u;
+    table.Layer.ChunkSize = 1.2f;
+    table.Layer.ScaleMin = 0.5f;
+    table.Layer.TintScale = 1.0f;
+    table.Chunk.LayerCount = 3u << 16u;
     for (u32 slot = 0; slot < 3u; ++slot)
     {
-        GPUScenePlant plant{};
-        plant.PositionScale = { (1.0f - static_cast<f32>(slot)) * 0.6f, -0.25f, 0.5f, 0.5f };
-        plant.PreviousPositionScale = plant.PositionScale;
-        plant.RotationHeight = { 0.0f, 1.0f, 0.0f, 1.0f };
-        plant.Identity.x = slot + 1u;
-        std::memcpy(table.data() + 23u + slot * 16u, &plant, sizeof(plant));
+        // Red, green and blue at x 0, 0.6 and 1.2 and z 0.6 of the square.
+        table.Rows[slot].PlanXZ = (slot * 65535u / 2u) | 32768u << 16u;
+        table.Rows[slot].TintPhase = 0xffu << (slot * 8u);
     }
     auto plantBuffer = StorageBuffer::Create(sizeof(table), 19);
-    plantBuffer->SetData(table.data(), sizeof(table));
+    plantBuffer->SetData(&table, sizeof(table));
     plantBuffer->Bind();
 
     auto whiteTexture = MakeSolidTexture(4, 255, 255, 255, 255);
@@ -8955,42 +8954,33 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     // three channels well outside the +/-3 tolerance, so the contract it
     // guards is unchanged — only its brightness moved.
     const auto red = px(25, 64);
-    EXPECT_NEAR(red[0], 8, 3) << "instance 0 tint (stream-1 lane 8..10 at instance stride 12 floats)";
+    EXPECT_NEAR(red[0], 8, 3) << "plant 0 tint";
     EXPECT_NEAR(red[1], 0, 3);
     EXPECT_NEAR(red[2], 0, 3);
     const auto green = px(64, 64);
     EXPECT_NEAR(green[0], 0, 3);
-    EXPECT_NEAR(green[1], 8, 3) << "instance 1 tint";
+    EXPECT_NEAR(green[1], 8, 3) << "plant 1 tint";
     EXPECT_NEAR(green[2], 0, 3);
     const auto blue = px(103, 64);
     EXPECT_NEAR(blue[0], 0, 3);
     EXPECT_NEAR(blue[1], 0, 3);
-    EXPECT_NEAR(blue[2], 8, 3) << "instance 2 tint";
+    EXPECT_NEAR(blue[2], 8, 3) << "plant 2 tint";
     const auto background = px(5, 120);
     EXPECT_EQ(background[0], 0) << "uncovered pixels keep the clear";
     EXPECT_EQ(background[1], 0);
     EXPECT_EQ(background[2], 0);
 
-    // With no groups BuildLayer refuses compaction but must still supply
-    // a raster binding. Reverse the colours on screen so replaying the old
-    // table or retaining the old framebuffer cannot satisfy these probes.
-    FoliageGPUCuller culler;
-    FoliageGPUCuller::LayerResources refused;
-    FoliageInstanceRegistry empty;
-    ASSERT_FALSE(culler.BuildLayer(refused, empty, 0u, 3u, {}));
-    ASSERT_FALSE(refused.IsValid());
-    ASSERT_TRUE(refused.LayerBuffer);
-    auto rows = instances;
-    for (u32 i = 0; i < 3u; ++i)
-        rows[i].PositionScale = { (1.0f - static_cast<f32>(i)) * 0.6f, -0.25f, 0.5f, 0.5f };
-    instanceVB->SetData({ rows.data(), static_cast<u32>(sizeof(rows)) });
-    RenderCommand::BindStorageBuffer(19u, refused.LayerBuffer->GetRHIHandle());
+    // A ref the table does not have draws nothing: a chunk past the end for the blue card, a
+    // slot past its chunk for the red one. The green card stays, so a frame that drew nothing
+    // at all cannot satisfy these probes.
+    refs = { 1u, FoliageTreeTable::MakeRef(1u, 0u), FoliageTreeTable::MakeRef(0u, 3u) };
+    refStream->SetData({ refs.data(), static_cast<u32>(sizeof(refs)) });
     SubmitFrame(drawCards);
     ASSERT_TRUE(vkScene->GetColorAttachmentImage(0)->GetData(rendered, 0));
     ASSERT_EQ(rendered.Num(), static_cast<sizet>(kSize) * kSize * 4);
-    EXPECT_NEAR(px(25, 64)[2], 8, 3);
+    EXPECT_EQ(px(25, 64)[0], 0);
     EXPECT_NEAR(px(64, 64)[1], 8, 3);
-    EXPECT_NEAR(px(103, 64)[0], 8, 3);
+    EXPECT_EQ(px(103, 64)[2], 0);
 
     EXPECT_EQ(api.GetUnimplementedStubHitCount(), stubsBefore);
 }
@@ -14878,90 +14868,69 @@ namespace
             range.Offset = offset;
         return range;
     }
-
-    // The foliage registry driver loop from FoliageRenderer::GenerateInstances
-    // (the same shape FoliageInstanceIdentityPropertyTests keeps), returning
-    // layer 0's instance count.
-    [[nodiscard]] u32 RegenerateFlatFoliage(FoliageInstanceRegistry& registry, const TArray<FoliageLayer>& layers,
-                                            f32 height)
-    {
-        constexpr u32 kResolution = 32;
-        constexpr f32 kWorldSize = 32.0f;
-        const TArray<f32> heights(static_cast<sizet>(kResolution) * kResolution, height);
-        registry.BeginGeneration(layers);
-        TArray<FoliagePlacement::Placement> placements;
-        FoliagePlacement::GenerateLayer(layers[0], 0u, heights, kResolution, nullptr, kWorldSize, kWorldSize, 20.0f,
-                                        placements);
-        registry.BeginLayer(0u, layers[0], FoliagePlacement::SeedForLayer(0u),
-                            FoliagePlacement::SpacingForDensity(layers[0].Density), kWorldSize, kWorldSize,
-                            FoliageRepresentation::MeshCard, false);
-        for (u32 row = 0; row < static_cast<u32>(placements.Num()); ++row)
-            registry.AddInstance(placements[row].m_CellX, placements[row].m_CellZ, placements[row].m_Row, row);
-        registry.EndLayer();
-        registry.EndGeneration();
-        return static_cast<u32>(placements.Num());
-    }
 } // namespace
 
-// The foliage GPU cull's layer input: a same-sized regeneration must not
-// rewrite the buffer an earlier frame's cull dispatch is still reading.
-TEST_F(VulkanPassSuite, FoliageCullLayerInputSurvivesADelayedRead)
+// The tree table: the next publication gets a buffer of its own, so an earlier frame's cull that
+// is still reading keeps the plants and bounds it was dispatched with.
+TEST_F(VulkanPassSuite, FoliageTreeTableSurvivesADelayedRead)
 {
     if (!m_Device->HasAsyncComputeQueue())
         GTEST_SKIP() << "A separate compute queue is needed to hold the old read.";
 
-    TArray<FoliageLayer> layers;
-    FoliageLayer layer;
-    layer.Name = "delayed-read";
-    layer.Density = 0.25f;
-    layers.Add(layer);
-    FoliageInstanceRegistry registry;
-    const u32 instanceCount = RegenerateFlatFoliage(registry, layers, 0.5f);
-    ASSERT_GT(instanceCount, 0u);
+    OloEngine::Tests::TreeTableForest forest;
+    forest.Extent = 64.0f;
+    forest.Layers.Add(OloEngine::Tests::TreeTableLayer("delayed-read", 0.25f));
+    const auto first = forest.Build();
+    ASSERT_TRUE(first && first->Table);
+    // The same plants on raised ground, with another bound.
+    forest.Lift = 2.0f;
+    auto second = forest.Build(first->Canonical);
+    ASSERT_TRUE(second && second->Table);
+    ASSERT_EQ(second->Table->GetHeader().RowCount, first->Table->GetHeader().RowCount);
+    FoliageBoundsProfile taller;
+    taller.m_MaxY = 2.0f;
+    ASSERT_TRUE(second->Table->SetProfile(0u, taller));
 
-    FoliageGPUCuller culler;
-    FoliageGPUCuller::LayerResources resources;
-    FoliageBoundsProfile first;
-    first.m_MaxY = 1.0f;
-    ASSERT_TRUE(culler.BuildLayer(resources, registry, 0u, instanceCount, first));
-    const auto oldBuffer = ResolveVulkanBufferView(resources.LayerBuffer->GetRHIHandle());
-    const u32 oldSize = resources.LayerBuffer->GetSize();
+    constexpr sizet kHead = sizeof(FFoliageTreeTableHeader) + sizeof(FFoliageLayerRecord) + sizeof(FFoliageChunkRecord);
+    struct Head
+    {
+        FFoliageTreeTableHeader Header;
+        FFoliageLayerRecord Layer;
+        FFoliageChunkRecord Chunk;
+    };
+    static_assert(sizeof(Head) == kHead);
+    const auto headOf = [](const std::vector<u8>& bytes)
+    {
+        Head head{};
+        std::memcpy(&head, bytes.data(), sizeof(head));
+        return head;
+    };
 
-    DelayedComputeRead read(*m_Device, oldBuffer.Buffer, oldBuffer.Offset, sizeof(FoliageCullLayerHeader));
+    FoliageGPUCuller::TableResources resources;
+    ASSERT_TRUE(FoliageGPUCuller::UploadTable(resources, first->Table));
+    SubmitFrame([]() {});
+    const auto oldBuffer = ResolveVulkanBufferView(resources.Buffer->GetRHIHandle());
+    DelayedComputeRead read(*m_Device, oldBuffer.Buffer, oldBuffer.Offset, kHead);
     ASSERT_TRUE(read.IsPending());
 
-    // The next generation: the same plants on raised ground, so the registry
-    // advances its generation (a same-field regeneration does not, and
-    // BuildLayer would return early), the byte count stays, and the header and
-    // group bounds change.
-    const u64 generation = registry.GetGeneration();
-    ASSERT_EQ(RegenerateFlatFoliage(registry, layers, 0.6f), instanceCount);
-    ASSERT_NE(registry.GetGeneration(), generation) << "the fixture must produce a NEW generation";
-    FoliageBoundsProfile second = first;
-    second.m_MaxY = 2.0f;
-    ASSERT_TRUE(culler.BuildLayer(resources, registry, 0u, instanceCount, second));
-    EXPECT_EQ(resources.LayerBuffer->GetSize(), oldSize) << "the fixture must exercise the SAME-size branch";
-    {
-        // The next version really carries the new header, so the check below
-        // cannot pass because nothing was rewritten.
-        DelayedComputeRead current(*m_Device,
-                                   static_cast<VulkanStorageBuffer*>(resources.LayerBuffer.Raw())->GetVkBuffer(),
-                                   static_cast<VulkanStorageBuffer*>(resources.LayerBuffer.Raw())->GetBufferOffset(),
-                                   sizeof(FoliageCullLayerHeader), ReadTiming::Immediate);
-        const std::vector<u8> now = current.Release();
-        ASSERT_EQ(now.size(), sizeof(FoliageCullLayerHeader));
-        FoliageCullLayerHeader published{};
-        std::memcpy(&published, now.data(), sizeof(published));
-        ASSERT_FLOAT_EQ(published.MaxY, 2.0f) << "BuildLayer did not publish the next generation";
-    }
+    ASSERT_TRUE(FoliageGPUCuller::UploadTable(resources, second->Table));
     SubmitFrame([]() {});
+    {
+        // The next version really carries the new bound, so the check below
+        // cannot pass because nothing was written.
+        const auto newBuffer = ResolveVulkanBufferView(resources.Buffer->GetRHIHandle());
+        DelayedComputeRead current(*m_Device, newBuffer.Buffer, newBuffer.Offset, kHead, ReadTiming::Immediate);
+        const std::vector<u8> now = current.Release();
+        ASSERT_EQ(now.size(), kHead);
+        ASSERT_FLOAT_EQ(headOf(now).Layer.MaxY, 2.0f) << "the second table was not published";
+    }
 
     const std::vector<u8> bytes = read.Release();
-    ASSERT_EQ(bytes.size(), sizeof(FoliageCullLayerHeader));
-    FoliageCullLayerHeader header{};
-    std::memcpy(&header, bytes.data(), sizeof(header));
-    EXPECT_FLOAT_EQ(header.MaxY, 1.0f) << "the delayed cull read the NEXT generation's layer input";
-    EXPECT_EQ(header.InstanceCount, instanceCount);
+    ASSERT_EQ(bytes.size(), kHead);
+    const Head held = headOf(bytes);
+    EXPECT_FLOAT_EQ(held.Layer.MaxY, first->Table->GetLayers()[0].MaxY) << "the delayed cull read the NEXT table";
+    EXPECT_FLOAT_EQ(held.Chunk.YMin, first->Table->GetChunks()[0].YMin);
+    EXPECT_EQ(held.Header.RowCount, first->Table->GetHeader().RowCount);
 }
 
 // GPU fluid emit staging: an earlier frame's emit dispatch keeps its batch. The
