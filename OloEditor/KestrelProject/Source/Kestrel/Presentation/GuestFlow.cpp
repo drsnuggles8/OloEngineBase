@@ -66,30 +66,42 @@ namespace Kestrel::GuestFlow
             f32 HalfWidth = 0.0f;
         };
 
-        // A run's centre line with the samples a straight line already covers left out: the
-        // trail tool samples every five metres, and each sample costs a placement.
+        // A run's centre line and widths with the samples a straight strip already covers left
+        // out: the trail tool samples every five metres, and each sample costs a placement.
         TArray<PlanPoint> CentreLine(const PisteNetwork::Corridor& corridor)
         {
             constexpr f32 kLongest = 100.0f;
+            constexpr f32 kTolerance = 0.5f; // metres, of the line and of its half width
             TArray<PlanPoint> points;
             const auto& samples = corridor.Samples;
             const auto pointOf = [&](i32 i)
             { return PlanPoint{ Metres(samples[i].Position), std::max(static_cast<f32>(samples[i].Width) * 0.005f, kMinRunHalfWidth) }; };
+            // Whether the strip from sample `from` to sample `to` covers every one between them, as
+            // wide as each is.
+            const auto covers = [&](i32 from, i32 to)
+            {
+                const PlanPoint first = pointOf(from), last = pointOf(to);
+                const glm::vec2 along = last.At - first.At;
+                const f32 length = glm::length(along);
+                if (!(length > 0.0f) || length >= kLongest)
+                    return false;
+                for (i32 i = from + 1; i < to; ++i)
+                {
+                    const PlanPoint point = pointOf(i);
+                    const f32 t = glm::dot(point.At - first.At, along) / (length * length);
+                    if (t < 0.0f || t > 1.0f || glm::length(point.At - first.At - along * t) >= kTolerance ||
+                        std::abs(point.HalfWidth - std::lerp(first.HalfWidth, last.HalfWidth, t)) >= kTolerance)
+                        return false;
+                }
+                return true;
+            };
+            i32 kept = 0;
             for (i32 i = 0; i < samples.Num(); ++i)
             {
-                const PlanPoint point = pointOf(i);
-                if (i > 0 && i + 1 < samples.Num())
-                {
-                    const PlanPoint& last = points.Last();
-                    const PlanPoint next = pointOf(i + 1);
-                    const glm::vec2 along = next.At - last.At;
-                    const f32 length = glm::length(along);
-                    const f32 aside = length > 0.0f ? std::abs(along.x * (point.At.y - last.At.y) - along.y * (point.At.x - last.At.x)) / length
-                                                    : std::numeric_limits<f32>::max();
-                    if (length < kLongest && aside < 0.5f && std::abs(next.HalfWidth - last.HalfWidth) < 0.5f)
-                        continue;
-                }
-                points.Add(point);
+                if (i > 0 && i + 1 < samples.Num() && covers(kept, i + 1))
+                    continue;
+                points.Add(pointOf(i));
+                kept = i;
             }
             return points;
         }

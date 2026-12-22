@@ -353,6 +353,53 @@ namespace Kestrel::Tests
         EXPECT_EQ(LiftAt(*scene, gone, glm::vec3(0.0f)), 0u);
     }
 
+    // The samples a straight strip covers are left out of a run's line. One in a line with its
+    // neighbours but wider than both is not covered: the run is drawn, and answers, at its width.
+    TEST(KestrelGuestFlow, AWideStretchBetweenNarrowOnesKeepsItsWidth)
+    {
+        auto scene = BusyMorning(1);
+        const auto metres = [](PisteNetwork::Point point)
+        { return glm::vec2(static_cast<f32>(point.X), static_cast<f32>(point.Z)) * 0.01f; };
+        const auto corridors = PisteNetwork::Find(*scene)->GetCorridors();
+        bool found = false;
+        for (const auto& [id, corridor] : corridors)
+        {
+            const PisteNetwork::Sample& from = corridor.Samples[0];
+            const PisteNetwork::Sample& to = corridor.Samples.Last();
+            const glm::vec2 span = metres(to.Position) - metres(from.Position);
+            const f32 length = glm::length(span);
+            const glm::vec2 middle = metres(from.Position) + span * 0.5f;
+            const glm::vec2 beside = middle + glm::vec2(-span.y, span.x) / length * 30.0f;
+            if (corridor.Samples.Num() != 2 || length < 300.0f || glm::any(glm::lessThan(beside, glm::vec2(50.0f))) ||
+                !DescribeAt(*scene, Read(*scene), { beside.x, 0.0f, beside.y }).empty())
+                continue;
+            found = true;
+            // 28 m wide, but 80 m in the middle, 20 m from the samples before and after it.
+            PisteNetwork::CorridorEdit edit;
+            edit.Edge = corridor.Edge;
+            for (const auto& [at, width] : std::initializer_list<std::pair<f32, u32>>{
+                     { 0.0f, 2'800u }, { 0.5f - 20.0f / length, 2'800u }, { 0.5f, 8'000u }, { 0.5f + 20.0f / length, 2'800u }, { 1.0f, 2'800u } })
+            {
+                const auto part = [at](i32 a, i32 b)
+                { return a + static_cast<i32>(std::lround(at * static_cast<f32>(b - a))); };
+                edit.Samples[edit.SampleCount++] = { { part(from.Position.X, to.Position.X), part(from.Position.Z, to.Position.Z) },
+                                                     part(from.Height, to.Height),
+                                                     width };
+            }
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, PisteNetwork::kEditCorridor, edit));
+            const Reading picture = Read(*scene);
+            EXPECT_NE(DescribeAt(*scene, picture, { beside.x, 0.0f, beside.y }), "") << "run " << id;
+            TerrainOverlayField field;
+            u64 terrain = 0;
+            std::string reason;
+            ASSERT_TRUE(BuildOverlay(*scene, picture, field, terrain, reason)) << reason;
+            const glm::uvec2 cell(beside / 4'096.0f * glm::vec2(field.Width, field.Height));
+            EXPECT_EQ(field.At(cell.x, cell.y), static_cast<u8>(Crowding::Quiet)) << "run " << id;
+            break;
+        }
+        EXPECT_TRUE(found);
+    }
+
     // The sign over a valley station, read from any distance without the overlay.
     TEST(KestrelGuestFlow, TheStationSignGivesTheLiftItsQueueAndItsWait)
     {
