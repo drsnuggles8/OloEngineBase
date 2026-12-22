@@ -385,7 +385,9 @@ namespace OloEngine::MCP
                     {
                         applied->PriorPose = host.Context().GetCameraPose();
                     }
-                    applied->VSync = Application::Get().GetWindow().IsVSync();
+                    // A headless host has no application, so no window to sync.
+                    if (auto* application = Application::TryGet())
+                        applied->VSync = application->GetWindow().IsVSync();
                     if (!isVulkan)
                     {
                         if (const auto* vendor = reinterpret_cast<const char*>(glGetString(GL_VENDOR)))
