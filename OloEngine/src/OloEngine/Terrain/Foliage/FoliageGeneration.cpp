@@ -80,6 +80,9 @@ namespace OloEngine
                 registry.AddInstance(placement.m_CellX, placement.m_CellZ, placement.m_Row, static_cast<u32>(rowIndex));
                 auto row = placement.m_Row;
                 row.RotationHeight.w = FoliageWindPhase(registry.GetRecords().Last().m_Id);
+                // Alpha cutoff is layer-uniform. The stream carries its
+                // source slot through compaction instead (#2118).
+                row.ColorAlpha.w = static_cast<f32>(rowIndex);
                 output.Instances.Add(row);
             }
             registry.EndLayer();

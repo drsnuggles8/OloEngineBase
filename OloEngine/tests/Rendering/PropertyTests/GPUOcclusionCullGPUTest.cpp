@@ -138,6 +138,9 @@ namespace OloEngine::Tests
                 // cull reprojects phase-1 / single-phase bounds with PrevTransform
                 // (matching the previous-frame HZB), so it must be populated.
                 inst.PrevTransform = inst.Transform;
+                const auto index = static_cast<u32>(out.size());
+                inst.EntityID = static_cast<i32>(index);
+                inst.GPUSceneRef = { index + 17u, index + 3u, index + 91u, index + 5u };
                 out.push_back(inst);
             };
             for (u32 i = 0; i < behind; ++i)
@@ -473,6 +476,27 @@ namespace OloEngine::Tests
             << "Phase 2 must recover every disoccluded cube (the wall is gone this frame) — no popping.";
         EXPECT_EQ(p1.InstanceCount + p2.InstanceCount, kFront + kBehind)
             << "Across both phases every visible instance must be drawn exactly once.";
+
+        // Atomic append order is unspecified. Check identity, including both
+        // generations, against the source rather than the compacted slot.
+        const auto checkLinks = [&](GLuint buffer, u32 first, u32 size)
+        {
+            std::array<InstanceData, kFront + kBehind> records{};
+            ::glGetNamedBufferSubData(buffer, 0, static_cast<GLsizeiptr>(size * sizeof(InstanceData)), records.data());
+            std::array<bool, kFront + kBehind> seen{};
+            for (u32 slot = 0; slot < size; ++slot)
+            {
+                const auto index = static_cast<u32>(records[slot].EntityID);
+                ASSERT_GE(index, first);
+                ASSERT_LT(index, first + size);
+                EXPECT_FALSE(seen[index]);
+                seen[index] = true;
+                EXPECT_TRUE(glm::all(glm::equal(records[slot].GPUSceneRef, instances[index].GPUSceneRef)));
+            }
+        };
+        checkLinks(p1Out, kBehind, kFront);
+        checkLinks(rejBuf, 0, kBehind);
+        checkLinks(p2Out, 0, kBehind);
 
         // Unbind everything both phases bound before freeing it, so no slot is
         // left referencing a deleted object into the next test's shared GL

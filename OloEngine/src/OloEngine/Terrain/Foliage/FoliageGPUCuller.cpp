@@ -146,30 +146,47 @@ namespace OloEngine
         }
 
         const u64 generation = registry.GetGeneration();
-        if (out.BuiltGeneration == generation && out.InstanceCount == instanceCount)
-        {
-            // Includes the REFUSED case. Without that arm a refusal resets
-            // BuiltGeneration, so nothing ever caches: the full record scan and
-            // its error line run again for every view slot, every frame --
-            // hundreds of identical lines a second, which is how a diagnostic
-            // stops being read at all.
-            if (out.IsValid())
-                return true;
-            if (out.RefusedForBuiltGeneration)
-                return false;
-        }
+        const bool sameLayer = out.BuiltGeneration == generation && out.InstanceCount == instanceCount;
+        if (sameLayer && out.IsValid())
+            return true;
 
-        // Latches a refusal against this generation. A later regeneration moves
-        // the generation and the layer is reconsidered from scratch.
-        const auto refuse = [&out, instanceCount, generation]()
+        // Cache the expensive refusal, but retry a missing raster descriptor.
+        // A temporary allocation failure must not hide this entire generation.
+        const bool retry = sameLayer && out.RefusedForBuiltGeneration;
+        if (retry && out.LayerBuffer)
+            return false;
+        const auto refuse = [&out, instanceCount, generation, layerIndex, retry]()
         {
             out = {};
             out.InstanceCount = instanceCount;
             out.BuiltGeneration = generation;
             out.RefusedForBuiltGeneration = true;
+            // Raster still needs a bound descriptor. A zero count selects
+            // the uncompressed source rows in GPUSceneFoliage.glsl. Keep
+            // GroupCount zero so this can never be dispatched as a cull
+            // table. Include the first word of the runtime array, rounded
+            // up to the block's vec4 alignment.
+            constexpr u32 bytes = sizeof(FoliageCullLayerHeader) + 16u;
+            try
+            {
+                auto fallback = StorageBuffer::Create(bytes, kLayerBinding);
+                if (fallback && fallback->GetRHIHandle().IsValid())
+                {
+                    constexpr u32 emptyTable[bytes / sizeof(u32)]{};
+                    fallback->SetData(emptyTable, sizeof(emptyTable));
+                    out.LayerBuffer = std::move(fallback);
+                }
+            }
+            catch (const std::exception& error)
+            {
+                if (!retry)
+                    OLO_CORE_ERROR("FoliageGPUCuller: layer {} fallback allocation failed: {}", layerIndex, error.what());
+            }
             return false;
         };
 
+        if (retry)
+            return refuse();
         const auto prepared = PrepareLayer(registry, layerIndex, instanceCount, profile);
         if (!BeginLayerUpload(out, prepared))
             return refuse();
@@ -189,7 +206,9 @@ namespace OloEngine
         PreparedLayer out;
         out.InstanceCount = instanceCount;
         out.Generation = registry.GetGeneration();
-        if (instanceCount == 0)
+        // Float source slots are exact only through 2^24. Reject larger
+        // tables before allocating any of the row or group scratch arrays.
+        if (instanceCount == 0 || instanceCount > (1u << 24u))
             return out;
         // Layer-local group indices. The registry's groups are a flat list over
         // every layer, and the shader indexes the tail densely, so the two need
@@ -238,10 +257,15 @@ namespace OloEngine
         }
 
         // Tail: 8 uints of group AABB per group (min.xyz + pad, max.xyz + pad),
-        // then one group index per row.
+        // then one group index per row and GPU Scene's local records. The
+        // compute prefix stays unchanged. Raster consumes the immutable tail
+        // by source slot, including on an uncompacted draw.
+        const u64 bytes = sizeof(FoliageCullLayerHeader) + static_cast<u64>(groupCount) * 32u +
+                          static_cast<u64>(instanceCount) * (sizeof(u32) + sizeof(GPUScenePlant));
+        if (bytes > std::numeric_limits<u32>::max())
+            return out;
         const u32 boundsWords = groupCount * 8u;
-        const u32 tailWords = boundsWords + instanceCount;
-        const u32 sizeBytes = static_cast<u32>(sizeof(FoliageCullLayerHeader)) + tailWords * 4u;
+        const u32 sizeBytes = static_cast<u32>(bytes);
 
         auto& scratch = out.Words;
         scratch.Init(0u, sizeBytes / 4u);
@@ -279,6 +303,15 @@ namespace OloEngine
             unionMax = glm::max(unionMax, box.Max);
         }
         std::memcpy(scratch.GetData() + tailBase + boundsWords, rowGroup.GetData(), instanceCount * sizeof(u32));
+
+        const u32 firstPlant = tailBase + boundsWords + instanceCount;
+        for (const auto& record : registry.GetRecords())
+        {
+            if (record.m_LayerIndex != layerIndex || record.m_BufferIndex >= instanceCount)
+                continue;
+            const auto plant = record.RasterRecord();
+            std::memcpy(scratch.GetData() + firstPlant + record.m_BufferIndex * (sizeof(plant) / sizeof(u32)), &plant, sizeof(plant));
+        }
 
         out.LocalBounds = BoundingBox(unionMin, unionMax);
         out.GroupCount = groupCount;

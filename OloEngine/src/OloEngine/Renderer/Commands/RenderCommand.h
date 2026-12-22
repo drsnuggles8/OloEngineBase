@@ -1165,6 +1165,8 @@ namespace OloEngine
     struct DrawFoliageLayerCommand
     {
         CommandHeader header;
+        RHI::ResourceHandle plantParent{};
+        RHI::ResourceHandle plantTable{};
 
         // Geometry: the layer's card quad, or one submesh range of its authored
         // plant mesh (issue #1233).
