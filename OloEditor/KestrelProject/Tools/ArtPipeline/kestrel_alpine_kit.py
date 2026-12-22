@@ -180,6 +180,18 @@ def plinth(b: Builder, width: float, depth: float, top: float, below: float | No
                 y, k = y + h, k + 1
 
 
+LIME_TURNS = [2.10 + 1.38 * k for k in range(12)]  # metres above a tall wall's foot where its map turns round
+
+
+def lime_v(up: float) -> float:
+    """V of LimeRender `up` metres above the foot of a wall higher than one storey: at its own scale up to the clean middle of the
+    map, then down and up again within it, so neither the splashed foot nor the run-off under an eave appears half way up."""
+    if up <= 2.10:
+        return max(0.002, up / 3.0)
+    part = ((up - 2.10) / 1.38) % 2.0
+    return 0.70 - 0.46 * (part if part < 1.0 else 2.0 - part)
+
+
 def rendered_wall(b: Builder, wall: Wall, y0: float, y1: float, openings=(), reveal: float = 0.13, foot: float = 0.0, material: str = "LimeRender", tall: bool = False):
     """Limewashed render around `openings` (x0, y0, x1, y1), whose reveals turn `reveal` into the wall. A fifth value "arch" rounds
     an opening's head to a half circle.
@@ -187,17 +199,14 @@ def rendered_wall(b: Builder, wall: Wall, y0: float, y1: float, openings=(), rev
     V of LimeRender spans one storey from `foot`, so the splash zone always meets the ground. `tall` is for a wall that goes on
     past one storey: it takes the map up and down again, clear of its foot and its drips, so no floor shows as a line.
     """
-    rise = 2.7
     xs = sorted({0.0, wall.length, *(v for o in openings for v in (o[0], o[2]))})
-    turns = {foot + rise * k for k in range(1, 12) if y0 + 0.01 < foot + rise * k < y1 - 0.01} if tall else set()
+    turns = {foot + v for v in LIME_TURNS if y0 + 0.01 < foot + v < y1 - 0.01} if tall else set()
     ys = sorted({y0, y1, *turns, *(v for o in openings for v in (o[1], o[3]))})
 
-    def uv(p, middle=0.0):
+    def uv(p):
         if not tall:
             return p[0] / 2.0, min(0.998, max(0.002, (p[1] - foot) / 3.0))
-        band = max(0, math.floor((middle - foot) / rise))
-        part = (p[1] - foot) / rise - band
-        return p[0] / 2.0, max(0.002, 0.9 * part) if band == 0 else 0.9 - 0.7 * part if band % 2 else 0.2 + 0.7 * part
+        return p[0] / 2.0, lime_v(p[1] - foot)
 
     offset = wall.origin[0] * 0.31 + wall.origin[2] * 0.17
 
@@ -205,8 +214,7 @@ def rendered_wall(b: Builder, wall: Wall, y0: float, y1: float, openings=(), rev
         verts = [b.bm.verts.new(_blender(b, p)) for p in points]
         face = b.bm.faces.new(verts if coords is None else verts[::-1])  # reveals are listed from their back
         b._paint([face], material)
-        middle = sum(p[1] for p in points) / len(points)
-        at = coords or [uv(p, middle) for p in points]
+        at = coords or [uv(p) for p in points]
         b._set_uv(face, {v: (c[0] + offset, c[1]) for v, c in zip(verts, at)})
 
     for xa, xb in zip(xs, xs[1:]):
@@ -454,7 +462,7 @@ def casement(b: Builder, x: float, y: float, width: float, height: float, glass:
     if shutters:
         for side in (-1, 1):
             hinge = x - 0.095 if side < 0 else x + width + 0.095
-            angle = swing + rng.uniform(-3.0, 4.0)
+            angle = swing + (rng.uniform(-3.0, 5.0) if rng.random() < 0.8 else rng.uniform(9.0, 26.0))
             with b.push((hinge, 0, 0.052), yaw=-side * angle):
                 shutter_leaf(b, side, y - 0.01, width / 2 - 0.005, height + 0.03, shutter, rng, far)
 
@@ -746,7 +754,7 @@ def bench(b: Builder, x: float, y: float, z: float, length: float, rng: random.R
             for dy in (-0.028, 0.028):
                 bolt(b, (sx, y + up + dy, z + 0.050), (0, 0, 1), 0.009)
     for sx in supports:
-        b.plate([(sx - 0.025, y - below, z + 0.03), (sx - 0.025, y - below, z + 0.40), (sx - 0.025, y, z + 0.40), (sx - 0.025, y + 0.424, z + 0.34), (sx - 0.025, y + 0.424, z + 0.03)], (1, 0, 0), 0.05, HEWN, bevel=0.009)
+        b.plate([(sx - 0.025, y - below, z + 0.03), (sx - 0.025, y - below, z + 0.40), (sx - 0.025, y, z + 0.40), (sx - 0.025, y + 0.424, z + 0.34), (sx - 0.025, y + 0.424, z + 0.03)], (1, 0, 0), 0.05, GREY[1], bevel=0.009)
         faces = b.box((sx, y + 0.70, z + 0.004), (0.072, 0.56, 0.040), HEWN, bevel=0.010)
         end_grain(b, [faces[3]], rng)
 

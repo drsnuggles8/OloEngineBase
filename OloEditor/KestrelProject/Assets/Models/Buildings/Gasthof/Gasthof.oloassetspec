@@ -7,7 +7,7 @@ AssetSpec:
   Parts:
     - Mesh: Gasthof.gltf
       Kind: Building
-      Size: [16.45, 13.26, 13.33]
+      Size: [16.46, 13.26, 13.54]
       Footprint: [-8.3, -6.9, 8.3, 6.9]
       CloseUps:
         - [4.5, 1.8, 14, 2.6, 3.4, 4, 58]
@@ -23,8 +23,8 @@ AssetSpec:
           snow yet.
     - Mesh: GasthofSnow.gltf
       Kind: Building
-      Size: [17.76, 13.4, 14.86]
-      Footprint: [-8.9, -7.7, 8.9, 7.7]
+      Size: [17.76, 13.38, 15.58]
+      Footprint: [-8.9, -7.9, 8.9, 7.9]
       CloseUps:
         - [17, 7, 20, 0, 5, 0, 42]
         - [-11, 2.2, 20, -0.5, 5.6, 0, 44]

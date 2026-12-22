@@ -53,7 +53,7 @@ def gable(b, length, y0, peak, foot, material="LimeRender", steps=1.2):
         points = [(xa, ya, 0), (length - xa, ya, 0), (length - xc, yc, 0), (xc, yc, 0)]
         face = b.poly(points if k < n - 1 else points[:3], material)
         for loop, (x, y, _) in zip(face.loops, points):
-            loop[b.bm.loops.layers.uv.active].uv = (x / 2, 0.25 + 0.6 * abs(((y - foot) / 2.7) % 2 - 1))
+            loop[b.bm.loops.layers.uv.active].uv = (x / 2, kit.lime_v(y - foot))
 
 
 def nave(b, rng, snow):

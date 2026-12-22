@@ -76,6 +76,7 @@ LIBRARY: dict[str, Material] = {
         # Tints of the render: no texture memory of their own.
         _m("LimeRenderOchre", "Ochre limewash", color=(1.0, 0.84, 0.58), repeat=2.0, size=2048, maps="LimeRender", scanned=True),
         _m("LimeRenderGrey", "Grey cement render", color=(0.72, 0.72, 0.70), repeat=2.0, size=2048, maps="LimeRender", scanned=True),
+        _m("Granite", "Fine-grained granite: slabs, steps, thresholds", color=(0.90, 0.92, 0.96), repeat=0.8, size=2048, maps="GravelYard", scanned=True),
         _m("Concrete", "Bare concrete", color=(0.55, 0.545, 0.52), repeat=2.0, size=2048, maps="LimeRender", scanned=True),
         _m("ShingleRoof", "Split larch shingles in 20 cm courses", repeat=2.4, size=2048, maps="ShingleRoof", scanned=True),
         _m("BoardWall", "Upright larch boards, eight in 2 m; V spans one 3 m storey, foot to eaves", repeat=2.0, size=2048, maps="BoardWall", scanned=True),

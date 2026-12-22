@@ -180,6 +180,20 @@ class Builder:
                     at = origin + rot @ (sum(piece, Vector((0, 0, 0))) / len(piece))
                     raise ValueError(f"{name}: something stands in the way to the {what}, near ({at.x:.2f}, {at.y:.2f}, {at.z:.2f})")
 
+    def settle(self, amount: float = 0.018, seed: float = 1.0):
+        """Let a finished house settle: every line in it gives by up to about `amount` metres over a few metres, as after two hundred
+        winters. One continuous movement, so nothing opens or overlaps; at the ground it stays where it is."""
+        from mathutils import noise
+
+        for v in self.bm.verts:
+            p = from_blender(v.co)
+            up = min(1.0, max(0.0, p.y) / 1.6)
+            if up <= 0.0:
+                continue
+            q = Vector((p.x / 4.3, p.y / 3.1, p.z / 4.3))
+            a, c, e = (noise.noise(q + Vector((seed * 5.1 + k * 17.3, k * 3.7, seed))) for k in range(3))
+            v.co = to_blender(p + Vector((a * amount, c * amount * 0.75, e * amount)) * (2.0 * up))
+
     def world(self, p) -> Vector:
         rot, origin = self._stack[-1]
         return origin + rot @ Vector(p)

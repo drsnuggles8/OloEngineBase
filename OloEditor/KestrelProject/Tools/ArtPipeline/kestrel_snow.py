@@ -36,9 +36,9 @@ def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, d
     """
     swap = (z1 - z0) > (x1 - x0)  # work along the longer side
     long, wide = (z1 - z0, x1 - x0) if swap else (x1 - x0, z1 - z0)
-    depth = min(depth, 0.70 * wide + 0.010)
     rng = random.Random(round(seed * 9973) + round(long * 1000))
-    step = 0.062 if n > 4 else 0.16
+    depth = min(depth, 0.70 * wide + 0.010) * (1.0 if whole else rng.uniform(0.62, 1.12))  # sun, wind and sleeves have been at it
+    step = 0.074 if n > 4 else 0.16
     count = max(5, min(56, math.ceil(long / step) + 2))
     gaps = [(rng.uniform(0.18, 0.82) * long, rng.uniform(0.03, 0.12)) for _ in range(0 if whole else int(long / 1.7)) if rng.random() < 0.6]
     run = [rng.uniform(0.7, 1.5) * max(0.05, min(depth * 1.3, long * 0.3)) for _ in range(2)]  # how the two ends run out
