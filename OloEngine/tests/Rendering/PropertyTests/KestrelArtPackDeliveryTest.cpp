@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <ostream>
 #include <set>
 #include <string>
 #include <vector>
@@ -37,6 +38,12 @@ namespace OloEngine::Tests
             const char* Name;
             const char* Folder; // relative to Assets/
             std::vector<const char*> Models;
+
+            // Without this gtest prints the bytes, pointers included, so the listing differs per run.
+            friend void PrintTo(const Delivery& delivery, std::ostream* out)
+            {
+                *out << delivery.Folder;
+            }
         };
 
         const Delivery kDeliveries[] = {
