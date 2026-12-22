@@ -334,7 +334,7 @@ namespace Kestrel
         const std::string slot = m_Replacing ? m_Replacing->FilePath.stem().string() : m_Resort->NewNamedSlot();
         m_Replacing.reset();
         m_Page = Page::Menu;
-        const auto queued = SaveGameManager::Save(running, slot, m_Name, {}, m_Notice->Begin(m_Name));
+        const auto queued = SaveGameManager::Save(running, slot, m_Name, {}, m_Resort->WhenEnded(m_Notice->Begin(m_Name)));
         if (queued != SaveLoadResult::Pending)
             OLO_CORE_WARN("[Menu] Could not queue the save to {} ({})", slot, ToString(queued));
     }
@@ -483,14 +483,16 @@ namespace Kestrel
         {
             Pause(running);
             m_SaveOutcome = std::make_shared<SaveOutcome>();
-            const auto queued = SaveGameManager::QuickSave(running, {},
-                                                           [outcome = m_SaveOutcome](SaveLoadResult result, const std::string& slot)
-                                                           {
-                                                               outcome->Result = result;
-                                                               outcome->Slot = slot;
-                                                               outcome->Done = true;
-                                                           },
-                                                           m_Resort ? m_Resort->QuickSave(running) : QuickSaveOptions{});
+            const auto options = m_Resort ? m_Resort->QuickSave(running) : QuickSaveOptions{};
+            SaveLoadCompletionCallback done = [outcome = m_SaveOutcome](SaveLoadResult result, const std::string& slot)
+            {
+                outcome->Result = result;
+                outcome->Slot = slot;
+                outcome->Done = true;
+            };
+            if (m_Resort)
+                done = m_Resort->WhenEnded(std::move(done));
+            const auto queued = SaveGameManager::QuickSave(running, {}, std::move(done), options);
             m_SaveQueued = true;
             if (queued != SaveLoadResult::Pending)
                 step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format("[Menu] Quick save was not queued ({})", static_cast<int>(queued)))));

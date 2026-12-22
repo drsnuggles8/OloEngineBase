@@ -284,6 +284,15 @@ namespace Kestrel::Tests
         EXPECT_EQ(name, "Hils");
         EXPECT_FALSE(submitted);
 
+        // The wheel moves no focus, so it stops no letter, and Space stays a space.
+        ui.OnScroll(1.0f, { 5.0f, 5.0f });
+        ASSERT_TRUE(ui.OnKey(Key::Space));
+        ASSERT_TRUE(ui.OnCharacter(' '));
+        draw();
+        EXPECT_EQ(name, "Hils ");
+        EXPECT_FALSE(submitted);
+        ASSERT_TRUE(ui.OnKey(Key::Backspace));
+
         // Enter takes the name as it was then.
         ASSERT_TRUE(ui.OnCharacter('!'));
         ASSERT_TRUE(ui.OnKey(Key::Enter));

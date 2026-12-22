@@ -10,12 +10,16 @@
 #include "KestrelTestSupport.h"
 #include "Kestrel/Playtest/ResortSaves.h"
 
+#include "OloEngine/Scene/Scene.h"
+
 #include <gtest/gtest.h>
 
 #include <chrono>
 #include <ctime>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -56,11 +60,21 @@ namespace Kestrel::Tests
             config.Name = "kestrel-resort-ids";
             config.AssetDirectory = "Assets";
             Project::NewInMemory(FreshTempDir("resort-ids"), config);
+            std::filesystem::create_directories(SaveGameManager::GetSaveDirectory());
+            m_Scene = Scene::Create();
+            m_Scene->SetRenderingEnabled(false);
         }
         void TearDown() override
         {
             Project::RestoreActive(m_PreviousProject, m_PreviousAssets);
         }
+        // What the game leaves in the folder between saves.
+        [[nodiscard]] static sizet Markers()
+        {
+            std::error_code ec;
+            return static_cast<sizet>(std::distance(std::filesystem::directory_iterator(SaveGameManager::GetSaveDirectory() / "Reserved", ec), {}));
+        }
+        Ref<Scene> m_Scene;
 
       private:
         Ref<Project> m_PreviousProject = Project::GetActive();
@@ -74,23 +88,46 @@ namespace Kestrel::Tests
         ResortSaves::CurrentResort second;
         first.StartNew(Kind::Sandbox);
         second.StartNew(Kind::Lab);
-        EXPECT_EQ(first.Id(), "sandbox-1");
-        EXPECT_EQ(second.Id(), "lab-2");
-        EXPECT_EQ(first.Id(), "sandbox-1") << "the ID of a running game never changes";
+        EXPECT_EQ(first.QuickSave(*m_Scene).Group, "sandbox-1");
+        EXPECT_EQ(second.QuickSave(*m_Scene).Group, "lab-2");
+        EXPECT_EQ(first.QuickSave(*m_Scene).Group, "sandbox-1") << "the ID of a saved game never changes";
 
-        // Two games continued from the same save share the resort, but never a named slot.
+        // Two games continued from the same save share the resort, but not a named slot while one is written.
         second.Continue("quicksave_sandbox-1_0");
         EXPECT_NE(first.NewNamedSlot(), second.NewNamedSlot());
     }
 
-    TEST_F(KestrelResortIds, AGameNobodySavedTakesNoNumber)
+    TEST_F(KestrelResortIds, NeitherACancelledNorAFailedSaveTakesANumber)
     {
         ResortSaves::CurrentResort resort;
-        for (int i = 0; i < 5; ++i)
-            resort.StartNew(Kind::Sandbox);
-        EXPECT_EQ(resort.Id(), "sandbox-1");
         resort.StartNew(Kind::Sandbox);
-        EXPECT_EQ(resort.Id(), "sandbox-2");
+        EXPECT_EQ(resort.DefaultName(*m_Scene), "Sandbox 1"); // The Save page was opened, and left.
+        EXPECT_EQ(Markers(), 0u);
+        resort.StartNew(Kind::Sandbox);
+        EXPECT_EQ(resort.NewNamedSlot(), "save_sandbox-1_1");
+        EXPECT_EQ(Markers(), 2u) << "the resort and the slot, while the save is written";
+        bool told = false;
+        resort.WhenEnded([&](SaveLoadResult, const std::string&)
+                         { told = true; })(SaveLoadResult::IOError, "save_sandbox-1_1");
+        EXPECT_TRUE(told);
+        EXPECT_EQ(Markers(), 0u) << "the failed save gave both back";
+        EXPECT_EQ(resort.NewNamedSlot(), "save_sandbox-1_1") << "the next try is the same resort";
+        resort.WhenEnded({})(SaveLoadResult::Success, "save_sandbox-1_1");
+        EXPECT_EQ(Markers(), 1u) << "a saved resort keeps its number";
+        ResortSaves::CurrentResort next;
+        next.StartNew(Kind::Sandbox);
+        EXPECT_EQ(next.QuickSave(*m_Scene).Group, "sandbox-2");
+    }
+
+    TEST_F(KestrelResortIds, WithoutReservationsAnExistingResortIsStillNotReused)
+    {
+        // A file where the markers' folder belongs: nothing can be reserved.
+        std::ofstream(SaveGameManager::GetSaveDirectory() / "Reserved") << "x";
+        std::ofstream(SaveGameManager::GetSaveFilePath("quicksave_lab-1_2")) << "x";
+        ResortSaves::CurrentResort resort;
+        resort.StartNew(Kind::Sandbox);
+        EXPECT_EQ(resort.QuickSave(*m_Scene).Group, "sandbox-2");
+        EXPECT_EQ(resort.NewNamedSlot(), "save_sandbox-2_1");
     }
 
     TEST_F(KestrelResortIds, ContinueKeepsTheResortOfTheSave)

@@ -826,6 +826,12 @@ namespace OloEngine
 
         void OnEvent(Event& e) override
         {
+            if (e.GetEventType() == EventType::WindowClose)
+            {
+                if (const auto* shell = GetAppShell(); shell && shell->CloseRequested && !shell->CloseRequested())
+                    Application::Get().CancelClose();
+                return;
+            }
             if (m_Transition && e.IsInCategory(EventCategory::Input))
             {
                 e.Handled = true;

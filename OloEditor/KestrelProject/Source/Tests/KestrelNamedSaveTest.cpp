@@ -442,6 +442,53 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 9.0f);
     }
 
+    TEST_F(KestrelDeleteSave, KeepingTheSaveReadsTheListAgain)
+    {
+        (void)SaveGameManager::QuickSave(*m_Scene, {}, m_Notice.Begin("Sandbox 1"), m_Resort.QuickSave(*m_Scene));
+        WaitForTheSave();
+        m_Shell.SavesChanged();
+        EXPECT_EQ(m_Shell.Saves().size(), 1u) << "the question keeps the list it was asked from";
+        EXPECT_TRUE(m_Shell.OnEscape());
+        EXPECT_EQ(m_Shell.Saves().size(), 2u);
+    }
+
+    TEST_F(KestrelNamedSave, LoadingASaveReplacedSinceThePageWasReadReadsTheListAgain)
+    {
+        const auto save = [&](const std::string& name)
+        {
+            (void)SaveGameManager::Save(*m_Scene, "save_sandbox-1_1", name, {}, m_Notice.Begin(name));
+            WaitForTheSave();
+        };
+        save("First");
+        PlaytestShell shell;
+        shell.ShowSaves();
+        PlaytestShell::Choice chosen = PlaytestShell::Choice::None;
+        const auto pressLoad = [&]()
+        {
+            const auto draw = [&]()
+            { Draw([&]
+                   { chosen = std::max(chosen, shell.Draw(m_Ui)); }); };
+            draw();
+            draw();
+            for (const auto key : { Key::Down, Key::Down, Key::Enter }) // Back, then the save.
+            {
+                EXPECT_TRUE(m_Ui.OnKey(key));
+                draw();
+                draw();
+            }
+        };
+        std::this_thread::sleep_for(20ms);
+        save("Second");
+        pressLoad();
+        EXPECT_EQ(chosen, PlaytestShell::Choice::None) << "loaded a save the player did not see";
+        ASSERT_EQ(shell.Saves().size(), 1u);
+        EXPECT_EQ(shell.Saves()[0].Metadata.DisplayName, "Second");
+        Draw([] {}); // Leave the page, so the focus starts over.
+        pressLoad();
+        EXPECT_EQ(chosen, PlaytestShell::Choice::Continue) << "positive control: the save now listed loads";
+        EXPECT_EQ(shell.SaveSlot(), "save_sandbox-1_1");
+    }
+
     TEST_F(KestrelDeleteSave, NothingIsDeletedWhileASaveIsBeingWritten)
     {
         m_Shell.SetSaveRunning(true);

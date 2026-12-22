@@ -21,6 +21,7 @@
 #include <format>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 
 namespace Kestrel::ResortSaves
 {
@@ -56,6 +57,21 @@ namespace Kestrel::ResortSaves
             return resort;
         }
 
+        [[nodiscard]] std::filesystem::path MarkerPath(const std::string& name)
+        {
+            return SaveGameManager::GetSaveDirectory() / "Reserved" / name;
+        }
+
+        void RemoveMarker(const std::filesystem::path& marker)
+        {
+            if (marker.empty())
+                return;
+            std::error_code ec;
+            std::filesystem::remove(marker, ec);
+            if (ec)
+                OLO_CORE_WARN("[Playtest] {} could not be removed: {}", marker.string(), ec.message());
+        }
+
         enum class Reservation : u8
         {
             Made,
@@ -67,16 +83,16 @@ namespace Kestrel::ResortSaves
         // Creates Saves/Reserved/`name`, which succeeds for one caller on this machine only.
         [[nodiscard]] Reservation Reserve(const std::string& name)
         {
-            const auto directory = SaveGameManager::GetSaveDirectory() / "Reserved";
+            const auto marker = MarkerPath(name);
             std::error_code ec;
-            std::filesystem::create_directories(directory, ec);
-            const HANDLE file = CreateFileW((directory / name).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            std::filesystem::create_directories(marker.parent_path(), ec);
+            const HANDLE file = CreateFileW(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (file == INVALID_HANDLE_VALUE)
             {
                 const DWORD error = GetLastError();
                 if (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS)
                     return Reservation::Taken;
-                OLO_CORE_WARN("[Playtest] {} could not be reserved in {} (error {})", name, directory.string(), error);
+                OLO_CORE_WARN("[Playtest] {} could not be reserved in {} (error {})", name, marker.parent_path().string(), error);
                 return Reservation::Failed;
             }
             CloseHandle(file);
@@ -88,6 +104,25 @@ namespace Kestrel::ResortSaves
         {
             std::error_code ec;
             return std::filesystem::exists(SaveGameManager::GetSaveFilePath(slot), ec) || ec;
+        }
+
+        // Whether a resort has this number: by the names its saves can have, whatever a listing of
+        // the folder said.
+        [[nodiscard]] bool InUse(const u32 number)
+        {
+            for (const auto kind : { kSandbox, kLab })
+            {
+                const std::string id = std::format("{}{}", kind, number);
+                if (MayExist("quicksave_" + id + "_0") || MayExist("quicksave_" + id + "_1") || MayExist("quicksave_" + id + "_2") ||
+                    MayExist(std::string(kNamed) + id + "_1"))
+                    return true;
+            }
+            return false;
+        }
+
+        [[nodiscard]] std::string ResortMarker(const u32 number)
+        {
+            return std::format("resort-{}", number);
         }
 
         // More than any folder holds; a loop that gets here is not finding free names.
@@ -261,25 +296,68 @@ namespace Kestrel::ResortSaves
     {
         m_Kind = kind;
         m_Id.clear();
+        m_Held = std::make_shared<bool>(false);
+        m_IdMarker.clear();
+        m_SlotMarker.clear();
     }
 
     void CurrentResort::Continue(const std::string& slot)
     {
-        m_Kind = Kind::Sandbox;
+        StartNew(Kind::Sandbox);
         m_Id = IdOf(slot);
+        *m_Held = !m_Id.empty();
     }
 
     const std::string& CurrentResort::Id()
     {
         if (!m_Id.empty())
             return m_Id;
-        u32 number = NextNumber(SlotsOnDisk());
         // One number for both kinds, so "4" is one resort.
-        for (u32 i = 0; i < kMaxAttempts && Reserve(std::format("resort-{}", number)) == Reservation::Taken; ++i)
+        u32 number = NextNumber(SlotsOnDisk());
+        std::error_code ec;
+        while (number < kMaxAttempts && (InUse(number) || std::filesystem::exists(MarkerPath(ResortMarker(number)), ec)))
             ++number;
         m_Id = std::format("{}{}", m_Kind == Kind::Lab ? kLab : kSandbox, number);
-        OLO_CORE_INFO("[Playtest] This game's saves are {}", m_Id);
         return m_Id;
+    }
+
+    void CurrentResort::ReserveId()
+    {
+        if (*m_Held)
+            return;
+        u32 number = ParseId(Id())->Number;
+        for (; number < kMaxAttempts; ++number)
+        {
+            if (InUse(number))
+                continue;
+            const auto reservation = Reserve(ResortMarker(number));
+            if (reservation == Reservation::Taken)
+                continue;
+            // Not reserved is logged. No save has the number, so using it replaces nothing.
+            if (reservation == Reservation::Made)
+                m_IdMarker = MarkerPath(ResortMarker(number));
+            break;
+        }
+        m_Id = std::format("{}{}", m_Kind == Kind::Lab ? kLab : kSandbox, number);
+        *m_Held = true;
+        OLO_CORE_INFO("[Playtest] This game's saves are {}", m_Id);
+    }
+
+    SaveLoadCompletionCallback CurrentResort::WhenEnded(SaveLoadCompletionCallback then)
+    {
+        return [then = std::move(then), held = m_Held, id = std::exchange(m_IdMarker, {}), slot = std::exchange(m_SlotMarker, {})](
+                   const SaveLoadResult result, const std::string& name)
+        {
+            // The save's own file holds the slot now, or nothing needs it.
+            RemoveMarker(slot);
+            if (result != SaveLoadResult::Success && !id.empty())
+            {
+                RemoveMarker(id);
+                *held = false;
+            }
+            if (then)
+                then(result, name);
+        };
     }
 
     std::string CurrentResort::Name()
@@ -289,6 +367,7 @@ namespace Kestrel::ResortSaves
 
     QuickSaveOptions CurrentResort::QuickSave(const Scene& scene)
     {
+        ReserveId();
         const std::string progress = Progress(scene);
         const std::string name = Name();
         return { Id(), progress.empty() ? name : name + ": " + progress };
@@ -314,14 +393,21 @@ namespace Kestrel::ResortSaves
 
     std::string CurrentResort::NewNamedSlot()
     {
+        ReserveId();
         const std::string prefix = std::string(kNamed) + Id() + "_";
         // Each name is tested itself: a listing that failed or was incomplete would offer the
         // name of an existing save, which would be overwritten without the question.
         for (u32 number = 1; number <= kMaxAttempts; ++number)
         {
             std::string slot = prefix + std::to_string(number);
-            if (!MayExist(slot) && Reserve(slot) != Reservation::Taken)
-                return slot;
+            if (MayExist(slot))
+                continue;
+            const auto reservation = Reserve(slot);
+            if (reservation == Reservation::Taken)
+                continue;
+            if (reservation == Reservation::Made)
+                m_SlotMarker = MarkerPath(slot);
+            return slot;
         }
         OLO_CORE_ERROR("[Playtest] No free slot for a named save of {}", Id());
         return {};

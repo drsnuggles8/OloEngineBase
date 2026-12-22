@@ -152,8 +152,9 @@ namespace Kestrel::Menu
     bool Ui::TakesText() const
     {
         // A click or key still waiting for its frame may move the focus: what follows it is not
-        // for the field.
-        return m_LastTextField != 0 && m_Events.IsEmpty();
+        // for the field. The wheel never does.
+        return m_LastTextField != 0 && std::ranges::all_of(m_Events, [](const InputEvent& event)
+                                                           { return event.Type == InputEvent::Kind::Wheel; });
     }
 
     bool Ui::OnCharacter(const u32 codepoint)

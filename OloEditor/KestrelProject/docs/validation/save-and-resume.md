@@ -54,12 +54,17 @@ The save records the module's name and save version twice:
 
 Implemented by [#2163](https://github.com/drsnuggles8/OloEngineBase/issues/2163) (`ResortSaves.h`), without a change to the save format.
 
-- **Every new game gets a resort ID** (`sandbox-4`, `lab-5`), numbered after every resort in the `Saves` folder, when it saves for the first time. A marker file in `Saves/Reserved` reserves the ID and every named save's file, so two games running from one folder never share one. The ID is in the file names, and **Continue** and **Load** keep it.
+- **Every new game gets a resort ID** (`sandbox-4`, `lab-5`), numbered after every resort in the `Saves` folder, when it saves for the first time. A marker file in `Saves/Reserved` reserves it then, so two games running from one folder never start the same resort. A save that fails gives the number back. The ID is in the file names, and **Continue** and **Load** keep it.
 - **F5 makes a quick save.** It rotates over the three files of its own resort, `quicksave_<id>_0` to `_2`: an empty one first, then the oldest, never the newest. Another resort's saves are never replaced.
 - **Save in the pause menu makes a named save**, `save_<id>_<n>`. Their number is not limited. The name is text in the save's metadata and never a file name. A name the resort already uses replaces that save only after the player says yes; nothing else overwrites or deletes a named save.
 - **A save from before the IDs** (`quicksave_0`) is listed under *Earlier saves* and loads as before. The game continued from it gets a new ID, so the old file is not replaced.
 - **The Load page** groups the saves by resort, the resort saved last first. Each row shows the kind or the name, the local date and time, and for a quick save the simulated date and the number of lifts. **Delete** asks first, and deletes nothing when the file is no longer the save that was shown.
-- **Every save shows its result on screen**: *Saved ...*, or *Not saved* with the reason.
+- **Every save shows its result on screen**: *Saved ...*, or *Not saved* with the reason. Quitting or closing the window while a save is being written waits for it, and the game stays open if it failed.
+
+Known limits:
+- Two games that both continue the same resort share its three quick saves: each F5 replaces the oldest, whichever game made it.
+- With two games running from one folder, the other game can replace a save in the moment between the check that a deleted or loaded save is still the listed one and the deletion or load.
+- Two saves written within the resolution of the file system's times (2 seconds on FAT and exFAT) under different resorts can be listed in either order. Within one resort the quick saves' own times always increase.
 
 ## Loading
 

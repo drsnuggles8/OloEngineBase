@@ -161,7 +161,9 @@ namespace Kestrel
         {
             return m_SaveSlot;
         }
-        void ShowLoadError();
+        // The game asked for could not start. `continued`: a save could not be loaded, and the
+        // save manager knows why.
+        void ShowLoadError(bool continued);
         // A game scene started: a return to the launcher opens on the main page, not on the Load
         // page the game was chosen from (its list would be the one from before the game).
         void LeftLauncher();
@@ -255,6 +257,7 @@ namespace Kestrel
         bool m_ShowCredits = false;
         bool m_ShowSaves = false;
         bool m_LoadError = false;
+        bool m_LoadErrorFromSave = false;
         BenchmarkResult m_BenchmarkResult = BenchmarkResult::Idle;
     };
 } // namespace Kestrel

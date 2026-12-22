@@ -51,6 +51,8 @@
 //   TextTyped     each character the player types while a scene runs and no other
 //                 scene is still opening, for a text field on such a screen; true
 //                 marks it handled.
+//   CloseRequested  when the player closes the window; false keeps the game open,
+//                 and the shell then quits through Frame when it is ready.
 //   Close         once, when the runtime layer detaches, before the running scene
 //                 stops.
 //
@@ -163,6 +165,7 @@ namespace OloEngine
         // A character the player typed, for a text field on the shell's screens: the
         // game's own typed text is empty while a screen captures its input. True takes it.
         bool (*TextTyped)(u32 codepoint) = nullptr;
+        bool (*CloseRequested)() = nullptr;
         void (*Close)() = nullptr;
         GameLoadingStyle (*LoadingStyle)(std::string_view theme) = nullptr;
     };

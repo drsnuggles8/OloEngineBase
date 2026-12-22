@@ -60,6 +60,21 @@ namespace Kestrel
 
     namespace
     {
+        // Whether the file is still the save the list described. A save that ended since then can
+        // have replaced it under the same name.
+        [[nodiscard]] bool IsUnchanged(const SaveFileInfo& save)
+        {
+            std::error_code ec;
+            return std::filesystem::last_write_time(save.FilePath, ec) == save.WrittenAt && !ec;
+        }
+
+        // Why the last load failed, as the save manager worded it.
+        [[nodiscard]] std::string LoadFailure()
+        {
+            const std::string& reason = SaveGameManager::GetLastLoadFailure().Message;
+            return reason.empty() ? std::string("This save could not be restored.") : reason;
+        }
+
         std::string ReadGLString(GLenum token)
         {
             if (const auto* value = glGetString(token))
@@ -427,9 +442,7 @@ namespace Kestrel
             {
                 // The manager's reason names the versions and where the save was
                 // copied (#1755); the generic line covers a failure it did not see.
-                const std::string& reason = SaveGameManager::GetLastLoadFailure().Message;
-                ui.Warning(std::format("{} Choose another save or start a new sandbox.",
-                                       reason.empty() ? std::string_view("This save could not be restored.") : std::string_view(reason)));
+                ui.Warning(LoadFailure() + " Choose another save or start a new sandbox.");
             }
             if (!m_DeleteResult.empty())
             {
@@ -442,6 +455,7 @@ namespace Kestrel
             if (m_Saves.empty())
                 ui.Text("No readable saves found. Start a new sandbox or place a supported save in the Saves folder.");
             std::string resort;
+            bool changed = false;
             for (const auto& save : m_Saves)
             {
                 const auto slot = save.FilePath.stem().string();
@@ -456,8 +470,15 @@ namespace Kestrel
                 ui.BeginRow(2, 0.8f);
                 if (ui.Button(save.Compatible ? row.Label : row.Label + ": cannot be loaded", save.Compatible))
                 {
-                    m_SaveSlot = slot;
-                    choice = Choice::Continue;
+                    if (IsUnchanged(save))
+                    {
+                        m_SaveSlot = slot;
+                        choice = Choice::Continue;
+                    }
+                    else
+                    {
+                        changed = true;
+                    }
                 }
                 if (ui.Button("Delete"))
                     m_Deleting = save;
@@ -471,6 +492,12 @@ namespace Kestrel
             }
             ui.EndScroll();
             ui.EndWindow();
+            if (changed)
+            {
+                ShowSaves();
+                m_DeleteFailed = true;
+                m_DeleteResult = "That save has changed since this page was opened. The list is up to date now.";
+            }
             return choice;
         }
 
@@ -484,11 +511,14 @@ namespace Kestrel
             choice = Choice::FirstDescent;
         ui.Note("The lab starts in 1950 with test operators provided. F5 quick-saves in game.");
         if (m_LoadError)
-            ui.Warning("The game could not be started. See OloEngine.log for details.");
-        if (ui.Button("Continue", m_Newest.has_value()) && m_Newest)
+            ui.Warning(m_LoadErrorFromSave ? LoadFailure() + " Open Load to choose another save."
+                                           : std::string("The game could not be started. See OloEngine.log for details."));
+        if (ui.Button("Continue", m_Newest.has_value()))
         {
-            m_SaveSlot = m_Newest->FilePath.stem().string();
-            choice = Choice::Continue;
+            // The newest save now, not when the launcher opened.
+            RefreshSaves();
+            if (SelectNewestSave())
+                choice = Choice::Continue;
         }
         if (m_Newest)
         {
@@ -567,7 +597,8 @@ namespace Kestrel
         ui.EndWindow();
         if (keep)
         {
-            m_Deleting.reset();
+            // Read again: a save may have ended while the question was open.
+            ShowSaves();
         }
         else if (remove)
         {
@@ -581,13 +612,10 @@ namespace Kestrel
         const std::string slot = shown.FilePath.stem().string();
         const std::string label = ResortSaves::Describe(shown).Label;
         std::string result;
-        // The yes was for the save on the screen. A save that ended since the page was read may
-        // have replaced the file under the same name.
-        std::error_code ec;
-        const bool same = std::filesystem::last_write_time(shown.FilePath, ec) == shown.WrittenAt && !ec;
+        // The yes was for the save on the screen.
         if (m_SaveRunning)
             result = "Nothing was deleted: a save is still being written. Try again in a moment.";
-        else if (!same)
+        else if (!IsUnchanged(shown))
             result = std::format("Nothing was deleted: {} has changed since this page was opened.", label);
         else if (!SaveGameManager::DeleteSave(slot))
             result = std::format("{} could not be deleted. See OloEngine.log.", label);
@@ -639,7 +667,7 @@ namespace Kestrel
         else if (m_ShowCredits)
             m_ShowCredits = false;
         else if (m_ShowSaves && m_Deleting)
-            m_Deleting.reset();
+            ShowSaves();
         else if (m_ShowSaves)
             m_ShowSaves = false;
         else
@@ -647,9 +675,10 @@ namespace Kestrel
         return true;
     }
 
-    void PlaytestShell::ShowLoadError()
+    void PlaytestShell::ShowLoadError(const bool continued)
     {
         m_LoadError = true;
+        m_LoadErrorFromSave = continued;
     }
 
     void BenchmarkSettings::Enter()
@@ -789,6 +818,10 @@ namespace Kestrel
             ResortSaves::Notice SaveNotice;
             // How many saves had ended when the launcher last read them.
             u32 SavesSeen = 0;
+            // The player asked to quit while a save was being written: how many had ended then.
+            std::optional<u32> QuitAfterSave;
+            // The scene being opened restores a save.
+            bool OpeningSave = false;
             // What the launcher drew last frame; the next Frame acts on it.
             PlaytestShell::Choice LastChoice = PlaytestShell::Choice::None;
             u32 LauncherFrames = 0;
@@ -911,7 +944,7 @@ namespace Kestrel
                     s_Session->LauncherFailed = true;
                     return;
                 }
-                s_Session->Shell.ShowLoadError();
+                s_Session->Shell.ShowLoadError(s_Session->OpeningSave);
                 s_Session->StartDescent = false;
                 s_Session->LoadFailed = true;
                 return;
@@ -926,10 +959,8 @@ namespace Kestrel
             s_Session->Menu.SceneStarted(*started, s_Session->OnShell, s_Session->OnSandbox);
         }
 
-        GameAppShellRequest PlaytestFrame(Scene& running)
+        GameAppShellRequest NextRequest(Scene& running)
         {
-            if (!s_Session)
-                return {};
             auto& session = *s_Session;
             session.Shell.OnFrame(running);
             using Choice = PlaytestShell::Choice;
@@ -1027,6 +1058,8 @@ namespace Kestrel
                     return GameAppShellRequest::Quit();
                 }
             }
+            if (choice == Choice::NewSandbox || choice == Choice::FirstDescent || choice == Choice::Continue)
+                session.OpeningSave = choice == Choice::Continue;
             if (choice == Choice::Continue)
                 session.Resort.Continue(session.Shell.SaveSlot());
             else if (choice == Choice::NewSandbox || choice == Choice::FirstDescent)
@@ -1040,6 +1073,35 @@ namespace Kestrel
                 return GameAppShellRequest::Open(PlaytestShell::SandboxScene,
                                                  choice == Choice::Continue ? FString(std::string_view(session.Shell.SaveSlot())) : FString{});
             return {};
+        }
+
+        GameAppShellRequest PlaytestFrame(Scene& running)
+        {
+            if (!s_Session)
+                return {};
+            auto request = NextRequest(running);
+            auto& session = *s_Session;
+            // A quit waits for the save being written. If that save failed the game stays open
+            // with the reason on screen: closing it would lose what the player meant to keep.
+            using Kind = GameAppShellRequest::Kind;
+            if (request.Action == Kind::Quit && !session.QuitAfterSave && session.SaveNotice.Saving())
+                session.QuitAfterSave = session.SaveNotice.Finished();
+            if (!session.QuitAfterSave || (request.Action != Kind::Quit && request.Action != Kind::None))
+                return request;
+            if (session.SaveNotice.Saving())
+                return {};
+            const bool failed = session.SaveNotice.Finished() != *session.QuitAfterSave && session.SaveNotice.Failed();
+            session.QuitAfterSave.reset();
+            return failed ? GameAppShellRequest{} : GameAppShellRequest::Quit();
+        }
+
+        bool PlaytestCloseRequested()
+        {
+            if (!s_Session || !s_Session->SaveNotice.Saving())
+                return true;
+            if (!s_Session->QuitAfterSave)
+                s_Session->QuitAfterSave = s_Session->SaveNotice.Finished();
+            return false;
         }
 
         void DrawScreens(PlaytestSession& session)
@@ -1100,7 +1162,10 @@ namespace Kestrel
             session.Screens.Begin(window.GetFramebufferWidth(), window.GetFramebufferHeight(),
                                   Kestrel::Menu::ThemeFor(UserSettings::Get().Interface.Theme), input, CursorPosition());
             DrawScreens(session);
-            session.Screens.Toast(session.SaveNotice.Text(), session.SaveNotice.Failed());
+            if (session.QuitAfterSave && session.SaveNotice.Saving())
+                session.Screens.Toast("Saving... KESTREL closes when the save is written.", false);
+            else
+                session.Screens.Toast(session.SaveNotice.Text(), session.SaveNotice.Failed());
             session.Screens.End();
             // Held while a screen with controls is up, the feedback form open over it included: a
             // gap when the form closes would let the wheel reach the camera.
@@ -1193,8 +1258,9 @@ namespace Kestrel
             if (s_Session->SaveNotice.Saving())
                 return true;
             // Every refusal reaches the callback too, so the notice always ends with a result.
-            const auto queued = SaveGameManager::QuickSave(running, {}, s_Session->SaveNotice.Begin(s_Session->Resort.Name()),
-                                                           s_Session->Resort.QuickSave(running));
+            const auto options = s_Session->Resort.QuickSave(running);
+            const auto queued = SaveGameManager::QuickSave(running, {}, s_Session->Resort.WhenEnded(s_Session->SaveNotice.Begin(s_Session->Resort.Name())),
+                                                           options);
             if (queued != SaveLoadResult::Pending)
                 OLO_CORE_WARN("[Playtest] Could not queue quick save ({})", ToString(queued));
             return true;
@@ -1227,6 +1293,7 @@ namespace Kestrel
         hooks.MouseEvent = &PlaytestMouseEvent;
         hooks.TextTyped = &PlaytestTextTyped;
         hooks.KeyPressed = &PlaytestKeyPressed;
+        hooks.CloseRequested = &PlaytestCloseRequested;
         hooks.Close = &ClosePlaytest;
         registry.SetAppShell(hooks);
     }

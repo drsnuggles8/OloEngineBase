@@ -4,6 +4,7 @@
 #include "OloEngine/SaveGame/SaveGameManager.h"
 
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
@@ -77,34 +78,46 @@ namespace Kestrel::ResortSaves
 
     // The running game's resort: set when a game starts, read when it saves.
     //
-    // A new game gets its ID when it first needs one, so a game nobody saved takes no number.
-    // The ID, and the slot of every named save, is reserved then by a marker file in
-    // Saves/Reserved that only one process can create: two games running from one folder never
-    // share a resort or a named slot, whatever a listing of the folder missed.
+    // A new game's ID is chosen when a menu first names it and reserved when the game first
+    // saves, by a marker file in Saves/Reserved that only one process can create: two games
+    // running from one folder never start the same resort. A save that fails gives it back, so
+    // neither a cancelled nor a failed save takes a number. A named save's slot is reserved the
+    // same way while the save is written. Two games that both continue one resort share it.
     class CurrentResort
     {
       public:
         void StartNew(Kind kind);
         // Continues the resort of `slot`. A slot without an ID starts a new sandbox's.
         void Continue(const std::string& slot);
-        // The resort's ID, reserved now if it has none yet.
+        // The resort's ID. Until the game first saves it is only the next free one.
         [[nodiscard]] const std::string& Id();
         // "Sandbox 4".
         [[nodiscard]] std::string Name();
-        // The slots and the display name of a quick-save of `scene` now.
+        // The slots and the display name of a quick-save of `scene` now. Reserves the ID.
         [[nodiscard]] OloEngine::QuickSaveOptions QuickSave(const OloEngine::Scene& scene);
+        // The callback for the save that QuickSave or NewNamedSlot was just called for: it
+        // settles what they reserved, then calls `then`. It may outlive this object.
+        [[nodiscard]] OloEngine::SaveLoadCompletionCallback WhenEnded(OloEngine::SaveLoadCompletionCallback then);
 
         // What the Save page offers: "Sandbox 4, 3 January 1950, 09:20".
         [[nodiscard]] std::string DefaultName(const OloEngine::Scene& scene);
         // The save this resort already has under `name`, a name CleanName returned.
         [[nodiscard]] std::optional<OloEngine::SaveFileInfo> FindNamed(const std::string& name);
-        // A slot reserved for one new save: no file has its name. Empty when none could be
+        // A slot reserved for one new save, and the ID: no file has its name. Empty when none could be
         // proven free, and nothing may be written then.
         [[nodiscard]] std::string NewNamedSlot();
 
       private:
+        void ReserveId();
+
         std::string m_Id;
         Kind m_Kind = Kind::Sandbox;
+        // Whether the ID is this game's for good: shared with the callback of the save that
+        // reserved it, which takes it back when that save fails.
+        std::shared_ptr<bool> m_Held = std::make_shared<bool>(false);
+        // The markers made for the save about to be queued.
+        std::filesystem::path m_IdMarker;
+        std::filesystem::path m_SlotMarker;
     };
 
     // What F5 did, shown for a few seconds over any screen. A save finishes on a later frame,
