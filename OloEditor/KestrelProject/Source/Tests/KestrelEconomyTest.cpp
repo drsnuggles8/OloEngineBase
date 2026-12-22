@@ -771,7 +771,7 @@ namespace Kestrel::Tests
         ExpectRefused(*m_Scene, E::kDrawLoanCommand,
                       E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 10'000 }, "at least"); // below 500 whole (50 000 minor)
         ExpectRefused(*m_Scene, E::kDrawLoanCommand,
-                      E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 3'000'000 }, "allows at most");
+                      E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 3'000'000 }, "lends at most 25000");
         ExpectRefused(*m_Scene, E::kDrawLoanCommand,
                       E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.distress_restructuring"), 100'000 }, "illiquid or restructuring");
 
@@ -827,7 +827,7 @@ namespace Kestrel::Tests
 
         // Attempting to draw beyond the active per-product facility cap is refused.
         ExpectRefused(*m_Scene, E::kDrawLoanCommand,
-                      E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.distress_restructuring"), 50'000 }, "remaining under its facility cap");
+                      E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.distress_restructuring"), 50'000 }, "0 of it is left");
 
         // Restore solvency via revenue and repay emergency credit -> resort returns to Healthy and standard borrowing unfreezes.
         ASSERT_TRUE(Posted(Ledger::RecordRevenue(Ledger::Ensure(*m_Scene), C::kBook, { 1959, 7 },
