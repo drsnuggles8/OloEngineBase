@@ -201,11 +201,12 @@ the producer, so the class is now reachable and the policy is exercised by a sce
 by tests — see
 [deformed-surfaces-in-acceleration-structures.md](deformed-surfaces-in-acceleration-structures.md).
 
-**Classification takes two records, not one.** An instance carrying `GPUSceneInstanceFlagAnimated`
-is `Deformed` when its geometry also carries `GPUSceneGeometryFlagDeformed` — the producer's
-statement that this record's vertex stream is the deformed one — and `Unsupported` otherwise, because
-the only stream available is then the shared rest surface and a BLAS built from that traces a
-T-pose. The refusal is counted under `ResidentCounters::AnimatedInstancesRefused`.
+**Classify a traceable stream carrying `GPUSceneGeometryFlagDeformed` as `Deformed`.**
+A CPU morph overlay (#2126) already contains the final vertices. It has no bone palette, so
+`GPUSceneInstanceFlagAnimated` stays clear. Its `DeformedContentRevision` advances on a weight
+change or restore and stays fixed while the expression holds. A build-once BLAS would keep
+tracing the first expression. An animated instance without a deformed stream is `Unsupported`
+because only its rest pose is available. Count it in `ResidentCounters::AnimatedInstancesRefused`.
 
 **A corollary that cost a merge to learn.** Cloth and particle entities are skipped upstream and
 counted in `GPUSceneUnsupportedCategory`, so they can never reach a build. **Skinned entities used to

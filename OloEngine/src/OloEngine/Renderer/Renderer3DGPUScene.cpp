@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -612,20 +613,20 @@ namespace OloEngine
             deformed = s_Data.DeformedSurfaces.Acquire(deformedKey, animatedSurface.m_IsAnimated, meshSource,
                                                        bonePalette, animatedSurface.m_MorphStateHash);
         }
-        const bool cpuMorphDeformed = !animatedSurface.m_IsAnimated && meshSource->GetMorphWriteRevision() != 0u;
+        const u64 morphRevision = animatedSurface.m_IsAnimated ? 0u : meshSource->GetMorphWriteRevision();
+        const bool cpuMorphDeformed = morphRevision != 0u;
         const bool useDeformed = deformed.IsValid();
         // The producer's answer, not the caller's: only the cache knows whether
         // it actually rewrote this surface's vertices, and that is what the
-        // acceleration-structure policy compares. For a morph-only entity whose
-        // CPU morph pass wrote a per-entity overlay (#2126), the overlay's own
-        // vertex buffer IS the deformed stream and its write revision advances
-        // on every weight change or restore.
+        // acceleration-structure policy compares. Rigid crowd members share
+        // their owner's overlay and revision. Other entities have their own
+        // vertex buffers, so the geometry key keeps their refits independent.
         GPUSceneAnimatedSurface resolvedAnimated = animatedSurface;
         if (cpuMorphDeformed)
         {
-            const u32 rev32 = static_cast<u32>(meshSource->GetMorphWriteRevision());
-            resolvedAnimated.m_IsAnimated = true;
-            resolvedAnimated.m_DeformedContentRevision = rev32 != 0u ? rev32 : 1u;
+            // Keep bone history off. Reserve zero for an unwritten stream
+            // without repeating revision 1 on consecutive writes at wrap.
+            resolvedAnimated.m_DeformedContentRevision = static_cast<u32>((morphRevision - 1u) % std::numeric_limits<u32>::max()) + 1u;
         }
         else
         {
