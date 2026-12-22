@@ -15,7 +15,7 @@ import bmesh
 import kestrel_slope_sheets  # noqa: F401  (adds the slopes' trim sheets)
 from kestrel_alpine_kit import RIM, ROCK, SKIRT, SNOW, ripple, run_out, snow_bank  # noqa: F401  (snow_bank and run_out for the generators)
 from kestrel_art import Builder, from_blender, to_blender
-from kestrel_snow import snow_cap, wild
+from kestrel_snow import snow_cap, snow_disc, wild
 
 BLUE, RED, BLACK, WHITE, YELLOW = (f"TrimSlope:{n}" for n in ("blue", "red", "black", "white", "yellow"))
 POLE, LARCH, CANE, ROPE, IRON, ZINC = (f"TrimSlope:{n}" for n in ("pole", "larch", "cane", "rope", "iron", "zinc"))
@@ -276,33 +276,6 @@ def snow_line(b: Builder, a, c, width: float, depth: float, seed: float, n: int 
 def snow_ball(b: Builder, x: float, y: float, z: float, radius: float, depth: float, seed: int, sides: int = 14):
     """What lies on a post's head: a crooked cap that hangs over on one side, about half as high as the post is wide."""
     snow_disc(b, x, y - 0.35 * radius, z, radius * 0.96, min(depth, 1.05 * radius) + 0.35 * radius, seed * 1.37 + x, over=0.26 * radius, sides=sides)
-
-
-def snow_disc(b: Builder, x: float, y: float, z: float, radius: float, depth: float, seed: float, over: float = 0.016, sides: int = 34):
-    """kestrel_snow.snow_cap for a round top (a barrel, a drum, a post): the rim wanders, hangs over and sags in places, has slid back in
-    others and shows two layers; it is thin at the rim and nowhere higher than about half the top is wide."""
-    depth = min(depth, 0.95 * radius)
-    # From the middle out: (share of the rim's radius, share of the height), then under the rim and back onto the top.
-    rows = [(0.0, 1.0), (0.22, 1.02), (0.44, 0.97), (0.64, 0.84), (0.80, 0.66), (0.91, 0.47), (0.975, 0.34), (1.0, 0.24), (1.035, 0.16), (1.03, 0.05), (0.93, 0.0)]
-    lee = math.tau * (0.5 + 0.5 * wild(seed, 1.0, 2.0))
-
-    def point(u: float, v: float):
-        q = math.tau * u
-        c, s = math.cos(q), math.sin(q)
-        share, up = rows[round(v * (len(rows) - 1))]
-        edge = wild(c * 1.7, s * 1.7, seed) + 0.45 * wild(c * 5.0, s * 5.0, seed + 1)
-        hang = over * (0.5 + 1.6 * edge) - 0.16 * radius * max(0.0, wild(c * 1.3, s * 1.3, seed + 2) - 0.12) / 0.4
-        rim = radius + hang
-        r = share * rim if share > 0.6 else share * radius
-        if v == 1.0:
-            r = min(radius - 0.006, rim - 0.03)
-        lump = 1 + 0.30 * wild(c * share * 1.6 + 3, s * share * 1.6, seed + 3) + 0.10 * wild(c * share * 6, s * share * 6, seed + 4) + 0.16 * share * math.cos(q - lee)
-        h = depth * up * lump
-        if share >= 1.0:
-            h -= 0.55 * max(0.0, hang) + 0.10 * depth * max(0.0, edge)
-        return (x + c * r, y + h - 0.003, z + s * r)
-
-    b.sheet(point, sides, len(rows) - 1, SNOW, facing=(0, 1, 0))
 
 
 def snow_pad(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, depth: float, seed: float, tilt: float = 0.0, n: int = 6, over: float = 0.014):

@@ -574,7 +574,7 @@ class Builder:
         bmesh.ops.recalc_face_normals(self.bm, faces=faces)
         if bevel > 0:
             edges = list(dict.fromkeys(e for f in caps for e in f.edges))
-            self._bevel(edges, bevel, material)
+            faces = self._bevel(edges, bevel, material)  # bmesh replaced the old ones
         return faces
 
     def card(self, corners, material: str, crop=(0.0, 0.0, 1.0, 1.0)):
