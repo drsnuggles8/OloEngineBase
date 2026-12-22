@@ -21,6 +21,9 @@ namespace OloEngine
         std::filesystem::path FilePath;
         SaveGameMetadata Metadata;
         u64 FileSizeBytes = 0;
+        // When the file was written. TimestampUTC counts whole seconds, so this orders two saves
+        // of the same second, and tells whether the file is still the one described here.
+        std::filesystem::file_time_type WrittenAt{};
         bool HasThumbnail = false;
         // False for a save this build cannot load: another save format, another
         // game module or another module save version (#1755). It is listed so the
@@ -28,6 +31,14 @@ namespace OloEngine
         // is empty when the save format is another one.
         bool Compatible = true;
         std::string IncompatibleReason;
+
+        // Whether this save is newer than `other`.
+        [[nodiscard]] bool IsNewerThan(const SaveFileInfo& other) const
+        {
+            if (Metadata.TimestampUTC != other.Metadata.TimestampUTC)
+                return Metadata.TimestampUTC > other.Metadata.TimestampUTC;
+            return WrittenAt > other.WrittenAt;
+        }
     };
 
     // Save/Load operation result

@@ -190,6 +190,35 @@ TEST_F(QuickSaveSlot, QuickLoadFindsTheNewestSaveOfAnyGroup)
     EXPECT_FLOAT_EQ(target->FindEntityByName("Marker").GetComponent<TransformComponent>().Translation.x, 7.0f);
 }
 
+TEST_F(QuickSaveSlot, OfTwoSavesInOneSecondTheOneWrittenLastIsTheNewest)
+{
+    // The header counts whole seconds, so both say the same time.
+    m_Scene->FindEntityByName("Marker").GetComponent<TransformComponent>().Translation.x = 1.0f;
+    WriteSave("quicksave_1", 60);
+    m_Scene->FindEntityByName("Marker").GetComponent<TransformComponent>().Translation.x = 2.0f;
+    WriteSave("quicksave_0", 60);
+    SaveFileInfo first;
+    SaveFileInfo second;
+    ASSERT_TRUE(SaveGameManager::GetSaveInfo("quicksave_1", first));
+    ASSERT_TRUE(SaveGameManager::GetSaveInfo("quicksave_0", second));
+    if (first.Metadata.TimestampUTC != second.Metadata.TimestampUTC)
+        GTEST_SKIP() << "the second changed between the two saves";
+    const auto now = fs::file_time_type::clock::now();
+    fs::last_write_time(second.FilePath, now);
+    // Either file can be the later one, whatever order the folder lists them in.
+    for (const bool secondIsNewer : { true, false })
+    {
+        fs::last_write_time(first.FilePath, now + (secondIsNewer ? -200ms : 200ms));
+        const auto saves = SaveGameManager::EnumerateSaves();
+        ASSERT_EQ(saves.size(), 2u);
+        EXPECT_EQ(saves[0].FilePath.stem().string(), secondIsNewer ? "quicksave_0" : "quicksave_1");
+        Ref<Scene> target = Scene::Create();
+        target->SetRenderingEnabled(false);
+        ASSERT_EQ(SaveGameManager::QuickLoad(*target), SaveLoadResult::Success);
+        EXPECT_FLOAT_EQ(target->FindEntityByName("Marker").GetComponent<TransformComponent>().Translation.x, secondIsNewer ? 2.0f : 1.0f);
+    }
+}
+
 TEST_F(QuickSaveSlot, AnAutoSaveFollowsTheSameRule)
 {
     WriteSave("autosave_0", 60);

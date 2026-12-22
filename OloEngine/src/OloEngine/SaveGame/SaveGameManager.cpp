@@ -273,12 +273,22 @@ namespace OloEngine
             return SaveLoadResult::SerializationFailed;
         }
 
+        // Read before the file's contents: a file replaced in between then has another write
+        // time than the one described, never the other way round.
+        [[nodiscard]] std::filesystem::file_time_type WriteTimeOf(const std::filesystem::path& path)
+        {
+            std::error_code ec;
+            const auto written = std::filesystem::last_write_time(path, ec);
+            return ec ? std::filesystem::file_time_type{} : written;
+        }
+
         // A save file as the load list shows it, including one this build cannot
         // load, with the reason (#1755). nullopt for a file that is not a save.
         [[nodiscard]] std::optional<SaveFileInfo> DescribeSaveFile(const std::filesystem::path& path)
         {
             SaveFileInfo info;
             info.FilePath = path;
+            info.WrittenAt = WriteTimeOf(path);
             SaveGameHeader header;
             switch (SaveGameFile::ProbeHeader(path, header))
             {
@@ -712,9 +722,7 @@ namespace OloEngine
             SaveGameMetadata metadata;
             if (SaveGameFile::ProbeHeader(path, header) == SaveGameFile::HeaderStatus::Ok && SaveGameFile::ReadMetadata(path, header, metadata))
                 slot.SavedAt = metadata.TimestampUTC;
-            slot.WrittenAt = std::filesystem::last_write_time(path, ec);
-            if (ec)
-                slot.WrittenAt = {};
+            slot.WrittenAt = WriteTimeOf(path);
             return slot;
         }
     } // namespace
@@ -986,7 +994,7 @@ namespace OloEngine
 
         // Find the most recent quick-save of any group
         std::string bestSlot;
-        i64 bestTimestamp = 0;
+        SaveFileInfo best;
 
         std::error_code ec;
         for (std::filesystem::directory_iterator it(GetSaveDirectory(), ec), end; !ec && it != end; it.increment(ec))
@@ -995,14 +1003,14 @@ namespace OloEngine
             if (it->path().extension() != kSaveFileExtension || !slotName.starts_with(kQuickSavePrefix))
                 continue;
             SaveFileInfo info;
-            if (GetSaveInfo(slotName, info) && info.Metadata.TimestampUTC > bestTimestamp)
+            if (GetSaveInfo(slotName, info) && info.IsNewerThan(best))
             {
                 if (!ValidateSave(slotName))
                 {
                     OLO_CORE_WARN("[SaveGameManager] Skipping corrupt quick-save: {}", slotName);
                     continue;
                 }
-                bestTimestamp = info.Metadata.TimestampUTC;
+                best = info;
                 bestSlot = slotName;
             }
         }
@@ -1094,7 +1102,7 @@ namespace OloEngine
         std::ranges::sort(saves,
                           [](const SaveFileInfo& a, const SaveFileInfo& b)
                           {
-                              return a.Metadata.TimestampUTC > b.Metadata.TimestampUTC;
+                              return a.IsNewerThan(b);
                           });
 
         return saves;
@@ -1115,6 +1123,7 @@ namespace OloEngine
             return false;
         }
 
+        outInfo.WrittenAt = WriteTimeOf(path);
         if (SaveGameHeader header; !SaveGameFile::ReadMetadata(path, header, outInfo.Metadata))
         {
             return false;
