@@ -336,6 +336,7 @@ namespace OloEngine
                 InvalidateWorldTemporalHistories(TemporalHistoryEffect::TAA);
             }
             const GPUSceneFrameUpdate& frameUpdate = s_Data.SceneGPU.EndExtraction();
+            ++s_Data.PhysicalFrame.Counters.PoseHistoryRotations;
             s_Data.SceneGPU.Upload();
             // The deferred path's material table. Kept while ANY view shades
             // deferred (ADR 0026): a later view of this frame may be the one

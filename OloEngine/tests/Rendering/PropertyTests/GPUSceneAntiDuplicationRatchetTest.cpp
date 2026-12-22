@@ -485,10 +485,8 @@ namespace OloEngine::Tests
             return false;
         }
 
-        // The mechanisms that carry previous-frame transform truth outside the
-        // GPU Scene. `GetAndRecordPrevTransform` and its instanced sibling are
-        // the per-entity cache; the assignment forms catch a path that writes a
-        // previous-frame lane directly, whatever it names the variable.
+        // Keep the retired cache helpers out and catch direct writes to a
+        // previous-frame lane, whatever the destination variable is called.
         [[nodiscard]] bool DuplicatesTransformTruth(const std::string& source, std::string_view file)
         {
             // Copying current to previous can also start a rolling history
@@ -780,6 +778,14 @@ namespace OloEngine::Tests
             << "new code assembles previous-frame transform truth outside the GPU Scene records.\n"
                "Consume a GPUSceneDrawLink (see Scene::SubmitMeshSourceClassic). Unnamed: "
             << unnamed;
+    }
+
+    TEST(GPUSceneAntiDuplicationRatchet, EntityTransformCacheStaysRetired)
+    {
+        for (const auto& adapter : GPUSceneLegacyAdapters::kAdapters)
+        {
+            EXPECT_NE(adapter.m_File, "OloEngine/src/OloEngine/Renderer/Renderer3D.h");
+        }
     }
 
     TEST(GPUSceneAntiDuplicationRatchet, ShadowDepthCannotReintroduceMotionHistory)

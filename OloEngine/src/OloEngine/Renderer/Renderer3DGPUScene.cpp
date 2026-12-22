@@ -1181,11 +1181,6 @@ namespace OloEngine
         if (sceneOwnerToken == 0 || !s_Data.SceneGPU.HasOwner(sceneOwnerToken))
             return;
 
-        const glm::vec4 offset(shift, 0.0f);
-        for (auto& [id, transform] : s_Data.Scene.PrevEntityTransforms)
-            transform[3] += offset;
-        for (auto& [id, transform] : s_Data.Scene.CurrEntityTransforms)
-            transform[3] += offset;
         s_Data.SceneGPU.ShiftOrigin(shift);
 
         // Invalidate view-dependent pose sampling and LOD history. The

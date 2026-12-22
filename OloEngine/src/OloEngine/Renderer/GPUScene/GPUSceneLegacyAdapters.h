@@ -26,11 +26,9 @@
 //   * an entry whose file no longer duplicates anything fails too, so the list
 //     shrinks as paths migrate instead of accumulating dead entries.
 //
-// The markers the test scans for are the mechanism, not the type name: the
-// per-entity previous-transform cache (Renderer3D::GetAndRecordPrevTransform
-// and its instanced sibling) and any assignment into a PrevTransform /
-// prevTransform lane. A path that invents a third way to carry previous-frame
-// truth is a new mechanism and belongs in the marker list, not around it.
+// The test rejects reintroducing the old entity and instance cache helpers
+// and checks assignments to either PrevTransform or prevTransform.
+// Extend the markers if a new path carries history in a different form.
 //
 // Diagnostics, separately: an adapter that submits geometry the records cannot
 // represent reports its GPUSceneUnsupportedCategory, so the geometry shows up
@@ -54,15 +52,6 @@ namespace OloEngine::GPUSceneLegacyAdapters
     };
 
     inline constexpr std::array kAdapters{
-        Adapter{
-            .m_File = "OloEngine/src/OloEngine/Renderer/Renderer3D.h",
-            .m_Name = "Per-entity previous-transform cache",
-            .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "The cache itself. It is keyed on entity id, so a multi-submesh mesh "
-                      "overwrites its own history between submeshes; the instance record is "
-                      "keyed per (entity, geometry, submesh) and does not. Deleted once every "
-                      "caller below consumes a draw link instead.",
-        },
         Adapter{
             .m_File = "OloEngine/src/OloEngine/Renderer/Renderer3DMeshSubmission.cpp",
             .m_Name = "Remaining mesh submission history",

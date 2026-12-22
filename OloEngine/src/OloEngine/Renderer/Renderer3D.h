@@ -1911,25 +1911,6 @@ namespace OloEngine
         // (nullptr) before it goes out of scope.
         static void SetAuxCasterSink(TArray<DDGIMeshCaster>* sink);
 
-        // @brief Record this frame's transform for an entity and return the
-        // previous frame's transform (or the current one if no history exists
-        // yet, producing zero velocity). Only called from Deferred submission
-        // paths so the cache stays empty when Deferred is not active.
-        //
-        // Returns by value so the early-out path (entityID < 0) does not hand
-        // back a reference to the caller's `currTransform` argument — which
-        // would dangle once the submission helper's stack frame exited — and
-        // the map-miss branch does not rely on the lifetime of the node
-        // returned by `insert_or_assign`.
-        static glm::mat4 GetAndRecordPrevTransform(i32 entityID, const glm::mat4& currTransform)
-        {
-            if (entityID < 0)
-                return currTransform;
-            s_Data.Scene.CurrEntityTransforms.insert_or_assign(entityID, currTransform);
-            auto prevIt = s_Data.Scene.PrevEntityTransforms.find(entityID);
-            return prevIt != s_Data.Scene.PrevEntityTransforms.end() ? prevIt->second : currTransform;
-        }
-
         // Depth-prepass shader swap: while the scene depth prepass is active,
         // CommandDispatch binds these minimal depth-only programs in place of
         // the full PBR forward / G-Buffer shaders so covered fragments never
@@ -3111,13 +3092,6 @@ namespace OloEngine
             // straight-down when the scene has no directional light.
             glm::vec3 PrimaryDirectionalLightDir = glm::vec3(0.0f, -1.0f, 0.0f);
             glm::vec3 PrimaryDirectionalLightRadiance = glm::vec3(0.0f);
-            // Per-entity transform history for G-Buffer motion vectors. Prev
-            // holds the previous frame's world transform keyed by entityID;
-            // Curr accumulates this frame's transforms and becomes Prev at the
-            // next BeginScene. Only populated / consulted when Deferred is
-            // active — Forward / Forward+ leave these empty.
-            std::unordered_map<i32, glm::mat4> PrevEntityTransforms;
-            std::unordered_map<i32, glm::mat4> CurrEntityTransforms;
             // Volumetric cloudscape / atmosphere per-frame state (issue #633).
             // Cloudscape: scene-published snapshot (see SetCloudscapeState).
             // CloudWindOffset/CloudTime: wind-advection accumulators shared by

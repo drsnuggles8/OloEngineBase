@@ -155,16 +155,12 @@ spike.
 - **`_MergedCache` fingerprint**: `InstancedMeshComponent::MergedCache` records `WorldOrigin` and
   checks `Math::BitwiseEqual(cache.WorldOrigin, m_WorldOrigin)` in `cacheValid`. Without the origin
   in the fingerprint, a warm cache built before the rebase keeps serving pre-rebase coordinates.
-- **Renderer pose history**: `Renderer3D::DrawMeshInstanced` (both CPU- and GPU-culled),
-  `GPUScene`, `CrowdRenderer` and the camera's `PrevViewProjectionMatrix` all retain last frame's
-  world-space transforms across frames. `Scene::RebaseOrigin` calls
-  `Renderer3D::ShiftOriginPoseHistory(GetGPUSceneOwnerToken(), shift)` so when this scene owns the
-  live GPU Scene, `PrevEntityTransforms`/`CurrEntityTransforms`,
-  `PrevInstanceTransforms`/`CurrInstanceTransforms`, live `GPUScene` instance slots and every view's
-  `PrevViewProjectionMatrix`/`CullPrevViewProjectionMatrix` translate into the rebased frame, and
-  `LastPoseHistoryResetFrame` advances so scene-owned crowd caches drop pre-rebase transforms. The
-  first frame after a rebase then reports true per-object motion (zero for static scatter) instead
-  of a shift-sized velocity spike.
+- **Renderer pose history** moves with the owning scene. During a rebase,
+  `Scene::RebaseOrigin` calls `Renderer3D::ShiftOriginPoseHistory(GetGPUSceneOwnerToken(), shift)`.
+  This shifts the live GPU Scene instance slots, crowd placements and each view's
+  `PrevViewProjectionMatrix` and `CullPrevViewProjectionMatrix`. The pose history reset
+  generation advances so pose sampling and LOD caches discard stale data. Static scatter
+  stays stationary and moving members retain their actual motion.
 - **No module-side double-shift**: game modules must not shift `InstancedMeshComponent::Instances`
   again inside `GameModuleRegistry::RebaseWorld`, because `Scene::RebaseOrigin` already shifted them
   before invoking the module callback.
