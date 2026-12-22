@@ -109,8 +109,8 @@ namespace Kestrel::Reputation
 
     struct CauseEffect
     {
-        u32 SharePerMillion = 0; // of the guests or runs, as its rule says
-        u32 Points = 0;          // what it takes from its category's 1000
+        u32 SharePerMillion = 0;  // of the guests or runs, as its rule says
+        u32 Points = 0;           // what it takes from its category's 1000
         u32 RatingHundredths = 0; // what that takes from the rating's 1000, in 1/100
     };
 

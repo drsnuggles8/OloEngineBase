@@ -67,8 +67,8 @@ namespace Kestrel::Reputation
     {
         u64 DayStart = 0; // simulated second of the day's own midnight
         u64 Guests = 0;
-        u32 Rating = 0;    // the resort's rating after the day, 0 to 1000
-        u32 DayRating = 0; // the day on its own
+        u32 Rating = 0;                        // the resort's rating after the day, 0 to 1000
+        u32 DayRating = 0;                     // the day on its own
         std::array<u32, kCategories> Scores{}; // each category after the day; kNoScore without evidence
 
         [[nodiscard]] auto operator==(const RatedDay&) const -> bool = default;
