@@ -36,6 +36,7 @@
 #include "OloEnginePCH.h"
 
 #include "OloEngine/Terrain/TerrainGPUPicker.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 

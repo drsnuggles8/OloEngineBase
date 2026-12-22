@@ -27,6 +27,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/ModelImporter.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>

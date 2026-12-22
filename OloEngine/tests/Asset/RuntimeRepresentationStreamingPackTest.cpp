@@ -19,6 +19,7 @@
 #include "TestAsyncLoadHooks.h"
 #include "TestOptions.h"
 #include "TestTempDir.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>

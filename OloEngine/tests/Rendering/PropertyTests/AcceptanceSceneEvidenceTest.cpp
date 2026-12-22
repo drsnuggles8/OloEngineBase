@@ -49,6 +49,7 @@
 #include "OloEngine/Scene/TerrainGround.h"
 #include "OloEngine/Terrain/Foliage/FoliageInteraction.h"
 #include "OloEngine/Utils/PlatformUtils.h" // Time::SetMockTime
+#include "TestPaths.h"
 
 #include <glm/glm.hpp>
 #include <gtest/gtest.h>

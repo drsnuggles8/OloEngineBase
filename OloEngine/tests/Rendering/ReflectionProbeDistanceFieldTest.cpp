@@ -19,6 +19,7 @@
 
 #include "OloEngine/Renderer/ReflectionProbeDistanceField.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
+#include "TestPaths.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>

@@ -35,6 +35,32 @@ if(OLO_CODEVIEW_GHASH)
     unset(_olo_linker_name)
 endif()
 
+# Stops the configure when a target definition names this worktree. The command line is
+# part of the compiler cache's direct-mode key, and ccache's base_dir rewrites the paths of
+# files it recognises but no -D value. Such a definition costs every TU of the target its
+# direct hit from another worktree, and a TU that expands it is compiled again in each one
+# (measured on OloEngine-Tests: docs/analysis/build-layers-and-rebuilds-1574.md). Put it on
+# the one source file that needs it, as OloEngine/tests/CMakeLists.txt does for TestPaths.cpp.
+# Checked with the cache off too, so the msvc preset finds it before a cached tree pays for it.
+function(olo_refuse_worktree_paths_in_definitions)
+    foreach(_target IN LISTS ARGN)
+        if(NOT TARGET ${_target})
+            continue()
+        endif()
+        get_target_property(_definitions ${_target} COMPILE_DEFINITIONS)
+        foreach(_definition IN LISTS _definitions)
+            string(FIND "${_definition}" "${CMAKE_SOURCE_DIR}" _source_at)
+            if(NOT _source_at EQUAL -1 OR _definition MATCHES "\\$<TARGET_[A-Z_]*(FILE|DIR)")
+                message(FATAL_ERROR
+                    "${_target} is compiled with '${_definition}', which names this worktree. Every "
+                    "object of the target then misses the compiler cache's direct lookup in other "
+                    "worktrees. Set it with set_property(SOURCE <file> APPEND PROPERTY "
+                    "COMPILE_DEFINITIONS ...) on the file that needs it.")
+            endif()
+        endforeach()
+    endforeach()
+endfunction()
+
 if(OLO_ENABLE_COMPILER_CACHE)
     # Honor an explicit -DOLO_COMPILER_CACHE_TOOL=... ; otherwise prefer sccache and
     # fall back to ccache.

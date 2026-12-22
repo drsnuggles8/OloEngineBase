@@ -6,6 +6,7 @@
 
 #include "OloEngine/Asset/AssetRegistry.h"
 #include "OloEngine/Asset/Validation/AssetValidation.h"
+#include "TestPaths.h"
 
 #include <nlohmann/json.hpp>
 #include <stb_image/stb_image_write.h>

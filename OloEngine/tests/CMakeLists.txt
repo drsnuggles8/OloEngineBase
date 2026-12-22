@@ -57,6 +57,9 @@ add_executable(OloEngine-Tests
 		# docs/agent-rules/shared-temp-dir-test-isolation.md (issue #789).
 		TestTempDir.cpp
 		TestTempDirTest.cpp
+		# The absolute paths of the asset root and the binaries tests launch; the one
+		# file compiled with paths that name this worktree.
+		TestPaths.cpp
 		ScopedFileRestoreTest.cpp
 		FastRandomTest.cpp
 		RefTest.cpp
@@ -2176,28 +2179,33 @@ target_compile_definitions(OloEngine-Tests PRIVATE SOL_ALL_SAFETIES_ON=1)
 set_property(SOURCE Core/MonoDebuggerPolicyTest.cpp AppLaunchSmokeTest.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS OLO_TEST_HOST_DEBUG=$<IF:$<CONFIG:Debug>,1,0>)
 
-# Functional fixtures resolve the editor asset root from this define so
-# tests don't depend on the binary's working directory. See ADR 0003.
-target_compile_definitions(OloEngine-Tests PRIVATE
-    OLO_TEST_EDITOR_ROOT="${CMAKE_SOURCE_DIR}/OloEditor")
+# The absolute paths tests need, for TestPaths.cpp ALONE. They name this worktree,
+# and a definition on the target is part of every test TU's compiler-cache key: with
+# seven of them there, no test object came from another worktree as a direct hit, and
+# the 139 TUs that used one were compiled again in every worktree (#1574). The root
+# CMakeLists.txt adds the shipped programs' paths and then checks that no target
+# definition names the worktree. $<PATH:CMAKE_PATH,...> keeps a path a valid C
+# string literal on Windows.
+#
+# EDITOR_ROOT: tests don't depend on the binary's working directory (ADR 0003).
+#
+# SELF_EXE: for the one test that has to observe the suite from the outside.
+# GpuGateSwitchTest re-launches OloEngine-Tests with --olo-gl-backend=none /
+# --olo-require-gpu and reads what the child reported, because the GPU gate's "skip
+# vs fail" decision is process-wide and cannot be flipped from inside the process
+# that already parsed its flags.
+#
+# HEADERTOOL_EXE: OloHeaderToolModuleModeTest runs the tool's module mode (issue
+# #1731) on fixture trees and reads what the tool wrote and what it refused, which
+# only a second process can show.
+set_property(SOURCE TestPaths.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    "OLO_TEST_PATH_EDITOR_ROOT=\"${CMAKE_SOURCE_DIR}/OloEditor\""
+    "OLO_TEST_PATH_SELF_EXE=\"$<PATH:CMAKE_PATH,$<TARGET_FILE:OloEngine-Tests>>\""
+    "OLO_TEST_PATH_HEADERTOOL_EXE=\"$<PATH:CMAKE_PATH,$<TARGET_FILE:OloHeaderTool>>\"")
 
-# The binary's own path, for the one test that has to observe the suite from
-# the outside: GpuGateSwitchTest re-launches OloEngine-Tests with
-# --olo-gl-backend=none / --olo-require-gpu and reads what the child reported,
-# because the GPU gate's "skip vs fail" decision is process-wide and cannot be
-# flipped from inside the process that already parsed its flags.
-target_compile_definitions(OloEngine-Tests PRIVATE
-    OLO_TEST_SELF_EXE="$<TARGET_FILE:OloEngine-Tests>")
-
-# OloHeaderTool's path, for OloHeaderToolModuleModeTest: it runs the tool's module
-# mode (issue #1731) on fixture trees and reads what the tool wrote and what it
-# refused, which only a second process can show. $<PATH:CMAKE_PATH,...> keeps the
-# path a valid C string literal on Windows, as for the app paths in the root
-# CMakeLists.txt. The build edge already exists through OloEngine ->
-# GenerateBindings -> OloHeaderTool; it is stated here because this test needs
-# the BINARY, and must keep getting it if that chain is ever rearranged.
-target_compile_definitions(OloEngine-Tests PRIVATE
-    "OLO_TEST_HEADERTOOL_EXE=\"$<PATH:CMAKE_PATH,$<TARGET_FILE:OloHeaderTool>>\"")
+# The build edge already exists through OloEngine -> GenerateBindings ->
+# OloHeaderTool; it is stated here because OloHeaderToolModuleModeTest needs the
+# BINARY, and must keep getting it if that chain is ever rearranged.
 add_dependencies(OloEngine-Tests OloHeaderTool)
 
 # Fix UTF-8 compilation issue
