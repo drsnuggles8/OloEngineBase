@@ -102,8 +102,8 @@ namespace OloEngine::Functional
         // sweep and AnimatedSurfaceLODTest failed only in order (#1348). Start
         // every functional test from the camera a fresh renderer has.
         Renderer3D::ResetFrameCamera();
-        // ...and from the scene state one has: every functional test builds its
-        // own world, and object pose history is keyed by entity id.
+        // Each test builds its own world. Invalidate GPU Scene instance
+        // and crowd pose history before rendering that world.
         Renderer3D::ResetSceneState();
 
         BuildScene();

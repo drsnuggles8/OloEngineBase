@@ -231,7 +231,10 @@ namespace OloEngine
                                              const GPUFrustumCuller::HZBOcclusionInputs& currentHZB)
     {
         if (s_Data.GPUFrustumCuller)
+        {
+            ++s_Data.Frame.Stats.OcclusionPhase2Batches;
             s_Data.GPUFrustumCuller->DispatchPhase2(cull, currentHZB);
+        }
     }
 
     GPUDrivenOcclusionPass* Renderer3D::GetGPUOcclusionPass()
@@ -333,6 +336,7 @@ namespace OloEngine
                 InvalidateWorldTemporalHistories(TemporalHistoryEffect::TAA);
             }
             const GPUSceneFrameUpdate& frameUpdate = s_Data.SceneGPU.EndExtraction();
+            ++s_Data.PhysicalFrame.Counters.PoseHistoryRotations;
             s_Data.SceneGPU.Upload();
             // The deferred path's material table. Kept while ANY view shades
             // deferred (ADR 0026): a later view of this frame may be the one
@@ -403,6 +407,9 @@ namespace OloEngine
                                                                       s_Data.Frame.GPUSceneUnlinkedDraws);
         }
 
+        // Cull whole records only after both primary and later views have
+        // resolved their links, before the graph sees the pass buckets.
+        FlushInstanceCulls();
         auto& pipeline = *s_Data.Pipeline;
 
         if (!s_Data.RGraph)

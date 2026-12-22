@@ -1692,21 +1692,14 @@ namespace OloEngine
         // when they use different upload paths.
         [[nodiscard]] InstanceData MakeModelInstance(const ShaderBindingLayout::ModelUBO& modelData,
                                                      const glm::vec4& lightmapScaleOffset = glm::vec4(0.0f),
+                                                     u32 linkIndex = GPUSceneDrawLinkNone,
                                                      const GPUSceneDrawLink* gpuSceneLink = nullptr,
                                                      bool gpuSceneMaterialsBound = false,
                                                      const glm::vec4& color = glm::vec4(1.0f),
                                                      f32 custom = 0.0f)
         {
-            // This one choke point covers every single-instance mesh path —
-            // main, depth-only, quad, terrain, voxel — and is therefore where
-            // the GPU Scene migration lands: a draw that carries a resolved
-            // canonical link takes its transforms from the record, everything
-            // else keeps the camera-relative shift it always did. The normal
-            // matrix is translation-invariant so it is uploaded unchanged.
-            // Near origin the origin is (0,0,0) and the shift is a no-op. Read
-            // the render origin from CommandDispatch's own state (the same
-            // source UploadCameraUBO and DrawMeshInstanced use) so the relative
-            // transform and the camera shift cannot diverge.
+            // Count a declared link even if the frame has no corresponding
+            // row. Utility draws and unlinked mesh callers use world space.
             const glm::vec3 origin = CommandDispatch::GetRenderOrigin();
 
             InstanceData inst;
@@ -1722,7 +1715,7 @@ namespace OloEngine
             inst.Custom = custom;
 
             const auto source = ApplyInstanceMotion(inst, modelData.Model, modelData.PrevModel, origin,
-                                                    gpuSceneLink != nullptr, gpuSceneLink);
+                                                    linkIndex != GPUSceneDrawLinkNone, gpuSceneLink);
             if (source == InstanceMotionSource::Linked)
             {
                 // Slot 17 is shared. Only expose the material when its table
@@ -2597,7 +2590,7 @@ namespace OloEngine
                 // so it consumes the same link rather than the command's copy.
                 // The prepass reads no material, so it takes the link for its
                 // transforms only and never binds the material table.
-                const auto instance = MakeModelInstance(modelData, glm::vec4(0.0f),
+                const auto instance = MakeModelInstance(modelData, glm::vec4(0.0f), cmd->gpuSceneDrawLink,
                                                         Renderer3D::GetGPUSceneDrawLink(cmd->gpuSceneDrawLink), false);
                 BindMeshInstances(api, { &instance, 1 });
             }
@@ -2664,8 +2657,8 @@ namespace OloEngine
                 // bind succeeded.
                 const GPUSceneDrawLink* gpuSceneLink = Renderer3D::GetGPUSceneDrawLink(cmd->gpuSceneDrawLink);
                 const bool gpuSceneMaterialsBound =
-                    gpuSceneLink && gpuSceneLink->m_Resolved && BindGPUSceneMaterialsIfNeeded();
-                const auto instance = MakeModelInstance(modelData, cmd->lightmapScaleOffset, gpuSceneLink,
+                    gpuSceneLink && gpuSceneLink->m_Resolved && gpuSceneLink->m_Material.IsValid() && BindGPUSceneMaterialsIfNeeded();
+                const auto instance = MakeModelInstance(modelData, cmd->lightmapScaleOffset, cmd->gpuSceneDrawLink, gpuSceneLink,
                                                         gpuSceneMaterialsBound, cmd->color, cmd->custom);
                 BindMeshInstances(api, { &instance, 1 });
             }
@@ -2860,6 +2853,12 @@ namespace OloEngine
 
             BindVAOIfNeeded(api, cmd->vertexArrayID);
             ++Data().Tally.Stats.DrawCalls;
+            // Once per replay, as on the CPU path: both occlusion phases and
+            // the depth prepass each draw through the records.
+            if (cmd->cullUsesGPUSceneRecords)
+                ++Data().Tally.GPUSceneConsumedDraws;
+            if (cmd->cullUsesGPUSceneFallback)
+                ++Data().Tally.GPUSceneFallbackDraws;
             // Publish before the indirect draw, same as the two direct paths.
             // UploadMaterialState and BindShadowTextures have staged offsets by
             // here; an indirect draw reads them exactly as a direct one does.

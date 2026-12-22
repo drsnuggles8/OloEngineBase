@@ -756,6 +756,8 @@ namespace OloEngine
     struct GPUSceneFrameStats
     {
         GPUSceneKindStats m_Instances;
+        // Live instances whose previous pose came from an earlier commit.
+        u32 m_InstancesWithHistory = 0;
         GPUSceneKindStats m_Geometries;
         GPUSceneKindStats m_Materials;
         GPUSceneKindStats m_Lights;

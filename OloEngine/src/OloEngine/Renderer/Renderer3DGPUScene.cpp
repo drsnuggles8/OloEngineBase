@@ -5,6 +5,7 @@
 
 #include "OloEngine/Renderer/Crowd/CrowdCull.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshSource.h"
@@ -23,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -258,6 +260,7 @@ namespace OloEngine
         // draw packets, so it is cleared here and nowhere else: a stale entry
         // would give this frame's draw another frame's, or another view's,
         // record.
+        s_Data.Frame.PendingInstanceCulls.Reset();
         s_Data.Frame.GPUSceneDrawLinks.Reset();
         s_Data.Frame.GPUSceneDrawLinksResolved = false;
         s_Data.Frame.GPUSceneLinkedDraws = 0;
@@ -608,21 +611,20 @@ namespace OloEngine
             deformed = s_Data.DeformedSurfaces.Acquire(deformedKey, animatedSurface.m_IsAnimated, meshSource,
                                                        bonePalette, animatedSurface.m_MorphStateHash);
         }
-        const bool cpuMorphDeformed = !animatedSurface.m_IsAnimated && meshSource->GetMorphWriteRevision() != 0u;
+        const u64 morphRevision = animatedSurface.m_IsAnimated ? 0u : meshSource->GetMorphWriteRevision();
+        const bool cpuMorphDeformed = morphRevision != 0u;
         const bool useDeformed = deformed.IsValid();
         // The producer's answer, not the caller's: only the cache knows whether
         // it actually rewrote this surface's vertices, and that is what the
-        // acceleration-structure policy compares. For a morph-only entity whose
-        // CPU morph pass wrote a per-entity overlay (#2126), the overlay's own
-        // vertex buffer IS the deformed stream and its write revision advances
-        // on every weight change or restore.
+        // acceleration-structure policy compares. Rigid crowd members share
+        // their owner's overlay and revision. Other entities have their own
+        // vertex buffers, so the geometry key keeps their refits independent.
         GPUSceneAnimatedSurface resolvedAnimated = animatedSurface;
         if (cpuMorphDeformed)
         {
-            const u32 rev32 = static_cast<u32>(meshSource->GetMorphWriteRevision());
-            // CPU overlays need BLAS refits but have no bone history to publish.
-            // Keep the instance rigid and mark the geometry deformed below.
-            resolvedAnimated.m_DeformedContentRevision = rev32 != 0u ? rev32 : 1u;
+            // Keep bone history off. Reserve zero for an unwritten stream
+            // without repeating revision 1 on consecutive writes at wrap.
+            resolvedAnimated.m_DeformedContentRevision = static_cast<u32>((morphRevision - 1u) % std::numeric_limits<u32>::max()) + 1u;
         }
         else
         {
@@ -664,6 +666,32 @@ namespace OloEngine
         return link;
     }
 
+    std::span<const InstanceData> Renderer3D::CommitCrowdRaster(u64 owner, std::span<const InstanceData> placements,
+                                                                sizet inlineCount, i32 pickingID, bool reset)
+    {
+        if (!s_Data.Frame.GPUSceneExtractionActive && !s_Data.PhysicalFrame.LinkingDraws)
+            return {};
+        return s_Data.SceneGPU.CommitCrowdRaster(owner, GetPhysicalFrameSerial(), placements, inlineCount,
+                                                 InstancedMeshComponent::AssetStableIDNamespace, pickingID, reset);
+    }
+
+    u32 Renderer3D::LinkCrowdRaster(u32 surface, u64 owner, const InstanceData& member)
+    {
+        if (!s_Data.Frame.GPUSceneExtractionActive && !s_Data.PhysicalFrame.LinkingDraws)
+            return GPUSceneDrawLinkNone;
+        auto& links = s_Data.Frame.GPUSceneDrawLinks;
+        if (surface == GPUSceneDrawLinkNone)
+        {
+            surface = static_cast<u32>(links.Num());
+            links.Add(GPUSceneDrawLink{});
+        }
+        auto& link = links[surface];
+        link.m_InstanceKey.m_EntityId = owner;
+        link.m_InstanceKey.m_InstanceId = member.StableID;
+        link.m_CrowdRow = member.GPUSceneRef.x;
+        return surface;
+    }
+
     void Renderer3D::ResolveGPUSceneDrawLinks()
     {
         OLO_PROFILE_FUNCTION();
@@ -673,10 +701,28 @@ namespace OloEngine
         for (GPUSceneDrawLink& link : s_Data.Frame.GPUSceneDrawLinks)
         {
             link.m_Resolved = false;
+            if (link.m_CrowdRow)
+            {
+                const auto* member = s_Data.SceneGPU.FindCrowdRaster(link.m_InstanceKey.m_EntityId,
+                                                                     link.m_InstanceKey.m_InstanceId, link.m_CrowdRow);
+                if (!member)
+                {
+                    ++s_Data.Frame.GPUSceneUnlinkedDraws;
+                    continue;
+                }
+                link.ResolveCrowdRaster(link.m_InstanceKey.m_EntityId, *member, s_Data.View.RenderOrigin);
+            }
             const GPUSceneHandle instance = s_Data.SceneGPU.FindInstance(link.m_InstanceKey);
             const GPUSceneInstance* record = s_Data.SceneGPU.GetInstanceRecord(instance);
             if (!record)
             {
+                if (link.m_CrowdRow)
+                {
+                    // A missing deformed surface only denies the material
+                    // reference. The raster row is already committed.
+                    ++s_Data.Frame.GPUSceneLinkedDraws;
+                    continue;
+                }
                 // Staged but not committed, or retired in the same frame. The
                 // draw keeps the data it assembled itself; it is counted so a
                 // path that stops consuming records is visible in the profiler
@@ -692,8 +738,11 @@ namespace OloEngine
             // reject a slot whose record was replaced under it.
             link.m_Material = GPUSceneHandle{ .m_Index = record->MaterialIndex,
                                               .m_Generation = record->MaterialGeneration };
-            link.m_CurrentTransform = DecodeGPUSceneTransform(record->CurrentTransform);
-            link.m_PreviousTransform = DecodeGPUSceneTransform(record->PreviousTransform);
+            if (!link.m_CrowdRow)
+            {
+                link.m_CurrentTransform = DecodeGPUSceneTransform(record->CurrentTransform);
+                link.m_PreviousTransform = DecodeGPUSceneTransform(record->PreviousTransform);
+            }
             // Issue #1228: the deformation verdict travels with the record, so
             // a raster consumer and a debug view read one answer instead of
             // each re-deriving it from the skeleton they happen to hold.
@@ -896,6 +945,7 @@ namespace OloEngine
         // this frame produced now names a retired slot. Dropping the table is
         // what stops a resolved link from outliving its record: after this a
         // consumer sees "no link" until the next extraction rebuilds one.
+        s_Data.Frame.PendingInstanceCulls.Reset();
         s_Data.Frame.GPUSceneDrawLinks.Reset();
         s_Data.Frame.GPUSceneDrawLinksResolved = false;
         s_Data.Frame.GPUSceneLinkedDraws = 0;
@@ -1132,27 +1182,11 @@ namespace OloEngine
         if (sceneOwnerToken == 0 || !s_Data.SceneGPU.HasOwner(sceneOwnerToken))
             return;
 
-        const glm::vec4 offset(shift, 0.0f);
-        for (auto& [id, transform] : s_Data.Scene.PrevEntityTransforms)
-            transform[3] += offset;
-        for (auto& [id, transform] : s_Data.Scene.CurrEntityTransforms)
-            transform[3] += offset;
-        for (auto& [key, transforms] : s_Data.Scene.PrevInstanceTransforms)
-        {
-            for (glm::mat4& transform : transforms)
-                transform[3] += offset;
-        }
-        for (auto& [key, transforms] : s_Data.Scene.CurrInstanceTransforms)
-        {
-            for (glm::mat4& transform : transforms)
-                transform[3] += offset;
-        }
         s_Data.SceneGPU.ShiftOrigin(shift);
 
-        // Notify scene-owned pose-history consumers (e.g. CrowdRenderer::Owner)
-        // that previous world-space transforms crossed an origin rebase so they
-        // do not compute a shift-sized velocity on the next frame. Uses the
-        // same monotonic generation as PrepareFrame's PoseHistoryResetPending.
+        // Invalidate view-dependent pose sampling and LOD history. The
+        // GPU Scene already shifted crowd placements with the rest of the
+        // world, so their next velocity still includes real member motion.
         ++s_Data.PhysicalFrame.PoseHistoryResetGeneration;
 
         // The camera shifted by `+shift` with the world, so a point now at

@@ -5,6 +5,7 @@
 
 #include "OloEngine/Renderer/IndexBuffer.h"
 #include "OloEngine/Renderer/ComputeShader.h"
+#include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/StorageBuffer.h"
@@ -899,6 +900,9 @@ namespace OloEngine
                     m_StreamingLoads.ReleaseStaging(std::exchange(entry.StagingTicket, 0u));
                     continue;
                 }
+                // This eager destination is allocated before AcquireRestStream
+                // takes ownership. Charge it to the same retirement budget.
+                const RendererMemoryOwnerScope bufferOwner("GroomRenderPass", MemoryLifetime::Persistent);
                 entry.Upload.emplace(static_cast<u32>(totalBytes), kChunkBytes);
             }
             ++entry.UploadFrames;
