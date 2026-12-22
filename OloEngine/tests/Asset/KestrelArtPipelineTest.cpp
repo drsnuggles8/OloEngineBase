@@ -7,6 +7,7 @@
 #include "OloEngine/Asset/AssetRegistry.h"
 #include "OloEngine/Asset/Interchange/MeshImporterRegistry.h"
 #include "OloEngine/Asset/Validation/AssetValidation.h"
+#include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshOptimization.h"
 #include "OloEngine/Renderer/MeshSource.h"
 
@@ -15,6 +16,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -127,6 +129,129 @@ namespace
             }
         }
         EXPECT_GE(parts, 20u);
+    }
+
+    // The pictures of the trim sheets: signs, notices and window panes, by their cell in pixels of
+    // the 1024 px sheet (TRIMS in Tools/ArtPipeline/kestrel_scans.py).
+    struct Picture
+    {
+        const char* Material;
+        const char* Name;
+        glm::vec2 Min;
+        glm::vec2 Max;
+    };
+    constexpr Picture kPictures[] = {
+        { "TrimJoinery", "glassLace", { 0, 640 }, { 192, 896 } },
+        { "TrimJoinery", "glassCheck", { 192, 640 }, { 384, 896 } },
+        { "TrimJoinery", "glassDark", { 384, 640 }, { 576, 896 } },
+        { "TrimJoinery", "prices", { 576, 640 }, { 768, 896 } },
+        { "TrimJoinery", "map", { 768, 640 }, { 1024, 896 } },
+        { "TrimJoinery", "signTickets", { 0, 896 }, { 640, 1024 } },
+        { "TrimJoinery", "signLift", { 640, 896 }, { 1024, 1024 } },
+        { "TrimLift", "plate", { 0, 960 }, { 128, 1024 } },
+        { "TrimLift", "danger", { 128, 960 }, { 256, 1024 } },
+    };
+
+    constexpr const char* kReferenceSpecs[] = { "Models/Buildings/TicketOffice/TicketOffice.oloassetspec", "Models/Lifts/SingleChair/SingleChair.oloassetspec",
+                                                "Models/Props/SkiRack/SkiRack.oloassetspec" };
+
+    struct PictureTriangle
+    {
+        u32 FirstIndex;
+        glm::vec3 Normal;
+        std::array<glm::vec3, 3> Corners;
+    };
+
+    std::vector<PictureTriangle> TrianglesOf(const MeshSource& mesh, const Picture& picture)
+    {
+        std::vector<PictureTriangle> out;
+        const auto& vertices = mesh.GetVertices();
+        const auto& indices = mesh.GetIndices();
+        for (const Submesh& submesh : mesh.GetSubmeshes())
+        {
+            const auto material = mesh.GetImportedMaterialForSubmesh(static_cast<u32>(&submesh - mesh.GetSubmeshes().GetData()));
+            if (!material || material->GetName().ToStdString().find(picture.Material) == std::string::npos)
+                continue;
+            for (u32 i = submesh.m_BaseIndex; i + 2 < submesh.m_BaseIndex + submesh.m_IndexCount; i += 3)
+            {
+                const Vertex& a = vertices[static_cast<i32>(indices[static_cast<i32>(i)])];
+                const Vertex& b = vertices[static_cast<i32>(indices[static_cast<i32>(i + 1)])];
+                const Vertex& c = vertices[static_cast<i32>(indices[static_cast<i32>(i + 2)])];
+                // The importer flips V, and the cells count rows from the top.
+                const glm::vec2 middle = (a.TexCoord + b.TexCoord + c.TexCoord) / 3.0f;
+                const glm::vec2 uv = glm::vec2(middle.x, 1.0f - middle.y) * 1024.0f;
+                if (glm::any(glm::lessThan(uv, picture.Min)) || glm::any(glm::greaterThan(uv, picture.Max)))
+                    continue;
+                out.push_back({ i, glm::normalize(glm::cross(b.Position - a.Position, c.Position - a.Position)), { a.Position, b.Position, c.Position } });
+            }
+        }
+        return out;
+    }
+
+    // A picture is the front of its board, not a sheet laid on it. Millimetres in front of the board
+    // are less than the depth buffer tells apart 1,800 m from the world's origin: there the ticket
+    // office's piste map vanished behind its own board on Vulkan (#2147).
+    TEST(KestrelArtPipeline, PicturesHaveNoSurfaceCloseBehindThem)
+    {
+        constexpr f32 kClose = 0.01f;
+        constexpr f32 kSame = 1.0e-5f; // rounding of a surface that touches the picture's plane
+        constexpr i32 kSteps = 12;     // samples along each side of a picture's triangle
+        const fs::path project = StageProject("pictures-behind");
+        sizet checked = 0;
+        for (const char* spec : kReferenceSpecs)
+        {
+            for (const PartSpec& part : LoadAssetSpec(project / "Assets" / spec).Parts)
+            {
+                SCOPED_TRACE(part.Mesh.ToStdString());
+                const MeshImportResult result = MeshImporterRegistry::Get().Import(fs::path(part.Mesh.ToStdString()));
+                ASSERT_TRUE(result.Succeeded()) << result.Error;
+                const auto& vertices = result.Source->GetVertices();
+                const auto& indices = result.Source->GetIndices();
+                for (const Picture& picture : kPictures)
+                {
+                    for (const PictureTriangle& front : TrianglesOf(*result.Source, picture))
+                    {
+                        ++checked;
+                        for (const Submesh& submesh : result.Source->GetSubmeshes())
+                        {
+                            for (u32 i = submesh.m_BaseIndex; i + 2 < submesh.m_BaseIndex + submesh.m_IndexCount; i += 3)
+                            {
+                                glm::vec3 p[3];
+                                for (u32 k = 0; k < 3; ++k)
+                                    p[k] = vertices[static_cast<i32>(indices[static_cast<i32>(i + k)])].Position;
+                                const glm::vec3 cross = glm::cross(p[1] - p[0], p[2] - p[0]);
+                                if (i == front.FirstIndex || glm::length(cross) < 1.0e-6f)
+                                    continue;
+                                const glm::vec3 normal = glm::normalize(cross);
+                                if (glm::dot(normal, front.Normal) < 0.9f)
+                                    continue;
+                                f32 found = -1.0f;
+                                for (i32 u = 0; u < kSteps && found < 0.0f; ++u)
+                                {
+                                    for (i32 v = 0; u + v < kSteps && found < 0.0f; ++v)
+                                    {
+                                        const f32 x = (static_cast<f32>(u) + 1.0f / 3.0f) / static_cast<f32>(kSteps);
+                                        const f32 y = (static_cast<f32>(v) + 1.0f / 3.0f) / static_cast<f32>(kSteps);
+                                        const glm::vec3 sample = front.Corners[0] * (1.0f - x - y) + front.Corners[1] * x + front.Corners[2] * y;
+                                        const f32 behind = glm::dot(sample - p[0], normal);
+                                        if (behind < -kSame || behind > kClose)
+                                            continue;
+                                        const glm::vec3 at = sample - behind * normal;
+                                        bool inside = true;
+                                        for (u32 k = 0; k < 3; ++k)
+                                            inside = inside && glm::dot(glm::cross(p[(k + 1) % 3] - p[k], at - p[k]), cross) >= 0.0f;
+                                        if (inside)
+                                            found = std::max(behind, 0.0f);
+                                    }
+                                }
+                                EXPECT_LT(found, 0.0f) << picture.Name << ": a surface " << found * 1000.0f << " mm behind it";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        EXPECT_GE(checked, 40u) << "the trim cells no longer match TRIMS in kestrel_scans.py";
     }
 
     // Every building the build mode offers draws its validated model: Buildings.olocontent's Mesh
