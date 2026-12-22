@@ -84,16 +84,22 @@ Each line is yes or no; one "no" sends the asset back.
 | buttress, outcrop, fallen blocks | 6,999; 2,999; 2,599 | same |
 
 Ground layers without snow: meadow, forest litter, scree, cliff, 1024 pixels each (`Assets/Terrain/Ground`). The cliff
-layer and the crags use the same scan, so a face stands in rock of its own colour.
+layer and the crags are two scans of the same kind of rock, brought to one colour. Lay a scan at the size it was taken:
+a 20 m face squeezed into 8 m reads as fur. Meadow and litter are matte
+(roughness 0.94 and up): anything glossier mirrors the sky at a low angle and turns the ground grey-blue.
+
+Within 80 m of the camera, [ground cover](../../Assets/Models/GroundCover/README.md) stands on meadow and heath: a texture alone
+reads as a flat, grainy sheet from eye height.
 
 ## Budgets
 
-The kinds `Tree` and `Rock` in [ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml):
+The kinds `Tree`, `Rock` and `GroundCover` in [ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml):
 
 | Kind | Triangles | Largest map | Maps | Note |
 |---|---:|---:|---:|---|
 | Tree | 13,000 near, about 3,500 middle | 2048 | 12 MiB | all trees of a species share one atlas. The game asks for one more map of that size (light through needles, snow) |
 | Rock | 15,000 | 4096 | 48 MiB | all crags together, not each |
+| GroundCover | 450 | 256 | 1 MiB | per tuft; density and `CoverRadius` set what a view draws |
 
 The [frame budget](../../../../docs/analysis/kestrel-performance-budget.md) for the forest (1.0 ms, shadows included) does not
 change. The cost of the new trees on the target class is **owed**: the numbers above are upper limits for the look, and the

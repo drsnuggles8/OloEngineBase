@@ -18,6 +18,7 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 
 #include <gtest/gtest.h>
+#include <stb_image/stb_image.h>
 
 #include <array>
 
@@ -263,7 +264,19 @@ namespace Kestrel::Tests
         for (u32 layer = 0; layer < material->GetLayerCount(); ++layer)
         {
             const auto& ground = material->GetLayer(layer);
-            EXPECT_LT(std::max({ ground.BaseColor.r, ground.BaseColor.g, ground.BaseColor.b }), 0.5f) << ground.Name.ToStdString();
+            // A layer's colour tints its texture, so what lies on the ground is the product.
+            i32 width = 0;
+            i32 height = 0;
+            i32 channels = 0;
+            const auto file = (ProjectDirectory() / ground.AlbedoPath.ToStdString()).string();
+            stbi_uc* pixels = stbi_load(file.c_str(), &width, &height, &channels, 3);
+            ASSERT_NE(pixels, nullptr) << file;
+            glm::dvec3 mean(0.0);
+            for (i32 pixel = 0; pixel < width * height; ++pixel)
+                mean += glm::dvec3(pixels[pixel * 3], pixels[pixel * 3 + 1], pixels[pixel * 3 + 2]) / 255.0;
+            stbi_image_free(pixels);
+            mean *= glm::dvec3(ground.BaseColor) / static_cast<f64>(width * height);
+            EXPECT_LT(std::max({ mean.r, mean.g, mean.b }), 0.5) << ground.Name.ToStdString();
         }
     }
 } // namespace Kestrel::Tests

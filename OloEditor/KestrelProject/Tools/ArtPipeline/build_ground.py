@@ -46,18 +46,19 @@ class Sheet:
     source: str = "2k"
     second: str = ""  # another scan mixed in by a noise mask
     amount: float = 0.0
+    matte: float = 0.55  # the lowest roughness; grass and needles trap light, and a glossy sheet mirrors the sky
 
 
 SHEETS = {
     # Mown and grazed Alpine grass outside the growing season: straw with green in it.
-    "Meadow": Sheet("withered_grass", 2.0, 1024, (0.135, 0.118, 0.055), 0.9, 1.35, 0.5, second="leafy_grass", amount=0.55),
+    "Meadow": Sheet("withered_grass", 2.0, 1024, (0.135, 0.118, 0.055), 0.9, 1.0, 0.5, second="leafy_grass", amount=0.55, matte=0.94),
     # Under spruce: needles, twigs, dark earth.
-    "Litter": Sheet("forest_ground_06", 2.11, 1024, (0.060, 0.042, 0.027), 0.8, 1.1, 0.5),
+    "Litter": Sheet("forest_ground_06", 2.11, 1024, (0.060, 0.042, 0.027), 0.8, 1.1, 0.5, matte=0.94),
     # Broken schist and greywacke below a face.
-    "Scree": Sheet("gray_rocks", 1.8, 1024, (0.175, 0.170, 0.155), 0.22, 1.0, 0.6),
+    "Scree": Sheet("gray_rocks", 1.8, 1024, (0.175, 0.170, 0.155), 0.15, 1.0, 0.6, matte=0.85),
     # The mountain's own rock, for slopes too steep to hold soil. The crag below uses the same scan.
-    "Cliff": Sheet("marble_cliff_05", 20.0, 1024, (0.138, 0.131, 0.116), 0.38, 1.25, 6.0),
-    "Crag": Sheet("marble_cliff_05", 13.0, 4096, (0.138, 0.131, 0.116), 0.38, 1.35, 6.0, relief=0.35, stains=0.55, folder="Models/Rock/Crag", source="4k"),
+    "Cliff": Sheet("marble_cliff_06", 8.1, 1024, (0.134, 0.131, 0.120), 0.16, 1.1, 3.0, matte=0.85),
+    "Crag": Sheet("marble_cliff_05", 13.0, 4096, (0.134, 0.131, 0.120), 0.20, 1.35, 6.0, relief=0.35, stains=0.55, folder="Models/Rock/Crag", source="4k"),
 }
 
 
@@ -118,7 +119,7 @@ def build(name: str, stage: Path) -> list[str]:
         slope = slope - blur(slope, s.relief * pixels)
     normal = np.dstack([slope, np.ones(slope.shape[:2], np.float32)])
     normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
-    arm = np.dstack([arm[..., 0], np.clip(arm[..., 1], 0.55, 1), np.zeros(arm.shape[:2], np.float32)])
+    arm = np.dstack([arm[..., 0], np.clip(arm[..., 1], s.matte, 1), np.zeros(arm.shape[:2], np.float32)])
     out = []
     for kind, data in (("Color", to_srgb(color)), ("Normal", normal * 0.5 + 0.5), ("ARM", arm)):
         im = Image.fromarray((np.clip(data, 0, 1) * 255 + 0.5).astype(np.uint8))

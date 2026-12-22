@@ -5,6 +5,8 @@
 // 5 km. The crag stands in no scene yet, so the test places it.
 // Run in its own process with OLO_KESTREL_ENVIRONMENT=vulkan or gl. Writes PNGs into git-ignored
 // OloEditor/assets/tests/visual/environment/.
+// OLO_KESTREL_ENVIRONMENT_SHOTS=name,name takes only those views; OLO_KESTREL_ENVIRONMENT_TIMES=1 also prints
+// the median GPU time of the frame and of its dearest passes (run it alone on the GPU).
 
 #include "OloEnginePCH.h"
 
@@ -14,6 +16,7 @@
 #include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
@@ -26,8 +29,11 @@
 #include <glm/gtc/quaternion.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <functional>
 #include <iostream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -52,6 +58,40 @@ namespace Kestrel::Tests
             std::string Name;
             glm::vec3 Eye;
             glm::vec3 Target;
+        };
+
+        // Every frame is counted once: a result arrives a few frames after its frame.
+        struct GpuTimes
+        {
+            u64 LastFrame = 0;
+            std::map<std::string, std::vector<f64>> Milliseconds;
+
+            void Take()
+            {
+                const auto timings = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
+                if (timings.FrameNumber <= LastFrame || timings.IsStale() || !timings.Frame.IsValid())
+                    return;
+                LastFrame = timings.FrameNumber;
+                Milliseconds["(frame)"].push_back(timings.Frame.GpuMs);
+                for (const auto& pass : timings.Passes)
+                {
+                    if (pass.IsValid())
+                        Milliseconds[pass.Name.ToStdString()].push_back(pass.Sample.GpuMs);
+                }
+            }
+
+            void Print(const std::string& view)
+            {
+                std::vector<std::pair<f64, std::string>> medians;
+                for (auto& [name, values] : Milliseconds)
+                {
+                    std::ranges::nth_element(values, values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2));
+                    medians.emplace_back(values[values.size() / 2], name + " n=" + std::to_string(values.size()));
+                }
+                std::ranges::sort(medians, std::greater{});
+                for (sizet i = 0; i < std::min<sizet>(medians.size(), 24); ++i)
+                    std::cout << "[Times] " << view << ' ' << medians[i].first << " ms " << medians[i].second << '\n';
+            }
         };
 
         void PlaceModel(Scene& scene, EditorAssetManager& assets, const std::string& file, glm::vec3 position, f32 yaw)
@@ -174,9 +214,15 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragOutcrop.gltf", groundAt(foot - along * 20.0f + out * 2.0f), yaw + 0.4f));
             ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragBlocks.gltf", groundAt(foot + out * 5.5f + along * 3.0f), yaw));
             ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragBlocks.gltf", groundAt(foot + out * 6.5f - along * 7.0f), yaw + 2.4f));
+            const std::string only = "," + Env::Get("OLO_KESTREL_ENVIRONMENT_SHOTS").value_or("") + ",";
+            const bool timed = Env::Get("OLO_KESTREL_ENVIRONMENT_TIMES").value_or("") == "1";
+            constexpr int kTimedFrames = 60;
             for (const View& view : views)
             {
-                for (int i = 0; i < kWarmupFrames; ++i)
+                if (only != ",," && !only.contains("," + view.Name + ","))
+                    continue;
+                GpuTimes times;
+                for (int i = 0; i < kWarmupFrames + (timed ? kTimedFrames : 0); ++i)
                 {
                     ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                          {
@@ -184,7 +230,11 @@ namespace Kestrel::Tests
                         transform.Translation = scene->AbsoluteToRebased(view.Eye);
                         transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0, 1, 0)));
                         scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
+                    if (timed && i >= kWarmupFrames)
+                        times.Take();
                 }
+                if (timed)
+                    times.Print(view.Name);
                 const auto file = directory / (view.Name + (vulkan ? "_Vulkan.png" : "_OpenGL.png"));
                 const auto pixels = CaptureUIComposite(file);
                 ASSERT_FALSE(pixels.empty()) << view.Name;

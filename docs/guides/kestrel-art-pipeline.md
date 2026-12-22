@@ -100,6 +100,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 | Tree | 13,000 | 2048 | 12 MiB | 1 (the middle level is its own mesh) | unit height | BaseAnchor |
 | Rock | 15,000 | 4096 | 48 MiB, shared by all rock | 3 | 0.8–16 m | BaseAnchor |
+| GroundCover | 450 | 256 | 1 MiB | 1 | 0.95–1.05 (unit height) | BaseAnchor |
 
 Library maps are shared, so a part's map memory is the most it can add, not what it adds: a
 second building with the same materials costs no texture memory.

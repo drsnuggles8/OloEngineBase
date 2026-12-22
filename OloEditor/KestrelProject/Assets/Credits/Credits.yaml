@@ -184,6 +184,8 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/RopeTow/
     Licence: KESTREL-Proprietary
+  - Path: Models/GroundCover/
+    Licence: KESTREL-Proprietary
   - Path: Models/Lifts/SingleChair/
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/TBar/
