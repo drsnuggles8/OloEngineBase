@@ -290,21 +290,30 @@ namespace OloEngine
             // Nothing says an Upload follows a world reset, and until one does
             // the held version is a whole world's records. Capacity stays zero,
             // so the next Upload still publishes its own version.
+            //
+            // A failure keeps the held version and never escapes: a Vulkan
+            // buffer that cannot be allocated throws, and Reset (and Shutdown
+            // through it) still has every other table to retire.
             void ReleaseHeldVersion()
             {
                 const RendererMemoryOwnerScope memoryOwner("GPUScene", MemoryLifetime::Persistent); // #1342
-                auto empty = StorageBuffer::Create(BytesForRecords<Record>(1u), m_Binding,
-                                                   StorageBufferUsage::DynamicDrawExactUpload);
-                if (!empty)
+                try
                 {
-                    OLO_CORE_ERROR("GPUScene: no empty instance table could be allocated; the previous world's stays "
-                                   "resident until the next upload");
-                    return;
+                    auto empty = StorageBuffer::Create(BytesForRecords<Record>(1u), m_Binding,
+                                                       StorageBufferUsage::DynamicDrawExactUpload);
+                    if (!empty)
+                        throw std::runtime_error("no storage buffer was created");
+                    const Record tombstone{};
+                    empty->SetData(&tombstone, BytesForRecords<Record>(1u));
+                    empty->Unbind();
+                    m_Buffer = std::move(empty);
                 }
-                const Record tombstone{};
-                empty->SetData(&tombstone, BytesForRecords<Record>(1u));
-                empty->Unbind();
-                m_Buffer = std::move(empty);
+                catch (const std::exception& e)
+                {
+                    OLO_CORE_ERROR("GPUScene: no empty instance table could be published ({}); the previous world's stays "
+                                   "resident until the next upload",
+                                   e.what());
+                }
             }
 
             void Commit(u32 index, Entry& entry, const Record& record)
