@@ -14,6 +14,7 @@ namespace Kestrel.UI
         private const string WeatherStateView = "Kestrel.Weather";
         private const string SiteView = "Kestrel.ConstructionSite";
         private const string GuestsView = "Kestrel.Guests";
+        private const string SkiSchoolStateView = "Kestrel.SkiSchool";
         private const string SetSpeedCommand = "Kestrel.SetSimulationSpeed";
         private const string AdvanceToCommand = "Kestrel.AdvanceTo";
 
@@ -252,6 +253,9 @@ namespace Kestrel.UI
                 }
             }
             string line = $"Satisfaction {(score + 5) / 10}%   |   Meals {meals}";
+            // Only once a ski school (#1859) has taught someone today.
+            if (GameState.ReadColumn(SkiSchoolStateView, "LessonsToday", ref m_GuestColumn) == 1 && m_GuestColumn[0] > 0)
+                line += $"   |   Lessons {m_GuestColumn[0]}";
             return cause == null ? line : $"{line}   |   {cause} ({most})";
         }
 

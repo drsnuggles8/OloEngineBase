@@ -153,6 +153,7 @@ namespace Kestrel
         private int m_Count;
 
         public readonly SnowServiceView Snow = new SnowServiceView();
+        public readonly SkiSchoolView SkiSchool = new SkiSchoolView();
         /// <summary>A lift, a named piste or any building: what the player tests, opens and closes.</summary>
         public bool HasActions(ulong id) => IsRouteAsset(id) || IsBuilding(id);
         public long Version { get; private set; }
@@ -166,6 +167,8 @@ namespace Kestrel
         public void Refresh(BuildToolCatalog catalog)
         {
             if (Snow.Refresh())
+                ++Version;
+            if (SkiSchool.Refresh())
                 ++Version;
             ulong version = GameState.GetVersion(Buildings);
             if (version != m_BuildingVersion)

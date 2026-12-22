@@ -59,7 +59,7 @@ namespace Kestrel
         {
             new Line("Ski passes", p => Money(p.Lines.Passes)),
             new Line("Food and drink", p => Money(p.Lines.Food)),
-            new Line("Other income", p => Money(p.Lines.OtherRevenue)),
+            new Line("Lessons and other", p => Money(p.Lines.OtherRevenue)),
             new Line("Income", p => Money(p.Revenue), total: true),
             new Line("Wages", p => Cost(p.Lines.Wages)),
             new Line("Lift energy and upkeep", p => Cost(p.Lines.LiftCosts)),
