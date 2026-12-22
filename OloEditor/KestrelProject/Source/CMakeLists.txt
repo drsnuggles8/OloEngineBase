@@ -87,6 +87,8 @@ olo_add_game_module(Kestrel
         Kestrel/Research/KestrelResearch.cpp
         Kestrel/Research/KestrelResearch.h
         Kestrel/Research/KestrelResearchComponent.h
+        Kestrel/Simulation/KestrelBusinessAudit.cpp
+        Kestrel/Simulation/KestrelBusinessAudit.h
         Kestrel/Simulation/KestrelFixture.cpp
         Kestrel/Simulation/KestrelFixture.h
         Kestrel/Simulation/KestrelRng.h
@@ -139,6 +141,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelProbeCommandTest.cpp
         Tests/KestrelProbeScriptTest.cpp
         Tests/KestrelBoundaryTest.cpp
+        Tests/KestrelBusinessTest.cpp
         Tests/KestrelContentTest.cpp
         Tests/KestrelEconomyTest.cpp
         Tests/KestrelLedgerTestSupport.h

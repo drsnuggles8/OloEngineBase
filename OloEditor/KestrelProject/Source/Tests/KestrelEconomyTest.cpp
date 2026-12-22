@@ -771,7 +771,7 @@ namespace Kestrel::Tests
         ExpectRefused(*m_Scene, E::kDrawLoanCommand,
                       E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 10'000 }, "at least"); // below 500 whole (50 000 minor)
         ExpectRefused(*m_Scene, E::kDrawLoanCommand,
-                      E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 3'000'000 }, "allows at most");
+                      E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 3'000'000 }, "lends at most 25000");
         ExpectRefused(*m_Scene, E::kDrawLoanCommand,
                       E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.distress_restructuring"), 100'000 }, "illiquid or restructuring");
 
@@ -827,7 +827,7 @@ namespace Kestrel::Tests
 
         // Attempting to draw beyond the active per-product facility cap is refused.
         ExpectRefused(*m_Scene, E::kDrawLoanCommand,
-                      E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.distress_restructuring"), 50'000 }, "remaining under its facility cap");
+                      E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.distress_restructuring"), 50'000 }, "0 of it is left");
 
         // Restore solvency via revenue and repay emergency credit -> resort returns to Healthy and standard borrowing unfreezes.
         ASSERT_TRUE(Posted(Ledger::RecordRevenue(Ledger::Ensure(*m_Scene), C::kBook, { 1959, 7 },
@@ -888,7 +888,7 @@ namespace Kestrel::Tests
             ASSERT_FALSE(writer.IsError());
         }
 
-        for (const u32 badVersion : { 0u, 2u })
+        for (const u32 badVersion : { 0u, 1u, 3u })
         {
             auto wrongVer = blockBytes;
             std::memcpy(wrongVer.data(), &badVersion, sizeof(badVersion));
@@ -971,6 +971,45 @@ namespace Kestrel::Tests
             info->SerializeSaveGame(reader, &loaded);
             EXPECT_TRUE(reader.IsError());
         }
+
+        // The business day log (#1866): a day out of order, a day the clock has not
+        // closed, or a figure no day can have refuses the whole block.
+        ASSERT_GE(sample.Days.Num(), 1);
+        const auto refusesDays = [&](auto&& breakIt, std::string_view what)
+        {
+            KestrelEconomyComponent broken = sample;
+            breakIt(broken);
+            std::vector<u8> brokenBytes;
+            FMemoryWriter writer(brokenBytes);
+            info->SerializeSaveGame(writer, &broken);
+            FMemoryReader reader(brokenBytes);
+            KestrelEconomyComponent loaded;
+            info->SerializeSaveGame(reader, &loaded);
+            EXPECT_TRUE(reader.IsError()) << what;
+        };
+        refusesDays([](KestrelEconomyComponent& c)
+                    {
+                        const E::BusinessDay last = c.Days.Last(); // Add may move the array first
+                        c.Days.Add(last); }, "the same day twice");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.Days.Last().DayStart = c.DayOpeningStart; }, "the day in progress as a closed one");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.Days.Last().DayStart += 60; }, "a day that starts after midnight");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.DayOpeningStart = E::kNoBusinessDay; }, "closed days without a day in progress");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.Days.Last().Satisfaction = 1'001; }, "satisfaction above its scale");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.Days.Last().SeasonPassVisitors = c.Days.Last().Visitors + 1; }, "more pass holders than visitors");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.MarketPercent = E::kMaxMarketPercent + 1; }, "a market past its range");
+        ASSERT_GT(sample.DayPassAskedToday, 0u) << "saved after the first arrivals";
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.DayPassAskedToday = c.CandidatesToday + 1; }, "more people asked than decided");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.DayPassAskedToday = 0; }, "prices nobody was asked");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.DayPassAskedSum = static_cast<Ledger::Money>(c.DayPassAskedToday) * E::kMaxPassPrice + 1; }, "an average past the dearest price");
 
         // Digest perturbation check: every authoritative field changes the digest; publisher bookkeeping does not.
         auto& econ = E::Ensure(*m_Scene);
@@ -1085,15 +1124,163 @@ namespace Kestrel::Tests
                       { ++c.Loans[0].InterestRemainder; });
         expectChanges([](KestrelEconomyComponent& c)
                       { c.Loans[0].DistressFacility = !c.Loans[0].DistressFacility; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.MarketPercent; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.DayPassAskedToday; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.DayPassAskedSum; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.DayOpeningStart += kSecondsPerDay; });
+        // `auto`: MSVC refuses `Ledger::Money Ledger::OperatingLines::*` here (C2510), clang-cl does not.
+        for (auto line :
+             { &Ledger::OperatingLines::Passes, &Ledger::OperatingLines::Food, &Ledger::OperatingLines::OtherIncome, &Ledger::OperatingLines::Wages,
+               &Ledger::OperatingLines::Lifts, &Ledger::OperatingLines::Snow, &Ledger::OperatingLines::OtherCosts })
+        {
+            expectChanges([line](KestrelEconomyComponent& c)
+                          { ++(c.DayOpening.*line); });
+            expectChanges([line](KestrelEconomyComponent& c)
+                          { ++(c.Days[0].Flows.*line); });
+        }
+        for (auto count :
+             { &E::BusinessDay::DayStart, &E::BusinessDay::Candidates, &E::BusinessDay::Visitors, &E::BusinessDay::SeasonPassVisitors,
+               &E::BusinessDay::DayPassesSold, &E::BusinessDay::SeasonPassesSold, &E::BusinessDay::Meals, &E::BusinessDay::TopComplaintGuests })
+            expectChanges([count](KestrelEconomyComponent& c)
+                          { ++(c.Days[0].*count); });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.Days[0].DayPassPrice += 100; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.Days[0].Satisfaction; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.Days[0].TopComplaint; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.Days.RemoveAt(0); });
 
         // Negative control: publisher bookkeeping and routing cache never enter the state digest.
         econ.Revision += 77;
         econ.PublishedRevision = 123;
         econ.PublishedContent = 456;
+        econ.PublishedDays.fill(7);
         econ.RevenueErrorReported = !econ.RevenueErrorReported;
         econ.ViewErrorReported = !econ.ViewErrorReported;
         econ.Routing.Valid = !econ.Routing.Valid;
         EXPECT_EQ(StateDigest::Compute(*m_Scene), base);
+    }
+
+    // The log (#1866) keeps a bounded number of days and drops the oldest, and its
+    // view ends with the day in progress.
+    TEST_F(KestrelEconomy, TheBusinessDayLogDropsItsOldestDayAndPublishesTheNewest)
+    {
+        StartEconomyWorld(*m_Scene);
+        BuildThreeTierResort(*m_Scene);
+        const u64 midnight = (Clock::Now(*m_Scene) / kSecondsPerDay + 1) * kSecondsPerDay;
+        RunUntil(*m_Scene, midnight + 60);
+        ASSERT_EQ(E::Find(*m_Scene)->Days.Num(), 1);
+        const E::BusinessDay first = E::Find(*m_Scene)->Days[0];
+        EXPECT_EQ(first.DayStart, midnight - kSecondsPerDay);
+        EXPECT_GT(first.DayPassesSold, 0u);
+        EXPECT_EQ(first.Visitors, first.DayPassesSold + first.SeasonPassVisitors);
+
+        auto& economy = E::Ensure(*m_Scene);
+        economy.Days.Empty();
+        for (i32 i = 0; i < E::kMaxBusinessDays; ++i)
+            economy.Days.Add({ .DayStart = static_cast<u64>(i) });
+        RunUntil(*m_Scene, midnight + kSecondsPerDay + 60);
+        ASSERT_EQ(economy.Days.Num(), E::kMaxBusinessDays);
+        EXPECT_EQ(economy.Days[0].DayStart, 1u) << "the oldest day made room";
+        EXPECT_EQ(economy.Days.Last().DayStart, midnight);
+
+        const auto& views = m_Scene->GetGameState().Views;
+        const auto closed = views.GetColumn<u32>(E::kBusinessDaysView, "Closed");
+        const auto starts = views.GetColumn<u64>(E::kBusinessDaysView, "DayStart");
+        const auto results = views.GetColumn<i64>(E::kBusinessDaysView, "Result");
+        ASSERT_EQ(closed.size(), static_cast<sizet>(E::kPublishedBusinessDays) + 1);
+        ASSERT_EQ(starts.size(), closed.size());
+        ASSERT_EQ(results.size(), closed.size());
+        EXPECT_EQ(closed.back(), 0u) << "the last row is today";
+        EXPECT_EQ(starts.back(), midnight + kSecondsPerDay);
+        EXPECT_EQ(closed[closed.size() - 2], 1u);
+        EXPECT_EQ(starts[starts.size() - 2], midnight);
+        EXPECT_EQ(results[results.size() - 2], economy.Days.Last().Flows.Result());
+    }
+
+    // A day is logged at the price its visitors decided on, so the before and after of
+    // a price change compares the right days.
+    TEST_F(KestrelEconomy, ADayIsLoggedAtThePriceItsVisitorsWereAsked)
+    {
+        StartEconomyWorld(*m_Scene);
+        BuildThreeTierResort(*m_Scene);
+        const auto price = [&](Ledger::Money minor)
+        { Apply(*m_Scene, E::kSetPassPriceCommand, E::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.day_pass"), minor }); };
+        const auto today = [&]
+        { return E::CurrentBusinessDay(*m_Scene).value_or(E::BusinessDay{}); };
+        const u64 first = Clock::Now(*m_Scene) - Clock::Now(*m_Scene) % kSecondsPerDay;
+
+        // Raised after the arrivals: the day keeps the price that was paid.
+        price(500);
+        RunUntil(*m_Scene, first + 18 * kHour);
+        ASSERT_GT(today().DayPassesSold, 0u);
+        price(600);
+        EXPECT_EQ(today().DayPassPrice, 500);
+        RunUntil(*m_Scene, first + kSecondsPerDay + 60);
+        const E::BusinessDay closed = E::Find(*m_Scene)->Days.Last();
+        EXPECT_EQ(closed.DayPassPrice, 500);
+        EXPECT_EQ(closed.Flows.Passes - static_cast<Ledger::Money>(closed.SeasonPassesSold) * E::EffectivePassPrice(*m_Scene, "kestrel.pass.season_pass"),
+                  static_cast<Ledger::Money>(closed.DayPassesSold) * 500);
+        EXPECT_EQ(today().DayPassPrice, 600) << "nobody was asked yet: the price that waits for them";
+
+        // Raised while they arrive: the average of what they were asked.
+        RunUntil(*m_Scene, first + kSecondsPerDay + 10 * kHour);
+        EXPECT_EQ(today().DayPassPrice, 600);
+        price(1'000);
+        RunUntil(*m_Scene, first + kSecondsPerDay + 18 * kHour);
+        EXPECT_NEAR(static_cast<f64>(today().DayPassPrice), 800.0, 5.0) << "half the arrival window at each price";
+
+        // So dear that nobody buys, then cheap again in the evening: the day nobody
+        // came is not put down to the evening's price.
+        const u64 third = first + 2 * kSecondsPerDay;
+        RunUntil(*m_Scene, third + kHour);
+        price(E::kMaxPassPrice);
+        RunUntil(*m_Scene, third + 18 * kHour);
+        price(500);
+        EXPECT_EQ(today().DayPassesSold, 0u);
+        EXPECT_EQ(today().DayPassPrice, E::kMaxPassPrice);
+    }
+
+    // The largest market the content and the map may ask for, through the longest tick:
+    // every candidate is counted.
+    TEST_F(KestrelEconomy, ALongTickCountsEveryCandidateOfTheLargestMarket)
+    {
+        const ScopedSyntheticProject restore;
+        const std::filesystem::path dir = FreshTempDir("EconomyLargestMarket");
+        LoadSyntheticProject(dir);
+        const std::filesystem::path economyPath = dir / "Assets" / "Content" / "Economy.olocontent";
+        YAML::Node doc = YAML::LoadFile(economyPath.string());
+        for (YAML::Node def : doc["Definitions"])
+        {
+            if (def["Id"].as<std::string>() == "kestrel.economy.slice_1950s")
+            {
+                def["BaseDailyCandidates"] = 1'000'000;
+                def["WeekdayDemandBp"] = 50'000;
+                def["PeakSeasonDemandBp"] = 50'000;
+            }
+        }
+        WriteTextFile(economyPath, YAML::Dump(doc));
+        ASSERT_TRUE(ActivateSyntheticProject(dir)) << Project::GetLastLoadError();
+
+        auto world = Scene::Create();
+        world->SetRenderingEnabled(false);
+        StartEconomyWorld(*world, { .TickSeconds = 43'200 });
+        E::Ensure(*world).MarketPercent = E::kMaxMarketPercent;
+        RunUntil(*world, 43'200);
+        constexpr u64 kEveryone = 25'000'000'000ull;
+        const auto* economy = E::Find(*world);
+        EXPECT_EQ(economy->CandidatesToday, kEveryone);
+        EXPECT_EQ(economy->ChoseNotToVisitToday, kEveryone) << "no lift is open";
+        RunUntil(*world, kSecondsPerDay);
+        ASSERT_EQ(economy->Days.Num(), 1);
+        EXPECT_EQ(economy->Days[0].Candidates, kEveryone);
+        EXPECT_EQ(economy->Days[0].DayPassPrice, 500);
     }
 
     TEST_F(KestrelEconomy, ZeroMinSkiableSnowThresholdPreservesNoThinSnowPenaltyOnBareField)
@@ -2523,7 +2710,7 @@ namespace Kestrel::Tests
             return scene;
         };
 
-        auto makeBatch = [](u32 count, u32 maxActive, bool seasonHolder, i64 dayPrice)
+        auto makeBatch = [](u64 count, u32 maxActive, bool seasonHolder, i64 dayPrice)
         {
             G::DemandArrivalBatch batch;
             batch.AccessNode = kHome;
@@ -2553,6 +2740,9 @@ namespace Kestrel::Tests
             EXPECT_EQ(overflow.Admitted, 0u);
             EXPECT_EQ(overflow.DeclinedBudget, 0u);
             EXPECT_EQ(G::Find(*world)->DeclinedToday, declinedBefore + 500u);
+            constexpr u64 kHuge = (1ull << 32) + 7;
+            EXPECT_EQ(G::AdmitDemandVisitors(*world, rng, makeBatch(kHuge, 3, /*seasonHolder=*/false, 500)).Admitted, 0u);
+            EXPECT_EQ(G::Find(*world)->DeclinedToday, declinedBefore + 500u + kHuge) << "a batch past 32 bits is counted whole";
             EXPECT_EQ(rng, rngBefore) << "Full-capacity fast path must not advance the guest RNG";
         }
 
@@ -2587,6 +2777,30 @@ namespace Kestrel::Tests
             EXPECT_EQ(G::Find(*capped)->DeclinedToday, 98u);
             EXPECT_NE(rngCapped, rngUncapped)
                 << "Once 2 paid guests fill capacity, the remaining candidates must not continue drawing from the RNG";
+        }
+
+        // 4. A price above every budget fills no slot, so capacity never ends the loop: the
+        // batch is declined whole. At the top budget itself, each candidate still draws.
+        {
+            auto world = makeScene(743);
+            KestrelRng rng = KestrelRng::FromSeed(743, 4);
+            const KestrelRng rngBefore = rng;
+            const auto refused = G::AdmitDemandVisitors(*world, rng, makeBatch(500, 100, /*seasonHolder=*/false, G::Tuning::kBudgetMax + 1));
+            EXPECT_EQ(refused.Admitted, 0u);
+            EXPECT_EQ(refused.DeclinedBudget, 500u);
+            EXPECT_EQ(G::Find(*world)->DeclinedToday, 500u);
+            EXPECT_EQ(G::Find(*world)->DayPassPrice, G::Tuning::kBudgetMax + 1) << "the price is still what the gate shows";
+            ASSERT_EQ(rng, rngBefore) << "drawing for each candidate would not end in time below";
+            constexpr u64 kHuge = 25'000'000'000;
+            EXPECT_EQ(G::AdmitDemandVisitors(*world, rng, makeBatch(kHuge, 100, /*seasonHolder=*/false, G::Tuning::kBudgetMax + 1)).DeclinedBudget, kHuge);
+            EXPECT_EQ(G::Find(*world)->DeclinedToday, 500u + kHuge);
+
+            const auto dearest = G::AdmitDemandVisitors(*world, rng, makeBatch(20'000, 100, /*seasonHolder=*/false, G::Tuning::kBudgetMax));
+            EXPECT_NE(rng, rngBefore);
+            EXPECT_GT(dearest.Admitted, 0u) << "one budget in 2,701 covers it";
+            EXPECT_EQ(dearest.Admitted + dearest.DeclinedBudget, 20'000u);
+            EXPECT_GT(G::AdmitDemandVisitors(*world, rng, makeBatch(10, 100, /*seasonHolder=*/true, G::Tuning::kBudgetMax + 1)).Admitted, 0u)
+                << "a season pass holder pays nothing at the gate";
         }
     }
 

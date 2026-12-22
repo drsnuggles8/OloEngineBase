@@ -1054,6 +1054,98 @@ namespace Kestrel::Tests
         EXPECT_EQ(guest.Day.Ate, 1);
     }
 
+    // What the build tool tells the player about a site is what guests would do there.
+    TEST_F(KestrelGuests, TheFoodStopAdviceFollowsTheWayThereAndTheWayHome)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(12, 40'000, 10'000);
+        mountain.Node(13, 60'000, 10'000);
+        mountain.Node(14, 20'000, 60'000);
+        mountain.Run(210, kHome, 10, 60, 1);
+        mountain.Run(211, 10, kHome, 60, 1);
+        mountain.Run(212, 10, 12, 30, 1);
+        mountain.Run(213, 13, kHome, 90, 1);
+        const auto stop = [&](f32 x, f32 z)
+        { return G::FindFoodStop(*m_Scene, x, z); };
+        EXPECT_EQ(stop(0.0f, 10.0f).State, G::FoodStopState::Open) << "the access node itself";
+        EXPECT_EQ(stop(200.0f, 110.0f).State, G::FoodStopState::Open);
+        const auto deadEnd = stop(400.0f, 110.0f);
+        EXPECT_EQ(deadEnd.Node, 12u);
+        EXPECT_EQ(deadEnd.State, G::FoodStopState::NoWayHome);
+        EXPECT_NEAR(deadEnd.Metres, 10.0f, 0.1f);
+        EXPECT_EQ(stop(600.0f, 110.0f).State, G::FoodStopState::NoWayThere) << "a run leaves it, none leads to it";
+        EXPECT_EQ(stop(1'000.0f, 1'000.0f).State, G::FoodStopState::None);
+
+        // In by one entrance and out only by another: a guest goes home to their own.
+        mountain.Node(15, 80'000, 10'000, N::NodeKind::Access);
+        mountain.Node(16, 100'000, 10'000);
+        mountain.Run(215, 15, 16, 60, 1);
+        mountain.Run(216, 16, kHome, 60, 1);
+        EXPECT_EQ(stop(1'000.0f, 110.0f).State, G::FoodStopState::NoWayHome);
+        mountain.Run(217, 16, 15, 60, 1);
+        EXPECT_EQ(stop(1'000.0f, 110.0f).State, G::FoodStopState::Open);
+
+        // A stop only a lift serves: the hour does not change the advice, the lift does.
+        const u64 lift = mountain.Lift(301, 10, 14, "kestrel.lift.t_bar", 200);
+        EXPECT_EQ(stop(200.0f, 600.0f).State, G::FoodStopState::NoWayHome) << "nothing leads down from the top yet";
+        mountain.Run(214, 14, 10, 120, 3);
+        ASSERT_LT(Clock::Now(*m_Scene), At(8, 30));
+        EXPECT_EQ(stop(200.0f, 600.0f).State, G::FoodStopState::Open) << "before the lifts open";
+        RunUntil(*m_Scene, At(12));
+        EXPECT_EQ(stop(200.0f, 600.0f).State, G::FoodStopState::Open);
+        RunUntil(*m_Scene, At(20));
+        EXPECT_EQ(stop(200.0f, 600.0f).State, G::FoodStopState::Open) << "after they closed";
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ lift, 1, 0 });
+        EXPECT_EQ(stop(200.0f, 600.0f).State, G::FoodStopState::NoWayThere) << "the lift is shut";
+    }
+
+    // Guests at a stop go to the first building open there, so a second one is told.
+    TEST_F(KestrelGuests, ASecondRestaurantAtAStopIsToldItsGuestsGoToTheFirst)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Run(210, kHome, 10, 60, 1);
+        mountain.Run(211, 10, kHome, 60, 1);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut", 200, 130);
+        const u64 restaurant = PlaceFood(*m_Scene, "kestrel.building.restaurant", 200, 60);
+        RunUntil(*m_Scene, At(9));
+        const auto site = [&]
+        { return G::FindFoodStop(*m_Scene, 230.0f, 100.0f).State; };
+        const auto asks = [&](u64 id)
+        {
+            const auto stop = G::FindFoodStop(*m_Scene, 200.0f, id == hut ? 130.0f : 60.0f, id);
+            EXPECT_EQ(stop.Node, 10u);
+            return stop.State;
+        };
+        const auto served = [&]
+        {
+            G::RoutingCache cache;
+            G::RefreshRouting(*m_Scene, cache, Clock::Now(*m_Scene));
+            return cache.Service.IsEmpty() ? u64{ 0 } : cache.Service[static_cast<i32>(G::NodeIndex(cache, 10))].Building;
+        };
+        EXPECT_EQ(site(), G::FoodStopState::Open) << "neither is open yet";
+        EXPECT_EQ(served(), 0u);
+
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ restaurant });
+        EXPECT_EQ(site(), G::FoodStopState::Served);
+        EXPECT_EQ(asks(restaurant), G::FoodStopState::Open);
+        EXPECT_EQ(asks(hut), G::FoodStopState::Open) << "built first, it takes the guests when it opens";
+        EXPECT_EQ(served(), restaurant);
+
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
+        EXPECT_EQ(site(), G::FoodStopState::Served);
+        EXPECT_EQ(asks(hut), G::FoodStopState::Open);
+        EXPECT_EQ(asks(restaurant), G::FoodStopState::Served);
+        EXPECT_EQ(served(), hut);
+
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ hut });
+        EXPECT_EQ(asks(restaurant), G::FoodStopState::Open);
+        EXPECT_EQ(served(), restaurant);
+    }
+
     TEST_F(KestrelGuests, LunchAtClosingUsesEachRunsActualTravelTime)
     {
         const auto visit = [](Scene& scene, u64 second)

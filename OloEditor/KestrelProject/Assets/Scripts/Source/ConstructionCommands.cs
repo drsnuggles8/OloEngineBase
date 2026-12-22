@@ -145,6 +145,7 @@ namespace Kestrel
         private uint[] m_Undo, m_Undoable, m_Redo;
         private ulong m_HistoryVersion;
         private readonly Dictionary<ulong, string> m_Names = new Dictionary<ulong, string>();
+        private readonly Dictionary<ulong, string> m_DefinitionIds = new Dictionary<ulong, string>();
         // A named piste can be edited without changing its construction ID.
         private Dictionary<ulong, string> m_TrailNames = new Dictionary<ulong, string>();
         private Dictionary<ulong, string> m_NextNames = new Dictionary<ulong, string>();
@@ -152,7 +153,8 @@ namespace Kestrel
         private int m_Count;
 
         public readonly SnowServiceView Snow = new SnowServiceView();
-        public bool HasActions(ulong id) => IsRouteAsset(id) || Snow.IsPlant(id);
+        /// <summary>A lift, a named piste or any building: what the player tests, opens and closes.</summary>
+        public bool HasActions(ulong id) => IsRouteAsset(id) || IsBuilding(id);
         public long Version { get; private set; }
         private ulong m_BuildingVersion;
         public uint Undo => m_Undo?[0] ?? 0;
@@ -197,8 +199,12 @@ namespace Kestrel
             {
                 m_CatalogGeneration = catalog.Generation;
                 m_Names.Clear();
+                m_DefinitionIds.Clear();
                 foreach (BuildingDefinition building in catalog.Defined)
+                {
                     m_Names[building.Reference] = building.Name;
+                    m_DefinitionIds[building.Reference] = building.Id;
+                }
                 ++Version;
             }
         }
@@ -230,12 +236,26 @@ namespace Kestrel
             (m_TrailNames, m_NextNames) = (m_NextNames, m_TrailNames);
         }
 
-        public bool IsLift(ulong id)
+        public bool IsLift(ulong id) => KindOf(id) == ConstructionCommands.Kind.Lift;
+
+        /// <summary>A placed building of any definition: it is tested, then opened.</summary>
+        public bool IsBuilding(ulong id) => KindOf(id) == ConstructionCommands.Kind.Building;
+
+        private ConstructionCommands.Kind? KindOf(ulong id)
         {
             for (int i = 0; i < m_Count; ++i)
                 if (m_Ids[i] == id)
-                    return m_Kinds[i] == (uint)ConstructionCommands.Kind.Lift;
-            return false;
+                    return (ConstructionCommands.Kind)m_Kinds[i];
+            return null;
+        }
+
+        /// <summary>The content ID a record was built from, or null.</summary>
+        public string DefinitionOf(ulong id)
+        {
+            for (int i = 0; i < m_Count; ++i)
+                if (m_Ids[i] == id)
+                    return m_DefinitionIds.TryGetValue(m_Definitions[i], out string definition) ? definition : null;
+            return null;
         }
 
         public bool IsRouteAsset(ulong id) => IsNamedTrail(id) || IsLift(id);
