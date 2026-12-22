@@ -289,7 +289,9 @@ namespace OloEngine
         frame.SceneOwnerToken = ownerToken;
 
         // Before anything is extracted, so every producer of this frame and the
-        // acceleration-structure build act on one answer (#2167).
+        // acceleration-structure build act on one answer (#2167). An armed shadow
+        // tier joins it when the lights are gathered, still before any of them
+        // (SetRayTracedShadowLightRequests).
         s_Data.RayTracingDemand = ResolveRayTracingDemand();
 
         s_Data.SceneGPU.BeginExtraction(ownerToken, s_Data.View.RenderOrigin);
@@ -1418,8 +1420,13 @@ namespace OloEngine
             u32 techniques = 0u;
             ForEachViewResident([&techniques](const RendererViewResident& view)
                                 { techniques |= RealizedMemoryTechniques(view); });
+            // These two passes load no shader on a device whose shaders cannot
+            // index the descriptor heap, so their settings trace nothing there.
+            if (!HeapBinding::ShaderHeapIndexingSupported())
+                techniques &= ~(MemoryTechniqueBit(MemoryTechnique::RayTracedShadows) |
+                                MemoryTechniqueBit(MemoryTechnique::RayTracedReflections));
             demand = RayTracing::DemandFromTechniques(techniques);
-            if (s_Data.ProbeRT.NeedsScene())
+            if (s_Data.ProbeRT.HasPendingBatch())
                 demand.Add(RayTracing::Consumer::Probe);
         }
         if (s_Data.RayTracingRequests != 0u)
@@ -1437,10 +1444,8 @@ namespace OloEngine
         // Gated on the lights' requests alone, a scene whose lights ask for
         // ray-traced shadows built vegetation and groom proxies on a
         // raster-shadowed Deferred frame that no ray read: 24-58 ms of CPU in the
-        // #1259 acceptance scene. The lights are gathered after the demand is
-        // decided, so their half is asked here.
-        return s_Data.Frame.GPUSceneExtractionActive &&
-               s_Data.RayTracingDemand.WantsVegetationAndCoats(!s_Data.Frame.RayTracedShadowLightRequests.IsEmpty());
+        // #1259 acceptance scene.
+        return s_Data.Frame.GPUSceneExtractionActive && s_Data.RayTracingDemand.WantsVegetationAndCoats();
     }
 
     RayTracing::GroomSurfaceCache& Renderer3D::GetGroomSurfaceCache()

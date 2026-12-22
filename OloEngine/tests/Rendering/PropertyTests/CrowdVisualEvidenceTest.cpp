@@ -42,6 +42,7 @@
 
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <stb_image/stb_image_write.h>
 
 namespace OloEngine::Tests
@@ -82,6 +83,23 @@ namespace OloEngine::Tests
                                std::abs(a.Pixels[i + 2] - b.Pixels[i + 2]) }) > 12)
                     ++changed;
             return changed;
+        }
+
+        // The largest difference of any colour channel. For "the same picture":
+        // ChangedPixels ignores steps of up to 12, so a whole frame can be ten
+        // levels brighter and still count no changed pixel.
+        u32 LargestDifference(const Frame& a, const Frame& b)
+        {
+            if (a.Pixels.empty() || a.Width != b.Width || a.Height != b.Height || a.Pixels.size() != b.Pixels.size())
+            {
+                ADD_FAILURE() << "captures are empty or their dimensions differ";
+                return 256u;
+            }
+            i32 largest = 0;
+            for (sizet i = 0; i < a.Pixels.size(); ++i)
+                if (i % 4u != 3u)
+                    largest = std::max(largest, std::abs(static_cast<i32>(a.Pixels[i]) - static_cast<i32>(b.Pixels[i])));
+            return static_cast<u32>(largest);
         }
 
         // The mean row of the pixels ChangedPixels counts, bottom-up like the
@@ -330,6 +348,33 @@ namespace OloEngine::Tests
             instances.Instances = Placements;
             instances.InvalidateMergedCache();
             return static_cast<u32>(Placements.Num() * Owner.GetComponent<MeshComponent>().m_MeshSource->GetSubmeshes().Num());
+        }
+
+        // The last frame wrote every body part of every guest for the rays, and
+        // its TLAS holds exactly the records a ray can hit. A total alone would
+        // let the ground stand in for a missing guest.
+        void ExpectWholeCrowdIsTraced(const std::string& cell)
+        {
+            const auto& gpuScene = Renderer3D::GetGPUScene();
+            const auto parts = static_cast<u32>(Owner.GetComponent<MeshComponent>().m_MeshSource->GetSubmeshes().Num());
+            std::vector<u32> found(static_cast<sizet>(Placements.Num()), 0u);
+            u32 traceable = 0;
+            for (u32 slot = 0; slot < gpuScene.GetInstanceSlotCount(); ++slot)
+            {
+                const auto* record = gpuScene.GetLiveInstanceRecordBySlot(slot);
+                if (!record || (record->Flags & GPUSceneInstanceFlagTransformOnly) != 0u)
+                    continue;
+                ++traceable;
+                const glm::vec3 origin = glm::vec3(DecodeGPUSceneTransform(record->CurrentTransform)[3]) + gpuScene.GetRenderOrigin();
+                for (i32 guest = 0; guest < Placements.Num(); ++guest)
+                    if (glm::distance(origin, glm::vec3(Placements[guest].Transform[3])) < 0.01f)
+                        ++found[static_cast<sizet>(guest)];
+            }
+            for (sizet guest = 0; guest < found.size(); ++guest)
+                EXPECT_EQ(found[guest], parts) << cell << ": guest " << guest;
+            EXPECT_EQ(Renderer3D::GetGPUSceneStats().m_CrowdRayRecords, static_cast<u32>(Placements.Num()) * parts) << cell;
+            if (Renderer3D::GetRayTracingScene().IsAvailable())
+                EXPECT_EQ(Renderer3D::GetRayTracingScene().GetStats().Resident.TlasInstances, traceable) << cell;
         }
 
         [[nodiscard]] static EditorCamera CrowdCamera()
@@ -946,81 +991,106 @@ namespace OloEngine::Tests
                 EXPECT_FALSE(Renderer3D::GetRayTracingDemand().Any()) << cell;
                 EXPECT_EQ(rayTracing.GetTlasDeviceAddress(), 0u) << cell;
                 EXPECT_EQ(rayTracing.GetStats(), RayTracing::SceneStats{}) << cell;
+                EXPECT_EQ(Renderer3D::GetGPUSceneStats().m_CrowdRayRecords, 0u) << cell;
             };
 
-            Frame idle, traced;
+            // Two idle captures first: what they differ by is the path's own
+            // noise, and the traced one may differ by no more.
+            Frame idle, repeat, traced;
             ASSERT_NO_FATAL_FAILURE(Capture(camera, idle));
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, repeat));
             const u32 raster = live();
             expectNothingBuilt();
             {
                 const Renderer3D::ScopedRayTracingRequest request;
                 RunEditorFrames(camera, 1);
                 EXPECT_EQ(live(), raster + crowdRecords) << cell << ": the first traced frame is not the whole crowd";
+                ExpectWholeCrowdIsTraced(cell);
                 if (rayTracing.IsAvailable())
-                {
                     EXPECT_NE(rayTracing.GetTlasDeviceAddress(), 0u) << cell;
-                    EXPECT_GE(rayTracing.GetStats().Resident.TlasInstances, crowdRecords) << cell;
-                }
                 ASSERT_NO_FATAL_FAILURE(Capture(camera, traced));
             }
             RunEditorFrames(camera, 1);
             EXPECT_EQ(live(), raster) << cell << ": the last consumer left its records behind";
             expectNothingBuilt();
 
-            ASSERT_EQ(idle.Pixels.size(), traced.Pixels.size());
-            const u32 changed = ChangedPixels(idle, traced);
+            const u32 noise = LargestDifference(idle, repeat);
+            const u32 difference = LargestDifference(repeat, traced);
             std::cout << "[ CROWD ] " << cell << " rasterRecords=" << raster << " rayRecords=" << crowdRecords
-                      << " tlas=" << rayTracing.IsAvailable() << " changedPixels=" << changed << '\n';
-            EXPECT_EQ(changed, 0u) << cell;
-            ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(idle, "CrowdRayRecordsOff", cell));
+                      << " tlas=" << rayTracing.IsAvailable() << " largestDifference=" << difference
+                      << " noise=" << noise << '\n';
+            EXPECT_LE(noise, 1u) << cell << ": two idle captures differ, so equal pictures prove nothing";
+            EXPECT_LE(difference, noise) << cell << ": the picture depends on the ray records";
+            ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(repeat, "CrowdRayRecordsOff", cell));
             ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(traced, "CrowdRayRecords", cell));
         }
     }
 
     // #2167: olo_rt_trace_ray's probe is a consumer. On Forward, where nothing
     // else traces, its batch brings the structures into being for its own frame
-    // and hits a guest whose record is still there when the answer arrives.
+    // and no longer. The answer is read some frames later, when the slot it names
+    // is dead or another guest's, so it must say itself what the ray hit.
     TEST_F(CrowdVisualEvidence, TheRayProbeHitsAGuestOnForward)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        if (!Renderer3D::GetRayTracingScene().IsAvailable())
+        const auto& rayTracing = Renderer3D::GetRayTracingScene();
+        if (!rayTracing.IsAvailable())
             GTEST_SKIP() << "no ray-tracing device in this process";
         PlaceFrozenCrowd();
         Renderer3D::GetRendererSettings().Path = RenderingPath::Forward;
         Renderer3D::ApplyRendererSettings();
-        const auto camera = CrowdCamera();
-        RunEditorFrames(camera, 3);
-        ASSERT_EQ(Renderer3D::GetRayTracingScene().GetTlasDeviceAddress(), 0u);
-
-        // The probe stays a consumer after its answer. The next test must not
-        // inherit that.
+        auto& animation = Owner.GetComponent<AnimationStateComponent>();
         auto& probe = Renderer3D::GetRayTracingProbe();
-        struct Reset
+
+        struct Case
         {
-            RayTracing::RayTracingProbe& Probe;
-            ~Reset()
-            {
-                Probe.Shutdown();
-            }
-        } const reset{ probe };
-        const glm::vec3 guest = Placements[2].Transform[3];
-        RayTracing::RayTracingProbe::Batch batch;
-        batch.BatchId = 2167u;
-        batch.Rays.Add({ guest + glm::vec3(0.0f, 10.0f, 0.0f), 0.0f, { 0.0f, -1.0f, 0.0f }, 20.0f });
-        std::string error;
-        ASSERT_TRUE(probe.SubmitBatch(batch, error)) << error;
-        for (u32 frame = 0; frame < 8u && !probe.GetLatest().Valid; ++frame)
+            const char* Name;
+            bool PoseChanges; // another consumer runs, and the guest leaves its proxy
+        };
+        u32 batchId = 2167u;
+        for (const Case& test : { Case{ "Alone", false }, Case{ "PoseChanges", true } })
+        {
+            SCOPED_TRACE(test.Name);
+            const auto camera = CrowdCamera();
+            RunEditorFrames(camera, 3);
+            ASSERT_EQ(rayTracing.GetTlasDeviceAddress(), 0u);
+            std::optional<Renderer3D::ScopedRayTracingRequest> other;
+            if (test.PoseChanges)
+                other.emplace();
+
+            const glm::vec3 guest = Placements[2].Transform[3];
+            RayTracing::RayTracingProbe::Batch batch;
+            batch.BatchId = batchId++;
+            batch.Rays.Add({ guest + glm::vec3(0.0f, 10.0f, 0.0f), 0.0f, { 0.0f, -1.0f, 0.0f }, 20.0f });
+            std::string error;
+            ASSERT_TRUE(probe.SubmitBatch(batch, error)) << error;
             RunEditorFrames(camera, 1);
-        ASSERT_TRUE(probe.GetLatest().Valid) << probe.GetUnavailableReason().ToStdString();
-        ASSERT_EQ(probe.GetLatest().BatchId, batch.BatchId);
-        const auto& hit = probe.GetLatest().Hits[0];
-        ASSERT_TRUE(hit.IsHit);
-        EXPECT_GT(hit.Position.y, 0.2f) << "the ray went through the guest and hit the ground";
-        EXPECT_TRUE(Renderer3D::GetRayTracingDemand().Has(RayTracing::Consumer::Probe));
-        const auto* record = Renderer3D::GetGPUScene().GetLiveInstanceRecordBySlot(hit.InstanceSlot);
-        ASSERT_NE(record, nullptr) << "the slot the answer names is gone";
-        const glm::vec3 origin = DecodeGPUSceneTransform(record->CurrentTransform)[3] + glm::vec4(Renderer3D::GetRenderOrigin(), 0.0f);
-        EXPECT_LT(glm::distance(origin, guest), 0.01f) << "the hit is another object";
+            ASSERT_FALSE(probe.HasPendingBatch());
+            ASSERT_TRUE(probe.GetUnavailableReason().IsEmpty()) << probe.GetUnavailableReason().ToStdString();
+            EXPECT_TRUE(Renderer3D::GetRayTracingDemand().Has(RayTracing::Consumer::Probe));
+            ExpectWholeCrowdIsTraced(test.Name);
+
+            if (test.PoseChanges)
+                animation.m_CurrentTime += 0.5f * animation.m_CurrentClip->Duration;
+            const auto answered = [&]
+            { return probe.GetLatest().Valid && probe.GetLatest().BatchId == batch.BatchId; };
+            for (u32 frame = 0; frame < 8u && !answered(); ++frame)
+            {
+                RunEditorFrames(camera, 1);
+                EXPECT_FALSE(Renderer3D::GetRayTracingDemand().Has(RayTracing::Consumer::Probe))
+                    << "nothing waits to be traced, and the scene is kept for it";
+                if (!test.PoseChanges)
+                {
+                    EXPECT_EQ(rayTracing.GetTlasDeviceAddress(), 0u);
+                    EXPECT_EQ(Renderer3D::GetGPUSceneStats().m_CrowdRayRecords, 0u);
+                }
+            }
+            ASSERT_TRUE(answered());
+            const auto& hit = probe.GetLatest().Hits[0];
+            ASSERT_TRUE(hit.IsHit);
+            EXPECT_GT(hit.Position.y, 0.2f) << "the ray went through the guest and hit the ground";
+            EXPECT_LT(glm::distance(hit.InstanceOrigin, guest), 0.01f) << "the hit is another object";
+        }
     }
 
     // #2167: a consumer switched on in the middle of a session traces the whole
@@ -1031,10 +1101,7 @@ namespace OloEngine::Tests
         const auto& rayTracing = Renderer3D::GetRayTracingScene();
         if (!rayTracing.IsAvailable() || !HeapBinding::ShaderHeapIndexingSupported())
             GTEST_SKIP() << "no ray-tracing device in this process";
-        const u32 crowdRecords = PlaceFrozenCrowd();
-        auto& scene = GetScene();
-        for (auto entity : scene.GetAllEntitiesWith<DirectionalLightComponent>())
-            Entity(entity, &scene).GetComponent<DirectionalLightComponent>().m_RayTracedShadows = true;
+        PlaceFrozenCrowd();
         const auto camera = CrowdCamera();
         auto& map = Renderer3D::GetShadowMap();
         auto& tracer = Renderer3D::GetPostProcessSettings().GpuPathTracer;
@@ -1070,8 +1137,12 @@ namespace OloEngine::Tests
                 ASSERT_LT(frame, 10u) << cell << " never traced";
                 RunEditorFrames(camera, 1);
                 ++frame;
-                EXPECT_GE(rayTracing.GetStats().Resident.TlasInstances, crowdRecords) << cell << " frame " << frame;
+                ExpectWholeCrowdIsTraced(cell + " frame " + std::to_string(frame));
             } while (!traces());
+            // This very frame, before another one can fill a gap in it.
+            Frame first;
+            ASSERT_TRUE(ReadbackComposite(first.Pixels, first.Width, first.Height));
+            ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(first, "CrowdFirstTraced", cell));
             std::cout << "[ CROWD ] " << cell << " traced from frame " << frame << " with "
                       << rayTracing.GetStats().Resident.TlasInstances << " instances\n";
             Frame settled;
@@ -1087,6 +1158,14 @@ namespace OloEngine::Tests
         settings.VSM.Enabled = false;
         settings.Technique = ShadowTechnique::RayTraced;
         map.SetSettings(settings);
+        // The tier is armed and no light asks for it: nothing traces yet.
+        RunEditorFrames(camera, 2);
+        EXPECT_FALSE(Renderer3D::GetRayTracingDemand().Any());
+        EXPECT_EQ(Renderer3D::GetGPUSceneStats().m_CrowdRayRecords, 0u);
+        EXPECT_EQ(rayTracing.GetStats(), RayTracing::SceneStats{});
+        auto& scene = GetScene();
+        for (auto entity : scene.GetAllEntitiesWith<DirectionalLightComponent>())
+            Entity(entity, &scene).GetComponent<DirectionalLightComponent>().m_RayTracedShadows = true;
         ASSERT_NO_FATAL_FAILURE(firstTraced("Deferred_RayTracedShadows", []
                                             { return Renderer3D::GetRayTracedShadowPass()->GetStats().RayTracedLights == 1u; }));
 

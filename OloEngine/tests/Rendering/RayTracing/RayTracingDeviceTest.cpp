@@ -110,6 +110,9 @@ namespace OloEngine::Tests
         {
             glm::vec4 DistanceAndBarycentrics{ -1.0f, 0.0f, 0.0f, 0.0f };
             glm::uvec4 Ids{ 0u };
+            // zw = x and y of the hit instance's translation, from
+            // RayTracingProbe.comp only; VegetationExperimentProbe.comp leaves
+            // them 0. z is LegacyDirectBasisNormal.w (#2167).
             glm::vec4 UVAndPad{ 0.0f };
             // #1326: xyz = the world shading normal through the shared
             // inverse-transpose, w = the instance's winding sign (-1 when the
@@ -1120,6 +1123,12 @@ namespace OloEngine::Tests
         EXPECT_NEAR(hits[2].DistanceAndBarycentrics.x, 1.0f, kTol) << "ray 2 distance";
         EXPECT_EQ(hits[2].Ids.x, 1u) << "ray 2 must report the translated instance";
         EXPECT_EQ(hits[2].Ids.z, 1u) << "ray 2 must resolve the MASKED material";
+        // The instance's own translation, distinct per axis from the hit point:
+        // what names the object once its slot is gone (#2167).
+        EXPECT_NEAR(hits[2].UVAndPad.z, 5.0f, kTol) << "ray 2 instance origin x";
+        EXPECT_NEAR(hits[2].UVAndPad.w, 0.0f, kTol) << "ray 2 instance origin y";
+        EXPECT_NEAR(hits[2].LegacyDirectBasisNormal.w, 0.0f, kTol) << "ray 2 instance origin z";
+        EXPECT_NEAR(hits[0].UVAndPad.z, 0.0f, kTol) << "ray 0 instance origin x";
 
         // Backwards ray.
         EXPECT_NEAR(hits[3].DistanceAndBarycentrics.w, 0.0f, kTol) << "ray 3 points away and must miss";

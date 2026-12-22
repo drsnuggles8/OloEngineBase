@@ -757,6 +757,9 @@ namespace OloEngine
         GPUSceneKindStats m_Instances;
         // Live instances whose previous pose came from an earlier commit.
         u32 m_InstancesWithHistory = 0;
+        // Rows ExtractRigidInstances staged this frame: the crowd's ray proxies,
+        // which only a ray reads. 0 while nothing traces (#2167).
+        u32 m_CrowdRayRecords = 0;
         GPUSceneKindStats m_Geometries;
         GPUSceneKindStats m_Materials;
         GPUSceneKindStats m_Lights;

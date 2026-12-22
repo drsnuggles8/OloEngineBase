@@ -45,7 +45,8 @@ refused it.
    budget left over. A withheld TLAS comes back after `RecoveryFrames` (8) consecutive complete
    frames (`VegetationPolicy::Recovered`), so flickering demand degrades the technique once.
 5. **Name what happened.** `VegetationPressure` names each source. The RT techniques report
-   `AccelerationStructureWithheld`, distinct from `AccelerationStructureEmpty`.
+   `AccelerationStructureWithheld`, distinct from `AccelerationStructureEmpty`. The same reason
+   covers a first TLAS with structures still to be built (`olo_rt_scene_stats.wasComplete`, #2167).
    `olo_rt_scene_stats.vegetation` reports `pressure`, `pressureGroups`, the casting plan
    (`castingFallbackGroups`, `castingGroupsLeftOut`, `nearestCastingFallback`), `cadenceHolds`, the
    oldest published snapshot's age and error, `recovery` and the hysteresis counters.

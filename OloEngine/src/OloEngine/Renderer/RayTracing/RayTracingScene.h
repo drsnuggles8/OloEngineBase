@@ -297,9 +297,10 @@ namespace OloEngine::RayTracing
         // In place of Update on a frame nobody traces (#2167): drops the last
         // structures once, then costs one predicate a frame. Nothing is kept for
         // a consumer that comes back. It gets no TLAS address until an Update
-        // rebuilds from the records of its own frame, so it can trace neither a
-        // stale nor a partial structure, and a technique the memory budget
-        // withdrew also gives back the memory of its structures.
+        // rebuilt from the records of its own frame with nothing left out
+        // (WasComplete), so it can trace neither a stale nor a partial structure,
+        // and a technique the memory budget withdrew also gives back the memory
+        // of its structures.
         void SkipFrame();
 
         // Test seam: install a backend directly. Not used by production code.
@@ -395,8 +396,18 @@ namespace OloEngine::RayTracing
             return m_VegetationCastersReady && m_VegetationBuildsReady &&
                    m_VegetationShadowCleanFrames >= VegetationPolicy::RecoveryFrames;
         }
-        // A TLAS exists and vegetation readiness withholds it (#1354): the
-        // explicit technique fallback, distinct from "no TLAS was ever built".
+        // Whether some Update since the last ReleaseWorld or SkipFrame built a TLAS
+        // with every instance it was offered (#2167). Until one has, both addresses
+        // are 0. Vegetation and coats do not count: their budgets may leave them
+        // out, and vegetation has its own readiness below. A build that fails later
+        // leaves out its own instances only, as before.
+        [[nodiscard]] bool WasComplete() const
+        {
+            return m_WasComplete;
+        }
+        // A TLAS exists and is held back, because it never was complete or because
+        // vegetation is not ready (#1354): the explicit technique fallback,
+        // distinct from "no TLAS was ever built".
         [[nodiscard]] bool IsTlasWithheld() const;
         [[nodiscard]] bool IsShadowTlasWithheld() const;
         struct VegetationRecovery
@@ -471,6 +482,8 @@ namespace OloEngine::RayTracing
         struct BlasState
         {
             GeometryClass Class = GeometryClass::Unsupported;
+            // Vegetation or a coat: its build may be left out for its budget.
+            bool Budgeted = false;
             u32 ConsecutiveRefits = 0;
             // The pose the resident structure was built from. `HasDeformation`
             // separates "built at revision 0" from "never built with a
@@ -545,6 +558,8 @@ namespace OloEngine::RayTracing
         // rebuilds even an empty scene's TLAS.
         bool m_TlasCurrent = false;
         bool m_TlasFailureReported = false; ///< This run of unrecorded builds is in the log.
+        bool m_WasComplete = false;         ///< See WasComplete.
+        bool m_IncompleteReported = false;  ///< This wait for a complete TLAS is in the log.
         bool m_HasRenderOrigin = false;
         glm::vec3 m_RenderOrigin{ 0.0f };
     };

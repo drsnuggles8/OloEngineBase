@@ -797,10 +797,10 @@ namespace OloEngine
         [[nodiscard]] static const MaterialShaderHeapTable& GetMaterialShaderHeapTable();
         [[nodiscard]] static RayTracing::RayTracingScene& GetRayTracingScene();
         // Who traces rays, and so which ray-only data exists (#2167). Decided
-        // when a scene is extracted, from every view's settings, the probe and
-        // the open ScopedRayTracingRequests, and constant until the next
-        // extraction: a frame that extracts nothing keeps the last answer with
-        // the last records.
+        // when a scene is extracted, from every view's settings, the lights'
+        // shadow requests, the probe and the open ScopedRayTracingRequests, and
+        // constant until the next extraction: a frame that extracts nothing keeps
+        // the last answer with the last records.
         [[nodiscard]] static const RayTracing::Demand& GetRayTracingDemand();
         // Makes every extraction in its scope write the ray-only records and the
         // frame build its structures, for code that reads them without being a
@@ -1290,6 +1290,9 @@ namespace OloEngine
         // Publishing a CANDIDATE list, not a decision: RayTracedShadowPass is
         // the only place that knows whether the trace actually ran, so it is
         // the only place allowed to turn the routing on. See ShadowTechnique.h.
+        //
+        // Call it before anything only rays read is extracted: a request makes an
+        // armed shadow tier a consumer of the frame (RayTracing::Demand, #2167).
         static void SetRayTracedShadowLightRequests(std::span<const RayTracedShadowLightRequest> requests);
 
         // This frame's grooms (issue #1246). Published by Scene, which is the

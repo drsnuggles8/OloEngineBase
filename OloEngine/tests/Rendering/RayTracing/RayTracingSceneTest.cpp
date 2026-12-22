@@ -76,6 +76,8 @@ namespace OloEngine::Tests
             u32 WorldRetires = 0;
             u32 MaximumBuilds = std::numeric_limits<u32>::max();
             bool ReportRecordedKeys = false;
+            // Drop every coat build, as a full groom memory budget does.
+            bool RefuseGrooms = false;
             std::vector<RT::GeometryKey> RecordedKeys;
 
             FakeRayTracingBackend()
@@ -99,13 +101,15 @@ namespace OloEngine::Tests
                     return 0;
                 }
                 requests = requests.first(std::min(requests.size(), static_cast<sizet>(MaximumBuilds)));
-                Builds.insert(Builds.end(), requests.begin(), requests.end());
                 for (const RT::BlasBuildRequest& request : requests)
                 {
+                    if (RefuseGrooms && request.Groom)
+                        continue;
+                    Builds.push_back(request);
                     m_Resident.push_back(request.Key);
                     RecordedKeys.push_back(request.Key);
                 }
-                return static_cast<u32>(requests.size());
+                return static_cast<u32>(RecordedKeys.size());
             }
 
             [[nodiscard]] bool WasBlasBuildRecorded(const RT::GeometryKey& key) const override
@@ -1536,6 +1540,7 @@ namespace OloEngine::Tests
             EXPECT_EQ(m_Scene.GetShadowTlasDeviceAddress(), 0u);
             EXPECT_FALSE(m_Scene.IsTlasWithheld()) << "nothing is held back, there is nothing";
             EXPECT_EQ(m_Scene.GetStats(), RT::SceneStats{});
+            EXPECT_FALSE(m_Scene.WasComplete()) << "the next first TLAS could be published partial";
         }
         EXPECT_EQ(m_Backend->WorldRetires, 1u) << "released once, not every idle frame";
         EXPECT_EQ(m_Backend->TlasBuildCalls, 0u);
@@ -1546,6 +1551,66 @@ namespace OloEngine::Tests
         EXPECT_EQ(m_Backend->Builds.size(), 3u);
         EXPECT_EQ(m_Backend->LastRequestedReason, TlasBuildReason::FirstBuild);
         EXPECT_EQ(m_Backend->LastInstances.size(), 3u);
+        EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
+    }
+
+    // #2167: one structure of a returning consumer's first frame cannot be
+    // allocated. The rest build, and the TLAS over them would show a crowd with
+    // guests missing, so neither address is published until the retry lands.
+    TEST_F(RayTracingSceneFixture, TheFirstTlasIsWithheldUntilEveryStructureIsBuilt)
+    {
+        m_Backend->ReportRecordedKeys = true;
+        const auto frame = [this](u32 instances)
+        {
+            BeginFrame();
+            for (u32 i = 0; i < instances; ++i)
+                StageInstance(i + 1u, MakeGeometryKey(10 + i, 20), MakeTraceableGeometry(), MakeMaterial());
+            EndFrame();
+            m_Scene.Update(m_GPUScene);
+        };
+        const auto traceable = [this]
+        { return m_Scene.GetTlasDeviceAddress() != 0u && m_Scene.GetShadowTlasDeviceAddress() != 0u; };
+
+        // Both the session's first consumer and one that came back.
+        for (const bool returning : { false, true })
+        {
+            if (returning)
+                m_Scene.SkipFrame();
+            m_Backend->MaximumBuilds = 2u;
+            frame(3u);
+            ASSERT_EQ(m_Backend->LastInstances.size(), 2u) << "no build failed: nothing is tested";
+            EXPECT_EQ(m_Scene.GetTlasDeviceAddress(), 0u) << "rays would miss an instance";
+            EXPECT_EQ(m_Scene.GetShadowTlasDeviceAddress(), 0u) << "a shadow would be missing";
+            EXPECT_TRUE(m_Scene.IsTlasWithheld()) << "a TLAS exists; it is held back, not empty";
+            EXPECT_TRUE(m_Scene.IsShadowTlasWithheld());
+
+            m_Backend->MaximumBuilds = std::numeric_limits<u32>::max();
+            frame(3u);
+            EXPECT_EQ(m_Backend->LastInstances.size(), 3u);
+            EXPECT_TRUE(traceable()) << "complete, and still withheld";
+        }
+
+        // Later, a mesh that cannot be built leaves out itself, not every effect.
+        m_Backend->MaximumBuilds = 0u;
+        frame(4u);
+        EXPECT_EQ(m_Backend->LastInstances.size(), 3u);
+        EXPECT_TRUE(traceable());
+    }
+
+    // A coat over its memory budget stays out for good and has its own raster
+    // fallback. Waiting for it would withhold ray tracing for the whole session.
+    TEST_F(RayTracingSceneFixture, ACoatLeftOutForItsBudgetDoesNotWithholdTheFirstTlas)
+    {
+        m_Backend->ReportRecordedKeys = true;
+        m_Backend->RefuseGrooms = true;
+        BeginFrame();
+        StageInstance(1u, MakeGeometryKey(10, 20), MakeTraceableGeometry(), MakeMaterial());
+        auto coat = MakeTraceableGeometry();
+        coat.m_Flags |= GPUSceneGeometryFlagGroom;
+        StageDeformedInstance(2u, MakeGeometryKey(30, 40), coat, MakeMaterial(), 1u);
+        EndFrame();
+        m_Scene.Update(m_GPUScene);
+        ASSERT_EQ(m_Backend->LastInstances.size(), 1u) << "the coat was built: nothing is tested";
         EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
     }
 

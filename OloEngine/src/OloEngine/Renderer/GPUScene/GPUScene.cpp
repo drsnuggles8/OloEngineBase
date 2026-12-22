@@ -700,6 +700,7 @@ namespace OloEngine
         RecordTable<GPUSceneLightKey, GPUSceneLightInput, GPUSceneLight> m_Lights;
         RecordTable<GPUSceneEnvironmentKey, GPUSceneEnvironmentInput, GPUSceneEnvironment> m_Environments;
         std::array<u32, GPUSceneUnsupportedCategoryCount> m_UnsupportedCounts{};
+        u32 m_CrowdRayRecords = 0;
         GPUSceneFoliageStats m_FoliageCensus;
         GPUSceneAnimatedStats m_AnimatedCensus;
 
@@ -943,6 +944,7 @@ namespace OloEngine
         impl.m_HasOwner = true;
         impl.m_RenderOrigin = renderOrigin;
         impl.m_UnsupportedCounts.fill(0);
+        impl.m_CrowdRayRecords = 0;
         impl.m_FoliageCensus = GPUSceneFoliageStats{};
         impl.m_AnimatedCensus = GPUSceneAnimatedStats{};
         impl.m_ExtractionStart = std::chrono::steady_clock::now();
@@ -989,6 +991,7 @@ namespace OloEngine
                                                     .m_Material = material,
                                                     .m_VisibilityMask = visibilityMask,
                                                     .m_Tint = InstanceTint(member.Color) });
+            ++m_Impl->m_CrowdRayRecords;
             if (proxy < next.size())
                 next[proxy] = cursor;
         }
@@ -1204,6 +1207,7 @@ namespace OloEngine
 
         GPUSceneFrameStats stats = impl.BuildStats();
         stats.m_InstancesWithHistory = instancesWithHistory;
+        stats.m_CrowdRayRecords = impl.m_CrowdRayRecords;
         stats.m_UnsupportedTotal = unsupportedTotal;
         stats.m_ExtractionTimeMs = extractionTimeMs;
         stats.m_UnsupportedCounts = impl.m_UnsupportedCounts;
@@ -1552,6 +1556,7 @@ namespace OloEngine
         impl.m_HasOwner = false;
         impl.m_Extracting = false;
         impl.m_UnsupportedCounts.fill(0);
+        impl.m_CrowdRayRecords = 0;
         impl.m_FoliageCensus = GPUSceneFoliageStats{};
         impl.m_AnimatedCensus = GPUSceneAnimatedStats{};
         impl.m_LastFrameUpdate = GPUSceneFrameUpdate{};

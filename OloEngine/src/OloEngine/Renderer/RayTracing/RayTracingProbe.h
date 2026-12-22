@@ -90,13 +90,21 @@ namespace OloEngine::RayTracing
             bool IsHit = false;
             f32 Distance = 0.0f;
             glm::vec2 Barycentrics{ 0.0f }; // (b1, b2); b0 = 1 - b1 - b2
-            u32 InstanceSlot = 0;           // == instanceCustomIndex == GPU Scene instance slot
+            // The slots name records of the frame the batch was TRACED on
+            // (Result::FrameIndex). By the time the answer is read they can be
+            // dead or reused: ray-only records last only while something traces
+            // (#2167), and an animated guest changes slot with its pose. Identify
+            // what was hit by InstanceOrigin, not by looking a slot up later.
+            u32 InstanceSlot = 0; // == instanceCustomIndex == GPU Scene instance slot
             u32 PrimitiveIndex = 0;
             u32 MaterialSlot = 0;
             u32 GeometrySlot = 0;
             glm::vec2 UV{ 0.0f };
             glm::vec3 WorldNormal{ 0.0f };
             f32 WindingSign = 1.0f; // -1 when the instance basis mirrors
+            // World-space translation of the instance that was hit, as the ray
+            // query saw it.
+            glm::vec3 InstanceOrigin{ 0.0f };
             // The hit position, reconstructed CPU-side from the ray THIS batch
             // was dispatched with. Exact for the same reason TerrainGPUPicker's
             // is: no position is ever encoded, rounded or round-tripped through
@@ -183,18 +191,6 @@ namespace OloEngine::RayTracing
             return m_HasPendingBatch;
         }
 
-        // Frames the probe keeps counting as a consumer after its last batch
-        // was dispatched (#2167). A hit names GPU Scene slots, and a caller
-        // looks those up after the answer arrives, some frames later.
-        static constexpr u32 kSceneHoldFrames = 300;
-
-        // Whether the frame about to be extracted must hold the traceable scene
-        // for this probe: a batch waits, or one was dispatched recently.
-        [[nodiscard]] bool NeedsScene() const
-        {
-            return m_HasPendingBatch || (m_LastDispatchFrame != 0u && m_FrameIndex - m_LastDispatchFrame < kSceneHoldFrames);
-        }
-
         [[nodiscard]] u32 GetPendingBatchId() const
         {
             return m_PendingBatch.BatchId;
@@ -239,9 +235,9 @@ namespace OloEngine::RayTracing
         {
             glm::vec4 DistanceAndBarycentrics{ -1.0f, 0.0f, 0.0f, 0.0f };
             glm::uvec4 Ids{ 0u };
-            glm::vec4 UVAndPad{ 0.0f };
+            glm::vec4 UVAndInstanceOriginXY{ 0.0f };
             glm::vec4 WorldNormalAndWindingSign{ 0.0f };
-            glm::vec4 LegacyDirectBasisNormal{ 0.0f };
+            glm::vec4 LegacyDirectBasisNormalAndInstanceOriginZ{ 0.0f };
         };
 
         // The probe shader's UBO. Mirrors RayTracingProbeParams, std140. uvec2
@@ -271,6 +267,8 @@ namespace OloEngine::RayTracing
             RHI::ResourceHandle Buffer{};
             u64 Fence = 0;
             u64 FrameIndex = 0;
+            // What the traced frame's transforms were relative to.
+            glm::vec3 RenderOrigin{ 0.0f };
             // The batch this slot was dispatched with, kept so a late answer
             // resolves against its own rays rather than the current ones.
             Batch Dispatched;
@@ -284,7 +282,7 @@ namespace OloEngine::RayTracing
         // the driver refused). The caller must turn that into a REASON: the
         // batch is gone either way, so a silent false reads to the tool above
         // as 'still pending' forever.
-        [[nodiscard]] bool CaptureResult(const Batch& batch);
+        [[nodiscard]] bool CaptureResult(const Batch& batch, const glm::vec3& renderOrigin);
 
         Ref<ComputeShader> m_Shader;
         bool m_ShaderLoaded = false;
@@ -298,7 +296,6 @@ namespace OloEngine::RayTracing
         u32 m_NextSlot = 0;
         u32 m_SlotsInFlight = 0;
         u64 m_FrameIndex = 0;
-        u64 m_LastDispatchFrame = 0; ///< 0 before the first; Poll has counted to 1 by then.
 
         Batch m_PendingBatch{};
         bool m_HasPendingBatch = false;

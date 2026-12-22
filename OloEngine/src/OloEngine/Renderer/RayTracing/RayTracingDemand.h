@@ -9,11 +9,13 @@
 
 // Who traces rays this frame, and what they trace (issue #2167).
 //
-// Decided once per scene extraction, before anything is extracted, by
-// Renderer3D::BeginGPUSceneExtraction. Every producer that exists only for rays
-// (the crowd's proxy records, the virtual meshes' proxies, vegetation and coat
-// proxies) and the acceleration-structure build read that one answer, so a frame
-// either prepares everything a ray can hit or nothing at all.
+// Decided once per scene extraction, before anything only rays read is
+// extracted: by Renderer3D::BeginGPUSceneExtraction, and for the shadow tier by
+// the scene's light gather, which every such producer runs after. The producers
+// that exist only for rays (the crowd's proxy records, the virtual meshes'
+// proxies, vegetation and coat proxies) and the acceleration-structure build
+// read that one answer, so a frame either prepares everything a ray can hit or
+// nothing at all.
 //
 // A new pass that traces the scene's TLAS adds itself here. Without that the
 // structure is not built on a frame where it is the only one tracing.
@@ -61,6 +63,9 @@ namespace OloEngine::RayTracing
     struct Demand
     {
         u32 Consumers = 0u; ///< One bit per Consumer.
+        /// The shadow tier's setting is on. It traces only for lights that ask,
+        /// so it is no consumer until LightsRequestTracedShadows.
+        bool ShadowTierArmed = false;
 
         constexpr void Add(Consumer consumer)
         {
@@ -76,14 +81,19 @@ namespace OloEngine::RayTracing
         {
             return Consumers != 0u;
         }
-        // Whether vegetation and the coats build their proxies (#1259). Only the
-        // shadow tier and the reflections read those, and the shadow tier only
-        // once a light asks for traced shadows: building them for an armed tier
-        // no light uses is work no ray reads.
-        [[nodiscard]] constexpr bool WantsVegetationAndCoats(bool lightsRequestTracedShadows) const
+        // At least one light of the frame asked for ray-traced shadows. That
+        // makes an armed shadow tier a consumer. Without the tier the request
+        // traces nothing (#1259).
+        constexpr void LightsRequestTracedShadows()
         {
-            return Has(Consumer::RayTracedReflections) ||
-                   (lightsRequestTracedShadows && Has(Consumer::RayTracedShadows));
+            if (ShadowTierArmed)
+                Add(Consumer::RayTracedShadows);
+        }
+        // Whether vegetation and the coats build their proxies (#1259). Only the
+        // shadow tier and the reflections read those.
+        [[nodiscard]] constexpr bool WantsVegetationAndCoats() const
+        {
+            return Has(Consumer::RayTracedReflections) || Has(Consumer::RayTracedShadows);
         }
 
         [[nodiscard]] constexpr auto operator==(const Demand&) const -> bool = default;
@@ -93,10 +103,14 @@ namespace OloEngine::RayTracing
     // MemoryQualityConfig::Techniques as the memory budget realised it, which
     // already holds only what can run there: every ray-traced technique but the
     // path tracer needs the Deferred path, and all of them a ray-tracing backend.
+    //
+    // The shadow tier comes back armed, not as a consumer. The other tiers count
+    // from their setting alone: whether ReSTIR stands down is decided from the
+    // emitters and structures of the frame it would trace, so asking that first
+    // would switch it off for good.
     [[nodiscard]] constexpr Demand DemandFromTechniques(u32 techniques)
     {
-        constexpr std::array<std::pair<MemoryTechnique, Consumer>, 6> kTracing{ {
-            { MemoryTechnique::RayTracedShadows, Consumer::RayTracedShadows },
+        constexpr std::array<std::pair<MemoryTechnique, Consumer>, 5> kTracing{ {
             { MemoryTechnique::RayTracedReflections, Consumer::RayTracedReflections },
             { MemoryTechnique::ReSTIRDI, Consumer::ReSTIRDI },
             { MemoryTechnique::ReSTIRGI, Consumer::ReSTIRGI },
@@ -104,6 +118,7 @@ namespace OloEngine::RayTracing
             { MemoryTechnique::PathTracer, Consumer::PathTracer },
         } };
         Demand demand;
+        demand.ShadowTierArmed = (techniques & MemoryTechniqueBit(MemoryTechnique::RayTracedShadows)) != 0u;
         for (const auto& [technique, consumer] : kTracing)
         {
             if ((techniques & MemoryTechniqueBit(technique)) != 0u)

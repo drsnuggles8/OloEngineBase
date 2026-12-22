@@ -34,7 +34,6 @@ namespace OloEngine::Tests
             { MemoryTechnique::ReSTIRDI, Consumer::ReSTIRDI },
             { MemoryTechnique::ReSTIRPT, Consumer::ReSTIRPT },
             { MemoryTechnique::RayTracedReflections, Consumer::RayTracedReflections },
-            { MemoryTechnique::RayTracedShadows, Consumer::RayTracedShadows },
             { MemoryTechnique::PathTracer, Consumer::PathTracer },
         };
         u32 classified = 0u;
@@ -44,6 +43,9 @@ namespace OloEngine::Tests
             EXPECT_EQ(DemandFromTechniques(bit), Of(consumer)) << RayTracing::ToString(consumer);
             classified |= bit;
         }
+        // The shadow tier traces for lights, so its setting alone only arms it.
+        classified |= MemoryTechniqueBit(MemoryTechnique::RayTracedShadows);
+        EXPECT_FALSE(DemandFromTechniques(MemoryTechniqueBit(MemoryTechnique::RayTracedShadows)).Any());
         for (const auto raster : { MemoryTechnique::SSGI, MemoryTechnique::SSR, MemoryTechnique::MotionBlur,
                                    MemoryTechnique::DepthOfField, MemoryTechnique::Bloom })
         {
@@ -54,22 +56,37 @@ namespace OloEngine::Tests
         EXPECT_EQ(classified, (1u << kMemoryTechniqueCount) - 1u) << "a new technique is neither tracing nor raster";
     }
 
+    // An armed tier with no opted-in light assigns no channel and traces nothing.
+    // It built the whole crowd's records and structures all the same.
+    TEST(RayTracingDemand, AnArmedShadowTierNeedsALightThatAsks)
+    {
+        Demand armed = DemandFromTechniques(MemoryTechniqueBit(MemoryTechnique::RayTracedShadows));
+        EXPECT_FALSE(armed.Any()) << "armed, but no light asks";
+        armed.LightsRequestTracedShadows();
+        EXPECT_TRUE(armed.Has(Consumer::RayTracedShadows));
+
+        Demand raster = DemandFromTechniques(MemoryTechniqueBit(MemoryTechnique::Bloom));
+        raster.LightsRequestTracedShadows();
+        EXPECT_FALSE(raster.Any()) << "lights ask, but the tier is not armed";
+    }
+
     // The vegetation and groom proxies feed only the armed RT shadow tier and RT
     // reflections (#1259): a light that asks for traced shadows on a frame whose
     // shadow technique is the raster one builds nothing.
     TEST(RayTracingDemand, VegetationAndCoatsNeedAConsumerThatReadsThem)
     {
-        EXPECT_TRUE(Of(Consumer::RayTracedShadows).WantsVegetationAndCoats(true));
-        EXPECT_FALSE(Of(Consumer::RayTracedShadows).WantsVegetationAndCoats(false)) << "armed, but no light asks";
-        EXPECT_TRUE(Of(Consumer::RayTracedReflections).WantsVegetationAndCoats(false));
+        EXPECT_TRUE(Of(Consumer::RayTracedShadows).WantsVegetationAndCoats());
+        EXPECT_TRUE(Of(Consumer::RayTracedReflections).WantsVegetationAndCoats());
         // Lights ask and the tier is not armed: the acceptance scene's Deferred
         // cell, which built proxies for nothing.
-        EXPECT_FALSE(Demand{}.WantsVegetationAndCoats(true));
+        Demand unarmed;
+        unarmed.LightsRequestTracedShadows();
+        EXPECT_FALSE(unarmed.WantsVegetationAndCoats());
         for (const auto other : { Consumer::ReSTIRDI, Consumer::ReSTIRGI, Consumer::ReSTIRPT, Consumer::PathTracer,
                                   Consumer::Probe, Consumer::Explicit })
         {
             EXPECT_TRUE(Of(other).Any());
-            EXPECT_FALSE(Of(other).WantsVegetationAndCoats(true)) << RayTracing::ToString(other);
+            EXPECT_FALSE(Of(other).WantsVegetationAndCoats()) << RayTracing::ToString(other);
         }
     }
 

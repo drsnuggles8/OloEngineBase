@@ -360,8 +360,14 @@ namespace OloEngine::Tests
             row["sceneUploadBytes"] = scene.m_UploadBytes;
             row["instanceUploadBytes"] = scene.m_Instances.m_UploadBytes;
             row["extractionMs"] = scene.m_ExtractionTimeMs;
+            // What the frame prepared for rays (#2167). The builds are counted
+            // apart from what they hold: an empty TLAS is work too.
+            const auto& rays = Renderer3D::GetRayTracingStats();
             row["sceneInstances"] = scene.m_Instances.m_Live;
-            row["tlasInstances"] = Renderer3D::GetRayTracingStats().Resident.TlasInstances;
+            row["crowdRayRecords"] = scene.m_CrowdRayRecords;
+            row["tlasInstances"] = rays.Resident.TlasInstances;
+            row["tlasBuilds"] = rays.Frame.TlasBuilds + rays.Frame.TlasUpdates;
+            row["blasBuilds"] = rays.Frame.BlasBuilds + rays.Frame.BlasRefits;
             row["crowdMappingMs"] = m_Run.MappingMs();
             row["members"] = m_Run.Members();
             row["simMs"] = m_Run.World() ? Json(m_Run.SimulationMs()) : Json(nullptr);
@@ -393,6 +399,21 @@ namespace OloEngine::Tests
         auto boundary = Benchmark::SnapshotMeasuredFrame(m_Pose, count, 0);
         Benchmark::SnapshotSceneStreaming(GetScene(), boundary, Benchmark::GroomFrameTick());
         Complete(frames.back(), boundary);
+        // Nothing traces rays on Forward, so nothing may be prepared for them
+        // unless the RayRecords probe asks.
+        if (GetParam() == RenderingPath::Forward)
+        {
+            for (const auto& row : frames)
+            {
+                if (m_RayRecords)
+                {
+                    EXPECT_GE(row["crowdRayRecords"].get<u64>(), row["members"].get<u64>()) << "frame " << row["index"];
+                    continue;
+                }
+                for (const char* work : { "crowdRayRecords", "tlasInstances", "tlasBuilds", "blasBuilds" })
+                    EXPECT_EQ(row[work].get<u64>(), 0u) << work << " in frame " << row["index"];
+            }
+        }
         const auto memory = Memory();
         if (profile)
             BusyView::AttachTrace(profiler, frames);

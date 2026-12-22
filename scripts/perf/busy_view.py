@@ -7,6 +7,8 @@ import math
 PROBES = ("Full", "NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoForest", "NoLifts",
           "NoShadows", "HalfResolution", "HoldClock", "RayRecords")
 SPEED5_FRAMES = 24
+# What a frame prepared for rays, as KestrelStress counts it (#2167).
+RAY_WORK = ("crowdRayRecords", "tlasInstances", "tlasBuilds", "blasBuilds")
 
 
 def probe_poses(probe):
@@ -104,6 +106,9 @@ def attribute(directory, header, result, stats):
                 gpuMinusParentsMs=stats(outside),
                 nestedMs={key: dict(stats(values), samples=len(values)) for key, values in nested.items()},
                 shadows=census, draws=stats([r["draws"] for r in rows]),
+                # None for a capture from before the counters existed.
+                rayWork={key: (min(r[key] for r in rows), max(r[key] for r in rows)) for key in RAY_WORK}
+                if all(key in r for r in rows for key in RAY_WORK) else None,
                 probe=request["probe"], frames=len(rows))
 
 
@@ -116,11 +121,14 @@ def validate_profiles(plan, pairs):
     check(pairs and all(c.get("pair") for c in plan["cells"]), "unpaired probe")
     for cell in plan["cells"]:
         probe = cell["probe"]
-        paired = cell["pair"].split("-")[1]
+        # The pair's name is what the report prints, so both sides must be it.
+        pose, _, paired = cell["pair"].removesuffix("-20000").partition("-")
         arm = probe if probe in ("NoCrowd", "NoForest", "NoLifts") else "Full"
-        check(cell["arm"] == arm and cell["speed"] == 1 and cell["pose"] in probe_poses(paired)
+        check(cell["pose"] == pose, "camera pose differs from the pair's name")
+        check(cell["arm"] == arm and cell["speed"] == 1 and pose in probe_poses(paired)
               and cell["population"] == 20000 and cell["mode"] == "native" and cell["path"] == "Forward"
               and cell["preset"] == "default", "wrong integrated probe workload")
+    vulkan = {(c["pair"], c["trial"]): c["backend"] == "vulkan" for c in plan["cells"]}
     for name, trials in pairs.items():
         check(len(trials) >= 2 and len(trials) % 2 == 0 and set(trials) == set(range(len(trials))),
               "incomplete AB/BA trials")
@@ -138,9 +146,17 @@ def validate_profiles(plan, pairs):
             expected = left["shadows"]["resolution"] // (2 if probe == "HalfResolution" else 1)
             check(right["shadows"]["resolution"] == expected, "unexpected shadow resolution")
             if probe == "RayRecords":
-                # Without a difference both sides ran the same renderer.
-                uploads = [s["times"]["instanceUploadBytes"]["p50"] for s in (a, b)]
-                check(uploads[0] < uploads[1], "the ray records were not requested")
+                # Every frame, not a median: one record left on the Full side is
+                # the work #2167 removes. The other side must do all of it.
+                without, requested = left["rayWork"], right["rayWork"]
+                check(without and requested, "no ray work counters")
+                check(all(most == 0 for _, most in without.values()), "ray work without a consumer")
+                check(requested["crowdRayRecords"][0] >= a["simulation"]["minActive"],
+                      "the ray records were not requested")
+                if vulkan[name, trial]:
+                    check(requested["tlasBuilds"][0] > 0 and
+                          requested["tlasInstances"][0] >= requested["crowdRayRecords"][0],
+                          "the acceleration structure was not built")
         if probe in ("NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoLifts"):
             # Mesh instances count submesh submissions, not distinct guests.
             # Isolate the omitted family at the parked final pose.

@@ -376,6 +376,10 @@ downstream effects. Never add its delta to the delta of another removal.
 | HoldClock | Repeat the initial presentation without advancing the world or carrier motion |
 | RayRecords | Write the crowd's ray records, and on Vulkan build the acceleration structures, although nothing traces them: the cost every frame paid before #2167. Paired at Close and Mountain |
 
+Each frame also counts what it prepared for rays: `crowdRayRecords`, `tlasInstances`, `tlasBuilds`
+and `blasBuilds` (#2167). A RayRecords pair is refused when any frame of its Full side counts one of
+them, or when the two sides stood at different cameras.
+
 Read `report.json` for raw per-run percentiles, GPU subpasses, simulation and paired deltas.
 The census uses one extra frame at the final pose outside timing. Mesh instances count
 submesh submissions. Subtract the matched NoGuestShadows and NoLifts counts separately

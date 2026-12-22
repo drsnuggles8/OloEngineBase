@@ -7192,6 +7192,7 @@ namespace OloEngine::MCP
                 snapshot.GPUScene = Renderer3D::GetGPUSceneStats();
                 snapshot.Deformed = Renderer3D::GetDeformedSurfaceCache().GetStats();
                 snapshot.Vegetation = Renderer3D::GetVegetationSurfaceCache().GetStats();
+                snapshot.WasComplete = scene.WasComplete();
                 snapshot.VegetationReady = Renderer3D::GetRayTracingScene().IsVegetationReady();
                 snapshot.VegetationShadowReady = Renderer3D::GetRayTracingScene().IsVegetationReadyForShadowRays();
                 snapshot.TlasWithheld = Renderer3D::GetRayTracingScene().IsTlasWithheld();
@@ -7376,6 +7377,7 @@ namespace OloEngine::MCP
                 out.UV = hit.UV;
                 out.WorldNormal = hit.WorldNormal;
                 out.WindingSign = hit.WindingSign;
+                out.InstanceOrigin = hit.InstanceOrigin;
                 snapshot.Hits.push_back(out);
             }
             return RayTraceRay::BuildResult(snapshot);
@@ -10164,8 +10166,8 @@ namespace OloEngine::MCP
             tool.Description =
                 "Trace up to 64 deterministic world-space rays against the LIVE scene's ray-tracing TLAS and "
                 "report, per ray: hit or miss, distance, world position, all three barycentrics, the GPU Scene "
-                "instance / primitive / material / geometry slots, the interpolated UV, and the world shading "
-                "normal with its winding sign. This is the tool that separates 'the TLAS was BUILT' from 'the "
+                "instance / primitive / material / geometry slots as of the traced frame, the hit instance's world "
+                "origin, the interpolated UV, and the world shading normal with its winding sign. This is the tool that separates 'the TLAS was BUILT' from 'the "
                 "TLAS is CORRECT': olo_rt_scene_stats' counters look identical whether an instance transform "
                 "transposed, a geometry landed in the wrong slot, or everything is right — tracing a ray whose "
                 "answer you already know is the only question that tells them apart. A MISS is a first-class "
@@ -10181,8 +10183,8 @@ namespace OloEngine::MCP
                 "status 'unavailable' with the reason rather than zeros. The trace is dispatched inside a frame "
                 "and read back through a fence, so the call settles a few frames before answering; a 'pending' "
                 "reply means the editor did not render in that window. Works on every rendering path. With no "
-                "ray-traced effect on, the acceleration structures do not exist until a call asks for them; they "
-                "then stay built for 300 frames, so frame times measured right after a trace include them.";
+                "ray-traced effect on, the acceleration structures exist only for the frame that traces a call, so "
+                "the slots in the answer are dead by the time you read it and that one frame is slower.";
             tool.InputSchema = RayTraceRay::InputSchema();
             tool.OutputSchema = RayTraceRay::OutputSchema();
             tool.MainMarshaled = true;
@@ -10236,6 +10238,7 @@ namespace OloEngine::MCP
                                                                     .Prop("maxPrimitiveCount", Schema::Int().Min(0)))
                                             .Required({ "supported", "rayTracingPipeline", "reason" }))
                     .Prop("consumers", Schema::Array(Schema::String()).Desc("What traces rays this frame: RayTracedShadows, RayTracedReflections, ReSTIRDI, ReSTIRGI, ReSTIRPT, PathTracer, Probe (olo_rt_trace_ray), Explicit (a test or measurement). Empty: nothing does, and no acceleration structure exists (#2167)."))
+                    .Prop("wasComplete", Schema::Bool().Desc("True once a TLAS held every instance it was offered. False WITH a consumer: the first TLAS is held back because structures are still to be built, and ray-traced effects fall back until then. Always false while nothing traces."))
                     .Prop("resident", Schema::Object()
                                           .Prop("blasByClass", Schema::Object()
                                                                    .Prop("static", Schema::Int().Min(0))

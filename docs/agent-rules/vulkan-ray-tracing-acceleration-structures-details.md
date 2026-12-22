@@ -242,8 +242,13 @@ pass stayed on because the render graph caches its shape without looking at devi
 nobody asked the other question, whether anything reads the result.
 
 `Renderer3D::ResolveRayTracingDemand` answers it at `BeginGPUSceneExtraction`, before anything is
-extracted: every view's techniques as the memory budget realised them, the ray probe, and any open
-`ScopedRayTracingRequest`. Three things follow from deciding it there:
+extracted: every view's techniques as the memory budget realised them, a batch the ray probe has
+waiting, and any open `ScopedRayTracingRequest`. The shadow tier is the exception. Its setting only
+arms it, because it traces for lights that ask and a scene with none builds everything for nothing.
+`SetRayTracedShadowLightRequests` makes it a consumer when the scene gathers its lights, which
+happens before the first ray-only producer runs. The other tiers count from their setting alone.
+Whether ReSTIR stands down is decided from the emitters and structures of the frame it would trace,
+so asking that first would keep it off for good. Four things follow from deciding it there:
 
 - **The producers and the build cannot disagree.** The crowd's proxies, the virtual meshes' proxies,
   vegetation, coats and `RayTracingScenePass` read one stored answer. A setting that changes
@@ -253,7 +258,18 @@ extracted: every view's techniques as the memory budget realised them, the ray p
   structures and withdraws both TLAS addresses. The first `Update` after it builds everything from
   the records of its own frame. The tiers that check readiness while the frame is configured
   (ReSTIR, reflections, the path tracer) therefore start one frame after the switch.
+- **Nor something partial.** A BLAS whose allocation fails keeps its instances out of the TLAS, so
+  the first TLAS could show a crowd with guests missing. Both addresses stay 0
+  (`AccelerationStructureWithheld`) until one `Update` built with nothing left out
+  (`RayTracingScene::WasComplete`). Each `Update` asks for the missing builds again. Vegetation and
+  coats are exempt, because their budgets may leave them out for good. After that first complete
+  TLAS a failed build leaves out only its own instances, as before.
 - **The graph never caches "nobody traces".** The pass stays enabled and asks in `Execute`.
+
+The probe is a consumer only for the frame that traces its batch. An answer arrives frames later,
+when its slots can be dead or belong to another pose of the guest, so each hit carries the world
+origin of the instance the ray query saw. Keeping the scene extracted while callers look slots up
+cost 300 frames of the work above per trace and still did not keep an animated guest's slot alive.
 
 A record the raster path links its draws to is not ray-only and is always written: meshes, animated
 surfaces and their deformed streams, CPU morph overlays. Turning the deformed stream off with the

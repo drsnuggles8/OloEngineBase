@@ -164,6 +164,8 @@ namespace OloEngine::RayTracing
         m_PreviousInstanceCount = 0;
         m_TlasCurrent = false;
         m_TlasFailureReported = false;
+        m_WasComplete = false;
+        m_IncompleteReported = false;
         m_HasRenderOrigin = false;
         m_VegetationProducerReady = true;
         m_VegetationCastersReady = true;
@@ -624,6 +626,7 @@ namespace OloEngine::RayTracing
                 const bool streamUntrusted = skinned && std::ranges::find(untrustedDeformedOutputs, entry.Record->VertexAddress) !=
                                                             untrustedDeformedOutputs.end();
                 const bool buildableThisFrame = (!vegetation || vegetationOutputTrusted) && !streamUntrusted;
+                state.Budgeted = vegetation || (flags & GPUSceneGeometryFlagGroom) != 0u;
                 if (reason.has_value() && streamUntrusted)
                     ++m_Stats.Frame.DeformedBuildsDeferred;
                 if (reason.has_value() && buildableThisFrame)
@@ -757,8 +760,15 @@ namespace OloEngine::RayTracing
 
         // Belt to the retire loop's braces: a build that failed above would
         // otherwise leave an instance in the TLAS pointing at no structure.
-        m_Instances.RemoveAll([this](const InstanceRecord& record)
-                              { return !m_Backend->IsBlasResident(record.Geometry); });
+        // One of them missing also makes the scene partial, unless its class may
+        // be left out for its budget and answers for that itself.
+        u32 missing = 0u;
+        m_Instances.RemoveAll([this, &missing](const InstanceRecord& record)
+                              {
+                                  if (m_Backend->IsBlasResident(record.Geometry))
+                                      return false;
+                                  missing += m_Blas.at(record.Geometry).Budgeted ? 0u : 1u;
+                                  return true; });
 
         const u32 instanceCount = static_cast<u32>(m_Instances.Num());
         const TlasBuildReason requested = DecideTlasBuild(m_PreviousInstanceCount, instanceCount, topologyChanged,
@@ -772,6 +782,17 @@ namespace OloEngine::RayTracing
         // frame names whatever was resident then, and this Update may have
         // retired some of it: tracing it reads freed acceleration structures.
         m_TlasCurrent = result.Recorded;
+        // The first TLAS after there was none is published once it is whole
+        // (#2167). Until then a consumer that just came back keeps its raster
+        // fallback, and every Update asks for the missing builds again.
+        m_WasComplete = m_WasComplete || (result.Recorded && missing == 0u);
+        if (!m_WasComplete && missing != 0u && !m_IncompleteReported)
+        {
+            m_IncompleteReported = true;
+            OLO_CORE_WARN("[RayTracing] {} instances have no BLAS yet, so the first TLAS would trace a partial scene; "
+                          "ray-traced effects are withheld until every one is built",
+                          missing);
+        }
         const u32 tracedInstances = result.Recorded ? instanceCount : 0u;
         if (!result.Recorded)
         {
@@ -827,7 +848,7 @@ namespace OloEngine::RayTracing
 
     u64 RayTracingScene::GetTlasDeviceAddress() const
     {
-        return IsVegetationReady() ? CurrentTlasAddress() : 0u;
+        return m_WasComplete && IsVegetationReady() ? CurrentTlasAddress() : 0u;
     }
 
     u64 RayTracingScene::GetTlasDeviceAddressForTrace() const
@@ -847,17 +868,17 @@ namespace OloEngine::RayTracing
 
     u64 RayTracingScene::GetShadowTlasDeviceAddress() const
     {
-        return IsVegetationReadyForShadowRays() ? CurrentTlasAddress() : 0u;
+        return m_WasComplete && IsVegetationReadyForShadowRays() ? CurrentTlasAddress() : 0u;
     }
 
     bool RayTracingScene::IsTlasWithheld() const
     {
-        return !IsVegetationReady() && CurrentTlasAddress() != 0u;
+        return CurrentTlasAddress() != 0u && GetTlasDeviceAddress() == 0u;
     }
 
     bool RayTracingScene::IsShadowTlasWithheld() const
     {
-        return !IsVegetationReadyForShadowRays() && CurrentTlasAddress() != 0u;
+        return CurrentTlasAddress() != 0u && GetShadowTlasDeviceAddress() == 0u;
     }
 
     u64 RayTracingScene::GetShadowTlasDeviceAddressForTrace() const
