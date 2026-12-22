@@ -1,0 +1,10 @@
+UserSettings:
+  SchemaVersion: 1
+  Display:
+    Mode: Exclu
+  Graphics:
+    Preset: Custom
+    Shadows: falsk
+    Bloom: faleNULL
+  Audio:
+   sterVo:U 

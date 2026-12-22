@@ -1,0 +1,20 @@
+UserSettings:
+  SchemaVersion: 1
+  DisplaySync: true
+  Graphics:
+    Preset: Custom
+    Shadows: false
+    Bloom: false
+  Audio:
+    MasterVume: 0.35
+  Interface:
+    ThchemaVersion: 1
+  Display:
+    Mode: Exclusive
+    Width: 2560
+    Height: 1440
+    RefreshRate: 144
+    VSync: true
+  Graphics:
+    Preset: Custom
+    Shadows:U 

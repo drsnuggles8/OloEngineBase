@@ -1,0 +1,9 @@
+UserSettings:
+  SchemaVersion: 1
+  Display:
+    Mode: Exclu
+  Graphics:
+    Preset: Custom
+    Shadows: faleNULL
+  Audio:
+   sterVU 

@@ -1,0 +1,17 @@
+UserSettings:
+  SchemaVersion: 1
+  Display:
+    Mode: Exblusive
+    Width: 2560
+    t: 1440
+    RefreshRate: 14‰4
+    VSync: tbue
+  Graphics:
+    Preset: Custom
+    Shadows: fals
+    Sh Blanoo: false
+  Audio:
+    MasterV2olume:ÿÿÿÿ 0.35
+  Interface:
+    Theme
+: glacier-instru

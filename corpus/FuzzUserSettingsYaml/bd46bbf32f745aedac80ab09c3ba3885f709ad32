@@ -1,0 +1,9 @@
+UserSettings:
+  SchemaVersion: 1
+  Display:
+    Mode: Exclusive
+    Width: 2560
+  Audio:
+    MasterVolume: 0.35
+  Interface:
+    Theme: glacier-instrument

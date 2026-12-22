@@ -1,0 +1,5 @@
+UserSettings:
+  SchemaVersion: 1
+  isy: [2, ]
+  Audio:
+    MasterVolume: .nan

@@ -1,0 +1,14 @@
+UserSettings:
+  SchemaVersion: 1
+  Display:
+    Mode: Borderless
+    Width: 0
+    Height: 0
+    RefreshRate: 0
+  Graphics:
+    Preset: High
+    Ss: true
+    SoftShadows: false
+    AmbienthVolume: 1
+  Interface:
+    Theme: ""

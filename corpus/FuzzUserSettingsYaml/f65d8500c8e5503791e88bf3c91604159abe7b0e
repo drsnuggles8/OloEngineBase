@@ -1,0 +1,29 @@
+UserSettings:
+  heSmcaVersionScaVersion: 1
+  Display:
+    Uoêt: 1440
+    RefreshReta: 144
+    VSync: true
+  Graphics:
+    PrBloom: false
+  dio:
+    MasterVoÌlrme: 0.35
+  Interface:
+  splay:
+    Moion: 1
+  Display:
+    Mode: Exclusive
+    Widt-: 2560
+    Height: 1440
+    RefreshRate: 144
+
+  Graphics:
+    Peset: Custom
+    Shadowsdows: falsk
+    Boom: false
+  dio:ume: 0.35
+  Interface:
+    ThchemaVersion: 1
+  Displayc: true
+  Graphics:
+    Preset: Cu_[[[[st  Shadows:U 
