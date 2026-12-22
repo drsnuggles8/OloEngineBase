@@ -49,6 +49,9 @@ add_executable(OloEngine-Tests
 		MemoryCeilingTest.cpp
 		ProjectIsolation.cpp
 		ProjectIsolationTest.cpp
+		# --olo-crash-dump-dir: the crash reporter armed for a run, for a crash
+		# gtest's per-test catch never sees (#2102).
+		TestCrashDumps.cpp
 		# Per-process, per-case scratch paths. Every test that writes a file goes
 		# through this instead of std::filesystem::temp_directory_path() — see
 		# docs/agent-rules/shared-temp-dir-test-isolation.md (issue #789).
@@ -579,6 +582,10 @@ add_executable(OloEngine-Tests
 		# cache's keying + recycling, SSBO data paths. Same SKIP ladder +
 		# zero-validation bar.
 		Rendering/VulkanResourceFactoryTest.cpp
+		Rendering/VulkanDeviceLifetimeTest.cpp
+		# The test main keeps implicit Vulkan layers (OBS capture, overlays) out
+		# of the test process (#2122).
+		Rendering/VulkanImplicitLayerIsolationTest.cpp
 		# #691 Phase 7 Stage 1.6a: the facade draw path on a REAL device — an
 		# unmodified GL-shaped pass body (FB bind, clear, shader bind, UBO
 		# bind, BindTexture, DrawIndexed) renders through VulkanBindingState,

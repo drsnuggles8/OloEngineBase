@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/RGCommandContext.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Renderer/Passes/ShadowRenderPass.h"
+#include "OloEngine/Renderer/Shadow/ShadowCasterTransform.h"
 #include "OloEngine/Renderer/Shadow/TerrainShadowRevision.h"
 #include "OloEngine/Renderer/Shadow/FoliageShadowInvalidation.h"
 #include "OloEngine/Renderer/Shadow/VirtualShadowMap.h"
@@ -1408,16 +1409,12 @@ namespace OloEngine
         // terrain / voxel paths where per-caster state (bones, heightmap,
         // terrain UBO) blocks batching.
         Ref<InstanceBuffer>& instanceBuffer = resources.Instances;
-        auto uploadShadowModelUBO = [&instanceBuffer, &renderOrigin](const glm::mat4& worldTransform)
+        auto uploadShadowModelUBO = [&instanceBuffer](const glm::mat4& relative)
         {
             if (!instanceBuffer)
                 return;
-            const glm::mat4 relTransform = MakeModelRelative(worldTransform, renderOrigin);
             InstanceData inst;
-            inst.Transform = relTransform;
-            inst.Normal = glm::mat4(1.0f);     // Shadow depth shaders don't use normals
-            inst.PrevTransform = relTransform; // shadow casters have no motion-vector use today
-            inst.EntityID = -1;
+            inst.Transform = relative;
             const std::span<const InstanceData> oneInstance(&inst, 1);
             instanceBuffer->Upload(oneInstance);
             instanceBuffer->Bind();
@@ -1509,12 +1506,8 @@ namespace OloEngine
                         continue;
 
                     RHI::ResourceHandle const drawVao = caster.shadowVaoID.IsValid() ? caster.shadowVaoID : caster.vaoID;
-                    const glm::mat4 relTransform = MakeModelRelative(caster.transform, renderOrigin);
                     InstanceData inst;
-                    inst.Transform = relTransform;
-                    inst.Normal = glm::mat4(1.0f);
-                    inst.PrevTransform = relTransform;
-                    inst.EntityID = -1;
+                    inst.Transform = ShadowCasterRelative(caster, renderOrigin);
 
                     // twoSided is part of the batch key: single- and two-sided casters need
                     // different cull state at draw time, so they must not share an instanced draw.
@@ -1619,7 +1612,7 @@ namespace OloEngine
                         continue;
                     if (cullFrustum && ShouldCull(caster.WorldBounds, *cullFrustum))
                         continue;
-                    uploadShadowModelUBO(caster.transform);
+                    uploadShadowModelUBO(ShadowCasterRelative(caster, renderOrigin));
 
                     if (caster.boneCount > 0)
                     {
@@ -1707,7 +1700,7 @@ namespace OloEngine
                     boundDepthShader = depthShader.get();
                 }
 
-                uploadShadowModelUBO(caster.transform);
+                uploadShadowModelUBO(MakeModelRelative(caster.transform, renderOrigin));
                 if (caster.instanceCount > 0)
                 {
                     RenderCommand::DrawIndexedInstancedRaw(caster.vaoID, caster.indexCount, 0, caster.instanceCount);
@@ -1798,7 +1791,7 @@ namespace OloEngine
                         std::memcmp(&stateOwner->terrainUBO, &caster.terrainUBO, sizeof(caster.terrainUBO)) == 0;
                     if (!sameState)
                     {
-                        uploadShadowModelUBO(caster.transform);
+                        uploadShadowModelUBO(MakeModelRelative(caster.transform, renderOrigin));
 
                         if (caster.heightmapTextureID.IsValid())
                         {
@@ -2761,16 +2754,16 @@ namespace OloEngine
     // Shadow caster submission methods
     void ShadowRenderPass::AddMeshCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                          RHI::ResourceHandle shadowVaoID, const BoundingBox& worldBounds, bool twoSided,
-                                         u8 cascadeMask, bool deforming)
+                                         u8 cascadeMask, bool deforming, u32 drawLink)
     {
-        m_MeshCasters.Add({ vaoID, indexCount, baseIndex, transform, shadowVaoID, worldBounds, twoSided, cascadeMask, deforming });
+        m_MeshCasters.Add({ vaoID, indexCount, baseIndex, transform, shadowVaoID, worldBounds, twoSided, cascadeMask, deforming, drawLink });
     }
 
     void ShadowRenderPass::AddSkinnedCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                             u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds,
-                                            u8 cascadeMask)
+                                            u8 cascadeMask, u32 drawLink)
     {
-        m_SkinnedCasters.Add({ vaoID, indexCount, baseIndex, transform, boneBufferOffset, boneCount, worldBounds, cascadeMask });
+        m_SkinnedCasters.Add({ vaoID, indexCount, baseIndex, transform, boneBufferOffset, boneCount, worldBounds, cascadeMask, drawLink });
     }
 
     template<typename Caster>

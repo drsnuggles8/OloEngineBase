@@ -2863,6 +2863,12 @@ namespace OloEngine
 
             BindVAOIfNeeded(api, cmd->vertexArrayID);
             ++Data().Tally.Stats.DrawCalls;
+            // Once per replay, as on the CPU path: both occlusion phases and
+            // the depth prepass each draw through the records.
+            if (cmd->cullUsesGPUSceneRecords)
+                ++Data().Tally.GPUSceneConsumedDraws;
+            if (cmd->cullUsesGPUSceneFallback)
+                ++Data().Tally.GPUSceneFallbackDraws;
             // Publish before the indirect draw, same as the two direct paths.
             // UploadMaterialState and BindShadowTextures have staged offsets by
             // here; an indirect draw reads them exactly as a direct one does.

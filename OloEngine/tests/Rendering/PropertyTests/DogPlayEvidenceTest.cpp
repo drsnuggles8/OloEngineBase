@@ -156,6 +156,9 @@ namespace OloEngine::Tests
         Entity m_Ball;
         Entity m_Hand;
         Entity m_Coat;
+        // The last TickUntilStreamed's length, for StreamingReport.
+        f64 m_StreamingWaitSeconds = 0.0;
+        u32 m_StreamingWaitFrames = 0;
 
         void BuildScene() override
         {
@@ -291,8 +294,75 @@ namespace OloEngine::Tests
             }
         }
 
+        // How long a wait for a streamed coat tier lasts. The tier is prepared
+        // on a worker in wall time, so the wait is wall time too, and it follows
+        // the worker: it goes on while the groom pass still has a load pending
+        // or the coat already draws its detail, and gives up after
+        // kStreamingIdleLimit with neither, or at kStreamedTierCap. A flat 60 s
+        // ended a Debug run 17 frames in (3-9 s a frame) with the Samoyed's
+        // strand tier (its groom holds two million curves) still pending, and
+        // read as a tier that never completes (#2103).
+        static constexpr auto kStreamingIdleLimit = std::chrono::seconds(60);
+        static constexpr auto kStreamedTierCap = std::chrono::minutes(20);
+
+        // Ticks until `done()` holds after a tick; false when the wait above
+        // runs out. StreamingReport() then says what the worker was doing.
+        template<typename Done>
+        [[nodiscard]] bool TickUntilStreamed(Done&& done)
+        {
+            const auto* pass = Renderer3D::GetGroomRenderPass();
+            const auto start = std::chrono::steady_clock::now();
+            auto lastProgress = start;
+            m_StreamingWaitFrames = 0;
+            while (true)
+            {
+                Tick();
+                ++m_StreamingWaitFrames;
+                const auto now = std::chrono::steady_clock::now();
+                m_StreamingWaitSeconds = std::chrono::duration<f64>(now - start).count();
+                if (done())
+                {
+                    return true;
+                }
+                if (pass != nullptr &&
+                    (pass->GetStreamingStats().Pending > 0u || pass->GetStreamingStats().DetailDraws >= 1u))
+                {
+                    lastProgress = now;
+                }
+                if (now - lastProgress > kStreamingIdleLimit || now - start > kStreamedTierCap)
+                {
+                    return false;
+                }
+            }
+        }
+
+        // The streaming picture after a wait. The groom's pending count alone
+        // cannot tell a tier still being prepared from one that never will be;
+        // the loads completed and the time spent preparing them can.
+        [[nodiscard]] std::string StreamingReport() const
+        {
+            const auto* pass = Renderer3D::GetGroomRenderPass();
+            if (pass == nullptr)
+            {
+                return "no groom pass";
+            }
+            const auto& groom = pass->GetStreamingStats();
+            const auto loads = RepresentationStreaming::Get().GetStats();
+            char text[512];
+            std::snprintf(text, sizeof(text),
+                          "waited %.1f s over %u frames; groom %u detail, %u fallback (reason %u), %u pending; "
+                          "representation loads %u pending, %llu completed (%u not yet retrieved), %llu failed, "
+                          "%.1f s preparing in all",
+                          m_StreamingWaitSeconds, m_StreamingWaitFrames, groom.DetailDraws, groom.FallbackDraws,
+                          static_cast<u32>(groom.LastFallback), groom.Pending, loads.PendingLoads,
+                          static_cast<unsigned long long>(loads.CompletedLoads), loads.CompletedUnretrievedLoads,
+                          static_cast<unsigned long long>(loads.FailedLoads),
+                          static_cast<f64>(loads.PreparationMicroseconds) / 1.0e6);
+            return text;
+        }
+
         // Ticks until every groom draws the detail it asked for, nothing
-        // pending, for a few frames in a row; false past the deadline. A
+        // pending, for a few frames in a row; false when the wait runs out. A
         // streamed level lands on a worker in wall time, so a capture placed a
         // fixed number of FRAMES after a camera or settings change met the
         // hand-over at a frame that depended on how fast those frames ran: a
@@ -305,19 +375,14 @@ namespace OloEngine::Tests
             {
                 return false;
             }
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
             u32 settled = 0;
-            while (std::chrono::steady_clock::now() < deadline)
-            {
-                Tick();
-                const auto& stats = pass->GetStreamingStats();
-                settled = (stats.Pending == 0u && stats.FallbackDraws == 0u && stats.DetailDraws >= 1u) ? settled + 1u : 0u;
-                if (settled >= 4u)
+            return TickUntilStreamed(
+                [&]
                 {
-                    return true;
-                }
-            }
-            return false;
+                    const auto& stats = pass->GetStreamingStats();
+                    settled = (stats.Pending == 0u && stats.FallbackDraws == 0u && stats.DetailDraws >= 1u) ? settled + 1u : 0u;
+                    return settled >= 4u;
+                });
         }
 
         [[nodiscard]] Entity ParentOf(Entity entity) const
@@ -1611,15 +1676,13 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
         PlaceCamera(dogYaw + 0.6f, 0.2f, 1.0f);
         const auto* pass = Renderer3D::GetGroomRenderPass();
         ASSERT_NE(pass, nullptr);
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
         u32 frames = 0;
-        while (std::chrono::steady_clock::now() < deadline)
-        {
-            Tick();
-            ++frames;
-            if (pass->GetStreamingStats().DetailDraws >= 1u && frames > 60u)
-                break;
-        }
+        (void)TickUntilStreamed(
+            [&]
+            {
+                ++frames;
+                return pass->GetStreamingStats().DetailDraws >= 1u && frames > 60u;
+            });
         const auto stats = pass->GetStreamingStats();
         const auto& render = pass->GetStats();
         const auto budget = RepresentationStreaming::Get().GetStats();
@@ -1632,11 +1695,13 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
                     budget.MaxUploadBytesPerFrame >> 20u, budget.StagingCpuBytes >> 20u,
                     budget.MaxStagingCpuBytes >> 20u, budget.DeniedForResident, budget.DeniedForUpload,
                     budget.DeniedForStaging, budget.FailedLoads);
+        std::printf("[dog-play] %s close-up streaming: %s\n", GetParam().Name, StreamingReport().c_str());
         Frame frame;
         CaptureAveraged(frame);
         WritePng(frame, std::string("DogCloseUp_") + GetParam().Name);
-        EXPECT_GE(stats.DetailDraws, 1u) << "the coat never left the card floor close up";
-        EXPECT_EQ(stats.FallbackDraws, 0u) << "the coat is still drawn on its streaming floor close up";
+        EXPECT_GE(stats.DetailDraws, 1u) << "the coat never left the card floor close up; " << StreamingReport();
+        EXPECT_EQ(stats.FallbackDraws, 0u) << "the coat is still drawn on its streaming floor close up; "
+                                           << StreamingReport();
     }
 
     TEST_P(DogPlayEvidenceTest, ACoatComingBackCloseDoesNotMarkItsBodyAgain)
@@ -1683,12 +1748,26 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
         {
             PlaceCamera(dogYaw + 0.6f, 0.2f, distance);
             Marks marks;
-            for (u32 i = 0; i < frames; ++i)
+            const auto tick = [&]
             {
                 Tick();
                 const auto& shadow = pass->GetStats().CoatShadow;
                 marks.Fresh += shadow.BakeBodyMicroseconds > 0u ? 1u : 0u; // a reused body takes no marking time
                 marks.Reused += shadow.BodyBakesReused;
+            };
+            for (u32 i = 0; i < frames; ++i)
+            {
+                tick();
+            }
+            // On while the coat's next tier, or its bake, is still on a worker:
+            // the bake counted here comes with that tier, and a leg of a fixed
+            // frame count let a slow preparation land after it, so the return
+            // read "baked no coat at all" (#2103).
+            const auto start = std::chrono::steady_clock::now();
+            while ((pass->GetStreamingStats().Pending > 0u || RepresentationStreaming::Get().GetStats().PendingLoads > 0u) &&
+                   std::chrono::steady_clock::now() - start < kStreamedTierCap)
+            {
+                tick();
             }
             return marks;
         };
@@ -1758,14 +1837,15 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
         PlaceCamera(dogYaw + 0.6f, 0.2f, 1.0f);
         const auto* pass = Renderer3D::GetGroomRenderPass();
         ASSERT_NE(pass, nullptr);
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
         u32 settle = 0;
-        while (std::chrono::steady_clock::now() < deadline && settle < 60u)
-        {
-            Tick();
-            settle = pass->GetStreamingStats().DetailDraws >= 1u ? settle + 1u : 0u;
-        }
-        ASSERT_GE(settle, 60u) << "the coat never came onto strands close up: this measures nothing";
+        (void)TickUntilStreamed(
+            [&]
+            {
+                settle = pass->GetStreamingStats().DetailDraws >= 1u ? settle + 1u : 0u;
+                return settle >= 60u;
+            });
+        ASSERT_GE(settle, 60u) << "the coat never came onto strands close up: this measures nothing; "
+                               << StreamingReport();
         const u32 strands = pass->GetStats().StrandsDrawn;
 
         struct Leg
@@ -1876,7 +1956,7 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
                 ASSERT_TRUE(std::isfinite(handAt.x)) << "the back is not under the camera";
                 // Every arm below on the coat's final strands, so the repeat
                 // measures the coat's own noise, not a hand-over (#1594).
-                ASSERT_TRUE(SettleStreaming()) << "the coat never finished streaming in";
+                ASSERT_TRUE(SettleStreaming()) << "the coat never finished streaming in; " << StreamingReport();
 
                 Frame off;
                 Frame repeat;
