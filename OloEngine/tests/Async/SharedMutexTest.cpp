@@ -189,6 +189,9 @@ TEST_F(SharedMutexTest, ConcurrentReaders)
     std::atomic<i32> MaxConcurrentReaders{ 0 };
     std::vector<std::thread> Threads;
     Threads.reserve(ReaderCount);
+    // A mutex that admits one reader at a time never reaches two, so its
+    // readers stop waiting for the second one here.
+    const auto Deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
 
     for (i32 i = 0; i < ReaderCount; ++i)
     {
@@ -205,8 +208,11 @@ TEST_F(SharedMutexTest, ConcurrentReaders)
                 // Retry
             }
 
-            // Hold the lock for a bit
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            // Hold the lock until a second reader is inside. A fixed sleep
+            // failed on a loaded machine, where starting the next thread took
+            // longer than the reader held the lock (#2108's Vulkan sweep).
+            while (MaxConcurrentReaders.load() < 2 && std::chrono::steady_clock::now() < Deadline)
+                std::this_thread::yield();
 
             CurrentReaderCount.fetch_sub(1);
 
