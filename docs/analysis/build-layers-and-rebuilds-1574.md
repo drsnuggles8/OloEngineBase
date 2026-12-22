@@ -119,6 +119,11 @@ compiled from two worktrees with the real flags: 1.24 s with the definitions (pr
 `TestPaths.cpp`, the only file compiled with them. The configure step refuses a target definition
 that names the worktree, and `Kestrel-Tests` follows the same rule through `TEST_MAIN`.
 
+**A C++23 flag the cache accepts.** ccache 4.14.4 refuses `-clang:-std=c++23`, CMake's spelling for
+clang-cl, so a machine with that version cached no engine object at all. The branch uses
+`-std:c++23preview`, the same standard, and warns at configure time when the cache refuses it
+([details](../agent-rules/compiler-cache-uncacheable-compiles.md)).
+
 **Discovery with the text parser.** The three `gtest_discover_tests` calls took 35-65 s per link and
 now take 4-5 s. Their output is identical except for the source lines an IDE would jump to.
 

@@ -279,6 +279,53 @@ if(OLO_ENABLE_COMPILER_CACHE)
             unset(_olo_dep_lang)
         endif()
 
+        # CMake spells C++23 for clang-cl as -clang:-std=c++23, and ccache 4.14 refuses to
+        # cache any compile with a -clang: option it does not know: 27,359 of 27,647 calls on
+        # one machine, with nothing in the build log to show it. clang-cl's own spelling of the
+        # same standard is cacheable and reaches the frontend as the same -std=c++23. Tested,
+        # not assumed: an older clang-cl ignores the flag with a warning.
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+            include(CheckCXXSourceCompiles)
+            set(CMAKE_REQUIRED_FLAGS "-std:c++23preview")
+            check_cxx_source_compiles("
+                #if __cplusplus < 202302L
+                #error the flag did not select C++23
+                #endif
+                int main() { return 0; }" OLO_CLANG_CL_HAS_STD_CXX23PREVIEW)
+            unset(CMAKE_REQUIRED_FLAGS)
+            if(OLO_CLANG_CL_HAS_STD_CXX23PREVIEW)
+                set(CMAKE_CXX23_STANDARD_COMPILE_OPTION "-std:c++23preview")
+                set(CMAKE_CXX23_EXTENSION_COMPILE_OPTION "-std:c++23preview")
+            endif()
+        endif()
+
+        # A cache that refuses every compile looks like a slow build. Ask it once, with the
+        # flag every engine file gets.
+        if(OLO_COMPILER_CACHE_TOOL MATCHES "[/\\\\]ccache[^/\\\\]*$" AND CMAKE_CXX23_STANDARD_COMPILE_OPTION
+           AND NOT CMAKE_GENERATOR MATCHES "Visual Studio")
+            set(_olo_probe_dir "${CMAKE_BINARY_DIR}/CMakeFiles/olo-compiler-cache-probe")
+            file(REMOVE_RECURSE "${_olo_probe_dir}")
+            file(WRITE "${_olo_probe_dir}/probe.cpp" "int main() { return 0; }\n")
+            execute_process(
+                COMMAND "${CMAKE_COMMAND}" -E env "CCACHE_STATSLOG=${_olo_probe_dir}/stats.log"
+                        "${OLO_COMPILER_CACHE_TOOL}" "${CMAKE_CXX_COMPILER}" ${CMAKE_CXX23_STANDARD_COMPILE_OPTION}
+                        -c probe.cpp
+                WORKING_DIRECTORY "${_olo_probe_dir}"
+                OUTPUT_QUIET ERROR_QUIET)
+            set(_olo_probe_log "")
+            if(EXISTS "${_olo_probe_dir}/stats.log")
+                file(READ "${_olo_probe_dir}/stats.log" _olo_probe_log)
+            endif()
+            if(_olo_probe_log MATCHES "unsupported_[a-z_]+")
+                message(WARNING
+                    "The compiler cache refuses every C++ compile of this tree (${CMAKE_MATCH_0}, flag "
+                    "'${CMAKE_CXX23_STANDARD_COMPILE_OPTION}'), so each build compiles everything itself. See "
+                    "docs/agent-rules/compiler-cache-uncacheable-compiles.md.")
+            endif()
+            unset(_olo_probe_dir)
+            unset(_olo_probe_log)
+        endif()
+
         # Disable precompiled headers while caching — but ONLY where a PCH is actually
         # uncacheable, which is not everywhere (issue #1314).
         #
