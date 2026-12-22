@@ -673,6 +673,11 @@ namespace Kestrel.UI
             float legend = 30 + 7 * 18 + 6 + room * KestrelChrome.SmallType * 1.25f + 10;
             Expect(440 + KestrelStyle.PanelGap + legend + 11 <= 720, "the legend ends below the panel");
             ExpectEqual(4, KestrelBuildDock.PagesFor(13, 4), "the pages follow the room");
+            // The clock's state beside the speed track: a stop reason moves the track, a speed does not.
+            float body = KestrelChrome.BodyType;
+            ExpectEqual(0f, KestrelHud.SpeedShift(KestrelChrome.EstimateWidth("Speed 2", body)), "a running speed fits beside the track");
+            float reason = KestrelChrome.EstimateWidth("Stopped: ski season opened", body);
+            Expect(19 + reason <= 66 + KestrelHud.SpeedShift(reason), "a stop reason ends before the track");
             ExpectEqual("e", string.Join(",", KestrelBuildDock.NotesPage(new List<string> { "a", "b", "c", "d", "e" }, 1, 4)), "the last page holds the rest");
         }
 

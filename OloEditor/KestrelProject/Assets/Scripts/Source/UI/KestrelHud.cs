@@ -1000,6 +1000,7 @@ namespace Kestrel.UI
             SetText(m_Clock, HudFormat.ClockState(m_View));
             m_TopBar.Present(m_View, shown);
             FollowTopBar();
+            FitSpeedPanel(HudFormat.ClockState(m_View));
             StyleSpeed();
 
             int maxSpeed = (int)m_View.MaxSpeed;
@@ -1010,7 +1011,7 @@ namespace Kestrel.UI
             var marker = showMarker ? m_SpeedMarker?.GetComponent<UIRectTransformComponent>() : null;
             if (marker != null)
             {
-                float x = KestrelStyle.SpeedMarkerX(m_View.Speed);
+                float x = KestrelStyle.SpeedMarkerX(m_View.Speed) + m_SpeedShift;
                 if (Math.Abs(marker.AnchoredPosition.X - x) > 0.01f)
                     marker.AnchoredPosition = new Vector2(x, marker.AnchoredPosition.Y);
             }
@@ -1246,6 +1247,31 @@ namespace Kestrel.UI
                     rect.AnchoredPosition = new Vector2(x, rect.AnchoredPosition.Y);
                 x += rect.SizeDelta.X + KestrelStyle.TileGap;
             }
+        }
+
+        // The clock's state stands left of the speed track. "Speed 2" fits there; a stop reason
+        // ("Stopped: ski season opened") does not, so the panel grows to its left for it. Laid
+        // out from the scene's own numbers, not from where a save left the widgets.
+        private float m_SpeedShift = float.NaN;
+
+        /// <summary>How far the speed track moves right for a state text this wide, in canvas units.</summary>
+        internal static float SpeedShift(float textWidth) => Math.Max(0, textWidth - 44);
+
+        private void FitSpeedPanel(string state)
+        {
+            float width = KestrelChrome.EstimateWidth(state, KestrelChrome.RenderedFontSize(KestrelChrome.BodyType)) * KestrelChrome.DisplayFaceWidth;
+            float shift = SpeedShift(width);
+            if (Math.Abs(shift - m_SpeedShift) < 0.5f)
+                return;
+            m_SpeedShift = shift;
+            m_Visibility.Place(FindEntityByName("Speed Track"), new Vector2(66 + shift, 4), new Vector2(132, 24));
+            for (int i = 0; i < SpeedButtons; ++i)
+                m_Visibility.Place(m_SpeedButtons[i], new Vector2(69 + 21 * i + shift, 6), new Vector2(20, 20));
+            m_Visibility.Place(m_AdvanceButton, new Vector2(204 + shift, 4), new Vector2(62, 24));
+            SetRect(m_Clock?.Entity, 19, 0, 46 + shift, 32);
+            var panel = m_Speed?.GetComponent<UIRectTransformComponent>();
+            if (panel != null)
+                panel.SizeDelta = new Vector2(272 + shift, panel.SizeDelta.Y);
         }
 
         // The speed control is a segmented track: the running speed's segment is filled.
