@@ -265,7 +265,9 @@ namespace Kestrel::ResortSaves
         }
         // Another file in the folder is named by its slot.
         const bool quick = slot.starts_with("quicksave_");
-        row.Label = std::format("{}, {}", quick ? "Quick save" : IsNamed(slot) ? "Named save" : slot, LocalTime(SavedAt(save)));
+        row.Label = std::format("{}, {}", quick ? "Quick save" : IsNamed(slot) ? "Named save"
+                                                                               : slot,
+                                LocalTime(SavedAt(save)));
         // The display name repeats the resort for readers without this page (the editor's list).
         const std::string prefix = ResortName(slot) + ": ";
         if (metadata.DisplayName.starts_with(prefix))

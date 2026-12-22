@@ -783,10 +783,8 @@ namespace OloEngine
                 busy.store(false, std::memory_order_release);
                 continue;
             }
-            const auto result = SaveAsync(scene, slotName, displayName, slotType, thumbnailPNG, callback,
-                                          [&busy]()
-                                          { busy.store(false, std::memory_order_release); },
-                                          newest + 1);
+            const auto result = SaveAsync(scene, slotName, displayName, slotType, thumbnailPNG, callback, [&busy]()
+                                          { busy.store(false, std::memory_order_release); }, newest + 1);
             // Early failure before the worker launched: release the slot.
             if (result != SaveLoadResult::Pending)
                 busy.store(false, std::memory_order_release);
