@@ -1294,9 +1294,11 @@ namespace OloEngine
             return false;
         }
 
-        auto material = Material::Create(shader);
-        targetMaterialAsset = Ref<MaterialAsset>(new MaterialAsset(material));
+        // MaterialAsset copies the material it is given, so everything below has to
+        // go into the asset's own: values set on the source are lost.
+        targetMaterialAsset = Ref<MaterialAsset>::Create(Material::Create(shader));
         targetMaterialAsset->m_Handle = handle;
+        Ref<Material> material = targetMaterialAsset->GetMaterial();
 
         // Load textures
         if (materialNode["Textures"])
