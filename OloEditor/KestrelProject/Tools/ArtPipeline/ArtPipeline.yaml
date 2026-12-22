@@ -47,7 +47,7 @@ ArtPipeline:
       MaxTextureSize: 2048
       MaxTextureMiB: 100
       MinLodLevels: 3
-      Height: [0.3, 25]
+      Height: [0.3, 32]  # up to a church tower
       # The farthest foot of the largest building x tan 18 degrees: kestrel_alpine_kit.foundation.
       MaxBelowGround: 6.6
       Pivot: BaseCentre

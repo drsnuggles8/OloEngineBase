@@ -1,6 +1,6 @@
 KESTREL material library: third-party sources (#2147)
 
-The sets BoardWall, LimeRender, RubbleStone, ShingleRoof, SnowSettled, TrimJoinery, TrimLift, TrimSki,
+The sets BoardWall, GravelYard, LimeRender, RubbleStone, ShingleRoof, SnowSettled, TrimJoinery, TrimLift, TrimSki,
 TrimTimber and TrimVillage are cut, regraded and composed by Tools/ArtPipeline/build_scans.py from the texture
 scans below, published by Poly Haven under Creative Commons Zero 1.0 Universal
 (https://creativecommons.org/publicdomain/zero/1.0/, https://polyhaven.com/license). CC0 asks for
@@ -19,6 +19,10 @@ address and SHA-256 in Tools/ArtPipeline/scan_pins.json. Checked 2026-12-22.
   https://polyhaven.com/a/fine_grained_wood
   used in: TrimSki
 
+- Gravel Ground 01 (gravel_ground_01), by Rob Tuytel
+  https://polyhaven.com/a/gravel_ground_01
+  used in: GravelYard
+
 - Green Metal Rust (green_metal_rust), by Rob Tuytel
   https://polyhaven.com/a/green_metal_rust
   used in: TrimLift, TrimJoinery, TrimVillage
@@ -30,6 +34,10 @@ address and SHA-256 in Tools/ArtPipeline/scan_pins.json. Checked 2026-12-22.
 - Old Planks 02 (old_planks_02), by Rob Tuytel
   https://polyhaven.com/a/old_planks_02
   used in: TrimLift, TrimSki
+
+- Rock 05 (rock_05), by Rob Tuytel
+  https://polyhaven.com/a/rock_05
+  used in: TrimJoinery
 
 - Rough Wood (rough_wood), by Rob Tuytel
   https://polyhaven.com/a/rough_wood

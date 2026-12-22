@@ -47,9 +47,8 @@ namespace OloEngine::Tests
 
         const Delivery kDeliveries[] = {
             // Together, because they share their maps: importing those is most of the time.
-            { "Buildings", { "Buildings/TicketOffice/TicketOffice", "Buildings/TicketOffice/TicketOfficeSnow", "Buildings/Hut/Hut", "Buildings/Hut/HutSnow", "Buildings/Hut/HutStone", "Buildings/Hut/HutStoneSnow",
-                             "Buildings/FirstAidHut/FirstAidHut", "Buildings/FirstAidHut/FirstAidHutSnow", "Buildings/SkiSchool/SkiSchool", "Buildings/SkiSchool/SkiSchoolSnow",
-                             "Buildings/Restaurant/Restaurant", "Buildings/Restaurant/RestaurantSnow" } },
+            { "Buildings", { "Buildings/TicketOffice/TicketOffice", "Buildings/TicketOffice/TicketOfficeSnow", "Buildings/Hut/Hut", "Buildings/Hut/HutSnow", "Buildings/Hut/HutStone", "Buildings/Hut/HutStoneSnow", "Buildings/FirstAidHut/FirstAidHut", "Buildings/FirstAidHut/FirstAidHutSnow", "Buildings/SkiSchool/SkiSchool", "Buildings/SkiSchool/SkiSchoolSnow", "Buildings/Restaurant/Restaurant", "Buildings/Restaurant/RestaurantSnow",
+                             "Buildings/GroomerDepot/GroomerDepot", "Buildings/GroomerDepot/GroomerDepotOpen", "Buildings/GroomerDepot/GroomerDepotSnow", "Buildings/PumpHouse/PumpHouse", "Buildings/PumpHouse/PumpHouseSnow", "Buildings/Parking/Parking", "Buildings/Parking/ParkingSnow", "Buildings/Kiosk/Kiosk", "Buildings/Kiosk/KioskSnow", "Buildings/HayBarn/HayBarnLog", "Buildings/HayBarn/HayBarnLogSnow", "Buildings/HayBarn/HayBarnBoards", "Buildings/HayBarn/HayBarnBoardsSnow", "Buildings/Farmhouse/FarmhouseLog", "Buildings/Farmhouse/FarmhouseLogSnow", "Buildings/Farmhouse/FarmhouseRendered", "Buildings/Farmhouse/FarmhouseRenderedSnow", "Buildings/Farmhouse/FarmhouseBarn", "Buildings/Farmhouse/FarmhouseBarnSnow", "Buildings/Church/Church", "Buildings/Church/ChurchSnow", "Buildings/Gasthof/Gasthof", "Buildings/Gasthof/GasthofSnow" } },
             { "SingleChair", { "Lifts/SingleChair/SingleChairTower", "Lifts/SingleChair/SingleChairCarrier", "Lifts/SingleChair/SingleChairValleyStation", "Lifts/SingleChair/SingleChairTopStation" } },
             { "SkiRack", { "Props/SkiRack/SkiRack" } },
         };

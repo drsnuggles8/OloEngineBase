@@ -91,7 +91,7 @@ def of_logs(snow: bool) -> art.Builder:
                 if snow:
                     kit.snow_cap(b, 0.59, 2.12, 0.10, 0.46, 1.115, 0.13, 2.7)
     kit.roof_frame(b, h.roof, w / 2, h.rear, h.front, rng, purlins=(0.0, 0.5, 0.97), rafter=1.0, bevel=0.0)
-    kit.shingles(b, h.roof, rng, covered=True, piece=0.80)
+    kit.shingles(b, h.roof, rng, covered=snow, piece=2.2)
     if not snow:
         village.stone_weights(b, h.roof, rng, rows=(0.34, 0.80), size=0.20, spacing=1.3, clear=[(1, 1.5 / 0.927, -1.3, 0.7)])
 
@@ -121,8 +121,7 @@ def rendered(snow: bool) -> art.Builder:
         gable = name in ("front", "back")
         with wall as frame:
             top = eave + 0.05 if gable else h.roof.y(w / 2) - 0.02
-            kit.rendered_wall(b, frame, 0.32, floor, [*low[name], *([door] if name == "front" else [])], foot=0.32, material=coat)
-            kit.rendered_wall(b, frame, floor, top, [*high[name], *([up] if name == "front" else [])], foot=floor - 0.30, material=coat)  # its splash zone and its drips stay out of the middle of the wall
+            kit.rendered_wall(b, frame, 0.32, top, [*low[name], *high[name], *([door, up] if name == "front" else [])], foot=0.32, material=coat, tall=True)
             if gable:
                 kit.board_wall(b, frame, eave, h.gable, rng, openings=attic[name], storey=4.6)
                 for box in attic[name]:
@@ -147,7 +146,7 @@ def rendered(snow: bool) -> art.Builder:
                 if snow:
                     kit.snow_cap(b, 5.39, 6.82, 0.10, 0.46, 1.015, 0.13, 2.7)
     kit.roof_frame(b, h.roof, w / 2, h.rear, h.front, rng, purlins=(0.0, 0.45, 0.97), rafter=1.05, bevel=0.0)
-    kit.shingles(b, h.roof, rng, covered=True, piece=0.85)
+    kit.shingles(b, h.roof, rng, covered=snow, piece=2.2)
     if not snow:
         for side in (-1, 1):
             village.gutter(b, h.roof, side, down=h.rear + 0.2, foot=0.05, wall=w / 2)
@@ -190,7 +189,7 @@ def with_barn(snow: bool) -> art.Builder:
                     kit.snow_cap(b, 4.0, 6.0, 0.11, 0.45, 0.466, 0.10, 2.0)
             elif name == "back":
                 barn_wall(b, frame, h.gable, rng, [(3.3, 3.2, 5.3, 4.9)])
-                leafs(b, 3.3, 3.2, 5.3, 4.9, rng)
+                leafs(b, 3.3, 3.2, 5.3, 4.9, rng, gap=0.0)
             else:
                 start = 0.0 if name == "right" else d - part
                 with b.push((start, 0, 0)):
@@ -253,14 +252,14 @@ def barn_wall(b, frame, top, rng, openings, stable=False):
     village.loose_boards(b, frame.length, foot + 0.10, top, rng, openings=openings, board=0.27, tones=("TrimTimber:dark0", "TrimTimber:dark1", "TrimTimber:hewn", "TrimTimber:grey1"))
 
 
-def leafs(b, x0, y0, x1, y1, rng):
+def leafs(b, x0, y0, x1, y1, rng, gap=0.13):
     """A pair of ledged barn doors of the wall's own boards."""
     m = (x0 + x1) / 2
     for a, c, hinge in ((x0 + 0.03, m - 0.01, 0), (m + 0.01, x1 - 0.03, 1)):
         n = round((c - a) / 0.22)
         for k in range(n):
             p, q = a + (c - a) * k / n + 0.004, a + (c - a) * (k + 1) / n - 0.004
-            b.plate([(p, y0 + 0.13, 0.02), (q, y0 + 0.13, 0.02), (q, y1 - 0.03, 0.02), (p, y1 - 0.03, 0.02)], (0, 0, 1), 0.03, rng.choice(("TrimTimber:hewn", "TrimTimber:grey0", "TrimTimber:grey1")))
+            b.plate([(p, y0 + gap, 0.02), (q, y0 + gap, 0.02), (q, y1 - 0.03, 0.02), (p, y1 - 0.03, 0.02)], (0, 0, 1), 0.03, rng.choice(("TrimTimber:hewn", "TrimTimber:grey0", "TrimTimber:grey1")))
         for y in (y0 + 0.42, y1 - 0.34):
             kit.member(b, a + 0.02, y - 0.06, c - 0.02, y + 0.06, 0.05, 0.084, "TrimTimber:grey1", 0.006)
             s = a if hinge == 0 else c - 0.7 * (c - a)

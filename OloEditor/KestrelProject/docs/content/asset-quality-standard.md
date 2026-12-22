@@ -73,6 +73,17 @@ levelling can. The two lift stations have no snow variant yet, so in winter thei
 **A picture is the front of its board, never a sheet laid on it** (`Builder.picture`). A few millimetres are less than the
 depth buffer can tell apart far from the world's origin: at 35 m the piste map vanished behind its own board on Vulkan.
 
+**Nothing stands in front of a door, a gate, steps, a counter or a bench.** Signs, rails and tables go beside the way, on
+open ground. The export refuses the rest (`Builder.approach`); the owner found the ski school's sign in the middle of
+its steps on 2026-12-22.
+
+**Preview the back of a roof as the game draws it.** Blender shows both sides of a face, the game one. The export refuses a
+part that shows more than 1 % backs.
+
+**Scenery is plainer, never emptier.** A valley house is seen from the piste, so it takes the village kit's plain parts
+(`plain_window`, `plain_foot`, `shingles(piece=2.2)`): same outline, depth and colours at about a fifth of the
+triangles. It still has a complete roof and four finished sides.
+
 ## Sharpness
 
 At one metre a 1080p picture shows about 1,000 pixels per metre, so that is what the shared sheets hold (#2147, 2026-12-22):
@@ -85,7 +96,8 @@ At one metre a 1080p picture shows about 1,000 pixels per metre, so that is what
 | LimeRender | 2048 | 341 → 1,024 along the wall, 683 up it | 4 → 12 MiB |
 | ShingleRoof | 2048 | 427 → 853 | 4 → 12 MiB |
 | SnowSettled | 1024 | 256 → 512 | 1 → 3 MiB |
-| **All ten** | | | **29 → 111 MiB**, 1.8 % of a 6 GB card |
+| GravelYard (new) | 2048 | — → 683 | 12 MiB |
+| **All eleven** | | | **29 → 123 MiB**, 2 % of a 6 GB card |
 
 The ORM map (occlusion, roughness, metal) has half the pixels: nobody can see the difference, and it saves 4 MiB a sheet.
 Compared from the same camera before choosing: 4096-pixel sheets look the same from 0.85 m and a little crisper from 0.45 m, for
@@ -123,7 +135,7 @@ LOD 0 triangles, texture memory and LOD levels per kind, in
 | Prop | 15,000 | 13,336 | 28 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
 
-**Texture memory is shared.** A part's figure is the most it can add: all ten scan-based sets together take 111 MiB,
+**Texture memory is shared.** A part's figure is the most it can add: all eleven scan-based sets together take 123 MiB,
 however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The two
 newest: TrimVillage holds what only some buildings carry (red shutters, copper, awning, painted window surrounds, signs, the church
 clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do.

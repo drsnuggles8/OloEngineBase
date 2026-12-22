@@ -169,7 +169,9 @@ namespace
     constexpr const char* kPictureSpecs[] = { "Models/Buildings/TicketOffice/TicketOffice.oloassetspec", "Models/Lifts/SingleChair/SingleChair.oloassetspec",
                                               "Models/Props/SkiRack/SkiRack.oloassetspec", "Models/Buildings/Hut/Hut.oloassetspec",
                                               "Models/Buildings/FirstAidHut/FirstAidHut.oloassetspec", "Models/Buildings/SkiSchool/SkiSchool.oloassetspec",
-                                              "Models/Buildings/Restaurant/Restaurant.oloassetspec" };
+                                              "Models/Buildings/Restaurant/Restaurant.oloassetspec", "Models/Buildings/PumpHouse/PumpHouse.oloassetspec",
+                                              "Models/Buildings/Kiosk/Kiosk.oloassetspec", "Models/Buildings/Farmhouse/Farmhouse.oloassetspec",
+                                              "Models/Buildings/Church/Church.oloassetspec", "Models/Buildings/Gasthof/Gasthof.oloassetspec" };
 
     struct PictureTriangle
     {

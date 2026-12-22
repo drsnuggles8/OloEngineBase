@@ -57,12 +57,15 @@ def of_logs(snow: bool) -> art.Builder:
             if gable:
                 top = y0 + course * courses
                 village.loose_boards(b, w, top - 0.03, lambda x: roof.y(x - w / 2) - 0.015, rng, board=0.24, tones=OLD)
+            else:  # boards, set back, close the gap under the eave
+                top = y0 + course * courses
+                b.poly([(0, top, -0.10), (d, top, -0.10), (d, roof.y(w / 2 - 0.10), -0.10), (0, roof.y(w / 2 - 0.10), -0.10)], "TrimTimber:dark1")
             if name == "front":
                 b.approach("door", (door[0] + 0.1, 0.7, 0.4), (door[2] - 0.1, 2.0, 1.8))
                 leaf(b, door[0] + 0.03, door[1] + 0.02, door[2] - 0.03, door[3] - 0.03, rng, z=-0.05)
                 b.tube((door[2] - 0.34, door[1] + 0.78, 0.035), (door[2] - 0.06, door[1] + 0.76, 0.03), 0.02, "TrimTimber:brown0", sides=5)
     kit.roof_frame(b, roof, w / 2, -d / 2, d / 2, rng, purlins=(0.0, 0.93), rafter=0.95, bevel=0.0)
-    kit.shingles(b, roof, rng, covered=True, piece=0.62)
+    kit.shingles(b, roof, rng, covered=snow, piece=1.6)
     if snow:
         under_snow(b, w, d, roof, 5.1, {"front": 0.12, "right": 0.42, "back": 0.52, "left": 0.42})
     else:
@@ -109,7 +112,7 @@ def of_boards(snow: bool) -> art.Builder:
             elif name == "right":
                 village.ladder(b, 0.7, 3.5, 1.86, 0.10, rng)
     kit.roof_frame(b, roof, w / 2, -d / 2, d / 2, rng, purlins=(0.0, 0.93), rafter=0.95, bevel=0.0)
-    kit.shingles(b, roof, rng, covered=True, piece=0.72)
+    kit.shingles(b, roof, rng, covered=snow, piece=1.8)
     if snow:
         under_snow(b, w, d, roof, 8.8, {"front": 0.14, "right": 0.50, "back": 0.62, "left": 0.50})
     else:

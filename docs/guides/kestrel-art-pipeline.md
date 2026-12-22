@@ -38,7 +38,11 @@ to be, with three reference assets and the budgets' reasons, in the
    It stages every part, prints the budget report, and publishes `<Part>.gltf`, `.bin` and
    `.gltf.oloimport` next to the generator in one transaction. Generators are deterministic: a
    rerun without changes publishes nothing. A closed shell that faces inwards stops the build: Blender
-   lights both sides and hides the fault, but in the engine the part turns into a mirror.
+   lights both sides and hides the fault, but in the engine the part turns into a mirror. Two more things stop it:
+   - more than 1 % of what one sees of the part are **backs of faces**, which the game leaves out and Blender draws
+     (half of every iron roof was missing that way, #2147);
+   - something stands in a space that `Builder.approach` keeps clear, in front of a door, gate, steps, counter or bench. The
+     kits' doors, gates, steps and benches claim that space themselves; a counter needs its own call.
 3. Write `<Name>.oloassetspec` beside it: one entry per part with its `Kind`, its `Size` (the
    bounding box in metres, its height counted from the ground up) and, for a part that stands on the ground, its `Footprint`
    `[x0, z0, x1, z1]` (the ground rectangle in its own space that placement reserves). A
@@ -118,8 +122,8 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 |---|---:|---:|---:|---:|---|---|
 | LiftTower | 12,000 | 2048 | 16 MiB | 3 | 2.5–30 m | BaseCentre |
 | LiftCarrier | 3,000 | 2048 | 16 MiB | 2 | 0.3–4 m | TopAnchor |
-| LiftStation | 24,000 | 2048 | 80 MiB | 3 | 1.5–16 m | BaseAnchor |
-| Building | 40,000 | 2048 | 80 MiB | 3 | 0.3–25 m | BaseCentre |
+| LiftStation | 24,000 | 2048 | 92 MiB | 3 | 1.5–16 m | BaseAnchor |
+| Building | 40,000 | 2048 | 100 MiB | 3 | 0.3–32 m | BaseCentre |
 | Prop | 15,000 | 2048 | 28 MiB | 3 | 0.2–6 m | BaseCentre |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 
@@ -150,7 +154,8 @@ a part with more than one such triangle in a thousand.
 into a cache outside the repository and refuses a file whose SHA-256 is not the one in
 `scan_pins.json`. To add a scan: check that its licence is on the allowlist, use it in
 `kestrel_scans.py`, run `build_scans.py --pin` once, and list it in
-`Assets/Materials/Library/NOTICE.txt`. Look at the scan at full size first; a thumbnail called
+`Assets/Materials/Library/NOTICE.txt`. `scan()` takes the average lean out of a normal map: a tile cannot lean, and gravel_ground_01
+leaned by 28 degrees, so half of all sun directions left the yard dark. Look at the scan at full size first; a thumbnail called
 "grey roof" was concrete tiles.
 
 ## Auto-LOD on kit-built models

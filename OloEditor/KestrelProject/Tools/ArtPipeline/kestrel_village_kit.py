@@ -230,7 +230,7 @@ def corrugated(b: Builder, roof: kit.Roof, rng: random.Random, over: float = 0.0
                     coords = [(start + s0 / 2, v[0]), (start + s0 / 2, v[1]), (start + s1 / 2, v[1]), (start + s1 / 2, v[0])]
                     if side < 0:
                         ring, coords = ring[::-1], coords[::-1]
-                    face = b.bm.faces.new(ring[::-1])
+                    face = b.bm.faces.new(ring)
                     b._paint([face], sheet, True)
                     b._set_uv(face, dict(zip(ring, coords)))
     b.pipe([(0, roof.ridge + 0.035, roof.z0 - 0.03), (0, roof.ridge + 0.035, roof.z1 + 0.03)], 0.06, "TrimJoinery:zinc", sides=10)
@@ -298,7 +298,9 @@ def fence_rail(b: Builder, x0: float, x1: float, y: float, z: float, rng: random
     for up, wide in ((0.34, 0.13), (0.62, 0.13)):
         for k in range(n):
             a, c = x0 + (x1 - x0) * k / n, x0 + (x1 - x0) * (k + 1) / n
-            kit.member(b, a + 0.02, y + up - wide / 2, c - 0.02, y + up + wide / 2, z - 0.016, z + 0.016, rng.choice(kit.GREY), 0.006)
+            tone = rng.choice(kit.GREY)
+            kit.member(b, a + 0.02, y + up - wide / 2, c - 0.02, y + up + wide / 2, z - 0.016, z + 0.016, tone, 0.006)
+            b.poly([(c - 0.02, y + up - wide / 2, z - 0.016), (a + 0.02, y + up - wide / 2, z - 0.016), (a + 0.02, y + up + wide / 2, z - 0.016), (c - 0.02, y + up + wide / 2, z - 0.016)], tone)  # the guests' side
     kit.plank(b, ((x0 + x1) / 2, y + height + 0.012, z), (x1 - x0 + 0.14, 0.036, 0.17), kit.GREY[0], rng, bevel=0.010)
 
 
@@ -417,6 +419,8 @@ def gate(b: Builder, x: float, y: float, width: float, height: float, rng: rando
         b.box((sx, y + height / 2 + 0.05, d + 0.10), (0.18, height + 0.10, 0.22), frame, bevel=0.012)
     b.box((x + width / 2, y + height + 0.10, d + 0.10), (width + 0.44, 0.20, 0.24), frame, bevel=0.014)
     w = width / leaves
+    if not any(swing):  # behind the joints
+        b.poly([(x, y, d - 0.006), (x + width, y, d - 0.006), (x + width, y + height, d - 0.006), (x, y + height, d - 0.006)], kit.DARK[2])
     for leaf in range(leaves):
         side, angle = (-1, swing[leaf]) if leaf else (1, swing[leaf])  # which way it runs from its hinge
         with b.push((x + width if leaf else x, y, d + 0.02), yaw=-side * angle):
@@ -663,3 +667,109 @@ def plain_window(b: Builder, x: float, y: float, width: float, height: float, gl
     if snow:
         b.poly([(x - 0.06, y + 0.004, 0.055), (x1 + 0.06, y + 0.004, 0.055), (x1 + 0.02, y + 0.075, 0.0), (x - 0.02, y + 0.075, 0.0)], "SnowSettled")
         b.poly([(x - 0.02, y + 0.075, 0.0), (x1 + 0.02, y + 0.075, 0.0), (x1 - 0.03, y + 0.06, d + 0.05), (x + 0.03, y + 0.06, d + 0.05)], "SnowSettled")
+
+
+def surround(b: Builder, x0: float, y0: float, x1: float, y1: float, arch: bool = True, width: float = 0.16, proud: float = 0.022, material: str = "LimeRenderGrey", sill: bool = True):
+    """The smooth band painted or plastered round an opening, standing `proud` of the wall; its head follows an arch."""
+    r = (x1 - x0) / 2
+    inner = [(x0, y0), (x0, y1 - r if arch else y1)]
+    outer = [(x0 - width, y0), (x0 - width, y1 - r if arch else y1 + width)]
+    if arch:
+        for k in range(1, 11):
+            c, s = -math.cos(math.pi * k / 10), math.sin(math.pi * k / 10)
+            inner.append(((x0 + x1) / 2 + r * c, y1 - r + r * s))
+            outer.append(((x0 + x1) / 2 + (r + width) * c, y1 - r + (r + width) * s))
+        inner.append((x1, y0))
+        outer.append((x1 + width, y0))
+    else:
+        inner += [(x1, y1), (x1, y0)]
+        outer += [(x1 + width, y1 + width), (x1 + width, y0)]
+    for (ia, oa), (ic, oc) in zip(zip(inner, outer), zip(inner[1:], outer[1:])):
+        b.poly([(*ia, proud), (*ic, proud), (*oc, proud), (*oa, proud)], material)
+        b.poly([(*oa, proud), (*oc, proud), (*oc, 0.0), (*oa, 0.0)], material)
+        b.poly([(*ic, proud), (*ia, proud), (*ia, -0.01), (*ic, -0.01)], material)
+    if sill:
+        b.box(((x0 + x1) / 2, y0 - 0.06, 0.02), (x1 - x0 + 2 * width + 0.08, 0.12, 0.17), material, bevel=0.012)
+
+
+def arched_window(b: Builder, x0: float, y0: float, x1: float, y1: float, reveal: float = 0.24, picture: str = "TrimVillage:leaded", bars: int = 3, frame: str = "TrimJoinery:iron", upright: bool = True, broad: float = 0.045, crop=(0.0, 0.0, 1.0, 1.0)):
+    """What fills an arched opening: its picture and the bars before it. The arch's soffit hides the picture's upper corners."""
+    d = -reveal + 0.012
+    b.card([(x0, y0, d), (x1, y0, d), (x1, y1, d), (x0, y1, d)], picture, crop)
+    r, m = (x1 - x0) / 2, (x0 + x1) / 2
+    if upright:
+        kit.member(b, m - broad / 2, y0, m + broad / 2, y1 - 0.004, d, d + 0.045, frame, 0.0, sides="lr")
+    for k in range(1, bars + 1):
+        y = y0 + (y1 - r * 0.7 - y0) * k / (bars + 0.6)
+        kit.member(b, x0, y - broad / 2, x1, y + broad / 2, d, d + 0.040, frame, 0.0, sides="tb")
+
+
+def louvres(b: Builder, x0: float, y0: float, x1: float, y1: float, reveal: float = 0.30, slat: float = 0.17, tone: str = "TrimTimber:grey1"):
+    """The sound boards of a belfry opening: broad slats, dark between them."""
+    d = -reveal + 0.012
+    b.poly([(x0, y0, d), (x1, y0, d), (x1, y1, d), (x0, y1, d)], "BlackRubber")
+    for k in range(int((y1 - y0) / slat)):
+        y = y0 + slat * (k + 0.2)
+        b.poly([(x0, y, d + 0.17), (x1, y, d + 0.17), (x1, y + 0.13, d + 0.03), (x0, y + 0.13, d + 0.03)], tone)
+        b.poly([(x1, y - 0.004, d + 0.165), (x0, y - 0.004, d + 0.165), (x0, y + 0.126, d + 0.025), (x1, y + 0.126, d + 0.025)], tone)
+
+
+def dial(b: Builder, x: float, y: float, radius: float, front: float = 0.09, sides: int = 28):
+    """The tower clock: a painted plate in a gilded rim, on a wall's frame."""
+    from kestrel_scans import SHEET, TRIMS
+
+    band = TRIMS["TrimVillage"]["clock"]
+    ring = [(math.cos(math.tau * k / sides), math.sin(math.tau * k / sides)) for k in range(sides)]
+    verts = [b.bm.verts.new(to_blender(b.world((x + radius * c, y + radius * s, front)))) for c, s in ring]
+    face = b.bm.faces.new(verts)
+    b._paint([face], "TrimVillage:clock")
+    r = (band.cell[1] - band.cell[0]) / 2 * 0.955
+    u0, v0 = (band.cell[0] + band.cell[1]) / 2, (band.y0 + band.y1) / 2
+    b._set_uv(face, {v: ((u0 + r * c) / SHEET, 1 - (v0 - r * s) / SHEET) for v, (c, s) in zip(verts, ring)})
+    b.lathe((x, y, 0.0), (0, 0, 1), [(radius + 0.07, 0.0), (radius + 0.07, front + 0.015), (radius + 0.02, front + 0.035), (radius - 0.01, front)], "TrimJoinery:brass", segments=sides)
+
+
+def shingled_face(b: Builder, foot_a, foot_b, top_a, top_b, rng: random.Random, course: float = 0.20, damp: bool = True):
+    """Courses of shingles on one flat face of a spire, a hipped roof or a skirt: its foot from left to right as seen from outside,
+    and its top edge, which may be a single point."""
+    fa, fb, ta, tb = (Vector(b.world(p)) for p in (foot_a, foot_b, top_a, top_b))
+    along = (fb - fa).normalized()
+    normal = along.cross((ta + tb) / 2 - (fa + fb) / 2).normalized()
+    reach = ((ta + tb) / 2 - (fa + fb) / 2).length
+    n = max(2, round(reach / course))
+    dry = kit.SHINGLE_ROWS - kit.SHINGLE_DAMP
+    last = -1
+    for k in range(n):  # from the foot up
+        row = dry + k % kit.SHINGLE_DAMP if damp and k < 2 else rng.choice([r for r in range(dry) if r != last])
+        last, shift = row, rng.random()
+        t0, t1 = max(0.0, k / n - 0.006), (k + 1) / n
+        low = [fa.lerp(ta, t0), fb.lerp(tb, t0)]
+        high = [fa.lerp(ta, t1), fb.lerp(tb, t1)]
+        ends = [low[0] + normal * 0.020, low[1] + normal * 0.020, high[1] + normal * 0.004, high[0] + normal * 0.004]
+        v1, v0 = 1 - (row + 0.01) / kit.SHINGLE_ROWS, 1 - (row + 0.99) / kit.SHINGLE_ROWS
+        rings = [(ends, (v0, v0, v1, v1)), ([low[0], low[1], ends[1], ends[0]], (v0 + 0.004, v0 + 0.004, v0 + 0.010, v0 + 0.010))]
+        for points, vs in rings:
+            keep = [i for i in range(4) if (points[i] - points[i - 1]).length > 1e-4]
+            if len(keep) < 3:
+                continue
+            verts = [b.bm.verts.new(to_blender(points[i])) for i in keep]
+            face = b.bm.faces.new(verts)
+            b._paint([face], "ShingleRoof")
+            b._set_uv(face, {v: ((points[i] - fa).dot(along) / 2.4 + shift, vs[i]) for v, i in zip(verts, keep)})
+
+
+def hip_boards(b: Builder, foot, top, material: str = "TrimTimber:grey1", width: float = 0.11):
+    """The board that covers the joint of two shingled faces, from `foot` to `top`."""
+    b.beam(foot, top, width, 0.028, material)
+
+
+def snow_face(b: Builder, foot_a, foot_b, top, part: float, depth: float):
+    """Settled snow on the lower `part` of a shingled face that runs up to one point: a slab with a rounded lip, thinning out above."""
+    fa, fb, tip = (Vector(b.world(p)) for p in (foot_a, foot_b, top))
+    rows = [(-0.02, 0.0), (-0.03, 0.7), (0.02, 1.0), (part * 0.5, 0.95), (part * 0.85, 0.55), (part, 0.12)]
+    up = Vector((0.0, 1.4, 0.0))  # straight up, so two faces meet on their hip without a gap
+    lines = [(fa.lerp(tip, t) + up * (depth * k + 0.030), fb.lerp(tip, t) + up * (depth * k + 0.030)) for t, k in rows]
+    faces = []
+    for (a, c), (d, e) in zip(lines, lines[1:]):
+        faces.append(b.bm.faces.new([b.bm.verts.new(to_blender(p)) for p in (a, c, e, d)]))
+    b._paint(faces, kit.SNOW, True)

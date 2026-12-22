@@ -16,7 +16,7 @@ import kestrel_alpine_kit as kit  # noqa: E402
 import kestrel_art as art  # noqa: E402
 import kestrel_village_kit as village  # noqa: E402
 
-W, D, BACK = 8.60, 6.50, -0.30
+W, D, BACK = 8.60, 6.30, -0.56
 PIER = 0.46  # how far the front's rubble goes round the corner
 BASE, HEAD = 1.05, 3.02  # top of the rubble at the sides, top of the gates
 ROOF = kit.Roof(ridge=4.86, pitch=17.5, half_width=4.92, z0=-3.90, z1=3.90)

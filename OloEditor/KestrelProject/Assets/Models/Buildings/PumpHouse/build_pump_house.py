@@ -20,7 +20,7 @@ import kestrel_village_kit as village  # noqa: E402
 
 HX, HZ, W, D = -2.35, -0.25, 4.30, 5.10  # the house: middle and size
 ROOF = kit.Roof(ridge=4.86, pitch=26.0, half_width=2.62, z0=-3.02, z1=3.12)  # in the house's frame
-TANK = (0.75, -3.35, 4.70, 3.10)  # x0, z0, x1, z1
+TANK = (0.75, -3.82, 4.70, 3.80)  # x0, z0, x1, z1
 TOP = 1.05
 GREY, CONCRETE = "LimeRenderGrey", "Concrete"
 kit.FOUNDATION = kit.foundation(4.8, 3.5)

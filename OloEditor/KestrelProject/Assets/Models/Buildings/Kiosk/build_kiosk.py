@@ -52,7 +52,6 @@ def kiosk(snow: bool) -> art.Builder:
             elif name == "right":
                 x0, y0, x1, y1 = holes[name][0]
                 kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassCheck", rng, bars=1, reveal=0.05, shutter="TrimVillage:red")
-                b.picture(1.62, 1.36, 0.34, 0.604, 0.074, 0.030, "TrimVillage:poster", "TrimJoinery:stain", margin=0.022)
             else:
                 bottles_in_crates(b, rng)
     inside(b, rng)
@@ -78,6 +77,7 @@ def counter(b, rng):
     b.approach("counter", (x0 + 0.05, 0.45, 0.50), (x1 - 0.05, 1.90, 1.55))
     village.awning(b, x0 - 0.16, x1 + 0.16, 2.47, 0.98, 0.26, valance=0.16)
     b.picture(mid - 0.62, 2.50, 1.24, 0.40, 0.082, 0.034, "TrimVillage:signKiosk", "TrimJoinery:stain", margin=0.030)
+    b.picture(0.10, 1.34, 0.34, 0.604, 0.076, 0.030, "TrimVillage:poster", "TrimJoinery:stain", margin=0.022)
     b.picture(2.74, 1.22, 0.42, 0.611, 0.076, 0.032, "TrimVillage:menu", "TrimJoinery:stain", margin=0.026)
     # On the counter: a tea urn, a stack of cups, a jar of mustard with its spoon.
     y = y0 - 0.002

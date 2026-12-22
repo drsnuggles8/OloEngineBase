@@ -218,11 +218,25 @@ Assets:
   - {Path: Materials/Library/TrimVillageORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimVillageORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/NOTICE.txt, Licence: KESTREL-Proprietary}
+  - Path: Models/Buildings/Church/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/Farmhouse/
+    Licence: KESTREL-Proprietary
   - Path: Models/Buildings/FirstAidHut/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/Gasthof/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/GroomerDepot/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/HayBarn/
     Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Hut/
     Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/Kiosk/
+    Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Parking/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/PumpHouse/
     Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Restaurant/
     Licence: KESTREL-Proprietary
