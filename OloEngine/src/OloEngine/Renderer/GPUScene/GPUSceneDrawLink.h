@@ -1,6 +1,8 @@
 #pragma once
 
 #include "OloEngine/Renderer/GPUScene/GPUSceneTypes.h"
+#include "OloEngine/Renderer/CameraRelative.h"
+#include "OloEngine/Renderer/Instancing/InstanceData.h"
 
 #include <glm/glm.hpp>
 
@@ -58,6 +60,20 @@ namespace OloEngine
         glm::mat4 m_CurrentTransform{ 1.0f };
         glm::mat4 m_PreviousTransform{ 1.0f };
 
+        // Crowd ranges commit before culling. Their (owner, StableID) is
+        // independent of the optional ray surface and its changing geometry.
+        // Carry the owner-local row plus one through the frame link table.
+        u32 m_CrowdRow = 0;
+        void ResolveCrowdRaster(u64 owner, const InstanceData& member, const glm::vec3& origin)
+        {
+            m_InstanceKey.m_EntityId = owner;
+            m_InstanceKey.m_InstanceId = member.StableID;
+            m_CurrentTransform = MakeModelRelative(member.Transform, origin);
+            m_PreviousTransform = MakeModelRelative(member.PrevTransform, origin);
+            m_CrowdRow = member.GPUSceneRef.x;
+            m_Resolved = true;
+        }
+
         // The deformation half of the resolved record (issue #1228). Zero on a
         // rigid draw and on an unresolved link alike, so m_Animated is what
         // separates them — the same rule the record itself states through
@@ -85,9 +101,9 @@ namespace OloEngine
         // as a linked one.
         [[nodiscard]] glm::uvec4 Ref() const
         {
-            return m_Resolved ? glm::uvec4(m_Instance.m_Index, m_Instance.m_Generation, m_Material.m_Index,
-                                           m_Material.m_Generation)
-                              : glm::uvec4(0u);
+            return m_Resolved && m_Instance.IsValid() ? glm::uvec4(m_Instance.m_Index, m_Instance.m_Generation, m_Material.m_Index,
+                                                                   m_Material.m_Generation)
+                                                      : glm::uvec4(0u);
         }
     };
 

@@ -75,18 +75,24 @@ olo_add_game_module(Kestrel
         Kestrel/Playtest/MenuTheme.h
         Kestrel/Presentation/GuestCrowd.cpp
         Kestrel/Presentation/GuestCrowd.h
+        Kestrel/Presentation/GuestFlow.cpp
+        Kestrel/Presentation/GuestFlow.h
         Kestrel/Presentation/LiftVisuals.cpp
         Kestrel/Presentation/LiftVisuals.h
         Kestrel/Presentation/SkierAnimation.cpp
         Kestrel/Presentation/SkierAnimation.h
         Kestrel/Presentation/KestrelOverlays.cpp
         Kestrel/Presentation/KestrelOverlays.h
+        Kestrel/Presentation/OverlayPlacement.cpp
+        Kestrel/Presentation/OverlayPlacement.h
         Kestrel/Probe/KestrelProbeComponent.h
         Kestrel/Probe/KestrelProbeSystem.cpp
         Kestrel/Probe/KestrelProbeSystem.h
         Kestrel/Research/KestrelResearch.cpp
         Kestrel/Research/KestrelResearch.h
         Kestrel/Research/KestrelResearchComponent.h
+        Kestrel/Simulation/KestrelBusinessAudit.cpp
+        Kestrel/Simulation/KestrelBusinessAudit.h
         Kestrel/Simulation/KestrelFixture.cpp
         Kestrel/Simulation/KestrelFixture.h
         Kestrel/Simulation/KestrelRng.h
@@ -123,6 +129,10 @@ olo_add_game_module(Kestrel
         Tests/KestrelStressTest.cpp
         Tests/GuestCrowdCostTest.cpp
         Tests/GuestCrowdTest.cpp
+        Tests/KestrelGuestFlowTest.cpp
+        Tests/KestrelGuestFlowTestSupport.h
+        Tests/KestrelGuestFlowCostTest.cpp
+        Tests/KestrelGuestFlowVisualEvidenceTest.cpp
         Tests/LiftVisualBenchmark.cpp
         Tests/KestrelConstructionTest.cpp
         Tests/KestrelConstructionRecordsTest.cpp
@@ -139,6 +149,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelProbeCommandTest.cpp
         Tests/KestrelProbeScriptTest.cpp
         Tests/KestrelBoundaryTest.cpp
+        Tests/KestrelBusinessTest.cpp
         Tests/KestrelContentTest.cpp
         Tests/KestrelEconomyTest.cpp
         Tests/KestrelLedgerTestSupport.h

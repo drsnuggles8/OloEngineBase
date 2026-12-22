@@ -1,0 +1,7 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "valley-season-lift-only", "engine_steps": 2872, "stress": false, "data": { "day_pass_price": 500, "restaurant_day": 0, "compare_day": 30, "season": 1 } },
+    { "id": "valley-season-restaurant", "engine_steps": 2152, "stress": false, "data": { "day_pass_price": 500, "restaurant_day": 30, "compare_day": 30, "season": 1 } }
+  ]
+}

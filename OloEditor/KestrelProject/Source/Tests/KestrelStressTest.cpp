@@ -9,6 +9,8 @@
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Renderer/ShaderCachePaths.h"
+#include "OloEngine/Renderer/Crowd/CrowdGeometry.h"
+#include "OloEngine/Task/Scheduler.h"
 #include "OloEngine/Terrain/Foliage/ForestCanopy.h"
 #include <thread>
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -19,7 +21,9 @@
 #include "KestrelTestSupport.h"
 
 #include <algorithm>
+#include <cstring>
 #include <fstream>
+#include <limits>
 #include <string_view>
 #include <gtest/gtest.h>
 #include <yaml-cpp/yaml.h>
@@ -208,6 +212,45 @@ namespace Kestrel::Tests
         LaunchProgressChannel::Active = previous;
     }
 
+    TEST(KestrelStress, LauncherPumpsWhileReusingAnUnchangedLoadingFrame)
+    {
+        LaunchProgressChannel::Clock::time_point now{};
+        LaunchProgressChannel channel([&]()
+                                      { return now; });
+        auto* previous = LaunchProgressChannel::Active;
+        LaunchProgressChannel::Active = &channel;
+        int pumps = 0;
+        int swaps = 0;
+        channel.Present = [&]()
+        {
+            ++pumps;
+            if (channel.NeedsRedraw())
+            {
+                ++swaps;
+                channel.DidRedraw();
+            }
+        };
+        LaunchProgressChannel::Report({ "Placing trees", 0, 2 });
+        for (int i = 0; i < 6; ++i)
+        {
+            now += std::chrono::milliseconds(16);
+            LaunchProgressChannel::Pulse();
+        }
+        EXPECT_EQ(pumps, 7);
+        EXPECT_EQ(swaps, 1);
+        now += std::chrono::milliseconds(16);
+        LaunchProgressChannel::Pulse();
+        EXPECT_EQ(swaps, 2);
+        now += std::chrono::milliseconds(16);
+        LaunchProgressChannel::Report({ "Building canopy", 0, 2 });
+        now += std::chrono::milliseconds(16);
+        LaunchProgressChannel::Report({ "Building canopy", 1, 2 });
+        now += std::chrono::milliseconds(16);
+        LaunchProgressChannel::Report({ "Building canopy", 1, 3 });
+        EXPECT_EQ(swaps, 5);
+        LaunchProgressChannel::Active = previous;
+    }
+
     TEST(KestrelStress, LauncherLooksUpOnlyTheExactDeviceTierAndStageInThePackage)
     {
         for (const auto* backend : { "opengl", "vulkan" })
@@ -218,6 +261,97 @@ namespace Kestrel::Tests
             EXPECT_EQ(ShaderCachePaths::PackagedPath(cache / stage), baked / stage);
             EXPECT_NE(ShaderCachePaths::PackagedPath(cache / "Terrain_PBR.glsl.other.cached_vulkan14.vert"), baked / stage);
         }
+    }
+
+    namespace
+    {
+        // The windowless host normally runs ParallelFor inline. Leave any
+        // pre-existing worker pool alone and join ours even on ASSERT failure.
+        struct LaunchWorkers
+        {
+            bool Started = LowLevelTasks::FScheduler::Get().GetNumWorkers() == 0;
+            LaunchWorkers()
+            {
+                if (Started)
+                    LowLevelTasks::FScheduler::Get().StartWorkers(2, 1);
+            }
+            ~LaunchWorkers()
+            {
+                if (Started)
+                    LowLevelTasks::FScheduler::Get().StopWorkers();
+            }
+            LaunchWorkers(const LaunchWorkers&) = delete;
+            LaunchWorkers& operator=(const LaunchWorkers&) = delete;
+        };
+    } // namespace
+
+    TEST(KestrelStress, LaunchCanopyMatchesSingleBandAcrossOverlappingCrownsAndClearings)
+    {
+        FoliageLayer layer;
+        layer.Density = 0.1f;
+        layer.BaseColor = glm::vec3(0.6f);
+        const auto bake = [&](u32 size, f32 centre)
+        {
+            ForestPlacements trees;
+            trees.SetNum(1);
+            for (const f32 offset : { -3.0f, 3.0f, -3.0f })
+            {
+                FoliagePlacement::Placement tree{};
+                tree.m_Row.PositionScale = { centre + offset, 0, centre, 1 };
+                tree.m_Row.RotationHeight = { 0, 24, 0, 0 };
+                tree.m_Row.ColorAlpha = { trees[0].IsEmpty() ? 0.3f : 0.9f, 0.6f, 0.6f, 1 };
+                trees[0].Add(tree);
+            }
+            const ForestCorridor clearing{ { centre, 0 }, { centre, static_cast<f32>(size) }, 2 };
+            return ForestImage::FromTrees(size, glm::vec2(size), { layer }, trees, { &clearing, 1 });
+        };
+        const auto reference = bake(64, 32);
+        const LaunchWorkers workers;
+        const auto split = bake(129, 64);
+        ASSERT_EQ(reference.Size, 64u);
+        ASSERT_EQ(split.Size, 129u);
+        for (u32 row = 0; row < 64; ++row)
+            EXPECT_EQ(std::memcmp(reference.Pixels.GetData() + row * 64 * 4,
+                                  split.Pixels.GetData() + ((row + 32) * 129 + 32) * 4, 64 * 4),
+                      0)
+                << row;
+        for (const u32 row : { 63u, 64u })
+        {
+            EXPECT_GT(split.Pixels[(row * 129 + 61) * 4 + 3], 0);
+            EXPECT_EQ(split.Pixels[(row * 129 + 64) * 4 + 3], 0);
+        }
+    }
+
+    TEST(KestrelStress, LaunchCrowdKeepsFrameOffsetsAndRejectsOneBadPose)
+    {
+        constexpr u32 verticesPerFrame = 1024;
+        constexpr u32 stride = 1 + verticesPerFrame / 4;
+        TArray<Vertex> vertices;
+        for (u32 v = 0; v < verticesPerFrame; ++v)
+            vertices.Emplace(glm::vec3(v, 0, 0), glm::vec3(1, 0, 0), glm::vec2(0));
+        auto mesh = Ref<MeshSource>::Create(MoveTemp(vertices), TArray<u32>{ 0, 1, 2 });
+        Submesh part;
+        part.m_VertexCount = verticesPerFrame;
+        part.m_IndexCount = 3;
+        mesh->SetSubmeshes({ part });
+        for (auto& weights : mesh->GetBoneInfluences())
+            weights.SetBoneData(0, 0, 1.0f);
+        CrowdClip clip;
+        clip.BoneCount = 1;
+        clip.FrameCount = 32;
+        clip.Atlas.SetNum(clip.FrameCount);
+        for (u32 i = 0; i < clip.FrameCount; ++i)
+            clip.Atlas[i].Transform[3].x = static_cast<f32>(i);
+        const LaunchWorkers workers;
+        const auto frames = BakeCrowdVertexFrames(*mesh, 0, clip, stride * clip.FrameCount);
+        ASSERT_EQ(frames.Records.Num(), stride * clip.FrameCount);
+        for (u32 i = 0; i < clip.FrameCount; ++i)
+        {
+            EXPECT_EQ(frames.Records[i * stride].CrowdPose.y, stride);
+            EXPECT_FLOAT_EQ(frames.Records[(i + 1) * stride - 1].Transform[3].x, static_cast<f32>(verticesPerFrame - 1 + i));
+        }
+        clip.Atlas[17].Transform[3].x = std::numeric_limits<f32>::quiet_NaN();
+        EXPECT_TRUE(BakeCrowdVertexFrames(*mesh, 0, clip, stride * clip.FrameCount).Records.IsEmpty());
     }
 
     TEST(KestrelStress, LaunchHorizonPreservesCoverageAcrossEveryRowAndClearing)

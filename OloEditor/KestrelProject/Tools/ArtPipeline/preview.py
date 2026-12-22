@@ -31,6 +31,8 @@ for flag in [a for a in argv[1:] if a.startswith("--")]:
     elif key == "shot":
         shots.append([float(v) for v in value.split(",")])
 
+CLEARANCE = 1.2  # metres between a hanging part and the snow below it
+
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 cursor = 0.0
@@ -40,11 +42,17 @@ for path in files:
     bpy.ops.import_scene.gltf(filepath=str(path))
     new = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
     xs = [(o.matrix_world @ Vector(c)).x for o in new for c in o.bound_box]
+    zs = [(o.matrix_world @ Vector(c)).z for o in new for c in o.bound_box]
     width = max(xs) - min(xs)
+    hangs = max(zs) < 0.15  # its top is at its pivot (to 0.1 m); what stands is at least 0.2 m tall (ArtPipeline.yaml)
+    # Up from the pivot to where the part is clear of the ground, also where the slope rises under it.
+    lift = CLEARANCE - min(zs) + max(-math.tan(math.radians(slope)) * x for x in (min(xs), max(xs)))
     for o in new:
         if len(files) > 1:
             o.location.x += cursor - min(xs)
             o.location.z -= math.tan(math.radians(slope)) * (cursor - min(xs))  # the model's pivot on the sloping ground, as the game does
+            if hangs:
+                o.location.z += lift  # on its rope, clear of the ground the others stand on
     bpy.context.view_layer.update()
     for o in new:
         for c in o.bound_box:
@@ -54,8 +62,8 @@ for path in files:
     cursor += width + 1.5
 
 # Snow ground, sky and a low sun.
-# A hanging part (its top at its pivot) gets the snow it hangs over.
-bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, lo.z - 1.2 if hi.z < 0.3 else 0))
+# A hanging part on its own keeps its pivot, so a --shot fits it, and the ground goes below it.
+bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, -lift if len(files) == 1 and hangs else 0))
 ground = bpy.context.object
 ground.rotation_euler = (0.0, math.radians(slope), 0.0)  # falls towards +X
 mat = bpy.data.materials.new("ground")
@@ -77,14 +85,19 @@ bpy.context.object.data.energy = 4.0
 bpy.context.object.data.angle = math.radians(1.5)
 
 centre = (lo + hi) / 2
-radius = (hi - lo).length / 2
 cam_data = bpy.data.cameras.new("cam")
 cam_data.lens = 50
 cam = bpy.data.objects.new("cam", cam_data)
 scene.collection.objects.link(cam)
-dist = radius / math.tan(math.radians(20)) * 1.05
 el, az = math.radians(elevation), math.radians(azimuth)
-cam.location = centre + Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el))) * dist
+back = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el)))
+turn = back.to_track_quat("Z", "Y")
+# Far enough back that every corner is inside the picture, in width and in height.
+wide = math.tan(cam_data.angle_x / 2)
+high = wide * 900 / 1600
+corners = [turn.inverted() @ (Vector((x, y, z)) - centre) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
+dist = max(c.z + max(abs(c.x) / wide, abs(c.y) / high) for c in corners) * 1.05
+cam.location = centre + back * dist
 cam.rotation_euler = (centre - cam.location).to_track_quat("-Z", "Y").to_euler()
 scene.camera = cam
 scene.render.engine = "BLENDER_EEVEE"

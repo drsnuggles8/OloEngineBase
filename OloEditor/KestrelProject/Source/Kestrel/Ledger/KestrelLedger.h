@@ -106,9 +106,20 @@ namespace Kestrel::Ledger
     inline constexpr std::string_view kColumnLoanDrawn = "LoanDrawn";                             // i64
     inline constexpr std::string_view kColumnLoanRepaid = "LoanRepaid";                           // i64
     inline constexpr std::string_view kColumnOwnerContributions = "OwnerContributions";           // i64
-    inline constexpr std::string_view kColumnClass = "Class";                                     // u32, AccountClass
-    inline constexpr std::string_view kColumnDebitNormal = "DebitNormal";                         // u32, 0 or 1
-    inline constexpr std::string_view kColumnOperating = "Operating";                             // u32, 0 or 1
+    // The period's operating lines and cash bridge (#1866).
+    inline constexpr std::string_view kColumnPasses = "Passes";             // i64
+    inline constexpr std::string_view kColumnFood = "Food";                 // i64
+    inline constexpr std::string_view kColumnOtherRevenue = "OtherRevenue"; // i64
+    inline constexpr std::string_view kColumnWages = "Wages";               // i64
+    inline constexpr std::string_view kColumnLiftCosts = "LiftCosts";       // i64
+    inline constexpr std::string_view kColumnSnowCosts = "SnowCosts";       // i64
+    inline constexpr std::string_view kColumnOtherCosts = "OtherCosts";     // i64
+    inline constexpr std::string_view kColumnDisposals = "Disposals";       // i64
+    inline constexpr std::string_view kColumnNetBorrowing = "NetBorrowing"; // i64
+    inline constexpr std::string_view kColumnBuildingCash = "BuildingCash"; // i64
+    inline constexpr std::string_view kColumnClass = "Class";               // u32, AccountClass
+    inline constexpr std::string_view kColumnDebitNormal = "DebitNormal";   // u32, 0 or 1
+    inline constexpr std::string_view kColumnOperating = "Operating";       // u32, 0 or 1
 
     // ── Finding the ledger ──────────────────────────────────────────────────────
 
@@ -257,6 +268,12 @@ namespace Kestrel::Ledger
         Money LoanDrawn = 0;          // principal received
         Money LoanRepaid = 0;         // principal paid back
         Money OwnerContributions = 0; // capital put in
+        // The two cash movements a player asks about besides running the resort:
+        // cash = operating profit - interest + BuildingCash + NetBorrowing + owner money.
+        Money NetBorrowing = 0; // LoanDrawn - LoanRepaid
+        Money BuildingCash = 0; // paid for building, less refunds and proceeds: negative when spent
+        Money Disposals = 0;    // OtherIncome - LossOnDisposal
+        OperatingLines Lines;   // Revenue and OperatingExpenses by line
 
         // A total reached the end of Money's range and was clamped there, as for
         // BalanceSheet::Saturated.

@@ -38,6 +38,7 @@
 #include "OloEngine/Groom/GroomGuideSimulation.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Debug/RenderGraphDebugRuntime.h"
+#include "OloEngine/Renderer/Debug/RenderGraphPassSnapshot.h"
 #include "OloEngine/Renderer/Passes/GroomRenderPass.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/RenderGraph.h"
@@ -48,9 +49,9 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #include "OloEngine/Scripting/Lua/LuaScriptEngine.h"
+#include "TestRenderBackend.h"
 #include "TestTempDir.h"
 
-#include <glad/gl.h>
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
 
@@ -159,6 +160,12 @@ namespace OloEngine::Tests
         // The last TickUntilStreamed's length, for StreamingReport.
         f64 m_StreamingWaitSeconds = 0.0;
         u32 m_StreamingWaitFrames = 0;
+        RenderGraphPassSnapshot m_EntityIdSnapshot;
+
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
 
         void BuildScene() override
         {
@@ -187,6 +194,8 @@ namespace OloEngine::Tests
                 std::error_code ec;
                 std::filesystem::remove(path, ec);
             }
+            m_EntityIdSnapshot.Disarm();
+            m_EntityIdSnapshot.ReleaseScratch();
             RendererAttachedTest::TearDown();
             if (!m_StateCaptured)
                 return;
@@ -594,41 +603,43 @@ namespace OloEngine::Tests
             auto graph = RenderGraphDebugRuntime::GetActiveGraph();
             ASSERT_TRUE(graph);
             out.Ids.assign(static_cast<sizet>(kWidth) * kHeight, -1);
-            struct RemoveHook
+            struct DisarmSnapshot
             {
-                Ref<RenderGraph> Graph;
-                ~RemoveHook()
+                RenderGraphPassSnapshot& Snapshot;
+                ~DisarmSnapshot()
                 {
-                    Graph->RemovePostPassHook("DogPlayEvidence");
+                    Snapshot.Disarm();
                 }
-            } removeHook{ graph };
-            graph->AddPostPassHook("DogPlayEvidence", [&](std::string_view pass, RenderGraph& g)
-                                   {
-                if (pass != "GroomPass")
-                    return;
-                const u32 texture = g.ResolveTexture(g.GetTextureHandle("SceneEntityID"));
-                if (texture == 0u)
-                    return;
-                // At a reduced render scale the id target is smaller than the
-                // composite: read it at its own size and map it onto the frame.
-                GLint w = 0;
-                GLint h = 0;
-                glGetTextureLevelParameteriv(texture, 0, GL_TEXTURE_WIDTH, &w);
-                glGetTextureLevelParameteriv(texture, 0, GL_TEXTURE_HEIGHT, &h);
-                if (w <= 0 || h <= 0)
-                    return;
-                std::vector<i32> ids(static_cast<sizet>(w) * static_cast<sizet>(h), -1);
-                glGetTextureImage(texture, 0, GL_RED_INTEGER, GL_INT, static_cast<GLsizei>(ids.size() * sizeof(i32)), ids.data());
-                for (u32 row = 0; row < kHeight; ++row)
-                    for (u32 col = 0; col < kWidth; ++col)
-                        out.Ids[static_cast<sizet>(row) * kWidth + col] =
-                            ids[static_cast<sizet>(row * static_cast<u32>(h) / kHeight) * static_cast<sizet>(w) + col * static_cast<u32>(w) / kWidth]; });
+            } disarmSnapshot{ m_EntityIdSnapshot };
+
+            TDoubleLinkedList<RenderGraphPassSnapshot::Request> requests;
+            requests.AddTail(RenderGraphPassSnapshot::Request(
+                "SceneEntityID",
+                [graph]()
+                { return graph->ResolveTextureHandle(graph->GetTextureHandle("SceneEntityID")); }));
+            m_EntityIdSnapshot.Arm(graph.Raw(), "GroomPass", std::move(requests));
             Tick(1);
+            const auto& results = m_EntityIdSnapshot.GetResults();
+            ASSERT_EQ(results.Num(), 1);
+            const auto& result = results[0];
+            ASSERT_TRUE(result.Captured) << result.Error.ToStdString();
+            ASSERT_GT(result.Width, 0u);
+            ASSERT_GT(result.Height, 0u);
+            // At a reduced render scale the id target is smaller than the
+            // composite: read it at its own size and map it onto the frame.
+            std::vector<i32> ids(static_cast<sizet>(result.Width) * static_cast<sizet>(result.Height), -1);
+            ReadbackR32Int(result.Handle, result.Width, result.Height, ids);
+            for (u32 row = 0; row < kHeight; ++row)
+                for (u32 col = 0; col < kWidth; ++col)
+                    out.Ids[static_cast<sizet>(row) * kWidth + col] =
+                        ids[static_cast<sizet>(row * result.Height / kHeight) * static_cast<sizet>(result.Width) +
+                            col * result.Width / kWidth];
             u32 width = 0;
             u32 height = 0;
             ASSERT_TRUE(ReadbackComposite(out.Pixels, width, height));
             ASSERT_EQ(width, kWidth);
             ASSERT_EQ(height, kHeight);
+            ASSERT_EQ(out.Pixels.size(), static_cast<sizet>(kWidth) * kHeight * 4u);
         }
 
         // `frames` consecutive runtime frames, averaged: a stochastic coat changes
@@ -647,9 +658,10 @@ namespace OloEngine::Tests
             for (u32 f = 0; f < frames; ++f)
             {
                 Frame frame;
-                CaptureFrame(frame);
+                ASSERT_NO_FATAL_FAILURE(CaptureFrame(frame));
                 if (sum.empty())
                     sum.assign(frame.Pixels.size(), 0u);
+                ASSERT_EQ(frame.Pixels.size(), sum.size());
                 for (sizet i = 0; i < frame.Pixels.size(); ++i)
                     sum[i] += frame.Pixels[i];
                 for (sizet i = 0; i < frame.Ids.size(); ++i)
@@ -664,6 +676,13 @@ namespace OloEngine::Tests
         // Evidence stays out of git (generated-evidence-stays-out-of-git.md).
         static void WritePng(const Frame& frame, const std::string& name)
         {
+            const sizet expectedBytes = static_cast<sizet>(kWidth) * kHeight * 4u;
+            if (frame.Pixels.size() != expectedBytes)
+            {
+                ADD_FAILURE() << "Refusing to write PNG '" << name << "' with " << frame.Pixels.size()
+                              << " bytes (expected " << expectedBytes << ")";
+                return;
+            }
             const auto directory = kEditor.parent_path() / ".v-build/1559/visual";
             std::filesystem::create_directories(directory);
             stbi_flip_vertically_on_write(1);
@@ -1697,11 +1716,27 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
                     budget.DeniedForStaging, budget.FailedLoads);
         std::printf("[dog-play] %s close-up streaming: %s\n", GetParam().Name, StreamingReport().c_str());
         Frame frame;
-        CaptureAveraged(frame);
-        WritePng(frame, std::string("DogCloseUp_") + GetParam().Name);
+        ASSERT_NO_FATAL_FAILURE(CaptureAveraged(frame));
+        WritePng(frame, TestRenderBackend::EvidenceName("DogCloseUp") + GetParam().Name);
         EXPECT_GE(stats.DetailDraws, 1u) << "the coat never left the card floor close up; " << StreamingReport();
         EXPECT_EQ(stats.FallbackDraws, 0u) << "the coat is still drawn on its streaming floor close up; "
                                            << StreamingReport();
+        // Negative control for the mid-frame SceneEntityID readback: the close-up
+        // sees the coat's entity id on many pixels, and turning the camera away
+        // from the dog drops that count to zero.
+        const auto coatId = static_cast<i32>(static_cast<u32>(static_cast<entt::entity>(m_Coat)));
+        const auto coatPixels = static_cast<u32>(std::ranges::count(frame.Ids, coatId));
+        EXPECT_GT(coatPixels, 20000u) << "SceneEntityID readback after GroomPass did not see the coat close up";
+        {
+            auto& transform = m_Camera.GetComponent<TransformComponent>();
+            const glm::vec3 savedRotation = transform.GetRotationEuler();
+            transform.SetRotationEuler(savedRotation + glm::vec3(0.0f, 3.14159265f, 0.0f));
+            Tick(1);
+            Frame turnedAway;
+            ASSERT_NO_FATAL_FAILURE(CaptureFrame(turnedAway));
+            const auto awayCoatPixels = static_cast<u32>(std::ranges::count(turnedAway.Ids, coatId));
+            EXPECT_EQ(awayCoatPixels, 0u) << "SceneEntityID readback still saw the coat with the camera turned away";
+        }
     }
 
     TEST_P(DogPlayEvidenceTest, ACoatComingBackCloseDoesNotMarkItsBodyAgain)
@@ -1894,12 +1929,12 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
         Tick(60);
 
         const std::array cells{
-            Cell{ "GL_Forward", RenderingPath::Forward },
-            Cell{ "GL_ForwardPlus", RenderingPath::ForwardPlus },
-            Cell{ "GL_Deferred", RenderingPath::Deferred },
-            Cell{ "GL_Forward_Cards", RenderingPath::Forward, true },
-            Cell{ "GL_Forward_NoTAA", RenderingPath::Forward, false, false },
-            Cell{ "GL_Forward_Upscaled", RenderingPath::Forward, false, true, true },
+            Cell{ "Forward", RenderingPath::Forward },
+            Cell{ "ForwardPlus", RenderingPath::ForwardPlus },
+            Cell{ "Deferred", RenderingPath::Deferred },
+            Cell{ "Forward_Cards", RenderingPath::Forward, true },
+            Cell{ "Forward_NoTAA", RenderingPath::Forward, false, false },
+            Cell{ "Forward_Upscaled", RenderingPath::Forward, false, true, true },
         };
         struct Angle
         {
@@ -1966,17 +2001,21 @@ entity_utils.set_translation(id, vec3.new(ProbeState.fav and 1 or 0, ProbeState.
                 // hand-off arm, the comparison's noise floor.
                 SetHand(false, handAt);
                 Tick(48);
-                CaptureAveraged(off);
+                ASSERT_NO_FATAL_FAILURE(CaptureAveraged(off));
                 Tick(32);
-                CaptureAveraged(repeat);
+                ASSERT_NO_FATAL_FAILURE(CaptureAveraged(repeat));
                 SetHand(true, handAt);
                 Tick(48);
-                CaptureAveraged(on);
+                ASSERT_NO_FATAL_FAILURE(CaptureAveraged(on));
                 SetHand(false, handAt);
                 Tick(48);
 
-                const std::string stem = std::string("DogPetting_") + GetParam().Name + "_" + cell.Name + "_" + angle.Name;
-                WritePng(off, std::string("DogPettingOff_") + GetParam().Name + "_" + cell.Name + "_" + angle.Name);
+                const std::string stem =
+                    TestRenderBackend::EvidenceName(std::string("DogPetting_") + GetParam().Name) + cell.Name + "_" +
+                    angle.Name;
+                WritePng(off,
+                         TestRenderBackend::EvidenceName(std::string("DogPettingOff_") + GetParam().Name) + cell.Name +
+                             "_" + angle.Name);
                 WritePng(on, stem);
 
                 // Where the hand is on screen, and how far its reach extends there.

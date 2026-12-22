@@ -27,7 +27,7 @@ layout(location = 2) in vec2 a_TexCoord;
 // Per-instance attributes
 layout(location = 3) in vec4 a_PositionScale;  // xyz = terrain-local pos, w = scale
 layout(location = 4) in vec4 a_RotationHeight; // x = Y rotation (rad), y = height, z = fade, w = unused
-layout(location = 5) in vec4 a_ColorAlpha;     // rgb = tint, a = alpha cutoff
+layout(location = 5) in vec4 a_ColorAlpha;     // rgb = tint, a = source slot
 #endif
 
 // Camera UBO (binding 0) — contains light VP during shadow pass
@@ -40,18 +40,8 @@ layout(std140, binding = 0) uniform CameraMatrices
     float _padding0;
 };
 
-// Model UBO (binding 3)
-// Foliage uploads ONE shared InstanceData entry for all N pulled instances
-// (see FoliageRenderer::Render) — per-instance data rides the 48-byte
-// instance stream instead. OLO_INSTANCE_SINGLE keeps the include from
-// indexing that one entry by gl_InstanceIndex (GL: garbage read, Vulkan:
-// device-losing page fault at high instance counts).
-#define OLO_INSTANCE_SINGLE 1
-// This shader's consuming stage never reads v_InstanceIndex — declare no
-// varying (a written-but-unconsumed output is a per-pipeline Vulkan
-// validation interface warning).
 #define OLO_INSTANCE_NO_FORWARD 1
-#include "InstanceBlock_Vertex.glsl"
+#include "GPUSceneFoliage.glsl"
 
 // Foliage UBO (binding 12)
 #include "FoliageParams.glsl"
@@ -82,21 +72,30 @@ void main()
     vec4 a_ColorAlpha = vec4(b_Instances.v[instBase + 8], b_Instances.v[instBase + 9],
                              b_Instances.v[instBase + 10], b_Instances.v[instBase + 11]);
 #endif
-    OLO_INSTANCE_FORWARD();
-    float scale = a_PositionScale.w;
-    float rotation = a_RotationHeight.x;
-    float height = a_RotationHeight.y;
+#ifndef OLO_INSTANCE_NO_FORWARD
+    v_InstanceIndex = 0;
+#endif
+    uint sourceSlot = uint(a_ColorAlpha.w);
+    PlantMotion plant;
+    if (!resolvePlantMotion(sourceSlot, a_PositionScale, a_RotationHeight.xy, plant))
+    {
+        gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
+        return;
+    }
+    float scale = plant.positionScale.w;
+    float rotation = plant.rotationHeight.x;
+    float height = plant.rotationHeight.y;
     bool isAuthoredMesh = u_MeshParams.x > 0.5;
 
     // LOD transition + density (issue #1237), from the same pivot, the same
     // hash and the same UBO parameters the beauty stage uses — the caster and
     // the drawn plant are the same plant at the same size or the shadow is of
     // something that is not there.
-    vec3 lodPivot = (instances[0].Transform * vec4(a_PositionScale.xyz, 1.0)).xyz;
-    vec3 lodPivotPrev = (instances[0].PrevTransform * vec4(a_PositionScale.xyz, 1.0)).xyz;
+    vec3 lodPivot = (plantParent.current * vec4(plant.positionScale.xyz, 1.0)).xyz;
+    vec3 lodPivotPrev = (plant.previousModel * vec4(plant.previousPositionScale.xyz, 1.0)).xyz;
     float lodDist = distance(lodPivot, u_MeshViewPos.xyz);
     float lodPrevDist = distance(lodPivotPrev, u_PrevMeshViewPos.xyz);
-    float instanceSeed = foliageLodInstanceHash(a_PositionScale.xyz);
+    float instanceSeed = foliageLodInstanceHash(plant.positionScale.xyz);
     float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist);
     scale *= foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodDist);
     v_LodSeedFade = vec2(instanceSeed, densityAlpha * a_RotationHeight.z);
@@ -106,16 +105,16 @@ void main()
     // lit frame draws.
     bool meshLayerCard = foliageIsMeshLayerCard(isAuthoredMesh, u_MeshParams);
     float facing = meshLayerCard
-                       ? foliageCardFacingYaw(lodPivot, u_MeshViewPos.xyz, instances[0].Transform, rotation)
+                       ? foliageCardFacingYaw(lodPivot, u_MeshViewPos.xyz, plantParent.current, rotation)
                        : rotation;
     vec3 rotatedPos = foliageInstanceRotation(facing) *
                       foliageInstanceLocalPos(a_Position, scale, height, isAuthoredMesh || meshLayerCard);
 
-    rotatedPos = foliageDeform(rotatedPos, a_Position, a_PositionScale.xyz, a_RotationHeight.w,
-                               instances[0].Transform, instances[0].PrevTransform).Current;
+    rotatedPos = foliageDeform(rotatedPos, a_Position, plant.positionScale.xyz, a_RotationHeight.w,
+                               plantParent.current, plant.previousModel).Current;
 
-    vec3 instancePos = a_PositionScale.xyz;
-    vec3 worldPos = (instances[0].Transform * vec4(instancePos + rotatedPos, 1.0)).xyz;
+    vec3 instancePos = plant.positionScale.xyz;
+    vec3 worldPos = (plantParent.current * vec4(instancePos + rotatedPos, 1.0)).xyz;
 
     // Same per-instance hand-over as the beauty pass, measured from the render
     // origin rather than the camera for exactly the reason this stage exists:
@@ -126,7 +125,7 @@ void main()
                                             foliageLodHysteresis(u_LodTransition1));
 
     v_TexCoord = a_TexCoord;
-    v_AlphaCutoff = a_ColorAlpha.a;
+    v_AlphaCutoff = u_AlphaCutoff;
 
     gl_Position = u_ViewProjection * vec4(worldPos, 1.0);
 #ifdef OLO_VSM_FAMILY

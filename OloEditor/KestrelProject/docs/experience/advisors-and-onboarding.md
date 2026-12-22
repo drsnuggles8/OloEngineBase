@@ -34,6 +34,16 @@ Policy templates and hierarchical overrides with visible inheritance and manual 
 
 Short optional playable onboarding, contextual advice and searchable in-game encyclopedia. Explicit owner concern: protect encyclopedia from becoming stale or incorrect.
 
+<a id="d-23"></a>
+
+### D-23
+
+**Disposition:** Accepted (owner decision, 2026-12-22).
+
+**Teach by doing.** Every new player-facing feature answers: *how does the player learn it without reading?* For example, the arm at a rope tow's station lies flat when the tow is stopped, slants during a test run and stands upright in service, so the player sees the state without a label ([built lines on screen](../gameplay/lift-tool.md#built-lines-on-screen)).
+
+The tutorial, advisors and encyclopedia ([U-10](#u-10), [U-12](#u-12)) stay as optional help; a feature must not depend on them to be understood. Provenance: [owner decisions of 2026-12-22 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7948610341), item 3.
+
 ## Validation and acceptance (proposed test focus)
 
 Test first-session comprehension, conflicting advisor priorities, warning suppression, override explanations and documentation consistency.

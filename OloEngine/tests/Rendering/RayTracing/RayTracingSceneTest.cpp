@@ -410,6 +410,22 @@ namespace OloEngine::Tests
             m_GPUScene.ExtractInstance(MakeInstanceKey(entity, geometryKey), instance);
         }
 
+        // A CPU write changes the geometry class and content revision only.
+        // The instance has no bone palette or skeletal history.
+        void StageRigidMorph(const GPUSceneInstanceKey& key, u32 revision)
+        {
+            auto geometry = MakeTraceableGeometry();
+            if (revision != 0u)
+                geometry.m_Flags |= GPUSceneGeometryFlagDeformed;
+            m_GPUScene.ExtractGeometry(key.m_Geometry, geometry);
+            GPUSceneInstanceInput instance{};
+            instance.m_Material = MakeMaterialKey(key.m_EntityId);
+            m_GPUScene.ExtractMaterial(instance.m_Material, MakeMaterial());
+            instance.m_VisibilityMask = std::numeric_limits<u32>::max();
+            instance.m_DeformedContentRevision = revision;
+            m_GPUScene.ExtractInstance(key, instance);
+        }
+
         // The same, but the instance declares itself ANIMATED — the record a
         // skinned submesh has produced since issue #1228. The geometry is
         // identical to the rigid case on purpose: what makes this surface
@@ -550,6 +566,56 @@ namespace OloEngine::Tests
                                                       { return !r.ForceOpaque; });
         EXPECT_TRUE(anyOpaque);
         EXPECT_TRUE(anyNonOpaque);
+    }
+
+    TEST_F(RayTracingSceneFixture, TransformOnlyParentsRetainHistoryWithoutAddingTraceGeometry)
+    {
+        GPUSceneInstanceKey key{};
+        key.m_EntityId = 2u;
+        for (u32 frame = 0; frame < 2; ++frame)
+        {
+            BeginFrame();
+            StageInstance(1, MakeGeometryKey(10, 20), MakeTraceableGeometry(), MakeMaterial());
+            GPUSceneInstanceInput parent{};
+            parent.m_WorldTransform[3].x = 4.0f + static_cast<f32>(frame);
+            parent.m_Flags = GPUSceneInstanceFlagTransformOnly;
+            parent.m_VisibilityMask = 0u;
+            m_GPUScene.ExtractInstance(key, parent);
+            EndFrame();
+            const auto& update = m_GPUScene.GetLastFrameUpdate();
+            EXPECT_FALSE(update.m_InstanceDirtyRanges.IsEmpty());
+            EXPECT_EQ(update.m_RayInstancesChanged, frame == 0u);
+            m_Scene.Update(m_GPUScene);
+
+            const auto* record = m_GPUScene.GetInstanceRecord(m_GPUScene.FindInstance(key));
+            ASSERT_NE(record, nullptr);
+            EXPECT_FLOAT_EQ(record->CurrentTransform.Row0.w, parent.m_WorldTransform[3].x);
+            EXPECT_FLOAT_EQ(record->PreviousTransform.Row0.w, 4.0f);
+            EXPECT_EQ(m_Scene.GetStats().Frame.InstancesSkipped, 0u);
+            EXPECT_EQ(m_Scene.GetStats().Resident.UnsupportedInstances, 0u);
+            EXPECT_EQ(m_Scene.GetStats().Resident.TlasInstances, 1u);
+        }
+    }
+
+    TEST_F(RayTracingSceneFixture, RayHistoryTracksBothSidesOfInstanceRoleChanges)
+    {
+        const auto extract = [this](bool present, u32 flags)
+        {
+            BeginFrame();
+            GPUSceneInstanceInput input{};
+            input.m_Flags = flags;
+            if (present)
+                m_GPUScene.ExtractInstance(GPUSceneInstanceKey{}, input);
+            EndFrame();
+            return m_GPUScene.GetLastFrameUpdate().m_RayInstancesChanged;
+        };
+        EXPECT_FALSE(extract(true, GPUSceneInstanceFlagTransformOnly));
+        EXPECT_TRUE(extract(true, 0u));
+        EXPECT_FALSE(extract(true, 0u));
+        EXPECT_TRUE(extract(true, GPUSceneInstanceFlagTransformOnly));
+        EXPECT_FALSE(extract(false, 0u));
+        EXPECT_TRUE(extract(true, 0u));
+        EXPECT_TRUE(extract(false, 0u));
     }
 
     TEST_F(RayTracingSceneFixture, UntraceableGeometryIsCountedNotDropped)
@@ -723,6 +789,62 @@ namespace OloEngine::Tests
         EXPECT_EQ(m_Backend->Builds.size(), 2u);
         EXPECT_EQ(m_Backend->LastInstances.size(), 2u);
         EXPECT_EQ(m_Scene.GetStats().Resident.BlasByClass[static_cast<sizet>(GeometryClass::Deformed)], 2u);
+    }
+
+    TEST_F(RayTracingSceneFixture, CpuMorphRefitsOnWritesWithoutClaimingBoneHistory)
+    {
+        const auto key = MakeGeometryKey(10, 20);
+        const auto stage = [&](u32 revision)
+        {
+            m_Backend->ClearRecording();
+            BeginFrame();
+            StageRigidMorph(MakeInstanceKey(1, key), revision);
+            EndFrame();
+            m_Scene.Update(m_GPUScene);
+        };
+
+        stage(1);
+        ASSERT_EQ(m_Backend->Builds.size(), 1u);
+        EXPECT_EQ(m_Backend->Builds[0].Class, GeometryClass::Deformed);
+        stage(1);
+        EXPECT_TRUE(m_Backend->Builds.empty());
+        stage(2); // Restore to neutral rewrites the same overlay.
+        ASSERT_EQ(m_Backend->Builds.size(), 1u);
+        EXPECT_EQ(m_Backend->Builds[0].Reason, BuildReason::DeformedRefit);
+        stage(2);
+        EXPECT_TRUE(m_Backend->Builds.empty());
+    }
+
+    TEST_F(RayTracingSceneFixture, RigidCrowdMembersShareOneRefitPerMorphWrite)
+    {
+        const auto key = MakeGeometryKey(10, 20);
+        const auto frame = [&](u32 revision)
+        {
+            m_Backend->ClearRecording();
+            BeginFrame();
+            for (u64 member : { 1u, 2u })
+            {
+                StageRigidMorph({ .m_EntityId = 1, .m_Geometry = key, .m_InstanceId = member }, revision);
+            }
+            EndFrame();
+            m_Scene.Update(m_GPUScene);
+        };
+
+        frame(0);
+        ASSERT_EQ(m_Backend->Builds.size(), 1u);
+        EXPECT_EQ(m_Backend->Builds[0].Class, GeometryClass::Static);
+        frame(1);
+        ASSERT_EQ(m_Backend->Builds.size(), 1u);
+        EXPECT_EQ(m_Backend->Builds[0].Reason, BuildReason::ClassChanged);
+        EXPECT_EQ(m_Backend->Builds[0].Class, GeometryClass::Deformed);
+        frame(1);
+        EXPECT_TRUE(m_Backend->Builds.empty());
+        frame(2);
+        ASSERT_EQ(m_Backend->Builds.size(), 1u);
+        EXPECT_EQ(m_Backend->Builds[0].Reason, BuildReason::DeformedRefit);
+        EXPECT_EQ(m_Backend->LastInstances.size(), 2u);
+        frame(2);
+        EXPECT_TRUE(m_Backend->Builds.empty());
     }
 
     TEST_F(RayTracingSceneFixture, AnAdvancingPoseRefitsRatherThanRebuilds)

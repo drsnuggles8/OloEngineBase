@@ -476,6 +476,13 @@ namespace OloEngine
         /// Submesh `index`'s stored box, with every position a morph wrote.
         [[nodiscard]] BoundingBox GetMorphedSubmeshBounds(u32 index) const;
 
+        // Create a per-entity deformed-vertex overlay (#2126) that shares
+        // immutable GPU streams (index, shadow index, bone influence, lightmap
+        // UV) with `base` while owning its own CPU vertices, GPU vertex buffer,
+        // VAOs, and morph write record. The shared `base` source is never
+        // mutated. Returns nullptr when `base` is null.
+        [[nodiscard]] static Ref<MeshSource> CreateDeformedOverlay(const Ref<MeshSource>& base);
+
         // GPU resource accessors (with lazy initialization)
         //
         // GetVertexArray deliberately does NOT assert on an unbuilt source (issue #694).

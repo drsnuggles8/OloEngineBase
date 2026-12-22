@@ -73,7 +73,7 @@ is the frame's **primary view**. A `BeginScene` outside a bracket is a frame of 
 
 | Advances once per physical frame, in its primary view | Advances once per view frame |
 |---|---|
-| object pose history (`Prev`/`Curr` transforms) | the camera history (`EndScene` rotates current to previous) |
+| object pose history in GPU Scene instance records and crowd rows | the camera history (`EndScene` rotates current to previous) |
 | the GPU Scene extraction and commit, the deformed, vegetation and groom surface caches, the path tracer's tables | the view's jitter, upscale phase, cloud and fog reprojection indices |
 | the acceleration-structure build and the skeletal deform dispatch | the view's history registry, Hi-Z pyramid, light grid, shadow maps |
 | the stochastic frame index | eye adaptation, by the time since this view last rendered |

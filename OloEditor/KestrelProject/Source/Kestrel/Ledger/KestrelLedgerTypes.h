@@ -10,6 +10,7 @@
 
 #include <array>
 #include <compare>
+#include <limits>
 #include <string_view>
 #include <type_traits>
 
@@ -190,6 +191,93 @@ namespace Kestrel::Ledger
 
     static_assert(ToAccount(RevenueCategory::OtherRevenue) == Account::OtherRevenue, "revenue categories map onto their accounts");
     static_assert(ToAccount(ExpenseCategory::OtherExpense) == Account::OtherExpense, "expense categories map onto their accounts");
+
+    // Adds without leaving Money's range: a summary at its end stays there.
+    [[nodiscard]] constexpr Money ClampedAdd(Money a, Money b) noexcept
+    {
+        constexpr Money kMax = std::numeric_limits<Money>::max();
+        constexpr Money kMin = std::numeric_limits<Money>::min();
+        if (b > 0 && a > kMax - b)
+            return kMax;
+        if (b < 0 && a < kMin - b)
+            return kMin;
+        return a + b;
+    }
+    [[nodiscard]] constexpr Money ClampedSubtract(Money a, Money b) noexcept
+    {
+        // Not ClampedAdd(a, -b): the least Money has no negation.
+        constexpr Money kMax = std::numeric_limits<Money>::max();
+        constexpr Money kMin = std::numeric_limits<Money>::min();
+        if (b > 0 && a < kMin + b)
+            return kMin;
+        if (b < 0 && a > kMax + b)
+            return kMax;
+        return a - b;
+    }
+    static_assert(ClampedSubtract(-1, std::numeric_limits<Money>::min()) == std::numeric_limits<Money>::max());
+    static_assert(ClampedSubtract(std::numeric_limits<Money>::min(), std::numeric_limits<Money>::min()) == 0);
+
+    // Operating revenue and expense as a player reads them: the one grouping of the
+    // operating accounts that the finance views, the business day log (#1866) and
+    // its audit share. Costs are positive.
+    struct OperatingLines
+    {
+        Money Passes = 0;
+        Money Food = 0;
+        Money OtherIncome = 0; // every other operating revenue
+        Money Wages = 0;
+        Money Lifts = 0;      // energy and maintenance
+        Money Snow = 0;       // snowmaking and grooming
+        Money OtherCosts = 0; // research, test runs, demolition fees and the rest
+
+        [[nodiscard]] constexpr Money Income() const noexcept
+        {
+            return ClampedAdd(ClampedAdd(Passes, Food), OtherIncome);
+        }
+        [[nodiscard]] constexpr Money Costs() const noexcept
+        {
+            return ClampedAdd(ClampedAdd(Wages, Lifts), ClampedAdd(Snow, OtherCosts));
+        }
+        [[nodiscard]] constexpr Money Result() const noexcept
+        {
+            return ClampedSubtract(Income(), Costs());
+        }
+        [[nodiscard]] constexpr OperatingLines operator-(const OperatingLines& other) const noexcept
+        {
+            return { ClampedSubtract(Passes, other.Passes), ClampedSubtract(Food, other.Food), ClampedSubtract(OtherIncome, other.OtherIncome),
+                     ClampedSubtract(Wages, other.Wages), ClampedSubtract(Lifts, other.Lifts), ClampedSubtract(Snow, other.Snow),
+                     ClampedSubtract(OtherCosts, other.OtherCosts) };
+        }
+        [[nodiscard]] auto operator==(const OperatingLines&) const -> bool = default;
+    };
+
+    // `amount(account)` is an account's figure in its natural sign: a running
+    // balance or a period's flow.
+    template<typename Amount>
+    [[nodiscard]] constexpr OperatingLines GroupOperating(Amount&& amount)
+    {
+        OperatingLines lines;
+        for (const AccountInfo& info : kAccounts)
+        {
+            if (!info.Operating)
+                continue;
+            // An account added to the chart falls into one of the two "other" lines,
+            // so the lines always add up to the operating result.
+            Money* line = info.Class == AccountClass::Revenue ? &lines.OtherIncome : &lines.OtherCosts;
+            if (info.Id == Account::PassSales)
+                line = &lines.Passes;
+            else if (info.Id == Account::FoodAndBeverage)
+                line = &lines.Food;
+            else if (info.Id == Account::Wages)
+                line = &lines.Wages;
+            else if (info.Id == Account::Energy || info.Id == Account::Maintenance)
+                line = &lines.Lifts;
+            else if (info.Id == Account::Snowmaking || info.Id == Account::Grooming)
+                line = &lines.Snow;
+            *line = ClampedAdd(*line, amount(info.Id));
+        }
+        return lines;
+    }
 
     // ── Books ───────────────────────────────────────────────────────────────────
 

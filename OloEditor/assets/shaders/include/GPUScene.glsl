@@ -74,6 +74,7 @@ struct GPUSceneGeometry
 // generation compare alone can accept a dead record (GPUSceneTypes.h's rule).
 #define OLO_GPU_SCENE_INSTANCE_ACTIVE (1u << 0)
 #define OLO_GPU_SCENE_INSTANCE_ANIMATED (1u << 1)
+#define OLO_GPU_SCENE_INSTANCE_TRANSFORM_ONLY (1u << 2)
 #define OLO_GPU_SCENE_GEOMETRY_ACTIVE (1u << 0)
 
 #define OLO_GPU_SCENE_MATERIAL_ACTIVE (1u << 0)

@@ -62,7 +62,7 @@ layout(location = 2) in vec2 a_TexCoord;
 // Per-instance attributes
 layout(location = 3) in vec4 a_PositionScale;  // xyz = terrain-local pos, w = scale
 layout(location = 4) in vec4 a_RotationHeight; // x = Y rotation (rad), y = height, z = fade, w = unused
-layout(location = 5) in vec4 a_ColorAlpha;     // rgb = tint, a = alpha cutoff
+layout(location = 5) in vec4 a_ColorAlpha;     // rgb = tint, a = source slot
 #endif
 
 // Camera UBO (binding 0)
@@ -72,14 +72,7 @@ layout(location = 5) in vec4 a_ColorAlpha;     // rgb = tint, a = alpha cutoff
 // lane (issue #1452).
 #include "CameraCommon.glsl"
 
-// Model UBO (binding 3)
-// Foliage uploads ONE shared InstanceData entry for all N pulled instances
-// (see FoliageRenderer::Render) — per-instance data rides the 48-byte
-// instance stream instead. OLO_INSTANCE_SINGLE keeps the include from
-// indexing that one entry by gl_InstanceIndex (GL: garbage read, Vulkan:
-// device-losing page fault at high instance counts).
-#define OLO_INSTANCE_SINGLE 1
-#include "InstanceBlock_Vertex.glsl"
+#include "GPUSceneFoliage.glsl"
 
 // Foliage UBO (binding 12)
 #include "FoliageParams.glsl"
@@ -133,10 +126,19 @@ void main()
     vec4 a_ColorAlpha = vec4(b_Instances.v[instBase + 8], b_Instances.v[instBase + 9],
                              b_Instances.v[instBase + 10], b_Instances.v[instBase + 11]);
 #endif
-    OLO_INSTANCE_FORWARD();
-    float scale = a_PositionScale.w;
-    float rotation = a_RotationHeight.x;
-    float height = a_RotationHeight.y;
+#ifndef OLO_INSTANCE_NO_FORWARD
+    v_InstanceIndex = 0;
+#endif
+    uint sourceSlot = uint(a_ColorAlpha.w);
+    PlantMotion plant;
+    if (!resolvePlantMotion(sourceSlot, a_PositionScale, a_RotationHeight.xy, plant))
+    {
+        gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
+        return;
+    }
+    float scale = plant.positionScale.w;
+    float rotation = plant.rotationHeight.x;
+    float height = plant.rotationHeight.y;
     float fade = a_RotationHeight.z;
     bool isAuthoredMesh = u_MeshParams.x > 0.5;
 
@@ -147,9 +149,9 @@ void main()
     // per-vertex distance would grow one end of a pine more than the other.
     // The pivot is also what the mesh/card hand-over has always used, for the
     // reason spelled out below it.
-    vec3 lodInstancePos = a_PositionScale.xyz;
-    vec3 lodPivot = (instances[0].Transform * vec4(lodInstancePos, 1.0)).xyz;
-    vec3 lodPivotPrev = (instances[0].PrevTransform * vec4(lodInstancePos, 1.0)).xyz;
+    vec3 lodInstancePos = plant.positionScale.xyz;
+    vec3 lodPivot = (plantParent.current * vec4(lodInstancePos, 1.0)).xyz;
+    vec3 lodPivotPrev = (plant.previousModel * vec4(plant.previousPositionScale.xyz, 1.0)).xyz;
     float lodDist = distance(lodPivot, u_MeshViewPos.xyz);
     float lodPrevDist = distance(lodPivotPrev, u_PrevMeshViewPos.xyz);
     float instanceSeed = foliageLodInstanceHash(lodInstancePos);
@@ -183,12 +185,12 @@ void main()
     bool meshLayerCard = foliageIsMeshLayerCard(isAuthoredMesh, u_MeshParams);
     bool uniformScale = isAuthoredMesh || meshLayerCard;
     float facing = meshLayerCard
-                       ? foliageCardFacingYaw(lodPivot, u_MeshViewPos.xyz, instances[0].Transform, rotation)
+                       ? foliageCardFacingYaw(lodPivot, u_MeshViewPos.xyz, plantParent.current, rotation)
                        : rotation;
     float facingPrev = meshLayerCard
-                           ? foliageCardFacingYaw(lodPivotPrev, u_PrevMeshViewPos.xyz, instances[0].PrevTransform,
-                                                  rotation)
-                           : rotation;
+                           ? foliageCardFacingYaw(lodPivotPrev, u_PrevMeshViewPos.xyz, plant.previousModel,
+                                                  plant.previousRotationHeight.x)
+                           : plant.previousRotationHeight.x;
 
     mat3 rotY = foliageInstanceRotation(facing);
     vec3 rotatedPos = rotY * foliageInstanceLocalPos(a_Position, scale, height, uniformScale);
@@ -200,28 +202,16 @@ void main()
     vec3 localNormal = meshLayerCard ? foliageCardNormal(u_MeshParams.w) : a_Normal;
     vec3 rotatedNormal = rotY * localNormal;
 
-    FoliageDeformation deformation = foliageDeform(rotatedPos, a_Position, a_PositionScale.xyz, a_RotationHeight.w,
-                                                   instances[0].Transform, instances[0].PrevTransform);
+    FoliageDeformation deformation = foliageDeform(rotatedPos, a_Position, plant.positionScale.xyz, a_RotationHeight.w,
+                                                   plantParent.current, plant.previousModel, plant.previousPositionScale.xyz);
     vec3 rotatedPosPrev = deformation.Previous;
     rotatedPos = deformation.Current;
-    // Re-place the PREVIOUS frame's vertex at the previous frame's size. The
-    // deformation is evaluated once, at the current size, because it is a
-    // function of the plant's pivot rather than of its vertices; the size
-    // difference is added afterwards as the offset it is. A no-op whenever the
-    // density LOD is off, where both compensations are exactly 1.
-    if (lodScalePrev != lodScale)
-    {
-        float baseScale = a_PositionScale.w;
-        rotatedPosPrev += rotY * (foliageInstanceLocalPos(a_Position, baseScale * lodScalePrev, height,
-                                                          uniformScale) -
-                                  foliageInstanceLocalPos(a_Position, scale, height, uniformScale));
-    }
-    // And at the previous frame's facing, for a card that turned with the eye.
-    if (facingPrev != facing)
-    {
-        rotatedPosPrev += (foliageInstanceRotation(facingPrev) - rotY) *
-                          foliageInstanceLocalPos(a_Position, scale, height, uniformScale);
-    }
+    // Wind and interaction supply the deformation delta. Evaluate the
+    // undeformed previous endpoint with its own pose and LOD compensation.
+    vec3 previousRest = foliageInstanceRotation(facingPrev) *
+                        foliageInstanceLocalPos(a_Position, plant.previousPositionScale.w * lodScalePrev,
+                                                plant.previousRotationHeight.y, uniformScale);
+    rotatedPosPrev += previousRest - rotY * foliageInstanceLocalPos(a_Position, scale, height, uniformScale);
     vec3 displacement = deformation.Current - rotY * foliageInstanceLocalPos(a_Position, scale, height, uniformScale);
     // Transport the normal whenever the plant is actually deformed. Interaction
     // bending (issue #1238) reaches layers that never opted into hierarchical
@@ -232,14 +222,14 @@ void main()
     {
         vec3 size = uniformScale ? vec3(height * scale) : vec3(scale, height * scale, scale);
         mat3 shapeJacobian = rotY * mat3(vec3(size.x, 0.0, 0.0), vec3(0.0, size.y, 0.0), vec3(0.0, 0.0, size.z));
-        rotatedNormal = foliageWindNormal(localNormal, a_Position, a_PositionScale.xyz, a_RotationHeight.w,
-                                          shapeJacobian, displacement, instances[0].Transform);
+        rotatedNormal = foliageWindNormal(localNormal, a_Position, plant.positionScale.xyz, a_RotationHeight.w,
+                                          shapeJacobian, displacement, plantParent.current);
     }
 
     // World position
-    vec3 instancePos = a_PositionScale.xyz;
-    vec3 worldPos     = (instances[0].Transform * vec4(instancePos + rotatedPos,     1.0)).xyz;
-    vec3 worldPosPrev = (instances[0].PrevTransform * vec4(instancePos + rotatedPosPrev, 1.0)).xyz;
+    vec3 instancePos = plant.positionScale.xyz;
+    vec3 worldPos     = (plantParent.current * vec4(instancePos + rotatedPos,     1.0)).xyz;
+    vec3 worldPosPrev = (plant.previousModel * vec4(plant.previousPositionScale.xyz + rotatedPosPrev, 1.0)).xyz;
 
     // The mesh/card hand-over is decided PER INSTANCE, from the plant's pivot,
     // not per fragment from its surface: a per-fragment distance puts the trunk
@@ -252,10 +242,10 @@ void main()
 
     v_WorldPos = worldPos;
     v_PrevWorldPos = worldPosPrev;
-    v_Normal = normalize(mat3(instances[0].Normal) * rotatedNormal);
+    v_Normal = normalize(mat3(plantParent.normal) * rotatedNormal);
     v_TexCoord = a_TexCoord;
     v_Color = u_WindWeights.w > 0.5 ? vec3(clamp(length(displacement) / max(abs(u_WindStrength) * 2.5, 1e-5), 0.0, 1.0), 0.0, 1.0) : a_ColorAlpha.rgb;
-    v_AlphaCutoff = a_ColorAlpha.a;
+    v_AlphaCutoff = u_AlphaCutoff;
     v_Fade = fade;
 
     gl_Position = u_ViewProjection * vec4(worldPos, 1.0);

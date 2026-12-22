@@ -827,13 +827,12 @@ namespace OloEngine
         census.ViewHistoryFacts += Math::BitwiseEqual(view.RenderOrigin, glm::vec3(0.0f)) ? 0u : 1u;
 
         const auto& scene = s_Data.Scene;
-        census.ScenePoseRecords = static_cast<u32>(scene.PrevEntityTransforms.size() + scene.CurrEntityTransforms.size());
         // ResetSceneState invalidates pose history without retiring the
         // physical GPU records. The next commit replaces those stale poses.
         if (!scene.PoseHistoryResetPending)
         {
             const auto& records = s_Data.SceneGPU.GetLastFrameUpdate().m_Stats;
-            census.ScenePoseRecords += records.m_Instances.m_Live + records.m_InstancesWithHistory;
+            census.ScenePoseRecords = records.m_Instances.m_Live + records.m_InstancesWithHistory;
         }
         census.ScenePublications += scene.GlobalIrradianceMapID.IsValid() ? 1u : 0u;
         census.ScenePublications += scene.GlobalPrefilterMapID.IsValid() ? 1u : 0u;

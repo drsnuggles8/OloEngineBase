@@ -188,14 +188,64 @@ namespace
         return out;
     }
 
+    // How far `surface` lies behind `front`, in metres, where it covers any part of it and faces the same
+    // way; negative when it does not. The part of `front` in the layer just before the surface is cut to
+    // the surface's outline, so a strip is found however narrow it is.
+    f32 DistanceBehind(const PictureTriangle& front, const std::array<glm::vec3, 3>& surface)
+    {
+        constexpr f32 kClose = 0.01f;
+        constexpr f32 kSame = 1.0e-5f;    // rounding of a surface that touches the picture's plane
+        constexpr f32 kMinArea = 1.0e-6f; // 1 mm2: neighbours that share an edge overlap by rounding only
+        const glm::vec3 cross = glm::cross(surface[1] - surface[0], surface[2] - surface[0]);
+        if (glm::length(cross) < 2.0f * kMinArea)
+            return -1.0f;
+        const glm::vec3 normal = glm::normalize(cross);
+        if (glm::dot(normal, front.Normal) < 0.9f)
+            return -1.0f;
+
+        std::vector<glm::vec3> piece(front.Corners.begin(), front.Corners.end());
+        // Keep the side of the plane where dot(direction, p) >= offset.
+        const auto cut = [&piece](const glm::vec3& direction, f32 offset)
+        {
+            std::vector<glm::vec3> kept;
+            for (sizet i = 0; i < piece.size(); ++i)
+            {
+                const glm::vec3& a = piece[i];
+                const glm::vec3& b = piece[(i + 1) % piece.size()];
+                const f32 da = glm::dot(direction, a) - offset;
+                const f32 db = glm::dot(direction, b) - offset;
+                if (da >= 0.0f)
+                    kept.push_back(a);
+                if ((da >= 0.0f) != (db >= 0.0f))
+                    kept.push_back(a + (b - a) * (da / (da - db)));
+            }
+            piece = std::move(kept);
+        };
+        const f32 plane = glm::dot(normal, surface[0]);
+        cut(normal, plane - kSame);
+        cut(-normal, -(plane + kClose));
+        for (sizet k = 0; k < 3; ++k)
+        {
+            const glm::vec3 inward = glm::normalize(glm::cross(normal, surface[(k + 1) % 3] - surface[k]));
+            cut(inward, glm::dot(inward, surface[k]));
+        }
+
+        glm::vec3 area{ 0.0f };
+        for (sizet i = 2; i < piece.size(); ++i)
+            area += glm::cross(piece[i - 1] - piece[0], piece[i] - piece[0]) * 0.5f;
+        if (glm::length(area) < kMinArea)
+            return -1.0f;
+        f32 nearest = kClose;
+        for (const glm::vec3& p : piece)
+            nearest = std::min(nearest, glm::dot(normal, p) - plane);
+        return std::max(nearest, 0.0f);
+    }
+
     // A picture is the front of its board, not a sheet laid on it. Millimetres in front of the board
     // are less than the depth buffer tells apart 1,800 m from the world's origin: there the ticket
     // office's piste map vanished behind its own board on Vulkan (#2147).
     TEST(KestrelArtPipeline, PicturesHaveNoSurfaceCloseBehindThem)
     {
-        constexpr f32 kClose = 0.01f;
-        constexpr f32 kSame = 1.0e-5f; // rounding of a surface that touches the picture's plane
-        constexpr i32 kSteps = 12;     // samples along each side of a picture's triangle
         const fs::path project = StageProject("pictures-behind");
         sizet checked = 0;
         for (const char* spec : kReferenceSpecs)
@@ -216,34 +266,12 @@ namespace
                         {
                             for (u32 i = submesh.m_BaseIndex; i + 2 < submesh.m_BaseIndex + submesh.m_IndexCount; i += 3)
                             {
-                                glm::vec3 p[3];
+                                if (i == front.FirstIndex)
+                                    continue;
+                                std::array<glm::vec3, 3> surface;
                                 for (u32 k = 0; k < 3; ++k)
-                                    p[k] = vertices[static_cast<i32>(indices[static_cast<i32>(i + k)])].Position;
-                                const glm::vec3 cross = glm::cross(p[1] - p[0], p[2] - p[0]);
-                                if (i == front.FirstIndex || glm::length(cross) < 1.0e-6f)
-                                    continue;
-                                const glm::vec3 normal = glm::normalize(cross);
-                                if (glm::dot(normal, front.Normal) < 0.9f)
-                                    continue;
-                                f32 found = -1.0f;
-                                for (i32 u = 0; u < kSteps && found < 0.0f; ++u)
-                                {
-                                    for (i32 v = 0; u + v < kSteps && found < 0.0f; ++v)
-                                    {
-                                        const f32 x = (static_cast<f32>(u) + 1.0f / 3.0f) / static_cast<f32>(kSteps);
-                                        const f32 y = (static_cast<f32>(v) + 1.0f / 3.0f) / static_cast<f32>(kSteps);
-                                        const glm::vec3 sample = front.Corners[0] * (1.0f - x - y) + front.Corners[1] * x + front.Corners[2] * y;
-                                        const f32 behind = glm::dot(sample - p[0], normal);
-                                        if (behind < -kSame || behind > kClose)
-                                            continue;
-                                        const glm::vec3 at = sample - behind * normal;
-                                        bool inside = true;
-                                        for (u32 k = 0; k < 3; ++k)
-                                            inside = inside && glm::dot(glm::cross(p[(k + 1) % 3] - p[k], at - p[k]), cross) >= 0.0f;
-                                        if (inside)
-                                            found = std::max(behind, 0.0f);
-                                    }
-                                }
+                                    surface[k] = vertices[static_cast<i32>(indices[static_cast<i32>(i + k)])].Position;
+                                const f32 found = DistanceBehind(front, surface);
                                 EXPECT_LT(found, 0.0f) << picture.Name << ": a surface " << found * 1000.0f << " mm behind it";
                             }
                         }
@@ -252,6 +280,55 @@ namespace
             }
         }
         EXPECT_GE(checked, 40u) << "the trim cells no longer match TRIMS in kestrel_scans.py";
+    }
+
+    // The guard's own control: a strip of board along one edge of the 1.94 m KASSA sign, 40 mm wide and
+    // then 4 mm, is found; the same strip beside the sign or well behind it is not.
+    TEST(KestrelArtPipeline, ThePictureGuardFindsAThinStripAlongAnEdge)
+    {
+        constexpr f32 kWidth = 1.94f;
+        constexpr f32 kHeight = 0.388f;
+        const auto rectangle = [](f32 x0, f32 x1, f32 z)
+        {
+            const glm::vec3 a{ x0, 0.0f, z }, b{ x1, 0.0f, z }, c{ x1, kHeight, z }, d{ x0, kHeight, z };
+            return std::array<std::array<glm::vec3, 3>, 2>{ { { a, b, c }, { a, c, d } } };
+        };
+        const auto found = [&rectangle](f32 x0, f32 x1, f32 z)
+        {
+            f32 nearest = -1.0f;
+            for (const auto& corners : rectangle(0.0f, kWidth, 0.0f))
+            {
+                for (const auto& surface : rectangle(x0, x1, z))
+                    nearest = std::max(nearest, DistanceBehind({ 0, { 0.0f, 0.0f, 1.0f }, corners }, surface));
+            }
+            return nearest;
+        };
+        for (const f32 strip : { 0.04f, 0.004f })
+        {
+            SCOPED_TRACE(strip);
+            EXPECT_NEAR(found(0.0f, strip, -0.001f), 0.001f, 1.0e-5f) << "left edge";
+            EXPECT_NEAR(found(kWidth - strip, kWidth, -0.001f), 0.001f, 1.0e-5f) << "right edge";
+            EXPECT_GE(found(0.0f, strip, 0.0f), 0.0f) << "in the picture's own plane";
+            EXPECT_LT(found(-strip, 0.0f, -0.001f), 0.0f) << "beside the sign";
+            EXPECT_LT(found(-strip, 0.0f, 0.0f), 0.0f) << "a neighbour that shares the edge";
+            EXPECT_LT(found(0.0f, strip, -0.02f), 0.0f) << "20 mm behind";
+            EXPECT_LT(found(0.0f, strip, 0.001f), 0.0f) << "in front";
+        }
+    }
+
+    // The contact sheets print the report's size, so a buried foundation must not count as height.
+    TEST(KestrelArtPipeline, TheReportGivesTheHeightAboveTheGround)
+    {
+        const fs::path project = StageProject("report-height");
+        const AssetSpec spec = LoadAssetSpec(project / "Assets" / kReferenceSpecs[1]);
+        const Report report = Validate(spec, Config(project));
+        ASSERT_EQ(report.Parts.Num(), spec.Parts.Num());
+        const PartReport& tower = report.Parts[0];
+        ASSERT_EQ(tower.Kind.ToView(), "LiftTower");
+        ASSERT_LT(tower.BoundsMin.y, -1.0f) << "the tower no longer has a foundation to leave out";
+        EXPECT_NEAR(tower.Size.y, spec.Parts[0].Size.y, 0.05f);
+        const std::string size = fmt::format("size {:.2f} x {:.2f} x {:.2f} m", tower.Size.x, tower.BoundsMax.y, tower.Size.z);
+        EXPECT_NE(report.Describe().ToStdString().find(size), std::string::npos) << size << " not in " << report.Describe().ToView();
     }
 
     // Every building the build mode offers draws its validated model: Buildings.olocontent's Mesh

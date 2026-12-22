@@ -2,9 +2,11 @@
 
 // Headless 1920x1080 visual evidence capture for all three KESTREL UI themes (#2071).
 // Run in its own process with OLO_KESTREL_THEME_VISUAL=gl or OLO_KESTREL_THEME_VISUAL=vulkan.
-// Writes PNGs into git-ignored OloEditor/assets/tests/visual/: five stages per theme
+// Writes PNGs into git-ignored OloEditor/assets/tests/visual/: nine stages per theme
 // (the mockup view with the Build menu and a testing lift, Research with an overlay
-// legend, the Theme popover and the Advance dialog), so every HUD panel is captured
+// legend, the Theme popover, the Advance dialog and a night shift, then, twelve days
+// into the business, the three finance tabs and an open restaurant's panel, #1866), so
+// every HUD panel is captured
 // (the pause menu is the app shell's: KestrelMenuVisualEvidenceTest, #1759) in Glacier Instrument, Alpine Enamel and Timber & Brass. Asserts
 // the themes differ measurably and the top bar's polarity on KestrelStart.olo.
 
@@ -13,6 +15,7 @@
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
@@ -242,47 +245,61 @@ namespace Kestrel::Tests
                 { 3, "AdvanceDialog" },
                 { 4, "SnowOperations" },
             } };
+            // These need days to show (#1866).
+            constexpr std::array<StageCase, 4> kBusinessStages = { {
+                { 5, "FinanceResults" },
+                { 6, "FinancePrices" },
+                { 7, "FinanceLoans" },
+                { 8, "RestaurantPanel" },
+            } };
 
             std::array<std::vector<u8>, 3> captures;
             std::array<f64, 3> hudLuminance{};
             std::array<f64, 3> buildStatusContrast{};
 
+            // Puts the HUD in a stage under a theme and reads the frame a player would see.
+            const auto capture = [&](const ThemeCase& themeCase, const StageCase& stage, u64 idArg) -> std::vector<u8>
+            {
+                i32 themeArg = themeCase.Id;
+                i32 stageArg = stage.Id;
+                void* args[3] = { &idArg, &themeArg, &stageArg };
+                bool threw = false;
+                (void)themeChecks.InvokeMethod(nullptr, prepareStage, args, &threw);
+                EXPECT_FALSE(threw) << "PrepareVisualStage threw for " << themeCase.Name << " " << stage.Name;
+
+                for (int frame = 0; frame < 3; ++frame)
+                    scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+
+                {
+                    void* readyArgs[1] = { &stageArg };
+                    bool readyThrew = false;
+                    (void)themeChecks.InvokeMethod(nullptr, assertStageReady, readyArgs, &readyThrew);
+                    EXPECT_FALSE(readyThrew) << "panel state diverged for " << themeCase.Name << " " << stage.Name;
+                }
+
+                scene->SetRenderingEnabled(true);
+                for (int warmup = 0; warmup < 2; ++warmup)
+                {
+                    device.Frame([&]()
+                                 { scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
+                }
+                scene->SetRenderingEnabled(false);
+
+                const std::filesystem::path pngPath =
+                    outDir / ("KestrelUiTheme_" + backendName + "_" + themeCase.Name + "_" + stage.Name + ".png");
+                std::vector<u8> pixels = CaptureUIComposite(pngPath);
+                EXPECT_EQ(pixels.size(), static_cast<sizet>(kWidth) * kHeight * 4);
+                std::cout << "[KestrelUiTheme] " << backendName << " " << themeCase.Name << " " << stage.Name
+                          << " path=" << pngPath.string() << '\n';
+                return pixels;
+            };
+
             for (sizet i = 0; i < kThemes.size(); ++i)
             {
                 for (const StageCase& stage : kStages)
                 {
-                    u64 idArg = stage.Id == 4 ? pisteId : liftId;
-                    i32 themeArg = kThemes[i].Id;
-                    i32 stageArg = stage.Id;
-                    void* args[3] = { &idArg, &themeArg, &stageArg };
-                    bool threw = false;
-                    (void)themeChecks.InvokeMethod(nullptr, prepareStage, args, &threw);
-                    ASSERT_FALSE(threw) << "PrepareVisualStage threw for " << kThemes[i].Name << " " << stage.Name;
-
-                    for (int frame = 0; frame < 3; ++frame)
-                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
-
-                    {
-                        void* readyArgs[1] = { &stageArg };
-                        bool readyThrew = false;
-                        (void)themeChecks.InvokeMethod(nullptr, assertStageReady, readyArgs, &readyThrew);
-                        ASSERT_FALSE(readyThrew) << "panel state diverged for " << kThemes[i].Name << " " << stage.Name;
-                    }
-
-                    scene->SetRenderingEnabled(true);
-                    for (int warmup = 0; warmup < 2; ++warmup)
-                    {
-                        device.Frame([&]()
-                                     { scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
-                    }
-                    scene->SetRenderingEnabled(false);
-
-                    const std::filesystem::path pngPath =
-                        outDir / ("KestrelUiTheme_" + backendName + "_" + kThemes[i].Name + "_" + stage.Name + ".png");
-                    std::vector<u8> pixels = CaptureUIComposite(pngPath);
-                    ASSERT_EQ(pixels.size(), static_cast<sizet>(kWidth) * kHeight * 4);
-                    std::cout << "[KestrelUiTheme] " << backendName << " " << kThemes[i].Name << " " << stage.Name
-                              << " path=" << pngPath.string() << '\n';
+                    std::vector<u8> pixels = capture(kThemes[i], stage, stage.Id == 4 ? pisteId : liftId);
+                    ASSERT_FALSE(::testing::Test::HasFailure());
                     if (stage.Id != 0)
                         continue;
                     captures[i] = std::move(pixels);
@@ -292,6 +309,44 @@ namespace Kestrel::Tests
                               << " hud_bar_lum=" << hudLuminance[i]
                               << " build_status_contrast=" << buildStatusContrast[i] << '\n';
                 }
+            }
+
+            // Twelve days of business with a restaurant opened on the sixth, then the
+            // finance tabs and that restaurant's panel.
+            {
+                const auto submit = [&](std::string_view name, const auto& command)
+                {
+                    const auto receipt = scene->GetGameState().Commands.Submit(*scene, name, command);
+                    ASSERT_TRUE(receipt.Accepted) << name << ": " << receipt.Reason;
+                    for (int frame = 0; frame < 2; ++frame)
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                    const auto outcome = scene->GetGameState().Commands.GetOutcome(receipt.Id);
+                    ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << name << ": " << outcome.Reason;
+                };
+                const auto advanceTo = [&](u64 target)
+                {
+                    submit(Clock::kAdvanceToCommand, AdvanceToCommand{ target, 0, 0 });
+                    for (int frame = 0; frame < 20'000 && Clock::Now(*scene) < target; ++frame)
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                    ASSERT_EQ(Clock::Now(*scene), target);
+                };
+                const u64 test = Construction::Find(*scene)->TestDurationSeconds;
+                ASSERT_NO_FATAL_FAILURE(advanceTo((Clock::Now(*scene) / 60 + 1) * 60 + test));
+                ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ liftId }));
+                ASSERT_NO_FATAL_FAILURE(advanceTo(5 * kSecondsPerDay + FirstDescent::kMorning));
+                ASSERT_NO_FATAL_FAILURE(submit(Construction::kPlace, FirstDescent::Restaurant(*scene)));
+                const u64 restaurant = Construction::Find(*scene)->Records.Last().Id;
+                ASSERT_NO_FATAL_FAILURE(submit(Construction::kTest, Construction::ObjectCommand{ restaurant }));
+                ASSERT_NO_FATAL_FAILURE(advanceTo(5 * kSecondsPerDay + FirstDescent::kMorning + 60 + test));
+                ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ restaurant }));
+                ASSERT_NO_FATAL_FAILURE(advanceTo(12 * kSecondsPerDay + 14 * 3'600));
+                // Five loans: the loans tab at its tallest, with its pager.
+                for (const std::string_view product : { "kestrel.loan.mountain_development", "kestrel.loan.mountain_development", "kestrel.loan.bank_credit",
+                                                        "kestrel.loan.bank_credit", "kestrel.loan.bank_credit" })
+                    ASSERT_NO_FATAL_FAILURE(submit(Economy::kDrawLoanCommand, Economy::DrawLoanCommand{ ContentRef::FromId(product), 500'000 }));
+                for (const ThemeCase& themeCase : kThemes)
+                    for (const StageCase& stage : kBusinessStages)
+                        (void)capture(themeCase, stage, restaurant);
             }
 
             // Restore default theme before stopping scene.
