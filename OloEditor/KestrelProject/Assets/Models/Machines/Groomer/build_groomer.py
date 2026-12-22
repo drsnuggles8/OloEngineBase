@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "Tools" / "ArtPipeline"))
 
 import kestrel_art as art  # noqa: E402
+import kestrel_machine_kit as machine  # noqa: E402
 import kestrel_slope_kit as slope  # noqa: E402
 
 BODY, ROOF, FRAME, TRACK, STEEL, ASH, SEAT = (f"TrimMachine:{n}" for n in ("body", "roof", "frame", "track", "grouser", "ash", "seat"))
@@ -22,10 +23,12 @@ TRACK_X, TRACK_WIDE = 0.80, 0.60
 WHEEL = 0.225  # every wheel on the track's inside
 # The track's corners as (z, y) of the wheels it runs round, clockwise from the rear top as seen from the left.
 RUN = ((-1.40, 0.505), (1.40, 0.545), (0.96, 0.262), (-0.98, 0.262))
+ROLLERS = ((-0.47, 0.066), (0.47, 0.066))  # the small wheels that carry the belt's way back: (z, radius)
+BELT = 0.014  # its thickness
 
 
-def track_path(radius: float, turn: float = 20.0):
-    """The belt's line round the wheels: (z, y, outward normal) at every bend point."""
+def track_path(radius: float, turn: float = 11.0):
+    """The belt's line round the wheels: (z, y, outward normal) at every bend point. Above it runs over two rollers and sags between them."""
     out = []
     n = len(RUN)
     for k in range(n):
@@ -38,6 +41,16 @@ def track_path(radius: float, turn: float = 20.0):
         for i in range(steps + 1):
             g = a0 + sweep * i / steps
             out.append((p[0] + math.cos(g) * radius, p[1] + math.sin(g) * radius, (math.cos(g), math.sin(g))))
+        if k == 0:  # the way back, from the rear wheel to the sprocket
+            (za, ya, _), zc, yc = out[-1], RUN[1][0] + n1[0] * radius, RUN[1][1] + n1[1] * radius
+            stops = [za, *[z for z, _ in ROLLERS], zc]
+            level = lambda z: ya + (yc - ya) * (z - za) / (zc - za)  # noqa: E731
+            for z0, z1 in zip(stops, stops[1:]):
+                for i in range(1, 9 if z1 != zc else 8):
+                    t = i / 8
+                    drop, tilt = 0.030 * 4 * t * (1 - t), -0.030 * 4 * (1 - 2 * t) / (z1 - z0) + (yc - ya) / (zc - za)
+                    m = math.hypot(1.0, tilt)
+                    out.append((z0 + (z1 - z0) * t, level(z0 + (z1 - z0) * t) - drop, (-tilt / m, 1.0 / m)))
     return out
 
 
@@ -55,12 +68,12 @@ def on_path(path, s: float):
 
 
 def running_gear(b: art.Builder, side: int):
-    """One track: two belts, their grousers, four road wheels, the idler behind and the toothed sprocket in front."""
+    """One track: two belts, their steel bars with a guide between the tyres, four road wheels, the idler behind, the sprocket in front."""
     x = side * TRACK_X
-    belt = track_path(WHEEL + 0.012)
+    belt = track_path(WHEEL + 0.0015)
     _, v0, _, v1 = b._band_rect(TRACK)
     for off in (-0.175, 0.175):
-        for up, sign in ((0.0, -1), (0.013, 1)):
+        for up, sign in ((0.0, -1), (BELT, 1)):
             ring = [((z + n[0] * up, y + n[1] * up), n) for z, y, n in belt]
             walked = 0.0
             for ((za, ya), _), ((zb, yb), _) in zip(ring, ring[1:] + ring[:1]):
@@ -78,34 +91,63 @@ def running_gear(b: art.Builder, side: int):
             for (za, ya, na), (zb, yb, nb) in zip(belt, belt[1:] + belt[:1]):
                 if math.hypot(yb - ya, zb - za) < 1e-6:
                     continue
-                quad = [(x + off + edge, ya, za), (x + off + edge, yb, zb), (x + off + edge, yb + nb[1] * 0.013, zb + nb[0] * 0.013), (x + off + edge, ya + na[1] * 0.013, za + na[0] * 0.013)]
+                quad = [(x + off + edge, ya, za), (x + off + edge, yb, zb), (x + off + edge, yb + nb[1] * BELT, zb + nb[0] * BELT), (x + off + edge, ya + na[1] * BELT, za + na[0] * BELT)]
                 b.poly(quad if edge < 0 else quad[::-1], FRAME)
-    outer = track_path(WHEEL + 0.026)
+    outer = track_path(WHEEL + 0.0015 + BELT)
     around = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(outer, outer[1:] + outer[:1]))
     count = round(around / 0.158)
+    # A pressed bar of spring steel: a flat that lies on both belts, a blade that bites, its corners cut back at the ends.
+    bar = [(-0.031, 0.0), (0.031, 0.0), (0.031, 0.0045), (0.0050, 0.0075), (0.0028, 0.036), (-0.0028, 0.036), (-0.0050, 0.0075), (-0.031, 0.0045)]
     for k in range(count):
         z, y, nz, ny = on_path(outer, around * k / count)
-        # A pressed U of spring steel with a rib that bites: a flat across both belts and a blade on it.
-        b.beam((x - TRACK_WIDE / 2, y, z), (x + TRACK_WIDE / 2, y, z), 0.012, 0.062, STEEL, up=(0, ny, nz))
-        b.beam((x - TRACK_WIDE / 2 + 0.01, y + ny * 0.022, z + nz * 0.022), (x + TRACK_WIDE / 2 - 0.01, y + ny * 0.022, z + nz * 0.022), 0.034, 0.009, STEEL, up=(0, ny, nz))
-    # Wheels: pressed discs with a rubber tyre between the belts' guides.
+        b.section((x - TRACK_WIDE / 2, y, z), (x + TRACK_WIDE / 2, y, z), bar, STEEL, up=(0, ny, nz))
+        tz, ty = ny, -nz  # along the belt
+        for off in (-0.175, 0.175):
+            for way in (-1, 1) if off * side > 0 else ():
+                pz, py = z + tz * 0.0185 * way + nz * 0.004, y + ty * 0.0185 * way + ny * 0.004
+                b.tube((x + off, py, pz), (x + off, py + ny * 0.0085, pz + nz * 0.0085), 0.0085, STEEL, sides=5)
+        horn = [(0.028, -0.0155), (0.028, -0.032), (0.012, -0.062), (-0.012, -0.062), (-0.028, -0.032), (-0.028, -0.0155)]
+        b.plate([(x - 0.007, y + ty * a + ny * c, z + tz * a + nz * c) for a, c in horn], (1, 0, 0), 0.014, STEEL)
+    # Wheels: a pressed disc bolted to its hub, and two rubber tyres that leave room for the guides.
     for z, y in ((-0.98, 0.262), (-0.335, 0.262), (0.31, 0.262), (0.96, 0.262), RUN[0]):
         r = WHEEL
-        b.lathe((x, y, z), (side, 0, 0), [(0.0, 0.156), (0.055, 0.150), (0.075, 0.105), (r * 0.62, 0.085), (r * 0.70, 0.118), (r * 0.80, 0.120), (r * 0.99, 0.112), (r * 0.99, -0.112), (r * 0.80, -0.120), (0.040, -0.120)], [FRAME, FRAME, BODY, BODY, BODY, TRACK, TRACK, TRACK, FRAME], segments=26)
-        b.tube((x - side * 0.40, y, z), (x + side * 0.165, y, z), 0.026, STEEL, sides=8)
+        for low, high, seg, rows in ((0.026, 0.128, 28, 1), (-0.128, -0.026, 16, 0)):
+            tyre = [(r * 0.70, low + 0.010), (r * 0.80, low + 0.001), (r * 0.955, low + 0.004), (r, low + 0.018), (r, high - 0.018), (r * 0.955, high - 0.004), (r * 0.80, high - 0.001), (r * 0.70, high - 0.010)] if rows else [(r * 0.70, low), (r, low), (r, high), (r * 0.70, high)]
+            b.lathe((x, y, z), (side, 0, 0), [*tyre], TRACK, segments=seg)
+        b.lathe((x, y, z), (side, 0, 0), [(r * 0.712, 0.112), (r * 0.690, 0.120), (r * 0.655, 0.116), (r * 0.625, 0.086), (r * 0.42, 0.098), (r * 0.30, 0.112), (0.050, 0.116), (0.046, 0.150), (0.0, 0.158)], [BODY, BODY, BODY, BODY, BODY, BODY, FRAME, FRAME], segments=26)
+        b.lathe((x, y, z), (side, 0, 0), [(0.0, -0.122), (r * 0.71, -0.118)], FRAME, segments=18)
+        for k in range(6):
+            a = math.tau * (k + 0.2) / 6
+            c, q = math.cos(a) * r * 0.36, math.sin(a) * r * 0.36
+            b.tube((x + side * 0.103, y + c, z + q), (x + side * 0.117, y + c, z + q), 0.0095, STEEL, sides=6)
+        b.tube((x - side * 0.40, y, z), (x - side * 0.10, y, z), 0.026, STEEL, sides=10)
+    for z, r in ROLLERS:
+        y = RUN[0][1] + (RUN[1][1] - RUN[0][1]) * (z - RUN[0][0]) / (RUN[1][0] - RUN[0][0]) + WHEEL + 0.0015 - r
+        for off in (-0.175, 0.175):
+            b.lathe((x + off, y, z), (1, 0, 0), [(0.0, -0.036), (r * 0.9, -0.036), (r, -0.030), (r, 0.030), (r * 0.9, 0.036), (0.0, 0.036)], [FRAME, TRACK, TRACK, TRACK, FRAME], segments=20)
+        b.tube((x - side * 0.37, y, z), (x + side * 0.205, y, z), 0.014, STEEL, sides=8)
+    # The sprocket: two toothed rings on a drum that fills the belt's bend, so the belt lies on it.
     z, y = RUN[1]
-    b.lathe((x, y, z), (side, 0, 0), [(0.0, 0.176), (0.080, 0.170), (0.090, 0.110), (0.185, 0.095), (0.185, 0.060), (0.120, 0.050), (0.120, -0.050), (0.185, -0.060), (0.185, -0.095), (0.060, -0.110)], [FRAME, FRAME, FRAME, STEEL, FRAME, FRAME, FRAME, STEEL, FRAME], segments=20)
-    for k in range(11):
-        a = math.tau * k / 11
-        for off in (-0.078, 0.078):
-            b.beam((x + off, y + math.sin(a) * 0.175, z + math.cos(a) * 0.175), (x + off, y + math.sin(a) * 0.232, z + math.cos(a) * 0.232), 0.040, 0.030, STEEL, up=(0, math.cos(a), -math.sin(a)))
-    b.tube((x - side * 0.40, y, z), (x + side * 0.18, y, z), 0.040, STEEL, sides=10)
-    # The bogie beam that carries the road wheels, and its springs.
+    b.lathe((x, y, z), (side, 0, 0), [(0.0, 0.140), (0.046, 0.138), (0.060, 0.118), (0.085, 0.108), (0.150, 0.112), (0.205, 0.106), (WHEEL, 0.098), (WHEEL, 0.034), (0.196, 0.026), (0.196, -0.026), (WHEEL, -0.034), (WHEEL, -0.098), (0.060, -0.112)], [FRAME, FRAME, FRAME, FRAME, FRAME, STEEL, STEEL, FRAME, FRAME, FRAME, STEEL, FRAME], segments=36)
+    for k in range(6):
+        a = math.tau * k / 6
+        b.tube((x + side * 0.106, y + math.cos(a) * 0.118, z + math.sin(a) * 0.118), (x + side * 0.124, y + math.cos(a) * 0.118, z + math.sin(a) * 0.118), 0.011, STEEL, sides=6)
+    pitch = around / count
+    teeth = round(math.tau * (WHEEL + BELT) / pitch)
+    for k in range(teeth):
+        a = math.tau * (k + 0.5) / teeth
+        for off in (-0.066, 0.066):
+            c, q = math.cos(a), math.sin(a)
+            b.plate([(x + off - 0.009, y + q * 0.205 + c * 0.040, z + c * 0.205 - q * 0.040), (x + off - 0.009, y + q * 0.268 + c * 0.014, z + c * 0.268 - q * 0.014), (x + off - 0.009, y + q * 0.268 - c * 0.014, z + c * 0.268 + q * 0.014), (x + off - 0.009, y + q * 0.205 - c * 0.040, z + c * 0.205 + q * 0.040)], (1, 0, 0), 0.018, STEEL)
+    b.tube((x - side * 0.40, y, z), (x - side * 0.10, y, z), 0.040, STEEL, sides=12)
+    # The bogie beam that carries the road wheels, and its springs with their shackles.
     b.box((x - side * 0.235, 0.295, 0.0), (0.060, 0.115, 2.32), FRAME, bevel=0.010)
     for zz in (-0.66, 0.64):
-        for k in range(4):
-            b.box((x - side * 0.235, 0.375 + 0.016 * k, zz), (0.060, 0.013, 0.74 - 0.15 * k), STEEL)
+        for k in range(5):
+            b.box((x - side * 0.235, 0.372 + 0.0125 * k, zz), (0.060, 0.0105, 0.76 - 0.13 * k), STEEL)
         b.box((x - side * 0.235, 0.46, zz), (0.085, 0.060, 0.10), FRAME, bevel=0.006)
+        for dz in (-0.034, 0.034):
+            b.pipe([(x - side * 0.272, 0.300, zz + dz), (x - side * 0.272, 0.447, zz + dz), (x - side * 0.198, 0.447, zz + dz), (x - side * 0.198, 0.300, zz + dz)], 0.006, STEEL, sides=6, bend=0.012, steps=2)
 
 
 def bonnet(b: art.Builder):
@@ -137,10 +179,25 @@ def bonnet(b: art.Builder):
     front = [(x, y, z) for x, y in section(half, top)]
     b.poly(front[::-1], BODY)
     # The grille in the middle of the front, side louvres, the bonnet's hinge line and its catches.
-    b.picture(-0.27, DECK + 0.030, 0.54, 0.205, z + 0.016, 0.018, "TrimMachine:louvre", FRAME, margin=0.012, chamfer=0.004)
+    y0, y1, w = DECK + 0.028, DECK + 0.232, 0.275
+    b.poly([(-w, y0, z + 0.003), (w, y0, z + 0.003), (w, y1, z + 0.003), (-w, y1, z + 0.003)], "BlackRubber")
+    for a, c, wide in (((-w - 0.012, (y0 + y1) / 2, z + 0.014), (w + 0.012, (y0 + y1) / 2, z + 0.014), 0),):
+        for yy in (y0 - 0.006, y1 + 0.006):
+            b.box((0, yy, z + 0.014), (2 * w + 0.048, 0.022, 0.030), FRAME, bevel=0.006)
+        for xx in (-w - 0.013, w + 0.013):
+            b.box((xx, (y0 + y1) / 2, z + 0.014), (0.022, y1 - y0 + 0.030, 0.030), FRAME, bevel=0.006)
+    for k in range(8):  # bars of flat steel, each turned a little down against the snow
+        yy = y0 + (y1 - y0) * (k + 0.5) / 8
+        b.beam((-w, yy, z + 0.016), (w, yy, z + 0.016), 0.0035, 0.020, STEEL, up=(0, 1, 0.55), bevel=0.001)
+    for xx in (-0.092, 0.092):
+        b.box((xx, (y0 + y1) / 2, z + 0.022), (0.007, y1 - y0, 0.012), FRAME)
     for side in (-1, 1):
         with b.push((0, 0, 0), side * 90):
-            b.picture(-side * 0.93 - 0.24, DECK + 0.085, 0.48, 0.185, 0.584, 0.022, "TrimMachine:louvre", BODY, margin=0.008, chamfer=0.003)
+            for k in range(9):  # louvres pressed out of the sheet, open to the rear
+                xx = -side * 0.93 - 0.205 + 0.051 * k
+                b.poly([(xx - 0.015, DECK + 0.095, 0.5795), (xx + 0.015, DECK + 0.095, 0.5795), (xx + 0.015, DECK + 0.255, 0.5795), (xx - 0.015, DECK + 0.255, 0.5795)], "BlackRubber")
+                blade = lambda u, v, xx=xx: (xx + side * (0.019 - 0.036 * u), DECK + 0.090 + 0.170 * v, 0.5785 + 0.017 * math.sin(math.pi / 2 * u) * min(1.0, 7 * v, 7 * (1 - v)) + 0.001)  # noqa: E731
+                b.sheet(blade, 3, 6, BODY, facing=(0, 0, 1))
         for zz in (0.56, 1.34):
             b.box((side * 0.578 if zz < 1 else side * 0.541, DECK + 0.045, zz), (0.018, 0.075, 0.034), STEEL, bevel=0.003)
     crown = [(0, top + 0.0185, z) for z, _, top in rings]
@@ -149,18 +206,9 @@ def bonnet(b: art.Builder):
     b.lathe((0.0, 1.258, 1.36), (0, 1, 0.12), [(0.030, 0.0), (0.030, 0.020), (0.036, 0.022), (0.036, 0.042), (0.0, 0.048)], STEEL, segments=10)  # the radiator's cap
 
 
-def lamp(b: art.Builder, at, facing=(0, 0, 1), radius: float = 0.092):
-    """A headlamp in its bowl, on a stalk."""
-    x, y, z = at
-    b.push_axes((x, y, z), (facing[2], 0, -facing[0]), (0, 1, 0))
-    b.lathe((0, 0, 0), (0, 0, 1), [(0.0, -0.105), (radius * 0.45, -0.098), (radius * 0.86, -0.055), (radius * 1.00, -0.004), (radius * 1.09, 0.0), (radius * 1.09, 0.018), (radius * 0.96, 0.022), (radius * 0.90, 0.012)], [ROOF, ROOF, ROOF, STEEL, STEEL, STEEL, STEEL], segments=20)
-    slope.disc(b, (0, 0, 0.018), radius * 0.95, "TrimMachine:lamp", back=None, segments=18)
-    b.pop()
-
-
 def pane(b: art.Builder, corners, depth: float = 0.016, frame: float = 0.026):
     """A flat pane in its rubber: `corners` are lower left, lower right, upper right, upper left as seen from outside."""
-    b.card(corners, "TrimMachine:glass")
+    b.poly(corners, "CarGlass")
     mid = [sum(c[i] for c in corners) / 4 for i in range(3)]
     e0 = [corners[1][i] - corners[0][i] for i in range(3)]
     e1 = [corners[3][i] - corners[0][i] for i in range(3)]
@@ -175,12 +223,48 @@ def pane(b: art.Builder, corners, depth: float = 0.016, frame: float = 0.026):
         b.beam(tuple(a[i] + shift[i] - long[i] for i in range(3)), tuple(c[i] + shift[i] + long[i] for i in range(3)), depth, frame, FRAME, up=n)
 
 
+def inside(b: art.Builder, back: float, front: float, half: float, sill: float):
+    """What one sees through the panes: a bench with a worn leather back, the dash with its dials, steering levers, a gear stick."""
+    seat = DECK + 0.300
+    b.box((0, DECK + 0.140, back + 0.255), (2 * half - 0.10, 0.26, 0.40), FRAME, bevel=0.010)
+    for x in (-0.36, 0.36):
+        b.box((x, seat + 0.045, back + 0.275), (0.69, 0.115, 0.455), SEAT, bevel=0.034)
+        b.beam((x, seat + 0.085, back + 0.075), (x, seat + 0.485, back + 0.022), 0.69, 0.085, SEAT, up=(1, 0, 0), bevel=0.030)
+        for k in (-1, 0, 1):  # the seams that divide the cushion
+            b.beam((x + k * 0.17, seat + 0.1035, back + 0.090), (x + k * 0.17, seat + 0.1035, back + 0.470), 0.004, 0.007, FRAME, up=(0, 1, 0))
+    # The dash: a pressed shelf under the windscreen, the dials in front of the driver, two switches and a grab rail.
+    b.box((0, sill - 0.075, front - 0.075), (2 * half - 0.02, 0.150, 0.150), BODY, bevel=0.022)
+    with b.push((0.36, 0, front - 0.150), 180):
+        b.picture(-0.140, sill - 0.135, 0.280, 0.120, 0.010, 0.012, "TrimMachine:dash", FRAME, margin=0.008, chamfer=0.003)
+    for k in range(4):
+        b.lathe((0.10 - 0.055 * k, sill - 0.075, front - 0.151), (0, 0, -1), [(0.011, 0.0), (0.011, 0.012), (0.007, 0.016), (0.007, 0.030), (0.0, 0.032)], STEEL if k % 2 else FRAME, segments=10)
+    b.pipe([(-0.62, sill - 0.045, front - 0.150), (-0.62, sill - 0.045, front - 0.200), (-0.20, sill - 0.045, front - 0.200), (-0.20, sill - 0.045, front - 0.150)], 0.009, STEEL, sides=8, bend=0.02, steps=3)
+    # Steering: a lever for each track's brake, curved towards the driver, with a black grip; the gear stick between the seats.
+    for x in (0.265, 0.455):
+        b.pipe([(x, DECK + 0.02, front - 0.330), (x, DECK + 0.30, front - 0.330), (x, sill + 0.090, front - 0.440)], 0.0125, STEEL, sides=10, bend=0.12, steps=4)
+        b.lathe((x, sill + 0.060, front - 0.4300), (0, 0.946, -0.325), [(0.0135, 0.0), (0.0185, 0.008), (0.0165, 0.050), (0.0190, 0.110), (0.012, 0.124), (0.0, 0.126)], FRAME, segments=12)
+        b.lathe((x, DECK + 0.026, front - 0.330), (0, 1, 0), [(0.045, 0.0), (0.038, 0.022), (0.018, 0.050)], "BlackRubber", segments=14)
+    b.pipe([(0.02, DECK + 0.02, front - 0.400), (0.02, DECK + 0.26, front - 0.420), (0.05, sill - 0.060, front - 0.500)], 0.0095, STEEL, sides=8, bend=0.10, steps=3)
+    b.lathe((0.05, sill - 0.045, front - 0.505), (0, 1, -0.1), [(0.0, -0.022), (0.017, -0.016), (0.023, 0.0), (0.017, 0.016), (0.0, 0.022)], FRAME, segments=12)
+    for x in (0.24, 0.36, 0.48):  # pedals
+        b.box((x, DECK + 0.135, front - 0.115), (0.062, 0.012, 0.078), STEEL, bevel=0.002)
+        b.tube((x, DECK + 0.130, front - 0.100), (x, DECK + 0.03, front - 0.02), 0.008, FRAME, sides=6)
+    b.lathe((-half + 0.085, DECK + 0.05, back + 0.62), (0, 1, 0), [(0.0, 0.0), (0.048, 0.0), (0.050, 0.010), (0.050, 0.300), (0.036, 0.335), (0.016, 0.345), (0.016, 0.385), (0.0, 0.388)], BODY, segments=20)  # the extinguisher
+    # A map and gloves on the shelf, a coat hook would be next.
+    b.box((-0.42, sill + 0.004, front - 0.085), (0.230, 0.008, 0.120), ASH, yaw=9.0, bevel=0.002)
+
+
 def cab(b: art.Builder):
     """The cab: pressed lower panels, square pillars, flat panes set back in them, and a cream roof with a gutter."""
     back, front, lean = -0.74, 0.42, 0.10
     half, sill, head = 0.80, 1.40, 1.99
     # Lower panels stand on the deck, with a rib along their middle.
-    b.box((0, (DECK + sill) / 2, (back + front) / 2), (2 * half, sill - DECK, front - back), BODY, bevel=0.028)
+    skin, mid, length = 0.034, (back + front) / 2, front - back
+    for side in (-1, 1):
+        b.box((side * (half - skin / 2), (DECK + sill) / 2, mid), (skin, sill - DECK, length), BODY, bevel=0.014)
+        b.box((0, (DECK + sill) / 2, (front - skin / 2) if side > 0 else (back + skin / 2)), (2 * half - 0.02, sill - DECK, skin), BODY, bevel=0.012)
+    b.box((0, DECK + 0.012, mid), (2 * half - 0.06, 0.024, length - 0.06), TRACK)  # a rubber mat
+    inside(b, back + skin, front - skin, half - skin, sill)
     for side in (-1, 1):
         b.box((side * (half + 0.004), DECK + 0.10, (back + front) / 2), (0.012, 0.030, front - back - 0.10), STEEL, bevel=0.003)
     front_at = lambda y: front - lean * (y - sill) / (head - sill)  # noqa: E731
@@ -231,7 +315,7 @@ def cab(b: art.Builder):
     for k in (-1, 0, 1):
         b.box((k * 0.42, head + 0.099, (back + front - lean) / 2 + 0.020), (0.050, 0.012, front - back - lean - 0.16), ROOF, bevel=0.005)
     b.tube((0.46, head + 0.09, front - 0.195), (0.46, head + 0.20, front - 0.195), 0.012, STEEL, sides=7)
-    lamp(b, (0.46, head + 0.255, front - 0.17), radius=0.078)
+    machine.headlamp(b, (0.46, head + 0.265, front - 0.13), radius=0.078, segments=20)
 
 
 def vehicle() -> art.Builder:
@@ -251,8 +335,8 @@ def vehicle() -> art.Builder:
         b.box((side * 1.050, 0.60, 0.06), (0.20, 0.022, 0.30), STEEL, bevel=0.004)
         for z in (-0.06, 0.18):
             b.box((side * 1.105, 0.735, z), (0.012, 0.27, 0.030), STEEL)
-        lamp(b, (side * 0.755, DECK + 0.150, 1.360))
-        b.tube((side * 0.755, DECK, 1.330), (side * 0.755, DECK + 0.075, 1.330), 0.016, STEEL, sides=7)
+        machine.headlamp(b, (side * 0.755, DECK + 0.168, 1.400), radius=0.098, segments=26)
+        b.lathe((side * 0.755, DECK, 1.345), (0, 1, 0), [(0.045, 0.0), (0.045, 0.008), (0.019, 0.016), (0.015, 0.050), (0.026, 0.080)], STEEL, segments=14)
         with b.push((side * 0.93, DECK - 0.105, -1.633), 180):
             b.picture(-0.035, -0.045, 0.070, 0.090, 0.020, 0.030, "TrimMachine:tail", FRAME, margin=0.006, chamfer=0.003)
     # A bumper of channel with two hooks: this machine is dug out as often as it digs others out.

@@ -6,8 +6,10 @@ rubber tube with canvas woven round it; valves are cast with a spoked handwheel.
 
 from __future__ import annotations
 
+import json
 import math
 
+import kestrel_art as art
 import kestrel_lift_kit as lift
 import kestrel_slope_sheets  # noqa: F401  (adds TrimSigns)
 from kestrel_art import Builder
@@ -16,6 +18,43 @@ GREY, ZINC, STEEL, RUBBER, RED, WOOD = lift.GREY, lift.ZINC, lift.STEEL, lift.RU
 BRASS, IRON = "TrimLift:brass", "TrimLift:black"
 CANVAS = "TrimLift:concrete"  # the woven jacket of a water hose, bleached grey
 HOSE = 0.031  # a hose's radius
+ALPHA = {"CarGlass": 0.34}  # what one looks through
+
+
+def _see_through(bind):
+    """kestrel_art.bind_library writes opaque materials only; this adds the blend that glass needs."""
+    def bound(descriptor, destination):
+        bind(descriptor, destination)
+        doc = json.loads(descriptor.read_text(encoding="utf-8"))
+        glass = [m for m in doc.get("materials", []) if m["name"] in ALPHA]
+        for mat in glass:
+            mat["alphaMode"] = "BLEND"
+            mat["pbrMetallicRoughness"]["baseColorFactor"][3] = ALPHA[mat["name"]]
+        if glass:
+            descriptor.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8", newline="\n")
+
+    bound.see_through = True
+    return bound
+
+
+if not getattr(art.bind_library, "see_through", False):
+    art.bind_library = _see_through(art.bind_library)
+
+
+def headlamp(b: Builder, at, facing=(0, 0, 1), radius: float = 0.092, bowl: str = "TrimMachine:roof", rim: str = "TrimMachine:grouser", dark: str = "TrimMachine:frame", segments: int = 32):
+    """A headlamp as it is built: a pressed bowl, a rolled rim with its screw, a domed glass, and behind it the silvered reflector with
+    the bulb in its socket. `at` is the middle of the glass's rim."""
+    r = radius
+    b.push_axes(at, unit((facing[2], 0, -facing[0])), (0, 1, 0))
+    b.lathe((0, 0, 0), (0, 0, 1), [(0.0, -1.10 * r), (0.30 * r, -1.07 * r), (0.62 * r, -0.90 * r), (0.86 * r, -0.58 * r), (0.98 * r, -0.16 * r), (1.00 * r, -0.05 * r)], bowl, segments=segments)
+    b.lathe((0, 0, 0), (0, 0, 1), [(1.00 * r, -0.09 * r), (1.09 * r, -0.05 * r), (1.13 * r, 0.05 * r), (1.09 * r, 0.16 * r), (1.00 * r, 0.20 * r), (0.955 * r, 0.14 * r), (0.955 * r, 0.02 * r)], rim, segments=segments)
+    b.lathe((0, 0, 0), (0, 0, 1), [(0.957 * r, 0.10 * r), (0.90 * r, 0.17 * r), (0.70 * r, 0.27 * r), (0.40 * r, 0.35 * r), (0.0, 0.385 * r)], "CarGlass", segments=segments)
+    # The reflector is seen from its open side: its profile runs down the axis, so its inside is its outside.
+    b.lathe((0, 0, 0), (0, 0, 1), [(0.95 * r * math.sqrt(1 - q), 0.05 * r - 0.86 * r * q) for q in (0.0, 0.14, 0.32, 0.54, 0.76, 0.92)] + [(0.0, -0.81 * r)], "Reflector", segments=segments * 3 // 4)
+    b.lathe((0, 0, 0), (0, 0, 1), [(0.13 * r, -0.80 * r), (0.15 * r, -0.62 * r), (0.11 * r, -0.50 * r), (0.0, -0.46 * r)], dark, segments=12)
+    b.lathe((0, 0, 0), (0, 0, 1), [(0.09 * r, -0.50 * r), (0.155 * r, -0.36 * r), (0.150 * r, -0.24 * r), (0.09 * r, -0.14 * r), (0.0, -0.11 * r)], "Reflector", segments=12)
+    b.tube((0, -1.10 * r, 0.10 * r), (0, -1.10 * r, 0.24 * r), 0.045 * r, rim, sides=8)
+    b.pop()
 
 
 def unit(v):

@@ -85,6 +85,12 @@ scans.TRIMS.update(TRIMS)
 for _name, _what in (("TrimSlope", "Sign paint, poles, planks, rope and cloth of the piste"), ("TrimSigns", "Lettered boards, discs and plates"), ("TrimBoards", "Blank markers and arrow boards for the game's own names, with their posts"), ("TrimProps", "Striped canvas, beech, staves, tin and blanket"), ("TrimMachine", "The groomer's paint, track, glass, lamps and seat")):
     LIBRARY[_name] = _m(_name, _what, repeat=SHEET_METRES, size=SHEET * MAP_SCALE, maps=_name, scanned=True, sheet=True)
 
+# Glass one looks through, and the silvered bowl of a lamp. Glass is written as a thin dark metal: a blended surface shows only its
+# `alpha` of a reflection, and as glass proper (4 %) that is nothing. 0.34 x 0.24 gives the 8 % that a pane's two faces throw back.
+# The shared binder writes opaque materials only; kestrel_machine_kit adds the alpha. The cars' kit names the same glass.
+LIBRARY.setdefault("CarGlass", _m("CarGlass", "Vehicle window glass, seen through", color=(0.235, 0.250, 0.245), metallic=1.0, roughness=0.02))
+LIBRARY["Reflector"] = _m("Reflector", "Silvered bowl of a lamp", color=(0.90, 0.90, 0.88), metallic=1.0, roughness=0.12)
+
 
 # --- lettering ----------------------------------------------------------------------------------
 # The signwriter's grotesque of kestrel_scans, with the figures it lacks and letters set by their own widths.
