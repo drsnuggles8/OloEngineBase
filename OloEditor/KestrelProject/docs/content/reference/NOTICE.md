@@ -1,12 +1,12 @@
 # Reference photographs
 
-The photographs the [quality standard](../asset-quality-standard.md), the three reference assets and the assets
-made after them are measured against. They are third-party content, kept under their own licence and **not** part of the game:
+The photographs the [quality standard](../asset-quality-standard.md) and the assets are measured against. They are third-party content, kept under their own licence and **not** part of the game:
 no file here is shipped or used as a texture. Each was reduced to 1280 pixels at most, otherwise unchanged,
 except where the table says *cropped*.
 Licence and source were checked on 2026-12-22.
 
-All are under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+The photographs of the first table are all under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
+(CC BY 4.0); the second table names each one's licence.
 
 | File | Shows | Author and archive | Source |
 |---|---|---|---|
@@ -23,6 +23,36 @@ All are under [Creative Commons Attribution 4.0 International](https://creativec
 | [ski-hut-engelberg-1961.jpg](ski-hut-engelberg-1961.jpg) | snow on a ski hut's roof, Trübsee, 12 March 1961 | Willy Pragher; W 134 Nr. 064692 | [Commons](https://commons.wikimedia.org/wiki/File:Engelberg,_Tr%C3%BCbsee-_M%C3%A4dchen_am_Giebel_der_Skih%C3%BCtte_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._064692.jpg) |
 | [skis-at-a-hut-engelberg-1961.jpg](skis-at-a-hut-engelberg-1961.jpg) | lacquered skis parked at the same hut, 12 March 1961 | Willy Pragher; W 134 Nr. 064693 | [Commons](https://commons.wikimedia.org/wiki/File:Engelberg,_Tr%C3%BCbsee-_eingestellte_bunte_Ski_bei_H%C3%BCtte_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._064693.jpg) |
 | [timber-hut-notices-thurner-1973.jpg](timber-hut-notices-thurner-1973.jpg) | boarded front with notice boards and visible roof timbers, Thurner, 1973 | Willy Pragher; W 134 Nr. 094107 | [Commons](https://commons.wikimedia.org/wiki/File:Thurner;_St._M%C3%A4rgen-_Skih%C3%BCtte_am_Thurner_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._094107.jpeg) |
+
+## Buildings and the valley
+
+For the buildings of #2147 part 2. CC0 is [Creative Commons Zero 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+| File | Shows | Author and archive | Licence | Source |
+|---|---|---|---|---|
+| [sennhuette-baad-1956.jpg](sennhuette-baad-1956.jpg) | log alpine hut with a shingled wall and a low roof, Baad, 5 June 1956 | Willy Pragher; Landesarchiv Baden-Württemberg, Staatsarchiv Freiburg W 134 Nr. 043893b | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Baad-_Sennh%C3%BCtte,_Hintergrund_Starzeljoch_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._043893b.jpg) |
+| [sennhuette-baad-gable-1956.jpg](sennhuette-baad-gable-1956.jpg) | the same hut from below: hewn logs, crossed corners, split shingles hung to dry | Willy Pragher; Landesarchiv Baden-Württemberg, Staatsarchiv Freiburg W 134 Nr. 043894 | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Baad-_Sennh%C3%BCtte,_von_unten_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._043894.jpg) |
+| [sennhuette-baad-fountain-1956.jpg](sennhuette-baad-fountain-1956.jpg) | its spring trough hollowed from a log | Willy Pragher; Landesarchiv Baden-Württemberg, Staatsarchiv Freiburg W 134 Nr. 043892 | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Baad-_Brunnen_und_Sennh%C3%BCtte_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._043892.jpg) |
+| [church-lech-1939.jpg](church-lech-1939.jpg) | parish church at Lech: rubble tower with an onion dome, shingled nave, 1939 | Sammlung Risch-Lau, Vorarlberger Landesbibliothek | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Pfarrkirche_Lech_am_Arlberg.jpg) |
+| [chapel-hirschegg-1952.jpg](chapel-hirschegg-1952.jpg) | rendered chapel with settled snow rolling over its eave, Hirschegg, 16 March 1952 | Willy Pragher; Landesarchiv Baden-Württemberg, Staatsarchiv Freiburg W 134 Nr. 021595a | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Hirschegg-_%28Kapelle%29_mit_Kreuz_auf_Dach_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._021595a.jpg) |
+| [chalet-hotel-igls-1960.jpg](chalet-hotel-igls-1960.jpg) | chalet with balconies on the practice slope, Igls, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4334 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Wintersporters_bij_Igls,_Bestanddeelnr_254-4334.jpg) |
+| [hotel-terrace-igls-1960.jpg](hotel-terrace-igls-1960.jpg) | guests on a hotel terrace, windows and awning, Igls, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4324 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Bezoekers_op_het_terras_van_Hotel_Sport_in_Igls,_Bestanddeelnr_254-4324.jpg) |
+| [bench-sistrans-1960.jpg](bench-sistrans-1960.jpg) | bench at a house wall, Sistrans, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4284 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Hilde_Eschen_zit_te_zonnen_op_een_bankje_bij_een_huis,_Bestanddeelnr_254-4284.jpg) |
+| [barn-igls-1960.jpg](barn-igls-1960.jpg) | boarded barn: gable, barge boards, purlins, near Igls, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4379 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Lunchpauze_tijdens_de_oefening_met_links_een_Willy%27s_Jeep,_Bestanddeelnr_254-4379.jpg) |
+| [shingle-roof-hoettinger-alm-2022.jpg](shingle-roof-hoettinger-alm-2022.jpg) | split-shingle roof of the chapel on the Höttinger Alm above Innsbruck, 2022 | -wuppertaler, Wikimedia Commons | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:AUT_Innsbruck,_Nordkette,_H%C3%B6ttinger_Alm_012.jpg) |
+| [shingle-roof-close-2024.jpg](shingle-roof-close-2024.jpg) | old split shingles from close by, 2024 | Hei1972, Wikimedia Commons | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Woodenroof.jpg) |
+| [parking-patscherkofel-1960.jpg](parking-patscherkofel-1960.jpg) | car park at the Patscherkofel cable car, ploughed between snow ridges, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4346 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Een_gondel_van_de_kabelbaan_naar_de_Patscherkofel_boven_de_parkeerplaats,_Bestanddeelnr_254-4346.jpg) |
+| [village-lans-1960.jpg](village-lans-1960.jpg) | Lans in the snow: barns under iron and shingle roofs, a ploughed road, church tower, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4297 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Gezicht_op_Lans_in_de_sneeuw,_Bestanddeelnr_254-4297.jpg) |
+| [church-sistrans-1960.jpg](church-sistrans-1960.jpg) | Sistrans: church tower with four gables and a pointed spire, fences and farmhouses in the snow, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4288 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Gezicht_op_Sistrans_in_de_sneeuw,_Bestanddeelnr_254-4288.jpg) |
+| [village-street-sistrans-1960.jpg](village-street-sistrans-1960.jpg) | street in Sistrans: rendered farmhouse with boarded gable and small balcony, picket fence, church tower, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4287 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Kind_met_slee_in_de_sneeuw_in_Sistrans,_Bestanddeelnr_254-4287.jpg) |
+| [gasthof-sistrans-1960.jpg](gasthof-sistrans-1960.jpg) | Gasthof in Sistrans: round-headed windows, bay windows on brackets, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4291 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Volkwagenbus_voor_Gasthaus_Krone_in_Sistrans_met_op_de_achtergrond_het_Karwendel,_Bestanddeelnr_254-4291.jpg) |
+| [village-street-hirschegg-1952.jpg](village-street-hirschegg-1952.jpg) | church tower with a pointed spire and barns, Hirschegg, 16 March 1952 | Willy Pragher; Landesarchiv Baden-Württemberg, Staatsarchiv Freiburg W 134 Nr. 021591 | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Hirschegg-_Hirschegg_mit_Blick_auf_Riezlern_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._021591.jpg) |
+| [farmhouse-and-barn-riezlern-1952.jpg](farmhouse-and-barn-riezlern-1952.jpg) | farmhouse with its barn built on, near Riezlern, March 1952 | Willy Pragher; Landesarchiv Baden-Württemberg, Staatsarchiv Freiburg W 134 Nr. 021603b | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Riezlern-_Bauernhaus_mit_Bergen_im_Hintergrund,_Gruppe_Skil%C3%A4ufer_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._021603b.jpg) |
+| [farmhouses-riezlern-1956.jpg](farmhouses-riezlern-1956.jpg) | dark log houses with rows of small white windows, Riezlern, June 1956 | Willy Pragher; Landesarchiv Baden-Württemberg, Staatsarchiv Freiburg W 134 Nr. 043877a | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Riezlern-_Blick_nach_Riezlern_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._043877a.jpg) |
+| [barn-and-church-riezlern-1956.jpg](barn-and-church-riezlern-1956.jpg) | large boarded barn in the village, Riezlern, June 1956 | Willy Pragher; Landesarchiv Baden-Württemberg, Staatsarchiv Freiburg W 134 Nr. 043869 | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Riezlern-_Blick_auf_den_Ort_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._043869.jpg) |
+| [barn-wall-igls-1960.jpg](barn-wall-igls-1960.jpg) | wall of a boarded barn in the snow, near Igls, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4375 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Tiroler_J%C3%A4gerbataillon_met_geheel_rechts_een_terugstootloze_vuurmond_105mm,_Bestanddeelnr_254-4375.jpg) |
+| [reservoir-front-1971.jpg](reservoir-front-1971.jpg) | entrance front of a drinking-water reservoir built in 1971 | Ballapete, Wikimedia Commons | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Hochbeh%C3%A4lter_1971_IMG_2644.jpg) |
+<!-- rows -->
 
 A photograph whose licence is not on KESTREL's [allowlist](../../../Assets/Credits/Credits.yaml) is linked from a
 README, never stored here.

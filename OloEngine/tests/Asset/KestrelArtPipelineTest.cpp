@@ -131,8 +131,8 @@ namespace
         EXPECT_GE(parts, 20u);
     }
 
-    // The pictures of the trim sheets: signs, notices and window panes, by their cell in pixels of
-    // the 1024 px sheet (TRIMS in Tools/ArtPipeline/kestrel_scans.py).
+    // The pictures of the trim sheets: signs, notices and window panes, by their cell in the sheet's 1024
+    // layout units, whatever its maps' size (TRIMS in Tools/ArtPipeline/kestrel_scans.py).
     struct Picture
     {
         const char* Material;
@@ -148,12 +148,30 @@ namespace
         { "TrimJoinery", "map", { 768, 640 }, { 1024, 896 } },
         { "TrimJoinery", "signTickets", { 0, 896 }, { 640, 1024 } },
         { "TrimJoinery", "signLift", { 640, 896 }, { 1024, 1024 } },
+        { "TrimVillage", "clock", { 0, 480 }, { 192, 672 } },
+        { "TrimVillage", "leaded", { 256, 480 }, { 384, 736 } },
+        { "TrimVillage", "menu", { 384, 480 }, { 560, 736 } },
+        { "TrimVillage", "courses", { 560, 480 }, { 736, 736 } },
+        { "TrimVillage", "rescue", { 736, 480 }, { 880, 736 } },
+        { "TrimVillage", "poster", { 880, 480 }, { 1024, 736 } },
+        { "TrimVillage", "signRestaurant", { 0, 736 }, { 512, 832 } },
+        { "TrimVillage", "signSkiSchool", { 512, 736 }, { 1024, 832 } },
+        { "TrimVillage", "signFirstAid", { 0, 832 }, { 480, 928 } },
+        { "TrimVillage", "signGasthof", { 480, 832 }, { 1024, 928 } },
+        { "TrimVillage", "signKiosk", { 0, 928 }, { 240, 1024 } },
+        { "TrimVillage", "signPump", { 240, 928 }, { 560, 1024 } },
+        { "TrimVillage", "signMeeting", { 560, 928 }, { 928, 1024 } },
+        { "TrimVillage", "signParking", { 928, 928 }, { 1024, 1024 } },
         { "TrimLift", "plate", { 0, 960 }, { 128, 1024 } },
         { "TrimLift", "danger", { 128, 960 }, { 256, 1024 } },
     };
 
-    constexpr const char* kReferenceSpecs[] = { "Models/Buildings/TicketOffice/TicketOffice.oloassetspec", "Models/Lifts/SingleChair/SingleChair.oloassetspec",
-                                                "Models/Props/SkiRack/SkiRack.oloassetspec" };
+    constexpr const char* kPictureSpecs[] = { "Models/Buildings/TicketOffice/TicketOffice.oloassetspec", "Models/Lifts/SingleChair/SingleChair.oloassetspec",
+                                              "Models/Props/SkiRack/SkiRack.oloassetspec", "Models/Buildings/Hut/Hut.oloassetspec",
+                                              "Models/Buildings/FirstAidHut/FirstAidHut.oloassetspec", "Models/Buildings/SkiSchool/SkiSchool.oloassetspec",
+                                              "Models/Buildings/Restaurant/Restaurant.oloassetspec", "Models/Buildings/PumpHouse/PumpHouse.oloassetspec",
+                                              "Models/Buildings/Kiosk/Kiosk.oloassetspec", "Models/Buildings/Farmhouse/Farmhouse.oloassetspec",
+                                              "Models/Buildings/Church/Church.oloassetspec", "Models/Buildings/Gasthof/Gasthof.oloassetspec" };
 
     struct PictureTriangle
     {
@@ -248,7 +266,7 @@ namespace
     {
         const fs::path project = StageProject("pictures-behind");
         sizet checked = 0;
-        for (const char* spec : kReferenceSpecs)
+        for (const char* spec : kPictureSpecs)
         {
             for (const PartSpec& part : LoadAssetSpec(project / "Assets" / spec).Parts)
             {
@@ -320,7 +338,7 @@ namespace
     TEST(KestrelArtPipeline, TheReportGivesTheHeightAboveTheGround)
     {
         const fs::path project = StageProject("report-height");
-        const AssetSpec spec = LoadAssetSpec(project / "Assets" / kReferenceSpecs[1]);
+        const AssetSpec spec = LoadAssetSpec(project / "Assets" / kPictureSpecs[1]);
         const Report report = Validate(spec, Config(project));
         ASSERT_EQ(report.Parts.Num(), spec.Parts.Num());
         const PartReport& tower = report.Parts[0];
@@ -541,12 +559,12 @@ namespace
 
     TEST_P(KestrelArtNegativeControl, RejectsOverBudgetTexture)
     {
-        // A 2048 x 2048 colour map with saved import settings: over every kind's size budget.
+        // A colour map 4096 pixels long, with saved import settings: over every kind's size budget.
         const fs::path project = StageProject("texture");
         const fs::path gltf = project / "Assets" / GetParam().Gltf;
         const fs::path image = gltf.parent_path() / "Oversized.png";
-        std::vector<unsigned char> pixels(static_cast<sizet>(2048) * 2048 * 3, 128);
-        ASSERT_NE(stbi_write_png(image.string().c_str(), 2048, 2048, 3, pixels.data(), 2048 * 3), 0);
+        std::vector<unsigned char> pixels(static_cast<sizet>(4096) * 64 * 3, 128);
+        ASSERT_NE(stbi_write_png(image.string().c_str(), 4096, 64, 3, pixels.data(), 4096 * 3), 0);
         std::ofstream(image.string() + ".oloimport") << "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n";
         nlohmann::json doc = ReadJson(gltf);
         if (!doc.contains("images"))
@@ -559,7 +577,7 @@ namespace
         WriteJson(gltf, doc);
         const Report report = ValidateFile(project / "Assets" / GetParam().Spec, Config(project));
         EXPECT_FALSE(report.Passed()) << report.Describe().ToView();
-        EXPECT_TRUE(Fails(report, "Oversized.png is 2048x2048, over the")) << report.Describe().ToView();
+        EXPECT_TRUE(Fails(report, "Oversized.png is 4096x64, over the")) << report.Describe().ToView();
     }
 
     INSTANTIATE_TEST_SUITE_P(KestrelArtPipeline, KestrelArtNegativeControl, ::testing::ValuesIn(kPilots),
@@ -677,7 +695,8 @@ namespace
         fs::create_directories(bench);
         for (const char* file : { "Hut.gltf", "Hut.bin", "Hut.gltf.oloimport", "Hut.oloassetspec" })
             fs::copy_file(source / file, bench / file);
-        Rewrite(bench / "Hut.oloassetspec", "HutSnow.gltf", "Hut.gltf");
+        for (const char* part : { "HutSnow.gltf", "HutStone.gltf", "HutStoneSnow.gltf" })
+            Rewrite(bench / "Hut.oloassetspec", part, "Hut.gltf");
         const fs::path registerFile = RegisterFile(project);
         YAML::Node root = YAML::LoadFile(registerFile.string());
         YAML::Node catchAll;

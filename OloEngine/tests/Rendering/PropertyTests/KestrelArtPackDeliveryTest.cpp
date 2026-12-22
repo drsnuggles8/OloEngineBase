@@ -37,23 +37,23 @@ namespace OloEngine::Tests
         struct Delivery
         {
             const char* Name;
-            const char* Folder; // relative to Assets/
-            std::vector<const char*> Models;
+            std::vector<const char*> Models; // glTFs without their extension, relative to Assets/Models/
 
             // Without this gtest prints the bytes, pointers included, so the listing differs per run.
             friend void PrintTo(const Delivery& delivery, std::ostream* out)
             {
-                *out << delivery.Folder;
+                *out << delivery.Name << ", " << delivery.Models.size() << " models";
             }
         };
 
         const Delivery kDeliveries[] = {
-            { "Hut", "Models/Buildings/Hut", { "Hut" } },
-            { "TicketOffice", "Models/Buildings/TicketOffice", { "TicketOffice", "TicketOfficeSnow" } },
-            { "SingleChair", "Models/Lifts/SingleChair", { "SingleChairTower", "SingleChairCarrier", "SingleChairValleyStation", "SingleChairTopStation" } },
-            { "DoubleChair", "Models/Lifts/DoubleChair", { "DoubleChairTower", "DoubleChairCarrier" } },
-            { "TBar", "Models/Lifts/TBar", { "TBarTower", "TBarCarrier" } },
-            { "SkiRack", "Models/Props/SkiRack", { "SkiRack" } },
+            // Together, because they share their maps: importing those is most of the time.
+            { "Buildings", { "Buildings/TicketOffice/TicketOffice", "Buildings/TicketOffice/TicketOfficeSnow", "Buildings/Hut/Hut", "Buildings/Hut/HutSnow", "Buildings/Hut/HutStone", "Buildings/Hut/HutStoneSnow", "Buildings/FirstAidHut/FirstAidHut", "Buildings/FirstAidHut/FirstAidHutSnow", "Buildings/SkiSchool/SkiSchool", "Buildings/SkiSchool/SkiSchoolSnow", "Buildings/Restaurant/Restaurant", "Buildings/Restaurant/RestaurantSnow",
+                             "Buildings/GroomerDepot/GroomerDepot", "Buildings/GroomerDepot/GroomerDepotOpen", "Buildings/GroomerDepot/GroomerDepotSnow", "Buildings/PumpHouse/PumpHouse", "Buildings/PumpHouse/PumpHouseSnow", "Buildings/Parking/Parking", "Buildings/Parking/ParkingSnow", "Buildings/Kiosk/Kiosk", "Buildings/Kiosk/KioskSnow", "Buildings/HayBarn/HayBarnLog", "Buildings/HayBarn/HayBarnLogSnow", "Buildings/HayBarn/HayBarnBoards", "Buildings/HayBarn/HayBarnBoardsSnow", "Buildings/Farmhouse/FarmhouseLog", "Buildings/Farmhouse/FarmhouseLogSnow", "Buildings/Farmhouse/FarmhouseRendered", "Buildings/Farmhouse/FarmhouseRenderedSnow", "Buildings/Farmhouse/FarmhouseBarn", "Buildings/Farmhouse/FarmhouseBarnSnow", "Buildings/Church/Church", "Buildings/Church/ChurchSnow", "Buildings/Gasthof/Gasthof", "Buildings/Gasthof/GasthofSnow" } },
+            { "SingleChair", { "Lifts/SingleChair/SingleChairTower", "Lifts/SingleChair/SingleChairCarrier", "Lifts/SingleChair/SingleChairValleyStation", "Lifts/SingleChair/SingleChairTopStation" } },
+            { "DoubleChair", { "Lifts/DoubleChair/DoubleChairTower", "Lifts/DoubleChair/DoubleChairCarrier" } },
+            { "TBar", { "Lifts/TBar/TBarTower", "Lifts/TBar/TBarCarrier" } },
+            { "SkiRack", { "Props/SkiRack/SkiRack" } },
         };
 
         // Every glTF material that names a colour map is on a submesh, with its three maps loaded
@@ -99,8 +99,10 @@ namespace OloEngine::Tests
             const fs::path root = TempDir() / "source";
             const fs::path package = TempDir() / "shipping";
             const fs::path pack = package / "Assets/AssetPack.olopack";
-            const fs::path folder = fs::path("Assets") / GetParam().Folder;
-            for (const char* sub : { GetParam().Folder, "Materials/Library" })
+            std::set<fs::path> folders{ "Materials/Library" };
+            for (const char* model : GetParam().Models)
+                folders.insert((fs::path("Models") / model).parent_path());
+            for (const fs::path& sub : folders)
             {
                 fs::create_directories(root / "Assets" / sub);
                 fs::copy(kestrel / "Assets" / sub, root / "Assets" / sub, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
@@ -114,7 +116,7 @@ namespace OloEngine::Tests
             std::vector<Part> parts;
             for (const char* model : GetParam().Models)
             {
-                const fs::path file = folder / (std::string(model) + ".gltf");
+                const fs::path file = fs::path("Assets/Models") / (std::string(model) + ".gltf");
                 parts.push_back({ file, Json::parse(std::ifstream(root / file)) });
             }
 

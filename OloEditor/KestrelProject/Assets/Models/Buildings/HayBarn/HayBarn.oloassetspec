@@ -1,0 +1,58 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2147).
+# Scenery without a definition: Size is each part's own bounding box above the pivot (x, y up, z), Footprint the ground it covers.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: HayBarnLog.gltf
+      Kind: Building
+      Size: [5.86, 4.06, 5.5]
+      Footprint: [-3.0, -2.8, 3.0, 2.8]
+      CloseUps:
+        - [-5.2, 1.7, 6.2, 0, 1.8, 0, 40]
+        - [6, 4.5, -6, 0, 1.8, 0, 40]
+      Reference: docs/content/reference/village-lans-1960.jpg
+      Notes:
+        Good: >-
+          Hewn logs on corner stones, weathered silver, a shingle roof under poles and stones.
+        Not there yet: >-
+          Scenery detail: nothing inside, the door does not open.
+    - Mesh: HayBarnLogSnow.gltf
+      Kind: Building
+      Size: [6.4, 4.23, 6.1]
+      Footprint: [-3.2, -3.1, 3.2, 3.1]
+      CloseUps:
+        - [5.5, 2.2, 6.8, 0, 1.8, 0, 40]
+      Reference: docs/content/reference/village-lans-1960.jpg
+      Notes:
+        Good: >-
+          A thick cushion on the roof, snow heaped round the stones.
+        Not there yet: >-
+          One fixed depth of snow.
+    - Mesh: HayBarnBoards.gltf
+      Kind: Building
+      Size: [8.09, 4.63, 7.01]
+      Footprint: [-4.1, -3.7, 4.1, 3.7]
+      CloseUps:
+        - [-6.5, 1.7, 8, 0, 1.9, 0, 42]
+        - [8, 5, -7, 0, 1.8, 0, 40]
+      Reference: docs/content/reference/barn-igls-1960.jpg
+      Notes:
+        Good: >-
+          After the Igls barn: rough boards with gaps, hewn corner posts, a strip along the gable, a gate
+          and a ladder.
+        Not there yet: >-
+          Scenery detail: the gate does not open.
+    - Mesh: HayBarnBoardsSnow.gltf
+      Kind: Building
+      Size: [8.5, 4.73, 7.31]
+      Footprint: [-4.3, -3.7, 4.3, 3.7]
+      CloseUps:
+        - [7, 2.2, 8.5, 0, 1.9, 0, 40]
+      Reference: docs/content/reference/barn-wall-igls-1960.jpg
+      Notes:
+        Good: >-
+          Snow on the roof and against the walls, the gate kept clear.
+        Not there yet: >-
+          One fixed depth of snow.
