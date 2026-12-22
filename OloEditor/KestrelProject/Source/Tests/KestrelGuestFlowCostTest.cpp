@@ -136,7 +136,8 @@ namespace Kestrel::Tests
             ground.m_WorldSizeX = ground.m_WorldSizeZ =
                 std::max(10'000.0f, 400.0f * configuration.at("data").at("groups").get<f32>() + 400.0f);
 
-            const auto busiest = GuestFlow::Read(*scene).Lifts;
+            const GuestFlow::Reading picture = GuestFlow::Read(*scene);
+            const auto& busiest = picture.Lifts;
             const u64 lift = std::ranges::max_element(busiest, {}, &GuestFlow::LiftFlow::Waiting)->Id;
             const glm::vec3 pointer(0.0f, 0.0f, 750.0f); // half way up the first group's runs
             Overlays::Description description;
@@ -149,7 +150,7 @@ namespace Kestrel::Tests
             measure(id, "Describe", 60, [&]
                     { ASSERT_TRUE(Overlays::Describe(*scene, Overlays::Kind::Guests, description, reason)) << reason; });
             measure(id, "DescribeAt", 60, [&]
-                    { sink += GuestFlow::DescribeAt(*scene, pointer).size(); });
+                    { sink += GuestFlow::DescribeAt(*scene, picture, pointer).size(); });
             measure(id, "ReadLift", 60, [&]
                     { sink += GuestFlow::ReadLift(*scene, lift)->Waiting; });
             ASSERT_NO_FATAL_FAILURE(measurePicture(id, *scene));

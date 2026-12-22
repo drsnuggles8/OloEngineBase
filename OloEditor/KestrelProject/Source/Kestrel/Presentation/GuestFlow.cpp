@@ -292,9 +292,9 @@ namespace Kestrel::GuestFlow
             const RunFlow* Run = nullptr;
         };
 
-        // What is drawn at a point, in the order BuildOverlay paints it: a queue's mark over
-        // everything, the fullest of the runs that meet there, and a lift's line where it is
-        // nearer than that run's centre line. A lift without arrows gives way to any run.
+        // What the picture of `reading` draws at a point, in the order BuildOverlay paints it: a
+        // queue's mark over everything, the fullest of the runs that meet there, and a lift's line
+        // where it is nearer than that run's centre line. A lift without arrows gives way to any run.
         Drawn DrawnAt(const Scene& scene, const Reading& reading, const glm::vec3& absolute)
         {
             Drawn drawn;
@@ -316,9 +316,11 @@ namespace Kestrel::GuestFlow
             f32 t = 0.0f;
             for (const RunFlow& run : reading.Runs)
             {
-                if (!run.Open && run.Skiers == 0)
+                // A run can be gone since the reading was drawn.
+                const auto corridor = network->GetCorridors().find(run.Segment);
+                if ((!run.Open && run.Skiers == 0) || corridor == network->GetCorridors().end())
                     continue;
-                const TArray<PlanPoint> points = CentreLine(network->GetCorridors().at(run.Segment));
+                const TArray<PlanPoint> points = CentreLine(corridor->second);
                 f32 inside = kFar;
                 for (i32 i = 0; i + 1 < points.Num(); ++i)
                 {
@@ -548,7 +550,7 @@ namespace Kestrel::GuestFlow
         notes.Add("Point at a run or lift for its numbers.");
     }
 
-    bool BuildOverlay(const Scene& scene, TerrainOverlayField& field, u64& terrain, std::string& reason)
+    bool BuildOverlay(const Scene& scene, const Reading& reading, TerrainOverlayField& field, u64& terrain, std::string& reason)
     {
         Overlays::ParcelTerrain parcel;
         if (!Overlays::FindParcelTerrain(scene, parcel, reason))
@@ -564,7 +566,6 @@ namespace Kestrel::GuestFlow
         if (!placement)
             return false;
 
-        const Reading reading = Read(scene);
         Painter paint(*placement, field);
         struct Band
         {
@@ -635,20 +636,26 @@ namespace Kestrel::GuestFlow
         }
     }
 
-    std::string DescribeAt(const Scene& scene, const glm::vec3& absolute)
+    std::string DescribeAt(const Scene& scene, const Reading& picture, const glm::vec3& absolute)
     {
-        const Reading reading = Read(scene);
-        const Drawn drawn = DrawnAt(scene, reading, absolute);
-        if (const LiftFlow* lift = drawn.Lift)
+        const Drawn drawn = DrawnAt(scene, picture, absolute);
+        if (drawn.Lift)
         {
+            const auto lift = ReadLift(scene, drawn.Lift->Id);
+            if (!lift)
+                return {};
             const auto content = Content::ForScene(scene);
             const std::string first = std::format("{}: {}", LiftName(content.Raw(), *lift), QueueLine(*lift));
             if (!Lifts::ServesQueue(lift->State))
                 return first + '\n' + std::string(Lifts::Describe(lift->Cause));
             return std::format("{}\n{} of {} riders an hour up, {} on their way", first, lift->ActualPerHour, lift->RatedPerHour, lift->OnTheirWay);
         }
-        if (const RunFlow* run = drawn.Run)
+        if (drawn.Run)
         {
+            const Reading now = Read(scene);
+            const auto run = std::ranges::find(now.Runs, drawn.Run->Segment, &RunFlow::Segment);
+            if (run == now.Runs.end())
+                return {};
             const std::string first = std::format("{}: {} {}", RunName(*PisteNetwork::Find(scene), run->Segment), run->Skiers, run->Skiers == 1 ? "skier" : "skiers");
             if (run->Capacity == 0)
                 return std::format("{}\n{} an hour down", first, run->PerHour);
@@ -658,10 +665,9 @@ namespace Kestrel::GuestFlow
         return {};
     }
 
-    u64 LiftAt(const Scene& scene, const glm::vec3& absolute)
+    u64 LiftAt(const Scene& scene, const Reading& picture, const glm::vec3& absolute)
     {
-        const Reading reading = Read(scene);
-        const Drawn drawn = DrawnAt(scene, reading, absolute);
+        const Drawn drawn = DrawnAt(scene, picture, absolute);
         return drawn.Lift ? drawn.Lift->Id : 0;
     }
 } // namespace Kestrel::GuestFlow

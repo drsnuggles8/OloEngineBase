@@ -15,10 +15,11 @@ namespace Kestrel
         internal static extern string Overlay_GetField(uint overlay, ulong rating, out byte[] classes, out uint width, out uint height, out ulong terrain);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern ulong Overlay_GetRevision(uint overlay);
-        // What the overlay draws at a point (absolute metres), up to two lines, or null.
+        // What the picture Overlay_GetField last built for this scene shows at a point (absolute
+        // metres), with the numbers of now: up to two lines, or null.
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string Overlay_GetTextAt(uint overlay, ref Vector3 absolute);
-        // The native ID of the lift whose queue or line the overlay draws there, or 0.
+        // The native ID of the lift whose queue or line that picture shows there, or 0.
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern ulong Overlay_GetLiftAt(uint overlay, ref Vector3 absolute);
         // "why the lift's queue is what it is\nwhat shortens it", or null for a lift that is not operated.

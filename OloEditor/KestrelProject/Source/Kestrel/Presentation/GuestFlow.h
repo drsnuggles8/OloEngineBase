@@ -131,15 +131,20 @@ namespace Kestrel::GuestFlow
     // ── The Guests overlay (Overlays::Kind::Guests) ─────────────────────────
 
     void DescribeOverlay(const OloEngine::Scene& scene, OloEngine::TerrainOverlayLegend& legend, OloEngine::TArray<OloEngine::FString>& notes);
-    [[nodiscard]] bool BuildOverlay(const OloEngine::Scene& scene, OloEngine::TerrainOverlayField& field, u64& terrain, std::string& reason);
+    // The picture of `reading`, which is Read(scene).
+    [[nodiscard]] bool BuildOverlay(const OloEngine::Scene& scene, const Reading& reading, OloEngine::TerrainOverlayField& field, u64& terrain,
+                                    std::string& reason);
     // What the picture is drawn from: its classes and levels, not the numbers behind
     // them, so a queue one longer does not redraw a mountain.
     void HashOverlay(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hash);
 
+    // A picture stays on screen for a few seconds while the guests move on, so what is under the
+    // pointer comes from the reading it was drawn from (`picture`), and the numbers from now.
+
     // The run or lift drawn on top at a point (absolute metres; its height is ignored) in two
     // lines, what it is with how many guests, then its flow. Empty where nothing is drawn.
-    [[nodiscard]] std::string DescribeAt(const OloEngine::Scene& scene, const glm::vec3& absolute);
+    [[nodiscard]] std::string DescribeAt(const OloEngine::Scene& scene, const Reading& picture, const glm::vec3& absolute);
     // The lift whose queue or line is drawn at the point, or 0: from strategy distance its
     // queue's mark is what a player can click, not its station.
-    [[nodiscard]] u64 LiftAt(const OloEngine::Scene& scene, const glm::vec3& absolute);
+    [[nodiscard]] u64 LiftAt(const OloEngine::Scene& scene, const Reading& picture, const glm::vec3& absolute);
 } // namespace Kestrel::GuestFlow

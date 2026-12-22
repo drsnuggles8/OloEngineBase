@@ -285,7 +285,8 @@ namespace Kestrel::Tests
     TEST(KestrelGuestFlow, TheNotesAndThePointerNameTheSameQueues)
     {
         auto scene = BusyMorning();
-        Reading reading = Read(*scene);
+        const Reading picture = Read(*scene);
+        Reading reading = picture;
         reading.Lifts.RemoveAll([](const LiftFlow& lift)
                                 { return lift.Waiting == 0; });
         ASSERT_FALSE(reading.Lifts.IsEmpty());
@@ -304,14 +305,52 @@ namespace Kestrel::Tests
         {
             const auto bottom = network.GetNodes().at(network.GetGraph().Segments.at(lift.Id).From).Position;
             const glm::vec3 mark(static_cast<f32>(bottom.X) * 0.01f, 0.0f, static_cast<f32>(bottom.Z) * 0.01f);
-            EXPECT_EQ(DescribeAt(*scene, mark), std::format("{}\n{} of {} riders an hour up, {} on their way", lineOf(lift), lift.ActualPerHour,
-                                                            lift.RatedPerHour, lift.OnTheirWay));
-            EXPECT_EQ(LiftAt(*scene, mark), lift.Id);
+            EXPECT_EQ(DescribeAt(*scene, picture, mark), std::format("{}\n{} of {} riders an hour up, {} on their way", lineOf(lift), lift.ActualPerHour,
+                                                                     lift.RatedPerHour, lift.OnTheirWay));
+            EXPECT_EQ(LiftAt(*scene, picture, mark), lift.Id);
         }
         const glm::vec3 empty(3'900.0f, 0.0f, 3'900.0f);
-        EXPECT_EQ(DescribeAt(*scene, empty), "") << "nothing is drawn there";
-        EXPECT_EQ(LiftAt(*scene, empty), 0u);
-        EXPECT_EQ(DescribeAt(*scene, { std::numeric_limits<f32>::quiet_NaN(), 0.0f, 0.0f }), "");
+        EXPECT_EQ(DescribeAt(*scene, picture, empty), "") << "nothing is drawn there";
+        EXPECT_EQ(LiftAt(*scene, picture, empty), 0u);
+        EXPECT_EQ(DescribeAt(*scene, picture, { std::numeric_limits<f32>::quiet_NaN(), 0.0f, 0.0f }), "");
+    }
+
+    // The picture stays on screen for a few seconds. A queue that boards meanwhile keeps its mark
+    // there, and the mark keeps its lift; the numbers are those of now.
+    TEST(KestrelGuestFlow, AMarkOnScreenOpensItsLiftAfterItsQueueHasBoarded)
+    {
+        auto scene = BusyMorning();
+        Reading picture = Read(*scene);
+        auto& lifts = Lifts::Ensure(*scene);
+        const auto& network = *PisteNetwork::Find(*scene);
+        u32 marks = 0;
+        for (Lifts::Lift& lift : lifts.Operated)
+        {
+            const auto& line = network.GetGraph().Segments.at(lift.Id);
+            const auto bottom = network.GetNodes().at(line.From).Position, top = network.GetNodes().at(line.To).Position;
+            if (lift.QueueLength() == 0 || bottom.Z < 10'000)
+                continue; // the stations of the base area lie close together
+            const glm::vec2 along = glm::normalize(glm::vec2(static_cast<f32>(top.X - bottom.X), static_cast<f32>(top.Z - bottom.Z)));
+            // Inside the smallest mark (20 m), outside the lift's line (14 m).
+            const glm::vec3 beside(static_cast<f32>(bottom.X) * 0.01f - along.y * 18.0f, 0.0f, static_cast<f32>(bottom.Z) * 0.01f + along.x * 18.0f);
+            lift.QueueHead = static_cast<u32>(lift.Queue.Num());
+            lift.Queued = {};
+            EXPECT_EQ(LiftAt(*scene, Read(*scene), beside), 0u) << "the next picture has no mark there";
+            EXPECT_EQ(LiftAt(*scene, picture, beside), lift.Id);
+            const std::string text = DescribeAt(*scene, picture, beside);
+            EXPECT_TRUE(text.starts_with(std::format("Lift #{}: 0 waiting", lift.ConstructionObject))) << text;
+            ++marks;
+        }
+        EXPECT_GT(marks, 0u);
+
+        // What was demolished since the picture was drawn is not there to read or open.
+        Reading gone;
+        gone.Runs.Add({ 987'654'321, 5, 10, 60, true });
+        LiftFlow lift = picture.Lifts[0];
+        lift.Id = 987'654'322;
+        gone.Lifts.Add(lift);
+        EXPECT_EQ(DescribeAt(*scene, gone, glm::vec3(0.0f)), "");
+        EXPECT_EQ(LiftAt(*scene, gone, glm::vec3(0.0f)), 0u);
     }
 
     // The sign over a valley station, read from any distance without the overlay.
@@ -405,11 +444,11 @@ namespace Kestrel::Tests
         };
         const u64 closed = Overlays::Revision(*scene, Overlays::Kind::Guests);
         EXPECT_EQ(painted(), 0) << "closed, with nobody on it";
-        EXPECT_EQ(DescribeAt(*scene, onRun), "");
+        EXPECT_EQ(DescribeAt(*scene, Read(*scene), onRun), "");
         ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kOpen, Construction::ObjectCommand{ Construction::Find(*scene)->Records.Last().Id }));
         EXPECT_NE(Overlays::Revision(*scene, Overlays::Kind::Guests), closed);
         EXPECT_GT(painted(), 300) << "an open run is drawn, wide enough to see, before anyone skis it";
-        EXPECT_EQ(DescribeAt(*scene, onRun), "Larch Meadow: 0 skiers\n0 % full, 0 an hour down");
+        EXPECT_EQ(DescribeAt(*scene, Read(*scene), onRun), "Larch Meadow: 0 skiers\n0 % full, 0 an hour down");
 
         Overlays::Description description;
         std::string reason;
@@ -454,7 +493,7 @@ namespace Kestrel::Tests
             ASSERT_TRUE(placement) << reason;
             const glm::uvec2 cell(placement->CellOf(meeting));
             const bool busy = field.At(cell.x, cell.y) == static_cast<u8>(Crowding::Busy);
-            const std::string text = DescribeAt(*scene, { meeting.x, 0.0f, meeting.y });
+            const std::string text = DescribeAt(*scene, Read(*scene), { meeting.x, 0.0f, meeting.y });
             EXPECT_TRUE(text.starts_with(busy ? std::format("Larch Meadow: {} skiers\n", crowd) : std::string("Larch Meadow: 1 skier\n")))
                 << "stretch " << run.Segment << (busy ? " is" : " is not") << " on top: " << text;
             onTop += busy ? 1u : 0u;
@@ -464,8 +503,9 @@ namespace Kestrel::Tests
         // The tow is closed and draws no arrows: a run drawn over its line is what shows there,
         // and its line answers only where nothing else is drawn.
         const auto& network = *PisteNetwork::Find(*scene);
-        ASSERT_EQ(Read(*scene).Lifts.Num(), 1);
-        const u64 tow = Read(*scene).Lifts[0].Id;
+        const Reading picture = Read(*scene);
+        ASSERT_EQ(picture.Lifts.Num(), 1);
+        const u64 tow = picture.Lifts[0].Id;
         const auto& line = network.GetGraph().Segments.at(tow);
         const auto metres = [&](u64 node)
         {
@@ -474,8 +514,8 @@ namespace Kestrel::Tests
         };
         const glm::vec3 bottom = metres(line.From), top = metres(line.To);
         const glm::vec3 nearTop = top + glm::normalize(bottom - top) * 5.0f;
-        EXPECT_TRUE(DescribeAt(*scene, nearTop).starts_with("Larch Meadow: ")) << DescribeAt(*scene, nearTop);
-        EXPECT_EQ(LiftAt(*scene, nearTop), 0u);
-        EXPECT_EQ(LiftAt(*scene, (bottom + top) * 0.5f), tow);
+        EXPECT_TRUE(DescribeAt(*scene, picture, nearTop).starts_with("Larch Meadow: ")) << DescribeAt(*scene, picture, nearTop);
+        EXPECT_EQ(LiftAt(*scene, picture, nearTop), 0u);
+        EXPECT_EQ(LiftAt(*scene, picture, (bottom + top) * 0.5f), tow);
     }
 } // namespace Kestrel::Tests

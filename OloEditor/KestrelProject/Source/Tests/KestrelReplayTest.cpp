@@ -1756,8 +1756,8 @@ namespace Kestrel::Tests
 
                 const auto reading = GuestFlow::Read(stepped);
                 mostRead = std::max(mostRead, reading.Guests);
-                (void)GuestFlow::DescribeAt(stepped, glm::vec3(0.0f));
-                (void)GuestFlow::LiftAt(stepped, glm::vec3(0.0f));
+                (void)GuestFlow::DescribeAt(stepped, reading, glm::vec3(0.0f));
+                (void)GuestFlow::LiftAt(stepped, reading, glm::vec3(0.0f));
                 if (!reading.Lifts.IsEmpty())
                     (void)GuestFlow::ReadLift(stepped, reading.Lifts[0].Id);
                 if (at % 60 == 0)

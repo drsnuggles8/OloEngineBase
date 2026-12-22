@@ -273,7 +273,11 @@ riders load more easily, or a run to another lift. Whether a player finds the ca
 without help is the human-validation question of #1867.
 
 The pointer reads what is on top where shapes meet: a queue's mark, then a lift with arrows if its line is
-nearer than the run's, then the run.
+nearer than the run's, then the run. The picture is drawn again at most every four seconds. Until then what
+is under the pointer, and the lift a click opens, are what the picture shows, and the numbers are those of now.
+
+The station sign gives the queue, its wait and the riders on the line as of the last clock tick, like the
+panel, while the chairs under it fill between ticks.
 
 `KestrelInvariance` replays every scenario to the recorded digest while the overlay is placed on the terrain
 and taken off again every few frames, and its texts are read before each step (`*_GuestFlow`,

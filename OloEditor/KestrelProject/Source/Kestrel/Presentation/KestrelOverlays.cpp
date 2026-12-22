@@ -597,6 +597,17 @@ namespace Kestrel::Overlays
             return ToMono(text);
         }
 
+        // The last Guests picture C# fetched to draw: its scene, and the reading it shows, which
+        // is what the pointer is over until the next one (GuestFlow.h).
+        WeakRef<Scene> s_GuestsScene;
+        GuestFlow::Reading s_GuestsPicture;
+
+        // Null for another overlay, and for a scene without such a picture.
+        const GuestFlow::Reading* GuestsPicture(const Scene* scene, u32 kind)
+        {
+            return scene && kind == static_cast<u32>(Kind::Guests) && s_GuestsScene.Lock().Raw() == scene ? &s_GuestsPicture : nullptr;
+        }
+
         // The field `kind` shows, its size and the terrain entity it covers; null when
         // built, the reason otherwise. The engine's TerrainOverlay draws it (C#).
         MonoString* ScriptGetField(u32 kind, u64 rating, MonoArray** classes, u32* width, u32* height, u64* terrain)
@@ -605,14 +616,22 @@ namespace Kestrel::Overlays
             *width = 0;
             *height = 0;
             *terrain = 0;
-            const Scene* scene = ScriptEngine::GetSceneContext();
+            Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene)
                 return ToMono("There is no active scene.");
             if (!ValidKind(kind) || static_cast<Kind>(kind) == Kind::None)
                 return ToMono("Unknown overlay.");
             TerrainOverlayField field;
             std::string reason;
-            if (!BuildField(*scene, static_cast<Kind>(kind), field, *terrain, reason, rating))
+            if (static_cast<Kind>(kind) == Kind::Guests)
+            {
+                s_GuestsScene = {};
+                s_GuestsPicture = GuestFlow::Read(*scene);
+                if (!GuestFlow::BuildOverlay(*scene, s_GuestsPicture, field, *terrain, reason))
+                    return ToMono(reason);
+                s_GuestsScene = WeakRef<Scene>(scene);
+            }
+            else if (!BuildField(*scene, static_cast<Kind>(kind), field, *terrain, reason, rating))
                 return ToMono(reason);
             MonoArray* array = ::mono_array_new(::mono_domain_get(), ::mono_get_byte_class(), static_cast<uintptr_t>(field.Classes.Num()));
             std::memcpy(::mono_array_addr_with_size(array, 1, 0), field.Classes.GetData(), static_cast<sizet>(field.Classes.Num()));
@@ -633,9 +652,10 @@ namespace Kestrel::Overlays
         MonoString* ScriptDescribeAt(u32 kind, const glm::vec3* absolute)
         {
             const Scene* scene = ScriptEngine::GetSceneContext();
-            if (!scene || !absolute || kind != static_cast<u32>(Kind::Guests))
+            const GuestFlow::Reading* picture = GuestsPicture(scene, kind);
+            if (!picture || !absolute)
                 return nullptr;
-            const std::string text = GuestFlow::DescribeAt(*scene, *absolute);
+            const std::string text = GuestFlow::DescribeAt(*scene, *picture, *absolute);
             return text.empty() ? nullptr : ToMono(text);
         }
 
@@ -643,7 +663,8 @@ namespace Kestrel::Overlays
         u64 ScriptGetLiftAt(u32 kind, const glm::vec3* absolute)
         {
             const Scene* scene = ScriptEngine::GetSceneContext();
-            return scene && absolute && kind == static_cast<u32>(Kind::Guests) ? GuestFlow::LiftAt(*scene, *absolute) : 0;
+            const GuestFlow::Reading* picture = GuestsPicture(scene, kind);
+            return picture && absolute ? GuestFlow::LiftAt(*scene, *picture, *absolute) : 0;
         }
 
         // Why the lift's queue is what it is, a line break, and what shortens it (empty
@@ -700,7 +721,7 @@ namespace Kestrel::Overlays
             case Kind::SnowQuality:
                 return SnowField(scene, kind, field, terrain, reason);
             case Kind::Guests:
-                return GuestFlow::BuildOverlay(scene, field, terrain, reason);
+                return GuestFlow::BuildOverlay(scene, GuestFlow::Read(scene), field, terrain, reason);
             case Kind::None:
             case Kind::Count:
                 break;
