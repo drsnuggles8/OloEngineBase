@@ -93,8 +93,9 @@ namespace Kestrel::GuestFlow
         u32 Waiting = 0;
         std::array<u32, Lifts::kSkillCount> Skills{}; // of those waiting
         u32 WaitSeconds = 0;                          // Lifts::QueueWaitSeconds
-        u32 Joined = 0;                               // of those waiting, in the last kTrendMinutes and the started
-        u32 Boarded = 0;                              // minute before them; those who boarded in the same time
+        // Since the start of the minute kTrendMinutes ago:
+        u32 Joined = 0;  // of those waiting
+        u32 Boarded = 0; // those who left the queue for a seat
         u32 RatedPerHour = 0;
         u32 ActualPerHour = 0;
         u32 MissedPercent = 0; // of the seats those waiting are offered (Lifts::QueueMissedPercent)

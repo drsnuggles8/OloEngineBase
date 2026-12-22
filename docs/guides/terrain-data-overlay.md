@@ -79,8 +79,8 @@ the ground under it, while walls are left clear. KESTREL keeps that (its decisio
 
 MSAA and upscaling: the decal reconstructs world position from the scene depth like every decal, so it
 follows the decal pass on those paths. The decal projects a texture top-down. `Resolution` is the
-side of the whole terrain's image, so a texel covers the terrain's size over `Resolution` of ground, in a crop
-too: its image has fewer texels, not other ones. KESTREL's slope and snow maps bake 2048² over 10 km, about 5 m per
+side of the whole terrain's image, so a texel covers the terrain's size over `Resolution` of ground. A crop's
+image has fewer texels of that same size. KESTREL's slope and snow maps bake 2048² over 10 km, about 5 m per
 texel. Its runs and guests are sparse fields of 2.4 m and 4 m cells, baked a texel to a cell around what they cover.
 
 ## Evidence
