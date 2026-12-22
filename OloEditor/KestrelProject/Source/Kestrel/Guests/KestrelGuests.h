@@ -60,6 +60,9 @@ namespace Kestrel::Guests
     inline constexpr std::string_view kSetDayPassPriceCommand = "Kestrel.SetDayPassPrice";
     // Test-only: the stand-in demand until #1751 (resort choice, G-03).
     inline constexpr std::string_view kSetArrivalsCommand = "Kestrel.Test.SetGuestArrivals";
+    // Test-only: injures a guest skiing a run now, for the ski patrol's tests,
+    // replays and captures (#1857). Real injuries are one crash in ten.
+    inline constexpr std::string_view kInjureSkierCommand = "Kestrel.Test.InjureSkier";
 
     // Scheduler names.
     inline constexpr std::string_view kStateChannel = "Kestrel.GuestsState";
@@ -152,6 +155,18 @@ namespace Kestrel::Guests
         inline constexpr u32 kBreak = 20 * 60;
         inline constexpr u32 kWalkMetres = 80;
         inline constexpr u32 kRiskScale = 1'000'000;
+
+        // With a ski patrol (#1857). A guest lies patiently for this long, then
+        // loses a mood point per kWaitSecondsPerPoint, at most kWaitLossMax.
+        inline constexpr u32 kToleratedHelpSeconds = 5 * 60;
+        inline constexpr u32 kWaitSecondsPerPoint = 10;
+        inline constexpr u32 kWaitLossMax = 300;
+        // Skiing past somebody injured with nobody there yet, once a day.
+        inline constexpr i32 kUnattendedMood = 40;
+        // A crash is half as likely again on a run nobody has swept today: the
+        // roll is taken at two thirds.
+        inline constexpr u32 kUnsweptRollNumerator = 2;
+        inline constexpr u32 kUnsweptRollDenominator = 3;
     } // namespace Tuning
 
     // Risk per million runs. Speed is relative to the segment's published
@@ -185,6 +200,13 @@ namespace Kestrel::Guests
     };
     static_assert(sizeof(SetArrivalsCommand) == 16);
 
+    // Test-only. The first uninjured guest by ID on ski segment Segment falls now.
+    struct InjureSkierCommand
+    {
+        u64 Segment = 0;
+    };
+    static_assert(sizeof(InjureSkierCommand) == 8);
+
     // ── Queries ─────────────────────────────────────────────────────────────
 
     [[nodiscard]] const KestrelGuestsComponent* Find(const OloEngine::Scene& scene);
@@ -197,6 +219,13 @@ namespace Kestrel::Guests
     [[nodiscard]] Lifts::Skill LiftSkillOf(u32 skill);
     // Utility points of a run of `rank` for a guest (0 at a perfect fit, negative otherwise).
     [[nodiscard]] i32 FitPoints(const Guest& guest, u32 rank);
+
+    // How far down its run, per mille, an injured guest falls (with a ski patrol).
+    [[nodiscard]] u32 FallPermille(const Guest& guest);
+    // The ski patrol (#1857) has brought an injured guest (kDown) down, who lay
+    // `waited` seconds before anybody came: it goes home, unbilled (G-14). False
+    // when the guest is no longer there.
+    bool EvacuateInjured(OloEngine::Scene& scene, u64 id, u64 waited);
 
     // Guests not departed, and how many of them do what.
     struct Census

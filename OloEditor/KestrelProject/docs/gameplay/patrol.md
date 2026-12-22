@@ -1,0 +1,128 @@
+# Ski patrol
+
+Status: implemented by #1857 for checkpoint CP4. The tuning (EXP-05, EXP-07, EXP-14) is proposed, not
+decided, and no human has played it. Code: `Source/Kestrel/Patrol/`. Applies [G-09](guests-and-networks.md#g-09),
+[G-11](guests-and-networks.md#g-11), [G-14](guests-and-networks.md#g-14) and [AUD-15](snow-and-weather.md#aud-15);
+prepares [W-10](snow-and-weather.md#w-10) and [AUD-24](snow-and-weather.md#aud-24).
+
+The patrol sweeps the runs before they open, stands by at the lift tops, reaches injured guests and does the
+avalanche rules' field work. It draws no random numbers.
+
+## Switching it on
+
+**A world has a patrol when it has a `KestrelPatrolComponent`.** Two ways to give it one:
+
+- author the component in the scene (`KestrelPatrolComponent: {}` on the construction site's entity, all fields
+  at their defaults), which is how the CP4 start scene should do it;
+- send `Kestrel.SetPatrol`, which creates it.
+
+`KestrelStart.olo` has none, so the CP1 First Descent and CP2 First Business labs play as before: injured
+guests get the abstract recovery at the run's end, runs open unswept, and the HUD shows no patrol.
+
+## The crew
+
+The crew is a staff count, not named people. Automatic hiring takes one patroller for each started 3.6 km of
+open run (600 s of a typical guest's skiing). The player may set a number from 0 to 256 instead. The shift runs
+from 90 minutes before the lifts open to 90 minutes after they close, on ski-season days. A patroller earns 120 %
+of the lift operator's hourly wage in `Economy.olocontent`, posted each tick to `Wages`; a refused posting is
+retried and settles before the month closes, as the lifts' does. Whoever is on a call when the shift ends
+finishes it, paid.
+
+**Posts.** Patrollers stand by at the tops of the lifts, placed one at a time where each shortens the ways to all
+open runs together the most. When nobody can shorten them further, the next patrollers start a second layer.
+Without a lift they stand at run tops.
+
+**Ways.** A patroller skis a run in 70 % of a typical guest's time and rides any lift whose only shut gate is the
+hour, without queuing. Straight across on foot (2 s a metre) is taken whenever it is faster, so every place can
+be reached.
+
+## Injured guests
+
+A crash injures one guest in ten, as [before](guests.md#crashes-and-satisfaction). With a patrol the guest falls
+30 to 70 % of the way down (fixed by its ID and the run's start), and lies there, still counted on the run:
+
+1. The free patroller who can be there first takes the call. A slide comes before a crash, then the longest wait.
+2. Treating takes 10 minutes. The sled then takes twice a typical guest's time for the rest of the run.
+3. At the foot of the run the guest leaves as `Injured`. Nobody is billed, whatever they have left (G-14).
+
+**Nobody waits longer than 40 minutes.** A guest no patroller can reach by then is reached by the mountain rescue
+from the valley, with a crew, without one and outside the shift. Anyone still out at midnight goes home with the
+[other guests still out](guests.md), and the wait until then counts.
+
+**What the wait costs.** After five minutes a casualty loses one mood point per 10 seconds, at most 300. A guest
+who skis past a casualty nobody has reached yet loses 40, once a day. Both count as the `Crash` complaint.
+
+### Response time
+
+`Patrol::ResponseOf(scene)` returns today's and yesterday's `ResponseDay`: guests reached, how many of them by
+outside help, all waits together, and the longest. `AverageSeconds()` is the mean. The reputation work (#1860)
+reads this for the safety category (G-11); the patrol keeps no reputation of its own. It is empty without a
+patrol, and a day with `Reached` 0 says nothing about safety either way.
+
+## Opening sweeps
+
+Each run waits for a sweep every morning, and again whenever it reopens. Guests' routes and the resort's demand
+leave it out until then. A sweep takes three times a typical guest's run, more on the snow it finds: twice that
+in powder, half as much again on ice or chopped-up snow, a quarter more in slush. A patroller finishes its sweep
+before it answers a call.
+
+- **Policy.** `Automatic` holds runs for their sweep; `Off` opens them unswept.
+- **Order.** Each run is swept in turn, first, or is waived: it opens at once and is swept last.
+- **Nobody hired.** Runs open unswept, so a resort without a crew is riskier, never shut.
+- **Unswept runs.** A crash is half as likely again.
+- **Switched on during opening hours.** Runs guests already ski count as swept.
+
+## Avalanche duties (#1739)
+
+The interface only: there are no avalanche rules or visuals here.
+
+| call | does |
+|---|---|
+| `Patrol::OrderControl` | control work in a sector, before the sweeps; one open order a sector, kept overnight |
+| `Patrol::ControlledAt` | when control work in a sector was last finished; how long it lasts is #1739's rule |
+| `Patrol::ReportAvalanche` | a rescue before every crash, with the same 40-minute limit; counts in the response time |
+| `Patrol::FindTask` | a call's progress, by the ID the two orders return |
+
+A guest named in a rescue must be down (`Guests::kDown`) on a run, and goes home through
+`Guests::EvacuateInjured`. Closing runs with a reason is #1739's.
+
+## Commands
+
+| command | payload | refused |
+|---|---|---|
+| `Kestrel.SetPatrol` | automatic crew (0 or 1), patrollers, sweeps (0 automatic, 1 off) | more than 256, or a number with the automatic crew |
+| `Kestrel.SetRunSweep` | ski segment, order (0 in turn, 1 first, 2 waived) | no patrol, or not a ski run |
+| `Kestrel.Test.InjureSkier` | ski segment; injures the first guest by ID skiing it | nobody uninjured is skiing it |
+
+## On screen
+
+The feed has one patrol line: a casualty with the run's name and the minutes until help, else the runs still to be
+swept, else the day's average. A piste's details say whether it is swept and when it opens, and how soon help
+reaches its middle. There, **O** steps the sweep order, **Page Up / Page Down** change the crew and **Home** returns
+it to automatic.
+
+On the mountain (`GuestCrowd::MapPatroller`, `MapRescuer`) every patroller is the Garnet skier until the
+[patroller model](../content/asset-catalogue.md) exists. They stand at their posts, ski the run they sweep, come
+down to a casualty, stand beside it and lead it to the foot of the run. A patroller on its way over lifts and
+other runs is not drawn, because the state holds no route. The sled has no model yet: the casualty slides in its
+held fall pose. The patrol makes no sound of its own.
+
+State views: `Kestrel.Patrol` (one row), `Kestrel.PatrolTasks` (a row per open call) and `Kestrel.PatrolRuns` (a
+row per run, with its cover in seconds). `KestrelPatrol.h` lists the columns.
+
+## Save and digest
+
+One save block, format 1, and one [digest section](../validation/deterministic-core.md#the-state-digest),
+`Kestrel.Patrol`. Ways and posts are rebuilt on load. The save refuses a crew and calls that do not name each
+other, times out of order and response times that do not add up.
+
+**Provisional numbers.** Save version 15 and digest version 26 assume #2157 merges first with 14 and 25. When
+the order changes, renumber in: `KestrelModule.h` (`kSaveVersion`), `KestrelStateDigest.h` (`kVersion`),
+`KestrelReplayTest.cpp` (the pinned version), `deterministic-core.md`, this section, and the two pinned digests in
+`KestrelStateDigestTest.cpp` and `KestrelWeatherTest.cpp`.
+
+## Lab
+
+[`cp4-ski-patrol.json`](../../Fixtures/cp4-ski-patrol.json) runs the [guest fixture](../validation/headless-fixture.md#guest-fixture)'s
+5k day with no crew, 4, 16 and the automatic crew. `metrics.patrol` reports the response times, wages and sweeps;
+the invariant `injured_guests_reached` holds when no casualty was lost or waited past the limit.

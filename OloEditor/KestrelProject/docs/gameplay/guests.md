@@ -140,8 +140,9 @@ current refinement level determine surface quality. Missing fields and off-map s
 snow. A bare cell remains bare.
 One crash in ten causes injury under the proposed tuning. An injured skier leaves occupancy at the
 end of the run and receives unconditional abstract recovery (`Injured`). This keeps accident response
-([G-09](guests-and-networks.md#g-09), G-14) separate from a stranded guest's recovery. Staffed patrol
-is #1857. A lift fall can use the same response after hand-off (#2015).
+([G-09](guests-and-networks.md#g-09), G-14) separate from a stranded guest's recovery. In a resort with a
+[ski patrol](patrol.md) (#1857) it falls part-way down instead and lies on the run until the patrol has brought
+it down. A lift fall can use the same response after hand-off (#2015).
 
 Mood is each visitor's 0–1000 satisfaction score. The day report counts each visitor once per
 complaint category ([G-11](guests-and-networks.md#g-11)). Long waits and turned-away queues retain
@@ -169,6 +170,7 @@ rider is at the bottom station and makes its own next choice there.
 | command | payload | does |
 |---|---|---|
 | `Kestrel.SetDayPassPrice` | price, minor units | the day pass, 0 to 100,000,000. The seam #1751's pricing sets |
+| `Kestrel.Test.InjureSkier` | ski segment | injures the first uninjured guest by ID skiing it ([ski patrol](patrol.md#commands)); refused when there is none |
 | `Kestrel.Test.SetGuestArrivals` | access node, visitors a day, beginner and intermediate percent | an arrival source; 0 visitors removes it, even after its node is gone. Otherwise refused for a node that is not an access node, shares above 100 %, more than 1,000,000 a day or more than 256 sources |
 
 ## State view
@@ -217,7 +219,7 @@ and its riders share one grip transform (#1744).
 |---|---|
 | deciding at a node | standing (`Queue` clip) within 2-6 m of the node, at the node's height |
 | skiing a run | on the run's centre line, at its share of the run's time (start to end second), offset by its `lateral` lane and a turn weave whose wavelength grows with skill (12 m to 26 m). The clip follows the #1930 mapper (`SelectSkierAnimation`): below 420 skill the snowplough family, otherwise parallel; a turn's direction (the run's own bend plus the weave) picks the left or right clip, a straight stretch the centre one. No carving skis in the slice era |
-| injured on a run | skis, then lies in the held end pose of `Fall` part-way down (30-70 % of the run) until the patrol's recovery at the run's end |
+| injured on a run | skis, then lies in the held end pose of `Fall` part-way down (30-70 % of the run) until the recovery at the run's end; with a [ski patrol](patrol.md#on-screen), until its sled brings it down |
 | queueing for a lift | standing in rows of three behind the bottom station, in queue order, facing the lift, on the ground there (the terrain where it agrees with the station, else the line's gradient carried on downhill) |
 | riding | The arrival second and carrier phase identify the grip. A seated skier follows its chair's swing with the `Chair` clip. T-bar and rope-tow riders use `TBar` on the snow. Riders move off the grip at the upper station during unloading. Network fixtures without engineered supports retain the approximate station-to-station ride. |
 | resting in a restaurant or hut, gone home | not drawn |

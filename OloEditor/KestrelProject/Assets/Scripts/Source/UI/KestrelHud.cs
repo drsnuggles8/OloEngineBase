@@ -852,10 +852,17 @@ namespace Kestrel.UI
                 key = KeyCode.PageDown;
             else if (Input.IsKeyJustPressed(KeyCode.PageUp))
                 key = KeyCode.PageUp;
+            else if (Input.IsKeyJustPressed(KeyCode.O))
+                key = KeyCode.O;
             else
                 return;
 
-            if (m_BuildMode == null || !ToolShortcutPressed())
+            if (m_BuildMode != null && ToolShortcutPressed())
+                return;
+            // A piste's details set its sweep and the ski patrol (#1857), a lift's the operators.
+            if (m_BuildMode?.Construction.IsNamedTrail(m_SelectedBuilding) == true)
+                m_Resort.Patrol.ApplyKey(m_SelectedBuilding, key);
+            else if (key != KeyCode.O)
                 ApplyOperatorKey(SelectedLift(), key);
         }
 
@@ -1097,8 +1104,10 @@ namespace Kestrel.UI
             string refusal = HudFormat.CommandRefusals(m_View);
             var (lifts, notices) = HudFormat.ServiceAvailability(m_View);
             string feedback = ShowGuests && m_View is NativeResort native ? native.GuestFeedback : null;
+            string patrol = m_Resort.Patrol.FeedLine(m_View.Now, m_View.FindBuilding(m_Resort.Patrol.CasualtyOn)?.Name ?? "a piste");
             int liftRow = m_Feed.Visible.Count + (refusal == null ? 0 : 1);
-            int noticeRow = liftRow + 1 + (feedback == null ? 0 : 1);
+            int patrolRow = patrol == null ? -1 : liftRow + 1;
+            int noticeRow = liftRow + 1 + (feedback == null ? 0 : 1) + (patrol == null ? 0 : 1);
             m_ShownFeedRows = Math.Min(FeedRows, noticeRow + (notices == null ? 0 : 1));
             for (int i = 0; i < FeedRows; ++i)
             {
@@ -1113,7 +1122,7 @@ namespace Kestrel.UI
                 bool isRefusal = !isNotification && refusal != null && i == m_Feed.Visible.Count;
                 StatusBadge badge = isNotification ? HudFormat.NotificationBadge(notification.Kind)
                     : isRefusal ? HudFormat.NotificationBadge(NotificationKind.Warning) : HudFormat.NotificationBadge(NotificationKind.Info);
-                string line = i == liftRow ? lifts : i == noticeRow ? notices : feedback;
+                string line = i == liftRow ? lifts : i == noticeRow ? notices : i == patrolRow ? patrol : feedback;
                 SetText(m_FeedText[i], isNotification ? HudFormat.NotificationLine(notification) : isRefusal ? refusal : line);
                 SetText(m_FeedGlyph[i], badge.Glyph);
                 KestrelStyle.Panel(m_FeedBadge[i], KestrelStyle.Tone(badge.Tone));
@@ -1158,7 +1167,11 @@ namespace Kestrel.UI
             bool operable = building != null && m_BuildMode?.Construction.IsBuilding(building.Id) == true;
             bool food = operable && BuildingService.ServesFood(m_BuildMode.Construction.DefinitionOf(building.Id));
             if (plant || (building != null && route && m_BuildMode != null))
+            {
                 content = m_BuildMode.Construction.Snow.Describe(building, content);
+                if (!isLift && !plant && m_Resort.Patrol.Describe(building.Id, m_View.Calendar) is string patrol)
+                    content = new InfoPanelContent(content.Title, content.Subtitle, content.Badge, content.Summary, $"{patrol}\n{content.Detail}");
+            }
             else if (operable)
             {
                 InternalCalls.Construction_GetOperation(building.Id, out ulong left, out _, out _, out long testCost);

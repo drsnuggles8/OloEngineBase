@@ -12,6 +12,7 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
@@ -32,6 +33,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <array>
@@ -680,7 +682,8 @@ namespace Kestrel
             for (const auto& [key, value] : config.items())
             {
                 if (key != "visitors" && key != "groups" && key != "beginner_percent" && key != "intermediate_percent" && key != "min_peak" &&
-                    key != "speed" && key != "warm_to_minute" && key != "restaurant" && key != "slope_percent")
+                    key != "speed" && key != "warm_to_minute" && key != "restaurant" && key != "slope_percent" &&
+                    key != "patrol" && key != "patrollers")
                     throw std::invalid_argument("unexpected field in the KESTREL guest configuration: " + key);
             }
             const u32 visitors = ReadUnsigned(config, "visitors", 1, Guests::kMaxVisitorsPerDay);
@@ -690,11 +693,20 @@ namespace Kestrel
             const u32 speed = config.contains("speed") ? ReadUnsigned(config, "speed", 0, Clock::kMaxSpeed) : 0;
             if (config.contains("speed") != config.contains("warm_to_minute"))
                 throw std::invalid_argument("A guest rate sample needs both a speed and a starting minute.");
+            // The ski patrol lab (#1857): "patrol" 1 switches the patrol on, with the
+            // automatic crew or exactly "patrollers".
+            const bool patrol = config.contains("patrol") && ReadUnsigned(config, "patrol", 0, 1) != 0;
+            const bool counted = config.contains("patrollers");
+            const u32 patrollers = counted ? ReadUnsigned(config, "patrollers", 0, Patrol::kMaxPatrollers) : 0;
+            if (counted && !patrol)
+                throw std::invalid_argument("A number of patrollers needs \"patrol\": 1.");
             const u32 warmTo = config.contains("warm_to_minute") ? ReadUnsigned(config, "warm_to_minute", 1, 1'439) : 0;
             BuildRegion(scene, { .Groups = groups,
                                  .Restaurants = config.contains("restaurant") ? ReadUnsigned(config, "restaurant", 0, 1) : 0,
                                  .TestStaffing = true,
                                  .SlopePercent = config.contains("slope_percent") ? ReadUnsigned(config, "slope_percent", 1, 100) : 0 });
+            if (patrol)
+                ApplyNetworkEdit(scene, Patrol::kSetPatrolCommand, Patrol::SetPatrolCommand{ counted ? 0u : 1u, patrollers, 0, 0 });
             ApplyNetworkEdit(scene, Guests::kSetArrivalsCommand,
                              Guests::SetArrivalsCommand{ kGuestAccessNode, visitors, static_cast<u16>(beginners), static_cast<u16>(intermediates) });
 
@@ -861,6 +873,31 @@ namespace Kestrel
                                                            guests->Day.Meals <= guests->ArrivedToday && food == static_cast<i64>(guests->Day.Meals) * Guests::Tuning::kMealPrice
                                                        ? Json(true)
                                                        : Json("meal count, revenue and FoodAndBeverage do not reconcile");
+            }
+            if (const auto* patrol = Patrol::Find(scene))
+            {
+                u32 waiting = 0;
+                for (const auto& task : patrol->Tasks)
+                    waiting += task.State != Patrol::TaskState::Working ? 1u : 0u;
+                const auto& today = patrol->Today;
+                const u64 home = guests->LeftToday[static_cast<u32>(Guests::Departure::Injured)];
+                if (firstDay)
+                    invariants["injured_guests_reached"] = today.Reached == home + static_cast<u64>(patrol->Tasks.Num()) - waiting &&
+                                                                   today.WorstSeconds <= Patrol::Tuning::kOutsideHelpSeconds
+                                                               ? Json(true)
+                                                               : Json("an injured guest was lost, or waited longer than outside help takes");
+                metrics["patrol"] = {
+                    { "hired", Patrol::CrewFor(*patrol) },
+                    { "on_duty", patrol->Crew.Num() },
+                    { "reached", today.Reached },
+                    { "outside_help", today.OutsideHelp },
+                    { "average_response_seconds", today.AverageSeconds() },
+                    { "worst_response_seconds", today.WorstSeconds },
+                    { "waiting", waiting },
+                    { "wages_minor", patrol->WagesToday },
+                    { "runs_swept", std::ranges::count(patrol->Runs, Patrol::SweepState::Swept, &Patrol::RunSweep::State) },
+                    { "runs", patrol->Runs.Num() },
+                };
             }
             const u32 minPeak = config.contains("min_peak") ? config.at("min_peak").get<u32>() : 0;
             if (minPeak > 0)

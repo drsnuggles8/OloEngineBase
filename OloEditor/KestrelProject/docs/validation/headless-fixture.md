@@ -327,6 +327,10 @@ percentage along +Z, and moves the access node level with the first base station
 bottom level with its mid station, so the walks between them stay flat. Leave it out for every measured run:
 it changes the network, so its digests are not the ladder's.
 
+The [ski patrol lab](../../Fixtures/cp4-ski-patrol.json) (#1857) runs the 5k day with `patrol` 1 and no crew, 4, 16
+or the automatic crew (`patrollers`, left out for automatic), and adds `metrics.patrol` and the
+`injured_guests_reached` invariant ([ski patrol](../gameplay/patrol.md#lab)). Without `patrol` the world has none.
+
 The [speed batch](../../Fixtures/cp1-guests-speeds.json) simulates the 20k day to noon without a budget,
 then runs 60 steps (one second of engine time, the clock's rate window) at pause and each player speed under the
 editor's 8 000 µs step budget and the speeds' default rates, so every window starts at the busiest hour;

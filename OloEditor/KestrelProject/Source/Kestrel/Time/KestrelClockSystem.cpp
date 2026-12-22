@@ -6,6 +6,7 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -764,12 +765,13 @@ namespace Kestrel
             // Lifts after the ledger, whose month close they post into after; economy
             // before guests so midnight harvests yesterday's satisfied visitors before
             // Guests resets them and morning demand admissions run in the same tick;
-            // guests after lifts so riders handed back are taken in the same tick.
+            // guests after lifts so riders handed back are taken in the same tick; the
+            // patrol after guests so a crash is answered in the tick it happens in.
             static const std::array listeners{ Ledger::ClockListener(), Weather::ClockListener(), Lifts::ClockListener(),
                                                Economy::ClockListener(),
                                                // Reads the day before the guests' listener resets it (#1860).
                                                Reputation::ClockListener(),
-                                               Guests::ClockListener(), Snow::ClockListener() };
+                                               Guests::ClockListener(), Patrol::ClockListener(), Snow::ClockListener() };
             return listeners;
         }
 

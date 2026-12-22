@@ -101,6 +101,8 @@ namespace Kestrel.UI
         public long? Money { get; private set; }
         public int? Guests { get; private set; }
         public string GuestFeedback { get; private set; }
+        /// <summary>The ski patrol (#1857); unavailable in a resort without one.</summary>
+        public PatrolView Patrol { get; } = new PatrolView();
         /// <summary>Meals sold today and what they brought in, at every kitchen; null without guests.</summary>
         internal ulong? MealsToday { get; private set; }
         internal long? FoodIncomeToday { get; private set; }
@@ -169,6 +171,9 @@ namespace Kestrel.UI
                     SetRefusal(advance, m_RefusalReason(id));
                 m_Pending.RemoveAt(i);
             }
+
+            if (Patrol.Refresh())
+                ++Revision;
 
             ulong guestVersion = GameState.GetVersion(GuestsView);
             if (guestVersion != m_GuestVersion)

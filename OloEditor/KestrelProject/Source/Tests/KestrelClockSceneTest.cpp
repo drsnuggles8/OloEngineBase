@@ -14,6 +14,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -288,7 +289,7 @@ namespace Kestrel::Tests
     TEST_F(KestrelClockScene, TheProductionListenerRegistryDeclaresItsOrderAndSchedulerChannels)
     {
         const auto listeners = Clock::ListenerRegistry();
-        ASSERT_EQ(listeners.size(), 7u);
+        ASSERT_EQ(listeners.size(), 8u);
         EXPECT_EQ(listeners[0].Name, "Ledger");
         EXPECT_TRUE(listeners[0].RngDomains.empty());
         EXPECT_NE(listeners[0].CloseMonth, nullptr);
@@ -310,8 +311,11 @@ namespace Kestrel::Tests
         EXPECT_EQ(listeners[5].CloseMonth, nullptr);
         ASSERT_EQ(listeners[5].RngDomains.size(), 1u);
         EXPECT_EQ(listeners[5].RngDomains.front(), RngDomain::Guests);
-        EXPECT_EQ(listeners[6].Name, "Snowpack");
-        EXPECT_TRUE(listeners[6].RngDomains.empty());
+        EXPECT_EQ(listeners[6].Name, "Patrol") << "after the guests, whose crashes it answers in the same tick";
+        EXPECT_EQ(listeners[6].CloseMonth, nullptr);
+        EXPECT_TRUE(listeners[6].RngDomains.empty()) << "the ski patrol draws no random numbers";
+        EXPECT_EQ(listeners[7].Name, "Snowpack");
+        EXPECT_TRUE(listeners[7].RngDomains.empty());
 
         const auto systems = GameModuleHost::GetActive()->GetSystems();
         const auto clock = std::ranges::find(systems, Clock::kClockSystem, &GameSystemInfo::Name);
@@ -321,7 +325,7 @@ namespace Kestrel::Tests
                                      std::string(Weather::kChannel), Simulation::RngChannel(RngDomain::Weather),
                                      std::string(Lifts::kStateChannel), std::string(Economy::kStateChannel),
                                      Simulation::RngChannel(RngDomain::Economy), std::string(Reputation::kStateChannel), std::string(Guests::kStateChannel),
-                                     Simulation::RngChannel(RngDomain::Guests), std::string(Snow::kChannel) }));
+                                     Simulation::RngChannel(RngDomain::Guests), std::string(Patrol::kStateChannel), std::string(Snow::kChannel) }));
     }
 
     TEST_F(KestrelClockScene, TheFirstStepGivesTheWorldItsClockAtTheStartDateAndStartSpeed)

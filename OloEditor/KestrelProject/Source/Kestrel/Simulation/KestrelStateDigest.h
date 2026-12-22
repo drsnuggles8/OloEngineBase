@@ -25,7 +25,7 @@ namespace OloEngine
 namespace Kestrel::StateDigest
 {
     inline constexpr std::string_view kScheme = "kestrel-state";
-    inline constexpr u32 kVersion = 25; // 13: Kestrel.Lifts (#1743); 14: generic construction records, ledger asset ids (#1990); 15: Kestrel.Guests (#1745); 16: snowpack, 17: wind and drainage history (#1737); 18: guest experience (#1746); 19: a lift's engineered supports (#1741); 20: trail authoring (#1742); 21: Kestrel.Economy (#1751); 22: operator contracts and payroll (#1750); 23: snow operations (#1738); 24: market size and business days (#1866); 25: Kestrel.Reputation (#1860), PROVISIONAL until it merges
+    inline constexpr u32 kVersion = 26; // 13: Kestrel.Lifts (#1743); 14: generic construction records, ledger asset ids (#1990); 15: Kestrel.Guests (#1745); 16: snowpack, 17: wind and drainage history (#1737); 18: guest experience (#1746); 19: a lift's engineered supports (#1741); 20: trail authoring (#1742); 21: Kestrel.Economy (#1751); 22: operator contracts and payroll (#1750); 23: snow operations (#1738); 24: market size and business days (#1866); 26: Kestrel.Reputation (#1860) and Kestrel.Patrol (#1857), PROVISIONAL (25 is #2157's)
 
     // The digest of the scene's KESTREL state. Reads only; any thread that may
     // read the registry (the game thread, or a marshaled read).
