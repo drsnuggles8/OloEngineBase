@@ -23,6 +23,8 @@
 #include "OloEngine/Renderer/GPUScene/GPUScene.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
+#include "OloEngine/Renderer/Instancing/LinkedInstancePackets.h"
+#include "OloEngine/Renderer/Shadow/ShadowCasterTransform.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -131,6 +133,7 @@ namespace OloEngine::Tests
         GPUScene scene;
         constexpr u32 submeshCount = 3;
         ExtractFrame(scene, renderOrigin, 7, submeshCount, first);
+        EXPECT_EQ(scene.GetLastFrameUpdate().m_Stats.m_InstancesWithHistory, 0u);
 
         // First sight: no history, so the instance starts static and velocity
         // reads zero. A newly spawned mesh must not streak.
@@ -142,6 +145,7 @@ namespace OloEngine::Tests
         }
 
         ExtractFrame(scene, renderOrigin, 7, submeshCount, second);
+        EXPECT_EQ(scene.GetLastFrameUpdate().m_Stats.m_InstancesWithHistory, submeshCount);
         for (u32 submesh = 0; submesh < submeshCount; ++submesh)
         {
             const GPUSceneInstance* record = Record(scene, InstanceKey(7, submesh));
@@ -151,6 +155,81 @@ namespace OloEngine::Tests
                 << "submesh " << submesh
                 << " lost its own previous transform — this is the exact defect the per-entity cache had";
         }
+    }
+
+    TEST(GPUSceneRasterMigration, ShadowDepthUsesCommittedCurrentPoseAndShiftsOnlyUnlinkedCasters)
+    {
+        const glm::vec3 origin(100, 8, -200);
+        const auto pose = [](f32 x)
+        { return glm::translate(glm::mat4(1), glm::vec3(x, 0, 0)); };
+        // Deliberately different from both committed poses. Losing the link
+        // must change the result, even if a real draw normally agrees.
+        const glm::mat4 world = glm::translate(pose(9), origin);
+        GPUSceneDrawLink link{};
+        link.m_Resolved = true;
+        link.m_CurrentTransform = pose(45);
+        link.m_PreviousTransform = pose(40);
+        EXPECT_TRUE(MatricesEqual(ShadowModelRelative(world, origin, &link), pose(45)));
+
+        link.m_Resolved = false;
+        EXPECT_TRUE(MatricesEqual(ShadowModelRelative(world, origin, &link), pose(9)));
+        EXPECT_TRUE(MatricesEqual(ShadowModelRelative(world, origin, nullptr), pose(9)));
+    }
+
+    TEST(GPUSceneRasterMigration, CullInputsKeepLinkedMotionAndRejectBrokenHistory)
+    {
+        const glm::vec3 origin(100, 8, -200);
+        const auto pose = [](f32 x)
+        { return glm::translate(glm::mat4(1), glm::vec3(x, 0, 0)); };
+        GPUSceneDrawLink link{};
+        link.m_Resolved = true;
+        link.m_Instance = { 7, 3 };
+        link.m_Material = { 4, 2 };
+        link.m_CurrentTransform = pose(45);
+        link.m_PreviousTransform = pose(40);
+        InstanceData authored;
+        authored.StableID = 32;
+        authored.EntityID = 10;
+        authored.Color = glm::vec4(0.5f);
+        authored.Custom = 2.0f;
+        authored.LightmapScaleOffset = glm::vec4(0.25f);
+        authored.Transform = pose(45);
+        authored.Transform[3] += glm::vec4(origin, 0);
+
+        struct WorldInput
+        {
+        };
+        struct RelativeInput
+        {
+            static void PrepareCullInput() {}
+        };
+        auto world = authored;
+        ResolveCullMember<WorldInput>(world, &link, origin);
+        EXPECT_TRUE(MatricesEqual(MakeModelRelative(world.Transform, origin), pose(45)));
+        EXPECT_TRUE(MatricesEqual(MakeModelRelative(world.PrevTransform, origin), pose(40)));
+        auto relative = authored;
+        ResolveCullMember<RelativeInput>(relative, &link, origin);
+        EXPECT_TRUE(MatricesEqual(relative.Transform, pose(45)));
+        EXPECT_TRUE(MatricesEqual(relative.PrevTransform, pose(40)));
+        for (const auto* survivor : { &world, &relative })
+        {
+            EXPECT_TRUE(Math::BitwiseEqual(survivor->GPUSceneRef, link.Ref()));
+            EXPECT_EQ(survivor->StableID, authored.StableID);
+            EXPECT_EQ(survivor->EntityID, authored.EntityID);
+            EXPECT_FLOAT_EQ(survivor->Custom, authored.Custom);
+            EXPECT_TRUE(Math::BitwiseEqual(survivor->Color, authored.Color));
+            EXPECT_TRUE(Math::BitwiseEqual(survivor->LightmapScaleOffset, authored.LightmapScaleOffset));
+        }
+
+        // Negative control. A stale record cannot supply the five-unit motion.
+        link.m_Resolved = false;
+        auto broken = authored;
+        broken.GPUSceneRef = relative.GPUSceneRef;
+        ResolveCullMember<RelativeInput>(broken, &link, origin);
+        EXPECT_FALSE(MatricesEqual(MakeModelRelative(broken.PrevTransform, origin), pose(40)));
+        EXPECT_TRUE(MatricesEqual(broken.PrevTransform, authored.Transform));
+        EXPECT_TRUE(MatricesEqual(broken.Transform, authored.Transform));
+        EXPECT_TRUE(Math::BitwiseEqual(broken.GPUSceneRef, glm::uvec4(0)));
     }
 
     TEST(GPUSceneRasterMigration, ReorderingAndCullingDoNotTransferHistoryBetweenMembers)
@@ -234,6 +313,71 @@ namespace OloEngine::Tests
         ASSERT_NE(material, nullptr);
         EXPECT_EQ(material->Generation, ref.w);
         EXPECT_TRUE((material->Flags & GPUSceneMaterialFlagActive) != 0u);
+    }
+
+    TEST(GPUSceneRasterMigration, VirtualPartsAndCurveRootsHaveIndependentHistory)
+    {
+        const auto first = GPUSceneRasterGeometry::VirtualTriangles(101, 0, 202);
+        const auto second = GPUSceneRasterGeometry::VirtualTriangles(101, 1, 202);
+        const auto coat = GPUSceneRasterGeometry::Curves(101, 77, 12, 72, false);
+        EXPECT_NE(first.m_Key, GeometryKey(0)); // identical numeric IDs, different domain
+        EXPECT_NE(first.m_Key, second.m_Key);
+        EXPECT_NE(coat.m_Key, GPUSceneRasterGeometry::Curves(101, 77, 12, 73, false).m_Key);
+        EXPECT_NE(coat.m_Key, GPUSceneRasterGeometry::Curves(101, 77, 12, 72, true).m_Key);
+        EXPECT_NE(coat.m_Key, GPUSceneRasterGeometry::Curves(101, 78, 12, 72, false).m_Key);
+
+        GPUScene scene;
+        const auto stage = [&](const GPUSceneRasterGeometry& geometry, f32 x)
+        {
+            scene.ExtractGeometry(geometry.m_Key, geometry.m_Input);
+            scene.ExtractInstance({ 7, geometry.m_Key }, GPUSceneInstanceInput{
+                                                             .m_WorldTransform = glm::translate(glm::mat4(1.0f), glm::vec3(x, 0, 0)) });
+        };
+        scene.BeginExtraction(kOwner, glm::vec3(0));
+        stage(first, 990);
+        stage(second, 991);
+        stage(coat, 992);
+        (void)scene.EndExtraction();
+        scene.BeginExtraction(kOwner, glm::vec3(1000, 0, 0));
+        stage(coat, 1002);
+        stage(second, 1001);
+        stage(first, 1000);
+        (void)scene.EndExtraction();
+
+        const auto* part = scene.GetGeometryRecord(scene.FindGeometry(second.m_Key));
+        const auto* curves = scene.GetGeometryRecord(scene.FindGeometry(coat.m_Key));
+        ASSERT_NE(part, nullptr);
+        ASSERT_NE(curves, nullptr);
+        EXPECT_NE(part->Flags & GPUSceneGeometryFlagVirtualTriangles, 0u);
+        EXPECT_EQ(part->IndexCount, 606u);
+        EXPECT_NE(curves->Flags & GPUSceneGeometryFlagCurves, 0u);
+        EXPECT_EQ(curves->IndexCount, 12u);
+        EXPECT_EQ(curves->VertexCount, 72u);
+        EXPECT_EQ(curves->VertexFormat, std::to_underlying(GPUSceneVertexFormat::LinearCurve));
+
+        const auto checkPose = [&](const GPUSceneRasterGeometry& geometry, f32 offset)
+        {
+            const auto* record = Record(scene, { 7, geometry.m_Key });
+            ASSERT_NE(record, nullptr);
+            GPUSceneDrawLink link;
+            link.m_InstanceKey = { 7, geometry.m_Key };
+            link.m_Resolved = true;
+            link.m_CurrentTransform = DecodeGPUSceneTransform(record->CurrentTransform);
+            link.m_PreviousTransform = DecodeGPUSceneTransform(record->PreviousTransform);
+            GPUSceneRasterPose pose;
+            ASSERT_TRUE(ReadGPUSceneRasterPose(&link, geometry.m_Key.m_Kind, glm::vec3(5, 0, 0), pose));
+            EXPECT_FLOAT_EQ(pose.Current[3].x, offset + 5.0f);
+            EXPECT_FLOAT_EQ(pose.Previous[3].x, offset - 5.0f);
+            EXPECT_FALSE(ReadGPUSceneRasterPose(&link, GPUSceneGeometryKind::IndexedMesh, glm::vec3(0), pose));
+            // Negative control. A dead link still has the last decoded
+            // matrices in it, but neither lane may be consumed.
+            link.m_Resolved = false;
+            EXPECT_FALSE(ReadGPUSceneRasterPose(&link, geometry.m_Key.m_Kind, glm::vec3(0), pose));
+            EXPECT_FALSE(ReadGPUSceneRasterPose(nullptr, geometry.m_Key.m_Kind, glm::vec3(0), pose));
+        };
+        checkPose(first, 0);
+        checkPose(second, 1);
+        checkPose(coat, 2);
     }
 
     // Lifecycle. A scene reload tombstones every record; a link taken before it

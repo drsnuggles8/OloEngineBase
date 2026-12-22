@@ -67,12 +67,15 @@
 
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
+#include "RendererStateCheck.h"
+#include "TestRenderBackend.h"
 
 #include "OloEngine/Utils/PlatformUtils.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
+#include "OloEngine/Renderer/StorageBuffer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
@@ -278,7 +281,7 @@ namespace OloEngine::Tests
             ReadbackRgba8(fb->GetColorAttachmentHandle(0), kWidth, kHeight, outPixels);
             ASSERT_EQ(outPixels.size(), static_cast<sizet>(kWidth) * kHeight * 4u);
 
-            // GL readback is bottom-up.
+            // The readback facade returns bottom-up rows on both backends.
             {
                 const sizet rowBytes = static_cast<sizet>(kWidth) * 4u;
                 std::vector<u8> tmp(rowBytes);
@@ -315,6 +318,125 @@ namespace OloEngine::Tests
 
         Entity m_TerrainEntity;
     };
+
+    class FoliageSceneMotion : public FoliageGPUCullEvidenceTest
+    {
+      protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void BuildScene() override
+        {
+            ASSERT_TRUE(RendererState::Capture(m_Saved));
+            FoliageGPUCullEvidenceTest::BuildScene();
+        }
+
+        void TearDown() override
+        {
+            FoliageGPUCullEvidenceTest::TearDown();
+            RendererState::Restore(m_Saved);
+        }
+
+        void ReadMotion(std::vector<f32>& velocity)
+        {
+            const auto handle = Renderer3D::ResolveFrameGraphTextureHandle(ResourceNames::Velocity);
+            ASSERT_TRUE(handle.IsValid());
+            ReadbackRgbaFloat(handle, kWidth, kHeight, velocity);
+            ASSERT_EQ(velocity.size(), static_cast<sizet>(kWidth) * kHeight * 4u);
+        }
+
+        RendererState::Snapshot m_Saved;
+    };
+
+    TEST_F(FoliageSceneMotion, RefusedLayerRetriesOnlyTheMissingRasterBinding)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        FoliageGPUCuller culler;
+        FoliageInstanceRegistry registry;
+        FoliageGPUCuller::LayerResources layer;
+        // State after both allocations failed on the current publication.
+        layer.InstanceCount = 1u;
+        layer.BuiltGeneration = registry.GetGeneration();
+        layer.RefusedForBuiltGeneration = true;
+        EXPECT_FALSE(culler.BuildLayer(layer, registry, 0u, 1u, {}));
+        ASSERT_TRUE(layer.LayerBuffer);
+        const auto handle = layer.LayerBuffer->GetRHIHandle();
+        EXPECT_TRUE(handle.IsValid());
+        EXPECT_EQ(layer.LayerBuffer->GetSize(), sizeof(FoliageCullLayerHeader) + 16u);
+        EXPECT_FALSE(layer.IsValid());
+        EXPECT_FALSE(culler.BuildLayer(layer, registry, 0u, 1u, {}));
+        ASSERT_TRUE(layer.LayerBuffer);
+        EXPECT_EQ(layer.LayerBuffer->GetRHIHandle(), handle);
+    }
+
+    TEST_F(FoliageSceneMotion, LinkedPlantsMoveWithTheirTerrainForOneFrame)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const ScopedMockTime clock(kCaptureTime);
+        auto& post = Renderer3D::GetPostProcessSettings();
+        post.TAAEnabled = true;
+        post.Upscale = UpscaleMode::Off;
+        for (const auto path : { RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred })
+        {
+            auto& settings = Renderer3D::GetRendererSettings();
+            settings.Path = path;
+            settings.Deferred.MSAASampleCount = 1u;
+            Renderer3D::ApplyRendererSettings();
+            const auto name = TestRenderBackend::EvidenceName("FoliageSceneMotion") +
+                              (path == RenderingPath::Forward ? "Forward" : path == RenderingPath::ForwardPlus ? "ForwardPlus"
+                                                                                                               : "Deferred");
+            for (const auto& angle : { kAngles[0], kAngles[2] })
+            {
+                const auto cell = name + "_" + angle.m_Name;
+                SCOPED_TRACE(cell);
+                auto& transform = m_TerrainEntity.GetComponent<TransformComponent>();
+                auto& foliage = m_TerrainEntity.GetComponent<FoliageComponent>();
+                foliage.m_Enabled = true;
+                transform.Translation.x = 0.0f;
+                std::vector<u8> pixels, settled, bare;
+                ASSERT_NO_FATAL_FAILURE(Capture(cell + "_Before", angle, pixels, 8));
+                ASSERT_TRUE(Foliage());
+                ASSERT_GT(Foliage()->GetTotalInstanceCount(), 0u);
+                transform.Translation.x = 0.75f;
+                ASSERT_NO_FATAL_FAILURE(Capture(cell, angle, pixels, 1));
+                std::vector<f32> moved, still;
+                ASSERT_NO_FATAL_FAILURE(ReadMotion(moved));
+                ASSERT_NO_FATAL_FAILURE(Capture(cell + "_Still", angle, settled, 1));
+                ASSERT_NO_FATAL_FAILURE(ReadMotion(still));
+
+                // Measure where foliage changed the image. Motion on the
+                // terrain alone must not satisfy the plant contract.
+                foliage.m_Enabled = false;
+                ASSERT_NO_FATAL_FAILURE(Capture(cell + "_Bare", angle, bare, 8));
+                sizet changed = 0;
+                std::vector<u8> motion(pixels.size(), 255u);
+                for (u32 y = 0; y < kHeight; ++y)
+                {
+                    const u32 row = kHeight - 1u - y;
+                    for (u32 x = 0; x < kWidth; ++x)
+                    {
+                        const sizet i = 4u * (y * kWidth + x);
+                        const sizet j = 4u * (row * kWidth + x);
+                        const f32 speed = std::abs(moved[j]) + std::abs(moved[j + 1]);
+                        const f32 residual = std::abs(still[j]) + std::abs(still[j + 1]);
+                        ASSERT_TRUE(std::isfinite(speed) && std::isfinite(residual));
+                        const int delta = std::abs(settled[i] - bare[i]) + std::abs(settled[i + 1] - bare[i + 1]) +
+                                          std::abs(settled[i + 2] - bare[i + 2]);
+                        if (delta > 32 && speed > 1e-4f && residual < 1e-4f)
+                            ++changed;
+                        motion[i] = static_cast<u8>(std::min(speed * 16000.0f, 255.0f));
+                        motion[i + 1] = static_cast<u8>(std::min(residual * 16000.0f, 255.0f));
+                        motion[i + 2] = delta > 32 ? 128u : 0u;
+                    }
+                }
+                WriteEvidence(cell + "_Velocity", motion);
+                std::cout << cell << " moving then stationary foliage pixels=" << changed << '\n';
+                EXPECT_GT(changed, 20u);
+            }
+        }
+    }
 
     // ── Criteria 1 + 3: the culled frame IS the unculled frame, everywhere ────
 
@@ -422,6 +544,11 @@ namespace OloEngine::Tests
         u32 layersCompared = 0;
         for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
         {
+            const auto registered = std::count_if(registry.GetRecords().begin(), registry.GetRecords().end(),
+                                                  [layerIndex](const auto& record)
+                                                  { return record.m_LayerIndex == layerIndex; });
+            EXPECT_EQ(foliage->GetCullSizingPlantCount(layerIndex), static_cast<u32>(registered))
+                << "The initial synchronous publication must size every slot from its own plants";
             FoliageGPUCuller::Readback readback;
             if (!foliage->ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Main, readback))
                 continue;
@@ -537,6 +664,7 @@ namespace OloEngine::Tests
                     const FoliageInstanceRecord* record = registry.Find(id);
                     ASSERT_NE(record, nullptr) << label << ": id " << id << " is not live";
 
+                    EXPECT_FLOAT_EQ(readback.Compacted[slot].ColorAlpha.w, static_cast<f32>(row));
                     // THE identity assertion. A compaction that reused another
                     // instance's slot data would put plant Q's position in the
                     // slot plant P's row points at, and this is where that shows

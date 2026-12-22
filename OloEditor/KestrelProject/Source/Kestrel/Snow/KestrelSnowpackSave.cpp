@@ -1,12 +1,13 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Snow/KestrelSnowpack.h"
+#include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
-#include "OloEngine/Serialization/Archive.h"
+#include "OloEngine/Serialization/ArchiveExtensions.h"
 
 #include <algorithm>
 #include <limits>
@@ -18,7 +19,47 @@ namespace Kestrel::Snow
 
     namespace
     {
-        constexpr u32 kBlockVersion = 2;
+        constexpr u32 kBlockVersion = 3;
+
+        void SerializeOperations(FArchive& ar, Field& field)
+        {
+            i32 count = field.Operations.Num();
+            ar << count;
+            constexpr u64 bytesPerRow = 4 * sizeof(u64) + 5 * sizeof(u32);
+            if (ar.IsError() || count < 0 || count > (1 << 20) ||
+                (ar.IsLoading() && !CountFitsRemainingBytes(ar, static_cast<u64>(count) * bytesPerRow)))
+            {
+                ar.SetError();
+                return;
+            }
+            u64 previous = 0;
+            for (i32 i = 0; i < count; ++i)
+            {
+                Operation op = ar.IsLoading() ? Operation{} : field.Operations[i];
+                auto kind = static_cast<u32>(op.Kind);
+                auto priority = static_cast<u32>(op.Order);
+                auto result = static_cast<u32>(op.Result);
+                ar << op.Id << op.Asset << kind << priority << result << op.Water << op.Units << op.WetTenths << op.Cost;
+                op.Kind = static_cast<Service>(kind);
+                op.Order = static_cast<Priority>(priority);
+                op.Result = static_cast<Outcome>(result);
+                // Station bounds [-470, 440] °C, half a station span of altitude
+                // extrapolation, up to 85 °C hourly variation and local cooling.
+                constexpr i32 maxWetTenths = 11'000;
+                if (ar.IsError() || op.Id <= previous || op.Kind == Service::None || op.Kind > Service::Gun ||
+                    op.Order > Priority::First || (op.Kind != Service::Piste && op.Order != Priority::Normal) ||
+                    op.Result > Outcome::Deep || op.Water > (op.Kind == Service::Reservoir ? kTankMg : 0) ||
+                    op.Units < 0 || op.Units > kResolution * kResolution || op.WetTenths < -maxWetTenths || op.WetTenths > maxWetTenths ||
+                    op.Cost < 0 || op.Cost > 100LL * kResolution * kResolution)
+                {
+                    ar.SetError();
+                    return;
+                }
+                previous = op.Id;
+                if (ar.IsLoading())
+                    field.Operations.Add(op);
+            }
+        }
 
         void SerializeHistory(FArchive& ar, Field& field)
         {
@@ -109,7 +150,9 @@ namespace Kestrel::Snow
                     return;
                 }
             }
-            SerializeHistory(ar, field);
+            SerializeOperations(ar, field);
+            if (!ar.IsError())
+                SerializeHistory(ar, field);
         }
 
         void SerializeSave(FArchive& ar, KestrelSnowpackComponent& component)
@@ -159,6 +202,19 @@ namespace Kestrel::Snow
             hash.WriteI32(snow.DryHours);
             hash.WriteI32(field->Wear[i]);
         }
+        hash.WriteI32(field->Operations.Num());
+        for (const auto& op : field->Operations)
+        {
+            hash.WriteU64(op.Id);
+            hash.WriteU64(op.Asset);
+            hash.WriteU32(static_cast<u32>(op.Kind));
+            hash.WriteU32(static_cast<u32>(op.Order));
+            hash.WriteU32(static_cast<u32>(op.Result));
+            hash.WriteU64(op.Water);
+            hash.WriteI32(op.Units);
+            hash.WriteI32(op.WetTenths);
+            hash.WriteI64(op.Cost);
+        }
         hash.WriteU64(field->Hours);
         for (const auto water : field->Drainage)
             hash.WriteU64(water);
@@ -171,6 +227,7 @@ namespace Kestrel::Snow
 
     void Register(GameModuleRegistry& registry)
     {
+        RegisterOperations(registry);
         registry.SetSaveGameSerializer<KestrelSnowpackComponent>(&SerializeSave);
     }
 } // namespace Kestrel::Snow

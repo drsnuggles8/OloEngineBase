@@ -27,21 +27,22 @@ namespace OloEngine
 
     void Renderer3D::AddMeshShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                          RHI::ResourceHandle shadowVaoID, const BoundingBox& worldBounds, bool twoSided,
-                                         u8 cascadeMask)
+                                         u8 cascadeMask, bool deforming, u32 drawLink)
     {
         if (auto shadowPass = s_Data.Pipeline->FrameCorePasses.Shadow; shadowPass)
         {
-            shadowPass->AddMeshCaster(vaoID, indexCount, baseIndex, transform, shadowVaoID, worldBounds, twoSided, cascadeMask);
+            shadowPass->AddMeshCaster(vaoID, indexCount, baseIndex, transform, shadowVaoID, worldBounds, twoSided, cascadeMask,
+                                      deforming, drawLink);
         }
     }
 
     void Renderer3D::AddSkinnedShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                             u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds,
-                                            u8 cascadeMask)
+                                            u8 cascadeMask, u32 drawLink)
     {
         if (auto shadowPass = s_Data.Pipeline->FrameCorePasses.Shadow; shadowPass)
         {
-            shadowPass->AddSkinnedCaster(vaoID, indexCount, baseIndex, transform, boneBufferOffset, boneCount, worldBounds, cascadeMask);
+            shadowPass->AddSkinnedCaster(vaoID, indexCount, baseIndex, transform, boneBufferOffset, boneCount, worldBounds, cascadeMask, drawLink);
         }
     }
 
@@ -82,6 +83,12 @@ namespace OloEngine
     {
         const auto shadowPass = s_Data.Pipeline ? s_Data.Pipeline->FrameCorePasses.Shadow : nullptr;
         return shadowPass ? shadowPass->GetTerrainCasterCountLastFrame() : 0u;
+    }
+
+    CascadeShadowCache::Stats Renderer3D::GetCascadeCacheStats()
+    {
+        const auto shadowPass = s_Data.Pipeline ? s_Data.Pipeline->FrameCorePasses.Shadow : nullptr;
+        return shadowPass ? shadowPass->GetCascadeCacheStats() : CascadeShadowCache::Stats{};
     }
 
     void Renderer3D::AddVoxelShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, const glm::mat4& transform,

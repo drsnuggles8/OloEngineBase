@@ -16,27 +16,30 @@ namespace OloEngine::Tests::CrashDumps
     {
         std::filesystem::path s_Dir;
         bool s_Armed = false;
-        // The run's GPU line while a case writes its own ("Test GPU (no
-        // driver)"): Init and Shutdown keep it, so a later crash would report
-        // the case's fiction unless it is handed back.
+        // The run's GPU line and active test identifier while a case writes its
+        // own ("Test GPU (no driver)"): Init and Shutdown keep them, so a later
+        // crash would report the case's fiction unless they are handed back.
         std::string s_RunGPUInfo;
+        std::string s_RunTestContext;
 
         void Arm()
         {
             CrashReporter::SetHeadless(true); // nobody is there to dismiss a dialog
+            CrashReporter::SetApplicationInfo("OloEngine-Tests", "test run");
             CrashReporter::Init(s_Dir);
             s_Armed = true;
         }
 
-        // The report's application name is the running test: the crash this
-        // exists for kills the process before gtest prints anything for it.
+        // The report's Test field carries the running test separately from
+        // Application metadata, so a case that constructs an Application
+        // (which calls SetApplicationInfo) cannot overwrite it.
         class RunningTestName final : public ::testing::EmptyTestEventListener
         {
           public:
             void OnTestStart(const ::testing::TestInfo& info) override
             {
-                CrashReporter::SetApplicationInfo(
-                    std::string("OloEngine-Tests ") + info.test_suite_name() + "." + info.name(), "test run");
+                CrashReporter::SetTestContext(
+                    std::string(info.test_suite_name()) + "." + info.name());
             }
         };
     } // namespace
@@ -58,6 +61,8 @@ namespace OloEngine::Tests::CrashDumps
     void SuspendForTest()
     {
         s_RunGPUInfo = CrashReporter::GetGPUInfo();
+        s_RunTestContext = CrashReporter::GetTestContext();
+        CrashReporter::SetTestContext({});
         if (s_Armed)
             CrashReporter::Shutdown();
     }
@@ -65,6 +70,7 @@ namespace OloEngine::Tests::CrashDumps
     void ResumeAfterTest()
     {
         CrashReporter::SetGPUInfo(s_RunGPUInfo);
+        CrashReporter::SetTestContext(s_RunTestContext);
         if (!s_Armed)
             return;
         Arm();

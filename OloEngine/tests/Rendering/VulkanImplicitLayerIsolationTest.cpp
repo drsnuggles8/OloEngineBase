@@ -37,6 +37,41 @@ TEST(VulkanImplicitLayerIsolation, SkipsWhenNotCompiledIn)
 
 namespace OloEngine::Tests
 {
+    namespace
+    {
+        // Vulkan's VK_LOADER_LAYERS_DISABLE is a comma-separated token list
+        // whose tokens the loader compares case-insensitively (`~implicit~`,
+        // `~all~`, `*`, `**` all disable implicit layers). Any value with none
+        // of those tokens is a deliberate runner override to inspect implicit
+        // layers.
+        [[nodiscard]] bool DisablesImplicitLayers(std::string_view value)
+        {
+            std::size_t pos = 0;
+            while (pos < value.size())
+            {
+                const std::size_t comma = value.find(',', pos);
+                const std::string_view raw =
+                    (comma == std::string_view::npos) ? value.substr(pos) : value.substr(pos, comma - pos);
+                std::string token;
+                token.reserve(raw.size());
+                for (const unsigned char c : raw)
+                {
+                    token.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : static_cast<char>(c));
+                }
+                if (token == "~implicit~" || token == "~all~" || token == "*" || token == "**")
+                {
+                    return true;
+                }
+                if (comma == std::string_view::npos)
+                {
+                    break;
+                }
+                pos = comma + 1;
+            }
+            return false;
+        }
+    } // namespace
+
     TEST(VulkanImplicitLayerIsolation, NoCaptureOrOverlayLayerReachesTheTestProcess)
     {
 #ifndef _WIN32
@@ -44,6 +79,11 @@ namespace OloEngine::Tests
 #else
         const char* disabled = std::getenv("VK_LOADER_LAYERS_DISABLE");
         ASSERT_NE(disabled, nullptr) << "the test main did not set VK_LOADER_LAYERS_DISABLE";
+        if (!DisablesImplicitLayers(disabled))
+        {
+            GTEST_SKIP() << "Runner explicitly overrode VK_LOADER_LAYERS_DISABLE=" << disabled
+                         << " without ~implicit~ or ~all~.";
+        }
         if (volkInitialize() != VK_SUCCESS)
         {
             GTEST_SKIP() << "No Vulkan loader on this machine.";

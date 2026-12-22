@@ -44,6 +44,11 @@
 #include "OloEnginePCH.h"
 
 #include "RendererAttachedTest.h"
+#include "ProjectIsolation.h"
+#include "TestTempDir.h"
+#include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Animation/MorphTargets/MorphTargetComponents.h"
+#include "OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.h"
 
 #include "OloEngine/Animation/AnimatedMeshComponents.h"
 #include "OloEngine/Animation/AnimationClip.h"
@@ -334,6 +339,52 @@ namespace OloEngine::Tests
         Ref<AnimationClip> m_Clip;
         Entity m_Subject;
     };
+
+    TEST_F(AnimatedGPUSceneScene, SkinnedVirtualMorphOnlyCountsAsCanonical)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ASSERT_TRUE(m_SkinnedMesh);
+        ProjectIsolation::ScopedProjectRestore project;
+        ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(TempDir("project"), "SkinnedMorph"));
+        auto source = m_SkinnedMesh->GetMeshSource();
+        const auto handle = AssetManager::AddMemoryOnlyAsset(source);
+        ASSERT_NE(static_cast<u64>(handle), 0u);
+        m_Subject.AddComponent<VirtualMeshComponent>().m_MeshSource = handle;
+        auto& morph = m_Subject.AddComponent<MorphTargetComponent>();
+        const auto vertexCount = static_cast<u32>(source->GetVertices().Num());
+        ASSERT_GT(vertexCount, 0u);
+        MorphTarget target("Raise", vertexCount);
+        target.Vertices[0].DeltaPosition.y = 0.1f;
+        morph.MorphTargets = Ref<MorphTargetSet>::Create();
+        morph.MorphTargets->AddTarget(target);
+        ASSERT_TRUE(morph.SetWeight("Raise", 1.0f));
+
+        struct RestoreSettings
+        {
+            RenderingPath Path = Renderer3D::GetRendererSettings().Path;
+            bool Virtual = Renderer3D::GetRendererSettings().VirtualGeometryEnabled;
+            ~RestoreSettings()
+            {
+                Renderer3D::GetRendererSettings().Path = Path;
+                Renderer3D::GetRendererSettings().VirtualGeometryEnabled = Virtual;
+                Renderer3D::ApplyRendererSettings();
+            }
+        } restore;
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
+        Renderer3D::GetRendererSettings().VirtualGeometryEnabled = true;
+        Renderer3D::ApplyRendererSettings();
+        EditorCamera camera(55.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 500.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        camera.Focus(kSubjectCentre, 9.0f, 0.0f, 0.18f);
+        RunEditorFrames(camera, 3);
+
+        ASSERT_TRUE(morph.DeformedSurface);
+        EXPECT_EQ(VirtualMeshRegistry::Get().GetSubmissionDiagnostics().MorphFallbacks, 1u);
+        const auto census = Renderer3D::GetGPUSceneStats().m_Animated;
+        EXPECT_EQ(census.m_CanonicalEntities, 1u);
+        EXPECT_GT(census.m_CanonicalInstances, 0u);
+        EXPECT_EQ(census.m_UnsupportedVariants, 0u);
+    }
 
     // AC 1 + AC 3 + AC 4, from several angles: the animated subject reaches the
     // canonical records, draws consume them, and the diagnostics say so

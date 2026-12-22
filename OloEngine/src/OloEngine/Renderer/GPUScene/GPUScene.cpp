@@ -11,12 +11,14 @@
 #include "OloEngine/Math/Math.h"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <map>
 #include <numeric>
 #include <set>
 #include <stdexcept>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -55,20 +57,44 @@ namespace OloEngine
             return Math::BitwiseEqual(lhs, rhs);
         }
 
-        [[nodiscard]] TArray<GPUSceneDirtyRange> CoalesceDirtyRanges(const std::set<u32>& indices)
+        // A moving crowd dirties hundreds of thousands of slots at once.
+        // Keep one bit per allocated slot, with no tree allocation per edit.
+        class DirtySlots
         {
-            TArray<GPUSceneDirtyRange> ranges;
-            for (u32 index : indices)
+          public:
+            void Mark(u32 index)
             {
-                if (!ranges.IsEmpty() && ranges.Last().m_FirstIndex + ranges.Last().m_Count == index)
-                {
-                    ++ranges.Last().m_Count;
-                    continue;
-                }
-                ranges.Add(GPUSceneDirtyRange{ index, 1 });
+                const auto word = static_cast<i32>(index / 64u);
+                if (word >= m_Words.Num())
+                    m_Words.SetNumZeroed(word + 1);
+                m_Words[word] |= u64{ 1 } << (index % 64u);
             }
-            return ranges;
-        }
+
+            [[nodiscard]] TArray<GPUSceneDirtyRange> Ranges() const
+            {
+                TArray<GPUSceneDirtyRange> ranges;
+                for (i32 i = 0; i < m_Words.Num(); ++i)
+                {
+                    for (u64 bits = m_Words[i]; bits; bits &= bits - 1u)
+                    {
+                        const u32 index = static_cast<u32>(i) * 64u + static_cast<u32>(std::countr_zero(bits));
+                        if (!ranges.IsEmpty() && ranges.Last().m_FirstIndex + ranges.Last().m_Count == index)
+                            ++ranges.Last().m_Count;
+                        else
+                            ranges.Add(GPUSceneDirtyRange{ index, 1 });
+                    }
+                }
+                return ranges;
+            }
+
+            void Clear()
+            {
+                m_Words.Empty();
+            }
+
+          private:
+            TArray<u64> m_Words;
+        };
 
         template<typename T>
         [[nodiscard]] u32 BytesForRecords(u32 count)
@@ -132,10 +158,8 @@ namespace OloEngine
             };
 
             u32 m_Binding = 0;
-            // Keep the staging row alongside its last committed handle. Each
-            // (owner, proxy geometry) range stays in stable member-ID order.
-            // A moving crowd used to rebuild a second tree every frame, then
-            // search both trees again to prune and commit the same keys.
+            // Scalar tables keep staging alongside the committed handle.
+            // Instance ranges join the two by stable member ID at commit.
             struct Entry
             {
                 GPUSceneHandle m_Handle{};
@@ -148,11 +172,86 @@ namespace OloEngine
                     m_Staged = true;
                 }
             };
-            std::map<Key, Entry> m_Entries;
-
-            void Stage(const Key& key, const Input& input)
+            // The instance key orders owner, geometry, then member. Group
+            // that last dimension into persistent arrays. Ray proxies retain
+            // per-member TLAS handles without allocating a node per body part.
+            struct InstanceRange
             {
-                m_Entries[key].Stage(input);
+                struct Pending
+                {
+                    u64 m_ID;
+                    Entry m_Entry;
+                };
+                struct Live
+                {
+                    u64 m_ID;
+                    GPUSceneHandle m_Handle;
+                };
+                TArray<Pending> m_Pending;
+                TArray<Live> m_Live;
+                bool m_Ordered = true;
+
+                void Stage(u64 id, const Input& input)
+                {
+                    if (!m_Pending.IsEmpty() && m_Pending.Last().m_ID > id)
+                        m_Ordered = false;
+                    m_Pending.Add(Pending{ id, Entry{ {}, input, true } });
+                }
+
+                [[nodiscard]] GPUSceneHandle Find(u64 id) const
+                {
+                    if (m_Live.IsEmpty())
+                        return {};
+                    const auto* end = m_Live.GetData() + m_Live.Num();
+                    const auto* it = std::lower_bound(m_Live.GetData(), end, id,
+                                                      [](const Live& row, u64 value)
+                                                      { return row.m_ID < value; });
+                    return it != end && it->m_ID == id ? it->m_Handle : GPUSceneHandle{};
+                }
+
+                // Reconcile in one ordered walk. A duplicate keeps the last
+                // submission, including when scalar and bulk staging mix.
+                void Prepare(const auto& retire)
+                {
+                    if (!m_Ordered)
+                        std::stable_sort(m_Pending.GetData(), m_Pending.GetData() + m_Pending.Num(),
+                                         [](const Pending& a, const Pending& b)
+                                         { return a.m_ID < b.m_ID; });
+                    m_Ordered = true;
+                    i32 old = 0;
+                    i32 out = 0;
+                    for (i32 row = 0; row < m_Pending.Num(); ++row)
+                    {
+                        const u64 id = m_Pending[row].m_ID;
+                        if (row + 1 < m_Pending.Num() && m_Pending[row + 1].m_ID == id)
+                            continue;
+                        while (old < m_Live.Num() && m_Live[old].m_ID < id)
+                            retire(m_Live[old++].m_Handle.m_Index);
+                        if (out != row)
+                            m_Pending[out] = m_Pending[row];
+                        if (old < m_Live.Num() && m_Live[old].m_ID == id)
+                            m_Pending[out].m_Entry.m_Handle = m_Live[old++].m_Handle;
+                        ++out;
+                    }
+                    while (old < m_Live.Num())
+                        retire(m_Live[old++].m_Handle.m_Index);
+                    m_Pending.SetNum(out, EAllowShrinking::No);
+                    m_Live.Empty(out);
+                }
+            };
+            static constexpr bool kInstances = std::is_same_v<Record, GPUSceneInstance>;
+            std::map<Key, std::conditional_t<kInstances, InstanceRange, Entry>> m_Entries;
+            u32 m_LiveCount = 0;
+
+            void Stage(Key key, const Input& input)
+            {
+                if constexpr (kInstances)
+                {
+                    const u64 id = std::exchange(key.m_InstanceId, 0u);
+                    m_Entries[key].Stage(id, input);
+                }
+                else
+                    m_Entries[key].Stage(input);
             }
 
             [[nodiscard]] bool IsStaged(const Key& key) const
@@ -165,7 +264,8 @@ namespace OloEngine
             std::vector<Record> m_Records;
             std::set<u32> m_FreeSlots;
             std::vector<RetiredSlot> m_RetiredSlots;
-            std::set<u32> m_PendingDirtySlots;
+            DirtySlots m_PendingDirtySlots;
+            bool m_RayInstancesChanged = false;
             Ref<StorageBuffer> m_Buffer;
             u32 m_BufferCapacity = 0;
             u32 m_LiveEnd = 0;
@@ -209,6 +309,8 @@ namespace OloEngine
             void Kill(u32 index, u64 frameNumber)
             {
                 auto& slot = m_Slots[index];
+                if constexpr (std::is_same_v<Record, GPUSceneInstance>)
+                    m_RayInstancesChanged |= (m_Records[index].Flags & GPUSceneInstanceFlagTransformOnly) == 0u;
                 slot.m_Live = false;
                 if (AdvanceGeneration(slot.m_Generation))
                 {
@@ -218,7 +320,7 @@ namespace OloEngine
                     });
                 }
                 MakeTombstone(m_Records[index], index, slot.m_Generation);
-                m_PendingDirtySlots.insert(index);
+                m_PendingDirtySlots.Mark(index);
             }
 
             void RemoveUnstaged(u64 frameNumber)
@@ -226,10 +328,17 @@ namespace OloEngine
                 auto it = m_Entries.begin();
                 while (it != m_Entries.end())
                 {
-                    if (it->second.m_Staged)
+                    if constexpr (kInstances)
                     {
-                        ++it;
+                        it->second.Prepare([&](u32 index)
+                                           { Kill(index, frameNumber); });
+                        if (it->second.m_Pending.IsEmpty())
+                            it = m_Entries.erase(it);
+                        else
+                            ++it;
                     }
+                    else if (it->second.m_Staged)
+                        ++it;
                     else
                     {
                         Kill(it->second.m_Handle.m_Index, frameNumber);
@@ -275,6 +384,8 @@ namespace OloEngine
                     return;
 
                 RecordTable next;
+                // Replacing a world's table retires the old instances without Kill.
+                next.m_RayInstancesChanged = true;
                 next.m_InitialGeneration = highest;
                 next.m_Binding = m_Binding;
                 // Hold the previous version until Upload publishes the new
@@ -287,7 +398,16 @@ namespace OloEngine
             {
                 auto& slot = m_Slots[index];
                 if (!slot.m_Live || !RecordsEqual(m_Records[index], record))
-                    m_PendingDirtySlots.insert(index);
+                {
+                    m_PendingDirtySlots.Mark(index);
+                    if constexpr (std::is_same_v<Record, GPUSceneInstance>)
+                    {
+                        // Check both endpoints before overwriting the old record.
+                        // A traceable instance becoming a parent also removes geometry.
+                        m_RayInstancesChanged |= (record.Flags & GPUSceneInstanceFlagTransformOnly) == 0u ||
+                                                 (slot.m_Live && (m_Records[index].Flags & GPUSceneInstanceFlagTransformOnly) == 0u);
+                    }
+                }
                 slot.m_Input = entry.m_Pending;
                 slot.m_Live = true;
                 m_Records[index] = record;
@@ -304,8 +424,10 @@ namespace OloEngine
             void CommitStaged(u64 frameNumber, const Encode& encode, const Compatible& compatible)
             {
                 m_LiveEnd = 0;
-                for (auto& [key, entry] : m_Entries)
+                m_LiveCount = 0;
+                const auto commit = [&](const Key& key, Entry& entry)
                 {
+                    ++m_LiveCount;
                     const auto& input = entry.m_Pending;
                     u32 index = entry.m_Handle.IsValid() ? entry.m_Handle.m_Index : Acquire();
                     Record record = encode(key, input, index, m_Slots[index]);
@@ -327,23 +449,50 @@ namespace OloEngine
                     Commit(index, entry, record);
                     if constexpr (std::is_same_v<Record, GPUSceneInstance>)
                         m_LiveEnd = std::max(m_LiveEnd, index + 1u);
+                };
+                for (auto& [key, entry] : m_Entries)
+                {
+                    if constexpr (kInstances)
+                    {
+                        Key member = key;
+                        for (auto& row : entry.m_Pending)
+                        {
+                            member.m_InstanceId = row.m_ID;
+                            commit(member, row.m_Entry);
+                            entry.m_Live.Add(typename InstanceRange::Live{ row.m_ID, row.m_Entry.m_Handle });
+                        }
+                        entry.m_Pending.Empty();
+                    }
+                    else
+                        commit(key, entry);
                 }
             }
 
             [[nodiscard]] TArray<GPUSceneDirtyRange> TakeDirtyRanges()
             {
-                return CoalesceDirtyRanges(std::exchange(m_PendingDirtySlots, {}));
+                auto ranges = m_PendingDirtySlots.Ranges();
+                m_PendingDirtySlots.Clear();
+                return ranges;
             }
 
             [[nodiscard]] TArray<GPUSceneDirtyRange> PendingDirtyRanges() const
             {
-                return CoalesceDirtyRanges(m_PendingDirtySlots);
+                return m_PendingDirtySlots.Ranges();
             }
 
-            [[nodiscard]] GPUSceneHandle Find(const Key& key) const
+            [[nodiscard]] GPUSceneHandle Find(Key key) const
             {
-                const auto found = m_Entries.find(key);
-                return found != m_Entries.end() ? found->second.m_Handle : GPUSceneHandle{};
+                if constexpr (kInstances)
+                {
+                    const u64 id = std::exchange(key.m_InstanceId, 0u);
+                    const auto found = m_Entries.find(key);
+                    return found != m_Entries.end() ? found->second.Find(id) : GPUSceneHandle{};
+                }
+                else
+                {
+                    const auto found = m_Entries.find(key);
+                    return found != m_Entries.end() ? found->second.m_Handle : GPUSceneHandle{};
+                }
             }
 
             [[nodiscard]] bool IsLive(GPUSceneHandle handle) const
@@ -382,7 +531,7 @@ namespace OloEngine
                 const auto recordCount = static_cast<u32>(m_Records.size());
                 for (u32 index = 0; index < recordCount; ++index)
                 {
-                    m_PendingDirtySlots.insert(index);
+                    m_PendingDirtySlots.Mark(index);
                 }
             }
 
@@ -464,12 +613,10 @@ namespace OloEngine
             void ResetLive(u64 frameNumber)
             {
                 m_LiveEnd = 0;
-                for (const auto& [key, entry] : m_Entries)
-                {
-                    (void)key;
-                    if (entry.m_Handle.IsValid())
-                        Kill(entry.m_Handle.m_Index, frameNumber);
-                }
+                m_LiveCount = 0;
+                for (u32 index = 0; index < m_Slots.size(); ++index)
+                    if (m_Slots[index].m_Live)
+                        Kill(index, frameNumber);
                 m_Entries.clear();
             }
 
@@ -486,7 +633,7 @@ namespace OloEngine
             [[nodiscard]] GPUSceneKindStats Stats() const
             {
                 return GPUSceneKindStats{
-                    .m_Live = static_cast<u32>(m_Entries.size()),
+                    .m_Live = m_LiveCount,
                     .m_SlotCount = static_cast<u32>(m_Slots.size()),
                     .m_BufferCapacity = m_BufferCapacity,
                     .m_FreeSlots = static_cast<u32>(m_FreeSlots.size()),
@@ -506,6 +653,12 @@ namespace OloEngine
         glm::vec3 m_RenderOrigin{ 0.0f };
         bool m_Extracting = false;
         bool m_ForgetMotionHistory = false;
+        struct Crowd
+        {
+            GPUSceneCrowdRange m_Range;
+            u64 m_LastFrame = 0;
+        };
+        std::unordered_map<u64, Crowd> m_Crowds;
         std::chrono::steady_clock::time_point m_ExtractionStart;
 
         RecordTable<GPUSceneGeometryKey, GPUSceneGeometryInput, GPUSceneGeometry> m_Geometries;
@@ -652,12 +805,84 @@ namespace OloEngine
         void PublishPendingDirtyRanges()
         {
             m_LastFrameUpdate.m_InstanceDirtyRanges = m_Instances.PendingDirtyRanges();
+            m_LastFrameUpdate.m_RayInstancesChanged = m_Instances.m_RayInstancesChanged;
             m_LastFrameUpdate.m_GeometryDirtyRanges = m_Geometries.PendingDirtyRanges();
             m_LastFrameUpdate.m_MaterialDirtyRanges = m_Materials.PendingDirtyRanges();
             m_LastFrameUpdate.m_LightDirtyRanges = m_Lights.PendingDirtyRanges();
             m_LastFrameUpdate.m_EnvironmentDirtyRanges = m_Environments.PendingDirtyRanges();
         }
     };
+
+    std::span<const InstanceData> GPUSceneCrowdRange::Commit(u64 serial, std::span<const InstanceData> placements,
+                                                             sizet inlineCount, u64 assetNamespace, i32 pickingID)
+    {
+        if (serial != m_Serial)
+        {
+            const auto id = [&](sizet row)
+            { return placements[row].StableID | (row < inlineCount ? 0u : assetNamespace); };
+            const bool continuous = !m_Records.IsEmpty() && serial == m_Serial + 1u;
+            const auto oldCount = static_cast<sizet>(m_Records.Num());
+            // The common case is a linear in-place update. Snapshot by ID
+            // only if rows moved, before overwriting or truncating any row.
+            std::unordered_map<u64, glm::mat4> moved;
+            if (continuous)
+            {
+                for (sizet row = 0; row < std::min(oldCount, placements.size()); ++row)
+                {
+                    if (m_Records[static_cast<i32>(row)].StableID == id(row))
+                        continue;
+                    moved.reserve(oldCount);
+                    for (const auto& record : m_Records)
+                        moved.emplace(record.StableID, record.Transform);
+                    break;
+                }
+            }
+            m_Records.SetNum(static_cast<i32>(placements.size()), EAllowShrinking::No);
+            for (i32 row = 0; row < m_Records.Num(); ++row)
+            {
+                auto& record = m_Records[row];
+                const u64 stableID = id(row);
+                const auto old = moved.empty() ? moved.end() : moved.find(stableID);
+                const bool aligned = continuous && moved.empty() && static_cast<sizet>(row) < oldCount;
+                const bool known = aligned || old != moved.end();
+                const glm::mat4 previous = aligned ? record.Transform : (known ? old->second : placements[row].Transform);
+                record = placements[row];
+                record.StableID = stableID;
+                record.Normal = glm::transpose(glm::inverse(record.Transform));
+                record.PrevTransform = previous;
+                // An owner-local row plus one. Generation zero keeps this
+                // distinct from a ray instance or material in global storage.
+                record.GPUSceneRef = glm::uvec4(static_cast<u32>(row) + 1u, 0u, 0u, 0u);
+                record.CrowdPose.y = known ? 1u : 0u;
+                if (record.EntityID < 0)
+                    record.EntityID = pickingID;
+            }
+            m_Serial = serial;
+        }
+        return { m_Records.GetData(), static_cast<sizet>(m_Records.Num()) };
+    }
+
+    std::span<const InstanceData> GPUScene::CommitCrowdRaster(u64 owner, u64 serial, std::span<const InstanceData> placements,
+                                                              sizet inlineCount, u64 assetNamespace, i32 pickingID, bool reset)
+    {
+        auto& crowd = m_Impl->m_Crowds[owner];
+        if (reset)
+            crowd.m_Range = {};
+        crowd.m_LastFrame = m_Impl->m_FrameNumber;
+        return crowd.m_Range.Commit(serial, placements, inlineCount, assetNamespace, pickingID);
+    }
+
+    const InstanceData* GPUScene::FindCrowdRaster(u64 owner, u64 stableID, u32 rowPlusOne) const
+    {
+        const auto it = m_Impl->m_Crowds.find(owner);
+        if (it == m_Impl->m_Crowds.end() || it->second.m_LastFrame != m_Impl->m_FrameNumber)
+            return nullptr;
+        const auto& records = it->second.m_Range.m_Records;
+        if (!rowPlusOne || rowPlusOne > static_cast<u32>(records.Num()))
+            return nullptr;
+        const auto& record = records[static_cast<i32>(rowPlusOne - 1u)];
+        return record.StableID == stableID ? &record : nullptr;
+    }
 
     GPUScene::GPUScene()
         : m_Impl(std::make_unique<Impl>())
@@ -710,12 +935,9 @@ namespace OloEngine
                                          std::span<const std::optional<GPUSceneGeometryKey>> geometry)
     {
         OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ExtractRigidInstances requires BeginExtraction");
-        // Walk interleaved (owner, geometry) ranges in member-ID order.
-        // On ordered streams the next member usually occupies the very next
-        // node. Reordering, arrivals and departures fall back to a key lookup.
+        // Cache one range per occupied proxy. Map insertions preserve
+        // iterators. A larger palette still uses the same range storage.
         auto& entries = m_Impl->m_Instances.m_Entries;
-        // Hints only. Larger palettes still stage every valid row without
-        // allocating an iterator for every possible geometry each frame.
         std::array<decltype(entries.begin()), 32> next;
         next.fill(entries.end());
         for (sizet row = 0; row < members.size(); ++row)
@@ -728,16 +950,16 @@ namespace OloEngine
             }
             const auto& member = members[row];
             const u32 proxy = proxyIndices[row];
-            const GPUSceneInstanceKey key{ owner, *geometry[proxy], member.StableID };
+            const GPUSceneInstanceKey key{ owner, *geometry[proxy], 0u };
             auto cursor = proxy < next.size() ? next[proxy] : entries.end();
-            if (cursor == entries.end() || cursor->first != key)
-                cursor = entries.try_emplace(cursor, key);
-            cursor->second.Stage({ .m_WorldTransform = member.Transform,
-                                   .m_Material = material,
-                                   .m_VisibilityMask = visibilityMask,
-                                   .m_Tint = InstanceTint(member.Color) });
+            if (cursor == entries.end())
+                cursor = entries.try_emplace(key).first;
+            cursor->second.Stage(member.StableID, { .m_WorldTransform = member.Transform,
+                                                    .m_Material = material,
+                                                    .m_VisibilityMask = visibilityMask,
+                                                    .m_Tint = InstanceTint(member.Color) });
             if (proxy < next.size())
-                next[proxy] = ++cursor;
+                next[proxy] = cursor;
         }
     }
 
@@ -775,6 +997,7 @@ namespace OloEngine
     void GPUScene::ForgetMotionHistory()
     {
         m_Impl->m_ForgetMotionHistory = true;
+        m_Impl->m_Crowds.clear();
     }
 
     bool GPUScene::HasOwner(u64 ownerToken) const
@@ -785,6 +1008,9 @@ namespace OloEngine
     void GPUScene::ShiftOrigin(const glm::vec3& shift)
     {
         const glm::vec4 offset(shift, 0.0f);
+        for (auto& [owner, crowd] : m_Impl->m_Crowds)
+            for (auto& record : crowd.m_Range.m_Records)
+                record.Transform[3] += offset;
         for (auto& slot : m_Impl->m_Instances.m_Slots)
         {
             if (slot.m_Live)
@@ -827,6 +1053,10 @@ namespace OloEngine
 
         const u64 frameNumber = impl.m_FrameNumber;
         auto prune = ScopedHeadlessProfiler::Zone("GPUScene::RemoveUnstaged");
+        // Another view may still submit last frame's owner for the first
+        // time this frame. Retain its storage without publishing stale rows.
+        std::erase_if(impl.m_Crowds, [frameNumber](const auto& pair)
+                      { return frameNumber - pair.second.m_LastFrame > 1u; });
         impl.ForEachTable([frameNumber](auto& table)
                           { table.RemoveUnstaged(frameNumber); });
         prune.reset();
@@ -878,19 +1108,36 @@ namespace OloEngine
             [](const GPUSceneEnvironment& previous, const GPUSceneEnvironment& next)
             { return IsCompatibleGPUSceneEnvironmentEdit(previous, next); });
 
+        u32 instancesWithHistory = 0;
         auto commitInstances = ScopedHeadlessProfiler::Zone("GPUScene::CommitInstances");
+        // Instance ranges are contiguous by geometry. Adjacent members
+        // normally share their material too, even when their tints differ.
+        std::optional<GPUSceneGeometryKey> lastGeometry;
+        std::optional<GPUSceneMaterialKey> lastMaterial;
+        GPUSceneHandle geometryHandle, materialHandle;
         impl.m_Instances.CommitStaged(
             frameNumber,
-            [&impl](const GPUSceneInstanceKey& key, const GPUSceneInstanceInput& input, u32 index, const auto& slot)
+            [&](const GPUSceneInstanceKey& key, const GPUSceneInstanceInput& input, u32 index, const auto& slot)
             {
                 // A live slot's stored input is last frame's transform; a fresh
                 // or reused slot, or any slot after ForgetMotionHistory, has no
                 // history and starts static.
-                const glm::mat4& previousWorldTransform = slot.m_Live && !impl.m_ForgetMotionHistory
+                const bool hasHistory = slot.m_Live && !impl.m_ForgetMotionHistory;
+                if (hasHistory)
+                    ++instancesWithHistory;
+                const glm::mat4& previousWorldTransform = hasHistory
                                                               ? slot.m_Input.m_WorldTransform
                                                               : input.m_WorldTransform;
-                const GPUSceneHandle geometryHandle = impl.m_Geometries.Find(key.m_Geometry);
-                const GPUSceneHandle materialHandle = impl.m_Materials.Find(input.m_Material);
+                if (lastGeometry != key.m_Geometry)
+                {
+                    lastGeometry = key.m_Geometry;
+                    geometryHandle = impl.m_Geometries.Find(key.m_Geometry);
+                }
+                if (lastMaterial != input.m_Material)
+                {
+                    lastMaterial = input.m_Material;
+                    materialHandle = impl.m_Materials.Find(input.m_Material);
+                }
 
                 GPUSceneInstance record{};
                 record.CurrentTransform = EncodeTransform(input.m_WorldTransform, impl.m_RenderOrigin);
@@ -925,6 +1172,7 @@ namespace OloEngine
             std::accumulate(impl.m_UnsupportedCounts.begin(), impl.m_UnsupportedCounts.end(), 0u);
 
         GPUSceneFrameStats stats = impl.BuildStats();
+        stats.m_InstancesWithHistory = instancesWithHistory;
         stats.m_UnsupportedTotal = unsupportedTotal;
         stats.m_ExtractionTimeMs = extractionTimeMs;
         stats.m_UnsupportedCounts = impl.m_UnsupportedCounts;
@@ -937,6 +1185,7 @@ namespace OloEngine
             .m_LightDirtyRanges = impl.m_Lights.TakeDirtyRanges(),
             .m_EnvironmentDirtyRanges = impl.m_Environments.TakeDirtyRanges(),
             .m_Stats = stats,
+            .m_RayInstancesChanged = std::exchange(impl.m_Instances.m_RayInstancesChanged, false),
         };
         impl.m_UploadPending = true;
         return impl.m_LastFrameUpdate;
@@ -1260,6 +1509,7 @@ namespace OloEngine
                           { table.ResetLive(frameNumber); });
         impl.RefreshLiveLightSlots();
 
+        impl.m_Crowds.clear();
         impl.m_OwnerToken = 0;
         impl.m_HasOwner = false;
         impl.m_Extracting = false;

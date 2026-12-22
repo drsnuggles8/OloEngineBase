@@ -449,6 +449,40 @@ namespace OloEngine
         void CalculateSubmeshBounds(); // Calculate individual submesh bounds
         void Build();                  // Build GPU resources
 
+        // THE MORPH PASS'S RECORD (#2091). The morph pass rewrites this
+        // source's vertex buffer in place, under the same VAO, and leaves the
+        // stored submesh boxes alone; every entity drawing the source draws
+        // the result, and two morphing entities can compound it. A caster's
+        // shadow bounds and static classification cannot predict that, so the
+        // pass records what it wrote: NoteMorphWrite (after each write) grows
+        // one box by every position the source now holds, never shrinking.
+        // One box for the whole source, not one per submesh: the merged shadow
+        // index buffer can draw a vertex of another submesh's range (position
+        // welding), and per-index records would outlive a SetSubmeshes.
+        void NoteMorphWrite();
+        [[nodiscard]] bool IsMorphWritten() const
+        {
+            return m_MorphWritten;
+        }
+        // How many times the morph pass has rewritten this source's vertices
+        // (each NoteMorphWrite). A deformed stream built from the source, for
+        // ANY entity drawing it, is stale once this moves: an entity without a
+        // morph of its own has no other signal that another one rewrote the
+        // rest surface under it (RayTracing::DeformedSurfaceCache).
+        [[nodiscard]] u64 GetMorphWriteRevision() const
+        {
+            return m_MorphWriteRevision;
+        }
+        /// Submesh `index`'s stored box, with every position a morph wrote.
+        [[nodiscard]] BoundingBox GetMorphedSubmeshBounds(u32 index) const;
+
+        // Create a per-entity deformed-vertex overlay (#2126) that shares
+        // immutable GPU streams (index, shadow index, bone influence, lightmap
+        // UV) with `base` while owning its own CPU vertices, GPU vertex buffer,
+        // VAOs, and morph write record. The shared `base` source is never
+        // mutated. Returns nullptr when `base` is null.
+        [[nodiscard]] static Ref<MeshSource> CreateDeformedOverlay(const Ref<MeshSource>& base);
+
         // GPU resource accessors (with lazy initialization)
         //
         // GetVertexArray deliberately does NOT assert on an unbuilt source (issue #694).
@@ -647,6 +681,9 @@ namespace OloEngine
         TArray<Vertex> m_Vertices;
         TArray<u32> m_Indices;
         TArray<Submesh> m_Submeshes;
+        BoundingBox m_MorphWrittenBounds; // NoteMorphWrite: every position written
+        bool m_MorphWritten = false;
+        u64 m_MorphWriteRevision = 0;       // NoteMorphWrite calls
         TMap<u32, AssetHandle> m_Materials; // Material mapping for submeshes (asset-pack path)
         MeshImportSettings m_ImportSettings;
         TArray<Ref<Material>> m_ImportedMaterials; // Materials from the source file, by Submesh::m_MaterialIndex

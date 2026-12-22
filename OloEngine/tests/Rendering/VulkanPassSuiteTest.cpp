@@ -24,6 +24,7 @@
 // Initialize the HAL before gtest can introduce Windows Yield/MemoryBarrier macros.
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/GPUScene/GPUSceneFoliage.h"
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Renderer/Debug/RenderTargetCopyLedger.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
@@ -8735,10 +8736,12 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
         glm::vec4 ColorAlpha;
     };
     static_assert(sizeof(FoliageInstance) == 48, "V8 instance stride is 48 bytes");
+    // Reverse the source links and poison the culling positions. Reading
+    // either the compacted index or the VBO pose now fails the colour probes.
     const std::array<FoliageInstance, 3> instances{
-        FoliageInstance{ { -0.6f, -0.25f, 0.5f, 0.5f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f, 0.5f } },
-        FoliageInstance{ { 0.0f, -0.25f, 0.5f, 0.5f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.5f } },
-        FoliageInstance{ { 0.6f, -0.25f, 0.5f, 0.5f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.5f } },
+        FoliageInstance{ { 9.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f, 2.0f } },
+        FoliageInstance{ { 9.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 1.0f } },
+        FoliageInstance{ { 9.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f } },
     };
     auto instanceVB = VertexBuffer::Create(static_cast<u32>(sizeof(instances)));
     instanceVB->SetLayout({ { ShaderDataType::Float4, "a_PositionScale" },
@@ -8792,14 +8795,27 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     auto windUbo = UniformBuffer::Create(sizeof(windZeros), 15);
     windUbo->SetData(windZeros.data(), sizeof(windZeros));
 
-    // InstanceBlock_Vertex's SSBO 15: the shader indexes it by
-    // gl_InstanceIndex (the production path uploads ONE entry and relies on
-    // instance 0 — the impostor-card doc's known quirk), so give it three
-    // identity entries to keep every read in bounds and deterministic.
-    const std::array<InstanceData, 3> modelInstances{};
-    auto modelSSBO = StorageBuffer::Create(sizeof(modelInstances), 15);
-    modelSSBO->SetData(modelInstances.data(), sizeof(modelInstances));
-    modelSSBO->Bind();
+    const GPUScenePlantParent parent{};
+    auto parentBuffer = StorageBuffer::Create(sizeof(parent), 16);
+    parentBuffer->SetData(&parent, sizeof(parent));
+    parentBuffer->Bind();
+    // 12 header words, one group (8), three membership words, three records.
+    std::array<u32, 23 + 3 * sizeof(GPUScenePlant) / sizeof(u32)> table{};
+    table[0] = 1u;
+    table[1] = 3u;
+    table[2] = 8u;
+    for (u32 slot = 0; slot < 3u; ++slot)
+    {
+        GPUScenePlant plant{};
+        plant.PositionScale = { (1.0f - static_cast<f32>(slot)) * 0.6f, -0.25f, 0.5f, 0.5f };
+        plant.PreviousPositionScale = plant.PositionScale;
+        plant.RotationHeight = { 0.0f, 1.0f, 0.0f, 1.0f };
+        plant.Identity.x = slot + 1u;
+        std::memcpy(table.data() + 23u + slot * 16u, &plant, sizeof(plant));
+    }
+    auto plantBuffer = StorageBuffer::Create(sizeof(table), 19);
+    plantBuffer->SetData(table.data(), sizeof(table));
+    plantBuffer->Bind();
 
     auto whiteTexture = MakeSolidTexture(4, 255, 255, 255, 255);
     ASSERT_TRUE(whiteTexture);
@@ -8821,32 +8837,32 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     Ref<Framebuffer> sceneFramebuffer = Framebuffer::Create(sceneSpec);
     ASSERT_TRUE(sceneFramebuffer);
 
-    SubmitFrame(
-        [&]()
-        {
-            sceneFramebuffer->Bind();
-            RenderCommand::SetViewport(0, 0, kSize, kSize);
-            RenderCommand::SetClearColor({ 0.0f, 0.0f, 0.0f, 1.0f });
-            RenderCommand::Clear();
-            RenderCommand::SetDepthTest(true);
-            RenderCommand::SetDepthFunc(RHI::CompareOp::Less);
-            RenderCommand::SetDepthMask(true);
-            RenderCommand::SetBlendState(false);
-            RenderCommand::DisableCulling();
+    const auto drawCards = [&]()
+    {
+        sceneFramebuffer->Bind();
+        RenderCommand::SetViewport(0, 0, kSize, kSize);
+        RenderCommand::SetClearColor({ 0.0f, 0.0f, 0.0f, 1.0f });
+        RenderCommand::Clear();
+        RenderCommand::SetDepthTest(true);
+        RenderCommand::SetDepthFunc(RHI::CompareOp::Less);
+        RenderCommand::SetDepthMask(true);
+        RenderCommand::SetBlendState(false);
+        RenderCommand::DisableCulling();
 
-            foliageShader->Bind();
-            RenderCommand::BindTexture(ShaderBindingLayout::TEX_DIFFUSE, whiteTexture->GetRHIHandle());
-            RenderCommand::BindTexture(29, windField->GetRHIHandle());
+        foliageShader->Bind();
+        RenderCommand::BindTexture(ShaderBindingLayout::TEX_DIFFUSE, whiteTexture->GetRHIHandle());
+        RenderCommand::BindTexture(29, windField->GetRHIHandle());
 
-            vao->Bind();
-            RenderCommand::DrawIndexedInstanced(vao, 6, 3);
+        vao->Bind();
+        RenderCommand::DrawIndexedInstanced(vao, 6, 3);
 
-            RHI::Barrier toSampled{};
-            toSampled.Resource = sceneFramebuffer->GetColorAttachmentHandle(0);
-            toSampled.Before = RHI::Access::ColorAttachmentWrite;
-            toSampled.After = RHI::Access::ShaderSampleRead;
-            api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &toSampled, 1 });
-        });
+        RHI::Barrier toSampled{};
+        toSampled.Resource = sceneFramebuffer->GetColorAttachmentHandle(0);
+        toSampled.Before = RHI::Access::ColorAttachmentWrite;
+        toSampled.After = RHI::Access::ShaderSampleRead;
+        api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &toSampled, 1 });
+    };
+    SubmitFrame(drawCards);
 
     EXPECT_EQ(api.GetPreparedDrawsThisRecording(), 1u);
     EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u);
@@ -8899,6 +8915,27 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     EXPECT_EQ(background[0], 0) << "uncovered pixels keep the clear";
     EXPECT_EQ(background[1], 0);
     EXPECT_EQ(background[2], 0);
+
+    // With no groups BuildLayer refuses compaction but must still supply
+    // a raster binding. Reverse the colours on screen so replaying the old
+    // table or retaining the old framebuffer cannot satisfy these probes.
+    FoliageGPUCuller culler;
+    FoliageGPUCuller::LayerResources refused;
+    FoliageInstanceRegistry empty;
+    ASSERT_FALSE(culler.BuildLayer(refused, empty, 0u, 3u, {}));
+    ASSERT_FALSE(refused.IsValid());
+    ASSERT_TRUE(refused.LayerBuffer);
+    auto rows = instances;
+    for (u32 i = 0; i < 3u; ++i)
+        rows[i].PositionScale = { (1.0f - static_cast<f32>(i)) * 0.6f, -0.25f, 0.5f, 0.5f };
+    instanceVB->SetData({ rows.data(), static_cast<u32>(sizeof(rows)) });
+    RenderCommand::BindStorageBuffer(19u, refused.LayerBuffer->GetRHIHandle());
+    SubmitFrame(drawCards);
+    ASSERT_TRUE(vkScene->GetColorAttachmentImage(0)->GetData(rendered, 0));
+    ASSERT_EQ(rendered.Num(), static_cast<sizet>(kSize) * kSize * 4);
+    EXPECT_NEAR(px(25, 64)[2], 8, 3);
+    EXPECT_NEAR(px(64, 64)[1], 8, 3);
+    EXPECT_NEAR(px(103, 64)[0], 8, 3);
 
     EXPECT_EQ(api.GetUnimplementedStubHitCount(), stubsBefore);
 }
@@ -8965,8 +9002,10 @@ TEST_F(VulkanPassSuite, GroomStrandCoatCoversPixelsUnderTheVulkanClipConvention)
     GroomStrandRequest request;
     request.Groom = coat.Groom;
     request.Handle = 0x1246u;
-    request.Transform = glm::mat4(1.0f);
-    request.PreviousTransform = glm::mat4(1.0f);
+    // Negative control for the draw source. The extraction input is far
+    // outside the frustum. Only the resolved identity link covers pixels.
+    request.Transform[3].x = 100.0f;
+    request.DrawLink = 0u;
     request.Color = glm::vec3(0.9f, 0.8f, 0.7f);
     request.RampFloor = 1.0f; // flat colour: the ramp is not what is under test
     request.AlphaCutoff = 0.5f;
@@ -9029,7 +9068,9 @@ TEST_F(VulkanPassSuite, GroomStrandCoatCoversPixelsUnderTheVulkanClipConvention)
         groomPass->Init(sceneSpec);
 
         groomPass->SetRequests(std::span<const GroomStrandRequest>(&request, 1));
+        const GPUSceneDrawLink link{ .m_InstanceKey = { .m_Geometry = { .m_Kind = GPUSceneGeometryKind::Curves } }, .m_Resolved = true };
         GroomFrameState frameState;
+        frameState.DrawLinks = { &link, 1 };
         frameState.FrameIndex = 1u;
         frameState.TemporalResolveActive = false;
         frameState.OITTargetsAvailable = false;
@@ -9200,7 +9241,7 @@ TEST_F(VulkanPassSuite, GroomGpuDeformedCoatIsTheCpuDeformedCoat)
         request.Groom = groom;
         request.Handle = 0x1427u;
         request.Transform = glm::mat4(1.0f);
-        request.PreviousTransform = glm::mat4(1.0f);
+        request.DrawLink = 0u;
         request.Color = glm::vec3(0.9f, 0.8f, 0.7f);
         request.RampFloor = 1.0f;
         request.AlphaCutoff = 0.5f;
@@ -9263,7 +9304,9 @@ TEST_F(VulkanPassSuite, GroomGpuDeformedCoatIsTheCpuDeformedCoat)
         for (const GroomStrandRequest& request : frames)
         {
             groomPass->SetRequests(std::span<const GroomStrandRequest>(&request, 1));
+            const GPUSceneDrawLink link{ .m_InstanceKey = { .m_Geometry = { .m_Kind = GPUSceneGeometryKind::Curves } }, .m_Resolved = true };
             GroomFrameState frameState;
+            frameState.DrawLinks = { &link, 1 };
             frameState.FrameIndex = 1u;
             groomPass->SetFrameState(frameState);
 
@@ -11177,6 +11220,19 @@ namespace
                 region.imageExtent = { width, height, 1u };
                 vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback, 1u, &region);
                 recordBarrier(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, device->GetSampledImageLayout());
+                // The fence wait alone does not make the copy's writes visible to
+                // the host: a transfer-write -> host-read dependency does.
+                VkMemoryBarrier2 toHost{};
+                toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+                toHost.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+                toHost.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+                toHost.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+                toHost.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+                VkDependencyInfo hostDependency{};
+                hostDependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+                hostDependency.memoryBarrierCount = 1;
+                hostDependency.pMemoryBarriers = &toHost;
+                vkCmdPipelineBarrier2(cmd, &hostDependency);
             });
 
         if (ok)
@@ -11511,6 +11567,178 @@ TEST_F(VulkanPassSuite, AGroomSplitCascadeCopiesItsOpaqueHalfAndLoadsItUnderTheG
         << "the fur reached the opaque copy: the copy landed after the groom half";
     EXPECT_NEAR(sample(opaque, kFurOnlyX), 1.0f, 1e-4f)
         << "the fur reached the opaque copy where nothing opaque is: the copy landed after the groom half";
+}
+
+// A CACHED CASCADE across two frames (#2091), the sequence ShadowRenderPass
+// records: frame 1 redraws the static layer (clear, static caster), copies the
+// whole layer into the static cache -- a second, comparison-off depth array, at
+// its own layer index -- and draws the moving caster over it, uncleared; frame 2
+// copies only the moving caster's old texels back from the cache, then draws it
+// at its new place. On Vulkan the copies must take the depth aspect of the right
+// layers in both directions, land between the draws, and the moving half must
+// LOAD the layer. Each failure lands on a sample below: a lost restore leaves
+// last frame's mover in the live layer, a cleared moving half loses the static
+// caster, a copy of the wrong layer reads a clear.
+TEST_F(VulkanPassSuite, ACachedCascadeRestoresItsStaticLayerUnderTheMovingCasters)
+{
+    constexpr u32 kSize = 64;
+    auto& api = static_cast<VulkanRendererAPI&>(RenderCommand::GetRendererAPI());
+    const u64 stubsBefore = api.GetUnimplementedStubHitCount();
+
+    auto shadowShader = Shader::Create("assets/shaders/ShadowDepth.glsl");
+    ASSERT_TRUE(shadowShader);
+    ASSERT_EQ(shadowShader->GetCompilationStatus(), ShaderCompilationStatus::Ready);
+
+    ShaderBindingLayout::CameraUBO cameraData{};
+    cameraData.ViewProjection = glm::mat4(1.0f);
+    cameraData.View = glm::mat4(1.0f);
+    cameraData.Projection = glm::mat4(1.0f);
+    cameraData.PrevViewProjection = glm::mat4(1.0f);
+    auto cameraUbo = UniformBuffer::Create(ShaderBindingLayout::CameraUBO::GetSize(), ShaderBindingLayout::UBO_CAMERA);
+    cameraUbo->SetData(&cameraData, ShaderBindingLayout::CameraUBO::GetSize());
+    const InstanceData identityInstance{};
+    auto instanceSSBO = StorageBuffer::Create(sizeof(InstanceData), ShaderBindingLayout::SSBO_INSTANCE_DATA);
+    instanceSSBO->SetData(&identityInstance, sizeof(identityInstance));
+    instanceSSBO->Bind();
+
+    // The static caster covers the left half at 0.5. The mover, nearer at
+    // 0.25, covers the second quarter in frame 1 and the fourth in frame 2.
+    constexpr f32 kStaticDepth = 0.5f;
+    constexpr f32 kMoverDepth = 0.25f;
+    auto staticQuad = MakeV1Quad(-1.0f, 0.0f, -1.0f, 1.0f, kStaticDepth);
+    auto moverBefore = MakeV1Quad(-0.5f, 0.0f, -1.0f, 1.0f, kMoverDepth);
+    auto moverAfter = MakeV1Quad(0.5f, 1.0f, -1.0f, 1.0f, kMoverDepth);
+    ASSERT_TRUE(staticQuad && moverBefore && moverAfter);
+
+    Texture2DArraySpecification liveSpec;
+    liveSpec.Width = kSize;
+    liveSpec.Height = kSize;
+    liveSpec.Layers = 4;
+    liveSpec.Format = Texture2DArrayFormat::DEPTH_COMPONENT32F;
+    liveSpec.DepthComparisonMode = true;
+    Texture2DArraySpecification cacheSpec = liveSpec;
+    cacheSpec.Layers = 3; // cascades 1-3, cascade c at layer c - 1
+    cacheSpec.DepthComparisonMode = false;
+    auto cascades = Texture2DArray::Create(liveSpec);
+    auto staticCache = Texture2DArray::Create(cacheSpec);
+    ASSERT_TRUE(cascades && staticCache);
+
+    FramebufferSpecification shadowSpec;
+    shadowSpec.Width = kSize;
+    shadowSpec.Height = kSize;
+    shadowSpec.Attachments = { FramebufferTextureFormat::ShadowDepth };
+    Ref<Framebuffer> shadowFramebuffer = Framebuffer::Create(shadowSpec);
+    ASSERT_TRUE(shadowFramebuffer);
+
+    constexpr u32 kCascade = 2u;
+    constexpr u32 kCacheLayer = kCascade - 1u;
+    const auto beginShadowState = [&]()
+    {
+        shadowFramebuffer->Bind();
+        RenderCommand::SetViewport(0, 0, kSize, kSize);
+        RenderCommand::SetBlendState(false);
+        RenderCommand::DisableCulling();
+        RenderCommand::SetDepthTest(true);
+        RenderCommand::SetDepthFunc(RHI::CompareOp::Less);
+        RenderCommand::SetDepthMask(true);
+        shadowShader->Bind();
+    };
+    const auto toSampled = [&]()
+    {
+        std::array<RHI::Barrier, 2> barriers{};
+        for (u32 i = 0; i < 2u; ++i)
+        {
+            barriers[i].Resource = i == 0 ? cascades->GetRHIHandle() : staticCache->GetRHIHandle();
+            barriers[i].Range.BaseMip = 0u;
+            barriers[i].Range.MipCount = 1u;
+            barriers[i].Range.BaseLayer = i == 0 ? kCascade : kCacheLayer;
+            barriers[i].Range.LayerCount = 1u;
+            barriers[i].Before = i == 0 ? RHI::Access::DepthStencilAttachmentWrite : RHI::Access::TransferWrite;
+            barriers[i].After = RHI::Access::ShaderSampleRead;
+        }
+        api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span<const RHI::Barrier>{ barriers });
+    };
+
+    // Frame 1: the static layer is redrawn and stored, the mover drawn over it.
+    VulkanFrameArena::Get().BeginFrame(0);
+    SubmitFrame(
+        [&]()
+        {
+            beginShadowState();
+            shadowFramebuffer->AttachDepthTextureArrayLayer(cascades->GetRHIHandle(), kCascade);
+            RenderCommand::ClearDepthOnly();
+            staticQuad->Bind();
+            RenderCommand::DrawIndexed(staticQuad, 6);
+            RenderCommand::CopyImageSubDataRegion(cascades->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2DArray, 0,
+                                                  0, 0, static_cast<i32>(kCascade), staticCache->GetRHIHandle(),
+                                                  RendererAPI::TextureTargetType::Texture2DArray, 0, 0, 0,
+                                                  static_cast<i32>(kCacheLayer), kSize, kSize);
+            shadowFramebuffer->AttachDepthTextureArrayLayer(cascades->GetRHIHandle(), kCascade);
+            moverBefore->Bind();
+            RenderCommand::DrawIndexed(moverBefore, 6);
+            toSampled();
+        });
+
+    const auto sample = [&](const std::vector<f32>& layer, u32 x)
+    { return layer[static_cast<sizet>(kSize / 2u) * kSize + x]; };
+    constexpr u32 kStaticOnlyX = kSize / 8;   // NDC -0.75: static, never a mover
+    constexpr u32 kOldMoverX = 3 * kSize / 8; // NDC -0.25: static under frame 1's mover
+    constexpr u32 kEmptyX = 5 * kSize / 8;    // NDC +0.25: nothing
+    constexpr u32 kNewMoverX = 7 * kSize / 8; // NDC +0.75: frame 2's mover
+
+    // Frame 1 is checked before frame 2 opens a recording (which resets the
+    // dropped-draw tally) and before the restore overwrites its texels: the old
+    // footprint already holds kStaticDepth, so frame 2's samples alone cannot
+    // tell a restore that removed the mover from a mover that never drew.
+    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u) << "a frame-1 draw dropped silently";
+    {
+        std::vector<f32> frame1;
+        ASSERT_TRUE(ReadDepthArrayLayer(cascades, kCascade, frame1)) << "frame-1 live-layer readback failed";
+        ASSERT_EQ(frame1.size(), static_cast<sizet>(kSize) * kSize);
+        EXPECT_NEAR(sample(frame1, kStaticOnlyX), kStaticDepth, 1e-4f) << "frame 1's static caster did not draw";
+        EXPECT_NEAR(sample(frame1, kOldMoverX), kMoverDepth, 1e-4f)
+            << "frame 1's mover is not in the live layer: it did not draw, or a later clear removed it";
+        EXPECT_NEAR(sample(frame1, kNewMoverX), 1.0f, 1e-4f) << "frame 1's uncovered quarter is not the clear value";
+    }
+
+    // Frame 2: the mover's old texels (the second quarter, x 16-31) come back
+    // from the cache; the mover draws at its new place, uncleared.
+    VulkanFrameArena::Get().BeginFrame(1);
+    SubmitFrame(
+        [&]()
+        {
+            beginShadowState();
+            RenderCommand::CopyImageSubDataRegion(staticCache->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2DArray,
+                                                  0, 16, 0, static_cast<i32>(kCacheLayer), cascades->GetRHIHandle(),
+                                                  RendererAPI::TextureTargetType::Texture2DArray, 0, 16, 0,
+                                                  static_cast<i32>(kCascade), 16u, kSize);
+            shadowFramebuffer->AttachDepthTextureArrayLayer(cascades->GetRHIHandle(), kCascade);
+            moverAfter->Bind();
+            RenderCommand::DrawIndexed(moverAfter, 6);
+            toSampled();
+        });
+
+    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u) << "a frame-2 draw dropped silently";
+    EXPECT_EQ(api.GetUnimplementedStubHitCount(), stubsBefore) << "a copy or an attach hit a stub";
+
+    std::vector<f32> live;
+    std::vector<f32> cache;
+    ASSERT_TRUE(ReadDepthArrayLayer(cascades, kCascade, live)) << "live-layer readback failed";
+    ASSERT_TRUE(ReadDepthArrayLayer(staticCache, kCacheLayer, cache)) << "static-cache readback failed";
+    ASSERT_EQ(live.size(), static_cast<sizet>(kSize) * kSize);
+    ASSERT_EQ(cache.size(), static_cast<sizet>(kSize) * kSize);
+
+    EXPECT_NEAR(sample(live, kStaticOnlyX), kStaticDepth, 1e-4f)
+        << "the static caster is gone from the live layer: a moving half cleared it instead of loading it";
+    EXPECT_NEAR(sample(live, kOldMoverX), kStaticDepth, 1e-4f)
+        << "frame 1's mover is still in the live layer: the restore copy missed its texels or landed after the draw";
+    EXPECT_NEAR(sample(live, kEmptyX), 1.0f, 1e-4f) << "the uncovered quarter is not the clear value";
+    EXPECT_NEAR(sample(live, kNewMoverX), kMoverDepth, 1e-4f) << "frame 2's mover did not draw";
+
+    // The cache holds the static caster alone: stored before the mover drew.
+    EXPECT_NEAR(sample(cache, kStaticOnlyX), kStaticDepth, 1e-4f) << "the store missed the layer or its depth aspect";
+    EXPECT_NEAR(sample(cache, kOldMoverX), kStaticDepth, 1e-4f) << "the mover reached the cache: the store landed late";
+    EXPECT_NEAR(sample(cache, kNewMoverX), 1.0f, 1e-4f) << "the cache is not the cleared static layer";
 }
 
 // The production shape since #1533: the opaque copy lives in the UPPER layers of
@@ -14480,6 +14708,17 @@ namespace
             vkBeginCommandBuffer(cmd, &begin);
             const VkBufferCopy copy{ offset, 0, bytes };
             vkCmdCopyBuffer(cmd, source, m_Readback, 1, &copy);
+            // The fence wait alone does not make the copy's writes visible to
+            // the host: a transfer-write -> host-read dependency does.
+            VkMemoryBarrier2 toHost{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
+            toHost.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+            toHost.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            toHost.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+            toHost.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+            VkDependencyInfo hostDependency{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+            hostDependency.memoryBarrierCount = 1;
+            hostDependency.pMemoryBarriers = &toHost;
+            vkCmdPipelineBarrier2(cmd, &hostDependency);
             if (vkEndCommandBuffer(cmd) != VK_SUCCESS)
                 return;
 
@@ -14566,12 +14805,6 @@ namespace
         bool m_Pending = false;
     };
 
-    [[nodiscard]] VkBuffer BoundStorageBuffer(u32 binding)
-    {
-        const VulkanStorageBuffer* buffer = VulkanBindingState::Get().GetStorageBuffer(binding);
-        return buffer != nullptr ? buffer->GetVkBuffer() : VK_NULL_HANDLE;
-    }
-
     // Where a binding's bytes live now: its object's buffer, or the frame-arena
     // range RenderCommand::BindTransientStorage published there (#1543).
     struct BoundRange
@@ -14581,8 +14814,8 @@ namespace
     };
     [[nodiscard]] BoundRange BoundStorageRange(u32 binding)
     {
-        if (const VkBuffer buffer = BoundStorageBuffer(binding); buffer != VK_NULL_HANDLE)
-            return { buffer, 0 };
+        if (const auto* buffer = VulkanBindingState::Get().GetStorageBuffer(binding))
+            return { buffer->GetVkBuffer(), buffer->GetBufferOffset() };
         BoundRange range;
         u64 offset = 0;
         if (VulkanFrameArena::Get().ResolveAddress(VulkanBindingState::Get().GetStorageBufferAddress(binding),
@@ -14636,10 +14869,10 @@ TEST_F(VulkanPassSuite, FoliageCullLayerInputSurvivesADelayedRead)
     FoliageBoundsProfile first;
     first.m_MaxY = 1.0f;
     ASSERT_TRUE(culler.BuildLayer(resources, registry, 0u, instanceCount, first));
-    const VkBuffer oldBuffer = static_cast<VulkanStorageBuffer*>(resources.LayerBuffer.Raw())->GetVkBuffer();
+    const auto oldBuffer = ResolveVulkanBufferView(resources.LayerBuffer->GetRHIHandle());
     const u32 oldSize = resources.LayerBuffer->GetSize();
 
-    DelayedComputeRead read(*m_Device, oldBuffer, 0, sizeof(FoliageCullLayerHeader));
+    DelayedComputeRead read(*m_Device, oldBuffer.Buffer, oldBuffer.Offset, sizeof(FoliageCullLayerHeader));
     ASSERT_TRUE(read.IsPending());
 
     // The next generation: the same plants on raised ground, so the registry
@@ -14657,7 +14890,8 @@ TEST_F(VulkanPassSuite, FoliageCullLayerInputSurvivesADelayedRead)
         // The next version really carries the new header, so the check below
         // cannot pass because nothing was rewritten.
         DelayedComputeRead current(*m_Device,
-                                   static_cast<VulkanStorageBuffer*>(resources.LayerBuffer.Raw())->GetVkBuffer(), 0,
+                                   static_cast<VulkanStorageBuffer*>(resources.LayerBuffer.Raw())->GetVkBuffer(),
+                                   static_cast<VulkanStorageBuffer*>(resources.LayerBuffer.Raw())->GetBufferOffset(),
                                    sizeof(FoliageCullLayerHeader), ReadTiming::Immediate);
         const std::vector<u8> now = current.Release();
         ASSERT_EQ(now.size(), sizeof(FoliageCullLayerHeader));
@@ -14845,14 +15079,14 @@ TEST_F(VulkanPassSuite, SkeletalPaletteSurvivesADelayedRead)
     cache.EndFrame();
     // The palette buffer claims binding 0 at construction (the report path);
     // it is the newest storage buffer there once EndFrame published it.
-    const VkBuffer oldBuffer = BoundStorageBuffer(0u);
-    ASSERT_NE(oldBuffer, VK_NULL_HANDLE);
+    const auto oldBuffer = BoundStorageRange(0u);
+    ASSERT_NE(oldBuffer.Buffer, VK_NULL_HANDLE);
     const u64 paletteBytes = cache.GetStats().PaletteBytes;
     // The CAPACITY, which grows in steps; a second pose of the same surface
     // must reuse it, which is the stable-capacity case the reuse branch took.
     ASSERT_GE(paletteBytes, sizeof(glm::mat4));
 
-    DelayedComputeRead read(*m_Device, oldBuffer, 0, sizeof(glm::mat4));
+    DelayedComputeRead read(*m_Device, oldBuffer.Buffer, oldBuffer.Offset, sizeof(glm::mat4));
     ASSERT_TRUE(read.IsPending());
     cache.BeginFrame();
     ASSERT_TRUE(cache.Acquire(key, true, source, second, 0u).DeviceAddress != 0u);
@@ -14861,9 +15095,9 @@ TEST_F(VulkanPassSuite, SkeletalPaletteSurvivesADelayedRead)
     {
         // The next pose really was published, so the check below cannot pass
         // because nothing was rewritten.
-        const VkBuffer newBuffer = BoundStorageBuffer(0u);
-        ASSERT_NE(newBuffer, VK_NULL_HANDLE);
-        DelayedComputeRead current(*m_Device, newBuffer, 0, sizeof(glm::mat4), ReadTiming::Immediate);
+        const auto newBuffer = BoundStorageRange(0u);
+        ASSERT_NE(newBuffer.Buffer, VK_NULL_HANDLE);
+        DelayedComputeRead current(*m_Device, newBuffer.Buffer, newBuffer.Offset, sizeof(glm::mat4), ReadTiming::Immediate);
         const std::vector<u8> now = current.Release();
         ASSERT_EQ(now.size(), sizeof(glm::mat4));
         glm::mat4 published(0.0f);
@@ -14876,6 +15110,45 @@ TEST_F(VulkanPassSuite, SkeletalPaletteSurvivesADelayedRead)
     glm::mat4 seen(0.0f);
     std::memcpy(&seen, bytes.data(), sizeof(seen));
     EXPECT_FLOAT_EQ(seen[3].x, 0.25f) << "the delayed deformation read the NEXT frame's palette";
+}
+
+TEST_F(VulkanPassSuite, SmallRayInputRewritesUseTheQueueAfterAddressExposure)
+{
+    // Cross the 64 KiB command limit and check the short final chunk too.
+    constexpr u32 bytes = 64u * 1024u + sizeof(u32);
+    const TArray<u8> rest(bytes, 0x37u);
+    const TArray<u8> raised(bytes, 0xA5u);
+    const TArray<u8> initial(bytes, 0xC3u);
+    // Keep an earlier allocation live. In the pooled run a page-relative
+    // write to offset zero would overwrite the neighbour or miss this slice.
+    auto neighbour = VertexBuffer::Create(raised.GetData(), bytes);
+    auto stream = VertexBuffer::Create(initial.GetData(), bytes);
+    ASSERT_TRUE(neighbour && stream);
+    const auto* guard = static_cast<VulkanVertexBuffer*>(neighbour.Raw());
+    auto* buffer = static_cast<VulkanVertexBuffer*>(stream.Raw());
+    std::cout << "[SmallRayInput] offset=" << buffer->GetBufferOffset()
+              << " shared=" << (guard->GetVkBuffer() == buffer->GetVkBuffer())
+              << " rayQueries=" << VulkanDevice::Get()->IsRayQueryEnabled() << '\n';
+    const u64 storage = buffer->GetStorageAddress();
+    ASSERT_NE(storage, 0u);
+    EXPECT_EQ(storage, ResolveVulkanBufferView(stream->GetRHIHandle()).Address);
+    SubmitFrame([&]
+                { stream->SetData({ raised.GetData(), bytes }); });
+    EXPECT_FALSE(buffer->IsCommandOrdered());
+    const u64 address = stream->GetDeviceAddress();
+    ASSERT_EQ(address, storage);
+    SubmitFrame([&]
+                { stream->SetData({ rest.GetData(), bytes }); });
+    EXPECT_EQ(buffer->IsCommandOrdered(), VulkanDevice::Get()->IsRayQueryEnabled());
+    EXPECT_EQ(stream->GetDeviceAddress(), address);
+    DelayedComputeRead read(*m_Device, buffer->GetVkBuffer(), buffer->GetBufferOffset(), bytes, ReadTiming::Immediate);
+    const auto actual = read.Release();
+    ASSERT_EQ(actual.size(), bytes);
+    EXPECT_EQ(std::memcmp(actual.data(), rest.GetData(), bytes), 0);
+    DelayedComputeRead check(*m_Device, guard->GetVkBuffer(), guard->GetBufferOffset(), bytes, ReadTiming::Immediate);
+    const auto untouched = check.Release();
+    ASSERT_EQ(untouched.size(), bytes);
+    EXPECT_EQ(std::memcmp(untouched.data(), raised.GetData(), bytes), 0);
 }
 
 // #1354: a deformed stream the records name as rewritten, but which no
@@ -14931,6 +15204,87 @@ TEST_F(VulkanPassSuite, ADeformedStreamNoDispatchWroteIsNotTrusted)
     EXPECT_TRUE(cache.IsOutputTrusted());
 }
 
+// CodeRabbit on #2105: an entity drawing a source ANOTHER entity morphs (a
+// crowd member in the individual fallback, a second character) submits morph
+// hash 0 and the same palette every frame, while the morph pass rewrites the
+// vertices under it. Its deformed stream must be rebuilt on that write, once.
+// The unchanged frames before and after are the control: the cache skips a
+// surface whose pose and rest surface did not move, so the redeform is the
+// write's.
+TEST_F(VulkanPassSuite, AnotherEntitysMorphWriteRedeformsASharedSourcesStream)
+{
+    TArray<Vertex> vertices;
+    vertices.Add(Vertex({ 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, glm::vec2(0.0f)));
+    vertices.Add(Vertex({ 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, glm::vec2(1.0f, 0.0f)));
+    vertices.Add(Vertex({ 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, glm::vec2(0.0f, 1.0f)));
+    TArray<u32> indices;
+    indices.Add(0u);
+    indices.Add(1u);
+    indices.Add(2u);
+    auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+    BoneInfluence influence;
+    influence.SetBoneData(0, /*boneId=*/0, /*weight=*/1.0f);
+    for (u32 i = 0; i < 3u; ++i)
+        source->SetVertexBoneData(i, influence);
+    Submesh submesh;
+    submesh.m_IndexCount = 3;
+    submesh.m_VertexCount = 3;
+    submesh.m_IsRigged = true;
+    source->AddSubmesh(submesh);
+    source->SetSkeleton(Ref<Skeleton>::Create(static_cast<sizet>(1)));
+    source->Build();
+    ASSERT_TRUE(source->GetBoneInfluenceBuffer()) << "the rigged mesh built no influence buffer";
+
+    RayTracing::DeformedSurfaceCache cache;
+    cache.SetEnabled(true);
+    const RayTracing::DeformedSurfaceKey key{ .EntityId = 11u, .RestVertexBuffer = 1u };
+    const std::array<glm::mat4, 1> pose{ glm::mat4(1.0f) };
+    // One extraction and its recorded dispatches, as one frame: a queue left
+    // unrecorded would be rolled back and offered again, a redeform the test
+    // would then misread as the write's. Dispatch() counts what it handed the
+    // backend; the census counts what reached vkCmdDispatch (a failed
+    // pipeline drops a dispatch silently), and both must agree.
+    auto& api = static_cast<VulkanRendererAPI&>(RenderCommand::GetRendererAPI());
+    constexpr const char* kDeformShader = "SkeletalDeformToBuffer";
+    const auto frame = [&](u32& revision, u32& dispatched)
+    {
+        const auto before = api.GetComputeDispatchCensus()[kDeformShader];
+        SubmitFrame(
+            [&]
+            {
+                cache.BeginFrame();
+                const RayTracing::DeformedSurfaceBinding binding = cache.Acquire(key, true, source, pose, /*morphStateHash=*/0u);
+                revision = binding.ContentRevision;
+                cache.EndFrame();
+                dispatched = cache.Dispatch();
+            });
+        const auto after = api.GetComputeDispatchCensus()[kDeformShader];
+        EXPECT_EQ(after.Recorded - before.Recorded, static_cast<u64>(dispatched)) << "a deformation dispatch never reached vkCmdDispatch";
+        EXPECT_EQ(after.Dropped, before.Dropped);
+    };
+
+    u32 first = 0, firstDispatched = 0;
+    frame(first, firstDispatched);
+    ASSERT_EQ(firstDispatched, 1u) << "the first sight of the surface was not deformed";
+    u32 held = 0, heldDispatched = 0;
+    frame(held, heldDispatched);
+    ASSERT_EQ(heldDispatched, 0u) << "an unchanged surface was deformed again: the control cannot isolate the write";
+    ASSERT_EQ(held, first);
+
+    // Another entity's morph pass rewrote the shared source.
+    source->NoteMorphWrite();
+    u32 written = 0, writtenDispatched = 0;
+    frame(written, writtenDispatched);
+    EXPECT_EQ(writtenDispatched, 1u) << "the shared source's rewrite left the stale deformed stream in place";
+    EXPECT_GT(written, held);
+
+    u32 after = 0, afterDispatched = 0;
+    frame(after, afterDispatched);
+    EXPECT_EQ(afterDispatched, 0u) << "the write was taken as a change every frame after it";
+    EXPECT_EQ(after, written);
+    cache.Shutdown();
+}
+
 // The ray-traced groom proxy's vertices: a same-shape deformed coat publishes a
 // fresh vertex allocation per frame on Vulkan, so a BLAS build from an earlier
 // frame keeps the strands it was recorded with. GroomSurfaceCache itself is
@@ -14976,7 +15330,6 @@ TEST_F(VulkanPassSuite, GroomProxyVerticesSurviveADelayedRead)
         request.Handle = 0x1526u;
         request.EntityID = 13;
         request.Transform = glm::mat4(1.0f);
-        request.PreviousTransform = glm::mat4(1.0f);
         request.Color = glm::vec3(0.8f);
         request.WidthScale = 24.0f;
         request.ApparentPixelSize = 400.0f;
@@ -14996,7 +15349,7 @@ TEST_F(VulkanPassSuite, GroomProxyVerticesSurviveADelayedRead)
     cache.SetEnabled(true);
     const GPUSceneGeometryKey geometryKey{ 13u, 0x1526u, std::numeric_limits<u32>::max() };
     VkDeviceSize vertexBytes = 0;
-    const auto extract = [&](f32 degrees, u64 frame) -> VkBuffer
+    const auto extract = [&](f32 degrees, u64 frame) -> VulkanBufferView
     {
         const std::array<GroomStrandRequest, 1> requests{ requestAt(degrees) };
         scene.BeginExtraction(frame, glm::vec3(0.0f));
@@ -15005,16 +15358,14 @@ TEST_F(VulkanPassSuite, GroomProxyVerticesSurviveADelayedRead)
         scene.Upload();
         const GPUSceneGeometry* record = scene.GetGeometryRecord(scene.FindGeometry(geometryKey));
         if (record == nullptr)
-            return VK_NULL_HANDLE;
+            return {};
         vertexBytes = static_cast<VkDeviceSize>(record->VertexCount) * sizeof(Vertex);
-        const auto* entry = VulkanRootObjectRegistry::Get().Lookup(
-            RHI::ResourceHandle{ record->VertexBufferIndex, record->VertexBufferGeneration });
-        return entry != nullptr ? static_cast<VulkanVertexBuffer*>(entry->Object)->GetVkBuffer() : VK_NULL_HANDLE;
+        return ResolveVulkanBufferView(RHI::ResourceHandle{ record->VertexBufferIndex, record->VertexBufferGeneration });
     };
 
-    const VkBuffer oldBuffer = extract(10.0f, 1u);
-    ASSERT_NE(oldBuffer, VK_NULL_HANDLE) << "the coat produced no ray-traced proxy (stats: resident "
-                                         << cache.GetStats().ResidentBytes << " B)";
+    const auto oldBuffer = extract(10.0f, 1u);
+    ASSERT_NE(oldBuffer.Buffer, VK_NULL_HANDLE) << "the coat produced no ray-traced proxy (stats: resident "
+                                                << cache.GetStats().ResidentBytes << " B)";
     // The whole stream: strands rooted on the grid's unbent half keep their
     // bytes when the hinge bends, so a prefix can match across versions.
     const VkDeviceSize probeBytes = vertexBytes;
@@ -15022,20 +15373,20 @@ TEST_F(VulkanPassSuite, GroomProxyVerticesSurviveADelayedRead)
     // The OLD bytes as the proxy wrote them, to compare the delayed read with.
     std::vector<u8> expected;
     {
-        DelayedComputeRead snapshot(*m_Device, oldBuffer, 0, probeBytes, ReadTiming::Immediate);
+        DelayedComputeRead snapshot(*m_Device, oldBuffer.Buffer, oldBuffer.Offset, probeBytes, ReadTiming::Immediate);
         expected = snapshot.Release();
     }
     ASSERT_EQ(expected.size(), static_cast<sizet>(probeBytes));
-    DelayedComputeRead read(*m_Device, oldBuffer, 0, probeBytes);
+    DelayedComputeRead read(*m_Device, oldBuffer.Buffer, oldBuffer.Offset, probeBytes);
     ASSERT_TRUE(read.IsPending());
 
     // The same coat, bent further: the same shape, new deformed vertices.
-    const VkBuffer newBuffer = extract(40.0f, 2u);
-    ASSERT_NE(newBuffer, VK_NULL_HANDLE);
+    const auto newBuffer = extract(40.0f, 2u);
+    ASSERT_NE(newBuffer.Buffer, VK_NULL_HANDLE);
     {
         // The next version really holds different strands, so the check below
         // cannot pass because nothing was rewritten.
-        DelayedComputeRead current(*m_Device, newBuffer, 0, probeBytes, ReadTiming::Immediate);
+        DelayedComputeRead current(*m_Device, newBuffer.Buffer, newBuffer.Offset, probeBytes, ReadTiming::Immediate);
         ASSERT_NE(current.Release(), expected) << "the bent coat published the same vertex bytes";
     }
 
@@ -15202,7 +15553,6 @@ TEST_F(VulkanPassSuite, GroomProxyBuiltOnTheGpuMatchesTheCpuBuild)
     request.Handle = 0x1533u;
     request.EntityID = 14;
     request.Transform = glm::mat4(1.0f);
-    request.PreviousTransform = glm::mat4(1.0f);
     request.Color = glm::vec3(0.8f);
     request.WidthScale = 24.0f;
     request.ApparentPixelSize = 400.0f;
@@ -15250,7 +15600,8 @@ TEST_F(VulkanPassSuite, GroomProxyBuiltOnTheGpuMatchesTheCpuBuild)
             if (entry != nullptr)
             {
                 const VkDeviceSize bytes = static_cast<VkDeviceSize>(record->VertexCount) * sizeof(Vertex);
-                DelayedComputeRead read(*m_Device, static_cast<VulkanVertexBuffer*>(entry->Object)->GetVkBuffer(), 0,
+                const auto* vertex = static_cast<VulkanVertexBuffer*>(entry->Object);
+                DelayedComputeRead read(*m_Device, vertex->GetVkBuffer(), vertex->GetBufferOffset(),
                                         bytes, ReadTiming::Immediate);
                 const std::vector<u8> raw = read.Release();
                 vertices.resize(raw.size() / sizeof(Vertex));

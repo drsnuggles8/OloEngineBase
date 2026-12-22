@@ -22,6 +22,10 @@ namespace OloEngine
         void Init() override;
         void SwapBuffers() override;
 
+        // ImGui restores its GL bindings but leaves framebuffer selection
+        // and the colour write mask to the caller.
+        static void DrawLoadingFrame(const std::function<void()>& draw);
+
         // Extension detection — valid after Init()
         static ParallelShaderCompileSupport GetParallelShaderCompileSupport()
         {

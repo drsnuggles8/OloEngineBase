@@ -146,6 +146,8 @@ namespace OloEngine
                                       bool sameMonth, bool newSeason, const DailyRolls& rolls);
         [[nodiscard]] Forecast ForecastNextDay(const RegionalNormals& normals, u32 month, u32 daysInMonth, const Day& previous,
                                                bool sameMonth, bool newSeason, f32 altitudeMetres);
+        // Ventilated wet bulb over liquid water, in Celsius. Supply local pressure in kPa.
+        [[nodiscard]] f32 WetBulbC(const Conditions& conditions, f32 pressureKPa);
         [[nodiscard]] Precipitation Kind(const Conditions& conditions);
         [[nodiscard]] bool IsValid(const Day& day);
 

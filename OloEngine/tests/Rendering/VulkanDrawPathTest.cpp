@@ -850,7 +850,8 @@ layout(std140, binding = 3) uniform TintBlock {
 layout(location = 0) out vec4 o_Color;
 void main()
 {
-    o_Color = outputInstances[0].Color * u_Tint;
+    bool linked = all(equal(outputInstances[0].GPUSceneRef, uvec4(19u, 7u, 43u, 3u)));
+    o_Color = linked ? outputInstances[0].Color * u_Tint : vec4(1.0, 0.0, 0.0, 1.0);
 }
 )";
 
@@ -875,6 +876,7 @@ void main()
     ASSERT_TRUE(stats && camera && tint);
 
     InstanceData visible;
+    visible.GPUSceneRef = { 19u, 7u, 43u, 3u };
     visible.Color = { 0.0f, 1.0f, 0.0f, 1.0f };
     const std::array<u32, 36> disabledStats{};
     stats->SetData(disabledStats.data(), static_cast<u32>(sizeof(disabledStats)));
@@ -2393,6 +2395,94 @@ TEST_F(VulkanDrawPath, CopyExportsRemainOrderedThroughAliasedGraphBarriers)
             aliases[i].After = RHI::Access::ColorAttachmentWrite;
         }
         api.IssueBarrierBatch(MemoryBarrierFlags::None, aliases); });
+    EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u);
+}
+
+// A pending clear lands on the images it was requested against (#2091). A copy
+// after Clear() materializes the clear first, as GL cleared at glClear, so a
+// colour attachment swapped into the slot in between keeps its own pixels and
+// is what the copy reads, and the attachment the clear was asked of is cleared.
+TEST_F(VulkanDrawPath, APendingClearLandsOnTheAttachmentItWasRequestedAgainst)
+{
+    ScopedVulkanRenderCommandSelection selection;
+    auto& api = selection.Get();
+    FramebufferSpecification spec;
+    spec.Width = 16;
+    spec.Height = 16;
+    spec.Attachments = { FramebufferTextureFormat::RGBA8 };
+    auto target = Framebuffer::Create(spec);
+    auto donor = Framebuffer::Create(spec);
+    auto copy = Framebuffer::Create(spec);
+    ASSERT_TRUE(target && donor && copy);
+    auto* targetVK = static_cast<VulkanFramebuffer*>(target.Raw());
+    const auto original = targetVK->GetColorAttachmentImage(0);
+    const auto swapped = static_cast<VulkanFramebuffer*>(donor.Raw())->GetColorAttachmentImage(0);
+    const auto copied = static_cast<VulkanFramebuffer*>(copy.Raw())->GetColorAttachmentImage(0);
+    ASSERT_TRUE(original && swapped && copied);
+
+    SubmitFrame(api, [&]()
+                {
+        api.ClearTextureFloat(original->GetRHIHandle(), 0, glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
+        api.ClearTextureFloat(swapped->GetRHIHandle(), 0, glm::vec4(0.0f, 1.0f, 0.0f, 1.0f));
+        target->Bind();
+        api.SetViewport(0, 0, 16, 16);
+        api.SetClearColor({ 1.0f, 0.0f, 0.0f, 1.0f });
+        api.Clear(); // pending: no draw folds it
+        targetVK->AttachExternalColorTexture(0, swapped);
+        api.CopyImageSubData(target->GetColorAttachmentHandle(0), RendererAPI::TextureTargetType::Texture2D,
+                             copied->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2D, 16, 16);
+        target->Unbind();
+        for (const auto& image : { original, swapped, copied })
+        {
+            RHI::Barrier toSampled{};
+            toSampled.Resource = image->GetRHIHandle();
+            toSampled.Before = RHI::Access::TransferWrite;
+            toSampled.After = RHI::Access::ShaderSampleRead;
+            api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &toSampled, 1 });
+        } });
+    targetVK->AttachExternalColorTexture(0, nullptr);
+
+    const auto firstPixel = [](const Ref<VulkanTexture2D>& image)
+    {
+        TArray64<u8> pixels;
+        EXPECT_TRUE(image->GetData(pixels, 0));
+        return pixels.Num() >= 4 ? std::array<u32, 4>{ pixels[0], pixels[1], pixels[2], pixels[3] } : std::array<u32, 4>{};
+    };
+    EXPECT_EQ(firstPixel(original), (std::array<u32, 4>{ 255u, 0u, 0u, 255u })) << "the clear missed the attachment it was asked of";
+    EXPECT_EQ(firstPixel(swapped), (std::array<u32, 4>{ 0u, 255u, 0u, 255u })) << "the clear landed on the attachment swapped in after it";
+    EXPECT_EQ(firstPixel(copied), (std::array<u32, 4>{ 0u, 255u, 0u, 255u })) << "the copy read a cleared image, not the swapped one";
+
+    // An explicit clear after Clear() comes after it, as on GL: Clear() red,
+    // clear the same attachment green, swap it out, copy it. The copy reads
+    // green: the older pending clear landed before the explicit one, not at
+    // the copy, over it.
+    targetVK->AttachExternalColorTexture(0, original);
+    SubmitFrame(api, [&]()
+                {
+        api.ClearTextureFloat(original->GetRHIHandle(), 0, glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
+        api.ClearTextureFloat(copied->GetRHIHandle(), 0, glm::vec4(1.0f, 1.0f, 1.0f, 1.0f)); // a copy that writes nothing shows
+        target->Bind();
+        api.SetViewport(0, 0, 16, 16);
+        api.SetClearColor({ 1.0f, 0.0f, 0.0f, 1.0f });
+        api.Clear();
+        api.ClearFramebufferColorAttachment(target->GetRHIHandle(), 0, glm::vec4(0.0f, 1.0f, 0.0f, 1.0f));
+        targetVK->AttachExternalColorTexture(0, swapped);
+        api.CopyImageSubData(original->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2D, copied->GetRHIHandle(),
+                             RendererAPI::TextureTargetType::Texture2D, 16, 16);
+        target->Unbind();
+        for (const auto& image : { original, swapped, copied })
+        {
+            RHI::Barrier toSampled{};
+            toSampled.Resource = image->GetRHIHandle();
+            toSampled.Before = RHI::Access::TransferWrite;
+            toSampled.After = RHI::Access::ShaderSampleRead;
+            api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &toSampled, 1 });
+        } });
+    targetVK->AttachExternalColorTexture(0, nullptr);
+    EXPECT_EQ(firstPixel(copied), (std::array<u32, 4>{ 0u, 255u, 0u, 255u }))
+        << "the pending clear landed after the explicit clear that followed it";
+    EXPECT_EQ(firstPixel(original), (std::array<u32, 4>{ 0u, 255u, 0u, 255u }))
+        << "the original does not hold the explicit clear, the later of the two";
     EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u);
 }
 

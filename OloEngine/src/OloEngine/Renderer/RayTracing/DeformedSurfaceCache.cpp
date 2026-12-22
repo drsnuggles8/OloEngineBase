@@ -262,6 +262,19 @@ namespace OloEngine::RayTracing
         return true;
     }
 
+    u64 DeformedSurfaceCache::RestSurfaceHash(const u64 morphStateHash, const u64 sourceMorphWriteRevision)
+    {
+        if (sourceMorphWriteRevision == 0u)
+            return morphStateHash;
+        // splitmix64 of the revision, folded in: consecutive revisions land far
+        // apart, so no revision step cancels a morph-state change.
+        u64 z = sourceMorphWriteRevision + 0x9E3779B97F4A7C15ull;
+        z = (z ^ (z >> 30u)) * 0xBF58476D1CE4E5B9ull;
+        z = (z ^ (z >> 27u)) * 0x94D049BB133111EBull;
+        z ^= z >> 31u;
+        return morphStateHash ^ z;
+    }
+
     u64 DeformedSurfaceCache::HashPalette(std::span<const glm::mat4> palette)
     {
         // FNV-1a over the raw matrix bytes. Bytes, not floats, and that is the
@@ -386,8 +399,14 @@ namespace OloEngine::RayTracing
             {
                 return refuse();
             }
-            Ref<VertexBuffer> allocated = VertexBuffer::Create(static_cast<u32>(bytes));
-            if (!allocated || allocated->GetDeviceAddress() == 0u)
+            // Initialise before exposing the persistent address. A later
+            // SetData would be an ordered rewrite and could fail after the
+            // address check. Zeros give a skipped dispatch finite, degenerate
+            // triangles instead of passing uninitialised positions to a BLAS.
+            const TArray<unsigned char> zeroed(static_cast<sizet>(bytes), 0u);
+            Ref<VertexBuffer> allocated = VertexBuffer::Create(zeroed.GetData(), static_cast<u32>(bytes));
+            const u64 address = allocated ? allocated->GetDeviceAddress() : 0u;
+            if (address == 0u)
             {
                 // Leave whatever was resident in place. A failed allocation
                 // that blanked the entry would drop the surface out of the
@@ -415,18 +434,9 @@ namespace OloEngine::RayTracing
             {
                 ++m_Stats.Allocated;
             }
-            // Zero the fresh allocation. A buffer that is handed out before
-            // anything writes it is the one way a surface can reach a BLAS
-            // build holding whatever the allocator left behind — and garbage
-            // floats are NaN triangles, which poison the tree for the whole
-            // surface rather than drawing something wrong in one place. Zeros
-            // are degenerate triangles at the origin: bounded, harmless, and
-            // replaced by the first dispatch that lands.
-            const TArray<unsigned char> zeroed(static_cast<sizet>(bytes), 0u);
-            allocated->SetData(VertexData{ .data = zeroed.GetData(), .size = static_cast<u32>(bytes) });
             entry.Output = allocated;
             entry.Capacity = capacity;
-            entry.DeviceAddress = allocated->GetDeviceAddress();
+            entry.DeviceAddress = address;
             // A reallocation invalidates the contents as well as the address,
             // so the next dispatch is unconditional even if the pose is
             // unchanged. Without this a surface that reallocated while paused
@@ -445,9 +455,12 @@ namespace OloEngine::RayTracing
         // buffer that has never been written holds whatever the allocator left
         // in it, and a hash comparison alone cannot tell those apart.
         const u64 paletteHash = HashPalette(palette);
+        // The rest surface, not only this submission's morph: another entity
+        // morphing a shared source rewrites the vertices under this one.
+        const u64 restHash = RestSurfaceHash(morphStateHash, meshSource ? meshSource->GetMorphWriteRevision() : 0u);
         const bool vertexCountChanged = entry.VertexCount != vertexCount;
         const bool poseChanged = !entry.EverDeformed || entry.PaletteHash != paletteHash ||
-                                 entry.MorphStateHash != morphStateHash;
+                                 entry.MorphStateHash != restHash;
         binding.ContentRevision = entry.ContentRevision;
         if (!poseChanged && !vertexCountChanged)
         {
@@ -477,7 +490,7 @@ namespace OloEngine::RayTracing
 
         entry.VertexCount = vertexCount;
         entry.PaletteHash = paletteHash;
-        entry.MorphStateHash = morphStateHash;
+        entry.MorphStateHash = restHash;
         entry.EverDeformed = true;
         // Only here, where a dispatch was actually queued. This is what a
         // consumer compares to learn that the geometry under its acceleration

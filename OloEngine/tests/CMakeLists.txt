@@ -540,6 +540,7 @@ add_executable(OloEngine-Tests
 		# tables + the image-layout tracker. Headless (no device — fabricated
 		# handles); compiles to a single SKIP when OLO_WITH_VULKAN=OFF.
 		Rendering/VulkanBarrierLoweringTest.cpp
+		Rendering/VulkanBufferHeapTest.cpp
 		# #808: the async-compute queue — the queue-family selection policy
 		# (including every reason a device has no async queue, which is what
 		# CI hardware exercises) and the queue-family ownership-transfer
@@ -637,6 +638,11 @@ add_executable(OloEngine-Tests
 		# it pins is a byte-identical no-op at the world origin, which is where
 		# every rendered-frame check in this repo happens to sit.
 		Rendering/Shadow/RayTracedShadowSpaceTest.cpp
+		# #2091 the cached directional cascades: the stable matrices, the
+		# static-caster bookkeeping and the per-frame decision (pure math), and
+		# their rendered contract beside it.
+		Rendering/Shadow/CascadeShadowCacheTest.cpp
+		Rendering/PropertyTests/CachedShadowCascadeEvidenceTest.cpp
 		Rendering/PropertyTests/RayTracedShadowVisualEvidenceTest.cpp
 		Rendering/PropertyTests/ReSTIRDIVisualEvidenceTest.cpp
 		Rendering/PropertyTests/ReSTIRGIVisualEvidenceTest.cpp
@@ -1127,6 +1133,8 @@ add_executable(OloEngine-Tests
 		# Simulate mode draws the editor overlay (tilemaps, text, UI) Edit mode draws.
 		Rendering/PropertyTests/EditorOverlayInSimulateTest.cpp
 		Rendering/PropertyTests/WorldTextOrderTest.cpp
+		# Every shipped glyph against a reference rasterisation of its outline (#2109).
+		Rendering/PropertyTests/SlugGlyphCoverageTest.cpp
 		Rendering/PropertyTests/StagedReadbackDeferredTest.cpp
 		Rendering/PropertyTests/VideoOverlayVisualEvidenceTest.cpp
 		Rendering/PropertyTests/AutoExposureEvidenceTest.cpp

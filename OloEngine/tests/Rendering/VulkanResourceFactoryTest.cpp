@@ -58,6 +58,7 @@ TEST(VulkanResourceFactory, SkipsWhenNotCompiledIn)
 #include "OloEngine/Renderer/VertexArray.h"
 #include "OloEngine/Renderer/VertexBuffer.h"
 #include "Rendering/Texture2DArrayRoundTrip.h"
+#include "Platform/Vulkan/VulkanBufferHeap.h"
 #include "Platform/Vulkan/VulkanBufferResources.h"
 #include "Platform/Vulkan/VulkanCapabilities.h"
 #include "Platform/Vulkan/VulkanDescriptorSlotCache.h"
@@ -90,6 +91,7 @@ TEST(VulkanResourceFactory, SkipsWhenNotCompiledIn)
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <vector>
 
 namespace
@@ -118,6 +120,7 @@ class VulkanResourceFactory : public OloEngine::Tests::VulkanDeviceTest
         // test that armed it and did not reach a one-shot would otherwise
         // leave the NEXT test's first submit silently failing.
         VulkanOneShot::SetFailNextSubmitsForTesting(0u);
+        FailBufferBackingsForTesting(0u);
         VulkanOneShot::SetFailNextRecordedSubmitsForTesting(0u);
         VulkanOneShot::SetFailNextFenceWaitsForTesting(0u);
     }
@@ -129,6 +132,145 @@ class VulkanResourceFactory : public OloEngine::Tests::VulkanDeviceTest
             VulkanDeferredReclaim::Get().NotifyFrameCompleted();
     }
 };
+
+TEST_F(VulkanResourceFactory, FailedResizeKeepsPreviouslyPublishedStorage)
+{
+    ScopedVulkanApiSelection vulkanApi;
+    auto buffer = StorageBuffer::Create(sizeof(u32), StorageBuffer::kNoBinding);
+    ASSERT_TRUE(buffer);
+    const auto identity = buffer->GetRHIHandle();
+    const auto before = ResolveVulkanBufferView(identity);
+    const u32 value = 0x1234abcdu;
+    buffer->SetData(&value, sizeof(value));
+
+    // An oversize request needs a fresh backing even if a page has space.
+    FailBufferBackingsForTesting(1);
+    EXPECT_THROW(buffer->Resize(VulkanBufferRanges::PageBytes), std::runtime_error);
+    EXPECT_EQ(buffer->GetSize(), sizeof(value));
+    EXPECT_EQ(buffer->GetRHIHandle(), identity);
+    EXPECT_EQ(ResolveVulkanBufferView(identity).Address, before.Address);
+    u32 actual = 0;
+    ASSERT_TRUE(buffer->GetData(&actual, sizeof(actual)));
+    EXPECT_EQ(actual, value);
+}
+
+TEST_F(VulkanResourceFactory, HeapAllocationFailureRetriesOnlyTheRequestedBytes)
+{
+    ScopedVulkanApiSelection vulkanApi;
+    if (Levers::VulkanDedicatedBuffers())
+        GTEST_SKIP() << "Dedicated allocation control arm";
+
+    const auto before = GetVulkanBufferHeapStats();
+    FailBufferBackingsForTesting(1);
+    auto storage = StorageBuffer::Create(64, StorageBuffer::kNoBinding);
+    ASSERT_TRUE(storage);
+    const auto fallback = ResolveVulkanBufferView(storage->GetRHIHandle());
+    EXPECT_EQ(fallback.Size, 64u);
+    EXPECT_NE(fallback.Address, 0u);
+    EXPECT_EQ(GetVulkanBufferHeapStats().Dedicated - before.Dedicated, 1u);
+    FailBufferBackingsForTesting(2);
+    EXPECT_THROW((void)StorageBuffer::Create(64, StorageBuffer::kNoBinding), std::runtime_error);
+    EXPECT_EQ(GetVulkanBufferHeapStats().AddressQueries - before.AddressQueries, 1u);
+}
+
+TEST_F(VulkanResourceFactory, HeapFamiliesPreserveGeometryAndMappingUsage)
+{
+    ScopedVulkanApiSelection vulkanApi;
+    if (Levers::VulkanDedicatedBuffers())
+        GTEST_SKIP() << "Dedicated allocation control arm";
+
+    const auto before = GetVulkanBufferHeapStats();
+    const u32 words[] = { 7, 11, 13 };
+    auto first = VertexBuffer::Create(words, sizeof(words));
+    auto second = VertexBuffer::Create(words, sizeof(words));
+    auto index = IndexBuffer::CreateImmutable(words, 3);
+    auto otherIndex = IndexBuffer::CreateImmutable(words, 3);
+    auto storage = StorageBuffer::Create(sizeof(words), StorageBuffer::kNoBinding);
+    auto otherStorage = StorageBuffer::Create(sizeof(words), StorageBuffer::kNoBinding);
+    auto gpu = StorageBuffer::Create(sizeof(words), StorageBuffer::kNoBinding, StorageBufferUsage::DynamicCopy);
+    ASSERT_TRUE(first && second && index && otherIndex && storage && otherStorage && gpu);
+    const auto checkPair = [](const auto& a, const auto& b)
+    {
+        const auto left = ResolveVulkanBufferView(a->GetRHIHandle());
+        const auto right = ResolveVulkanBufferView(b->GetRHIHandle());
+        EXPECT_NE(left.Buffer, VK_NULL_HANDLE);
+        EXPECT_EQ(left.Buffer, right.Buffer);
+        EXPECT_GE(right.Offset, left.Offset + left.Size);
+        EXPECT_EQ(right.Address - left.Address, right.Offset - left.Offset);
+    };
+    checkPair(first, second);
+    checkPair(index, otherIndex);
+    checkPair(storage, otherStorage);
+    const auto after = GetVulkanBufferHeapStats();
+    EXPECT_EQ(after.Requests - before.Requests, 7u);
+    EXPECT_EQ(after.Pages - before.Pages, 4u);
+    EXPECT_EQ(after.AddressQueries - before.AddressQueries, 4u);
+
+    storage->SetData(words, sizeof(words));
+    otherStorage->SetData(words, sizeof(words));
+    otherStorage->ClearData(sizeof(u32), sizeof(u32));
+    u32 actual[3]{};
+    ASSERT_TRUE(storage->GetData(actual, sizeof(actual)));
+    EXPECT_EQ(std::memcmp(words, actual, sizeof(words)), 0);
+    ASSERT_TRUE(otherStorage->GetData(actual, sizeof(actual)));
+    EXPECT_EQ(actual[0], words[0]);
+    EXPECT_EQ(actual[1], 0u);
+    EXPECT_EQ(actual[2], words[2]);
+}
+
+TEST_F(VulkanResourceFactory, HeapRangesStayReservedUntilTheFrameFencesComplete)
+{
+    ScopedVulkanApiSelection vulkanApi;
+    if (Levers::VulkanDedicatedBuffers())
+        GTEST_SKIP() << "Dedicated allocation control arm";
+
+    constexpr u32 half = VulkanBufferRanges::PageBytes / 2;
+    const auto makeBuffer = [](u32 bytes)
+    { return StorageBuffer::Create(bytes, StorageBuffer::kNoBinding, StorageBufferUsage::DynamicCopy); };
+    const auto before = GetVulkanBufferHeapStats();
+    auto left = makeBuffer(half);
+    auto right = makeBuffer(half);
+    ASSERT_TRUE(left && right);
+    const auto a = ResolveVulkanBufferView(left->GetRHIHandle());
+    const auto b = ResolveVulkanBufferView(right->GetRHIHandle());
+    ASSERT_NE(a.Buffer, VK_NULL_HANDLE);
+    ASSERT_EQ(a.Buffer, b.Buffer);
+    EXPECT_EQ(b.Offset, half);
+    EXPECT_EQ(b.Address, a.Address + half);
+    EXPECT_NE(left->GetRHIHandle(), right->GetRHIHandle());
+    const auto after = GetVulkanBufferHeapStats();
+    EXPECT_EQ(after.Requests - before.Requests, 2u);
+    EXPECT_EQ(after.Pages - before.Pages, 1u);
+    EXPECT_EQ(after.AddressQueries - before.AddressQueries, 1u);
+
+    constexpr u32 sentinel = 0xcafe1234u;
+    left->SetData(&sentinel, sizeof(sentinel), half - sizeof(sentinel));
+    right->SetData(&sentinel, sizeof(sentinel), 0);
+    right->ClearData();
+    u32 value = 0;
+    ASSERT_TRUE(left->GetData(&value, sizeof(value), half - sizeof(value)));
+    EXPECT_EQ(value, sentinel);
+    ASSERT_TRUE(right->GetData(&value, sizeof(value)));
+    EXPECT_EQ(value, 0u);
+
+    right = nullptr;
+    CompleteFrames(VulkanDeferredReclaim::kFramesInFlight - 1);
+    auto blocked = makeBuffer(half);
+    ASSERT_TRUE(blocked);
+    EXPECT_NE(ResolveVulkanBufferView(blocked->GetRHIHandle()).Buffer, a.Buffer);
+    CompleteFrames(1);
+    auto reused = makeBuffer(half);
+    ASSERT_TRUE(reused);
+    EXPECT_EQ(reused->GetDeviceAddress(), b.Address);
+
+    const auto identity = reused->GetRHIHandle();
+    reused->Resize(half + 4);
+    EXPECT_EQ(reused->GetRHIHandle(), identity);
+    const auto dedicated = ResolveVulkanBufferView(identity);
+    EXPECT_NE(dedicated.Buffer, a.Buffer);
+    EXPECT_EQ(dedicated.Offset, 0u);
+    EXPECT_EQ(GetVulkanBufferHeapStats().Dedicated - before.Dedicated, 1u);
+}
 
 TEST_F(VulkanResourceFactory, FactoriesProduceLiveVulkanObjects)
 {
@@ -493,10 +635,10 @@ TEST_F(VulkanResourceFactory, GPUSceneRetainsOldVersionUntilDelayedComputeReadCo
     upload(0.25f);
     const auto* oldEntry = VulkanRootObjectRegistry::Get().Lookup(scene.GetInstanceBufferHandle());
     ASSERT_NE(oldEntry, nullptr);
-    const VkBuffer oldVkBuffer = static_cast<VulkanStorageBuffer*>(oldEntry->Object)->GetVkBuffer();
+    const auto oldView = ResolveVulkanBufferView(scene.GetInstanceBufferHandle());
     auto readback = StorageBuffer::Create(sizeof(GPUSceneInstance), 0, StorageBufferUsage::DynamicCopy);
     ASSERT_TRUE(readback);
-    const VkBuffer readbackVkBuffer = static_cast<VulkanStorageBuffer*>(readback.Raw())->GetVkBuffer();
+    const auto readbackView = ResolveVulkanBufferView(readback->GetRHIHandle());
 
     VkCommandPool pool = VK_NULL_HANDLE;
     VkSemaphore gate = VK_NULL_HANDLE;
@@ -542,8 +684,8 @@ TEST_F(VulkanResourceFactory, GPUSceneRetainsOldVersionUntilDelayedComputeReadCo
     ASSERT_EQ(vkAllocateCommandBuffers(m_Device->GetDevice(), &alloc, &cmd), VK_SUCCESS);
     VkCommandBufferBeginInfo begin{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
     ASSERT_EQ(vkBeginCommandBuffer(cmd, &begin), VK_SUCCESS);
-    VkBufferCopy copy{ 0, 0, sizeof(GPUSceneInstance) };
-    vkCmdCopyBuffer(cmd, oldVkBuffer, readbackVkBuffer, 1, &copy);
+    VkBufferCopy copy{ oldView.Offset, readbackView.Offset, sizeof(GPUSceneInstance) };
+    vkCmdCopyBuffer(cmd, oldView.Buffer, readbackView.Buffer, 1, &copy);
     ASSERT_EQ(vkEndCommandBuffer(cmd), VK_SUCCESS);
 
     VkSemaphoreTypeCreateInfo type{ VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO };
@@ -665,10 +807,11 @@ TEST_F(VulkanResourceFactory, FrameArenaAdjacentSlotSurvivesDelayedReadAndFenceG
     ASSERT_EQ(vkAllocateCommandBuffers(m_Device->GetDevice(), &alloc, &cmd), VK_SUCCESS);
     VkCommandBufferBeginInfo begin{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
     ASSERT_EQ(vkBeginCommandBuffer(cmd, &begin), VK_SUCCESS);
-    const VkBufferCopy copy{ first.Offset, 0, sizeof(firstValue) };
+    const auto readbackOffset = static_cast<VulkanStorageBuffer*>(readback.Raw())->GetBufferOffset();
+    const VkBufferCopy copy{ first.Offset, readbackOffset, sizeof(firstValue) };
     const auto destination = static_cast<VulkanStorageBuffer*>(readback.Raw())->GetVkBuffer();
     vkCmdCopyBuffer(cmd, first.Buffer, destination, 1, &copy);
-    const VkBufferCopy copyTail{ large.Offset + bytes - sizeof(tail), sizeof(firstValue), sizeof(tail) };
+    const VkBufferCopy copyTail{ large.Offset + bytes - sizeof(tail), readbackOffset + sizeof(firstValue), sizeof(tail) };
     vkCmdCopyBuffer(cmd, large.Buffer, destination, 1, &copyTail);
     ASSERT_EQ(vkEndCommandBuffer(cmd), VK_SUCCESS);
 
@@ -707,7 +850,7 @@ TEST_F(VulkanResourceFactory, FrameArenaAdjacentSlotSurvivesDelayedReadAndFenceG
     arena.FlushWrite(next, bytes);
     auto currentReadback = StorageBuffer::Create(sizeof(u32), 0, StorageBufferUsage::DynamicCopy);
     ASSERT_TRUE(currentReadback);
-    const VkBufferCopy currentCopy{ next.Offset + bytes - sizeof(secondValue), 0, sizeof(secondValue) };
+    const VkBufferCopy currentCopy{ next.Offset + bytes - sizeof(secondValue), static_cast<VulkanStorageBuffer*>(currentReadback.Raw())->GetBufferOffset(), sizeof(secondValue) };
     ASSERT_TRUE(VulkanOneShot::Submit("read adjacent frame upload", [&](VkCommandBuffer current)
                                       { vkCmdCopyBuffer(current, next.Buffer, static_cast<VulkanStorageBuffer*>(currentReadback.Raw())->GetVkBuffer(),
                                                         1, &currentCopy); }));

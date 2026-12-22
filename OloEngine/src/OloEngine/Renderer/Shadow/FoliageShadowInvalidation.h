@@ -117,6 +117,31 @@ namespace OloEngine::FoliageShadowInvalidation
         return mask;
     }
 
+    // How far `transform`'s linear part can stretch a vector (its spectral
+    // norm, padded by 1e-4 for rounding), for turning a terrain-local
+    // displacement into a world one. 1 for a rigid transform, however it is
+    // rotated. The longest column is no bound: a parent scaled (2, 1, 1) over
+    // a 45-degree yaw has columns of sqrt(2.5) but stretches a vector by 2.
+    // The largest eigenvalue of A^T A, in closed form (symmetric 3x3).
+    [[nodiscard]] inline f32 StretchBound(const glm::mat4& transform)
+    {
+        const glm::mat3 linear(transform);
+        const glm::mat3 m = glm::transpose(linear) * linear;
+        const f32 offDiagonal = m[0][1] * m[0][1] + m[0][2] * m[0][2] + m[1][2] * m[1][2];
+        const f32 mean = (m[0][0] + m[1][1] + m[2][2]) / 3.0f;
+        f32 largest = std::max({ m[0][0], m[1][1], m[2][2] });
+        if (offDiagonal > 0.0f)
+        {
+            const f32 spread = (m[0][0] - mean) * (m[0][0] - mean) + (m[1][1] - mean) * (m[1][1] - mean) +
+                               (m[2][2] - mean) * (m[2][2] - mean) + 2.0f * offDiagonal;
+            const f32 p = std::sqrt(spread / 6.0f);
+            const glm::mat3 shifted = (m - mean * glm::mat3(1.0f)) / p;
+            const f32 r = std::clamp(glm::determinant(shifted) * 0.5f, -1.0f, 1.0f);
+            largest = std::max(largest, mean + 2.0f * p * std::cos(std::acos(r) / 3.0f));
+        }
+        return std::sqrt(std::max(largest, 0.0f)) * 1.0001f;
+    }
+
     // Bits 0..level (inclusive), clamped to `levelCount` levels.
     [[nodiscard]] inline u32 LevelsUpTo(i32 level, u32 levelCount)
     {

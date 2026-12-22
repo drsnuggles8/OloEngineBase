@@ -289,6 +289,15 @@ namespace OloEngine::RayTracing
         // testable half of the skip decision.
         [[nodiscard]] static u64 HashPalette(std::span<const glm::mat4> palette);
 
+        // The rest-surface state Acquire compares against, beside the pose: the
+        // submission's own morph state and the source's morph-write revision
+        // (MeshSource::GetMorphWriteRevision). The morph pass rewrites a SHARED
+        // source in place, so an entity drawing it without a morph of its own
+        // (a crowd member, a second character) submits the same morph hash
+        // while another entity changes the vertices under it (#2091). Equal to
+        // `morphStateHash` for a source no morph ever wrote.
+        [[nodiscard]] static u64 RestSurfaceHash(u64 morphStateHash, u64 sourceMorphWriteRevision);
+
         // Release every buffer whose surface was not Acquired this frame, and
         // upload the frame's palettes. Called at the end of extraction, before
         // the graph runs.

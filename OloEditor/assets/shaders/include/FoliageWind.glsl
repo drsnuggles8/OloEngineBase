@@ -66,19 +66,26 @@ struct FoliageDeformation
 // this frame and the previous one: the draw's instance transform in a raster
 // stage, the dispatch's own matrix in the ray-traced vegetation snapshot.
 FoliageDeformation foliageDeform(vec3 rest, vec3 vertex, vec3 pivot, float phase,
-                                 mat4 model, mat4 prevModel)
+                                 mat4 model, mat4 prevModel, vec3 previousPivot)
 {
     vec3 root = (model * vec4(pivot, 1.0)).xyz + u_WindFlags.xyz;
-    vec3 prevRoot = (prevModel * vec4(pivot, 1.0)).xyz + u_WindFlags.xyz;
+    vec3 prevRoot = (prevModel * vec4(previousPivot, 1.0)).xyz + u_WindFlags.xyz;
     FoliageDeformation result;
     float currentTime = u_Time;
     float previousTime = u_PrevTime;
     if (u_WindHistoryValid <= 0.5 || abs(u_Time - u_PrevTime) < 1e-6) previousTime = currentTime;
     result.Current = rest + foliageWindOffset(vertex, root, pivot.xz, phase, currentTime) +
                      foliageInteractionOffset(vertex, root, 0);
-    result.Previous = rest + foliageWindOffset(vertex, prevRoot, pivot.xz, phase, previousTime) +
+    result.Previous = rest + foliageWindOffset(vertex, prevRoot, previousPivot.xz, phase, previousTime) +
                       foliageInteractionOffset(vertex, prevRoot, 1);
     return result;
+}
+
+// Single-pose consumers (including ray tracing snapshots) use one local root.
+FoliageDeformation foliageDeform(vec3 rest, vec3 vertex, vec3 pivot, float phase,
+                                 mat4 model, mat4 prevModel)
+{
+    return foliageDeform(rest, vertex, pivot, phase, model, prevModel, pivot);
 }
 
 // The cofactor Jacobian transports authored mesh normals with the same bend.

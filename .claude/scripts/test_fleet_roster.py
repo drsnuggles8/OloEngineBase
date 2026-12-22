@@ -45,8 +45,9 @@ FIXED_USAGE = {
 
 
 def measured() -> dict:
-    """The checked-in roster with FIXED_USAGE as its only measurements."""
+    """Keep the historical Claude default paired with its FIXED_USAGE samples."""
     data = copy.deepcopy(REAL)
+    data["defaults"]["claude"]["model"] = "claude-opus-5-5"
     for m in data["models"]:
         rows = FIXED_USAGE.get((m["provider"], m["id"]))
         m["usage"] = {"by_effort": copy.deepcopy(rows)} if rows else {}
@@ -78,11 +79,17 @@ class with_roster:
 class RosterFileTest(unittest.TestCase):
     def test_the_checked_in_roster_parses_and_its_defaults_are_approved(self):
         roster = fr.load_roster()
-        self.assertEqual(roster.default("claude"), ("claude-opus-5-5", "high"))
+        self.assertEqual(roster.default("claude"), ("claude-opus-5-6", "high"))
         self.assertEqual(roster.default("codex"), ("gpt-6.3-astra", "high"))
         for role in fr.AGY_ROLES:
             m, _ = roster.find("agy", roster.default("agy", role)[0])
             self.assertEqual(m.status, "approved", role)
+
+    def test_claude_5_6_approval_and_doubled_limits(self):
+        roster = fr.load_roster()
+        for model_id in ("claude-opus-5-6", "claude-sonnet-5-6"):
+            self.assertEqual(roster.check("claude", model_id).status, "approved", model_id)
+        self.assertEqual(roster.review_claude_weekly_max, 100)
 
     def test_the_owner_rules_of_2026_12_18_are_in_it(self):
         roster = fr.load_roster()
@@ -198,7 +205,7 @@ class StagesReadTheRosterTest(unittest.TestCase):
         with with_roster(self.edited()):
             self.assertEqual(st.stage_model("B", "codex", opus), ("gpt-7-nova", "xhigh"))
             self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-neon-low", None))
-            self.assertEqual(st.stage_model("B", "claude", ("codex", "gpt-6.3-astra", "high")), ("claude-opus-5-5", "medium"))
+            self.assertEqual(st.stage_model("B", "claude", ("codex", "gpt-6.3-astra", "high")), ("claude-opus-5-6", "medium"))
             self.assertEqual(st.handover_worker("## Recommended model + effort\n\nAstra, effort high\n"), None,
                              "no version and the Codex default is no Astra: not guessed")
 
@@ -351,10 +358,15 @@ class RoutingTest(unittest.TestCase):
         with with_roster(data) as roster:
             self.assertEqual(roster.pick("claude", "A"), ("claude-sonnet-5-5", "high", None))
 
+    def test_agy_fix_stages_pick_neon_without_a_fallback(self):
+        with with_roster(measured()) as roster:
+            for stage in ("A", "C", "D"):
+                self.assertEqual(roster.pick("agy", stage, "fix"), ("gemini-4-neon-medium", None, None), stage)
+
     def test_a_default_that_may_not_run_the_stage_gives_way_to_one_that_may(self):
-        # CodeRabbit on #2101: agy's fix default (its Opus pool) is listed for B, C and D, so an agy
-        # stage A launched without --model ran a model the roster does not list for implementing.
+        # Reproduce #2101 with a fix default that excludes stage A.
         data = measured()
+        data["defaults"]["agy"]["fix"] = "claude-opus-5-5-medium"
         with with_roster(data) as roster:
             model_id, effort, note = roster.pick("agy", "A", "fix")
             self.assertEqual((model_id, effort), ("gemini-4-neon-medium", None))
@@ -433,7 +445,7 @@ class StoppedAndUnknownModelsTest(unittest.TestCase):
         with with_roster(data):
             model_id, _, notes = st.launch_model("D", "agy", None, a_run={"stage": "A", "provider": "agy",
                                                                           "model": "gemini-4-neon-medium"})
-        self.assertEqual(model_id, st.agy_model("fix"))
+        self.assertEqual(model_id, "claude-opus-5-5-medium")
         self.assertIn("lists gemini-4-neon-medium for stage A, B only", notes[0])
 
     def test_claude_and_codex_always_launch_with_an_effort(self):
@@ -447,11 +459,12 @@ class StoppedAndUnknownModelsTest(unittest.TestCase):
         self.assertIsNone(st.launch_model("D", "agy", None, model="gemini-4-neon-medium")[1], "agy's is in the id")
 
     def test_the_quota_pool_checked_is_the_one_the_launch_draws_on(self):
-        # Stage B's finding: a Carbon stage A made the dispatcher check agy's Gemini pool for a D that
-        # then launched on agy's Opus (the fix default) against a full Claude pool.
+        # Force a cross-pool fallback so checking the stale stage A meter would fail this test.
+        data = measured()
+        data["defaults"]["agy"]["fix"] = "claude-opus-5-5-medium"
         carbon_a = {"stage": "A", "provider": "agy", "model": "gemini-4-carbon-high", "ended": "t"}
         meters = [st.Meter("agy-gemini", 0, None, 0, None), st.Meter("agy-claude", 100, None, 100, None)]
-        with tempfile.TemporaryDirectory() as tmp:
+        with with_roster(data), tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "HANDOVER.md").write_text("## Recommended model + effort\n\n**Opus 5.5, effort high**\n",
                                                 encoding="utf-8")
             self.assertEqual(fleet.stage_meter("D", "agy", [carbon_a], tmp), "agy-claude")

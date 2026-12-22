@@ -465,4 +465,119 @@ namespace OloEngine
             submesh.m_BoundingBox = BoundingBox(min, max);
         }
     }
+    void MeshSource::NoteMorphWrite()
+    {
+        // Counted before the bounds: a write whose positions are all
+        // non-finite still replaced what the source held.
+        ++m_MorphWriteRevision;
+        bool any = m_MorphWritten;
+        glm::vec3 min = m_MorphWrittenBounds.Min;
+        glm::vec3 max = m_MorphWrittenBounds.Max;
+        for (const Vertex& vertex : m_Vertices)
+        {
+            const glm::vec3& p = vertex.Position;
+            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+                continue;
+            min = any ? glm::min(min, p) : p;
+            max = any ? glm::max(max, p) : p;
+            any = true;
+        }
+        if (!any)
+            return;
+        m_MorphWrittenBounds = BoundingBox(min, max);
+        m_MorphWritten = true;
+    }
+
+    Ref<MeshSource> MeshSource::CreateDeformedOverlay(const Ref<MeshSource>& base)
+    {
+        if (!base)
+        {
+            return nullptr;
+        }
+
+        auto overlay = Ref<MeshSource>::Create();
+        overlay->m_Vertices = base->m_Vertices;
+        overlay->m_Indices = base->m_Indices;
+        overlay->m_Submeshes = base->m_Submeshes;
+        overlay->m_Materials = base->m_Materials;
+        overlay->m_ImportSettings = base->m_ImportSettings;
+        overlay->m_ImportedMaterials = base->m_ImportedMaterials;
+        overlay->m_Skeleton = base->m_Skeleton;
+        overlay->m_BoneInfo = base->m_BoneInfo;
+        overlay->m_BoneInfluences = base->m_BoneInfluences;
+        overlay->m_MorphTargets = base->m_MorphTargets;
+        overlay->m_LightmapUVs = base->m_LightmapUVs;
+        // Do NOT copy base->m_ShadowIndices: it welds vertices by rest position
+        // alone, and morph deltas can separate coincident vertices (e.g. split
+        // lip or UV seam corners). Falling back to overlay->m_IndexBuffer keeps
+        // shadow silhouettes identical to the main draw (#2126).
+        overlay->m_BoundingBox = base->m_BoundingBox;
+        overlay->m_BoundingSphere = base->m_BoundingSphere;
+        overlay->m_PreOptimized = base->m_PreOptimized;
+        overlay->m_SourceIsRigged = base->m_SourceIsRigged;
+
+        // Per-entity morph state starts clean; never inherit a write record.
+        overlay->m_MorphWritten = false;
+        overlay->m_MorphWrittenBounds = BoundingBox();
+        overlay->m_MorphWriteRevision = 0;
+
+        // Only create GPU resources when `base` actually built them (headless
+        // tests and OloServer have no graphics device).
+        if (base->HasVertexBuffer() && base->m_IndexBuffer)
+        {
+            overlay->BuildVertexBuffer();
+
+            // Share immutable GPU streams with the base source.
+            overlay->m_IndexBuffer = base->m_IndexBuffer;
+            overlay->m_BoneInfluenceBuffer = base->m_BoneInfluenceBuffer;
+            overlay->m_LightmapUVBuffer = base->m_LightmapUVBuffer;
+            overlay->m_LightmapUVStubBuffer = base->m_LightmapUVStubBuffer;
+
+            // Mirror MeshSource::Build()'s attribute layout so shaders see
+            // identical vertex-input bindings.
+            overlay->m_VertexArray = VertexArray::Create();
+            overlay->m_VertexArray->Bind();
+
+            overlay->m_VertexBuffer->Bind();
+            overlay->m_VertexArray->AddVertexBuffer(overlay->m_VertexBuffer);
+
+            if (overlay->m_BoneInfluenceBuffer)
+            {
+                overlay->m_BoneInfluenceBuffer->Bind();
+                overlay->m_VertexArray->AddVertexBuffer(overlay->m_BoneInfluenceBuffer);
+            }
+
+            if (overlay->m_LightmapUVBuffer)
+            {
+                overlay->m_LightmapUVBuffer->Bind();
+                overlay->m_VertexArray->AddVertexBuffer(overlay->m_LightmapUVBuffer);
+            }
+            else if (!overlay->HasSkeleton() && overlay->m_LightmapUVStubBuffer)
+            {
+                overlay->m_VertexArray->AddConstantVertexBuffer(overlay->m_LightmapUVStubBuffer);
+            }
+
+            overlay->m_IndexBuffer->Bind();
+            overlay->m_VertexArray->SetIndexBuffer(overlay->m_IndexBuffer);
+            overlay->m_VertexArray->Unbind();
+
+            // Leave m_ShadowVertexArray null so ShadowRenderPass uses
+            // m_VertexArray (unwelded m_IndexBuffer) instead of welded rest
+            // shadow indices that tear across morph seams (#2126).
+
+            overlay->m_Built = base->m_Built;
+            overlay->m_Generation = base->m_Generation;
+        }
+
+        return overlay;
+    }
+
+    BoundingBox MeshSource::GetMorphedSubmeshBounds(const u32 index) const
+    {
+        const BoundingBox stored =
+            index < static_cast<u32>(m_Submeshes.Num()) ? m_Submeshes[index].m_BoundingBox : GetBoundingBox();
+        if (!m_MorphWritten)
+            return stored;
+        return BoundingBox(glm::min(stored.Min, m_MorphWrittenBounds.Min), glm::max(stored.Max, m_MorphWrittenBounds.Max));
+    }
 } // namespace OloEngine

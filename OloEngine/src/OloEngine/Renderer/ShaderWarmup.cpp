@@ -1,5 +1,7 @@
 #include "OloEnginePCH.h"
+#include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Renderer/ShaderWarmup.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 #include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/Shader.h"
@@ -302,11 +304,15 @@ void main()
         if (!window)
             return;
 
-        if (!s_BootShader || !s_BootShader->IsReady())
+        LaunchProgressChannel::Report({ phase == 3 ? "Linking shaders" : "Preparing shaders",
+                                        static_cast<u32>(current), static_cast<u32>(total) });
+        if (!LaunchProgressChannel::BootFrameDue() || !s_BootShader || !s_BootShader->IsReady())
             return;
         PublishBootDraw();
 
-        window->PollEvents();
+        // While loading, the callback pumps with resize dispatch deferred.
+        if (!LaunchProgressChannel::Active || !LaunchProgressChannel::Active->Present)
+            window->PollEvents();
         window->SetTitle("OloEngine — Loading " + std::string(label) + " (" +
                          std::to_string(static_cast<int>(progress * 100.0f)) + "%)");
 
@@ -327,6 +333,7 @@ void main()
 
             fullscreenTriangle->Bind();
             RenderCommand::DrawIndexed(fullscreenTriangle);
+            LaunchTimeline::Drawn(LaunchTimeline::Frame::Warmup);
         };
 
         // A backend whose SwapBuffers OWNS frame recording (Vulkan: acquire →
@@ -361,12 +368,13 @@ void main()
                                                             return true;
                                                         }) };
             window->SwapBuffers();
-            return;
         }
-
-        recordProgressDraws(window->GetWidth(), window->GetHeight());
-
-        window->SwapBuffers();
+        else
+        {
+            recordProgressDraws(window->GetWidth(), window->GetHeight());
+            window->SwapBuffers();
+        }
+        LaunchProgressChannel::BootFramePresented();
     }
 
     TArray<Ref<Shader>> ShaderWarmup::LoadShadersParallel(
@@ -393,6 +401,7 @@ void main()
             return library.LoadParallel(filepaths);
         }
 
+        LaunchTimeline::Mark("shader_prepare_begin");
         std::atomic<u32> prepared{ 0 };
         const auto total = static_cast<i32>(filepaths.size());
 
@@ -434,20 +443,26 @@ void main()
         // function exists to deliver) and issuing one SetTitle (a
         // synchronous window-message call on Windows) per iteration for a
         // bar that changes at most `total` times.
-        constexpr auto kPollInterval = std::chrono::milliseconds(16);
+        constexpr auto kPollInterval = FMonotonicTimeSpan::FromMilliseconds(16);
         const RestoreWindowTitle restoreTitle(window);
         while (!future.IsReady())
         {
             const auto current = static_cast<i32>(prepared.load());
             const f32 progress = total > 0 ? static_cast<f32>(current) / static_cast<f32>(total) : 1.0f;
             RenderProgressFrame(progress, window, label, current, total, phase);
-            std::this_thread::sleep_for(kPollInterval);
+            // A warm cache hit can finish while the first panel is swapping.
+            // Wake on completion instead of charging another full frame.
+            if (future.WaitFor(kPollInterval))
+                break;
         }
 
         RenderProgressFrame(1.0f, window, label, total, total, phase);
 
         // Phase B — GL calls, must run on this (render) thread.
-        return library.FinalizeParallel(future.Get());
+        LaunchTimeline::Mark("shader_finalize_begin");
+        auto shaders = library.FinalizeParallel(future.Get());
+        LaunchTimeline::Mark("shader_finalize_end");
+        return shaders;
     }
 
     void ShaderWarmup::RunWarmupScreen(ShaderLibrary& library, Window* window)
@@ -476,12 +491,14 @@ void main()
         }
 
         const u32 totalShaders = library.GetTotalCount();
+        LaunchTimeline::Mark("shader_wait_begin");
         OLO_CORE_INFO("ShaderWarmup: Entering warmup loop ({} shaders pending)", library.GetPendingCount());
         const RestoreWindowTitle restoreTitle(window);
 
         while (library.HasPendingShaders())
         {
-            library.PollPendingShaders();
+            if (!library.PollPendingShaders() && LaunchProgressChannel::Active)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
             const u32 pending = library.GetPendingCount();
             const u32 ready = totalShaders - pending;
@@ -490,6 +507,7 @@ void main()
             RenderProgressFrame(progress, window, "linking shaders", static_cast<i32>(ready), static_cast<i32>(totalShaders), 3);
         }
 
+        LaunchTimeline::Mark("shader_wait_end");
         OLO_CORE_INFO("ShaderWarmup: All {} shaders ready", totalShaders);
     }
 

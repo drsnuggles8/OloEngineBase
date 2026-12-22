@@ -431,6 +431,10 @@ namespace OloEngine
         {
             return s_RendererAPI && s_RendererAPI->SupportsParallelRecording();
         }
+        [[nodiscard]] static u64 GetRecordingFaultCount()
+        {
+            return s_RendererAPI ? s_RendererAPI->GetRecordingFaultCount() : 0u;
+        }
         [[nodiscard]] static bool IsRecordingParallelItem()
         {
             return s_RendererAPI && s_RendererAPI->IsRecordingParallelItem();

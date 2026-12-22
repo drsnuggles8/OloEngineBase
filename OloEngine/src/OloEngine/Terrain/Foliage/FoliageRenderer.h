@@ -52,6 +52,8 @@ namespace OloEngine
         // #1233 ONE layer can contribute SEVERAL entries (one per authored-mesh
         // submesh plus the card), so this is not a one-to-one index either.
         u32 LayerIndex = 0;
+        RHI::ResourceHandle PlantParent{};
+        RHI::ResourceHandle PlantTable{};
         RHI::ResourceHandle VertexArrayID{};
         // Index range within VertexArrayID's index buffer. The card is the
         // whole buffer; an authored mesh's submeshes are consecutive ranges of
@@ -774,6 +776,24 @@ namespace OloEngine
         };
         void CollectVsmInvalidations(const VsmInvalidationInputs& inputs, TArray<VsmInvalidation>& out) const;
 
+        // The farthest, in world metres, any shadow-casting plant's vertices
+        // can move from rest this frame by DECLARED bounds (#2091): the wind,
+        // plus the interaction push while an influence is live. A cached
+        // directional cascade whose texel is at least this keeps the foliage in
+        // its static layer.
+        [[nodiscard]] f32 GetShadowMaximumDisplacement() const;
+        // How many times a shadow view's cull slot overflowed: each new or
+        // raised demand the readback reported (RaisePendingGrow), and each
+        // other reallocation of a used slot, which may discard a demand not
+        // yet read back. The frames
+        // before the grow it waits for drew that view's plants short (#1581),
+        // so a cached cascade's static foliage redraws when this moves, once
+        // per overflow: the redraw's cull applies the grow (#2091).
+        [[nodiscard]] u64 GetShadowSlotOverflows() const
+        {
+            return m_ShadowSlotOverflows;
+        }
+
         // MakeCullInputs for one directional clip level, with what the group
         // pass needs to reject groups over no dirty page (#1580).
         [[nodiscard]] FoliageGPUCuller::ViewInputs MakeVsmClipCullInputs(const glm::mat4& worldViewProjection,
@@ -927,6 +947,8 @@ namespace OloEngine
             m_Canonical->Registry.SetTerrainTransform(transform);
         }
 
+        void StageGPUScene(u64 owner);
+
         // Canonical per-instance identity, spatial groups and the
         // represented-vs-unsupported census (issue #1230). The instance VBO is
         // a PROJECTION of these records; nothing may key state on a buffer row.
@@ -996,6 +1018,11 @@ namespace OloEngine
         // The program this renderer's impostor layers cast shadows with, or
         // null while it has none. Renderer3D::AddFoliageShadowCaster notes it
         // for the shadow pass's pipelines (#1669).
+        // The compute kernels the shadow views' culls bind (#2091).
+        [[nodiscard]] std::array<const ComputeShader*, 4> GetShadowCullPrograms() const
+        {
+            return m_Culler.GetViewCullPrograms();
+        }
         [[nodiscard]] const Ref<Shader>& GetImpostorDepthShader() const
         {
             return m_ImpostorDepthShader;
@@ -1212,6 +1239,14 @@ namespace OloEngine
         TArray<u32> m_LayerFirstCardLevels;
         bool m_WarnedTooManyParts = false;
         bool m_WarnedCullBracketSkipped = false;
+        Ref<StorageBuffer> m_PlantParent;
+        bool m_MissingPlantTable = false;
+        void EnsurePlantLayerBuffers();
+        u64 m_LastStagedPublication = 0;
+        u64 m_FirstPublicationFrame = ~0ull;
+        u64 m_LastStagedFrame = ~0ull;
+        u64 m_PoseResetGeneration = ~0ull;
+        void PreparePlantTables();
         glm::mat4 m_TerrainTransform{ 1.0f };
         // The retry gate must compare exactly the inputs that dirty placement.
         // TerrainData is keyed by its process-unique runtime ID; Material is a non-owning identity token.
@@ -1266,6 +1301,7 @@ namespace OloEngine
         // CollectVsmInvalidations redraws every clip level once, so pages drawn
         // while the slot overflowed are not kept by the cache (#1580, #1581).
         mutable bool m_VsmRefreshAfterShadowGrow = false;
+        u64 m_ShadowSlotOverflows = 0;
         u32 m_VisibleInstances = 0;
         Ref<Shader> m_ImpostorDepthShader;
         FoliageWindHistory m_WindHistory;

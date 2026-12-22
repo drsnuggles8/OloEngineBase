@@ -282,7 +282,7 @@ namespace OloEngine
                     {
                         ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f),
                                            "%u VirtualMeshComponent(s) submitted NOTHING",
-                                           vgDiagnostics.EnabledComponents);
+                                           vgDiagnostics.EnabledComponents - vgDiagnostics.MorphFallbacks);
                         if (vgDiagnostics.UnresolvedAssets > 0)
                         {
                             ImGui::TextWrapped("%u mesh-source asset(s) did not load. If the mesh is a "
@@ -300,6 +300,10 @@ namespace OloEngine
                         ImGui::TextWrapped("Every counter below reads 0 for that reason. Do not treat a "
                                            "virtual-geometry measurement taken on this scene as meaningful.");
                         ImGui::Separator();
+                    }
+                    if (vgDiagnostics.MorphFallbacks > 0)
+                    {
+                        ImGui::Text("Morph meshes drawn via the classic path: %u", vgDiagnostics.MorphFallbacks);
                     }
                     ImGui::Text("Instances this frame: %u", frameInstances);
 

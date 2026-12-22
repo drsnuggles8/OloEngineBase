@@ -33,11 +33,23 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <cerrno>
+#include <spawn.h>
+#include <sys/wait.h>
+extern char** environ;
+#endif
 
 #ifndef OLO_TEST_EDITOR_ROOT
 #error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
@@ -91,6 +103,133 @@ namespace OloEngine::Tests
             }
             return {};
         }
+        // Run `argv` directly, without a shell, and return its exit code (-1 when
+        // it could not be started). A shell would expand metacharacters in the
+        // arguments: POSIX `$VAR` and cmd.exe `%VAR%`, the latter even inside
+        // double quotes, which sent the bytecode outside this case's TempDir.
+        // Arguments are native path strings (UTF-16 on Windows) so a path is
+        // never narrowed through the ANSI code page on the way.
+        int RunWithoutShell(const std::vector<fs::path::string_type>& argv)
+        {
+            if (argv.empty())
+                return -1;
+#ifdef _WIN32
+            // _wspawnvp joins its arguments with spaces and the child re-splits
+            // them by the CRT's rules, so quote each one by those rules: a run of
+            // backslashes is doubled only before a quote or the closing quote.
+            std::vector<std::wstring> quoted;
+            quoted.reserve(argv.size());
+            for (const std::wstring& arg : argv)
+            {
+                std::wstring q = L"\"";
+                sizet backslashes = 0;
+                for (const wchar_t c : arg)
+                {
+                    if (c == L'\\')
+                    {
+                        ++backslashes;
+                        continue;
+                    }
+                    if (c == L'"')
+                        q.append(backslashes * 2 + 1, L'\\');
+                    else
+                        q.append(backslashes, L'\\');
+                    backslashes = 0;
+                    q.push_back(c);
+                }
+                q.append(backslashes * 2, L'\\');
+                q.push_back(L'"');
+                quoted.push_back(std::move(q));
+            }
+            std::vector<const wchar_t*> wargv;
+            wargv.reserve(quoted.size() + 1);
+            for (const std::wstring& q : quoted)
+                wargv.push_back(q.c_str());
+            wargv.push_back(nullptr);
+            const intptr_t rc = ::_wspawnvp(_P_WAIT, argv.front().c_str(), wargv.data());
+            return static_cast<int>(rc);
+#else
+            std::vector<char*> cargv;
+            cargv.reserve(argv.size() + 1);
+            for (const std::string& arg : argv)
+                cargv.push_back(const_cast<char*>(arg.c_str()));
+            cargv.push_back(nullptr);
+            pid_t pid = 0;
+            if (::posix_spawnp(&pid, cargv[0], nullptr, nullptr, cargv.data(), environ) != 0)
+                return -1;
+            int status = 0;
+            while (::waitpid(pid, &status, 0) < 0)
+            {
+                if (errno != EINTR)
+                    return -1;
+            }
+            return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#endif
+        }
+
+        // The interpreter's own executable (sys.executable), so RunWithoutShell
+        // starts a real program: `py -3` resolves to the python.exe it picks, and
+        // a `python.bat` shim first on PATH (pyenv-win) would otherwise run under
+        // cmd.exe and expand %VAR% again. Empty when it cannot be resolved to an
+        // absolute, existing, non-script file. The probe command carries no
+        // test data, so going through the shell here expands nothing of ours.
+        fs::path ResolvePythonExecutable(std::string_view python)
+        {
+            const std::string command = std::string{ python } +
+                                        " -c \"import sys; sys.stdout.buffer.write(sys.executable.encode('utf-8'))\"";
+#ifdef _WIN32
+            FILE* const pipe = ::_popen(command.c_str(), "rb");
+#else
+            FILE* const pipe = ::popen(command.c_str(), "r");
+#endif
+            if (pipe == nullptr)
+                return {};
+            std::string utf8;
+            std::array<char, 512> buffer{};
+            for (sizet n; (n = std::fread(buffer.data(), 1, buffer.size(), pipe)) > 0;)
+                utf8.append(buffer.data(), n);
+#ifdef _WIN32
+            const int rc = ::_pclose(pipe);
+#else
+            const int rc = ::pclose(pipe);
+#endif
+            if (rc != 0 || utf8.empty())
+                return {};
+
+            const fs::path executable{ std::u8string{ utf8.begin(), utf8.end() } };
+            std::string extension = executable.extension().string();
+            std::ranges::transform(extension, extension.begin(), [](unsigned char c)
+                                   { return static_cast<char>(std::tolower(c)); });
+            std::error_code ec;
+            if (!executable.is_absolute() || !fs::is_regular_file(executable, ec) || extension == ".bat" ||
+                extension == ".cmd")
+                return {};
+            return executable;
+        }
+
+        // `python -X pycache_prefix=<prefix> -m py_compile <script>`.
+        int CompileWithoutShell(const fs::path& python, const fs::path& prefix, const fs::path& script)
+        {
+            std::vector<fs::path::string_type> argv{ python.native() };
+            argv.push_back(fs::path{ "-X" }.native());
+            argv.push_back(fs::path{ "pycache_prefix=" }.native() + prefix.native());
+            argv.push_back(fs::path{ "-m" }.native());
+            argv.push_back(fs::path{ "py_compile" }.native());
+            argv.push_back(script.native());
+            return RunWithoutShell(argv);
+        }
+
+        void SetProcessEnv(const char* name, const char* value)
+        {
+#ifdef _WIN32
+            (void)::_putenv_s(name, value != nullptr ? value : ""); // empty removes it on the MSVC CRT
+#else
+            if (value != nullptr)
+                ::setenv(name, value, 1);
+            else
+                ::unsetenv(name);
+#endif
+        }
     } // namespace
 
     // Substitute only OS command execution: the existing compile smoke below
@@ -126,6 +265,9 @@ namespace OloEngine::Tests
             GTEST_SKIP() << "No usable Python interpreter on PATH "
                             "(tried python, python3, py -3) — skipping syntactic check.";
         }
+        const fs::path executable = ResolvePythonExecutable(python);
+        ASSERT_FALSE(executable.empty()) << "'" << python << "' runs but sys.executable is not an absolute, "
+                                         << "existing program (a .bat/.cmd shim cannot run without cmd.exe)";
 
         const fs::path scriptsDir = RepoRoot() / "OloEngine" / "tests" / "scripts";
         ASSERT_TRUE(fs::exists(scriptsDir));
@@ -158,15 +300,7 @@ namespace OloEngine::Tests
         {
             // py_compile parses to bytecode without execution. Returns
             // 0 on success, non-zero on syntax error.
-            std::ostringstream cmd;
-            cmd << python << " -X pycache_prefix=\"" << bytecode.generic_string() << "\" -m py_compile \""
-                << path.generic_string() << "\"";
-#ifdef _WIN32
-            cmd << " >NUL 2>&1";
-#else
-            cmd << " >/dev/null 2>&1";
-#endif
-            const int rc = std::system(cmd.str().c_str());
+            const int rc = CompileWithoutShell(executable, bytecode, path);
             if (rc != 0)
                 failures.push_back({ path.generic_string(), rc });
         }
@@ -180,10 +314,60 @@ namespace OloEngine::Tests
                 oss << "----\n"
                     << f.Path << "\n"
                     << "    py_compile exit code: " << f.ExitCode << "\n"
-                    << "    re-run manually: " << python
+                    << "    re-run manually: " << executable.string()
                     << " -m py_compile " << f.Path << "\n";
             }
             FAIL() << oss.str();
         }
+    }
+
+    // The compile hands its paths to Python without a shell. A shell expands a
+    // set variable's name in cmd.exe (`%VAR%`, even inside double quotes) and
+    // POSIX (`$VAR`) syntax, which sent the pycache prefix outside TempDir().
+    // Python creates the directory its argv[1] names, so the literal name must
+    // appear and no expanded sibling. (A real py_compile here would mirror the
+    // script's absolute path under the prefix and run past MAX_PATH; the compile
+    // itself is EveryToolingPythonScriptCompiles above, on the same RunWithoutShell.)
+    TEST(PreCommitToolingSmoke, PythonArgumentsAreNotShellExpanded)
+    {
+        const std::string python = FindPythonInterpreter(std::system);
+        if (python.empty())
+        {
+            GTEST_SKIP() << "No usable Python interpreter on PATH (tried python, python3, py -3).";
+        }
+        const fs::path executable = ResolvePythonExecutable(python);
+        ASSERT_FALSE(executable.empty()) << "'" << python << "' runs but sys.executable is not an absolute, "
+                                         << "existing program (a .bat/.cmd shim cannot run without cmd.exe)";
+
+        // The case owns this variable: set by nobody else, removed afterwards.
+        constexpr const char* kProbeVariable = "OLO_PYARG_PROBE";
+        if (std::getenv(kProbeVariable) != nullptr)
+        {
+            GTEST_SKIP() << kProbeVariable << " is already set; this case needs it to itself.";
+        }
+        SetProcessEnv(kProbeVariable, "expanded");
+
+        const fs::path root = TempDir();
+        const fs::path literal = root / "pct%OLO_PYARG_PROBE%-dollar$OLO_PYARG_PROBE";
+        std::vector<fs::path::string_type> argv{ executable.native() };
+        argv.push_back(fs::path{ "-c" }.native());
+        argv.push_back(fs::path{ "import pathlib, sys; pathlib.Path(sys.argv[1]).mkdir()" }.native());
+        argv.push_back(literal.native());
+        const int rc = RunWithoutShell(argv);
+        SetProcessEnv(kProbeVariable, nullptr);
+        ASSERT_EQ(rc, 0) << "python -c mkdir of " << literal.string() << " failed";
+
+        std::error_code ec;
+        EXPECT_TRUE(fs::is_directory(literal, ec)) << "the literal directory was not created: " << literal.string();
+
+        std::vector<std::string> strays;
+        for (auto it = fs::directory_iterator(root, ec); !ec && it != fs::directory_iterator{}; it.increment(ec))
+        {
+            if (it->path() != literal)
+                strays.push_back(it->path().filename().string());
+        }
+        EXPECT_FALSE(ec) << "listing " << root.string() << ": " << ec.message();
+        EXPECT_TRUE(strays.empty()) << "a shell-expanded name was created instead: "
+                                    << (strays.empty() ? std::string{} : strays.front());
     }
 } // namespace OloEngine::Tests

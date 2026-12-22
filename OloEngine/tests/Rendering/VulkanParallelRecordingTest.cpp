@@ -1361,6 +1361,55 @@ TEST_F(VulkanParallelRecordingDevice, LeverOffRecordsInlineOnTheRenderThread)
     EXPECT_EQ(CountWrongPixels(target.Target, green, 0, 16), 0u);
 }
 
+// The recording-fault count (#2091): a draw an item asked for and the backend
+// dropped is a fault for whoever keeps the recorded result (the cached shadow
+// cascades), and the count never goes back when the next recording opens,
+// although the per-recording dropped-draw tally does.
+TEST_F(VulkanParallelRecordingDevice, ADroppedDrawStaysInTheRecordingFaultCountAcrossRecordings)
+{
+    ScopedVulkanRenderCommandSelection renderCommandSelection;
+    VulkanFrameArena::Get().BeginFrame(0);
+
+    const DrawKit kit = MakeDrawKit();
+    ASSERT_EQ(kit.Shader->GetCompilationStatus(), ShaderCompilationStatus::Ready);
+    const std::array<f32, 4> green = { 0.0f, 1.0f, 0.0f, 1.0f };
+    TintedTarget kept = MakeTintedTarget(16, green);
+    TintedTarget dropped = MakeTintedTarget(16, green);
+
+    VulkanRendererAPI& api = renderCommandSelection.Get();
+    const u64 before = api.GetRecordingFaultCount();
+    const std::array<Ref<Framebuffer>, 2> framebuffers = { kept.Target, dropped.Target };
+    SubmitPassFrame(api, framebuffers,
+                    [&]()
+                    {
+                        api.RecordParallel(2,
+                                           [&](const u32 item)
+                                           {
+                                               if (item == 0)
+                                               {
+                                                   DrawTintedTriangle(api, kit, kept, 16);
+                                                   return;
+                                               }
+                                               // No shader bound: the draw is dropped.
+                                               dropped.Target->Bind();
+                                               api.SetViewport(0, 0, 16, 16);
+                                               kit.Shader->Bind();
+                                               kit.Shader->Unbind();
+                                               api.DrawIndexed(kit.Triangle, 3);
+                                               dropped.Target->Unbind();
+                                           });
+                    });
+    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 1u);
+    EXPECT_EQ(api.GetRecordingFaultCount(), before + 1u) << "the item's dropped draw is not a recording fault";
+    EXPECT_EQ(CountWrongPixels(kept.Target, green, 0, 16), 0u);
+
+    SubmitPassFrame(api, std::span<const Ref<Framebuffer>>(framebuffers.data(), 1),
+                    [&]()
+                    { DrawTintedTriangle(api, kit, kept, 16); });
+    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u);
+    EXPECT_EQ(api.GetRecordingFaultCount(), before + 1u) << "the next recording forgot the dropped draw";
+}
+
 // The frame arena's claim is lock-free: ranges claimed from real threads at
 // once never overlap, and the tallies see every claim.
 TEST_F(VulkanParallelRecordingDevice, FrameArenaClaimsFromSeveralThreadsNeverOverlap)

@@ -5,6 +5,7 @@
 #include "Platform/Vulkan/VulkanAddressCommands.h"
 #include "Platform/Vulkan/VulkanTrackedAllocation.h"
 #include "Platform/Vulkan/VulkanOneShot.h"
+#include "Platform/Vulkan/VulkanBufferHeap.h"
 
 #include "Platform/Vulkan/VulkanImageLayoutTracker.h"
 #include "Platform/Vulkan/VulkanRecordingContext.h"
@@ -326,10 +327,10 @@ namespace OloEngine
             return ok;
         }
 
-        bool UploadToBuffer(VkBuffer dst, u64 dstOffset, const void* data, u64 sizeBytes, const char* what)
+        bool UploadToBuffer(const VulkanBufferView& dst, u64 dstOffset, const void* data, u64 sizeBytes, const char* what)
         {
             auto* device = VulkanDevice::Get();
-            if (device == nullptr || dst == VK_NULL_HANDLE || data == nullptr || sizeBytes == 0)
+            if (device == nullptr || !dst.Address || !dst.Contains(dstOffset, sizeBytes) || data == nullptr || sizeBytes == 0)
             {
                 return false;
             }
@@ -359,20 +360,6 @@ namespace OloEngine
             vmaFlushAllocation(device->GetAllocator(), stagingAllocation, 0, sizeBytes);
             const VkDeviceAddress stagingAddress =
                 VulkanAddressCommands::QueryAddress(device->GetDevice(), staging);
-            const VkDeviceAddress dstAddress = VulkanAddressCommands::QueryAddress(device->GetDevice(), dst);
-            if (dstAddress == 0)
-            {
-                // The header's documented precondition, enforced rather than
-                // assumed: `dst` must carry SHADER_DEVICE_ADDRESS_BIT, which is
-                // the one requirement the address form added. Every engine
-                // buffer family sets it, so reaching this means a new caller
-                // did not — and a copy to address 0 loses the device silently.
-                OLO_CORE_ERROR("{}: destination buffer has no device address "
-                               "(missing VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) — upload dropped",
-                               what);
-                TrackedVmaDestroyBuffer(device->GetAllocator(), staging, stagingAllocation);
-                return false;
-            }
 
             Outcome outcome = Outcome::NotSubmitted;
             const bool ok = Submit(what, [&](VkCommandBuffer cmd)
@@ -384,7 +371,7 @@ namespace OloEngine
                                        // unknown here (VulkanAddressCommands).
                                        VulkanAddressCommands::CmdCopyRange(
                                            cmd, stagingAddress,
-                                           VulkanAddressCommands::StorageUsage::Absent, dstAddress + dstOffset,
+                                           VulkanAddressCommands::StorageUsage::Absent, dst.Address + dstOffset,
                                            VulkanAddressCommands::StorageUsage::Unknown, sizeBytes);
 
                                        VkBufferMemoryBarrier2 barrier{};
@@ -396,8 +383,8 @@ namespace OloEngine
                                            VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
                                        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
                                        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                                       barrier.buffer = dst;
-                                       barrier.offset = dstOffset;
+                                       barrier.buffer = dst.Buffer;
+                                       barrier.offset = dst.Offset + dstOffset;
                                        barrier.size = sizeBytes;
 
                                        VkDependencyInfo dep{};

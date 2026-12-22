@@ -128,15 +128,18 @@ namespace OloEngine
         // history was just thrown away, and those are opposite verdicts:
         // "no motion because it is rigid" versus "no velocity available".
         GPUSceneInstanceFlagAnimated = 1u << 1,
+        // A parent record owns motion but has no surface. Geometry consumers
+        // walk the children or their tracing proxies, never this slot.
+        GPUSceneInstanceFlagTransformOnly = 1u << 2,
     };
 
     enum GPUSceneGeometryFlag : u32
     {
         GPUSceneGeometryFlagActive = 1u << 0,
         // This record's vertex stream is a DEFORMED one (issue #1229): a
-        // per-surface buffer holding the skinned-and-morphed vertices a compute
-        // dispatch wrote this frame, not the shared rest surface the mesh asset
-        // owns.
+        // per-surface buffer written by skinning, a CPU morph overlay, or
+        // another deformation producer. A CPU overlay needs refits even when
+        // the instance has no animated bone palette.
         //
         // It is a GEOMETRY flag rather than an instance flag because it
         // describes the stream, and because that is the level the consumer asks
@@ -160,6 +163,10 @@ namespace OloEngine
         // otherwise let a forest's canopy evict an animal's coat from the
         // ray-traced world, or the reverse, with no counter able to say which.
         GPUSceneGeometryFlagGroom = 1u << 3,
+        // Source topology for raster draws. A separate triangle proxy, when
+        // available, is the only representation offered to the AS builder.
+        GPUSceneGeometryFlagVirtualTriangles = 1u << 4,
+        GPUSceneGeometryFlagCurves = 1u << 5,
     };
 
     // Mirrors Material's authored state one bit per knob, so the deferred
@@ -265,6 +272,8 @@ namespace OloEngine
     {
         Unknown = 0,
         OloVertex = 1,
+        LinearCurve = 2,
+        BSplineCurve = 3,
     };
 
     enum class GPUSceneIndexFormat : u32
@@ -332,8 +341,8 @@ namespace OloEngine
         // re-deriving it from CPU state they cannot see.
         u32 DeformationResetCause = 0;
         // How many times this surface's DEFORMED VERTEX STREAM has actually
-        // been rewritten (issue #1229). Zero on a rigid instance and on an
-        // animated one with no deformed stream.
+        // been rewritten (issue #1229). Zero without a deformed stream.
+        // CPU morphs advance this independently of bone history (#2126).
         //
         // This lane was `DeformationPad0`, so it costs no bytes and moves no
         // offset — the std430 mirror declared the same padding word.
@@ -605,12 +614,7 @@ namespace OloEngine
         LegacyModel,
         Tiles,
         Cloth,
-        // Groom curves (issue #1246). A groom is a set of CURVES — the records
-        // have no representation for one, and the strand pass expands them to
-        // ribbons in its own vertex buffer rather than offering geometry the
-        // canonical scene could hold. Counted so a coat shows up in the
-        // renderer profiler's inventory instead of being geometry nothing can
-        // account for.
+        // Groom submissions without usable curve topology.
         Groom,
         // Renderable geometry that was OFFERED to the canonical scene and
         // produced no instance (issue #1065): no vertex array, no GPU buffers,
@@ -679,12 +683,8 @@ namespace OloEngine
 
     // Foliage representation census (issue #1230).
     //
-    // Foliage still rides its own vertex stream rather than consuming instance
-    // records (see GPUSceneLegacyAdapters), so before this it appeared in the
-    // diagnostics as a single "Foliage" unsupported tick per FoliageComponent
-    // — a placeholder that said nothing about how much foliage there was or
-    // what the renderer could actually do with it.
-    //
+    // Each terrain owns a transform-only instance. Its dense local table
+    // carries the individual plants through card, mesh and impostor draws.
     // These counts come from FoliageInstanceRegistry, which now gives every
     // plant a stable id, bounds, a material association and explicit
     // representation metadata. They are deliberately plain u32s rather than a
@@ -755,6 +755,8 @@ namespace OloEngine
     struct GPUSceneFrameStats
     {
         GPUSceneKindStats m_Instances;
+        // Live instances whose previous pose came from an earlier commit.
+        u32 m_InstancesWithHistory = 0;
         GPUSceneKindStats m_Geometries;
         GPUSceneKindStats m_Materials;
         GPUSceneKindStats m_Lights;
@@ -777,13 +779,26 @@ namespace OloEngine
         TArray<GPUSceneDirtyRange> m_LightDirtyRanges;
         TArray<GPUSceneDirtyRange> m_EnvironmentDirtyRanges;
         GPUSceneFrameStats m_Stats;
+        // Upload ranges include raster-only parents. Ray histories depend
+        // on changes to instances that can participate in tracing.
+        bool m_RayInstancesChanged = false;
+    };
+
+    enum class GPUSceneGeometryKind : u32
+    {
+        IndexedMesh,
+        VirtualTriangles,
+        Curves,
     };
 
     struct GPUSceneGeometryKey
     {
+        // For source topology the two identities are the asset and its
+        // topology revision. The kind separates them from RHI handle hashes.
         u64 m_VertexBuffer = 0;
         u64 m_IndexBuffer = 0;
         u32 m_SubmeshIndex = 0;
+        GPUSceneGeometryKind m_Kind = GPUSceneGeometryKind::IndexedMesh;
 
         [[nodiscard]] auto operator<=>(const GPUSceneGeometryKey&) const = default;
     };
@@ -827,8 +842,9 @@ namespace OloEngine
 
     struct GPUSceneGeometryInput
     {
-        RHI::ResourceHandle m_VertexBuffer;
-        RHI::ResourceHandle m_IndexBuffer;
+        // Logical raster ranges have no dedicated vertex or index buffer.
+        RHI::ResourceHandle m_VertexBuffer{};
+        RHI::ResourceHandle m_IndexBuffer{};
         u64 m_VertexAddress = 0;
         u64 m_IndexAddress = 0;
         u32 m_VertexFormat = 0;
@@ -842,10 +858,37 @@ namespace OloEngine
         [[nodiscard]] auto operator==(const GPUSceneGeometryInput&) const -> bool = default;
     };
 
+    // Logical primitive ranges survive cluster cut changes, page eviction,
+    // ribbon expansion and proxy rebuilds. Neither range addresses a BLAS.
+    struct GPUSceneRasterGeometry
+    {
+        GPUSceneGeometryKey m_Key;
+        GPUSceneGeometryInput m_Input;
+
+        [[nodiscard]] static GPUSceneRasterGeometry VirtualTriangles(u64 asset, u32 submesh, u32 triangles)
+        {
+            // Triangle i is local to this source submesh, independent of
+            // other parts of the asset and of the current DAG cut.
+            return { { asset, triangles, submesh, GPUSceneGeometryKind::VirtualTriangles },
+                     { .m_IndexCount = triangles * 3u, .m_Flags = GPUSceneGeometryFlagVirtualTriangles } };
+        }
+
+        [[nodiscard]] static GPUSceneRasterGeometry Curves(u64 asset, u64 revision, u32 curves, u32 points, bool spline)
+        {
+            // IndexCount counts curve ranges in the cooked offset table,
+            // VertexCount counts control points. Binding roots use the base
+            // curve ordinal even while two different LODs cross-fade.
+            const auto format = spline ? GPUSceneVertexFormat::BSplineCurve : GPUSceneVertexFormat::LinearCurve;
+            const u64 topology = (static_cast<u64>(points) << 32u) | curves;
+            return { { asset, revision ^ topology, std::to_underlying(format), GPUSceneGeometryKind::Curves },
+                     { .m_VertexFormat = std::to_underlying(format), .m_IndexCount = curves, .m_VertexCount = points, .m_Flags = GPUSceneGeometryFlagCurves } };
+        }
+    };
+
     struct GPUSceneInstanceInput
     {
         glm::mat4 m_WorldTransform{ 1.0f };
-        GPUSceneMaterialKey m_Material;
+        GPUSceneMaterialKey m_Material{};
         u32 m_VisibilityMask = std::numeric_limits<u32>::max();
         u32 m_Flags = 0;
         // Issue #1228. Left at 0/0 by every rigid producer, which is why the

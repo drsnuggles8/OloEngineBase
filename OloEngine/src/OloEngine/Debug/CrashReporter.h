@@ -29,6 +29,14 @@ namespace OloEngine
         /// reporter (a test that writes its own) can hand the real one back.
         [[nodiscard]] static std::string GetGPUInfo();
 
+        /// Store the active test identifier for inclusion in crash reports,
+        /// separate from application metadata so Application construction
+        /// cannot overwrite it.
+        static void SetTestContext(const std::string& testName);
+
+        /// The active test identifier reports carry (empty outside a test run).
+        [[nodiscard]] static std::string GetTestContext();
+
         /// Manually generate a crash report for a caught C++ exception.
         /// The process continues after this call.
         static void ReportCaughtException(const std::exception& e);

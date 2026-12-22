@@ -420,8 +420,8 @@ namespace OloEngine
     // Per-instance data for GPU (must match shader layout)
     struct FoliageInstanceData
     {
-        glm::vec4 PositionScale;  // xyz = world pos, w = uniform scale
-        glm::vec4 RotationHeight; // x = Y-axis rotation (radians), y = height, z = fade, w = unused
-        glm::vec4 ColorAlpha;     // rgb = tint color, a = alpha cutoff
+        glm::vec4 PositionScale;  // xyz = terrain-local pos, w = uniform scale
+        glm::vec4 RotationHeight; // x = Y-axis rotation (radians), y = height, z = fade, w = stable wind phase
+        glm::vec4 ColorAlpha;     // rgb = tint, a = cutoff at placement, source slot after registration
     };
 } // namespace OloEngine

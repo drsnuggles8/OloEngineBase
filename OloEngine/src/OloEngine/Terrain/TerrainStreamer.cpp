@@ -1,4 +1,5 @@
 #include "OloEnginePCH.h"
+#include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Terrain/TerrainGenerator.h"
@@ -257,10 +258,13 @@ namespace OloEngine
     {
         TUniqueLock<FSharedMutex> lock(m_TileMutex);
         TArray<TerrainLayerRule> rules;
+        sizet completed = 0;
         for (auto& [coord, tile] : m_Tiles)
         {
+            ++completed;
             if (tile->GetMaterial())
                 continue;
+            LaunchProgressChannel::Report({ "Preparing terrain", completed - 1, m_Tiles.size() });
             if (rules.IsEmpty())
             {
                 rules = source;

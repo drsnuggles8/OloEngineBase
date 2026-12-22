@@ -213,13 +213,31 @@ namespace OloEngine
 #endif
     }
 
+    BoundingBox Mesh::GetShadowBoundingBox() const
+    {
+        if (m_MeshSource && m_MeshSource->IsMorphWritten())
+        {
+            const BoundingBox stored = GetBoundingBox();
+            const BoundingBox written = m_MeshSource->GetMorphedSubmeshBounds(m_SubmeshIndex);
+            return BoundingBox(glm::min(stored.Min, written.Min), glm::max(stored.Max, written.Max));
+        }
+        return GetBoundingBox();
+    }
+
+    bool Mesh::IsMorphWritten() const
+    {
+        return m_MeshSource && m_MeshSource->IsMorphWritten();
+    }
+
     BoundingSphere Mesh::GetBoundingSphere() const
     {
         if (!m_MeshSource)
             return BoundingSphere();
 
-        // Calculate sphere from submesh bounding box
-        const auto& boundingBox = GetBoundingBox();
+        // Calculate sphere from submesh bounding box (union with written morph
+        // bounds so frustum culling never drops a morphed silhouette while its
+        // shadow remains visible, #2126).
+        const auto boundingBox = GetShadowBoundingBox();
         glm::vec3 center = (boundingBox.Min + boundingBox.Max) * 0.5f;
         f32 radius = glm::length(boundingBox.Max - center);
         return BoundingSphere(center, radius);

@@ -19,6 +19,8 @@
 namespace OloEngine
 {
     class RGBuilder;
+    class ComputeShader;
+    class Shader;
 
     // @brief Virtual-geometry shadow casting (issue #629).
     //
@@ -93,6 +95,14 @@ namespace OloEngine
         // size in texels, used only to scale the ortho LOD error to pixels.
         void RenderCascade(const glm::mat4& lightVPRel, u32 shadowResolution, ViewResources& resources);
 
+        // The program RenderCascade draws with, or null before the first
+        // virtual mesh loaded it. A cached cascade's static layer holds its
+        // depth (#2091), so ShadowRenderPass watches its reload revision.
+        [[nodiscard]] const Shader* CascadeDepthProgram();
+        // The cluster cull RenderCascade dispatches first: it picks the cut
+        // that depth program draws.
+        [[nodiscard]] const ComputeShader* CascadeCullProgram();
+
         // Renders this frame's virtual-mesh shadow casters into the Virtual
         // Shadow Map's pages (issue #1149), one cull + replay per supplied clip
         // level, into the raster scope the VSM has already bound.
@@ -154,6 +164,12 @@ namespace OloEngine
             // the shadow map holds changes completely. Comparing the boxes would
             // call that "did not move" and freeze its shadow at the first angle.
             bool Moved = false;
+            // The bits of the instance's effective LOD error threshold
+            // (VirtualInstanceGpuRecord::ErrorThresholdPixels), which picks
+            // the cut every shadow cull draws. An edit of it changes the
+            // silhouette without moving anything, so the shadow caches treat
+            // a changed value as a moved caster (#2091).
+            u32 CutRevision = 0;
             // VirtualMeshRegistry::FrameInstance::CasterKey — stable across
             // frames, so the caller can tell an ARRIVAL and a DEPARTURE from a
             // move. Both dirty pages that no transform comparison would catch.

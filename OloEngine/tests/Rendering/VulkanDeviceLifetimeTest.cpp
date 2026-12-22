@@ -143,8 +143,10 @@ namespace OloEngine::Tests
         (void)VulkanPipelineCache::Get().Handle();
         ASSERT_TRUE(VulkanPipelineCache::Get().HasNativeCache()) << "the pipeline cache was not created";
         ASSERT_NE(VulkanFrameArena::Get().GetSlotBuffer(0u), VK_NULL_HANDLE) << "the frame arena made no buffer";
-        EXPECT_EQ(VulkanResourceHeap::Get().IsCreated(), resourceHeap);
-        EXPECT_EQ(VulkanSamplerHeap::Get().IsCreated(), samplerHeap);
+        ASSERT_TRUE(resourceHeap) << "the resource heap was not created";
+        ASSERT_TRUE(samplerHeap) << "the sampler heap was not created";
+        ASSERT_TRUE(VulkanResourceHeap::Get().IsCreated()) << "the resource heap reports not created";
+        ASSERT_TRUE(VulkanSamplerHeap::Get().IsCreated()) << "the sampler heap reports not created";
 
         // No release by hand: Shutdown alone must leave nothing behind.
         first.Shutdown();
@@ -159,10 +161,7 @@ namespace OloEngine::Tests
         VulkanDevice second;
         ASSERT_EQ(BringUp(second), std::string{}) << "the second bring-up was refused";
         EXPECT_GT(second.GetGeneration(), firstGeneration);
-        if (resourceHeap)
-        {
-            EXPECT_TRUE(VulkanResourceHeap::Get().EnsureCreated()) << "the second device could not make its heap";
-        }
+        EXPECT_TRUE(VulkanResourceHeap::Get().EnsureCreated()) << "the second device could not make its heap";
         second.Shutdown();
         EXPECT_FALSE(VulkanResourceHeap::Get().IsCreated());
         EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)

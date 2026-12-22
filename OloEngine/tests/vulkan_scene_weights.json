@@ -7,6 +7,8 @@
     "UIDataVisualEvidence took 18.0 s locally on lavapipe 26.2.0 across 15 display configurations (#1929).",
     "LiftVisualEvidence took 4.697 s for all three paths on Windows lavapipe in job 153465726924 (#2058).",
     "UIShapesEvidenceTest took 10.75 s across all three paths on local Windows lavapipe 26.2.0 (#2078).",
+    "CachedShadowCascadeEvidenceTest took 57.2 s for its three cases on Windows lavapipe in job 155884323119 (#2091); that runner ran the shard's other suites (1888 s of weights) in 1363.9 s, so normalized: 57.2 x 1888 / 1363.9 = 79 s. Its fourth case (the lost rebuild target) runs 9 more arms on top of the 27 measured: 79 x 36 / 27 = 105 s. Its fifth (the lost moving target) runs 6 arms and 6 single frames, about 7 arms: 79 x 43 / 27 = 126 s. Its sixth (a reloaded depth program) runs 6 arms: 79 x 49 / 27 = 143 s.",
+    "SlugGlyphCoverageTest took 1.15 s in job 157271199757 and SlugGlyphSweepTest 8.05 s in job 157271200111 (#2109); those runners ran their shards' other suites in 0.75x and 1.20x their weights, so normalized: 2 s and 7 s.",
     "`together`: suites that must share a shard, as one unbroken run of the listing in this order. ShadowAtlasVisualEvidenceTest renders a Forward and a clustered (Forward+) case, and the groom suite measures the light after that and its own Deferred case (#1666)."
   ],
   "shardOverheadSeconds": {
@@ -25,6 +27,7 @@
     "AllPaths/FramePredecessorPoison": 61,
     "AllPaths/FrameWorkerReplay": 3,
     "AllPaths/UIShapesEvidenceTest": 11,
+    "AllPaths/SlugGlyphCoverageTest": 2,
     "AllPaths/HullFoamEvidenceTest": 443,
     "AllPaths/InstanceColourEvidence": 4,
     "AllPaths/InstancedRebaseVisualEvidence": 5,
@@ -43,6 +46,7 @@
     "AllPaths/TimeOfDaySkyEvidence": 35,
     "AllRowsAllArms/CrossPathLightingMatrix": 27,
     "BothShaders/VoxelLayerTilingEvidence": 8,
+    "CachedShadowCascadeEvidenceTest": 143,
     "CrossPathMatrixArms": 0,
     "CrowdCullTest": 2,
     "CrowdUploadEvidence": 20,
@@ -69,6 +73,7 @@
     "MultiViewLifetime": 45,
     "MultiViewNegativeControl": 19,
     "MultiViewSceneAdvance": 63,
+    "Overlay/SlugGlyphSweepTest": 7,
     "PCSSVisualEvidenceTest": 1,
     "ParentedTerrainBrush": 1,
     "PipelineDeclarationCoverage": 14,

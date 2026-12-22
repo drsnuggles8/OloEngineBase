@@ -1,11 +1,15 @@
 // OLO_TEST_LAYER: L2
 #include "OloEnginePCH.h"
 #include "RenderPropertyTest.h"
+#include "TestTempDir.h"
+#include "OloEngine/Renderer/ComputeShader.h"
 #include "OloEngine/Renderer/Debug/GLStateGuard.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Shader.h"
+#include "OloEngine/Renderer/ShaderRegistry.h"
 #include "OloEngine/Terrain/Foliage/FoliageWind.h"
 #include "OloEngine/Wind/WindSystem.h"
+#include <fstream>
 #include <glad/gl.h>
 #include <gtest/gtest.h>
 
@@ -16,7 +20,7 @@ namespace OloEngine::Tests
         OLO_ENSURE_GPU_OR_SKIP();
         GLStateGuard guard("FoliageWindShader", GLStateGuard::Policy::Restore);
         FramebufferSpecification spec;
-        spec.Width = 10;
+        spec.Width = 11;
         spec.Height = 1;
         spec.Attachments = { FramebufferTextureFormat::RGBA16F };
         auto framebuffer = Framebuffer::Create(spec);
@@ -24,7 +28,7 @@ namespace OloEngine::Tests
         ASSERT_TRUE(shader);
         ASSERT_TRUE(shader->IsReady());
         framebuffer->Bind();
-        glViewport(0, 0, 10, 1);
+        glViewport(0, 0, 11, 1);
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
         glDisable(GL_CULL_FACE);
@@ -34,10 +38,11 @@ namespace OloEngine::Tests
         glFinish();
         framebuffer->Unbind();
         std::vector<f32> pixels;
-        ReadbackRgbaFloat(framebuffer->GetColorAttachmentHandle(0), 10, 1, pixels);
-        ASSERT_EQ(pixels.size(), 40u);
+        ReadbackRgbaFloat(framebuffer->GetColorAttachmentHandle(0), 11, 1, pixels);
+        ASSERT_EQ(pixels.size(), 44u);
         const auto magnitude = [&pixels](sizet column)
         { return glm::length(glm::vec3(pixels[column * 4], pixels[column * 4 + 1], pixels[column * 4 + 2])); };
+        EXPECT_LT(magnitude(10), 1e-5f) << "previous wind sampled the current placement";
         EXPECT_LT(magnitude(0), 1e-5f) << "the still-air sway or its modulation changed";
         EXPECT_LT(magnitude(1), 1e-5f) << "root moved";
         EXPECT_GT(magnitude(2), 1e-4f) << "previous wind was not evaluated";
@@ -97,5 +102,42 @@ namespace OloEngine::Tests
                 EXPECT_TRUE(WindSystem::HasStableParameters());
                 WindSystem::Shutdown();
             }
+
+        // Boot against a broken private copy, then reload the production
+        // shader from the fixture's normal working directory.
+        {
+            struct RestoreDirectory
+            {
+                std::filesystem::path Original = std::filesystem::current_path();
+                ~RestoreDirectory()
+                {
+                    std::error_code ec;
+                    std::filesystem::current_path(Original, ec);
+                    EXPECT_FALSE(ec) << ec.message();
+                }
+            } restoreDirectory;
+            const auto shader = TempFile("assets/shaders/compute/Wind_Generate.comp");
+            std::filesystem::create_directories(shader.parent_path());
+            std::ofstream broken(shader);
+            broken << "#version 460 core\n#error broken wind\n";
+            broken.close();
+            ASSERT_TRUE(broken.good());
+            std::filesystem::current_path(TempDir());
+            WindSystem::Init();
+        }
+        ASSERT_TRUE(WindSystem::IsInitialized());
+        WindSettings settings;
+        settings.Enabled = true;
+        settings.GridResolution = 1;
+        WindSystem::Update(settings, glm::vec3(0.0f), Timestep(0.25f));
+        EXPECT_FLOAT_EQ(WindSystem::GetGPUData().TimeAndFlags.y, 0.0f);
+        auto generators = ShaderRegistry::Get().FindComputeShaders("Wind_Generate");
+        ASSERT_EQ(generators.size(), 1u);
+        ASSERT_FALSE(generators.front()->IsValid());
+        ASSERT_TRUE(generators.front()->Reload());
+        WindSystem::Update(settings, glm::vec3(0.0f), Timestep(0.25f));
+        EXPECT_FLOAT_EQ(WindSystem::GetGPUData().TimeAndFlags.y, 1.0f);
+        EXPECT_FALSE(WindSystem::HasStableParameters());
+        WindSystem::Shutdown();
     }
 } // namespace OloEngine::Tests
