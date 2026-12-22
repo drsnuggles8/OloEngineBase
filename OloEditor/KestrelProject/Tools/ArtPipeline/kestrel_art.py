@@ -118,6 +118,11 @@ class Builder:
         face[self._mode] = self._projection(uv_axes)
         return face
 
+    def _bevel(self, geom, offset: float) -> None:
+        """Chamfer edges. The new faces take their neighbours' material (`material=-1`: the default is
+        the mesh's first one, whatever it is)."""
+        bmesh.ops.bevel(self.bm, geom=geom, offset=offset, segments=1, affect="EDGES", profile=0.5, clamp_overlap=True, material=-1)
+
     def box(self, center, size, material: str, yaw: float = 0.0, bevel: float = 0.0, uv_axes=None):
         """An axis-aligned (after `yaw`) box; `bevel` chamfers its edges by that many metres."""
         hx, hy, hz = (s / 2 for s in size)
@@ -134,7 +139,7 @@ class Builder:
         bmesh.ops.recalc_face_normals(self.bm, faces=faces)
         if bevel > 0:
             edges = list(dict.fromkeys(e for f in faces for e in f.edges))  # ordered: a set follows memory addresses
-            bmesh.ops.bevel(self.bm, geom=edges + verts, offset=bevel, segments=1, affect="EDGES", profile=0.5, clamp_overlap=True)
+            self._bevel(edges + verts, bevel)
         return faces
 
     def beam(self, a, b, width: float, depth: float, material: str, up=(0, 1, 0), bevel: float = 0.0):
@@ -259,7 +264,7 @@ class Builder:
         bmesh.ops.recalc_face_normals(self.bm, faces=faces)
         if bevel > 0:
             edges = list(dict.fromkeys(e for f in faces for e in f.edges))  # ordered: a set follows memory addresses
-            bmesh.ops.bevel(self.bm, geom=edges + bottom + top, offset=bevel, segments=1, affect="EDGES", profile=0.5, clamp_overlap=True)
+            self._bevel(edges + bottom + top, bevel)
         return faces
 
     def roof_plane(self, eave_a, eave_b, ridge_b, ridge_a, thickness: float, material: str, edge_material: str | None = None):
@@ -419,11 +424,34 @@ def canonicalize(descriptor: Path) -> None:
         count = acc["count"]
         return start, np.frombuffer(bytes(blob[start : start + count * width * dtype.itemsize]), dtype=dtype).reshape(count, width).copy()
 
-    # Permuting in place is only safe when no accessor is shared and nothing else indexes the
-    # vertices: refuse rather than corrupt (the generators never emit either).
-    used = [i for mesh in doc["meshes"] for prim in mesh["primitives"] for i in [*prim["attributes"].values(), prim["indices"]]]
-    if len(used) != len(set(used)) or any("targets" in prim for mesh in doc["meshes"] for prim in mesh["primitives"]):
-        raise ValueError(f"{descriptor.name}: shared accessors or morph targets; canonicalize() would corrupt them")
+    # Permuting in place is only safe when nothing else indexes the same bytes: refuse morph targets
+    # (the generators never emit any) and give a primitive its own copy of an accessor it shares. The
+    # exporter shares one between primitives whose bytes happen to be equal, two boxes' indices say.
+    if any("targets" in prim for mesh in doc["meshes"] for prim in mesh["primitives"]):
+        raise ValueError(f"{descriptor.name}: morph targets; canonicalize() would corrupt them")
+    seen: set[int] = set()
+
+    def own(index: int) -> int:
+        if index not in seen:
+            seen.add(index)
+            return index
+        acc = dict(doc["accessors"][index])
+        bv = dict(doc["bufferViews"][acc["bufferView"]])
+        start = bv.get("byteOffset", 0)
+        blob.extend(b"\0" * (-len(blob) % 4))
+        bv["byteOffset"] = len(blob)
+        blob.extend(blob[start : start + bv["byteLength"]])
+        doc["bufferViews"].append(bv)
+        acc["bufferView"] = len(doc["bufferViews"]) - 1
+        doc["accessors"].append(acc)
+        seen.add(len(doc["accessors"]) - 1)
+        return len(doc["accessors"]) - 1
+
+    before = len(blob)
+    for mesh in doc["meshes"]:
+        for prim in mesh["primitives"]:
+            prim["attributes"] = {name: own(index) for name, index in prim["attributes"].items()}
+            prim["indices"] = own(prim["indices"])
     for mesh in doc["meshes"]:
         for prim in mesh["primitives"]:
             attrs = {name: view(index) for name, index in sorted(prim["attributes"].items())}
@@ -443,6 +471,9 @@ def canonicalize(descriptor: Path) -> None:
                 blob[start : start + len(data)] = data
             data = tris.astype(indices.dtype).reshape(-1, 1).tobytes()
             blob[istart : istart + len(data)] = data
+    if len(blob) != before:
+        doc["buffers"][0]["byteLength"] = len(blob)
+        descriptor.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8", newline="\n")
     buffer_path.write_bytes(bytes(blob))
 
 
