@@ -22,9 +22,12 @@
 #include "MemoryCeiling.h"
 #include "ProjectIsolation.h"
 #include "Rendering/PropertyTests/ScopedWarningCapture.h"
+#include "TestCrashDumps.h"
 #include "TestOptions.h"
 #include "TestTempDir.h"
 #include "TestXmlOutputPath.h"
+
+#include <cstdlib>
 
 #ifdef _WIN32
 #include <process.h>
@@ -34,6 +37,30 @@
 
 namespace
 {
+    // The test process loads no implicit Vulkan layer: no capture or overlay
+    // tool installed on the machine hooks the devices the suites create. Every
+    // bare-device fixture brings a device up and down, and the OBS capture
+    // layer (VK_LAYER_OBS_HOOK, implicit, no enable switch) was loaded into
+    // each one; #2122's crash (a worker thread calling a null pointer right
+    // after a device was created) and the order-dependent crashes of #2102
+    // happened with it loaded. Before any Vulkan loader call; a value the
+    // runner set on purpose is kept. Windows only, where OBS, Steam, Epic and
+    // Nsight register theirs; the editor, the runtime and OBS are untouched.
+    void KeepImplicitVulkanLayersOut()
+    {
+#ifdef _WIN32
+        if (std::getenv("VK_LOADER_LAYERS_DISABLE") == nullptr)
+        {
+            (void)::_putenv_s("VK_LOADER_LAYERS_DISABLE", "~implicit~");
+            // OBS's own switch too, for a loader older than VK_LOADER_LAYERS_DISABLE.
+            // Only applied with the default policy so a runner overriding
+            // VK_LOADER_LAYERS_DISABLE to inspect implicit layers gets OBS too.
+            if (std::getenv("DISABLE_VULKAN_OBS_CAPTURE") == nullptr)
+                (void)::_putenv_s("DISABLE_VULKAN_OBS_CAPTURE", "1");
+        }
+#endif
+    }
+
     [[nodiscard]] int CurrentProcessId()
     {
 #ifdef _WIN32
@@ -140,6 +167,8 @@ int main(int argc, char** argv)
     // Unbuffered rather than line-buffered, which the Windows CRT does not have.
     // Before the first write, as setvbuf requires.
     (void)std::setvbuf(stdout, nullptr, _IONBF, 0);
+
+    KeepImplicitVulkanLayersOut();
 
     // Consume the `--olo-*` flags before gtest's parser sees them, so an
     // unknown one is OUR diagnostic rather than gtest silently leaving it as a
@@ -253,6 +282,9 @@ int main(int argc, char** argv)
     MakeGTestOutputUniqueToThisProcess(argc, argv);
 
     ::testing::InitGoogleTest(&argc, argv);
+    // --olo-crash-dump-dir (#2102): a crash on another thread, or anywhere
+    // gtest does not wrap, otherwise ends the run with no stack and no name.
+    OloEngine::Tests::CrashDumps::ArmFromOptions();
     OloEngine::Tests::TestFailureCapture::RegisterFailureListener();
     OloEngine::Tests::RegisterMemoryCeilingListener();
     // Assert a clean glGetError() state after every test so a test that

@@ -91,6 +91,12 @@ namespace OloEngine
         }
 
         // Diagnostic/test affordance.
+        // The heap's buffer exists (EnsureCreated succeeded and no Release since).
+        [[nodiscard]] bool IsCreated() const
+        {
+            std::shared_lock lock(m_Mutex);
+            return m_Buffer != VK_NULL_HANDLE;
+        }
         [[nodiscard]] sizet GetLiveSlotCount() const
         {
             std::shared_lock lock(m_Mutex);
@@ -129,7 +135,7 @@ namespace OloEngine
         VkDeviceSize m_TotalSize = 0;
         bool m_NeedsFlush = false; ///< Allocation lacks HOST_COHERENT (the VulkanFrameArena rule).
         u32 m_NextSlot = 0;
-        VkDevice m_OwningDevice = VK_NULL_HANDLE;
+        u64 m_OwningGeneration = 0; ///< VulkanResourceHeap's rule: the bring-up, never the VkDevice (#2102).
         std::unordered_map<u64, u32> m_SlotByHash;
     };
 } // namespace OloEngine

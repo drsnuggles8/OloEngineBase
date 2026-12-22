@@ -983,10 +983,10 @@ reload → read the compile/link log → screenshot → repeat.** It re-reads th
 recompiles+links synchronously (force-finishing any async link) in both the Renderer3D
 and Renderer2D shader libraries — the same path the editor's own *Shader ▸ Recompile*
 action uses — and returns the post-reload `status`
-(`ready`/`failed`/`compiling`/`pending`), the GL program `id`, which `libraries` held the
-name, and the `log` (compile/link errors; empty on a clean reload). The status comes
-straight off the shader object so it is correct in release builds too; the `log` text is
-read from the shader debugger and is richest in debug builds. A worked loop:
+(`ready`/`failed`/`compiling`/`pending`), the GL program `rendererId`, which `libraries` held the
+name, and the `log` (compile/link errors when available). The status reports the result
+of the edit even when the previous program remains ready. The shader debugger supplies
+the log and gives the most detail in debug builds.
 
 ```jsonc
 // 1) olo_shader_list                          -> find the shader name
@@ -997,8 +997,8 @@ read from the shader debugger and is richest in debug builds. A worked loop:
 // 4) olo_screenshot { … }                     -> confirm the pixels changed as intended
 ```
 
-A clean recompile returns `status: "ready"` with an empty `log`; on failure you get
-`status: "failed"` and the compiler diagnostics in `log`.
+A clean recompile returns `status: "ready"` with an empty `log`. On failure, check
+`note` and the editor log if `log` lacks the compiler diagnostics.
 
 **Which shaders are reloadable.** `olo_shader_list` reports a `reloadable` flag per shader.
 Every file-backed shader reloads by name, whether a shader library or a render pass owns it,
@@ -1008,12 +1008,11 @@ shader-graph) have no file to reload from; asking for one returns an error that 
 reloadable names. To inspect a shader's *existing* errors without recompiling, use
 `olo_shader_errors` / `olo_shader_get` instead.
 
-**Compile failures (corrected 2026-09-29, #1357).** This section used to warn that a GLSL
-syntax error trips `OLO_CORE_VERIFY` in a Debug build and times the reload out. Since #568
-(PR #583) a compile or link failure logs and returns, so the reload answers
-`status: "failed"` with the compiler log (`ShaderCompileFailureRecoveryTest`). A malformed
-`#type` directive still trips an `OLO_CORE_ASSERT` in `OpenGLShader::PreProcess`. The
-correction is from the code and that test; it was not re-run live.
+**OpenGL graphics reloads (#2132).** A rejected edit returns `status: "failed"` and
+`ok: false`. If the previous program is still ready, the tool says so in `note`.
+The shader keeps its program, bindings and revision across a compile or link failure.
+An incomplete or unknown `#type` directive also rejects the file without a debug break.
+See the [shader reload tests and GPU results](../testing/evidence/opengl-shader-reload-2132.md).
 
 **On Vulkan, `ready` means a pipeline was rebuilt (#607).** A module rebuild is not yet a visible
 change there: the reload invalidates every pipeline built from the old modules and the next draw
