@@ -58,7 +58,11 @@ to be, with three reference assets and the budgets' reasons, in the
    ```
 
    The captures are `KestrelArt/KestrelArtCaptureEvidence.*`; they need a GPU
-   ([claim it](../process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)).
+   ([claim it](../process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)). A part that hangs
+   from its pivot, such as a chair, is drawn with the snow 1.2 m below its lowest point. The full test output
+   stays beside the PNGs in `kestrel-art-validator.log` and `kestrel-art-captures-{gl,vulkan}.log`.
+   A new model also gets a line in `KestrelArtPackDeliveryTest.cpp`, which proves that its maps reach
+   the asset pack.
 5. A building gets its model handle in `Buildings.olocontent` (`Mesh:`) once the editor has
    registered the file in `AssetRegistry.oar`.
 
@@ -123,7 +127,13 @@ layout, and a generator names a strip as `TrimLift:green` wherever it would name
 builder maps each face along its longest edge onto the strip at the sheet's 512 pixels per metre,
 with a repeatable random offset so neighbours differ; swept and turned parts wrap it. All strips of
 a sheet are one material, so a tower or a chair is one draw call, and the lift renderer's
-one-material batches can draw it textured.
+one-material batches can draw it textured. `LiftVisualBenchmark.SingleChairsDrawTheirTrimSheet`
+(Kestrel-Tests, `OLO_LIFT_BENCH=gl` or `vulkan`, `OLO_LIFT_COOKED=1` for the asset pack) checks that in the game:
+it draws ten single chairs with and without the material on every render path.
+
+Every triangle needs texture area: one whose corners share a texture line has no gradient, and the
+renderer drops its normal map. `KestrelArtPipeline.GeneratedPartsKeepTextureAreaOnTheirTriangles` fails
+a part with more than one such triangle in a thousand.
 
 `build_scans.py` composes the sheets and tiles from Poly Haven scans. It downloads each scan once
 into a cache outside the repository and refuses a file whose SHA-256 is not the one in

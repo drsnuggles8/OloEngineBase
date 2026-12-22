@@ -7,7 +7,7 @@
 // have to hold up), and the asset at two of the strategy camera's distances (#1733's "station" 50 m
 // and "slope" 250 m poses: 60 degrees down, 70 degree field of view). The scene without the asset
 // is the reference: the asset must cover pixels at every pose, and every library map its glTF names
-// must have loaded. Runs in both processes; the PNGs are the evidence a person looks at, and
+// must have loaded. A part that hangs from its pivot (a chair) gets the snow lowered beneath it. Runs in both processes; the PNGs are the evidence a person looks at, and
 // Tools/ArtPipeline/contact_sheet.py lays them out.
 #include "OloEnginePCH.h"
 
@@ -189,6 +189,7 @@ namespace OloEngine::Tests
             snow.SetBaseColorFactor({ 0.84f, 0.87f, 0.92f, 1.0f });
             snow.SetRoughnessFactor(0.75f);
             snow.SetMetallicFactor(0.0f);
+            m_Ground = ground;
 
             Entity sun = GetScene().CreateEntity("WinterSun");
             auto& dl = sun.AddComponent<DirectionalLightComponent>();
@@ -243,6 +244,7 @@ namespace OloEngine::Tests
         Ref<AssetManagerBase> m_PreviousManager;
         bool m_ProjectSet = false;
         Entity m_Camera;
+        Entity m_Ground;
     };
 
     TEST_P(KestrelArtCaptureEvidence, EveryPartDrawsTexturedAtTheTurntableAndStrategyPoses)
@@ -304,6 +306,11 @@ namespace OloEngine::Tests
             }
             const glm::vec3 centre = (lo + hi) * 0.5f;
             const f32 radius = std::max(0.5f, glm::length(hi - lo) * 0.5f);
+            // A carrier's top is at its pivot: with the snow at the pivot's height too, every camera
+            // above ground would look at snow. preview.py puts the ground at the same place.
+            constexpr f32 kHangingClearance = 1.2f;
+            const f32 groundTop = hi.y < 0.3f ? lo.y - kHangingClearance : 0.0f;
+            m_Ground.GetComponent<TransformComponent>().Translation.y = groundTop - 0.5f;
             // A 40 degree lens: the strategy camera's 70 would bend a building this close.
             constexpr f32 kTurntableFovDegrees = 40.0f;
             const f32 closeDistance = radius / std::tan(glm::radians(kTurntableFovDegrees * 0.5f)) * 1.02f;
@@ -328,6 +335,7 @@ namespace OloEngine::Tests
                 const glm::vec3 offset = closeUps[k].Eye - closeUps[k].Target;
                 const f32 distance = glm::length(offset);
                 ASSERT_GT(distance, 0.05f);
+                ASSERT_GT(closeUps[k].Eye.y, groundTop) << "CloseUps " << k << " stands under the snow";
                 poses.push_back({ "CloseUp" + std::to_string(k), distance, glm::degrees(std::asin(offset.y / distance)),
                                   glm::degrees(std::atan2(offset.x, offset.z)), kWidth * kHeight / 20, closeUps[k].FovDegrees, closeUps[k].Target });
             }

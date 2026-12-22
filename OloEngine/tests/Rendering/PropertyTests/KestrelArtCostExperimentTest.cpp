@@ -592,6 +592,16 @@ namespace OloEngine::Tests
               { PlaceInstanced("Models/Lifts/SingleChair/SingleChairTower.gltf", grid(190, 10, 55.0f, 0.0f)); } },
             { "Tower190Lod", [&]
               { placeAll("Models/Lifts/SingleChair/SingleChairTower.gltf", grid(190, 10, 55.0f, 0.0f)); } },
+            // Ten lifts, two stations each. The game still draws its stations from boxes (#1744);
+            // this is what the models would cost in their place.
+            { "Station20", [&]
+              {
+                  placeAll("Models/Lifts/SingleChair/SingleChairValleyStation.gltf", grid(10, 5, 40.0f, 0.0f));
+                  auto uphill = grid(10, 5, 40.0f, 0.0f);
+                  for (glm::vec3& site : uphill)
+                      site.z -= 80.0f;
+                  placeAll("Models/Lifts/SingleChair/SingleChairTopStation.gltf", uphill);
+              } },
             { "Chair800Instanced", [&]
               { PlaceInstanced("Models/Lifts/SingleChair/SingleChairCarrier.gltf", grid(800, 20, 12.0f, 9.0f)); } },
             { "Chair800Lod", [&]

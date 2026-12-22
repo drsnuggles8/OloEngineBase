@@ -10,6 +10,8 @@ long it took). --capture first runs the validator
 and the captures on both backends (KestrelArtCaptureEvidenceTest); without it the sheets are laid out
 from the PNGs already in OloEditor/assets/tests/visual. A picture that is missing is drawn as a
 labelled gap and makes the exit code 1: a sheet never passes for complete when it is not.
+Each run's full output goes to a log beside the PNGs (kestrel-art-validator.log and
+kestrel-art-captures-{gl,vulkan}.log); its gtest lines are also printed, as the run's evidence.
 Needs Pillow. Run it from the repository root.
 """
 
@@ -29,20 +31,22 @@ PROJECT = Path(__file__).resolve().parents[2]
 ROOT = PROJECT.parents[1]
 VISUAL = ROOT / "OloEditor" / "assets" / "tests" / "visual"
 REPORT = "kestrel-art-validator.log"
+CAPTURE_LOG = "kestrel-art-captures-{}.log"
 BACKENDS = (("OpenGL", "GL_"), ("Vulkan", "Vulkan_"))
 CELL = (640, 360)
 PAPER, INK, FAINT, GAP = (246, 245, 241), (34, 36, 38), (110, 112, 114), (214, 205, 200)
 
 
-def run(command: list[str], log: Path | None = None) -> None:
+def run(command: list[str], log: Path) -> None:
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     print(" ".join(command), flush=True)
-    result = subprocess.run(command, cwd=ROOT, creationflags=flags, capture_output=True)
-    if log:
-        log.write_bytes(result.stdout + result.stderr)
+    with log.open("wb") as out:
+        result = subprocess.run(command, cwd=ROOT, creationflags=flags, stdout=out, stderr=subprocess.STDOUT)
+    lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    print("\n".join(line for line in lines if re.match(r"\[(=+|-+| +[A-Z]+ +)\]", line)), flush=True)
+    print(f"exit {result.returncode}, full output: {log}", flush=True)
     if result.returncode:
-        tail = (result.stdout + result.stderr).decode("utf-8", "replace")
-        raise SystemExit("\n".join(line for line in tail.splitlines() if "Failure" in line or "FAIL" in line or "error" in line.lower())[-4000:] + f"\nexit {result.returncode}")
+        raise SystemExit("\n".join(line for line in lines if "Failure" in line or "error" in line.lower())[-4000:] + f"\nexit {result.returncode}")
 
 
 def figures(report: Path) -> dict[str, str]:
@@ -152,8 +156,8 @@ def main() -> int:
         for stale in VISUAL.glob("KestrelArt_*.png"):
             if any(stale.name.startswith(f"KestrelArt_{Path(part['Mesh']).stem}_") for spec in args.specs for part in yaml.safe_load(spec.read_text(encoding="utf-8"))["AssetSpec"]["Parts"] if "Mesh" in part):
                 stale.unlink()
-        run([str(args.binary), captures])
-        run([str(args.binary), captures, "--olo-rhi=vulkan", "--olo-require-vulkan"])
+        run([str(args.binary), captures], VISUAL / CAPTURE_LOG.format("gl"))
+        run([str(args.binary), captures, "--olo-rhi=vulkan", "--olo-require-vulkan"], VISUAL / CAPTURE_LOG.format("vulkan"))
     known, missing = figures(report), []
     for spec in args.specs:
         for part in yaml.safe_load(spec.read_text(encoding="utf-8"))["AssetSpec"]["Parts"]:
