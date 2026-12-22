@@ -385,6 +385,49 @@ namespace OloEngine::Tests
         EXPECT_NEAR(ImpostorBaker::GetBudgetOccupancy(), occupancyBefore, 1e-6f);
     }
 
+    // Additive blending or closed colour writes left by an earlier pass must not reach
+    // the atlas: the first sums its overdraw, the second leaves it empty.
+    TEST_F(ImpostorBakeEvidenceTest, TheBakeIsTheSameUnderWhateverStateItIsCalledWith)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Ref<Mesh> cone = MeshPrimitives::CreateCone(1.0f, 2.0f, 24);
+        ASSERT_TRUE(cone);
+        const auto bake = [&](bool dirty)
+        {
+            ImpostorAtlas atlas;
+            RunInFrame([&]()
+                       {
+                           const bool blend = RenderCommand::IsBlendEnabled();
+                           if (dirty)
+                           {
+                               RenderCommand::SetBlendState(true);
+                               RenderCommand::SetBlendFunc(RHI::BlendFactor::One, RHI::BlendFactor::One);
+                               RenderCommand::SetColorMask(false, false, false, false);
+                           }
+                           atlas = ImpostorBaker::Bake(cone, /*albedoTexture=*/nullptr, glm::vec3(0.25f, 0.55f, 0.15f), 4, 128, /*hemi=*/true,
+                                                       /*alphaCutoff=*/0.5f);
+                           EXPECT_EQ(RenderCommand::IsBlendEnabled(), dirty || blend) << "the caller's blend switch did not come back";
+                           RenderCommand::SetColorMask(true, true, true, true);
+                           if (dirty && !TestRenderBackend::IsVulkanProcess())
+                               RenderCommand::SetBlendFunc(RHI::BlendFactor::SrcAlpha, RHI::BlendFactor::OneMinusSrcAlpha);
+                           else if (dirty)
+                               RenderCommand::SetBlendFunc(RHI::BlendFactor::One, RHI::BlendFactor::Zero);
+                           RenderCommand::SetBlendState(blend); });
+            TArray64<u8> pixels;
+            EXPECT_TRUE(atlas.IsValid());
+            if (atlas.IsValid())
+                EXPECT_TRUE(atlas.Albedo->GetData(pixels));
+            ImpostorBaker::Free(atlas);
+            return pixels;
+        };
+        const auto plain = bake(false);
+        const auto dirty = bake(true);
+        ASSERT_GT(plain.Num(), 0);
+        ASSERT_EQ(plain.Num(), dirty.Num());
+        EXPECT_TRUE(std::any_of(plain.GetData(), plain.GetData() + plain.Num(), [](u8 value) { return value != 0; })) << "an empty atlas";
+        EXPECT_TRUE(std::equal(plain.GetData(), plain.GetData() + plain.Num(), dirty.GetData()));
+    }
+
     // The bake draws with culling off and hands its caller back the cull state it
     // was called under. It used to end with culling ON whatever it had found,
     // and in a test process (where every frame is put back to the state it
