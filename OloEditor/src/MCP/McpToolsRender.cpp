@@ -2766,6 +2766,8 @@ namespace OloEngine::MCP
                         }
                         // Unposed in Play: whatever the game shows, through its own camera.
                         capture->Requested = CurrentView(host.Context(), posed || !host.Context().IsPlaying || !host.Context().IsPlaying());
+                        if (host.Context().GetRenderedView)
+                            capture->Requested.Rendered = host.Context().GetRenderedView().Rendered;
                         return Json{ { "frame", host.Context().GetFrameIndex ? host.Context().GetFrameIndex() : 0 } }; })
                                     .value("frame", static_cast<u64>(0));
                 Json cap;
@@ -2795,7 +2797,7 @@ namespace OloEngine::MCP
                         const McpRenderedView rendered = host.Context().GetRenderedView();
                         capture->OtherView = !Shows(rendered, capture->Requested);
                         // Another view drawn in between, or a resize, restarts the settle frames.
-                        if (mayRetry && (capture->OtherView || rendered.Frames < static_cast<u64>(settleFrames)))
+                        if (mayRetry && (capture->OtherView || SettledFrames(rendered, capture->Requested) < static_cast<u64>(settleFrames)))
                             return Json{ { "retry", true } };
                     }
                     // Whole viewport, never a region: a golden was recorded whole,

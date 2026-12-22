@@ -506,7 +506,6 @@ namespace OloEngine::Tests
                 ctx.SetViewportSizeOverride = [this](u32 width, u32 height)
                 {
                     m_ViewportSizeOverride = { width, height };
-                    m_RenderedView.HistoryCut = true;
                     if (width == 0 && height == 0)
                     {
                         width = m_InitialRenderWidth;
@@ -518,6 +517,8 @@ namespace OloEngine::Tests
                         height = std::clamp(height, 64u, 8192u);
                     }
                     m_Hooks.SetViewportSize(width, height);
+                    if (m_Hooks.RenderWidth != width || m_Hooks.RenderHeight != height)
+                        m_RenderedView.HistoryCut = true;
                     m_Hooks.RenderWidth = width;
                     m_Hooks.RenderHeight = height;
                 };

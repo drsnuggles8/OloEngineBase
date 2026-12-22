@@ -65,7 +65,7 @@ namespace
         f32 RenderedYaw = kUserYaw;
         McpRenderedView View; // what the last rendered frame drew
         u64 Rendered = 0;
-        u64 FrameAtRequest = 0; // when a tool last placed the camera
+        u64 FrameAtRequest = 0; // when a tool first asked what the last frame drew
         u64 RenderedAtRequest = 0;
         u64 RenderedAtCapture = 0;
         std::function<bool()> Iconified = []
@@ -79,7 +79,7 @@ namespace
         // wait has answered this many times.
         int ReadyPolls = 0;
         int UnreadyUntilPoll = 0;
-        int ViewReads = 0; // times a tool asked what the last frame drew
+        int ViewReads = 0; // times a tool asked what the last frame drew: once with its request, then per readback
 
         void Tick()
         {
@@ -106,7 +106,7 @@ namespace
         void HoldForTheFirstReadback(u64 frames)
         {
             Stalled = [this, frames]
-            { return FrameAtRequest != 0 && Frame >= FrameAtRequest + frames && ViewReads == 0; };
+            { return ViewReads == 1 && Frame >= FrameAtRequest + frames; };
         }
 
         [[nodiscard]] bool TargetUnready() const
@@ -137,8 +137,6 @@ namespace
             {
                 Yaw = yaw;
                 View.HistoryCut = true;
-                FrameAtRequest = Frame;
-                RenderedAtRequest = Rendered;
             };
             context.OrbitCamera = [this](const glm::vec3&, f32 yaw, f32, f32)
             { Yaw = yaw; };
@@ -156,7 +154,11 @@ namespace
             };
             context.GetRenderedView = [this]
             {
-                ++ViewReads;
+                if (++ViewReads == 1)
+                {
+                    FrameAtRequest = Frame;
+                    RenderedAtRequest = Rendered;
+                }
                 return View;
             };
             context.GetFrameIndex = [this]() -> u64
@@ -556,9 +558,9 @@ TEST_F(McpStaleGolden, ACameraBorrowedDuringTheWaitIsWaitedOut)
     ExpectWritten(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "camera", Pose() } }, [this]
                        {
         if (m_Editor.Yaw > 1.0f)
-            m_Editor.Yaw = m_Editor.ViewReads == 0 ? 2.5f : glm::radians(90.0f); }),
+            m_Editor.Yaw = m_Editor.ViewReads < 2 ? 2.5f : glm::radians(90.0f); }),
                   glm::radians(90.0f));
-    EXPECT_GE(m_Editor.ViewReads, 2);
+    EXPECT_GE(m_Editor.ViewReads, 3);
     EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
 }
 
@@ -599,6 +601,19 @@ TEST_F(McpStaleGolden, SettleFramesAreRenderedAfterTheRequest)
     ExpectWritten(Call("olo_render_compare_golden",
                        { { "goldenPath", "probe.png" }, { "rebase", true }, { "settleFrames", 10 }, { "camera", Pose() } }),
                   glm::radians(90.0f));
+    EXPECT_GE(m_Editor.RenderedAtCapture - m_Editor.RenderedAtRequest, 10u);
+}
+
+// Without a pose nothing cuts the history, so the frames in a row reach back before the
+// request, and half the updates draw nothing.
+TEST_F(McpStaleGolden, SettleFramesOfAnUnposedGoldenAreRenderedAfterTheRequest)
+{
+    m_Editor.View = FakeEditor::Shown(kUserYaw);
+    m_Editor.View.Frames = m_Editor.View.Rendered = m_Editor.Rendered = 50;
+    m_Editor.Throttled = [this]
+    { return m_Editor.Frame % 2 == 0; };
+    m_Editor.HoldForTheFirstReadback(10);
+    ExpectWritten(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "settleFrames", 10 } }), kUserYaw);
     EXPECT_GE(m_Editor.RenderedAtCapture - m_Editor.RenderedAtRequest, 10u);
 }
 

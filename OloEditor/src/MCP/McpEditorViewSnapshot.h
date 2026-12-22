@@ -22,6 +22,7 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -135,7 +136,15 @@ namespace OloEngine::MCP
     inline void NoteRenderedView(McpRenderedView& last, McpRenderedView now)
     {
         now.Frames = !last.HistoryCut && Shows(now, last) ? last.Frames + 1 : 1;
+        now.Rendered = last.Rendered + 1;
         last = std::move(now);
+    }
+
+    // The settled frames a call may count: in a row, and rendered since it asked. A view
+    // that settled earlier can still have changed something other than its camera or scene.
+    [[nodiscard]] inline u64 SettledFrames(const McpRenderedView& rendered, const McpRenderedView& requested)
+    {
+        return std::min(rendered.Frames, rendered.Rendered - std::min(rendered.Rendered, requested.Rendered));
     }
 
     // Main thread only.

@@ -259,6 +259,7 @@ namespace OloEngine::MCP
         bool HasScene = false;
         WeakRef<Scene> SceneDrawn;
         u64 Frames = 0;          // rendered in a row that drew this same view on one temporal history
+        u64 Rendered = 0;        // rendered so far, whatever they drew
         bool HistoryCut = false; // set by the host when a camera cut or a resize ends that history after this frame
     };
 
