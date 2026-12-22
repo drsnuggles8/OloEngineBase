@@ -62,12 +62,7 @@ def curve(b: art.Builder, points, radius: float, material: str, sides: int = 9):
 
 def flat_iron(b: art.Builder, points, wide: float, thick: float, material: str = IRON):
     """A bar of flat iron bent along `points` in the plane x = constant; `wide` lies across the bend."""
-    for a, c in zip(points, points[1:]):
-        dy, dz = c[1] - a[1], c[2] - a[2]
-        n = math.hypot(dy, dz)
-        e = thick * 0.5 / n
-        a2, c2 = tuple(p - (q - p) * e for p, q in zip(a, c)), tuple(q + (q - p) * e for p, q in zip(a, c))
-        b.beam(a2, c2, thick, wide, material, up=(0, dz / n, -dy / n))
+    props.bent_bar(b, points, (1, 0, 0), thick, wide, material)
 
 
 def wooden(snow: float = 0.0) -> art.Builder:
@@ -133,7 +128,7 @@ def wooden(snow: float = 0.0) -> art.Builder:
     b.lathe((0.012, 1.52, half + 0.067), (0, 0, 1), [(0.020, 0.0), (0.020, 0.010), (0.014, 0.014), (0.0, 0.014)], "TrimLift:black", segments=12)
     b.box((0.012, 1.52, half + 0.087), (0.009, 0.034, 0.012), "TrimLift:black", bevel=0.002)
     if snow:
-        slope.snow_pad(b, -w, w, -w, w, top + 0.040, snow * 0.34, 1.0, nx=8, nz=8)
+        slope.snow_pad(b, -w, w, -w, w, top + 0.012, snow * 0.42, 1.0, nx=8, nz=8)
         for k in (12, 14, 16):
             a, q = neck[k], neck[k + 2]
             slope.snow_line(b, (0, a[1] + 0.013, a[2]), (0, q[1] + 0.013, q[2]), 0.027, snow * 0.05, 2.0 + k)
@@ -192,7 +187,7 @@ def cast(snow: float = 0.0) -> art.Builder:
     R, foot = 0.430, 3.310
     spring = 3.860
     crook = [(0, foot, 0), (0, (foot + spring) / 2, 0)]
-    turns = 42
+    turns = 40
     for k in range(turns + 1):
         t = k / turns
         a = math.pi - math.radians(560) * t

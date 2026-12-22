@@ -1,8 +1,9 @@
 # KESTREL barrels and crates
 
-- `Barrel`: an oak barrel, 0.86 m high, of twenty staves of different widths.
-- `BarrelGroup`: two standing, one on its side on wedges, and two bottle crates, one with empties; what stands behind
-  a restaurant.
+- `Barrel`: an oak barrel, 0.86 m high, of twenty-two staves with open joints, end grain at the rim, six riveted hoops
+  and a pegged bar across its head. It has no bottom: use it standing.
+- `BarrelGroup`: two standing, one on its side on wedges, and two nailed, iron-bound bottle crates, one with empties;
+  what stands behind a restaurant.
 
 They stand on level ground: nothing of them reaches below it.
 

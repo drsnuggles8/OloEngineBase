@@ -295,6 +295,8 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Machines/SnowRoller/
     Licence: KESTREL-Proprietary
+  - Path: Models/Piste/ArrowBoard/
+    Licence: KESTREL-Proprietary
   - Path: Models/Piste/AvalancheBoard/
     Licence: KESTREL-Proprietary
   - Path: Models/Piste/AvalancheFlag/

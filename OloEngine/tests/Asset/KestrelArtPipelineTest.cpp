@@ -208,6 +208,7 @@ namespace
                                               "Models/Buildings/Church/Church.oloassetspec", "Models/Buildings/Gasthof/Gasthof.oloassetspec",
                                               "Models/Lifts/TBar/TBar.oloassetspec", "Models/Lifts/DoubleChair/DoubleChair.oloassetspec",
                                               "Models/Lifts/RopeTow/RopeTow.oloassetspec", "Models/Piste/PisteMarker/PisteMarker.oloassetspec",
+                                              "Models/Piste/ArrowBoard/ArrowBoard.oloassetspec",
                                               "Models/Piste/Signpost/Signpost.oloassetspec", "Models/Piste/ClosedRope/ClosedRope.oloassetspec",
                                               "Models/Piste/AvalancheBoard/AvalancheBoard.oloassetspec", "Models/Machines/SnowGun/SnowGun.oloassetspec",
                                               "Models/Machines/Hydrant/Hydrant.oloassetspec", "Models/Machines/Groomer/Groomer.oloassetspec",

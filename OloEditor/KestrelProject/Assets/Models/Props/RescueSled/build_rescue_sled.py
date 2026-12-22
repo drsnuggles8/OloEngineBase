@@ -46,8 +46,9 @@ def trough(b: art.Builder):
     for end in (-1, 1):  # the transoms
         w, d, y = hull_at(end)
         ring = [(px * w, y + py * d, end * half) for px, py in profile]
-        b.poly(ring if end < 0 else ring[::-1], TIN)
         b.poly(ring[::-1] if end < 0 else ring, TIN)
+        inside = [(x * 0.985, y_ + 0.003, z_ - end * 0.004) for x, y_, z_ in ring]
+        b.poly(inside if end < 0 else inside[::-1], TIN)
         b.tube((-w - 0.004, y + d, end * half), (w + 0.004, y + d, end * half), 0.0095, TIN, sides=7)
     for x in (-0.115, 0.0, 0.115):
         b.beam((x, 0.006, -0.62 * half), (x, 0.006, 0.62 * half), 0.012, 0.022, props.HOOP, up=(0, 1, 0))
@@ -110,10 +111,12 @@ def sled(packed: bool = False) -> art.Builder:
             b.torus((0.075, 0.170 + 0.014 * k, -0.44), (0.06 * (-1) ** k, 1, 0.05), 0.088 - 0.004 * k, 0.0085, slope.ROPE, segments=14, sides=5)
         straps(b, (-0.60, 0.02, 0.66), 0.045)
     else:
-        for side in (-1, 1):  # the straps hang inside
-            for z in (-0.55, 0.05, 0.62):
-                w, d, y = hull_at(z / (LENGTH / 2))
-                b.beam((side * (w - 0.012), y + d - 0.01, z), (side * (w - 0.055), 0.055, z + 0.03), 0.0035, 0.036, "TrimSlope:burlap", up=(side, 0.3, 0))
+        for z in (-0.62, -0.05):  # the straps lie open across the floor, over the rim on both sides
+            w, d, y = hull_at(z / (LENGTH / 2))
+            top = y + d
+            pts = [(-w - 0.014, top - 0.075, z), (-w - 0.012, top + 0.004, z), (-w + 0.012, top + 0.013, z), (-w + 0.018, top - 0.05, z + 0.004), (-w * 0.84, y + 0.055, z + 0.010), (-w * 0.55, 0.051, z + 0.012), (0.0, 0.049, z + 0.004), (w * 0.55, 0.051, z - 0.006), (w * 0.84, y + 0.055, z - 0.006), (w - 0.018, top - 0.05, z), (w - 0.012, top + 0.013, z), (w + 0.012, top + 0.004, z), (w + 0.014, top - 0.055, z)]
+            props.bent_bar(b, pts, (0, 0, 1), 0.0040, 0.036, "TrimSlope:plank1")
+            b.box((w * 0.20, 0.054, z), (0.040, 0.008, 0.050), HOOP, bevel=0.002)
         props.blanket_roll(b, (-0.17, 0.125, 0.62), (0.17, 0.125, 0.62), 0.078)
     return b
 

@@ -101,10 +101,10 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 1452,
+   "count": 1464,
    "max": [
     0.9296684861183167,
-    1.1540000438690186,
+    1.1535000801086426,
     0.35600000619888306
    ],
    "min": [
@@ -117,25 +117,25 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 1452,
+   "count": 1464,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 1452,
+   "count": 1464,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 2688,
+   "count": 2400,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 4644,
+   "count": 3884,
    "max": [
     0.8318190574645996,
     1.3433030843734741,
@@ -151,13 +151,13 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 4644,
+   "count": 3884,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 4644,
+   "count": 3884,
    "type": "VEC2"
   },
   {
@@ -170,56 +170,56 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 17424,
+   "byteLength": 17568,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 17424,
-   "byteOffset": 17424,
+   "byteLength": 17568,
+   "byteOffset": 17568,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11616,
-   "byteOffset": 34848,
+   "byteLength": 11712,
+   "byteOffset": 35136,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5376,
-   "byteOffset": 46464,
+   "byteLength": 4800,
+   "byteOffset": 46848,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 55728,
-   "byteOffset": 51840,
+   "byteLength": 46608,
+   "byteOffset": 51648,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 55728,
-   "byteOffset": 107568,
+   "byteLength": 46608,
+   "byteOffset": 98256,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 37152,
-   "byteOffset": 163296,
+   "byteLength": 31072,
+   "byteOffset": 144864,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 22992,
-   "byteOffset": 200448,
+   "byteOffset": 175936,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 223440,
+   "byteLength": 198928,
    "uri": "MilkCanStand.bin"
   }
  ],

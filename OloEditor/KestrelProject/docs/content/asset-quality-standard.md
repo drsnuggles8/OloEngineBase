@@ -74,6 +74,10 @@ levelling can. The single chair's two stations have no snow variant yet, so in w
 corner, and only beyond that edge does it bend down for a hillside. A heap that still falls at 20 degrees where it meets the ground
 shows a hard rim in low sun.
 
+**A loose thing lies on the snow; it does not stand on a plane.** A sled, a deck chair or a barrel has no foundation, so whoever places it
+turns it with the ground under its contact points and sinks it 1 to 3 cm. One that is set level at the height under its middle
+floats at one end, and its shadow lies apart from it. The contact points are the vertices within a centimetre of the pivot's level.
+
 **A picture is the front of its board, never a sheet laid on it** (`Builder.picture`). A few millimetres are less than the
 depth buffer can tell apart far from the world's origin: at 35 m the piste map vanished behind its own board on Vulkan.
 
@@ -141,14 +145,14 @@ LOD 0 triangles, texture memory and LOD levels per kind, in
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
 | AnchoredProp, Mast | 7,500; 6,500 | 7,420 (iced snow gun); 6,500 (floodlight mast with snow) | 28 MiB | 27 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
 | Stake | 80 | 42 (edge pole) | 16 MiB | 12 MiB | 1 | new: hundreds in one view, too few triangles for a chain |
-| WallProp, WireSpan | 2,500; 1,000 | 2,044; 864 | 28; 16 MiB | 27; 12 MiB | 1 | new: hangs on a wall, or between two poles |
+| WallProp, WireSpan, SignBoard | 2,500; 1,000; 400 | 2,044; 864; 222 | 28; 16; 16 MiB | 27; 12; 15 MiB | 1 | new: hangs on a wall, between two poles, or goes through a post |
 | Vehicle, Drag, Hose | 25,000; 6,000; 2,300 | 14,871; 2,608; 2,132 | 40; 28; 28 MiB | 36; 24; 15 MiB | 3; 3; 2 | new: groomer, what it pulls, what lies on the snow |
 
 **Texture memory is shared.** A part's figure is the most it can add: all sixteen scan-based sets together take 183 MiB,
 however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The seven
 newest: TrimVillage holds what only some buildings carry (red shutters, copper, awning, painted window surrounds, signs, the church
-clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do. TrimSlope, TrimSigns, TrimProps and TrimMachine serve the piste, the signs, the terrace and
-the groomer; a post, a marker or a flag takes everything from one of them, so the game can draw all of a kind in one batch.
+clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do. TrimSlope, TrimSigns, TrimBoards, TrimProps
+and TrimMachine serve the piste, the painted signs, the signs the game writes on, the terrace and the groomer; a post, a marker or a flag takes everything from one of them, so the game can draw all of a kind in one batch.
 
 **Triangles at the planned counts** (all instances in view, before culling, from the validator's LOD chains):
 

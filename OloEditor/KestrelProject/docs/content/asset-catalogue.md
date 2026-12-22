@@ -107,9 +107,9 @@ It is what makes a slope read as a piste rather than a white field. The game pla
 
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
-| Piste marker (disc on a pole: blue, red, black) | [named pistes](../gameplay/piste-network.md#building-a-named-trail), `PisteRules.olocontent` | 1950 | P0 | CP3 | 300–1,000 | station | 3 colours, snowed | none | kit | 400; snow 800 | S | **made** |
+| Piste marker (disc on a pole: blue, red, black) | [named pistes](../gameplay/piste-network.md#building-a-named-trail), `PisteRules.olocontent` | 1950 | P0 | CP3 | 300–1,000 | station | 3 colours, snowed | none | kit | 450; snow 900 | S | **made**; also blank, for the names the game writes (#2186) |
 | Bamboo edge pole | same | 1950 | P1 | CP3 | 1,000–3,000 | station | — | sway | kit | 60 | S | **made**, red and blue |
-| Signpost with arrow boards | same | 1950 | P0 | CP3 | 20–60 | close | text per piste, snow | none | kit | 900 | S | **made**: junction, to the lift, way off |
+| Signpost with arrow boards | same | 1950 | P0 | CP3 | 20–60 | close | text per piste, snow | none | kit | 900; a blank board 230 | S | **made**: junction, to the lift, way off; pole and blank boards for the game's own names (#2186) |
 | Closed-run rope and board | [AUD-24](../gameplay/snow-and-weather.md#aud-24); #1739 | 1950 | P1 | CP4 | 5–30 | close | — | rope sags | kit | 1,800 | S | **made**, with snow |
 | Avalanche warning board and flag | #1739, #1857 | 1950 | P1 | CP4 | 5–20 | close | danger levels | flag | kit | 1,500 | S | **made**, three dangers, with snow |
 | Snow fence (slatted, on the ridges) | wind-blown snow, approved 2026-12-22 | 1950 | P1 | CP5 | 50–300 m | slope | half buried | none | kit | 800 per 3 m; drift 2,700 | S | **made**, bare and drifted in |
@@ -127,12 +127,12 @@ It is what makes a slope read as a piste rather than a white field. The game pla
 | Terrace table and benches | restaurant terrace, approved 2026-12-22 | 1950 | P1 | CP2 | 20–80 | close | snow, laid | none | kit | 1,200; snow 3,100; laid 4,100 | S | **made** |
 | Deck chair | approved 2026-12-22, the period's sun terrace | 1950 | P1 | CP2 | 20–100 | close | 3 canvases, folded | none | kit | 1,900 | S | **made** |
 | Bench | approved 2026-12-22 | 1950 | P1 | CP1 | 20–60 | close | snow | none | kit | 1,000; snow 1,900 | S | **made**: slatted and of a halved log |
-| Lamp post, floodlight mast | [W-13](../gameplay/snow-and-weather.md#w-13) night skiing | 1950 | P1 | CP5 | 10–60 | station | lit | none | kit | 2,500; mast 6,500 | S | **made**: wooden and steel post, mast, with snow; none lights yet |
+| Lamp post, floodlight mast | [W-13](../gameplay/snow-and-weather.md#w-13) night skiing | 1950 | P1 | CP5 | 10–60 | station | lit | none | kit | 6,500 | S | **made**: wooden post with a swan neck, cast-iron post with a crook, mast, with snow; none lights yet |
 | Telephone and power poles with wire | approved 2026-12-22; beside every lift in the photographs | 1950 | P1 | CP5 | 50–150 | slope | snow | wire sags | kit | 2,000; snow 3,100 | S | **made**: pole, pole with strut, 40 m of wire |
 | Rescue sled | #1857 | 1950 | P1 | CP4 | 2–10 | close | with patient | follows patrol | kit | 4,000 | S | **made**, empty and packed; not with a patient |
-| Wooden sled | sledding, [U-15](../experience/art-direction.md#u-15) | 1950 | P2 | CP5 | 10–40 | close | — | — | kit | 2,500 | S | **made**, two kinds |
+| Wooden sled | sledding, [U-15](../experience/art-direction.md#u-15) | 1950 | P2 | CP5 | 10–40 | close | — | — | kit | 2,900 | S | **made**, two kinds |
 | Flagpole and flags | approved 2026-12-22 | 1950 | P2 | CP3 | 5–15 | station | own designs, no real emblems | cloth | kit | 2,200 | S | **made**: flying, still, bare |
-| Firewood, barrels, crates, milk cans, tools | firewood, barrels and milk cans approved 2026-12-22; crates and tools **P** | 1950 | P2 | CP5 | 50–150 | close | snow | none | kit | 800–8,600 | S | **made**, with snow: firewood, barrels (with two bottle crates), milk cans; no tools |
+| Firewood, barrels, crates, milk cans, tools | firewood, barrels and milk cans approved 2026-12-22; crates and tools **P** | 1950 | P2 | CP5 | 50–150 | close | snow | none | kit | 800–15,000 | S | **made**, with snow: firewood, barrels (with two bottle crates), milk cans; no tools |
 | Loudspeaker, station clock, weather box | loudspeaker and clock approved 2026-12-22; weather box **P** | 1950 | P2 | CP5 | 5–20 | close | — | clock hands | kit | 2,500 | S | **made**, but no weather box |
 
 ## Vehicles

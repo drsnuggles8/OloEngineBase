@@ -66,7 +66,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 1365,
+   "count": 1115,
    "max": [
     0.2122563272714615,
     0.7232785224914551,
@@ -82,13 +82,13 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 1365,
+   "count": 1115,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 1365,
+   "count": 1115,
    "type": "VEC2"
   },
   {
@@ -101,32 +101,32 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 16380,
+   "byteLength": 13380,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 16380,
-   "byteOffset": 16380,
+   "byteLength": 13380,
+   "byteOffset": 13380,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 10920,
-   "byteOffset": 32760,
+   "byteLength": 8920,
+   "byteOffset": 26760,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6936,
-   "byteOffset": 43680,
+   "byteOffset": 35680,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 50616,
+   "byteLength": 42616,
    "uri": "MilkCan.bin"
   }
  ],

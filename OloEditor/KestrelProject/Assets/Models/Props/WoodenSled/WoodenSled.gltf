@@ -101,35 +101,35 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 4026,
+   "count": 3102,
    "max": [
     0.17749999463558197,
-    0.24782095849514008,
-    0.4294624626636505
+    0.24900983273983002,
+    0.43003639578819275
    ],
    "min": [
     -0.17749999463558197,
-    0.0018164385110139847,
-    -0.6418948173522949
+    0.0014907820150256157,
+    -0.6530485153198242
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 4026,
+   "count": 3102,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 4026,
+   "count": 3102,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 5628,
+   "count": 6804,
    "type": "SCALAR"
   },
   {
@@ -170,56 +170,56 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 48312,
+   "byteLength": 37224,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 48312,
-   "byteOffset": 48312,
+   "byteLength": 37224,
+   "byteOffset": 37224,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 32208,
-   "byteOffset": 96624,
+   "byteLength": 24816,
+   "byteOffset": 74448,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11256,
-   "byteOffset": 128832,
+   "byteLength": 13608,
+   "byteOffset": 99264,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 12336,
-   "byteOffset": 140088,
+   "byteOffset": 112872,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 12336,
-   "byteOffset": 152424,
+   "byteOffset": 125208,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 8224,
-   "byteOffset": 164760,
+   "byteOffset": 137544,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3672,
-   "byteOffset": 172984,
+   "byteOffset": 145768,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 176656,
+   "byteLength": 149440,
    "uri": "WoodenSled.bin"
   }
  ],

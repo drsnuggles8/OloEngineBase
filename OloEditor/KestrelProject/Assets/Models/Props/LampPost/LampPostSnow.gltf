@@ -170,7 +170,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 3506,
+   "count": 3291,
    "max": [
     0.22200000286102295,
     4.377999782562256,
@@ -186,19 +186,19 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 3506,
+   "count": 3291,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 3506,
+   "count": 3291,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 7134,
+   "count": 7362,
    "type": "SCALAR"
   },
   {
@@ -207,7 +207,7 @@
    "count": 533,
    "max": [
     0.7175976634025574,
-    4.463621616363525,
+    4.4656500816345215,
     1.2009999752044678
    ],
    "min": [
@@ -263,56 +263,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 42072,
+   "byteLength": 39492,
    "byteOffset": 58220,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 42072,
-   "byteOffset": 100292,
+   "byteLength": 39492,
+   "byteOffset": 97712,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 28048,
-   "byteOffset": 142364,
+   "byteLength": 26328,
+   "byteOffset": 137204,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 14268,
-   "byteOffset": 170412,
+   "byteLength": 14724,
+   "byteOffset": 163532,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 6396,
-   "byteOffset": 184680,
+   "byteOffset": 178256,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6396,
-   "byteOffset": 191076,
+   "byteOffset": 184652,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 4264,
-   "byteOffset": 197472,
+   "byteOffset": 191048,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 4956,
-   "byteOffset": 201736,
+   "byteOffset": 195312,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 206692,
+   "byteLength": 200268,
    "uri": "LampPostSnow.bin"
   }
  ],

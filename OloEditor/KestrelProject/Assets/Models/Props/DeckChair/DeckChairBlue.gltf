@@ -66,7 +66,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 2211,
+   "count": 2395,
    "max": [
     0.34300005435943604,
     0.9695485830307007,
@@ -82,51 +82,51 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 2211,
+   "count": 2395,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 2211,
+   "count": 2395,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 5670,
+   "count": 5946,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 26532,
+   "byteLength": 28740,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 26532,
-   "byteOffset": 26532,
+   "byteLength": 28740,
+   "byteOffset": 28740,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 17688,
-   "byteOffset": 53064,
+   "byteLength": 19160,
+   "byteOffset": 57480,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11340,
-   "byteOffset": 70752,
+   "byteLength": 11892,
+   "byteOffset": 76640,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 82092,
+   "byteLength": 88532,
    "uri": "DeckChairBlue.bin"
   }
  ],

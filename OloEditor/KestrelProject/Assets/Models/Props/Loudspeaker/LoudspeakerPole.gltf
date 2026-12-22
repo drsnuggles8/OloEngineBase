@@ -135,7 +135,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 1944,
+   "count": 2034,
    "max": [
     0.7371995449066162,
     4.534602642059326,
@@ -151,19 +151,19 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 1944,
+   "count": 2034,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 1944,
+   "count": 2034,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 5232,
+   "count": 5364,
    "type": "SCALAR"
   }
  ],
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 23328,
+   "byteLength": 24408,
    "byteOffset": 33264,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 23328,
-   "byteOffset": 56592,
+   "byteLength": 24408,
+   "byteOffset": 57672,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 15552,
-   "byteOffset": 79920,
+   "byteLength": 16272,
+   "byteOffset": 82080,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 10464,
-   "byteOffset": 95472,
+   "byteLength": 10728,
+   "byteOffset": 98352,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 105936,
+   "byteLength": 109080,
    "uri": "LoudspeakerPole.bin"
   }
  ],

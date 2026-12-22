@@ -67,11 +67,10 @@ def log_bench(snow: float = 0.0) -> art.Builder:
 
     _, v0, _, v1 = b._band_rect(kit.HEWN)
     b.sheet(trunk, n, 6, kit.HEWN, facing=(0, -1, 0), uv=lambda u, v: (v * 2 * half / 2.0, v0 + (v1 - v0) * u))
-    rows = 4
-    for k in range(rows):  # the seat: four flats the axe left
-        z0, z1 = -r + 2 * r * k / rows, -r + 2 * r * (k + 1) / rows
-        dip = (0.0, -0.007, -0.009, -0.003)[k]
-        b.poly([(-half, 0.440 + dip, z1), (half, 0.436 + dip, z1), (half, 0.436 + (0.0 if k == 0 else (0, -0.007, -0.009, -0.003)[k - 1]), z0), (-half, 0.440 + (0.0 if k == 0 else (0, -0.007, -0.009, -0.003)[k - 1]), z0)], kit.GREY[0])
+    level = (0.0, -0.007, -0.009, -0.003, 0.0)  # the seat: four flats the axe left, flush with the bark at both edges
+    for k in range(4):
+        z0, z1 = -r + r * k / 2, -r + r * (k + 1) / 2
+        b.poly([(-half, 0.440 + level[k + 1], z1), (half, 0.440 + level[k + 1], z1), (half, 0.440 + level[k], z0), (-half, 0.440 + level[k], z0)], kit.GREY[0])
     for side in (-1, 1):
         ring = [trunk(k / n, (side + 1) / 2) for k in range(n + 1)]
         b.poly(ring if side < 0 else ring[::-1], "TrimTimber:end")

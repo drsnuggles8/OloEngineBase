@@ -66,7 +66,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 1270,
+   "count": 1315,
    "max": [
     0.22145000100135803,
     0.3365573585033417,
@@ -82,51 +82,51 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 1270,
+   "count": 1315,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 1270,
+   "count": 1315,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 3342,
+   "count": 3408,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 15240,
+   "byteLength": 15780,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 15240,
-   "byteOffset": 15240,
+   "byteLength": 15780,
+   "byteOffset": 15780,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 10160,
-   "byteOffset": 30480,
+   "byteLength": 10520,
+   "byteOffset": 31560,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6684,
-   "byteOffset": 40640,
+   "byteLength": 6816,
+   "byteOffset": 42080,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 47324,
+   "byteLength": 48896,
    "uri": "LoudspeakerWall.bin"
   }
  ],

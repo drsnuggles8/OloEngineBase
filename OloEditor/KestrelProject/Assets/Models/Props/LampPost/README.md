@@ -1,16 +1,19 @@
 # KESTREL lamp posts
 
-- `LampPost`: an enamelled shade on an iron swan neck, on a larch pole of 5 m. The bulb is at (0.02, 4.28, 1.12), over
-  the path in front (+Z), and shines down. The wires' insulators are at (±0.165, 4.8, 0).
-- `LampPostSteel`: the steel post with an opal glass and a flat hat that a spa town put up in the 1960s, 4.6 m. The
-  glass is at (0, 4.3, 0) and shines all round.
+- `LampPost`, for paths and slopes: 4.4 m of squared larch in an iron shoe on a concrete block, a wrought swan neck,
+  an enamel shade with the bare bulb behind a wire guard. The bulb is at (0, 3.61, 0.98), over the path in front (+Z),
+  and shines down and to the sides. The wires' insulators are at (±0.165, 4.2, -0.01); the wires run along Z.
+- `LampPostCast`, for the village: 4.3 m of cast iron with an octagonal foot, a fluted shaft, a ladder rest and a
+  bishop's crook, an enamel shade and an opal glass. The glass is at (0, 3.35, 0.86).
 
-Neither lights by itself: a level has to put a light there. The poles reach 1.3 m below ground.
+Neither lights by itself: a level has to put a light there, warm and small, and let the glass glow. Both reach 1.3 m
+below ground.
 
 Each `…Snow` part is the same thing after a snowfall. The game does not switch to it yet.
 
-Reference: [lamp-post-hinterzarten-1965](../../../../docs/content/reference/lamp-post-hinterzarten-1965.jpg) ([authors
-and licences](../../../../docs/content/reference/NOTICE.md)).
+Reference: [street-lamp-esslingen-2023](../../../../docs/content/reference/street-lamp-esslingen-2023.jpg),
+[lamp-post-greifensee-2022](../../../../docs/content/reference/lamp-post-greifensee-2022.jpg) ([authors and
+licences](../../../../docs/content/reference/NOTICE.md)).
 
 Built to the [quality standard](../../../../docs/content/asset-quality-standard.md) (#2147) with `kestrel_prop_kit.py`
 and `kestrel_slope_kit.py` in `Tools/ArtPipeline/`. What each part shows well and what it lacks is in the spec's

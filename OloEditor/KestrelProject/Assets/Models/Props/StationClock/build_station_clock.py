@@ -77,7 +77,7 @@ def on_arm(snow: float = 0.0) -> art.Builder:
                 thick = snow * 0.20 * math.cos(math.radians(92 * v - 46) * 1.9) ** 0.7 if 0.02 < v < 0.98 else 0.0
                 a = math.pi / 2 * u
                 rr = r + max(0.0, thick) * math.cos(a)
-                return (out + math.sin(g) * rr, math.cos(g) * rr, side * 0.125 * math.sin(a))
+                return (out + math.sin(g) * rr, math.cos(g) * rr, side * 0.108 * math.sin(a))
 
             b.sheet(cap, 4, rows, "SnowSettled", facing=(0, 1, side * 0.5), uv=lambda u, v: (v * 0.30, u * 0.10))
     return b

@@ -5,6 +5,7 @@
 See README.md beside this file.
 """
 
+import math
 import random
 import sys
 from pathlib import Path
@@ -18,11 +19,24 @@ import kestrel_slope_kit as slope  # noqa: E402
 TIN = props.TIN
 
 
-def can(b: art.Builder, mark: str | None = None, lid_turn: float = 0.0, sides: int = 24):
+def can(b: art.Builder, mark: str | None = None, lid_turn: float = 0.0, sides: int = 24, shift: float = 0.0):
     """After the seven by the farmhouse wall: a straight body on a foot ring, a short shoulder, a wide neck, a flat domed lid."""
-    b.lathe((0, 0, 0), (0, 1, 0), [(0.150, 0.010), (0.172, 0.0), (0.175, 0.006), (0.175, 0.052), (0.166, 0.060), (0.166, 0.455), (0.169, 0.466), (0.164, 0.478), (0.158, 0.505), (0.137, 0.535), (0.134, 0.548), (0.134, 0.640), (0.139, 0.646)], TIN, segments=sides)
-    if mark:  # a dairy knows its farms by a stroke of paint on the shoulder
-        b.lathe((0, 0, 0), (0, 1, 0), [(0.1655, 0.480), (0.1595, 0.506), (0.1392, 0.534)], mark, segments=sides)
+    props.spun(b, (0, 0, 0), (0, 1, 0), [(0.150, 0.010), (0.172, 0.0), (0.175, 0.006), (0.175, 0.052), (0.166, 0.060), (0.166, 0.455), (0.169, 0.466), (0.164, 0.478), (0.158, 0.505), (0.137, 0.535), (0.134, 0.548), (0.134, 0.640), (0.139, 0.646)], TIN, sides, shift=shift)
+    if mark:  # a dairy knows its farms by a stroke of paint on the shoulder: one dip of the brush, not all the way round
+        step = 360 / sides  # on the can's own facets, a millimetre proud
+        n = round(200 / step)
+        rows = ((0.1662, 0.4795), (0.1600, 0.5050), (0.1400, 0.5335))
+
+        def at(k: int, r: int, tight: float = 0.0):
+            a = math.radians((k - n // 2) * step)
+            q, h = rows[r]
+            c, m = rows[1]
+            return (math.sin(a) * (q + (c - q) * tight), h + (m - h) * tight, math.cos(a) * (q + (c - q) * tight))
+
+        for k in range(n):
+            t0, t1 = (0.55 if k == 0 else 0.0), (0.75 if k == n - 1 else 0.0)  # it starts blunt and runs dry
+            b.poly([at(k, 0, t0), at(k + 1, 0, t1), at(k + 1, 1), at(k, 1)], mark, smooth=True)
+            b.poly([at(k, 1), at(k + 1, 1), at(k + 1, 2, t1), at(k, 2, t0)], mark, smooth=True)
     b.lathe((0, 0, 0), (0, 1, 0), [(0.139, 0.640), (0.151, 0.642), (0.153, 0.652), (0.147, 0.660), (0.080, 0.672), (0.0, 0.676)], TIN, segments=sides)
     with b.push((0, 0, 0), lid_turn):
         b.pipe([(-0.062, 0.668, 0), (-0.058, 0.715, 0), (0.058, 0.715, 0), (0.062, 0.668, 0)], 0.0085, TIN, sides=6, bend=0.022, steps=2)
@@ -60,7 +74,7 @@ def stand(snow: float = 0.0) -> art.Builder:
     cans = ((-0.66, -0.06, 20, "TrimSlope:red"), (-0.25, 0.02, -35, "TrimSlope:blue"), (0.17, -0.07, 70, None), (0.62, 0.03, 5, "TrimSlope:blue"))
     for x, z, yaw, mark in cans:
         with b.push((x, deck, z), yaw):
-            can(b, mark, lid_turn=yaw * 1.7, sides=18)
+            can(b, mark, lid_turn=yaw * 1.7, sides=18, shift=0.37 * x + 0.21)
     if snow:
         for k, (x, z, _, _) in enumerate(cans):
             cap(b, x, deck + 0.655, z, snow * (0.36 + 0.03 * (k % 3)))

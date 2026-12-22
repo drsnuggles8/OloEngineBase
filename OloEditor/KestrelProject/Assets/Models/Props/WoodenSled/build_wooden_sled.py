@@ -17,18 +17,18 @@ import kestrel_slope_kit as slope  # noqa: E402
 
 
 def runner(b: art.Builder, x: float, line, wide: float, thick: float, material: str, shoe: str):
-    """A bent runner along `line` ((z, y) of its middle) with a steel shoe under the part that touches the snow."""
-    pts = [(x, y, z) for z, y in line]
-    for a, c in zip(pts, pts[1:]):
+    """A steam-bent runner along `line` ((z, y) of its middle) with a steel shoe under the part that touches the snow."""
+    pts = props.eased([(x, y, z) for z, y in line], 3)
+    props.bent_bar(b, pts, (1, 0, 0), wide, thick, material)
+    low = [p for p in pts if p[1] < wide * 1.6]
+    off = wide / 2 + 0.0020
+    under = []
+    for k, p in enumerate(low):
+        a, c = low[max(k - 1, 0)], low[min(k + 1, len(low) - 1)]
         dy, dz = c[1] - a[1], c[2] - a[2]
         n = math.hypot(dy, dz)
-        up = (0, dz / n, -dy / n)
-        e = 0.12 * thick / n
-        a2, c2 = tuple(p - (q - p) * e for p, q in zip(a, c)), tuple(q + (q - p) * e for p, q in zip(a, c))
-        b.beam(a2, c2, wide, thick, material, up=up, bevel=0.004)
-        if min(a[1], c[1]) < wide:
-            off = wide / 2 + 0.0025
-            b.beam(tuple(v - u * off for v, u in zip(a2, up)), tuple(v - u * off for v, u in zip(c2, up)), 0.005, thick * 0.9, shoe, up=up)
+        under.append((p[0], p[1] - dz / n * off, p[2] + dy / n * off))
+    props.bent_bar(b, under, (1, 0, 0), 0.0045, thick * 0.86, shoe)
 
 
 def davos() -> art.Builder:

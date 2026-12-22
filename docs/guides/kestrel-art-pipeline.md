@@ -16,7 +16,7 @@ to be, with three reference assets and the budgets' reasons, in the
 | shared helpers | `OloEditor/KestrelProject/Tools/ArtPipeline/` | `kestrel_art` (builder, export, report), `kestrel_publish` (staged publish with rollback), part kits, `preview.py` |
 | material library | `Tools/ArtPipeline/kestrel_materials.py` → `Assets/Materials/Library/` | seeded tiling PBR sets, each with its import settings |
 | scan-based sets | `Tools/ArtPipeline/kestrel_scans.py`, `build_scans.py` → the same folder | tiles and trim sheets composed from CC0 scans; what new assets use |
-| slope sheets | `Tools/ArtPipeline/kestrel_slope_sheets.py`, `build_slope_sheets.py` → the same folder | TrimSlope, TrimSigns, TrimProps, TrimMachine; importing the module adds them to `TRIMS` and the library |
+| slope sheets | `Tools/ArtPipeline/kestrel_slope_sheets.py`, `build_slope_sheets.py` → the same folder | TrimSlope, TrimSigns, TrimBoards, TrimProps, TrimMachine; importing the module adds them to `TRIMS` and the library |
 | part kits | `kestrel_alpine_kit.py`, `kestrel_lift_kit.py`, `kestrel_ski_kit.py` | walls, roofs, joinery, snow; towers, sheaves, bullwheels, chairs; skis, bindings, poles |
 | more kits | `kestrel_village_kit.py`, `kestrel_station_kit.py`, `kestrel_slope_kit.py`, `kestrel_machine_kit.py`, `kestrel_prop_kit.py` | village buildings; lift halls, drives, tension gear; poles, planks, signs, flags, snow on the ground; valves and hoses; canvas, porcelain, horns |
 | import settings | `<map>.png.oloimport`, `<model>.gltf.oloimport` | BC7/BC5 and colour space per map; auto-LOD settings per model |
@@ -42,7 +42,8 @@ to be, with three reference assets and the budgets' reasons, in the
    rerun without changes publishes nothing. A closed shell that faces inwards stops the build: Blender
    lights both sides and hides the fault, but in the engine the part turns into a mirror. Two more things stop it:
    - more than 1 % of what one sees of the part are **backs of faces**, which the game leaves out and Blender draws
-     (half of every iron roof was missing that way, #2147);
+     (half of every iron roof was missing that way, #2147). `Builder.lathe` cannot know which side of an open surface is its
+     outside; importing `kestrel_slope_kit` gives it a rule, and `kestrel_prop_kit.spun(..., inside=True)` is for a lampshade's white side;
    - something stands in a space that `Builder.approach` keeps clear, in front of a door, gate, steps, counter or bench. The
      kits' doors, gates, steps and benches claim that space themselves; a counter needs its own call.
 3. Write `<Name>.oloassetspec` beside it: one entry per part with its `Kind`, its `Size` (the
@@ -51,8 +52,9 @@ to be, with three reference assets and the budgets' reasons, in the
    building's Size is its `Buildings.olocontent` Size, and its Footprint is ±Size/2 in x and z.
    Add two or three `CloseUps`, camera positions `[ex, ey, ez, tx, ty, tz, fov]` in the part's own
    space, where the detail has to hold up, a `Reference` photograph and `Notes` (what is good, what
-   is not there yet, how long it took). The captures and the contact sheet read these; the validator
-   ignores them.
+   is not there yet, how long it took); `MoreReferences` lists further photographs. The captures and the contact sheet read
+   these; the validator ignores them. A sign that the game writes on lists its `TextFields`
+   ([the keys](../../OloEditor/KestrelProject/Assets/Models/Piste/ArrowBoard/README.md#text-fields)).
    Add a register entry for the new asset folder (see [the licence register](#the-licence-register)).
 4. Validate: `OloEngine-Tests --gtest_filter=KestrelArtPipeline*` (headless, about a second per
    asset). For the look, `Tools/ArtPipeline/preview.py` renders a Blender preview (`--shot=` takes a
@@ -133,6 +135,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | Stake | 80 | 2048 | 16 MiB | 1 | 0.8–3 m | BaseAnchor |
 | Mast | 6,500 | 2048 | 28 MiB | 2 | 2.5–14 m | BaseAnchor |
 | WallProp | 2,500 | 2048 | 28 MiB | 1 | 0.2–1.5 m | BaseAnchor, on the wall's face |
+| SignBoard | 400 | 2048 | 16 MiB | 1 | 0.05–0.5 m | BaseAnchor, in the post's middle |
 | WireSpan | 1,000 | 2048 | 16 MiB | 1 | 0.1–3 m | BaseAnchor, where the wires leave a pole |
 | Vehicle | 25,000 | 2048 | 40 MiB | 3 | 1–4 m | BaseCentre |
 | Drag | 6,000 | 2048 | 28 MiB | 3 | 0.2–1 m | BaseAnchor |

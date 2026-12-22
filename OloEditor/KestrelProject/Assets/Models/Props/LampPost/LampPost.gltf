@@ -135,7 +135,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 3506,
+   "count": 3291,
    "max": [
     0.22200000286102295,
     4.377999782562256,
@@ -151,19 +151,19 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 3506,
+   "count": 3291,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 3506,
+   "count": 3291,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 7134,
+   "count": 7362,
    "type": "SCALAR"
   }
  ],
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 42072,
+   "byteLength": 39492,
    "byteOffset": 58220,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 42072,
-   "byteOffset": 100292,
+   "byteLength": 39492,
+   "byteOffset": 97712,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 28048,
-   "byteOffset": 142364,
+   "byteLength": 26328,
+   "byteOffset": 137204,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 14268,
-   "byteOffset": 170412,
+   "byteLength": 14724,
+   "byteOffset": 163532,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 184680,
+   "byteLength": 178256,
    "uri": "LampPost.bin"
   }
  ],

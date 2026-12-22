@@ -78,6 +78,8 @@ Under [Creative Commons Attribution 4.0 International](https://creativecommons.o
 | [milk-cans-pixabay-2016.jpg](milk-cans-pixabay-2016.jpg) | seven milk cans of light metal against a farmhouse wall, 2016 | https://pixabay.com/de/users/suju-165106/; CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Milk-1809238.jpg) |
 | [milk-collection-harsberg-1977.jpg](milk-collection-harsberg-1977.jpg) | the place where a village's milk was collected, Harsberg, 1977: cans on a low wooden platform | Rauser; CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Harsberg-_Milchabholplatz_in_Unterh%C3%B6fen_-_LABW_-_Hohenlohe-Zentralarchiv_Neuenstein_KrA_SF_2_Ha-34.1.59a.jpg) |
 <!-- rows -->
+| [street-lamp-esslingen-2023.jpg](street-lamp-esslingen-2023.jpg) | street lamps with bell shades hung on bent arms, Esslingen, photographed 2023 | Martin Hahn; CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Landappbw_833805_1824_Strassenleuchte_Stra%C3%9Fenleuchte_Esslingen.jpg) |
+| [lamp-post-greifensee-2022.jpg](lamp-post-greifensee-2022.jpg) | a cast-iron lamp post in the old town of Greifensee, 2022: foot, fluted shaft, collars, lantern | -wuppertaler; CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:CH_Greifensee_ZH,_St%C3%A4dtlistrasse_014.jpg) |
 
 A photograph whose licence is not on KESTREL's [allowlist](../../../Assets/Credits/Credits.yaml) is linked from a
 README, never stored here.

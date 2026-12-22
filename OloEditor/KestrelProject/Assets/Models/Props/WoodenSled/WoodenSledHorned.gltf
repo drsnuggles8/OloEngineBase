@@ -66,7 +66,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 3022,
+   "count": 2133,
    "max": [
     0.26249998807907104,
     0.49916455149650574,
@@ -74,59 +74,59 @@
    ],
    "min": [
     -0.26249998807907104,
-    0.00081217335537076,
-    -0.6951974630355835
+    -0.00039800512604415417,
+    -0.703525960445404
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 3022,
+   "count": 2133,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 3022,
+   "count": 2133,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 4752,
+   "count": 5856,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 36264,
+   "byteLength": 25596,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 36264,
-   "byteOffset": 36264,
+   "byteLength": 25596,
+   "byteOffset": 25596,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 24176,
-   "byteOffset": 72528,
+   "byteLength": 17064,
+   "byteOffset": 51192,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 9504,
-   "byteOffset": 96704,
+   "byteLength": 11712,
+   "byteOffset": 68256,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 106208,
+   "byteLength": 79968,
    "uri": "WoodenSledHorned.bin"
   }
  ],

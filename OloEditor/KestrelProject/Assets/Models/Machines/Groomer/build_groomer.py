@@ -79,7 +79,7 @@ def running_gear(b: art.Builder, side: int):
                 if math.hypot(yb - ya, zb - za) < 1e-6:
                     continue
                 quad = [(x + off + edge, ya, za), (x + off + edge, yb, zb), (x + off + edge, yb + nb[1] * 0.013, zb + nb[0] * 0.013), (x + off + edge, ya + na[1] * 0.013, za + na[0] * 0.013)]
-                b.poly(quad[::-1] if edge < 0 else quad, FRAME)
+                b.poly(quad if edge < 0 else quad[::-1], FRAME)
     outer = track_path(WHEEL + 0.026)
     around = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(outer, outer[1:] + outer[:1]))
     count = round(around / 0.158)
@@ -153,7 +153,7 @@ def lamp(b: art.Builder, at, facing=(0, 0, 1), radius: float = 0.092):
     """A headlamp in its bowl, on a stalk."""
     x, y, z = at
     b.push_axes((x, y, z), (facing[2], 0, -facing[0]), (0, 1, 0))
-    b.lathe((0, 0, 0), (0, 0, 1), [(0.0, -0.105), (radius * 0.45, -0.098), (radius * 0.86, -0.055), (radius * 1.00, -0.004), (radius * 1.09, 0.0), (radius * 1.09, 0.018), (radius * 0.94, 0.022)], [ROOF, ROOF, ROOF, STEEL, STEEL, STEEL], segments=20)
+    b.lathe((0, 0, 0), (0, 0, 1), [(0.0, -0.105), (radius * 0.45, -0.098), (radius * 0.86, -0.055), (radius * 1.00, -0.004), (radius * 1.09, 0.0), (radius * 1.09, 0.018), (radius * 0.96, 0.022), (radius * 0.90, 0.012)], [ROOF, ROOF, ROOF, STEEL, STEEL, STEEL, STEEL], segments=20)
     slope.disc(b, (0, 0, 0.018), radius * 0.95, "TrimMachine:lamp", back=None, segments=18)
     b.pop()
 
@@ -219,10 +219,12 @@ def cab(b: art.Builder):
         b.box((side * 0.625, (sill + head) / 2, back + 0.020), (0.29, head - sill, 0.030), BODY, bevel=0.005)
     b.box((0, sill + 0.004, back + 0.020), (1.02, 0.05, 0.030), BODY)
     b.box((0, head - 0.004, back + 0.020), (1.02, 0.06, 0.030), BODY)
-    # A header closes the gap between the panes and the roof on every side.
+    # A header and a sill close the gaps above and below the panes on every side.
+    b.box((0, sill + 0.012, front - 0.036), (2 * half - 0.084, 0.054, 0.056), BODY, bevel=0.004)
     for side in (-1, 1):
+        b.box((side * (half - 0.034), sill + 0.012, (back + front) / 2), (0.060, 0.054, front - back - 0.03), BODY, bevel=0.004)
         b.box((side * (half - 0.032), head - 0.004, (back + front - lean) / 2), (0.058, 0.078, front - back - lean - 0.03), BODY, bevel=0.004)
-    b.box((0, head - 0.004, front - lean - 0.036), (2 * half - 0.06, 0.078, 0.052), BODY, bevel=0.004)
+    b.box((0, head - 0.004, front - lean - 0.036), (2 * half - 0.084, 0.078, 0.052), BODY, bevel=0.004)
     # Roof: a shallow pressing with a rolled gutter.
     b.box((0, head + 0.045, (back + front - lean) / 2 + 0.030), (2 * half + 0.09, 0.060, front - back - lean + 0.19), ROOF, bevel=0.026)
     b.box((0, head + 0.082, (back + front - lean) / 2 + 0.020), (2 * half - 0.12, 0.030, front - back - lean - 0.02), ROOF, bevel=0.014)
