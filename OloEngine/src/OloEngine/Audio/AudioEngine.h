@@ -5,6 +5,7 @@
 #include <optional>
 #include <span>
 
+struct ma_context;
 struct ma_engine;
 
 namespace OloEngine
@@ -39,6 +40,8 @@ namespace OloEngine
     class AudioEngine
     {
       public:
+        // With OLO_AUDIO_SILENT=1 in the environment the device is miniaudio's null one:
+        // everything plays in real time and nothing is heard. Automated runs set it.
         static bool Init(const AudioEngineConfig& config = {});
         static void Shutdown();
 
@@ -69,10 +72,12 @@ namespace OloEngine
 
       private:
         static void AudioThreadFunc();
+        static void CloseSilentContext();
 
       private:
         static ma_engine* s_Engine;
         static bool s_Offline;
+        static ma_context* s_SilentContext;
         static FThread s_AudioThread;
         static std::atomic<bool> s_AudioThreadRunning;
         static Audio::DSP::Reverb* s_MasterReverb;

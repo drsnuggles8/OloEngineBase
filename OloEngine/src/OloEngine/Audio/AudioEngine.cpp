@@ -2,6 +2,7 @@
 #include "AudioEngine.h"
 #include "OloEngine/Audio/DSP/Reverb.h"
 #include "OloEngine/Audio/DSP/Spatializer/Spatializer.h"
+#include "OloEngine/Core/Environment.h"
 #include "OloEngine/Task/NamedThreads.h"
 #include "OloEngine/Debug/Profiler.h"
 
@@ -26,6 +27,7 @@ namespace OloEngine
 
     ma_engine* AudioEngine::s_Engine = nullptr;
     bool AudioEngine::s_Offline = false;
+    ma_context* AudioEngine::s_SilentContext = nullptr;
     FThread AudioEngine::s_AudioThread;
     std::atomic<bool> AudioEngine::s_AudioThreadRunning{ false };
     Audio::DSP::Reverb* AudioEngine::s_MasterReverb = nullptr;
@@ -50,6 +52,26 @@ namespace OloEngine
             config.noDevice = MA_TRUE;
             config.channels = engineConfig.Channels;
             config.sampleRate = engineConfig.SampleRate;
+        }
+        else if (const auto silent = Env::Get("OLO_AUDIO_SILENT"); silent && !silent->empty() && *silent != "0")
+        {
+            const ma_backend backend = ma_backend_null;
+            s_SilentContext = new ::ma_context();
+            if (::ma_context_init(&backend, 1, nullptr, s_SilentContext) == MA_SUCCESS)
+            {
+                config.pContext = s_SilentContext;
+                OLO_CORE_INFO("[AudioEngine] OLO_AUDIO_SILENT is set: playing to a silent device");
+            }
+            else
+            {
+                // Never open the speakers when silence was asked for.
+                OLO_CORE_ERROR("[AudioEngine] The silent device could not be opened: the mix is not rendered at all");
+                delete s_SilentContext;
+                s_SilentContext = nullptr;
+                config.noDevice = MA_TRUE;
+                config.channels = engineConfig.Channels;
+                config.sampleRate = engineConfig.SampleRate;
+            }
         }
 
         s_Engine = new ::ma_engine();
@@ -105,9 +127,19 @@ namespace OloEngine
             OLO_CORE_ERROR("[AudioEngine] Failed to initialize audio engine! Error code: {}", static_cast<i32>(result));
             delete s_Engine;
             s_Engine = nullptr;
+            CloseSilentContext();
             OLO_CORE_ASSERT(false, "Failed to initialize audio engine!");
             return false;
         }
+    }
+
+    void AudioEngine::CloseSilentContext()
+    {
+        if (!s_SilentContext)
+            return;
+        ::ma_context_uninit(s_SilentContext);
+        delete s_SilentContext;
+        s_SilentContext = nullptr;
     }
 
     void AudioEngine::Shutdown()
@@ -156,6 +188,7 @@ namespace OloEngine
             delete s_Engine;
             s_Engine = nullptr;
             s_Offline = false;
+            CloseSilentContext();
         }
 
         OLO_CORE_TRACE("[AudioEngine] Shutdown complete.");

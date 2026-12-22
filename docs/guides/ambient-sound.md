@@ -61,3 +61,6 @@ passes to `AmbientField`.
 plays nothing. `AudioEngine::RenderOffline` pulls the next frames of the mix. The whole engine runs as
 usual, reverb and voice budget included, on any channel count. `OloEngine/tests/Audio/OfflineAudio.h`
 wraps it for tests.
+
+`OLO_AUDIO_SILENT=1` is the switch for a whole running app: it plays in real time to a silent device.
+The `run-oloengine` driver and the packaged-game checks set it.

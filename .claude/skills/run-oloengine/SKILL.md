@@ -222,6 +222,11 @@ and server name are keyed on the **port** (itself a full-path hash), not the wor
 folder name, so two worktrees that happen to share a leaf directory name still get
 distinct identities and don't clobber each other's registration.
 
+**Launches are silent.** The driver sets `OLO_AUDIO_SILENT=1`, so the app plays to a null device
+and the owner hears nothing. Set it yourself for any other launch of `OloEditor` or `OloRuntime`.
+Pass `-Sound` only when the owner asked to hear it. To measure sound, render it offline
+([ambient-sound.md](../../../docs/guides/ambient-sound.md#measuring-without-a-device)).
+
 **Write tools need `-AllowWrites`.** The `olo_*` surface is read-only by default: every
 mutating tool (`olo_scene_open`, `olo_renderer_settings_set`, `olo_scene_play`,
 `olo_entity_set_field`, …) is gated by the MCP panel's three-way **Agent writes**

@@ -79,7 +79,7 @@ if ($SoftwareOpenGLDirectory) {
 
 $required = @(
     'KESTREL.exe', 'game.manifest', 'Assets/AssetPack.olopack',
-    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo', 'Scenes/Scenes/KestrelStress.olo', 'Assets/Credits/Credits.yaml',
+    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo', 'Scenes/Scenes/KestrelStress.olo', 'Assets/Audio/ResortSound.yaml', 'Assets/Audio/Beds/Wind.wav', 'Assets/Credits/Credits.yaml',
     'Resources/Scripts/OloEngine-ScriptCore.dll', 'Resources/Scripts/Kestrel-Scripting.dll',
     'mono/lib/mono/4.5/mscorlib.dll', 'msvcp140.dll', 'vcruntime140.dll',
     'shaderc_shared.dll', 'shaderc_shared.dll.LICENSE.txt', 'assets/shaders/Basic3D.glsl'
@@ -120,6 +120,7 @@ function Invoke-Kestrel([string]$Arguments, [string]$Label, [switch]$BenchmarkCm
     $start.EnvironmentVariables.Clear()
     $start.EnvironmentVariables['SystemRoot'] = $env:SystemRoot
     $start.EnvironmentVariables['WINDIR'] = $env:SystemRoot
+    $start.EnvironmentVariables['OLO_AUDIO_SILENT'] = '1' # an automated run is never heard
     $start.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
     $start.EnvironmentVariables['USERPROFILE'] = $profile
     $start.EnvironmentVariables['LOCALAPPDATA'] = Join-Path $profile 'Local'
