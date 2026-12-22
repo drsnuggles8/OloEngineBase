@@ -4,16 +4,17 @@ Read before changing `VulkanVertexBuffer::SetData` / `GetPullAddress`, or `Vulka
 
 ## The rule
 
-**A mutable vertex stream whose written range exceeds half an arena slot (8 MiB of 16) does not
-snapshot. `SetData` records a staged `vkCmdCopyBuffer` into its persistent allocation, and its draws
-read the persistent address.** The copy goes through `VulkanRendererAPI::UploadBufferSubData`: a
-transfer in the frame command buffer between two global barriers. It keeps both guarantees the
-snapshot exists for: a draw recorded between two writes sees the first write (command order), and
-a write cannot overtake the previous frame's reads (queue order). It uses no arena space. The
-switch is sticky, keyed on the written size, not the capacity, and it frees the stream's CPU shadow.
+**Use ordered transfers for vertex rewrites once either condition holds.**
 
-Below the threshold nothing changed: particle batches and the 3.8 MB and 5.8 MB precipitation
-streams keep their arena snapshots, which cost no transfer and no rendering-scope break per write.
+- The written range exceeds half an arena slot (8 MiB of 16). Capacity alone does not trigger it.
+- On a ray-query device, `GetDeviceAddress()` has exposed the persistent address. Even a small
+  morph update can overwrite vertices that the previous frame's BLAS refit is still reading.
+  A raster snapshot protects only readers using `GetPullAddress()`.
+
+The next qualifying `SetData` switches the stream permanently and frees its CPU shadow.
+`VulkanRendererAPI::TryUploadBufferSubData` records a staged copy into the persistent allocation
+between two global barriers. A draw between two writes sees the first write, and a write follows
+the previous frame's reads. Small streams used only for vertex pulling keep arena snapshots.
 
 ## The failure
 
@@ -26,9 +27,9 @@ fine, so the suite stayed green.
 
 ## What still refuses
 
-A command-ordered write from a parallel-recording worker is dropped with a named error:
-`UploadBufferSubData` cannot record on a worker. Today the only large stream, the groom pass's, is
-written on the render thread.
+Record ordered writes on the render thread. A parallel-recording worker cannot record the copy,
+even for a small exposed stream. A refused write logs an error and both address getters return
+zero until a write succeeds. Initialise fresh deformation outputs before publishing their address.
 
 ## Evidence
 
@@ -37,3 +38,6 @@ slot-plus-a-page stream twice with a draw after each, and checks: both draws lan
 bytes, 0 dropped, 0 arena overflows, 0 vertex-snapshot bytes. With the switch disabled it fails
 exactly as #1446 did: 2 overflows, 0 prepared draws, 2 dropped. It also checks that a small stream
 keeps snapshotting.
+
+`VulkanPassSuite.SmallRayInputRewritesUseTheQueueAfterAddressExposure` checks the same small
+stream before and after address exposure and verifies the switch follows ray-query support.
