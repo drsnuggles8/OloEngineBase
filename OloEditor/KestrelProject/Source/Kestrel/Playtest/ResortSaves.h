@@ -1,0 +1,111 @@
+#pragma once
+
+#include "OloEngine/Core/Base.h"
+#include "OloEngine/SaveGame/SaveGameManager.h"
+
+#include <chrono>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace OloEngine
+{
+    class Scene;
+} // namespace OloEngine
+
+// Which resort a quick-save belongs to, and what the menus say about it (issue #2163).
+//
+// Every new game gets a resort ID ("sandbox-4", "lab-5"), and its F5 rotates over that
+// resort's own three slots, quicksave_<id>_0 to _2 (SaveGameManager's QuickSaveOptions). So a
+// throwaway sandbox never replaces another resort's saves. The ID is in the slot name, not in
+// the save: the save format does not know it. A save from before the IDs (quicksave_0) still
+// loads; the game continued from it gets a new ID with its first F5, and the old file stays.
+namespace Kestrel::ResortSaves
+{
+    enum class Kind : u8
+    {
+        Sandbox,
+        Lab,
+    };
+
+    // A new resort's ID: numbered after every resort that `slots` (slot names) still holds.
+    [[nodiscard]] std::string NewId(Kind kind, std::span<const std::string> slots);
+    // The slots in the save folder.
+    [[nodiscard]] std::vector<std::string> SlotsOnDisk();
+
+    // "Sandbox 4", "First Descent lab 5"; "Earlier saves" for a slot without an ID.
+    [[nodiscard]] std::string ResortName(std::string_view slot);
+    // The simulated date and what is built: "3 January 1950, 09:20, 2 lifts, 1 piste".
+    [[nodiscard]] std::string Progress(const OloEngine::Scene& scene);
+    // A UTC timestamp in this computer's time zone: "22 Dec 2026, 11:02".
+    [[nodiscard]] std::string LocalTime(i64 utcSeconds);
+    // When the save was made; its file's time when the header does not say.
+    [[nodiscard]] i64 SavedAt(const OloEngine::SaveFileInfo& save);
+
+    // One line of the Load page.
+    struct Row
+    {
+        // "Quick save, 22 Dec 2026, 11:02".
+        std::string Label;
+        // "3 January 1950, 09:20, 2 lifts", or empty when the save does not say.
+        std::string Detail;
+    };
+    [[nodiscard]] Row Describe(const OloEngine::SaveFileInfo& save);
+    // The saves with each resort's together: the resort saved last first, newest save first.
+    void SortByResort(std::vector<OloEngine::SaveFileInfo>& saves);
+
+    // The running game's resort: set when a game starts, read by F5.
+    class CurrentResort
+    {
+      public:
+        void StartNew(Kind kind);
+        // Continues the resort of `slot`. A slot without an ID starts a new sandbox's.
+        void Continue(const std::string& slot);
+        [[nodiscard]] const std::string& Id() const
+        {
+            return m_Id;
+        }
+        // The slots and the display name of a quick-save of `scene` now.
+        [[nodiscard]] OloEngine::QuickSaveOptions QuickSave(const OloEngine::Scene& scene) const;
+
+      private:
+        std::string m_Id;
+    };
+
+    // What F5 did, shown for a few seconds over any screen. A save finishes on a later frame,
+    // and may finish after the session that asked for it: the callback shares this state and
+    // never reaches the session.
+    class Notice
+    {
+      public:
+        using Clock = std::chrono::steady_clock;
+
+        // Shows "Saving" and returns the callback for SaveGameManager.
+        [[nodiscard]] OloEngine::SaveLoadCompletionCallback Begin(Clock::time_point now = Clock::now());
+        // The text to draw at `now`; empty when there is nothing to say.
+        [[nodiscard]] std::string_view Text(Clock::time_point now = Clock::now()) const;
+        [[nodiscard]] bool Failed() const
+        {
+            return m_State->Failed;
+        }
+        // Whether a save is still being written: another F5 waits for it.
+        [[nodiscard]] bool Saving(Clock::time_point now = Clock::now()) const
+        {
+            return m_State->Saving && now < m_State->Until;
+        }
+
+      private:
+        struct State
+        {
+            std::string Text;
+            Clock::time_point Until{};
+            bool Failed = false;
+            bool Saving = false;
+        };
+        std::shared_ptr<State> m_State = std::make_shared<State>();
+    };
+    // What the player is told about a save that ended with `result`.
+    [[nodiscard]] std::string ResultText(OloEngine::SaveLoadResult result, const std::string& slot);
+} // namespace Kestrel::ResortSaves

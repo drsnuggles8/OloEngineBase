@@ -239,6 +239,11 @@ if ($Backend -eq 'Headless') {
     if (-not $savedLine.Success) {
         throw 'The first launch did not save the sandbox.'
     }
+    # A new game saves to its own resort's slots, never to the shared quicksave_0 (#2163).
+    if ($savedLine.Groups['slot'].Value -cne 'quicksave_sandbox-1_0' -or
+        -not (Test-Path -LiteralPath "$isolated/Saves/quicksave_sandbox-1_0.olosave" -PathType Leaf)) {
+        throw "The first save of a new sandbox went to $($savedLine.Groups['slot'].Value), not quicksave_sandbox-1_0."
+    }
 } else {
     # The smoke opens on the Credits page, so the shipped licence notices are drawn.
     $arguments = "$rhi --playtest-smoke --playtest-credits"

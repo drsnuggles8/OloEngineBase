@@ -70,6 +70,17 @@ namespace OloEngine
         std::filesystem::path Backup;
     };
 
+    // Which rotation a quick-save joins, and its name in the load list.
+    struct QuickSaveOptions
+    {
+        // Empty: the slots quicksave_0 to quicksave_2. A group has its own three,
+        // quicksave_<Group>_0 to _2, so one playthrough never replaces another's
+        // saves. A valid slot name (letters, digits, '-').
+        std::string Group;
+        // Empty: "Quick Save".
+        std::string DisplayName;
+    };
+
     // Callback for async save completion
     using SaveLoadCompletionCallback = std::function<void(SaveLoadResult result, const std::string& slotName)>;
 
@@ -106,12 +117,19 @@ namespace OloEngine
                                    const std::vector<u8>& thumbnailPNG = {},
                                    SaveLoadCompletionCallback callback = nullptr);
 
-        // Quick-save to rotating quick-save slot
+        // Quick-save to an empty slot of the group, else over its oldest save. The files
+        // decide, not a counter, so the first save after a restart never replaces the
+        // newest one (#2163).
         static SaveLoadResult QuickSave(Scene& scene,
                                         const std::vector<u8>& thumbnailPNG = {},
-                                        SaveLoadCompletionCallback callback = nullptr);
+                                        SaveLoadCompletionCallback callback = nullptr,
+                                        const QuickSaveOptions& options = {});
 
-        // Auto-save to rotating auto-save slot
+        // The group of a quick-save slot ("quicksave_sandbox-4_1" is "sandbox-4"); empty for
+        // an ungrouped quick-save and for any other slot.
+        [[nodiscard]] static std::string QuickSaveGroupOf(std::string_view slotName);
+
+        // Auto-save to an empty auto-save slot, else over the oldest one
         static SaveLoadResult AutoSave(Scene& scene,
                                        const std::vector<u8>& thumbnailPNG = {},
                                        SaveLoadCompletionCallback callback = nullptr);
@@ -121,7 +139,7 @@ namespace OloEngine
         // Load from a named slot
         static SaveLoadResult Load(Scene& scene, const std::string& slotName);
 
-        // Load from the most recent quick-save
+        // Load from the most recent quick-save, whatever its group
         static SaveLoadResult QuickLoad(Scene& scene);
 
         // Load the save file at `path`: what Load does once the slot is resolved.
@@ -225,14 +243,17 @@ namespace OloEngine
         static std::atomic<f32> s_AutoSaveInterval;
         static std::atomic<f32> s_AutoSaveTimer;
         static std::atomic<bool> s_Initialized;
-        static std::atomic<u32> s_QuickSaveSlotIndex;
-        static std::atomic<u32> s_AutoSaveSlotIndex;
 
-        static constexpr u32 kMaxQuickSaveSlots = 3;
-        static constexpr u32 kMaxAutoSaveSlots = 3;
+        static constexpr u32 kRotatingSlots = 3;
+        using SlotFlags = std::array<std::atomic<bool>, kRotatingSlots>;
 
-        static std::array<std::atomic<bool>, kMaxQuickSaveSlots> s_QuickSaveInFlight;
-        static std::array<std::atomic<bool>, kMaxAutoSaveSlots> s_AutoSaveInFlight;
+        // Saves to `prefix`0..2: an empty slot, else the oldest save, never the newest.
+        static SaveLoadResult SaveRotating(Scene& scene, const std::string& prefix, const std::string& displayName,
+                                           SaveSlotType slotType, const std::vector<u8>& thumbnailPNG,
+                                           SaveLoadCompletionCallback callback, SlotFlags& inFlight);
+
+        static SlotFlags s_QuickSaveInFlight;
+        static SlotFlags s_AutoSaveInFlight;
     };
 
 } // namespace OloEngine

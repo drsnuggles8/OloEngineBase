@@ -417,21 +417,31 @@ namespace Kestrel
             ui.BeginScroll("Saves", 560.0f);
             if (m_Saves.empty())
                 ui.Text("No readable saves found. Start a new sandbox or place a supported save in the Saves folder.");
+            std::string resort;
             for (const auto& save : m_Saves)
             {
                 const auto slot = save.FilePath.stem().string();
-                const std::string& name = save.Metadata.DisplayName.empty() ? slot : save.Metadata.DisplayName;
+                if (std::string name = ResortSaves::ResortName(slot); name != resort)
+                {
+                    if (!resort.empty())
+                        ui.Spacing();
+                    resort = std::move(name);
+                    ui.Caps(resort);
+                }
+                const auto row = ResortSaves::Describe(save);
                 if (!save.Compatible)
                 {
-                    (void)ui.Button(name + ": cannot be loaded", false);
+                    (void)ui.Button(row.Label + ": cannot be loaded", false);
                     ui.Note(save.IncompatibleReason);
                     continue;
                 }
-                if (ui.Button("Load " + name))
+                if (ui.Button(row.Label))
                 {
                     m_SaveSlot = slot;
                     choice = Choice::Continue;
                 }
+                if (!row.Detail.empty())
+                    ui.Note(row.Detail);
             }
             ui.EndScroll();
             ui.EndWindow();
@@ -456,13 +466,13 @@ namespace Kestrel
         }
         if (m_Newest)
         {
-            const auto& name = m_Newest->Metadata.DisplayName;
-            ui.Note("Newest save: " + (name.empty() ? m_Newest->FilePath.stem().string() : name));
+            const std::string resort = ResortSaves::ResortName(m_Newest->FilePath.stem().string());
+            const auto row = ResortSaves::Describe(*m_Newest);
+            ui.Note(std::format("{}: {}{}{}", resort, row.Label, row.Detail.empty() ? "" : ". ", row.Detail));
         }
         if (ui.Button("Load"))
         {
-            m_Saves = SaveGameManager::EnumerateSaves();
-            m_ShowSaves = true;
+            ShowSaves();
             m_LoadError = false;
         }
         if (ui.Button("Settings"))
@@ -495,6 +505,13 @@ namespace Kestrel
         ui.Note(std::format("Build {}  |  commit {}  |  content {}", m_BuildId, m_Commit, m_Fingerprint.empty() ? "unavailable" : m_Fingerprint));
         ui.EndWindow();
         return choice;
+    }
+
+    void PlaytestShell::ShowSaves()
+    {
+        m_Saves = SaveGameManager::EnumerateSaves();
+        ResortSaves::SortByResort(m_Saves);
+        m_ShowSaves = true;
     }
 
     void PlaytestShell::LeftLauncher()
@@ -616,6 +633,9 @@ namespace Kestrel
             std::optional<ScopedGameplayInputCapture> ScreenCapture;
             std::optional<BenchmarkWindow> PreviousWindow;
             std::unique_ptr<FeedbackPanel> Feedback;
+            // Whose slots F5 saves to, and what it did (#2163).
+            ResortSaves::CurrentResort Resort;
+            ResortSaves::Notice SaveNotice;
             // What the launcher drew last frame; the next Frame acts on it.
             PlaytestShell::Choice LastChoice = PlaytestShell::Choice::None;
             u32 LauncherFrames = 0;
@@ -679,6 +699,7 @@ namespace Kestrel
                                 Project::GetAssetDirectory() / "Credits" / "Credits.yaml");
             session.Feedback = CreatePlaytestFeedback();
             session.Menu.Start(launch);
+            session.Menu.UseResort(session.Resort);
             session.Shell.RefreshSaves();
             session.Smoke = launch.HasArgument("--playtest-smoke");
             session.SmokeDescent = launch.HasArgument("--playtest-cp1");
@@ -845,6 +866,10 @@ namespace Kestrel
                     return GameAppShellRequest::Quit();
                 }
             }
+            if (choice == Choice::Continue)
+                session.Resort.Continue(session.Shell.SaveSlot());
+            else if (choice == Choice::NewSandbox || choice == Choice::FirstDescent)
+                session.Resort.StartNew(choice == Choice::FirstDescent ? ResortSaves::Kind::Lab : ResortSaves::Kind::Sandbox);
             if (choice == Choice::FirstDescent)
             {
                 session.StartDescent = true;
@@ -914,6 +939,7 @@ namespace Kestrel
             session.Screens.Begin(window.GetFramebufferWidth(), window.GetFramebufferHeight(),
                                   Kestrel::Menu::ThemeFor(UserSettings::Get().Interface.Theme), input, CursorPosition());
             DrawScreens(session);
+            session.Screens.Toast(session.SaveNotice.Text(), session.SaveNotice.Failed());
             session.Screens.End();
             // Held while a screen with controls is up, the feedback form open over it included: a
             // gap when the form closes would let the wheel reach the camera.
@@ -993,16 +1019,13 @@ namespace Kestrel
                 return true;
             if (!s_Session || key != Key::F5 || !s_Session->OnSandbox)
                 return false;
-            const auto queued = SaveGameManager::QuickSave(running, {},
-                                                           [](SaveLoadResult result, const std::string&)
-                                                           {
-                                                               if (result == SaveLoadResult::Success)
-                                                                   OLO_CORE_INFO("[Playtest] Quick save written");
-                                                               else
-                                                                   OLO_CORE_WARN("[Playtest] Quick save failed ({})", static_cast<int>(result));
-                                                           });
+            // One save at a time: the notice on screen says the last one is still being written.
+            if (s_Session->SaveNotice.Saving())
+                return true;
+            // Every refusal reaches the callback too, so the notice always ends with a result.
+            const auto queued = SaveGameManager::QuickSave(running, {}, s_Session->SaveNotice.Begin(), s_Session->Resort.QuickSave(running));
             if (queued != SaveLoadResult::Pending)
-                OLO_CORE_WARN("[Playtest] Could not queue quick save ({})", static_cast<int>(queued));
+                OLO_CORE_WARN("[Playtest] Could not queue quick save ({})", ToString(queued));
             return true;
         }
 

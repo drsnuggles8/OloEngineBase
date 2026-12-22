@@ -117,6 +117,9 @@ namespace Kestrel::Menu
         // A warning in the theme's caution colours that does not rely on colour alone: it starts
         // with "Note:" (U-21), added when the text does not already.
         void Warning(std::string_view text);
+        // A short message at the top of the screen, over any window, that takes no input and
+        // ends no window's focus. Call between windows. `caution` draws it as Warning does.
+        void Toast(std::string_view text, bool caution);
         // Small tracked capitals over a section.
         void Caps(std::string_view text);
         void Separator();

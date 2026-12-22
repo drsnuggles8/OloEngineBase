@@ -25,6 +25,10 @@ namespace OloEngine
 // stopped and released like any scene switch, so the next mode starts from its file.
 namespace Kestrel
 {
+    namespace ResortSaves
+    {
+        class CurrentResort;
+    } // namespace ResortSaves
     class PlaytestShell;
     class SettingsScreen;
     namespace Menu
@@ -52,6 +56,12 @@ namespace Kestrel
         };
 
         void Start(const OloEngine::GameAppShellLaunch& launch);
+        // The running game's resort, so the scripted save (--playtest-save-load) goes to the
+        // slots F5 uses. It must outlive this object; without one the save has no resort.
+        void UseResort(const ResortSaves::CurrentResort& resort)
+        {
+            m_Resort = &resort;
+        }
         // From the shell's SceneChanged: `started` is the new running scene.
         void SceneStarted(OloEngine::Scene& started, bool onShell, bool onGame);
         [[nodiscard]] Step Frame(OloEngine::Scene& running, bool onShell, bool onGame, SettingsScreen& settings);
@@ -128,6 +138,7 @@ namespace Kestrel
         bool m_SaveLoadCheck = false;
         bool m_SaveQueued = false;
         std::shared_ptr<SaveOutcome> m_SaveOutcome;
+        const ResortSaves::CurrentResort* m_Resort = nullptr;
 
         // --playtest-settings changes and saves; --playtest-settings-check reads them back.
         bool m_SettingsChange = false;

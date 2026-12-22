@@ -3,6 +3,7 @@
 #include "Kestrel/Playtest/MenuFlow.h"
 #include "Kestrel/Playtest/StyledMenu.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
+#include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
 
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -395,7 +396,8 @@ namespace Kestrel
                                                                outcome->Result = result;
                                                                outcome->Slot = slot;
                                                                outcome->Done = true;
-                                                           });
+                                                           },
+                                                           m_Resort ? m_Resort->QuickSave(running) : QuickSaveOptions{});
             m_SaveQueued = true;
             if (queued != SaveLoadResult::Pending)
                 step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format("[Menu] Quick save was not queued ({})", static_cast<int>(queued)))));

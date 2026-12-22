@@ -5,6 +5,7 @@
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/SaveGame/SaveGameManager.h"
 
+#include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
 
 #include <array>
@@ -153,11 +154,7 @@ namespace Kestrel
             m_ShowCredits = true;
         }
         // Opens the Load page (--playtest-page=load).
-        void ShowSaves()
-        {
-            m_Saves = OloEngine::SaveGameManager::EnumerateSaves();
-            m_ShowSaves = true;
-        }
+        void ShowSaves();
 
       private:
         using Clock = std::chrono::steady_clock;

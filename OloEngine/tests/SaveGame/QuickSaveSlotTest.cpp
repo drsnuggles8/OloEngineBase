@@ -1,0 +1,205 @@
+// OLO_TEST_LAYER: unit
+#include "OloEnginePCH.h"
+#include "TestTempDir.h"
+#include "OloEngine/Project/Project.h"
+#include "OloEngine/SaveGame/SaveGameFile.h"
+#include "OloEngine/SaveGame/SaveGameManager.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Task/NamedThreads.h"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+// =============================================================================
+// QuickSaveSlotTest: which slot a quick-save (and an auto-save) goes to (#2163).
+// The files on disk decide, so a restart changes nothing: an empty slot first,
+// then the oldest save, never the newest. A group has slots of its own.
+// =============================================================================
+
+using namespace OloEngine;
+
+namespace
+{
+    namespace fs = std::filesystem;
+    using namespace std::chrono_literals;
+
+    class QuickSaveSlot : public ::testing::Test
+    {
+      protected:
+        void SetUp() override
+        {
+            ProjectConfig config;
+            config.Name = "quick-save-slot";
+            config.AssetDirectory = "Assets";
+            Project::NewInMemory(OloEngine::Tests::TempDir("quick-save-slot"), config);
+            fs::create_directories(SaveGameManager::GetSaveDirectory());
+            m_Scene = Scene::Create();
+            m_Scene->SetRenderingEnabled(false);
+            m_Scene->CreateEntity("Marker");
+        }
+
+        void TearDown() override
+        {
+            Project::RestoreActive(m_PreviousProject, m_PreviousAssets);
+        }
+
+        // A save as the game leaves it, saved `secondsAgo`.
+        void WriteSave(const std::string& slot, const i64 secondsAgo, const u32 formatVersion = kSaveGameFormatVersion)
+        {
+            const std::vector<u8> payload = SaveGameSerializer::CaptureSceneState(*m_Scene);
+            ASSERT_FALSE(payload.empty());
+            SaveGameHeader header;
+            SaveGameManager::StampGameModule(header, *m_Scene);
+            header.PayloadUncompressedSize = payload.size();
+            header.FormatVersion = formatVersion;
+            SaveGameMetadata metadata;
+            metadata.DisplayName = "before";
+            metadata.TimestampUTC = Now() - secondsAgo;
+            ASSERT_TRUE(SaveGameFile::Write(SaveGameManager::GetSaveFilePath(slot), header, metadata, {}, payload));
+        }
+
+        [[nodiscard]] static i64 Now()
+        {
+            return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        }
+
+        [[nodiscard]] static std::string NameOf(const std::string& slot)
+        {
+            SaveFileInfo info;
+            return SaveGameManager::GetSaveInfo(slot, info) ? info.Metadata.DisplayName : std::string("(none)");
+        }
+
+        // Saves and waits for the callback, the way a frame loop delivers it.
+        template<typename Request>
+        std::pair<SaveLoadResult, std::string> Finish(const Request& request)
+        {
+            auto outcome = std::make_shared<std::optional<std::pair<SaveLoadResult, std::string>>>();
+            (void)request([outcome](SaveLoadResult result, const std::string& slot)
+                          { *outcome = std::pair{ result, slot }; });
+            const auto deadline = std::chrono::steady_clock::now() + 30s;
+            while (!*outcome && std::chrono::steady_clock::now() < deadline)
+            {
+                Tasks::FNamedThreadManager::Get().GetQueue(Tasks::ENamedThread::GameThread).ProcessAll(true);
+                std::this_thread::sleep_for(1ms);
+            }
+            EXPECT_TRUE(outcome->has_value()) << "the save never reported back";
+            return outcome->value_or(std::pair{ SaveLoadResult::Pending, std::string{} });
+        }
+
+        std::pair<SaveLoadResult, std::string> QuickSave(const QuickSaveOptions& options = {})
+        {
+            return Finish([&](SaveLoadCompletionCallback done)
+                          { return SaveGameManager::QuickSave(*m_Scene, {}, std::move(done), options); });
+        }
+
+        Ref<Scene> m_Scene;
+
+      private:
+        Ref<Project> m_PreviousProject = Project::GetActive();
+        Ref<AssetManagerBase> m_PreviousAssets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+    };
+} // namespace
+
+TEST_F(QuickSaveSlot, TheFirstSaveAfterARestartTakesAnEmptySlotNotTheNewestSave)
+{
+    // One F5, quit, start again: the counter this replaced began at 0 and overwrote it.
+    WriteSave("quicksave_0", 60);
+    const auto [result, slot] = QuickSave();
+    EXPECT_EQ(result, SaveLoadResult::Success);
+    EXPECT_EQ(slot, "quicksave_1");
+    EXPECT_EQ(NameOf("quicksave_0"), "before") << "the only save was overwritten";
+}
+
+TEST_F(QuickSaveSlot, WithEverySlotFullTheOldestIsReplacedWhereverItIs)
+{
+    WriteSave("quicksave_0", 60);
+    WriteSave("quicksave_1", 3600);
+    WriteSave("quicksave_2", 600);
+    EXPECT_EQ(QuickSave().second, "quicksave_1");
+    EXPECT_EQ(QuickSave().second, "quicksave_2");
+    EXPECT_EQ(QuickSave().second, "quicksave_0");
+    // All three carry the same second or the next one now: the files' own times order them.
+    EXPECT_EQ(QuickSave().second, "quicksave_1");
+}
+
+TEST_F(QuickSaveSlot, ASaveOfAnotherFormatIsReplacedFirstAndKeepsACopy)
+{
+    WriteSave("quicksave_0", 600);
+    WriteSave("quicksave_1", 60);
+    WriteSave("quicksave_2", 30, kSaveGameFormatVersion - 1);
+    EXPECT_EQ(QuickSave().second, "quicksave_2");
+    EXPECT_FALSE(fs::is_empty(SaveGameManager::GetSaveDirectory() / "Incompatible"));
+    EXPECT_EQ(NameOf("quicksave_0"), "before");
+    EXPECT_EQ(NameOf("quicksave_1"), "before");
+}
+
+TEST_F(QuickSaveSlot, AFileThatCannotBeCopiedAsideKeepsItsSlotAndTheNextOldestIsUsed)
+{
+    WriteSave("quicksave_0", 600);
+    WriteSave("quicksave_1", 60);
+    WriteSave("quicksave_2", 30, kSaveGameFormatVersion - 1);
+    std::ofstream(SaveGameManager::GetSaveDirectory() / "Incompatible") << "not a directory";
+    EXPECT_EQ(QuickSave().second, "quicksave_0");
+    EXPECT_EQ(NameOf("quicksave_1"), "before") << "the newest loadable save was overwritten";
+}
+
+TEST_F(QuickSaveSlot, AGroupRotatesOverItsOwnSlotsAndLeavesEveryOtherGroupAlone)
+{
+    WriteSave("quicksave_0", 60);
+    WriteSave("quicksave_sandbox-1_0", 7200);
+    const QuickSaveOptions options{ "sandbox-2", "Sandbox 2" };
+    EXPECT_EQ(QuickSave(options).second, "quicksave_sandbox-2_0");
+    EXPECT_EQ(QuickSave(options).second, "quicksave_sandbox-2_1");
+    EXPECT_EQ(QuickSave(options).second, "quicksave_sandbox-2_2");
+    EXPECT_EQ(QuickSave(options).second, "quicksave_sandbox-2_0");
+    EXPECT_EQ(NameOf("quicksave_0"), "before");
+    EXPECT_EQ(NameOf("quicksave_sandbox-1_0"), "before");
+    EXPECT_EQ(NameOf("quicksave_sandbox-2_0"), "Sandbox 2");
+
+    EXPECT_EQ(SaveGameManager::QuickSaveGroupOf("quicksave_sandbox-2_1"), "sandbox-2");
+    EXPECT_EQ(SaveGameManager::QuickSaveGroupOf("quicksave_1"), "");
+    EXPECT_EQ(SaveGameManager::QuickSaveGroupOf("my_save_1"), "");
+}
+
+TEST_F(QuickSaveSlot, AGroupThatIsNoFileNameIsRefusedThroughTheCallback)
+{
+    const auto [result, slot] = QuickSave({ "../outside", {} });
+    EXPECT_EQ(result, SaveLoadResult::InvalidInput);
+}
+
+TEST_F(QuickSaveSlot, QuickLoadFindsTheNewestSaveOfAnyGroup)
+{
+    WriteSave("quicksave_0", 600);
+    m_Scene->FindEntityByName("Marker").GetComponent<TransformComponent>().Translation.x = 7.0f;
+    WriteSave("quicksave_sandbox-3_1", 60);
+    Ref<Scene> target = Scene::Create();
+    target->SetRenderingEnabled(false);
+    ASSERT_EQ(SaveGameManager::QuickLoad(*target), SaveLoadResult::Success);
+    EXPECT_FLOAT_EQ(target->FindEntityByName("Marker").GetComponent<TransformComponent>().Translation.x, 7.0f);
+}
+
+TEST_F(QuickSaveSlot, AnAutoSaveFollowsTheSameRule)
+{
+    WriteSave("autosave_0", 60);
+    WriteSave("autosave_1", 600);
+    const auto autoSave = [&]()
+    {
+        return Finish([&](SaveLoadCompletionCallback done)
+                      { return SaveGameManager::AutoSave(*m_Scene, {}, std::move(done)); })
+            .second;
+    };
+    EXPECT_EQ(autoSave(), "autosave_2");
+    EXPECT_EQ(autoSave(), "autosave_1");
+}

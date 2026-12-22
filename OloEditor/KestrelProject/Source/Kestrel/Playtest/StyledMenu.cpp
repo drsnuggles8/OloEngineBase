@@ -751,6 +751,38 @@ namespace Kestrel::Menu
         Advance(height);
     }
 
+    void Ui::Toast(const std::string_view text, const bool caution)
+    {
+        OLO_CORE_ASSERT(!m_InWindow, "[Menu] a toast is drawn between windows");
+        if (text.empty())
+            return;
+        const std::string value = caution ? "Note: " + std::string(text) : std::string(text);
+        const f32 pad = Px(m_Theme->PanelPadding);
+        const f32 size = BodySize();
+        const f32 widest = std::min(Px(760.0f), m_Screen.x - Px(48.0f));
+        const f32 width = std::min(TextWidth(value, Font::Body, size) + 2.0f * pad + 2.0f, widest);
+        const auto lines = Wrap(value, Font::Body, size, width - 2.0f * pad);
+        const f32 line = LineHeight(Font::Body, size);
+        const glm::vec2 min{ (m_Screen.x - width) * 0.5f, Px(96.0f) };
+        const Rect area{ min, { min.x + width, min.y + line * static_cast<f32>(lines.Num()) + 2.0f * pad } };
+        auto panel = Card();
+        if (caution)
+        {
+            panel.m_Gradient = false;
+            panel.m_BackgroundColor = m_Theme->StateTestSoft;
+            panel.m_BackgroundColor.a = 1.0f;
+            panel.m_BorderColor = m_Theme->StateTestBorder;
+        }
+        AddPanel(area, panel);
+        f32 y = area.Min.y + pad;
+        for (const auto& wrapped : lines)
+        {
+            AddText({ { area.Min.x + pad, y }, { area.Max.x - pad, y + line } }, wrapped.ToView(), Font::Body, size,
+                    caution ? m_Theme->StateTestText : m_Theme->Text, UITextAlignment::MiddleCenter);
+            y += line;
+        }
+    }
+
     void Ui::Caps(const std::string_view text)
     {
         std::string upper(text);
