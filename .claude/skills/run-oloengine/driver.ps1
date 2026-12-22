@@ -38,7 +38,8 @@ param(
     [int]$ProcId = 0,                   # for shot/stop against an already-running process
     [switch]$KeepOpen,                  # capture: leave the app running afterwards
     [int]$McpPort = 0,                  # attach: override the per-worktree MCP port (0 = derive from worktree path)
-    [string]$McpName,                   # attach: override the per-worktree MCP server name (default oloeditor-<port>)
+    [string]$McpName,                   # attach: override the MCP server name (default 'oloeditor' for the relay, oloeditor-<port> with -DirectMcp)
+    [switch]$DirectMcp,                 # attach: register this editor's own URL and token instead of the relay (dead after the next restart)
     # attach: start the session at MCP write consent 'Allow all' via OLO_MCP_ALLOW_WRITES.
     # Needed for any mutating olo_* tool (olo_scene_open, olo_renderer_settings_set, ...):
     # the consent control is an ImGui radio group, so a detached launch has nobody to
@@ -425,6 +426,49 @@ function Register-Mcp {
     return $true
 }
 
+# The relay (`oloctl relay`, docs/adr/0028) is one registration for every worktree and
+# every editor restart: it finds the editor of the checkout the session runs in. The
+# registration names a file, so the relay runs from a per-user copy that outlives the
+# worktree it was built in. Returns that path, or $null when oloctl is not built.
+function Install-Relay {
+    param($repo, $config)
+    $built = @($config, 'Release', 'Debug') | Select-Object -Unique |
+        ForEach-Object { Join-Path $repo "bin\$_\oloctl\oloctl.exe" } |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $built) { return $null }
+    $dir = Join-Path $env:LOCALAPPDATA 'OloEngine\mcp-relay'
+    $installed = Join-Path $dir 'oloctl.exe'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    # Copies a running relay kept alive last time; still-running ones stay.
+    Get-ChildItem $dir -Filter 'oloctl.old-*.exe' | Remove-Item -Force -ErrorAction SilentlyContinue
+    # Only a newer build replaces it: worktrees on older branches attach too.
+    if (-not (Test-Path $installed) -or (Get-Item $built).LastWriteTimeUtc -gt (Get-Item $installed).LastWriteTimeUtc) {
+        # Windows will not overwrite a running program, but it will rename one.
+        if (Test-Path $installed) { Move-Item $installed (Join-Path $dir "oloctl.old-$PID.exe") -Force }
+        Copy-Item $built $installed
+    }
+    return $installed
+}
+
+# Register the relay once. Returns $true when it is registered, now or already.
+function Register-Relay {
+    param($name, $relayPath)
+    $manual = "claude mcp add $name -- `"$relayPath`" relay"
+    if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+        Write-Warning "`claude` CLI not found on PATH. Register manually:`n  $manual"
+        return $false
+    }
+    $existing = (& claude mcp get $name 2>$null) -join "`n"
+    if ($LASTEXITCODE -eq 0 -and $existing.Contains($relayPath)) { return $true }
+    & claude mcp remove $name 2>$null | Out-Null
+    & claude mcp add $name -- $relayPath relay 2>&1 | Write-Host
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "`claude mcp add` failed (exit $LASTEXITCODE). Register manually:`n  $manual"
+        return $false
+    }
+    return $true
+}
+
 # --- main -----------------------------------------------------------------
 $repo = Resolve-RepoRoot
 $workDir = Join-Path $repo 'OloEditor'          # editor & runtime resolve assets relative to here
@@ -490,15 +534,20 @@ switch ($Action) {
     'attach' {
         # Launch the editor detached with its MCP diagnostics server auto-started on
         # this worktree's dedicated port + discovery file, then register it with
-        # Claude Code so the olo_* tools become available in the session.
+        # Claude Code so the olo_* tools become available in the session. The
+        # registration is the relay's unless -DirectMcp asks for this editor's own.
         $exePath = Resolve-Exe $repo
         $port = if ($McpPort -gt 0) { $McpPort } else { Get-WorktreePort $repo }
-        # Name the discovery file + MCP server after the PORT (itself a stable
+        # Name the discovery file (and a direct MCP server) after the PORT (itself a stable
         # full-path hash), not the worktree leaf dir. Two worktrees sharing a leaf
         # name at different paths would otherwise get distinct ports but the SAME
         # discovery file + MCP name and silently clobber each other — re-introducing
         # the collision this feature prevents. The port disambiguates by full path.
-        $name = if ($McpName) { $McpName } else { "oloeditor-$port" }
+        $relayPath = if ($DirectMcp) { $null } else { Install-Relay $repo $Config }
+        if (-not $DirectMcp -and -not $relayPath) {
+            Write-Warning "oloctl is not built (target 'oloctl'), so this attach registers the editor directly: the registration dies with this editor. Build oloctl and attach again for one that survives restarts."
+        }
+        $name = if ($McpName) { $McpName } elseif ($relayPath) { 'oloeditor' } else { "oloeditor-$port" }
         $discoveryPath = Join-Path $env:TEMP "oloengine-mcp-$port.json"
 
         # Drop any stale discovery file so Wait-Discovery only returns this run's.
@@ -544,6 +593,17 @@ switch ($Action) {
         # window minimized (by the user, or by whatever had foreground) during it would
         # leave the freshly attached session in exactly the state above.
         if (Restore-WindowIfIconified $hwnd) { Write-Output "Restored the editor window again after MCP startup (it had been minimized)." }
+        if ($relayPath) {
+            # An older attach from this worktree left a direct registration that is dead by now.
+            if (Get-Command claude -ErrorAction SilentlyContinue) { & claude mcp remove "oloeditor-$port" 2>$null | Out-Null }
+            $registered = Register-Relay $name $relayPath
+            # No name: `stop` ends the editor and leaves the relay registered.
+            Set-Content -Path $mcpFile -Value @('', $discoveryPath)
+            if ($registered) {
+                Write-Output "ATTACHED through the relay '$name' ($relayPath). It finds this editor and stays registered when it restarts; olo_relay_editors shows the state. A session started before the first registration needs one reconnect."
+            }
+            return
+        }
         $registered = Register-Mcp $name $discovery.url $discovery.token
         Set-Content -Path $mcpFile -Value @($name, $discoveryPath)
         if ($registered) {

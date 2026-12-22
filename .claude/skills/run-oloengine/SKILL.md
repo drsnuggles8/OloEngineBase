@@ -192,7 +192,8 @@ Driver options:
 | `-Out <path>` | output PNG (default `shots\<Target>-<Config>.png`) |
 | `-KeepOpen` | with `capture`: leave the app running after the shot |
 | `-McpPort <n>` | with `attach`: override the per-worktree MCP port (default: derived from the worktree path) |
-| `-McpName <name>` | with `attach`: override the registered MCP server name (default `oloeditor-<port>`) |
+| `-McpName <name>` | with `attach`: override the registered MCP server name (default `oloeditor`, or `oloeditor-<port>` with `-DirectMcp`) |
+| `-DirectMcp` | with `attach`: register this editor start's own URL and token instead of the relay |
 | `-AllowWrites` | with `attach`: start the session at MCP write consent **Allow all** (`OLO_MCP_ALLOW_WRITES=1`). Required for any mutating `olo_*` tool — see below. |
 | `-ToolProfile <core\|toolset\|full>` | with `attach`: how much of the tool surface `tools/list` advertises (`OLO_MCP_TOOL_PROFILE`). Default `core`; every tool stays callable by name regardless — see below. |
 | `-McpToolsets <a,b>` | with `attach -ToolProfile toolset`: the toolsets to list on top of the core set (`OLO_MCP_TOOLSETS`), e.g. `render,physics`. |
@@ -209,18 +210,21 @@ targets) without touching the user's viewport.
 ```powershell
 pwsh -NoProfile -File .claude\skills\run-oloengine\driver.ps1 -Action attach -Config Release
 # ... use the olo_* tools ...
-pwsh -NoProfile -File .claude\skills\run-oloengine\driver.ps1 -Action stop   # kills the editor + deregisters
+pwsh -NoProfile -File .claude\skills\run-oloengine\driver.ps1 -Action stop   # kills the editor; the relay stays registered
 ```
 
 `attach` launches the editor detached with `OLO_MCP_AUTOSTART=1`, a **per-worktree
 port** (`OLO_MCP_PORT`, derived from a hash of the worktree path so parallel worktree
 sessions never collide), and a **per-worktree discovery file**
-(`OLO_MCP_DISCOVERY_FILE = %TEMP%\oloengine-mcp-<port>.json`). It waits for that file,
-reads the URL + bearer token, and runs `claude mcp add --transport http
-oloeditor-<port> <url> --header "Authorization: Bearer <token>"`. The discovery file
-and server name are keyed on the **port** (itself a full-path hash), not the worktree
-folder name, so two worktrees that happen to share a leaf directory name still get
-distinct identities and don't clobber each other's registration.
+(`OLO_MCP_DISCOVERY_FILE = %TEMP%\oloengine-mcp-<port>.json`). It waits for that file and
+registers **the relay** as `oloeditor`: `claude mcp add oloeditor -- <copy of oloctl.exe> relay`.
+That registration is made once. It is shared by every worktree and stays valid when the editor
+restarts, because each session's relay looks up the editor of its own checkout
+([the MCP guide](../../../docs/guides/mcp-diagnostics-server.md#once-for-every-restart-the-relay-oloctl-relay-2160)).
+A tool that answers `[olo-relay:…]` did not reach an editor; the text says why, and
+`olo_relay_editors` lists what runs. The relay needs the `oloctl` target built (any config); without
+it `attach` warns and registers this editor start directly. `-DirectMcp` asks for that: a
+registration `oloeditor-<port>` with this start's URL and token, dead after the next restart.
 
 **Write tools need `-AllowWrites`.** The `olo_*` surface is read-only by default: every
 mutating tool (`olo_scene_open`, `olo_renderer_settings_set`, `olo_scene_play`,
@@ -268,11 +272,11 @@ pwsh -NoProfile -File .claude\skills\run-oloengine\driver.ps1 -Action attach -To
 
 Notes:
 
-- A fresh Claude Code session/reconnect may be needed before the newly registered
-  `olo_*` tools surface in the tool list — `attach` prints the registration result.
+- The first registration of the relay needs a fresh Claude Code session or a reconnect before
+  the `olo_*` tools surface; later attaches need nothing.
 - If the `claude` CLI isn't on PATH, `attach` prints the exact `claude mcp add` line to
   run manually (same as the editor's `Window ▸ MCP Server` panel "Copy command" button).
-- `stop` runs `claude mcp remove <name>` and deletes the discovery file. The editor's
+- `stop` deletes the discovery file, and deregisters only a `-DirectMcp` registration. The editor's
   MCP panel still works for a manually started server (default port 7345,
   `%TEMP%\oloengine-mcp-7345.json` discovery file) — `attach` only adds the per-worktree path.
 - To verify the full round-trip without depending on session tool surfacing, run
