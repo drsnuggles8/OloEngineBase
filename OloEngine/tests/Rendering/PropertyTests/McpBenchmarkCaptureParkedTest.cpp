@@ -9,6 +9,9 @@
 // name the window and the camera, write nothing, and put the session back. A
 // cancelled capture puts it back too, though it may not marshal any more.
 //
+// The golden case is the other half: olo_render_compare_golden must not write
+// the frame a minimized editor last drew as the new golden.
+//
 // The real handler runs; McpHeadlessHost parks the way Application::Run does.
 
 #include "OloEnginePCH.h"
@@ -30,6 +33,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <string>
@@ -272,5 +276,80 @@ Assets:
         EXPECT_EQ(summary.at("cameras").size(), 2u);
         EXPECT_TRUE(outcome.ResultWritten);
         ExpectSessionRestored(outcome);
+    }
+
+    // The host reads the composite back with GL calls, so this one has no Vulkan twin.
+    class McpStaleGoldenVisualTest : public RendererAttachedTest
+    {
+      protected:
+        void BuildScene() override
+        {
+            EnableRendering(kWidth, kHeight);
+            Entity light = GetScene().CreateEntity("Sun");
+            light.AddComponent<DirectionalLightComponent>().m_Intensity = 3.0f;
+        }
+    };
+
+    TEST_F(McpStaleGoldenVisualTest, AMinimizedEditorNeverRebasesAGolden)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        using Clock = std::chrono::steady_clock;
+
+        EditorCamera camera(45.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.1f, 1000.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        Clock::time_point minimizedUntil{};
+        McpHeadlessHost host(McpHeadlessHost::Hooks{
+            .GetScene = [this]() -> Ref<Scene>
+            { return GetSceneRef(); },
+            .GetCompositeFramebuffer = []() -> Ref<Framebuffer>
+            { return Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite); },
+            .Camera = &camera,
+            .RenderWidth = kWidth,
+            .RenderHeight = kHeight,
+            .RenderOneFrame = [&]()
+            { RunEditorFrames(camera, 1); },
+            .Iconified = [&minimizedUntil]()
+            { return Clock::now() < minimizedUntil; },
+        });
+        ASSERT_NE(host.Start(), 0);
+        host.Server().SetWriteConsentMode(MCP::WriteConsentMode::AllowSession);
+        host.PumpOnce();
+        host.PumpOnce();
+
+        const std::filesystem::path golden = std::filesystem::path("assets/tests/visual") / "McpStaleGoldenProbe.png";
+        std::filesystem::create_directories(golden.parent_path());
+        const std::string sentinel = "the golden that must survive";
+        std::ofstream(golden, std::ios::binary) << sentinel;
+        const auto readGolden = [&golden]()
+        {
+            std::ifstream in(golden, std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(in), {});
+        };
+        const Json posed{ { "goldenPath", golden.filename().string() },
+                          { "rebase", true },
+                          { "camera", { { "position", { 0.0, 1.0, 6.0 } }, { "yaw", 0.0 }, { "pitch", 0.0 } } } };
+        const Json unposed{ { "goldenPath", golden.filename().string() }, { "rebase", true } };
+
+        for (const Json* arguments : { &posed, &unposed })
+        {
+            minimizedUntil = Clock::now() + std::chrono::hours(1);
+            const Json response = host.CallTool("olo_render_compare_golden", *arguments);
+            ASSERT_TRUE(response.contains("result")) << response.dump(2);
+            const std::string text = response["result"].dump();
+            EXPECT_TRUE(response["result"].value("isError", false)) << text;
+            EXPECT_NE(text.find("MINIMIZED"), std::string::npos) << text;
+            EXPECT_EQ(readGolden(), sentinel) << "a stale frame replaced the golden";
+        }
+
+        // Restored after 3 s, inside the 5 s wait: the requested pose renders and
+        // becomes the golden.
+        minimizedUntil = Clock::now() + std::chrono::seconds(3);
+        const Json response = host.CallTool("olo_render_compare_golden", posed);
+        ASSERT_TRUE(response.contains("result")) << response.dump(2);
+        EXPECT_FALSE(response["result"].value("isError", false)) << response["result"].dump(2);
+        EXPECT_EQ(readGolden().substr(1, 3), "PNG");
+
+        std::error_code ec;
+        std::filesystem::remove(golden, ec);
     }
 } // namespace OloEngine::Tests

@@ -2758,6 +2758,8 @@ namespace OloEngine::MCP
             // main-thread job). The bytes are written into `capturedPng` by
             // reference — MarshalRead runs synchronously, so this is safe.
             std::vector<u8> capturedPng;
+            // Sampled with the readback, so it describes the captured frame.
+            McpEditorLiveness captureLiveness;
             // Rethrown AFTER the handler, not inside it: under clang-cl + ASan a throw
             // executed lexically inside a catch handler faults in __CxxFrameHandler3
             // (build-trees-and-windows-asan.md §4b, issue #1193). Capture, clean up, rethrow.
@@ -2766,11 +2768,13 @@ namespace OloEngine::MCP
             {
                 if (posed)
                     waitTimedOut = !AwaitRenderedFrames(host, savedPose.value("frame", static_cast<u64>(0)), settleFrames);
-                const Json cap = host.MarshalRead([&host, maxWidth, posed, &restorePriorPose, &capturedPng]() -> Json
+                const Json cap = host.MarshalRead([&host, maxWidth, posed, &restorePriorPose, &capturedPng, &captureLiveness]() -> Json
                                                   {
                     // Whole viewport, never a region: a golden was recorded whole,
                     // so comparing a sub-rect against it would be meaningless.
                     capturedPng = host.Context().CaptureViewportPng(maxWidth, McpCaptureRegion{});
+                    if (host.Context().GetEditorLiveness)
+                        captureLiveness = host.Context().GetEditorLiveness();
                     if (posed)
                         restorePriorPose();
                     if (capturedPng.empty())
@@ -2829,6 +2833,16 @@ namespace OloEngine::MCP
             // the user's scene/assets — see #316 Tier-0 framing).
             if (!goldenExists || rebase)
             {
+                // Never from a stale frame: the golden would hold another pose or
+                // scene, and every later comparison would agree with it.
+                if (waitTimedOut || captureLiveness.Iconified)
+                {
+                    std::string reason = EditorLiveness::StallReason(captureLiveness);
+                    if (reason.empty())
+                        reason = "The requested camera pose did not render within the wait; try again.";
+                    return ToolResult::Error("No golden written to " + goldenPathStr +
+                                             ": the viewport holds a stale frame. " + reason);
+                }
                 std::error_code ec;
                 if (goldenPath.has_parent_path())
                     fs::create_directories(goldenPath.parent_path(), ec);
@@ -2846,8 +2860,6 @@ namespace OloEngine::MCP
                 j["message"] = (goldenExists ? "Rebased golden at " : "Golden created at ") + goldenPathStr +
                                " — captured the current frame as the new baseline. Re-run the tool (without 'rebase', "
                                "same capture size) to compare against it.";
-                if (waitTimedOut)
-                    j["warning"] = "Timed out waiting for the new camera pose to render; the golden may be a stale frame.";
 
                 ToolResult result;
                 const Json captureBlock = attachCapture(j);
@@ -8923,7 +8935,7 @@ namespace OloEngine::MCP
             tool.InputSchema = Schema::Object()
                                    .Prop("goldenPath", Schema::String().Desc("Golden PNG path under assets/tests/visual/ (e.g. 'water_side.png'). A '.png' extension is added if missing. Relative only — no '..' or absolute paths."))
                                    .Prop("threshold", Schema::Number().Min(0).Max(1).Desc("Minimum SSIM similarity in [0,1] to pass (1 = identical). Omit to use the suite's RMSE→SSIM cascade verdict (the default, consistent with the golden test suite)."))
-                                   .Prop("rebase", Schema::Bool().Desc("true = overwrite the golden with the current capture instead of comparing (re-baseline after a deliberate visual change). A missing golden is always created regardless."))
+                                   .Prop("rebase", Schema::Bool().Desc("true = overwrite the golden with the current capture instead of comparing (re-baseline after a deliberate visual change). A missing golden is created regardless. Neither is written from a stale frame (a minimized editor, or a pose that did not render in time): the call fails and the file stays as it was."))
                                    .Prop("camera", Schema::Object().Desc("Capture from this pose, then restore the prior camera. Same shape as olo_camera_set_pose: position [x,y,z] plus target [x,y,z] or yaw/pitch (degrees); optional fov."))
                                    .Prop("orbit", Schema::Object().Desc("Capture from this orbit pose, then restore. Same shape as olo_camera_orbit: target [x,y,z], yaw/pitch (degrees), distance; optional fov."))
                                    .Prop("settleFrames", Schema::Int().Min(1).Max(30).Desc("Frames to render at the new pose before capturing (default 2). Raise for temporal effects (TAA, fog history) to settle."))

@@ -1129,7 +1129,8 @@ add_executable(OloEngine-Tests
 		# infra as McpHeadlessAttachTest.cpp above.
 		Rendering/PropertyTests/McpPerfSettleTest.cpp
 		# #1871: a benchmark capture on a minimized editor stops and names the
-		# window instead of waiting out 120 s per frame wait.
+		# window instead of waiting out 120 s per frame wait, and a stale frame
+		# never becomes a golden.
 		Rendering/PropertyTests/McpBenchmarkCaptureParkedTest.cpp
 		Rendering/PropertyTests/AnimationClockThrottleTest.cpp
 		# Simulate mode draws the editor overlay (tilemaps, text, UI) Edit mode draws.
