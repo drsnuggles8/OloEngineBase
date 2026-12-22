@@ -3,10 +3,10 @@
 Before you report a hang, prove that the process makes no progress. Two "Vulkan stalls" were filed on
 silence alone, and neither had anything to do with Vulkan.
 
-1. **Sample the main thread at least twice, seconds apart, and read the CPU time between the samples.**
-   One stack only says what the process was doing at that moment. Different frames, or CPU time that
-   grows, mean it works. End an `lldb --batch -p <pid>` command list with `-o "process detach"`: the
-   process in #2028 was gone after its first sample, so there never was a second one.
+1. **Measure the CPU time twice, seconds apart, before you attach a debugger.** Time that grows means it
+   works. One stack only says what the process was doing at that moment, and it is the last thing you
+   get: `lldb --batch -p <pid>` ended the process on Windows both times it was used for #2028, with
+   `process detach` as its last command too.
 2. **Check that the stack fits the last line in the log.** If it does not, doubt the log first. The
    last line shows where the buffer was last written, not where the process is.
 3. **A redirected stdout is block-buffered.** The C runtime holds it back until 4096 bytes are there.
@@ -27,10 +27,14 @@ no virtual meshes. That was filed as a driver stall over stale virtual-geometry 
 pass line are about 218 bytes, so 19 rows fill one 4096-byte buffer. The process had moved on to the
 `Virtual200` arms, about 530 s each, where that cascade is the expected work. The next rows would have
 appeared after about 38. The watchdog added afterwards printed a flushed line per pose, so no later
-run could "stall".
+run could "stall". Rerun with the old buffering, `AutoLod200,Virtual200` was silent for 390 s after the
+same last log line, used CPU time throughout and then finished with all 12 rows. With the buffer off,
+the longest silence was 62 s, one pose. A destroyed virtual arm leaves nothing behind: the
+virtual-geometry pass took 0.001 ms in the arm after it.
 
 **#1871.** `olo_benchmark_capture` was silent for 844 s and 607 s. Its frame wait has a 120 s deadline,
 and it waited once in the current camera and twice in each remaining one: 120 + 3 x 240 = 840 s and
 120 + 2 x 240 = 600 s. No frame came, while marshalled reads still answered, which is what a minimized
 window does. One log also shows the window resized to the size it already had, and GLFW reports that
-only after a 0 x 0 size in between. The capture now stops after 2 s and says so.
+only after a 0 x 0 size in between. `McpBenchmarkCaptureParkedTest` parks a
+headless host the same way: 480 s and a result written before the fix, about 4 s and an error after it.
