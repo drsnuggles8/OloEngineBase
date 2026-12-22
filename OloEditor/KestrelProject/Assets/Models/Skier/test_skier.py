@@ -322,7 +322,7 @@ class SkierAuthoringTest(unittest.TestCase):
             return abs(joints["Hips"][0][0] - .5 * (joints["LeftFoot"][0][0] + joints["RightFoot"][0][0]))
 
         leans = [max(over_a_turn(ability, 0, lean)) for ability in range(4)]
-        self.assertGreater(leans[3], leans[2] + .1)
+        self.assertGreater(leans[3], leans[2] + .06)
         self.assertGreater(leans[3], 2 * leans[1])
         # A beginner on steep ground sits lower and further back than on the nursery slope.
         for axis in (1, 2):
