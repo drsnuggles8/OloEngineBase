@@ -46,18 +46,21 @@ namespace Kestrel.UI
         // Under the centre of the running speed's 20-unit segment (segments start at 69, 21 apart).
         public static float SpeedMarkerX(SimSpeed speed) => 76 + (int)speed * 21;
 
-        private const float HoverWidth = 250;
-        private const float HoverHeight = 30;
+        internal const float HoverWidth = 250;
+        internal const float HoverHeight = 30;
 
-        public static Vector2 HoverPosition(Vector2 cursor, Vector2 viewport, float scale, Vector2 legendInset)
+        // Two lines: what it is, then its numbers (the Guests overlay).
+        public const float HoverHeightTwoLines = 38;
+
+        public static Vector2 HoverPosition(Vector2 cursor, Vector2 viewport, float scale, Vector2 legendInset, float hoverHeight = HoverHeight)
         {
             float x = cursor.X / scale, y = cursor.Y / scale;
             float width = viewport.X / scale, height = viewport.Y / scale;
-            float top = y - HoverHeight - PanelGap;
+            float top = y - hoverHeight - PanelGap;
             if (top < 0)
                 top = y + PanelGap;
             // The legend is anchored to the bottom right and draws over the label.
-            float right = top + HoverHeight + PanelGap > height - legendInset.Y ? width - legendInset.X : width;
+            float right = top + hoverHeight + PanelGap > height - legendInset.Y ? width - legendInset.X : width;
             float left = x + PanelGap;
             if (left + HoverWidth + PanelGap > right)
                 left = x - HoverWidth - PanelGap;
@@ -100,7 +103,7 @@ namespace Kestrel.UI
         public static void DockSizes(Entity dock, Entity maps, Entity menu)
         {
             Size(dock, 56, 64);
-            Size(maps, 56, 186);
+            Size(maps, 56, 227);
             Size(menu, 248, 354);
         }
 

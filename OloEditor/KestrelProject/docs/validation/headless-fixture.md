@@ -231,6 +231,57 @@ instant, digest and domain parts of the fixture and save recordings.
 The separate save during testing and deliberate guest RNG
 divergence exercise resume and the comparison's negative control.
 
+<a id="first-business-lab"></a>
+
+## First Business lab
+
+The CP2 lab (#1866) runs a ski season as a business and checks it with an audit that does
+not trust the ledger. The [business day log](../gameplay/economy.md#native-module-contract-1751)
+counts passes, visitors and meals; the ledger counts money; different code writes each. After
+a run `BusinessAudit::Inspect` (`Source/Kestrel/Simulation/KestrelBusinessAudit.cpp`) reports
+these invariants:
+
+| invariant | holds when |
+|---|---|
+| `business_days_complete` | one closed day is logged for every midnight since the world began |
+| `visits_conserved` | on every day visitors = day passes sold + season-pass visits, and never more than the candidates |
+| `pass_sales_reconcile` | day passes at each day's price plus season passes at theirs equal the ledger's `PassSales` |
+| `food_sales_reconcile` | meals at the meal price equal `FoodAndBeverage` |
+| `days_match_ledger` | the operating lines of a month's days equal the ledger's own month, line by line |
+| `cash_explained` | cash = owner's money + profit + depreciation - capex + loans, over every financial year |
+| `running_costs_post` | lifts and wages cost at least their full rate for every opening hour ([D-18](../gameplay/economy.md#d-18)) |
+| `running_costs_once` | energy, maintenance and wages each equal, to the minor unit, their rates times the seconds the lifts counted themselves (`Lift::CostedSeconds`, `OperatorSeconds`), the last queue after closing included |
+| `season_closed` | the run ended in May with April closed, season passes expired and depreciation charged (season configurations) |
+| `native_demand`, `paid_operators` | no test arrival source and no test staffing took part |
+
+Two loads, as in CP1:
+
+- **The playable valley** ([fixture](../../Fixtures/cp2-first-business.json),
+  [seasons](../../Fixtures/cp2-first-business-season.json)): the First Descent tow and piste on
+  `Scenes/KestrelStart.olo` with a hired operator, from 1 January 1950 to 1 May. One season has the
+  lift only. The other buys one restaurant beside the bottom station on the morning of day 30:
+  the investment. Both report the 14 days before and after day 30 (`compare_day`), so the driver compares
+  the same days with and without it: weather and snow change between the halves too.
+- **The region** ([fixture](../../Fixtures/cp2-region.json)): the guest ladder's 64 lift groups with
+  128 paid operators, ten restaurants and a market (`market_percent`) large enough that the resort's own
+  demand passes 20,000 concurrent guests. The [season](../../Fixtures/cp2-region-season.json) runs from
+  1 December 1958 to 1 May. The [price response](../../Fixtures/cp2-region-prices.json) runs the first open
+  week at six day pass prices on one seed, so that only the price differs.
+
+Each engine step is one simulated hour (`clock_rate` 216,000 at 60 steps a second); the clock still
+ticks minute by minute inside it. From the repo root, after building the Release server:
+
+```powershell
+python OloEditor/KestrelProject/Fixtures/run_headless.py --server bin/Release/OloServer/OloServer.exe --output build-cached/cp2 --first-business 42
+```
+
+The driver runs every configuration twice on the seed and requires equal digests, then compares across
+configurations: each dearer day pass sells fewer passes and keeps more people at home, the best takings
+lie inside the price range, and the restaurant sells meals and raises satisfaction, visitors and the daily result. It prints the
+response table and writes `cp2-summary.json`. `KestrelFirstBusiness.*` in `Kestrel-Tests` runs the
+valley season and a four-group region through the same fixture, and checks that the audit fails when a pass, a
+wage or a lift cost is posted twice or a day, a wage or a visitor goes missing.
+
 <a id="guest-fixture"></a>
 
 ## Guest fixture

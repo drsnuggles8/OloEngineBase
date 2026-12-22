@@ -14,9 +14,12 @@
 #include "OloEngine/Scene/Scene.h"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
+#include <optional>
 #include <queue>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -56,6 +59,112 @@ namespace Kestrel::Guests
             return rank && *rank >= 1 && *rank <= 3 ? static_cast<u8>(*rank) : 0;
         }
 
+        // Where guests arrive and leave: an access node, or in the valley a node inside
+        // the base area.
+        bool IsHome(const KestrelConstructionComponent* site, const PisteNetwork::Network& network, const PisteNetwork::Node& node)
+        {
+            return node.Kind == PisteNetwork::NodeKind::Access ||
+                   (site && site->Parcel == FirstDescent::kParcel && FirstDescent::HasAccess(network, node));
+        }
+
+        constexpr f64 kSquaredWalk = Tuning::kWalkMetres * Tuning::kWalkMetres;
+
+        f64 SquaredMetres(const PisteNetwork::Node& node, f64 x, f64 z)
+        {
+            const f64 dx = node.Position.X / 100.0 - x;
+            const f64 dz = node.Position.Z / 100.0 - z;
+            return dx * dx + dz * dz;
+        }
+
+        // The nearest node of `network` within walking distance that `open` admits, by
+        // squared metres. Ties use the first node ID.
+        template<typename IsOpen>
+        std::optional<std::pair<u64, f64>> NearestStop(const PisteNetwork::Network& network, f64 x, f64 z, IsOpen&& open)
+        {
+            std::optional<std::pair<u64, f64>> stop;
+            for (const auto& [id, node] : network.GetNodes())
+            {
+                const f64 distance = SquaredMetres(node, x, z);
+                if ((stop ? distance < stop->second : distance <= kSquaredWalk) && open(PisteNetwork::ElementKind::Node, id))
+                    stop.emplace(id, distance);
+            }
+            return stop;
+        }
+
+        // Whether guests come past an open node and get home from it, over the open runs
+        // and the lifts that would run in opening hours. At the highest ability tier,
+        // which skis every rank: a stop only experts pass still sells lunch.
+        template<typename IsOpen>
+        FoodStopState WaysAt(const Scene& scene, const PisteNetwork::Network& network, u64 stop, IsOpen&& open)
+        {
+            const auto& nodes = network.GetNodes();
+            const auto& graph = network.GetGraph();
+            const auto* site = Construction::Find(scene);
+            if (IsHome(site, network, nodes.at(stop)))
+                return FoodStopState::Open;
+            const auto* lifts = Lifts::Find(scene);
+            const u64 now = Clock::Now(scene);
+            const auto usable = [&](u64 id, const PisteNetwork::Segment& segment)
+            {
+                if (!open(PisteNetwork::ElementKind::Segment, id) || !open(PisteNetwork::ElementKind::Node, segment.From) ||
+                    !open(PisteNetwork::ElementKind::Node, segment.To))
+                    return false;
+                if (segment.Kind != PisteNetwork::SegmentKind::Lift)
+                    return true;
+                const Lifts::Lift* lift = lifts ? Lifts::FindLift(*lifts, id) : nullptr;
+                if (!lift || !Lifts::RideSecondsOf(scene, *lift))
+                    return false;
+                const Lifts::StopCause cause = Lifts::StatusAt(scene, *lift, now).Cause;
+                return cause == Lifts::StopCause::None || cause == Lifts::StopCause::AfterHours || cause == Lifts::StopCause::OutOfSeason;
+            };
+            // Every node a guest can come to the stop from, or go to from it.
+            const auto reach = [&](bool onward)
+            {
+                std::vector<u64> pending{ stop };
+                std::unordered_set<u64> seen{ stop };
+                while (!pending.empty())
+                {
+                    const auto& links = graph.Nodes.at(pending.back());
+                    pending.pop_back();
+                    for (const u64 id : onward ? links.Outgoing : links.Incoming)
+                    {
+                        const auto& segment = graph.Segments.at(id);
+                        const u64 next = onward ? segment.To : segment.From;
+                        if (seen.contains(next) || !usable(id, segment))
+                            continue;
+                        seen.insert(next);
+                        pending.push_back(next);
+                    }
+                }
+                return seen;
+            };
+            // A guest goes home to the access node they came in by, not to any other.
+            const auto from = reach(false);
+            const auto to = reach(true);
+            FoodStopState state = FoodStopState::NoWayThere;
+            for (const u64 id : from)
+            {
+                if (!IsHome(site, network, nodes.at(id)))
+                    continue;
+                if (to.contains(id))
+                    return FoodStopState::Open;
+                state = FoodStopState::NoWayHome;
+            }
+            return state;
+        }
+
+        // The node an open restaurant or hut stands for: its nearest open one.
+        template<typename IsOpen>
+        std::optional<u64> StopOf(const Scene& scene, const PisteNetwork::Network& network, const Construction::Record& record, IsOpen&& open)
+        {
+            if (!record.Present || record.Kind != Construction::Kind::Building || !ServesFood(record.Definition.ToView()))
+                return std::nullopt;
+            if (const auto gate = Construction::QueryAvailability(scene, record.Id); !gate || !gate->AllowsPassengerRevenue())
+                return std::nullopt;
+            const auto nearest = NearestStop(network, record.Center.x, record.Center.z, open);
+            return nearest ? std::optional(nearest->first) : std::nullopt;
+        }
+
         // Associate a green facility with its nearest open network node.
         // Ties use the first node ID and then the first construction ID.
         template<typename IsOpen>
@@ -66,25 +175,8 @@ namespace Kestrel::Guests
                 return;
             for (const auto& record : site->Records)
             {
-                if (!record.Present || record.Kind != Construction::Kind::Building ||
-                    (record.Definition.ToView() != "kestrel.building.restaurant" && record.Definition.ToView() != "kestrel.building.hut"))
-                    continue;
-                if (const auto gate = Construction::QueryAvailability(scene, record.Id); !gate || !gate->AllowsPassengerRevenue())
-                    continue;
-
-                u32 stop = kUnreachable;
-                f64 best = Tuning::kWalkMetres * Tuning::kWalkMetres;
-                for (const auto& [id, node] : network.GetNodes())
-                {
-                    const f64 dx = node.Position.X / 100.0 - record.Center.x;
-                    const f64 dz = node.Position.Z / 100.0 - record.Center.z;
-                    const f64 distance = dx * dx + dz * dz;
-                    if ((stop == kUnreachable ? distance <= best : distance < best) && open(PisteNetwork::ElementKind::Node, id))
-                    {
-                        best = distance;
-                        stop = NodeIndex(cache, id);
-                    }
-                }
+                const auto node = StopOf(scene, network, record, open);
+                const u32 stop = node ? NodeIndex(cache, *node) : kUnreachable;
                 if (stop == kUnreachable)
                     continue;
                 const i32 nodes = cache.NodeIds.Num();
@@ -224,11 +316,10 @@ namespace Kestrel::Guests
             };
 
             const auto* site = Construction::Find(scene);
-            const bool valley = site && site->Parcel == FirstDescent::kParcel;
             for (const auto& [id, node] : network->GetNodes())
             {
                 cache.NodeIds.Add(id);
-                if (node.Kind == PisteNetwork::NodeKind::Access || (valley && FirstDescent::HasAccess(*network, node)))
+                if (IsHome(site, *network, node))
                     cache.Homes.Add(static_cast<u32>(cache.NodeIds.Num() - 1));
             }
             const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
@@ -497,6 +588,46 @@ namespace Kestrel::Guests
     {
         const auto it = std::lower_bound(cache.Homes.begin(), cache.Homes.end(), homeNode);
         return it != cache.Homes.end() && *it == homeNode ? static_cast<u32>(it - cache.Homes.begin()) : kUnreachable;
+    }
+
+    bool ServesFood(std::string_view definition)
+    {
+        return definition == "kestrel.building.restaurant" || definition == "kestrel.building.hut";
+    }
+
+    FoodStop FindFoodStop(const Scene& scene, f32 x, f32 z, u64 building)
+    {
+        const auto* network = PisteNetwork::Find(scene);
+        if (!network)
+            return {};
+        const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, *network);
+        const auto isOpen = [&](PisteNetwork::ElementKind kind, u64 id)
+        { return availability(kind, id).State == PisteNetwork::Availability::Open; };
+        const auto open = NearestStop(*network, x, z, isOpen);
+        const auto stop = open ? open : NearestStop(*network, x, z, [](PisteNetwork::ElementKind, u64)
+                                                    { return true; });
+        if (!stop)
+            return {};
+        // A building serves its nearest open stop only (LocateServices), so another
+        // stop with a way home does not help one whose nearest is a dead end.
+        FoodStopState state = open ? WaysAt(scene, *network, stop->first, isOpen) : FoodStopState::Closed;
+        // Guests at a stop go to the first open building recorded there (LocateServices).
+        if (const auto* site = Construction::Find(scene); site && state == FoodStopState::Open)
+        {
+            const auto& node = network->GetNodes().at(stop->first);
+            for (const auto& record : site->Records)
+            {
+                if (record.Id == building)
+                    break;
+                // Only a building within the walk can serve it: this runs every frame while one is placed.
+                if (SquaredMetres(node, record.Center.x, record.Center.z) <= kSquaredWalk && StopOf(scene, *network, record, isOpen) == stop->first)
+                {
+                    state = FoodStopState::Served;
+                    break;
+                }
+            }
+        }
+        return { stop->first, state, static_cast<f32>(std::sqrt(stop->second)) };
     }
 
     void RefreshRouting(const Scene& scene, RoutingCache& cache, u64 at)

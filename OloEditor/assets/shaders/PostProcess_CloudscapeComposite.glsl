@@ -8,6 +8,11 @@
 //     result = sceneColor * cloudTransmittance + cloudInscatter
 // This runs BEFORE the fog pass in the post chain, so the froxel fog +
 // analytic tail apply aerial perspective over the clouds for free.
+//
+// The ground fade (issue #2151) also happens here: clouds in front of geometry
+// fade for a camera inside or above the layer, clouds against the sky stay. It
+// runs after pass B on purpose, so the temporal history never contains it and a
+// zoom or tilt cannot leave a ghost of it.
 // =============================================================================
 
 #type vertex
@@ -63,6 +68,21 @@ layout(binding = 1) uniform sampler2D u_CloudResolved; // half-res resolved clou
 layout(binding = 19) uniform sampler2D u_DepthTexture; // full-res scene depth
 #endif
 
+#include "include/NoiseCommon.glsl"
+#include "include/CloudscapeCommon.glsl"
+#include "include/SkyDepth.glsl"
+
+layout(std140, binding = 0) uniform CameraMatrices {
+    mat4 u_ViewProjection;
+    mat4 u_View;
+    mat4 u_Projection;
+    vec3 u_CameraPosition;
+    float _padding0;
+    mat4 u_PrevViewProjection;
+    vec3 u_RenderOrigin;
+    float _padding1;
+};
+
 void main()
 {
     vec3 scene = texture(u_SceneColor, v_TexCoord).rgb;
@@ -73,6 +93,7 @@ void main()
     // dominate cloud coverage, where a plain bilinear tap is already right.
     float centerDepth = texture(u_DepthTexture, v_TexCoord).r;
     vec2 halfTexel = 1.0 / vec2(textureSize(u_CloudResolved, 0));
+    float groundFade = cloudGroundFade(u_CameraPosition.y + u_RenderOrigin.y);
 
     vec4 cloud = vec4(0.0);
     float weightSum = 0.0;
@@ -87,7 +108,12 @@ void main()
             float tapDepth = texture(u_DepthTexture, uv).r;
             float depthDelta = abs(tapDepth - centerDepth);
             float w = exp(-depthDelta * 400.0) + 1.0e-3;
-            cloud += texture(u_CloudResolved, uv) * w;
+            // Faded per tap, so an outline against the sky blends over the
+            // same footprint as the clouds themselves.
+            vec4 tap = texture(u_CloudResolved, uv);
+            if (!oloDepthIsSky(tapDepth))
+                tap = mix(tap, vec4(0.0, 0.0, 0.0, 1.0), groundFade);
+            cloud += tap * w;
             weightSum += w;
         }
     }
