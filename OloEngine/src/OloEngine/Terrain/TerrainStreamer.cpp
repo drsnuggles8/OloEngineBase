@@ -254,7 +254,7 @@ namespace OloEngine
     // Share the centre's layers, but never its splatmap or VT address.
     // Each tile owns only two small weight maps. Extend rules that
     // touch an endpoint to the signed horizon's full height range.
-    void TerrainStreamer::PrepareHorizonWeights(const TArray<TerrainLayerRule>& source)
+    void TerrainStreamer::PrepareHorizonWeights(const TArray<TerrainLayerRule>& source, const TerrainFormLayers& formLayers)
     {
         TUniqueLock<FSharedMutex> lock(m_TileMutex);
         TArray<TerrainLayerRule> rules;
@@ -278,7 +278,7 @@ namespace OloEngine
             }
             auto weights = Ref<TerrainMaterial>::Create();
             TerrainGenerator::GenerateSplatmap(*weights, *tile->GetTerrainData(), rules, tile->TileResolution,
-                                               tile->WorldSizeX, tile->WorldSizeZ, tile->HeightScale);
+                                               tile->WorldSizeX, tile->WorldSizeZ, tile->HeightScale, formLayers);
             tile->SetMaterial(weights);
         }
     }
@@ -424,14 +424,20 @@ namespace OloEngine
         tile->SetState(TerrainTile::State::Loading);
 
         const bool horizon = static_cast<bool>(m_Centre);
+        const std::string formPath = horizon && m_Centre->GetRecipe() && m_Centre->GetRecipe()->HorizonForm
+                                         ? (m_Centre->GetRecipe()->HorizonDirectory / TerrainRecipe::FormName(gridX, gridZ)).string()
+                                         : std::string{};
 
         // Async load: CPU heightmap parsing happens on background thread
         // GPU upload deferred to ProcessCompletedLoads on the main thread
-        auto loadTask = Tasks::Launch("TerrainTileLoad", [tile, tilePath, horizon]() mutable -> bool
+        auto loadTask = Tasks::Launch("TerrainTileLoad", [tile, tilePath, horizon, formPath]() mutable -> bool
                                       {
                 if (horizon)
                 {
                     const bool loaded = tile->LoadHorizon(tilePath.ToStdString(), tile->TileResolution);
+                    // Without its shares the mountain is still there, by the height and slope rules.
+                    if (loaded && !formPath.empty() && !tile->LoadHorizonForm(formPath))
+                        OLO_CORE_ERROR("TerrainStreamer: Tile[{},{}] is drawn without its form", tile->GridX, tile->GridZ);
                     tile->SetState(loaded ? TerrainTile::State::Loaded : TerrainTile::State::Unloaded);
                     return loaded;
                 }

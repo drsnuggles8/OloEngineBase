@@ -5,6 +5,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/Texture.h"
+#include "OloEngine/Terrain/TerrainForm.h"
 
 #include <glm/glm.hpp>
 #include <filesystem>
@@ -26,10 +27,14 @@ namespace OloEngine
         i32 Radius = 0;
         u32 TileResolution = 65;
         std::optional<ForestMask> Forest{};
+        std::optional<TerrainFormSource> Form{};
+        // Each horizon tile has a form_X_Z.png of shares beside its heights.
+        bool HorizonForm = false;
 
         [[nodiscard]] static std::optional<TerrainRecipe> Read(const std::filesystem::path& file);
         [[nodiscard]] static std::optional<TerrainRecipe> Parse(std::istream& input, const std::filesystem::path& directory);
         [[nodiscard]] static std::string TileName(i32 x, i32 z);
+        [[nodiscard]] static std::string FormName(i32 x, i32 z);
     };
 
     class TerrainData : public Asset
@@ -54,6 +59,30 @@ namespace OloEngine
         {
             return m_Recipe;
         }
+        // The drawn form of a recipe's field (issue #2173). Loaded by the first view
+        // that asks, never by a server. A failed load is logged once and not
+        // repeated. Every call brings the form up to date with the heights.
+        [[nodiscard]] Ref<TerrainForm> LoadForm(f32 heightScale);
+        // A horizon tile's shares, decoded on its worker.
+        void SetForm(Ref<TerrainForm> form)
+        {
+            m_Form = std::move(form);
+        }
+        [[nodiscard]] const Ref<TerrainForm>& GetForm() const
+        {
+            return m_Form;
+        }
+        // The material layers the form's shares go to, for this terrain's layer list.
+        void SetFormLayers(const TerrainFormLayers& layers)
+        {
+            m_FormLayers = layers;
+        }
+        [[nodiscard]] const TerrainFormLayers& GetFormLayers() const
+        {
+            return m_FormLayers;
+        }
+        // `bounds` is a changed post rectangle, half open.
+        void FollowFormEdit(glm::uvec4 bounds, f32 heightScale);
         [[nodiscard]] bool SetForestMask(std::optional<ForestMask> mask);
 
         // Supply all segments after a commit, undo or load. An empty set
@@ -241,9 +270,14 @@ namespace OloEngine
 
       private:
         [[nodiscard]] static u64 NextRuntimeId() noexcept;
+        void ForgetForm();
 
         u64 m_RuntimeId = NextRuntimeId();
         std::optional<TerrainRecipe> m_Recipe;
+        Ref<TerrainForm> m_Form;
+        TArray<f32> m_SurveyedHeights; // the recipe's own heights, once a form is loaded
+        TerrainFormLayers m_FormLayers;
+        bool m_FormTried = false;
         TArray<ForestCorridor> m_Clearings;
         u64 m_ClearingRevision = 0;
         u32 m_Resolution = 0; // Heightmap is m_Resolution × m_Resolution

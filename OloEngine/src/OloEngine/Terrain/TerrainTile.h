@@ -51,6 +51,8 @@ namespace OloEngine
         // The signed horizon spans [-1,3] times the central height scale.
         // Decode on a worker. Stitch to the current CPU field at publication.
         [[nodiscard]] bool LoadHorizon(const std::string& path, u32 expectedResolution);
+        // The tile's shares of rock, scree and open sky (issue #2173). Worker safe.
+        [[nodiscard]] bool LoadHorizonForm(const std::string& path);
         // True only when this tile has changes to publish.
         [[nodiscard]] bool MatchCentreBorder(const TerrainData& centre);
         [[nodiscard]] std::span<const f32> CentreEdgeMetres() const

@@ -122,7 +122,7 @@ namespace OloEngine
 
         // Set shared material for all tiles
         void SetMaterial(const Ref<TerrainMaterial>& material);
-        void PrepareHorizonWeights(const TArray<TerrainLayerRule>& source);
+        void PrepareHorizonWeights(const TArray<TerrainLayerRule>& source, const TerrainFormLayers& formLayers = {});
 
         // Stitch edges between loaded neighboring tiles
         void StitchLoadedTiles();

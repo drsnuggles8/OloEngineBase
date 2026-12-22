@@ -332,15 +332,13 @@ namespace OloEngine::Tests
         std::cout << "[ KESTREL ] wrote " << r.Heightmap.generic_string() << "\n";
     }
 
-    TEST(KestrelSliceTerrain, ImportsTheHorizonFromBothSources)
+    TEST(KestrelSliceTerrain, TheHorizonStandsWhereGlo30HasIt)
     {
         const char* westFile = std::getenv("OLO_KESTREL_TERRAIN_SOURCE");
         const char* eastFile = std::getenv("OLO_KESTREL_TERRAIN_EAST");
         const char* mode = std::getenv("OLO_KESTREL_TERRAIN_CROP");
         if (!westFile || !eastFile || !mode)
             GTEST_SKIP() << "run tools/kestrel-terrain/build_terrain.py with both verified GLO-30 sources";
-        const bool write = std::string_view(mode) == "write";
-        ASSERT_TRUE(write || std::string_view(mode) == "check");
         const Recipe r = LoadRecipe();
         std::ifstream in(TerrainDir() / "SliceValley.terrain.json");
         const auto horizon = nlohmann::json::parse(in).at("Crops").at("Horizon");
@@ -368,8 +366,10 @@ namespace OloEngine::Tests
         }
         std::cout << "[ KESTREL ] curved horizon " << field.Resolution << "^2, " << field.MinMetres << " .. "
                   << field.MaxMetres << " m\n";
-        if (write)
-            fs::create_directories(folder);
+        // The tiles are the finer survey's (build_form.py), which has no forest on it.
+        // Two independent sources, projected by two programs: a mountain in the wrong
+        // place or upside down cannot agree like this.
+        std::vector<f32> differences;
         for (i32 z = -radius; z <= radius; ++z)
             for (i32 x = -radius; x <= radius; ++x)
             {
@@ -384,17 +384,19 @@ namespace OloEngine::Tests
                                                heights, error))
                     << error.ToView();
                 const auto file = folder / std::format("tile_{}_{}.png", x, z);
-                if (write)
-                {
-                    ASSERT_TRUE(WriteHeightmapPng16(file, resolution, heights, error)) << error.ToView();
-                }
                 TArray<f32> decoded;
                 u32 actual = 0;
                 ASSERT_TRUE(TerrainData::DecodeHeightmapFile(file.string(), decoded, actual)) << file;
                 ASSERT_EQ(actual, resolution);
                 for (i32 i = 0; i < heights.Num(); ++i)
-                    ASSERT_NEAR(decoded[i], heights[i], 1.0f / 65535.0f) << file << " post " << i;
+                    differences.push_back(std::abs(decoded[i] - heights[i]) * 4.0f * r.HeightScaleMetres);
             }
+        std::ranges::sort(differences);
+        const f32 middle = differences[differences.size() / 2];
+        const f32 most = differences[differences.size() * 99 / 100];
+        std::cout << "[ KESTREL ] horizon against GLO-30: median " << middle << " m, 99th percentile " << most << " m\n";
+        EXPECT_LT(middle, 12.0f);
+        EXPECT_LT(most, 60.0f);
     }
 
     TEST(KestrelSliceTerrain, CommittedHeightmapIsTheImportOfTheCommittedCrop)
@@ -740,12 +742,7 @@ namespace OloEngine::Tests
                 const u32 sample = (z == 0 ? i : row) * (last + 1) + (x == 0 ? i : col);
                 EXPECT_TRUE(Math::BitwiseEqual(edge[i], data->GetHeightData()[sample] * tile.HeightScale));
             }
-            TerrainChunk chunk;
-            chunk.BuildGeometry(*tile.GetTerrainData(), 0, 0, 1, 1, 10000, 8000, tile.HeightScale);
-            const u32 original = chunk.GetIndexCount();
-            chunk.RefineHorizonEdge({ x, z }, edge);
-            EXPECT_EQ(chunk.GetIndexCount(), original + (last - 64) * 3);
-            EXPECT_GE(chunk.GetBounds().Max.y, edge[post]);
+            // TerrainHorizonMesh.TheRimCarriesEveryPostOfThePlayableSquare follows the edge into the mesh.
         }
     }
 

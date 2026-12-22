@@ -67,6 +67,10 @@ layout(std140, binding = 10) uniform TerrainParams {
     // mode x = -1, yz = fade distances in metres, w = horizon flag.
     vec4 u_TerrainMacroParams;
     vec4 u_TerrainPatchMorph;
+    // The terrain's form (issue #2173): x = relief map bound (0/1), y = distance
+    // it is absent within, z = distance it is whole beyond, w = open-sky map
+    // bound (0/1). Packed by TerrainSurfaceShading::PackReliefParams.
+    vec4 u_TerrainReliefParams;
 };
 
 #endif // TERRAIN_PARAMS_BLOCK_GLSL

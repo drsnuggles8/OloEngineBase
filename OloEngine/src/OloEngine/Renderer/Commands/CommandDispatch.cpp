@@ -3374,6 +3374,10 @@ namespace OloEngine
         // skip its bind. A terrain with no macro map binds nothing; its UBO
         // flag keeps the shader off the slot.
         BindTrackedTexture(api, cmd->macroMapTextureID, ShaderBindingLayout::TEX_DIFFUSE);
+        // The form's two maps (issue #2173) ride the next two material slots, tracked
+        // for the same reason.
+        BindTrackedTexture(api, cmd->openSkyMapTextureID, ShaderBindingLayout::TEX_SPECULAR);
+        BindTrackedTexture(api, cmd->reliefMapTextureID, ShaderBindingLayout::TEX_NORMAL);
 
         // Terrain virtual texturing (issue #715). Persistent lifetime, like the
         // splat/layer textures above: both resources are owned by the terrain's

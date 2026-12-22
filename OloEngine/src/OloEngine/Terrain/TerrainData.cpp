@@ -54,6 +54,53 @@ namespace OloEngine
         return std::format("tile_{}_{}.png", x, z);
     }
 
+    std::string TerrainRecipe::FormName(i32 x, i32 z)
+    {
+        return std::format("form_{}_{}.png", x, z);
+    }
+
+    Ref<TerrainForm> TerrainData::LoadForm(f32 heightScale)
+    {
+        // A full rebuild asks again, possibly after edits nobody reported one by one.
+        if (m_FormTried)
+        {
+            FollowFormEdit({ 0, 0, m_Resolution, m_Resolution }, heightScale);
+            return m_Form;
+        }
+        if (!m_Recipe || !m_Recipe->Form)
+            return m_Form;
+        m_FormTried = true;
+        u32 resolution = 0;
+        // The heights in memory can already carry the grades of a loaded game.
+        if (!DecodeHeightmapFile(m_Recipe->Heightmap.string(), m_SurveyedHeights, resolution) || resolution != m_Resolution)
+        {
+            OLO_CORE_ERROR("TerrainData: the terrain form was not loaded: '{}' is not this field", m_Recipe->Heightmap.string());
+            m_SurveyedHeights.Reset();
+            return m_Form;
+        }
+        m_Form = TerrainForm::Load(m_Recipe->Form->Relief, m_Recipe->Form->Shares);
+        if (m_Form && !std::ranges::equal(GetHeightData(), m_SurveyedHeights, [](f32 a, f32 b)
+                                          { return Math::BitwiseEqual(a, b); }))
+            FollowFormEdit({ 0, 0, m_Resolution, m_Resolution }, heightScale);
+        return m_Form;
+    }
+
+    void TerrainData::ForgetForm()
+    {
+        m_Form = nullptr;
+        m_SurveyedHeights.Reset();
+        m_FormTried = false;
+    }
+
+    void TerrainData::FollowFormEdit(glm::uvec4 bounds, f32 heightScale)
+    {
+        if (!m_Form || m_SurveyedHeights.IsEmpty())
+            return;
+        const auto& heights = GetHeightData();
+        m_Form->Follow({ heights.GetData(), static_cast<sizet>(heights.Num()) },
+                       { m_SurveyedHeights.GetData(), static_cast<sizet>(m_SurveyedHeights.Num()) }, m_Resolution, heightScale, bounds);
+    }
+
     std::optional<TerrainRecipe> TerrainRecipe::Read(const std::filesystem::path& file)
     {
         std::ifstream input(file);
@@ -101,6 +148,24 @@ namespace OloEngine
                     mask.Openings.Add(disk);
                 }
             }
+            if (const auto& terrain = root.at("Terrain"); terrain.contains("Form"))
+            {
+                const auto& form = terrain.at("Form");
+                const auto relief = form.at("Relief").get<std::string>();
+                const auto shares = form.at("Shares").get<std::string>();
+                if (!leaf(relief) || !relief.ends_with(".png") || !leaf(shares) || !shares.ends_with(".png"))
+                    return std::nullopt;
+                auto& source = recipe.Form.emplace();
+                source.Relief = parent / relief;
+                source.Shares = parent / shares;
+                source.NearMetres = form.value("NearMetres", source.NearMetres);
+                source.FarMetres = form.value("FarMetres", source.FarMetres);
+                source.RockLayer = form.value("RockLayer", std::string{});
+                source.ScreeLayer = form.value("ScreeLayer", std::string{});
+                if (!std::isfinite(source.NearMetres) || !std::isfinite(source.FarMetres) || source.NearMetres < 0.0f ||
+                    source.FarMetres <= source.NearMetres)
+                    return std::nullopt;
+            }
             if (root.contains("Crops") && !root.at("Crops").is_object())
                 return std::nullopt;
             if (!root.contains("Crops") || !root.at("Crops").contains("Horizon"))
@@ -109,19 +174,19 @@ namespace OloEngine
             const auto directory = horizon.at("Directory").get<std::string>();
             const auto& radius = horizon.at("RadiusTiles");
             const auto& resolution = horizon.at("TileResolution");
-            // Additional posts improve the weights and per-pixel normals
-            // independently of the 64-quad geometry. Each control point
-            // must still land on a post.
+            // The tile's mesh takes its vertices from these posts
+            // (TerrainHorizonMesh), and every 64th part of an edge is one.
             if (!resolution.is_number_unsigned() ||
                 (resolution != 65 && resolution != 129 && resolution != 257 && resolution != 513))
                 return std::nullopt;
-            // Each coarse tile is one fixed 64-quad patch. Bound both the
-            // queue and the resident set before issuing any streaming work.
+            // Bound both the queue and the resident set before issuing any
+            // streaming work.
             if (!leaf(directory) || !radius.is_number_unsigned() || radius < 1 || radius > 4)
                 return std::nullopt;
             recipe.HorizonDirectory = parent / directory;
             recipe.Radius = radius.get<i32>();
             recipe.TileResolution = resolution.get<u32>();
+            recipe.HorizonForm = horizon.value("Form", false);
             return recipe;
         }
         catch (const nlohmann::json::exception&)
@@ -287,6 +352,7 @@ namespace OloEngine
         m_Resolution = data->m_Resolution;
         m_Heights = std::move(data->m_Heights);
         m_Recipe = std::move(data->m_Recipe);
+        ForgetForm();
         (void)SetForestClearings({});
         UploadToGPU();
         OLO_CORE_INFO("TerrainData: Loaded {}x{} heightmap from '{}'", m_Resolution, m_Resolution, path);
@@ -298,6 +364,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         m_Recipe.reset();
+        ForgetForm();
         (void)SetForestClearings({});
         m_Resolution = resolution;
         m_Heights.Init(defaultHeight, static_cast<sizet>(resolution) * resolution);
@@ -311,6 +378,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         m_Recipe.reset();
+        ForgetForm();
         (void)SetForestClearings({});
         m_Resolution = resolution;
         sizet totalPixels = static_cast<sizet>(resolution) * resolution;

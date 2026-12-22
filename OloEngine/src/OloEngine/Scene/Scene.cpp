@@ -15610,6 +15610,12 @@ namespace OloEngine
                             terrain.m_Streamer->InitializeHorizon(terrain.m_TerrainData, extent, terrain.m_HeightScale);
                         }
 
+                        // What the mountain looks like beyond the ground it is played
+                        // on (issue #2173). Loaded here, by a view: a server has no
+                        // use for it, and nothing in it is a height.
+                        if (auto form = terrain.m_TerrainData->LoadForm(terrain.m_HeightScale); form && !form->UploadToGPU())
+                            terrain.m_TerrainData->SetForm(nullptr);
+
                         // Build chunks + quadtree
                         if (!terrain.m_ChunkManager)
                         {
@@ -15672,17 +15678,30 @@ namespace OloEngine
                         }
                     }
 
+                    // Which layers the form's rock and scree go to. Asked again only
+                    // when the layer list or the field changed: a missing name is an
+                    // error in the log, once.
+                    if (terrain.m_AutoSplatNeedsRebuild && terrain.m_Material && terrain.m_TerrainData)
+                    {
+                        const auto& recipe = terrain.m_TerrainData->GetRecipe();
+                        terrain.m_TerrainData->SetFormLayers(recipe && recipe->Form ? TerrainFormLayers::Resolve(*recipe->Form, *terrain.m_Material)
+                                                                                    : TerrainFormLayers{});
+                    }
+                    const TerrainFormLayers formLayers = terrain.m_TerrainData ? terrain.m_TerrainData->GetFormLayers() : TerrainFormLayers{};
+
                     // A committed grade updates only chunks and weights in
                     // the footprint. Its collision body was updated in place.
                     if (terrain.m_ChunkManager && terrain.m_TerrainData)
                     {
                         const glm::vec2 extent{ terrain.m_WorldSizeX, terrain.m_WorldSizeZ };
                         const auto edited = terrain.m_ChunkManager->RefreshEditedChunks(*terrain.m_TerrainData, extent, terrain.m_HeightScale);
+                        if (edited)
+                            terrain.m_TerrainData->FollowFormEdit(*edited, terrain.m_HeightScale);
                         if (edited && terrain.m_AutoMaterial && !terrain.m_AutoSplatNeedsRebuild && terrain.m_Material &&
                             terrain.m_Material->IsBuilt() && !terrain.m_LayerRules.IsEmpty())
                         {
                             TerrainGenerator::RefreshSplatmapRegion(*terrain.m_Material, *terrain.m_TerrainData, terrain.m_LayerRules,
-                                                                    glm::vec3(extent, terrain.m_HeightScale), *edited);
+                                                                    glm::vec3(extent, terrain.m_HeightScale), *edited, formLayers);
                         }
                     }
 
@@ -15698,7 +15717,7 @@ namespace OloEngine
                         TerrainGenerator::GenerateSplatmap(
                             *terrain.m_Material, *terrain.m_TerrainData, terrain.m_LayerRules,
                             terrain.m_SplatmapGenResolution,
-                            terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale);
+                            terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale, formLayers);
                         terrain.m_AutoSplatNeedsRebuild = false;
                         if (terrain.m_Streamer && terrain.m_TerrainData->GetRecipe())
                             terrain.m_Streamer->SetMaterial(nullptr);
@@ -15721,7 +15740,7 @@ namespace OloEngine
                     {
                         terrain.m_Streamer->Update(glm::vec3(0.0f), m_TerrainFrameCounter);
                         if (terrain.m_AutoMaterial && terrain.m_Material && terrain.m_Material->IsBuilt() && !terrain.m_LayerRules.IsEmpty())
-                            terrain.m_Streamer->PrepareHorizonWeights(terrain.m_LayerRules);
+                            terrain.m_Streamer->PrepareHorizonWeights(terrain.m_LayerRules, formLayers);
                     }
 
                     // ── Adaptive virtual texturing (issue #715) ──
@@ -16354,6 +16373,21 @@ namespace OloEngine
                                 terrainUBOData.MacroParams = canopy->Parameters(horizon);
                             }
 
+                            // The terrain's form (issue #2173).
+                            RHI::ResourceHandle reliefMapID{};
+                            RHI::ResourceHandle openSkyMapID{};
+                            if (const auto form = terrainData ? terrainData->GetForm() : nullptr)
+                            {
+                                if (const auto relief = form->GetReliefMap())
+                                    reliefMapID = relief->GetRHIHandle();
+                                if (const auto sky = form->GetOpenSkyMap())
+                                    openSkyMapID = sky->GetRHIHandle();
+                                const auto& recipe = terrainData->GetRecipe();
+                                const TerrainFormSource source = recipe && recipe->Form ? *recipe->Form : TerrainFormSource{};
+                                terrainUBOData.ReliefParams = TerrainSurfaceShading::PackReliefParams(
+                                    reliefMapID.IsValid(), source.NearMetres, source.FarMetres, openSkyMapID.IsValid());
+                            }
+
                             // Virtual texturing (issue #715). PER TERRAIN, not per
                             // tile: slice 1's virtual image covers one terrain's UV
                             // space, and a streamed terrain's tiles each have their
@@ -16425,7 +16459,7 @@ namespace OloEngine
                                     tileModel, gpuUBO, entityID,
                                     gpuQuadtree->GetDrawArgsHandle(),
                                     gpuQuadtree->GetVisibleNodesHandle(),
-                                    vtBindings, macroMapID);
+                                    vtBindings, macroMapID, reliefMapID, openSkyMapID);
                                 if (packet)
                                     Renderer3D::SubmitPacket(packet);
 
@@ -16459,7 +16493,7 @@ namespace OloEngine
                                         terrainShader,
                                         heightmapID, tileSplatmapID, tileSplatmap1ID,
                                         tileAlbedoArrayID, tileNormalArrayID, tileArmArrayID,
-                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID);
+                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID, reliefMapID, openSkyMapID);
                                     if (packet)
                                         Renderer3D::SubmitPacket(packet);
                                 }
@@ -16485,7 +16519,7 @@ namespace OloEngine
                                         terrainShader,
                                         heightmapID, tileSplatmapID, tileSplatmap1ID,
                                         tileAlbedoArrayID, tileNormalArrayID, tileArmArrayID,
-                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID);
+                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID, reliefMapID, openSkyMapID);
                                     if (packet)
                                         Renderer3D::SubmitPacket(packet);
                                 }

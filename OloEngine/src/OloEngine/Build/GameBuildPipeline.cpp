@@ -989,11 +989,21 @@ namespace OloEngine
                 if (const auto recipe = TerrainRecipe::Read(source))
                 {
                     enqueueSibling(reference.Stored.parent_path() / recipe->Heightmap.filename());
+                    if (recipe->Form)
+                    {
+                        enqueueSibling(reference.Stored.parent_path() / recipe->Form->Relief.filename());
+                        enqueueSibling(reference.Stored.parent_path() / recipe->Form->Shares.filename());
+                    }
                     const auto tiles = reference.Stored.parent_path() / recipe->HorizonDirectory.filename();
                     for (i32 z = -recipe->Radius; z <= recipe->Radius; ++z)
                         for (i32 x = -recipe->Radius; x <= recipe->Radius; ++x)
-                            if (x != 0 || z != 0)
-                                enqueueSibling(tiles / TerrainRecipe::TileName(x, z));
+                        {
+                            if (x == 0 && z == 0)
+                                continue;
+                            enqueueSibling(tiles / TerrainRecipe::TileName(x, z));
+                            if (recipe->HorizonForm)
+                                enqueueSibling(tiles / TerrainRecipe::FormName(x, z));
+                        }
                 }
                 else
                     report(referrer + " (invalid terrain recipe)");

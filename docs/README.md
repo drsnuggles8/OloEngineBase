@@ -93,6 +93,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/kestrel-game-ui.md](guides/kestrel-game-ui.md) — KESTREL HUD, lift info panel, notification feed, build menu and map overlays: the read-only state seam they read and where the style lives.
 - [guides/procedural-terrain.md](guides/procedural-terrain.md) — procedural terrain generation.
 - [guides/terrain-at-scale.md](guides/terrain-at-scale.md) — resident gameplay heights, grading, strategy-camera LOD and streamed horizons.
+- [guides/terrain-form.md](guides/terrain-form.md) — a finer survey's slope, rock and open sky drawn on unchanged ground, and the adaptive mesh of the horizon.
 - [guides/corridor-mask.md](guides/corridor-mask.md) — variable-width spline masks for terrain samples and foliage.
 - [guides/terrain-data-overlay.md](guides/terrain-data-overlay.md) — show a game's per-area data (slope, run grades, snow) on the whole terrain, with a legend and colour-independent patterns.
 - [guides/real-terrain-import.md](guides/real-terrain-import.md) — elevation GeoTIFFs (Copernicus GLO-30) into true-scale terrain, and what the GLO-30 licence permits and requires.

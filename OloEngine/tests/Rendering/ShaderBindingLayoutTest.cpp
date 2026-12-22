@@ -93,7 +93,7 @@ TEST(ShaderBindingLayout, TerrainUBOSizeStable)
     // and forgetting the shader is a single-file fix rather than the
     // thirteen-copy hunt it used to be.
     EXPECT_EQ(offsetof(UBOStructures::TerrainUBO, PatchMorph), 2304u);
-    EXPECT_EQ(sizeof(UBOStructures::TerrainUBO), 2320u);
+    EXPECT_EQ(sizeof(UBOStructures::TerrainUBO), 2336u);
 }
 
 TEST(ShaderBindingLayout, BrushPreviewUBOSizeStable)

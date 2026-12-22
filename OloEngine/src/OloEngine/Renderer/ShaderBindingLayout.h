@@ -631,6 +631,12 @@ namespace OloEngine
             // metre of node span. Zero for ordinary terrain and casters.
             glm::vec4 PatchMorph{ 0.0f };
 
+            // The terrain's form (issue #2173): x = relief map bound (0/1),
+            // y = distance it is absent within, z = distance it is whole beyond,
+            // w = open-sky map bound (0/1). Packing owner:
+            // TerrainSurfaceShading::PackReliefParams. All zero without a form.
+            glm::vec4 ReliefParams{ 0.0f };
+
             static constexpr u32 GetSize()
             {
                 return sizeof(TerrainUBO);
@@ -3020,11 +3026,11 @@ namespace OloEngine
     // 144 before issue #715 appended the three virtual-texture vec4s (-> 192);
     // slices 3+4 appended VTParams3 and the 64-sector x 2-vec4 adaptive table
     // (-> 2256); #1336 appended the ambient-ladder vec4 (-> 2272); #1721 the
-    // two-scale layer sampling and macro-map vec4s (-> 2304), #1733 PatchMorph (-> 2320). Bumping this is
+    // two-scale layer sampling and macro-map vec4s (-> 2304), #1733 PatchMorph (-> 2320), #2173 ReliefParams (-> 2336). Bumping this is
     // only half the edit: the GLSL block lives in
     // include/TerrainParamsBlock.glsl and is declared ONCE for all eight
     // terrain shaders (see that file for why).
-    static_assert(sizeof(UBOStructures::TerrainUBO) == 2320, "TerrainUBO unexpected size — update include/TerrainParamsBlock.glsl");
+    static_assert(sizeof(UBOStructures::TerrainUBO) == 2336, "TerrainUBO unexpected size — update include/TerrainParamsBlock.glsl");
     static_assert(sizeof(UBOStructures::BrushPreviewUBO) == 32, "BrushPreviewUBO unexpected size — update GLSL layout");
     // 48 before issue #433 appended the two impostor vec4s (-> 80); #1233
     // appended MeshParams and MeshViewPos (-> 112); #1234 appended the four
@@ -4697,6 +4703,9 @@ namespace OloEngine
                            // matches "Depth" above; naming it is what makes the
                            // move visible rather than accidental.)
                            name == "u_NormalDepthAtlas" ||
+                           // The terrain form's open sky (issue #2173). Terrain is
+                           // not drawn through the material system: see TEX_DIFFUSE.
+                           name == "u_TerrainOpenSkyMap" ||
                            // Skin diffusion (issue #1241): the vertical pass
                            // reads the UNBLURRED hand-off here so it can output
                            // `blur - original` for the additive blend into scene
@@ -4758,6 +4767,9 @@ namespace OloEngine
                            name == "u_Reservoir1";
                 case TEX_NORMAL:
                     return name.contains("Normal") || name.contains("normal") ||
+                           // The terrain form's added slope (issue #2173), under
+                           // terrain only, like u_TerrainOpenSkyMap one slot down.
+                           name == "u_TerrainReliefMap" ||
                            // SSGI shared surface-history resolve (#976), pass-local
                            // fullscreen reuse with no material bound.
                            name == "u_SurfaceHistory" ||

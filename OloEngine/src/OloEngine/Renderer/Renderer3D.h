@@ -947,7 +947,10 @@ namespace OloEngine
             const TerrainVTBindings& virtualTexture = {},
             // The terrain's macro map (issue #1721); null for a terrain
             // without one. The caller sets TerrainUBO::MacroParams to match.
-            RHI::ResourceHandle macroMapID = {});
+            RHI::ResourceHandle macroMapID = {},
+            // The terrain's form (issue #2173), with TerrainUBO::ReliefParams.
+            RHI::ResourceHandle reliefMapID = {},
+            RHI::ResourceHandle openSkyMapID = {});
 
         static CommandPacket* DrawVoxelMesh(
             RHI::ResourceHandle vaoID, u32 indexCount,

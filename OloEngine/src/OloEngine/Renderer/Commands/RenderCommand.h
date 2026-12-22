@@ -929,6 +929,10 @@ namespace OloEngine
         // when the terrain has none; the UBO's MacroParams.x carries the
         // matching flag, so the shader never samples an unbound slot.
         RHI::ResourceHandle macroMapTextureID{};
+        // The terrain's form (issue #2173), at TEX_NORMAL and TEX_SPECULAR. Null
+        // without one; the UBO's ReliefParams carries the matching flags.
+        RHI::ResourceHandle reliefMapTextureID{};
+        RHI::ResourceHandle openSkyMapTextureID{};
 
         // Transform
         glm::mat4 transform = glm::mat4(1.0f);

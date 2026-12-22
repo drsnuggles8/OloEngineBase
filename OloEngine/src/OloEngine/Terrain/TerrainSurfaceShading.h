@@ -91,4 +91,31 @@ namespace OloEngine::TerrainSurfaceShading
         return macroMapBound ? glm::vec4(1.0f, kMacroTintScale, kMacroWetAlbedoFactor, kMacroWetRoughness)
                              : glm::vec4(0.0f);
     }
+
+    // ── Form (issue #2173) ──────────────────────────────────────────────────
+
+    // How much of the relief a pixel at this distance shows. GLSL twin:
+    // oloTerrainReliefShare in include/TerrainRelief.glsl.
+    [[nodiscard]] inline f32 ReliefShare(const f32 viewDistance, const f32 nearMetres, const f32 farMetres)
+    {
+        const f32 t = std::clamp((viewDistance - nearMetres) / (farMetres - nearMetres), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    }
+
+    // The tile-local normal of ground whose height map has `heightNormal`, with
+    // `share` of the relief's slope added. GLSL twin: oloTerrainReliefNormalLocal.
+    [[nodiscard]] inline glm::vec3 ReliefNormal(const glm::vec3& heightNormal, const glm::vec2& relief, const f32 share)
+    {
+        const glm::vec2 slope = -glm::vec2(heightNormal.x, heightNormal.z) / std::max(heightNormal.y, 1e-4f) + relief * share;
+        return glm::normalize(glm::vec3(-slope.x, 1.0f, -slope.y));
+    }
+
+    // u_TerrainReliefParams. A horizon tile has open sky but no relief: its own
+    // heights already have the surveyed slope.
+    [[nodiscard]] inline glm::vec4 PackReliefParams(const bool reliefBound, const f32 nearMetres, const f32 farMetres,
+                                                    const bool openSkyBound)
+    {
+        return glm::vec4(reliefBound ? 1.0f : 0.0f, reliefBound ? nearMetres : 0.0f, reliefBound ? farMetres : 0.0f,
+                         openSkyBound ? 1.0f : 0.0f);
+    }
 } // namespace OloEngine::TerrainSurfaceShading
