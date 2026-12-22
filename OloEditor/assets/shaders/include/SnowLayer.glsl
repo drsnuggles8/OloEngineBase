@@ -54,12 +54,30 @@ layout(std140, binding = 13) uniform SnowParams {
     vec4 u_SnowAlbedoAndRoughness;   // (albedo.rgb, roughness)
     vec4 u_SnowSSSColorAndIntensity; // (sssColor.rgb, sssIntensity) — read by the blur pass
     vec4 u_SnowSparkleParams;        // (sparkleIntensity, sparkleDensity, sparkleScale, normalPerturbStrength)
-    vec4 u_SnowFlags;                // (enabled, windDriftFactor, pad, pad)
+    vec4 u_SnowFlags;                // (any snow, windDriftFactor, map published, procedural cover)
+    // The published snow map (issue #2165), read by include/SnowSurface.glsl
+    vec4 u_SnowMapU;                 // affine row over absolute (x, z, 1), state cells across
+    vec4 u_SnowMapV;                 // affine row, state cells down
+    vec4 u_SnowMapInfo;              // (max depth, radians per pixel, detail 0..2, run cells across)
+    vec4 u_SnowWindAndOutside;       // (wind x, wind z, lowest Y, highest Y of the outside depths)
+    vec4 u_SnowOutsideDepth[2];      // metres at eight heights
+    vec4 u_SnowSurfaceShape;         // (slopeStart, slopeFull, halfCoverDepth, groomerWidth)
+    vec4 u_SnowSurfaceShape2;        // (corduroySpacing, outside powder, outside wet, outside canopy)
+    vec4 u_SnowTreeSnow;             // (tree snow rgb, amount)
+    vec4 u_SnowLook[6];              // powder, packed, groomed, tracked, ice, wet: (albedo.rgb, roughness)
+    vec4 u_SnowLookRelief[2];        // the same six kinds' relief
 };
 
 bool oloSnowLayerEnabled()
 {
     return u_SnowFlags.x > 0.5;
+}
+
+// The game published a snow map (issue #2165): the terrain takes its snow from
+// include/SnowSurface.glsl, and glints follow the surface's roughness.
+bool oloSnowLayerMapped()
+{
+    return u_SnowFlags.z > 0.5;
 }
 
 bool oloSnowLayerActive(float weight)
@@ -75,7 +93,9 @@ bool oloSnowLayerActive(float weight)
 // snow lies, or every bump would carry its own speck of snow.
 float oloSnowLayerCoverage(vec3 absWorldPos, vec3 vertexNormal)
 {
-    if (!oloSnowLayerEnabled())
+    // The procedural cover's own switch: a published map alone must not whiten
+    // every mesh above the snow line.
+    if (u_SnowFlags.w < 0.5)
         return 0.0;
     return computeSnowWeight(absWorldPos.y, normalize(vertexNormal), u_SnowCoverageParams.x,
                              u_SnowCoverageParams.y, u_SnowCoverageParams.z, u_SnowCoverageParams.w,
@@ -113,18 +133,70 @@ vec3 oloSnowLayerFilledNormal(vec3 N, float weight)
 // pass can rebuild it from what the G-Buffer stored.
 vec3 oloSnowLayerShadingNormal(vec3 filledN, vec3 absWorldPos, float weight)
 {
-    if (!oloSnowLayerActive(weight))
+    // Mapped snow carries its fine shape in the stored normal already.
+    if (!oloSnowLayerActive(weight) || oloSnowLayerMapped())
         return filledN;
     vec3 snowN = perturbSnowNormal(filledN, absWorldPos, u_SnowSparkleParams.w);
     return normalize(mix(filledN, snowN, weight));
 }
 
+uvec3 oloSnowGlintHash(ivec3 cell, uint level)
+{
+    uvec3 q = (uvec3(cell) + level * 7919u) * uvec3(1597334673u, 3812015801u, 2798796415u);
+    q = (q.x ^ q.y ^ q.z) * uvec3(1597334673u, 3812015801u, 2798796415u);
+    return q ^ (q >> 15);
+}
+
+// Single crystals catching the light: a few bright points, not a shimmer.
+// Crystals live in world cells whose size doubles with distance, so a cell stays
+// a pixel or two wide and the points neither crawl nor melt into noise.
+float oloSnowGlints(vec3 N, vec3 V, vec3 L, vec3 absWorldPos, float viewDistance)
+{
+    float fade = exp(-viewDistance / 90.0);
+    if (fade < 0.02)
+        return 0.0;
+    vec3 H = normalize(V + L);
+    float size = max(viewDistance * u_SnowMapInfo.y * 1.5, 1.0 / max(u_SnowSparkleParams.y, 1.0));
+    float level = log2(size);
+    float first = floor(level);
+    float sum = 0.0;
+    int levels = u_SnowMapInfo.z > 1.5 ? 2 : 1;
+    for (int i = 0; i < levels; ++i)
+    {
+        float cellSize = exp2(first + float(i));
+        vec3 scaled = absWorldPos / cellSize;
+        ivec3 cell = ivec3(floor(scaled));
+        uvec3 h = oloSnowGlintHash(cell, uint(int(first) + i + 64));
+        vec3 facing = vec3(h & 0xFFFFu) / 32767.5 - 1.0;
+        vec3 place = vec3(h >> 16) / 65535.0;
+        // Within about three degrees of the mirror direction.
+        float lit = smoothstep(0.9982, 0.9997, dot(normalize(N + 0.6 * facing), H));
+        float spot = 1.0 - smoothstep(0.12, 0.42, length(fract(scaled) - mix(vec3(0.3), vec3(0.7), place)));
+        float share = levels == 1 ? 1.0 : (i == 0 ? 1.0 - (level - first) : level - first);
+        sum += share * lit * spot;
+    }
+    return sum * fade;
+}
+
 // The glint lobe for ONE directional light: radiance in, cosine and Fresnel
 // applied here, visibility applied by the caller with the light's own shadow.
-vec3 oloSnowLayerSparkle(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 absWorldPos, float weight)
+// `roughness` is the surface's before any rain wetting; `viewDistance` is from
+// the eye. Both only matter to mapped snow.
+vec3 oloSnowLayerSparkle(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 absWorldPos, float weight, float roughness,
+                         float viewDistance)
 {
     if (!oloSnowLayerActive(weight))
         return vec3(0.0);
+    if (oloSnowLayerMapped())
+    {
+        // Loose crystals glint. A crust or wet snow shines through its ordinary
+        // highlight instead.
+        float loose = smoothstep(0.50, 0.85, roughness) * weight;
+        float facing = max(dot(N, L), 0.0);
+        if (loose <= 0.0 || facing <= 0.0)
+            return vec3(0.0);
+        return radiance * (6.0 * u_SnowSparkleParams.x * loose * facing * oloSnowGlints(N, V, L, absWorldPos, viewDistance));
+    }
     float sparkle = snowSparkle(V, N, L, absWorldPos, u_SnowSparkleParams.x, u_SnowSparkleParams.y,
                                 u_SnowSparkleParams.z);
     if (sparkle <= 0.0)

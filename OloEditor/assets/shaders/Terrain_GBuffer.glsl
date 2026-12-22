@@ -407,6 +407,11 @@ void main()
     vec3 N = normalize(terrainNormalMatrix *
                        oloTerrainPixelNormalLocal(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy));
 
+    // For the snow (issue #2165), as in Terrain_PBR.
+    vec3 geometricN = N;
+    vec3 positionDx = dFdx(v_WorldPos);
+    vec3 positionDy = dFdy(v_WorldPos);
+
     bool useSplatmap = (layerCount > 0);
 
     vec3 albedo;
@@ -464,8 +469,8 @@ void main()
     // The macro map (issue #1721): after the layer blend or the virtual-texture
     // resolve, before the brush overlay, snow and weather — the same place
     // Terrain_PBR applies it.
-    oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix, albedo, N,
-                            roughness, ao);
+    float canopyCover = oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix, albedo, N,
+                                                roughness, ao);
 
     // Brush preview overlay (editor).
     if (v_BrushParams.x > 0.5)
@@ -499,10 +504,8 @@ void main()
     // the lighting pass rebuilds the shading normal and adds the sparkle
     // from those two — it used to be dropped here, so Deferred terrain had
     // no blur and no sparkle, and a noise of its own.
-    float snowWeight = oloTerrainSnowWeight(worldPosAbs, v_Normal, v_SnowClip, v_SnowAccumulation > 0.5);
-    vec3 terrainEmissive = vec3(0.0);
-    oloSnowLayerBlendMaterial(snowWeight, albedo, metallic, roughness, ao, terrainEmissive);
-    N = oloSnowLayerFilledNormal(N, snowWeight);
+    float snowWeight = oloTerrainApplySnow(worldPosAbs, positionDx, positionDy, v_Normal, geometricN, canopyCover, v_SnowClip,
+                                           v_SnowAccumulation > 0.5, albedo, metallic, roughness, ao, N);
 
     o_GBufferAlbedo   = vec4(albedo, metallic);
     o_GBufferNormal   = vec4(octEncodeGB(N), roughness, ao);

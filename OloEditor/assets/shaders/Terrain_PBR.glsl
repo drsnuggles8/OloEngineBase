@@ -496,6 +496,12 @@ void main()
     vec3 N = normalize(terrainNormalMatrix *
                        oloTerrainPixelNormalLocal(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy));
 
+    // For the snow (issue #2165): the ground's normal without its material's, and
+    // the position's derivatives, taken before any per-pixel branch.
+    vec3 geometricN = N;
+    vec3 positionDx = dFdx(v_WorldPos);
+    vec3 positionDy = dFdy(v_WorldPos);
+
     // Determine if we should use splatmap or procedural fallback
     bool useSplatmap = (layerCount > 0);
 
@@ -556,17 +562,17 @@ void main()
 
     // The macro map (issue #1721): after the layer blend or the virtual-texture
     // resolve, before snow and weather.
-    oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix, albedo, N,
-                            roughness, ao);
+    float viewDistance = distance(u_CameraPosition, v_WorldPos);
+    float canopyCover = oloTerrainApplyMacroMap(layerCoords, viewDistance, terrainNormalMatrix, albedo, N, roughness, ao);
 
     // THE SNOW LAYER (issue #1451) — include/SnowLayer.glsl, the same calls
     // Terrain_GBuffer makes. The material is blended toward snow before any
     // light is evaluated, the FILLED normal is what attachment 2 stores, and
     // the SHADING normal derived from it lights the surface.
-    float snowWeight = oloTerrainSnowWeight(worldPosAbs, v_Normal, v_SnowClip, v_SnowAccumulation > 0.5);
-    vec3 terrainEmissive = vec3(0.0);
-    oloSnowLayerBlendMaterial(snowWeight, albedo, metallic, roughness, ao, terrainEmissive);
-    vec3 snowFilledN = oloSnowLayerFilledNormal(N, snowWeight);
+    float snowWeight = oloTerrainApplySnow(worldPosAbs, positionDx, positionDy, v_Normal, geometricN, canopyCover, v_SnowClip,
+                                           v_SnowAccumulation > 0.5, albedo, metallic, roughness, ao, N);
+    float sparkleRoughness = roughness;
+    vec3 snowFilledN = N;
     N = oloSnowLayerShadingNormal(snowFilledN, worldPosAbs, snowWeight);
 
     vec3 V = normalize(u_CameraPosition - v_WorldPos);
@@ -618,7 +624,8 @@ void main()
         vec3 sparkleRadiance;
         if (lightType == DIRECTIONAL_LIGHT && oloSnowLayerActive(snowWeight) &&
             oloLightSample(u_Lights[i], v_WorldPos, sparkleL, sparkleRadiance))
-            lightContrib += oloSnowLayerSparkle(N, V, sparkleL, sparkleRadiance, worldPosAbs, snowWeight);
+            lightContrib += oloSnowLayerSparkle(N, V, sparkleL, sparkleRadiance, worldPosAbs, snowWeight, sparkleRoughness,
+                                                viewDistance);
         if (lightType == DIRECTIONAL_LIGHT)
         {
             lightContrib *= cloudShadow;

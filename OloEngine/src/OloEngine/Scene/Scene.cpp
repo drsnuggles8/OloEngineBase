@@ -172,6 +172,7 @@
 #include "OloEngine/Terrain/Foliage/FoliageInteraction.h"
 #include "OloEngine/Snow/SnowAccumulationSystem.h"
 #include "OloEngine/Snow/SnowEjectaSystem.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 #include "OloEngine/Precipitation/PrecipitationSystem.h"
 #include "OloEngine/Navigation/NavigationSystem.h"
 #include "OloEngine/AI/AIComponents.h"
@@ -2250,6 +2251,11 @@ namespace OloEngine
             agent.m_HasTarget = true;
             agent.m_HasPath = false;
         }
+    }
+
+    void Scene::SetSnowSurface(Ref<SnowSurfaceMap> surface)
+    {
+        m_SnowSurface = std::move(surface);
     }
 
     void Scene::OnRuntimeStop()
@@ -15197,6 +15203,9 @@ namespace OloEngine
 
                 Renderer3D::SetCloudscapeState(cloudState);
             }
+
+            // Every frame, so a scene without one never draws another's snow.
+            Renderer3D::SetSnowSurface(m_SnowSurface);
 
             // Hand the point/spot/sphere lights gathered above to Forward+ for
             // tile-based culling (no second scene iteration).

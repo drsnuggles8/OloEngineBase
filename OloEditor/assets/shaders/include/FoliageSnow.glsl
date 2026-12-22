@@ -1,0 +1,83 @@
+#ifndef OLO_FOLIAGE_SNOW_GLSL
+#define OLO_FOLIAGE_SNOW_GLSL
+
+// =============================================================================
+// FoliageSnow.glsl — snow in the trees (issue #2165), ONE definition for the
+// authored mesh, the flat card and the impostor, forward and deferred.
+//
+// WHERE SNOW LIES is the visible side's own normal: up holds snow, a side or an
+// underside does not. All three representations have that normal (the impostor
+// atlas baked it, turned to its capture camera by the same rule), which is why a
+// tree keeps its snow through every hand-over with nothing extra baked.
+// HOW MUCH is the canopy load the game published for the plant's place.
+//
+// No extra draw and no extra block: the map's frame rides FoliageParams.
+// Include after FoliageParams.glsl.
+// =============================================================================
+
+#include "SnowSurfaceMap.glsl"
+
+float oloFoliageSnowHash(ivec3 p)
+{
+    uvec3 q = uvec3(p) * uvec3(1597334673u, 3812015801u, 2798796415u);
+    uint h = (q.x ^ q.y ^ q.z) * 1597334673u;
+    return float((h ^ (h >> 16)) & 0xFFFFu) / 65535.0;
+}
+
+float oloFoliageSnowNoise(vec3 p)
+{
+    ivec3 i = ivec3(floor(p));
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    vec4 near = vec4(oloFoliageSnowHash(i), oloFoliageSnowHash(i + ivec3(1, 0, 0)), oloFoliageSnowHash(i + ivec3(0, 1, 0)),
+                     oloFoliageSnowHash(i + ivec3(1, 1, 0)));
+    vec4 far = vec4(oloFoliageSnowHash(i + ivec3(0, 0, 1)), oloFoliageSnowHash(i + ivec3(1, 0, 1)),
+                    oloFoliageSnowHash(i + ivec3(0, 1, 1)), oloFoliageSnowHash(i + ivec3(1, 1, 1)));
+    vec4 z = mix(near, far, f.z);
+    vec2 y = mix(z.xy, z.zw, f.y);
+    return mix(y.x, y.y, f.x);
+}
+
+// Load in [0, 1] at a plant whose foot is at absolute world `absXZ`. 0 when no
+// map is published.
+float oloFoliageSnowLoad(vec2 absXZ)
+{
+    if (u_FoliageSnowTree.a <= 0.0)
+        return 0.0;
+    return u_FoliageSnowTree.a * oloSnowCanopyLoad(absXZ, u_FoliageSnowMapU, u_FoliageSnowMapV);
+}
+
+// `faceN` is the normal of the side the eye sees (oloFoliageFaceNormal), before
+// any normal map. By its height alone here, so a test can integrate it.
+float oloFoliageSnowCoverFromUp(float load, float up, float clump)
+{
+    float held = smoothstep(-0.10, 0.80, up);
+    // A dusting whitens only the flattest boughs, a full load leaves the undersides.
+    float start = mix(1.20, 0.22, load);
+    return 0.96 * smoothstep(0.0, 0.10, load) * smoothstep(0.02, 0.30, held) *
+           smoothstep(start - 0.28, start + 0.28, held + 0.35 * (clump - 0.5));
+}
+
+// `plantPos` is the point relative to the plant's foot, in metres, so clumps stay
+// on their bough. `snowCatch` is 1 unless a leaf map says otherwise.
+float oloFoliageSnowCover(float load, vec3 faceN, vec3 V, vec3 plantPos, float snowCatch)
+{
+    if (load <= 0.004)
+        return 0.0;
+    // Fades out where the side turns edge-on, so nothing pops as a card turns over.
+    float facing = smoothstep(0.0, 0.12, dot(faceN, V));
+    return snowCatch * facing * oloFoliageSnowCoverFromUp(load, faceN.y, oloFoliageSnowNoise(plantPos * 0.9));
+}
+
+void oloFoliageSnowApply(float cover, inout vec3 albedo, inout vec3 normal, inout float roughness, inout float thickness)
+{
+    if (cover <= 0.0)
+        return;
+    albedo = mix(albedo, u_FoliageSnowTree.rgb, cover);
+    roughness = mix(roughness, 0.88, cover);
+    // Snow rounds off the needles under it and stops the light through them.
+    normal = normalize(mix(normal, normalize(normal + vec3(0.0, 0.7, 0.0)), 0.6 * cover));
+    thickness *= 1.0 - 0.85 * cover;
+}
+
+#endif // OLO_FOLIAGE_SNOW_GLSL

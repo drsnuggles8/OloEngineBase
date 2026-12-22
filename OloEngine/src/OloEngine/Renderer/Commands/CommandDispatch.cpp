@@ -86,6 +86,11 @@ namespace OloEngine
         // Snow accumulation depth texture (set per-frame)
         RHI::ResourceHandle SnowDepthTexture{};
 
+        // The published snow map: states, runs, relief (issue #2165)
+        RHI::ResourceHandle SnowStateTexture{};
+        RHI::ResourceHandle SnowRunTexture{};
+        RHI::ResourceHandle SnowReliefTexture{};
+
         // Cloud shadow transmittance map (set per-frame, issue #633)
         RHI::ResourceHandle CloudShadowTexture{};
 
@@ -1939,6 +1944,9 @@ namespace OloEngine
         s_FrameData.CSMRawShadowTexture = {};
         s_FrameData.AtlasRawShadowTexture = {};
         s_FrameData.SnowDepthTexture = {};
+        s_FrameData.SnowStateTexture = {};
+        s_FrameData.SnowRunTexture = {};
+        s_FrameData.SnowReliefTexture = {};
         s_FrameData.CloudShadowTexture = {};
         s_FrameData.ForwardScreenSpaceAOParams = glm::vec4(0.0f);
         s_FrameData.ForwardScreenSpaceAOTexture = {};
@@ -2227,6 +2235,14 @@ namespace OloEngine
     {
         OLO_CORE_ASSERT(!s_RecordingData, "Frame state is frozen during recording");
         s_FrameData.SnowDepthTexture = texture;
+    }
+
+    void CommandDispatch::SetSnowSurfaceTextures(RHI::ResourceHandle state, RHI::ResourceHandle runs, RHI::ResourceHandle relief)
+    {
+        OLO_CORE_ASSERT(!s_RecordingData, "Frame state is frozen during recording");
+        s_FrameData.SnowStateTexture = state;
+        s_FrameData.SnowRunTexture = runs;
+        s_FrameData.SnowReliefTexture = relief;
     }
 
     void CommandDispatch::SetCloudShadowTexture(RHI::ResourceHandle texture)
@@ -3374,6 +3390,11 @@ namespace OloEngine
         // skip its bind. A terrain with no macro map binds nothing; its UBO
         // flag keeps the shader off the slot.
         BindTrackedTexture(api, cmd->macroMapTextureID, ShaderBindingLayout::TEX_DIFFUSE);
+        // The published snow map (issue #2165), tracked for the same reason.
+        BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_HEIGHT, s_FrameData.SnowStateTexture);
+        BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_AMBIENT, s_FrameData.SnowRunTexture);
+        BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_EMISSIVE, s_FrameData.SnowReliefTexture, {},
+                               RHI::NullSamplerKind::Texture2DArray);
 
         // Terrain virtual texturing (issue #715). Persistent lifetime, like the
         // splat/layer textures above: both resources are owned by the terrain's
@@ -3831,6 +3852,15 @@ namespace OloEngine
             foliageData.LeafIds = glm::vec4(static_cast<f32>(cmd->leafProfileSlot), ladderControls.x, ladderControls.z,
                                             ladderControls.y);
 
+            // Snow in the trees (issue #2165), from the same upload the ground
+            // reads. A foliage program has no room for the Snow block itself.
+            if (const auto& snow = Renderer3D::GetSnowGPUData(); snow.Flags.z > 0.5f && s_FrameData.SnowStateTexture.IsValid())
+            {
+                foliageData.SnowMapU = snow.MapU;
+                foliageData.SnowMapV = snow.MapV;
+                foliageData.SnowTree = snow.TreeSnow;
+            }
+
             foliageUBO->SetData(&foliageData, ShaderBindingLayout::FoliageUBO::GetSize());
             api.BindUniformBuffer(ShaderBindingLayout::UBO_FOLIAGE, foliageUBO->GetRHIHandle());
         }
@@ -3870,6 +3900,7 @@ namespace OloEngine
         BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_NORMAL, cmd->leafNormalTextureID);
         BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_ROUGHNESS, cmd->leafRoughnessTextureID);
         BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_METALLIC, cmd->leafThicknessTextureID);
+        BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_HEIGHT, s_FrameData.SnowStateTexture);
 
         // The full shadow contract, for the same reason the terrain draw binds
         // it (issue #1234): the forward foliage program samples the CSM and the

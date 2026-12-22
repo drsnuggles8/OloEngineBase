@@ -236,9 +236,12 @@ void oloTerrainBlendLayers(OloTerrainLayerCoords c, vec3 worldNormal, float view
 // The macro map, applied to the surface the layer blend or the virtual-texture
 // resolve produced. Does nothing — to the bit — when the terrain has none:
 // u_TerrainMacroParams.x is a UBO value, so the branch is uniform over the draw.
-void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 normalMatrix, inout vec3 albedo,
-                             inout vec3 normal, inout float roughness, inout float ao)
+// Returns the share of the pixel a generated canopy covers, 0 without one: snow
+// lies on those crowns, not on the ground under them (issue #2165).
+float oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 normalMatrix, inout vec3 albedo,
+                              inout vec3 normal, inout float roughness, inout float ao)
 {
+    float canopy = 0.0;
     // Negative mode is a generated canopy. Its premultiplied mip chain
     // preserves small crowns and clearings as the ground footprint grows.
     // The horizon has no individual trees and always uses the full field.
@@ -276,6 +279,7 @@ void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 n
         albedo = albedo * (1.0 - blend) + crowns * fade;
         roughness = mix(roughness, 0.88, blend);
         ao *= mix(1.0, 0.62, blend);
+        canopy = blend;
     }
     else if (u_TerrainMacroParams.x > 0.5)
     {
@@ -283,6 +287,7 @@ void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 n
         vec4 macro = textureGrad(u_TerrainMacroMap, c.P.Top, c.TopDx, c.TopDy);
         oloTerrainApplyMacro(macro, u_TerrainMacroParams, albedo, roughness);
     }
+    return canopy;
 }
 
 #endif // OLO_TERRAIN_LAYER_SAMPLING_GLSL
