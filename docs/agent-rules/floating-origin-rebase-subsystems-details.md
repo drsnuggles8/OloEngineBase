@@ -173,6 +173,18 @@ spike.
   (3) beyond ~131 km (`2^17` m) rebased magnitude, the tolerance exceeds ~6 cm on all axes and can
   miss real edits of that size.
 
+## 7. Per-entity pose history — shift the recorded samples
+
+`Scene` keeps two kinds of position history per entity: the snow deformers' previous position, for
+their velocity, and each boat's last 384 hull poses, for its wake (`BoatWakeTrail`). Both are world
+positions in the rebased frame. The snow maps were shifted, the boat trails were not: after a rebase
+the next hull sweep ran from the old coordinates to the new ones, and the V-arms spanned the same
+distance until the samples aged out 2.5 s later. `RebaseOrigin` now shifts both. The foam field
+itself needs nothing: it keeps a 256 m window around the camera and clears what newly enters it, and
+a rebase moves the camera further than that.
+
+- `OloEngine/tests/Functional/AnimationPhysics/BoatWakeTrailHistoryTest.cpp` — a boat's arm samples
+  stay in its lane, behind its hull, in the tick after a rebase.
 - `OloEngine/tests/Functional/Scene/WorldOriginRebasePhysicsTest.cpp` — cloth (rigid vertex shift +
   no CPU-cache pop), world-anchored Fixed joint (applies, anchor follows, body not yanked), pulley
   (pivots shifted, rebuilt, bodies sane), and a many-rebase traversal asserting absolute-trajectory

@@ -4819,6 +4819,10 @@ namespace OloEngine
             position += shift;
         for (auto& [id, position] : m_EditorSnowPrevPositions)
             position += shift;
+        for (auto& [id, trail] : m_RuntimeBoatWakeTrails)
+            trail.Rebase({ shift.x, shift.z });
+        for (auto& [id, trail] : m_EditorBoatWakeTrails)
+            trail.Rebase({ shift.x, shift.z });
 
         // Shift inline InstancedMeshComponent placements in place (issue #2039).
         // Asset-backed placements remain unshifted world-space data in their

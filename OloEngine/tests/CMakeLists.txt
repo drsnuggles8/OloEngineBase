@@ -1891,6 +1891,7 @@ add_executable(OloEngine-Tests
 		Functional/AnimationPhysics/VehicleTest.cpp
 		Functional/AnimationPhysics/VehicleDifferentialTest.cpp
 		Functional/AnimationPhysics/BoatTest.cpp
+		Functional/AnimationPhysics/BoatWakeTrailHistoryTest.cpp
 		Functional/AnimationPhysics/SailTest.cpp
 		Functional/AnimationPhysics/AircraftTest.cpp
 		Functional/AnimationPhysics/RagdollTest.cpp
