@@ -36,7 +36,7 @@ namespace Kestrel
     // 11: construction 8 removes paid piste tests (#2068).
     // 12: snowpack 3 saves overnight orders and reservoir storage (#1738).
     // 13: economy 2 (market size and the business day log, #1866).
-    // 15: reputation 1 (#1860), ski patrol 1 and a guest's injury states (#1857).
-    //     PROVISIONAL: 14 is #2157's. This is the only place to change it.
+    // 15: reputation 1 (#1860), ski patrol 1 and a guest's injury states (#1857), ski
+    //     school 1 and guests in a lesson (#1859). PROVISIONAL: 14 is #2157's.
     inline constexpr u32 kSaveVersion = 15;
 } // namespace Kestrel

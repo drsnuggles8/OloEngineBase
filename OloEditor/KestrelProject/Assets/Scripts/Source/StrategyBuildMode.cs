@@ -100,6 +100,14 @@ namespace Kestrel
                     if (m_Construction.Snow.HasOrder(id))
                         Track(m_Construction.Snow.Cycle(id), "Grooming priority changed", id);
                     break;
+                case "LessonPrice":
+                    if (m_Construction.SkiSchool.Has(id))
+                        Track(m_Construction.SkiSchool.StepPrice(), "Lesson price changed", id);
+                    break;
+                case "Instructors":
+                    if (m_Construction.SkiSchool.Has(id))
+                        Track(m_Construction.SkiSchool.StepInstructors(id), "Instructors changed", id);
+                    break;
                 case "Test":
                     m_TestRequest = m_Construction.IsLift(id);
                     Track(ConstructionCommands.Test(id), "Test run started", id);
@@ -596,7 +604,8 @@ namespace Kestrel
             centerY = refusal == null ? centerY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
             string verdict = ConstructionCommands.Advice(refusal) ??
-                             (BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : "Valid");
+                             (BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) :
+                              definition.Id == SkiSchoolView.Building ? SkiSchoolView.SiteHint(FoodStop.At(absoluteHit)) : "Valid");
             return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   {verdict}";
         }
 

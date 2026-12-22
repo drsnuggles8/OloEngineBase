@@ -62,7 +62,7 @@ and not by the slice.
 | Hut (shelter) | `kestrel.building.hut`; [warm-up stops](../gameplay/guests.md) | 1950 | P0 | CP1 | 5–20 | close | snow, lit; log and stone versions | chimney smoke (effect) | kit | 40,000 | M | below bar |
 | Restaurant with sun terrace | `kestrel.building.restaurant` | 1950 | P0 | CP2 | 2–6 | close | snow, lit; summer terrace | smoke, terrace guests | kit | 40,000 | L | below bar |
 | Parking | `kestrel.building.parking` | 1950 | P1 | CP2 | 1–4 | station | snow-cleared, full and empty | none | kit | 8,000 | S | below bar |
-| Ski school with meeting place | `kestrel.building.ski_school`; #1859 | 1950 | P1 | CP5 | 1–3 | close | snow, lit | none | kit | 40,000 | M | below bar |
+| Ski school with meeting place | `kestrel.building.ski_school`; [lessons](../gameplay/ski-school.md) (#1859) | 1950 | P1 | CP5 | 1–3 | close | snow, lit | none | kit | 40,000 | M | below bar |
 | First-aid hut | `kestrel.building.first_aid_hut`; #1857 | 1950 | P1 | CP4 | 2–6 | close | snow, lit | none | kit | 30,000 | S | below bar |
 | Groomer depot | `kestrel.building.groomer_depot`; #1738 | 1952 | P1 | CP4 | 1–2 | station | snow, lit, doors open | doors | kit | 40,000 | M | stand-in (ticket office) |
 | Pump house | `kestrel.building.reservoir`; [W-06](../gameplay/snow-and-weather.md#w-06) | 1963 | P1 | CP4 | 1–3 | station | snow | none | kit | 25,000 | S | stand-in (ticket office) |

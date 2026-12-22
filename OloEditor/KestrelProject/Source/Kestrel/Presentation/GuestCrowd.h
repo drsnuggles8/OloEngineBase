@@ -17,6 +17,7 @@
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
 #include "Kestrel/Patrol/KestrelPatrolComponent.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Presentation/SkiClass.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Base.h"
@@ -126,6 +127,7 @@ namespace Kestrel::GuestCrowd
         std::unordered_map<u64, Line> Lifts;
         std::unordered_map<u64, glm::vec3> Nodes; // node positions, metres, with their heights
         OloEngine::TArray<RiderPlace> Riders;     // sorted by Rider
+        SkiClass::World Classes;                  // the ski schools and their pupils (#1859)
         u64 NetworkRevision = ~0ull;
         u64 GroundKey = ~0ull;
         u64 ContentFingerprint = ~0ull;

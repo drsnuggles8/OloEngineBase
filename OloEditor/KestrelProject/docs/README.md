@@ -36,6 +36,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Guests: day visitors, routes, needs and satisfaction](gameplay/guests.md) — technical contract of the native module (#1745, #1746).
 - [Ski patrol: opening sweeps, crash response and avalanche duties](gameplay/patrol.md) — technical contract of the native module (#1857).
 - [Reputation and the star rating: what counts, the switch, views, the panel and save](gameplay/reputation.md) — technical contract of the native module (#1860).
+- [Ski school: lessons, instructors, prices and skill](gameplay/ski-school.md) — technical contract of the native module (#1859).
 - [User experience and interaction](experience/UX.md)
 - [Advisors, automation and onboarding](experience/advisors-and-onboarding.md)
 - [Art direction, animation and audio](experience/art-direction.md)

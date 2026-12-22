@@ -358,3 +358,35 @@ New-Item -ItemType Directory -Force ../build-cached | Out-Null
   --run-fixture KestrelProject/Fixtures/cp1-guests.json --seeds 42 `
   --config KestrelProject/Fixtures/cp1-guests-speeds.json --report ../build-cached/cp1-guests-speeds.json
 ```
+
+## Ski school lab
+
+The `kestrel.cp5.ski-school` fixture (#1859) is the guest fixture's day with [ski schools](../gameplay/ski-school.md) beside
+its first base stations. It measures who takes a lesson and what the mountain's guests can ski, hour by hour. The
+configuration has the guest ladder's `visitors`, `groups`, `beginner_percent`, `intermediate_percent` and `min_peak`, and
+`schools` (0 to 10), `instructors` at each and `lesson_price` in minor units. The same visitors come whatever the last three are,
+so **the run with `schools` 0 is the control**.
+
+The [day batch](../../Fixtures/cp5-ski-school-day.json) holds four runs at 20,000 guests at once: no school, ten schools with six
+instructors at 3, the same at 6, and ten schools with one instructor each.
+
+| metric | says |
+|---|---|
+| `ski_school.lessons`, `uptake_percent`, `takers_*` | who took a lesson, by ability at the start of it |
+| `ski_school.no_place` | guests who came and never got a place |
+| `ski_school.average_gain`, `promoted` | skill points per finished lesson, and guests who may ski a harder class of run since |
+| `ski_school.pupils_before`, `pupils_after` | the pupils' skill distribution, in steps of 100 points and by the hardest run they may ski |
+| `skill_by_hour` | the same distribution for every guest on the mountain at each full hour, and their mean skill had nobody been taught |
+
+Beside the guest fixture's invariants the run checks that no gain exceeds the rules (`lesson_gain_bounded`), that no
+school ever holds more pupils than it has places (`classes_fit`), that what pupils paid is in the ledger
+(`lesson_income_posted`) and that every instructor is paid for every open hour, once (`instructors_paid`).
+
+```powershell
+cd OloEditor
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
+  --run-fixture KestrelProject/Fixtures/cp5-ski-school.json --seeds 42 `
+  --config KestrelProject/Fixtures/cp5-ski-school-day.json --report ../build-cached/cp5-ski-school-day.json
+```
+
+`KestrelSkiSchoolLab.*` runs the same configurations at a thousand guests.

@@ -10,6 +10,7 @@
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
@@ -766,12 +767,14 @@ namespace Kestrel
             // before guests so midnight harvests yesterday's satisfied visitors before
             // Guests resets them and morning demand admissions run in the same tick;
             // guests after lifts so riders handed back are taken in the same tick; the
-            // patrol after guests so a crash is answered in the tick it happens in.
+            // patrol and the ski school after guests, so a crash is answered and a lesson
+            // posted in the tick they happen in.
             static const std::array listeners{ Ledger::ClockListener(), Weather::ClockListener(), Lifts::ClockListener(),
                                                Economy::ClockListener(),
-                                               // Reads the day before the guests' listener resets it (#1860).
+                                               // Reads the day before the guests' and the patrol's listeners reset it (#1860).
                                                Reputation::ClockListener(),
-                                               Guests::ClockListener(), Patrol::ClockListener(), Snow::ClockListener() };
+                                               Guests::ClockListener(), Patrol::ClockListener(), SkiSchool::ClockListener(),
+                                               Snow::ClockListener() };
             return listeners;
         }
 

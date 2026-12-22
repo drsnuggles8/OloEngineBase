@@ -84,6 +84,8 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/GuestFlow.h
         Kestrel/Presentation/LiftVisuals.cpp
         Kestrel/Presentation/LiftVisuals.h
+        Kestrel/Presentation/SkiClass.cpp
+        Kestrel/Presentation/SkiClass.h
         Kestrel/Presentation/SkierAnimation.cpp
         Kestrel/Presentation/SkierAnimation.h
         Kestrel/Presentation/KestrelOverlays.cpp
@@ -115,6 +117,11 @@ olo_add_game_module(Kestrel
         Kestrel/Simulation/KestrelStateDigest.h
         Kestrel/Simulation/KestrelWorld.cpp
         Kestrel/Simulation/KestrelWorld.h
+        Kestrel/Simulation/KestrelSkiSchoolLab.cpp
+        Kestrel/Simulation/KestrelSkiSchoolLab.h
+        Kestrel/SkiSchool/KestrelSkiSchool.cpp
+        Kestrel/SkiSchool/KestrelSkiSchool.h
+        Kestrel/SkiSchool/KestrelSkiSchoolComponent.h
         Kestrel/Snow/KestrelSnowOperations.cpp
         Kestrel/Snow/KestrelSnowOperations.h
         Kestrel/Snow/KestrelSnowpack.cpp
@@ -193,6 +200,9 @@ olo_add_game_module(Kestrel
         Tests/KestrelGuestsScaleTest.cpp
         Tests/KestrelPatrolTest.cpp
         Tests/KestrelLiftsTest.cpp
+        Tests/KestrelSkiSchoolTest.cpp
+        Tests/KestrelSkiSchoolLabTest.cpp
+        Tests/KestrelSkiSchoolVisualEvidenceTest.cpp
         Tests/KestrelLiftToolTest.cpp
         Tests/KestrelLiftsScaleTest.cpp
         Tests/KestrelUiThemeVisualEvidenceTest.cpp

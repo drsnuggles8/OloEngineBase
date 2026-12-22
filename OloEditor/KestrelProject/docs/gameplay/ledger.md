@@ -109,7 +109,7 @@ The ledger's resolution is the month (`LedgerMonth { Year, Month }`). The calend
 month it is; the ledger never reads a clock, uses no randomness and no floats, so it is the same at every
 time speed, frame rate and camera ([G-17](guests-and-networks.md#g-17)).
 The last tick posts operator pay as a Wages debit and Cash credit to the construction book.
-Before delivering `MonthEnd`, the listener retries outstanding wages, energy and maintenance in the outgoing month.
+Before delivering `MonthEnd`, the listener retries outstanding wages, energy, maintenance and [ski school](ski-school.md) income in the outgoing month.
 A refusal pauses the clock at that boundary. A successful tick payment stays posted even if the
 subsequent close fails. The ledger listener then settles queued season-pass revenue, active loan interest
 and maturities for the closing month (`Economy::SettleMonthClose`, #1751), then `CloseThrough` posts

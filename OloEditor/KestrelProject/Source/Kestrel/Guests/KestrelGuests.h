@@ -76,7 +76,7 @@ namespace Kestrel::Guests
     //   DivertedToday u64, ReroutedToday u64, TurnedAwayToday u64, AverageMood u32,
     //   DayPassPrice i64, RevenueToday i64, UnpostedRevenue i64 (minor units),
     //   RecoveredLastNight u64 (guests still out at the last midnight),
-    //   Resting u32, MealsToday u64, FoodRevenueToday i64, UnpostedFood i64,
+    //   Resting u32, Learning u32 (in a ski lesson, #1859), MealsToday u64, FoodRevenueToday i64, UnpostedFood i64,
     //   CrashesToday u64, InjuriesRecoveredToday u64, Satisfaction u32,
     //   <reason>Complaints u64 (distinct visitors today, departed included).
     inline constexpr std::string_view kView = "Kestrel.Guests";
@@ -235,6 +235,7 @@ namespace Kestrel::Guests
         u32 Skiing = 0;
         u32 WithLifts = 0;
         u32 Resting = 0;
+        u32 Learning = 0;
         u64 MoodSum = 0;
     };
     // From the counts the module keeps as guests change: no scan.

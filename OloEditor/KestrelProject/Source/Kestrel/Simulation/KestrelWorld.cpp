@@ -15,6 +15,7 @@
 #endif
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -455,6 +456,8 @@ namespace Kestrel::World
         // So are the operated lifts, with no lift and the staffing policy the
         // game requires (#1743).
         (void)Lifts::Ensure(scene);
+        // And the ski schools, with no school built and no pupil (#1859).
+        (void)SkiSchool::Ensure(scene);
         // The site's ground is read at world start (the module's StartWorld, right
         // after this in Scene::OnRuntimeStart), once the scene's terrain is ready.
     }

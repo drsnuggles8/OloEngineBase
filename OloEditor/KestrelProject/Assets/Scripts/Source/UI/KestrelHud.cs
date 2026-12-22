@@ -194,6 +194,8 @@ namespace Kestrel.UI
             bool building = route && m_BuildMode.Construction.IsBuilding(row.Id);
             bool grooming = route && m_BuildMode.Construction.Snow.HasOrder(row.Id);
             bool lift = route && m_BuildMode.Construction.IsLift(row.Id);
+            // A ski school's two spare buttons set its price and its instructors (#1859).
+            bool school = building && m_BuildMode.Construction.SkiSchool.Has(row.Id);
             // Construction publishes on lifecycle and network changes. Clock
             // ticks alone change the countdown, but never the return graph.
             ulong liftId = lift ? row.Id : 0;
@@ -216,8 +218,8 @@ namespace Kestrel.UI
                 bool visible = route && (key switch
                 {
                     "Test" => lift || building,
-                    "Return" => grooming || (lift && m_Return != 0),
-                    "Edit" => !lift && !building,
+                    "Return" => grooming || school || (lift && m_Return != 0),
+                    "Edit" => school || (!lift && !building),
                     _ => true
                 });
                 m_Visibility.SetShown(action.Entity, visible);
@@ -228,13 +230,15 @@ namespace Kestrel.UI
                     "Test" => closed,
                     "Open" => lift || building ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
                     "Close" => !closed,
-                    "Edit" => closed,
+                    "Edit" => school || closed,
                     _ => true
                 };
                 StyleRouteAction(key, row);
                 string label = key switch
                 {
                     "Remove" => opened == 0 ? "Undo build" : "Demolish",
+                    "Return" when school => m_BuildMode.Construction.SkiSchool.PriceLabel(),
+                    "Edit" when school => m_BuildMode.Construction.SkiSchool.InstructorsLabel(row.Id),
                     "Return" => grooming ? m_BuildMode.Construction.Snow.OrderLabel(row.Id) : m_ReturnLabel,
                     "Edit" => closed ? "Edit piste" : "Close to edit",
                     "Close" when closed => "Closed",
@@ -262,6 +266,11 @@ namespace Kestrel.UI
                 {
                     InternalCalls.Construction_GetOperation(id, out _, out _, out uint opened, out _);
                     key = opened == 0 ? "Undo" : "Demolish";
+                }
+                if ((key == "Return" || key == "Edit") && m_BuildMode?.Construction.SkiSchool.Has(id) == true)
+                {
+                    m_BuildMode.RouteAction(key == "Return" ? "LessonPrice" : "Instructors", id);
+                    break;
                 }
                 if (key == "Return")
                 {
@@ -479,7 +488,8 @@ namespace Kestrel.UI
         /// 0 the mockup view (Build menu on Lifts and a selected lift), 1 Research with an overlay legend,
         /// 2 the Theme popover, 3 the Advance dialog, 4 a piste's night shift, 5 to 7 the finance panel's
         /// results, prices and loans, 8 the selected building's card, 9 the Guests overlay with a selected lift (#1861), 10 the same
-        /// from strategy distance, 11 and 12 those two views without the overlay (their controls), 13 the rating panel (#1860).
+        /// from strategy distance, 11 and 12 those two views without the overlay (their controls), 13 the rating panel (#1860),
+        /// 14 the selected building's card with the camera close to the base area (#1859), 15 the same from its opening distance.
         /// The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
         {
@@ -536,6 +546,12 @@ namespace Kestrel.UI
                     m_Dock?.SetOverlay(stage <= 10 ? MapOverlay.Guests : MapOverlay.None);
                     if (liftConstruction != 0)
                         Select(-1, liftConstruction);
+                    break;
+                case 14:
+                case 15:
+                    m_BuildMode?.ViewFrom(stage == 14 ? 110 : StrategyBuildMode.OpeningDistance);
+                    Select(-1, liftConstruction);
+                    m_ShowDetail = stage == 14;
                     break;
             }
             // The panels were opened here, not by a click: do not let the next tick treat them as new.
@@ -1166,6 +1182,7 @@ namespace Kestrel.UI
             // Every placed building is tested and opened from its panel, like a lift.
             bool operable = building != null && m_BuildMode?.Construction.IsBuilding(building.Id) == true;
             bool food = operable && BuildingService.ServesFood(m_BuildMode.Construction.DefinitionOf(building.Id));
+            bool school = operable && m_BuildMode.Construction.SkiSchool.Has(building.Id);
             if (plant || (building != null && route && m_BuildMode != null))
             {
                 content = m_BuildMode.Construction.Snow.Describe(building, content);
@@ -1175,10 +1192,11 @@ namespace Kestrel.UI
             else if (operable)
             {
                 InternalCalls.Construction_GetOperation(building.Id, out ulong left, out _, out _, out long testCost);
-                content = BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center, building.Id) : (FoodStop?)null,
-                                                   m_Resort.MealsToday, m_Resort.FoodIncomeToday);
+                content = school ? m_BuildMode.Construction.SkiSchool.Describe(building, content, left, testCost, FoodStop.At(building.Center, building.Id))
+                    : BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center, building.Id) : (FoodStop?)null,
+                                               m_Resort.MealsToday, m_Resort.FoodIncomeToday);
             }
-            SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : food ? "FOOD AND SHELTER" : PanelEyebrow(route, isLift, lift != null));
+            SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : food ? "FOOD AND SHELTER" : school ? "SKI SCHOOL" : PanelEyebrow(route, isLift, lift != null));
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);
             SetText(m_LiftSummary, content.Summary);
