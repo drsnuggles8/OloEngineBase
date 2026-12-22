@@ -1,0 +1,6 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "region-season", "engine_steps": 3624, "stress": false, "data": { "groups": 64, "restaurants": 10, "market_percent": 2600, "day_pass_price": 500, "season_pass_price": 6000, "season": 1, "min_peak": 20000 } }
+  ]
+}
