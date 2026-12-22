@@ -181,6 +181,9 @@ state it writes moves at the step rate and its previous-frame transforms (motion
 frames that run no step or several. The callback reads the module's state and writes only its own
 runtime-owned render entities. KESTREL's guest crowd is the worked example
 ([guests.md](../../OloEditor/KestrelProject/docs/gameplay/guests.md#on-screen)).
+A module that measures real time itself, or skips a host with no window, asks
+`GameModuleHost::IsHostTimeFixed()` first: while a [film](play-and-film.md) plays it is true, the
+callback works from the `frameSeconds` it is given, and no wall-clock budget cuts a step short.
 
 **A game's own simulated time is the game's.** The gameplay schedule runs once per engine step, so it
 advances with engine time and no faster. The editor, the runtime and the headless server step it at the

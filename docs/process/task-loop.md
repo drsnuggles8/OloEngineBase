@@ -413,6 +413,9 @@ access needs both `OLO_MCP_AUTOSTART=1` and `OLO_MCP_ALLOW_WRITES=1` set *before
   diff the two frames. "61 000 pixels differ, max delta 89/255" is a result; "looks the same" is not.
 - **Attribute a failure in a pass you touched.** Shaders are runtime assets: restore the base
   commit's copy and re-run, no rebuild. For C++, build a probe with the suspect line reverted.
+- **Something judged in motion is a film, not a loop of screenshots**: write a plan and run
+  [film.py](../guides/play-and-film.md). `check` needs no GPU and no claim, so run it before you
+  queue one. `run` is the windowless film on both backends, `live` the same poses in the editor.
 - Before concluding "it drew nothing", read
   [live-verification-noise-floor.md](../agent-rules/live-verification-noise-floor.md): an iconified
   editor answers every read tool with a stale frame.
