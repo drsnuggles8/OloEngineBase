@@ -1,7 +1,0 @@
-Scene: WinnulldFuzz
-Version: 2
-Entities:
-  - Enmty: 36
-    LocalizedTexent:
-  - Entity: 1236
-    QuestJournalComponent
