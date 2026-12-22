@@ -7,7 +7,7 @@
 #include <span>
 #include <string_view>
 
-// The three KESTREL UI themes (#2071, #2075) as the front end's screens read them: the main menu,
+// The KESTREL UI themes (#2071, #2075, #2095) as the front end's screens read them: the main menu,
 // Settings and the pause menu (#1759), which the app shell draws natively over any scene, paused
 // or not, where the C# KestrelStyle cannot run.
 //
@@ -21,6 +21,15 @@
 // follows a change on its next update (PlayerSettings.Revision).
 namespace Kestrel::Menu
 {
+    // KestrelForm: how the theme's parts are cut (MenuForm.h).
+    enum class Form : u8
+    {
+        Instrument,
+        Signs,
+        Boards,
+        Notebook,
+    };
+
     struct Theme
     {
         std::string_view Key;
@@ -29,6 +38,7 @@ namespace Kestrel::Menu
         std::string_view DisplayName;
         std::string_view Summary;
         bool IsLight = false;
+        Form Style = Form::Instrument;
 
         glm::vec4 Surface{};
         glm::vec4 SurfaceRaised{};
@@ -57,10 +67,14 @@ namespace Kestrel::Menu
         glm::vec4 StateTestSoft{};
         glm::vec4 StateTestBorder{};
         glm::vec4 StateTestText{};
+        // The edge of what cannot be used now, in a theme with a form.
+        glm::vec4 StateNeutralBorder{};
 
         // Bundled font files, relative to the runtime's working directory (OloEditor/).
         std::string_view DisplayFont;
         std::string_view BodyFont;
+        // Buttons at rest, in a theme with a form.
+        std::string_view NumericFont;
 
         // Type sizes in mockup pixels, metrics in mockup pixels at 1920 x 1080 (KestrelChrome).
         f32 HeadingSize = 17.0f;

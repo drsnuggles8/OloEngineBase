@@ -65,6 +65,7 @@ namespace Kestrel.UI
             Text("DisplayName", t.DisplayName);
             Text("Summary", t.Summary);
             Text("IsLight", t.IsLight ? "1" : "0");
+            Text("Form", ((int)t.Form).ToString());
             Colour("Surface", t.Surface);
             Colour("SurfaceRaised", t.SurfaceRaised);
             Colour("SurfaceInset", t.SurfaceInset);
@@ -87,8 +88,10 @@ namespace Kestrel.UI
             Colour("StateTestSoft", t.StateTestSoft);
             Colour("StateTestBorder", t.StateTestBorder);
             Colour("StateTestText", t.StateTestText);
+            Colour("StateNeutralBorder", t.StateNeutralBorder);
             Text("DisplayFont", t.DisplayFont);
             Text("BodyFont", t.BodyFont);
+            Text("NumericFont", t.NumericFont);
             Number("HeadingSize", t.HeadingSize);
             Number("BodySize", t.BodySize);
             Number("MicroLabelSize", t.MicroLabelSize);
@@ -99,6 +102,36 @@ namespace Kestrel.UI
             Number("PanelPadding", t.PanelPadding);
             Number("SectionGap", t.SectionGap);
             Number("RowGap", t.RowGap);
+            return text.ToString();
+        }
+
+        /// <summary>One part of a theme's form in one paint, in mockup pixels, in DescribeMenuTokens' format:
+        /// the menus cut the same parts natively (Kestrel/Playtest/MenuForm.cpp, #2095).</summary>
+        public static string DescribeMenuPart(int id, string part, string paint)
+        {
+            KestrelTheme theme = KestrelThemePresets.Get((KestrelThemeId)id);
+            var kind = (UiPart)Enum.Parse(typeof(UiPart), part);
+            PartShape shape = KestrelForms.Shape(theme.Form, kind);
+            PartPaint coat = KestrelForms.Paint(theme, kind, (UiPaint)Enum.Parse(typeof(UiPaint), paint));
+            var text = new StringBuilder();
+            void Numbers(string name, params float[] values) => text.Append(name).Append('=')
+                .Append(string.Join(",", values.Select(v => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture)))).Append(';');
+            void Colour(string name, Vector4 c) => Numbers(name, c.X, c.Y, c.Z, c.W);
+            Numbers("Outline", (int)shape.Outline);
+            Numbers("Size", shape.Size);
+            Colour("Corners", shape.Corners);
+            Numbers("Rim", shape.Rim);
+            Numbers("Line", shape.LineInset, shape.LineWidth);
+            Numbers("Light", shape.Sheen, shape.Depth, shape.Radial ? 1 : 0);
+            Numbers("Shadow", shape.ShadowDrop, shape.ShadowBlur, shape.ShadowAlpha);
+            Colour("Fill", coat.Fill);
+            Colour("Hover", coat.Hover);
+            Colour("Pressed", coat.Pressed);
+            Colour("RimColour", coat.Rim);
+            Colour("LineColour", coat.Line);
+            Colour("Ink", coat.Ink);
+            Colour("End", coat.End);
+            text.Append("Material=").Append(coat.Material).Append(';');
             return text.ToString();
         }
 
