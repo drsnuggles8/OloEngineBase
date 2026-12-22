@@ -139,6 +139,8 @@ Owner controls approved game-design decisions. Agents and testers may provide ev
 
 This is the owner's own session on the owner's PC. Outside testers still get builds through Steam only ([V-04](#v-04), [AUD-16](steam-and-feedback.md#aud-16)) and are not moderated ([V-06](#v-06)). Provenance: [owner decisions of 2026-12-22 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7948610341), item 4.
 
+The owner's own words, given in the fleet orchestrator's chat on 2026-12-22: on the weekly rhythm, "1. Yes, sounds good. Every Friday afternoon?"; later that day, asked whether the Fridays start on 8 January 2027, "Yes, start January 8th".
+
 ## Validation and acceptance (proposed test focus)
 
 Track comprehension, friction, fairness, self-directed goals, continued interest and observed enjoyment; report limitations and retest after revisions.
