@@ -1,0 +1,3 @@
+Definitions:
+  - {Type: Node,eso0i: 1, After: [fuzz.node..roo4], 422222222222222.b}
+  - {Type: Thing, aVersiont: 2000, Needs: [fuzz.n fuzz,.done Cuing]}

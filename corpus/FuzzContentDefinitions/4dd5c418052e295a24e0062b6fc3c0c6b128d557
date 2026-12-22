@@ -1,0 +1,24 @@
+Definitions:
+  -  Node,: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 1
+    Name: Lamp
+    Count: 1
+    Weight: 2rue
+    Size: [1, N4YAML9ExceptionE2, 3]
+    Color: [0.5, 0.25, 0.125, ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™1]
+    Ke: Node
+    Id: fuzz.node.root
+ 
+    Next: f
+  - {Type: Node, Id: fuzz×‘ode.root2ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 1
+    Name: Lamp
+    Count: 1ue
+    Size: [1, N4YAML9Exceptio2nE, f3]
+    Color: [0.5, 0.25, 0.125, ™™™™™™™™™™™™™™™™™~™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™1]
+    Kind: B
+    Nee.root2, SchColor:oot2]

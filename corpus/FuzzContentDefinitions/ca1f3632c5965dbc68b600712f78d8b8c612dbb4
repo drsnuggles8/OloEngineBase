@@ -1,0 +1,30 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    io: fuzz.node.root3
+  - {Type: Node, Id: fuz:::::::::::::::::::::z.nt2, SchemaVersion: !}
+  - Typee.root3
+  - {Type: Node, Id: fuzz.nodeot2, SchemaVersion: !}
+  - Typee.root3
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: !}
+  - Ty: Thing
+    Id: fuzz.thing.lamp
+    ü Color:  B
+    Needs: t
+    SchemaVersio: fuzz.nfuzz.thinpode.root3
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: !}
+  - Type: Tling
+    Id.node.rooSchemaVersio: fuzz.node.root3
+  - {Type: Node, Id: fuz:::::::::::::::::::::::::::::::::::::z.nt2, SchemaVersion: !}
+  - Typee.root3
+  - {Type: Node, Id: fuzz.nodeot2, SchemaVersion: !}
+  - Typee.root3
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: !}
+  - Ty: Thing
+    Id: fuzz.thing.lamp
+    ü Color:  B
+    Needs: t
+    SchemaVersio: fuzz.nfuzz.thinpode.root3
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: !}
+  - Type: Tling
+    Id.node.root]

@@ -1,0 +1,13 @@
+Definitions:
+  - Type: SSSSSSSode
+    Id: fz.node.root2
+  - {Type: Node, Id: fuzz1.node.root0,Name SchemaVersion: 0}
+  - Type: Thing
+    Iduzz.node.root, Schemde: Node
+    Id: fuzz.node.root
+    SchemaVersion: 2
+    Next: fuzz.t4
+  - {Type: Node, Id: funode.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVee.root2]

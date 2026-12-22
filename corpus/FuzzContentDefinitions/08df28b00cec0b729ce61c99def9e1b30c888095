@@ -1,0 +1,11 @@
+Definitions:
+  - Type: Node fNe444oe.root
+    Snitions:
+  - {Type: Node, Id: ox, Srsioî: 1}
+  - Typenull: Thing
+    on: 1
+    Name: Lamp
+    Count: 3
+    Weight: 4.5
+    Flag: true
+    S   Neede2]

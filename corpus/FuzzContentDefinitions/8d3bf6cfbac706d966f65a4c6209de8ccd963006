@@ -1,0 +1,10 @@
+Definitions:
+  - Type: Thing
+    ÿÿions:
+  - Type: Node
+    Id: fuzz.node.root
+    Schem  Net: fuzz.node.root1
+  - {Type: Node, Id: fuzz.node.root2,1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Sche: [1, 2]

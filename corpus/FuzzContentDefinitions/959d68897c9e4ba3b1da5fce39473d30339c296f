@@ -1,0 +1,194 @@
+Definitions:
+  - Ty]e: Node
+    Id:
+  - {Type: Node,oot2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzz.node, fusion: 0}
+  - Type: Thing
+    Iduzz.node, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.fs:
+  - Ty]e: Node
+    Id:
+  - {Type: Node,oot2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzz.node, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Ty: 0}
+  - Type: Thing
+    Iduzz.node, fusion: 0}
+  - Type: Thing
+    Iduzz.node, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzroot, fuzz.fs:
+  - Ty]e: Node
+    Id:
+  - {Type: Node,oot2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzz.node, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.finitissinÿÿÿûgoœe(fuzz.noœûg Id:
+  - {Type: Node,aVersion: 0}
+  - Type:
+  - Type: Node
+    
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.fs:
+  - Ty]e: Node
+    Id:
+  - {Type: Node,oot2, Schemade,aVersion: 0}
+  - Tyzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.fs:
+  - Ty]e: Node
+    Id:
+  - {Type: Node,oot2, SchemaVersion: 0}
+  - Type: Thing
+    Version: 0}
+  - Type: Thing
+    Iduzz.node, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type:
+  - Ty(e: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type: Thi Thing
+    Idminitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type: T Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Tyzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.fs:
+  - Ty]e: Node
+    Id:
+  - {Type: Node,oot2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzz.node, fuzz.fiÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿnitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVecion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Typÿÿÿÿÿÿÿÿe: Node,aVersion: 0}
+  - Type:
+  - Type: Node
+    Idminitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type: T Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Tyzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Äode,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.fs:
+  - Ty]e: Node
+    Id:
+  - {Tyÿÿÿÿÿÿÿÿpe: Node,oot2, SchemaVersion: 0}
+  - Type: Thing
+
+  - {Type: Node,aVersion: 0}
+  - Type:
+  - Type: Node
+    ID:
+  - {Type: Node,aVersion: 0}
+  - Type: Thi Thing
+    Idminitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type:
+  - Type: Node
+    Id:
+  - {Type: Node,aScheVersion: 0}
+  - Type: T Node
+    Id:
+  - {Type: Nodode.rnot2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 2
+    Name: Lamp
+    Count: 3
+    WeightÅchemaVersion: 1
+    Next: fu{z.node.rodt2-
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Tyns:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzz1node.rodt2
+  - {Needs Node, Id: fuzz.node.root3, SchemaVÇrsion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 0
+    NaDefiniteons:
+  - Type: Node
+    Id: fz.node.root2
+  - {Type: Node, Id: fuzz1.e,aVersion: 0}
+  - Type:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type: Thi Thing
+    Idm.root4]

@@ -1,0 +1,5 @@
+Definitions:
+  - {Type: Node,nÿÿÿÿ SchemaVersion: 1, After: [fuzz.node.b]}
+Definitions:
+  - {Type: Node, InodeFlaen: 2, After: [fuzz.node.root], Nzza.node.b}
+  - {Type: Thing, Id: fuzx, S, Needs: [fuzz.nodemissz.node.mzissing]}

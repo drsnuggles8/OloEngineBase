@@ -1,0 +1,7 @@
+Definitions:
+  - Type: Node
+    rsion: 1
+    Next: !fuzode.roDefinitions:
+  - Type: Node
+    rsion: 1
+    Next: !fuzoooot2

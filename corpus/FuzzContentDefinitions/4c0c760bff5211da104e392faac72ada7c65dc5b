@@ -1,0 +1,21 @@
+Definitions:
+  - T
+  - Type: Thing
+    on: 1
+    Name: Lamp
+    Count: >3
+    Weight: 25.
+    n: 1}
+  - Type: Thing
+    on: 1
+    Name: Lamp
+    Count: >3
+    Wt: >3
+    Weight: 25.
+    Flag: true
+    Sizepe: Nuzz.node.iomiss}
+  - Type: Thing
+    on: 0
+    Name: Lamp
+    Count: >3
+    Weightœeÿÿÿde,missinÿÿ;;;;;;î1;;ûgng]}

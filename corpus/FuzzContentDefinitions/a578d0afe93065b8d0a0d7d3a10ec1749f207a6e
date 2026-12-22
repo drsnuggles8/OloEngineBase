@@ -1,0 +1,25 @@
+Definitions:
+  - T    Name: La.25, 0.125, 1]
+    Kind: B
+    QNuzz.node.root1, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion:
+    K: 0
+    Name: Lamp
+    Count: 3
+    Wersn: 1}
+  - Type: Thing
+    Id: fuzz.thing.l
+    SchemaVersion:
+    K: 0
+    Name: Lamp
+    Count: 3
+    : 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion:
+    K: 0
+    Ne: Lamp
+    Count: 3
+    Wei]
