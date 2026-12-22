@@ -378,6 +378,12 @@ namespace OloEngine::Tests
         }
 
       private:
+        void CutCameraHistory()
+        {
+            Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+            m_RenderedView.HistoryCut = true;
+        }
+
         // Build the EditorMcpContext that backs the server with the OFFSCREEN FB
         // and the test's EditorCamera. Mirrors EditorLayer's wiring (#316) but
         // sources its frame from the fixture's render-graph composite rather than
@@ -427,14 +433,14 @@ namespace OloEngine::Tests
                     m_Hooks.Camera->SetFOV(fovDegrees);
                 m_Hooks.Camera->SetPose(eye, yaw, pitch);
                 if (transition == MCP::CameraPoseTransition::Cut)
-                    Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+                    CutCameraHistory();
             };
             ctx.OrbitCamera = [this](const glm::vec3& target, f32 yaw, f32 pitch, f32 distance)
             {
                 if (!m_Hooks.Camera)
                     return;
                 m_Hooks.Camera->Focus(target, distance, yaw, pitch);
-                Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+                CutCameraHistory();
             };
             ctx.RestoreCameraPose = [this](const MCP::McpCameraPose& pose)
             {
@@ -442,7 +448,7 @@ namespace OloEngine::Tests
                     return;
                 m_Hooks.Camera->SetFOV(pose.FovDegrees);
                 m_Hooks.Camera->Focus(pose.FocalPoint, pose.Distance, pose.YawRadians, pose.PitchRadians);
-                Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+                CutCameraHistory();
             };
 
             ctx.GetRenderedView = [this]() -> MCP::McpRenderedView
@@ -500,6 +506,7 @@ namespace OloEngine::Tests
                 ctx.SetViewportSizeOverride = [this](u32 width, u32 height)
                 {
                     m_ViewportSizeOverride = { width, height };
+                    m_RenderedView.HistoryCut = true;
                     if (width == 0 && height == 0)
                     {
                         width = m_InitialRenderWidth;

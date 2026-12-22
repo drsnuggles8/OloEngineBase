@@ -367,6 +367,8 @@ namespace OloEngine
         // snapshot so the two can never disagree.
         [[nodiscard]] bool IsViewportCaptureUnready() const;
         [[nodiscard]] MCP::McpCameraPose GetMcpCameraPose() const;
+        // The editor camera was placed, not moved: what the frames before drew is no history for it.
+        void CutCameraHistory();
         // Called where OnUpdate hands the active scene its camera, on a frame that renders.
         void RecordMcpRenderedView(bool editorCamera);
 

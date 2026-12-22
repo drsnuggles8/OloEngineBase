@@ -254,12 +254,12 @@ namespace OloEngine::MCP
     // between that frame and its readback, so neither says what the pixels show.
     struct McpRenderedView
     {
-        bool EditorCamera = false; // false: a runtime camera drew it (Play), only Pose's viewport size counts
+        bool EditorCamera = false; // false: a runtime camera drew it (Play), Pose is unset
         McpCameraPose Pose;
         bool HasScene = false;
         WeakRef<Scene> SceneDrawn;
-        u64 Frames = 0;   // rendered in a row that drew this same view at this size
-        u64 Rendered = 0; // rendered so far, whatever they drew
+        u64 Frames = 0;          // rendered in a row that drew this same view on one temporal history
+        bool HistoryCut = false; // set by the host when a camera cut or a resize ends that history after this frame
     };
 
     // One capture tool's hold on the user's view: what to put back when it lets go.

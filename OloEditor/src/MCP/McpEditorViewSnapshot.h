@@ -22,7 +22,6 @@
 
 #include <glm/glm.hpp>
 
-#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -94,7 +93,7 @@ namespace OloEngine::MCP
     {
         McpRenderedView view;
         view.EditorCamera = editorCamera && context.GetCameraPose;
-        if (context.GetCameraPose)
+        if (view.EditorCamera)
             view.Pose = context.GetCameraPose();
         if (const Ref<Scene> scene = context.GetActiveScene ? context.GetActiveScene() : nullptr)
         {
@@ -131,22 +130,12 @@ namespace OloEngine::MCP
     }
 
     // Main thread only. `now` was just rendered after `last`: counts the frames in a
-    // row that drew one view at one size, which is how long its temporal history has
-    // settled. The size is not part of Shows(): no call asks for one, and an override set
-    // just before a capture reaches the viewport a frame later.
+    // row that drew one view, which is how long its temporal history has settled. Placing
+    // the camera where it already stands cuts that history too, hence the host's flag.
     inline void NoteRenderedView(McpRenderedView& last, McpRenderedView now)
     {
-        const bool resized = now.Pose.ViewportWidth != last.Pose.ViewportWidth || now.Pose.ViewportHeight != last.Pose.ViewportHeight;
-        now.Frames = !resized && Shows(now, last) ? last.Frames + 1 : 1;
-        now.Rendered = last.Rendered + 1;
+        now.Frames = !last.HistoryCut && Shows(now, last) ? last.Frames + 1 : 1;
         last = std::move(now);
-    }
-
-    // The frames that settled `requested` since the call asked for it: placing a camera
-    // cuts the temporal history, also when it already stood there.
-    [[nodiscard]] inline u64 SettledFrames(const McpRenderedView& rendered, const McpRenderedView& requested)
-    {
-        return std::min(rendered.Frames, rendered.Rendered - std::min(rendered.Rendered, requested.Rendered));
     }
 
     // Main thread only.

@@ -562,18 +562,18 @@ namespace OloEngine
                     m_EditorCamera.SetFOV(fovDegrees);
                 m_EditorCamera.SetPose(eye, yawRadians, pitchRadians);
                 if (transition == MCP::CameraPoseTransition::Cut)
-                    Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+                    CutCameraHistory();
             };
             mcpContext.OrbitCamera = [this](const glm::vec3& target, f32 yawRadians, f32 pitchRadians, f32 distance)
             {
                 m_EditorCamera.Focus(target, distance, yawRadians, pitchRadians);
-                Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+                CutCameraHistory();
             };
             mcpContext.RestoreCameraPose = [this](const MCP::McpCameraPose& pose)
             {
                 m_EditorCamera.SetFOV(pose.FovDegrees);
                 m_EditorCamera.Focus(pose.FocalPoint, pose.Distance, pose.YawRadians, pose.PitchRadians);
-                Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+                CutCameraHistory();
             };
             mcpContext.FrameEntity = [this](u64 entityUuid) -> bool
             { return FrameEditorCameraOnEntity(entityUuid); };
@@ -1797,6 +1797,12 @@ namespace OloEngine
         return pose;
     }
 
+    void EditorLayer::CutCameraHistory()
+    {
+        Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+        m_McpRenderedView.HistoryCut = true;
+    }
+
     void EditorLayer::RecordMcpRenderedView(bool editorCamera)
     {
         if (m_McpServer)
@@ -2129,6 +2135,7 @@ namespace OloEngine
             m_ViewportSizeReassertNeeded = false;
             m_Framebuffer->Resize(fbWidth, fbHeight);
             m_LastViewportResizeFrame = m_FrameIndex; // MCP captures must wait out the resize transient
+            m_McpRenderedView.HistoryCut = true;      // also when the size came back unchanged (the reassert above)
             m_CameraController.OnResize(m_ViewportSize.x, m_ViewportSize.y);
             m_EditorCamera.SetViewportSize(m_ViewportSize.x, m_ViewportSize.y);
 
@@ -4993,7 +5000,7 @@ namespace OloEngine
         // not here, so the editor and the headless host can't drift apart.
         const bool framed = FrameCameraOnEntity(m_ActiveScene, entityUuid, m_EditorCamera);
         if (framed)
-            Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+            CutCameraHistory();
         return framed;
     }
 
