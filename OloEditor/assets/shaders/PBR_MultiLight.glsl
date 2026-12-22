@@ -563,6 +563,7 @@ void main()
 
     // Weather response (issue #633): rain-wet surfaces darken and gloss up
     // before any lighting reads albedo/roughness.
+    float snowRoughness = roughness; // what decides the glints, before the rain
     atmosphereApplyWetness(albedo, roughness, N);
 
     // THE VARIANCE FILTER (issue #1243). HERE, and the position is load-bearing
@@ -899,7 +900,8 @@ void main()
         // light set every path evaluates in its loop, gated by the same
         // visibility as the rest of this light's contribution.
         if (lightType == DIRECTIONAL_LIGHT && lightHasDirection)
-            lightContrib.Specular += oloSnowLayerSparkle(N, V, lightL, lightRadiance, snowWorldPos, snowWeight);
+            lightContrib.Specular += oloSnowLayerSparkle(N, V, lightL, lightRadiance, snowWorldPos, snowWeight, snowRoughness,
+                                                         distance(u_CameraPosition, v_WorldPos));
 
         // The primary sun's full visibility, for the lighting tap (#1526).
         if (i == 0 && lightType == DIRECTIONAL_LIGHT)

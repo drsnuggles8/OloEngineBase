@@ -42,7 +42,7 @@ namespace OloEngine
 		/// <summary>
 		/// Show <paramref name="classes"/> (one legend index per cell, row-major over the terrain's
 		/// UV square, row 0 along its local z = 0 edge) on <paramref name="terrain"/>, replacing
-		/// what it showed. The image is baked and uploaded now; the overlay appears at the scene's
+		/// what it showed. The part the field covers is baked and uploaded now; the overlay appears at the scene's
 		/// next structural drain (scripts never change the scene inline), so <see cref="IsShown(Entity)"/>
 		/// turns true from then. Returns null when queued, or why the field cannot be shown.
 		/// </summary>

@@ -172,6 +172,7 @@
 #include "OloEngine/Terrain/Foliage/FoliageInteraction.h"
 #include "OloEngine/Snow/SnowAccumulationSystem.h"
 #include "OloEngine/Snow/SnowEjectaSystem.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 #include "OloEngine/Precipitation/PrecipitationSystem.h"
 #include "OloEngine/Navigation/NavigationSystem.h"
 #include "OloEngine/AI/AIComponents.h"
@@ -1174,7 +1175,7 @@ namespace OloEngine
         return id;
     }
 
-    void Scene::ScriptSetTerrainOverlay(UUID terrainID, Ref<Texture2D> texture, const glm::vec3& settings)
+    void Scene::ScriptSetTerrainOverlay(UUID terrainID, Ref<Texture2D> texture, const TerrainOverlayPresentation& presentation)
     {
         if (!terrainID)
             return;
@@ -1183,7 +1184,8 @@ namespace OloEngine
         cmd.m_Kind = PendingEntityCommand::Kind::SetTerrainOverlay;
         cmd.m_EntityID = terrainID;
         cmd.m_Texture = std::move(texture);
-        cmd.m_OverlaySettings = settings;
+        cmd.m_OverlaySettings = { presentation.NormalThreshold, presentation.HeightMargin, presentation.Brightness };
+        cmd.m_OverlayRegion = glm::vec4(presentation.Region.Min, presentation.Region.Max);
         m_PendingEntityCommands.Add(std::move(cmd));
     }
 
@@ -1486,6 +1488,7 @@ namespace OloEngine
                 presentation.NormalThreshold = cmd.m_OverlaySettings.x;
                 presentation.HeightMargin = cmd.m_OverlaySettings.y;
                 presentation.Brightness = cmd.m_OverlaySettings.z;
+                presentation.Region = { glm::vec2(cmd.m_OverlayRegion), glm::vec2(cmd.m_OverlayRegion.z, cmd.m_OverlayRegion.w) };
                 (void)PlaceTerrainOverlay(*this, *terrain, cmd.m_Texture, presentation);
                 return;
             }
@@ -2250,6 +2253,11 @@ namespace OloEngine
             agent.m_HasTarget = true;
             agent.m_HasPath = false;
         }
+    }
+
+    void Scene::SetSnowSurface(Ref<SnowSurfaceMap> surface)
+    {
+        m_SnowSurface = std::move(surface);
     }
 
     void Scene::OnRuntimeStop()
@@ -15197,6 +15205,9 @@ namespace OloEngine
 
                 Renderer3D::SetCloudscapeState(cloudState);
             }
+
+            // Every frame, so a scene without one never draws another's snow.
+            Renderer3D::SetSnowSurface(m_SnowSurface);
 
             // Hand the point/spot/sphere lights gathered above to Forward+ for
             // tile-based culling (no second scene iteration).
