@@ -134,6 +134,7 @@ namespace Kestrel::LiftVisuals
             {
                 // Skis follow the snow under the uphill strand. The recoil
                 // cable can extend without dragging the guest into the air.
+                // A bar coming back must clear the snow on its own side.
                 const auto* site = Construction::Find(scene);
                 const i32 n = static_cast<i32>(std::ceil(layout.Horizontal / LiftLine::kProfileStep));
                 for (i32 j = 0; j <= n; ++j)
@@ -141,9 +142,14 @@ namespace Kestrel::LiftVisuals
                     const f64 fraction = static_cast<f64>(j) / n;
                     const auto point = layout.PointAt(layout.Horizontal * fraction);
                     const auto dir = layout.Direction();
-                    const auto at = point + glm::dvec2(dir.y, -dir.x) * (0.5 * line.Gauge);
-                    const auto ground = Construction::ReadGroundHeight(scene, *site, glm::vec2(at));
-                    line.Ground.Add(ground.value_or(static_cast<f32>(layout.Supports[0].Ground + fraction * layout.Rise)));
+                    const auto across = glm::dvec2(dir.y, -dir.x) * (0.5 * line.Gauge);
+                    const auto read = [&](glm::dvec2 at)
+                    {
+                        const auto ground = Construction::ReadGroundHeight(scene, *site, glm::vec2(at));
+                        return ground.value_or(static_cast<f32>(layout.Supports[0].Ground + fraction * layout.Rise));
+                    };
+                    line.Ground.Add(read(point + across));
+                    line.ReturnGround.Add(read(point - across));
                 }
             }
             return true;
@@ -151,10 +157,17 @@ namespace Kestrel::LiftVisuals
 
         f32 GroundAt(const Line& line, glm::vec3 position)
         {
-            const f64 along = glm::dot(glm::dvec2(position.x, position.z) - line.Layout.Bottom, line.Layout.Direction());
+            const auto offset = glm::dvec2(position.x, position.z) - line.Layout.Bottom;
+            const auto dir = line.Layout.Direction();
+            const f64 along = glm::dot(offset, dir);
             const f64 index = std::clamp(along / line.Layout.Horizontal, 0.0, 1.0) * (line.Ground.Num() - 1);
             const auto i = std::min(static_cast<i32>(index), line.Ground.Num() - 2);
-            return glm::mix(line.Ground[i], line.Ground[i + 1], static_cast<f32>(index - i));
+            // Between the two ropes, on the way round a wheel, blend from one side to the other.
+            const f64 across = glm::dot(offset, glm::dvec2(dir.y, -dir.x));
+            const auto back = static_cast<f32>(std::clamp(0.5 - across / line.Gauge, 0.0, 1.0));
+            const auto part = static_cast<f32>(index - i);
+            return glm::mix(glm::mix(line.Ground[i], line.Ground[i + 1], part),
+                            glm::mix(line.ReturnGround[i], line.ReturnGround[i + 1], part), back);
         }
 
         glm::mat4 SupportFrame(const Line& line, const LiftLine::Support& support)
@@ -1102,11 +1115,11 @@ namespace Kestrel::LiftVisuals
                 else
                 {
                     // Uphill the bar rides 0.83 m above the snow. Coming back it is wound in.
-                    // On a steep side slope the rope can be too low for that. Then the shank
+                    // On a steep side slope either rope can be too low for that. Then the shank
                     // slides up behind the drum and the cable shrinks to nothing, not below.
-                    f32 paid = 0.0f;
-                    if (line.Arcs[i] <= line.Rope.Outgoing())
-                        paid = frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f - kBarDrop;
+                    f32 paid = frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f - kBarDrop;
+                    if (line.Arcs[i] > line.Rope.Outgoing())
+                        paid = std::min(paid, 0.0f);
                     auto cable = glm::translate(frame, glm::vec3(0, -kDrumEnd, 0));
                     cable = glm::scale(cable, glm::vec3(1, std::max(0.01f, 1.0f + paid / (kShankTop - kDrumEnd)), 1));
                     write(*drawn[0], line.FirstCarrier + i, glm::translate(cable, glm::vec3(0, kDrumEnd, 0)), glm::vec4(1));

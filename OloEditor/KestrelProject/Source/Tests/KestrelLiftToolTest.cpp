@@ -429,14 +429,14 @@ namespace Kestrel::Tests
     }
 
     // #2150: on a steep side slope the snow under one rope is higher than under the middle of the line, which
-    // is where the clearance is checked. The bar came out below it.
+    // is where the clearance is checked. The bar came out below it on whichever side that was.
     TEST_F(KestrelLiftTool, ATBarStaysOutOfTheSnowOnASideSlope)
     {
         auto& scene = *m_Scene;
         auto& site = StartSite(scene, true, 5'000'000, 256, [](f32 x, f32 z)
                                { return 5.0f + 0.9f * std::abs(x - 128.0f) + 0.1f * z; });
-        // The rope going up is on +X, over the higher snow.
-        for (const f32 x : { 178.0f })
+        // The rope going up is on +X: over the higher snow on the east side, over the lower on the west.
+        for (const f32 x : { 178.0f, 78.0f })
         {
             const auto bar = Build(scene, Line(scene, "kestrel.lift.t_bar", { { x, 20 }, { x, 84 } }));
             ASSERT_NE(bar.Record, 0u);
@@ -445,8 +445,9 @@ namespace Kestrel::Tests
         AdvanceTo(scene, site.TestDurationSeconds);
         LiftVisuals::World frame;
         LiftVisuals::Present(scene, frame, site.TestDurationSeconds, false);
-        ASSERT_EQ(frame.Lines.size(), 1u);
+        ASSERT_EQ(frame.Lines.size(), 2u);
         i32 raised = 0;
+        i32 raisedOnReturn = 0;
         for (const auto& [record, line] : frame.Lines)
         {
             const auto instances = [&](u64 owner) -> const auto&
@@ -469,10 +470,11 @@ namespace Kestrel::Tests
                 const auto& cable = instances(line.Drawn[0])[slot].Transform;
                 EXPECT_GT(cable[1].y, 0.0f);
                 if (line.Grips[i][3].y - end.y < LiftVisuals::kBarDrop - 0.05f)
-                    ++raised;
+                    ++(uphill ? raised : raisedOnReturn);
             }
         }
         EXPECT_GT(raised, 0);
+        EXPECT_GT(raisedOnReturn, 0);
     }
 
     // The game cuts the model at two heights and stretches what lies between. A cable that reached
