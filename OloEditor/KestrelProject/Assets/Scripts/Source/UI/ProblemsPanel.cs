@@ -210,7 +210,7 @@ namespace Kestrel.UI
                 float levelLine = UiText.Line(m_Levels[i]);
                 float height = Math.Max(what + why + (under && problem.HasPlace ? showHeight + gap : 0), sign + levelLine);
                 m_Visibility.Place(m_Signs[i], new Vector2(pad + (level - sign) * 0.5f, y), new Vector2(sign, sign));
-                bool triangle = problem.Level == ProblemLevel.Serious && KestrelChrome.HasForm;
+                bool triangle = problem.Level == ProblemLevel.Serious && KestrelForms.Shape(KestrelStyle.Form, UiPart.Alarm).Outline == UIOutline.Triangle;
                 m_Visibility.Place(m_Numbers[i]?.Entity, Vector2.Zero, new Vector2(sign, triangle ? sign * 0.94f : sign));
                 if (m_Numbers[i] != null)
                     m_Numbers[i].Alignment = triangle ? 7 : 4;

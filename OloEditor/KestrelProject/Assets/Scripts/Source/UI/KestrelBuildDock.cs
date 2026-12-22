@@ -561,8 +561,8 @@ namespace Kestrel.UI
                 if (label != null)
                     label.Alignment = beside ? 5 : 3;
 
-            // The chosen row carries the path's red and white mark, as the chosen tool does.
-            if (form && row.Selected && m_RowButtons[i]?.Interactable == true)
+            // In Enamel signs the chosen row carries the path's red and white mark, as the chosen tool does.
+            if (KestrelStyle.Form == KestrelForm.Signs && row.Selected && m_RowButtons[i]?.Interactable == true)
                 for (int m = 0; m < m_RowMarks.Length; ++m)
                 {
                     Vector4 color = m == 0 ? KestrelStyle.StateClosed : KestrelStyle.TextOnState;
