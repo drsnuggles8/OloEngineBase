@@ -503,6 +503,22 @@ class Builder:
         self._set_uv(face, dict(zip(verts, (at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)))))
         return face
 
+    def picture(self, x: float, y: float, width: float, height: float, front: float, thick: float, picture: str, board: str, margin: float, chamfer: float = 0.006):
+        """A sign or notice facing +Z: a board `thick` deep whose front face, at z = `front`, is the picture itself.
+
+        Never lay a picture on a board: a few millimetres are less than the depth buffer can tell apart far from the
+        world's origin, and the board then hides the picture (#2147, the piste map on Vulkan).
+        """
+        def ring(grow: float, z: float):
+            return [(x - grow, y - grow, z), (x + width + grow, y - grow, z), (x + width + grow, y + height + grow, z), (x - grow, y + height + grow, z)]
+
+        rings = [ring(margin, front - thick), ring(margin, front - chamfer), ring(margin - chamfer, front), ring(0.0, front)]
+        for outer, inner in zip(rings, rings[1:]):
+            for i in range(4):
+                j = (i + 1) % 4
+                self.poly([outer[i], outer[j], inner[j], inner[i]], board)
+        self.card(rings[-1], picture)
+
     def sheet(self, point, nu: int, nv: int, material: str, uv=None, smooth: bool = True, facing=None):
         """A curved surface: `point(u, v)` in engine space over a (nu x nv)-cell grid, u and v in 0..1.
 

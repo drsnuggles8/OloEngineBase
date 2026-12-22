@@ -22,6 +22,10 @@ DARK = ("TrimTimber:dark0", "TrimTimber:dark1", "TrimTimber:dark2")
 GREY = ("TrimTimber:grey0", "TrimTimber:grey1")
 HEWN = "TrimTimber:hewn"
 SNOW = "SnowSettled"
+# The game puts a building at the ground height under its middle, on slopes up to 18 degrees, and does not level the
+# ground. Whatever stands on the ground therefore reaches this far below it, so no wall, post or step ends in the air:
+# the farthest foot of a small building is 5.1 m from the middle, and 5.1 x tan 18 is 1.66 m.
+FOUNDATION = 1.75
 
 
 def smooth01(t: float) -> float:
@@ -48,17 +52,17 @@ class Wall:
         self.b.pop()
 
 
-def plinth(b: Builder, width: float, depth: float, top: float, below: float = 0.28, batter: float = 0.07, seed: int = 1):
-    """A rubble plinth whose faces bulge and lean out to the ground, under a rough mortar ledge."""
+def plinth(b: Builder, width: float, depth: float, top: float, below: float = FOUNDATION, batter: float = 0.096, seed: int = 1):
+    """A rubble plinth whose faces bulge and lean out by `batter` per metre down to its foundation, under a rough mortar ledge."""
     hx, hz = width / 2, depth / 2
     sides = [((-hx, 0, hz), 0, width), ((hx, 0, hz), 90, depth), ((hx, 0, -hz), 180, width), ((-hx, 0, -hz), 270, depth)]
     for index, (origin, yaw, length) in enumerate(sides):
         with Wall(b, origin, yaw, length):
-            nu, nv = max(2, round(length / 0.32)), 3
+            nu, nv = max(2, round(length / 0.32)), max(3, round((top + below) / 0.32))
 
             def point(u, v, length=length, index=index):
                 y = -below + (top + below) * v
-                lean = batter * (1 - v)
+                lean = batter * (top - y)
                 rough = 0.022 * ripple(u * length * 2.4 + index * 7, y * 4.0, seed) * (1 if 0 < u < 1 else 0)
                 x = u * length + lean * (2 * u - 1)
                 return (x, y, lean + rough)
@@ -122,6 +126,18 @@ def board_gable(b: Builder, wall: Wall, foot: float, top, rng: random.Random, to
     """
     n = max(1, round(wall.length / board))
     w = wall.length / n
+    # Sheathing behind the boards and a board round each corner, or daylight shows through the joints.
+    cuts = sorted({0.0, wall.length / 2, wall.length, *(v for o in openings for v in (o[0], o[2]))})
+    for xa, xb in zip(cuts, cuts[1:]):
+        start = foot + tip
+        for o in [*sorted((o for o in openings if o[0] < (xa + xb) / 2 < o[2]), key=lambda o: o[1]), None]:
+            ya, yb = (o[1], o[1]) if o else (top(xa), top(xb))
+            if min(ya, yb) - start > 0.01:
+                b.poly([(xa, start, 0.001), (xb, start, 0.001), (xb, yb, 0.001), (xa, ya, 0.001)], DARK[2])
+            start = o[3] if o else start
+    for xa, xb in ((-0.050, 0.070), (wall.length - 0.070, wall.length + 0.019)):
+        y1 = min(top(max(0.0, xa)), top(min(wall.length, xb))) - 0.01
+        b.box(((xa + xb) / 2, (foot + tip * 0.9 + y1) / 2, 0.032), (xb - xa, y1 - foot - tip * 0.9, 0.028), rng.choice(tones), bevel=0.004)
     for k in range(n):
         x0, x1 = k * w, (k + 1) * w
         z = 0.022 + rng.uniform(-0.004, 0.004)
@@ -380,19 +396,20 @@ def lamp(b: Builder, x: float, y: float, reach: float = 0.42):
 
 
 def bench(b: Builder, x: float, y: float, z: float, length: float, rng: random.Random):
-    """A settle against a wall: two-board seat, slatted back, splayed plank ends."""
+    """A settle against a wall: two-board seat, slatted back, splayed plank ends that reach down to the foundation."""
     for k in range(2):
         b.box((x + length / 2, y + 0.445, z + 0.15 + k * 0.185), (length, 0.042, 0.178), rng.choice(GREY), bevel=0.008)
     for up in (0.66, 0.84):
         b.box((x + length / 2, y + up, z + 0.025), (length, 0.115, 0.028), rng.choice(GREY), bevel=0.006)
     for sx in (x + 0.16, x + length - 0.16):
-        b.plate([(sx - 0.025, y, z + 0.03), (sx - 0.025, y, z + 0.40), (sx - 0.025, y + 0.424, z + 0.34), (sx - 0.025, y + 0.424, z + 0.03)], (1, 0, 0), 0.05, DARK[0], bevel=0.007)
+        b.plate([(sx - 0.025, y - FOUNDATION, z + 0.03), (sx - 0.025, y - FOUNDATION, z + 0.40), (sx - 0.025, y, z + 0.40), (sx - 0.025, y + 0.424, z + 0.34), (sx - 0.025, y + 0.424, z + 0.03)], (1, 0, 0), 0.05, DARK[0], bevel=0.007)
         b.box((sx, y + 0.68, z + 0.02), (0.06, 0.50, 0.04), DARK[0], bevel=0.006)
 
 
 def firewood(b: Builder, x: float, y: float, z: float, length: float, height: float, rng: random.Random, depth: float = 0.36):
     """Split logs stacked under an eave, sawn ends out, between two leaning stakes."""
     r = 0.075
+    b.box((x + length / 2, (y - FOUNDATION) / 2, z + depth / 2), (length + 0.06, y + FOUNDATION, depth - 0.02), "RubbleStone", bevel=0.02)  # what it stands on
     row, up = 0, y + r * 0.9
     while up < y + height:
         cx = x + r + (r if row % 2 else 0)
@@ -407,7 +424,7 @@ def firewood(b: Builder, x: float, y: float, z: float, length: float, height: fl
         row += 1
         up += r * 1.62
     for sx, lean in ((x - 0.05, -0.05), (x + length + 0.03, 0.05)):
-        b.tube((sx, y, z + depth * 0.6), (sx + lean, y + height + 0.18, z + depth * 0.6), 0.035, GREY[1], sides=7, radius_b=0.028)
+        b.tube((sx, y - FOUNDATION, z + depth * 0.6), (sx + lean, y + height + 0.18, z + depth * 0.6), 0.035, GREY[1], sides=7, radius_b=0.028)
 
 
 # --- snow -----------------------------------------------------------------------------------------
@@ -476,20 +493,49 @@ def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, d
     b.sheet(point, nx, nz, SNOW, facing=(0, 1, 0))
 
 
-def snow_bank(b: Builder, wall: Wall, height: float, reach: float, seed: float, x0: float = 0.0, x1: float | None = None):
-    """Snow drifted against a wall's foot, feathering out to the ground."""
-    x1 = wall.length if x1 is None else x1
-    nx = max(4, round((x1 - x0) / 0.4))
+def snow_drift(b: Builder, rect, limit, height, seed: float, below: float = FOUNDATION):
+    """Snow banked round a building in one piece, over its corners, and down to wherever the ground is.
+
+    `rect` and `limit` are (x0, z0, x1, z1): the walls and the ground rectangle to stay inside. `height(side, x)` is how
+    high the snow stands at the wall, with x in that wall's frame; near 0 where people keep it clear. The bank runs on
+    downwards past the pivot's level, so on a slope it still meets the ground as a bank and never as an edge in the air.
+    """
+    x0, z0, x1, z1 = rect
+    width, depth = x1 - x0, z1 - z0
+    sides = [("front", (x0, z1), (1, 0), (0, 1), width), ("right", (x1, z1), (0, -1), (1, 0), depth),
+             ("back", (x1, z0), (-1, 0), (0, -1), width), ("left", (x0, z0), (0, 1), (-1, 0), depth)]
+    foot = []  # (position on the wall, outward direction, snow height)
+    for k, (name, origin, along, out, length) in enumerate(sides):
+        n = max(4, round(length / 0.35))
+        for i in range(n + 1):
+            x = length * i / n
+            foot.append(((origin[0] + along[0] * x, origin[1] + along[1] * x), out, height(name, x)))
+        after = sides[(k + 1) % 4]
+        for i in (1, 2):
+            t = math.pi / 2 * i / 3
+            turn = (out[0] * math.cos(t) + after[3][0] * math.sin(t), out[1] * math.cos(t) + after[3][1] * math.sin(t))
+            foot.append((foot[-i][0], turn, 0.5 * (height(name, length) + height(after[0], 0.0))))
+    rows = (0.0, 0.10, 0.22, 0.36, 0.50, 0.63, 0.75, 0.86, 0.94, 1.0)
+    grade = 0.6  # the slope at which a bank reaches the pivot's level: about 30 degrees, steepening from there
 
     def point(u: float, v: float):
-        x = x0 + (x1 - x0) * u
-        ends = smooth01(min(u, 1 - u) * (x1 - x0) / 0.5)
-        h = height * (1 + 0.35 * ripple(x * 1.1, 0.4, seed)) * ends
-        r = reach * (0.75 + 0.25 * ends) * (1 + 0.22 * ripple(x * 0.9, 1.7, seed + 3))
-        t = v
-        return (x, h * (1 - t) ** 1.8 - 0.012 * t, 0.02 + r * t)
+        (px, pz), (nx, nz), h = foot[round(u * len(foot)) % len(foot)]
+        room = min(
+            ((limit[2] if nx > 0 else limit[0]) - px) / nx if abs(nx) > 1e-6 else math.inf,
+            ((limit[3] if nz > 0 else limit[1]) - pz) / nz if abs(nz) > 1e-6 else math.inf,
+        )
+        room -= 0.02
+        r = room * rows[round(v * (len(rows) - 1))]
+        h = max(0.02, h * (1 + 0.30 * ripple(px * 1.1, pz * 1.1, seed)))
+        run = min(0.7 * room, 0.9 * h * (1 + 0.2 * ripple(px * 0.9, pz * 0.9 + 1.7, seed + 3)))
+        if r < run:
+            y = (h - grade * run) / (run * run) * (r - run) ** 2 - grade * (r - run)
+        else:
+            past = (r - run) / (room - run)
+            y = -grade * (r - run) - (below - grade * (room - run)) * past**2.4
+        return (px + nx * r, y, pz + nz * r)
 
-    b.sheet(point, nx, 6, SNOW, facing=(0, 1, 0))
+    b.sheet(point, len(foot), len(rows) - 1, SNOW, facing=(0, 1, 0))
 
 
 def icicles(b: Builder, roof: Roof, rng: random.Random, count: int = 26, longest: float = 0.34):

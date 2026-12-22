@@ -49,8 +49,7 @@ def office(snow: bool) -> art.Builder:
         for x0, y0, x1, y1 in hatches:
             ticket_window(b, x0, y0, x1 - x0, y1 - y0)
         counter_and_canopy(b, rng, 2.50, 5.50, snow)
-        b.box((4.0, 2.905, 0.062), (2.02, 0.44, 0.03), "TrimJoinery:stain", bevel=0.006)
-        b.card([(3.03, 2.718, 0.079), (4.97, 2.718, 0.079), (4.97, 3.092, 0.079), (3.03, 3.092, 0.079)], "TrimJoinery:signTickets")
+        b.picture(3.03, 2.798, 1.94, 0.374, 0.077, 0.03, "TrimJoinery:signTickets", "TrimJoinery:stain", margin=0.035)
         for x in (2.62, 5.38):
             kit.lamp(b, x, 2.98)
         notice(b, 5.92, 1.30, 0.62, 0.83, "TrimJoinery:prices")
@@ -145,23 +144,23 @@ def counter_and_canopy(b, rng, x0, x1, snow):
         b.box((mid, 0.055, 0.30 + k * 0.125), (width - 0.1, 0.03, 0.095), rng.choice(kit.GREY), bevel=0.005)
     for x in (x0 + 0.35, mid, x1 - 0.35):
         b.box((x, 0.02, 0.80), (0.07, 0.04, 1.12), kit.DARK[0])
+        b.box((x, -kit.FOUNDATION / 2, 1.28), (0.09, kit.FOUNDATION, 0.09), kit.HEWN)  # the posts it stands on where the ground falls away
     for x in (x0 + 0.02, mid, x1 - 0.02):
-        b.pipe([(x, 0.0, 0.52), (x, 0.98, 0.52), (x, 0.98, 1.42), (x, 0.0, 1.42)], 0.021, "TrimJoinery:iron", sides=8, bend=0.12, steps=3)
+        b.pipe([(x, -kit.FOUNDATION, 0.52), (x, 0.98, 0.52), (x, 0.98, 1.42), (x, -kit.FOUNDATION, 1.42)], 0.021, "TrimJoinery:iron", sides=8, bend=0.12, steps=3)
         b.tube((x, 0.52, 0.52), (x, 0.52, 1.42), 0.014, "TrimJoinery:iron", sides=6, caps=False)
 
 
 def notice(b, x, y, width, height, picture):
-    b.box((x + width / 2, y + height / 2, 0.016), (width + 0.09, height + 0.09, 0.032), "TrimJoinery:stain", bevel=0.007)
-    b.card([(x, y, 0.0335), (x + width, y, 0.0335), (x + width, y + height, 0.0335), (x, y + height, 0.0335)], picture)
+    b.picture(x, y, width, height, 0.034, 0.034, picture, "TrimJoinery:stain", margin=0.045)
     b.plate([(x - 0.09, y + height + 0.05, 0.0), (x + width + 0.09, y + height + 0.05, 0.0), (x + width + 0.09, y + height + 0.025, 0.12), (x - 0.09, y + height + 0.025, 0.12)], (0, 1, 0.2), 0.018, kit.DARK[1], bevel=0.004)
 
 
 def steps(b, door):
     mid = (door[0] + door[2]) / 2
     for k, (height, z) in enumerate(((0.44, 0.24), (0.29, 0.54), (0.145, 0.84))):
-        b.box((mid, height / 2 - 0.02, z), (1.52 + 0.10 * k, height + 0.04, 0.34), "RubbleStone", bevel=0.022)
+        b.box((mid, (height - kit.FOUNDATION) / 2, z), (1.52 + 0.10 * k, height + kit.FOUNDATION, 0.34), "RubbleStone", bevel=0.022)
         b.box((mid, height - 0.022, z + 0.012), (1.58 + 0.10 * k, 0.05, 0.36), "RubbleStone", bevel=0.014)
-    b.pipe([(door[2] + 0.36, 0.0, 0.94), (door[2] + 0.36, 0.98, 0.94), (door[2] + 0.36, 1.32, 0.10), (door[2] + 0.36, 1.32, 0.0)], 0.018, "TrimJoinery:iron", sides=7, bend=0.10, steps=2)
+    b.pipe([(door[2] + 0.36, -kit.FOUNDATION, 0.94), (door[2] + 0.36, 0.98, 0.94), (door[2] + 0.36, 1.32, 0.10), (door[2] + 0.36, 1.32, 0.0)], 0.018, "TrimJoinery:iron", sides=7, bend=0.10, steps=2)
 
 
 def insulators(b, wall, rng):
@@ -179,16 +178,21 @@ def under_snow(b, walls, rng):
     kit.snow_cap(b, 1.52, 2.28, -1.68, -0.92, 4.985, 0.17, 1.1, n=8)
     with walls["front"]:
         slope = (2.36 - 2.60) / 0.86
-        kit.snow_cap(b, 2.44, 5.56, 0.02, 0.90, 2.635, 0.19, 2.2, tilt=slope, n=9)
+        kit.snow_cap(b, 2.44, 5.56, 0.02, 0.90, 2.635, 0.11, 2.2, tilt=slope, n=9)  # sheltered by the roof: thin enough to leave the sign clear
         kit.snow_cap(b, 5.83, 7.72, 0.0, 0.10, 2.195, 0.05, 5.0)
         kit.snow_cap(b, 5.98, 7.57, 0.08, 0.42, 0.466, 0.10, 3.1)
-        kit.snow_bank(b, walls["front"], 0.30, 0.75, 1.0, 5.6, 8.0)
         for x in (2.52, 4.0, 5.48):
             kit.snow_cap(b, x - 0.02, x + 0.02, 0.62, 1.32, 0.995, 0.035, 0.6, over=0.008)
-    for name, height, spans in (("right", 0.62, ((0.0, 5.4),)), ("back", 0.80, ((0.0, 8.0),)), ("left", 0.66, ((0.0, 5.4),))):
+
+    def drift(side, x):
+        """Knee-high against the walls nobody uses; trodden down before the door, the windows and the bench."""
+        if side != "front":
+            return {"right": 0.48, "back": 0.70, "left": 0.52}[side]
+        return 0.04 + 0.30 * kit.smooth01((0.35 - x) / 0.35) + 0.40 * kit.smooth01((x - 7.55) / 0.45)
+
+    kit.snow_drift(b, (-W / 2, BACK - D / 2, W / 2, BACK + D / 2), (-5.0, -4.0, 5.0, 4.0), drift, 2.0)
+    for name in ("right", "back", "left"):
         with walls[name]:
-            for x0, x1 in spans:
-                kit.snow_bank(b, walls[name], height, 0.62, {"right": 2.0, "back": 3.5, "left": 5.5}[name], x0, x1)
             for wx in {"right": (0.95, 3.45), "left": (1.0, 3.4), "back": (1.2, 5.9)}[name]:
                 kit.snow_cap(b, wx - 0.12, wx + 1.02, -0.06, 0.09, 1.175, 0.075, wx, tilt=-0.15)
             if name == "right":

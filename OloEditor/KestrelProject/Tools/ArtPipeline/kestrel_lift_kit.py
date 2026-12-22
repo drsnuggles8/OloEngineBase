@@ -47,8 +47,15 @@ def bolt(b: Builder, at, normal, size: float = 0.016, material: str = ZINC, heig
     b._stack.pop()
 
 
-def footing(b: Builder, x: float, z: float, size: float, top: float, depth: float = 0.5):
-    """A cast pad: chamfered above ground, its joint buried."""
+# How far below its pivot's ground a part reaches, because the game levels nothing. A single chair's tower may stand on
+# ground up to 70 % and its feet reach 1.2 m out, 1.7 m over the corner. A station has no slope limit; this carries its
+# farthest corner on ground up to about 30 %.
+TOWER_FOUNDATION = 1.3
+STATION_FOUNDATION = 2.1
+
+
+def footing(b: Builder, x: float, z: float, size: float, top: float, depth: float = TOWER_FOUNDATION):
+    """A cast pad: chamfered above ground, reaching deep enough for the slopes a tower may stand on."""
     b.box((x, (top - depth) / 2, z), (size, top + depth, size), CONCRETE, bevel=0.035)
 
 
@@ -173,8 +180,7 @@ def tower_plates(b: Builder, y: float, z: float):
     """The tower's number and the high-voltage warning, on the face a climber meets."""
     with b.push((0, 0, z), 180):
         for name, y0, w, h in (("plate", y, 0.40, 0.20), ("danger", y - 0.30, 0.28, 0.14)):
-            b.box((0, y0 + h / 2, -0.006), (w + 0.01, h + 0.01, 0.006), ZINC)
-            b.card([(-w / 2, y0, 0.0), (w / 2, y0, 0.0), (w / 2, y0 + h, 0.0), (-w / 2, y0 + h, 0.0)], f"TrimLift:{name}")
+            b.picture(-w / 2, y0, w, h, 0.0, 0.006, f"TrimLift:{name}", ZINC, margin=0.005, chamfer=0.001)
 
 
 def bullwheel(b: Builder, height: float, radius: float, spokes: int = 8, material: str = GREY):
@@ -222,9 +228,8 @@ def chair(b: Builder):
         x = path[-1][0]
         b.tube((x, -1.13, back(-1.13)), (x, -1.52, back(-1.52)), 0.0215, GREEN, sides=8)
     b.tube((-wide, -1.02, back(-1.02)), (wide, -1.02, back(-1.02)), 0.0125, CREAM, sides=7, caps=False)
-    b.box((0.02, -1.085, back(-1.085) - 0.012), (0.17, 0.10, 0.006), ZINC)
-    with b.push((0.02, -1.085, back(-1.085) - 0.0155), 180):
-        b.card([(-0.08, -0.045, 0), (0.08, -0.045, 0), (0.08, 0.045, 0), (-0.08, 0.045, 0)], "TrimLift:plate")
+    with b.push((0.02, -1.085, back(-1.085) - 0.015), 180):
+        b.picture(-0.08, -0.045, 0.16, 0.09, 0.0, 0.006, "TrimLift:plate", ZINC, margin=0.005, chamfer=0.001)
     b.tube((-wide, seat_y - 0.035, 0.115), (wide, seat_y - 0.035, 0.115), 0.0155, CREAM, sides=8, caps=False)
     # Six seat slats, dished, and three across the back.
     for k in range(6):
@@ -252,8 +257,8 @@ def railing(b: Builder, points, height: float = 1.0, material: str = GREEN):
         b.box((x, y + 0.006, z), (0.12, 0.012, 0.12), material)
 
 
-def deck(b: Builder, x0: float, x1: float, z0: float, z1: float, top: float, planks: int, tones, along: str = "x"):
-    """A plank platform on two bearers and short posts."""
+def deck(b: Builder, x0: float, x1: float, z0: float, z1: float, top: float, planks: int, tones, along: str = "x", ground: float = STATION_FOUNDATION):
+    """A plank platform on two bearers and posts that reach `ground` below the pivot's level."""
     for k in range(planks):
         if along == "x":
             step = (z1 - z0) / planks
@@ -265,7 +270,7 @@ def deck(b: Builder, x0: float, x1: float, z0: float, z1: float, top: float, pla
         b.box((x, top - 0.115, (z0 + z1) / 2), (0.11, 0.14, z1 - z0 - 0.08), "TrimTimber:hewn", bevel=0.008)
         for z in (z0 + 0.16, z1 - 0.16):
             if top > 0.25:
-                b.box((x, (top - 0.18) / 2 - 0.05, z), (0.13, top - 0.08, 0.13), "TrimTimber:hewn", bevel=0.008)
+                b.box((x, (top - 0.14 - ground) / 2, z), (0.13, top - 0.14 + ground, 0.13), "TrimTimber:hewn", bevel=0.008)
 
 
 def pedestal(b: Builder, wheel_height: float, spread_x: float, spread_z: float, foot: float, material: str = GREEN):

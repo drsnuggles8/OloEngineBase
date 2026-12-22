@@ -40,7 +40,7 @@ to be, with three reference assets and the budgets' reasons, in the
    rerun without changes publishes nothing. A closed shell that faces inwards stops the build: Blender
    lights both sides and hides the fault, but in the engine the part turns into a mirror.
 3. Write `<Name>.oloassetspec` beside it: one entry per part with its `Kind`, its `Size` (the
-   bounding box in metres) and, for a part that stands on the ground, its `Footprint`
+   bounding box in metres, its height counted from the ground up) and, for a part that stands on the ground, its `Footprint`
    `[x0, z0, x1, z1]` (the ground rectangle in its own space that placement reserves). A
    building's Size is its `Buildings.olocontent` Size, and its Footprint is ±Size/2 in x and z.
    Add two or three `CloseUps`, camera positions `[ex, ey, ez, tx, ty, tz, fov]` in the part's own
@@ -79,7 +79,8 @@ entry and a `NOTICE` before it is committed.
 `AssetValidation::Validate` imports each part through the engine's own importer, so it checks
 what the engine sees. Each check fails with the file, the measured value and the limit.
 
-- **Scale and up axis.** The bounding box matches the spec's `Size` within 10 % plus 5 cm, its
+- **Scale and up axis.** The bounding box matches the spec's `Size` within 10 % plus 5 cm (a part
+  that stands on the ground is measured from the ground up, without its foundation), its
   height is in the kind's range, and no glTF node carries an unapplied scale, whether as TRS
   `scale` or inside a `matrix`, and no node matrix mirrors (negative determinant). A centimetre
   export or a Z-up export fails. A skinned mesh is measured in its bind pose, which ignores node

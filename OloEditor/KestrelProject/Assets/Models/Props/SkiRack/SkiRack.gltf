@@ -66,7 +66,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 19519,
+   "count": 19615,
    "max": [
     1.3004966974258423,
     2.124375343322754,
@@ -74,59 +74,59 @@
    ],
    "min": [
     -1.3005861043930054,
-    -0.10822977870702744,
-    -0.4484214782714844
+    -0.4399999976158142,
+    -0.45499998331069946
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 19519,
+   "count": 19615,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 19519,
+   "count": 19615,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 39864,
+   "count": 40008,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 234228,
+   "byteLength": 235380,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 234228,
-   "byteOffset": 234228,
+   "byteLength": 235380,
+   "byteOffset": 235380,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 156152,
-   "byteOffset": 468456,
+   "byteLength": 156920,
+   "byteOffset": 470760,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 79728,
-   "byteOffset": 624608,
+   "byteLength": 80016,
+   "byteOffset": 627680,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 704336,
+   "byteLength": 707696,
    "uri": "SkiRack.bin"
   }
  ],
