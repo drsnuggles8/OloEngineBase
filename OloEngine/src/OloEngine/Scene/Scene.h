@@ -783,6 +783,8 @@ namespace OloEngine
         // session). Without this shared entry point, components added after
         // OnRuntimeStart stay silent until the next InitAudioRuntime.
         void InitializeAudioSoundGraph(entt::entity entity, AudioSoundGraphComponent& sgc) const;
+        // The entity's world position, +Z axis and up axis. A sound source faces its
+        // Orientation; a listener or camera looks along the opposite direction.
         [[nodiscard]] Audio::Transform GetAudioSourceWorldPose(entt::entity entity) const;
 
         // DialogueSystem instantiation. Production code reaches this via

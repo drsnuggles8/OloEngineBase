@@ -363,11 +363,10 @@ namespace OloEngine
         }
     } // namespace
 
-    // Audio listener/source orientation comes from columns of an entity's inverse world
-    // transform. A singular (zero-scale) or non-finite transform makes glm::inverse emit
-    // NaN/Inf, and normalizing a zero/NaN vector yields NaN — which would poison the 3D
-    // spatializer's lookAt/length math (issue #424). Fall back to the canonical axis (what
-    // an identity transform yields) when the basis vector is degenerate.
+    // Audio listener/source orientation comes from the axes of an entity's world transform.
+    // A singular (zero-scale) or non-finite transform has no usable axis, and normalizing a
+    // zero/NaN vector yields NaN — which would poison the 3D spatializer's lookAt/length math
+    // (issue #424). Fall back to the canonical axis (what an identity transform yields).
     static glm::vec3 SafeAudioBasis(const glm::vec3& basis, const glm::vec3& fallback)
     {
         if (std::isfinite(basis.x) && std::isfinite(basis.y) && std::isfinite(basis.z) && glm::length(basis) > 1e-4f)
@@ -3224,11 +3223,12 @@ namespace OloEngine
     {
         // Preserve the audio engine's source and listener axis conventions.
         // Audio startup and event posting also run between propagation passes.
+        // The axes are columns of the transform itself: a column of its inverse is the
+        // same axis turned the other way, which mirrored every sound around the listener.
         const glm::mat4 transform = ComputeWorldTransform(entity);
-        const glm::mat4 inverse = glm::inverse(transform);
         return { glm::vec3(transform[3]),
-                 SafeAudioBasis(glm::vec3(inverse[2]), glm::vec3(0.0f, 0.0f, 1.0f)),
-                 SafeAudioBasis(glm::vec3(inverse[1]), glm::vec3(0.0f, 1.0f, 0.0f)) };
+                 SafeAudioBasis(glm::vec3(transform[2]), glm::vec3(0.0f, 0.0f, 1.0f)),
+                 SafeAudioBasis(glm::vec3(transform[1]), glm::vec3(0.0f, 1.0f, 0.0f)) };
     }
 
     Scene::LocalLightWorldPose Scene::GetLocalLightWorldPose(entt::entity entity) const

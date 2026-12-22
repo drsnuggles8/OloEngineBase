@@ -31,6 +31,8 @@
 #include "OloEngine/Audio/SoundGraph/SoundGraphSound.h"
 #include "OloEngine/Audio/VoiceManager.h"
 
+#include "../../Audio/OfflineAudio.h"
+
 using namespace OloEngine;
 using namespace OloEngine::Functional;
 
@@ -119,6 +121,49 @@ TEST_F(AudioRuntimeTicksViaSceneTest, DirectSourcePoseMatchesItsRootTwinBeforePr
     EXPECT_NEAR(glm::length(childPose.Position - rootPose.Position), 0.0f, 1.0e-4f);
     EXPECT_NEAR(glm::length(childPose.Orientation - rootPose.Orientation), 0.0f, 1.0e-4f);
     EXPECT_NEAR(glm::length(childPose.Up - rootPose.Up), 0.0f, 1.0e-4f);
+}
+
+// An entity's axes are the columns of its transform. The pose read the columns of the
+// inverse, which turn the other way: a camera turned right heard its right side on the left.
+TEST_F(AudioRuntimeTicksViaSceneTest, AnAudioPoseTurnsWithItsEntity)
+{
+    Entity entity = GetScene().CreateEntity("Turned");
+    auto& transform = entity.GetComponent<TransformComponent>();
+    transform.SetRotationEuler({ 0.0f, glm::half_pi<f32>(), 0.0f }); // looking along -X
+    const auto turned = GetScene().GetAudioSourceWorldPose(entity);
+    EXPECT_NEAR(glm::length(turned.Orientation - glm::vec3(1.0f, 0.0f, 0.0f)), 0.0f, 1.0e-4f);
+
+    transform.SetRotationEuler({ -0.5f, 0.0f, 0.0f }); // looking down
+    const auto pitched = GetScene().GetAudioSourceWorldPose(entity);
+    EXPECT_NEAR(glm::length(-pitched.Orientation - glm::vec3(0.0f, -std::sin(0.5f), -std::cos(0.5f))), 0.0f, 1.0e-4f);
+    EXPECT_GT(pitched.Up.y, 0.0f);
+    EXPECT_LT(pitched.Up.z, 0.0f) << "the head tips forward";
+}
+
+// The same through the mix: a sound on the turned listener's right is louder on the right.
+TEST_F(AudioRuntimeTicksViaSceneTest, ATurnedListenerHearsASoundOnTheSideItIsOn)
+{
+    const auto clip = OloEngine::Tests::WriteSine("side.wav", 480, 0.5f);
+    const OloEngine::Tests::OfflineAudio audio;
+    ASSERT_TRUE(audio.IsReady());
+    m_Listener.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f);
+    m_Listener.GetComponent<TransformComponent>().SetRotationEuler({ 0.0f, glm::half_pi<f32>(), 0.0f }); // looking along -X: -Z is right
+
+    Entity sound = GetScene().CreateEntity("Sound");
+    sound.GetComponent<TransformComponent>().Translation = { 0.0f, 0.0f, -5.0f };
+    auto& component = sound.AddComponent<AudioSourceComponent>();
+    component.Source = Ref<AudioSource>::Create(clip.string().c_str());
+    auto& config = component.GetConfig();
+    config.Looping = true;
+    config.Spatialization = true;
+    config.MinDistance = 5.0f;
+    component.Source->SetConfig(config);
+    component.Source->Play();
+    RunFrames(2);
+    (void)audio.Render(4800);
+    const auto mix = audio.Render(4800);
+    EXPECT_GT(audio.Rms(mix, 1), 2.0 * audio.Rms(mix, 0));
+    component.Source = nullptr; // before the engine goes
 }
 
 TEST_F(AudioRuntimeTicksViaSceneTest, ListenerRefIsAllocatedAndTickingRunsCleanly)
