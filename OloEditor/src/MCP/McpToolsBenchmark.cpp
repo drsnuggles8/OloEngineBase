@@ -292,13 +292,15 @@ namespace OloEngine::MCP
                         StartedStreamer->ShutdownEditorStreamer();
                         StartedStreamer.Reset();
                     }
-                    PriorView.Restore();
                     Renderer3D::GetPostProcessSettings() = PriorPostProcessSettings;
                     Renderer3D::GetShadowMap().SetSettings(PriorShadowSettings);
                     Renderer3D::GetSkinDiffusionSettings() = PriorSkinDiffusionSettings;
                     Renderer3D::GetRendererSettings() = PriorRendererSettings;
                     Renderer3D::ApplyRendererSettings();
                     Renderer3D::SetRenderScale(PriorRenderScale);
+                    // After the settings, so nothing the editor does here can keep
+                    // those from coming back.
+                    PriorView.Restore();
                     // From the SNAPSHOT, not to `true`. Hardcoding true switched the
                     // grid and the gizmos back on for a user who had deliberately
                     // turned them off before asking for a capture.

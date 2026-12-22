@@ -571,6 +571,11 @@ namespace OloEngine::Tests
             casters.Reset();
             (void)VirtualGeometryShadow::CollectShadowCasterBounds(casters);
             ASSERT_EQ(casters.Num(), static_cast<i64>(kMeshes));
+            {
+                VirtualGeometryShadow::ViewResources live;
+                ASSERT_TRUE(VirtualGeometryShadow::PrepareViews(std::span(&live, 1)))
+                    << "the gate refuses live casters too, so its refusal below would prove nothing";
+            }
 
             for (const Entity mesh : meshes)
                 scene.DestroyEntity(mesh);

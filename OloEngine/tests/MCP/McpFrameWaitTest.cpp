@@ -106,5 +106,9 @@ TEST(McpFrameWait, AStoppingWaitEndsAfterTheGraceAndReportsTheEditorsState)
 TEST(McpFrameWait, AWaitOnAMinimizedWindowTimesOutAtItsOwnBudget)
 {
     ParkedHost host(1h);
-    EXPECT_EQ(WaitForRenderedFrames(host, 10, 1, 100ms, OnMinimized::KeepWaiting), FrameWait::TimedOut);
+    // Longer than the grace, so the cutoff of a stopping wait would show.
+    constexpr auto kBudget = kParkedGrace + 500ms;
+    const auto start = Clock::now();
+    EXPECT_EQ(WaitForRenderedFrames(host, 10, 1, kBudget, OnMinimized::KeepWaiting), FrameWait::TimedOut);
+    EXPECT_GE(Clock::now() - start, kBudget);
 }
