@@ -7,6 +7,8 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/GuestFlow.h"
+#include "Kestrel/Presentation/OverlayPlacement.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
@@ -301,41 +303,6 @@ namespace Kestrel::Overlays
             return line;
         }
 
-        // The parcel terrain: its entity and its local frame, so world centimetres
-        // can be placed in the field.
-        struct ParcelTerrain
-        {
-            Entity Terrain;
-            glm::mat4 WorldToLocal{ 1.0f };
-            glm::vec2 Extent{ 0.0f };
-        };
-
-        bool FindParcelTerrain(const Scene& scene, ParcelTerrain& out, std::string& reason)
-        {
-            const auto* site = Construction::Find(scene);
-            if (!site)
-            {
-                reason = "The world has no construction site.";
-                return false;
-            }
-            const auto entity = scene.TryGetEntityWithUUID(UUID(site->Parcel));
-            if (!entity || !entity->HasComponent<TerrainComponent>())
-            {
-                reason = "The construction parcel has no terrain.";
-                return false;
-            }
-            const auto& terrain = entity->GetComponent<TerrainComponent>();
-            const glm::mat4 inverse = glm::inverse(scene.GetWorldTransform(static_cast<entt::entity>(*entity)));
-            if (!Math::IsFinite(inverse) || !std::isfinite(terrain.m_WorldSizeX) || !std::isfinite(terrain.m_WorldSizeZ) ||
-                !(terrain.m_WorldSizeX > 0.0f) || !(terrain.m_WorldSizeZ > 0.0f))
-            {
-                reason = "The parcel terrain has an invalid transform or size.";
-                return false;
-            }
-            out = { *entity, inverse, { terrain.m_WorldSizeX, terrain.m_WorldSizeZ } };
-            return true;
-        }
-
         bool RunField(const Scene& scene, TerrainOverlayField& field, u64& terrainId, std::string& reason)
         {
             ParcelTerrain parcel;
@@ -345,12 +312,8 @@ namespace Kestrel::Overlays
             if (!content)
                 return false;
             terrainId = static_cast<u64>(parcel.Terrain.GetUUID());
-            // Square cells in the terrain's local metres, kRunFieldCells along its longer side,
-            // so a corridor's width means the same across and along the parcel.
-            const f32 longer = std::max(parcel.Extent.x, parcel.Extent.y);
-            const auto cellsAlong = [&](f32 extent)
-            { return std::max(1u, static_cast<u32>(std::lround(static_cast<f32>(kRunFieldCells) * extent / longer))); };
-            field = TerrainOverlayField::Empty(cellsAlong(parcel.Extent.x), cellsAlong(parcel.Extent.y));
+            const glm::uvec2 size = FieldSize(parcel, kRunFieldCells);
+            field = TerrainOverlayField::Empty(size.x, size.y);
             const auto* network = PisteNetwork::Find(scene);
             if (!network)
                 return true;
@@ -373,133 +336,15 @@ namespace Kestrel::Overlays
             std::stable_sort(runs.begin(), runs.end(), [](const Painted& a, const Painted& b)
                              { return a.State < b.State; });
 
-            const glm::vec2 cellsPerMetre = glm::vec2(static_cast<f32>(field.Width), static_cast<f32>(field.Height)) / parcel.Extent;
-            // A run is placed in plan view: its sample's world XZ is the terrain surface point
-            // straight above or below it. A surface point (x, h(x, z), z) in local metres
-            // lands at world XZ = A (x, z) + b h + t; for a level terrain b is zero and this
-            // is exact at once, for a tilted one the height is solved for by iteration.
-            const glm::mat4 localToWorld = glm::inverse(parcel.WorldToLocal);
-            const glm::mat2 a(glm::vec2(localToWorld[0].x, localToWorld[0].z), glm::vec2(localToWorld[2].x, localToWorld[2].z));
-            const glm::vec2 b(localToWorld[1].x, localToWorld[1].z);
-            const glm::vec2 t(localToWorld[3].x, localToWorld[3].z);
-            const f32 determinant = glm::determinant(a);
-            if (!std::isfinite(determinant) || std::abs(determinant) < 1e-12f)
-            {
-                reason = "The parcel terrain's transform folds its ground plane, so runs cannot be placed on it.";
+            auto placement = PlanPlacement::Create(scene, parcel, field, reason);
+            if (!placement)
                 return false;
-            }
-            const glm::mat2 inverseA = glm::inverse(a);
-            const auto& surface = parcel.Terrain.GetComponent<TerrainComponent>();
-            const Ref<TerrainData> heights = surface.m_TerrainData;
-            const auto heightAt = [&](glm::vec2 local)
-            {
-                if (!heights)
-                    return 0.0f;
-                const glm::vec2 uv = glm::clamp(local / parcel.Extent, glm::vec2(0.0f), glm::vec2(1.0f));
-                return heights->GetHeightAt(uv.x, uv.y) * surface.m_HeightScale;
-            };
-            // Near a point, a local step d moves the surface's world XZ by J d,
-            // J = A + b (grad h)^T: the tilt and the height field's slope together.
-            const glm::mat2 metresPerCell(glm::vec2(1.0f / cellsPerMetre.x, 0.0f), glm::vec2(0.0f, 1.0f / cellsPerMetre.y));
-            const f32 step = 0.5f * std::max(parcel.Extent.x, parcel.Extent.y) / static_cast<f32>(kRunFieldCells);
-            const auto planJacobian = [&](glm::vec2 local)
-            {
-                const glm::vec2 gradient((heightAt(local + glm::vec2(step, 0.0f)) - heightAt(local - glm::vec2(step, 0.0f))) / (2.0f * step),
-                                         (heightAt(local + glm::vec2(0.0f, step)) - heightAt(local - glm::vec2(0.0f, step))) / (2.0f * step));
-                return a + glm::outerProduct(b, gradient);
-            };
-            const auto planOf = [&](glm::vec2 local)
-            { return a * local + b * heightAt(local) + t; };
-            bool unplaced = false;
-            // Newton's method on the plan map from a seed, each step halved until it gets
-            // closer (down to 2^-30 of it: near a cliff the map almost folds and a full step
-            // overshoots far). Returns the point and its plan residual in metres.
-            const auto newton = [&](glm::vec2 local, glm::vec2 target)
-            {
-                f32 residual = glm::length(planOf(local) - target);
-                for (i32 i = 0; i < 64 && !(residual < 1e-3f); ++i)
-                {
-                    const glm::mat2 jacobian = planJacobian(local);
-                    if (!(std::abs(glm::determinant(jacobian)) > 1e-12f))
-                        break; // the surface folds in plan here
-                    const glm::vec2 delta = glm::inverse(jacobian) * (planOf(local) - target);
-                    f32 scale = 1.0f;
-                    glm::vec2 next = local - delta;
-                    f32 nextResidual = glm::length(planOf(next) - target);
-                    while (!(nextResidual < residual) && scale > 0x1p-30f)
-                    {
-                        scale *= 0.5f;
-                        next = local - scale * delta;
-                        nextResidual = glm::length(planOf(next) - target);
-                    }
-                    if (!(nextResidual < residual))
-                        break;
-                    local = next;
-                    residual = nextResidual;
-                }
-                return std::pair{ local, residual };
-            };
-            // Samples are absolute world centimetres; the terrain's transform is in the
-            // scene's rebased frame, so move each sample into it first. The local point
-            // whose surface lies at the sample's plan position is found by Newton's method
-            // from the level guess; where that stalls, from where a fixed-point iteration
-            // gets to, then from the closest point of a coarse grid over the parcel. Only a
-            // residual still over a centimetre is an overhang: no surface point lies there
-            // without the surface folding over itself in plan.
             const auto toCell = [&](const PisteNetwork::Sample& sample)
-            {
-                const glm::vec3 absolute(static_cast<f32>(sample.Position.X) * 0.01f, 0.0f, static_cast<f32>(sample.Position.Z) * 0.01f);
-                const glm::vec3 rebased = scene.AbsoluteToRebased(absolute);
-                const glm::vec2 target(rebased.x, rebased.z);
-                const glm::vec2 level = inverseA * (target - t);
-                auto [local, residual] = newton(level, target);
-                if (!(residual < 0.01f))
-                {
-                    glm::vec2 fixedPoint = level;
-                    for (i32 i = 0; i < 64; ++i)
-                        fixedPoint = inverseA * (target - t - b * heightAt(fixedPoint));
-                    if (const auto [found, error] = newton(fixedPoint, target); error < residual)
-                    {
-                        local = found;
-                        residual = error;
-                    }
-                }
-                if (!(residual < 0.01f))
-                {
-                    constexpr i32 kGrid = 64;
-                    glm::vec2 seed = local;
-                    f32 seedError = residual;
-                    for (i32 z = 0; z <= kGrid; ++z)
-                    {
-                        for (i32 x = 0; x <= kGrid; ++x)
-                        {
-                            const glm::vec2 candidate = parcel.Extent * glm::vec2(static_cast<f32>(x), static_cast<f32>(z)) / static_cast<f32>(kGrid);
-                            if (const f32 error = glm::length(planOf(candidate) - target); error < seedError)
-                            {
-                                seed = candidate;
-                                seedError = error;
-                            }
-                        }
-                    }
-                    if (const auto [found, error] = newton(seed, target); error < residual)
-                    {
-                        local = found;
-                        residual = error;
-                    }
-                }
-                if (!(residual < 0.01f))
-                    unplaced = true;
-                return local * cellsPerMetre;
-            };
-            // A width is world centimetres, measured in plan: each strip is measured
-            // through J at its middle, so a scaled, rotated or tilted terrain, sloped or
-            // not, paints the true width.
+            { return placement->CellOf({ static_cast<f32>(sample.Position.X) * 0.01f, static_cast<f32>(sample.Position.Z) * 0.01f }); };
             constexpr f32 kHalfWidthMetresPerCm = 0.005f;
             for (const Painted& run : runs)
             {
-                const u8 classIndex = run.Class;
-                const PisteNetwork::NamedPiste* piste = run.Piste;
-                for (const PisteNetwork::Id segment : piste->Segments)
+                for (const PisteNetwork::Id segment : run.Piste->Segments)
                 {
                     const auto corridor = network->GetCorridors().find(segment);
                     if (corridor == network->GetCorridors().end())
@@ -509,31 +354,19 @@ namespace Kestrel::Overlays
                     {
                         const glm::vec2 from = toCell(samples[i]);
                         const glm::vec2 to = toCell(samples[i + 1]);
-                        const glm::mat2 jacobian = planJacobian((from + to) * 0.5f / cellsPerMetre);
-                        // The surface folds over itself in plan here (the tilt and the slope
-                        // turn it past vertical): its width has no plan measure.
-                        if (!(glm::determinant(jacobian) * determinant > 0.0f))
-                        {
-                            unplaced = true;
-                            continue;
-                        }
-                        const glm::mat2 cellToWorld = jacobian * metresPerCell;
-                        // A strip off the field is painted as nothing and succeeds; a strip
-                        // that cannot be measured (a degenerate metric) is a refusal.
-                        if (!PaintStrip(field, from, to,
-                                        static_cast<f32>(samples[i].Width) * kHalfWidthMetresPerCm,
-                                        static_cast<f32>(samples[i + 1].Width) * kHalfWidthMetresPerCm, classIndex, cellToWorld))
+                        if (!placement->Paint(field, from, to, static_cast<f32>(samples[i].Width) * kHalfWidthMetresPerCm,
+                                              static_cast<f32>(samples[i + 1].Width) * kHalfWidthMetresPerCm, run.Class))
                         {
                             reason = std::format("Run {} cannot be drawn: the parcel terrain's scale is too small to measure its width.",
-                                                 piste->Key);
+                                                 run.Piste->Key);
                             return false;
                         }
                     }
                 }
             }
-            if (unplaced)
+            if (placement->Unplaced())
             {
-                reason = "The parcel terrain is tilted too steeply for its slopes: its surface overhangs in plan, so runs cannot be placed on it.";
+                reason = kOverhang;
                 return false;
             }
             return true;
@@ -764,6 +597,17 @@ namespace Kestrel::Overlays
             return ToMono(text);
         }
 
+        // The last Guests picture C# fetched to draw: its scene, and the reading it shows, which
+        // is what the pointer is over until the next one (GuestFlow.h).
+        WeakRef<Scene> s_GuestsScene;
+        GuestFlow::Reading s_GuestsPicture;
+
+        // Null for another overlay, and for a scene without such a picture.
+        const GuestFlow::Reading* GuestsPicture(const Scene* scene, u32 kind)
+        {
+            return scene && kind == static_cast<u32>(Kind::Guests) && s_GuestsScene.Lock().Raw() == scene ? &s_GuestsPicture : nullptr;
+        }
+
         // The field `kind` shows, its size and the terrain entity it covers; null when
         // built, the reason otherwise. The engine's TerrainOverlay draws it (C#).
         MonoString* ScriptGetField(u32 kind, u64 rating, MonoArray** classes, u32* width, u32* height, u64* terrain)
@@ -772,14 +616,22 @@ namespace Kestrel::Overlays
             *width = 0;
             *height = 0;
             *terrain = 0;
-            const Scene* scene = ScriptEngine::GetSceneContext();
+            Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene)
                 return ToMono("There is no active scene.");
             if (!ValidKind(kind) || static_cast<Kind>(kind) == Kind::None)
                 return ToMono("Unknown overlay.");
             TerrainOverlayField field;
             std::string reason;
-            if (!BuildField(*scene, static_cast<Kind>(kind), field, *terrain, reason, rating))
+            if (static_cast<Kind>(kind) == Kind::Guests)
+            {
+                s_GuestsScene = {};
+                s_GuestsPicture = GuestFlow::Read(*scene);
+                if (!GuestFlow::BuildOverlay(*scene, s_GuestsPicture, field, *terrain, reason))
+                    return ToMono(reason);
+                s_GuestsScene = WeakRef<Scene>(scene);
+            }
+            else if (!BuildField(*scene, static_cast<Kind>(kind), field, *terrain, reason, rating))
                 return ToMono(reason);
             MonoArray* array = ::mono_array_new(::mono_domain_get(), ::mono_get_byte_class(), static_cast<uintptr_t>(field.Classes.Num()));
             std::memcpy(::mono_array_addr_with_size(array, 1, 0), field.Classes.GetData(), static_cast<sizet>(field.Classes.Num()));
@@ -793,6 +645,39 @@ namespace Kestrel::Overlays
         {
             const Scene* scene = ScriptEngine::GetSceneContext();
             return scene && ValidKind(kind) ? Revision(*scene, static_cast<Kind>(kind)) : 0;
+        }
+
+        // What `kind` draws at a point (absolute metres), in words; null where it draws
+        // nothing or has no text of its own.
+        MonoString* ScriptDescribeAt(u32 kind, const glm::vec3* absolute)
+        {
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            const GuestFlow::Reading* picture = GuestsPicture(scene, kind);
+            if (!picture || !absolute)
+                return nullptr;
+            const std::string text = GuestFlow::DescribeAt(*scene, *picture, *absolute);
+            return text.empty() ? nullptr : ToMono(text);
+        }
+
+        // The lift `kind` draws at a point (absolute metres), or 0.
+        u64 ScriptGetLiftAt(u32 kind, const glm::vec3* absolute)
+        {
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            const GuestFlow::Reading* picture = GuestsPicture(scene, kind);
+            return picture && absolute ? GuestFlow::LiftAt(*scene, *picture, *absolute) : 0;
+        }
+
+        // Why the lift's queue is what it is, a line break, and what shortens it (empty
+        // when nothing needs to). Null for a lift that is not operated.
+        MonoString* ScriptDescribeQueue(u64 lift, u32* onTheirWay)
+        {
+            *onTheirWay = 0;
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            const auto flow = scene ? GuestFlow::ReadLift(*scene, lift) : std::nullopt;
+            if (!flow)
+                return nullptr;
+            *onTheirWay = flow->OnTheirWay;
+            return ToMono(GuestFlow::DescribeQueue(*flow) + '\n' + GuestFlow::DescribeRemedy(*flow));
         }
 #endif
     } // namespace
@@ -808,6 +693,11 @@ namespace Kestrel::Overlays
         if (kind == Kind::SnowDepth || kind == Kind::SnowQuality)
         {
             DescribeSnow(kind, out);
+            return true;
+        }
+        if (kind == Kind::Guests)
+        {
+            GuestFlow::DescribeOverlay(scene, out.Legend, out.Notes);
             return true;
         }
         const auto content = Content::ForScene(scene, &reason);
@@ -830,6 +720,8 @@ namespace Kestrel::Overlays
             case Kind::SnowDepth:
             case Kind::SnowQuality:
                 return SnowField(scene, kind, field, terrain, reason);
+            case Kind::Guests:
+                return GuestFlow::BuildOverlay(scene, GuestFlow::Read(scene), field, terrain, reason);
             case Kind::None:
             case Kind::Count:
                 break;
@@ -888,7 +780,7 @@ namespace Kestrel::Overlays
                         hash.WriteF32(basis[column][row]);
                 // Runs are stored in absolute centimetres, so moving the terrain moves them
                 // across its field; a rebase leaves its absolute position where it was.
-                if (kind == Kind::RunDifficulty)
+                if (kind == Kind::RunDifficulty || kind == Kind::Guests)
                 {
                     // Whole centimetres: the f32 sum can differ in its last bit after a
                     // rebase, which must not count as a move.
@@ -904,6 +796,8 @@ namespace Kestrel::Overlays
             if (const auto* network = PisteNetwork::Find(scene))
                 network->Digest(hash);
         }
+        if (kind == Kind::Guests)
+            GuestFlow::HashOverlay(scene, hash);
         return hash.Finish();
     }
 
@@ -913,6 +807,9 @@ namespace Kestrel::Overlays
         registry.AddScriptBinding("Kestrel.InternalCalls::Overlay_GetDescription", reinterpret_cast<const void*>(&ScriptGetDescription));
         registry.AddScriptBinding("Kestrel.InternalCalls::Overlay_GetField", reinterpret_cast<const void*>(&ScriptGetField));
         registry.AddScriptBinding("Kestrel.InternalCalls::Overlay_GetRevision", reinterpret_cast<const void*>(&ScriptRevision));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Overlay_GetTextAt", reinterpret_cast<const void*>(&ScriptDescribeAt));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Overlay_GetLiftAt", reinterpret_cast<const void*>(&ScriptGetLiftAt));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Overlay_GetQueue", reinterpret_cast<const void*>(&ScriptDescribeQueue));
 #endif
     }
 } // namespace Kestrel::Overlays

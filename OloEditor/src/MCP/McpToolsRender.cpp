@@ -8491,7 +8491,7 @@ namespace OloEngine::MCP
                 "Processing panel as JSON, which no other tool exposes (olo_renderer_settings_set covers only "
                 "upscale/tonemap/renderpath/depthprepass/softshadows). Call with no arguments for every field "
                 "with its current value, type, range and description; 'group' narrows to one block (ao, bloom, "
-                "ssr, ssgi, contactshadow, fog, exposure, dof, antialiasing, motionblur, vignette, sharpen, "
+                "ssr, ssgi, contactshadow, fog, clouds, exposure, dof, antialiasing, motionblur, vignette, sharpen, "
                 "colorgrading, chromaticaberration, debug); 'field' returns one field. Field tokens are the C++ "
                 "field names (ActiveAOTechnique, GTAORadius, SSAOBias, FogDensity), matched case- and "
                 "separator-insensitively. This is the READ half — olo_postprocess_settings_set writes, and is "

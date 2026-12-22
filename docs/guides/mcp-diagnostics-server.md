@@ -2461,7 +2461,7 @@ Field tokens are the **C++ field names** (`ActiveAOTechnique`, `GTAORadius`, `SS
 `FogDensity`), matched case- and separator-insensitively — so anything in
 `PostProcessSettings.h` is guessable, and a renamed field is a compile error rather than a
 silently dead token. `_get` takes an optional `group` (`ao`, `bloom`, `ssr`, `ssgi`,
-`contactshadow`, `fog`, `exposure`, `dof`, `antialiasing`, `motionblur`, `vignette`,
+`contactshadow`, `fog`, `clouds`, `exposure`, `dof`, `antialiasing`, `motionblur`, `vignette`,
 `sharpen`, `colorgrading`, `chromaticaberration`, `debug`) or a single `field`; a near-miss
 token comes back with suggestions rather than a bare "unknown".
 
