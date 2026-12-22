@@ -2,11 +2,7 @@
 
 // The environment look of #2166 as the game shows it, for the owner's judgement: the reference
 // spruces and the reference rock face in KestrelStart.olo's own valley, at eye height, 25 m, 500 m and
-// 5 km, each view three times:
-//   Before  the scene as it is;
-//   After   the new trees and the crag, on the scene's white layers;
-//   Bare    the same on the new snow-free ground layers.
-// No scene uses the new assets until the owner has approved them, so this test swaps them in.
+// 5 km. The crag stands in no scene yet, so the test places it.
 // Run in its own process with OLO_KESTREL_ENVIRONMENT=vulkan or gl. Writes PNGs into git-ignored
 // OloEditor/assets/tests/visual/environment/.
 
@@ -25,7 +21,6 @@
 #include "OloEngine/Scene/ModelImporter.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
-#include "OloEngine/Terrain/TerrainMaterial.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -34,7 +29,6 @@
 #include <cmath>
 #include <iostream>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -59,85 +53,6 @@ namespace Kestrel::Tests
             glm::vec3 Eye;
             glm::vec3 Target;
         };
-
-        struct TreeKind
-        {
-            const char* Mesh;
-            f32 Share; // of the spruce layer's density
-            f32 MinHeight;
-            f32 MaxHeight;
-        };
-        // One layer per tree kind until a layer can hold several meshes (#2092).
-        constexpr TreeKind kSpruces[] = {
-            { "SpruceStand", 0.56f, 20.0f, 27.0f },
-            { "SpruceEdge", 0.26f, 15.0f, 22.0f },
-            { "SpruceYoung", 0.16f, 3.0f, 9.0f },
-            { "SpruceSnag", 0.02f, 11.0f, 17.0f },
-        };
-
-        // The larch and stone pine of today would stand beside the new spruce, so spruce takes their
-        // density too: the tree count stays what the frame budget was measured with.
-        void PlantSpruce(FoliageComponent& forest)
-        {
-            f32 density = 0.0f;
-            FoliageLayer base;
-            for (const FoliageLayer& layer : forest.m_Layers)
-            {
-                density += layer.Density;
-                if (layer.Name == FString("Spruce"))
-                    base = layer;
-            }
-            ASSERT_GT(density, 0.0f);
-            ASSERT_FALSE(base.MeshPath.IsEmpty()) << "KestrelStart.olo has no layer named Spruce";
-            const std::string folder = "Assets/Models/Conifers/Spruce/";
-            forest.m_Layers.Reset();
-            for (const TreeKind& kind : kSpruces)
-            {
-                FoliageLayer layer = base;
-                layer.Name = FString(kind.Mesh);
-                layer.MeshPath = FString((folder + kind.Mesh + ".gltf").c_str());
-                layer.NormalMapPath = FString((folder + "SpruceAtlasNormal.png").c_str());
-                layer.ThicknessMapPath = FString((folder + "SpruceAtlasThickness.png").c_str());
-                layer.Density = density * kind.Share;
-                layer.MinHeight = kind.MinHeight;
-                layer.MaxHeight = kind.MaxHeight;
-                layer.MinScale = 0.95f;
-                layer.MaxScale = 1.05f;
-                layer.GroundOffset = 0.0f;
-                layer.AlphaCutoff = 0.5f;
-                layer.Roughness = 0.8f;
-                layer.TransmissionStrength = 0.35f;
-                layer.TransmissionColor = { 0.30f, 0.40f, 0.10f };
-                layer.ImpostorAtlasResolution = 2048;
-                forest.m_Layers.Add(layer);
-            }
-            forest.m_NeedsRebuild = true;
-        }
-
-        void LayGround(TerrainComponent& terrain)
-        {
-            ASSERT_TRUE(terrain.m_Material);
-            ASSERT_GE(terrain.m_Material->GetLayerCount(), 3u);
-            constexpr std::pair<const char*, f32> layers[] = { { "Meadow", 2.0f }, { "Cliff", 20.0f }, { "Scree", 1.8f } };
-            for (u32 i = 0; i < 3; ++i)
-            {
-                TerrainLayer& layer = terrain.m_Material->GetLayer(i);
-                const std::string file = std::string("Assets/Terrain/Ground/") + layers[i].first;
-                layer.Name = FString(layers[i].first);
-                layer.AlbedoPath = FString((file + "_Color.jpg").c_str());
-                layer.NormalPath = FString((file + "_Normal.jpg").c_str());
-                layer.ARMPath = FString((file + "_ARM.jpg").c_str());
-                layer.TilingScale = terrain.m_WorldSizeX / layers[i].second;
-            }
-            terrain.m_Material->SetLayerResolution(1024);
-            // Meadow, rock where it is too steep for soil, scree in the band between them.
-            terrain.m_LayerRules.Reset();
-            terrain.m_LayerRules.Add({ 0, 0.0f, 1.0f, 0.08f, 0.0f, 36.0f, 4.0f, 1.0f });
-            terrain.m_LayerRules.Add({ 2, 0.0f, 1.0f, 0.08f, 37.0f, 43.0f, 3.0f, 1.0f });
-            terrain.m_LayerRules.Add({ 1, 0.0f, 1.0f, 0.08f, 44.0f, 90.0f, 4.0f, 1.0f });
-            terrain.m_MaterialNeedsRebuild = true;
-            terrain.m_NeedsRebuild = true;
-        }
 
         void PlaceModel(Scene& scene, EditorAssetManager& assets, const std::string& file, glm::vec3 position, f32 yaw)
         {
@@ -251,44 +166,32 @@ namespace Kestrel::Tests
 
             Entity camera = scene->GetPrimaryCameraEntity();
             ASSERT_TRUE(camera);
-            auto terrains = scene->GetAllEntitiesWith<TerrainComponent, FoliageComponent>();
-            ASSERT_NE(terrains.begin(), terrains.end());
-            Entity ground{ *terrains.begin(), scene.Raw() };
             const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/environment";
 
-            for (const std::string_view stage : { "Before", "After", "Bare" })
+            const std::string rock = "Assets/Models/Rock/Crag/";
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragWall.gltf", crag, yaw));
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragButtress.gltf", groundAt(foot + along * 17.0f), yaw - 0.25f));
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragOutcrop.gltf", groundAt(foot - along * 20.0f + out * 2.0f), yaw + 0.4f));
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragBlocks.gltf", groundAt(foot + out * 5.5f + along * 3.0f), yaw));
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragBlocks.gltf", groundAt(foot + out * 6.5f - along * 7.0f), yaw + 2.4f));
+            for (const View& view : views)
             {
-                if (stage == "After")
+                for (int i = 0; i < kWarmupFrames; ++i)
                 {
-                    ASSERT_NO_FATAL_FAILURE(PlantSpruce(ground.GetComponent<FoliageComponent>()));
-                    const std::string rock = "Assets/Models/Rock/Crag/";
-                    ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragWall.gltf", crag, yaw));
-                    ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragButtress.gltf", groundAt(foot + along * 17.0f), yaw - 0.25f));
-                    ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragOutcrop.gltf", groundAt(foot - along * 20.0f + out * 2.0f), yaw + 0.4f));
-                    ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragBlocks.gltf", groundAt(foot + out * 5.5f + along * 3.0f), yaw));
-                    ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragBlocks.gltf", groundAt(foot + out * 6.5f - along * 7.0f), yaw + 2.4f));
+                    ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                         {
+                        auto& transform = camera.GetComponent<TransformComponent>();
+                        transform.Translation = scene->AbsoluteToRebased(view.Eye);
+                        transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0, 1, 0)));
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
                 }
-                if (stage == "Bare")
-                    ASSERT_NO_FATAL_FAILURE(LayGround(ground.GetComponent<TerrainComponent>()));
-                for (const View& view : views)
-                {
-                    for (int i = 0; i < kWarmupFrames; ++i)
-                    {
-                        ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
-                                                             {
-                            auto& transform = camera.GetComponent<TransformComponent>();
-                            transform.Translation = scene->AbsoluteToRebased(view.Eye);
-                            transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0, 1, 0)));
-                            scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
-                    }
-                    const auto file = directory / (view.Name + "_" + std::string(stage) + (vulkan ? "_Vulkan.png" : "_OpenGL.png"));
-                    const auto pixels = CaptureUIComposite(file);
-                    ASSERT_FALSE(pixels.empty()) << view.Name;
-                    const f64 luminance = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
-                    std::cout << "[Environment] " << file.string() << " mean_luminance=" << luminance << '\n';
-                    EXPECT_GT(luminance, 20.0) << view.Name << " is black";
-                    EXPECT_LT(luminance, 250.0) << view.Name << " is blown out";
-                }
+                const auto file = directory / (view.Name + (vulkan ? "_Vulkan.png" : "_OpenGL.png"));
+                const auto pixels = CaptureUIComposite(file);
+                ASSERT_FALSE(pixels.empty()) << view.Name;
+                const f64 luminance = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
+                std::cout << "[Environment] " << file.string() << " mean_luminance=" << luminance << '\n';
+                EXPECT_GT(luminance, 20.0) << view.Name << " is black";
+                EXPECT_LT(luminance, 250.0) << view.Name << " is blown out";
             }
         }
     } // namespace
