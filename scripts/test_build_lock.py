@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -245,6 +246,359 @@ class BuildLockGpuTimingGate(unittest.TestCase):
         self.assertIn('treating it as stale and building', log)
 
 
+HELPER = WRAPPER.parent / 'build-pause.ps1'
+LOCK_STATUS = Path(__file__).resolve().parents[1] / '.claude/scripts/lock-status.ps1'
+HIDDEN = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
+
+def iso(seconds_from_now):
+    value = time.strftime('%Y-%m-%dT%H:%M:%S%z', time.localtime(time.time() + seconds_from_now))
+    return value[:-2] + ':' + value[-2:]
+
+
+@unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell gate')
+class BuildPauses(unittest.TestCase):
+    """#2158: the lock freezes its own running build while another worktree's timing run measures.
+    The build here is a `ninja` that starts a child which writes a tick every 50 ms and ends, with
+    exit code 7, once `finish` exists: a frozen build stops ticking, and one that was only slowed or
+    killed cannot pass for it."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='olo-build-pause-', ignore_cleanup_errors=True)
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
+        self.locks = self.root / 'locks'
+        self.ledger = self.locks / 'olo-fleet' / 'ledger.json'
+        self.ledger.parent.mkdir(parents=True)
+        (self.root / 'ticker.py').write_text(
+            'import os, sys, time\n'
+            'open("ticker.pid", "w").write(str(os.getpid()))\n'
+            'with open("ticks", "a") as ticks:\n'
+            '    while not os.path.exists("finish"):\n'
+            '        ticks.write("x"); ticks.flush(); time.sleep(.05)\n'
+            'sys.exit(7)\n')
+        (self.root / 'bin').mkdir()
+        # Two waiting cmd processes between the lock's shell and the ticker, as a real build has layers.
+        (self.root / 'bin' / 'ninja.cmd').write_text(f'@cmd /d /c ""{sys.executable}" ticker.py"\r\n@exit /b %ERRORLEVEL%\r\n')
+        self.wrapper = None
+        self.addCleanup(self.stop)
+
+    def stop(self):
+        (self.root / 'finish').touch()
+        if self.wrapper is not None and self.wrapper.poll() is None:
+            try:
+                self.wrapper.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                self.wrapper.kill()
+                self.wrapper.wait()
+        try:
+            wait_for(lambda: not self.ticking(.5), timeout=10)
+        except AssertionError:
+            os.kill(int((self.root / 'ticker.pid').read_text()), 9)  # the pid this test's own child wrote
+
+    def write_ledger(self, gpu):
+        temporary = self.ledger.with_suffix('.tmp')
+        temporary.write_text(json.dumps({'holds': {}, 'launches': {}, 'gpu': gpu}))
+        os.replace(temporary, self.ledger)
+
+    def measuring(self, *, minutes=60, until=3600, slug='foliage', **claim):
+        """The ledger as `fleet.py gpu start` leaves it."""
+        self.write_ledger({'queue': [], 'holder': {'slug': slug, 'kind': 'timing', 'clock': 'quiet', 'minutes': minutes, 'since': iso(0),
+                                                   'quiet_at': iso(0), 'grant_id': 'g1', **claim},
+                           'quiet': {'slug': slug, 'grant': 'g1', 'started': True, 'until': iso(until)}})
+
+    def build(self, command='ninja -C build-cached', *extra, wait=True, min_free=0):
+        log = (self.root / 'build.log').open('w')
+        self.addCleanup(log.close)
+        env = {**os.environ, 'PATH': f"{self.root / 'bin'};{os.environ['PATH']}"}
+        self.wrapper = subprocess.Popen(
+            ['pwsh', '-NoProfile', '-File', str(WRAPPER), '-LockDir', str(self.locks), '-Jobs', '-1', '-PollSeconds', '1',
+             '-ParentPollSeconds', '1', '-PauseMinFreeGB', str(min_free), *extra, '-Command', command],
+            cwd=self.root, env=env, stdout=log, stderr=subprocess.STDOUT, creationflags=HIDDEN)
+        if wait:
+            wait_for(self.ticking)
+
+    def log(self):
+        return (self.root / 'build.log').read_text(errors='replace')
+
+    def ticks(self):
+        path = self.root / 'ticks'
+        return path.stat().st_size if path.exists() else 0
+
+    def ticking(self, seconds=.4):
+        before = self.ticks()
+        time.sleep(seconds)
+        return self.ticks() > before
+
+    def wait_frozen(self):
+        wait_for(lambda: '[build-lock] paused' in self.log())
+        self.assertFalse(self.ticking(1.5), 'the build kept running while it was reported frozen')
+
+    def slot(self):
+        out = subprocess.run(['pwsh', '-NoProfile', '-File', str(LOCK_STATUS), '-CommonDir', str(self.locks)],
+                             capture_output=True, text=True, check=True, creationflags=HIDDEN).stdout
+        return next(s for s in json.loads(out)['slots'] if s['held'])
+
+    def finish(self):
+        (self.root / 'finish').touch()
+        self.assertEqual(self.wrapper.wait(timeout=20), 7, 'the build\'s own exit code, unchanged by the pause')
+        self.assertEqual(list((self.locks / 'olo-build-state').glob('*')), [], 'no pause state outlives its build')
+        records = [json.loads(line) for line in (self.locks / 'olo-build-metrics.jsonl').read_text().splitlines()]
+        return records[-1]
+
+    def test_a_running_build_is_frozen_and_goes_on_after_the_release(self):
+        self.build()
+        self.assertTrue(self.slot()['pausable'])
+        self.measuring()
+        self.wait_frozen()
+        slot = self.slot()
+        self.assertEqual((slot['paused_for'], slot['paused_grant'], slot['pid']), ('foliage', 'g1', self.wrapper.pid))
+        self.write_ledger({'holder': None, 'queue': []})  # `fleet.py gpu release`
+        wait_for(self.ticking)
+        self.assertIsNone(self.slot()['paused_grant'])
+        record = self.finish()
+        self.assertGreater(record['paused_s'], 1)
+        self.assertLess(record['paused_s'], record['hold_s'])
+        self.assertEqual([p['for'] for p in record['pauses']], ['foliage'])
+
+    def test_the_end_of_the_claim_resumes_it_with_no_fleet_script_running(self):
+        # A crashed watcher, dispatcher or timing session changes nothing in the ledger any more.
+        self.build()
+        self.measuring(until=6)
+        self.wait_frozen()
+        wait_for(self.ticking, timeout=15)
+        self.finish()
+
+    def test_killing_the_timing_run_resumes_it(self):
+        run = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], creationflags=HIDDEN)
+        self.addCleanup(run.wait)
+        self.addCleanup(run.kill)
+        start = subprocess.run(['pwsh', '-NoProfile', '-Command', f'(Get-Process -Id {run.pid}).StartTime.ToFileTimeUtc()'],
+                               capture_output=True, text=True, check=True, creationflags=HIDDEN).stdout.strip()
+        self.build()
+        self.measuring(pid=run.pid, pid_start=start)
+        self.wait_frozen()
+        run.kill()
+        wait_for(self.ticking, timeout=15)
+        self.finish()
+
+    def test_killing_the_lock_script_leaves_no_frozen_process(self):
+        # The kernel lifts the suspension with the dead script's handles; nothing has to notice.
+        self.build('ninja -C build-cached', '-NoParentWatch')
+        self.measuring()
+        self.wait_frozen()
+        self.wrapper.kill()
+        self.wrapper.wait()
+        wait_for(self.ticking, timeout=5)
+        # Its record is left behind: the next lock removes it, and nothing takes it for a live one.
+        left = self.locks / 'olo-build-state' / f'{self.wrapper.pid}.json'
+        self.assertTrue(left.exists())
+        self.write_ledger({'holder': None, 'queue': []})
+        self.build('cmake --version # not a build')
+        self.assertEqual(self.wrapper.wait(timeout=20), 0)
+        self.assertFalse(left.exists())
+
+    def test_a_frozen_build_whose_session_is_gone_is_stopped(self):
+        # The parent watch still works: its polls go on while the build is frozen.
+        launcher = subprocess.Popen(
+            ['pwsh', '-NoProfile', '-Command',
+             f"$env:PATH='{self.root / 'bin'};'+$env:PATH; & pwsh -NoProfile -File '{WRAPPER}' -LockDir '{self.locks}' -Jobs -1 "
+             f"-ParentPollSeconds 1 -PauseMinFreeGB 0 -Command 'ninja -C build-cached' *> build.log"],
+            cwd=self.root, creationflags=HIDDEN)
+        wait_for(self.ticking)
+        self.measuring()
+        self.wait_frozen_quietly()
+        ticker = int((self.root / 'ticker.pid').read_text())
+        launcher.kill()
+        launcher.wait()
+        wait_for(lambda: not self.running(ticker), timeout=20)
+
+    def wait_frozen_quietly(self):
+        wait_for(lambda: not self.ticking(1.5))
+
+    @staticmethod
+    def running(pid):
+        return subprocess.run(['pwsh', '-NoProfile', '-Command', f'if (Get-Process -Id {pid} -EA Ignore) {{ exit 0 }} exit 1'],
+                              creationflags=HIDDEN).returncode == 0
+
+    def test_a_frozen_build_stays_frozen_from_one_timing_run_to_the_next(self):
+        self.build()
+        self.measuring()
+        self.wait_frozen()
+        frozen = self.ticks()
+        self.write_ledger({'holder': None, 'queue': [], 'quiet': {'slug': 'pso', 'grant': None, 'handover': True, 'until': iso(60)}})
+        time.sleep(3)
+        self.write_ledger({'queue': [], 'holder': {'slug': 'pso', 'kind': 'timing', 'clock': 'quiet', 'minutes': 5, 'since': iso(0),
+                                                   'grant_id': 'g2'},
+                           'quiet': {'slug': 'pso', 'grant': 'g2', 'until': iso(60)}})
+        wait_for(lambda: self.slot()['paused_grant'] == 'g2')
+        self.assertEqual(self.ticks(), frozen, 'the build ran between two timing runs')
+        self.write_ledger({'holder': None, 'queue': []})
+        wait_for(self.ticking)
+        self.assertEqual([p['for'] for p in self.finish()['pauses']], ['foliage, pso'])
+
+    def test_an_unreadable_ledger_resumes_it(self):
+        self.build()
+        self.measuring()
+        self.wait_frozen()
+        self.ledger.write_text('{ not json')
+        wait_for(self.ticking, timeout=15)
+        self.assertIn('is unreadable', self.log())
+        self.finish()
+
+    def test_a_quiet_whose_claim_is_gone_freezes_nothing(self):
+        # A fleet.py older than #2158 releases the claim and leaves the `quiet` it does not know.
+        self.build()
+        self.write_ledger({'holder': None, 'queue': [], 'quiet': {'slug': 'foliage', 'grant': 'g1', 'started': True, 'until': iso(3600)}})
+        self.assertTrue(self.ticking(3))
+        self.assertNotIn('[build-lock] paused', self.log())
+        self.finish()
+
+    def test_the_holders_own_build_is_not_frozen(self):
+        self.build()
+        self.measuring(slug=self.root.name)
+        self.assertTrue(self.ticking(3))
+        self.assertNotIn('[build-lock] paused', self.log())
+        self.finish()
+
+    def test_a_script_under_the_lock_is_not_frozen_and_says_so(self):
+        self.build('cmd /d /c ninja.cmd # build-cached')
+        self.measuring()
+        self.assertTrue(self.ticking(3))
+        slot = self.slot()
+        self.assertEqual((slot['pausable'], slot['pause_reason']), (False, 'its command is not a plain build'))
+        self.finish()
+
+    def test_low_memory_leaves_the_build_running(self):
+        self.build(min_free=100_000)
+        self.measuring()
+        wait_for(lambda: 'a frozen build keeps its memory' in self.log())
+        self.assertTrue(self.ticking(2))
+        self.assertFalse(self.slot()['pausable'])
+        self.finish()
+
+    def test_a_timing_claim_that_has_not_started_holds_no_build_off(self):
+        claim = {'slug': 'foliage', 'kind': 'timing', 'clock': 'quiet', 'minutes': 60, 'since': iso(0), 'grant_id': 'g1'}
+        self.write_ledger({'holder': claim, 'queue': []})
+        self.build()
+        self.assertNotIn('timing GPU claim', self.log())
+        self.finish()
+
+    def test_it_holds_off_a_new_build_it_could_not_freeze(self):
+        claim = {'slug': 'foliage', 'kind': 'timing', 'clock': 'quiet', 'minutes': 60, 'since': iso(0), 'grant_id': 'g1'}
+        self.write_ledger({'holder': claim, 'queue': []})
+        self.build('cmd /d /c ninja.cmd # build-cached', wait=False)
+        wait_for(lambda: 'timing GPU claim by foliage' in self.log())
+        self.assertEqual(self.ticks(), 0)
+        self.write_ledger({'holder': None, 'queue': []})
+        wait_for(self.ticking)
+        self.finish()
+
+    def test_a_measuring_run_holds_off_a_new_build(self):
+        self.measuring()
+        self.build(wait=False)
+        wait_for(lambda: 'timing GPU claim by foliage' in self.log())
+        time.sleep(2)
+        self.assertEqual(self.ticks(), 0)
+        self.write_ledger({'holder': None, 'queue': []})
+        wait_for(self.ticking)
+        self.finish()
+
+
+@unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell gate')
+class BuildPauseHelper(unittest.TestCase):
+    """build-pause.ps1 on its own: what a lock script that hangs, and a step with a timeout, get."""
+
+    def run_helper(self, body):
+        with tempfile.TemporaryDirectory(prefix='olo-build-pause-') as temporary:
+            root = Path(temporary)
+            (root / 'tick.py').write_text('import sys, time\nwith open("ticks", "w") as t:\n'
+                                          '    while True:\n        t.write("x"); t.flush(); time.sleep(.05)\n')
+            # The child's parent exits at once: membership of the job, not a parent pid, finds it.
+            (root / 'orphan.py').write_text('import subprocess, sys\nsubprocess.Popen([sys.executable, "tick.py", *sys.argv[1:]])\n')
+            (root / 'cmake.exe').write_bytes(Path(sys._base_executable).read_bytes())
+            script = root / 'test.ps1'
+            script.write_text(f". '{HELPER}'\n$python = '{sys.executable}'\n" + """
+$pause = [OloBuildPause]::new()
+function Ticks { (Get-Item ticks).Length }
+function Test-Ticking { $a = Ticks; Start-Sleep -Milliseconds 600; (Ticks) -gt $a }
+try {
+""" + body + """
+} finally {
+    $pause.Thaw()
+    foreach ($member in $pause.List()) { Stop-Process -Id ([int]$member.Split(':')[0]) -Force -ErrorAction Ignore }
+}
+""")
+            result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script)], cwd=root, capture_output=True, text=True,
+                                    timeout=60, creationflags=HIDDEN)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            time.sleep(.5)
+            return result.stdout.split()
+
+    def test_a_lock_script_that_stops_renewing_loses_the_pause(self):
+        out = self.run_helper("""
+    & $python orphan.py; Start-Sleep 1
+    Set-Content state paused
+    [void] $pause.Freeze(3, (Join-Path $PWD 'state'))
+    "frozen=$(-not (Test-Ticking))"; "state=$(Test-Path state)"
+    Start-Sleep 4
+    "ticking=$(Test-Ticking)"; "expired=$($pause.LeaseExpired)"; "state=$(Test-Path state)"
+""")
+        self.assertEqual(out, ['frozen=True', 'state=True', 'ticking=True', 'expired=True', 'state=False'])
+
+    def test_a_step_with_a_timeout_is_not_frozen(self):
+        # CMake kills a test binary that lists its tests for longer than DISCOVERY_TIMEOUT.
+        env_note = "    $env:PYTHONHOME = '" + sys.base_prefix + "'; $env:PATH = '" + sys.base_prefix + ";' + $env:PATH\n"
+        for step, why in (('-DTEST_DISCOVERY_TIMEOUT=120', 'test discovery'),
+                          ('C:/x/OloEngine_Tests_20f1918d_Debug_discovery.cmake', 'test discovery'),
+                          ('C:/x/OloSuiteDiscovery.cmake', 'test discovery'), ('--regenerate-during-build', 'a CMake regenerate')):
+            with self.subTest(step):
+                self.check_timed_step(env_note, step, why)
+
+    def check_timed_step(self, env_note, step, why):
+        out = self.run_helper(env_note + """
+    $step = Start-Process -PassThru -NoNewWindow -FilePath (Join-Path $PWD 'cmake.exe') -ArgumentList 'tick.py', '@STEP@'
+    Start-Sleep 2
+    try { [void] $pause.Freeze(60, ''); 'froze' } catch { "refused=$($_.Exception.GetBaseException().Message -like '@WHY@*')" }
+    "ticking=$(Test-Ticking)"; "count=$($pause.Count)"
+""".replace('@STEP@', step).replace('@WHY@', why))
+        self.assertEqual(out, ['refused=True', 'ticking=True', 'count=0'])
+
+
+@unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell gate')
+class PausableCommands(unittest.TestCase):
+    def test_only_a_plain_build_is_frozen(self):
+        cases = {
+            'cmake --build build-cached --target OloEditor --config Debug --parallel 6': True,
+            'cmake --build build-cached --config Release --target A 2>&1 | Tee-Object x.log': True,
+            '"C:\\Program Files\\CMake\\bin\\cmake.exe" --build build-cached': True,
+            '& "C:\\tools\\ninja.exe" -C build-cached': True,
+            '$env:PATH = "C:\\x;" + $env:PATH; cmake --build build-clang --target OloEditor': False,  # the `;` in the string
+            '$env:CCACHE_RECACHE = "1"; cmake --build build-cached': True,
+            'dotnet build a.csproj --nologo': True,
+            'cmake --build a; cmake --build b': True,
+            'cmake --preset dev-cached': False,
+            'cmake --preset dev-cached && cmake --build build-cached': False,
+            'cmake --build build-cached --target RUN_TESTS': False,
+            './build-cached/Kestrel-Tests.exe --gtest_filter=X': False,
+            'python build-cached/check.py': False,
+            'wsl -- bash x.sh': False,
+            '# nothing': False,
+        }
+        text = WRAPPER.read_text(encoding='utf-8')
+        start = text.index('function Test-PausableCommand')
+        function = text[start:text.index('\n}\n', start) + 3]
+        with tempfile.TemporaryDirectory(prefix='olo-build-pause-') as temporary:
+            script = Path(temporary) / 'cases.ps1'
+            script.write_text(function + '\nGet-Content cases.json -Raw | ConvertFrom-Json | ForEach-Object { Test-PausableCommand $_ }\n',
+                              encoding='utf-8')
+            (Path(temporary) / 'cases.json').write_text(json.dumps(list(cases)))
+            out = subprocess.run(['pwsh', '-NoProfile', '-File', str(script)], cwd=temporary, capture_output=True, text=True,
+                                 check=True, creationflags=HIDDEN).stdout.split()
+        self.assertEqual(dict(zip(cases, (o == 'True' for o in out), strict=True)), cases)
+
+
 LINK_WRAPPER = Path(__file__).resolve().parents[1] / '.claude/skills/run-oloengine/link-semaphore.ps1'
 LINK_PY = Path(__file__).resolve().parent / 'link-semaphore.py'
 
@@ -304,6 +658,37 @@ class BigLinkSerialisation(unittest.TestCase):
         (a, b), logs = self.intervals(['OloEditor.exe', 'OloEngine-Tests.exe'])
         self.assertFalse(self.overlap(a, b), 'two engine-sized links overlapped')
         self.assertIn('another big link is running', logs[1])
+
+    def test_a_link_frozen_while_it_waits_keeps_waiting(self):
+        # #2158: a frozen build's waiting link found its whole wait used up on resume and linked beside
+        # the permit's holder. A freeze may cost the
+        # waiter one 5 s slice, no more: 14 s of wait and a 15 s freeze outlast the holder's 22 s link.
+        with tempfile.TemporaryDirectory(prefix='olo-link-gate-') as temporary:
+            root = Path(temporary)
+            (root / 'link.ps1').write_text('param($Tag, $Seconds)\nSet-Content "$Tag.on" x\nStart-Sleep $Seconds\nSet-Content "$Tag.off" x\n')
+            env = {**os.environ, 'OLO_LINK_SEMAPHORE_NAMESPACE': f'OloEngine.Link.test.{os.getpid()}.{time.time_ns()}',
+                   'OLO_LINK_SEMAPHORE_SLOTS': '2', 'OLO_LINK_SEMAPHORE_TIMEOUT': '14'}
+            link = f"& pwsh -NoProfile -File '{LINK_WRAPPER}' pwsh -NoProfile -File link.ps1"
+            (root / 'frozen.ps1').write_text(
+                f". '{HELPER}'\n$pause = [OloBuildPause]::new()\n"
+                "$link = Start-Process -PassThru -NoNewWindow pwsh -ArgumentList '-NoProfile', '-File', 'waiter.ps1' -RedirectStandardOutput waiter.log\n"
+                "while (-not (Select-String -Quiet 'another big link' waiter.log)) { Start-Sleep -Milliseconds 100 }\n"
+                "[void] $pause.Freeze(60, ''); Start-Sleep 15; $pause.Thaw()\n"
+                "$link.WaitForExit()\n")
+            (root / 'waiter.ps1').write_text(f"{link} second 0 /out:OloEditor.exe\n")
+            holder = subprocess.Popen(['pwsh', '-NoProfile', '-Command', f'{link} first 22 /out:OloServer.exe'], cwd=root, env=env,
+                                      stdout=subprocess.DEVNULL, creationflags=HIDDEN)
+            try:
+                wait_for(lambda: (root / 'first.on').exists())
+                frozen = subprocess.run(['pwsh', '-NoProfile', '-File', 'frozen.ps1'], cwd=root, env=env, capture_output=True,
+                                        text=True, timeout=60, creationflags=HIDDEN)
+                self.assertEqual(frozen.returncode, 0, frozen.stderr)
+                self.assertTrue((root / 'second.on').exists())
+                self.assertGreaterEqual((root / 'second.on').stat().st_mtime, (root / 'first.off').stat().st_mtime,
+                                        'it linked beside the holder')
+                self.assertNotIn('timed out', (root / 'waiter.log').read_text())
+            finally:
+                self.assertEqual(holder.wait(timeout=40), 0)
 
     def test_two_small_links_still_overlap(self):
         (a, b), _ = self.intervals(['OloEngine-LuaScriptCore.dll', 'GenerateBindings.exe'])

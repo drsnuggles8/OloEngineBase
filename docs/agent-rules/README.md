@@ -302,6 +302,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [editor-input-coordinates-and-imgui-viewports.md](editor-input-coordinates-and-imgui-viewports.md): editor window coordinates are physical pixels on Windows, and synthetic input has to name the ImGui viewport it hovers.
 - [mcp-protocol-eras.md](mcp-protocol-eras.md): the stateless core is a second transport; adding `server/discover` alone breaks working clients.
 - [automation-build-invocation.md](automation-build-invocation.md): a build started from inside the editor goes through `build-lock.ps1` or it does not happen.
+- [build-pause.md](build-pause.md): the lock freezes running builds while a GPU timing run measures and resumes them after; never kill a paused build, and list any new build step that has a time limit.
 - [automation-event-bus.md](automation-event-bus.md): an event carries identities, never a read's content, and only a mutating command publishes its completion.
 - [claude-code-mods.md](claude-code-mods.md): an agent-process rule broken more than once is held by a Claude Code mod in `.claude/mods/`, not by another memory note.
 - [codex-hook-adapter.md](codex-hook-adapter.md): Codex workers get the mods' guards through one Codex command hook, installed from the base checkout and trusted once by the owner, never through a plugin registration.

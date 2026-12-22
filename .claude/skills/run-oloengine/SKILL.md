@@ -123,25 +123,27 @@ Behaviour worth knowing:
   the older waiter. Everything fails **open** — an unreadable queue falls back to racing.
 - Serialising builds also reduces the per-user `mspdbsrv` contention that stalls `/Zi` compilation
   across every worktree.
-- **A timing GPU claim holds other worktrees' builds off.** While the fleet ledger
-  (`fleet.py gpu claim --on pc --kind timing`, [task-loop.md §2c](../../../docs/process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it))
-  says another worktree holds the box for a timing run, the lock prints `waiting — a timing GPU
-  claim by <slug> holds the box until ~HH:MM`, steps out of the queue (so the holder's own build
-  can run) and rejoins at its original place when the claim ends. The wait does not count against
-  `-TimeoutMinutes`. The holder's own builds (a side claim `--for` this worktree included),
-  correctness claims and a claim more than 30 min past its max do not gate; an unreadable ledger
-  warns and builds. `-IgnoreGpuClaim` only on the owner's word. Compiles count as contention for a
-  timing run: a link spoils its frame times (#1890).
-- **The gate is read only by a waiting build.** A build that started before a timing claim was
-  promoted keeps its slot and compiles into the run (twice on 2026-11-30, #1920). The holder waits
-  for those: `fleet.py gpu status` names them (`WAITING for N builds still running`) and
-  `fleet.py gpu claim ... --wait` returns only when they have ended. A holder between chained runs
-  (`gpu release --hold-for`) is still the holder, so builds stay held off in the gap.
+- **While another worktree's timing run measures, your build stands still** (#2158). From that run's
+  `fleet.py gpu start` until its release
+  ([task-loop.md §2c](../../../docs/process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it))
+  the lock freezes the process tree of its own running build and resumes it afterwards. The log says
+  `paused: N build processes frozen while <slug> measures, until ~HH:MM at the latest` and `resumed
+  after N min frozen`. The build's output and exit code are those of an unpaused one: don't kill or
+  restart it, and give a build call no short timeout. `paused_s` in the metrics is the frozen part of
+  `hold_s`. It resumes by itself however the run, `fleet.py` or the lock script ends. What is frozen,
+  what cannot be and why: [build-pause.md](../../../docs/agent-rules/build-pause.md).
+- **A waiting build is held off for the same time**: `waiting — a timing GPU claim by <slug> holds the
+  box until ~HH:MM`. It steps out of the queue and rejoins at its original place afterwards, and the
+  wait does not count against `-TimeoutMinutes`. A timing claim that has not started holds nothing
+  off, except a new build that could not be frozen (a configure, a script). The holder's own builds (a
+  side claim `--for` this worktree included) and correctness claims do not gate; an unreadable ledger
+  warns and builds. A claim made by a worktree older than #2158 gates from its grant to 30 min past
+  its max. `-IgnoreGpuClaim` only on the owner's word: such a build is not frozen either.
 - **One engine-sized link at a time.** `link-semaphore.ps1` (the CMake linker launcher) gives
   OloEditor, OloRuntime, OloServer and OloEngine-Tests links a single extra permit, so a
   `--target OloEditor OloEngine-Tests` build links them one after the other: on 2026-11-30 the two
   ran together (16.5 + 11.8 GiB) and the memory reaper killed other worktrees' builds three times.
-  It fails open like the other permits (a 30-min wait, an unavailable mutex), so building one big
+  It fails open like the other permits (a 30-min wait, frozen time not counted, an unavailable mutex), so building one big
   target per lock call is still the cheaper habit.
 - Tests run the lock against a temporary directory: `-LockDir <dir>` (slots, queue, metrics) and
   `-LedgerPath <file>`; `scripts/test_build_lock.py` shows how.

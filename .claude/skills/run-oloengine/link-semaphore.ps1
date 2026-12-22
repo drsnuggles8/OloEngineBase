@@ -132,6 +132,21 @@ if ($slots -gt 63) {
     $slots = 63
 }
 
+# Waits for one of $Handles for up to $timeout seconds of time this process was RUNNING, in short
+# slices. build-lock.ps1 freezes a whole build while a GPU timing run measures (#2158), and one
+# long wait would find its time used up on resume: every frozen waiter would then link at once.
+# Returns the index, or WaitTimeout; an AbandonedMutexException passes through to the caller.
+function Wait-Permit([System.Threading.WaitHandle[]] $Handles) {
+    $waited = 0
+    while ($true) {
+        $slice = [math]::Min(5, $timeout - $waited)
+        $index = [System.Threading.WaitHandle]::WaitAny($Handles, [TimeSpan]::FromSeconds([math]::Max(0, $slice)))
+        if ($index -ne [System.Threading.WaitHandle]::WaitTimeout) { return $index }
+        $waited += $slice
+        if ($waited -ge $timeout) { return $index }
+    }
+}
+
 $mutexes  = @()
 $acquired = -1          # index of the permit we hold; -1 = none
 $bigMutex = $null
@@ -147,7 +162,7 @@ if ($slots -gt 0 -and (Test-BigLink $cmd)) {
             $bigHeld = $bigMutex.WaitOne(0)
             if (-not $bigHeld) {
                 Write-Host "[link-semaphore] another big link is running -- waiting (one engine-sized link at a time)"
-                $bigHeld = $bigMutex.WaitOne([TimeSpan]::FromSeconds($timeout))
+                $bigHeld = (Wait-Permit @($bigMutex)) -eq 0
             }
         } catch [System.Threading.AbandonedMutexException] {
             $bigHeld = $true
@@ -174,7 +189,7 @@ if ($slots -gt 0) {
         # WaitAny takes the FIRST free permit rather than queueing on a particular one, so
         # permits stay interchangeable and no linker waits behind a specific slot.
         try {
-            $acquired = [System.Threading.WaitHandle]::WaitAny($mutexes, [TimeSpan]::FromSeconds($timeout))
+            $acquired = Wait-Permit $mutexes
         } catch [System.Threading.AbandonedMutexException] {
             # The previous owner died without releasing. THE MUTEX IS OURS -- an abandoned
             # wait is a successful acquisition that also reports the abandonment. This is
