@@ -252,6 +252,9 @@ add_executable(OloEngine-Tests
 		HAL/EventTest.cpp
 		HAL/PlatformProcessPriorityTest.cpp
 		Core/LogAttachedSinkTest.cpp
+		# Issue #2162: what the map and set users need, and the workloads to compare containers on.
+		Containers/AssociativeCallerContractsTest.cpp
+		Containers/AssociativeWorkloadBenchmark.cpp
 		Containers/ConcurrentQueuesTest.cpp
 		Containers/HazardPointerTest.cpp
 		Containers/LinkedListTest.cpp
@@ -2177,6 +2180,15 @@ target_compile_definitions(OloEngine-Tests PRIVATE SOL_ALL_SAFETIES_ON=1)
 # assertions describe the actual host configuration, including the Debug editor.
 set_property(SOURCE Core/MonoDebuggerPolicyTest.cpp AppLaunchSmokeTest.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS OLO_TEST_HOST_DEBUG=$<IF:$<CONFIG:Debug>,1,0>)
+
+# The container benchmark (issue #2162) also counts allocations made through
+# operator new when this is ON. That replaces the global operator new in the test
+# binary, so it is for a benchmark tree only.
+option(OLO_TESTS_COUNT_OPERATOR_NEW "Count operator new allocations in AssociativeWorkloadBenchmark" OFF)
+if(OLO_TESTS_COUNT_OPERATOR_NEW)
+    set_property(SOURCE Containers/AssociativeWorkloadBenchmark.cpp APPEND PROPERTY
+        COMPILE_DEFINITIONS OLO_TESTS_COUNT_OPERATOR_NEW=1)
+endif()
 
 # Functional fixtures resolve the editor asset root from this define so
 # tests don't depend on the binary's working directory. See ADR 0003.
