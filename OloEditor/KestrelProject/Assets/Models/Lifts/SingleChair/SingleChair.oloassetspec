@@ -42,12 +42,12 @@ AssetSpec:
       CloseUps:
         - [1.6, 3.1, 4.4, -0.6, 1.9, 0, 50]
         - [-1.5, 1.7, 5.6, -4.2, 1.7, 1.6, 44]
-      Reference: docs/content/reference/single-chair-mittelberg-1956.jpg
+      Reference: docs/content/reference/single-chair-valley-station-nebelhorn-1956.jpg
       Notes:
         Good: >-
           The drive can be followed from the machine house through shaft and gearbox to the bullwheel; platform, rails, signal post and sign.
         Not there yet: >-
-          The game still draws its stations from boxes and does not use this model; no lit windows, no snow variant; the wheel is not a moving part.
+          The game still draws its stations from boxes and does not use this model; no lit windows, no snow variant; the wheel is not a moving part. The photograph confirms the low boarded house beside the line, from far away; the drive itself is reasoned, not copied.
         Made in: >-
           part of the lift's 12 minutes.
     - Mesh: SingleChairTopStation.gltf
@@ -56,11 +56,11 @@ AssetSpec:
       Footprint: [-1.3, -4.35, 4.95, 3.8]
       CloseUps:
         - [4.6, 3.4, 5.4, 0.2, 1.8, 1.6, 46]
-      Reference: docs/content/reference/single-chair-tower-seefeld-1965.jpg
+      Reference: docs/content/reference/chairlift-top-station-niederhorn-1977.jpg
       Notes:
         Good: >-
           The hanging weight, its tower and the carriage on rails show how the rope is kept tight; ramp and shelter.
         Not there yet: >-
-          Not used by the game yet, as the valley station; no snow variant; no photograph of a period top station with a usable licence was found, so its layout is reasoned, not copied.
+          Not used by the game yet, as the valley station; no snow variant. The photograph is of 1977 and shows a larger house than this shelter, and neither the return wheel nor the weight, so that machinery is reasoned, not copied.
         Made in: >-
           part of the lift's 12 minutes.

@@ -20,7 +20,11 @@ One of the three reference assets that set the [quality bar](../../../../docs/co
 parts are `Tools/ArtPipeline/kestrel_lift_kit.py`, the kit the other lifts can use. References:
 [chair, 1952](../../../../docs/content/reference/single-chair-hirschegg-1952-side.jpg),
 [tower head, 1965](../../../../docs/content/reference/single-chair-tower-seefeld-1965.jpg),
-[lattice tower](../../../../docs/content/reference/lattice-tower-niederhorn.jpg).
+[lattice tower](../../../../docs/content/reference/lattice-tower-niederhorn.jpg),
+[a valley station, 1956](../../../../docs/content/reference/single-chair-valley-station-nebelhorn-1956.jpg),
+[a top station, photographed in 1977](../../../../docs/content/reference/chairlift-top-station-niederhorn-1977.jpg).
+The two station photographs show the houses and their place beside the line. No photograph with a usable licence shows
+the drive or the tension weight, so those are reasoned from how such machinery has to work.
 
 Rebuild from this directory (Blender 5.3), then validate:
 

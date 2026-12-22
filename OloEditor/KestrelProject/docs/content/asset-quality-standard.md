@@ -17,7 +17,7 @@ An asset is at the bar when it can stand beside these without looking like it ca
 | Reference | Sets the bar for | Model | Measured against |
 |---|---|---|---|
 | Ticket office, plain and under snow | buildings: walls, roof, joinery, snow | [TicketOffice](../../Assets/Models/Buildings/TicketOffice/README.md) | [boarded front and roof timbers](reference/timber-hut-notices-thurner-1973.jpg), [snow on a hut roof, 1961](reference/ski-hut-engelberg-1961.jpg) |
-| Single chairlift: tower, chair, two stations | machinery and steelwork | [SingleChair](../../Assets/Models/Lifts/SingleChair/README.md) | [chair, 1952](reference/single-chair-hirschegg-1952-side.jpg) ([front](reference/single-chair-hirschegg-1952-front.jpg), [another, 1956](reference/single-chair-mittelberg-1956.jpg)), [tower head, 1965](reference/single-chair-tower-seefeld-1965.jpg), [lattice tower](reference/lattice-tower-niederhorn.jpg) |
+| Single chairlift: tower, chair, two stations | machinery and steelwork | [SingleChair](../../Assets/Models/Lifts/SingleChair/README.md) | [chair, 1952](reference/single-chair-hirschegg-1952-side.jpg) ([front](reference/single-chair-hirschegg-1952-front.jpg), [another, 1956](reference/single-chair-mittelberg-1956.jpg)), [tower head, 1965](reference/single-chair-tower-seefeld-1965.jpg), [lattice tower](reference/lattice-tower-niederhorn.jpg), [valley station, 1956](reference/single-chair-valley-station-nebelhorn-1956.jpg), [top station, 1977](reference/chairlift-top-station-niederhorn-1977.jpg) |
 | Ski rack with skis and poles | props seen from arm's length | [SkiRack](../../Assets/Models/Props/SkiRack/README.md) | [skis at a hut, 1961](reference/skis-at-a-hut-engelberg-1961.jpg) |
 
 The photographs' authors and licences: [reference/NOTICE.md](reference/NOTICE.md).
@@ -73,6 +73,8 @@ asset that needs a new set has to say why the existing ones will not do.
 | Ticket office | 40 | 1.12 M | 0.54 M | 0.20 M | the stress scene's 40 buildings |
 | Tower | 190 | 1.65 M | 0.86 M | 0.49 M | **the game draws all of them at LOD 0** |
 | Chair | 800 | 1.40 M | 0.70 M | 0.39 M | **the game draws all of them at LOD 0** |
+| Valley station | 10 | 0.15 M | 0.08 M | 0.03 M | one per lift |
+| Top station | 10 | 0.12 M | 0.05 M | 0.03 M | one per lift |
 | Ski rack | 60 | 0.80 M | 0.40 M | 0.22 M | |
 
 The lift renderer batches towers and chairs as one mesh without levels of detail or shadows
