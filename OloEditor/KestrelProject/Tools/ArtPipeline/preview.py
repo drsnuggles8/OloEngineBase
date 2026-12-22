@@ -44,13 +44,15 @@ for path in files:
     xs = [(o.matrix_world @ Vector(c)).x for o in new for c in o.bound_box]
     zs = [(o.matrix_world @ Vector(c)).z for o in new for c in o.bound_box]
     width = max(xs) - min(xs)
-    hangs = max(zs) < 0.3  # its top is at its pivot
+    hangs = abs(max(zs)) < 0.15 and min(zs) < -0.5  # its top is at its pivot, its body below: not a low prop
+    # Up from the pivot to where the part is clear of the ground, also where the slope rises under it.
+    lift = CLEARANCE - min(zs) + max(-math.tan(math.radians(slope)) * x for x in (min(xs), max(xs)))
     for o in new:
         if len(files) > 1:
             o.location.x += cursor - min(xs)
             o.location.z -= math.tan(math.radians(slope)) * (cursor - min(xs))  # the model's pivot on the sloping ground, as the game does
             if hangs:
-                o.location.z += CLEARANCE - min(zs)  # on its rope, clear of the ground the others stand on
+                o.location.z += lift  # on its rope, clear of the ground the others stand on
     bpy.context.view_layer.update()
     for o in new:
         for c in o.bound_box:
@@ -61,7 +63,7 @@ for path in files:
 
 # Snow ground, sky and a low sun.
 # A hanging part on its own keeps its pivot, so a --shot fits it, and the ground goes below it.
-bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, lo.z - CLEARANCE if len(files) == 1 and hangs else 0))
+bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, -lift if len(files) == 1 and hangs else 0))
 ground = bpy.context.object
 ground.rotation_euler = (0.0, math.radians(slope), 0.0)  # falls towards +X
 mat = bpy.data.materials.new("ground")
