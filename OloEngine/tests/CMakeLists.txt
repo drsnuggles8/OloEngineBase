@@ -1436,6 +1436,7 @@ add_executable(OloEngine-Tests
 		OloCtl/OloCtlArgumentBinderTest.cpp
 		OloCtl/OloCtlRunnerTest.cpp
 		OloCtl/OloCtlGeneratedSurfaceTest.cpp
+		OloCtl/OloCtlEditorDiscoveryTest.cpp
 		${OLOCTL_CORE_SOURCES}
 		# MCP JSON-RPC dispatch / framing tests (issue #306 item D). The dispatch
 		# core lives in the OloEditor target, so pull its single httplib-free-at-
