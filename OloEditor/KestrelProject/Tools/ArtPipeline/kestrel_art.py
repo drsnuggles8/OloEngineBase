@@ -595,9 +595,39 @@ class Builder:
         hi = Vector((max(p.x for p in points), max(p.y for p in points), max(p.z for p in points)))
         return lo, hi
 
+    def _refuse_inside_out(self, name: str) -> None:
+        """A closed shell whose faces look inwards is an error.
+
+        Blender lights both sides of a face, so a preview hides it. The engine draws the back face with
+        its normal pointing away, which turns any material into a mirror.
+        """
+        seen = set()
+        for start in self.bm.faces:
+            if start in seen:
+                continue
+            seen.add(start)
+            shell, open_edges = [start], False
+            for face in shell:  # grows while it is walked
+                for edge in face.edges:
+                    open_edges |= len(edge.link_faces) != 2 or not edge.is_contiguous
+                    for other in edge.link_faces:
+                        if other not in seen:
+                            seen.add(other)
+                            shell.append(other)
+            if open_edges:
+                continue
+            middle = shell[0].calc_center_median()
+            # Every face as a fan of triangles, each a tetrahedron with the point `middle`.
+            corners = [[v.co - middle for v in face.verts] for face in shell]
+            volume = sum(c[0].dot(c[k].cross(c[k + 1])) for c in corners for k in range(1, len(c) - 1)) / 6
+            if volume < -1e-12:
+                at = from_blender(middle)
+                raise ValueError(f"{name}: a closed shell of {len(shell)} faces near ({at.x:.2f}, {at.y:.2f}, {at.z:.2f}) is inside out")
+
     def to_object(self, name: str):
         bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts, dist=1e-5)
         self.bm.normal_update()
+        self._refuse_inside_out(name)
         layer = self.bm.loops.layers.uv.new("Metres")
         self._write_uvs(layer)
         self.bm.loops.layers.uv.remove(self.bm.loops.layers.uv["Explicit"])

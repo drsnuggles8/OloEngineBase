@@ -37,7 +37,8 @@ to be, with three reference assets and the budgets' reasons, in the
 
    It stages every part, prints the budget report, and publishes `<Part>.gltf`, `.bin` and
    `.gltf.oloimport` next to the generator in one transaction. Generators are deterministic: a
-   rerun without changes publishes nothing.
+   rerun without changes publishes nothing. A closed shell that faces inwards stops the build: Blender
+   lights both sides and hides the fault, but in the engine the part turns into a mirror.
 3. Write `<Name>.oloassetspec` beside it: one entry per part with its `Kind`, its `Size` (the
    bounding box in metres) and, for a part that stands on the ground, its `Footprint`
    `[x0, z0, x1, z1]` (the ground rectangle in its own space that placement reserves). A

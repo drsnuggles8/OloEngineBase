@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import math
 
+import bmesh
+
 from kestrel_art import Builder, to_blender
 
 STEEL, LEATHER, BASE = "TrimSki:steel", "TrimSki:leather", "TrimSki:base"
@@ -71,6 +73,7 @@ def ski(b: Builder, length: float, lacquer: str, line: bool = True, binding: boo
         face = b.bm.faces.new(ring)
         b._paint([face], top)
         faces.append(face)
+    bmesh.ops.recalc_face_normals(b.bm, faces=faces)
     if line:  # the maker's two pinstripes over the shovel, as a painted inlay
         for x in (-0.012, 0.012):
             s0, s1 = 0.60 * length, 0.86 * length
