@@ -64,6 +64,10 @@ to be, with three reference assets and the budgets' reasons, in the
    stays beside the PNGs in `kestrel-art-validator.log` and `kestrel-art-captures-{gl,vulkan}.log`.
    A new model also gets a line in `KestrelArtPackDeliveryTest.cpp`, which proves that its maps reach
    the asset pack.
+
+   The sheets' light is flat. To see the reference assets in the game's own valley, sun and sky,
+   run `Kestrel-Tests --gtest_filter=KestrelReferenceAssetsInGame.*` with `OLO_KESTREL_INGAME=vulkan` (or
+   `gl` for the wide view only). The PNGs go to `OloEditor/assets/tests/visual/ingame/`.
 5. A building gets its model handle in `Buildings.olocontent` (`Mesh:`) once the editor has
    registered the file in `AssetRegistry.oar`.
 

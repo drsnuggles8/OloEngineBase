@@ -1,0 +1,324 @@
+// OLO_TEST_LAYER: L6
+
+// The three reference assets of #2147 as the game shows them: the ticket office (plain and
+// under snow), the single chairlift and the ski racks in KestrelStart.olo's own valley, with its
+// terrain, conifers, sky, midday winter sun and the default graphics preset. For the owner's
+// judgement of the assets, so the frames are written as rendered.
+// Run in its own process with OLO_KESTREL_INGAME=vulkan (every view) or gl (the wide view).
+// Writes PNGs into git-ignored OloEditor/assets/tests/visual/ingame/.
+//
+// The lift and the ticket offices are built through the player's commands. Two things are this
+// test's own, because the game does not draw them yet (#1744): the two station models, which
+// replace the game's box stations here, with the rope lowered to their wheel height; and the
+// snow-covered office and the racks, which nothing in the game places.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelConstructionTestSupport.h"
+#include "KestrelVisualCapture.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Simulation/FirstDescent.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+
+#include "OloEngine/Core/Environment.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/ModelImporter.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/SceneTransition.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cmath>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    namespace
+    {
+        using namespace OloEngine;
+        using namespace ConstructionFixture;
+
+        constexpr u64 kDay = 24 * 3600;
+        constexpr u64 kNoon = 12 * 3600;
+        // The wheel height of the two station models (Assets/Models/Lifts/README.md). The lift type
+        // carries its rope into the game's box stations at 5 m.
+        constexpr f32 kStationWheelMetres = 3.2f;
+        constexpr f32 kStrategyPitch = 1.0f; // StrategyBuildMode's start camera
+        constexpr int kWarmupFrames = 90;    // sky bake, terrain pages, clouds and foliage settle
+
+        constexpr glm::vec2 kLiftBottom{ 341.0f, -1797.0f };
+        constexpr glm::vec2 kLiftTop{ 461.0f, -2266.0f };
+        // Level ground on the valley floor, a few steps from the lift.
+        constexpr glm::vec2 kOffice{ 351.0f, -1776.0f };
+        constexpr glm::vec2 kSnowyOffice{ 367.0f, -1776.0f };
+
+        struct View
+        {
+            std::string Name;
+            glm::vec3 Eye;
+            glm::vec3 Target;
+        };
+
+        KestrelConstructionComponent& WritableSite(Scene& scene)
+        {
+            auto sites = scene.GetAllEntitiesWith<KestrelConstructionComponent>();
+            return sites.get<KestrelConstructionComponent>(*sites.begin());
+        }
+
+        // A static model as the game draws a building: a mesh with its import settings' LOD chain.
+        void PlaceModel(Scene& scene, EditorAssetManager& assets, const std::string& file, glm::vec3 position, f32 yaw)
+        {
+            const auto handle = assets.GetAssetHandleFromFilePath(file);
+            ASSERT_NE(static_cast<u64>(handle), 0u) << file;
+            const auto model = AssetManager::GetAsset<MeshSource>(handle);
+            ASSERT_TRUE(model) << file;
+            auto entity = scene.CreateEntity(std::filesystem::path(file).stem().string());
+            auto& transform = entity.GetComponent<TransformComponent>();
+            transform.Translation = scene.AbsoluteToRebased(position);
+            transform.SetRotation(glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
+            entity.AddComponent<MeshComponent>(model);
+            (void)ModelImporter::EnsureAutoLODGroup(entity);
+        }
+
+        TEST(KestrelReferenceAssetsInGame, StartValleyAtMiddayInWinterSun)
+        {
+            const auto mode = Env::Get("OLO_KESTREL_INGAME");
+            if (!mode || mode->empty())
+                GTEST_SKIP() << "Set OLO_KESTREL_INGAME=vulkan or gl to capture the reference assets in the start valley";
+            ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
+            const bool vulkan = *mode == "vulkan";
+
+            VisualCaptureDevice device;
+            ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL reference assets in the start valley"));
+
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            // The HUD's scripts do not run here, so its canvases would only show placeholders.
+            TArray<Entity> canvases;
+            for (const auto entity : scene->GetAllEntitiesWith<UICanvasComponent>())
+                canvases.Add(Entity{ entity, scene.Raw() });
+            for (Entity canvas : canvases)
+                scene->DestroyEntity(canvas);
+            WritableSite(*scene).OpeningCapital = 10'000'000;
+
+            scene->PinGameContent();
+            // Chairlifts can be researched from 1955.
+            auto& start = Clock::Ensure(*scene);
+            start.StartYear = 1960;
+            start.StartMonth = 1;
+            start.StartDay = 6;
+            scene->PrepareNewGameWorld({});
+            auto& clock = Clock::Ensure(*scene);
+            clock.Pacing.Speed = 0;
+            clock.StepBudgetMicroseconds = 0;
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+
+            // Build as a player would: research, place, test, open.
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
+            const auto content = GameModuleHost::GetActiveContent();
+            ASSERT_TRUE(content && content->Database);
+            for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift" })
+            {
+                const auto* definition = content->Database->Find(tech);
+                ASSERT_NE(definition, nullptr) << tech;
+                ASSERT_NO_FATAL_FAILURE(Apply(*scene, Research::kResearchCommand,
+                                              Research::ResearchCommand{ ContentRef::FromId(tech), definition->GetInteger("ResearchCost").value() }));
+            }
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
+            auto line = Shaped(*scene, C::Kind::Lift, "kestrel.lift.single_chair", { kLiftBottom, kLiftTop }, 3.0f);
+            const auto quote = C::QuotePlacement(*scene, line);
+            ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            line.Uses = quote.Required;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, line));
+            const u64 lift = C::Find(*scene)->Records.Last().Id;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ lift }));
+            std::array<glm::vec3, 2> offices{};
+            const std::array sites{ kOffice, kSnowyOffice };
+            const auto* office = content->Database->Find("kestrel.building.ticket_office");
+            ASSERT_NE(office, nullptr);
+            for (sizet i = 0; i < sites.size(); ++i)
+            {
+                ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, C::BuildingAt(ContentRef::FromId("kestrel.building.ticket_office"), office->GetInteger("Cost").value(), sites[i].x, sites[i].y)));
+                const auto& record = C::Find(*scene)->Records.Last();
+                offices[i] = record.Center - glm::vec3(0.0f, record.Size.y * 0.5f, 0.0f);
+            }
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + C::Find(*scene)->TestDurationSeconds, 0));
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ lift }));
+
+            // The first clear noon of the campaign's own weather with the lift running.
+            const auto running = [&]()
+            {
+                const auto* lifts = Lifts::Find(*scene);
+                return lifts && lifts->Operated.Num() == 1 && Lifts::StatusOf(*scene, lifts->Operated[0]).State == Lifts::LiftState::Running;
+            };
+            bool clear = false;
+            f32 cloud = 1.0f;
+            for (u64 noon = kNoon; noon < 60 * kDay && !clear; noon += kDay)
+            {
+                if (noon <= Clock::Now(*scene))
+                    continue;
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, noon, 0));
+                const auto sky = Weather::Sample(*scene, offices[0]);
+                ASSERT_TRUE(sky);
+                cloud = sky->CloudFraction;
+                clear = cloud < 0.25f && Climate::Kind(*sky) == Climate::Precipitation::None && running();
+            }
+            ASSERT_TRUE(clear) << "no clear noon with a running lift in the first 60 days";
+            // The shown sun follows a time jump at a capped pace, and the weather blends in.
+            for (int i = 0; i < 12; ++i)
+                scene->OnUpdateRuntime(Timestep{ 1.0f });
+            ASSERT_EQ(Clock::Now(*scene) % kDay, kNoon);
+            ASSERT_FALSE(clock.Rate.SolarHandoff);
+            const auto date = Calendar::DateOf(Clock::Now(*scene), Clock::ConfigOf(clock));
+            std::cout << "[InGame] " << date.Year << '-' << date.Month << '-' << date.Day << " 12:00 cloud=" << cloud << '\n';
+
+            // The racks beside the plain office and in front of the snowy one.
+            const auto groundAt = [&](f32 x, f32 z)
+            {
+                const auto ground = C::GroundHeight(*scene, { x, z });
+                EXPECT_TRUE(ground) << x << ", " << z;
+                return ground.value_or(0.0f);
+            };
+            const auto onGround = [&](f32 x, f32 z, f32 above = 0.0f)
+            { return glm::vec3(x, groundAt(x, z) + above, z); };
+            const glm::vec3 rack = onGround(kOffice.x - 7.2f, kOffice.y + 3.0f);
+            const std::string models = "Assets/Models/";
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, models + "Buildings/TicketOffice/TicketOffice.gltf", offices[0], 0.0f));
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, models + "Buildings/TicketOffice/TicketOfficeSnow.gltf", offices[1], 0.0f));
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, models + "Props/SkiRack/SkiRack.gltf", rack, 0.0f));
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, models + "Props/SkiRack/SkiRack.gltf", onGround(kSnowyOffice.x + 7.2f, kSnowyOffice.y + 3.0f), 0.0f));
+
+            // The station models, with the rope brought to their wheels.
+            for (auto& record : WritableSite(*scene).Records)
+            {
+                if (record.Id != lift)
+                    continue;
+                record.Supports[0].Height = kStationWheelMetres;
+                record.Supports.Last().Height = kStationWheelMetres;
+            }
+            const auto layout = C::LiftLineOf(*scene, lift);
+            ASSERT_TRUE(layout);
+            ASSERT_GE(layout->Supports.Num(), 3);
+            const auto heading = static_cast<f32>(layout->Heading());
+            const auto supportAt = [&](const LiftLine::Support& support, f32 above)
+            {
+                const auto p = layout->PointAt(support.Distance);
+                return glm::vec3(static_cast<f32>(p.x), static_cast<f32>(support.Ground) + above, static_cast<f32>(p.y));
+            };
+            const glm::vec3 valley = supportAt(layout->Supports[0], 0.0f);
+            const glm::vec3 top = supportAt(layout->Supports.Last(), 0.0f);
+            // The lowest tower: its chairs pass closest to eye height.
+            const auto& lowTower = layout->Supports[layout->Supports.Num() - 2];
+            const glm::vec3 tower = supportAt(lowTower, 0.0f);
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, models + "Lifts/SingleChair/SingleChairValleyStation.gltf", valley, heading));
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, models + "Lifts/SingleChair/SingleChairTopStation.gltf", top, heading));
+            for (const auto& support : layout->Supports)
+                std::cout << "[InGame] support at " << support.Distance << " m, ground " << support.Ground << ", rope " << support.Height << " m\n";
+
+            const auto strategy = [](glm::vec3 focus, f32 distance)
+            { return focus + distance * glm::vec3(0.0f, std::sin(kStrategyPitch), std::cos(kStrategyPitch)); };
+            const auto beside = [&](glm::vec3 at, f32 dx, f32 dz, f32 above)
+            { return onGround(at.x + dx, at.z + dz, above); };
+            const glm::vec3 up(0, 1, 0);
+            const glm::vec3 middle = 0.5f * (valley + offices[1]);
+            const std::vector<View> views{
+                { "Wide_AllTogether", beside(offices[0], 20.0f, 31.0f, 5.0f), middle + up * 3.0f },
+                { "TicketOffice_1_EyeHeight", beside(offices[0], 4.0f, 10.0f, 1.7f), offices[0] + up * 2.1f },
+                { "TicketOffice_2_20m", beside(offices[0], 9.0f, 17.0f, 5.0f), offices[0] + up * 2.0f },
+                { "TicketOffice_3_StrategyCamera", strategy(offices[0], 80.0f), offices[0] },
+                { "TicketOfficeSnow_1_EyeHeight", beside(offices[1], 4.0f, 10.0f, 1.7f), offices[1] + up * 2.1f },
+                { "TicketOfficeSnow_2_20m", beside(offices[1], 9.0f, 17.0f, 5.0f), offices[1] + up * 2.0f },
+                { "TicketOfficeSnow_3_StrategyCamera", strategy(offices[1], 80.0f), offices[1] },
+                { "SingleChair_1_ValleyStation_EyeHeight", beside(valley, 8.0f, 7.0f, 1.7f), valley + up * 2.3f },
+                { "SingleChair_1_Tower_EyeHeight", beside(tower, 7.0f, 11.0f, 1.7f), tower + up * 3.8f },
+                { "SingleChair_1_TopStation_EyeHeight", beside(top, 8.0f, 8.0f, 1.7f), top + up * 2.3f },
+                { "SingleChair_2_Line_25m", beside(valley, -12.0f, 19.0f, 6.0f), valley + up * 5.0f + glm::vec3(3.0f, 0, -20.0f) },
+                { "SingleChair_3_StrategyCamera", strategy(0.5f * (valley + top), 260.0f), 0.5f * (valley + top) },
+                { "SkiRack_1_EyeHeight", beside(rack, 1.0f, 3.6f, 1.7f), rack + up * 0.9f },
+                { "SkiRack_2_15m", beside(rack, 5.0f, 14.0f, 3.5f), rack + up * 1.0f },
+                { "SkiRack_3_StrategyCamera", strategy(rack, 80.0f), rack },
+                { "StartCamera", glm::vec3(362.0f, 570.0f, -1666.0f), glm::vec3(362.0f, 570.0f, -1666.0f) - strategy(glm::vec3(0.0f), 1.0f) },
+            };
+
+            scene->SetGridVisible(false);
+            scene->SetWorldAxisHelperVisible(false);
+            scene->SetLightGizmosVisible(false);
+            scene->SetIs3DModeEnabled(true);
+            scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
+            Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+            // What the runtime does when it opens a scene: its own render settings, then the
+            // project's quality tier.
+            SceneTransition::ApplySceneRenderSettings(*scene);
+            scene->SetRenderingEnabled(true);
+
+            const auto& post = Renderer3D::GetPostProcessSettings();
+            std::cout << "[InGame] preset=" << QualityPresetToString(Project::GetActive()->GetConfig().QualityTiering.Preset)
+                      << " path=" << ToToken(Renderer3D::GetRendererSettings().Path) << " exposure=" << post.Exposure
+                      << " autoExposure=" << post.AutoExposureEnabled << '\n';
+
+            Entity camera = scene->GetPrimaryCameraEntity();
+            ASSERT_TRUE(camera);
+            const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/ingame";
+            LiftVisuals::World lifts;
+            auto shown = static_cast<f64>(Clock::Now(*scene));
+            const auto frame = [&](const View& view)
+            {
+                auto& transform = camera.GetComponent<TransformComponent>();
+                transform.Translation = scene->AbsoluteToRebased(view.Eye);
+                transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0, 1, 0)));
+                shown += 1.0 / 60.0;
+                LiftVisuals::Present(*scene, lifts, shown, true);
+                // The box stations give way to the station models; the labels are HUD.
+                for (const u64 id : lifts.SharedOwners)
+                {
+                    auto owner = scene->TryGetEntityWithUUID(OloEngine::UUID(id));
+                    if (owner && owner->GetName() == "Bullwheels and signals")
+                        owner->GetComponent<InstancedMeshComponent>().MeshSource = nullptr;
+                }
+                for (const auto& [id, cable] : lifts.Lines)
+                {
+                    for (const u64 label : cable.Labels)
+                    {
+                        auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(label));
+                        if (!entity)
+                            continue;
+                        entity->GetComponent<UITextComponent>().m_Text.clear();
+                        entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
+                    }
+                }
+                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+            };
+            for (const View& view : views)
+            {
+                if (!vulkan && view.Name != "Wide_AllTogether")
+                    continue;
+                for (int i = 0; i < kWarmupFrames; ++i)
+                    ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                         { frame(view); }));
+                const auto file = directory / (view.Name + (vulkan ? "_Vulkan.png" : "_OpenGL.png"));
+                const auto pixels = CaptureUIComposite(file);
+                ASSERT_FALSE(pixels.empty()) << view.Name;
+                const f64 luminance = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
+                std::cout << "[InGame] " << file.string() << " mean_luminance=" << luminance << '\n';
+                EXPECT_GT(luminance, 20.0) << view.Name << " is black";
+                EXPECT_LT(luminance, 250.0) << view.Name << " is blown out";
+            }
+            ASSERT_EQ(lifts.Lines.size(), 1u);
+            EXPECT_GT(lifts.Lines.begin()->second.Grips.Num(), 0);
+        }
+    } // namespace
+} // namespace Kestrel::Tests
