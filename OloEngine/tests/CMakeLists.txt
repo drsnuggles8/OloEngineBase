@@ -791,6 +791,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/LightingSignalCompositionEvidenceTest.cpp
 		Rendering/PropertyTests/ForwardScreenSpaceAOEvidenceTest.cpp
 		Rendering/PropertyTests/SnowLayerEvidenceTest.cpp
+		Rendering/PropertyTests/SnowSurfaceEvidenceTest.cpp
 		Rendering/PropertyTests/DebugLinePathParityTest.cpp
 		Rendering/PropertyTests/DeferredPointLightParityEvidenceTest.cpp
 		# #1347: every declared {backend x path} arm renders the same scene rows and

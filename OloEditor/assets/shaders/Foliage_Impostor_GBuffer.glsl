@@ -80,6 +80,7 @@ layout(location = 3) in vec2 v_LodSeedFade; // (instance draw, thinning fade) â€
 // the kind, the lobe parameters and the constant thickness from the UBO.
 #include "include/PBRCommon.glsl"
 #include "include/FoliageSurface.glsl"
+#include "include/FoliageSnow.glsl"
 
 // oloLeafEnabled lives behind OLO_FOLIAGE_SURFACE_SAMPLING (it reads the
 // foliage UBO), and this shader deliberately does not compile that half. The
@@ -129,6 +130,15 @@ void main()
     // authored thickness scale uniformly. The map's VARIATION is what is lost
     // at distance, not the transmission.
     bool isLeaf = oloLeafEnabled() && u_WindWeights.w <= 0.5;
+    float leafThickness = isLeaf ? clamp(u_LeafSurface.z, 0.0, 1.0) : 0.0;
+    // Snow, by the call the near tree makes (issue #2165): the atlas normal, turned
+    // to the viewer, is the side the eye sees.
+    if (u_WindWeights.w <= 0.5)
+    {
+        float snowCover = oloFoliageSnowCover(oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz), worldN, V,
+                                              v_CardWorld - v_PivotWorld, 1.0);
+        oloFoliageSnowApply(snowCover, card.Albedo, worldN, roughness, leafThickness);
+    }
     o_GBufferAlbedo   = vec4(u_WindWeights.w > 0.5 ? vec3(0.0) : card.Albedo, metallic);
     o_GBufferNormal   = vec4(octEncodeGB(worldN), roughness, ao);
     o_GBufferEmissive = vec4(u_WindWeights.w > 0.5 ? card.Albedo : vec3(0.0),
@@ -152,5 +162,5 @@ void main()
     // RT5's red channel is the THICKNESS LANE for a foliage pixel (issue
     // #1234) â€” see Foliage_Instance_GBuffer.glsl for why coverage 0 makes that
     // free. Constant across the card, for the reason stated above.
-    o_GBufferBakedGI = vec4(isLeaf ? clamp(u_LeafSurface.z, 0.0, 1.0) : 0.0, 0.0, 0.0, 0.0);
+    o_GBufferBakedGI = vec4(leafThickness, 0.0, 0.0, 0.0);
 }

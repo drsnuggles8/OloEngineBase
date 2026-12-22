@@ -1,6 +1,6 @@
 #ifndef OLO_FOLIAGE_PARAMS_GLSL
 #define OLO_FOLIAGE_PARAMS_GLSL
-// ShaderBindingLayout::FoliageUBO, 1328 bytes. One declaration for every stage,
+// ShaderBindingLayout::FoliageUBO, 1376 bytes. One declaration for every stage,
 // including depth and impostors, prevents cross-stage block-link mismatches.
 layout(std140, binding = 12) uniform FoliageParams
 {
@@ -47,5 +47,10 @@ layout(std140, binding = 12) uniform FoliageParams
     // PrevCenter/height, PrevPush. Flat vec4[] rather than a struct array
     // because std140's vec4 stride is already the struct's own.
     vec4 u_Interactions[64];
+    // Snow in the trees (issue #2165), read by include/FoliageSnow.glsl:
+    // the published map's frame and rgb = snow colour, a = strength (0 = off).
+    vec4 u_FoliageSnowMapU;
+    vec4 u_FoliageSnowMapV;
+    vec4 u_FoliageSnowTree;
 };
 #endif

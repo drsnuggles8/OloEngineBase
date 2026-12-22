@@ -145,6 +145,7 @@ layout(binding = 12) uniform sampler2D u_BRDFLutMap;       // TEX_USER_2
 // so distance and density fades dissolve stochastically identically across all
 // paths (matching Foliage_Impostor_DepthNormal.glsl and Foliage_Impostor_GBuffer.glsl).
 #include "include/FoliageImpostorSampling.glsl"
+#include "include/FoliageSnow.glsl"
 
 void main()
 {
@@ -175,6 +176,11 @@ void main()
     // see Foliage_Impostor_GBuffer.glsl for why that is the representation's
     // property rather than a gap.
     float leafThickness = isLeaf ? clamp(u_LeafSurface.z, 0.0, 1.0) : 0.0;
+
+    // Snow, by the call the near tree makes (issue #2165): the atlas normal, turned
+    // to the viewer, is the side the eye sees.
+    float snowCover = oloFoliageSnowCover(oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz), N, V, v_CardWorld - v_PivotWorld, 1.0);
+    oloFoliageSnowApply(snowCover, card.Albedo, N, roughness, leafThickness);
 
     float viewDepth = (u_View * vec4(v_CardWorld, 1.0)).z;
 

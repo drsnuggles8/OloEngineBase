@@ -34,6 +34,7 @@
 //   location 1 vec3  v_Normal         location 5 float v_Fade
 //   location 2 vec2  v_TexCoord       location 6 vec3  v_PrevWorldPos
 //   location 3 vec3  v_Color          location 7 float v_MeshCoverage
+//   location 8 float v_InstanceSeed   location 9 flat vec3 v_PlantPivot
 
 #ifdef OLO_VULKAN
 // #691 (ADR 0011 §5): V8 foliage two-stream pull. Stream 0 is the 32-byte
@@ -100,6 +101,9 @@ layout(location = 7) out float v_MeshCoverage;
 // position would get a different number for every pixel, which is a
 // per-fragment coin flip rather than a partition.
 layout(location = 8) out float v_InstanceSeed;
+// The plant's foot, render-relative (issue #2165): one snow load per plant, and
+// clumps of snow that stay on their bough. Flat, so it is the pivot exactly.
+layout(location = 9) flat out vec3 v_PlantPivot;
 
 // THE FORWARD PREPASS CONTRACT (issues #1474, #1840). Foliage_Instance.glsl
 // writes this stage's depth in its own prepass draw and re-tests it at
@@ -239,6 +243,7 @@ void main()
                                             instanceSeed, foliageLodSpread(u_LodTransition1),
                                             foliageLodHysteresis(u_LodTransition1));
     v_InstanceSeed = instanceSeed;
+    v_PlantPivot = lodPivot;
 
     v_WorldPos = worldPos;
     v_PrevWorldPos = worldPosPrev;
