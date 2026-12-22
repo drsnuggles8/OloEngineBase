@@ -230,13 +230,22 @@ namespace OloEngine
         u32 indirectOffsetBytes,
         const glm::vec4& lodTransition0,
         const glm::vec4& lodTransition1,
-        f32 cardNormalLane)
+        f32 cardNormalLane, RHI::ResourceHandle plantParent, RHI::ResourceHandle plantTable)
     {
         OLO_PROFILE_FUNCTION();
 
         if (!s_Data.Pipeline->RenderStreamPasses.Foliage)
         {
             OLO_CORE_ERROR("Renderer3D::DrawFoliageLayer: FoliagePass is null!");
+            return;
+        }
+
+        if (!plantParent.IsValid() || !plantTable.IsValid())
+        {
+            ReportUnsupportedGPUScene(GPUSceneUnsupportedCategory::Foliage, instanceCount);
+            static std::atomic<bool> s_WarnedMissingPlantRecords{ false };
+            if (!s_WarnedMissingPlantRecords.exchange(true, std::memory_order_relaxed))
+                OLO_CORE_ERROR("Renderer3D::DrawFoliageLayer: missing parent or plant records for entity {}. Further layers not logged.", entityID);
             return;
         }
 
@@ -310,6 +319,8 @@ namespace OloEngine
         }
         auto* cmd = packet->GetCommandData<DrawFoliageLayerCommand>();
         cmd->header.type = CommandType::DrawFoliageLayer;
+        cmd->plantParent = plantParent;
+        cmd->plantTable = plantTable;
 
         cmd->vertexArrayID = vertexArrayID;
         cmd->baseIndex = baseIndex;
@@ -403,7 +414,14 @@ namespace OloEngine
         }
 
         packet->SetCommandType(cmd->header.type);
-        packet->SetDispatchFunction(CommandDispatch::GetDispatchFunction(cmd->header.type));
+        // The cull bindings are pass-local. Rebind the publication on each
+        // replay, including parallel prepass and G-buffer recordings.
+        packet->SetDispatchFunction([](const void* data, RendererAPI& api)
+                                    {
+                                        const auto& draw = *static_cast<const DrawFoliageLayerCommand*>(data);
+                                        api.BindStorageBuffer(ShaderBindingLayout::SSBO_INSTANCE_CULL_INPUT, draw.plantParent);
+                                        api.BindStorageBuffer(19u, draw.plantTable);
+                                        CommandDispatch::DrawFoliageLayer(data, api); });
 
         // Sort key: opaque, sorted by shader then depth (front-to-back).
         PacketMetadata metadata = packet->GetMetadata();

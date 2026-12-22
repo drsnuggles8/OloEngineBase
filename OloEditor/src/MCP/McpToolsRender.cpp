@@ -5820,6 +5820,7 @@ namespace OloEngine::MCP
                     { "unresolvedAssets", diagnostics.UnresolvedAssets },
                     { "registrationFailures", diagnostics.RegistrationFailures },
                     { "submitted", diagnostics.Submitted },
+                    { "morphFallbacks", diagnostics.MorphFallbacks },
                     { "fellBackToClassic", diagnostics.FellBackToClassic },
                     { "silentlyDrewNothing", diagnostics.SilentlyDrewNothing() },
                     { "rayTracedProxyParts", diagnostics.ProxyParts },
@@ -5830,22 +5831,19 @@ namespace OloEngine::MCP
                     j["note"] = "Virtual geometry only renders on the Deferred path; the scene does not submit "
                                 "VirtualMeshComponents on Forward/Forward+, so every counter reads zero.";
                 else if (diagnostics.SilentlyDrewNothing())
-                    j["note"] = "WARNING: this scene contains " + std::to_string(diagnostics.EnabledComponents) +
-                                " enabled VirtualMeshComponent(s) but submitted ZERO virtual-geometry instances (" +
-                                std::to_string(diagnostics.UnresolvedAssets) +
-                                " mesh-source asset(s) did not load, " +
-                                std::to_string(diagnostics.RegistrationFailures) +
-                                " failed to build a cluster DAG). Every counter below reads zero for that reason, "
-                                "NOT because virtual geometry is working and finding nothing to draw. A missing "
-                                "asset is usually a fetch-on-demand one — run scripts/Fetch-Assets.ps1 (see "
-                                "scripts/assets/asset-manifest.json) — otherwise check OloEngine.log. Do NOT treat "
-                                "an A/B or performance measurement taken on this scene as meaningful: it will pass "
-                                "vacuously because nothing draws in either mode.";
+                    j["note"] = "No virtual instances were submitted. " +
+                                std::to_string(diagnostics.UnresolvedAssets) + " mesh-source asset(s) did not load, " +
+                                std::to_string(diagnostics.RegistrationFailures) + " cluster DAG(s) failed to build, and " +
+                                std::to_string(diagnostics.MorphFallbacks) + " morphing mesh(es) used classic draws. "
+                                "Check OloEngine.log and fetch missing assets with scripts/Fetch-Assets.ps1 "
+                                "before measuring virtual geometry.";
                 else if (diagnostics.FellBackToClassic && diagnostics.EnabledComponents > 0)
                     j["note"] = "The virtual-geometry master switch is OFF, so this scene's " +
                                 std::to_string(diagnostics.EnabledComponents) +
                                 " VirtualMeshComponent(s) were drawn through the CLASSIC mesh path instead. Zero "
                                 "counters are expected here — this is the intended A/B baseline, not a fault.";
+                else if (diagnostics.MorphFallbacks > 0 && diagnostics.MorphFallbacks == diagnostics.EnabledComponents)
+                    j["note"] = "All enabled virtual meshes used classic draws for their per-entity morph surfaces.";
                 else if (registry.GetFrameInstances().empty())
                     j["note"] = "No virtual-mesh instances were submitted this frame: the scene contains no "
                                 "VirtualMeshComponent, or every one of them is disabled or has no mesh assigned.";
@@ -9610,11 +9608,12 @@ namespace OloEngine::MCP
                                                              .Prop("unresolvedAssets", Schema::Int().Min(0).Desc("...whose mesh-source asset did not load — usually an unfetched fetch-on-demand asset."))
                                                              .Prop("registrationFailures", Schema::Int().Min(0).Desc("...that resolved but whose cluster DAG failed to build."))
                                                              .Prop("submitted", Schema::Int().Min(0).Desc("...that actually reached the renderer."))
+                                                             .Prop("morphFallbacks", Schema::Int().Min(0).Desc("Meshes using classic draws for per-entity morph overlays while virtual geometry is enabled."))
                                                              .Prop("fellBackToClassic", Schema::Bool().Desc("Master switch off: drawn through the classic mesh path, so zero VG counters are expected."))
                                                              .Prop("silentlyDrewNothing", Schema::Bool().Desc("TRUE means the scene asked for virtual geometry and got none. Any measurement taken here is vacuous."))
                                                              .Prop("rayTracedProxyParts", Schema::Int().Min(0).Desc("Virtual-mesh PARTS staged into the canonical GPU Scene as a ray-tracing proxy this frame (issue #1144). This is a STAGING count, not proof of tracing: whether the TLAS actually holds them depends on the backend, so read olo_rt_scene_stats' capability + tlasInstances alongside it (OpenGL has no ray tracing at all, and a staged proxy is then in no TLAS)."))
                                                              .Prop("partsWithoutRayTracingProxy", Schema::Int().Min(0).Desc("...and the parts that got none: absent from the TLAS, so no ray-traced shadow, reflection or path-traced hit. Includes a part whose cluster DAG failed to build, which draws nothing at all. Also counted as GPUSceneUnsupportedCategory::Virtualized.")))
-                                    .Prop("note", Schema::String().Desc("Plain-language explanation of a zero (broken scene / classic fallback / non-Deferred path / genuinely no virtual meshes); omitted when there is nothing to caveat."))
+                                    .Prop("note", Schema::String().Desc("Explains zero submissions caused by load or registration failures, the master switch, morph fallbacks, a non-Deferred path or an empty scene."))
                                     .Required({ "renderingPath", "frameInstances", "frameClusters", "cull", "residency", "settings", "diagnostics" });
             tool.MainMarshaled = true;
             tool.Handler = Handle_VirtualGeometryStats;

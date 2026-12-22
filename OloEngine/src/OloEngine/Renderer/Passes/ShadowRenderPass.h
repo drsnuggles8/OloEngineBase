@@ -12,6 +12,7 @@
 #include "OloEngine/Renderer/Commands/RenderCommand.h"
 #include "OloEngine/Renderer/Crowd/CrowdShadowCaster.h"
 #include "OloEngine/Renderer/Frustum.h"
+#include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/Instancing/InstanceBuffer.h"
 #include "OloEngine/Renderer/RenderGraphNode.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
@@ -29,6 +30,11 @@
 
 namespace OloEngine
 {
+    namespace Tests
+    {
+        class CachedShadowCascadeEvidenceTest;
+    }
+
     class FoliageRenderer;
     class GroomRenderPass; // #1323, held by pointer only -- see SetGroomPass
     class StorageBuffer;
@@ -89,6 +95,9 @@ namespace OloEngine
         // the same VAO, range and transform draw a new silhouette, so the
         // cached cascades keep it in the moving layer, never the static one.
         bool deforming = false;
+        // Index only until extraction commits. Keep transform in world space
+        // for cache invalidation and casters without an extractable record.
+        u32 drawLink = GPUSceneDrawLinkNone;
     };
 
     struct ShadowSkinnedCaster
@@ -101,6 +110,7 @@ namespace OloEngine
         u32 boneCount = 0;
         BoundingBox WorldBounds = NoBounds; // World-space AABB; NoBounds = always include
         u8 cascadeMask = 0xFFu;
+        u32 drawLink = GPUSceneDrawLinkNone;
     };
 
     struct ShadowTerrainCaster
@@ -320,10 +330,10 @@ namespace OloEngine
         // Leave as NoBounds when no tight bounds are available (foliage, terrain, etc.).
         void AddMeshCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                            RHI::ResourceHandle shadowVaoID = {}, const BoundingBox& worldBounds = NoBounds,
-                           bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false);
+                           bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false, u32 drawLink = GPUSceneDrawLinkNone);
         void AddSkinnedCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                               u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds,
-                              u8 cascadeMask = 0xFFu);
+                              u8 cascadeMask = 0xFFu, u32 drawLink = GPUSceneDrawLinkNone);
         void AddTerrainCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
                               const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,
                               const ShaderBindingLayout::TerrainUBO& terrainUBO,
@@ -784,6 +794,7 @@ namespace OloEngine
         Ref<Framebuffer> m_ShadowFramebuffer; // Depth-only FBO for shadow rendering
 
         // Shadow caster lists — cleared after each Execute()
+        friend class Tests::CachedShadowCascadeEvidenceTest;
         TArray64<ShadowMeshCaster> m_MeshCasters;
         TArray64<ShadowSkinnedCaster> m_SkinnedCasters;
         TArray64<ShadowTerrainCaster> m_TerrainCasters;

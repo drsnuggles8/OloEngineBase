@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "region-price-250", "engine_steps": 474, "stress": false, "data": { "groups": 64, "restaurants": 10, "market_percent": 4000, "day_pass_price": 250, "season": 0 } },
+    { "id": "region-price-500", "engine_steps": 474, "stress": false, "data": { "groups": 64, "restaurants": 10, "market_percent": 4000, "day_pass_price": 500, "season": 0, "min_peak": 20000 } },
+    { "id": "region-price-750", "engine_steps": 474, "stress": false, "data": { "groups": 64, "restaurants": 10, "market_percent": 4000, "day_pass_price": 750, "season": 0 } },
+    { "id": "region-price-1000", "engine_steps": 474, "stress": false, "data": { "groups": 64, "restaurants": 10, "market_percent": 4000, "day_pass_price": 1000, "season": 0 } },
+    { "id": "region-price-1500", "engine_steps": 474, "stress": false, "data": { "groups": 64, "restaurants": 10, "market_percent": 4000, "day_pass_price": 1500, "season": 0 } },
+    { "id": "region-price-2500", "engine_steps": 474, "stress": false, "data": { "groups": 64, "restaurants": 10, "market_percent": 4000, "day_pass_price": 2500, "season": 0 } }
+  ]
+}

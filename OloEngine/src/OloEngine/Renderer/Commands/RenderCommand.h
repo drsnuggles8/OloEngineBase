@@ -692,13 +692,12 @@ namespace OloEngine
         u32 indexCount;
         u32 baseIndex = 0; // Starting index offset in shared index buffer (for multi-submesh MeshSources)
         glm::mat4 transform;
-        // Previous-frame world transform for per-object motion-vector
-        // generation in the G-Buffer path. Renderer3D fills this from a
-        // per-entity cache on submission; equals `transform` for static /
-        // first-frame objects so velocity is zero.
+        // Fallback world pose. Submission aliases it to the current transform
+        // unless a member supplies its own history. For a resolved GPU Scene
+        // draw, dispatch takes both poses from gpuSceneDrawLink instead.
         glm::mat4 prevTransform;
 
-        // Only for transient debug geometry without a scene identity.
+        // Initialise the packet with zero fallback motion.
         void SetStaticTransform(const glm::mat4& model)
         {
             transform = model;
@@ -829,6 +828,10 @@ namespace OloEngine
         // rejected ones. Auto-batches can also contain unlinked debug draws.
         u32 gpuSceneLinkBufferOffset = UINT32_MAX;
         bool requiresGPUSceneLinks = false;
+        // GPU-cull path only. Its links resolve before the cull, so the packet
+        // carries the outcome and every replay counts it. A mixed batch sets both.
+        bool cullUsesGPUSceneRecords = false;
+        bool cullUsesGPUSceneFallback = false;
 
         // Per-instance vec4 lightmap atlas regions (issue #439), riding the
         // same generic vec4 stream as Colors under their own offset. UINT32_MAX
@@ -1162,6 +1165,8 @@ namespace OloEngine
     struct DrawFoliageLayerCommand
     {
         CommandHeader header;
+        RHI::ResourceHandle plantParent{};
+        RHI::ResourceHandle plantTable{};
 
         // Geometry: the layer's card quad, or one submesh range of its authored
         // plant mesh (issue #1233).

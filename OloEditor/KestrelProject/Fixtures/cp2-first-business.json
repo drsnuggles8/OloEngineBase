@@ -1,0 +1,7 @@
+{
+  "schema_version": 2,
+  "id": "kestrel.cp2.first-business",
+  "version": 1,
+  "scene": "Scenes/KestrelStart.olo",
+  "data": { "clock_rate": 216000 }
+}

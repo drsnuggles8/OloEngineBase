@@ -567,34 +567,13 @@ namespace OloEngine
         // Reset frame data buffer for new frame.
         FrameDataBufferManager::Get().Reset();
 
-        // Rotate the per-entity transform history so DrawMesh/DrawAnimated
-        // submission can look up "previous frame" transforms. In Forward /
-        // Forward+ these maps stay empty because those paths never call
-        // GetAndRecordPrevTransform.
-        //
-        // Once per physical frame, by its primary view (ADR 0026): a later
-        // view of the same frame draws the same poses, and rotating again
-        // would make its "previous" the pose this frame already recorded,
-        // which is zero object motion for everything the first view submitted.
-        if (primaryView)
-        {
-            data.Scene.PrevEntityTransforms = std::move(data.Scene.CurrEntityTransforms);
-            data.Scene.CurrEntityTransforms.clear();
-            data.Scene.PrevInstanceTransforms = std::move(data.Scene.CurrInstanceTransforms);
-            data.Scene.CurrInstanceTransforms.clear();
-            ++data.PhysicalFrame.Counters.PoseHistoryRotations;
-        }
-        // A frame with no motion history of its own (#1348): every submission
-        // finds no previous transform and reports zero object motion, and the
-        // GPU Scene commits its instances the same way. The camera half is
-        // below, once this frame's jittered view-projection exists.
+        // On a reset the next GPU Scene commit seeds previous poses from
+        // current ones. Reset the camera separately once its projection exists.
         // The scene's own flag, not the view's (ADR 0025): object poses are
         // measured once per physical frame whatever camera looks at them, so a
         // view reset must not drop them and a scene reset must.
         if (primaryView && data.Scene.PoseHistoryResetPending)
         {
-            data.Scene.PrevEntityTransforms.clear();
-            data.Scene.PrevInstanceTransforms.clear();
             data.SceneGPU.ForgetMotionHistory();
             ++data.PhysicalFrame.PoseHistoryResetGeneration;
             data.Scene.PoseHistoryResetPending = false;

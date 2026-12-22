@@ -43,12 +43,15 @@
 
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Debug/RenderGraphDebugRuntime.h"
+#include "OloEngine/Renderer/Passes/ShadowRenderPass.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/ShaderLibrary.h"
+#include "OloEngine/Renderer/Shadow/ShadowCasterTransform.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -157,6 +160,44 @@ namespace OloEngine::Tests
         [[nodiscard]] bool RunsInVulkanProcess() const override
         {
             return true;
+        }
+
+        // Submit through the real facade AFTER a rendered frame, while its
+        // links are resolved. Remove both probes before the next frame draws.
+        void CheckCasterLinks()
+        {
+            const auto& graph = RenderGraphDebugRuntime::GetActiveGraph();
+            ASSERT_TRUE(graph);
+            auto pass = graph->GetNode<ShadowRenderPass>("ShadowPass");
+            ASSERT_TRUE(pass);
+            constexpr u32 index = 1; // ground and three cubes have records
+            const auto* link = Renderer3D::GetGPUSceneDrawLink(index);
+            ASSERT_TRUE(link && link->m_Resolved);
+            const glm::vec3 origin = Renderer3D::GetRenderOrigin();
+            glm::mat4 world = link->m_CurrentTransform;
+            world[3] += glm::vec4(origin + glm::vec3(32.0f, 0.0f, 0.0f), 0.0f);
+            for (const u32 requested : { index, GPUSceneDrawLinkNone })
+            {
+                const auto rigidCount = pass->m_MeshCasters.Num();
+                const auto skinCount = pass->m_SkinnedCasters.Num();
+                Renderer3D::AddMeshShadowCaster({}, 3, 0, world, {}, NoBounds, false, 0xFFu, false, requested);
+                Renderer3D::AddSkinnedShadowCaster({}, 3, 0, world, 0, 1, NoBounds, 0xFFu, requested);
+                if (pass->m_MeshCasters.Num() != rigidCount + 1 || pass->m_SkinnedCasters.Num() != skinCount + 1)
+                {
+                    pass->m_MeshCasters.SetNum(rigidCount, EAllowShrinking::No);
+                    pass->m_SkinnedCasters.SetNum(skinCount, EAllowShrinking::No);
+                    FAIL() << "shadow submission did not reach both caster lists";
+                }
+                const auto rigid = pass->m_MeshCasters.Last();
+                const auto skin = pass->m_SkinnedCasters.Last();
+                pass->m_MeshCasters.Pop(EAllowShrinking::No);
+                pass->m_SkinnedCasters.Pop(EAllowShrinking::No);
+                EXPECT_EQ(rigid.drawLink, requested);
+                EXPECT_EQ(skin.drawLink, requested);
+                const f32 expected = link->m_CurrentTransform[3].x + (requested == index ? 0.0f : 32.0f);
+                EXPECT_NEAR(ShadowCasterRelative(rigid, origin)[3].x, expected, 1.0e-4f);
+                EXPECT_NEAR(ShadowCasterRelative(skin, origin)[3].x, expected, 1.0e-4f);
+            }
         }
 
         void BuildScene() override
@@ -377,6 +418,22 @@ namespace OloEngine::Tests
         const bool m_TargetLostWas = Levers::FaultCsmStaticRebuildTargetLost();
         const bool m_MovingLostWas = Levers::FaultCsmMovingTargetLost();
     };
+
+    TEST_F(CachedShadowCascadeEvidenceTest, RigidAndSkinnedCastersKeepTheirSubmittedLinks)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        for (const auto path : { RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred })
+        {
+            SCOPED_TRACE(::testing::PrintToString(path));
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::ApplyRendererSettings();
+            RunEditorFrames(MakeCamera(), 2);
+            const auto& resolution = Renderer3D::GetUpscaleResolution();
+            ASSERT_TRUE(resolution.Latched);
+            ASSERT_EQ(resolution.Path, path);
+            ASSERT_NO_FATAL_FAILURE(CheckCasterLinks());
+        }
+    }
 
     TEST_F(CachedShadowCascadeEvidenceTest, ASteadyFrameFromTheCacheMatchesOneRedrawnWhole)
     {

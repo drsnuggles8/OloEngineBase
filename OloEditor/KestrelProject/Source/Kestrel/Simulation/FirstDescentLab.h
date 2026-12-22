@@ -46,4 +46,25 @@ namespace Kestrel::FirstDescent
         command.ForestSource = quote.Required.ForestSource;
         return command;
     }
+
+    // The First Business lab's investment (#1866): a restaurant a short walk from
+    // the bottom station, on the first ground around it that takes the building.
+    inline Construction::PlacementCommand Restaurant(const OloEngine::Scene& scene)
+    {
+        const auto definition = OloEngine::ContentRef::FromId("kestrel.building.restaurant");
+        for (const f32 z : { 0.0f, 15.0f, -15.0f, 30.0f, -30.0f, 45.0f })
+        {
+            for (const f32 x : { -30.0f, -40.0f, -50.0f, -60.0f, 60.0f, 70.0f })
+            {
+                auto command = Construction::BuildingAt(definition, 0, static_cast<f32>(kBase.X) / 100.0f + x, static_cast<f32>(kBase.Z) / 100.0f + z);
+                const auto quote = Construction::QuotePlacement(scene, command);
+                if (!quote.Verdict.Accepted)
+                    continue;
+                command.QuotedCost = quote.Cost;
+                command.Uses = quote.Required;
+                return command;
+            }
+        }
+        throw std::runtime_error("First Business: no ground near the bottom station takes a restaurant.");
+    }
 } // namespace Kestrel::FirstDescent

@@ -99,7 +99,34 @@ def parse_trace(log, started_us, backend, scenario):
             (b - a for phase in (startup, transition) for a, b in zip(phase, phase[1:])), default=0) / 1000
     gaps = [(offset + int(t), int(gap)) for t, gap in
             re.findall(r"\[LaunchPump\] us=(\d+) gap_us=(\d+)", log)]
+    # A launch can update both the menu and the world. Match each interval
+    # locally so a second first_update_begin never overwrites the menu sample.
+    passes = [(offset + int(t), name.strip(), float(ms)) for t, ms, name in re.findall(
+        r"\[LaunchPass\] us=(\d+) cpu_ms=(\d+\.\d+) name=([^\r\n]+)", log)]
+    updates = []
+    begin = None
+    graph = None
+    for event, when in events:
+        if event == "first_update_begin":
+            if begin is not None:
+                raise ValueError("nested first update")
+            begin = when
+            graph = None
+        elif event == "graph_begin" and begin is not None and graph is None:
+            graph = when
+        elif event == "first_update_end":
+            if begin is None:
+                raise ValueError("missing first update start")
+            # Parallel recording can overlap. Never sum worker durations.
+            costs = [(ms, label) for t, label, ms in passes if begin <= t <= when]
+            updates.append({"start_us": begin, "elapsed_ms": (when - begin) / 1000,
+                            "before_graph_ms": None if graph is None else (graph - begin) / 1000,
+                            "passes_cpu_ms": sorted(costs, reverse=True)})
+            begin = None
+    if begin is not None:
+        raise ValueError("incomplete first update")
     return {"summary": summary, "events_us": events, "pump_gaps_us": gaps,
+            "first_updates": updates,
             **({"loading_frames": frames} if frames else {}),
             "cumulative_work": re.findall(r"\[LaunchWork\] (.+)", log)}
 
@@ -112,6 +139,12 @@ def print_table(label, result):
         previous = elapsed
     for work in result["cumulative_work"]:
         print("Cumulative work (overlaps wall time)", work)
+    for update in result["first_updates"]:
+        print(f"First update at {update['start_us'] / 1000:.3f} ms took {update['elapsed_ms']:.3f} ms")
+        if update["before_graph_ms"] is not None:
+            print(f"  {update['before_graph_ms']:9.3f} ms before graph execution")
+        for ms, name in update["passes_cpu_ms"][:5]:
+            print(f"  {ms:9.3f} ms CPU  {name}")
     for when, gap in result["pump_gaps_us"]:
         print(f"GLFW event pump gap of {gap / 1000:.3f} ms ending at {when / 1000:.3f} ms")
     print(json.dumps(result["summary"]))

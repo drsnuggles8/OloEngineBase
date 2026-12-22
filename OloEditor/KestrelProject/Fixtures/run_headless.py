@@ -294,6 +294,78 @@ def first_descent(server: Path, output: Path, seed: str) -> None:
     print(f"CP1 verified {len(rows)} samples. Full reports and {summary} retained.")
 
 
+def verify_business(sample: dict, key: str) -> dict:
+    """The audit's own verdicts, and that the ones the lab exists for were evaluated."""
+    checks = sample["invariant_results"]
+    require(checks and all(value is True for value in checks.values()) and not sample["invariant_violations"],
+            f"{key}: {sample['invariant_violations']}")
+    expected = {"business_days_complete", "visits_conserved", "pass_sales_reconcile", "food_sales_reconcile", "days_match_ledger",
+                "cash_explained", "running_costs_post", "ledger_balanced", "native_demand", "paid_operators"}
+    require(expected <= checks.keys(), f"{key}: unevaluated {sorted(expected - checks.keys())}")
+    return sample["metrics"]["business"]
+
+
+def first_business(server: Path, output: Path, seed: str) -> None:
+    """A season on the valley and on the 20k region, and demand against the day pass price.
+
+    Every configuration runs twice on one seed and must reach the same digest."""
+    summary = output / "cp2-summary.json"
+    summary.unlink(missing_ok=True)
+    rows, by_config, fingerprint = [], {}, None
+    for name, fixture, batch in (("valley", "cp2-first-business.json", "cp2-first-business-season.json"),
+                                 ("prices", "cp2-region.json", "cp2-region-prices.json"),
+                                 ("season", "cp2-region.json", "cp2-region-season.json")):
+        result = run(server, FIXTURES / batch, f"{seed},{seed}", output / f"cp2-{name}.json", FIXTURES / fixture)
+        configured = len(json.loads((FIXTURES / batch).read_text(encoding="utf-8"))["configurations"])
+        require(len(result["runs"]) == 2 * configured, f"{name}: incomplete batch")
+        for index, sample in enumerate(result["runs"]):
+            key = sample["config_id"]
+            fingerprint = fingerprint or sample["content_fingerprint"]
+            require(fingerprint and sample["content_fingerprint"] == fingerprint, f"{key}: content changed")
+            require(sample["seed"] == seed, f"{key}: seed mismatch")
+            business = verify_business(sample, key)
+            first = by_config.setdefault(key, (sample, business))
+            require(first[0]["digest"] == sample["digest"], f"{key}: the repeat reached another digest")
+            rows.append(dict(config=key, repeat=index // configured + 1, digest=sample["digest"],
+                             cpu_seconds=sample["performance"]["cpu_seconds"], simulated_seconds=sample["work"]["simulated_seconds"], **business))
+
+    # One region, one week, one seed: only the day pass price differs.
+    responses = sorted((entry[1] for key, entry in by_config.items() if key.startswith("region-price-")), key=lambda b: b["day_pass_price_minor"])
+    require(len(responses) >= 5, "price response needs at least five prices")
+    for cheaper, dearer in zip(responses, responses[1:]):
+        at = f"{cheaper['day_pass_price_minor']} to {dearer['day_pass_price_minor']}"
+        require(dearer["day_passes_sold"] < cheaper["day_passes_sold"], f"demand did not fall from {at}")
+        require(dearer["stayed_home"] > cheaper["stayed_home"], f"no more people stayed at home from {at}")
+    takings = [b["flows_minor"]["passes"] for b in responses]
+    require(max(takings) not in (takings[0], takings[-1]), "the takings have no best price inside the range")
+    require(max(b["peak_present"] for b in responses) >= 20_000, "the price response ran below 20k concurrent guests")
+    season = by_config["region-season"][1]
+    require(season["peak_present"] >= 20_000, "the season ran below 20k concurrent guests")
+
+    # The one investment, against the same days of the same season without it.
+    control, invested = by_config["valley-season-lift-only"][1], by_config["valley-season-restaurant"][1]
+    require(control["meals"] == 0 < invested["meals"], "the restaurant sold nothing")
+    require(control["investment"]["before"] == invested["investment"]["before"], "the seasons differ before the investment")
+    without, with_it = control["investment"]["after"], invested["investment"]["after"]
+    for figure in ("satisfaction", "visitors", "result_minor"):
+        require(with_it[figure] > without[figure], f"the restaurant did not raise {figure} in the two weeks after it")
+
+    summary.write_text(json.dumps(dict(seed=seed, content=fingerprint, rows=rows), indent=2), encoding="utf-8")
+    for b in responses:
+        print(f"day pass {b['day_pass_price_minor'] / 100:6.2f}: {b['candidates']:7d} considered, {b['visitors']:7d} came, "
+              f"{b['stayed_home']:7d} stayed at home, peak {b['peak_present']:6d}, passes {b['flows_minor']['passes'] / 100:12,.0f}")
+    print("two weeks after day 30, a day: "
+          + ", ".join(f"{name} {period['visitors']:.0f} visitors at {period['satisfaction'] / 10:.0f} % and a result of {period['result_minor'] / 100:,.0f}"
+                      for name, period in (("without the restaurant", without), ("with it", with_it))))
+    for key in ("valley-season-lift-only", "valley-season-restaurant", "region-season"):
+        b = by_config[key][1]
+        year = b["financial_years"][0]
+        print(f"{key}: {b['visitors']} visits in {b['open_days']} days, satisfaction {b['satisfaction'] / 10:.0f} %, "
+              f"revenue {year['revenue'] / 100:,.0f}, running costs {year['operating_expenses'] / 100:,.0f}, "
+              f"depreciation {year['depreciation'] / 100:,.0f}, profit {year['net_profit'] / 100:,.0f}")
+    print(f"CP2 verified {len(rows)} samples. Full reports and {summary} retained.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", required=True, type=Path)
@@ -302,6 +374,7 @@ def main() -> None:
     mode.add_argument("--verify", type=Path, metavar="GTEST_XML")
     mode.add_argument("--ladder", metavar="SEED")
     mode.add_argument("--first-descent", metavar="SEED", type=int)
+    mode.add_argument("--first-business", metavar="SEED", type=int)
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -309,6 +382,8 @@ def main() -> None:
         verify(args.server.resolve(), output, args.verify)
     elif args.first_descent is not None:
         first_descent(args.server.resolve(), output, str(args.first_descent))
+    elif args.first_business is not None:
+        first_business(args.server.resolve(), output, str(args.first_business))
     else:
         ladder(args.server.resolve(), output, args.ladder)
 

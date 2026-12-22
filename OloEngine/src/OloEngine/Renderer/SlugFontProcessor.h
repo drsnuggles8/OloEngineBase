@@ -25,7 +25,12 @@ namespace OloEngine
         // emScale converts from font units to em-space (1.0 / unitsPerEm).
         static void Process(const stbtt_fontinfo& fontInfo, f32 emScale, SlugFontData& fontData);
 
-        // Upload the curve/band textures deferred by a headless Process() call
+        // The CPU half of Process(): fills every glyph's render data and leaves
+        // the packed texels in fontData's Pending* buffers, creating no texture
+        // whether or not a device exists.
+        static void Pack(const stbtt_fontinfo& fontInfo, f32 emScale, SlugFontData& fontData);
+
+        // Upload the curve/band textures Pack() left pending
         // (SlugFontData::GpuUploadPending). No-op when nothing is pending or when
         // a GL context still isn't bound; frees the retained CPU texel data once
         // uploaded. Called by Font::GetCurveTexture()/GetBandTexture() so a font
@@ -33,8 +38,13 @@ namespace OloEngine
         // first draw that needs it (issue #520).
         static void EnsureGpuTextures(SlugFontData& fontData);
 
-      private:
+        // Row width of both textures. Renderer2D_Text.glsl wraps only the start
+        // of a glyph's curve list to the next row. Within a run (a contour's
+        // control points, a glyph's band headers, one band's curve list) it adds
+        // to x alone, so every run is packed whole into one row.
         static constexpr u32 kBandTextureWidth = 4096;
+
+      private:
         static constexpr u32 kLogBandTextureWidth = 12;
         static constexpr f32 kBandEpsilon = 1.0f / 1024.0f;
 

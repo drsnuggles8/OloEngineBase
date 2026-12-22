@@ -231,7 +231,10 @@ namespace OloEngine
                                              const GPUFrustumCuller::HZBOcclusionInputs& currentHZB)
     {
         if (s_Data.GPUFrustumCuller)
+        {
+            ++s_Data.Frame.Stats.OcclusionPhase2Batches;
             s_Data.GPUFrustumCuller->DispatchPhase2(cull, currentHZB);
+        }
     }
 
     GPUDrivenOcclusionPass* Renderer3D::GetGPUOcclusionPass()
@@ -333,6 +336,7 @@ namespace OloEngine
                 InvalidateWorldTemporalHistories(TemporalHistoryEffect::TAA);
             }
             const GPUSceneFrameUpdate& frameUpdate = s_Data.SceneGPU.EndExtraction();
+            ++s_Data.PhysicalFrame.Counters.PoseHistoryRotations;
             s_Data.SceneGPU.Upload();
             // The deferred path's material table. Kept while ANY view shades
             // deferred (ADR 0026): a later view of this frame may be the one
@@ -347,13 +351,11 @@ namespace OloEngine
             // emitter's map offset from it), then the area-light table.
             s_Data.PathTracerMaterialTextures.EndFrame(s_Data.SceneGPU);
             s_Data.PathTracerEmissive.EndFrame(s_Data.SceneGPU, s_Data.PathTracerMaterialTextures);
-            // A DIRTY RECORD IS A SCENE MUTATION. RecordTable::Commit marks a
-            // slot dirty only when its bytes changed (or it is new), so any
-            // non-empty range after commit means something the tracer shades —
+            // Transform-only parents upload motion for raster draws without
+            // changing the ray scene. Invalidate when something the tracer shades —
             // an instance transform, a material factor, a light, the
-            // environment — is not what last frame's samples saw, and an
-            // accumulation that kept summing would converge to a mixture of
-            // two scenes. Unscoped: the cause maps to the SceneContent
+            // environment — differs from what last frame's samples saw.
+            // Unscoped: the cause maps to the SceneContent
             // dependency, which only a history that cannot reproject declares
             // (the path tracer's planes); TAA, SSR and SSGI survive a moving
             // object by design and do not declare it.
@@ -363,7 +365,7 @@ namespace OloEngine
             // neither with a dirty range of its own.
             // The scene is every view's: each view's histories take the
             // invalidation, not only those of the view that extracted.
-            if (!frameUpdate.m_InstanceDirtyRanges.IsEmpty() || !frameUpdate.m_GeometryDirtyRanges.IsEmpty() ||
+            if (frameUpdate.m_RayInstancesChanged || !frameUpdate.m_GeometryDirtyRanges.IsEmpty() ||
                 !frameUpdate.m_MaterialDirtyRanges.IsEmpty() || !frameUpdate.m_LightDirtyRanges.IsEmpty() ||
                 !frameUpdate.m_EnvironmentDirtyRanges.IsEmpty() || s_Data.PathTracerMaterialTextures.ChangedThisFrame() ||
                 s_Data.PathTracerEmissive.ChangedThisFrame() || s_Data.Scene.EnvironmentContentChanged)
@@ -403,6 +405,9 @@ namespace OloEngine
                                                                       s_Data.Frame.GPUSceneUnlinkedDraws);
         }
 
+        // Cull whole records only after both primary and later views have
+        // resolved their links, before the graph sees the pass buckets.
+        FlushInstanceCulls();
         auto& pipeline = *s_Data.Pipeline;
 
         if (!s_Data.RGraph)

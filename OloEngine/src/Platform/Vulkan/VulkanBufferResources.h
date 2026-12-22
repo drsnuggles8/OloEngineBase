@@ -35,6 +35,7 @@
 // =============================================================================
 
 #include "Platform/Vulkan/VulkanDevice.h"
+#include "Platform/Vulkan/VulkanBufferHeap.h"
 
 #include "OloEngine/Renderer/IndexBuffer.h"
 #include "OloEngine/Renderer/RHI/RHIResourceRegistry.h"
@@ -201,6 +202,8 @@ namespace OloEngine
         std::unordered_map<u64, Entry> m_Entries;
     };
 
+    [[nodiscard]] VulkanBufferView ResolveVulkanBufferView(RHI::ResourceHandle handle);
+
     // -------------------------------------------------------------------------
     // VulkanUniformBuffer — arena-versioned uniform data, no VkBuffer of its
     // own.
@@ -293,7 +296,7 @@ namespace OloEngine
     };
 
     // -------------------------------------------------------------------------
-    // VulkanVertexBuffer — persistent VMA buffer, pulled by device address.
+    // VulkanVertexBuffer — persistent heap slice, pulled by device address.
     //
     // Usage includes STORAGE_BUFFER because §5's vertex pulling reads the
     // stream through `layout(std430, binding = 57) readonly buffer` — the
@@ -338,13 +341,33 @@ namespace OloEngine
             return 0;
         }
 
+        [[nodiscard]] VulkanBufferView GetBufferView() const
+        {
+            return m_Slice.View;
+        }
         [[nodiscard]] VkBuffer GetVkBuffer() const
         {
-            return m_Buffer;
+            return m_Slice.View.Buffer;
+        }
+        [[nodiscard]] VkDeviceSize GetBufferOffset() const
+        {
+            return m_Slice.View.Offset;
         }
         [[nodiscard]] u64 GetDeviceAddress() const override
         {
-            return m_DeviceAddress;
+            // A BLAS build or deformation dispatch can still be reading this
+            // allocation when the next frame rewrites the mesh. Raster's
+            // GetPullAddress snapshots do not protect these readers.
+            if (!m_PersistentAddressExposed.load(std::memory_order_relaxed))
+                m_PersistentAddressExposed.store(true, std::memory_order_relaxed);
+            return m_OrderedWriteFailed.load(std::memory_order_relaxed) ? 0u : m_Slice.View.Address;
+        }
+
+        // Binding a foliage SSBO does not make it a ray input. Keep its
+        // existing upload policy and full allocation for indexed reads.
+        [[nodiscard]] u64 GetStorageAddress() const
+        {
+            return m_Slice.View.Address;
         }
         [[nodiscard]] u32 GetSize() const
         {
@@ -367,7 +390,8 @@ namespace OloEngine
         // a stream updated only once per frame. Static mesh uploads remain on
         // the persistent allocation.
         //
-        // EXCEPT a stream whose writes outgrow the arena (#1446): see
+        // EXCEPT a stream whose writes outgrow the arena (#1446) or whose
+        // persistent address was exposed on a ray-query device: see
         // IsCommandOrdered. Its draws read the persistent allocation, which
         // its writes reach as copies recorded in command order.
         //
@@ -411,11 +435,7 @@ namespace OloEngine
         BufferLayout m_Layout;
         u32 m_Size = 0;
 
-        VkBuffer m_Buffer = VK_NULL_HANDLE;
-        VmaAllocation m_Allocation = VK_NULL_HANDLE;
-        void* m_Mapped = nullptr; ///< Non-null when VMA gave a host-visible placement.
-        bool m_NeedsFlush = false;
-        VkDeviceAddress m_DeviceAddress = 0;
+        VulkanBufferSlice m_Slice;
         RHI::ScopedResourceHandle m_RHIHandle;
 
         // Streaming state. Static constructor uploads never allocate a shadow.
@@ -430,6 +450,7 @@ namespace OloEngine
         ///< draw-time check can see, so GetPullAddress returns 0 and root assembly
         ///< drops the draw until a write lands. Atomic: read by recording workers.
         std::atomic<bool> m_OrderedWriteFailed{ false };
+        mutable std::atomic<bool> m_PersistentAddressExposed{ false };
         mutable std::atomic<u64> m_PersistentDrawGeneration{ 0 };
         ///< (region << 32 | item) of the region's first RecordParallel writer — a streamed
         ///< stream is a written object like any other, and rule 6 applies to it.
@@ -446,7 +467,7 @@ namespace OloEngine
     };
 
     // -------------------------------------------------------------------------
-    // VulkanIndexBuffer — persistent VMA buffer for vkCmdBindIndexBuffer3KHR.
+    // VulkanIndexBuffer — persistent heap slice for vkCmdBindIndexBuffer3KHR.
     // The engine's index format is fixed 32-bit (IndexBuffer.h contract).
     // -------------------------------------------------------------------------
     class VulkanIndexBuffer : public IndexBuffer
@@ -472,9 +493,17 @@ namespace OloEngine
             return 0;
         }
 
+        [[nodiscard]] VulkanBufferView GetBufferView() const
+        {
+            return m_Slice.View;
+        }
         [[nodiscard]] VkBuffer GetVkBuffer() const
         {
-            return m_Buffer;
+            return m_Slice.View.Buffer;
+        }
+        [[nodiscard]] VkDeviceSize GetBufferOffset() const
+        {
+            return m_Slice.View.Offset;
         }
         [[nodiscard]] RHI::ResourceHandle GetRHIHandle() const override
         {
@@ -482,16 +511,14 @@ namespace OloEngine
         }
         [[nodiscard]] u64 GetDeviceAddress() const override
         {
-            return m_DeviceAddress;
+            return m_Slice.View.Address;
         }
 
       private:
         void ReleaseBuffer();
 
         u32 m_Count = 0;
-        VkBuffer m_Buffer = VK_NULL_HANDLE;
-        VmaAllocation m_Allocation = VK_NULL_HANDLE;
-        VkDeviceAddress m_DeviceAddress = 0;
+        VulkanBufferSlice m_Slice;
         RHI::ScopedResourceHandle m_RHIHandle;
     };
 

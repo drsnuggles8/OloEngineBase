@@ -1970,9 +1970,9 @@ namespace OloEngine
         // slots the G-Buffer can name and the new scene's would run out; a handle
         // that failed to load is forgotten too, so replacing a missing .oloskin
         // and reloading recovers without restarting the editor), their leaf
-        // tenant (issue #1234), and the object pose history, which is keyed by
-        // entity id and would otherwise hand the new world's entities the old
-        // world's previous transforms for one frame.
+        // tenant (issue #1234), and object pose history. The primary view
+        // tells GPU Scene to forget instance and crowd poses before the
+        // new world's first commit.
         Renderer3D::ResetSceneState();
         // ...and this scene's world settings back on top of that reset (#1689):
         // the reset drops what the previous world published, and the scene that
@@ -2794,24 +2794,60 @@ namespace OloEngine
         return meshComp.m_MeshSource;
     }
 
-    // Write the cached base surface back into a mesh and re-upload it.
-    //
-    // The morph pass deforms the MeshSource's vertex buffer IN PLACE, and a
-    // MeshSource is a shared asset — so whenever this entity stops deforming a
-    // given mesh, that mesh has to be put back first. Two callers need it and they
-    // fail differently if it is skipped:
-    //
-    //   - weights going inactive: the mesh stays stuck in its last expression;
-    //   - an LOD switch: the level being LEFT keeps the deformed vertices, and if
-    //     it is ever selected again its BasePositions are re-cached FROM that
-    //     deformed state, so the expression is applied twice — then three times —
-    //     permanently, on an asset every other entity using that mesh shares.
-    //
-    // Returns false when the cache does not describe this mesh, which is the
-    // caller's signal that there is nothing safe to restore.
-    static bool RestoreBaseSurface(MeshSource& meshSource, const MorphTargetComponent& morphComp)
+    // Resolve the surface an entity actually draws / binds / extracts (#2126).
+    // When this entity has evaluated morph targets against `baseSource`, it
+    // owns a per-entity `DeformedSurface` overlay; otherwise it reads the
+    // untouched shared `baseSource`.
+    [[nodiscard]] static Ref<MeshSource> MorphSurfaceSource(const Ref<MeshSource>& baseSource,
+                                                            const MorphTargetComponent* morphComp)
     {
-        auto& vertices = meshSource.GetVertices();
+        return (morphComp != nullptr) ? morphComp->ResolveSurface(baseSource) : baseSource;
+    }
+
+    // A null fallback means the asset's cluster DAG owns the draw. Both the
+    // submitter and the animated census need the same decision, but only the
+    // submitter may prepare the entity's material cache.
+    [[nodiscard]] static Ref<MeshSource> VirtualMeshFallback(const entt::registry& registry, entt::entity entity,
+                                                             const Ref<MeshSource>& source, bool virtualGeometryEnabled)
+    {
+        const auto* morph = registry.try_get<MorphTargetComponent>(entity);
+        if (virtualGeometryEnabled && !(morph && morph->DeformedSurface))
+        {
+            return nullptr;
+        }
+
+        // The DAG is cooked once per asset handle. Only a classic draw can
+        // consume an entity's changing overlay, including its selected LOD.
+        if (const auto* mesh = registry.try_get<MeshComponent>(entity);
+            mesh && mesh->m_MeshSource == source)
+        {
+            const auto base = AnimatedSurfaceSource(registry.try_get<LODGroupComponent>(entity), *mesh);
+            const auto surface = MorphSurfaceSource(base, morph);
+            return virtualGeometryEnabled && surface == base ? nullptr : surface;
+        }
+        return virtualGeometryEnabled ? nullptr : source;
+    }
+
+    Scene::VirtualMeshDraw Scene::PrepareVirtualMeshDraw(entt::entity entity, const Ref<MeshSource>& source,
+                                                         bool virtualGeometryEnabled)
+    {
+        if (!source)
+        {
+            return {};
+        }
+        const auto fallback = VirtualMeshFallback(m_Registry, entity, source, virtualGeometryEnabled);
+        const auto& selected = fallback ? fallback : source;
+        return { selected, PrepareMaterialOverrides(entity, selected->GetImportedMaterials()), !fallback };
+    }
+
+    // Write the cached rest surface back to the entity's own DeformedSurface
+    // overlay (#2126) — NEVER to a shared MeshSource.
+    //
+    // Returns false when the cache does not describe this overlay, which is the
+    // caller's signal that there is nothing safe to restore.
+    static bool RestoreBaseSurface(MeshSource& deformedSurface, const MorphTargetComponent& morphComp)
+    {
+        auto& vertices = deformedSurface.GetVertices();
         const auto vertexCount = static_cast<u32>(vertices.Num());
         if (morphComp.BasePositions.size() != static_cast<sizet>(vertexCount) ||
             morphComp.BaseNormals.size() != static_cast<sizet>(vertexCount))
@@ -2827,34 +2863,21 @@ namespace OloEngine
 
         // No buffer means no graphics device (OloServer, a headless test), not a
         // failure: the CPU surface above is already restored.
-        if (meshSource.HasVertexBuffer())
+        if (deformedSurface.HasVertexBuffer())
         {
-            auto& vb = const_cast<Ref<VertexBuffer>&>(meshSource.GetVertexBuffer());
+            auto& vb = const_cast<Ref<VertexBuffer>&>(deformedSurface.GetVertexBuffer());
             vb->SetData({ vertices.GetData(), static_cast<u32>(vertices.Num() * sizeof(Vertex)) });
         }
-        // A restore rewrites the source too (#2091): possibly into a source the
-        // base was not taken from.
-        meshSource.NoteMorphWrite();
+        // A restore rewrites this entity's deformed overlay too (#2091, #2126).
+        deformedSurface.NoteMorphWrite();
         return true;
     }
 
-    // Write the cached rest surface back to the mesh it was taken from, then drop
-    // the cache. THE ONLY correct way to invalidate it.
-    //
-    // InvalidateBaseCache alone clears BasePositions and WasMorphActive, which
-    // leaves the mesh deformed with its only rest copy gone — and the next
-    // activation re-caches those deformed vertices as the base surface, so the
-    // expression compounds on itself, permanently, on an asset every entity using
-    // that mesh shares. Restoring through BaseCacheSource rather than through
-    // whatever mesh is current is what makes this safe across a mesh swap: after
-    // one, the current handle is the NEW surface, and two meshes of equal vertex
-    // count would quietly take each other's rest data.
+    // Drop the cached rest surface and per-entity deformed overlay (#2126).
+    // The shared base MeshSource is never mutated by the morph pass, so
+    // dropping the overlay requires no restore write into the shared asset.
     static void RestoreAndInvalidateBaseCache(MorphTargetComponent& morphComp)
     {
-        if (morphComp.WasMorphActive && morphComp.BaseCacheSource)
-        {
-            (void)RestoreBaseSurface(*morphComp.BaseCacheSource, morphComp);
-        }
         morphComp.InvalidateBaseCache();
     }
 
@@ -2939,7 +2962,9 @@ namespace OloEngine
         // the old mesh's rest positions into the new mesh's vertex buffer - which is
         // in range, silent, and wrong.
         if (morphComp.BaseCacheKey != morphComp.MorphTargets.Raw() ||
-            morphComp.BaseCacheVertexCount != meshVertexCount)
+            morphComp.BaseCacheVertexCount != meshVertexCount ||
+            (morphComp.BaseCacheSource && morphComp.BaseCacheSource != meshSource) ||
+            (morphComp.DeformedSurface && morphComp.DeformedSurface->GetGeneration() != meshSource->GetGeneration()))
         {
             if (!morphComp.BasePositions.empty())
             {
@@ -2984,10 +3009,13 @@ namespace OloEngine
 
         if (!hasActiveWeights)
         {
-            // Restore base mesh only on transition from active -> inactive
-            if (morphComp.WasMorphActive)
+            // Restore base vertices into this entity's own overlay only on
+            // transition from active -> inactive; the shared base MeshSource is
+            // never written (#2126). Keep DeformedSurface allocated so GPU
+            // buffers, VAOs, BLASes, and groom layouts stay warm across blinks.
+            if (morphComp.WasMorphActive && morphComp.DeformedSurface)
             {
-                (void)RestoreBaseSurface(*meshSource, morphComp);
+                (void)RestoreBaseSurface(*morphComp.DeformedSurface, morphComp);
             }
             morphComp.WasMorphActive = false;
             finish({}); // an unmorphed surface is the empty weight vector
@@ -3000,30 +3028,36 @@ namespace OloEngine
         // whole buffer -- a breed whose sculpt keys every clip holds at 1.0 paid
         // 7.7 ms for that on every fixed step, several steps a slow frame.
         if (morphComp.WasMorphActive && morphComp.HasAppliedSurface && !morphComp.BasePositions.empty() &&
-            morphComp.BaseCacheSource == meshSource && ordered.Weights == morphComp.AppliedWeights)
+            morphComp.DeformedSurface && morphComp.BaseCacheSource == meshSource &&
+            ordered.Weights == morphComp.AppliedWeights)
         {
             finish(ordered.Weights);
             return;
         }
 
-        auto& vertices = meshSource->GetVertices();
+        const auto& baseVertices = meshSource->GetVertices();
 
-        // Cache base vertex data on first evaluation
-        if (morphComp.BasePositions.empty() && vertices.Num() > 0)
+        // Cache base vertex data and create the per-entity overlay on first evaluation
+        if (morphComp.BasePositions.empty() && baseVertices.Num() > 0)
         {
-            morphComp.BasePositions.resize(static_cast<sizet>(vertices.Num()));
-            morphComp.BaseNormals.resize(static_cast<sizet>(vertices.Num()));
+            morphComp.BasePositions.resize(static_cast<sizet>(baseVertices.Num()));
+            morphComp.BaseNormals.resize(static_cast<sizet>(baseVertices.Num()));
             for (u32 i = 0; i < meshVertexCount; ++i)
             {
-                morphComp.BasePositions[i] = vertices[static_cast<i32>(i)].Position;
-                morphComp.BaseNormals[i] = vertices[static_cast<i32>(i)].Normal;
+                morphComp.BasePositions[i] = baseVertices[static_cast<i32>(i)].Position;
+                morphComp.BaseNormals[i] = baseVertices[static_cast<i32>(i)].Normal;
             }
             morphComp.BaseCacheKey = morphComp.MorphTargets.Raw();
             morphComp.BaseCacheVertexCount = meshVertexCount;
             morphComp.BaseCacheSource = meshSource;
+            morphComp.DeformedSurface = MeshSource::CreateDeformedOverlay(meshSource);
+        }
+        else if (!morphComp.DeformedSurface && !morphComp.BasePositions.empty())
+        {
+            morphComp.DeformedSurface = MeshSource::CreateDeformedOverlay(meshSource);
         }
 
-        if (morphComp.BasePositions.empty())
+        if (morphComp.BasePositions.empty() || !morphComp.DeformedSurface)
         {
             // No base surface means nothing was deformed, and AppliedWeights must
             // say so. Returning without finishing leaves it describing an older
@@ -3033,33 +3067,34 @@ namespace OloEngine
             return;
         }
 
-        // Evaluate morph deformation
+        // Evaluate morph deformation into this entity's own overlay (#2126).
+        // The shared base `meshSource` is NEVER mutated.
         std::vector<glm::vec3> outPositions;
         std::vector<glm::vec3> outNormals;
         if (MorphTargetSystem::EvaluateMorphTargets(morphComp,
                                                     morphComp.BasePositions, morphComp.BaseNormals,
                                                     outPositions, outNormals))
         {
-            // Write deformed data back into MeshSource vertices and re-upload to the GPU
-            auto& mutableVerts = meshSource->GetVertices();
+            auto& deformedVerts = morphComp.DeformedSurface->GetVertices();
             const u32 writeCount = std::min(static_cast<u32>(outPositions.size()), meshVertexCount);
             for (u32 i = 0; i < writeCount; ++i)
             {
-                mutableVerts[static_cast<i32>(i)].Position = outPositions[i];
-                mutableVerts[static_cast<i32>(i)].Normal = outNormals[i];
+                deformedVerts[static_cast<i32>(i)].Position = outPositions[i];
+                deformedVerts[static_cast<i32>(i)].Normal = outNormals[i];
             }
 
             // No buffer means no graphics device (OloServer, a headless test), not a
             // failure: the CPU surface above is still the deformed surface, and
             // GetVertexBuffer() asserts rather than returning null.
-            if (meshSource->HasVertexBuffer())
+            if (morphComp.DeformedSurface->HasVertexBuffer())
             {
-                auto& vb = const_cast<Ref<VertexBuffer>&>(meshSource->GetVertexBuffer());
-                vb->SetData({ mutableVerts.GetData(), static_cast<u32>(mutableVerts.Num() * sizeof(Vertex)) });
+                auto& vb = const_cast<Ref<VertexBuffer>&>(morphComp.DeformedSurface->GetVertexBuffer());
+                vb->SetData({ deformedVerts.GetData(), static_cast<u32>(deformedVerts.Num() * sizeof(Vertex)) });
             }
-            // What the source's casters now draw (#2091): every entity sharing
-            // it, whatever it carries, and compounded when two morph it.
-            meshSource->NoteMorphWrite();
+            // What THIS entity's casters draw (#2091, #2126): recorded on the
+            // per-entity overlay so unmorphed siblings sharing the base source
+            // keep their untouched bounds and static shadow classification.
+            morphComp.DeformedSurface->NoteMorphWrite();
         }
         morphComp.WasMorphActive = true;
         finish(ordered.Weights);
@@ -11575,7 +11610,8 @@ namespace OloEngine
                                     worldTransform, cmd->boneBufferOffset, cmd->boneCount,
                                     SkinnedPoseBounds(MorphPaddedBounds(submesh->GetShadowBoundingBox(),
                                                                         MorphDisplacementOf(meshSource.Raw(), morph)),
-                                                      worldTransform, bones));
+                                                      worldTransform, bones),
+                                    0xFFu, skinnedLink);
                             }
                         }
                     }
@@ -11637,7 +11673,7 @@ namespace OloEngine
                         GetShadowVaoID(submesh),
                         MorphPaddedBounds(submesh->GetShadowBoundingBox(), MorphDisplacementOf(meshSource.Raw(), morph))
                             .Transform(worldTransform),
-                        material.GetFlag(MaterialFlag::TwoSided), 0xFFu, morphed);
+                        material.GetFlag(MaterialFlag::TwoSided), 0xFFu, morphed, gpuSceneDrawLink);
                 }
             }
 
@@ -11887,7 +11923,9 @@ namespace OloEngine
             {
                 continue;
             }
-            const Ref<MeshSource> surface = ResolveAnimatedSurface(m_Registry.try_get<LODGroupComponent>(e), view.get<MeshComponent>(e));
+            const Ref<MeshSource> surface = MorphSurfaceSource(
+                ResolveAnimatedSurface(m_Registry.try_get<LODGroupComponent>(e), view.get<MeshComponent>(e)),
+                m_Registry.try_get<MorphTargetComponent>(e));
             if (!surface)
             {
                 continue;
@@ -11903,8 +11941,9 @@ namespace OloEngine
             const UUID id = view.get<IDComponent>(e).ID;
             PickVolumeRuntimeState& state = m_PickVolumeRuntime[id];
             const u32 boneCount = static_cast<u32>(skinning.Palette.size());
+            const u64 morphWriteRevision = surface->GetMorphWriteRevision();
             if (!state.m_Fitted || state.m_Surface != surface.Raw() || state.m_VertexCount != surfaceView.VertexCount ||
-                state.m_BoneCount != boneCount)
+                state.m_BoneCount != boneCount || state.m_MorphWriteRevision != morphWriteRevision)
             {
                 // Every bone that dominates enough skin, not the solver's cap:
                 // a pick costs one ray test per capsule, not one per particle.
@@ -11946,6 +11985,7 @@ namespace OloEngine
                 state.m_Surface = surface.Raw();
                 state.m_VertexCount = surfaceView.VertexCount;
                 state.m_BoneCount = boneCount;
+                state.m_MorphWriteRevision = morphWriteRevision;
                 state.m_Fitted = true;
             }
             if (!state.m_Fitted || state.m_RegionsText != component.m_Regions || state.m_BoneToRegion.empty())
@@ -13679,8 +13719,9 @@ namespace OloEngine
         const auto* meshComponent = m_Registry.try_get<MeshComponent>(targetEntity);
         if (meshComponent == nullptr)
             return false;
-        const Ref<MeshSource> surface =
-            AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(targetEntity), *meshComponent);
+        const Ref<MeshSource> surface = MorphSurfaceSource(
+            AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(targetEntity), *meshComponent),
+            m_Registry.try_get<MorphTargetComponent>(targetEntity));
         if (!surface)
             return false;
         const auto& vertices = surface->GetVertices();
@@ -13840,8 +13881,9 @@ namespace OloEngine
         // same resolver the animated draw loop and the morph pass ask, and for
         // the same reason (#1227): a binding that read a different level than
         // the body draws would deform the coat by a mesh nobody can see.
-        Ref<MeshSource> surface =
-            AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(targetEntity), *meshComponent);
+        const auto* morph = m_Registry.try_get<MorphTargetComponent>(targetEntity);
+        Ref<MeshSource> surface = MorphSurfaceSource(
+            AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(targetEntity), *meshComponent), morph);
         if (!surface || surface->GetVertices().IsEmpty() || surface->GetIndices().IsEmpty())
         {
             refuse(GroomBindingRejectReason::TargetNotReady);
@@ -13850,7 +13892,6 @@ namespace OloEngine
 
         const Skeleton* skeleton =
             ResolveSurfaceSkeleton(m_Registry.try_get<SkeletonComponent>(targetEntity), surface);
-        const auto* morph = m_Registry.try_get<MorphTargetComponent>(targetEntity);
 
         const GroomSurfaceView view = MakeGroomSurfaceView(*surface, skeleton);
         if (!view.IsUsable())
@@ -14373,16 +14414,6 @@ namespace OloEngine
         Renderer3D::ReportUnsupportedGPUScene(
             GPUSceneUnsupportedCategory::Terrain,
             static_cast<u32>(m_Registry.view<TerrainComponent>().size()));
-        // One tick per foliage SYSTEM, meaning "this system does not consume
-        // GPU Scene instance records" — still true, foliage rides its own
-        // vertex stream (see GPUSceneLegacyAdapters). What each system CONTAINS
-        // is reported per instance further down, once the foliage pass has run:
-        // GPUSceneFrameStats::m_Foliage distinguishes plants with canonical
-        // identity, and how they are represented, from the ones the raster path
-        // cannot draw (issue #1230).
-        Renderer3D::ReportUnsupportedGPUScene(
-            GPUSceneUnsupportedCategory::Foliage,
-            static_cast<u32>(m_Registry.view<FoliageComponent>().size()));
         Renderer3D::ReportUnsupportedGPUScene(
             GPUSceneUnsupportedCategory::Particles,
             static_cast<u32>(m_Registry.view<ParticleSystemComponent>().size()));
@@ -15979,6 +16010,8 @@ namespace OloEngine
                         }
                     }
 
+                    foliage.m_Renderer->StageGPUScene(static_cast<u64>(m_Registry.get<IDComponent>(entity).ID));
+
                     // Publish this system's representation census (issue #1230).
                     // Reported every frame, not just on a rebuild: the registry
                     // holds its records between regenerations, and a diagnostic
@@ -16819,7 +16852,7 @@ namespace OloEngine
                             // (issue #1237), packed by FoliageRenderer.
                             layer.LodTransition0, layer.LodTransition1,
                             // The far card's normal lane (#1533).
-                            layer.CardNormalLane);
+                            layer.CardNormalLane, layer.PlantParent, layer.PlantTable);
                     }
                 }
             }
@@ -18214,6 +18247,16 @@ namespace OloEngine
                     }
                 }
 
+                const auto* morph = m_Registry.try_get<MorphTargetComponent>(entity);
+                const Ref<MeshSource> morphedDrawSource = MorphSurfaceSource(drawSource, morph);
+                if (morphedDrawSource != drawSource)
+                {
+                    // Draw the entity's own deformed overlay without letting DrawMesh
+                    // re-select a different unmorphed LOD (#1227, #2126).
+                    drawSource = morphedDrawSource;
+                    lodGroup = nullptr;
+                }
+
                 // Baked lightmap region for this entity (issue #439): vec4(0)
                 // — "no lightmap" — unless the entity is lightmap-static AND the
                 // scene's resolved bake covers it. GetScaleOffset already
@@ -18233,7 +18276,7 @@ namespace OloEngine
                 SubmitMeshSourceClassic(drawSource, worldTransform, overrideMaterial, entityID, stableEntityId, lodGroup,
                                         meshHasActiveShadows, lightmapScaleOffset, /*boneMatrices*/ {},
                                         /*prevBoneMatrices*/ {}, /*skeleton*/ nullptr, /*animatedCensus*/ nullptr,
-                                        m_Registry.try_get<MorphTargetComponent>(entity),
+                                        morph,
                                         drawSource ? PrepareMaterialOverrides(entity, drawSource->GetImportedMaterials()) : nullptr);
             }
         }
@@ -18349,11 +18392,7 @@ namespace OloEngine
                 const Material* overrideMaterial = m_Registry.all_of<MaterialComponent>(entity)
                                                        ? &m_Registry.get<MaterialComponent>(entity).m_Material
                                                        : nullptr;
-                // The entity's patches of this source's imported materials (issue
-                // #1533) — handed to BOTH arms of the master switch below, so the
-                // A/B differs only in the renderer, as it must.
-                const MaterialOverrideCache* materialPatches =
-                    PrepareMaterialOverrides(entity, meshSource->GetImportedMaterials());
+                const auto draw = PrepareVirtualMeshDraw(entity, meshSource, virtualGeometryEnabled);
 
                 const glm::mat4 worldTransform = GetWorldTransform(entity);
                 const i32 entityID = static_cast<i32>(std::to_underlying(entity));
@@ -18406,13 +18445,12 @@ namespace OloEngine
                                            : boneMatrices;
                 }
 
-                // Master switch off (RendererSettings::VirtualGeometryEnabled): draw the very
-                // same MeshSource through the classic mesh path instead of dropping it. Same
-                // geometry, same material-resolution rule, same shadow-caster rule, same baked
-                // lightmap region — the only difference is the renderer. That is what makes the
-                // toggle a usable A/B.
-                if (!virtualGeometryEnabled)
+                if (!draw.UseVirtualGeometry)
                 {
+                    if (virtualGeometryEnabled)
+                    {
+                        ++vgDiagnostics.MorphFallbacks;
+                    }
                     if (Renderer3D::IsPrimaryViewFrame())
                     {
                         Renderer3D::StageVirtualSourceRanges(stableEntityId, virtualMesh.m_MeshSource, *meshSource, worldTransform);
@@ -18428,12 +18466,13 @@ namespace OloEngine
                     {
                         fallbackSkeleton = skeletonComponent->m_Skeleton.Raw();
                     }
-                    SubmitMeshSourceClassic(meshSource, worldTransform, overrideMaterial, entityID, stableEntityId,
+                    const auto* morph = m_Registry.try_get<MorphTargetComponent>(entity);
+                    SubmitMeshSourceClassic(draw.Source, worldTransform, overrideMaterial, entityID, stableEntityId,
                                             /*lodGroup*/ nullptr,
                                             meshHasActiveShadows && virtualMesh.m_CastShadows,
                                             lightmapScaleOffset, boneMatrices, prevBoneMatrices,
                                             fallbackSkeleton, &animatedCensus,
-                                            m_Registry.try_get<MorphTargetComponent>(entity), materialPatches);
+                                            morph, draw.Patches);
                     continue;
                 }
 
@@ -18465,10 +18504,10 @@ namespace OloEngine
                 // so the shadow caches redraw a character whose skeleton was
                 // swapped or reset in place (#2091).
                 const bool queued = Renderer3D::SubmitVirtualMesh(
-                    virtualMesh.m_MeshSource, meshSource, worldTransform, overrideMaterial,
+                    virtualMesh.m_MeshSource, draw.Source, worldTransform, overrideMaterial,
                     GetDefaultMaterial(), entityID, stableEntityId, virtualMesh.m_ErrorThresholdPixels,
                     castsShadow, lightmapScaleOffset, boneMatrices,
-                    boneHistory ? prevBoneMatrices : std::span<const glm::mat4>{}, materialPatches);
+                    boneHistory ? prevBoneMatrices : std::span<const glm::mat4>{}, draw.Patches);
                 if (queued)
                 {
                     ++vgDiagnostics.Submitted;
@@ -18509,7 +18548,7 @@ namespace OloEngine
                         "'scripts/Fetch-Assets.ps1' (see scripts/assets/asset-manifest.json); "
                         "otherwise check the per-asset warnings above. Do NOT treat a VG measurement "
                         "taken on this scene as meaningful.",
-                        vgDiagnostics.EnabledComponents, vgDiagnostics.UnresolvedAssets,
+                        vgDiagnostics.EnabledComponents - vgDiagnostics.MorphFallbacks, vgDiagnostics.UnresolvedAssets,
                         vgDiagnostics.RegistrationFailures);
                 }
             }
@@ -18772,8 +18811,10 @@ namespace OloEngine
                             m_CrowdRenderer = std::make_unique<CrowdRenderer>();
                         const auto submitStart = std::chrono::steady_clock::now();
                         const auto* morph = m_Registry.try_get<MorphTargetComponent>(entity);
-                        // Select the same vertex buffer updated by EvaluateEntityMorphTargets.
-                        const auto surface = morph ? AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(entity), *model) : model->m_MeshSource;
+                        // Select this entity's per-entity deformed overlay when active (#2126).
+                        const auto surface = morph
+                                                 ? MorphSurfaceSource(AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(entity), *model), morph)
+                                                 : model->m_MeshSource;
                         const auto* patches = surface ? PrepareMaterialOverrides(entity, surface->GetImportedMaterials()) : nullptr;
                         const bool handled = m_CrowdRenderer->Submit(stableEntityId, static_cast<i32>(std::to_underlying(entity)),
                                                                      surface, rig->m_Skeleton, *animation, *crowd, { instData, totalCount }, inlineCount,
@@ -18800,17 +18841,12 @@ namespace OloEngine
                                          material.GetAlphaMode() == AlphaMode::Opaque &&
                                          !material.GetFlag(MaterialFlag::DisableShadowCasting);
 
-                // CPU submissions hold their links until extraction commits.
-                // Compute compaction still uploads before that boundary. A
-                // producer requiring history always takes the linked route.
-                const bool linkInstances = imc.UseGPUSceneHistory || !Renderer3D::UsesGPUInstanceCull(totalCount, true);
                 if (!imc.MeshSource->GetSubmeshes().IsEmpty())
                 {
                     for (i32 i = 0; i < imc.MeshSource->GetSubmeshes().Num(); ++i)
                     {
                         drawLinks.Reset();
-                        if (linkInstances)
-                            drawLinks.Reserve(static_cast<i32>(totalCount));
+                        drawLinks.Reserve(static_cast<i32>(totalCount));
                         for (sizet k = 0; k < totalCount; ++k)
                         {
                             const u64 sourceNamespace = k < inlineCount
@@ -18824,10 +18860,9 @@ namespace OloEngine
                             const u32 link = Renderer3D::ExtractGPUSceneMesh(
                                 stableEntityId, stableInstanceId, imc.MeshSource, static_cast<u32>(i),
                                 instData[k].Transform, materialKey,
-                                linkInstances ? GPUSceneDrawLinkRequest::Link : GPUSceneDrawLinkRequest::None,
+                                GPUSceneDrawLinkRequest::Link,
                                 {}, InstanceTint(instData[k].Color));
-                            if (linkInstances)
-                                drawLinks.Add(link);
+                            drawLinks.Add(link);
                         }
                         auto submesh = Ref<Mesh>::Create(imc.MeshSource, i);
                         auto* packet = Renderer3D::DrawMeshInstanced(
@@ -18860,7 +18895,7 @@ namespace OloEngine
                                                                     submesh->GetBaseIndex(), instData[k].Transform,
                                                                     shadowVao, local.Transform(instData[k].Transform),
                                                                     material.GetFlag(MaterialFlag::TwoSided), 0xFFu,
-                                                                    morphed);
+                                                                    morphed, drawLinks[static_cast<i64>(k)]);
                                 }
                             }
                         }
@@ -18884,21 +18919,10 @@ namespace OloEngine
         {
             OLO_PERF_SCOPE_AUTO("Submit3D::Models");
 
-            // Three passes over the model entities, each its own CPU-ring zone
-            // (#2088): gather and gate, draw, then stage the records and
-            // casters. One interleaved loop read as 20 ms of Submit3D::Models
-            // self time in the KESTREL stress scene's 945 lift and building
-            // models, with nothing to say which part was which.
-            //
-            // The split changes no output. Every model's draws still go to
-            // Model::DrawParallel on their own, so each picks the serial or
-            // the worker branch of SubmitMeshesParallel by its own mesh count
-            // exactly as before, and the records and casters keep their entity
-            // order. The draw pass and the record pass write separate
-            // consumers (the command buckets, against the GPU Scene staging,
-            // the DDGI capture and the shadow caster list) and neither reads
-            // what the other writes. Nothing between the passes adds or
-            // removes a component, so the ModelComponent pointers stay valid.
+            // Keep the three CPU zones (#2088). Stage records before drawing so
+            // each model can pass its links in mesh order, including null slots.
+            // Each model still selects serial or worker submission independently.
+            // No component is added or removed between passes.
             struct ModelSubmission
             {
                 entt::entity Entity;
@@ -18907,6 +18931,7 @@ namespace OloEngine
                 glm::mat4 Transform;
                 u64 StableEntityId;
                 const MaterialOverrideCache* MaterialPatches;
+                sizet FirstLink = 0;
             };
             TArray<ModelSubmission> modelSubmissions;
             {
@@ -18965,6 +18990,104 @@ namespace OloEngine
                 }
             }
 
+            TArray<u32> modelLinks;
+            {
+                OLO_PERF_SCOPE_AUTO("Submit3D::ModelRecords");
+                for (ModelSubmission& submission : modelSubmissions)
+                {
+                    const ModelComponent& model = *submission.Model;
+                    const Material* overrideMaterial = submission.OverrideMaterial;
+                    const glm::mat4& modelTransform = submission.Transform;
+                    const u64 stableEntityId = submission.StableEntityId;
+                    const MaterialOverrideCache* materialPatches = submission.MaterialPatches;
+
+                    // ONE pass over the model's meshes, feeding three consumers:
+                    // the canonical GPU Scene records, the DDGI capture, and the
+                    // shadow caster list. Model::DrawParallel only enqueues colour
+                    // draws, so without this loop a ModelComponent reaches neither
+                    // ShadowRenderPass nor — before issue #1065 — the GPU Scene at
+                    // all.
+                    //
+                    // The loop itself is no longer gated on the shadow / DDGI
+                    // toggles: ray tracing must see this geometry whether or not
+                    // the scene casts shadows. Each of those two consumers keeps
+                    // its own gate inside.
+                    const bool collectCasters = meshHasActiveShadows || Renderer3D::IsDDGICollectingCasters();
+                    const auto& meshes = model.m_Model->GetMeshes();
+                    const auto& materials = model.m_Model->GetMaterials();
+                    submission.FirstLink = static_cast<sizet>(modelLinks.Num());
+                    for (const auto& submesh : meshes)
+                    {
+                        if (!submesh)
+                        {
+                            modelLinks.Add(GPUSceneDrawLinkNone);
+                            // Model::ProcessMesh returns null on a mesh it refuses
+                            // (index or vertex count past u32, no material mapping)
+                            // and ProcessNode pushes that null into m_Meshes
+                            // unfiltered, so this is real authored geometry that
+                            // produced no record. It never reaches
+                            // ExtractGPUSceneMesh to be counted there, and the
+                            // per-entity LegacyModel report that used to cover it
+                            // is gone — so count it here or the scene inventory
+                            // silently loses a mesh.
+                            Renderer3D::ReportUnsupportedGPUScene(GPUSceneUnsupportedCategory::NotExtractable);
+                            continue;
+                        }
+
+                        // A model keeps its material table on the Model, not on the
+                        // mesh source — a cold-loaded model's per-mesh sources carry
+                        // no imported materials at all — so the resolved material
+                        // and its slot are handed to the staging helper explicitly.
+                        // Resolving it off the mesh source instead would stage every
+                        // Sponza submesh under the flat engine default.
+                        const u32 matIdx = submesh->GetSubmesh().m_MaterialIndex;
+                        const Material* imported = (matIdx < materials.size() && materials[matIdx]) ? materials[matIdx].get() : nullptr;
+                        const Material* patched = ResolveMaterialPatch(materialPatches, imported);
+                        const Material& submeshMaterial =
+                            ResolveSubmeshMaterial(overrideMaterial, patched, imported, GetDefaultMaterial());
+
+                        // The model's node transforms are baked into its vertices
+                        // (Assimp's aiProcess_PreTransformVertices) and
+                        // Model::DrawParallel draws every mesh with the entity
+                        // transform alone, so the entity transform IS each
+                        // submesh's world transform. Anything else here would put
+                        // the traced geometry where the raster frame did not draw
+                        // it — counters up, shadows in the wrong place.
+                        //
+                        modelLinks.Add(StageGPUSceneSubmesh(stableEntityId, submesh->GetMeshSource(),
+                                                            submesh->GetSubmeshIndex(), modelTransform, overrideMaterial,
+                                                            patched, imported, matIdx, submeshMaterial,
+                                                            GPUSceneDrawLinkRequest::Link));
+
+                        if (!collectCasters)
+                        {
+                            continue;
+                        }
+
+                        SubmitDDGICasterIfCollecting(submesh, modelTransform, submeshMaterial);
+
+                        // ShadowDepth.glsl has no UV/albedo sampling, so an alpha-masked
+                        // banner would otherwise project its full geometry as a solid
+                        // shadow. Skip until a separate alpha-aware shadow shader exists.
+                        if (!meshHasActiveShadows || !MaterialCastsShadows(submeshMaterial))
+                            continue;
+
+                        auto va = submesh->GetVertexArray();
+                        if (!va)
+                            continue;
+
+                        // A source a morph rewrites (#2091): its record, never static.
+                        const Ref<MeshSource> submeshSource = submesh->GetMeshSource();
+                        Renderer3D::AddMeshShadowCaster(
+                            va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(), modelTransform,
+                            GetShadowVaoID(submesh),
+                            MorphPaddedBounds(submesh->GetShadowBoundingBox(), MorphDisplacementOf(submeshSource.Raw(), nullptr))
+                                .Transform(modelTransform),
+                            submeshMaterial.GetFlag(MaterialFlag::TwoSided), 0xFFu, MorphDeforms(submeshSource.Raw(), nullptr), modelLinks.Last());
+                    }
+                }
+            }
+
             {
                 OLO_PERF_SCOPE_AUTO("Submit3D::ModelDraws");
                 for (const ModelSubmission& submission : modelSubmissions)
@@ -18996,111 +19119,12 @@ namespace OloEngine
                         }
                     }
 
-                    // Pass entity ID for mouse picking support
+                    // Workers copy link indices only. EndScene resolves them after commit.
+                    const auto links = std::span<const u32>{ modelLinks.GetData(), static_cast<sizet>(modelLinks.Num()) }
+                                           .subspan(submission.FirstLink, model.m_Model->GetMeshes().size());
                     model.m_Model->DrawParallel(submission.Transform, submission.OverrideMaterial, GetDefaultMaterial(),
                                                 static_cast<int>(std::to_underlying(entity)),
-                                                lightmapRegionForMesh, submission.MaterialPatches);
-                }
-            }
-
-            OLO_PERF_SCOPE_AUTO("Submit3D::ModelRecords");
-            for (const ModelSubmission& submission : modelSubmissions)
-            {
-                const ModelComponent& model = *submission.Model;
-                const Material* overrideMaterial = submission.OverrideMaterial;
-                const glm::mat4& modelTransform = submission.Transform;
-                const u64 stableEntityId = submission.StableEntityId;
-                const MaterialOverrideCache* materialPatches = submission.MaterialPatches;
-
-                // ONE pass over the model's meshes, feeding three consumers:
-                // the canonical GPU Scene records, the DDGI capture, and the
-                // shadow caster list. Model::DrawParallel only enqueues colour
-                // draws, so without this loop a ModelComponent reaches neither
-                // ShadowRenderPass nor — before issue #1065 — the GPU Scene at
-                // all.
-                //
-                // The loop itself is no longer gated on the shadow / DDGI
-                // toggles: ray tracing must see this geometry whether or not
-                // the scene casts shadows. Each of those two consumers keeps
-                // its own gate inside.
-                const bool collectCasters = meshHasActiveShadows || Renderer3D::IsDDGICollectingCasters();
-                const auto& meshes = model.m_Model->GetMeshes();
-                const auto& materials = model.m_Model->GetMaterials();
-                for (const auto& submesh : meshes)
-                {
-                    if (!submesh)
-                    {
-                        // Model::ProcessMesh returns null on a mesh it refuses
-                        // (index or vertex count past u32, no material mapping)
-                        // and ProcessNode pushes that null into m_Meshes
-                        // unfiltered, so this is real authored geometry that
-                        // produced no record. It never reaches
-                        // ExtractGPUSceneMesh to be counted there, and the
-                        // per-entity LegacyModel report that used to cover it
-                        // is gone — so count it here or the scene inventory
-                        // silently loses a mesh.
-                        Renderer3D::ReportUnsupportedGPUScene(GPUSceneUnsupportedCategory::NotExtractable);
-                        continue;
-                    }
-
-                    // A model keeps its material table on the Model, not on the
-                    // mesh source — a cold-loaded model's per-mesh sources carry
-                    // no imported materials at all — so the resolved material
-                    // and its slot are handed to the staging helper explicitly.
-                    // Resolving it off the mesh source instead would stage every
-                    // Sponza submesh under the flat engine default.
-                    const u32 matIdx = submesh->GetSubmesh().m_MaterialIndex;
-                    const Material* imported = (matIdx < materials.size() && materials[matIdx]) ? materials[matIdx].get() : nullptr;
-                    const Material* patched = ResolveMaterialPatch(materialPatches, imported);
-                    const Material& submeshMaterial =
-                        ResolveSubmeshMaterial(overrideMaterial, patched, imported, GetDefaultMaterial());
-
-                    // The model's node transforms are baked into its vertices
-                    // (Assimp's aiProcess_PreTransformVertices) and
-                    // Model::DrawParallel draws every mesh with the entity
-                    // transform alone, so the entity transform IS each
-                    // submesh's world transform. Anything else here would put
-                    // the traced geometry where the raster frame did not draw
-                    // it — counters up, shadows in the wrong place.
-                    //
-                    // GPUSceneDrawLinkRequest::None: the record is staged for
-                    // ray tracing and diagnostics, but the raster draw still
-                    // goes out through Model::DrawParallel /
-                    // SubmitMeshesParallel, which carries no draw-link lane
-                    // yet. Giving it one is the raster half of #994
-                    // (Renderer3DMeshSubmission.cpp is the named adapter), not
-                    // this fix — and asking for a link nothing consumes would
-                    // report a permanently unlinked draw every frame.
-                    (void)StageGPUSceneSubmesh(stableEntityId, submesh->GetMeshSource(),
-                                               submesh->GetSubmeshIndex(), modelTransform, overrideMaterial,
-                                               patched, imported, matIdx, submeshMaterial,
-                                               GPUSceneDrawLinkRequest::None);
-
-                    if (!collectCasters)
-                    {
-                        continue;
-                    }
-
-                    SubmitDDGICasterIfCollecting(submesh, modelTransform, submeshMaterial);
-
-                    // ShadowDepth.glsl has no UV/albedo sampling, so an alpha-masked
-                    // banner would otherwise project its full geometry as a solid
-                    // shadow. Skip until a separate alpha-aware shadow shader exists.
-                    if (!meshHasActiveShadows || !MaterialCastsShadows(submeshMaterial))
-                        continue;
-
-                    auto va = submesh->GetVertexArray();
-                    if (!va)
-                        continue;
-
-                    // A source a morph rewrites (#2091): its record, never static.
-                    const Ref<MeshSource> submeshSource = submesh->GetMeshSource();
-                    Renderer3D::AddMeshShadowCaster(
-                        va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(), modelTransform,
-                        GetShadowVaoID(submesh),
-                        MorphPaddedBounds(submesh->GetShadowBoundingBox(), MorphDisplacementOf(submeshSource.Raw(), nullptr))
-                            .Transform(modelTransform),
-                        submeshMaterial.GetFlag(MaterialFlag::TwoSided), 0xFFu, MorphDeforms(submeshSource.Raw(), nullptr));
+                                                lightmapRegionForMesh, submission.MaterialPatches, links);
                 }
             }
         }
@@ -19140,39 +19164,21 @@ namespace OloEngine
                 // cost. There was no way to reach that before: a skinned entity
                 // could not be a virtual mesh at all.
                 //
-                // Skipping HERE rather than there keeps the entity drawn exactly
-                // once in BOTH master-switch states, because the virtual loop's
-                // own classic fallback poses it when the switch is off.
-                if (virtualPathOwnsMeshEntities && m_Registry.all_of<VirtualMeshComponent>(entity))
+                // Only a cluster draw belongs in the unsupported variant count.
+                // Classic fallbacks already reported their canonical records.
+                if (virtualPathOwnsMeshEntities)
                 {
-                    if (const auto& vm = m_Registry.get<VirtualMeshComponent>(entity);
-                        vm.m_Enabled && static_cast<u64>(vm.m_MeshSource) != 0 &&
-                        AssetManager::GetAsset<MeshSource>(vm.m_MeshSource))
+                    if (const auto* vm = m_Registry.try_get<VirtualMeshComponent>(entity);
+                        vm && vm->m_Enabled && static_cast<u64>(vm->m_MeshSource) != 0)
                     {
-                        // An animated VARIANT the canonical path does not
-                        // attempt (issue #1228): this entity is drawn by the
-                        // cluster-LOD DAG, which has no per-submesh triangle
-                        // identity in the records at all and is already counted
-                        // under Virtualized. Counted here too, as a variant
-                        // rather than an instance, so a scene whose characters
-                        // are all virtual reads as "0 canonical, N variants
-                        // elsewhere" instead of as an empty animated census
-                        // that looks like nothing was ever offered.
-                        //
-                        // ...but ONLY when the virtual path really drew it.
-                        // virtualPathOwnsMeshEntities is gated on Deferred
-                        // alone, so with virtual geometry switched OFF that
-                        // loop takes its classic fallback, which stages
-                        // canonical records through SubmitMeshSourceClassic and
-                        // counts this entity as a canonical instance. Ticking a
-                        // variant here as well would count one entity twice,
-                        // under two contradictory headings, in the census whose
-                        // whole job is to say which of the two happened.
-                        if (Renderer3D::GetRendererSettings().VirtualGeometryEnabled)
+                        if (const auto source = AssetManager::GetAsset<MeshSource>(vm->m_MeshSource))
                         {
-                            ++animatedCensus.m_UnsupportedVariants;
+                            if (!VirtualMeshFallback(m_Registry, entity, source, rendererSettings.VirtualGeometryEnabled))
+                            {
+                                ++animatedCensus.m_UnsupportedVariants;
+                            }
+                            continue;
                         }
-                        continue;
                     }
                 }
 
@@ -19181,8 +19187,9 @@ namespace OloEngine
                 // and EvaluateEntityMorphTargets deformed that same mesh; reading
                 // mesh.m_MeshSource here instead would draw an undeformed LOD 0 while
                 // the morph pass had been writing into a different level.
-                const Ref<MeshSource> surfaceSource =
-                    AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(entity), mesh);
+                const auto* morph = m_Registry.try_get<MorphTargetComponent>(entity);
+                const Ref<MeshSource> surfaceSource = MorphSurfaceSource(
+                    AnimatedSurfaceSource(m_Registry.try_get<LODGroupComponent>(entity), mesh), morph);
                 if (!surfaceSource)
                 {
                     // An animated entity that reached submission and produced
@@ -19235,8 +19242,8 @@ namespace OloEngine
                 // (issue #1228). The geometry and material identities below stay
                 // per submesh, which is the whole point of the split -- an
                 // entity has one pose and N surfaces.
-                const GPUSceneAnimatedSurface animatedSurface = MakeGPUSceneAnimatedSurface(
-                    skeleton.m_Skeleton.Raw(), m_Registry.try_get<MorphTargetComponent>(entity));
+                const GPUSceneAnimatedSurface animatedSurface =
+                    MakeGPUSceneAnimatedSurface(skeleton.m_Skeleton.Raw(), morph);
                 // The same canonical entity identity the rigid path uses
                 // (IDComponent UUID, falling back to the entt handle), so an
                 // entity that is skinned today and rigid tomorrow keeps one
@@ -19333,7 +19340,8 @@ namespace OloEngine
                                             worldTransform,
                                             cmd->boneBufferOffset, cmd->boneCount,
                                             SkinnedPoseBounds(MorphPaddedBounds(submesh->GetShadowBoundingBox(), morphDisplacement),
-                                                              worldTransform, boneMatrices));
+                                                              worldTransform, boneMatrices),
+                                            0xFFu, gpuSceneDrawLink);
                                     }
                                     else
                                     {
