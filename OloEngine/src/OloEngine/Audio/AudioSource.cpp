@@ -512,8 +512,9 @@ namespace OloEngine
                           : m_LowPassFilter ? m_LowPassFilter->GetNode()
                                             : soundNode;
 
-        u32 numChannels = ::ma_node_get_output_channels(chainTail, 0);
-        numChannels = std::max(numChannels, 2u); // Ensure at least stereo for reverb send
+        // The splitter must match its neighbours: miniaudio refuses to attach nodes whose
+        // channel counts differ, so forcing stereo cost a mono device its reverb send.
+        const u32 numChannels = ::ma_node_get_output_channels(chainTail, 0);
         ma_splitter_node_config splitterConfig = ::ma_splitter_node_config_init(numChannels);
 
         m_SplitterNode = new ::ma_splitter_node();
