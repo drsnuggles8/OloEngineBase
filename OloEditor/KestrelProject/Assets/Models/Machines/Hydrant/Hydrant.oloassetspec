@@ -1,0 +1,60 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: Hydrant.gltf
+      Kind: AnchoredProp
+      Size: [0.51, 1.99, 0.7]
+      Footprint: [-0.25, -0.2, 0.25, 0.1]
+      CloseUps:
+        - [0.75, 1.25, 1.15, 0.02, 0.7, 0, 44]
+        - [-0.7, 1.5, -1.2, 0, 1.15, -0.15, 44]
+      Notes:
+        Good: >-
+          Water and air standpipes with gate valves, caps on chains, a gauge, a numbered enamel plate on a post that stays visible over a metre of snow, and a spare hose on its hook.
+        Not there yet: >-
+          Reasoned from how such a line has to work; no photograph of one from the early 1960s was found. Every hydrant is number H 4.
+        Made in: >-
+          part of the machines' session, about 40 minutes for 9 parts with their kit.
+    - Mesh: HydrantSnow.gltf
+      Kind: AnchoredProp
+      Size: [1.18, 2.07, 1.14]
+      Footprint: [-0.65, -0.65, 0.6, 0.55]
+      CloseUps:
+        - [0.75, 1.25, 1.15, 0.02, 0.7, 0, 44]
+      Notes:
+        Good: >-
+          Drifted in, with snow on elbows, coil and post.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the machines' session, about 40 minutes for 9 parts with their kit.
+    - Mesh: HoseRun.gltf
+      Kind: Hose
+      Size: [0.83, 0.09, 4.03]
+      Footprint: [-0.45, -2.05, 0.45, 2.0]
+      CloseUps:
+        - [1.1, 0.8, 1.2, 0.05, 0.05, 0, 44]
+      Notes:
+        Good: >-
+          Two hoses in loose curves that begin and end straight, so runs join each other.
+        Not there yet: >-
+          Lies flat: on uneven snow the game has to bend it or keep it short.
+        Made in: >-
+          part of the machines' session, about 40 minutes for 9 parts with their kit.
+    - Mesh: HoseRunSnow.gltf
+      Kind: Hose
+      Size: [1.27, 0.09, 4.03]
+      Footprint: [-0.65, -2.05, 0.65, 2.0]
+      CloseUps:
+        - [1.1, 0.8, 1.2, 0.05, 0.05, 0, 44]
+      Notes:
+        Good: >-
+          Drifted over in places.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the machines' session, about 40 minutes for 9 parts with their kit.

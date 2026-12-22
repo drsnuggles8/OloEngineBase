@@ -69,9 +69,9 @@ ArtPipeline:
       Height: [1.5, 2.1]
       MaxBelowGround: 0.05
       Pivot: BaseCentre
-    # What hangs to one side of its post: finger boards, notices, flags, a fence with its drift. The pivot is the post's foot.
-    - Kind: Sign
-      MaxTriangles: 3000
+    # A prop whose pivot is where it stands, not its middle: finger boards, notices, flags, a fence with its drift, a snow gun.
+    - Kind: AnchoredProp
+      MaxTriangles: 7000
       MaxTextureSize: 2048
       MaxTextureMiB: 28
       MinLodLevels: 2
@@ -107,5 +107,15 @@ ArtPipeline:
       MinLodLevels: 3
       Height: [1, 4]
       MaxBelowGround: 0.10
+      Pivot: BaseCentre
+      RequireFootprint: true
+    # Hoses that lie on the snow: hardly any height, so the height check that catches a wrong scale starts lower.
+    - Kind: Hose
+      MaxTriangles: 2000
+      MaxTextureSize: 2048
+      MaxTextureMiB: 28
+      MinLodLevels: 2
+      Height: [0.05, 0.5]
+      MaxBelowGround: 0.45
       Pivot: BaseCentre
       RequireFootprint: true

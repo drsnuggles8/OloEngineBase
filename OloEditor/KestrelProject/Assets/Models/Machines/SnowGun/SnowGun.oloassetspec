@@ -1,0 +1,36 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: SnowGun.gltf
+      Kind: AnchoredProp
+      Size: [1.21, 1.22, 3.17]
+      Footprint: [-0.65, -2.5, 0.65, 0.7]
+      CloseUps:
+        - [0.95, 1.35, 1.0, 0.02, 0.95, -0.05, 42]
+        - [0.75, 1.15, -0.85, 0.04, 0.85, -0.15, 42]
+        - [-1.5, 0.9, -1.9, 0, 0.35, -1.0, 48]
+      Notes:
+        Good: >-
+          Works as the first guns did: air from behind, water from below, each with its valve; mixing chamber, brass nozzle, a swivel on three pipes, a chain so the legs cannot spread, two hoses dragged away behind.
+        Not there yet: >-
+          No period photograph has a licence that lets it be kept here; the README links the ones it follows. The pressure gauge and the chain are reasoned. The plume is an effect the game has to add.
+        Made in: >-
+          part of the machines' session, about 40 minutes for 9 parts with their kit.
+    - Mesh: SnowGunIced.gltf
+      Kind: AnchoredProp
+      Size: [1.6, 1.23, 3.35]
+      Footprint: [-0.8, -2.5, 0.85, 0.9]
+      CloseUps:
+        - [0.95, 1.35, 1.0, 0.02, 0.95, -0.05, 42]
+        - [0.75, 1.15, -0.85, 0.04, 0.85, -0.15, 42]
+      Notes:
+        Good: >-
+          After a night's work: collars of ice on nozzle and legs, icicles on the chain, hoses half drifted over.
+        Not there yet: >-
+          Ice is a plain glossy material without transparency.
+        Made in: >-
+          part of the machines' session, about 40 minutes for 9 parts with their kit.
