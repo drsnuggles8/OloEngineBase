@@ -121,7 +121,7 @@ namespace Kestrel::Tests
             Apply(scene, N::kEditNode, N::Node{ id, at, kind });
         }
 
-        void Run(Scene& scene, N::Id id, N::Id from, N::Id to, u32 travel, u64 object = 0)
+        void AddRun(Scene& scene, N::Id id, N::Id from, N::Id to, u32 travel, u64 object = 0)
         {
             N::CorridorEdit corridor;
             corridor.Edge = { id, from, to, travel, 200, object };
@@ -173,9 +173,9 @@ namespace Kestrel::Tests
                 const u64 object = BuildObject(scene, i - 1, C::Kind::Lift, "kestrel.lift.t_bar", 600.0f);
                 Apply(scene, N::kEditLift, N::Link{ 100 + i, bottom, top, 300, 200, object });
                 Apply(scene, L::kRegisterCommand, L::RegisterLiftCommand{ 100 + i, ContentRef::FromId("kestrel.lift.t_bar"), object, 600, 0 });
-                Run(scene, 200 + i, kHome, bottom, 60);
-                Run(scene, 210 + i, bottom, kHome, 60);
-                Run(scene, 220 + i, top, bottom, 300);
+                AddRun(scene, 200 + i, kHome, bottom, 60);
+                AddRun(scene, 210 + i, bottom, kHome, 60);
+                AddRun(scene, 220 + i, top, bottom, 300);
             }
         }
 
@@ -445,8 +445,8 @@ namespace Kestrel::Tests
     {
         StartWorld(*m_Scene);
         const u64 trail = BuildObject(*m_Scene, 10, C::Kind::Trail, "kestrel.work.trail", 100.0f);
-        Run(*m_Scene, 231, 11, 10, 300, trail);
-        Run(*m_Scene, 232, 11, 10, 300);
+        AddRun(*m_Scene, 231, 11, 10, 300, trail);
+        AddRun(*m_Scene, 232, 11, 10, 300);
         Hire(*m_Scene, 1);
         Apply(*m_Scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ 232, static_cast<u32>(P::SweepOrder::First), 0 });
         RunUntil(*m_Scene, At(9));
@@ -519,7 +519,7 @@ namespace Kestrel::Tests
         Hire(*m_Scene, 1);
         const u64 order = P::OrderControl(*m_Scene, { .Subject = 7, .Node = 11, .Place = { 0, 95'000 }, .WorkSeconds = 900, .At = Clock::Now(*m_Scene) });
         ASSERT_NE(order, 0u);
-        EXPECT_EQ(P::OrderControl(*m_Scene, { .Subject = 7, .Node = 11, .WorkSeconds = 900 }), order) << "one open order a sector";
+        EXPECT_EQ(P::OrderControl(*m_Scene, { .Subject = 7, .Node = 11, .Place = {}, .WorkSeconds = 900, .At = 0 }), order) << "one open order a sector";
         EXPECT_FALSE(P::ControlledAt(*m_Scene, 7));
         RunUntil(*m_Scene, At(7, 1));
         ASSERT_NE(P::FindTask(PatrolOf(*m_Scene), order), nullptr);
