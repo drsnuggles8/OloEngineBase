@@ -4,6 +4,7 @@
 #include "OloEngine/Renderer/Renderer3D.h"
 
 #include "OloEngine/Renderer/Crowd/CrowdCull.h"
+#include "OloEngine/Renderer/GPUScene/GPUSceneFoliage.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
@@ -259,6 +260,7 @@ namespace OloEngine
         // draw packets, so it is cleared here and nowhere else: a stale entry
         // would give this frame's draw another frame's, or another view's,
         // record.
+        s_Data.Frame.FoliageParents.Reset();
         s_Data.Frame.PendingInstanceCulls.Reset();
         s_Data.Frame.GPUSceneDrawLinks.Reset();
         s_Data.Frame.GPUSceneDrawLinksResolved = false;
@@ -665,6 +667,28 @@ namespace OloEngine
         return link;
     }
 
+    void Renderer3D::ExtractGPUSceneFoliage(u64 owner, const glm::mat4& world, const Ref<StorageBuffer>& parent, bool newPublication)
+    {
+        if (!s_Data.Frame.GPUSceneExtractionActive && !s_Data.PhysicalFrame.LinkingDraws)
+            return;
+
+        // Transform-only parent. The zero geometry key cannot name a mesh.
+        // Ray tracing has its own vegetation surfaces, never trace the parent.
+        GPUSceneDrawLink request{};
+        request.m_InstanceKey.m_EntityId = owner;
+        if (s_Data.Frame.GPUSceneExtractionActive)
+        {
+            GPUSceneInstanceInput input{};
+            input.m_WorldTransform = world;
+            input.m_VisibilityMask = 0u;
+            input.m_Flags = GPUSceneInstanceFlagTransformOnly;
+            s_Data.SceneGPU.ExtractInstance(request.m_InstanceKey, input);
+        }
+        const auto link = static_cast<u32>(s_Data.Frame.GPUSceneDrawLinks.Num());
+        s_Data.Frame.GPUSceneDrawLinks.Add(request);
+        s_Data.Frame.FoliageParents.Add(FoliageParentUpload{ link, parent, newPublication });
+    }
+
     std::span<const InstanceData> Renderer3D::CommitCrowdRaster(u64 owner, std::span<const InstanceData> placements,
                                                                 sizet inlineCount, i32 pickingID, bool reset)
     {
@@ -751,6 +775,17 @@ namespace OloEngine
             link.m_DeformationResetCause = record->DeformationResetCause;
             ++s_Data.Frame.GPUSceneLinkedDraws;
         }
+        for (auto& upload : s_Data.Frame.FoliageParents)
+        {
+            const auto& link = s_Data.Frame.GPUSceneDrawLinks[upload.Link];
+            if (!link.m_Resolved)
+                continue;
+            const GPUScenePlantParent parent{
+                link.m_CurrentTransform, link.m_PreviousTransform, glm::transpose(glm::inverse(link.m_CurrentTransform)), { link.m_Instance.m_Index, link.m_Instance.m_Generation, upload.NewPublication ? 1u : 0u, 0u }
+            };
+            upload.Buffer->SetData(&parent, sizeof(parent));
+        }
+        s_Data.Frame.FoliageParents.Reset();
         s_Data.Frame.GPUSceneDrawLinksResolved = true;
     }
 
@@ -949,6 +984,7 @@ namespace OloEngine
         s_Data.PathTracerEmissive.Shutdown();
         s_Data.PathTracerMaterialTextures.Shutdown();
         s_Data.RasterMaterialTextures.Shutdown();
+        s_Data.Frame.FoliageParents.Reset();
         s_Data.SceneGPU.Reset();
         s_Data.Frame.GPUSceneExtractionActive = false;
         // A reload or backend switch tombstones every record, so every link

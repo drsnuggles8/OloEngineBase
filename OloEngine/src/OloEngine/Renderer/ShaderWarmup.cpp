@@ -443,14 +443,17 @@ void main()
         // function exists to deliver) and issuing one SetTitle (a
         // synchronous window-message call on Windows) per iteration for a
         // bar that changes at most `total` times.
-        constexpr auto kPollInterval = std::chrono::milliseconds(16);
+        constexpr auto kPollInterval = FMonotonicTimeSpan::FromMilliseconds(16);
         const RestoreWindowTitle restoreTitle(window);
         while (!future.IsReady())
         {
             const auto current = static_cast<i32>(prepared.load());
             const f32 progress = total > 0 ? static_cast<f32>(current) / static_cast<f32>(total) : 1.0f;
             RenderProgressFrame(progress, window, label, current, total, phase);
-            std::this_thread::sleep_for(kPollInterval);
+            // A warm cache hit can finish while the first panel is swapping.
+            // Wake on completion instead of charging another full frame.
+            if (future.WaitFor(kPollInterval))
+                break;
         }
 
         RenderProgressFrame(1.0f, window, label, total, total, phase);

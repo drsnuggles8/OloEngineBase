@@ -260,7 +260,7 @@ namespace OloEngine
         for (u32 i = 0; i < m_GPUScene->GetInstanceSlotCount(); ++i)
         {
             const auto* instance = m_GPUScene->GetLiveInstanceRecordBySlot(i);
-            if (!instance)
+            if (!instance || (instance->Flags & GPUSceneInstanceFlagTransformOnly) != 0u)
                 continue;
             const auto* geometry = m_GPUScene->GetLiveGeometryRecordBySlot(instance->GeometryIndex, instance->GeometryGeneration);
             if (geometry && (geometry->Flags & GPUSceneGeometryFlagVirtualTriangles) != 0u)

@@ -67,7 +67,7 @@ namespace OloEngine::Tests
             {
                 rows[i].PositionScale = { xByKind[i % xByKind.size()], 0.0f, 0.5f, 1.0f };
                 rows[i].RotationHeight = { 0.0f, 0.05f, static_cast<f32>(i) / 65537.0f, 0.0f };
-                rows[i].ColorAlpha = { 0.1f, 0.4f, 0.2f, 0.5f };
+                rows[i].ColorAlpha = { 0.1f, 0.4f, 0.2f, static_cast<f32>(i) };
             }
 
             FoliageGPUCuller::LayerResources layer;

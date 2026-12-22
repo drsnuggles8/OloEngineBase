@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/LaunchProgress.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 #include "OloEngine/Renderer/RenderGraphPlanExecutor.h"
 #include "OloEngine/Renderer/RenderGraphOutOfBand.h"
 
@@ -27,6 +28,8 @@ namespace OloEngine::RenderGraphPlanExecutor
         using ExecutionTiming = RenderGraph::ExecutionTiming;
 
         TArray64<ExecutionTiming> timings;
+        if (LaunchProgressChannel::Active)
+            LaunchTimeline::Mark("graph_begin");
         timings.Reserve(input.SubmissionPlan.size());
 
         // One fence/value per immutable plan edge. The plan is backend-neutral;
@@ -476,6 +479,14 @@ namespace OloEngine::RenderGraphPlanExecutor
         // in the backend's continuation command buffer.
         submitPendingFenceOps(/*includeWaitOnly=*/true);
 
+        // Reuse the executor's timings after parallel recording has joined.
+        // The timestamp identifies the graph, not the end of a worker job.
+        if (LaunchProgressChannel::Active)
+        {
+            LaunchTimeline::Mark("graph_end");
+            for (const auto& timing : timings)
+                LaunchTimeline::ReportPass(timing.NodeName.ToView(), timing.CpuMs);
+        }
         return timings;
     }
 } // namespace OloEngine::RenderGraphPlanExecutor

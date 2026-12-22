@@ -265,6 +265,7 @@ namespace OloEngine
             std::set<u32> m_FreeSlots;
             std::vector<RetiredSlot> m_RetiredSlots;
             DirtySlots m_PendingDirtySlots;
+            bool m_RayInstancesChanged = false;
             Ref<StorageBuffer> m_Buffer;
             u32 m_BufferCapacity = 0;
             u32 m_LiveEnd = 0;
@@ -308,6 +309,8 @@ namespace OloEngine
             void Kill(u32 index, u64 frameNumber)
             {
                 auto& slot = m_Slots[index];
+                if constexpr (std::is_same_v<Record, GPUSceneInstance>)
+                    m_RayInstancesChanged |= (m_Records[index].Flags & GPUSceneInstanceFlagTransformOnly) == 0u;
                 slot.m_Live = false;
                 if (AdvanceGeneration(slot.m_Generation))
                 {
@@ -383,6 +386,8 @@ namespace OloEngine
                     return false;
 
                 RecordTable next;
+                // Replacing a world's table retires the old instances without Kill.
+                next.m_RayInstancesChanged = true;
                 next.m_InitialGeneration = highest;
                 next.m_Binding = m_Binding;
                 // Hold the previous version until Upload publishes the new
@@ -426,7 +431,16 @@ namespace OloEngine
             {
                 auto& slot = m_Slots[index];
                 if (!slot.m_Live || !RecordsEqual(m_Records[index], record))
+                {
                     m_PendingDirtySlots.Mark(index);
+                    if constexpr (std::is_same_v<Record, GPUSceneInstance>)
+                    {
+                        // Check both endpoints before overwriting the old record.
+                        // A traceable instance becoming a parent also removes geometry.
+                        m_RayInstancesChanged |= (record.Flags & GPUSceneInstanceFlagTransformOnly) == 0u ||
+                                                 (slot.m_Live && (m_Records[index].Flags & GPUSceneInstanceFlagTransformOnly) == 0u);
+                    }
+                }
                 slot.m_Input = entry.m_Pending;
                 slot.m_Live = true;
                 m_Records[index] = record;
@@ -824,6 +838,7 @@ namespace OloEngine
         void PublishPendingDirtyRanges()
         {
             m_LastFrameUpdate.m_InstanceDirtyRanges = m_Instances.PendingDirtyRanges();
+            m_LastFrameUpdate.m_RayInstancesChanged = m_Instances.m_RayInstancesChanged;
             m_LastFrameUpdate.m_GeometryDirtyRanges = m_Geometries.PendingDirtyRanges();
             m_LastFrameUpdate.m_MaterialDirtyRanges = m_Materials.PendingDirtyRanges();
             m_LastFrameUpdate.m_LightDirtyRanges = m_Lights.PendingDirtyRanges();
@@ -1201,6 +1216,7 @@ namespace OloEngine
             .m_LightDirtyRanges = impl.m_Lights.TakeDirtyRanges(),
             .m_EnvironmentDirtyRanges = impl.m_Environments.TakeDirtyRanges(),
             .m_Stats = stats,
+            .m_RayInstancesChanged = std::exchange(impl.m_Instances.m_RayInstancesChanged, false),
         };
         impl.m_UploadPending = true;
         return impl.m_LastFrameUpdate;

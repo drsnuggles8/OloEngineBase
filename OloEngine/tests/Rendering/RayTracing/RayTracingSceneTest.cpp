@@ -562,6 +562,56 @@ namespace OloEngine::Tests
         EXPECT_TRUE(anyNonOpaque);
     }
 
+    TEST_F(RayTracingSceneFixture, TransformOnlyParentsRetainHistoryWithoutAddingTraceGeometry)
+    {
+        GPUSceneInstanceKey key{};
+        key.m_EntityId = 2u;
+        for (u32 frame = 0; frame < 2; ++frame)
+        {
+            BeginFrame();
+            StageInstance(1, MakeGeometryKey(10, 20), MakeTraceableGeometry(), MakeMaterial());
+            GPUSceneInstanceInput parent{};
+            parent.m_WorldTransform[3].x = 4.0f + static_cast<f32>(frame);
+            parent.m_Flags = GPUSceneInstanceFlagTransformOnly;
+            parent.m_VisibilityMask = 0u;
+            m_GPUScene.ExtractInstance(key, parent);
+            EndFrame();
+            const auto& update = m_GPUScene.GetLastFrameUpdate();
+            EXPECT_FALSE(update.m_InstanceDirtyRanges.IsEmpty());
+            EXPECT_EQ(update.m_RayInstancesChanged, frame == 0u);
+            m_Scene.Update(m_GPUScene);
+
+            const auto* record = m_GPUScene.GetInstanceRecord(m_GPUScene.FindInstance(key));
+            ASSERT_NE(record, nullptr);
+            EXPECT_FLOAT_EQ(record->CurrentTransform.Row0.w, parent.m_WorldTransform[3].x);
+            EXPECT_FLOAT_EQ(record->PreviousTransform.Row0.w, 4.0f);
+            EXPECT_EQ(m_Scene.GetStats().Frame.InstancesSkipped, 0u);
+            EXPECT_EQ(m_Scene.GetStats().Resident.UnsupportedInstances, 0u);
+            EXPECT_EQ(m_Scene.GetStats().Resident.TlasInstances, 1u);
+        }
+    }
+
+    TEST_F(RayTracingSceneFixture, RayHistoryTracksBothSidesOfInstanceRoleChanges)
+    {
+        const auto extract = [this](bool present, u32 flags)
+        {
+            BeginFrame();
+            GPUSceneInstanceInput input{};
+            input.m_Flags = flags;
+            if (present)
+                m_GPUScene.ExtractInstance(GPUSceneInstanceKey{}, input);
+            EndFrame();
+            return m_GPUScene.GetLastFrameUpdate().m_RayInstancesChanged;
+        };
+        EXPECT_FALSE(extract(true, GPUSceneInstanceFlagTransformOnly));
+        EXPECT_TRUE(extract(true, 0u));
+        EXPECT_FALSE(extract(true, 0u));
+        EXPECT_TRUE(extract(true, GPUSceneInstanceFlagTransformOnly));
+        EXPECT_FALSE(extract(false, 0u));
+        EXPECT_TRUE(extract(true, 0u));
+        EXPECT_TRUE(extract(false, 0u));
+    }
+
     TEST_F(RayTracingSceneFixture, UntraceableGeometryIsCountedNotDropped)
     {
         // "Unsupported: counted and reported, with the raster fallback

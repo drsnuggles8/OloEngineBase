@@ -9,7 +9,6 @@
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/MemoryBarrierFlags.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
-#include "OloEngine/Renderer/CameraRelative.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 
@@ -20,6 +19,20 @@ namespace OloEngine
 {
     namespace
     {
+        void UploadCullInput(StorageBuffer& buffer, std::span<const InstanceData> instances)
+        {
+            if (instances.empty())
+                return;
+
+            // Both kernels compact whole records, including GPUSceneRef, even
+            // when a rejected instance becomes the input to the second pass.
+            thread_local TArray<InstanceData> scratch;
+            scratch.Reset();
+            scratch.Append(instances.data(), static_cast<i32>(instances.size()));
+            GPUFrustumCuller::PrepareCullInput({ scratch.GetData(), instances.size() }, Renderer3D::GetRenderOrigin());
+            RenderCommand::UploadBufferSubData(buffer.GetRHIHandle(), 0, static_cast<u32>(instances.size_bytes()), scratch.GetData());
+        }
+
         constexpr u32 kCullWorkgroupSize = 256;
         // DrawElementsIndirectCommand padded to 32 bytes to match the std430
         // shader-side struct (5 active fields + 3 pad uints).
@@ -73,6 +86,20 @@ namespace OloEngine
         static_assert(sizeof(IndirectCommandPOD) == kIndirectBufferSize,
                       "IndirectCommandPOD size must match the std430 InstanceCullIndirect layout");
     } // namespace
+
+    void GPUFrustumCuller::PrepareCullInput(std::span<InstanceData> instances, const glm::vec3& origin)
+    {
+        const glm::vec4 shift(origin, 0.0f);
+        for (auto& instance : instances)
+        {
+            // The material generation can be zero on a resolved instance.
+            if (instance.GPUSceneRef.y == GPUSceneDrawRefUnlinked)
+            {
+                instance.Transform[3] -= shift;
+                instance.PrevTransform[3] -= shift;
+            }
+        }
+    }
 
     GPUFrustumCuller::GPUFrustumCuller() = default;
     GPUFrustumCuller::~GPUFrustumCuller() = default;
@@ -215,26 +242,7 @@ namespace OloEngine
         slot.OutputBuffer->EnsureCapacity(inputCount);
 
         // ── 1. Upload the full input list ────────────────────────────────
-        // Camera-relative (issue #429): the compute shader culls these instances
-        // against world-space frustum planes it extracts from u_ViewProjection
-        // (now the *relative* view-projection) and writes the survivors straight
-        // into the model instance buffer the draw reads, so the transforms must
-        // be render-relative. Shift each instance's transform (and prev
-        // transform) into a scratch copy before upload. No-op at the origin.
-        if (inputCount > 0)
-        {
-            const glm::vec3 origin = Renderer3D::GetRenderOrigin();
-            thread_local TArray<InstanceData> scratch;
-            scratch.Reset();
-            scratch.Append(instances.data(), static_cast<i32>(instances.size()));
-            for (InstanceData& inst : scratch)
-            {
-                inst.Transform = MakeModelRelative(inst.Transform, origin);
-                inst.PrevTransform = MakeModelRelative(inst.PrevTransform, origin);
-            }
-            RenderCommand::UploadBufferSubData(slot.InputBuffer->GetRHIHandle(), 0,
-                                               inputCount * sizeof(InstanceData), scratch.GetData());
-        }
+        UploadCullInput(*slot.InputBuffer, instances);
 
         // ── 2. Seed the indirect command (instanceCount = 0; compute atomic-adds)
         // The indices count / firstIndex / baseVertex come from the mesh; the
@@ -419,25 +427,7 @@ namespace OloEngine
         slot.OutputBuffer->EnsureCapacity(inputCount);
         slot.Phase2Output->EnsureCapacity(inputCount);
 
-        // Camera-relative (issue #429): the phase-1/phase-2 survivors are written
-        // straight into the model instance buffer the draw reads (binding 15) and
-        // the cull tests against the *relative* view-projection, so the uploaded
-        // transforms must be render-relative — mirror the single-phase Cull()
-        // shift. No-op at the origin.
-        if (inputCount > 0)
-        {
-            const glm::vec3 origin = Renderer3D::GetRenderOrigin();
-            thread_local TArray<InstanceData> scratch;
-            scratch.Reset();
-            scratch.Append(instances.data(), static_cast<i32>(instances.size()));
-            for (InstanceData& inst : scratch)
-            {
-                inst.Transform = MakeModelRelative(inst.Transform, origin);
-                inst.PrevTransform = MakeModelRelative(inst.PrevTransform, origin);
-            }
-            RenderCommand::UploadBufferSubData(slot.InputBuffer->GetRHIHandle(), 0,
-                                               inputCount * sizeof(InstanceData), scratch.GetData());
-        }
+        UploadCullInput(*slot.InputBuffer, instances);
 
         // Seed the phase-1 indirect command (compute atomic-adds survivors) and
         // zero the reject counter (compute atomic-adds rejects).

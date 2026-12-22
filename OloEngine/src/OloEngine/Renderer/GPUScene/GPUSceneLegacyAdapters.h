@@ -67,19 +67,5 @@ namespace OloEngine::GPUSceneLegacyAdapters
                       "everything else keeps the camera-relative shift. The fallback branch goes "
                       "when every submission path carries a link.",
         },
-        Adapter{
-            .m_File = "OloEngine/src/OloEngine/Renderer/Instancing/GPUFrustumCuller.cpp",
-            .m_Name = "GPU per-instance frustum cull",
-            .m_UnsupportedCategory = std::nullopt,
-            .m_Exit = "Retire the upload-time shift of both transforms when the culler accepts "
-                      "render-relative records directly (#2115).",
-        },
-        Adapter{
-            .m_File = "OloEngine/src/OloEngine/Terrain/Foliage/FoliageRenderer.cpp",
-            .m_Name = "Foliage instancing",
-            .m_UnsupportedCategory = GPUSceneUnsupportedCategory::Foliage,
-            .m_Exit = "Foliage instancing rides its own vertex stream (OLO_INSTANCE_SINGLE) and "
-                      "never indexes the instance SSBO per instance.",
-        },
     };
 } // namespace OloEngine::GPUSceneLegacyAdapters

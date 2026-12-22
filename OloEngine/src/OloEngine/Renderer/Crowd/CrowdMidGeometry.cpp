@@ -1,13 +1,16 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Crowd/CrowdGeometry.h"
+#include "OloEngine/Core/LaunchTimeline.h"
 
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
+#include "OloEngine/Task/ParallelFor.h"
 
 #include <meshoptimizer.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <limits>
 
@@ -149,17 +152,27 @@ namespace OloEngine
 
     Ref<MeshSource> MakeCrowdMidGeometry(const Ref<MeshSource>& source)
     {
+        const LaunchTimeline::ScopedActivity bake(LaunchTimeline::Activity::Crowd);
         if (!source || source->GetSubmeshes().IsEmpty())
             return source;
-        TArray<u32> indices;
         auto parts = source->GetSubmeshes();
-        for (Submesh& part : parts)
+        // Simplification uses only the original streams. Keep mesh uploads,
+        // material order and absolute index offsets on the calling thread.
+        TArray<TArray<u32>> reduced;
+        reduced.SetNum(parts.Num());
+        std::atomic_bool invalid = false;
+        ParallelFor("CrowdMidParts", parts.Num(), [&](i32 i)
+                    {
+            if (!AppendMidIndices(*source, parts[i], reduced[i]))
+                invalid.store(true, std::memory_order_relaxed); });
+        if (invalid.load(std::memory_order_relaxed))
+            return source;
+        TArray<u32> indices;
+        for (i32 i = 0; i < parts.Num(); ++i)
         {
-            const auto begin = static_cast<u32>(indices.Num());
-            if (!AppendMidIndices(*source, part, indices))
-                return source;
-            part.m_BaseIndex = begin;
-            part.m_IndexCount = static_cast<u32>(indices.Num()) - begin;
+            parts[i].m_BaseIndex = static_cast<u32>(indices.Num());
+            parts[i].m_IndexCount = static_cast<u32>(reduced[i].Num());
+            indices.Append(reduced[i]);
         }
         if (indices.Num() >= source->GetIndices().Num())
             return source;
@@ -182,6 +195,7 @@ namespace OloEngine
 
     Ref<MeshSource> BakeCrowdProxy(const Ref<MeshSource>& geometry, const CrowdClip& clip, u32 frame)
     {
+        const LaunchTimeline::ScopedActivity bake(LaunchTimeline::Activity::Crowd);
         if (!geometry || frame >= clip.FrameCount || !HasPaletteFrames(clip))
             return nullptr;
         TArray<Vertex> vertices(geometry->GetVertices());
@@ -189,9 +203,13 @@ namespace OloEngine
         if (vertices.IsEmpty() || influences.Num() != vertices.Num() || geometry->GetIndices().IsEmpty())
             return nullptr;
         const i32 vertexCount = vertices.Num();
-        for (i32 i = 0; i < vertexCount; ++i)
+        std::atomic_bool invalid = false;
+        ParallelFor("CrowdProxyVertices", vertexCount, 2048, [&](i32 i)
+                    {
             if (!SkinProxyVertex(vertices[i], influences[i], clip, frame))
-                return nullptr;
+                invalid.store(true, std::memory_order_relaxed); });
+        if (invalid.load(std::memory_order_relaxed))
+            return nullptr;
 
         auto proxy = Ref<MeshSource>::Create(MoveTemp(vertices), TArray<u32>(geometry->GetIndices()));
         auto parts = geometry->GetSubmeshes();
@@ -208,6 +226,7 @@ namespace OloEngine
 
     CrowdVertexFrames BakeCrowdVertexFrames(const MeshSource& geometry, u32 submeshIndex, const CrowdClip& clip, u32 maxRecords)
     {
+        const LaunchTimeline::ScopedActivity bake(LaunchTimeline::Activity::Crowd);
         const auto& parts = geometry.GetSubmeshes();
         const auto& vertices = geometry.GetVertices();
         const auto& influences = geometry.GetBoneInfluences();
@@ -237,8 +256,13 @@ namespace OloEngine
         CrowdVertexFrames baked;
         baked.RecordsPerFrame = stride;
         baked.Records.SetNum(static_cast<i32>(count));
-        for (u32 frame = 0; frame < clip.FrameCount; ++frame)
-        {
+        // Each frame owns a header and a disjoint range of packed vertices.
+        // A bad sample rejects the entire table after all writes have joined.
+        std::atomic_bool invalid = false;
+        const i32 framesPerTask = static_cast<i32>(std::max(1u, 2048u / part.m_VertexCount));
+        ParallelFor("CrowdVertexFrames", static_cast<i32>(clip.FrameCount), framesPerTask, [&](i32 frameIndex)
+                    {
+            const u32 frame = static_cast<u32>(frameIndex);
             const u32 first = frame * stride;
             baked.Records[first].CrowdPose = { part.m_BaseVertex, stride, 0u, 0u };
             for (u32 local = 0; local < part.m_VertexCount; ++local)
@@ -248,11 +272,15 @@ namespace OloEngine
                 const u32 lane = local % 4u;
                 DeformedVertex sample;
                 if (!DeformCrowdVertex(vertices[vertex], influences[vertex], clip, frame, sample))
-                    return {};
+                {
+                    invalid.store(true, std::memory_order_relaxed);
+                    return;
+                }
                 record.Transform[lane] = sample.Position;
                 record.Normal[lane] = glm::vec4(sample.Normal, 0.0f);
-            }
-        }
+            } });
+        if (invalid.load(std::memory_order_relaxed))
+            return {};
         return baked;
     }
 } // namespace OloEngine

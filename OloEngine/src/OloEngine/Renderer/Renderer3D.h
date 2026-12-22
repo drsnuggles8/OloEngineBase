@@ -109,6 +109,20 @@ namespace OloEngine
     class AssetReloadedEvent;
     class CommandPacket;
     class FoliageRenderer;
+
+    struct FoliageParentUpload
+    {
+        u32 Link;
+        Ref<StorageBuffer> Buffer;
+        bool NewPublication;
+    };
+
+    template<>
+    struct TIsTriviallyRelocatable<FoliageParentUpload>
+    {
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(FoliageParentUpload::Buffer)>;
+    };
+
     class Window;
     class MaterialOverrideCache;
     struct FramebufferSpecification;
@@ -655,6 +669,7 @@ namespace OloEngine
         // extracts it once per frame, just before the registry commits.
         static void ExtractGPUSceneEnvironment();
         static void ReportUnsupportedGPUScene(GPUSceneUnsupportedCategory category, u32 count = 1);
+        static void ExtractGPUSceneFoliage(u64 owner, const glm::mat4& world, const Ref<StorageBuffer>& parent, bool newPublication);
         // Foliage's per-instance representation census (issue #1230): how much
         // foliage has canonical identity, how it is represented, and what the
         // raster path cannot draw. Reported once per FoliageComponent.
@@ -2291,7 +2306,7 @@ namespace OloEngine
             // The far card's normal lane (#1533, FoliageLod::CardNormalLane): 0 for
             // a legacy card, whose +Y normal and instance yaw are untouched;
             // otherwise the card is the layer mesh's bake, faced to the eye.
-            f32 cardNormalLane = 0.0f);
+            f32 cardNormalLane = 0.0f, RHI::ResourceHandle plantParent = {}, RHI::ResourceHandle plantTable = {});
 
         // Water rendering parameters (grouped to avoid 25+ parameter function)
         struct WaterDrawParams
@@ -3179,6 +3194,7 @@ namespace OloEngine
             // once in EndScene. Kept as a vector because a link index is a
             // plain position: the table is never reordered.
             TArray64<GPUSceneDrawLink> GPUSceneDrawLinks;
+            TArray<FoliageParentUpload> FoliageParents;
             TArray<Ref<PendingInstanceCull>> PendingInstanceCulls;
             bool GPUSceneDrawLinksResolved = false;
             u32 GPUSceneLinkedDraws = 0;

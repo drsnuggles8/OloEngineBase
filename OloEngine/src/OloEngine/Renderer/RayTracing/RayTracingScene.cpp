@@ -442,7 +442,7 @@ namespace OloEngine::RayTracing
             for (u32 slot = 0; slot < instanceSlots; ++slot)
             {
                 const GPUSceneInstance* instance = scene.GetLiveInstanceRecordBySlot(slot);
-                if (instance == nullptr)
+                if (instance == nullptr || (instance->Flags & GPUSceneInstanceFlagTransformOnly) != 0u)
                 {
                     continue;
                 }
