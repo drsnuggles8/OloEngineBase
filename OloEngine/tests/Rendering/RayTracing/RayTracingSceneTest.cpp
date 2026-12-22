@@ -410,6 +410,22 @@ namespace OloEngine::Tests
             m_GPUScene.ExtractInstance(MakeInstanceKey(entity, geometryKey), instance);
         }
 
+        // A CPU write changes the geometry class and content revision only.
+        // The instance has no bone palette or skeletal history.
+        void StageRigidMorph(const GPUSceneInstanceKey& key, u32 revision)
+        {
+            auto geometry = MakeTraceableGeometry();
+            if (revision != 0u)
+                geometry.m_Flags |= GPUSceneGeometryFlagDeformed;
+            m_GPUScene.ExtractGeometry(key.m_Geometry, geometry);
+            GPUSceneInstanceInput instance{};
+            instance.m_Material = MakeMaterialKey(key.m_EntityId);
+            m_GPUScene.ExtractMaterial(instance.m_Material, MakeMaterial());
+            instance.m_VisibilityMask = std::numeric_limits<u32>::max();
+            instance.m_DeformedContentRevision = revision;
+            m_GPUScene.ExtractInstance(key, instance);
+        }
+
         // The same, but the instance declares itself ANIMATED — the record a
         // skinned submesh has produced since issue #1228. The geometry is
         // identical to the rigid case on purpose: what makes this surface
@@ -775,6 +791,30 @@ namespace OloEngine::Tests
         EXPECT_EQ(m_Scene.GetStats().Resident.BlasByClass[static_cast<sizet>(GeometryClass::Deformed)], 2u);
     }
 
+    TEST_F(RayTracingSceneFixture, CpuMorphRefitsOnWritesWithoutClaimingBoneHistory)
+    {
+        const auto key = MakeGeometryKey(10, 20);
+        const auto stage = [&](u32 revision)
+        {
+            m_Backend->ClearRecording();
+            BeginFrame();
+            StageRigidMorph(MakeInstanceKey(1, key), revision);
+            EndFrame();
+            m_Scene.Update(m_GPUScene);
+        };
+
+        stage(1);
+        ASSERT_EQ(m_Backend->Builds.size(), 1u);
+        EXPECT_EQ(m_Backend->Builds[0].Class, GeometryClass::Deformed);
+        stage(1);
+        EXPECT_TRUE(m_Backend->Builds.empty());
+        stage(2); // Restore to neutral rewrites the same overlay.
+        ASSERT_EQ(m_Backend->Builds.size(), 1u);
+        EXPECT_EQ(m_Backend->Builds[0].Reason, BuildReason::DeformedRefit);
+        stage(2);
+        EXPECT_TRUE(m_Backend->Builds.empty());
+    }
+
     TEST_F(RayTracingSceneFixture, RigidCrowdMembersShareOneRefitPerMorphWrite)
     {
         const auto key = MakeGeometryKey(10, 20);
@@ -784,10 +824,7 @@ namespace OloEngine::Tests
             BeginFrame();
             for (u64 member : { 1u, 2u })
             {
-                if (revision == 0u)
-                    StageInstance(member, key, MakeTraceableGeometry(), MakeMaterial());
-                else
-                    StageDeformedInstance(member, key, MakeTraceableGeometry(), MakeMaterial(), revision);
+                StageRigidMorph({ .m_EntityId = 1, .m_Geometry = key, .m_InstanceId = member }, revision);
             }
             EndFrame();
             m_Scene.Update(m_GPUScene);
@@ -806,6 +843,8 @@ namespace OloEngine::Tests
         ASSERT_EQ(m_Backend->Builds.size(), 1u);
         EXPECT_EQ(m_Backend->Builds[0].Reason, BuildReason::DeformedRefit);
         EXPECT_EQ(m_Backend->LastInstances.size(), 2u);
+        frame(2);
+        EXPECT_TRUE(m_Backend->Builds.empty());
     }
 
     TEST_F(RayTracingSceneFixture, AnAdvancingPoseRefitsRatherThanRebuilds)

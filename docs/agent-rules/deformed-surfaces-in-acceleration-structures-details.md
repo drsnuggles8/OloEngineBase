@@ -64,10 +64,9 @@ The rest-pose-BLAS defect that motivated this work is written up where the class
 [vulkan-ray-tracing-acceleration-structures.md](vulkan-ray-tracing-acceleration-structures.md), *"a
 corollary that cost a merge to learn"*. The rule it leaves behind governs this file too:
 
-`Classify` asks the two records **directly** — the instance flag for "does this surface deform", the
-geometry flag for "is this stream the deformed one" — rather than trusting an upstream exclusion it
-does not own. `ResidentCounters::AnimatedInstancesRefused` makes the refusal visible, because a
-refusal nobody can see is the same silence in a different shape.
+Use the geometry flag to identify a deformed stream, including a CPU morph overlay whose
+instance has no skeletal history. Use the animated instance flag to reject a missing deformed
+stream. Count those refusals in `ResidentCounters::AnimatedInstancesRefused`.
 
 ## 5. One GeometryClass slot, two independent properties
 

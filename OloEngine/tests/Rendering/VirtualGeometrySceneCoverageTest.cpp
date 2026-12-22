@@ -267,10 +267,11 @@ namespace OloEngine::Tests
         d.EnabledComponents = 12;
         d.UnresolvedAssets = 5;
         d.RegistrationFailures = 3;
-        d.Submitted = 4;
+        d.Submitted = 3;
+        d.MorphFallbacks = 1;
 
-        EXPECT_EQ(d.UnresolvedAssets + d.RegistrationFailures + d.Submitted, d.EnabledComponents)
-            << "The three outcome buckets must partition the enabled components exactly.";
+        EXPECT_EQ(d.UnresolvedAssets + d.RegistrationFailures + d.Submitted + d.MorphFallbacks, d.EnabledComponents)
+            << "The outcome buckets must partition the enabled components exactly.";
 
         // A freshly reset instance is the "nothing to report" state.
         const VirtualMeshRegistry::SubmissionDiagnostics fresh;
@@ -278,6 +279,14 @@ namespace OloEngine::Tests
         EXPECT_EQ(fresh.Submitted, 0u);
         EXPECT_FALSE(fresh.FellBackToClassic);
         EXPECT_FALSE(fresh.SilentlyDrewNothing());
+
+        VirtualMeshRegistry::SubmissionDiagnostics mixed;
+        mixed.EnabledComponents = 1;
+        mixed.MorphFallbacks = 1;
+        EXPECT_FALSE(mixed.SilentlyDrewNothing());
+        ++mixed.EnabledComponents;
+        ++mixed.UnresolvedAssets;
+        EXPECT_TRUE(mixed.SilentlyDrewNothing()) << "a morph fallback must not hide an unrelated failure";
     }
 
     // -------------------------------------------------------------------------

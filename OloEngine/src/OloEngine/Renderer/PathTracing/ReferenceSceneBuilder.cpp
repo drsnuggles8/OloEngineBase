@@ -5,6 +5,7 @@
 #include "OloEngine/Scene/SceneLightmapGather.h"
 
 #include "OloEngine/Animation/AnimatedMeshComponents.h"
+#include "OloEngine/Animation/MorphTargets/MorphTargetComponents.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "OloEngine/Renderer/LightCommon.h"
 #include "OloEngine/Renderer/Material.h"
@@ -643,8 +644,15 @@ namespace OloEngine::PathTracing
                 const Material* overrideMaterial = entity.HasComponent<MaterialComponent>()
                                                        ? &entity.GetComponent<MaterialComponent>().m_Material
                                                        : nullptr;
-                AddMeshEntity(mesh.m_MeshSource, scene.GetWorldTransform(gathered.Handle), overrideMaterial,
-                              scene.PrepareMaterialOverrides(gathered.Handle, mesh.m_MeshSource->GetImportedMaterials()));
+                const Ref<MeshSource> baseSource = Scene::ResolveAnimatedSurface(
+                    entity.HasComponent<LODGroupComponent>() ? &entity.GetComponent<LODGroupComponent>() : nullptr,
+                    mesh);
+                const Ref<MeshSource> meshSource =
+                    entity.HasComponent<MorphTargetComponent>()
+                        ? entity.GetComponent<MorphTargetComponent>().ResolveSurface(baseSource)
+                        : baseSource;
+                AddMeshEntity(meshSource, scene.GetWorldTransform(gathered.Handle), overrideMaterial,
+                              scene.PrepareMaterialOverrides(gathered.Handle, meshSource->GetImportedMaterials()));
             }
         }
 

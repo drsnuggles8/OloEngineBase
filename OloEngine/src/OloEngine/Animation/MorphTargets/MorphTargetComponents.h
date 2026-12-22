@@ -78,21 +78,23 @@ namespace OloEngine
         OLO_SERIALIZE(Skip)
         u32 BaseCacheVertexCount = 0;
 
-        /// The surface the cache was taken FROM, held strongly.
-        ///
-        /// The morph pass deforms a MeshSource's vertex buffer in place, so the
-        /// cached rest surface and the mesh it belongs to are one fact: dropping
-        /// the cache without first writing it back leaves that mesh deformed
-        /// forever, and a later activation then re-caches the deformed vertices as
-        /// the base surface and compounds the expression on itself.
-        ///
-        /// Restoring through whatever mesh happens to be current at the time is not
-        /// good enough — after a mesh swap that handle is the NEW surface, and two
-        /// meshes of equal vertex count would silently take each other's rest data.
-        /// Holding the source makes the restore always target the right mesh, and
-        /// (being strong) also makes BaseCacheKey's address non-recyclable.
+        /// The immutable base source the cache and DeformedSurface were built
+        /// FROM, held strongly (#2126). The morph pass never writes into this
+        /// asset; deformed vertices live on `DeformedSurface` below.
+        /// Holding the source keeps `BaseCacheKey`'s address non-recyclable and
+        /// lets consumers tell whether `DeformedSurface` still matches the
+        /// entity's current base mesh / LOD.
         OLO_SERIALIZE(Skip)
         Ref<MeshSource> BaseCacheSource;
+
+        /// Per-entity deformed-vertex overlay (#2126). Owns its own CPU vertex
+        /// array, GPU vertex buffer, VAOs, and morph write record while sharing
+        /// immutable GPU streams (indices, bone influences, lightmap UVs) with
+        /// `BaseCacheSource`. Null until the entity first activates a morph
+        /// target, and retained across neutral/blink transitions so GPU buffers,
+        /// VAOs, BLASes, and groom layouts stay warm.
+        OLO_SERIALIZE(Skip)
+        Ref<MeshSource> DeformedSurface;
 
         /// Weights refused because they were not finite, cumulative for the session.
         OLO_SERIALIZE(Skip)
@@ -125,7 +127,46 @@ namespace OloEngine
         u32 RefusedSetVertexCount = 0;
 
         MorphTargetComponent() = default;
-        MorphTargetComponent(const MorphTargetComponent&) = default;
+        // Copying (e.g. Scene::DuplicateEntity) copies authored state and target
+        // bindings, but never shares the writable per-entity DeformedSurface
+        // overlay or its cached history (#2126). The copy starts detached and
+        // builds its own overlay on first evaluation.
+        MorphTargetComponent(const MorphTargetComponent& other)
+            : MorphTargets(other.MorphTargets),
+              Weights(other.Weights),
+              RejectedWeightCount(other.RejectedWeightCount),
+              RefusedSet(other.RefusedSet),
+              RefusedSetVertexCount(other.RefusedSetVertexCount)
+        {
+        }
+        MorphTargetComponent& operator=(const MorphTargetComponent& other)
+        {
+            if (this == &other)
+            {
+                return *this;
+            }
+            MorphTargets = other.MorphTargets;
+            Weights = other.Weights;
+            BasePositions.clear();
+            BaseNormals.clear();
+            WasMorphActive = false;
+            AppliedWeights.clear();
+            PrevAppliedWeights.clear();
+            HasAppliedSurface = false;
+            HasMorphHistory = false;
+            RejectDeformationHistory = false;
+            BaseCacheKey = nullptr;
+            BaseCacheVertexCount = 0;
+            BaseCacheSource = nullptr;
+            DeformedSurface = nullptr;
+            RejectedWeightCount = other.RejectedWeightCount;
+            ReportedUnknownTargets = 0;
+            RefusedSet = other.RefusedSet;
+            RefusedSetVertexCount = other.RefusedSetVertexCount;
+            return *this;
+        }
+        MorphTargetComponent(MorphTargetComponent&&) noexcept = default;
+        MorphTargetComponent& operator=(MorphTargetComponent&&) noexcept = default;
 
         /**
          * @brief Set one target's weight, refusing a value that is not finite.
@@ -214,8 +255,11 @@ namespace OloEngine
             return GetOrderedWeightsChecked().Weights;
         }
 
-        /// Drop the cached base surface and the morph history. Called when the data
-        /// the cache was taken from is no longer the data being deformed.
+        /// Drop the cached base surface and per-entity deformed overlay.
+        /// Called when the data the cache was taken from is no longer the data
+        /// being deformed (mesh swap, LOD switch, incompatible morph set).
+        /// The shared base MeshSource is never mutated (#2126), so no restore
+        /// write is needed.
         void InvalidateBaseCache()
         {
             BasePositions.clear();
@@ -223,9 +267,22 @@ namespace OloEngine
             BaseCacheKey = nullptr;
             BaseCacheVertexCount = 0;
             BaseCacheSource = nullptr;
+            DeformedSurface = nullptr;
             WasMorphActive = false;
             // The unknown-target report was about the set that is going away.
             ReportedUnknownTargets = 0;
+        }
+
+        /// Return the per-entity deformed surface if it was built for `base`,
+        /// otherwise `base` itself (#2126).
+        [[nodiscard("consumers must draw the returned surface")]] Ref<MeshSource>
+        ResolveSurface(const Ref<MeshSource>& base) const
+        {
+            if (DeformedSurface && BaseCacheSource == base)
+            {
+                return DeformedSurface;
+            }
+            return base;
         }
 
         /// True when dropping the base cache would actually lose something. The

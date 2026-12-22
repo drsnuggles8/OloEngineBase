@@ -1,6 +1,10 @@
 // OLO_TEST_LAYER: integration
 #include "OloEnginePCH.h"
 #include "RendererAttachedTest.h"
+#include "ProjectIsolation.h"
+#include "TestTempDir.h"
+#include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.h"
 #include "VisualEvidenceGuards.h"
 #include "TestRenderBackend.h"
 #include "OloEngine/Renderer/AnimatedModel.h"
@@ -17,6 +21,7 @@
 #include "OloEngine/Renderer/Crowd/CrowdLod.h"
 #include "OloEngine/Renderer/Crowd/CrowdRenderer.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/MeshOptimization.h"
 #include "OloEngine/Renderer/Passes/SceneRenderPass.h"
 #include "OloEngine/Renderer/Passes/RayTracedShadowPass.h"
 #include "OloEngine/Renderer/RenderCommand.h"
@@ -670,7 +675,9 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(Capture(camera, repeat));
         morph.SetWeight("Lift", 1.0f);
         ASSERT_NO_FATAL_FAILURE(Capture(camera, raised));
-        EXPECT_NEAR(source->GetVertices()[0].Position.y, rest.y + 40.0f, 1.0e-4f);
+        EXPECT_NEAR(source->GetVertices()[0].Position.y, rest.y, 1.0e-4f)
+            << "the morph pass mutated the shared base MeshSource instead of the entity overlay";
+        EXPECT_NEAR(morph.ResolveSurface(source)->GetVertices()[0].Position.y, rest.y + 40.0f, 1.0e-4f);
         EXPECT_EQ(RendererProfiler::GetInstance().GetLastCompletedFrameData().m_AnimatedSubmeshPackets, static_cast<u32>(members.Instances.Num()));
         const f64 floor = VisualEvidence::Rgba8Rmse(neutral.Pixels, repeat.Pixels);
         VisualEvidence::ExpectCapturesAreDistinct({ repeat.Pixels, raised.Pixels }, { "neutral", "raised" }, floor);
@@ -682,6 +689,7 @@ namespace OloEngine::Tests
         morph.SetWeight("Lift", 0.0f);
         ASSERT_NO_FATAL_FAILURE(Capture(camera, restored));
         EXPECT_NEAR(source->GetVertices()[0].Position.y, rest.y, 1.0e-4f);
+        EXPECT_NEAR(morph.ResolveSurface(source)->GetVertices()[0].Position.y, rest.y, 1.0e-4f);
         EXPECT_LE(VisualEvidence::Rgba8Rmse(repeat.Pixels, restored.Pixels), floor + 0.1);
     }
 
@@ -941,22 +949,31 @@ namespace OloEngine::Tests
 
         // The two members share one CPU-written stream. Neither has a skinning
         // dispatch, and a held pose must leave the producer revision alone.
-        const auto check = [](u32& revision)
+        const auto check = [&](u32& revision)
         {
+            const auto surface = morph.ResolveSurface(source);
+            ASSERT_NE(surface.Raw(), source.Raw());
+            EXPECT_EQ(source->GetMorphWriteRevision(), 0u);
             const auto& scene = Renderer3D::GetGPUScene();
             u32 count = 0;
+            u32 geometryIndex = 0;
             const u32 slots = scene.GetInstanceSlotCount();
             for (u32 slot = 0; slot < slots; ++slot)
             {
                 const auto* record = scene.GetLiveInstanceRecordBySlot(slot);
-                if (!record || !(record->Flags & GPUSceneInstanceFlagAnimated))
+                if (!record || record->DeformedContentRevision == 0u)
                     continue;
                 const auto* geometry = scene.GetLiveGeometryRecordBySlot(record->GeometryIndex, record->GeometryGeneration);
                 ASSERT_NE(geometry, nullptr);
                 EXPECT_NE(geometry->Flags & GPUSceneGeometryFlagDeformed, 0u);
-                EXPECT_NE(record->DeformedContentRevision, 0u);
+                EXPECT_EQ(record->Flags & GPUSceneInstanceFlagAnimated, 0u);
+                EXPECT_EQ(record->DeformedContentRevision, surface->GetMorphWriteRevision());
                 if (count++ == 0u)
+                {
+                    geometryIndex = record->GeometryIndex;
                     revision = record->DeformedContentRevision;
+                }
+                EXPECT_EQ(record->GeometryIndex, geometryIndex);
                 EXPECT_EQ(record->DeformedContentRevision, revision);
             }
             EXPECT_EQ(count, 2u);
@@ -986,6 +1003,8 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(Capture(camera, after));
         ASSERT_NO_FATAL_FAILURE(check(held));
         EXPECT_EQ(held, high);
+        if (trace)
+            EXPECT_EQ(Renderer3D::GetRayTracingStats().Frame.BlasRefits, 0u);
         EXPECT_GT(ChangedPixels(before, after), 100u);
         WriteCrowdFrame(before, "Crowd", "RigidMorphLow");
         WriteCrowdFrame(after, "Crowd", "RigidMorphHigh");
@@ -1408,4 +1427,272 @@ namespace OloEngine::Tests
         EXPECT_EQ(vsmAllVsNear, 0u);
         EXPECT_GT(vsmDiff, 20u);
     }
+
+    namespace
+    {
+        [[nodiscard]] std::string PathName(RenderingPath path)
+        {
+            switch (path)
+            {
+                case RenderingPath::Forward:
+                    return "Forward";
+                case RenderingPath::ForwardPlus:
+                    return "ForwardPlus";
+                case RenderingPath::Deferred:
+                    return "Deferred";
+                default:
+                    return "Other";
+            }
+        }
+    } // namespace
+
+    // Issue #2126: a morphing entity's main draw and shadow map must deform by the
+    // same amount, while an unmorphed sibling sharing the same base MeshSource keeps
+    // its rest shape in both. Seen from straight above, each caster's height can be
+    // read twice from one frame: from the perspective reach of its drawn top edge,
+    // and from the length of its shadow under a 45-degree sun.
+    class PerEntityMorphShadowEvidence : public RendererAttachedTest, public ::testing::WithParamInterface<RenderingPath>
+    {
+      protected:
+        static constexpr u32 kSize = 384;
+        static constexpr f32 kCameraHeight = 14.0f;
+        static constexpr f32 kCameraFovDeg = 50.0f;
+        static constexpr f32 kRestHeight = 1.0f;
+        static constexpr f32 kMorphRaise = 4.0f;
+        static constexpr f32 kCasterHalfWidth = 0.5f;
+        static constexpr f32 kMorpherZ = -2.2f;
+        static constexpr f32 kSiblingZ = 2.2f;
+        // The shadow bias shortens each shadow by about 0.14 m, and one pixel of the
+        // drawn edge is up to 0.15 m of height. The morph raises the caster by 4 m.
+        static constexpr f32 kHeightTolerance = 0.4f;
+
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        [[nodiscard]] static f32 PixelsPerMetre()
+        {
+            return static_cast<f32>(kSize) / (2.0f * kCameraHeight * std::tan(glm::radians(kCameraFovDeg) * 0.5f));
+        }
+
+        // The pixel over a ground-plane point: +X is right, -Z is up, rows are bottom-up.
+        [[nodiscard]] static glm::ivec2 GroundToPixel(f32 x, f32 z)
+        {
+            const f32 centre = static_cast<f32>(kSize) * 0.5f;
+            return { static_cast<i32>(centre + x * PixelsPerMetre()), static_cast<i32>(centre - z * PixelsPerMetre()) };
+        }
+
+        [[nodiscard]] static glm::vec3 PixelAt(const Frame& frame, i32 x, i32 y)
+        {
+            const sizet i = (static_cast<sizet>(y) * frame.Width + static_cast<sizet>(x)) * 4u;
+            return { frame.Pixels[i], frame.Pixels[i + 1u], frame.Pixels[i + 2u] };
+        }
+
+        [[nodiscard]] static f32 LumaAt(const Frame& frame, i32 x, i32 y)
+        {
+            return glm::dot(PixelAt(frame, x, y), glm::vec3(0.2126f, 0.7152f, 0.0722f));
+        }
+
+        // The casters are the only red surfaces, lit or shadowed.
+        [[nodiscard]] static bool IsCaster(const Frame& frame, i32 x, i32 y)
+        {
+            const glm::vec3 c = PixelAt(frame, x, y);
+            return c.r > 1.5f * c.g && c.r > 1.5f * c.b && c.r > 10.0f;
+        }
+
+        // The main draw's height: the caster's top outer edge, |centreZ| + half width from
+        // the camera axis, projects onto the ground plane at edge * eye / (eye - height).
+        // Zero when no caster is drawn.
+        [[nodiscard]] static f32 DrawnHeight(const Frame& frame, f32 centreZ)
+        {
+            const i32 centre = static_cast<i32>(kSize / 2u);
+            const i32 step = centreZ < 0.0f ? -1 : 1;
+            i32 y = centreZ < 0.0f ? static_cast<i32>(kSize) - 1 : 0;
+            while (y != centre && !IsCaster(frame, centre, y))
+                y += step;
+            if (y == centre)
+                return 0.0f;
+            const f32 reach = std::abs(static_cast<f32>(y) + 0.5f - static_cast<f32>(centre)) / PixelsPerMetre();
+            return kCameraHeight * (1.0f - (std::abs(centreZ) + kCasterHalfWidth) / reach);
+        }
+
+        // The shadow map's height: under the 45-degree sun the unbroken shadow reaches
+        // height metres past the caster's -X face. Zero when there is no shadow.
+        [[nodiscard]] static f32 ShadowHeight(const Frame& frame, f32 centreZ)
+        {
+            const glm::ivec2 lit = GroundToPixel(3.0f, 0.0f);
+            const f32 threshold = 0.6f * LumaAt(frame, lit.x, lit.y);
+            const glm::ivec2 start = GroundToPixel(-1.0f, centreZ);
+            i32 x = start.x;
+            while (x >= 0 && LumaAt(frame, x, start.y) < threshold)
+                --x;
+            if (x == start.x)
+                return 0.0f;
+            return (static_cast<f32>(kSize) * 0.5f - static_cast<f32>(x + 1)) / PixelsPerMetre() - kCasterHalfWidth;
+        }
+
+        // Pixels that differ at all in the half of the frame that holds the sibling.
+        [[nodiscard]] static u32 SiblingHalfChangedPixels(const Frame& a, const Frame& b)
+        {
+            u32 changed = 0;
+            for (i32 y = 0; y < static_cast<i32>(kSize / 2u); ++y)
+                for (i32 x = 0; x < static_cast<i32>(kSize); ++x)
+                {
+                    const glm::vec3 delta = glm::abs(PixelAt(a, x, y) - PixelAt(b, x, y));
+                    if (std::max({ delta.r, delta.g, delta.b }) > 2.0f)
+                        ++changed;
+                }
+            return changed;
+        }
+
+        void BuildScene() override
+        {
+            EnableRendering(kSize, kSize);
+            auto& scene = GetScene();
+            scene.SetGridVisible(false);
+            scene.SetWorldAxisHelperVisible(false);
+            scene.SetLightGizmosVisible(false);
+            scene.SetCameraFrustumsVisible(false);
+
+            Renderer3D::GetRendererSettings().Path = GetParam();
+            Renderer3D::ApplyRendererSettings();
+
+            Entity ground = scene.CreateEntity("Ground");
+            ground.GetComponent<TransformComponent>().Translation = { 0.0f, -0.5f, 0.0f };
+            ground.GetComponent<TransformComponent>().Scale = { 40.0f, 1.0f, 40.0f };
+            RunInFrame([&]
+                       { ground.AddComponent<MeshComponent>(MeshPrimitives::CreateCube()->GetMeshSource()); });
+
+            Entity sun = scene.CreateEntity("Sun");
+            auto& light = sun.AddComponent<DirectionalLightComponent>();
+            light.m_Direction = glm::normalize(glm::vec3(-1.0f, -1.0f, 0.0f));
+            light.m_Intensity = 3.5f;
+            light.m_CastShadows = true;
+        }
+
+        Entity AddCaster(const char* name, const Ref<MeshSource>& mesh, f32 z)
+        {
+            Entity caster = GetScene().CreateEntity(name);
+            caster.GetComponent<TransformComponent>().Translation = { 0.0f, 0.5f * kRestHeight, z };
+            caster.AddComponent<MeshComponent>(mesh);
+            caster.AddComponent<MaterialComponent>().m_Material.SetBaseColorFactor(glm::vec4(0.9f, 0.02f, 0.02f, 1.0f));
+            return caster;
+        }
+    };
+
+    TEST_P(PerEntityMorphShadowEvidence, ShadowAndMainDrawAgreeForTheMorphingEntityAndItsSibling)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const std::string path = PathName(GetParam());
+
+        Ref<MeshSource> sharedBase;
+        RunInFrame([&]
+                   {
+            sharedBase = MeshPrimitives::CreateCube()->GetMeshSource();
+            // An imported mesh carries a welded shadow index buffer; the primitive does not.
+            MeshOptimization::GenerateShadowIndices(*sharedBase);
+            const u32 vertexCount = static_cast<u32>(sharedBase->GetVertices().Num());
+            MorphTarget tall("Tall", vertexCount);
+            for (u32 i = 0; i < vertexCount; ++i)
+            {
+                if (sharedBase->GetVertices()[i].Position.y > 0.0f)
+                    tall.Vertices[i].DeltaPosition = { 0.0f, kMorphRaise, 0.0f };
+            }
+            auto targets = Ref<MorphTargetSet>::Create();
+            targets->AddTarget(tall);
+            sharedBase->SetMorphTargets(targets); });
+        ASSERT_TRUE(sharedBase && sharedBase->HasShadowIndices());
+
+        Entity morpher = AddCaster("MorphingCaster", sharedBase, kMorpherZ);
+        AddCaster("UnmorphedSibling", sharedBase, kSiblingZ);
+        auto& morph = morpher.AddComponent<MorphTargetComponent>();
+
+        EditorCamera camera(kCameraFovDeg, 1.0f, 0.1f, 100.0f);
+        camera.SetViewportSize(static_cast<f32>(kSize), static_cast<f32>(kSize));
+        camera.SetPose({ 0.0f, kCameraHeight, 0.0f }, 0.0f, glm::half_pi<f32>());
+
+        const auto capture = [&](f32 weight, const char* feature, Frame& out)
+        {
+            ASSERT_TRUE(morph.SetWeight("Tall", weight));
+            RunEditorFrames(camera, 4);
+            ASSERT_TRUE(ReadbackComposite(out.Pixels, out.Width, out.Height));
+            ASSERT_EQ(out.Width, kSize);
+            ASSERT_EQ(out.Height, kSize);
+            ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(out, feature, path));
+        };
+        Frame rest, morphed;
+        ASSERT_NO_FATAL_FAILURE(capture(0.0f, "PerEntityMorphShadowOff", rest));
+        ASSERT_NO_FATAL_FAILURE(capture(1.0f, "PerEntityMorphShadow", morphed));
+
+        EXPECT_FALSE(sharedBase->IsMorphWritten()) << "the morph was written into the shared base";
+        const Ref<MeshSource> surface = morph.ResolveSurface(sharedBase);
+        ASSERT_NE(surface.Raw(), sharedBase.Raw());
+        EXPECT_FALSE(surface->HasShadowIndices()) << "the overlay kept the base's welded shadow indices";
+
+        const auto& gpuScene = Renderer3D::GetGPUScene();
+        u32 overlays = 0;
+        const u32 slots = gpuScene.GetInstanceSlotCount();
+        for (u32 slot = 0; slot < slots; ++slot)
+        {
+            const auto* instance = gpuScene.GetLiveInstanceRecordBySlot(slot);
+            if (!instance || instance->DeformedContentRevision == 0u)
+                continue;
+            const auto* geometry = gpuScene.GetLiveGeometryRecordBySlot(instance->GeometryIndex, instance->GeometryGeneration);
+            ASSERT_NE(geometry, nullptr);
+            EXPECT_NE(geometry->Flags & GPUSceneGeometryFlagDeformed, 0u);
+            EXPECT_EQ(instance->Flags & GPUSceneInstanceFlagAnimated, 0u);
+            EXPECT_EQ(instance->DeformedContentRevision, surface->GetMorphWriteRevision());
+            ++overlays;
+        }
+        EXPECT_EQ(overlays, 1u) << "only the morphing cube has a deformed stream";
+
+        const auto expectHeights = [&](const Frame& frame, const char* what, f32 z, f32 height)
+        {
+            const f32 drawn = DrawnHeight(frame, z);
+            const f32 shadow = ShadowHeight(frame, z);
+            std::cout << "[ MORPH_SHADOW ] " << path << ' ' << what << " expected=" << height
+                      << " drawn=" << drawn << " shadow=" << shadow << '\n';
+            EXPECT_NEAR(drawn, height, kHeightTolerance) << what << ": main draw";
+            EXPECT_NEAR(shadow, height, kHeightTolerance) << what << ": shadow map";
+            EXPECT_NEAR(drawn, shadow, kHeightTolerance) << what << ": main draw and shadow disagree";
+        };
+        expectHeights(rest, "morpher at weight 0", kMorpherZ, kRestHeight);
+        expectHeights(rest, "sibling at weight 0", kSiblingZ, kRestHeight);
+        expectHeights(morphed, "morpher at weight 1", kMorpherZ, kRestHeight + kMorphRaise);
+        expectHeights(morphed, "sibling at weight 1", kSiblingZ, kRestHeight);
+        EXPECT_EQ(SiblingHalfChangedPixels(rest, morphed), 0u) << "the unmorphed sibling changed when the other entity morphed";
+
+        if (GetParam() == RenderingPath::Deferred)
+        {
+            ProjectIsolation::ScopedProjectRestore project;
+            ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(TempDir("project"), "MorphFallback"));
+            const auto handle = AssetManager::AddMemoryOnlyAsset(sharedBase);
+            ASSERT_NE(static_cast<u64>(handle), 0u);
+            morpher.AddComponent<VirtualMeshComponent>().m_MeshSource = handle;
+            struct RestoreVirtualGeometry
+            {
+                bool Enabled = Renderer3D::GetRendererSettings().VirtualGeometryEnabled;
+                ~RestoreVirtualGeometry()
+                {
+                    Renderer3D::GetRendererSettings().VirtualGeometryEnabled = Enabled;
+                    Renderer3D::ApplyRendererSettings();
+                }
+            } restore;
+            Renderer3D::GetRendererSettings().VirtualGeometryEnabled = true;
+            Renderer3D::ApplyRendererSettings();
+            Frame fallback;
+            ASSERT_NO_FATAL_FAILURE(capture(1.0f, "PerEntityMorphShadowVirtual", fallback));
+            EXPECT_EQ(VirtualMeshRegistry::Get().GetSubmissionDiagnostics().MorphFallbacks, 1u);
+            expectHeights(fallback, "virtual morpher", kMorpherZ, kRestHeight + kMorphRaise);
+            expectHeights(fallback, "sibling beside virtual morpher", kSiblingZ, kRestHeight);
+        }
+    }
+
+    INSTANTIATE_TEST_SUITE_P(
+        AllPaths,
+        PerEntityMorphShadowEvidence,
+        ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred),
+        [](const ::testing::TestParamInfo<RenderingPath>& info)
+        { return PathName(info.param); });
 } // namespace OloEngine::Tests
