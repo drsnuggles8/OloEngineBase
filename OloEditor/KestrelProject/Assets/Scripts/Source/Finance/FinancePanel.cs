@@ -65,7 +65,8 @@ namespace Kestrel
         // What each loan row shows (an offer's product key or an owed loan's ID, 0 for
         // nothing) and what it showed when its button went down. A month end can pay a
         // loan off and move the others up while the player holds the button.
-        private readonly ulong[] m_LoanShown = new ulong[Offers + Owed], m_LoanHeld = new ulong[Offers + Owed];
+        private readonly ulong[] m_LoanShown = new ulong[Offers + Owed];
+        private readonly RowClicks<ulong> m_LoanPresses = new RowClicks<ulong>(Offers + Owed);
         private readonly Entity m_LoansPrevious, m_LoansNext;
         private readonly ButtonClick m_LoansPreviousClick, m_LoansNextClick;
         private readonly UITextComponent m_LoansPage;
@@ -325,14 +326,11 @@ namespace Kestrel
             ulong offer = 0, owed = 0;
             for (int i = 0; i < m_LoanClicks.Length; ++i)
             {
-                bool held = m_LoanClicks[i].IsPressed;
-                bool clicked = m_LoanClicks[i].Poll();
-                if (!held && m_LoanClicks[i].IsPressed)
-                    m_LoanHeld[i] = m_LoanShown[i];
-                if (clicked && loansOpen && i < Offers)
-                    offer = m_LoanHeld[i];
-                else if (clicked && loansOpen)
-                    owed = m_LoanHeld[i];
+                ulong? clicked = m_LoanPresses.Poll(i, m_LoanClicks[i], m_LoanShown[i]);
+                if (clicked is ulong loan && loansOpen && i < Offers)
+                    offer = loan;
+                else if (clicked is ulong debt && loansOpen)
+                    owed = debt;
             }
             bool previous = m_LoansPreviousClick.Poll(), next = m_LoansNextClick.Poll();
             if (loansOpen && previous != next)
