@@ -64,6 +64,15 @@ namespace OloEngine
         // The open project's tier as authored, before the player's settings replaced it: what a
         // player's graphics choice resolves against (UserGraphicsSettings::Resolve).
         std::optional<QualityTieringSettings> s_ProjectTiering;
+        // The display settings the window last took, none after it refused some.
+        std::optional<UserDisplaySettings> s_AppliedDisplay;
+
+        void ApplyDisplay(const UserDisplaySettings& display)
+        {
+            const bool applied = ApplyUserDisplaySettings(Application::Get().GetWindow(), display, s_AppliedDisplay);
+            UserSettings::ReportDisplayApplied(applied);
+            s_AppliedDisplay = applied ? std::optional(display) : std::nullopt;
+        }
 
         // --windowed, --borderless and --fullscreen choose this session's window mode over the
         // saved one; the menu then shows it, and a save keeps the saved one until the player
@@ -95,7 +104,7 @@ namespace OloEngine
         // recording, which a window resize must not happen inside).
         void ApplyChangedUserSettings(const UserSettingsData& settings)
         {
-            UserSettings::ReportDisplayApplied(ApplyUserDisplaySettings(Application::Get().GetWindow(), settings.Display));
+            ApplyDisplay(settings.Display);
             ApplyUserAudioSettings(settings.Audio);
             if (auto project = Project::GetActive())
             {
@@ -455,7 +464,7 @@ namespace OloEngine
                 return;
 
             const auto& settings = UserSettings::Get();
-            UserSettings::ReportDisplayApplied(ApplyUserDisplaySettings(Application::Get().GetWindow(), settings.Display));
+            ApplyDisplay(settings.Display);
             ApplyUserAudioSettings(settings.Audio);
             OLO_CORE_INFO("[Settings] {} {}x{}, vsync {}, graphics {}, master volume {:.2f}", ToString(settings.Display.Mode),
                           Application::Get().GetWindow().GetWidth(), Application::Get().GetWindow().GetHeight(),
@@ -839,6 +848,11 @@ namespace OloEngine
             }
 
             EventDispatcher dispatcher(e);
+            if (const auto* shell = GetAppShell(); shell && shell->TextTyped && m_ActiveScene && !m_PendingScene)
+            {
+                dispatcher.Dispatch<KeyTypedEvent>([shell](const KeyTypedEvent& typed)
+                                                   { return shell->TextTyped(static_cast<u32>(typed.GetKeyCode())); });
+            }
             dispatcher.Dispatch<WindowResizeEvent>(OLO_BIND_EVENT_FN(RuntimeLayer::OnWindowResize));
             dispatcher.Dispatch<KeyPressedEvent>(OLO_BIND_EVENT_FN(RuntimeLayer::OnKeyPressed));
         }
