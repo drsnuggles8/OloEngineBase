@@ -77,6 +77,17 @@ shows a hard rim in low sun.
 **A picture is the front of its board, never a sheet laid on it** (`Builder.picture`). A few millimetres are less than the
 depth buffer can tell apart far from the world's origin: at 35 m the piste map vanished behind its own board on Vulkan.
 
+**Nothing stands in front of a door, a gate, steps, a counter or a bench.** Signs, rails and tables go beside the way, on
+open ground. The export refuses the rest (`Builder.approach`); the owner found the ski school's sign in the middle of
+its steps on 2026-12-22.
+
+**Preview the back of a roof as the game draws it.** Blender shows both sides of a face, the game one. The export refuses a
+part that shows more than 1 % backs.
+
+**Scenery is plainer, never emptier.** A valley house is seen from the piste, so it takes the village kit's plain parts
+(`plain_window`, `plain_foot`, `shingles(piece=2.2)`): same outline, depth and colours at about a fifth of the
+triangles. It still has a complete roof and four finished sides.
+
 ## Sharpness
 
 At one metre a 1080p picture shows about 1,000 pixels per metre, so that is what the shared sheets hold (#2147, 2026-12-22):
@@ -89,8 +100,9 @@ At one metre a 1080p picture shows about 1,000 pixels per metre, so that is what
 | LimeRender | 2048 | 341 → 1,024 along the wall, 683 up it | 4 → 12 MiB |
 | ShingleRoof | 2048 | 427 → 853 | 4 → 12 MiB |
 | SnowSettled | 1024 | 256 → 512 | 1 → 3 MiB |
-| TrimSlope, TrimSigns, TrimProps, TrimMachine (new), each | 2048 | — → 1,024 | 12 MiB |
-| **All fourteen** | | | **29 → 159 MiB**, 2.6 % of a 6 GB card |
+| GravelYard (new) | 2048 | — → 683 | 12 MiB |
+| TrimSlope, TrimSigns, TrimBoards, TrimProps, TrimMachine (new), each | 2048 | — → 1,024 (TrimBoards 930) | 12 MiB |
+| **All sixteen** | | | **29 → 183 MiB**, 3 % of a 6 GB card |
 
 The ORM map (occlusion, roughness, metal) has half the pixels: nobody can see the difference, and it saves 4 MiB a sheet.
 Compared from the same camera before choosing: 4096-pixel sheets look the same from 0.85 m and a little crisper from 0.45 m, for
@@ -132,8 +144,8 @@ LOD 0 triangles, texture memory and LOD levels per kind, in
 | WallProp, WireSpan | 2,500; 1,000 | 2,044; 864 | 28; 16 MiB | 27; 12 MiB | 1 | new: hangs on a wall, or between two poles |
 | Vehicle, Drag, Hose | 25,000; 6,000; 2,300 | 14,871; 2,608; 2,132 | 40; 28; 28 MiB | 36; 24; 15 MiB | 3; 3; 2 | new: groomer, what it pulls, what lies on the snow |
 
-**Texture memory is shared.** A part's figure is the most it can add: all fourteen scan-based sets together take 159 MiB,
-however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The six
+**Texture memory is shared.** A part's figure is the most it can add: all sixteen scan-based sets together take 183 MiB,
+however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The seven
 newest: TrimVillage holds what only some buildings carry (red shutters, copper, awning, painted window surrounds, signs, the church
 clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do. TrimSlope, TrimSigns, TrimProps and TrimMachine serve the piste, the signs, the terrace and
 the groomer; a post, a marker or a flag takes everything from one of them, so the game can draw all of a kind in one batch.

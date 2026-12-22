@@ -67,6 +67,9 @@ def rot_y(degrees: float) -> Matrix:
     return Matrix(((c, 0, s), (0, 1, 0), (-s, 0, c)))
 
 
+BACKS_ALLOWED = 0.01  # share of an asset's visible area; see Builder._refuse_backs
+
+
 class Builder:
     """Accumulates one asset's geometry in engine space, one submesh per library material."""
 
@@ -113,6 +116,44 @@ class Builder:
         that has anything in it; the ski school once had its sign in front of the steps (#2147)."""
         rot, origin = self._stack[-1]
         self._approaches.append((what, rot.copy(), origin.copy(), Vector(low), Vector(high)))
+
+    def _refuse_backs(self, name: str) -> None:
+        """Look at the part from sixteen sides, level and from above, and refuse it if too much of what shows is a face's back.
+
+        The game does not draw backs, Blender's renders do: the left half of every iron roof was missing in the game's eyes and
+        looked right in every preview (#2147). A little is unavoidable (a slit between two boards), hence BACKS_ALLOWED. Faces
+        with a twin facing the other way, such as canvas, do not count, nor does what lies below the ground.
+        """
+        from mathutils.bvhtree import BVHTree
+
+        self.bm.normal_update()
+        tree = BVHTree.FromBMesh(self.bm)
+        points = [v.co for v in self.bm.verts if v.co.z > 0.02] or [v.co for v in self.bm.verts]  # a hanging part lies below its pivot
+        floor = 0.02 if any(v.co.z > 0.02 for v in self.bm.verts) else -math.inf
+        low, high = (Vector(f(p[k] for p in points) for k in range(3)) for f in (min, max))
+        middle, reach = (low + high) / 2, (high - low).length / 2
+        seen, backs = 0, []
+        for level in (4.0, 32.0):
+            for turn in range(8):
+                a, e = math.radians(45 * turn + 11), math.radians(level)
+                to = Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+                right = Vector((math.cos(a), math.sin(a), 0.0))
+                up = to.cross(right)
+                n = 70
+                for i in range(n):
+                    for j in range(n):
+                        start = middle + to * (reach * 1.5) + right * (reach * (2 * (i + 0.5) / n - 1)) + up * (reach * (2 * (j + 0.5) / n - 1))
+                        at, normal, _, _ = tree.ray_cast(start, -to)
+                        if at is None or at.z < floor:
+                            continue
+                        seen += 1
+                        if normal.dot(to) < -1e-3 and not any(other.dot(to) > 1e-3 for _, other, _, _ in tree.find_nearest_range(at, 0.004)):
+                            backs.append(at)
+        share = len(backs) / max(1, seen)
+        if share > BACKS_ALLOWED:
+            worst = max(backs, key=lambda p: sum((p - q).length < 0.5 for q in backs[:: max(1, len(backs) // 200)]))
+            at = from_blender(worst)
+            raise ValueError(f"{name}: {share:.1%} of what one sees of it are the backs of faces, which the game leaves out, most of them near ({at.x:.1f}, {at.y:.1f}, {at.z:.1f})")
 
     def _refuse_blocked_approach(self, name: str) -> None:
         faces = [[from_blender(v.co) for v in f.verts] for f in self.bm.faces]
@@ -727,6 +768,7 @@ class Builder:
 
     def to_object(self, name: str):
         self._refuse_blocked_approach(name)
+        self._refuse_backs(name)
         # Before the weld, which can join two parts along an edge, and after it, which closes the
         # shells that were built from separate faces.
         self._refuse_inside_out(name)

@@ -101,7 +101,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 794,
+   "count": 875,
    "max": [
     0.3959999978542328,
     0.3959999978542328,
@@ -117,19 +117,19 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 794,
+   "count": 875,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 794,
+   "count": 875,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 2058,
+   "count": 2178,
    "type": "SCALAR"
   },
   {
@@ -170,56 +170,56 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 9528,
+   "byteLength": 10500,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 9528,
-   "byteOffset": 9528,
+   "byteLength": 10500,
+   "byteOffset": 10500,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6352,
-   "byteOffset": 19056,
+   "byteLength": 7000,
+   "byteOffset": 21000,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4116,
-   "byteOffset": 25408,
+   "byteLength": 4356,
+   "byteOffset": 28000,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 960,
-   "byteOffset": 29524,
+   "byteOffset": 32356,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 960,
-   "byteOffset": 30484,
+   "byteOffset": 33316,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 640,
-   "byteOffset": 31444,
+   "byteOffset": 34276,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 708,
-   "byteOffset": 32084,
+   "byteOffset": 34916,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 32792,
+   "byteLength": 35624,
    "uri": "StationClockCase.bin"
   }
  ],

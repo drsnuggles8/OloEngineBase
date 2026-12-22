@@ -275,7 +275,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 5628,
+   "count": 5640,
    "max": [
     4.8461737632751465,
     3.428098201751709,
@@ -291,19 +291,19 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 5628,
+   "count": 5640,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 5628,
+   "count": 5640,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 8148,
+   "count": 8166,
    "type": "SCALAR"
   },
   {
@@ -470,128 +470,128 @@
   },
   {
    "buffer": 0,
-   "byteLength": 67536,
+   "byteLength": 67680,
    "byteOffset": 303500,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 67536,
-   "byteOffset": 371036,
+   "byteLength": 67680,
+   "byteOffset": 371180,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 45024,
-   "byteOffset": 438572,
+   "byteLength": 45120,
+   "byteOffset": 438860,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 16296,
-   "byteOffset": 483596,
+   "byteLength": 16332,
+   "byteOffset": 483980,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 2808,
-   "byteOffset": 499892,
+   "byteOffset": 500312,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2808,
-   "byteOffset": 502700,
+   "byteOffset": 503120,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1872,
-   "byteOffset": 505508,
+   "byteOffset": 505928,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1752,
-   "byteOffset": 507380,
+   "byteOffset": 507800,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 41376,
-   "byteOffset": 509132,
+   "byteOffset": 509552,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 41376,
-   "byteOffset": 550508,
+   "byteOffset": 550928,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 27584,
-   "byteOffset": 591884,
+   "byteOffset": 592304,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 10380,
-   "byteOffset": 619468,
+   "byteOffset": 619888,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 15480,
-   "byteOffset": 629848,
+   "byteOffset": 630268,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 15480,
-   "byteOffset": 645328,
+   "byteOffset": 645748,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 10320,
-   "byteOffset": 660808,
+   "byteOffset": 661228,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 4284,
-   "byteOffset": 671128,
+   "byteOffset": 671548,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 19872,
-   "byteOffset": 675412,
+   "byteOffset": 675832,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 19872,
-   "byteOffset": 695284,
+   "byteOffset": 695704,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 13248,
-   "byteOffset": 715156,
+   "byteOffset": 715576,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 4656,
-   "byteOffset": 728404,
+   "byteOffset": 728824,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 733060,
+   "byteLength": 733480,
    "uri": "SingleChairTopStation.bin"
   }
  ],

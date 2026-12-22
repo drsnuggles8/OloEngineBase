@@ -179,21 +179,33 @@ def plinth(b: Builder, width: float, depth: float, top: float, below: float | No
                 y, k = y + h, k + 1
 
 
-def rendered_wall(b: Builder, wall: Wall, y0: float, y1: float, openings=(), reveal: float = 0.13, foot: float = 0.0, material: str = "LimeRender"):
-    """Limewashed render around `openings` (x0, y0, x1, y1), whose reveals turn `reveal` into the wall.
+def rendered_wall(b: Builder, wall: Wall, y0: float, y1: float, openings=(), reveal: float = 0.13, foot: float = 0.0, material: str = "LimeRender", tall: bool = False):
+    """Limewashed render around `openings` (x0, y0, x1, y1), whose reveals turn `reveal` into the wall. A fifth value "arch" rounds
+    an opening's head to a half circle.
 
-    V of LimeRender spans one storey from `foot`, so the splash zone always meets the ground.
+    V of LimeRender spans one storey from `foot`, so the splash zone always meets the ground. `tall` is for a wall that goes on
+    past one storey: it takes the map up and down again, clear of its foot and its drips, so no floor shows as a line.
     """
+    rise = 2.7
     xs = sorted({0.0, wall.length, *(v for o in openings for v in (o[0], o[2]))})
-    ys = sorted({y0, y1, *(v for o in openings for v in (o[1], o[3]))})
-    uv = lambda p: (p[0] / 2.0, min(0.998, max(0.002, (p[1] - foot) / 3.0)))  # noqa: E731
+    turns = {foot + rise * k for k in range(1, 12) if y0 + 0.01 < foot + rise * k < y1 - 0.01} if tall else set()
+    ys = sorted({y0, y1, *turns, *(v for o in openings for v in (o[1], o[3]))})
+
+    def uv(p, middle=0.0):
+        if not tall:
+            return p[0] / 2.0, min(0.998, max(0.002, (p[1] - foot) / 3.0))
+        band = max(0, math.floor((middle - foot) / rise))
+        part = (p[1] - foot) / rise - band
+        return p[0] / 2.0, max(0.002, 0.9 * part) if band == 0 else 0.9 - 0.7 * part if band % 2 else 0.2 + 0.7 * part
+
     offset = wall.origin[0] * 0.31 + wall.origin[2] * 0.17
 
     def quad(points, coords=None):
         verts = [b.bm.verts.new(_blender(b, p)) for p in points]
         face = b.bm.faces.new(verts if coords is None else verts[::-1])  # reveals are listed from their back
         b._paint([face], material)
-        at = coords or [uv(p) for p in points]
+        middle = sum(p[1] for p in points) / len(points)
+        at = coords or [uv(p, middle) for p in points]
         b._set_uv(face, {v: (c[0] + offset, c[1]) for v, c in zip(verts, at)})
 
     for xa, xb in zip(xs, xs[1:]):
@@ -204,11 +216,21 @@ def rendered_wall(b: Builder, wall: Wall, y0: float, y1: float, openings=(), rev
             solid = not any(o[0] < mx < o[2] and o[1] < my < o[3] for o in openings)
             if solid:
                 run = (run[0], yb) if run else (ya, yb)
-            if run and (not solid or yb == ys[-1]):
+            if run and (not solid or yb == ys[-1] or yb in turns):
                 quad([(xa, run[0], 0), (xb, run[0], 0), (xb, run[1], 0), (xa, run[1], 0)])
                 run = None
-    for x0, ya, x1, yb in openings:
+    for x0, ya, x1, yb, *arch in openings:
         d = -reveal
+        if arch:  # the wall comes down to the curve on both sides of it, and the soffit follows it
+            r, n = (x1 - x0) / 2, 10
+            curve = [((x0 + x1) / 2 - r * math.cos(math.pi * k / n), yb - r + r * math.sin(math.pi * k / n)) for k in range(n + 1)]
+            for (ax, ay), (cx, cy) in zip(curve, curve[1:]):
+                quad([(ax, ay, 0), (cx, cy, 0), (cx, yb, 0), (ax, yb, 0)] if min(yb - ay, yb - cy) > 1e-4 else [(ax, ay, 0), (cx, cy, 0), (cx, yb, 0)] if yb - ay > 1e-4 else [(ax, ay, 0), (cx, cy, 0), (ax, yb, 0)])
+                quad([(ax, ay, 0), (cx, cy, 0), (cx, cy, d), (ax, ay, d)], [(ax / 2, .5), (cx / 2, .5), (cx / 2, .55), (ax / 2, .55)])
+            quad([(x0, ya, 0), (x0, yb - r, 0), (x0, yb - r, d), (x0, ya, d)], [(0, .3), (0, .6), (.05, .6), (.05, .3)])
+            quad([(x1, yb - r, 0), (x1, ya, 0), (x1, ya, d), (x1, yb - r, d)], [(0, .6), (0, .3), (.05, .3), (.05, .6)])
+            quad([(x1, ya, 0), (x0, ya, 0), (x0, ya, d), (x1, ya, d)], [(0, .5), (.3, .5), (.3, .55), (0, .55)])
+            continue
         quad([(x0, ya, 0), (x0, yb, 0), (x0, yb, d), (x0, ya, d)], [(0, .3), (0, .6), (.05, .6), (.05, .3)])
         quad([(x1, yb, 0), (x1, ya, 0), (x1, ya, d), (x1, yb, d)], [(0, .6), (0, .3), (.05, .3), (.05, .6)])
         quad([(x0, yb, 0), (x1, yb, 0), (x1, yb, d), (x0, yb, d)], [(0, .5), (.3, .5), (.3, .55), (0, .55)])
@@ -293,7 +315,7 @@ def board_wall(b: Builder, wall: Wall, foot: float, top, rng: random.Random, boa
         for xa, xb in ((-0.050, 0.070), (wall.length - 0.070, wall.length + 0.019)):
             y0, y1 = foot + max(tip, 0.0) * 0.9, min(top(max(0.0, xa)), top(min(wall.length, xb))) - 0.01
             column = rng.randrange(WALL_BOARDS)
-            for quad in ([(xa, y0, 0.0), (xa, y0, 0.047), (xa, y1, 0.047), (xa, y1, 0.0)][::-1], [(xa, y0, 0.047), (xb, y0, 0.047), (xb, y1, 0.047), (xa, y1, 0.047)], [(xb, y0, 0.047), (xb, y0, 0.0), (xb, y1, 0.0), (xb, y1, 0.047)], [(xa, y0, 0.0), (xb, y0, 0.0), (xb, y0, 0.047), (xa, y0, 0.047)]):
+            for quad in ([(xa, y0, 0.0), (xa, y0, 0.047), (xa, y1, 0.047), (xa, y1, 0.0)], [(xa, y0, 0.047), (xb, y0, 0.047), (xb, y1, 0.047), (xa, y1, 0.047)], [(xb, y0, 0.047), (xb, y0, 0.0), (xb, y1, 0.0), (xb, y1, 0.047)], [(xa, y0, 0.0), (xb, y0, 0.0), (xb, y0, 0.047), (xa, y0, 0.047)]):
                 face(quad, column, xa - 0.05, False)
 
 
@@ -447,6 +469,7 @@ def plank_door(b: Builder, x: float, y: float, width: float, height: float, rng:
     member(b, x + f, y + height - f, x + width - f, y + height, d, d + 0.10, "TrimJoinery:stain", 0.008, edges="bt", sides="b")
     inner, n = width - 2 * f, 5
     w = inner / n
+    b.poly([(x + f, y, d + 0.008), (x + width - f, y, d + 0.008), (x + width - f, y + height - f, d + 0.008), (x + f, y + height - f, d + 0.008)], DARK[2])  # behind the joints
     light = (y + height * 0.60, y + height * 0.60 + 0.42)
     for k in range(n):
         cx = x + f + w * (k + 0.5)
@@ -516,11 +539,14 @@ def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05, cov
     uneven line, single shingles along the eave where they show against the sky, and a few that have worked loose.
 
     Each course takes its own row of the map at its own offset, so nothing repeats up the roof; the lowest courses take the
-    damp, mossy rows. `covered`: under snow only the two courses at the eave are laid.
+    damp, mossy rows. `covered`: under snow only the two courses at the eave are laid. A `piece` of a metre or more is for
+    scenery: long runs, and no single shingles along the eave.
     """
     courses = math.ceil((roof.length + over) / COURSE)
     run = roof.z1 - roof.z0
     for side in roof.sides:
+        if not covered:  # dark under the shingles: they lie unevenly, and between two of them one could look into the house
+            b.poly([roof.at(side, 0.0, roof.z0 + 0.02, 0.003), roof.at(side, 0.0, roof.z1 - 0.02, 0.003), roof.at(side, roof.length, roof.z1 - 0.02, 0.003), roof.at(side, roof.length, roof.z0 + 0.02, 0.003)][::side], DARK[2])
         last = [0, 0]
         for c in range(max(0, courses - 2) if covered else 0, courses):
             s0, s1 = c * COURSE, min((c + 1) * COURSE, roof.length + over)
@@ -531,7 +557,7 @@ def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05, cov
             shift = rng.random()
             v1, v0 = 1 - (row + 0.01) / SHINGLE_ROWS, 1 - (row + 0.995 * (s1 - s0) / COURSE) / SHINGLE_ROWS
             u = lambda z, side=side, shift=shift: z / 2.4 * side + shift  # noqa: E731
-            eave = c == courses - 1
+            eave = c == courses - 1 and piece < 1.0
             size = 0.145 if eave else piece
             parts = max(4, round(run / size))
             edges = [roof.z0 + run * k / parts + (rng.uniform(-0.3, 0.3) * size if 0 < k < parts else 0.0) for k in range(parts + 1)]
@@ -541,7 +567,7 @@ def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05, cov
                 wander = 0.0 if eave else 0.016 * ripple((za + zb) * 0.35, c * 1.7, side * 2.0)
                 foot = s1 + wander + (rng.uniform(-0.028, 0.026) if eave else rng.uniform(-0.014, 0.016))
                 skew, lift = rng.uniform(-0.009, 0.009), rng.uniform(-0.004, 0.006)
-                back = max(0.0, s0 - 0.02)
+                back = max(0.0, s0 - 0.055)  # the lap covers how far the course above can stop short
                 top = [roof.at(side, back, za, 0.004), roof.at(side, back, zb, 0.004), roof.at(side, foot + skew, zb, butt + lift), roof.at(side, foot - skew, za, butt)]
                 low = [roof.at(side, foot - skew, za, 0.0), roof.at(side, foot + skew, zb, 0.0)]
                 verts = [b.bm.verts.new(_blender(b, p)) for p in top + low]

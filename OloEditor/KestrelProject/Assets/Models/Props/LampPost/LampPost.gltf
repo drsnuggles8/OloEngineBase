@@ -101,7 +101,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 1596,
+   "count": 1528,
    "max": [
     0.2150000035762787,
     4.25,
@@ -117,25 +117,25 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 1596,
+   "count": 1528,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 1596,
+   "count": 1528,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 5010,
+   "count": 4662,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 3538,
+   "count": 3506,
    "max": [
     0.22200000286102295,
     4.377999782562256,
@@ -151,75 +151,75 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 3538,
+   "count": 3506,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 3538,
+   "count": 3506,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 7230,
+   "count": 7134,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 19152,
+   "byteLength": 18336,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 19152,
-   "byteOffset": 19152,
+   "byteLength": 18336,
+   "byteOffset": 18336,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 12768,
-   "byteOffset": 38304,
+   "byteLength": 12224,
+   "byteOffset": 36672,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 10020,
-   "byteOffset": 51072,
+   "byteLength": 9324,
+   "byteOffset": 48896,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 42456,
-   "byteOffset": 61092,
+   "byteLength": 42072,
+   "byteOffset": 58220,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 42456,
-   "byteOffset": 103548,
+   "byteLength": 42072,
+   "byteOffset": 100292,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 28304,
-   "byteOffset": 146004,
+   "byteLength": 28048,
+   "byteOffset": 142364,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 14460,
-   "byteOffset": 174308,
+   "byteLength": 14268,
+   "byteOffset": 170412,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 188768,
+   "byteLength": 184680,
    "uri": "LampPost.bin"
   }
  ],

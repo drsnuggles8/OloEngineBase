@@ -22,7 +22,9 @@ def edge_pole(colour: str, rag: str) -> art.Builder:
     # The rag: a strip torn from a flag, knotted under the painted tip and hanging out of the wind.
     for off in (0.0012, -0.0012):
         pts = [(0.024, 1.79, off), (0.030, 1.71, off), (0.205, 1.655, 0.030 + off), (0.212, 1.700, 0.022 + off), (0.110, 1.765, -0.012 + off)]
-        b.poly(pts if off > 0 else pts[::-1], rag)
+        for corners in ((0, 1, 4), (1, 2, 3), (1, 3, 4)):  # cut the same way on both sides, or they pass through each other
+            piece = [pts[k] for k in corners]
+            b.poly(piece if off > 0 else piece[::-1], rag)
     return b
 
 

@@ -183,7 +183,7 @@ def shed(b: art.Builder, rng: random.Random, snow: float):
         gable = name in ("front", "back")
         top = (lambda x: roof.y(x - w / 2) - 0.015) if gable else (lambda x: roof.y(w / 2) - 0.015)
         with frame:
-            st.clad(b, frame, plinth - 0.05, top, rng, 0.02, board=0.23, openings=holes.get(name, ()), storey=0.0)
+            kit.board_wall(b, frame, plinth - 0.05, top, rng, tip=0.02, board=0.23, openings=holes.get(name, ()), storey=0.0)
             seen = [(a, c, e - a, f - c) for a, c, e, f in holes.get(name, ())] if name == "right" else []
             if name == "front":  # the inside of the wall either side of the doorway
                 for a, e in ((0.0, x0), (x1, w)):
@@ -201,7 +201,6 @@ def shed(b: art.Builder, rng: random.Random, snow: float):
         st.snow_blanket(b, roof, snow, 17.0, holes=((-0.45, -0.35, 0.16),))
         kit.icicles(b, roof, rng, longest=0.20)
     else:
-        st.sheathing(b, roof)
         kit.shingles(b, roof, rng)
     # Two ledged leaves folded back against the front, on strap hinges.
     with walls["front"]:

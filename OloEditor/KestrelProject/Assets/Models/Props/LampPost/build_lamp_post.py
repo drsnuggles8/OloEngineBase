@@ -32,9 +32,9 @@ def shade(b: art.Builder, x: float, y: float, z: float, radius: float, snow: flo
     up = (0, 1, 0)
     b.lathe((x, y, z), up, [(0.0, 0.246), (0.014, 0.244), (0.020, 0.226), (0.034, 0.220), (0.036, 0.176), (0.044, 0.168), (0.046, 0.128), (0.054, 0.122)], ZINC, segments=20)
     outside = [(0.050, 0.126), (0.066, 0.116), (r * 0.42, 0.102), (r * 0.58, 0.084), (r * 0.73, 0.062), (r * 0.86, 0.036), (r * 0.95, 0.014), (r, 0.0)]
-    props.spun(b, (x, y, z), up, outside, lift.GREEN, 32)
-    b.lathe((x, y, z), up, [(r, 0.0), (r + 0.007, -0.002), (r + 0.007, -0.010), (r - 0.003, -0.011), (r - 0.003, -0.003)], slope.BLACK, segments=32)
-    props.spun(b, (x, y, z), up, [(q - 0.003, h - 0.004) for q, h in outside[::-1]] + [(0.0, 0.118)], WHITE, 32, inside=True)
+    props.spun(b, (x, y, z), up, outside, lift.GREEN, 28)
+    b.lathe((x, y, z), up, [(r, 0.0), (r + 0.007, -0.002), (r + 0.007, -0.010), (r - 0.003, -0.011), (r - 0.003, -0.003)], slope.BLACK, segments=28)
+    props.spun(b, (x, y, z), up, [(q - 0.003, h - 0.004) for q, h in outside[::-1]] + [(0.0, 0.118)], WHITE, 28, inside=True)
     if glass:
         b.lathe((x, y, z), up, [(0.062, 0.112), (0.078, 0.108), (0.078, 0.078), (0.070, 0.074)], ZINC, segments=20)
         for k in range(3):
@@ -192,13 +192,13 @@ def cast(snow: float = 0.0) -> art.Builder:
     R, foot = 0.430, 3.310
     spring = 3.860
     crook = [(0, foot, 0), (0, (foot + spring) / 2, 0)]
-    turns = 46
+    turns = 42
     for k in range(turns + 1):
         t = k / turns
         a = math.pi - math.radians(560) * t
         r = R * (1.0 if t < 0.30 else 1.0 - 0.80 * ((t - 0.30) / 0.70) ** 0.85)
         crook.append((0, spring + math.sin(a) * r, R + math.cos(a) * r))
-    for lo, hi, thick in ((0, 13, 0.0225), (12, 25, 0.0195), (24, 37, 0.0160), (36, len(crook), 0.0125)):
+    for lo, hi, thick in ((0, 12, 0.0225), (11, 23, 0.0195), (22, 34, 0.0160), (33, len(crook), 0.0125)):
         b.pipe(crook[lo:hi], thick, CAST, sides=10)
     b.lathe((-0.013, crook[-1][1], crook[-1][2]), (1, 0, 0), [(0.0, -0.012), (0.020, -0.008), (0.028, 0.013), (0.020, 0.034), (0.0, 0.038)], CAST, segments=14)
     for k, r in ((2, 0.036), (16, 0.030)):  # clasps where the castings meet
@@ -220,7 +220,7 @@ def cast(snow: float = 0.0) -> art.Builder:
     b.lathe((0, y - 0.122, z), up, [(0.0, 0.074), (0.009, 0.072), (0.009, -0.060), (0.022, -0.066), (0.027, -0.084), (0.018, -0.096), (0.018, -0.110)], CAST, segments=14)
     shade(b, 0.0, y - 0.232 - 0.240, z, 0.232, snow, glass=True)
     if snow:
-        for k in (10, 13, 16):
+        for k in (9, 12, 15):
             a, q = crook[k], crook[k + 3]
             slope.snow_line(b, (0, a[1] + 0.017, a[2]), (0, q[1] + 0.017, q[2]), 0.036, snow * 0.07, 3.0 + k)
         slope.snow_line(b, (-0.22, 3.192, 0), (-0.06, 3.192, 0), 0.020, snow * 0.05, 5.0)

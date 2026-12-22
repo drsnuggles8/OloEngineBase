@@ -43,7 +43,7 @@ def hands(b: art.Builder, front: float, hour: float, minute: float):
 def on_wall(with_hands: bool = True) -> art.Builder:
     """For a wall whose face is z = 0; the pivot is on that face behind the hub."""
     b = art.Builder(finish=True)
-    b.lathe((0, 0, 0), (0, 0, 1), [(RADIUS - 0.030, 0.0), (RADIUS - 0.012, 0.004), (RADIUS + 0.034, 0.055), (RADIUS + 0.034, HUB - 0.040)], BLACK, segments=40)
+    b.lathe((0, 0, 0), (0, 0, 1), [(0.0, 0.0), (RADIUS - 0.030, 0.0), (RADIUS - 0.012, 0.004), (RADIUS + 0.034, 0.055), (RADIUS + 0.034, HUB - 0.040)], BLACK, segments=40)
     dial(b, HUB)
     if with_hands:
         hands(b, HUB, 12, 40)

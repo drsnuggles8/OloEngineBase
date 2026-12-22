@@ -202,24 +202,6 @@ def snow_blanket(b: Builder, roof: kit.Roof, depth: float, seed: float, holes=()
     kit.snow_roof(b, roof, depth, seed, holes=holes, **(fine if "nz" in known else {}))
 
 
-def sheathing(b: Builder, roof):
-    """Dark boards right under the shingles, facing down into an open hall: through the joints of the soffit one looked at the
-    shingles' backs, which the engine leaves out."""
-    for side in (-1, 1):
-        pts = [roof.at(side, 0.0, roof.z0 + 0.03, 0.0022), roof.at(side, roof.length, roof.z0 + 0.03, 0.0022), roof.at(side, roof.length, roof.z1 - 0.03, 0.0022), roof.at(side, 0.0, roof.z1 - 0.03, 0.0022)]
-        b.poly(pts[::side], kit.DARK[2])
-
-
-def clad(b: Builder, wall, foot: float, top, rng: random.Random, tip: float, **kw):
-    """kestrel_alpine_kit.board_wall with solid corner boards of its own: the kit's left one faces into the wall and the engine leaves
-    it out (told to #2147's buildings session; go back to `corners=True` when that is mended)."""
-    kit.board_wall(b, wall, foot, top, rng, tip=tip, corners=False, **kw)
-    y0 = foot + max(tip, 0.0) * 0.9
-    for x, side in ((0.0, -1), (wall.length, 1)):
-        y1 = min(top(x), top(x - side * 0.07)) - 0.01
-        b.box((x - side * 0.028, (y0 + y1) / 2, 0.021), (0.098, y1 - y0, 0.054), kit.DARK[1], bevel=0.004)
-
-
 def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float, ridge: float, over: float, windows, door, storey: float | None = None, plinth: float = 0.30, stovepipe=None, snow: float = 0.0, limit=None, step: bool = True, guard: bool = False, seed: float = 3.0):
     """An attendant's boarded hut centred on the frame, ridge along Z.
 
@@ -241,7 +223,7 @@ def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float,
             holes.append((door[1], door[2], door[1] + door[3], door[2] + door[4]))
         top = (lambda x: roof.y(x - width / 2) - 0.015) if name in ("front", "back") else (lambda x: roof.y(width / 2) - 0.015)
         with w:
-            clad(b, w, plinth - 0.06, top, rng, 0.03, openings=holes, storey=storey)
+            kit.board_wall(b, w, plinth - 0.06, top, rng, openings=holes, tip=0.03, storey=storey)
             for where, x, y, ww, hh in windows:
                 if where == name:
                     kit.casement(b, x, y, ww, hh, "glassDark", rng, shutters=False, reveal=0.05, bars=1)
@@ -257,7 +239,6 @@ def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float,
             edge = [roof.at(side, roof.length + 0.04, roof.z0, 0.035), roof.at(side, roof.length + 0.04, roof.z1, 0.035), roof.at(side, 0.0, roof.z1, 0.035), roof.at(side, 0.0, roof.z0, 0.035)]
             b.roof_plane(*(edge if side > 0 else [edge[1], edge[0], edge[3], edge[2]]), 0.034, "ShingleRoof")
     else:
-        sheathing(b, roof)
         kit.shingles(b, roof, rng)
     holes = ()
     if stovepipe:
@@ -435,7 +416,7 @@ def hall(b: Builder, rng: random.Random, half: float, z0: float, z1: float, plat
                 b.push((x0, 0, 0))
                 gable = name in ("front", "back")
                 top = (lambda x, x0=x0: roof.y(x + x0 - wall.length / 2) - 0.02) if y1 is None and gable else (lambda x, y1=y1: roof.y(half + 0.11) - 0.02 if y1 is None else y1)
-                clad(b, kit.Wall(b, (0, 0, 0), 0, x1 - x0), y0, top, rng, 0.05, board=0.235, openings=[(x, y, x + w, y + h) for x, y, w, h in windows], storey=storey)
+                kit.board_wall(b, kit.Wall(b, (0, 0, 0), 0, x1 - x0), y0, top, rng, tip=0.05, board=0.235, openings=[(x, y, x + w, y + h) for x, y, w, h in windows], storey=storey)
                 lining(b, x1 - x0, y0 + 0.08, top, windows, rng, kit.DARK)
                 for x, y, w, h in windows:
                     kit.casement(b, x, y, w, h, "glassDark", rng, shutters=False, reveal=0.05, bars=2)
@@ -450,7 +431,6 @@ def hall(b: Builder, rng: random.Random, half: float, z0: float, z1: float, plat
         snow_blanket(b, roof, snow, seed)
         kit.icicles(b, roof, rng, count=round(8.0 * (roof.z1 - roof.z0)), longest=0.30)
     else:
-        sheathing(b, roof)
         kit.shingles(b, roof, rng)
     return walls, roof
 

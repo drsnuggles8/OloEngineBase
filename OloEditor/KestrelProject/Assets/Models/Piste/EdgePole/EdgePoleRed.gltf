@@ -66,7 +66,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 80,
+   "count": 88,
    "max": [
     0.21199999749660492,
     2.020301342010498,
@@ -82,13 +82,13 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 80,
+   "count": 88,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 80,
+   "count": 88,
    "type": "VEC2"
   },
   {
@@ -101,32 +101,32 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 960,
+   "byteLength": 1056,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 960,
-   "byteOffset": 960,
+   "byteLength": 1056,
+   "byteOffset": 1056,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 640,
-   "byteOffset": 1920,
+   "byteLength": 704,
+   "byteOffset": 2112,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 252,
-   "byteOffset": 2560,
+   "byteOffset": 2816,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 2812,
+   "byteLength": 3068,
    "uri": "EdgePoleRed.bin"
   }
  ],

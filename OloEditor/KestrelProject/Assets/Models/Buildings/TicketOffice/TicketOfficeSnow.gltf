@@ -394,7 +394,7 @@
    "max": [
     4,
     4.650000095367432,
-    2.3499999046325684
+    2.3500001430511475
    ],
    "min": [
     -4,
@@ -424,7 +424,7 @@
   {
    "bufferView": 12,
    "componentType": 5126,
-   "count": 8518,
+   "count": 8522,
    "max": [
     4.944664478302002,
     4.976623058319092,
@@ -440,19 +440,19 @@
   {
    "bufferView": 13,
    "componentType": 5126,
-   "count": 8518,
+   "count": 8522,
    "type": "VEC3"
   },
   {
    "bufferView": 14,
    "componentType": 5126,
-   "count": 8518,
+   "count": 8522,
    "type": "VEC2"
   },
   {
    "bufferView": 15,
    "componentType": 5123,
-   "count": 12768,
+   "count": 12774,
    "type": "SCALAR"
   },
   {
@@ -529,7 +529,7 @@
    "count": 2195,
    "max": [
     5.017880916595459,
-    3.2774527072906494,
+    3.2888474464416504,
     3.930000066757202
    ],
    "min": [
@@ -701,152 +701,152 @@
   },
   {
    "buffer": 0,
-   "byteLength": 102216,
+   "byteLength": 102264,
    "byteOffset": 613024,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 102216,
-   "byteOffset": 715240,
+   "byteLength": 102264,
+   "byteOffset": 715288,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 68144,
-   "byteOffset": 817456,
+   "byteLength": 68176,
+   "byteOffset": 817552,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 25536,
-   "byteOffset": 885600,
+   "byteLength": 25548,
+   "byteOffset": 885728,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 40776,
-   "byteOffset": 911136,
+   "byteOffset": 911276,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 40776,
-   "byteOffset": 951912,
+   "byteOffset": 952052,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 27184,
-   "byteOffset": 992688,
+   "byteOffset": 992828,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 10584,
-   "byteOffset": 1019872,
+   "byteOffset": 1020012,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 2640,
-   "byteOffset": 1030456,
+   "byteOffset": 1030596,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2640,
-   "byteOffset": 1033096,
+   "byteOffset": 1033236,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1760,
-   "byteOffset": 1035736,
+   "byteOffset": 1035876,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1080,
-   "byteOffset": 1037496,
+   "byteOffset": 1037636,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 26340,
-   "byteOffset": 1038576,
+   "byteOffset": 1038716,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 26340,
-   "byteOffset": 1064916,
+   "byteOffset": 1065056,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 17560,
-   "byteOffset": 1091256,
+   "byteOffset": 1091396,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5820,
-   "byteOffset": 1108816,
+   "byteOffset": 1108956,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 42168,
-   "byteOffset": 1114636,
+   "byteOffset": 1114776,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 42168,
-   "byteOffset": 1156804,
+   "byteOffset": 1156944,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 28112,
-   "byteOffset": 1198972,
+   "byteOffset": 1199112,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 30684,
-   "byteOffset": 1227084,
+   "byteOffset": 1227224,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 14880,
-   "byteOffset": 1257768,
+   "byteOffset": 1257908,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 14880,
-   "byteOffset": 1272648,
+   "byteOffset": 1272788,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 9920,
-   "byteOffset": 1287528,
+   "byteOffset": 1287668,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3720,
-   "byteOffset": 1297448,
+   "byteOffset": 1297588,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1301168,
+   "byteLength": 1301308,
    "uri": "TicketOfficeSnow.bin"
   }
  ],

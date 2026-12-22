@@ -107,7 +107,7 @@ def head(b: art.Builder, rng: random.Random, y: float, up: int, bar: bool):
             kept = [p for k, p in enumerate(outline) if math.dist(p, outline[k - 1]) > 1e-4]
             face = b.poly(kept, OAK)
             face.normal_update()
-            if face.normal.z * up < 0:
+            if art.from_blender(face.normal).dot(b.direction((0, up, 0))) < 0:
                 face.normal_flip()
         b.lathe((0, y - up * 0.004, 0), (0, up, 0), [(r, 0.0), (0.0, 0.0)], slope.IRON, segments=20)
         if bar:
