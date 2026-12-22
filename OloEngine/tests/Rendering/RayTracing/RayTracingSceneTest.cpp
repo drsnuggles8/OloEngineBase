@@ -1540,7 +1540,6 @@ namespace OloEngine::Tests
             EXPECT_EQ(m_Scene.GetShadowTlasDeviceAddress(), 0u);
             EXPECT_FALSE(m_Scene.IsTlasWithheld()) << "nothing is held back, there is nothing";
             EXPECT_EQ(m_Scene.GetStats(), RT::SceneStats{});
-            EXPECT_FALSE(m_Scene.WasComplete()) << "the next first TLAS could be published partial";
         }
         EXPECT_EQ(m_Backend->WorldRetires, 1u) << "released once, not every idle frame";
         EXPECT_EQ(m_Backend->TlasBuildCalls, 0u);
@@ -1554,52 +1553,62 @@ namespace OloEngine::Tests
         EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
     }
 
-    // #2167: one structure of a returning consumer's first frame cannot be
-    // allocated. The rest build, and the TLAS over them would show a crowd with
-    // guests missing, so neither address is published until the retry lands.
-    TEST_F(RayTracingSceneFixture, TheFirstTlasIsWithheldUntilEveryStructureIsBuilt)
+    // #2167: one structure cannot be allocated. The rest build, and the TLAS over
+    // them would show a crowd with guests missing. On the session's first frame,
+    // on a returning consumer's, and on the frame after one that was complete:
+    // the path tracer traces first on that one.
+    TEST_F(RayTracingSceneFixture, APartialTlasIsWithheldUntilEveryStructureIsBuilt)
     {
         m_Backend->ReportRecordedKeys = true;
-        const auto frame = [this](u32 instances)
+        const auto frame = [this](u32 instances, u32 maximumBuilds = std::numeric_limits<u32>::max())
         {
+            m_Backend->MaximumBuilds = maximumBuilds;
             BeginFrame();
             for (u32 i = 0; i < instances; ++i)
                 StageInstance(i + 1u, MakeGeometryKey(10 + i, 20), MakeTraceableGeometry(), MakeMaterial());
             EndFrame();
             m_Scene.Update(m_GPUScene);
         };
-        const auto traceable = [this]
-        { return m_Scene.GetTlasDeviceAddress() != 0u && m_Scene.GetShadowTlasDeviceAddress() != 0u; };
-
-        // Both the session's first consumer and one that came back.
-        for (const bool returning : { false, true })
+        const auto expectWithheld = [this](const char* when)
         {
-            if (returning)
-                m_Scene.SkipFrame();
-            m_Backend->MaximumBuilds = 2u;
-            frame(3u);
-            ASSERT_EQ(m_Backend->LastInstances.size(), 2u) << "no build failed: nothing is tested";
-            EXPECT_EQ(m_Scene.GetTlasDeviceAddress(), 0u) << "rays would miss an instance";
-            EXPECT_EQ(m_Scene.GetShadowTlasDeviceAddress(), 0u) << "a shadow would be missing";
-            EXPECT_TRUE(m_Scene.IsTlasWithheld()) << "a TLAS exists; it is held back, not empty";
-            EXPECT_TRUE(m_Scene.IsShadowTlasWithheld());
+            EXPECT_EQ(m_Scene.GetTlasDeviceAddress(), 0u) << when << ": rays would miss an instance";
+            EXPECT_EQ(m_Scene.GetShadowTlasDeviceAddress(), 0u) << when << ": a shadow would be missing";
+            EXPECT_TRUE(m_Scene.IsTlasWithheld()) << when << ": a TLAS exists; it is held back, not empty";
+            EXPECT_TRUE(m_Scene.IsShadowTlasWithheld()) << when;
+        };
 
-            m_Backend->MaximumBuilds = std::numeric_limits<u32>::max();
+        for (const char* when : { "first consumer", "returning consumer" })
+        {
+            m_Scene.SkipFrame();
+            frame(3u, 2u);
+            ASSERT_EQ(m_Backend->LastInstances.size(), 2u) << "no build failed: nothing is tested";
+            expectWithheld(when);
+            // Whole again, and published once that has lasted.
+            for (u32 clean = 1u; clean < RT::VegetationPolicy::RecoveryFrames; ++clean)
+            {
+                frame(3u);
+                ASSERT_EQ(m_Backend->LastInstances.size(), 3u);
+                expectWithheld("recovering");
+            }
             frame(3u);
-            EXPECT_EQ(m_Backend->LastInstances.size(), 3u);
-            EXPECT_TRUE(traceable()) << "complete, and still withheld";
+            EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u) << when;
+            EXPECT_NE(m_Scene.GetShadowTlasDeviceAddress(), 0u) << when;
         }
 
-        // Later, a mesh that cannot be built leaves out itself, not every effect.
-        m_Backend->MaximumBuilds = 0u;
+        frame(4u, 0u);
+        ASSERT_EQ(m_Backend->LastInstances.size(), 3u);
+        expectWithheld("after a complete frame");
+
+        // Nothing is owed across a release: a consumer that comes back to a
+        // scene that builds is served on its first frame.
+        m_Scene.SkipFrame();
         frame(4u);
-        EXPECT_EQ(m_Backend->LastInstances.size(), 3u);
-        EXPECT_TRUE(traceable());
+        EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
     }
 
     // A coat over its memory budget stays out for good and has its own raster
     // fallback. Waiting for it would withhold ray tracing for the whole session.
-    TEST_F(RayTracingSceneFixture, ACoatLeftOutForItsBudgetDoesNotWithholdTheFirstTlas)
+    TEST_F(RayTracingSceneFixture, ACoatLeftOutForItsBudgetDoesNotWithholdTheTlas)
     {
         m_Backend->ReportRecordedKeys = true;
         m_Backend->RefuseGrooms = true;

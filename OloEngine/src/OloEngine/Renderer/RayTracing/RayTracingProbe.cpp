@@ -371,7 +371,7 @@ namespace OloEngine::RayTracing
         if (tlasAddress == 0u && scene.IsTlasWithheld())
         {
             return refuse("The TLAS is withheld this frame because it would miss part of the scene. olo_rt_scene_stats "
-                          "says which part: wasComplete for structures still to be built, vegetation.pressure for plants.");
+                          "says which part: sceneComplete for a structure that could not be built, vegetation.pressure for plants.");
         }
         if (tlasAddress == 0u)
         {

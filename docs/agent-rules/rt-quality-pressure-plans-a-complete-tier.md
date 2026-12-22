@@ -46,7 +46,7 @@ refused it.
    frames (`VegetationPolicy::Recovered`), so flickering demand degrades the technique once.
 5. **Name what happened.** `VegetationPressure` names each source. The RT techniques report
    `AccelerationStructureWithheld`, distinct from `AccelerationStructureEmpty`. The same reason
-   covers a first TLAS with structures still to be built (`olo_rt_scene_stats.wasComplete`, #2167).
+   covers any other structure that could not be built (`olo_rt_scene_stats.sceneComplete`, #2167).
    `olo_rt_scene_stats.vegetation` reports `pressure`, `pressureGroups`, the casting plan
    (`castingFallbackGroups`, `castingGroupsLeftOut`, `nearestCastingFallback`), `cadenceHolds`, the
    oldest published snapshot's age and error, `recovery` and the hysteresis counters.

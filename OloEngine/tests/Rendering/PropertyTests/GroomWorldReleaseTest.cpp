@@ -383,8 +383,13 @@ namespace OloEngine::Tests
         EXPECT_TRUE(deformed.IsEnabled());
 
         // The next worlds trace again: an empty one, then this one rebuilt.
-        DrawEmptyWorld();
-        EXPECT_NE(rayTracing.GetTlasDeviceAddress(), 0u) << "the released world withholds the next one's TLAS";
+        {
+            // No light asks for traced shadows in it, so it has no consumer of its
+            // own and would build nothing (#2167).
+            const Renderer3D::ScopedRayTracingRequest request;
+            DrawEmptyWorld();
+            EXPECT_NE(rayTracing.GetTlasDeviceAddress(), 0u) << "the released world withholds the next one's TLAS";
+        }
         ASSERT_NO_FATAL_FAILURE(drawWorld());
         ReleaseWorld();
     }

@@ -41,8 +41,8 @@ namespace OloEngine::MCP::RayTracingStats
         OloEngine::RayTracing::SceneStats Stats;
         /// Who traces rays this frame (#2167).
         OloEngine::RayTracing::Demand Demand;
-        /// False while the first TLAS is held back for missing structures.
-        bool WasComplete = true;
+        /// False while the TLAS is held back because a structure is missing.
+        bool SceneComplete = true;
         // The canonical scene the acceleration structures are BUILT FROM
         // (issue #1065). Reported beside them because the two numbers are only
         // meaningful together: a TLAS with 49 instances is either the whole
@@ -110,9 +110,9 @@ namespace OloEngine::MCP::RayTracingStats
                 out["consumers"].push_back(std::string(RT::ToString(consumer)));
         }
 
-        // False with a consumer: the first TLAS is held back until every
-        // structure it needs is built, and the effects fall back (#2167).
-        out["wasComplete"] = snapshot.WasComplete;
+        // False: the TLAS is held back until every structure it needs has been
+        // built for some frames in a row, and the effects fall back (#2167).
+        out["sceneComplete"] = snapshot.SceneComplete;
 
         // BEFORE the readiness early-return, on purpose. "No TLAS was built"
         // and "nothing was ever offered to build one from" are different bugs

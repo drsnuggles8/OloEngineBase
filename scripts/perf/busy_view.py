@@ -106,10 +106,17 @@ def attribute(directory, header, result, stats):
                 gpuMinusParentsMs=stats(outside),
                 nestedMs={key: dict(stats(values), samples=len(values)) for key, values in nested.items()},
                 shadows=census, draws=stats([r["draws"] for r in rows]),
-                # None for a capture from before the counters existed.
-                rayWork={key: (min(r[key] for r in rows), max(r[key] for r in rows)) for key in RAY_WORK}
-                if all(key in r for r in rows for key in RAY_WORK) else None,
+                rayWork=ray_work(rows),
                 probe=request["probe"], frames=len(rows))
+
+
+def ray_work(rows):
+    """Judge each frame by itself: extremes over the run hide one bad frame."""
+    if not all(key in r for r in rows for key in (*RAY_WORK, "crowdBodyParts")):
+        return None  # a capture from before the counters existed
+    return dict(most={key: max(r[key] for r in rows) for key in RAY_WORK},
+                records=all(r["crowdRayRecords"] == r["crowdBodyParts"] > 0 for r in rows),
+                structures=all(r["tlasBuilds"] > 0 and r["tlasInstances"] >= r["crowdRayRecords"] for r in rows))
 
 
 def validate_profiles(plan, pairs):
@@ -150,13 +157,9 @@ def validate_profiles(plan, pairs):
                 # the work #2167 removes. The other side must do all of it.
                 without, requested = left["rayWork"], right["rayWork"]
                 check(without and requested, "no ray work counters")
-                check(all(most == 0 for _, most in without.values()), "ray work without a consumer")
-                check(requested["crowdRayRecords"][0] >= a["simulation"]["minActive"],
-                      "the ray records were not requested")
-                if vulkan[name, trial]:
-                    check(requested["tlasBuilds"][0] > 0 and
-                          requested["tlasInstances"][0] >= requested["crowdRayRecords"][0],
-                          "the acceleration structure was not built")
+                check(not any(without["most"].values()), "ray work without a consumer")
+                check(requested["records"], "not every body part of the crowd has a ray record")
+                check(requested["structures"] or not vulkan[name, trial], "incomplete acceleration structure")
         if probe in ("NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoLifts"):
             # Mesh instances count submesh submissions, not distinct guests.
             # Isolate the omitted family at the parked final pose.

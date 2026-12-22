@@ -164,8 +164,7 @@ namespace OloEngine::RayTracing
         m_PreviousInstanceCount = 0;
         m_TlasCurrent = false;
         m_TlasFailureReported = false;
-        m_WasComplete = false;
-        m_IncompleteReported = false;
+        m_CompleteFrames = VegetationPolicy::RecoveryFrames;
         m_HasRenderOrigin = false;
         m_VegetationProducerReady = true;
         m_VegetationCastersReady = true;
@@ -782,15 +781,16 @@ namespace OloEngine::RayTracing
         // frame names whatever was resident then, and this Update may have
         // retired some of it: tracing it reads freed acceleration structures.
         m_TlasCurrent = result.Recorded;
-        // The first TLAS after there was none is published once it is whole
-        // (#2167). Until then a consumer that just came back keeps its raster
-        // fallback, and every Update asks for the missing builds again.
-        m_WasComplete = m_WasComplete || (result.Recorded && missing == 0u);
-        if (!m_WasComplete && missing != 0u && !m_IncompleteReported)
+        // A partial scene is not traced (#2167): the effects keep their raster
+        // fallback, which shows everything, and every Update asks for the missing
+        // builds again. Not only on a consumer's first frame, because nothing here
+        // knows which Update a consumer traces first: the path tracer starts one
+        // frame after the TLAS exists.
+        const bool wasComplete = IsComplete();
+        if (!VegetationPolicy::Recovered(missing == 0u, m_CompleteFrames) && wasComplete)
         {
-            m_IncompleteReported = true;
-            OLO_CORE_WARN("[RayTracing] {} instances have no BLAS yet, so the first TLAS would trace a partial scene; "
-                          "ray-traced effects are withheld until every one is built",
+            OLO_CORE_WARN("[RayTracing] {} instances have no BLAS, so the TLAS would trace a partial scene; ray-traced "
+                          "effects are withheld until every one is built",
                           missing);
         }
         const u32 tracedInstances = result.Recorded ? instanceCount : 0u;
@@ -848,7 +848,7 @@ namespace OloEngine::RayTracing
 
     u64 RayTracingScene::GetTlasDeviceAddress() const
     {
-        return m_WasComplete && IsVegetationReady() ? CurrentTlasAddress() : 0u;
+        return IsComplete() && IsVegetationReady() ? CurrentTlasAddress() : 0u;
     }
 
     u64 RayTracingScene::GetTlasDeviceAddressForTrace() const
@@ -868,7 +868,7 @@ namespace OloEngine::RayTracing
 
     u64 RayTracingScene::GetShadowTlasDeviceAddress() const
     {
-        return m_WasComplete && IsVegetationReadyForShadowRays() ? CurrentTlasAddress() : 0u;
+        return IsComplete() && IsVegetationReadyForShadowRays() ? CurrentTlasAddress() : 0u;
     }
 
     bool RayTracingScene::IsTlasWithheld() const

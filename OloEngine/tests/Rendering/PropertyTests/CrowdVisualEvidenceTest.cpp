@@ -994,8 +994,8 @@ namespace OloEngine::Tests
                 EXPECT_EQ(Renderer3D::GetGPUSceneStats().m_CrowdRayRecords, 0u) << cell;
             };
 
-            // Two idle captures first: what they differ by is the path's own
-            // noise, and the traced one may differ by no more.
+            // Two idle captures first. The scene stands still, so they must be the
+            // same to the last level, and then so must the traced one.
             Frame idle, repeat, traced;
             ASSERT_NO_FATAL_FAILURE(Capture(camera, idle));
             ASSERT_NO_FATAL_FAILURE(Capture(camera, repeat));
@@ -1019,8 +1019,8 @@ namespace OloEngine::Tests
             std::cout << "[ CROWD ] " << cell << " rasterRecords=" << raster << " rayRecords=" << crowdRecords
                       << " tlas=" << rayTracing.IsAvailable() << " largestDifference=" << difference
                       << " noise=" << noise << '\n';
-            EXPECT_LE(noise, 1u) << cell << ": two idle captures differ, so equal pictures prove nothing";
-            EXPECT_LE(difference, noise) << cell << ": the picture depends on the ray records";
+            EXPECT_EQ(noise, 0u) << cell << ": two idle captures differ; find what moves before widening this";
+            EXPECT_EQ(difference, 0u) << cell << ": the picture depends on the ray records";
             ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(repeat, "CrowdRayRecordsOff", cell));
             ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(traced, "CrowdRayRecords", cell));
         }
@@ -1076,13 +1076,17 @@ namespace OloEngine::Tests
             EXPECT_TRUE(Renderer3D::GetRayTracingDemand().Has(RayTracing::Consumer::Probe));
             ExpectWholeCrowdIsTraced(test.Name);
 
+            // The camera is back in the first grid cell before the answer is read:
+            // the hit's origin is relative to the frame that traced it.
+            const auto later = CrowdCamera();
             if (test.PoseChanges)
                 animation.m_CurrentTime += 0.5f * animation.m_CurrentClip->Duration;
             const auto answered = [&]
             { return probe.GetLatest().Valid && probe.GetLatest().BatchId == batch.BatchId; };
             for (u32 frame = 0; frame < 8u && !answered(); ++frame)
             {
-                RunEditorFrames(camera, 1);
+                RunEditorFrames(later, 1);
+                ASSERT_LT(glm::length(Renderer3D::GetGPUScene().GetRenderOrigin()), 1.0f);
                 EXPECT_FALSE(Renderer3D::GetRayTracingDemand().Has(RayTracing::Consumer::Probe))
                     << "nothing waits to be traced, and the scene is kept for it";
                 if (!test.PoseChanges)
@@ -1143,9 +1147,10 @@ namespace OloEngine::Tests
                 ASSERT_LT(frame, 10u) << cell << " never traced";
                 RunEditorFrames(camera, 1);
                 ++frame;
-                ExpectWholeCrowdIsTraced(cell + " frame " + std::to_string(frame));
             } while (!traces());
-            // This very frame, before another one can fill a gap in it.
+            // This very frame, before another one can fill a gap in it. A frame the
+            // consumer sat out may be partial: that is why it sat it out.
+            ExpectWholeCrowdIsTraced(cell);
             Frame first;
             ASSERT_TRUE(ReadbackComposite(first.Pixels, first.Width, first.Height));
             ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(first, "CrowdFirstTraced", cell));

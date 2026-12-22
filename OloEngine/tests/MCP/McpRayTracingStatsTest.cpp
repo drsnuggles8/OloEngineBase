@@ -111,10 +111,10 @@ namespace
 
         snapshot.Demand.Add(RT::Consumer::RayTracedShadows);
         snapshot.Demand.Add(RT::Consumer::Probe);
-        snapshot.WasComplete = false;
+        snapshot.SceneComplete = false;
         report = RayTracingStats::BuildReport(snapshot);
         EXPECT_EQ(report.at("consumers"), nlohmann::json::array({ "RayTracedShadows", "Probe" }));
-        EXPECT_FALSE(report.at("wasComplete").get<bool>()) << "a held-back first TLAS reads like an empty scene";
+        EXPECT_FALSE(report.at("sceneComplete").get<bool>()) << "a held-back TLAS reads like an empty scene";
     }
 
     TEST(McpRayTracingStats, AnEmptySceneIsNoDataNotAnAllZeroReadySample)

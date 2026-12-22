@@ -129,7 +129,7 @@ namespace OloEngine
             case ReSTIRDIFallbackReason::AccelerationStructureEmpty:
                 return "no TLAS has been built yet, so no visibility ray could be traced";
             case ReSTIRDIFallbackReason::AccelerationStructureWithheld:
-                return "the TLAS is withheld because it would miss part of the scene: vegetation could not be traced complete within its budget or its producer failed (see olo_rt_scene_stats vegetation.pressure), or the first structures are not all built yet (wasComplete)";
+                return "the TLAS is withheld because it would miss part of the scene: vegetation could not be traced complete within its budget or its producer failed (see olo_rt_scene_stats vegetation.pressure), or a structure could not be built (sceneComplete)";
             case ReSTIRDIFallbackReason::GPUSceneUnavailable:
                 return "the GPU Scene tables are unavailable, so a light candidate could not be shaded";
             case ReSTIRDIFallbackReason::TargetUnavailable:

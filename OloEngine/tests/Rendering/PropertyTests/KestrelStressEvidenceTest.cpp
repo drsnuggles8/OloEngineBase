@@ -365,6 +365,10 @@ namespace OloEngine::Tests
             const auto& rays = Renderer3D::GetRayTracingStats();
             row["sceneInstances"] = scene.m_Instances.m_Live;
             row["crowdRayRecords"] = scene.m_CrowdRayRecords;
+            u64 bodyParts = 0;
+            for (auto&& [entity, crowd, members, mesh] : GetScene().GetAllEntitiesWith<CrowdAnimationComponent, InstancedMeshComponent, MeshComponent>().each())
+                bodyParts += static_cast<u64>(members.Instances.Num()) * static_cast<u64>(mesh.m_MeshSource->GetSubmeshes().Num());
+            row["crowdBodyParts"] = bodyParts;
             row["tlasInstances"] = rays.Resident.TlasInstances;
             row["tlasBuilds"] = rays.Frame.TlasBuilds + rays.Frame.TlasUpdates;
             row["blasBuilds"] = rays.Frame.BlasBuilds + rays.Frame.BlasRefits;
@@ -407,7 +411,9 @@ namespace OloEngine::Tests
             {
                 if (m_RayRecords)
                 {
-                    EXPECT_GE(row["crowdRayRecords"].get<u64>(), row["members"].get<u64>()) << "frame " << row["index"];
+                    // Every part of every guest: fewer would be a cheaper control.
+                    EXPECT_GT(row["crowdBodyParts"].get<u64>(), row["members"].get<u64>());
+                    EXPECT_EQ(row["crowdRayRecords"], row["crowdBodyParts"]) << "frame " << row["index"];
                     continue;
                 }
                 for (const char* work : { "crowdRayRecords", "tlasInstances", "tlasBuilds", "blasBuilds" })

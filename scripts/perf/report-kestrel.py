@@ -66,6 +66,9 @@ def analyse(request, header, rows, end):
     for i, row in enumerate(rows):
         require(row["index"] == i and row["cpuId"] == header["beforeCpu"] + i + 1,
                 "missing or repeated CPU interval")
+        # The moving paths name each stop; a parked view has one camera.
+        require(request["pose"] in ("tour", "cuts", "zoom") or row["camera"] == request["pose"],
+                "frame from another camera")
         require(not row["arenaOverflows"] and row["draws"] > 0, "missing draws or arena overflow")
         for field in ("completedMs", "workWallMs", "rendererCpuMs", "rssBytes", "trackedBytes"):
             number(row[field], field, 1e-12)

@@ -7192,7 +7192,7 @@ namespace OloEngine::MCP
                 snapshot.GPUScene = Renderer3D::GetGPUSceneStats();
                 snapshot.Deformed = Renderer3D::GetDeformedSurfaceCache().GetStats();
                 snapshot.Vegetation = Renderer3D::GetVegetationSurfaceCache().GetStats();
-                snapshot.WasComplete = scene.WasComplete();
+                snapshot.SceneComplete = scene.IsComplete();
                 snapshot.VegetationReady = Renderer3D::GetRayTracingScene().IsVegetationReady();
                 snapshot.VegetationShadowReady = Renderer3D::GetRayTracingScene().IsVegetationReadyForShadowRays();
                 snapshot.TlasWithheld = Renderer3D::GetRayTracingScene().IsTlasWithheld();
@@ -10238,7 +10238,7 @@ namespace OloEngine::MCP
                                                                     .Prop("maxPrimitiveCount", Schema::Int().Min(0)))
                                             .Required({ "supported", "rayTracingPipeline", "reason" }))
                     .Prop("consumers", Schema::Array(Schema::String()).Desc("What traces rays this frame: RayTracedShadows, RayTracedReflections, ReSTIRDI, ReSTIRGI, ReSTIRPT, PathTracer, Probe (olo_rt_trace_ray), Explicit (a test or measurement). Empty: nothing does, and no acceleration structure exists (#2167)."))
-                    .Prop("wasComplete", Schema::Bool().Desc("True once a TLAS held every instance it was offered. False WITH a consumer: the first TLAS is held back because structures are still to be built, and ray-traced effects fall back until then. Always false while nothing traces."))
+                    .Prop("sceneComplete", Schema::Bool().Desc("False: a structure could not be built, so the TLAS is held back and ray-traced effects fall back until every one has been built for several frames in a row. Vegetation and coats do not count; they report themselves."))
                     .Prop("resident", Schema::Object()
                                           .Prop("blasByClass", Schema::Object()
                                                                    .Prop("static", Schema::Int().Min(0))

@@ -53,7 +53,7 @@ class ProfileTest(unittest.TestCase):
                                 ["ShadowPass", 1, 2, 6], ["mesh", 2, 3, 2]]
                 traced = cell["probe"] == "RayRecords"
                 structures = traced and backend == "vulkan"
-                row.update(crowdRayRecords=213130 * traced, tlasInstances=213140 * structures,
+                row.update(camera=cell["pose"], crowdBodyParts=213130, crowdRayRecords=213130 * traced, tlasInstances=213140 * structures,
                            tlasBuilds=int(structures), blasBuilds=0)
                 if held:
                     row.update(second=41400, events=0, simMs=0)
@@ -100,7 +100,7 @@ class ProfileTest(unittest.TestCase):
             ("NoGuestShadows", lambda rows, end: end.update(digest="different"), "replay"),
             ("Full", lambda rows, end: end["timers"][1].update(nestedMs={}), "CSM timings"),
             ("HalfResolution", None, "resolution"),
-            ("RayRecords", lambda rows, end: rows[1].update(crowdRayRecords=0), "not requested"),
+            ("RayRecords", lambda rows, end: rows[1].update(crowdRayRecords=21313), "not every body part"),
             ("RayRecords", lambda rows, end: rows[1].pop("tlasBuilds"), "no ray work counters"),
         ]:
             with self.subTest(probe=probe), tempfile.TemporaryDirectory() as temp:
@@ -126,7 +126,17 @@ class ProfileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             self.write_capture(root, "RayRecords", lambda rows, end: rows[2].update(tlasBuilds=0), backend="vulkan")
-            with self.assertRaisesRegex(ValueError, "was not built"):
+            with self.assertRaisesRegex(ValueError, "incomplete acceleration"):
+                report(root)
+        # The TLAS misses guests in one frame only. Another frame has fewer guests
+        # and records than it has instances, so the two minima look fine.
+        def partial(rows, end):
+            rows[0].update(crowdBodyParts=210000, crowdRayRecords=210000, tlasInstances=210100)
+            rows[2].update(tlasInstances=211000)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_capture(root, "RayRecords", partial, backend="vulkan")
+            with self.assertRaisesRegex(ValueError, "incomplete acceleration"):
                 report(root)
 
     def test_reject_a_pair_seen_from_two_cameras(self):
@@ -137,6 +147,12 @@ class ProfileTest(unittest.TestCase):
                 self.write_capture(root, "RayRecords", alter=lambda cells: cells[side].update(pose="mountain"))
                 with self.assertRaisesRegex(ValueError, "camera pose"):
                     report(root)
+        # And the plan can be right while the frames were taken elsewhere.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_capture(root, "RayRecords", lambda rows, end: rows[1].update(camera="mountain"))
+            with self.assertRaisesRegex(ValueError, "another camera"):
+                report(root)
 
 
 if __name__ == "__main__":
