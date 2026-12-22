@@ -197,6 +197,8 @@ class VulkanDrawPath : public OloEngine::Tests::VulkanDeviceTest
         // Also check the real boundary in suite order, including after
         // CaseResetDropsBindingsAndBackingWithoutReplacingTheDevice.
         EXPECT_EQ(VulkanFrameArena::Get().GetSlotBuffer(0u), VK_NULL_HANDLE);
+        EXPECT_TRUE(VulkanResourceHeap::Get().IsCreated());
+        EXPECT_EQ(VulkanResourceHeap::Get().GetReservedSlots(), 0u);
         CreateSubmissionResources();
     }
 
@@ -258,6 +260,7 @@ TEST_F(VulkanDrawPath, CaseResetDropsBindingsAndBackingWithoutReplacingTheDevice
     ASSERT_EQ(VulkanDevice::Get(), m_Device);
     EXPECT_EQ(m_Device->GetGeneration(), generation);
     EXPECT_EQ(bindings.GetTextureHeapSlot(slot), VulkanBindingState::kNoHeapSlot);
+    EXPECT_FALSE(VulkanResourceHeap::Get().IsCreated());
     EXPECT_EQ(arena.GetSlotBuffer(0u), VK_NULL_HANDLE);
     arena.BeginFrame(0u);
     EXPECT_NE(arena.GetSlotBuffer(0u), VK_NULL_HANDLE);

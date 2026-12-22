@@ -890,6 +890,10 @@ class VulkanPassSuite : public OloEngine::Tests::VulkanDeviceTest
 
 TEST_F(VulkanPassSuite, BackendShutdownReleasesHeapNullImagesAndFrameArenaBeforeTheMemoryCensus)
 {
+    // Measure from before heap creation. Drop the fixture's empty heap here,
+    // before installing the real one and issuing any GPU work.
+    VulkanResourceHeap::Get().Release();
+    VulkanDeferredReclaim::Get().FlushAll();
     auto& tracker = RendererMemoryTracker::GetInstance();
     const RendererMemoryReport before = tracker.BuildReport();
     ASSERT_EQ(before.Observation.Backend, MemoryBackend::Vulkan);

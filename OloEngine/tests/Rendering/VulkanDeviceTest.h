@@ -5,6 +5,7 @@
 #include "Platform/Vulkan/VulkanDeferredReclaim.h"
 #include "Platform/Vulkan/VulkanDevice.h"
 #include "Platform/Vulkan/VulkanPipelineBuilder.h"
+#include "Platform/Vulkan/VulkanResourceHeap.h"
 #include "Platform/Vulkan/VulkanSecondaryCommandPools.h"
 
 #include <exception>
@@ -55,8 +56,13 @@ namespace OloEngine::Tests
         void SetUp() final
         {
             OLO_VULKAN_GATE_OR_SKIP(s_Gate);
-            m_Device = s_Device.get();
             VulkanDevice::ResetValidationErrorCount();
+            // Copies, clears and blits can use the driver's reserved descriptors
+            // (#1511). After the last case freed its heap on this same device,
+            // even a transfer-only case must give BeginRecording and one-shot
+            // uploads a fresh heap to bind before their first command.
+            ASSERT_TRUE(VulkanResourceHeap::Get().EnsureCreated());
+            m_Device = s_Device.get();
             SetUpDeviceCase();
         }
 
