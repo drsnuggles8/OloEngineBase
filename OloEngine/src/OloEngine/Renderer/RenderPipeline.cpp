@@ -2769,16 +2769,16 @@ namespace OloEngine
             PostProcessPasses.VolumetricFog->UploadDisabledUBO();
         }
 
-        // Update wind system (regenerate 3D wind field, upload wind UBO)
+        // Publish the frame's wind, then the systems it blows through
         {
-            // Mockable dt (issue #974) — the wind field, and with it foliage
-            // sway plus the snow / ejecta / precipitation updates below which
-            // all ride this dt, freezes or steps exactly with a mocked clock.
-            // See SampleMockableDt.
+            // Mockable dt (issue #974) — the snow / ejecta / precipitation
+            // updates below all ride it, so they freeze or step exactly with a
+            // mocked clock. See SampleMockableDt. The wind itself is on the
+            // scene's clock (SetWindClock), the one the foliage sways on.
             const f32 dt = primaryView ? SampleMockableDt(data.Clock.WindPrevTimeSeconds, 0.1f) : 0.0f;
 
             if (primaryView)
-                WindSystem::Update(data.Scene.Wind, data.View.ViewPos, Timestep(data.WindPaused ? 0.0f : dt));
+                WindSystem::Update(data.Scene.Wind, data.View.ViewPos, data.Clock.WindTime, data.Clock.WindPreviousTime);
             WindSystem::BindWindTexture();
 
             // Publish disabled state too, so receivers and depth casters stop

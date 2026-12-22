@@ -22,11 +22,16 @@ phase uses absolute world roots, independent of camera-relative rebasing.
 Fine motion uses a phase hashed from the canonical instance ID and local vertex
 position, so regeneration and row ordering do not rephase surviving plants.
 
-With a wind field, the trunk follows its gusting velocity, capped to length 20
+With a wind field, the trunk follows its gusting velocity
+([wind-field.md](wind-field.md)), capped to length 20
 before the layer strength applies. With none, each layer sways in still air on
 its own `WindSpeed`. Registry instance, spatial-group, and layer bounds include
-`abs(strength) * (2 + .35 * branch + .15 * leaf)` on each axis. This covers the trunk
-cap and the maximum lengths of both independent fine modes. Impostor card bounds
+`abs(strength) * (2 * tip + .35 * branch + .15 * leaf)` on each axis, where `tip` is
+the bend at the plant's top, `mix(1, 1 / (1 + 4 * stiffness), stiffness)`. This covers the trunk
+cap and the maximum lengths of both independent fine modes. The bound also decides which shadow
+cascades redraw foliage every frame, so a stiff layer may take a larger strength at the same cost.
+A plant stops evaluating the wind where its sway is below half a pixel
+([where the trees stop](wind-field.md#where-the-trees-stop)). Impostor card bounds
 also include `sqrt(2) * atlas radius`, covering square-card corners at oblique
 angles. Vulkan RT is a separate consumer (#1240); this
 change provides the raster deformation contract and conservative instance data.

@@ -1835,16 +1835,17 @@ namespace OloEngine
         f32 Speed = 5.0f;                                  // Wind speed in m/s
 
         // Gust modulation
-        f32 GustStrength = 0.3f;  // 0–1 amplitude of gust modulation
+        f32 GustStrength = 0.3f;  // a gust peaks at Speed * (1 + this); above 1 the wind lulls between gusts
         f32 GustFrequency = 0.5f; // Hz — how rapidly gusts oscillate
 
-        // Turbulence (noise-driven spatial variation)
+        // Turbulence (noise-driven spatial variation), GPU particles only
         f32 TurbulenceIntensity = 0.5f; // Strength of turbulent fluctuations
         f32 TurbulenceScale = 0.1f;     // Spatial frequency of turbulence noise
 
-        // 3D wind field grid
+        // The turbulence volume. At 200 m, 64 voxels are 3 m each against
+        // eddies of about 10 m at the default scale.
         f32 GridWorldSize = 200.0f; // Side length of cube centered on camera (meters)
-        u32 GridResolution = 128;   // Voxels per axis (128³)
+        u32 GridResolution = 64;    // Voxels per axis: 64 or 128
 
         bool operator==(const WindSettings&) const = default;
     };
@@ -1854,13 +1855,12 @@ namespace OloEngine
     {
         // vec4(Direction.xyz, Speed)
         glm::vec4 DirectionAndSpeed = glm::vec4(1.0f, 0.0f, 0.0f, 5.0f);
-        // vec4(GustStrength, GustFrequency, TurbulenceIntensity, TurbulenceScale)
+        // vec4(GustStrength, GustFrequency, TurbulenceIntensity, TurbulenceScale);
+        // intensity 0 while there is no volume to read
         glm::vec4 GustAndTurbulence = glm::vec4(0.3f, 0.5f, 0.5f, 0.1f);
         // vec4(GridMin.xyz, GridWorldSize)
         glm::vec4 GridMinAndSize = glm::vec4(0.0f);
         // vec4(Time, Enabled, GridResolution, PrevTime)
-        // PrevTime is used by consumers (e.g. Foliage_Instance.glsl) to re-evaluate
-        // the analytical wind at `t - dt` for per-fragment velocity reprojection.
         glm::vec4 TimeAndFlags = glm::vec4(0.0f);
 
         static constexpr u32 GetSize()

@@ -1159,7 +1159,7 @@ namespace OloEngine
         context.CloudWindOffset = s_Data.Clock.CloudWindOffset;
         context.CloudTime = s_Data.Clock.CloudTime;
         context.FogTime = s_Data.Clock.FogTime;
-        context.WindTime = WindSystem::IsInitialized() ? WindSystem::GetAccumulatedTime() : 0.0f;
+        context.WindTime = WindSystem::IsInitialized() ? WindSystem::GetTime() : 0.0f;
         context.MotionHistoryResetPending = s_Data.View.MotionHistoryResetPending;
         u64 passState = 0;
         if (s_Data.Pipeline)

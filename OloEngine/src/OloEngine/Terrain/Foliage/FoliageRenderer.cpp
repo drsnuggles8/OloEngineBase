@@ -8,6 +8,7 @@
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/RHI/RHITypes.h"
 #include "OloEngine/Terrain/Foliage/FoliageWind.h"
+#include "OloEngine/Terrain/Foliage/FoliageWindUniforms.h"
 #include "OloEngine/Terrain/Foliage/FoliageAlphaCoverage.h"
 #include "OloEngine/Terrain/Foliage/FoliageInteraction.h"
 #include "OloEngine/Wind/WindSystem.h"
@@ -268,15 +269,7 @@ namespace OloEngine
                 }
             }
             auto& wind = input.Wind;
-            wind.Time = m_Time;
-            wind.PrevTime = m_PrevTime;
-            wind.WindStrength = layer.WindStrength;
-            wind.WindSpeed = layer.WindSpeed;
-            wind.WindWeights = layer.WindWeights;
-            wind.WindDirection = field.DirectionAndSpeed;
-            wind.WindGust = field.GustAndTurbulence;
-            wind.WindFlags = glm::vec4(Renderer3D::GetRenderOrigin(), field.TimeAndFlags.y);
-            wind.WindHistoryValid = WindSystem::HasStableParameters() ? 1.0f : 0.0f;
+            ApplyFoliageWind(wind, layer.WindStrength, layer.WindSpeed, layer.WindWeights, m_Time, m_PrevTime);
             wind.MeshParams.x = mesh ? 1.0f : 0.0f;
             wind.MeshParams.z = impostor ? 1.0f : 0.0f;
             // A mesh layer's card is the mesh's bake (#1533): sized like
@@ -4258,20 +4251,12 @@ namespace OloEngine
             {
                 // Upload per-draw foliage UBO
                 ShaderBindingLayout::FoliageUBO foliageUBOData{};
-                foliageUBOData.Time = m_Time;
-                foliageUBOData.WindStrength = layer.WindStrength;
-                foliageUBOData.WindSpeed = layer.WindSpeed;
-                foliageUBOData.WindWeights = layer.WindWeights;
-                const auto wind = WindSystem::GetGPUData();
-                foliageUBOData.WindDirection = wind.DirectionAndSpeed;
-                foliageUBOData.WindGust = wind.GustAndTurbulence;
+                ApplyFoliageWind(foliageUBOData, layer.WindStrength, layer.WindSpeed, layer.WindWeights, m_Time, m_PrevTime);
+                ApplyFoliageWindReach(foliageUBOData, m_TerrainTransform);
                 foliageUBOData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), 0.0f);
-                foliageUBOData.WindFlags = glm::vec4(Renderer3D::GetRenderOrigin(), wind.TimeAndFlags.y);
-                foliageUBOData.WindHistoryValid = WindSystem::HasStableParameters() ? 1.0f : 0.0f;
                 foliageUBOData.ViewDistance = draw.ViewDistance;
                 foliageUBOData.FadeStart = draw.FadeStart;
                 foliageUBOData.AlphaCutoff = layer.AlphaCutoff;
-                foliageUBOData.PrevTime = m_PrevTime;
                 foliageUBOData.BaseColor = glm::vec4(layer.BaseColor, 0.0f);
                 foliageUBOData.MeshParams = glm::vec4(draw.IsAuthoredMesh ? 1.0f : 0.0f,
                                                       draw.HandoverStart, draw.HandoverEnd, draw.CardNormalLane);
@@ -4620,17 +4605,9 @@ namespace OloEngine
 
                 // Upload per-draw foliage UBO for depth pass
                 ShaderBindingLayout::FoliageUBO foliageUBOData{};
-                foliageUBOData.Time = m_Time;
-                foliageUBOData.PrevTime = m_PrevTime;
-                foliageUBOData.WindStrength = layer.WindStrength;
-                foliageUBOData.WindSpeed = layer.WindSpeed;
-                foliageUBOData.WindWeights = layer.WindWeights;
-                const auto wind = WindSystem::GetGPUData();
-                foliageUBOData.WindDirection = wind.DirectionAndSpeed;
-                foliageUBOData.WindGust = wind.GustAndTurbulence;
+                ApplyFoliageWind(foliageUBOData, layer.WindStrength, layer.WindSpeed, layer.WindWeights, m_Time, m_PrevTime);
+                ApplyFoliageWindReach(foliageUBOData, m_TerrainTransform);
                 foliageUBOData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), 0.0f);
-                foliageUBOData.WindFlags = glm::vec4(Renderer3D::GetRenderOrigin(), wind.TimeAndFlags.y);
-                foliageUBOData.WindHistoryValid = WindSystem::HasStableParameters() ? 1.0f : 0.0f;
                 foliageUBOData.AlphaCutoff = layer.AlphaCutoff;
                 // A zero band gives every plant no mesh coverage
                 // (foliageMeshCoverageLod), so a cards-only view's card owns

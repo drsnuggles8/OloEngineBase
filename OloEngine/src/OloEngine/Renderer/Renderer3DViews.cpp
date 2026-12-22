@@ -414,6 +414,15 @@ namespace OloEngine
         return s_Data.PhysicalFrame.Open;
     }
 
+    f32 Renderer3D::GetViewPixelsPerMetre()
+    {
+        const glm::mat4& projection = s_Data.View.ProjectionMatrix;
+        // clip.w takes the view depth in a perspective projection only.
+        if (!s_Data.RGraph || std::abs(projection[2][3]) < 1e-6f)
+            return 0.0f;
+        return 0.5f * static_cast<f32>(s_Data.RGraph->GetRenderHeight()) * std::abs(projection[1][1]);
+    }
+
     u64 Renderer3D::GetPhysicalFrameSerial()
     {
         return s_Data.PhysicalFrame.Serial;

@@ -11,6 +11,7 @@
 #include "OloEngine/Renderer/MemoryBarrierFlags.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Snow/SnowAccumulationSystem.h"
+#include "OloEngine/Wind/WindSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -312,6 +313,10 @@ namespace OloEngine
             s_Data.m_LastAccumulationFeedCount = 0;
             return;
         }
+
+        // Outside the timer below: the volume is shared, and its cost must not
+        // read as precipitation over its frame budget and thin the snow.
+        WindSystem::PrepareTurbulence();
 
         // --- Begin GPU timer ---
         u32 queryIdx = s_Data.m_CurrentTimerQuery;

@@ -1,0 +1,37 @@
+#include "OloEnginePCH.h"
+#include "OloEngine/Terrain/Foliage/FoliageWindUniforms.h"
+
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/Shadow/FoliageShadowInvalidation.h"
+#include "OloEngine/Terrain/Foliage/FoliageWind.h"
+#include "OloEngine/Wind/WindSystem.h"
+
+#include <cmath>
+
+namespace OloEngine
+{
+    void ApplyFoliageWind(ShaderBindingLayout::FoliageUBO& ubo, f32 strength, f32 speed, const glm::vec4& weights,
+                          f32 time, f32 prevTime)
+    {
+        const auto wind = WindSystem::GetGPUData();
+        ubo.Time = time;
+        ubo.PrevTime = prevTime;
+        ubo.WindStrength = strength;
+        ubo.WindSpeed = speed;
+        ubo.WindWeights = weights;
+        ubo.WindDirection = wind.DirectionAndSpeed;
+        ubo.WindGust = glm::vec4(wind.GustAndTurbulence.x, wind.GustAndTurbulence.y, 0.0f, 0.0f);
+        ubo.WindFlags = glm::vec4(Renderer3D::GetRenderOrigin(), wind.TimeAndFlags.y);
+        ubo.WindHistoryValid = WindSystem::HasStableParameters() ? 1.0f : 0.0f;
+    }
+
+    void ApplyFoliageWindReach(ShaderBindingLayout::FoliageUBO& ubo, const glm::mat4& terrainTransform)
+    {
+        const f32 peakSpeed = ubo.WindDirection.w * (1.0f + std::abs(ubo.WindGust.x));
+        const f32 displacement = FoliageWindCurrentDisplacement(ubo.WindStrength, ubo.WindWeights, ubo.WindFlags.w > 0.5f, peakSpeed) *
+                                 FoliageShadowInvalidation::StretchBound(terrainTransform);
+        const auto reach = ComputeFoliageWindReach(displacement, Renderer3D::GetViewPixelsPerMetre());
+        ubo.WindGust.z = reach.FadeStart;
+        ubo.WindGust.w = reach.End;
+    }
+} // namespace OloEngine

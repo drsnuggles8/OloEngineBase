@@ -26,15 +26,62 @@ namespace OloEngine
         return static_cast<f32>(id & 0xffffffu) * (6.2831853f / 16777216.0f);
     }
 
-    // Shared with FoliageWind.glsl, one model for every layer (#1502): the
-    // field's velocity is capped to length 20, so its trunk is <= 2*strength
-    // (the still-air sway peaks at 1.118*strength, and the per-plant
-    // modulation never exceeds 1); branch <= .35*strength, leaf <= .15*strength.
+    // foliageBendMask at the top of the plant, where it is largest: how much of
+    // the trunk's displacement a plant this stiff takes.
+    inline f32 FoliageWindTipBend(f32 stiffness)
+    {
+        return glm::mix(1.0f, 1.0f / (1.0f + 4.0f * stiffness), stiffness);
+    }
+
+    // The trunk's displacement per unit of strength at the plant's top. The
+    // field's velocity is capped to length 20, so it is at most 2; the still-air
+    // sway peaks at 1.118. The per-plant modulation never exceeds 1.
+    inline constexpr f32 kFoliageWindVelocityCap = 20.0f;
+    inline constexpr f32 kFoliageWindMetresPerVelocity = 0.1f;
+    inline constexpr f32 kFoliageStillAirExtent = 1.118034f;
+
+    // Shared with FoliageWind.glsl, one model for every layer (#1502). The bound
+    // over every wind: branch <= .35*strength, leaf <= .15*strength.
     inline f32 FoliageWindMaximumDisplacement(f32 strength, const glm::vec4& weights)
     {
-        constexpr f32 trunk = 2.0f;
+        constexpr f32 trunk = kFoliageWindVelocityCap * kFoliageWindMetresPerVelocity;
         return std::abs(std::isfinite(strength) ? strength : 0.0f) *
-               (trunk + 0.35f * weights.y + 0.15f * weights.z);
+               (trunk * FoliageWindTipBend(weights.x) + 0.35f * weights.y + 0.15f * weights.z);
+    }
+
+    // The same bound for the wind that blows now. `peakSpeed` is
+    // WindField::PeakSpeed(); without a field the plants sway in still air.
+    inline f32 FoliageWindCurrentDisplacement(f32 strength, const glm::vec4& weights, bool fieldEnabled, f32 peakSpeed)
+    {
+        const f32 trunk = fieldEnabled ? std::min(peakSpeed, kFoliageWindVelocityCap) * kFoliageWindMetresPerVelocity
+                                       : kFoliageStillAirExtent;
+        return std::abs(std::isfinite(strength) ? strength : 0.0f) *
+               (trunk * FoliageWindTipBend(weights.x) + 0.35f * weights.y + 0.15f * weights.z);
+    }
+
+    // Where a plant stops evaluating the wind (issue #2094): at End metres from
+    // the main eye its largest displacement covers kFoliageWindInvisiblePixels,
+    // and it fades out from FadeStart on, so nothing is seen to stop. Derived,
+    // not authored: it follows the wind, the zoom and the resolution.
+    // End 0 means the wind never stops.
+    struct FoliageWindReach
+    {
+        f32 FadeStart = 0.0f;
+        f32 End = 0.0f;
+    };
+
+    inline constexpr f32 kFoliageWindInvisiblePixels = 0.5f;
+
+    // `displacement` is in world metres, `pixelsPerMetre` is
+    // Renderer3D::GetViewPixelsPerMetre(): 0 for an orthographic view, in which
+    // no distance makes a plant smaller.
+    inline FoliageWindReach ComputeFoliageWindReach(f32 displacement, f32 pixelsPerMetre)
+    {
+        if (!std::isfinite(displacement) || !std::isfinite(pixelsPerMetre) || pixelsPerMetre <= 0.0f)
+            return {};
+        // Never 0: a layer that does not move at all stops everywhere.
+        const f32 end = std::max(displacement * pixelsPerMetre / kFoliageWindInvisiblePixels, 1e-3f);
+        return { 0.75f * end, end };
     }
 
     inline f32 FoliageImpostorBoundsRadius(f32 cardRadius)

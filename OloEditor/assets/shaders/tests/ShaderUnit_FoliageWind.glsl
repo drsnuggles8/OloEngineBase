@@ -17,6 +17,7 @@ float u_WindSpeed = 1.0;
 float u_Time = 2.0;
 float u_PrevTime = 1.9;
 float u_WindHistoryValid = 1.0;
+vec4 u_MeshViewPos = vec4(0.0); // the main eye, for where the wind stops (#2094)
 // Issue #1238: FoliageWind.glsl now composes the interaction offset into
 // foliageDeform, so this harness has to declare the lanes it reads. Left EMPTY
 // on purpose — a zero count is the case where the interaction term contributes
@@ -60,6 +61,28 @@ void main()
         vec3 expected = u_WindDirection.xyz * min(100.0 * gust, 20.0) * u_WindStrength * vertex.y * 0.1 *
                         (0.8 + 0.2 * sin(u_Time * u_WindSpeed * 0.8 + 1.0));
         o_Result = vec4(actual.Current - expected, 1.0);
+        return;
+    }
+    if (column == 11 || column == 12)
+    {
+        // Where the wind stops (#2094). The plant stands at 22.4 m from the eye.
+        // 11: past the end, a hierarchical layer under a strong field keeps its
+        // rest position in both frames AND its rest normal. 12: halfway through
+        // the fade it takes half of the sway it has at full reach.
+        u_WindFlags.w = 1.0;
+        u_WindWeights = vec4(0.4, 1.0, 1.0, 0.0);
+        FoliageDeformation full = foliageDeform(vec3(0.0), vertex, pivot, 1.0, mat4(1.0), mat4(1.0));
+        float eyeDistance = distance(pivot, u_MeshViewPos.xyz);
+        u_WindGust.zw = column == 11 ? eyeDistance * vec2(0.5, 0.9) : eyeDistance * vec2(0.5, 1.5);
+        FoliageDeformation faded = foliageDeform(vec3(0.0), vertex, pivot, 1.0, mat4(1.0), mat4(1.0));
+        if (column == 12)
+        {
+            o_Result = vec4(faded.Current - 0.5 * full.Current, length(full.Current));
+            return;
+        }
+        vec3 rest = normalize(vec3(0.3, 0.8, 0.2));
+        vec3 normal = foliageWindNormal(rest, vertex, pivot, 1.0, mat3(1.0), faded.Current, mat4(1.0));
+        o_Result = vec4(abs(faded.Current) + abs(faded.Previous) + abs(normal - rest), length(full.Current));
         return;
     }
     if (column == 8)

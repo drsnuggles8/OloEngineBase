@@ -762,7 +762,7 @@ namespace OloEngine
             glm::vec4 LeafIds{ 7.0f, 0.0f, 1.0f, 0.0f };
             glm::vec4 WindWeights{ 0.0f };
             glm::vec4 WindDirection{ 0.0f };
-            glm::vec4 WindGust{ 0.0f };
+            glm::vec4 WindGust{ 0.0f };        // xy = gust strength, frequency; z, w = where the wind starts and finishes fading out (m from the main eye; w 0 = never), see FoliageWindReach
             glm::vec4 WindFlags{ 0.0f };       // xyz=absolute render origin, w=enabled
             glm::vec4 PrevMeshViewPos{ 0.0f }; // previous main eye, relative to this frame origin
 
@@ -2044,15 +2044,14 @@ namespace OloEngine
         {
             glm::vec3 GridMin;       // 0  — world-space AABB minimum corner
             f32 GridWorldSize;       // 12 — side length of the cube (m)
-            glm::vec3 WindDirection; // 16 — normalized base direction
-            f32 WindSpeed;           // 28 — base speed (m/s)
-            i32 GridResolution;      // 32 — voxels per axis
-            f32 GustStrength;        // 36
-            f32 GustFrequency;       // 40
-            f32 TurbulenceIntensity; // 44
-            f32 TurbulenceScale;     // 48
-            f32 Time;                // 52 — accumulated seconds
-            glm::vec2 Pad0;          // 56
+            f32 WindSpeed;           // 16 — sustained speed (m/s)
+            i32 GridResolution;      // 20 — voxels per axis
+            f32 TurbulenceIntensity; // 24
+            f32 TurbulenceScale;     // 28
+            f32 Time;                // 32 — the wind's clock (s)
+            f32 Pad0;                // 36
+            f32 Pad1;                // 40
+            f32 Pad2;                // 44
 
             static constexpr u32 GetSize()
             {
@@ -2061,8 +2060,8 @@ namespace OloEngine
         };
 
         static_assert(sizeof(WindGenerateUBO) % 16 == 0, "WindGenerateUBO must be 16-byte aligned for std140");
-        static_assert(sizeof(WindGenerateUBO) == 64,
-                      "WindGenerateUBO std140 size drifted from GLSL expectation (64 B)");
+        static_assert(sizeof(WindGenerateUBO) == 48,
+                      "WindGenerateUBO std140 size drifted from GLSL expectation (48 B)");
 
         // @brief Snow clipmap compute parameters, uploaded at UBO_SNOW_COMPUTE
         // (66). GLSL twin: the SnowComputeParams block shared verbatim by

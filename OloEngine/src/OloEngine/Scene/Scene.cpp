@@ -16079,6 +16079,8 @@ namespace OloEngine
 
             const f32 animationTime = m_AnimationClock;
             const f32 prevAnimationTime = m_FramePrevAnimationTime;
+            // The wind blows on the same clock everywhere (issue #2094).
+            Renderer3D::SetWindClock(animationTime, prevAnimationTime);
 
             // ── Foliage interaction field (issue #1238) ──
             //
@@ -19535,7 +19537,6 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        Renderer3D::SetWindPaused(m_IsPaused);
         // Before BeginScene: that is where the frame's jitter is decided (#1429).
         Renderer3D::RequestSceneTemporalResolve(CountGroomsNeedingTemporalResolve());
         Renderer3D::BeginScene(camera);
@@ -20119,7 +20120,6 @@ namespace OloEngine
                                                   ParticleBatchRenderer::EndBatch(); });
 
         Renderer3D::EndScene();
-        Renderer3D::SetWindPaused(false);
     }
 
     void Scene::RenderScene3D(Camera const& camera, const glm::mat4& cameraTransform)
@@ -20154,7 +20154,6 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        Renderer3D::SetWindPaused(m_IsPaused);
         {
             OLO_PERF_SCOPE_AUTO("Renderer3D::BeginScene");
             // Before BeginScene: that is where the frame's jitter is decided (#1429).
@@ -20207,7 +20206,6 @@ namespace OloEngine
                                                   ParticleBatchRenderer::EndBatch(); });
 
         Renderer3D::EndScene();
-        Renderer3D::SetWindPaused(false);
     }
 
     void Scene::RequestAdditionalView(const SceneViewRequest& request)

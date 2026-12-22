@@ -20,6 +20,7 @@
 #include "OloEngine/Scene/SceneLightmap.h"
 #include "OloEngine/Scene/SpatialAcceleration.h"
 #include "OloEngine/Dialogue/DialogueVariables.h"
+#include "OloEngine/Wind/WindField.h"
 #include "OloEngine/Navigation/NavMesh.h"
 #include "OloEngine/Navigation/NavMeshQuery.h"
 #include "OloEngine/Navigation/CrowdManager.h"
@@ -1035,6 +1036,15 @@ namespace OloEngine
         [[nodiscard]] WindSettings& GetWindSettings()
         {
             return m_WindSettings;
+        }
+        /// The wind the scene is drawn with, for anything that sways beside the
+        /// trees and the snow (issue #2094): same formula, same clock. Asked
+        /// before this frame's render, as a game module's frame presentation
+        /// does, it is the instant of the last drawn frame. Presentation only:
+        /// a simulation reads GetWindSettings() with GetSimulationTime().
+        [[nodiscard]] WindField GetWindField() const
+        {
+            return WindField::From(m_WindSettings, m_AnimationClock);
         }
 
         void SetSnowAccumulationSettings(const SnowAccumulationSettings& settings)

@@ -1,0 +1,67 @@
+# The wind field
+
+A scene has one wind. Everything that is drawn swaying in it evaluates the same formula, from the
+same settings, on the same clock, so a gust reaches the trees, the snow and the lift chairs together
+([#2094](https://github.com/drsnuggles8/OloEngineBase/issues/2094)).
+
+## Reading it
+
+| You have | Read |
+|---|---|
+| Game or presentation code that sways something drawn | `Scene::GetWindField()`, then `VelocityAt(position)` |
+| Physics or any simulation | `WindSystem::GetWindAtPoint(scene.GetWindSettings(), position, scene.GetSimulationTime())` |
+| A foliage shader stage | `foliageDeform` (`FoliageWind.glsl`); C++ fills its lanes with `ApplyFoliageWind` |
+| A compute or draw shader that binds the wind block | `windAt(position)` (`WindSampling.glsl`), after `WindSystem::PrepareTurbulence()` |
+
+Do not write the gust formula again, and do not pass another clock to something drawn. Before #2094
+the trees ran on the scene's animation clock, the snow on a clock of the renderer's and KESTREL's
+chairs on game time, so one gust was three.
+
+`WindField` (`Wind/WindField.h`) is the C++ formula and `include/WindField.glsl` its twin:
+
+    velocity = Direction * Speed * max(1 + GustStrength * sin(2 pi * GustFrequency * Time - 0.05 * distance downwind), 0)
+
+- A gust is a front that travels **downwind**, one every 126 m. `WindField::FrequencyForFrontSpeed`
+  gives the frequency at which it travels at a wanted speed.
+- A gust peaks at `Speed * (1 + GustStrength)` (`PeakSpeed()`). A strength above 1 makes lulls between
+  gusts. It never reverses the wind.
+- Positions are scene world positions. A caller with absolute ones sets `Origin` to
+  `Scene::RebasedToAbsolute(vec3(0))`.
+- The clock is the scene's animation clock. It stops while the scene is paused and does not follow a
+  game's own speed. A game module's frame presentation runs before the render, so it reads the
+  instant of the last drawn frame.
+
+Physics keeps the deterministic simulation clock, because its result must not depend on the frame
+rate. A sail or a cloth flag can therefore be at another point of the gust than the tree beside it.
+
+## The turbulence volume
+
+GPU particles add turbulence: curl noise in a camera-centred volume (`Wind_Generate.comp`,
+`WindSettings::GridWorldSize` wide, 64 or 128 voxels per axis). The sustained wind and its gusts are
+not in it, so they do not change with the grid or the camera.
+
+The volume is generated on demand. `WindSystem::Update` only publishes the frame's snapshot; the first
+`WindSystem::PrepareTurbulence()` after it dispatches the compute, and later calls in the frame do
+nothing. `GPUParticleSystem::Simulate` calls it for a wind-driven system. A frame without one spends
+no GPU time on wind. `WindSystem::GetTurbulenceGenerations()` counts the dispatches, and the pass timings
+list them as `WindTurbulence`.
+
+## Where the trees stop
+
+A plant stops evaluating the wind where its largest sway covers less than half a pixel. The distance
+is derived per layer and frame (`ComputeFoliageWindReach`) from the wind that blows, the layer's
+`WindStrength` and `WindStiffness`, the zoom and the render resolution. The sway fades out over the
+last quarter of that distance. It is measured from the main eye in the shadow passes too, so a plant
+and its shadow stop together. An orthographic view has no such distance. Interaction bending is not
+affected.
+
+Ray-traced vegetation does not use the reach: its snapshots already refresh by their own error bound
+([VegetationPolicy](../design/vulkan-rt-vegetation.md)).
+
+## Tests
+
+- `WindFieldTest.cpp`: gusts travel downwind, never reverse, and read the same in both coordinate frames.
+- `FoliageWindShaderTest.cpp`: the GLSL and C++ formulas agree, the volume is made only for its
+  readers, a 64-voxel grid holds the same turbulence as a 128-voxel one, and a plant past the reach
+  keeps its rest position and normal.
+- `FoliageWindContractTest.cpp`: the half-pixel bound and the displacement bound.
