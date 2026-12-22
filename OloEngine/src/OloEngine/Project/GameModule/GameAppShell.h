@@ -52,7 +52,8 @@
 //                 scene is still opening, for a text field on such a screen; true
 //                 marks it handled.
 //   CloseRequested  when the player closes the window; false keeps the game open,
-//                 and the shell then quits through Frame when it is ready.
+//                 and the shell then quits when it is ready, through Frame or, since no
+//                 frame runs while the window is minimized, Application::Close.
 //   Close         once, when the runtime layer detaches, before the running scene
 //                 stops.
 //

@@ -430,10 +430,17 @@ namespace Kestrel::ResortSaves
         }
     }
 
+    namespace
+    {
+        constexpr std::chrono::seconds kSuccessShown{ 4 };
+        constexpr std::chrono::seconds kFailureShown{ 10 };
+    } // namespace
+
     SaveLoadCompletionCallback Notice::Begin(std::string subject)
     {
         m_State->Text = "Saving...";
         m_State->Failed = false;
+        m_State->FailureDrawn.reset();
         m_State->Saving = true;
         // Until the result replaces it, however slow the disk is. Every save reports one.
         m_State->Until = Clock::time_point::max();
@@ -444,12 +451,28 @@ namespace Kestrel::ResortSaves
             state->Failed = failed;
             state->Saving = false;
             ++state->Finished;
-            state->Until = Clock::now() + std::chrono::seconds(failed ? 10 : 4);
+            state->Until = Clock::now() + (failed ? kFailureShown : kSuccessShown);
             if (failed)
                 OLO_CORE_WARN("[Playtest] Saving to {} failed ({})", slot, ToString(result));
             else
                 OLO_CORE_INFO("[Playtest] Saved to {}", slot);
+            if (state->Ended)
+                state->Ended();
         };
+    }
+
+    void Notice::Drawn(const Clock::time_point now)
+    {
+        if (m_State->Failed && !m_State->FailureDrawn && !Text(now).empty())
+            m_State->FailureDrawn = now;
+    }
+
+    bool Notice::ShowUnseenFailure(const Clock::time_point now)
+    {
+        if (!m_State->Failed || (m_State->FailureDrawn && now - *m_State->FailureDrawn >= kReadTime))
+            return false;
+        m_State->Until = now + kFailureShown;
+        return true;
     }
 
     std::string_view Notice::Text(const Clock::time_point now) const

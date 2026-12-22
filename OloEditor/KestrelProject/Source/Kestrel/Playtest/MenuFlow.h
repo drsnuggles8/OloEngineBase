@@ -77,6 +77,27 @@ namespace Kestrel
         // Esc and the other keys while paused. True when the key was the menu's.
         bool KeyPressed(OloEngine::KeyCode key, OloEngine::Scene& running, bool onGame, SettingsScreen& settings);
 
+        // The answer to a player who asks to close the game.
+        enum class CloseAnswer : u8
+        {
+            Close,
+            // A save is being written. The end of it asks again (Notice::OnEnded).
+            Wait,
+            // The last save failed and the player has not read why: the reason is on screen.
+            Stay,
+        };
+        // The one decision every way to close goes through: Quit, the window's close button, and
+        // a save that ends while a close waits for it. A save the player asked for and no frame
+        // has acted on yet starts first. It needs no later frame, because none runs while the
+        // window is minimized.
+        [[nodiscard]] CloseAnswer AskToClose(Menu::Ui& ui, bool onGame, SettingsScreen& settings,
+                                             std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+        // Whether the last answer was Wait: the game closes when the save is written.
+        [[nodiscard]] bool ClosesAfterSave() const
+        {
+            return m_ClosesAfterSave;
+        }
+
         [[nodiscard]] bool IsPaused() const
         {
             return m_Paused;
@@ -119,6 +140,9 @@ namespace Kestrel
 
         PauseAction m_Requested = PauseAction::None;
         bool m_Paused = false;
+        // The scene Pause paused; it lives at least until it resumes or the main menu opens.
+        OloEngine::Scene* m_PausedScene = nullptr;
+        bool m_ClosesAfterSave = false;
         Page m_Page = Page::Menu;
         std::string m_Name;
         bool m_NameSelected = false;

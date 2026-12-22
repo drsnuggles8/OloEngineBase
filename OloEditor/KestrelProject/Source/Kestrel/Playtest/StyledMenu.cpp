@@ -340,6 +340,14 @@ namespace Kestrel::Menu
         m_FirstWindow.clear();
     }
 
+    bool Ui::BeginWaiting()
+    {
+        if (m_Events.IsEmpty() && m_Typed.IsEmpty())
+            return false;
+        Begin(static_cast<u32>(m_Screen.x), static_cast<u32>(m_Screen.y), *m_Theme, m_Input, m_Mouse);
+        return true;
+    }
+
     void Ui::End()
     {
         OLO_CORE_ASSERT(!m_InWindow && !m_InScroll, "[Menu] a window or scroll region was left open");

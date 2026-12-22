@@ -59,7 +59,7 @@ Implemented by [#2163](https://github.com/drsnuggles8/OloEngineBase/issues/2163)
 - **Save in the pause menu makes a named save**, `save_<id>_<n>`. Their number is not limited. The name is text in the save's metadata and never a file name. A name the resort already uses replaces that save only after the player says yes; nothing else overwrites or deletes a named save.
 - **A save from before the IDs** (`quicksave_0`) is listed under *Earlier saves* and loads as before. The game continued from it gets a new ID, so the old file is not replaced.
 - **The Load page** groups the saves by resort, the resort saved last first. Each row shows the kind or the name, the local date and time, and for a quick save the simulated date and the number of lifts. **Delete** asks first, and deletes nothing when the file is no longer the save that was shown.
-- **Every save shows its result on screen**: *Saved ...*, or *Not saved* with the reason. Quitting or closing the window while a save is being written waits for it, and the game stays open if it failed.
+- **Every save shows its result on screen**: *Saved ...*, or *Not saved* with the reason. Quitting or closing the window waits for a save being written, also one asked for the moment before and also while minimized. If it failed, the game stays open with the reason on screen, and closes when asked again after two seconds.
 
 Known limits:
 - Two games that both continue the same resort share its three quick saves: each F5 replaces the oldest, whichever game made it.

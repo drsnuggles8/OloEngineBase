@@ -818,8 +818,6 @@ namespace Kestrel
             ResortSaves::Notice SaveNotice;
             // How many saves had ended when the launcher last read them.
             u32 SavesSeen = 0;
-            // The player asked to quit while a save was being written: how many had ended then.
-            std::optional<u32> QuitAfterSave;
             // The scene being opened restores a save.
             bool OpeningSave = false;
             // What the launcher drew last frame; the next Frame acts on it.
@@ -866,6 +864,8 @@ namespace Kestrel
                 } }, "KestrelBenchmarkSetup");
         }
 
+        void PlaytestSaveEnded();
+
         [[nodiscard]] bool IsScene(const std::filesystem::path& path, const char* scene)
         {
             return path.filename() == std::filesystem::path(scene).filename();
@@ -890,6 +890,7 @@ namespace Kestrel
             session.Feedback = CreatePlaytestFeedback();
             session.Menu.Start(launch);
             session.Menu.UseResort(session.Resort, session.SaveNotice);
+            session.SaveNotice.OnEnded(&PlaytestSaveEnded);
             session.Shell.RefreshSaves();
             session.Smoke = launch.HasArgument("--playtest-smoke");
             session.SmokeDescent = launch.HasArgument("--playtest-cp1");
@@ -1075,33 +1076,43 @@ namespace Kestrel
             return {};
         }
 
+        // Whether the game may close now (MenuFlow::AskToClose). False while a save is written,
+        // which asks again when it ends, and when one failed unread: closing would lose what the
+        // player meant to keep.
+        [[nodiscard]] bool MayClose(PlaytestSession& session)
+        {
+            const auto answer = session.Menu.AskToClose(session.Screens, session.OnSandbox, session.Shell.Settings());
+            if (answer == MenuFlow::CloseAnswer::Stay)
+            {
+                // A minimized game draws nothing: bring it back, so the reason can be read. No frame
+                // runs while minimized, so this is never inside one.
+                auto* window = static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow());
+                if (window && glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_TRUE)
+                    glfwRestoreWindow(window);
+            }
+            return answer == MenuFlow::CloseAnswer::Close;
+        }
+
         GameAppShellRequest PlaytestFrame(Scene& running)
         {
             if (!s_Session)
                 return {};
             auto request = NextRequest(running);
-            auto& session = *s_Session;
-            // A quit waits for the save being written. If that save failed the game stays open
-            // with the reason on screen: closing it would lose what the player meant to keep.
-            using Kind = GameAppShellRequest::Kind;
-            if (request.Action == Kind::Quit && !session.QuitAfterSave && session.SaveNotice.Saving())
-                session.QuitAfterSave = session.SaveNotice.Finished();
-            if (!session.QuitAfterSave || (request.Action != Kind::Quit && request.Action != Kind::None))
-                return request;
-            if (session.SaveNotice.Saving())
+            if (request.Action == GameAppShellRequest::Kind::Quit && !MayClose(*s_Session))
                 return {};
-            const bool failed = session.SaveNotice.Finished() != *session.QuitAfterSave && session.SaveNotice.Failed();
-            session.QuitAfterSave.reset();
-            return failed ? GameAppShellRequest{} : GameAppShellRequest::Quit();
+            return request;
         }
 
         bool PlaytestCloseRequested()
         {
-            if (!s_Session || !s_Session->SaveNotice.Saving())
-                return true;
-            if (!s_Session->QuitAfterSave)
-                s_Session->QuitAfterSave = s_Session->SaveNotice.Finished();
-            return false;
+            return !s_Session || MayClose(*s_Session);
+        }
+
+        // On the game thread's task queue, which also runs while the window is minimized.
+        void PlaytestSaveEnded()
+        {
+            if (s_Session && s_Session->Menu.ClosesAfterSave() && MayClose(*s_Session))
+                Application::Get().Close();
         }
 
         void DrawScreens(PlaytestSession& session)
@@ -1162,10 +1173,11 @@ namespace Kestrel
             session.Screens.Begin(window.GetFramebufferWidth(), window.GetFramebufferHeight(),
                                   Kestrel::Menu::ThemeFor(UserSettings::Get().Interface.Theme), input, CursorPosition());
             DrawScreens(session);
-            if (session.QuitAfterSave && session.SaveNotice.Saving())
+            if (session.Menu.ClosesAfterSave())
                 session.Screens.Toast("Saving... KESTREL closes when the save is written.", false);
             else
                 session.Screens.Toast(session.SaveNotice.Text(), session.SaveNotice.Failed());
+            session.SaveNotice.Drawn();
             session.Screens.End();
             // Held while a screen with controls is up, the feedback form open over it included: a
             // gap when the form closes would let the wheel reach the camera.

@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -147,6 +148,19 @@ namespace Kestrel::ResortSaves
         {
             return m_State->Finished;
         }
+        // Called on the game thread after each save has ended, with its result readable here. It
+        // may be called after this object is gone.
+        void OnEnded(std::function<void()> ended)
+        {
+            m_State->Ended = std::move(ended);
+        }
+        // The text was drawn at `now`: a failure counts as seen kReadTime later.
+        void Drawn(Clock::time_point now = Clock::now());
+        // Whether the last save failed and the player has not had the time to read it. If so, the
+        // reason is shown again, however long ago the save failed.
+        [[nodiscard]] bool ShowUnseenFailure(Clock::time_point now = Clock::now());
+
+        static constexpr std::chrono::seconds kReadTime{ 2 };
 
       private:
         struct State
@@ -156,6 +170,8 @@ namespace Kestrel::ResortSaves
             bool Failed = false;
             bool Saving = false;
             u32 Finished = 0;
+            std::optional<Clock::time_point> FailureDrawn;
+            std::function<void()> Ended;
         };
         std::shared_ptr<State> m_State = std::make_shared<State>();
     };

@@ -496,6 +496,187 @@ namespace Kestrel::Tests
         EXPECT_EQ(Saves().size(), 1u);
     }
 
+    // Closing the game (#2163): the window's close button and Quit ask MenuFlow::AskToClose. The
+    // game loop runs events, then the task queue that ends a save, then the update, then the
+    // drawing; while the window is minimized it runs neither of the last two.
+    class KestrelCloseGame : public KestrelNamedSave
+    {
+      protected:
+        using Answer = MenuFlow::CloseAnswer;
+
+        void SetUp() override
+        {
+            KestrelNamedSave::SetUp();
+            // What the shell does when a save ends.
+            m_Notice.OnEnded([this]()
+                             {
+                if (m_Menu.ClosesAfterSave())
+                    m_Closed = Ask() == Answer::Close; });
+        }
+        void TearDown() override
+        {
+            m_Notice.OnEnded({});
+            KestrelNamedSave::TearDown();
+        }
+
+        [[nodiscard]] Answer Ask(const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now())
+        {
+            return m_Menu.AskToClose(m_Ui, /*onGame=*/true, m_Settings, now);
+        }
+        void DrawMenu()
+        {
+            Draw([&]
+                 { (void)m_Menu.Draw(m_Ui, /*onGame=*/true, m_Settings); });
+            m_Notice.Drawn();
+        }
+        // Runs what a minimized game runs, until the save has ended.
+        void EndTheSaveMinimized()
+        {
+            const auto deadline = std::chrono::steady_clock::now() + 30s;
+            while (m_Notice.Saving() && std::chrono::steady_clock::now() < deadline)
+            {
+                Tasks::FNamedThreadManager::Get().GetQueue(Tasks::ENamedThread::GameThread).ProcessAll(true);
+                std::this_thread::sleep_for(1ms);
+            }
+            ASSERT_FALSE(m_Notice.Saving()) << "the save never reported back";
+        }
+        void QuickSave()
+        {
+            (void)SaveGameManager::QuickSave(*m_Scene, {}, m_Notice.Begin("Sandbox 1"), m_Resort.QuickSave(*m_Scene));
+        }
+        // Every write into the save folder fails, as on a full or read-only disk.
+        static void BreakTheFolder()
+        {
+            std::filesystem::remove_all(SaveGameManager::GetSaveDirectory());
+            std::ofstream(SaveGameManager::GetSaveDirectory()) << "not a folder";
+        }
+
+        bool m_Closed = false;
+    };
+
+    TEST_F(KestrelCloseGame, WithNothingToSaveItClosesAtOnce)
+    {
+        EXPECT_EQ(Ask(), Answer::Close);
+        QuickSave();
+        EndTheSaveMinimized();
+        EXPECT_FALSE(m_Closed) << "nobody asked to close";
+        EXPECT_EQ(Ask(), Answer::Close) << "a save that worked keeps nobody";
+        EXPECT_TRUE(m_Notice.Text(std::chrono::steady_clock::now() + 1h).empty());
+    }
+
+    TEST_F(KestrelCloseGame, ASaveClickedJustBeforeIsWrittenFirst)
+    {
+        SetMarker(5.0f);
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        ASSERT_TRUE(m_Ui.OnKey(Key::Enter));
+        DrawMenu(); // The menu took the click; the update that would start the save has not run.
+        ASSERT_FALSE(m_Notice.Saving());
+        EXPECT_EQ(Ask(), Answer::Wait);
+        EXPECT_FALSE(m_Closed);
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_TRUE(m_Closed);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 5.0f);
+        Frame();
+        EXPECT_FALSE(m_Notice.Saving()) << "the click saved twice";
+    }
+
+    TEST_F(KestrelCloseGame, ASaveClickedInTheSameFrameIsWrittenFirst)
+    {
+        SetMarker(6.0f);
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        for (const char letter : std::string_view("Last run"))
+            ASSERT_TRUE(m_Ui.OnCharacter(static_cast<u32>(letter)));
+        ASSERT_TRUE(m_Ui.OnKey(Key::Enter)); // No frame has drawn since.
+        EXPECT_EQ(Ask(), Answer::Wait);
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_TRUE(m_Closed);
+        ASSERT_EQ(Saves().size(), 1u);
+        EXPECT_EQ(Saves()[0].Metadata.DisplayName, "Last run");
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 6.0f);
+    }
+
+    TEST_F(KestrelCloseGame, AMinimizedGameClosesWhenItsSaveIsWritten)
+    {
+        QuickSave();
+        EXPECT_EQ(Ask(), Answer::Wait);
+        EXPECT_EQ(Ask(), Answer::Wait) << "asked twice";
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_TRUE(m_Closed);
+        EXPECT_FALSE(m_Menu.ClosesAfterSave());
+        EXPECT_EQ(Saves().size(), 1u);
+    }
+
+    TEST_F(KestrelCloseGame, AMinimizedGameStaysOpenWhenItsSaveFailed)
+    {
+        BreakTheFolder();
+        QuickSave();
+        EXPECT_EQ(Ask(), Answer::Wait);
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_FALSE(m_Closed);
+        EXPECT_FALSE(m_Menu.ClosesAfterSave());
+        // Nothing was drawn, so the reason is still news an hour later, and is shown again.
+        const auto later = std::chrono::steady_clock::now() + 1h;
+        EXPECT_TRUE(m_Notice.Text(later).empty());
+        EXPECT_EQ(Ask(later), Answer::Stay);
+        EXPECT_NE(m_Notice.Text(later).find("could not be written"), std::string_view::npos) << m_Notice.Text(later);
+    }
+
+    TEST_F(KestrelCloseGame, AFailureBetweenTheClickOnQuitAndTheUpdateKeepsItOpen)
+    {
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        (void)m_Menu.KeyPressed(Key::Escape, *m_Scene, true, m_Settings); // Back to the pause menu.
+        Frame();
+        Frame();
+        BreakTheFolder();
+        QuickSave();
+        // Quit to desktop is the last button: Up from the first one.
+        ASSERT_TRUE(m_Ui.OnKey(Key::Down));
+        DrawMenu();
+        ASSERT_TRUE(m_Ui.OnKey(Key::Up));
+        DrawMenu();
+        ASSERT_TRUE(m_Ui.OnKey(Key::Enter));
+        DrawMenu();
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized()); // The task queue, before the update.
+        const auto step = m_Menu.Frame(*m_Scene, /*onShell=*/false, /*onGame=*/true, m_Settings);
+        ASSERT_TRUE(step.Request && step.Request->Action == GameAppShellRequest::Kind::Quit) << "the click on Quit was lost";
+        EXPECT_EQ(Ask(), Answer::Stay);
+        EXPECT_FALSE(m_Notice.Text().empty());
+
+        // Once it has been on screen long enough to read, the next Quit closes the game.
+        const auto drawn = std::chrono::steady_clock::now();
+        m_Notice.Drawn(drawn);
+        EXPECT_EQ(Ask(drawn + 1s), Answer::Stay);
+        EXPECT_EQ(Ask(drawn + ResortSaves::Notice::kReadTime), Answer::Close);
+    }
+
+    TEST_F(KestrelCloseGame, AReplaceAnsweredDuringAQuickSaveWaitsItsTurn)
+    {
+        SetMarker(1.0f);
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        Type("Opening day");
+        Press(Key::Enter);
+        WaitForTheSave();
+        Press(Key::Down);
+        Press(Key::Down);
+        Press(Key::Enter);
+        Type("Opening day");
+        Press(Key::Enter);
+        SetMarker(2.0f);
+        QuickSave(); // F5 over the question.
+        ASSERT_TRUE(m_Ui.OnKey(Key::Down));
+        DrawMenu();
+        ASSERT_TRUE(m_Ui.OnKey(Key::Down));
+        DrawMenu();
+        ASSERT_TRUE(m_Ui.OnKey(Key::Enter));
+        DrawMenu();
+        EXPECT_EQ(Ask(), Answer::Wait);
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_TRUE(m_Closed);
+        EXPECT_EQ(m_Notice.Finished(), 2u) << "two saves ran at once";
+        EXPECT_FLOAT_EQ(LoadedMarker("quicksave_sandbox-1_0"), 2.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 1.0f);
+    }
+
     TEST_F(KestrelNamedSave, ContinueFollowsASaveThatEndsAfterTheLauncherOpened)
     {
         PlaytestShell shell;

@@ -45,6 +45,7 @@ namespace Kestrel
         constexpr u32 kCheckWidth = 1600;
         constexpr u32 kCheckHeight = 900;
         constexpr f32 kCheckVolume = 0.35f;
+        constexpr auto kStillSaving = "The last save is still being written. Try again in a moment.";
 
         [[nodiscard]] const char* EntryName(const u32 entry)
         {
@@ -88,6 +89,7 @@ namespace Kestrel
     {
         // A scene starts unpaused, and keys pressed in the scene before it are not its own.
         m_Paused = false;
+        m_PausedScene = nullptr;
         m_Page = Page::Menu;
         m_Requested = PauseAction::None;
         m_PausedFrames = 0;
@@ -196,6 +198,7 @@ namespace Kestrel
     {
         running.SetPaused(true);
         m_Paused = true;
+        m_PausedScene = &running;
         m_Page = Page::Menu;
         m_PausedFrames = 0;
         m_PausedAt = SimulatedSecond(running).value_or(0);
@@ -217,6 +220,7 @@ namespace Kestrel
     {
         running.SetPaused(false);
         m_Paused = false;
+        m_PausedScene = nullptr;
         m_ReturnError.clear();
         // A choice clicked on the menu but not yet acted on (Quit, then Esc before the next
         // frame) belongs to this pause only: it never acts on the next one.
@@ -321,7 +325,7 @@ namespace Kestrel
         if (m_Name.empty())
             m_NameError = "Type a name for this save.";
         else if (m_Notice->Saving())
-            m_NameError = "The last save is still being written. Try again in a moment.";
+            m_NameError = kStillSaving;
         else if (m_Replacing = m_Resort->FindNamed(m_Name); m_Replacing)
             m_Page = Page::Replace;
         else
@@ -330,6 +334,15 @@ namespace Kestrel
 
     void MenuFlow::SaveNamed(Scene& running)
     {
+        // F5 can start a save between the question and its answer. One save at a time, or the first
+        // to end would read as the end of both.
+        if (m_Notice->Saving())
+        {
+            m_Page = Page::Save;
+            m_NameError = kStillSaving;
+            m_Replacing.reset();
+            return;
+        }
         // The player's yes covers the save they were shown, so only its slot is written over.
         const std::string slot = m_Replacing ? m_Replacing->FilePath.stem().string() : m_Resort->NewNamedSlot();
         m_Replacing.reset();
@@ -337,6 +350,32 @@ namespace Kestrel
         const auto queued = SaveGameManager::Save(running, slot, m_Name, {}, m_Resort->WhenEnded(m_Notice->Begin(m_Name)));
         if (queued != SaveLoadResult::Pending)
             OLO_CORE_WARN("[Menu] Could not queue the save to {} ({})", slot, ToString(queued));
+    }
+
+    MenuFlow::CloseAnswer MenuFlow::AskToClose(Menu::Ui& ui, const bool onGame, SettingsScreen& settings,
+                                               const std::chrono::steady_clock::time_point now)
+    {
+        m_ClosesAfterSave = false;
+        if (!m_Notice)
+            return CloseAnswer::Close;
+        // Not while the main menu opens: the paused scene is about to go.
+        if (onGame && m_Paused && !m_Returning)
+        {
+            while (m_Requested == PauseAction::None && !settings.IsOpen() && ui.BeginWaiting())
+            {
+                (void)Draw(ui, onGame, settings);
+                ui.End();
+            }
+            if (m_Requested == PauseAction::Save)
+            {
+                m_Requested = PauseAction::None;
+                SaveNamed(*m_PausedScene);
+            }
+        }
+        m_ClosesAfterSave = m_Notice->Saving();
+        if (m_ClosesAfterSave)
+            return CloseAnswer::Wait;
+        return m_Notice->ShowUnseenFailure(now) ? CloseAnswer::Stay : CloseAnswer::Close;
     }
 
     bool MenuFlow::KeyPressed(const KeyCode key, Scene& running, const bool onGame, SettingsScreen& settings)

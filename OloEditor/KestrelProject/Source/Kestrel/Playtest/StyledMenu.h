@@ -78,6 +78,9 @@ namespace Kestrel::Menu
         // form, has them). Call every frame, with or without a screen, so a button held from
         // before a screen opened never reads as a click on it.
         void Begin(u32 width, u32 height, const Theme& theme, bool input, glm::vec2 cursor);
+        // Starts an extra frame like the last one for clicks, keys and characters no frame has
+        // taken yet. False, and no frame started, when none wait.
+        [[nodiscard]] bool BeginWaiting();
         // Ends the frame: what it recorded is what Render draws until the next End.
         void End();
         // Draws the last ended frame. Called from the scene's UI pass; only draws.
