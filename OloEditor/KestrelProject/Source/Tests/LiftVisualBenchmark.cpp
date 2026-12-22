@@ -1374,7 +1374,9 @@ namespace Kestrel::Tests
 
         // #2147: a part built from one trim sheet keeps that sheet's material in the game. The ten
         // double chairs above cannot show it, because their parts have several materials and draw
-        // without one. The control is the same frame with the material taken away.
+        // without one. The control is the same frame with the material taken away. Cooked, the
+        // model and its material come from the pack, but a map is read from its loose file while
+        // that exists; KestrelArtPackDelivery proves the packed maps with the sources deleted.
         TEST(LiftVisualBenchmark, SingleChairsDrawTheirTrimSheet)
         {
             const auto backend = Env::Get("OLO_LIFT_BENCH");

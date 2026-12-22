@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -45,30 +46,35 @@ namespace OloEngine::Tests
             { "SkiRack", "Models/Props/SkiRack", { "SkiRack" } },
         };
 
-        // Every submesh whose glTF material names a colour map has a loaded, non-placeholder one.
-        sizet CheckMaps(const Ref<MeshSource>& mesh, const Json& gltf)
+        // Every glTF material that names a colour map is on a submesh, with its three maps loaded
+        // and none of them a placeholder.
+        void CheckMaps(const Ref<MeshSource>& mesh, const Json& gltf)
         {
-            sizet checked = 0;
+            std::set<std::string> expected, checked;
+            for (const auto& entry : gltf.at("materials"))
+            {
+                if (entry.contains("pbrMetallicRoughness") && entry["pbrMetallicRoughness"].contains("baseColorTexture"))
+                    expected.insert(entry.value("name", std::string()));
+            }
+            EXPECT_FALSE(expected.empty());
             for (i32 submesh = 0; submesh < mesh->GetSubmeshes().Num(); ++submesh)
             {
                 const Ref<Material> material = mesh->GetImportedMaterialForSubmesh(submesh);
                 EXPECT_TRUE(material);
                 if (!material)
                     continue;
-                for (const auto& entry : gltf.at("materials"))
-                {
-                    if (entry.value("name", std::string()) != material->GetName().ToView() || !entry["pbrMetallicRoughness"].contains("baseColorTexture"))
-                        continue;
-                    SCOPED_TRACE(material->GetName().ToView());
-                    const auto delivered = [](const Ref<Texture2D>& map)
-                    { return map && map->IsLoaded() && !PlaceholderAssetManager::IsPlaceholderAsset(map); };
-                    EXPECT_TRUE(delivered(material->GetAlbedoMap())) << "the library colour map is missing";
-                    EXPECT_TRUE(delivered(material->GetNormalMap())) << "the library normal map is missing";
-                    EXPECT_TRUE(delivered(material->GetMetallicRoughnessMap())) << "the library ORM map is missing";
-                    ++checked;
-                }
+                const std::string name(material->GetName().ToView());
+                if (!expected.contains(name))
+                    continue;
+                SCOPED_TRACE(name);
+                const auto delivered = [](const Ref<Texture2D>& map)
+                { return map && map->IsLoaded() && !PlaceholderAssetManager::IsPlaceholderAsset(map); };
+                EXPECT_TRUE(delivered(material->GetAlbedoMap())) << "the library colour map is missing";
+                EXPECT_TRUE(delivered(material->GetNormalMap())) << "the library normal map is missing";
+                EXPECT_TRUE(delivered(material->GetMetallicRoughnessMap())) << "the library ORM map is missing";
+                checked.insert(name);
             }
-            return checked;
+            EXPECT_EQ(checked, expected) << "a material of the glTF is on no submesh";
         }
 
         class KestrelArtPackDelivery : public RendererAttachedTest, public ::testing::WithParamInterface<Delivery>
@@ -124,12 +130,12 @@ namespace OloEngine::Tests
                 Project::SetAssetManager(editor);
                 for (Part& part : parts)
                 {
-                    SCOPED_TRACE(part.File.generic_string());
+                    SCOPED_TRACE("loose " + part.File.generic_string());
                     part.Handle = editor->ImportAsset(root / part.File);
                     ASSERT_NE(static_cast<u64>(part.Handle), 0u);
                     const auto loose = AssetManager::GetAsset<MeshSource>(part.Handle);
                     ASSERT_TRUE(loose);
-                    EXPECT_GT(CheckMaps(loose, part.Gltf), 0u) << "loose import";
+                    CheckMaps(loose, part.Gltf);
                     // The saved import settings (<Part>.gltf.oloimport) ride on the source.
                     EXPECT_EQ(loose->GetImportSettings().PruneIslands, std::optional<bool>(true));
                 }
@@ -153,11 +159,11 @@ namespace OloEngine::Tests
             Project::SetAssetManager(runtime);
             for (const Part& part : parts)
             {
-                SCOPED_TRACE(part.File.generic_string());
+                SCOPED_TRACE("packed " + part.File.generic_string());
                 const auto packed = runtime->GetAsset(part.Handle).As<MeshSource>();
                 ASSERT_TRUE(packed);
                 ASSERT_FALSE(PlaceholderAssetManager::IsPlaceholderAsset(packed));
-                EXPECT_GT(CheckMaps(packed, part.Gltf), 0u) << "packed";
+                CheckMaps(packed, part.Gltf);
                 // ...and through the pack, so a packaged game builds the chain the validator measured.
                 EXPECT_EQ(packed->GetImportSettings().PruneIslands, std::optional<bool>(true));
                 EXPECT_FALSE(packed->GetImportSettings().AutoLODEnabled.has_value());
