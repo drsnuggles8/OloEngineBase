@@ -114,7 +114,7 @@ TEST(UITextLayoutTest, WrapBreaksAtWordsThenInsideAWordAndKeepsEveryCharacter)
 
 TEST(UITextLayoutTest, MeasureFollowsTheTextScaleAndTheWidth)
 {
-    const auto before = AccessibilitySettings::Get();
+    const auto before = Accessibility::Get();
     UITextComponent text;
     text.m_FontSize = 10;
     text.m_Text = "Guests accept a wait of up to ten minutes";
@@ -127,9 +127,9 @@ TEST(UITextLayoutTest, MeasureFollowsTheTextScaleAndTheWidth)
 
     auto large = before;
     large.UITextScale = 3.0f;
-    AccessibilitySettings::Set(large);
+    Accessibility::Set(large);
     const auto tripled = UITextLayout::Measure(text, 0);
-    AccessibilitySettings::Set(before);
+    Accessibility::Set(before);
     EXPECT_NEAR(tripled.x, 3 * plain.x, 0.1f);
     EXPECT_NEAR(tripled.y, 3 * plain.y, 0.1f);
     text.m_Text.clear();

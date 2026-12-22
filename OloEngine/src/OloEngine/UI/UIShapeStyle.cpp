@@ -42,7 +42,7 @@ namespace OloEngine
         }
 
         // The Outline token's names, in UIOutline order.
-        constexpr std::array<std::string_view, 17> kOutlineNames{
+        constexpr std::array<std::string_view, 18> kOutlineNames{
             "Rounded", "Notched", "Cut", "ArrowRight", "ArrowLeft", "Pennant", "Triangle", "Diamond", "Ellipse",
             "Arc", "Needle", "Line", "Arched", "Gabled", "Scalloped", "Perforated", "Torn", "Tag"
         };

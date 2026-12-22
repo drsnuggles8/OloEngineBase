@@ -89,12 +89,12 @@ namespace Kestrel::Tests
                 m_Scene->OnViewportResize(kWidth, kHeight);
                 m_Session.emplace(*m_Scene);
                 Steps(3 * 24 + 4);
-                m_Accessibility = AccessibilitySettings::Get();
+                m_Accessibility = Accessibility::Get();
             }
 
             void TearDown() override
             {
-                AccessibilitySettings::Set(m_Accessibility);
+                Accessibility::Set(m_Accessibility);
                 if (m_Session)
                     Show(0, 14);
                 m_Session.reset();
@@ -175,7 +175,7 @@ namespace Kestrel::Tests
                         continue;
                     ++checked;
                     const glm::vec2 need = UITextLayout::Measure(text, text.m_WordWrap ? rect.m_Size.x : 0.0f);
-                    const f32 line = AccessibilitySettings::ResolveFontSize(text.m_FontSize) * 1.36f;
+                    const f32 line = Accessibility::ResolveFontSize(text.m_FontSize) * 1.36f;
                     EXPECT_LE(need.x, rect.m_Size.x + slack) << entity.GetName() << " '" << text.m_Text << "' is wider than its room";
                     // A line may stand a little out of its box above and below: letters do not fill a line.
                     EXPECT_LE(need.y, rect.m_Size.y + 0.4f * line) << entity.GetName() << " '" << text.m_Text << "' is taller than its room";
@@ -197,7 +197,7 @@ namespace Kestrel::Tests
                 {
                     auto settings = m_Accessibility;
                     settings.UITextScale = scale;
-                    AccessibilitySettings::Set(settings);
+                    Accessibility::Set(settings);
                     for (const Stage& stage : kStages)
                     {
                         SCOPED_TRACE(std::format("theme {} at {} %, {}", theme, static_cast<int>(scale * 100), stage.Name));
@@ -243,7 +243,7 @@ namespace Kestrel::Tests
         {
             auto settings = m_Accessibility;
             settings.UITextScale = 3.0f;
-            AccessibilitySettings::Set(settings);
+            Accessibility::Set(settings);
             ASSERT_NO_FATAL_FAILURE(Show(1, 5)); // the finance results: eighteen rows
             const auto panel = BoxOf("Finance Panel"), close = BoxOf("Finance Close"), note = BoxOf("Finance Note"), more = BoxOf("Finance Panel More");
             ASSERT_TRUE(panel && close && note);

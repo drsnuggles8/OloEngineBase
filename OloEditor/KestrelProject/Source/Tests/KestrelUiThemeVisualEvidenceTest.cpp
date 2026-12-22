@@ -24,6 +24,7 @@
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
+#include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -266,9 +267,9 @@ namespace Kestrel::Tests
             // Puts the HUD in a stage under a theme and reads the frame a player would see.
             const auto capture = [&](const ThemeCase& themeCase, const StageCase& stage, u64 idArg, f32 textScale = 1.0f) -> std::vector<u8>
             {
-                auto accessibility = AccessibilitySettings::Get();
+                auto accessibility = Accessibility::Get();
                 accessibility.UITextScale = textScale;
-                AccessibilitySettings::Set(accessibility);
+                Accessibility::Set(accessibility);
                 i32 themeArg = themeCase.Id;
                 i32 stageArg = stage.Id;
                 void* args[3] = { &idArg, &themeArg, &stageArg };
@@ -367,7 +368,7 @@ namespace Kestrel::Tests
                         (void)capture(themeCase, stage, restaurant);
                 for (const ThemeCase& themeCase : kThemes)
                     (void)capture(themeCase, kBusinessStages[0], restaurant, 2.0f);
-                AccessibilitySettings::Reset();
+                Accessibility::Reset();
             }
 
             // Restore default theme before stopping scene.
