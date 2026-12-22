@@ -29,18 +29,18 @@ from kestrel_publish import publish
 from kestrel_scans import SHEET, TRIMS
 from kestrel_shell import Faces, Leg, Shell, Spline, rounded, unit
 
-ALPHA = {"CarGlass": 0.34, "CarLens": 0.24}
+ALPHA = {"CarGlass": 0.34, "CarLens": 0.20}
 SUNK = 0.028  # how deep a tyre stands in trodden snow
 
 # --- strips along the curves of a body ----------------------------------------------------------
 
-# Two sheets of steel meet: each edge is rolled over 6 mm, and it is dark between them.
+# Two sheets of steel meet: each edge is rolled over 7 mm, and it is dark between them.
 GAP = [
-    Leg((-0.0082, 0), (-0.0040, -0.0014), "paint", (0, 1), (0.62, 0.78)), Leg((-0.0040, -0.0014), (-0.0024, -0.0060), "paint", (0.62, 0.78), (1, 0)),
-    Leg((-0.0024, -0.0060), (0.0024, -0.0060), "gap", (0, 1), (0, 1)),
-    Leg((0.0024, -0.0060), (0.0040, -0.0014), "paint", (-1, 0), (-0.62, 0.78)), Leg((0.0040, -0.0014), (0.0082, 0), "paint", (-0.62, 0.78), (0, 1)),
+    Leg((-0.0098, 0), (-0.0052, -0.0014), "paint", (0, 1), (0.58, 0.81)), Leg((-0.0052, -0.0014), (-0.0028, -0.0080), "paint", (0.58, 0.81), (1, 0.05)),
+    Leg((-0.0028, -0.0080), (0.0028, -0.0080), "gap", (0, 1), (0, 1)),
+    Leg((0.0028, -0.0080), (0.0052, -0.0014), "paint", (-1, 0.05), (-0.58, 0.81)), Leg((0.0052, -0.0014), (0.0098, 0), "paint", (-0.58, 0.81), (0, 1)),
 ]
-GAP_AT = (-0.0082, 0.0082)
+GAP_AT = (-0.0098, 0.0098)
 # A window: a lip of rubber on the paint, a bright half-round frame, rubber down to the glass, which sits 9 mm in.
 SEAL = [
     Leg((-0.0170, 0), (-0.0140, 0.0030), "rubber", (-1, 0.3), (-0.3, 1)),
@@ -53,7 +53,7 @@ GLASS_IN = -0.009
 LIP = [Leg((-0.018, 0), (0, 0.006), "paint", (-0.05, 1), (0.75, 0.75)), Leg((0, 0.006), (0.003, -0.05), "black")]
 LIP_AT = -0.018
 # The same where the rim is part of the body's own shape: only the sheet's rolled edge.
-EDGE = [Leg((-0.0075, 0), (-0.0020, -0.0020), "paint", (0, 1), (0.7, 0.7)), Leg((-0.0020, -0.0020), (0, -0.0075), "paint", (0.7, 0.7), (1, 0)), Leg((0, -0.0075), (0.001, -0.055), "black")]
+EDGE = [Leg((-0.0075, 0), (-0.0020, -0.0020), "paint", (0, 1), (0.7, 0.7)), Leg((-0.0020, -0.0020), (0, -0.0075), "paint", (0.7, 0.7), (1, 0)), Leg((0, -0.0075), (0.001, -0.055), "paint", (1, 0), (1, 0))]
 EDGE_AT = -0.0075
 
 
@@ -108,7 +108,7 @@ def rect(token: str) -> tuple[float, float, float, float]:
     return x0 / SHEET + (e if b.cell else 0), 1 - b.y1 / SHEET + e, x1 / SHEET - (e if b.cell else 0), 1 - b.y0 / SHEET - e
 
 
-def body_uv(token: str, p: np.ndarray, n: np.ndarray, chart: np.ndarray) -> np.ndarray:
+def body_uv(token: str, p: np.ndarray, n: np.ndarray, chart: np.ndarray, spray=0.0) -> np.ndarray:
     """A piece of the body. The paint's strip is dirty at its foot, so V follows the height above the road; on roof and
     bonnet, where the height hardly changes, it follows the way across, so that every triangle keeps texture area."""
     if token == "snow":
@@ -117,7 +117,7 @@ def body_uv(token: str, p: np.ndarray, n: np.ndarray, chart: np.ndarray) -> np.n
     if token == "glass":
         return chart / 2.0
     u0, v0, u1, v1 = rect(token)
-    t = p[:, 1] + 0.35 * np.maximum(0, chart[:, 1] - 0.2)
+    t = np.maximum(p[:, 1] - spray, sheets.SILL - 0.02 + 0.02 * p[:, 1]) + 0.35 * np.maximum(0, chart[:, 1] - 0.2)
     if token in ("paint", "second"):
         rows = sheets.PAINT_TRIM["body"].y1
         clean = 1 - sheets.CLEAN_ROW / rows  # where the clean part begins, as a share from the foot
@@ -126,10 +126,10 @@ def body_uv(token: str, p: np.ndarray, n: np.ndarray, chart: np.ndarray) -> np.n
     return np.stack([u, v0 + (v1 - v0) * np.interp(t, [0, 2.6], [0.05, 0.95])], -1)
 
 
-def strip_uv(token: str, p: np.ndarray, n: np.ndarray, along: np.ndarray, across: np.ndarray) -> np.ndarray:
+def strip_uv(token: str, p: np.ndarray, n: np.ndarray, along: np.ndarray, across: np.ndarray, spray=0.0) -> np.ndarray:
     if token in ("paint", "second"):
         u0, v0, u1, v1 = rect(token)
-        k = np.interp(p[:, 1] + across * 0.5, [sheets.SILL - 0.05, sheets.DIRT_TOP, 2.6], [0.0, 1 - sheets.CLEAN_ROW / 600, 1.0])
+        k = np.interp(np.maximum(p[:, 1] - spray, sheets.SILL - 0.02 + 0.02 * p[:, 1]) + across * 0.5, [sheets.SILL - 0.05, sheets.DIRT_TOP, 2.6], [0.0, 1 - sheets.CLEAN_ROW / 600, 1.0])
         return np.stack([along / 2, v0 + (v1 - v0) * k], -1)
     if token == "snow":
         return np.stack([along / 2, across / 2], -1)
@@ -140,8 +140,25 @@ def strip_uv(token: str, p: np.ndarray, n: np.ndarray, along: np.ndarray, across
 class BodyShell(Shell):
     """A Shell that knows the vehicles' materials."""
 
-    uv = staticmethod(body_uv)
-    strip_uv = staticmethod(strip_uv)
+    wheels: tuple = ()  # the axles' z: the road's dirt is thrown up behind each
+
+    def spray(self, p: np.ndarray) -> np.ndarray:
+        """How many metres higher than the plain rule the road's film reaches at each point: up behind the wheels and on the tail,
+        less in the middle of the doors, little on the nose, which only meets clean air."""
+        z = p[:, 2]
+        reach = np.zeros(len(p))
+        for w in self.wheels:
+            behind = w - 0.34 - z
+            reach += 0.20 * np.exp(-((np.maximum(behind, 0) / 0.42) ** 1.5)) * np.clip((behind + 0.10) / 0.10, 0, 1)
+        if self.wheels:
+            reach -= 0.30 * np.clip((z - self.wheels[0] - 0.10) / 0.35, 0, 1) + 0.05
+        return reach
+
+    def uv(self, token, p, n, chart):
+        return body_uv(token, p, n, chart, self.spray(p))
+
+    def strip_uv(self, token, p, n, along, across):
+        return strip_uv(token, p, n, along, across, self.spray(p))
 
     def __init__(self, *args, **kw):
         super().__init__(*args, **kw)
@@ -423,13 +440,14 @@ def wheel_well(x_in: float, x_out: float, y: float, z: float, radius: float, seg
     a = np.radians(np.linspace(-2, 182, segments + 1))
     ring = np.stack([np.zeros_like(a), y + np.sin(a) * radius, z + np.cos(a) * radius], -1)
     inward = np.stack([np.zeros_like(a), -np.sin(a), -np.cos(a)], -1)
-    u0, v0, u1, v1 = rect("black")
+    u0, v0, u1, v1 = rect("paint")  # the panel's own paint where the road's film is thickest
+    v1 = v0 + (v1 - v0) * 0.30
     s = a * radius
     out = Faces()
-    out.grid([ring + (x_in, 0, 0), ring + (x_out, 0, 0)], [inward, inward], [np.stack([s / 2, np.full_like(s, v0 + 0.004)], -1), np.stack([s / 2, np.full_like(s, v1 - 0.004)], -1)], "black")
+    out.grid([ring + (x_in, 0, 0), ring + (x_out, 0, 0)], [inward, inward], [np.stack([s / 2, np.full_like(s, v0 + 0.004)], -1), np.stack([s / 2, np.full_like(s, v1 - 0.004)], -1)], "paint")
     wall = ring + (x_in, 0, 0)
     t = np.stack([wall[:, 2] / 2, v0 + (v1 - v0) * np.clip((wall[:, 1] - wall[:, 1].min()) / (2 * radius), 0, 1)], -1)
-    out.add(wall[::-1] if np.cross(wall[1] - wall[0], wall[2] - wall[0])[0] < 0 else wall, np.broadcast_to((1.0, 0, 0), wall.shape), t[::-1] if np.cross(wall[1] - wall[0], wall[2] - wall[0])[0] < 0 else t, "black")
+    out.add(wall[::-1] if np.cross(wall[1] - wall[0], wall[2] - wall[0])[0] < 0 else wall, np.broadcast_to((1.0, 0, 0), wall.shape), t[::-1] if np.cross(wall[1] - wall[0], wall[2] - wall[0])[0] < 0 else t, "paint")
     return out
 
 
@@ -446,9 +464,9 @@ def headlamp(centre, axis, radius: float = 0.085, stand: float = 0.016, segments
     out.extend(turned(c, axis, [("lens", [(r * 0.958, stand * 0.45), (r * 0.90, stand * 0.80), (r * 0.72, stand * 1.30), (r * 0.42, stand * 1.72), (0.0, stand * 1.92)])], segments))
     # The bowl is seen from its open side, so its profile runs inwards and back. Its floor stands clear of the pod's skin.
     bowl = [(r * 0.955 * math.sqrt(1 - t), stand * 0.40 - depth * t) for t in (0.0, 0.12, 0.30, 0.52, 0.74, 0.90)] + [(0.0, stand * 0.40 - depth)]
-    out.extend(turned(c, axis, [("chrome", bowl)], segments * 3 // 4))
+    out.extend(turned(c, axis, [("silver", bowl)], segments * 3 // 4))
     out.extend(turned(c, axis, [("bakelite", [(0.010, -depth * 0.80), (0.013, -depth * 0.55), (0.010, -depth * 0.36), (0.0, -depth * 0.30)])], 12))
-    out.extend(turned(c, axis, [("steel", [(0.015, -depth * 0.30), (0.0155, -depth * 0.16), (0.011, -depth * 0.08), (0.0, -depth * 0.05)])], 12))
+    out.extend(turned(c, axis, [("silver", [(0.0125, -depth * 0.30), (0.0130, -depth * 0.18), (0.009, -depth * 0.10), (0.0, -depth * 0.07)])], 12))
     return out.extend(dome(c - m[1] * r * 1.075 + m[2] * stand * 0.92, m[2] - m[1] * 0.3, 0.0042))
 
 
@@ -523,7 +541,7 @@ def on_bumper(path: np.ndarray, y: float, token: str, size=sheets.PLATE) -> Face
     """A number plate screwed before the front blade, wherever over its width that stands out most."""
     x = np.linspace(0, size[0] / 2, 8)
     z = float(np.interp(x, path[:, 0], path[:, 2]).max())
-    out = lens_plate((0, y - 0.004, z + 0.033), (0, 0, 1), (0, 1, 0), token, size)
+    out = lens_plate((0, y - 0.004, z + 0.030), (0, 0, 1), (0, 1, 0), token, size)
     for side in (-1, 1):  # two bolts, with their irons round the blade
         out.extend(dome((side * size[0] * 0.44, y - 0.004 + size[1] * 0.40, z + 0.036), (0, 0, 1), 0.0055))
         out.extend(rod([(side * size[0] * 0.40, y, z + 0.030), (side * size[0] * 0.40, y, z + 0.005)], 0.009, "steel", 6, caps=False))
@@ -575,8 +593,8 @@ def lens_plate(centre, normal, up, token: str, size=sheets.PLATE) -> Faces:
     corner = lambda x, y, z: c + np.array([x, y, z]) @ m  # noqa: E731
     out = plate([corner(-w, -h, 0.003), corner(w, -h, 0.003), corner(w, h, 0.003), corner(-w, h, 0.003)], token, m[2])
     for (ax, ay), (bx, by), n in (((-w, -h), (w, -h), (0, -1, 0)), ((w, -h), (w, h), (1, 0, 0)), ((w, h), (-w, h), (0, 1, 0)), ((-w, h), (-w, -h), (-1, 0, 0))):
-        out.extend(sheet([corner(ax, ay, -0.004), corner(bx, by, -0.004), corner(bx, by, 0.003), corner(ax, ay, 0.003)], "black", np.array(n, float) @ m))
-    return out.extend(sheet([corner(w, -h, -0.004), corner(-w, -h, -0.004), corner(-w, h, -0.004), corner(w, h, -0.004)], "black", -m[2]))
+        out.extend(sheet([corner(ax, ay, -0.004), corner(bx, by, -0.004), corner(bx, by, 0.003), corner(ax, ay, 0.003)], "steel", np.array(n, float) @ m))
+    return out.extend(sheet([corner(w, -h, -0.004), corner(-w, -h, -0.004), corner(-w, h, -0.004), corner(w, h, -0.004)], "steel", -m[2]))
 
 
 def dashboard(half: float, z: float, y: float, height: float, depth: float, half_front: float, dial_x: float, token: str = "paint") -> Faces:
@@ -733,9 +751,43 @@ def lid_hinge(p, n, along, token: str = "chrome") -> Faces:
     return out
 
 
+def lock(p, n) -> Faces:
+    """A keyhole in its bright rosette."""
+    out = turned(p, n, [("chrome", [(0.0105, -0.002), (0.0100, 0.0030), (0.0070, 0.0042), (0.0, 0.0042)])], 14)
+    m = frame(n)
+    c = np.asarray(p, float) + m[2] * 0.0050
+    return out.extend(sheet([c + m[0] * a + m[1] * b for a, b in ((-0.0010, -0.0045), (0.0010, -0.0045), (0.0010, 0.0045), (-0.0010, 0.0045))], "gap", m[2]))
+
+
+def badge(p, n, radius: float = 0.026) -> Faces:
+    """A round enamel badge in a bright ring. It shows nothing: a plain field in the roof's colour, so it is no maker's."""
+    r = radius
+    return turned(p, n, [("chrome", [(r * 1.12, -0.004), (r * 1.10, 0.0040), (r * 1.00, 0.0062), (r * 0.90, 0.0050)]), ("second", [(r * 0.90, 0.0050), (r * 0.55, 0.0072), (0.0, 0.0082)])], 28)
+
+
+def tail_pipe(a, b, radius: float) -> Faces:
+    """An exhaust pipe with its wall and its sooty inside."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    out = rod([a, b], radius, "steel", 18, caps=False)
+    r = radius
+    return out.extend(turned(b, b - a, [("steel", [(r, 0.0), (r * 0.86, 0.0008)]), ("black", [(r * 0.86, 0.0), (r * 0.84, -0.060)]), ("gap", [(r * 0.84, -0.060), (0.0, -0.062)])], 18))
+
+
+def inside_mirror(at) -> Faces:
+    """The mirror under the roof's front edge, its glass towards the driver."""
+    c = np.asarray(at, float)
+    out = turned(c, (0.12, -0.10, -1.0), [("bakelite", [(0.0, -0.016), (0.030, -0.010), (0.036, 0.0)]), ("chrome", [(0.036, 0.0), (0.0, 0.001)])], 20, (2.4, 0.85))
+    return out.extend(rod([c + (0, 0.004, 0.012), c + (0, 0.050, 0.040)], 0.004, "chrome", 8, caps=False))
+
+
+def sun_visor(at, width: float) -> Faces:
+    """A padded visor folded up under the roof."""
+    return cushion(np.asarray(at, float), (width, 0.016, 0.115), "cloth", 0.003, pitched(-14), 0.012)
+
+
 def filler_cap(p, n) -> Faces:
     """A screwed fuel cap in its rubber ring."""
-    return turned(p, n, [("rubber", [(0.043, -0.012), (0.043, 0.004), (0.037, 0.006)]), ("chrome", [(0.036, 0.004), (0.036, 0.013), (0.032, 0.018), (0.016, 0.021), (0.0, 0.0215)])], 28)
+    return turned(p, n, [("rubber", [(0.044, -0.014), (0.0435, 0.0015), (0.038, 0.0025)]), ("chrome", [(0.0365, 0.001), (0.0360, 0.0065), (0.0320, 0.0100), (0.0160, 0.0120), (0.0, 0.0123)])], 28)
 
 
 def quarter_light(shell: Shell, low, high) -> Faces:
@@ -766,7 +818,8 @@ def hinges(shell: Shell, z: float, heights) -> Faces:
     out = Faces()
     for y in heights:
         p, n = shell.place("side", z, y)
-        out.extend(rod([p + n * 0.003 - (0, 0.024, 0), p + n * 0.003 + (0, 0.024, 0)], 0.008, "paint", 4))
+        up = unit(np.array([0, 1.0, 0]) - n * n[1])
+        out.extend(turned(p + n * 0.0015, up, [("paint", [(0.0, -0.0275), (0.0050, -0.0262), (0.0074, -0.0225), (0.0076, -0.0010)]), ("gap", [(0.0076, -0.0010), (0.0076, 0.0010)]), ("paint", [(0.0076, 0.0010), (0.0074, 0.0225), (0.0050, 0.0262), (0.0, 0.0275)])], 12))
     return out
 
 

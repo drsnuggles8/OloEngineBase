@@ -40,7 +40,7 @@ PLATE = (0.44, 0.10)  # metres; a plate cell has this shape
 
 TRIMS = {
     "TrimVehicle": {
-        **_stack(("chrome", 64), ("steel", 48), ("black", 80), ("rubber", 48), ("tyre", 96), ("tread", 96), ("wheel", 64), ("cloth", 96), ("mat", 48), ("wood", 64), ("bakelite", 48), ("strap", 32), ("gap", 32)),
+        **_stack(("chrome", 64), ("steel", 48), ("black", 80), ("rubber", 48), ("tyre", 96), ("tread", 96), ("wheel", 64), ("cloth", 96), ("mat", 48), ("wood", 64), ("bakelite", 24), ("silver", 24), ("strap", 32), ("gap", 32)),
         "headlamp": Band(816, 1022, (0, 206)),
         "tail": Band(816, 918, (208, 310)),
         "amber": Band(920, 1022, (208, 310)),
@@ -54,7 +54,7 @@ TRIMS = {
 
 # name: (body, second colour, seats), as they look on a colour chart (sRGB)
 PAINTS = {
-    "Dove": ((0.335, 0.445, 0.520), (0.800, 0.770, 0.665), (0.420, 0.405, 0.380)),
+    "Dove": ((0.235, 0.385, 0.500), (0.800, 0.770, 0.665), (0.420, 0.405, 0.380)),
     "Ivory": ((0.810, 0.775, 0.655), (0.810, 0.775, 0.655), (0.430, 0.120, 0.090)),
     "Wine": ((0.340, 0.040, 0.050), (0.340, 0.040, 0.050), (0.560, 0.480, 0.360)),
     "Reed": ((0.395, 0.540, 0.450), (0.815, 0.795, 0.700), (0.330, 0.375, 0.330)),
@@ -180,7 +180,7 @@ def number_plate(text: str, ground, colour, film, rng, height: int, width: int) 
     rim = np.clip((inset - 0.045) * 60, 0, 1) * np.clip((0.085 - inset) * 60, 0, 1)
     w, h = width, height
     wide = max(1.0, len(text) / 8.0)  # a long word is drawn on a wider board and narrowed to the cell
-    ink = scans.lettering(text, h * 2, round(w * 2 * wide), 0.56 * h * 2 / MAP_SCALE, 0.088 * h * 2 / MAP_SCALE, y=0.5, spacing=1.75)
+    ink = scans.lettering(text, h * 2, round(w * 2 * wide), 0.56 * h * 2 / MAP_SCALE, 0.118 * h * 2 / MAP_SCALE, y=0.5, spacing=1.75)
     ink = np.asarray(Image.fromarray((ink * 255).astype(np.uint8)).resize((w, h), Image.Resampling.LANCZOS), np.float32) / 255
     white = np.maximum(rim, ink)[..., None]
     s.color = s.color * (1 - white) + np.asarray(colour, np.float32) * white
@@ -252,10 +252,10 @@ def tyre_wall(rng, height, width) -> Surface:
     ribs = np.exp(-(((v - 0.30) / 0.030) ** 2)) + 0.8 * np.exp(-(((v - 0.86) / 0.035) ** 2)) + 0.35 * np.clip(np.sin(v * math.tau * 26), 0, 1) * ((v > 0.38) & (v < 0.52))
     x = np.arange(width, dtype=np.float32)[None, :] / width
     knobs = np.clip(np.sin(x * math.tau * 60) * 4, 0, 1) * ((v > 0.04) & (v < 0.22))
-    height_map = (0.0020 * ribs + 0.0028 * knobs) * np.ones((height, width), np.float32)
+    height_map = (0.0032 * ribs + 0.0034 * knobs) * np.ones((height, width), np.float32)
     s.slope = s.slope + np.clip(gradient(blur(height_map, 2), working_pixel()), -1, 1)
     dust = np.clip(0.55 * (1 - v) + 0.34 + 0.8 * (noise(height, width, 10, rng, 5) - 0.5), 0, 1) * (1 - 0.35 * knobs)
-    s.color = s.color * (1 - 0.45 * dust[..., None]) + np.array([0.36, 0.34, 0.315], np.float32) * 0.45 * dust[..., None]
+    s.color = s.color * (1 - 0.45 * dust[..., None]) + np.array([0.33, 0.33, 0.325], np.float32) * 0.45 * dust[..., None]
     snow = np.clip((noise(height, width, 26, rng, 4) - 0.60) * 7, 0, 1) * np.clip(1.0 - v * 3.2, 0, 1)
     s.color = s.color * (1 - 0.8 * snow[..., None]) + np.array([0.80, 0.82, 0.85], np.float32) * 0.8 * snow[..., None]
     s.rough = np.clip(s.rough + 0.2 * dust, 0, 1)
@@ -308,9 +308,9 @@ def lamp_glass(rng, height: int, width: int) -> Surface:
     r = np.hypot(u, v)
     s = blank(height, width, (0.62, 0.64, 0.64), 0.04, 0.6)
     middle = np.clip((0.30 - np.abs(v)) * 30, 0, 1)
-    broad, fine = np.abs(np.sin(u * math.pi * 7)), np.abs(np.sin(u * math.pi * 14))
-    ribs = (broad * (1 - middle) + 0.6 * fine * middle) * np.clip((0.95 - r) * 30, 0, 1)
-    s.slope = np.clip(gradient(0.0024 * ribs, 0.18 / width), -0.55, 0.55)
+    broad, fine = np.abs(np.sin(u * math.pi * 13)), np.abs(np.sin(u * math.pi * 26))
+    ribs = (broad * (1 - middle) + 0.6 * fine * middle) * np.clip((0.985 - r) * 60, 0, 1)
+    s.slope = np.clip(gradient(0.0011 * ribs, 0.18 / width), -0.40, 0.40)
     s.color = np.clip(s.color * (0.86 + 0.14 * ribs)[..., None], 0, 1)
     return s
 
@@ -404,6 +404,8 @@ def trim_vehicle(rng) -> Surface:
     dark = blank(*sheet.size("bakelite"), (0.70, 0.655, 0.54), 0.22)
     dark.color = np.clip(dark.color * (0.94 + 0.12 * noise(*dark.shape, 10, rng, 4))[..., None], 0, 1)
     sheet.put("bakelite", dark)
+    bright = blank(*sheet.size("silver"), (0.96, 0.965, 0.96), 0.24, 0.12)  # a lamp's silvered bowl: bright whatever it mirrors
+    sheet.put("silver", bright)
     sheet.put("strap", scans.regrade(scans.fit(scan_leather(), *sheet.size("strap")), (0.25, 0.145, 0.085)))
     sheet.put("gap", blank(*sheet.size("gap"), (0.006, 0.006, 0.007), 0.95))
     sheet.put("headlamp", lamp_glass(rng, *sheet.size("headlamp")))
