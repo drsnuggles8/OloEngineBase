@@ -4,10 +4,12 @@ Before you report a hang, prove that the process makes no progress. Two "Vulkan 
 silence alone. One was a slow run behind a full output buffer; for the other, no Vulkan fault was ever
 shown.
 
-1. **Measure the CPU time twice, seconds apart, before you attach a debugger.** Time that grows means it
-   works. One stack only says what the process was doing at that moment, and it is the last thing you
-   get: `lldb --batch -p <pid>` ended the process on Windows both times it was used for #2028, with
-   `process detach` as its last command too.
+1. **Look for progress before you attach a debugger.** Progress is a frame index, a finished row or a
+   work counter that moves between two looks. CPU time measured twice, seconds apart, is weaker: standing
+   still means blocked or waiting, growing means only busy, which a hung loop is too. One stack only says
+   what the process was doing at that moment, and it is the last thing you get: `lldb --batch -p <pid>`
+   ended the process on Windows both times it was used for #2028, with `process detach` as its last
+   command too.
 2. **Check that the stack fits the last line in the log.** If it does not, doubt the log first. The
    last line shows where the buffer was last written, not where the process is.
 3. **A redirected stdout is block-buffered.** The C runtime holds it back until 4096 bytes are there.
