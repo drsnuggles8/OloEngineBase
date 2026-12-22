@@ -122,6 +122,8 @@ namespace Kestrel.UI
         public uint DefaultStopMask { get; private set; }
         public long Revision { get; private set; }
         internal long ConstructionVersion => m_ConstructionVersion;
+        /// <summary>The book the construction site publishes, once the funds have been read.</summary>
+        internal (ulong Resort, ulong Owner)? Book => m_Book;
 
         public void RequestSpeed(SimSpeed speed)
         {

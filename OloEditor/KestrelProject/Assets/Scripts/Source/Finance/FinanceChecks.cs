@@ -1,0 +1,109 @@
+using System;
+using Kestrel.UI;
+
+namespace Kestrel
+{
+    /// <summary>The finance panel's sentences and figures, run by Kestrel-Tests through Mono (#1866).
+    /// Pure: no game module and no scene. Throws on the first broken expectation.</summary>
+    public static class FinanceChecks
+    {
+        private static void Require(bool good, string description)
+        {
+            if (!good)
+                throw new InvalidOperationException("Finance check failed: " + description);
+        }
+
+        // A month as the ledger publishes it, in whole units.
+        private static LedgerPeriodSummary Month(long passes, long food, long wages, long lifts, long other = 0, long interest = 0, long wear = 0,
+                                                 long building = 0)
+        {
+            long revenue = 100 * (passes + food), costs = 100 * (wages + lifts + other);
+            var lines = new LedgerPeriodLines(100 * passes, 100 * food, 0, 100 * wages, 100 * lifts, 0, 100 * other, 0, 0, -100 * building);
+            return new LedgerPeriodSummary(1, 1, LedgerPeriodKind.Month, 1950, 1, 5, 10, revenue, 0, costs, 100 * interest, 100 * wear, 0,
+                                           revenue - costs, revenue - costs - 100 * (interest + wear), revenue, costs + 100 * (interest + building),
+                                           revenue - costs - 100 * (interest + building), 100 * building, 0, 0, 0, false, lines);
+        }
+
+        private static DemandViewSnapshot Demand(ulong came, ulong stayed, int snow = 0, int weather = 0, uint weekday = 10_000, uint season = 10_000,
+                                                 KestrelDistressStage stage = KestrelDistressStage.Healthy) =>
+            new DemandViewSnapshot(true, came + stayed, came, stayed, 0, 0, 0, 0, snow, weather, weekday, season, KestrelDistressMode.Soft, stage, 0, 0, 0, 0);
+
+        private static PassProductViewRow Pass(long price, long usual) =>
+            new PassProductViewRow(1, KestrelPassKind.Day, usual, usual, price, price != usual, 1, 1600, 12, 12 * price);
+
+        public static void Text()
+        {
+            Require(FinanceText.MonthName(1950, 1) == "January 1950" && FinanceText.YearName(1949) == "Season 1949/50" &&
+                    FinanceText.YearName(1999) == "Season 1999/00", "months and seasons are named, not numbered");
+            Require(FinanceText.Cost(76_000) == "-760" && FinanceText.Cost(0) == "0" && FinanceText.Cost(20) == "0", "a cost carries its minus sign, never -0");
+
+            // Why the month went well, badly, or turned on something outside running the resort.
+            string good = FinanceText.Headline(Month(2_000, 100, 50, 60), "January 1950 so far");
+            Require(good.StartsWith("January 1950 so far: running the resort made 1,990.") && good.Contains("Ski passes brought 2,000 of the 2,100 income.") &&
+                    good.Contains("The largest cost was lift energy and upkeep, 60."), good);
+            string bad = FinanceText.Headline(Month(100, 0, 400, 60), "February 1950 so far");
+            Require(bad.Contains("running the resort lost 360.") && bad.Contains("The largest cost was wages, 400."), bad);
+            string debt = FinanceText.Headline(Month(500, 0, 400, 60, interest: 70, wear: 10), "March 1950");
+            Require(debt.Contains("made 40.") && debt.Contains("turn that into a loss of 40."), debt);
+            string built = FinanceText.Headline(Month(500, 0, 10, 10, building: 1_600), "March 1950");
+            Require(built.Contains("You also paid 1,600 for building. That lowers cash now and profit slowly"), built);
+            Require(FinanceText.Headline(Month(500, 0, 10, 10), "March 1950").Contains("All 500 of the income came from ski passes."), "one source is said as one source");
+            Require(FinanceText.Headline(null, "May 1950 so far").Contains("nothing earned or spent"), "an empty month is said, not shown as zero");
+            Require(FinanceText.Headline(Month(0, 0, 0, 0, building: 900), "May 1950").Contains("open lift has an open way back"),
+                    "building alone is not running the resort");
+
+            // Every line of the table is there once, and the totals are the ledger's own.
+            Require(FinanceText.Results.Length == FinancePanel.Rows - 1, "one table row a line, under the header");
+            LedgerPeriodSummary month = Month(2_000, 100, 50, 60, other: 10, interest: 5, wear: 7, building: 1_600);
+            string Line(string label)
+            {
+                foreach (FinanceText.Line line in FinanceText.Results)
+                    if (line.Label == label)
+                        return line.Figure(month);
+                throw new InvalidOperationException("no line " + label);
+            }
+            Require(Line("Income") == "2,100" && Line("Wages") == "-50" && Line("Result of running the resort") == "1,980" &&
+                    Line("Profit or loss") == "1,968" && Line("Paid for building") == "-1,600" && Line("Change in cash") == "375", "the lines and their totals");
+
+            // Demand names both sides of the choice, the option to stay at home included (G-03).
+            string demand = FinanceText.Demand(Demand(390, 222, snow: -4, weather: 5, weekday: 16_500), Pass(800, 500));
+            Require(demand.StartsWith("Today 612 considered a visit: 390 came, 222 stayed at home.") &&
+                    demand.Contains("In your favour: the weekend, clear weather.") &&
+                    demand.Contains("Against: thin snow, a day pass above the usual price."), demand);
+            Require(FinanceText.Demand(Demand(0, 0, season: 0), null).Contains("ski season is over"), "off season is said");
+            Require(!FinanceText.Demand(Demand(1, 1), null).Contains("season pass"), "nobody holds a season pass: not a zero, nothing");
+            Require(FinanceText.Demand(null, null).Contains("unavailable"), "a world without an economy is said");
+            Require(FinanceText.PassNote(Pass(300, 500)).StartsWith("Below the usual 5: more buy\nSold today 12, 36"), FinanceText.PassNote(Pass(300, 500)));
+
+            var date = new ResortDate(1950, 1, 14, 0);
+            var day = new BusinessDay(true, 13 * 86_400, 612, 390, 222, 120, 624, GuestComplaint.Queue, 88, 500, 195_000, 8_000, 187_000);
+            Require(FinanceText.DayCell(day, date, 0, null) == "Sat 14 Jan" && FinanceText.DayCell(day, date, 5, null) == "-80" &&
+                    FinanceText.DayCell(day, date, 7, null) == "62%  queues" && FinanceText.DayCell(day, date, 7, "Restaurant") == "62%  + Restaurant",
+                    "a day reads as a date, its costs and what mattered");
+            Require(FinanceText.DayCell(default, date, 0, null) == "Today" && FinanceText.DayCell(default, date, 7, null) == "No guests", "the day in progress");
+            for (GuestComplaint complaint = GuestComplaint.Queue; complaint <= GuestComplaint.Fatigue; ++complaint)
+                Require(!string.IsNullOrEmpty(FinanceText.Complaint(complaint)), $"{complaint} has words");
+
+            Require(FinanceText.Standing(Demand(0, 0, stage: KestrelDistressStage.Illiquid), -50_000, 0).Contains("Cash has run out"), "a shortfall is said");
+            Require(FinanceText.Standing(null, null, null).Contains("unavailable"), "a missing book is never zero");
+            Require(FinanceText.LoanLot(50_000, 2_500_000) == 500_000 && FinanceText.LoanLot(600_000, 1_500_000) == 600_000, "a click borrows a fifth, never below the smallest draw");
+            Require(FinanceText.LoanOffer("Credit", 750, 48, 1_500_000, true) == "Credit\n7.5 % a year, over 48 months, up to 15,000, only when cash has run out",
+                    "emergency credit says when it is open");
+            Require(FinanceText.Rate(350) == "3.5 %" && FinanceText.Rate(500) == "5 %", "rates in percent");
+            string[] wrapped = FinanceText.Wrap(new string('a', 60) + " " + new string('b', 60) + "\nshort").Split('\n');
+            Require(wrapped.Length == 3 && wrapped[2] == "short", "sentences wrap inside the panel and keep their own lines");
+        }
+
+        /// <summary>The panel of a restaurant says how to open it and whether guests can reach it.</summary>
+        public static void BuildingWords()
+        {
+            var open = new FoodStop(FoodStop.Reach.Open, 34.6f, 80);
+            var none = new FoodStop(FoodStop.Reach.None, 0, 80);
+            Require(BuildingService.Reach(open) == "Guests walk 35 m from an open stop" &&
+                    BuildingService.Reach(new FoodStop(FoodStop.Reach.Closed, 12, 80)) == "The stop 12 m away is closed" &&
+                    BuildingService.Reach(none) == "No station or piste end within 80 m", "each reach has its own words");
+            Require(BuildingService.SiteHint(none).StartsWith("Valid, but no guests"), "the build tool warns before the player pays");
+            Require(BuildingService.ServesFood("kestrel.building.hut") && !BuildingService.ServesFood("kestrel.building.parking"), "who serves food");
+        }
+    }
+}
