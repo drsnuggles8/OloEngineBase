@@ -70,7 +70,7 @@ def hose_run(snow: float = 0.0) -> art.Builder:
         mk.hose_coupling(b, (x, y, -h + 0.03), (0, 0, 1))
     if snow:
         for k, (x, z, rx, rz) in enumerate(((0.28, -0.85, 0.34, 0.42), (-0.30, -0.10, 0.36, 0.46), (0.30, 0.95, 0.32, 0.40), (-0.14, 1.35, 0.30, 0.34))):
-            slope.snow_mound(b, x, z, rx, rz, 0.090, 3.0 + k, below=0.25)
+            slope.snow_mound(b, x, z, rx, rz, 0.090, 3.0 + k, below=0.25, sides=12, rings=5)
     return b
 
 

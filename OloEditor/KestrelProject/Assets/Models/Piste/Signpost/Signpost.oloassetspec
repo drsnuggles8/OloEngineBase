@@ -6,7 +6,7 @@ AssetSpec:
   Version: 1
   Parts:
     - Mesh: Signpost.gltf
-      Kind: Sign
+      Kind: AnchoredProp
       Size: [1.43, 2.68, 0.49]
       Footprint: [-0.1, -0.1, 0.1, 0.1]
       CloseUps:
@@ -21,9 +21,9 @@ AssetSpec:
         Made in: >-
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: SignpostSnow.gltf
-      Kind: Sign
-      Size: [1.43, 2.75, 0.91]
-      Footprint: [-0.5, -0.5, 0.5, 0.45]
+      Kind: AnchoredProp
+      Size: [1.43, 2.75, 0.94]
+      Footprint: [-0.5, -0.5, 0.55, 0.5]
       CloseUps:
         - [1.0, 1.95, 1.75, 0.05, 2.15, 0, 44]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
@@ -35,7 +35,7 @@ AssetSpec:
         Made in: >-
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: SignpostLift.gltf
-      Kind: Sign
+      Kind: AnchoredProp
       Size: [0.87, 2.2, 0.16]
       Footprint: [-0.1, -0.1, 0.1, 0.1]
       CloseUps:
@@ -49,9 +49,9 @@ AssetSpec:
         Made in: >-
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: SignpostLiftSnow.gltf
-      Kind: Sign
-      Size: [1.23, 2.27, 0.91]
-      Footprint: [-0.5, -0.5, 0.5, 0.45]
+      Kind: AnchoredProp
+      Size: [1.21, 2.27, 0.94]
+      Footprint: [-0.5, -0.5, 0.55, 0.5]
       CloseUps:
         - [1.1, 1.8, 1.5, 0.25, 1.9, 0, 40]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
@@ -63,7 +63,7 @@ AssetSpec:
         Made in: >-
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: SignpostExit.gltf
-      Kind: Sign
+      Kind: AnchoredProp
       Size: [0.88, 1.74, 0.14]
       Footprint: [-0.1, -0.1, 0.05, 0.1]
       CloseUps:
@@ -77,9 +77,9 @@ AssetSpec:
         Made in: >-
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: SignpostExitSnow.gltf
-      Kind: Sign
-      Size: [1.2, 1.81, 0.91]
-      Footprint: [-0.5, -0.5, 0.5, 0.45]
+      Kind: AnchoredProp
+      Size: [1.22, 1.81, 0.94]
+      Footprint: [-0.5, -0.5, 0.55, 0.5]
       CloseUps:
         - [-1.0, 1.6, 1.5, -0.25, 1.45, 0, 40]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg

@@ -183,7 +183,7 @@ def shed(b: art.Builder, rng: random.Random, snow: float):
         gable = name in ("front", "back")
         top = (lambda x: roof.y(x - w / 2) - 0.015) if gable else (lambda x: roof.y(w / 2) - 0.015)
         with frame:
-            kit.board_gable(b, frame, plinth - 0.05, top, rng, tones=tones, board=0.23, openings=holes.get(name, ()), tip=0.02)
+            kit.board_wall(b, frame, plinth - 0.05, top, rng, board=0.23, openings=holes.get(name, ()), tip=0.02, storey=0.0)
             seen = [(a, c, e - a, f - c) for a, c, e, f in holes.get(name, ())] if name == "right" else []
             if name == "front":  # the inside of the wall either side of the doorway
                 for a, e in ((0.0, x0), (x1, w)):
@@ -316,7 +316,7 @@ def ret(snow: float = 0.0) -> art.Builder:
     b.box((cx, cy + 0.20, cz), (w - 0.04, 0.36, d - 0.04), "BlackRubber")
     for k in range(13):
         sx, sz = (k % 4 - 1.5) / 4 * (w - 0.10), (k // 4 - 1.1) / 3.2 * (d - 0.10)
-        b.rock((cx + sx + rng.uniform(-0.03, 0.03), cy + h * 0.80 + rng.uniform(0, 0.07), cz + sz), rng.uniform(0.085, 0.135), "RubbleStone", 70 + k, squash=(1.0, 0.72, 0.9))
+        slope.stone(b, (cx + sx + rng.uniform(-0.03, 0.03), cy + h * 0.80 + rng.uniform(0, 0.07), cz + sz), rng.uniform(0.085, 0.135), 70 + k, squash=(1.0, 0.72, 0.9))
     for sx in (-1, 1):  # the iron strap that carries it
         b.box((cx + sx * (w / 2 + 0.017), cy + h / 2 + 0.03, cz), (0.008, h + 0.12, 0.055), "TrimJoinery:iron")
         b.beam((cx + sx * (w / 2 + 0.014), cy + h + 0.08, cz), (cx, cy + h + 0.44, cz), 0.050, 0.008, "TrimJoinery:iron", up=(0, 0, 1))

@@ -7,7 +7,7 @@ Every function draws into a kestrel_art.Builder(finish=True) in its current fram
 `Wall(b, origin, yaw, length)` puts a frame at the wall's left end (seen from outside), +X along it
 to the right, +Y up and +Z outwards.
 
-kestrel_building_parts.py is the first set's kit; new buildings use this one.
+kestrel_village_kit.py has what only some buildings need: log and rubble walls, iron roofs, balconies, gates, a terrace.
 """
 
 from __future__ import annotations
@@ -15,9 +15,12 @@ from __future__ import annotations
 import math
 import random
 
-from kestrel_art import Builder
+from mathutils import Vector
 
-COURSE = 0.2  # metres of shingle showing per course; ShingleRoof has twelve in its 2.4 m
+from kestrel_art import Builder
+from kestrel_scans import SHINGLE_DAMP, SHINGLE_ROWS, WALL_BOARDS, WALL_STOREY
+
+COURSE = 0.2  # metres of shingle showing per course; ShingleRoof has SHINGLE_ROWS of them in its 2.4 m
 DARK = ("TrimTimber:dark0", "TrimTimber:dark1", "TrimTimber:dark2")
 GREY = ("TrimTimber:grey0", "TrimTimber:grey1")
 HEWN = "TrimTimber:hewn"
@@ -25,8 +28,14 @@ SNOW = "SnowSettled"
 # The game puts a building at the ground height under its middle, on slopes up to 18 degrees, and does not level the
 # ground. Whatever stands on the ground therefore reaches this far below it, so no wall, post or step ends in the air:
 # the ticket office's farthest foot, a plinth corner, is 5.4 m from the middle, and 5.4 x tan 18 is 1.76 m.
+# A larger building's generator sets `kit.FOUNDATION = kit.foundation(x, z)` before it builds.
 STEEPEST = math.tan(math.radians(18.0))
 FOUNDATION = 1.8
+
+
+def foundation(x: float, z: float) -> float:
+    """How far what stands on the ground (x, z) metres from the pivot has to reach below it."""
+    return round(STEEPEST * math.hypot(x, z) + 0.05, 2)
 
 
 def smooth01(t: float) -> float:
@@ -53,28 +62,130 @@ class Wall:
         self.b.pop()
 
 
-def plinth(b: Builder, width: float, depth: float, top: float, below: float = FOUNDATION, batter: float = 0.096, seed: int = 1):
-    """A rubble plinth whose faces bulge and lean out by `batter` per metre down to its foundation, under a rough mortar ledge."""
+# Insides of single stones in the RubbleStone map: (u, v from the top, half a side), so a loose stone shows no mortar joints.
+STONES = ((0.365, 0.445, 0.050), (0.655, 0.505, 0.046), (0.160, 0.355, 0.042), (0.585, 0.400, 0.042), (0.790, 0.465, 0.042), (0.605, 0.645, 0.040),
+          (0.300, 0.685, 0.046), (0.880, 0.910, 0.040), (0.080, 0.440, 0.042), (0.950, 0.400, 0.040), (0.820, 0.105, 0.038))
+
+
+def dressed(b: Builder, center, size, seed: int, bevel: float = 0.014, uneven: float = 0.0):
+    """A block of one stone: its faces show the inside of a single stone of the map, never a mortar joint. `uneven` moves its
+    corners by up to that many metres, for a stone that was picked and not cut."""
+    from kestrel_art import from_blender, to_blender
+
+    faces = b.box(center, size, "RubbleStone", bevel=0.0)
+    if uneven:
+        rng = random.Random(seed * 7919 + round(sum(center) * 1000))
+        for vert in dict.fromkeys(v for f in faces for v in f.verts):
+            vert.co += to_blender([rng.uniform(-uneven, uneven) for _ in range(3)])
+    u0, v0, half = STONES[seed % len(STONES)]
+    reach = max(size) / 2
+    where = {}
+    for f in faces:
+        for v in f.verts:
+            where[v] = None
+    rot, origin = b._stack[-1]
+    inverse = rot.transposed()
+    if bevel > 0:
+        edges = list(dict.fromkeys(e for f in faces for e in f.edges))
+        faces = b._bevel(edges + list(where), bevel, "RubbleStone")
+        b._paint(faces, "RubbleStone")
+    for f in faces:
+        f.normal_update()
+        n = inverse @ from_blender(f.normal)
+        i, j = ((2, 1), (0, 2), (0, 1))[max(range(3), key=lambda k: abs(n[k]))]
+        at = {v: inverse @ (from_blender(v.co) - origin) - Vector(center) for v in f.verts}
+        b._set_uv(f, {v: (u0 + p[i] / reach * half * 0.95, 1 - v0 + p[j] / reach * half * 0.95) for v, p in at.items()})
+    return faces
+
+
+def face_stone(b: Builder, x0: float, y0: float, x1: float, y1: float, back: float, front: float, rng: random.Random, flat_top: float = 0.0):
+    """One stone standing out of a wall's face: a rough cushion from `back` to `front`, no two corners alike.
+
+    `flat_top` metres of level top run back from its upper edge, for a stone that ends a wall.
+    """
+    u0, v0, half = STONES[rng.randrange(len(STONES))]
+    w, h, j = x1 - x0, y1 - y0, 0.10 * min(x1 - x0, y1 - y0)
+    n = lambda: rng.uniform(-j, j)  # noqa: E731
+    outer = [(x0 + n(), y0 + n(), back), (x1 + n(), y0 + n(), back), (x1 + n(), y1 + (0 if flat_top else n()), back), (x0 + n(), y1 + (0 if flat_top else n()), back)]
+    e = min(0.035, 0.22 * min(w, h))
+    inner = [(outer[k][0] + sx * e + n() * 0.4, outer[k][1] + sy * e + n() * 0.4, front + rng.uniform(-0.008, 0.008)) for k, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1)))]
+    reach = max(w, h) / 2 + 0.02
+    middle = ((x0 + x1) / 2, (y0 + y1) / 2)
+
+    def face(points):
+        verts = [b.bm.verts.new(_blender(b, p)) for p in points]
+        f = b.bm.faces.new(verts)
+        b._paint([f], "RubbleStone", True)
+        b._set_uv(f, {v: (u0 + (p[0] - middle[0]) / reach * half * 0.9, 1 - v0 + (p[1] - middle[1] + 0.6 * (front - p[2])) / reach * half * 0.9) for v, p in zip(verts, points)})
+
+    for k in range(4):
+        m = (k + 1) % 4
+        face([outer[k], outer[m], inner[m], inner[k]])
+    face(inner)
+    if flat_top:
+        face([outer[3], outer[2], (outer[2][0], outer[2][1] + 0.01, back - flat_top), (outer[3][0], outer[3][1] + 0.01, back - flat_top)])
+
+
+def plinth(b: Builder, width: float, depth: float, top: float, below: float | None = None, batter: float = 0.096, seed: int = 1, hidden=()):
+    """A rubble plinth whose faces bulge and lean out by `batter` per metre down to its foundation, under a rough mortar ledge.
+    `hidden` sides ("front", "right", "back", "left") stand against something else and are left out."""
+    below = FOUNDATION if below is None else below
     hx, hz = width / 2, depth / 2
     sides = [((-hx, 0, hz), 0, width), ((hx, 0, hz), 90, depth), ((hx, 0, -hz), 180, width), ((-hx, 0, -hz), 270, depth)]
     for index, (origin, yaw, length) in enumerate(sides):
+        if ("front", "right", "back", "left")[index] in hidden:
+            continue
         with Wall(b, origin, yaw, length):
-            nu, nv = max(2, round(length / 0.32)), max(3, round((top + below) / 0.32))
+            shown = max(2, round((top + 0.30) / 0.30))  # rows from a foot below the pivot's level upwards; two more down to the bottom
+            nu, nv = max(2, round(length / 0.34)), shown + 2
+            level = lambda v, nv=nv: -below + (below - 0.30) * (v * nv / 2) if v * nv < 2 else -0.30 + (top + 0.30) * (v * nv - 2) / (nv - 2)  # noqa: E731
 
-            def point(u, v, length=length, index=index):
-                y = -below + (top + below) * v
+            def point(u, v, length=length, index=index, level=level):
+                y = level(v)
                 lean = batter * (top - y)
                 rough = 0.022 * ripple(u * length * 2.4 + index * 7, y * 4.0, seed) * (1 if 0 < u < 1 else 0)
                 x = u * length + lean * (2 * u - 1)
                 return (x, y, lean + rough)
 
             shift = 0.37 * index
-            b.sheet(point, nu, nv, "RubbleStone", facing=(0, 0, 1), uv=lambda u, v, length=length, shift=shift: ((u * length + shift) / 2.0, (-below + (top + below) * v) / 2.0))
+            b.sheet(point, nu, nv, "RubbleStone", facing=(0, 0, 1), uv=lambda u, v, length=length, shift=shift, level=level: ((u * length + shift) / 2.0, level(v) / 2.0))
 
             def ledge(u, v, length=length):
-                return (u * length, top + 0.012 * v, 0.012 * (1 - v) - 0.13 * v)
+                return (u * length, top - 0.02 + 0.012 * v, 0.012 * (1 - v) - 0.13 * v)
 
-            b.sheet(ledge, nu, 1, "RubbleStone", facing=(0, 1, 0), uv=lambda u, v, length=length: (u * length / 2.0, 0.9 + 0.06 * v))
+            b.sheet(ledge, 1, 1, "RubbleStone", smooth=False, facing=(0, 1, 0), uv=lambda u, v, length=length: (u * length / 2.0, 0.37 + v * 0.06))
+            # The wall ends in stones, not in a line: uneven caps, and here and there one that stands out of the face.
+            rng = random.Random(seed * 101 + index)
+            x = 0.16
+            while x < length - 0.20:
+                w = min(rng.uniform(0.26, 0.56), length - 0.12 - x)
+                high = rng.uniform(0.085, 0.15)
+                if w > 0.14:
+                    face_stone(b, x, top - high, x + w - 0.012, top + rng.uniform(-0.012, 0.014), 0.002, rng.uniform(0.022, 0.050) + batter * high / 2, rng, flat_top=0.13)
+                x += w
+            for _ in range(round(length * (top + 0.25) * 1.1)):
+                w, h = rng.uniform(0.20, 0.36), rng.uniform(0.13, 0.22)
+                x, y = rng.uniform(0.2, max(0.21, length - 0.2 - w)), rng.uniform(-0.25, top - 0.16 - h)
+                lean = batter * (top - y - h / 2)
+                if y + h < top - 0.13 and x + w < length - 0.2:
+                    face_stone(b, x, y, x + w, y + h, lean - 0.03, lean + rng.uniform(0.024, 0.046), rng)
+    # Large stones bind the corners, long and short in turn, and break the edge.
+    turns = {"front": 0, "right": 1, "back": 2, "left": 3}
+    for index, (cx, cz) in enumerate(((hx, hz), (hx, -hz), (-hx, -hz), (-hx, hz))):
+        names = (list(turns)[index], list(turns)[(index + 1) % 4])
+        if any(n in hidden for n in names):
+            continue
+        rng = random.Random(seed * 17 + index)
+        with b.push((cx, 0, cz), 90 * index):
+            y, k = -0.45, index
+            while y < top - 0.05:
+                h = min(rng.uniform(0.17, 0.27), top + 0.012 - y)
+                if top - y - h < 0.10:
+                    h = top + 0.012 - y
+                long, short = (rng.uniform(0.40, 0.56), rng.uniform(0.24, 0.32))[:: 1 if k % 2 else -1]
+                out = batter * (top - y - h / 2) + rng.uniform(0.022, 0.044)
+                dressed(b, (out - long / 2, y + h / 2, out - short / 2), (long, h - 0.012, short), seed + index * 3 + k, bevel=0.026, uneven=0.018)
+                y, k = y + h, k + 1
 
 
 def rendered_wall(b: Builder, wall: Wall, y0: float, y1: float, openings=(), reveal: float = 0.13, foot: float = 0.0):
@@ -119,105 +230,218 @@ def _blender(b: Builder, p):
     return to_blender(b.world(p))
 
 
-def board_gable(b: Builder, wall: Wall, foot: float, top, rng: random.Random, tones=DARK, board: float = 0.21, openings=(), batten: float = 0.05, tip: float = 0.075):
-    """Upright boards with cover battens, their feet cut to points; `top(x)` is the height they run to.
+def board_wall(b: Builder, wall: Wall, foot: float, top, rng: random.Random, board: float = 0.21, openings=(), tip: float = 0.075, batten: float = 0.052, corners: bool = True, storey: float | None = None):
+    """Upright boards with cover battens, of which only what can be seen from outside is there; `top(x)` is the height they run to.
 
-    Each board stands a few millimetres proud or back of its neighbour and takes its own strip of
-    the timber sheet, which is what stops a boarded wall from reading as wallpaper.
+    Every board is one of the eight in the BoardWall map, at most 25 cm wide so none is stretched, and stands a few
+    millimetres proud or back of its neighbour. The map's height is a storey whose lower part has weathered: `storey` is the level
+    of that storey's foot. Without it, boards that start above 2 m count as sheltered under the roof. Feet are cut to points when
+    `tip` is positive.
     """
-    n = max(1, round(wall.length / board))
+    base = storey if storey is not None else (foot if foot < 2.0 else foot - 0.95)
+    n = max(1, math.ceil(wall.length / min(board, 0.25)))
     w = wall.length / n
-    # Sheathing behind the boards and a board round each corner, or daylight shows through the joints.
-    cuts = sorted({0.0, wall.length / 2, wall.length, *(v for o in openings for v in (o[0], o[2]))})
-    for xa, xb in zip(cuts, cuts[1:]):
-        start = foot + 0.6 * tip  # behind the points, down over whatever the boards stand on
+    # A gable higher than the map's storey stretches it along the grain; cut off at its top it would smear.
+    storeys = max(WALL_STOREY, max(top(wall.length * k / 8) for k in range(9)) - base + 0.02)
+    level = lambda y: max(0.0, (y - base) / storeys)  # noqa: E731
+
+    def face(points, column: int, x0: float, flip: bool):
+        verts = [b.bm.verts.new(_blender(b, p)) for p in points]
+        f = b.bm.faces.new(verts)
+        b._paint([f], "BoardWall")
+        u = lambda x: (column + (0.98 - (x - x0) / 0.25 if flip else 0.02 + (x - x0) / 0.25) * (0.96 if (x - x0) / 0.25 > 0.96 else 1.0)) / WALL_BOARDS  # noqa: E731
+        # Sides and feet, seen edge on, take a sliver of the same board.
+        b._set_uv(f, {v: (u(p[0]) + 0.012 * p[2], level(p[1]) + 0.004 * p[2]) for v, p in zip(verts, points)})
+
+    for xa, xb in (lambda c: zip(c, c[1:]))(sorted({0.0, wall.length / 2, wall.length, *(v for o in openings for v in (o[0], o[2]))})):
+        start = foot + 0.6 * max(tip, 0.0)  # sheathing behind the joints, or daylight shows through them
         for o in [*sorted((o for o in openings if o[0] < (xa + xb) / 2 < o[2]), key=lambda o: o[1]), None]:
             ya, yb = (o[1], o[1]) if o else (top(xa), top(xb))
-            if min(ya, yb) - start > 0.01:
-                b.poly([(xa, start, 0.001), (xb, start, 0.001), (xb, yb, 0.001), (xa, ya, 0.001)], DARK[2])
+            if min(ya, yb) - start > 0.01 or (max(ya, yb) - start > 0.3 and not o):
+                b.poly([(xa, start, 0.001), (xb, start, 0.001), (xb, max(yb, start + 0.001), 0.001), (xa, max(ya, start + 0.001), 0.001)], DARK[2])
             start = o[3] if o else start
-    for xa, xb in ((-0.050, 0.070), (wall.length - 0.070, wall.length + 0.019)):
-        y1 = min(top(max(0.0, xa)), top(min(wall.length, xb))) - 0.01
-        b.box(((xa + xb) / 2, (foot + tip * 0.9 + y1) / 2, 0.032), (xb - xa, y1 - foot - tip * 0.9, 0.028), rng.choice(tones), bevel=0.004)
+    last = -1
     for k in range(n):
-        x0, x1 = k * w, (k + 1) * w
+        x0, x1, m = k * w, (k + 1) * w, (k + 0.5) * w
         z = 0.022 + rng.uniform(-0.004, 0.004)
-        spans = [(foot - rng.uniform(0, 0.012), None)]
-        hit = next((o for o in openings if o[0] < (x0 + x1) / 2 < o[2]), None)
-        if hit:
-            spans = [(spans[0][0], hit[1]), (hit[3], None)]
-        for start, end in spans:
-            ta, tb = (end, end) if end else (top(x0), top(x1))
-            if min(ta, tb) - start < 0.05:
+        column = rng.choice([c for c in range(WALL_BOARDS) if c != last])
+        last, flip = column, rng.random() < 0.5
+        spans, start = [], foot - rng.uniform(0, 0.012)
+        for o in sorted((o for o in openings if o[0] < m < o[2]), key=lambda o: o[1]):
+            spans.append((start, o[1]))
+            start = o[3]
+        spans.append((start, None))
+        for number, (low, high) in enumerate(spans):
+            ta, tb = (high, high) if high is not None else (top(x0), top(x1))
+            if min(ta, tb) - low < 0.05:
                 continue
-            m = (x0 + x1) / 2
-            gap = 0.003
-            pointed = start < foot + 0.001
-            low = [(x0 + gap, start + tip, z), (m, start, z), (x1 - gap, start + tip, z)] if pointed else [(x0 + gap, start, z), (x1 - gap, start, z)]
-            b.plate(low + [(x1 - gap, tb, z), (x0 + gap, ta, z)], (0, 0, -1), 0.022, rng.choice(tones))
+            if number == 0 and tip > 0:
+                face([(x0, low + tip, z), (m, low, z), (x1, low + tip, z), (x1, tb, z), (x0, ta, z)], column, x0, flip)
+                face([(x0, low + tip, 0.0), (m, low, 0.0), (m, low, z), (x0, low + tip, z)], column, x0, flip)
+                face([(m, low, 0.0), (x1, low + tip, 0.0), (x1, low + tip, z), (m, low, z)], column, x0, flip)
+            else:
+                face([(x0, low, z), (x1, low, z), (x1, tb, z), (x0, ta, z)], column, x0, flip)
+                if number == 0:
+                    face([(x0, low, 0.0), (x1, low, 0.0), (x1, low, z), (x0, low, z)], column, x0, flip)
+    e = 0.009
     for k in range(1, n):
         x = k * w + rng.uniform(-0.006, 0.006)
-        if any(o[0] - 0.02 < x < o[2] + 0.02 for o in openings):
-            continue
-        y1 = top(x) - 0.01
-        if y1 - foot > 0.12:
-            b.box((x, (foot + tip * 0.9 + y1) / 2, 0.032), (batten, y1 - foot - tip * 0.9, 0.024), rng.choice(tones), bevel=0.004)
+        spans, start = [], foot + max(tip, 0.0) * 0.9
+        for o in sorted((o for o in openings if o[0] - 0.02 < x < o[2] + 0.02), key=lambda o: o[1]):
+            spans.append((start, o[1]))
+            start = o[3]
+        spans.append((start, top(x) - 0.01))
+        column, inset = rng.randrange(WALL_BOARDS), rng.uniform(0.03, 0.16)
+        for ya, yb in spans:
+            if yb - ya < 0.10:
+                continue
+            a, c = x - batten / 2, x + batten / 2
+            for quad in ([(a, ya, 0.015), (a + e, ya, 0.044), (a + e, yb, 0.044), (a, yb, 0.015)], [(a + e, ya, 0.044), (c - e, ya, 0.044), (c - e, yb, 0.044), (a + e, yb, 0.044)], [(c - e, ya, 0.044), (c, ya, 0.015), (c, yb, 0.015), (c - e, yb, 0.044)]):
+                face(quad, column, a - inset, False)
+    if corners:
+        for xa, xb in ((-0.050, 0.070), (wall.length - 0.070, wall.length + 0.019)):
+            y0, y1 = foot + max(tip, 0.0) * 0.9, min(top(max(0.0, xa)), top(min(wall.length, xb))) - 0.01
+            column = rng.randrange(WALL_BOARDS)
+            for quad in ([(xa, y0, 0.0), (xa, y0, 0.047), (xa, y1, 0.047), (xa, y1, 0.0)][::-1], [(xa, y0, 0.047), (xb, y0, 0.047), (xb, y1, 0.047), (xa, y1, 0.047)], [(xb, y0, 0.047), (xb, y0, 0.0), (xb, y1, 0.0), (xb, y1, 0.047)], [(xa, y0, 0.0), (xb, y0, 0.0), (xb, y0, 0.047), (xa, y0, 0.047)]):
+                face(quad, column, xa - 0.05, False)
+
+
+def plank(b: Builder, center, size, material: str, rng: random.Random, bevel: float = 0.008, yaw: float = 0.0):
+    """A board lying along X whose two ends show sawn end grain. Its size, level and direction wander a little, as sawn boards do."""
+    sx, sy, sz = size[0] + rng.uniform(-0.012, 0.012), size[1] * rng.uniform(0.94, 1.04), size[2] * rng.uniform(0.97, 1.01)
+    faces = b.box((center[0], center[1] + rng.uniform(-0.002, 0.002), center[2]), (sx, sy, sz), material, yaw=yaw + rng.uniform(-0.25, 0.25), bevel=bevel)
+    end_grain(b, faces[:2], rng)
+    return faces
+
+
+def end_grain(b: Builder, faces, rng: random.Random):
+    """Show sawn ends on these faces, at the log's real size."""
+    from kestrel_art import from_blender
+    from kestrel_scans import SHEET, SHEET_METRES, TRIMS
+
+    band = TRIMS["TrimTimber"]["end"]
+    for f in faces:
+        f.normal_update()
+        n = from_blender(f.normal)
+        points = {v: from_blender(v.co) for v in f.verts}
+        middle = sum(points.values(), type(n)((0, 0, 0))) / len(points)
+        up = type(n)((0, 1, 0)) if abs(n.y) < 0.9 else type(n)((1, 0, 0))
+        side = up.cross(n).normalized()
+        up = n.cross(side)
+        tall = max(abs((p - middle).dot(up)) for p in points.values()) * SHEET / SHEET_METRES
+        room = max(0.0, (band.y1 - band.y0) / 2 - 2 - tall)
+        u0 = (rng.randrange(10) + 0.5) * (band.y1 - band.y0) / SHEET
+        v0 = 1 - ((band.y0 + band.y1) / 2 + rng.uniform(-room, room)) / SHEET
+        b._paint([f], "TrimTimber:end")
+        b._set_uv(f, {v: (u0 + (p - middle).dot(side) / SHEET_METRES, v0 + (p - middle).dot(up) / SHEET_METRES) for v, p in points.items()})
+
+
+def bolt(b: Builder, at, out, radius: float = 0.011):
+    """A round bolt head or peg, standing off the surface so it never flickers against it."""
+    b.lathe(at, out, [(radius, 0.0), (0.0, 0.0065)], "TrimJoinery:iron", segments=6)
+
+
+def member(b: Builder, x0: float, y0: float, x1: float, y1: float, back: float, front: float, material: str, chamfer: float = 0.006, edges: str = "lrbt", sides: str = "lrbt"):
+    """A framing member seen from the front of a wall's frame: its face, and no back.
+
+    `edges` names the arrises that are chamfered and `sides` the faces that run back from them (l, r, b, t): a member that
+    butts against its neighbour or lies in a reveal needs neither there. A house has some four hundred of these.
+    """
+    c = min(chamfer, (x1 - x0) * 0.4, (y1 - y0) * 0.4)
+    left, right, low, top = (c if s in edges else 0.0 for s in "lrbt")
+    face = [(x0 + left, y0 + low, front), (x1 - right, y0 + low, front), (x1 - right, y1 - top, front), (x0 + left, y1 - top, front)]
+    ring = [(x0, y0, front - c), (x1, y0, front - c), (x1, y1, front - c), (x0, y1, front - c)]
+    for i, s in enumerate("brtl"):
+        j = (i + 1) % 4
+        if s in edges or s in sides:
+            b.poly([ring[i], ring[j], face[j], face[i]], material)
+        if s in sides:
+            b.poly([(*ring[i][:2], back), (*ring[j][:2], back), ring[j], ring[i]], material)
+    b.poly(face, material)
 
 
 def casement(b: Builder, x: float, y: float, width: float, height: float, glass: str = "glassLace", rng: random.Random | None = None,
-             shutters: bool = True, reveal: float = 0.13, paint: str = "TrimJoinery:cream", shutter: str = "TrimJoinery:green", bars: int = 2, casing: bool = True, sill: bool = True, swing: float = 6.0):
+             shutters: bool = True, reveal: float = 0.13, paint: str = "TrimJoinery:cream", shutter: str = "TrimJoinery:green", bars: int = 2, casing: bool = True, sill: bool = True, swing: float = 6.0, far: bool = False):
     """A two-leaf casement with its lower left corner at (x, y) in a wall frame.
 
-    The frame sits in the reveal, `bars` glazing bars cross each leaf, and the panes show what is
-    behind them (a curtain and a dark room) as one picture across the window.
+    The frame sits in the reveal. Each leaf has its own stiles and rails, held at the corners by flat irons painted over, and
+    `bars` glazing bars. The panes show what is behind them (a curtain and a dark room) as one picture across the window.
+    The lower rails and the sill take the weather. `far` is for windows nobody stands in front of (an upper floor, the back of
+    a large house): the same window with half the triangles, without irons, bolts and the depth behind each edge.
     """
     rng = rng or random.Random(1)
     d = -reveal
     cx, cy = x + width / 2, y + height / 2
+    low = paint + "Worn" if paint == "TrimJoinery:cream" else paint
     # What the glass shows sits just behind it; one picture spans both leaves.
     b.card([(x + 0.03, y + 0.03, d + 0.018), (x + width - 0.03, y + 0.03, d + 0.018), (x + width - 0.03, y + height - 0.03, d + 0.018), (x + 0.03, y + height - 0.03, d + 0.018)], f"TrimJoinery:{glass}")
-    f = 0.055
-    for sx in (x + f / 2, x + width - f / 2):
-        b.box((sx, cy, d + 0.035), (f, height, 0.07), paint, bevel=0.006)
-    for sy in (y + f / 2, y + height - f / 2):
-        b.box((cx, sy, d + 0.033), (width - 2 * f, f, 0.066), paint, bevel=0.006)
-    b.box((cx, cy, d + 0.045), (0.075, height - 2 * f, 0.05), paint, bevel=0.006)  # the meeting stiles
+    f = 0.034
+    member(b, x, y, x + f, y + height, d, d + 0.076, paint, edges="r", sides="" if far else "r")
+    member(b, x + width - f, y, x + width, y + height, d, d + 0.076, paint, edges="l", sides="" if far else "l")
+    member(b, x + f, y + height - f, x + width - f, y + height, d, d + 0.074, paint, edges="b", sides="" if far else "b")
+    member(b, x + f, y, x + width - f, y + f, d, d + 0.074, low, edges="t", sides="" if far else "t")
+    s = 0.036 if width > 0.55 else 0.028  # stiles and rails of the leaves
     for side in (-1, 1):
-        leaf = (width / 2 - f - 0.0375)
-        lx = cx + side * (0.0375 + leaf / 2)
+        x0, x1 = (x + f + 0.002, cx - 0.001) if side < 0 else (cx + 0.001, x + width - f - 0.002)
+        y0, y1, z = y + f + 0.002, y + height - f - 0.002, d + 0.056
+        for a, c, inner in ((x0, x0 + s, "r"), (x1 - s, x1, "l")):
+            member(b, a, y0, c, y1, d + 0.012, z, paint, 0.005, edges="lr", sides="" if far else inner)
+        member(b, x0 + s, y1 - s, x1 - s, y1, d + 0.012, z, paint, 0.005, edges="b" if far else "lrbt", sides="" if far else "b")
+        member(b, x0 + s, y0, x1 - s, y0 + s * 1.35, d + 0.012, z, low, 0.005, edges="t" if far else "lrbt", sides="" if far else "t")
         for k in range(bars):
-            b.box((lx, y + f + (height - 2 * f) * (k + 1) / (bars + 1), d + 0.034), (leaf, 0.024, 0.026), paint)
-    b.box((cx + 0.012, cy, d + 0.076), (0.014, 0.09, 0.012), "TrimJoinery:brass")
+            at = y0 + s + (y1 - y0 - 2 * s) * (k + 1) / (bars + 1)
+            member(b, x0 + s, at - 0.011, x1 - s, at + 0.011, d + 0.020, z - 0.012, paint, 0.005, edges="bt", sides="")
+        if width > 0.55 and not far:  # the corner irons, under the same paint
+            reach, w = 0.085, 0.017
+            for px, ux in ((x0 + 0.008, 1), (x1 - 0.008, -1)):
+                for py, uy in ((y0 + 0.010, 1), (y1 - 0.008, -1)):
+                    ring = [(px, py), (px + ux * reach, py), (px + ux * reach, py + uy * w), (px + ux * w, py + uy * w), (px + ux * w, py + uy * reach), (px, py + uy * reach)]
+                    b.poly([(qx, qy, z + 0.003) for qx, qy in (ring if ux * uy > 0 else ring[::-1])], low if uy > 0 else paint)
+    if not far:
+        b.box((cx, cy, d + 0.064), (0.016, 0.085, 0.014), "TrimJoinery:brass")
     if casing:
         c = 0.10
-        for sx in (x - c / 2 + 0.012, x + width + c / 2 - 0.012):
-            b.box((sx, cy + 0.01, 0.014), (c, height + 0.04, 0.032), "TrimJoinery:stain", bevel=0.005)
-        b.box((cx, y + height + c / 2 - 0.008, 0.018), (width + 2 * c + 0.05, c + 0.01, 0.040), "TrimJoinery:stain", bevel=0.006)
+        for a in (x - c + 0.012, x + width - 0.012):
+            member(b, a, y - 0.02, a + c, y + height + 0.022, 0.0, 0.031, "TrimJoinery:stain", 0.007, edges="lr", sides="lr")
+        member(b, x - c - 0.025, y + height - 0.012, x + width + c + 0.025, y + height + c, 0.0, 0.039, "TrimJoinery:stain", 0.008, sides="lrt")
+        for a in () if far else (x - c / 2 + 0.012, x + width + c / 2 - 0.012):
+            bolt(b, (a, y + height + c / 2 - 0.006, 0.038), (0, 0, 1), 0.009)
     if sill:
-        b.plate([(x - 0.13, y - 0.045, -reveal + 0.05), (x + width + 0.13, y - 0.045, -reveal + 0.05), (x + width + 0.13, y - 0.075, 0.105), (x - 0.13, y - 0.075, 0.105)], (0, 1, 0.16), 0.036, rng.choice(DARK), bevel=0.006)
+        # A weathered board, tilted to shed water, its front edge worn round; it overhangs a drip groove.
+        with b.push_axes((cx, y - 0.042, (0.055 - reveal + 0.105) / 2), (1, 0, 0), (0, 1, 0.18)):
+            if far:
+                b.box((0, 0, 0), (width + 0.26, 0.036, reveal + 0.055), rng.choice(GREY))
+            else:
+                plank(b, (0, 0, 0), (width + 0.26, 0.036, reveal + 0.055), rng.choice(GREY), rng, bevel=0.009)
     if shutters:
         for side in (-1, 1):
             hinge = x - 0.095 if side < 0 else x + width + 0.095
             angle = swing + rng.uniform(-3.0, 4.0)
             with b.push((hinge, 0, 0.052), yaw=-side * angle):
-                shutter_leaf(b, side, y - 0.01, width / 2 - 0.005, height + 0.03, shutter, rng)
+                shutter_leaf(b, side, y - 0.01, width / 2 - 0.005, height + 0.03, shutter, rng, far)
 
 
-def shutter_leaf(b: Builder, side: int, y: float, width: float, height: float, paint: str, rng: random.Random):
+def shutter_leaf(b: Builder, side: int, y: float, width: float, height: float, paint: str, rng: random.Random, far: bool = False):
     """A ledged shutter of three boards on two strap hinges, hinged at x = 0 and folded back outwards."""
     w = width / 3
     for k in range(3):
         cx = side * (w * (k + 0.5))
-        b.box((cx, y + height / 2, 0.0), (w - 0.004, height, 0.026), f"{paint}{rng.randrange(2)}", bevel=0.004)
+        rim = ("l" if cx - w < -width or 0 < cx < w else "") + ("r" if cx + w > width or -w < cx < 0 else "")  # only the leaf's own outline has thickness
+        member(b, cx - w / 2 + 0.002, y + rng.uniform(-0.003, 0.003), cx + w / 2 - 0.002, y + height, -0.013, 0.013, f"{paint}{rng.randrange(2)}", 0.004, edges="lr", sides=rim if far else rim + "bt")
     for up in (0.17, 0.83):
-        b.box((side * width / 2, y + height * up, 0.025), (width - 0.05, 0.075, 0.024), f"{paint}0", bevel=0.005)
+        member(b, side * width / 2 - width / 2 + 0.025, y + height * up - 0.0375, side * width / 2 + width / 2 - 0.025, y + height * up + 0.0375, 0.012, 0.037, f"{paint}0", 0.005, edges="bt" if far else "lrbt", sides="b" if far else "bt")
         # The strap hinge: a tapering bar ending in a round, with its pintle on the wall.
         yh = y + height * up + 0.062
-        b.plate([(0, yh - 0.014, 0.014), (side * width * 0.78, yh - 0.007, 0.014), (side * width * 0.84, yh, 0.014), (side * width * 0.78, yh + 0.007, 0.014), (0, yh + 0.014, 0.014)][:: side], (0, 0, 1), 0.006, "TrimJoinery:iron")
-        b.tube((0, yh - 0.035, 0.004), (0, yh + 0.035, 0.004), 0.012, "TrimJoinery:iron", sides=6)
+        strap = [(0, yh - 0.014), (side * width * 0.78, yh - 0.007), (side * width * 0.84, yh), (side * width * 0.78, yh + 0.007), (0, yh + 0.014)][:: side]
+        b.poly([(px, py, 0.021) for px, py in strap], "TrimJoinery:iron")
+        if far:
+            continue
+        for (xa, ya), (xb, yb) in zip(strap, strap[1:]):
+            b.poly([(xa, ya, 0.013), (xb, yb, 0.013), (xb, yb, 0.021), (xa, ya, 0.021)], "TrimJoinery:iron")
+        b.tube((0, yh - 0.035, 0.006), (0, yh + 0.035, 0.006), 0.012, "TrimJoinery:iron", sides=6, caps=False)
     # The heart every shutter carpenter cuts: a dark hole is all it is.
     hx, hy, s = side * width / 2, y + height * 0.60, 0.042
-    half = [(0.0, 0.45), (0.10, 0.72), (0.32, 0.92), (0.60, 0.95), (0.86, 0.78), (0.99, 0.48), (0.95, 0.12), (0.72, -0.30), (0.36, -0.72)]
+    half = [(0.0, 0.45), (0.14, 0.78), (0.45, 0.96), (0.80, 0.84), (0.99, 0.46), (0.86, -0.04), (0.42, -0.65)]
     outline = [(0.0, -1.10)] + [(px, py) for px, py in reversed(half)] + [(-px, py) for px, py in half[1:]]
     b.poly([(hx + px * s, hy + py * s, 0.0142) for px, py in outline], "BlackRubber")
 
@@ -226,9 +450,9 @@ def plank_door(b: Builder, x: float, y: float, width: float, height: float, rng:
     """A ledged plank door with a small four-pane light, strap hinges and a wrought handle, in its frame."""
     d = -reveal
     f = 0.075
-    for sx in (x + f / 2, x + width - f / 2):
-        b.box((sx, y + height / 2, d + 0.05), (f, height, 0.10), "TrimJoinery:stain", bevel=0.008)
-    b.box((x + width / 2, y + height - f / 2, d + 0.05), (width - 2 * f, f, 0.10), "TrimJoinery:stain", bevel=0.008)
+    member(b, x, y, x + f, y + height, d, d + 0.10, "TrimJoinery:stain", 0.008, edges="lr", sides="lr")
+    member(b, x + width - f, y, x + width, y + height, d, d + 0.10, "TrimJoinery:stain", 0.008, edges="lr", sides="lr")
+    member(b, x + f, y + height - f, x + width - f, y + height, d, d + 0.10, "TrimJoinery:stain", 0.008, edges="bt", sides="b")
     inner, n = width - 2 * f, 5
     w = inner / n
     light = (y + height * 0.60, y + height * 0.60 + 0.42)
@@ -237,16 +461,17 @@ def plank_door(b: Builder, x: float, y: float, width: float, height: float, rng:
         band = f"{paint}{rng.randrange(2)}"
         z = d + 0.03 + rng.uniform(-0.002, 0.002)
         if glazed and 0 < k < n - 1:
-            b.box((cx, (y + light[0]) / 2, z), (w - 0.004, light[0] - y, 0.045), band, bevel=0.005)
-            b.box((cx, (light[1] + y + height - f) / 2, z), (w - 0.004, y + height - f - light[1], 0.045), band, bevel=0.005)
+            member(b, cx - w / 2 + 0.002, y, cx + w / 2 - 0.002, light[0], z, z + 0.0225, band, 0.005, edges="lr", sides="")
+            member(b, cx - w / 2 + 0.002, light[1], cx + w / 2 - 0.002, y + height - f, z, z + 0.0225, band, 0.005, edges="lr", sides="")
         else:
-            b.box((cx, y + (height - f) / 2, z), (w - 0.004, height - f, 0.045), band, bevel=0.005)
+            member(b, cx - w / 2 + 0.002, y, cx + w / 2 - 0.002, y + height - f, z, z + 0.0225, band, 0.005, edges="lr", sides="")
     if glazed:
         lx0, lx1 = x + f + w, x + width - f - w
         b.card([(lx0, light[0], d + 0.02), (lx1, light[0], d + 0.02), (lx1, light[1], d + 0.02), (lx0, light[1], d + 0.02)], "TrimJoinery:glassLace")
         mx, my = (lx0 + lx1) / 2, sum(light) / 2
-        for cx, cy, sx, sy in ((mx, light[0], lx1 - lx0 + 0.06, 0.035), (mx, light[1], lx1 - lx0 + 0.06, 0.035), (lx0, my, 0.035, 0.45), (lx1, my, 0.035, 0.45), (mx, my, 0.02, 0.42), (mx, my, lx1 - lx0, 0.02)):
-            b.box((cx, cy, d + 0.06), (sx, sy, 0.02), f"{paint}0", bevel=0.003 if min(sx, sy) > 0.03 else 0.0)
+        # No two bars share a plane where they cross, or the crossing flickers between them.
+        for cx, cy, sx, sy, sz in ((mx, light[0], lx1 - lx0 + 0.06, 0.035, 0.022), (mx, light[1], lx1 - lx0 + 0.06, 0.035, 0.022), (lx0, my, 0.035, 0.386, 0.020), (lx1, my, 0.035, 0.386, 0.020), (mx, my, 0.02, 0.386, 0.018), (mx, my, lx1 - lx0 - 0.034, 0.02, 0.014)):
+            b.box((cx, cy, d + 0.05 + sz / 2), (sx, sy, sz), f"{paint}0", bevel=0.003 if min(sx, sy) > 0.03 else 0.0)
     for up in (0.14, 0.52, 0.90):
         yh = y + height * up
         b.plate([(x + f, yh - 0.02, d + 0.053), (x + f + inner * 0.72, yh - 0.010, d + 0.053), (x + f + inner * 0.77, yh, d + 0.053), (x + f + inner * 0.72, yh + 0.010, d + 0.053), (x + f, yh + 0.02, d + 0.053)], (0, 0, 1), 0.007, "TrimJoinery:iron")
@@ -261,6 +486,7 @@ class Roof:
     def __init__(self, ridge: float, pitch: float, half_width: float, z0: float, z1: float):
         self.ridge, self.pitch, self.hx, self.z0, self.z1 = ridge, math.radians(pitch), half_width, z0, z1
         self.slope = math.tan(self.pitch)
+        self.sides = (-1, 1)  # a lean-to has only +1: see `lean_to`
         self.length = half_width / math.cos(self.pitch)  # down the slope, ridge to eave
 
     def y(self, x: float) -> float:
@@ -273,31 +499,64 @@ class Roof:
         return (side * (s * c + lift * n), self.ridge - s * n + lift * c, z)
 
 
-def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05):
-    """Shingle courses as geometry: each course's butt stands on the one below, uneven by a finger's
-    width, so the eave, the rake and the low sun all show a laid roof and not a picture of one."""
+def _loose_shingle(b: Builder, roof: Roof, side: int, s: float, z: float, rng: random.Random):
+    """One shingle that has slipped or warped: it stands a finger's width off the roof and throws its own shadow."""
+    w, length, turn, rise = rng.uniform(0.075, 0.13), rng.uniform(0.20, 0.30), rng.uniform(-0.16, 0.16), rng.uniform(0.024, 0.052)
+    row, u0 = rng.randrange(SHINGLE_ROWS - SHINGLE_DAMP), rng.random()
+    v1, v0 = 1 - (row + 0.03) / SHINGLE_ROWS, 1 - (row + 0.88) / SHINGLE_ROWS
+    at = lambda along, across, up: roof.at(side, s + along * math.cos(turn) - across * math.sin(turn), z + along * math.sin(turn) + across * math.cos(turn), up)  # noqa: E731
+    h = w / 2
+    top = [at(0, -h, 0.026), at(0, h, 0.026), at(length, h, rise + 0.012), at(length, -h, rise + 0.012)]
+    low = [at(length, h, rise), at(length, -h, rise), at(0, h, 0.014), at(0, -h, 0.014)]
+    verts = [b.bm.verts.new(_blender(b, p)) for p in top + low]
+    du = w / 2.4
+    for ring, uvs in (([0, 1, 2, 3], [(u0, v1), (u0 + du, v1), (u0 + du, v0), (u0, v0)]), ([3, 2, 4, 5], [(u0, v0 + 0.008), (u0 + du, v0 + 0.008), (u0 + du, v0), (u0, v0)]),
+                      ([1, 6, 4, 2], [(u0, v1), (u0 + 0.006, v1), (u0 + 0.006, v0), (u0, v0)]), ([0, 3, 5, 7], [(u0, v1), (u0, v0), (u0 + 0.006, v0), (u0 + 0.006, v1)])):
+        if side < 0:
+            ring, uvs = ring[::-1], uvs[::-1]
+        face = b.bm.faces.new([verts[i] for i in ring])
+        b._paint([face], "ShingleRoof")
+        b._set_uv(face, {verts[i]: c for i, c in zip(ring, uvs)})
+
+
+def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05, covered: bool = False, piece: float = 0.46):
+    """Courses of split shingles. The map draws each shingle, ragged and lifted; the geometry gives a course its step and its
+    uneven line, single shingles along the eave where they show against the sky, and a few that have worked loose.
+
+    Each course takes its own row of the map at its own offset, so nothing repeats up the roof; the lowest courses take the
+    damp, mossy rows. `covered`: under snow only the two courses at the eave are laid.
+    """
     courses = math.ceil((roof.length + over) / COURSE)
     run = roof.z1 - roof.z0
-    parts = max(4, round(run / 0.62))
-    for side in (-1, 1):
-        shift = 0.13 if side > 0 else 0.0
-        for c in range(courses):
+    for side in roof.sides:
+        last = [0, 0]
+        for c in range(max(0, courses - 2) if covered else 0, courses):
             s0, s1 = c * COURSE, min((c + 1) * COURSE, roof.length + over)
-            row = c % 12
-            edges = [roof.z0 + run * k / parts + (rng.uniform(-0.12, 0.12) if 0 < k < parts else 0.0) for k in range(parts + 1)]
+            damp = SHINGLE_ROWS - SHINGLE_DAMP
+            wet = c >= courses - SHINGLE_DAMP and courses > 6
+            row = damp + (c + courses) % SHINGLE_DAMP if wet else rng.choice([r for r in range(damp) if r not in last])
+            last = [last[1], row]
+            shift = rng.random()
+            v1, v0 = 1 - (row + 0.01) / SHINGLE_ROWS, 1 - (row + 0.995 * (s1 - s0) / COURSE) / SHINGLE_ROWS
+            u = lambda z, side=side, shift=shift: z / 2.4 * side + shift  # noqa: E731
+            eave = c == courses - 1
+            size = 0.145 if eave else piece
+            parts = max(4, round(run / size))
+            edges = [roof.z0 + run * k / parts + (rng.uniform(-0.3, 0.3) * size if 0 < k < parts else 0.0) for k in range(parts + 1)]
             for za, zb in zip(edges, edges[1:]):
-                butt = 0.030 + rng.uniform(-0.004, 0.008) + (0.022 if c == courses - 1 else 0.0)
-                foot = s1 + rng.uniform(-0.006, 0.010)
-                top = [roof.at(side, max(0.0, s0 - 0.02), za, 0.006), roof.at(side, max(0.0, s0 - 0.02), zb, 0.006), roof.at(side, foot, zb, butt), roof.at(side, foot, za, butt)]
-                low = [roof.at(side, foot, za, 0.0), roof.at(side, foot, zb, 0.0)]
-                v1, v0 = 1 - (row + 0.02) / 12, 1 - (row + 0.98 * (s1 - s0) / COURSE) / 12
-                u = lambda z: z / 2.4 * side + shift  # noqa: E731
-                uv_top = [(u(za), v1), (u(zb), v1), (u(zb), v0), (u(za), v0)]
+                butt = 0.017 + rng.uniform(-0.004, 0.007) + (0.014 if eave else 0.0)
+                # Courses were laid by eye: their lines wander a little up and down across the roof.
+                wander = 0.0 if eave else 0.016 * ripple((za + zb) * 0.35, c * 1.7, side * 2.0)
+                foot = s1 + wander + (rng.uniform(-0.028, 0.026) if eave else rng.uniform(-0.014, 0.016))
+                skew, lift = rng.uniform(-0.009, 0.009), rng.uniform(-0.004, 0.006)
+                back = max(0.0, s0 - 0.02)
+                top = [roof.at(side, back, za, 0.004), roof.at(side, back, zb, 0.004), roof.at(side, foot + skew, zb, butt + lift), roof.at(side, foot - skew, za, butt)]
+                low = [roof.at(side, foot - skew, za, 0.0), roof.at(side, foot + skew, zb, 0.0)]
                 verts = [b.bm.verts.new(_blender(b, p)) for p in top + low]
-                quads = [([0, 1, 2, 3], uv_top), ([3, 2, 5, 4], [(u(za), v0 + 0.006), (u(zb), v0 + 0.006), (u(zb), v0), (u(za), v0)])]
-                if za == roof.z0:  # the exposed ends at the rakes
+                quads = [([0, 1, 2, 3], [(u(za), v1), (u(zb), v1), (u(zb), v0), (u(za), v0)]), ([3, 2, 5, 4], [(u(za), v0 + 0.010), (u(zb), v0 + 0.010), (u(zb), v0 + 0.004), (u(za), v0 + 0.004)])]
+                if za == roof.z0 or eave:  # the exposed ends: at the rakes, and between the single shingles of the eave
                     quads.append(([0, 3, 4], [(u(za), v1), (u(za) + 0.01, v0), (u(za), v0)]))
-                if zb == roof.z1:
+                if zb == roof.z1 or eave:
                     quads.append(([1, 5, 2], [(u(zb), v1), (u(zb), v0), (u(zb) + 0.01, v0)]))
                 for ring, uvs in quads:
                     if side < 0:
@@ -305,13 +564,18 @@ def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05):
                     face = b.bm.faces.new([verts[i] for i in ring])
                     b._paint([face], "ShingleRoof")
                     b._set_uv(face, {verts[i]: t for i, t in zip(ring, uvs)})
+        if not covered:
+            for _ in range(max(3, round(roof.length * run / 4.5))):
+                _loose_shingle(b, roof, side, rng.uniform(0.8, max(0.9, roof.length - 0.5)), rng.uniform(roof.z0 + 0.3, roof.z1 - 0.3), rng)
+    if len(roof.sides) == 1:
+        return
     # The ridge: two boards nailed over the last course, the weather side lapping the lee.
     for side, reach in ((-1, 0.17), (1, 0.15)):
         a, c = roof.at(side, -0.012, roof.z0 - 0.02, 0.060), roof.at(side, reach, roof.z0 - 0.02, 0.040)
         b.plate([a, c, (c[0], c[1], roof.z1 + 0.02), (a[0], a[1], roof.z1 + 0.02)][:: side], (side * math.sin(roof.pitch), math.cos(roof.pitch), 0), 0.024, rng.choice(GREY), bevel=0.004)
 
 
-def roof_frame(b: Builder, roof: Roof, half_wall: float, zw0: float, zw1: float, rng: random.Random, purlins=(0.0, 0.5, 0.97), rafter: float = 0.78):
+def roof_frame(b: Builder, roof: Roof, half_wall: float, zw0: float, zw1: float, rng: random.Random, purlins=(0.0, 0.5, 0.97), rafter: float = 0.78, bevel: float = 0.007):
     """What shows of the roof from below: soffit boards, rafter tails, purlins with carved heads, barge boards."""
     # Boarding, laid along the eaves; only the overhang can be seen, but it also closes the roof from below.
     n = math.ceil(roof.length / 0.24)
@@ -330,7 +594,7 @@ def roof_frame(b: Builder, roof: Roof, half_wall: float, zw0: float, zw1: float,
             s1 = roof.length - 0.09
             h, w = 0.13, 0.095
             outline = [roof.at(side, s0, z - w / 2, -0.004), roof.at(side, s1, z - w / 2, -0.004), roof.at(side, s1, z - w / 2, -0.06), roof.at(side, s1 - 0.10, z - w / 2, -h), roof.at(side, s0, z - w / 2, -h)]
-            b.plate(outline, (0, 0, 1), w, HEWN, bevel=0.007)
+            b.plate(outline, (0, 0, 1), w, HEWN, bevel=bevel)
     # Purlins carry the rafters out over both gables; the heads are cut to an ogee.
     for fraction in purlins:
         for side in ((-1, 1) if fraction > 0 else (1,)):
@@ -356,12 +620,32 @@ def roof_frame(b: Builder, roof: Roof, half_wall: float, zw0: float, zw1: float,
                 b.plate(outline, (0, 0, out), thick, DARK[1] if depth else DARK[0], bevel=0.005)
 
 
+def lean_to(b: Builder, x0: float, x1: float, y: float, reach: float, drop: float, rng: random.Random, snow: float = 0.0, braces: int = 2, seed: float = 1.0):
+    """A shingled canopy on a wall's frame from x0 to x1: rafters on knee braces, boarding, courses of shingles, and `snow` metres on top."""
+    width = x1 - x0
+    for k in range(braces):
+        x = x0 + 0.12 + (width - 0.24) * k / max(1, braces - 1)
+        b.beam((x, y - 0.075, 0.0), (x, y - drop * 0.96 - 0.055, reach * 0.96), 0.09, 0.07, HEWN, bevel=0.007)
+        b.beam((x, y - drop - 0.42, 0.02), (x, y - drop * 0.72 - 0.10, reach * 0.66), 0.065, 0.06, HEWN, bevel=0.007)
+    b.beam((x0 - 0.02, y - drop * 0.92 - 0.045, reach * 0.90), (x1 + 0.02, y - drop * 0.92 - 0.045, reach * 0.90), 0.08, 0.08, HEWN, bevel=0.008)
+    with b.push(((x0 + x1) / 2, 0, 0), yaw=-90):
+        roof = Roof(ridge=y, pitch=math.degrees(math.atan2(drop, reach)), half_width=reach, z0=-width / 2 - 0.05, z1=width / 2 + 0.05)
+        roof.sides = (1,)
+        n = max(3, round(roof.length / 0.2))
+        for k in range(n):
+            s0, s1 = roof.length * k / n, roof.length * (k + 1) / n
+            b.poly([roof.at(1, s0, roof.z0 + 0.03, -0.002), roof.at(1, s1, roof.z0 + 0.03, -0.002), roof.at(1, s1, roof.z1 - 0.03, -0.002), roof.at(1, s0, roof.z1 - 0.03, -0.002)], rng.choice(DARK))
+        shingles(b, roof, rng, over=0.04, covered=snow > 0)
+    if snow:
+        snow_cap(b, x0 - 0.05, x1 + 0.05, 0.02, reach + 0.05, y + 0.02, snow, seed, tilt=-drop / reach, n=9)
+
+
 def snow_guard(b: Builder, roof: Roof, s: float, rng: random.Random):
     """A pole on iron hooks above the eave that keeps the roof's snow off the queue."""
     for side in (-1, 1):
         a, c = roof.at(side, s, roof.z0 + 0.25, 0.115), roof.at(side, s, roof.z1 - 0.25, 0.115)
         b.tube(a, c, 0.055, GREY[0], sides=9, radius_b=0.045)
-        n = max(2, round((roof.z1 - roof.z0) / 1.5))
+        n = max(2, round((roof.z1 - roof.z0) / 2.0))
         for k in range(n):
             z = roof.z0 + 0.6 + (roof.z1 - roof.z0 - 1.2) * k / (n - 1)
             p = [roof.at(side, s - 0.22, z, 0.05), roof.at(side, s + 0.062, z, 0.05), roof.at(side, s + 0.066, z, 0.19)]
@@ -391,21 +675,32 @@ def chimney(b: Builder, x: float, z: float, foot: float, top: float, size: float
 def lamp(b: Builder, x: float, y: float, reach: float = 0.42):
     """An enamelled gooseneck lamp on a wall frame."""
     b.lathe((x, y, 0.0), (0, 0, 1), [(0.05, 0.0), (0.05, 0.012), (0.02, 0.022), (0.0, 0.022)], "TrimJoinery:iron", segments=10)
-    b.pipe([(x, y, 0.01), (x, y + 0.02, reach * 0.35), (x, y + 0.17, reach * 0.65), (x, y + 0.10, reach), (x, y + 0.0, reach)], 0.011, "TrimJoinery:iron", sides=6, bend=0.09, steps=3)
-    b.lathe((x, y, reach), (0, -1, 0), [(0.0, -0.045), (0.03, -0.04), (0.038, 0.0), (0.075, 0.022), (0.155, 0.075), (0.165, 0.10)], "TrimJoinery:green0", segments=18)
-    b.lathe((x, y, reach), (0, -1, 0), [(0.163, 0.099), (0.10, 0.045), (0.035, 0.03), (0.0, 0.03)], "TrimJoinery:white", segments=18)
+    b.pipe([(x, y, 0.01), (x, y + 0.02, reach * 0.35), (x, y + 0.17, reach * 0.65), (x, y + 0.10, reach), (x, y + 0.0, reach)], 0.011, "TrimJoinery:iron", sides=5, bend=0.09, steps=2)
+    b.lathe((x, y, reach), (0, -1, 0), [(0.0, -0.045), (0.03, -0.04), (0.038, 0.0), (0.075, 0.022), (0.155, 0.075), (0.165, 0.10)], "TrimJoinery:green0", segments=14)
+    b.lathe((x, y, reach), (0, -1, 0), [(0.163, 0.099), (0.10, 0.045), (0.035, 0.03), (0.0, 0.03)], "TrimJoinery:white", segments=14)
     b.lathe((x, y, reach), (0, -1, 0), [(0.022, 0.03), (0.034, 0.07), (0.026, 0.105), (0.0, 0.118)], "TrimJoinery:white", segments=8)
 
 
-def bench(b: Builder, x: float, y: float, z: float, length: float, rng: random.Random, below: float = FOUNDATION):
-    """A settle against a wall: two-board seat, slatted back, splayed plank ends that reach `below` the ground's level."""
-    for k in range(2):
-        b.box((x + length / 2, y + 0.445, z + 0.15 + k * 0.185), (length, 0.042, 0.178), rng.choice(GREY), bevel=0.008)
-    for up in (0.66, 0.84):
-        b.box((x + length / 2, y + up, z + 0.025), (length, 0.115, 0.028), rng.choice(GREY), bevel=0.006)
-    for sx in (x + 0.16, x + length - 0.16):
-        b.plate([(sx - 0.025, y - below, z + 0.03), (sx - 0.025, y - below, z + 0.40), (sx - 0.025, y, z + 0.40), (sx - 0.025, y + 0.424, z + 0.34), (sx - 0.025, y + 0.424, z + 0.03)], (1, 0, 0), 0.05, DARK[0], bevel=0.007)
-        b.box((sx, y + 0.68, z + 0.02), (0.06, 0.50, 0.04), DARK[0], bevel=0.006)
+def bench(b: Builder, x: float, y: float, z: float, length: float, rng: random.Random, below: float | None = None):
+    """A settle against a wall: two seat boards worn round in front, a slatted back pegged to weathered posts, and splayed plank
+    ends that reach `below` the ground's level."""
+    below = FOUNDATION if below is None else below
+    middle = x + length / 2
+    supports = (x + 0.16, x + length - 0.16)
+    for k, (deep, edge) in enumerate(((0.176, 0.009), (0.184, 0.017))):  # the front board's edge has been sat on for thirty winters
+        plank(b, (middle, y + 0.445, z + 0.148 + k * 0.190), (length + 0.02 * k, 0.044, deep), GREY[k], rng, bevel=edge)
+        for sx in supports:
+            for dz in (-0.045, 0.045):
+                bolt(b, (sx + rng.uniform(-0.006, 0.006), y + 0.4675, z + 0.148 + k * 0.190 + dz), (0, 1, 0))
+    for k, up in enumerate((0.66, 0.84)):
+        plank(b, (middle, y + up, z + 0.034), (length - 0.02 * k, rng.uniform(0.105, 0.125), 0.030), rng.choice(GREY), rng, bevel=0.010)
+        for sx in supports:
+            for dy in (-0.028, 0.028):
+                bolt(b, (sx, y + up + dy, z + 0.050), (0, 0, 1), 0.009)
+    for sx in supports:
+        b.plate([(sx - 0.025, y - below, z + 0.03), (sx - 0.025, y - below, z + 0.40), (sx - 0.025, y, z + 0.40), (sx - 0.025, y + 0.424, z + 0.34), (sx - 0.025, y + 0.424, z + 0.03)], (1, 0, 0), 0.05, HEWN, bevel=0.009)
+        faces = b.box((sx, y + 0.70, z + 0.004), (0.072, 0.56, 0.040), HEWN, bevel=0.010)
+        end_grain(b, [faces[3]], rng)
 
 
 def firewood(b: Builder, x: float, y: float, z: float, length: float, height: float, rng: random.Random, depth: float = 0.36):
@@ -433,7 +728,7 @@ def firewood(b: Builder, x: float, y: float, z: float, length: float, height: fl
 
 
 def snow_roof(b: Builder, roof: Roof, depth: float, seed: float, over: float = 0.07, holes=(), nz: int = 26, ns: int = 34):
-    """One settled blanket over both slopes: full at mid-slope, rounded over the rakes, curling at the eaves.
+    """One settled blanket over both slopes: full at mid-slope, rounded over the rakes, rolling out over the eaves.
 
     `holes` are (x, z, radius) melt rings around chimneys. `nz` by `ns` cells cover it, along the ridge and across both
     slopes: 16 by 22 is enough for a hut of 3 m.
@@ -445,8 +740,6 @@ def snow_roof(b: Builder, roof: Roof, depth: float, seed: float, over: float = 0
         edge = min(z - z0, z1 - z)
         t = depth * (1 + 0.16 * ripple(s * 0.9, z * 0.8, seed) + 0.05 * ripple(s * 3.1, z * 2.7, seed + 2))
         t *= math.sqrt(max(0.0, 1 - (1 - min(1.0, edge / 0.26)) ** 2)) if edge < 0.26 else 1.0
-        lip = reach - s
-        t *= math.sqrt(max(0.0, 1 - (1 - min(1.0, lip / 0.22)) ** 2)) if lip < 0.22 else 1.0
         for hx, hz, r in holes:
             if (hx >= 0) == (side > 0):
                 t *= smooth01((math.hypot(s * math.cos(roof.pitch) - abs(hx), z - hz) - r * 0.75) / (r * 0.8))
@@ -455,15 +748,25 @@ def snow_roof(b: Builder, roof: Roof, depth: float, seed: float, over: float = 0
     def spaced(v: float) -> float:  # denser towards the edges, where the snow turns over
         return 0.5 - 0.5 * math.copysign(abs(math.cos(math.pi * v)) ** 0.72, math.cos(math.pi * v))
 
+    turn = min(0.34, 0.2 * reach)  # the last stretch before the eave, where the blanket turns over
+    edge_cells = max(2, round(ns * 0.17)) / (ns / 2)  # and the share of a slope's cells it gets
+
     def point(u: float, v: float):
         z = z0 + (z1 - z0) * spaced(u)
         w = 2 * v - 1
         side = 1 if w >= 0 else -1
-        s = reach * (1 - (1 - abs(w)) ** 1.15) if abs(w) > 0 else 0.0
-        t = thickness(side, s, z)
-        x, y, _ = roof.at(side, s, z, 0.03 + t)
+        along = abs(w) / (1 - edge_cells)
+        if along <= 1:
+            s = (reach - turn) * along
+            t, out = thickness(side, s, z), 0.0
+        else:  # an arc: out past the eave by a third of the depth, and a little under it
+            q = (along - 1) * (1 - edge_cells) / edge_cells
+            full = thickness(side, reach - turn, z)
+            s = reach - turn + (turn + 0.30 * full) * math.sin(min(q * 1.75, math.pi / 2)) - 0.06 * smooth01((q - 0.9) / 0.1)
+            t, out = full * (math.cos(q * 1.62) if q < 0.97 else 0.0), 0.0
+        x, y, _ = roof.at(side, s + out, z, 0.03 + max(0.0, t))
         ridge = smooth01(1 - s / 0.55)  # the ridge line is buried: round it over
-        droop = 0.05 * smooth01((s - reach + 0.35) / 0.35)
+        droop = 0.05 * smooth01((s - reach + 0.35) / 0.45)
         return (x if s > 0 else 0.0, y - 0.045 * ridge * ridge - droop + 0.02 * ridge * ripple(z, 0.3, seed), z)
 
     b.sheet(point, nz, ns, SNOW, facing=(0, 1, 0))
@@ -471,9 +774,9 @@ def snow_roof(b: Builder, roof: Roof, depth: float, seed: float, over: float = 0
     for side in (-1, 1):
         def lip(u: float, v: float, side=side):
             z = z0 + (z1 - z0) * spaced(u)
-            top = roof.at(side, reach, z, 0.03 + thickness(side, reach, z))
+            top = point(u, 1.0 if side > 0 else 0.0)
             inner = roof.at(side, roof.length - 0.02, z, 0.02)
-            return tuple(a + (c - a) * v for a, c in zip((top[0], top[1] - 0.05, z), inner))
+            return tuple(a + (c - a) * v for a, c in zip(top, inner))
 
         b.sheet(lip, nz, 1, SNOW, facing=(0, -1, 0))
 
@@ -495,50 +798,74 @@ def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, d
     b.sheet(point, nx, nz, SNOW, facing=(0, 1, 0))
 
 
-def snow_drift(b: Builder, rect, limit, height, seed: float):
-    """Snow banked round a building in one piece, over its corners, and down to wherever the ground is.
+def sill_snow(b: Builder, x0: float, x1: float, y: float, seed: float, depth: float = 0.075, reveal: float = 0.13):
+    """Snow on the sill `casement` puts under an opening from x0 to x1 whose lower edge is at y; it lies on the sill's own slope."""
+    snow_cap(b, x0 - 0.11, x1 + 0.11, 0.055 - reveal, 0.085, y + 0.036 - 0.045 + 0.004, depth, seed, tilt=-0.030 / (reveal + 0.055), n=5)
 
-    `rect` and `limit` are (x0, z0, x1, z1): the walls and the ground rectangle to stay inside. `height(side, x)` is how
-    high the snow stands at the wall, with x in that wall's frame; near 0 where people keep it clear. The bank runs on
-    downwards past the pivot's level, so on a slope it still meets the ground as a bank and never as an edge in the air.
+
+def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, rows: int = 11, below: float | None = None):
+    """Snow against a building, soft: a hollow the wind keeps open at the wall, a rounded crest, a long run-out to the ground.
+
+    `rect` and `limit` are (x0, z0, x1, z1), the walls and the ground to stay inside; `height(side, x)` is the snow's height in that wall's frame, near 0 where people keep it clear. The heights
+    are smoothed along the wall and the crest wanders, so no crease runs across the bank. It is one piece round all corners
+    and bends down below the pivot's level at its rim, for ground that falls away.
     """
     x0, z0, x1, z1 = rect
-    width, depth = x1 - x0, z1 - z0
-    below = STEEPEST * math.hypot(max(map(abs, limit[::2])), max(map(abs, limit[1::2]))) + 0.05  # the lowest ground at a corner of `limit`
-    sides = [("front", (x0, z1), (1, 0), (0, 1), width), ("right", (x1, z1), (0, -1), (1, 0), depth),
-             ("back", (x1, z0), (-1, 0), (0, -1), width), ("left", (x0, z0), (0, 1), (-1, 0), depth)]
-    foot = []  # (position on the wall, outward direction, snow height)
+    deep = below if below is not None else STEEPEST * math.hypot(max(map(abs, limit[::2])), max(map(abs, limit[1::2]))) + 0.05  # the lowest ground at a corner of `limit`
+    sides = [("front", (x0, z1), (1, 0), (0, 1), x1 - x0), ("right", (x1, z1), (0, -1), (1, 0), z1 - z0), ("back", (x1, z0), (-1, 0), (0, -1), x1 - x0), ("left", (x0, z0), (0, 1), (-1, 0), z1 - z0)]
+    foot = []  # (wall point, outward direction, wanted height, the distance walked)
+    walked = 0.0
     for k, (name, origin, along, out, length) in enumerate(sides):
-        n = max(4, round(length / 0.35))
+        n = max(3, round(length / step))
         for i in range(n + 1):
-            x = length * i / n
-            foot.append(((origin[0] + along[0] * x, origin[1] + along[1] * x), out, height(name, x)))
+            d = length * i / n
+            foot.append(((origin[0] + along[0] * d, origin[1] + along[1] * d), out, height(name, d), walked + d))
+        walked += length
         after = sides[(k + 1) % 4]
-        for i in (1, 2):
-            t = math.pi / 2 * i / 3
+        corner = foot[-1][0]
+        for i in (1, 2, 3):
+            t = math.pi / 2 * i / 4
             turn = (out[0] * math.cos(t) + after[3][0] * math.sin(t), out[1] * math.cos(t) + after[3][1] * math.sin(t))
-            foot.append((foot[-i][0], turn, 0.5 * (height(name, length) + height(after[0], 0.0))))
-    rows = (0.0, 0.10, 0.22, 0.36, 0.50, 0.63, 0.75, 0.86, 0.94, 1.0)
-    grade = 0.6  # the slope at which a bank reaches the pivot's level: about 30 degrees, steepening from there
+            foot.append((corner, turn, 0.5 * (height(name, length) + height(after[0], 0.0)), walked))
+    total = walked
+
+    def soft(at: float) -> float:
+        weight = level = 0.0
+        for _, _, h, s in foot:
+            gap = abs((s - at + total / 2) % total - total / 2)
+            w = math.exp(-((gap / 0.62) ** 2))
+            weight, level = weight + w, level + w * h
+        return level / weight
+
+    levels = [soft(s) for *_, s in foot]
+    spacing = [(k / rows) ** 1.12 for k in range(rows + 1)]
 
     def point(u: float, v: float):
-        (px, pz), (nx, nz), h = foot[round(u * len(foot)) % len(foot)]
-        room = min(
-            ((limit[2] if nx > 0 else limit[0]) - px) / nx if abs(nx) > 1e-6 else math.inf,
-            ((limit[3] if nz > 0 else limit[1]) - pz) / nz if abs(nz) > 1e-6 else math.inf,
-        )
-        room -= 0.02
-        r = room * rows[round(v * (len(rows) - 1))]
-        h = max(0.02, h * (1 + 0.30 * ripple(px * 1.1, pz * 1.1, seed)))
-        run = min(0.7 * room, 0.9 * h * (1 + 0.2 * ripple(px * 0.9, pz * 0.9 + 1.7, seed + 3)))
-        if r < run:
-            y = (h - grade * run) / (run * run) * (r - run) ** 2 - grade * (r - run)
-        else:
+        k = round(u * len(foot)) % len(foot)
+        (px, pz), (nx, nz), _, s = foot[k]
+        turn = math.tau * s / total
+        wander = ripple(math.cos(turn) * total * 0.10, math.sin(turn) * total * 0.10, seed)
+        h = max(0.015, levels[k] * (1 + 0.22 * wander))
+        room = min(((limit[2] if nx > 0 else limit[0]) - px) / nx if abs(nx) > 1e-6 else math.inf, ((limit[3] if nz > 0 else limit[1]) - pz) / nz if abs(nz) > 1e-6 else math.inf) - 0.02
+        run = min(room - 0.10, (0.55 + 1.55 * h) * (1 + 0.20 * ripple(math.sin(turn) * total * 0.13, math.cos(turn) * total * 0.13, seed + 5)))
+        t = spacing[round(v * rows)]
+        r = room * t
+        q = min(1.0, r / run)
+        shape = (1 - q) ** 2 * (1 + 2.0 * q + 1.1 * q * q)  # level at the wall, tangent to the ground at its rim
+        shape *= 1 - 0.34 * math.exp(-((r / 0.17) ** 2))  # the hollow at the wall
+        y = h * shape - 0.045 * q**3
+        if r > run:
             past = (r - run) / (room - run)
-            y = -grade * (r - run) - (below - grade * (room - run)) * past**2.4
+            y -= (deep - 0.045) * past**2.2
         return (px + nx * r, y, pz + nz * r)
 
-    b.sheet(point, len(foot), len(rows) - 1, SNOW, facing=(0, 1, 0))
+    def along(u: float, v: float) -> float:
+        """The way from the wall over the bank, so the snow's grain keeps its size where the bank falls steeply."""
+        k = round(u * len(foot)) % len(foot)
+        at = [point(k / len(foot), j / rows) for j in range(round(v * rows) + 1)]
+        return sum(math.dist(p, q) for p, q in zip(at, at[1:]))
+
+    b.sheet(point, len(foot), rows, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.3 + u * total / 2.0, along(u, v) / 2.0))
 
 
 def icicles(b: Builder, roof: Roof, rng: random.Random, count: int = 26, longest: float = 0.34):

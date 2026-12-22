@@ -331,7 +331,7 @@
   {
    "bufferView": 12,
    "componentType": 5126,
-   "count": 449,
+   "count": 448,
    "max": [
     -0.18705137073993683,
     1.4786494970321655,
@@ -347,13 +347,13 @@
   {
    "bufferView": 13,
    "componentType": 5126,
-   "count": 449,
+   "count": 448,
    "type": "VEC3"
   },
   {
    "bufferView": 14,
    "componentType": 5126,
-   "count": 449,
+   "count": 448,
    "type": "VEC2"
   },
   {
@@ -506,80 +506,80 @@
   },
   {
    "buffer": 0,
-   "byteLength": 5388,
+   "byteLength": 5376,
    "byteOffset": 344896,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5388,
-   "byteOffset": 350284,
+   "byteLength": 5376,
+   "byteOffset": 350272,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3592,
-   "byteOffset": 355672,
+   "byteLength": 3584,
+   "byteOffset": 355648,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1560,
-   "byteOffset": 359264,
+   "byteOffset": 359232,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 6360,
-   "byteOffset": 360824,
+   "byteOffset": 360792,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6360,
-   "byteOffset": 367184,
+   "byteOffset": 367152,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 4240,
-   "byteOffset": 373544,
+   "byteOffset": 373512,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2064,
-   "byteOffset": 377784,
+   "byteOffset": 377752,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 48,
-   "byteOffset": 379848,
+   "byteOffset": 379816,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 48,
-   "byteOffset": 379896,
+   "byteOffset": 379864,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 32,
-   "byteOffset": 379944,
+   "byteOffset": 379912,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 12,
-   "byteOffset": 379976,
+   "byteOffset": 379944,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 379988,
+   "byteLength": 379956,
    "uri": "RopeTowReturn.bin"
   }
  ],

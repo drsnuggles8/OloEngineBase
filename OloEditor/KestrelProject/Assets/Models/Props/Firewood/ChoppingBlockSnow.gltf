@@ -47,7 +47,7 @@
   },
   {
    "doubleSided": true,
-   "name": "TrimJoinery",
+   "name": "TrimSlope",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -136,10 +136,10 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 1316,
+   "count": 800,
    "max": [
     0.8158782124519348,
-    0.827555775642395,
+    0.8317006826400757,
     0.8019084930419922
    ],
    "min": [
@@ -152,167 +152,167 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 1316,
+   "count": 800,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 1316,
+   "count": 800,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 2202,
+   "count": 1758,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 56,
+   "count": 316,
    "max": [
-    0.07500000298023224,
+    0.8158782124519348,
     0.550000011920929,
-    0.03399999812245369
+    0.8019084930419922
    ],
    "min": [
-    -0.054999999701976776,
-    0.4300000071525574,
-    0.004000000189989805
+    -1.4754152297973633,
+    -0.06325841695070267,
+    -0.8452333211898804
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 56,
+   "count": 316,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 56,
+   "count": 316,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 84,
+   "count": 552,
    "type": "SCALAR"
   },
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 261,
+   "count": 415,
    "max": [
-    0.5277575254440308,
+    0.5389256477355957,
     0.6435999870300293,
-    0.6455075740814209
+    0.6608855724334717
    ],
    "min": [
     -1.500056266784668,
     -0.35199999809265137,
-    -0.5261325240135193
+    -0.5331182479858398
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 261,
+   "count": 415,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 261,
+   "count": 415,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 1242,
+   "count": 1896,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 15792,
+   "byteLength": 9600,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 15792,
-   "byteOffset": 15792,
+   "byteLength": 9600,
+   "byteOffset": 9600,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 10528,
-   "byteOffset": 31584,
+   "byteLength": 6400,
+   "byteOffset": 19200,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4404,
-   "byteOffset": 42112,
+   "byteLength": 3516,
+   "byteOffset": 25600,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 672,
-   "byteOffset": 46516,
+   "byteLength": 3792,
+   "byteOffset": 29116,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 672,
-   "byteOffset": 47188,
+   "byteLength": 3792,
+   "byteOffset": 32908,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 448,
-   "byteOffset": 47860,
+   "byteLength": 2528,
+   "byteOffset": 36700,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 168,
-   "byteOffset": 48308,
+   "byteLength": 1104,
+   "byteOffset": 39228,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 3132,
-   "byteOffset": 48476,
+   "byteLength": 4980,
+   "byteOffset": 40332,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3132,
-   "byteOffset": 51608,
+   "byteLength": 4980,
+   "byteOffset": 45312,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2088,
-   "byteOffset": 54740,
+   "byteLength": 3320,
+   "byteOffset": 50292,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2484,
-   "byteOffset": 56828,
+   "byteLength": 3792,
+   "byteOffset": 53612,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 59312,
+   "byteLength": 57404,
    "uri": "ChoppingBlockSnow.bin"
   }
  ],
@@ -327,13 +327,13 @@
    "uri": "../../../Materials/Library/TrimTimberNormal.png"
   },
   {
-   "uri": "../../../Materials/Library/TrimJoineryColor.png"
+   "uri": "../../../Materials/Library/TrimSlopeColor.png"
   },
   {
-   "uri": "../../../Materials/Library/TrimJoineryORM.png"
+   "uri": "../../../Materials/Library/TrimSlopeORM.png"
   },
   {
-   "uri": "../../../Materials/Library/TrimJoineryNormal.png"
+   "uri": "../../../Materials/Library/TrimSlopeNormal.png"
   },
   {
    "uri": "../../../Materials/Library/SnowSettledColor.png"

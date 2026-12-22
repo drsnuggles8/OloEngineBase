@@ -22,7 +22,7 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: FirewoodStackSnow.gltf
       Kind: Prop
-      Size: [4.07, 1.58, 2.12]
+      Size: [4.06, 1.58, 2.11]
       Footprint: [-2.05, -1.05, 2.05, 1.1]
       CloseUps:
         - [1.9, 1.35, 2.5, 0, 0.6, 0, 44]

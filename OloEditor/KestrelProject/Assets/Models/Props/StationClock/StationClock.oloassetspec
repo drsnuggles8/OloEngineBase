@@ -35,7 +35,7 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: StationClockArmSnow.gltf
       Kind: WallProp
-      Size: [1.02, 0.52, 0.26]
+      Size: [1.02, 0.47, 0.26]
       Footprint: [0.0, -0.15, 1.05, 0.15]
       CloseUps:
         - [1.35, 0.55, 1.55, 0.5, 0.1, 0, 42]

@@ -135,35 +135,35 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 276,
+   "count": 675,
    "max": [
-    1.6209831237792969,
+    1.6145386695861816,
     1.1070220470428467,
-    0.3732876181602478
+    0.35360267758369446
    ],
    "min": [
-    -1.6088558435440063,
+    -1.6561660766601562,
     -0.4399999976158142,
-    -0.3694908618927002
+    -0.3350776135921478
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 276,
+   "count": 675,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 276,
+   "count": 675,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 1230,
+   "count": 3210,
    "type": "SCALAR"
   }
  ],
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 3312,
+   "byteLength": 8100,
    "byteOffset": 24432,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3312,
-   "byteOffset": 27744,
+   "byteLength": 8100,
+   "byteOffset": 32532,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2208,
-   "byteOffset": 31056,
+   "byteLength": 5400,
+   "byteOffset": 40632,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2460,
-   "byteOffset": 33264,
+   "byteLength": 6420,
+   "byteOffset": 46032,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 35724,
+   "byteLength": 52452,
    "uri": "QueueRailSnow.bin"
   }
  ],

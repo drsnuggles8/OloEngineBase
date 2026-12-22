@@ -15,8 +15,7 @@ import random
 
 import kestrel_alpine_kit as kit
 import kestrel_lift_kit as lift
-from kestrel_art import Builder, from_blender
-from kestrel_scans import SHEET_METRES
+from kestrel_art import Builder
 from kestrel_slope_kit import hang, plank_fence, snow_bank, snow_line, snow_mound, snow_pad
 
 DEEP = lift.STATION_FOUNDATION
@@ -203,11 +202,11 @@ def snow_blanket(b: Builder, roof: kit.Roof, depth: float, seed: float, holes=()
     kit.snow_roof(b, roof, depth, seed, holes=holes, **(fine if "nz" in known else {}))
 
 
-def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float, ridge: float, over: float, windows, door, tones=kit.DARK, plinth: float = 0.30, stovepipe=None, snow: float = 0.0, limit=None, step: bool = True, guard: bool = False, seed: float = 3.0):
+def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float, ridge: float, over: float, windows, door, storey: float | None = None, plinth: float = 0.30, stovepipe=None, snow: float = 0.0, limit=None, step: bool = True, guard: bool = False, seed: float = 3.0):
     """An attendant's boarded hut centred on the frame, ridge along Z.
 
     `windows` are (wall, x, y, width, height) and `door` (wall, x, y, width, height), each in its wall's frame.
-    `snow` is the depth on the roof; `limit` (x0, z0, x1, z1) is how far the drift round the hut may reach.
+    `storey` is board_wall's: the level where the boards' weathering starts. `snow` is the depth on the roof; `limit` (x0, z0, x1, z1) is how far the drift round the hut may reach.
     """
     pitch = math.degrees(math.atan2(ridge - wall, width / 2))
     roof = kit.Roof(ridge=ridge, pitch=pitch, half_width=width / 2 + over, z0=-depth / 2 - over, z1=depth / 2 + over)
@@ -224,7 +223,7 @@ def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float,
             holes.append((door[1], door[2], door[1] + door[3], door[2] + door[4]))
         top = (lambda x: roof.y(x - width / 2) - 0.015) if name in ("front", "back") else (lambda x: roof.y(width / 2) - 0.015)
         with w:
-            kit.board_gable(b, w, plinth - 0.06, top, rng, tones=tones, openings=holes, tip=0.03)
+            kit.board_wall(b, w, plinth - 0.06, top, rng, openings=holes, tip=0.03, storey=storey)
             for where, x, y, ww, hh in windows:
                 if where == name:
                     kit.casement(b, x, y, ww, hh, "glassDark", rng, shutters=False, reveal=0.05, bars=1)
@@ -233,7 +232,7 @@ def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float,
             if door and door[0] == name:
                 kit.plank_door(b, door[1], door[2], door[3], door[4], rng, reveal=0.07)
                 if step:
-                    b.box((door[1] + door[3] / 2, (plinth - 0.01 - DEEP) / 2, 0.24), (door[3] + 0.3, plinth - 0.01 + DEEP, 0.42), "RubbleStone", bevel=0.025)
+                    kit.dressed(b, (door[1] + door[3] / 2, (plinth - 0.01 - DEEP) / 2, 0.24), (door[3] + 0.3, plinth - 0.01 + DEEP, 0.42), 3, uneven=0.008)
     kit.roof_frame(b, roof, width / 2, -depth / 2, depth / 2, rng, purlins=(0.0, 0.96), rafter=0.72)
     if snow > 0:  # the blanket hides the courses: one sheathed slope under it is enough
         for side in (-1, 1):
@@ -364,72 +363,7 @@ def lining(b: Builder, width: float, foot: float, top, windows, rng: random.Rand
             b.box((bx, by, zz - 0.012), (bw, bh, 0.034), "TrimJoinery:cream")
 
 
-def boarding(b: Builder, width: float, foot: float, top, rng: random.Random, tones, windows=(), board: float = 0.215, tip: float = 0.05, strip: float = 0.056):
-    """Upright boards with a cover strip over every joint, in a wall frame: what faces the weather, as light as it can be.
-
-    A board is never wider than its band on the sheet (0.25 m), or the grain would be stretched. `tones` lists the wall's main
-    tone first; about one board in five takes another. kestrel_alpine_kit.board_gable is the closer look for small houses.
-    """
-    n = max(1, round(width / board))
-    w = width / n
-    pick = lambda: tones[0] if rng.random() < 0.80 or len(tones) == 1 else rng.choice(tones[1:])  # noqa: E731
-    inside = lambda x: [o for o in windows if o[0] < x < o[0] + o[2]]  # noqa: E731
-
-    def spans(x: float, ya: float, yb: float):
-        """The solid pieces of a strip at x: (foot, top at its left, top at its right, whether it stands on the wall's foot)."""
-        out, start, first = [], foot, True
-        for _, y, _, h in sorted(inside(x), key=lambda o: o[1]):
-            out.append((start, y, y, first))
-            start, first = y + h, False
-        return [*out, (start, ya, yb, first)]
-
-    def grain(face, tone: str, x0: float, start: float, turned: bool, base: float):
-        """One board's own piece of its strip: where along the strip it was cut, and whether it was turned end for end."""
-        _, v0, _, v1 = b._band_rect(tone)
-        lift = (v1 - v0 - w / SHEET_METRES) * base
-        turn, origin = b._stack[-1]
-        uv = {}
-        for vert in face.verts:
-            p = turn.transposed() @ (from_blender(vert.co) - origin)
-            across = min(1.0, max(0.0, (p.x - x0) / w)) * w / SHEET_METRES
-            up = p.y / SHEET_METRES
-            uv[vert] = (start - up, v0 + lift + w / SHEET_METRES - across) if turned else (start + up, v0 + lift + across)
-        b._set_uv(face, uv)
-
-    for k in range(n):
-        x0, x1 = k * w, (k + 1) * w
-        z = 0.024 + rng.uniform(-0.003, 0.003)
-        cut_at, turned, base = rng.random(), rng.random() < 0.5, rng.random()
-        cuts = sorted({x0, x1, *(v for o in windows for v in (o[0], o[0] + o[2]) if x0 + 0.004 < v < x1 - 0.004)})
-        tone = pick()
-        for xa, xb in zip(cuts, cuts[1:]):
-            m = (xa + xb) / 2
-            for y0, ya, yb, stands in spans(m, top(xa), top(xb)):
-                if min(ya, yb) - y0 < 0.03:
-                    continue
-                pointed = stands and len(cuts) == 2
-                low = [(xa, y0 + tip, z), (m, y0, z), (xb, y0 + tip, z)] if pointed else [(xa, y0, z), (xb, y0, z)]
-                grain(b.poly([*low, (xb, yb, z), (xa, ya, z)], tone), tone, x0, cut_at, turned, base)
-                for (ax, ay, _), (bx, by, _) in zip(low, low[1:]):  # the sawn foot
-                    b.poly([(ax, ay, 0.0), (bx, by, 0.0), (bx, by, z), (ax, ay, z)], tone)
-    for k in range(n + 1):
-        x = min(width - strip * 0.36, max(strip * 0.36, k * w + rng.uniform(-0.005, 0.005)))
-        if any(o[0] - 0.06 < x < o[0] + o[2] + 0.06 and not (o[0] < x < o[0] + o[2]) for o in windows):
-            continue  # the window's casing covers this joint
-        half = strip / 2 * (1.5 if k in (0, n) else 1.0)
-        z0, z1, c = 0.018, 0.048 + rng.uniform(-0.002, 0.002), 0.007
-        ring = [(x - half, z0), (x - half, z1 - c), (x - half + c, z1), (x + half - c, z1), (x + half, z1 - c), (x + half, z0)]
-        tone = pick()
-        for y0, ya, _, stands in spans(x, top(x), top(x)):
-            y0 += tip * 0.75 if stands else 0.0
-            if ya - y0 < 0.05:
-                continue
-            for (px, pz), (qx, qz) in zip(ring, ring[1:]):
-                b.poly([(px, y0, pz), (px, ya - 0.01, pz), (qx, ya - 0.01, qz), (qx, y0, qz)][::-1], tone)
-            b.poly([(px, y0, pz) for px, pz in ring], tone)
-
-
-def hall(b: Builder, rng: random.Random, half: float, z0: float, z1: float, plate: float, pitch: float, sides, tones, over: float = 0.55, floor: float = 0.46, snow: float = 0.0, seed: float = 5.0):
+def hall(b: Builder, rng: random.Random, half: float, z0: float, z1: float, plate: float, pitch: float, sides, storey: float | None = None, over: float = 0.55, floor: float = 0.46, snow: float = 0.0, seed: float = 5.0):
     """A timber hall round a bullwheel: posts, plates and king-post trusses, boarded where `sides` says.
 
     The posts stand at x = +/-`half` from `z0` to `z1` under plates at height `plate`; the ridge runs along Z. `sides` maps
@@ -461,7 +395,7 @@ def hall(b: Builder, rng: random.Random, half: float, z0: float, z1: float, plat
     posts = [z0, mid, z1]
     for sx in (-1, 1):
         for z in posts:
-            b.box((sx * half, floor + 0.06, z), (0.34, 0.14, 0.34), "RubbleStone", bevel=0.02)
+            kit.dressed(b, (sx * half, floor + 0.06, z), (0.34, 0.14, 0.34), 5 + sx + round(z), uneven=0.006)
             b.box((sx * half, (floor + 0.10 + plate - 0.11) / 2, z), (0.20, plate - 0.21 - floor, 0.20), timber, bevel=0.012)
             for sz in (-1, 1):
                 if z0 <= z + sz * 0.9 <= z1:
@@ -482,8 +416,8 @@ def hall(b: Builder, rng: random.Random, half: float, z0: float, z1: float, plat
                 b.push((x0, 0, 0))
                 gable = name in ("front", "back")
                 top = (lambda x, x0=x0: roof.y(x + x0 - wall.length / 2) - 0.02) if y1 is None and gable else (lambda x, y1=y1: roof.y(half + 0.11) - 0.02 if y1 is None else y1)
-                boarding(b, x1 - x0, y0, top, rng, tones, windows)
-                lining(b, x1 - x0, y0 + 0.08, top, windows, rng, tones)
+                kit.board_wall(b, kit.Wall(b, (0, 0, 0), 0, x1 - x0), y0, top, rng, board=0.235, openings=[(x, y, x + w, y + h) for x, y, w, h in windows], tip=0.05, storey=storey)
+                lining(b, x1 - x0, y0 + 0.08, top, windows, rng, kit.DARK)
                 for x, y, w, h in windows:
                     kit.casement(b, x, y, w, h, "glassDark", rng, shutters=False, reveal=0.05, bars=2)
                     if snow > 0:

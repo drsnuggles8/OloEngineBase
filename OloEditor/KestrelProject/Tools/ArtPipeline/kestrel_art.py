@@ -167,17 +167,24 @@ class Builder:
         self._paint([face], material, smooth, self._projection(uv_axes))
         return face
 
-    def _bevel(self, geom, offset: float, material: str, mode: int = 0) -> None:
+    def _bevel(self, geom, offset: float, material: str, mode: int = 0) -> list:
         """Chamfer edges. The new faces take their neighbours' material (`material=-1`: the default is
-        the mesh's first one, whatever it is) but not our UV layers, so a trim sheet's part gets those here."""
+        the mesh's first one, whatever it is) but not our UV layers, so a trim sheet's part gets those here.
+
+        Returns every face of the chamfered piece. bmesh replaces the faces it was given, so whoever wants to
+        treat one of them (sawn ends, a stone's own picture) must look for it here and not keep the old one."""
         made = bmesh.ops.bevel(self.bm, geom=geom, offset=offset, segments=1, affect="EDGES", profile=0.5, clamp_overlap=True, material=-1)
         if self._bands:
             self._paint(made["faces"], material, None, mode)
             for f in made["faces"]:
                 f[self._explicit] = 0
+        return list(dict.fromkeys(f for c in made["faces"] for v in c.verts for f in v.link_faces))
 
     def box(self, center, size, material: str, yaw: float = 0.0, bevel: float = 0.0, uv_axes=None):
-        """An axis-aligned (after `yaw`) box; `bevel` chamfers its edges by that many metres."""
+        """An axis-aligned (after `yaw`) box; `bevel` chamfers its edges by that many metres.
+
+        Returns its faces, the six sides first, in the order -X, +X, -Y, +Y, -Z, +Z.
+        """
         hx, hy, hz = (s / 2 for s in size)
         with self.push(center, yaw):
             corners = [self.world((sx * hx, sy * hy, sz * hz)) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
@@ -187,8 +194,13 @@ class Builder:
         self._paint(faces, material, None, self._projection(uv_axes))
         bmesh.ops.recalc_face_normals(self.bm, faces=faces)
         if bevel > 0:
+            sides = [f.normal.copy() for f in faces]
             edges = list(dict.fromkeys(e for f in faces for e in f.edges))  # ordered: a set follows memory addresses
-            self._bevel(edges + verts, bevel, material, self._projection(uv_axes))
+            made = self._bevel(edges + verts, bevel, material, self._projection(uv_axes))
+            for f in made:
+                f.normal_update()
+            faces = [max(made, key=lambda f, n=n: f.normal.dot(n)) for n in sides]
+            faces += [f for f in made if f not in faces]
         return faces
 
     def beam(self, a, b, width: float, depth: float, material: str, up=(0, 1, 0), bevel: float = 0.0):
@@ -566,6 +578,22 @@ class Builder:
         width = (high - low) * PIXELS_PER_METRE / SHEET
         centre = sum(points.values(), Vector((0, 0, 0))) / len(points)
         shift = _hash01(centre.x, centre.y, centre.z)
+        spec = TRIMS[self._bands[face[self._band] - 1][0]][self._bands[face[self._band] - 1][1]]
+        if spec.whole:
+            # The lower end of an upright member starts at the band's worn end; a level one starts at either.
+            begin, reach = min(along.values()), max(along.values()) - min(along.values())
+            if (abs(axis.y) > 0.7 and axis.y < 0) or (abs(axis.y) <= 0.7 and shift > 0.5):
+                along = {k: begin + reach - (a - begin) for k, a in along.items()}
+            lane = 0.5 * round(_hash01(centre.y, centre.z, centre.x)) if reach < 1.0 else 0.0
+            u = {k: lane + (a - begin) / SHEET_METRES for k, a in along.items()}
+            if high - low < 0.013:  # a chamfer: the band's own worn edge
+                t = {k: 0.07 * (s - low) / max(high - low, 1e-9) for k, s in side.items()}
+            else:
+                t = {k: (s - low) / max(high - low, 1e-9) for k, s in side.items()}
+            if _hash01(centre.z, centre.y, centre.x) > 0.5:
+                t = {k: 1 - c for k, c in t.items()}
+            self._set_uv(face, {k: (u[k], v0 + band * t[k]) for k in points})
+            return
         if TRIMS[self._bands[face[self._band] - 1][0]][self._bands[face[self._band] - 1][1]].cell:
             u0, _, u1, _ = self._band_rect(material)  # a cell does not tile: stay inside it
             start, length = min(along.values()), max(max(along.values()) - min(along.values()), 1e-6)

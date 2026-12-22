@@ -22,7 +22,6 @@ RADIUS = 2.1  # half the gauge
 HALF = 3.36  # the halls' posts: a chair passes 2.85 m from the wheel's axis
 FLOOR = 0.46
 PLATE = 4.42
-WALLS = ("TrimTimber:dark0", "TrimTimber:dark2")
 DECK = 1.06  # the boarding deck: the seat is then 0.62 m above it
 
 
@@ -53,7 +52,7 @@ def valley(snow: float = 0.0) -> art.Builder:
         # The right wall's frame starts at the front: a parapet beside the deck, the way in, then boards to the back.
         "right": [(0.0, 1.98, FLOOR - 0.10, 2.12, ()), (3.42, full, FLOOR - 0.10, None, ((0.95, 1.55, 1.30, 1.15),))],
     }
-    walls, roof = st.hall(b, rng, HALF, z0, z1, PLATE, 24.0, sides, WALLS, floor=FLOOR, snow=snow, seed=8.0)
+    walls, roof = st.hall(b, rng, HALF, z0, z1, PLATE, 24.0, sides, storey=FLOOR - 0.75, floor=FLOOR, snow=snow, seed=8.0)
     # The drive in the middle of the floor: motor, brake, bevel gear and the shaft up to the wheel.
     lift.pedestal(b, WHEEL, 0.98, 0.98, FLOOR + 0.03)
     lift.bullwheel(b, WHEEL, RADIUS, spokes=10)
@@ -87,7 +86,7 @@ def valley(snow: float = 0.0) -> art.Builder:
         cx = 2.70
         for k in range(2):
             top = FLOOR - 0.02 - 0.20 * k
-            b.box((cx, (top - st.DEEP) / 2, 0.30 + 0.32 * k), (1.50, top + st.DEEP, 0.36), "RubbleStone", bevel=0.025)
+            kit.dressed(b, (cx, (top - st.DEEP) / 2, 0.30 + 0.32 * k), (1.50, top + st.DEEP, 0.36), 2 + k, uneven=0.008)
         b.box((cx, 3.02, 0.0), (1.62, 0.18, 0.17), kit.HEWN, bevel=0.010)
         b.picture(cx - 0.80, 3.24, 1.60, 0.32, 0.075, 0.030, "TrimSigns:doppellift", "TrimJoinery:stain", margin=0.035)
         kit.lamp(b, cx, 3.78, reach=0.40)
@@ -134,7 +133,7 @@ def top(snow: float = 0.0) -> art.Builder:
         # The right wall's frame starts uphill: boards beside the wheel, then the way out down the ramp.
         "right": [(0.0, 3.92, FLOOR - 0.10, None, ((1.35, 1.55, 1.25, 1.05),))],
     }
-    walls, roof = st.hall(b, rng, HALF, z0, z1, PLATE, 24.0, sides, grey, floor=FLOOR, snow=snow, seed=14.0)
+    walls, roof = st.hall(b, rng, HALF, z0, z1, PLATE, 24.0, sides, floor=FLOOR, snow=snow, seed=14.0)
     frame = st.tension_carriage(b, 1.02, -1.75, 1.95, FLOOR + 0.02)
     lift.pedestal(b, WHEEL, 0.82, 0.82, frame)
     lift.bullwheel(b, WHEEL, RADIUS, spokes=10)

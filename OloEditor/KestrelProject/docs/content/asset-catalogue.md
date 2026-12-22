@@ -1,12 +1,12 @@
 # Asset catalogue: what the slice needs through about 1965
 
-Status: first version, 2026-12-22 (#2147 part 1). **Proposed**: the owner has not approved it yet. Rows whose *Basis*
+Status: 2026-12-22 (#2147). The owner approved the three references that day, making the rest, and the proposals marked
+*approved* below; everything else marked **P** is still **proposed**. Rows whose *Basis*
 names a decision, an issue or a content definition follow from the design; rows marked **P** are proposals of this
-catalogue and need the owner's yes before anyone makes them. How good each asset has to be:
+catalogue and need the owner's yes before anyone makes them. A row that says *approved* with a date has that yes. How good each asset has to be:
 [asset quality standard](asset-quality-standard.md). How an asset is made and checked:
 [art pipeline](../../../../docs/guides/kestrel-art-pipeline.md).
 
-No asset below the three reference assets is produced until the owner has approved those three.
 
 ## How to read the tables
 
@@ -59,21 +59,21 @@ and not by the slice.
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
 | Ticket office | `kestrel.building.ticket_office` | 1950 | P0 | CP1 | 1–4 | close | snow, lit | none | kit | 40,000 | M | **reference** |
-| Hut (shelter) | `kestrel.building.hut`; [warm-up stops](../gameplay/guests.md) | 1950 | P0 | CP1 | 5–20 | close | snow, lit; log and stone versions | chimney smoke (effect) | kit | 40,000 | M | below bar |
-| Restaurant with sun terrace | `kestrel.building.restaurant` | 1950 | P0 | CP2 | 2–6 | close | snow, lit; summer terrace | smoke, terrace guests | kit | 40,000 | L | below bar |
+| Hut (shelter) | `kestrel.building.hut`; [warm-up stops](../gameplay/guests.md) | 1950 | P0 | CP1 | 5–20 | close | snow, lit; log and stone versions | chimney smoke (effect) | kit | 40,000 | M | **made**: log and stone, each with snow |
+| Restaurant with sun terrace | `kestrel.building.restaurant` | 1950 | P0 | CP2 | 2–6 | close | snow, lit; summer terrace | smoke, terrace guests | kit | 40,000 | L | **made**, with snow |
 | Parking | `kestrel.building.parking` | 1950 | P1 | CP2 | 1–4 | station | snow-cleared, full and empty | none | kit | 8,000 | S | below bar |
-| Ski school with meeting place | `kestrel.building.ski_school`; #1859 | 1950 | P1 | CP5 | 1–3 | close | snow, lit | none | kit | 40,000 | M | below bar |
-| First-aid hut | `kestrel.building.first_aid_hut`; #1857 | 1950 | P1 | CP4 | 2–6 | close | snow, lit | none | kit | 30,000 | S | below bar |
+| Ski school with meeting place | `kestrel.building.ski_school`; #1859 | 1950 | P1 | CP5 | 1–3 | close | snow, lit | none | kit | 40,000 | M | **made**, with snow |
+| First-aid hut | `kestrel.building.first_aid_hut`; #1857 | 1950 | P1 | CP4 | 2–6 | close | snow, lit | none | kit | 30,000 | S | **made**, with snow |
 | Groomer depot | `kestrel.building.groomer_depot`; #1738 | 1952 | P1 | CP4 | 1–2 | station | snow, lit, doors open | doors | kit | 40,000 | M | stand-in (ticket office) |
 | Pump house | `kestrel.building.reservoir`; [W-06](../gameplay/snow-and-weather.md#w-06) | 1963 | P1 | CP4 | 1–3 | station | snow | none | kit | 25,000 | S | stand-in (ticket office) |
 | Maintenance workshop | #1856 (pool only, no building decided) **P** | 1950 | P2 | CP4 | 1 | station | snow, lit | none | kit | 40,000 | M | none |
 | Ski rental shop | **P** | 1950 | P2 | CP5 | 1–2 | close | snow, lit | none | kit | 30,000 | S | none |
-| Kiosk (tea, sausages) | **P** | 1950 | P2 | CP3 | 2–6 | close | snow, lit | none | kit | 15,000 | S | none |
+| Kiosk (tea, sausages) | approved 2026-12-22 | 1950 | P2 | CP3 | 2–6 | close | snow, lit | none | kit | 15,000 | S | none |
 | Patrol lookout at the summit | #1857, **P** | 1950 | P2 | CP4 | 1–3 | slope | snow | none | kit | 15,000 | S | none |
-| Farmhouses (3) | the valley is inhabited, **P** ([D-001](../VISION.md#d-001), [U-01](../experience/art-direction.md#u-01)) | 1950 | P1 | CP5 | 30–80 | slope | snow, lit | none | kit | 15,000 | M for three | none |
-| Hay barns (2) | **P**; on every slope in the period photographs | 1950 | P1 | CP5 | 40–120 | station | snow | none | kit | 5,000 | S | none |
-| Village church | **P** | 1950 | P2 | CP5 | 1–2 | slope | snow, lit | none | kit | 20,000 | M | none |
-| Gasthof (scenery only) | **P**; functional hotels are full-game ([C-07](../gameplay/construction.md#c-07)) | 1950 | P2 | CP5 | 2–5 | station | snow, lit | none | kit | 40,000 | M | none |
+| Farmhouses (3) | the valley is inhabited, approved 2026-12-22 ([D-001](../VISION.md#d-001), [U-01](../experience/art-direction.md#u-01)) | 1950 | P1 | CP5 | 30–80 | slope | snow, lit | none | kit | 15,000 | M for three | none |
+| Hay barns (2) | approved 2026-12-22; on every slope in the period photographs | 1950 | P1 | CP5 | 40–120 | station | snow | none | kit | 5,000 | S | none |
+| Village church | approved 2026-12-22 | 1950 | P2 | CP5 | 1–2 | slope | snow, lit | none | kit | 20,000 | M | none |
+| Gasthof (scenery only) | approved 2026-12-22; functional hotels are full-game ([C-07](../gameplay/construction.md#c-07)) | 1950 | P2 | CP5 | 2–5 | station | snow, lit | none | kit | 40,000 | M | none |
 
 ## Lifts and carriers
 
@@ -192,14 +192,14 @@ problem as buying anything else here: [they could not be committed](#sources-and
 ## How far the existing models are
 
 Judged on 2026-12-22 against the [eight tests](asset-quality-standard.md#the-eight-tests), from close previews of every model.
-All of them pass the validator; that is a different question.
+All of them pass the validator; that is a different question. Part 2 of #2147 replaces them one group at a time.
 
 | Model (#1930) | Distance from the bar | Why |
 |---|---|---|
-| Hut | far, but the nearest | The log walls and the stone-weighted roof are the right idea. Log ends are cubes, the logs have gaps of black, stones are twenty-sided dice, surfaces are noise. The snow variant is flat slabs. |
-| Restaurant | far | One huge smooth roof, a wall with windows stuck on it, no rafters, no reveals. The terrace is a good layout to keep. |
-| Ski school | far | The same shell as the restaurant. Sticks stand in for skis. |
-| First-aid hut | far | The same shell; an unmarked board where a sign belongs. |
+| Hut | replaced | New at the bar (#2147 part 2). |
+| Restaurant | replaced | New at the bar (#2147 part 2). |
+| Ski school | replaced | New at the bar (#2147 part 2). |
+| First-aid hut | replaced | New at the bar (#2147 part 2). |
 | Parking | far | A framed slab with dashes. Needs ploughed snow, tyre tracks and vehicles more than detail. |
 | Ticket office | replaced | Now a reference. |
 | Single chair | replaced | Now a reference. The old chair's pole went through the rider's place. |

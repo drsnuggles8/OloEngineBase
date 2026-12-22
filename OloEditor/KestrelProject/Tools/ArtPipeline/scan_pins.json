@@ -71,18 +71,6 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/old_planks_02/old_planks_02_nor_gl_4k.png",
   "sha256": "3e549ce99aea4473a8f06529d3bcc6fbd343700c322d65c98aab8670e03a58f9"
  },
- "old_stone_wall/Diffuse/4k": {
-  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/old_stone_wall/old_stone_wall_diff_4k.jpg",
-  "sha256": "2bb3cbf31ab69bd0308caa359960cb4a688c15282be184fae421ec031d0ad724"
- },
- "old_stone_wall/arm/4k": {
-  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/old_stone_wall/old_stone_wall_arm_4k.jpg",
-  "sha256": "2e8b79ecd4b19f63648f3d04f043c59cf78dc9e4ab5c1b498c03eef2058b22a3"
- },
- "old_stone_wall/nor_gl/4k": {
-  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/old_stone_wall/old_stone_wall_nor_gl_4k.png",
-  "sha256": "bdfe1650514da4600a033c9189a590280f2c473ecfe93dd95b05fc503a481767"
- },
  "rough_wood/Diffuse/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_wood/rough_wood_diff_2k.jpg",
   "sha256": "0bd2b3195db9b54d55aa0f842801220ec5e1d389f5fc1e670b378bdaca3f8e7b"
@@ -106,6 +94,18 @@
  "snow_02/nor_gl/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/snow_02/snow_02_nor_gl_2k.png",
   "sha256": "719e5acd81ee61cf19506a8e0069ea297ed00d2eb71a40101c4002cf35ac2e19"
+ },
+ "stone_wall/Diffuse/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/stone_wall/stone_wall_diff_4k.jpg",
+  "sha256": "e856fd603e26e00f995d649fe4b61a41527b15ac4df96e54faab9d2f2c20186e"
+ },
+ "stone_wall/arm/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/stone_wall/stone_wall_arm_4k.jpg",
+  "sha256": "1f517871d936019606716db46e85c86d9336c3b9fc509167cb354b2ee368afbc"
+ },
+ "stone_wall/nor_gl/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/stone_wall/stone_wall_nor_gl_4k.png",
+  "sha256": "113e07955313ee7d96fc7f756188e38a29898e7b5d14fc11e7b09a769e87a0c7"
  },
  "white_plaster_02/Diffuse/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/white_plaster_02/white_plaster_02_diff_2k.jpg",

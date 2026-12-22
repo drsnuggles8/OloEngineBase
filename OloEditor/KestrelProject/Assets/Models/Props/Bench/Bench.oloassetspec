@@ -22,7 +22,7 @@ AssetSpec:
           part of the terrace props' session, about 30 minutes for 17 parts.
     - Mesh: BenchSnow.gltf
       Kind: Prop
-      Size: [2.34, 0.87, 1.01]
+      Size: [2.34, 0.87, 1.02]
       Footprint: [-1.2, -0.5, 1.2, 0.55]
       CloseUps:
         - [1.25, 1.15, 1.55, 0.15, 0.45, 0, 42]
@@ -51,7 +51,7 @@ AssetSpec:
           part of the terrace props' session, about 30 minutes for 17 parts.
     - Mesh: LogBenchSnow.gltf
       Kind: Prop
-      Size: [2.18, 0.57, 0.98]
+      Size: [2.19, 0.57, 0.99]
       Footprint: [-1.15, -0.5, 1.1, 0.5]
       CloseUps:
         - [1.25, 1.15, 1.55, 0.15, 0.45, 0, 42]

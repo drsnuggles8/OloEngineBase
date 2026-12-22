@@ -163,6 +163,22 @@ def tied(b: Builder, x: float, y: float, z: float, radius: float, rope: float = 
         b.torus((x, y + (k - (turns - 1) / 2) * rope * 2.0, z), (0.05 * (-1) ** k, 1, 0.04), radius + rope * 0.7, rope, material, segments=10, sides=5)
 
 
+def stone(b: Builder, center, radius: float, seed: int, squash=(1.0, 0.65, 1.0)):
+    """A field stone, as laid on a lid or thrown into a crate: it shows the inside of one stone of the RubbleStone map."""
+    from kestrel_alpine_kit import STONES
+    from kestrel_art import from_blender
+
+    faces = b.rock(center, radius, "RubbleStone", seed, squash=squash)
+    u0, v0, half = STONES[seed % len(STONES)]
+    c = b.world(center)
+    for f in faces:
+        f.normal_update()
+        n = from_blender(f.normal)
+        i, j = ((2, 1), (0, 2), (0, 1))[max(range(3), key=lambda k: abs(n[k]))]
+        at = {v: from_blender(v.co) - c for v in f.verts}
+        b._set_uv(f, {v: (u0 + p[i] / radius * half * 0.7, 1 - v0 + p[j] / radius * half * 0.7) for v, p in at.items()})
+
+
 # --- snow -----------------------------------------------------------------------------------------
 
 
@@ -248,8 +264,8 @@ def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: flo
 def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, rows: int = 11, below: float | None = None):
     """Snow against a building, soft: a hollow the wind keeps open at the wall, a rounded crest, a long run-out to the ground.
 
-    The arguments are kestrel_alpine_kit.snow_drift's: `rect` and `limit` are (x0, z0, x1, z1), the walls and the ground to
-    stay inside; `height(side, x)` is the snow's height in that wall's frame, near 0 where people keep it clear. The heights
+    kestrel_alpine_kit.snow_bank with a level run-out and rounded corners. `rect` and `limit` are (x0, z0, x1, z1), the walls
+    and the ground to stay inside; `height(side, x)` is the snow's height in that wall's frame, near 0 where people keep it clear. The heights
     are smoothed along the wall and the crest wanders, so no crease runs across the bank. It is one piece round all corners
     and bends down below the pivot's level at its rim, for ground that falls away.
     """
@@ -304,4 +320,10 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
             y -= (deep - RIM) * past**2.2
         return (px + nx * r, y, pz + nz * r)
 
-    b.sheet(point, len(foot), rows, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.3 + u * total / 2.0, v * 1.7 / 2.0))
+    def along(u: float, v: float) -> float:
+        """The way from the wall over the bank, so the snow's grain keeps its size where the bank falls steeply."""
+        k = round(u * len(foot)) % len(foot)
+        at = [point(k / len(foot), j / rows) for j in range(round(v * rows) + 1)]
+        return sum(math.dist(p, q) for p, q in zip(at, at[1:]))
+
+    b.sheet(point, len(foot), rows, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.3 + u * total / 2.0, along(u, v) / 2.0))

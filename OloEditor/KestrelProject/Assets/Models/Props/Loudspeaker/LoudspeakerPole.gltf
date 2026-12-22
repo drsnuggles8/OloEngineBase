@@ -101,7 +101,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 671,
+   "count": 927,
    "max": [
     0.4000000059604645,
     4.796000003814697,
@@ -117,19 +117,19 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 671,
+   "count": 927,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 671,
+   "count": 927,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 1368,
+   "count": 1800,
    "type": "SCALAR"
   },
   {
@@ -170,56 +170,56 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 8052,
+   "byteLength": 11124,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8052,
-   "byteOffset": 8052,
+   "byteLength": 11124,
+   "byteOffset": 11124,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5368,
-   "byteOffset": 16104,
+   "byteLength": 7416,
+   "byteOffset": 22248,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2736,
-   "byteOffset": 21472,
+   "byteLength": 3600,
+   "byteOffset": 29664,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 24984,
-   "byteOffset": 24208,
+   "byteOffset": 33264,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 24984,
-   "byteOffset": 49192,
+   "byteOffset": 58248,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 16656,
-   "byteOffset": 74176,
+   "byteOffset": 83232,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 10464,
-   "byteOffset": 90832,
+   "byteOffset": 99888,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 101296,
+   "byteLength": 110352,
    "uri": "LoudspeakerPole.bin"
   }
  ],

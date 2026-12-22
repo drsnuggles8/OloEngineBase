@@ -22,7 +22,7 @@ AssetSpec:
           about 35 minutes of agent session for the seven parts.
     - Mesh: RopeTowPostSnow.gltf
       Kind: LiftTower
-      Size: [2.29, 3.03, 1.13]
+      Size: [2.29, 3.03, 1.14]
       Footprint: [-0.65, -0.6, 0.65, 0.6]
       CloseUps:
         - [1.9, 1.75, 2.0, 0.15, 1.35, 0, 48]
@@ -35,8 +35,8 @@ AssetSpec:
           about 35 minutes of agent session for the seven parts.
     - Mesh: RopeTowDrive.gltf
       Kind: LiftStation
-      Size: [4.17, 3.37, 5.67]
-      Footprint: [-2.35, -3.85, 1.9, 1.65]
+      Size: [4.14, 3.37, 5.7]
+      Footprint: [-2.35, -3.85, 1.85, 1.7]
       CloseUps:
         - [2.7, 1.9, 2.3, -0.3, 1.2, -0.7, 50]
         - [0.42, 1.62, -1.25, -0.95, 0.62, -2.95, 62]
@@ -50,8 +50,8 @@ AssetSpec:
           about 35 minutes of agent session for the seven parts.
     - Mesh: RopeTowDriveSnow.gltf
       Kind: LiftStation
-      Size: [4.7, 3.37, 6.27]
-      Footprint: [-2.6, -4.3, 2.15, 2.05]
+      Size: [4.7, 3.37, 6.26]
+      Footprint: [-2.6, -4.25, 2.15, 2.05]
       CloseUps:
         - [2.7, 1.9, 2.3, -0.3, 1.2, -0.7, 50]
         - [-3.4, 1.7, 1.2, -1.4, 0.9, -1.0, 44]

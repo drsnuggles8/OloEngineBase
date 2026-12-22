@@ -22,8 +22,8 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: LoudspeakerPoleSnow.gltf
       Kind: Mast
-      Size: [1.47, 4.88, 1.1]
-      Footprint: [-0.6, -0.55, 0.65, 0.6]
+      Size: [1.47, 4.88, 1.16]
+      Footprint: [-0.6, -0.6, 0.65, 0.65]
       CloseUps:
         - [0.9, 4.0, 1.9, 0, 4.25, 0.1, 42]
       Reference: docs/content/reference/station-front-hinterzarten-1959.jpg
@@ -36,8 +36,8 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: LoudspeakerWall.gltf
       Kind: WallProp
-      Size: [0.44, 0.38, 0.56]
-      Footprint: [-0.2, -0.0, 0.2, 0.5]
+      Size: [0.44, 0.34, 0.58]
+      Footprint: [-0.25, -0.0, 0.25, 0.55]
       CloseUps:
         - [0.75, 0.45, 1.05, 0, 0.12, 0.25, 40]
       Reference: docs/content/reference/station-front-hinterzarten-1959.jpg

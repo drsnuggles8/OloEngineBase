@@ -22,8 +22,8 @@ AssetSpec:
           part of the safety group's session, about 30 minutes for 12 parts.
     - Mesh: ClosedRopeSnow.gltf
       Kind: Prop
-      Size: [5.55, 1.33, 0.66]
-      Footprint: [-2.8, -0.35, 2.8, 0.35]
+      Size: [5.55, 1.33, 0.7]
+      Footprint: [-2.8, -0.35, 2.8, 0.4]
       CloseUps:
         - [1.5, 1.45, 2.6, 0.25, 0.85, 0, 44]
       Reference: docs/content/reference/lift-queue-axamer-lizum-1965.jpg

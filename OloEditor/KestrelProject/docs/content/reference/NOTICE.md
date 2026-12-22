@@ -1,12 +1,12 @@
 # Reference photographs
 
-The photographs the [quality standard](../asset-quality-standard.md), the three reference assets and the assets
-made after them are measured against. They are third-party content, kept under their own licence and **not** part of the game:
+The photographs the [quality standard](../asset-quality-standard.md) and the assets are measured against. They are third-party content, kept under their own licence and **not** part of the game:
 no file here is shipped or used as a texture. Each was reduced to 1280 pixels at most, otherwise unchanged,
 except where the table says *cropped*.
 Licence and source were checked on 2026-12-22.
 
-All are under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+The photographs of the first table are all under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
+(CC BY 4.0); the second table names each one's licence.
 
 | File | Shows | Author and archive | Source |
 |---|---|---|---|
@@ -24,6 +24,24 @@ All are under [Creative Commons Attribution 4.0 International](https://creativec
 | [skis-at-a-hut-engelberg-1961.jpg](skis-at-a-hut-engelberg-1961.jpg) | lacquered skis parked at the same hut, 12 March 1961 | Willy Pragher; W 134 Nr. 064693 | [Commons](https://commons.wikimedia.org/wiki/File:Engelberg,_Tr%C3%BCbsee-_eingestellte_bunte_Ski_bei_H%C3%BCtte_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._064693.jpg) |
 | [timber-hut-notices-thurner-1973.jpg](timber-hut-notices-thurner-1973.jpg) | boarded front with notice boards and visible roof timbers, Thurner, 1973 | Willy Pragher; W 134 Nr. 094107 | [Commons](https://commons.wikimedia.org/wiki/File:Thurner;_St._M%C3%A4rgen-_Skih%C3%BCtte_am_Thurner_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._094107.jpeg) |
 
+## Buildings and the valley
+
+For the buildings of #2147 part 2. CC0 is [Creative Commons Zero 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+| File | Shows | Author and archive | Licence | Source |
+|---|---|---|---|---|
+| [sennhuette-baad-1956.jpg](sennhuette-baad-1956.jpg) | log alpine hut with a shingled wall and a low roof, Baad, 5 June 1956 | Willy Pragher; Landesarchiv Baden-Württemberg, Staatsarchiv Freiburg W 134 Nr. 043893b | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Baad-_Sennh%C3%BCtte,_Hintergrund_Starzeljoch_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._043893b.jpg) |
+| [sennhuette-baad-gable-1956.jpg](sennhuette-baad-gable-1956.jpg) | the same hut from below: hewn logs, crossed corners, split shingles hung to dry | Willy Pragher; Landesarchiv Baden-Württemberg, Staatsarchiv Freiburg W 134 Nr. 043894 | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Baad-_Sennh%C3%BCtte,_von_unten_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._043894.jpg) |
+| [sennhuette-baad-fountain-1956.jpg](sennhuette-baad-fountain-1956.jpg) | its spring trough hollowed from a log | Willy Pragher; Landesarchiv Baden-Württemberg, Staatsarchiv Freiburg W 134 Nr. 043892 | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Baad-_Brunnen_und_Sennh%C3%BCtte_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._043892.jpg) |
+| [church-lech-1939.jpg](church-lech-1939.jpg) | parish church at Lech: rubble tower with an onion dome, shingled nave, 1939 | Sammlung Risch-Lau, Vorarlberger Landesbibliothek | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Pfarrkirche_Lech_am_Arlberg.jpg) |
+| [chapel-hirschegg-1952.jpg](chapel-hirschegg-1952.jpg) | rendered chapel with settled snow rolling over its eave, Hirschegg, 16 March 1952 | Willy Pragher; Landesarchiv Baden-Württemberg, Staatsarchiv Freiburg W 134 Nr. 021595a | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Hirschegg-_%28Kapelle%29_mit_Kreuz_auf_Dach_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._021595a.jpg) |
+| [chalet-hotel-igls-1960.jpg](chalet-hotel-igls-1960.jpg) | chalet with balconies on the practice slope, Igls, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4334 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Wintersporters_bij_Igls,_Bestanddeelnr_254-4334.jpg) |
+| [hotel-terrace-igls-1960.jpg](hotel-terrace-igls-1960.jpg) | guests on a hotel terrace, windows and awning, Igls, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4324 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Bezoekers_op_het_terras_van_Hotel_Sport_in_Igls,_Bestanddeelnr_254-4324.jpg) |
+| [bench-sistrans-1960.jpg](bench-sistrans-1960.jpg) | bench at a house wall, Sistrans, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4284 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Hilde_Eschen_zit_te_zonnen_op_een_bankje_bij_een_huis,_Bestanddeelnr_254-4284.jpg) |
+| [barn-igls-1960.jpg](barn-igls-1960.jpg) | boarded barn: gable, barge boards, purlins, near Igls, January 1960 | Willem van de Poll; Nationaal Archief, Bestanddeelnr 254-4379 | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Lunchpauze_tijdens_de_oefening_met_links_een_Willy%27s_Jeep,_Bestanddeelnr_254-4379.jpg) |
+| [shingle-roof-hoettinger-alm-2022.jpg](shingle-roof-hoettinger-alm-2022.jpg) | split-shingle roof of the chapel on the Höttinger Alm above Innsbruck, 2022 | -wuppertaler, Wikimedia Commons | CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:AUT_Innsbruck,_Nordkette,_H%C3%B6ttinger_Alm_012.jpg) |
+| [shingle-roof-close-2024.jpg](shingle-roof-close-2024.jpg) | old split shingles from close by, 2024 | Hei1972, Wikimedia Commons | CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Woodenroof.jpg) |
+
 ## Lifts, slopes and props (#2147 part 2)
 
 Under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/) or, where the table says CC0,
@@ -39,7 +57,6 @@ Under [Creative Commons Attribution 4.0 International](https://creativecommons.o
 | [chairlift-snow-cutting-1965.jpg](chairlift-snow-cutting-1965.jpg) | chair in a snow cutting near the Hoadl lift's top station, 1965 | Sammlung Risch-Lau, Vorarlberger Landesbibliothek; CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Axamer_Lizum_Hoadllift_Bergstation_Bettelwurf_1965.jpg) |
 | [tracked-snow-vehicle-2023.jpg](tracked-snow-vehicle-2023.jpg) | a tracked snow vehicle, 2023: belts, grousers and wheels | Fallaner; CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Fatra_2023_P351_snowcat.jpg) |
 | [deck-chair-igls-1960.jpg](deck-chair-igls-1960.jpg) | a deck chair with striped canvas and a blanket, standing in the snow at Igls, January 1960; telephone poles behind | Willem van de Poll; CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Hilde_Eschen_ligt_te_zonnen_in_de_sneeuw,_Bestanddeelnr_254-4282.jpg) |
-| [hotel-terrace-igls-1960.jpg](hotel-terrace-igls-1960.jpg) | the terrace of a hotel at Igls in the winter sun, January 1960: tables, cord chairs, a wrought lantern | Willem van de Poll; CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Bezoekers_op_het_terras_van_Hotel_Sport_in_Igls,_Bestanddeelnr_254-4324.jpg) |
 | [benches-in-snow-igls-1960.jpg](benches-in-snow-igls-1960.jpg) | two slatted benches in front of a picket fence, Igls, January 1960 | Willem van de Poll; CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Het_Karwendelgebergte_gezien_vanaf_een_straat_in_Sistrans,_Bestanddeelnr_254-4298.jpg) |
 | [station-front-hinterzarten-1959.jpg](station-front-hinterzarten-1959.jpg) | forecourt of Hinterzarten railway station, 1959: the station clock, children on wooden sleds, skis | Willy Pragher; CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Hinterzarten-_Skil%C3%A4ufer_am_Bahnhof_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._050598_-1.jpeg) |
 | [signpost-tyrol-1960.jpg](signpost-tyrol-1960.jpg) | an arrow board on a post in the snow near Innsbruck, January 1960 | Willem van de Poll; CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Ski%C3%ABrs_lopend_in_de_sneeuw_met_op_de_achtergrond_de_Nordkette,_Bestanddeelnr_254-4331.jpg) |
@@ -49,6 +66,7 @@ Under [Creative Commons Attribution 4.0 International](https://creativecommons.o
 | [telegraph-pole-schwalbach-1981.jpg](telegraph-pole-schwalbach-1981.jpg) | the head of an old telegraph pole near Bad Schwalbach, 1981: steel arms, porcelain insulators on hooks | Joachim Seyferth; CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Telegraphenmast_zwischen_Bleidenstadt_und_Bad_Schwalbach.jpg) |
 | [milk-cans-pixabay-2016.jpg](milk-cans-pixabay-2016.jpg) | seven milk cans of light metal against a farmhouse wall, 2016 | https://pixabay.com/de/users/suju-165106/; CC0 | [Commons](https://commons.wikimedia.org/wiki/File:Milk-1809238.jpg) |
 | [milk-collection-harsberg-1977.jpg](milk-collection-harsberg-1977.jpg) | the place where a village's milk was collected, Harsberg, 1977: cans on a low wooden platform | Rauser; CC BY 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Harsberg-_Milchabholplatz_in_Unterh%C3%B6fen_-_LABW_-_Hohenlohe-Zentralarchiv_Neuenstein_KrA_SF_2_Ha-34.1.59a.jpg) |
+<!-- rows -->
 
 A photograph whose licence is not on KESTREL's [allowlist](../../../Assets/Credits/Credits.yaml) is linked from a
 README, never stored here.

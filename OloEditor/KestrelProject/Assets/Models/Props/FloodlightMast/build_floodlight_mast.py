@@ -93,7 +93,7 @@ def mast(snow: float = 0.0) -> art.Builder:
         slope.snow_pad(b, -0.60, 0.60, -0.545, -0.09, 7.737, snow * 0.42, 3.0, nx=12, nz=7)
         for side in (-1, 1):
             slope.snow_ball(b, at(top, side), top + 0.02, 0, 0.092, snow * 0.38, side + 2)
-            slope.snow_mound(b, side * spread, 0, 0.66, 0.62, 0.30, 4.0 + side, below=DEEP * 0.4)
+            slope.snow_mound(b, side * spread, 0, 0.66, 0.62, 0.30, 4.0 + side, below=DEEP * 0.4, sides=16)
     return b
 
 

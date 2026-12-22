@@ -6,7 +6,7 @@ AssetSpec:
   Version: 1
   Parts:
     - Mesh: SnowFence.gltf
-      Kind: Sign
+      Kind: AnchoredProp
       Size: [3.07, 1.38, 0.16]
       Footprint: [-1.55, -0.1, 1.55, 0.1]
       CloseUps:
@@ -21,7 +21,7 @@ AssetSpec:
         Made in: >-
           part of the safety group's session, about 30 minutes for 12 parts.
     - Mesh: SnowFenceSnow.gltf
-      Kind: Sign
+      Kind: AnchoredProp
       Size: [3.84, 1.44, 3.95]
       Footprint: [-1.95, -1.55, 1.95, 2.4]
       CloseUps:

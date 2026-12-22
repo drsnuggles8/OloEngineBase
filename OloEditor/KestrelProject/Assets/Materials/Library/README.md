@@ -18,7 +18,8 @@ python OloEditor/KestrelProject/Tools/ArtPipeline/build_materials.py --check
 
 ## Scan-based sets (#2147)
 
-`RubbleStone`, `LimeRender`, `ShingleRoof` and `SnowSettled` tile; `TrimTimber`, `TrimJoinery`,
+`RubbleStone`, `LimeRender`, `BoardWall`, `ShingleRoof` and `SnowSettled` tile (`LimeRender` and `BoardWall` only along a
+wall: their height is one storey, foot to eaves); `TrimTimber`, `TrimJoinery`,
 `TrimVillage`, `TrimLift` and `TrimSki` are trim sheets: stacks of strips that repeat along U, plus cells used once
 (panes, signs, plates). The layout is `TRIMS` in `Tools/ArtPipeline/kestrel_scans.py`, and a
 generator names a strip as `TrimLift:green`. They are what the
