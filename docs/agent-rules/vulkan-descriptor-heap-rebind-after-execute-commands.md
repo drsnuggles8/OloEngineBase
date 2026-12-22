@@ -84,7 +84,8 @@ heap byte 0 is reserved entry #0. That is why #1198 was an application fragment 
 - **"No command names the freed image" does not clear the engine.** The descriptor that named it was
   in the implementation's region of the engine's own heap. Dump the heap.
 - **An application shader can read the reserved range.** Any shader-heap byte offset below
-  `VulkanResourceHeap::GetSlotRegionOffset()` is the driver's, not a null.
+  `VulkanResourceHeap::GetSlotRegionOffset()` is the driver's, not a null. The backend refuses a draw
+  whose material block carries one ([vulkan-heap-offset-zero-is-the-drivers.md](vulkan-heap-offset-zero-is-the-drivers.md)).
 - **A minimal device test did not reproduce it.** In a two-item fork NVIDIA still wrote a fresh
   header for the unbound copy. The pin is therefore the contract,
   `VulkanParallelRecordingDevice.DescriptorHeapsStayBoundAcrossForksAndResumes`, which fails on the
