@@ -508,7 +508,8 @@ namespace OloEngine::MCP
             return ToolResult::Structured(Json{ { "answered", probe.Answered },
                                                 { "loaded", SceneControl::IsSceneLoaded(probe, SceneControl::kSceneLoadSettleFrames) },
                                                 { "framesSinceOpen", probe.FramesSinceOpen },
-                                                { "groomsAwaitingBuild", probe.GroomsAwaitingBuild } });
+                                                { "groomsAwaitingBuild", probe.GroomsAwaitingBuild },
+                                                { "windowMinimized", probe.Liveness.Available && probe.Liveness.Iconified } });
         }
 
         // ---- olo_scene_open (main-marshaled; PROJECT WRITE) --------------------
@@ -1246,7 +1247,8 @@ namespace OloEngine::MCP
                                     .Prop("loaded", Schema::Bool().Desc("Answered, frames of this scene have rendered, and no bound coat awaits its first build."))
                                     .Prop("framesSinceOpen", Schema::Int().Min(0).Desc("Frames rendered since the editor installed the active scene."))
                                     .Prop("groomsAwaitingBuild", Schema::Int().Min(0).Desc("Bound coats not built (and not drawn) yet."))
-                                    .Required({ "answered", "loaded", "framesSinceOpen", "groomsAwaitingBuild" });
+                                    .Prop("windowMinimized", Schema::Bool().Desc("The editor window is minimized: no frame renders, so loaded stays false until it is restored."))
+                                    .Required({ "answered", "loaded", "framesSinceOpen", "groomsAwaitingBuild", "windowMinimized" });
             tool.MainMarshaled = true;
             tool.Handler = Handle_SceneLoadStatus;
             registry.Register(std::move(tool));
