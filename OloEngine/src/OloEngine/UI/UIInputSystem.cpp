@@ -19,7 +19,12 @@ namespace OloEngine
 
     static bool HitsWidget(glm::vec2 point, const UIResolvedRectComponent& rect, const UIDataState* state)
     {
-        return state && state->Clipped ? state->Contains(point) : PointInRect(point, rect.m_Position, rect.m_Size);
+        if (state && state->Clipped)
+            return state->Contains(point);
+        // What a scroll view cuts off cannot be pointed at.
+        if (rect.m_Clipped)
+            return point.x >= rect.m_VisibleMin.x && point.x < rect.m_VisibleMax.x && point.y >= rect.m_VisibleMin.y && point.y < rect.m_VisibleMax.y;
+        return PointInRect(point, rect.m_Position, rect.m_Size);
     }
 
     // m_CursorPosition is a byte offset into the UTF-8 m_Text (matching the

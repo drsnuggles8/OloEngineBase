@@ -4204,6 +4204,16 @@ namespace OloEngine
         // factor for ScaleWithScreenSize. Widgets scale their own pixel metrics (font
         // size, dropdown item height) by it so content scales with the rect.
         f32 m_Scale = 1.0f;
+        // The part of the rect the scroll views above it show, in pixels. Only read while
+        // m_Clipped: a view cuts some of the rect off, so drawing and hit tests stop there.
+        glm::vec2 m_VisibleMin = { 0.0f, 0.0f };
+        glm::vec2 m_VisibleMax = { 0.0f, 0.0f };
+        bool m_Clipped = false;
+
+        [[nodiscard]] bool IsVisible() const
+        {
+            return !m_Clipped || (m_VisibleMax.x > m_VisibleMin.x && m_VisibleMax.y > m_VisibleMin.y);
+        }
 
         UIResolvedRectComponent() = default;
         UIResolvedRectComponent(const UIResolvedRectComponent&) = default;

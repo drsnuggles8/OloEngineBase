@@ -216,6 +216,44 @@ TEST_F(UICanvasScaleTest, ScrollViewClampsInCanvasUnitsAtAnyScale)
     EXPECT_NEAR(scroll.m_ScrollPosition.y, 300.0f, kTolerance);
 }
 
+TEST_F(UICanvasScaleTest, AScrollViewCutsOffWhatItDoesNotShowForDrawingAndForThePointer)
+{
+    // A 200 x 100 view at (10, 10), scrolled by 30, with buttons at 0, 100 and 200 units: the first
+    // loses its upper 30, the second its lower 10, and the third is outside.
+    Entity canvas = MakeCanvas(UICanvasScaleMode::ScaleWithScreenSize);
+    Entity view = MakeChild(canvas, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 10.0f, 10.0f }, { 200.0f, 100.0f });
+    auto& scroll = view.AddComponent<UIScrollViewComponent>();
+    scroll.m_ContentSize = { 200.0f, 240.0f };
+    scroll.m_ScrollPosition.y = 30.0f;
+    Entity top = MakeChild(view, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 200.0f, 40.0f });
+    Entity middle = MakeChild(view, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 100.0f }, { 200.0f, 40.0f });
+    Entity below = MakeChild(view, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 200.0f }, { 200.0f, 40.0f });
+    Entity whole = MakeChild(view, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 50.0f }, { 200.0f, 40.0f });
+    for (Entity entity : { top, middle, below, whole })
+        entity.AddComponent<UIButtonComponent>();
+
+    UILayoutSystem::ResolveLayout(*m_Scene, 2560, 1440, glm::mat4(1.0f)); // scale 2
+    const auto rect = [](Entity entity)
+    { return entity.GetComponent<UIResolvedRectComponent>(); };
+    EXPECT_TRUE(rect(top).m_Clipped);
+    EXPECT_NEAR(rect(top).m_VisibleMin.y, 20.0f, kTolerance);
+    EXPECT_NEAR(rect(top).m_VisibleMax.y, 40.0f, kTolerance);
+    EXPECT_NEAR(rect(middle).m_VisibleMax.y, 220.0f, kTolerance);
+    EXPECT_FALSE(rect(below).IsVisible());
+    EXPECT_FALSE(rect(whole).m_Clipped) << "no clip of its own";
+
+    // Over the hidden half of the first button (above the view) and of the second (below it).
+    const auto stateAt = [&](Entity entity, glm::vec2 point)
+    {
+        UIInputSystem::ProcessInput(*m_Scene, point, false, false);
+        return entity.GetComponent<UIButtonComponent>().m_State;
+    };
+    EXPECT_EQ(stateAt(top, { 100.0f, 10.0f }), UIButtonState::Normal);
+    EXPECT_EQ(stateAt(top, { 100.0f, 30.0f }), UIButtonState::Hovered);
+    EXPECT_EQ(stateAt(middle, { 100.0f, 230.0f }), UIButtonState::Normal);
+    EXPECT_EQ(stateAt(middle, { 100.0f, 200.0f }), UIButtonState::Hovered);
+}
+
 TEST_F(UICanvasScaleTest, ANestedCanvasKeepsItsOwnScaleMode)
 {
     // A ConstantPixelSize canvas inside a scale-2 canvas: its 100x40 widget stays

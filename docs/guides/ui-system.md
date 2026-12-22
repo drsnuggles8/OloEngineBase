@@ -143,6 +143,9 @@ All interactive widgets have an `m_Interactable` flag. Set to `false` to disable
 
 **UIScrollViewComponent** — Scrollable content container.
 - `m_ScrollPosition`, `m_ContentSize`
+- Everything under it is cut off at its edges, for drawing and for the pointer. Its children take its
+  scroll position off their own. `StrategyCamera.StepFromInput` takes a `wheelTaken` flag, so a panel
+  that scrolls under the pointer does not zoom the camera too.
 - `m_ScrollDirection` — `Vertical`, `Horizontal`, `Both`
 - `m_ScrollSpeed`
 - `m_ShowHorizontalScrollbar`, `m_ShowVerticalScrollbar`
