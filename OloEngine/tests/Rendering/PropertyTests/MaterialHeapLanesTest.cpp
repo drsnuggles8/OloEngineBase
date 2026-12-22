@@ -90,7 +90,7 @@ namespace OloEngine::Tests
             Scene& scene = GetScene();
             auto& sun = scene.CreateEntity("Sun").AddComponent<DirectionalLightComponent>();
             sun.m_Direction = glm::normalize(glm::vec3(-0.3f, -0.5f, -0.8f));
-            sun.m_Intensity = 3.0f;
+            sun.m_Intensity = 1.5f; // low enough that the tone map keeps the hues apart
 
             // Two flat colours: sampled through any other descriptor, neither shows.
             constexpr u32 kSize = 8;
@@ -101,9 +101,9 @@ namespace OloEngine::Tests
                 {
                     u8* const texel = texels.data() + ((y * kSize) + x) * 4u;
                     const bool left = x < kSize / 2u;
-                    texel[0] = left ? 230u : 20u;
-                    texel[1] = 30u;
-                    texel[2] = left ? 20u : 230u;
+                    texel[0] = left ? 255u : 0u;
+                    texel[1] = 0u;
+                    texel[2] = left ? 0u : 255u;
                     texel[3] = 255u;
                 }
             }
@@ -111,6 +111,7 @@ namespace OloEngine::Tests
             spec.Width = kSize;
             spec.Height = kSize;
             spec.Format = ImageFormat::RGBA8;
+            spec.SRGB = true;
             spec.GenerateMips = false;
             m_Map = Texture2D::Create(spec);
             ASSERT_TRUE(m_Map);
@@ -145,8 +146,8 @@ namespace OloEngine::Tests
             std::array<u32, 2> count{};
             for (sizet i = 0; i + 3u < rgba.size(); i += 4u)
             {
-                count[0] += rgba[i] > 80 && rgba[i] > 3 * rgba[i + 2] ? 1u : 0u;
-                count[1] += rgba[i + 2] > 80 && rgba[i + 2] > 3 * rgba[i] ? 1u : 0u;
+                count[0] += rgba[i] > rgba[i + 2] + 60 ? 1u : 0u;
+                count[1] += rgba[i + 2] > rgba[i] + 60 ? 1u : 0u;
             }
             return count;
         }

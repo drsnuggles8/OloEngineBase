@@ -325,6 +325,24 @@ namespace OloEngine::Tests
             GTEST_SKIP() << "no ray-tracing device in this process: there is no acceleration structure to release";
         const RayTracing::DeformedSurfaceCache& deformed = Renderer3D::GetDeformedSurfaceCache();
 
+        // Something must trace the coat, or it stays out of the acceleration
+        // structure: ray-traced shadows, on the one path that has them. The
+        // shadow settings are process-wide.
+        struct ShadowSettingsRestore
+        {
+            ShadowSettings Settings = Renderer3D::GetShadowMap().GetSettings();
+            ~ShadowSettingsRestore()
+            {
+                Renderer3D::GetShadowMap().SetSettings(Settings);
+            }
+        } const restoreShadows;
+        ShadowSettings traced = restoreShadows.Settings;
+        traced.Enabled = true;
+        traced.Technique = ShadowTechnique::RayTraced;
+        Renderer3D::GetShadowMap().SetSettings(traced);
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
+        Renderer3D::ApplyRendererSettings();
+
         // The backend's own residency: what it allocated and has not retired.
         const auto liveBytes = []()
         {
@@ -339,6 +357,8 @@ namespace OloEngine::Tests
         {
             ASSERT_NO_FATAL_FAILURE(DrawCoat("TracedCoat", 2000u, 8u, 1u));
             ASSERT_NO_FATAL_FAILURE(AddSkinnedMesh());
+            for (auto&& [entity, light] : GetScene().GetAllEntitiesWith<DirectionalLightComponent>().each())
+                light.m_RayTracedShadows = true;
             RunEditorFrames(Camera(), 6u);
             const auto& blas = rayTracing.GetStats().Resident.BlasByClass;
             ASSERT_GT(blas[static_cast<sizet>(RayTracing::GeometryClass::Static)], 0u) << "the body has no BLAS";
