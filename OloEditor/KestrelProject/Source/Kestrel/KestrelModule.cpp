@@ -17,6 +17,7 @@
 #include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Signs/PisteSigns.h"
 #include "Kestrel/Simulation/KestrelFixture.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -62,6 +63,7 @@ namespace OloEngine
         Kestrel::Overlays::Register(registry);
         Kestrel::GuestCrowd::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
+        Kestrel::Signs::Register(registry);
         Kestrel::Stress::RegisterAssets(registry);
         registry.SetWorldStart([](Scene& scene)
                                {

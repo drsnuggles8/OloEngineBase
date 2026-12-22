@@ -24,6 +24,8 @@ Choose **Build → Pistes → Draw a piste** or press **T**. Use **Slope** to pl
 
 Press **F2**, type a name and press **Enter** to keep it. Text follows the active keyboard layout. Hold Backspace to delete repeatedly. A rejected purchase keeps its reason visible until the next edit or retry. **R** cycles the loaded rating choices. Check the advertised and assessed ratings, steepest gradient, cost and any refusal on the status line. Press **Enter** to build when the line is valid. **Esc** cancels the sketch. Editing a sketch is free.
 
+The run's markers and signposts appear by themselves with its name, number and colour, and a rope hangs across it until you open it ([signs](../../OloEditor/KestrelProject/docs/gameplay/piste-network.md#signs)).
+
 Open **Runs** to inspect the named piste. To branch, press **T** again and move close to an existing control point or station. **Snap** shows the node number. Start there and snap the other end to a downstream point to rejoin. Two trails need a junction where they cross. Passing under an aerial lift requires enough clearance above the skiers across the full overlap. The preview explains a refusal. **Ctrl+Z** refunds an eligible placement, **Ctrl+Y** rebuilds it. Undo a dependent branch first.
 
 Select a piste on the ground or in **Build → Built**. Choose **Open** (Ctrl+G) without a test or **Close** (Ctrl+L). On a closed piste, **Edit piste** restores its sketch. X selects a point, click inserts after it, Shift-click moves it and Delete removes it. Enter buys the replacement. Esc discards the sketch. Before first opening use **Undo build**. After opening, **Demolish** (Ctrl+Delete) is paid and closing never restores the refund.

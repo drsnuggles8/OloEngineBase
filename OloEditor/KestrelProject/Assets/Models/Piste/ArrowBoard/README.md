@@ -29,10 +29,14 @@ A part that the game writes on lists its fields in the spec, in the part's own s
 | `Ink` | the text's colour, sRGB |
 | `Align` | `Centre` |
 
-The text has to be drawn **into the surface** (its material, or a decal), not on a sheet laid on it: a few millimetres
-are less than the depth buffer can tell apart far from the world's origin, and the board would hide the text ([the
-rule](../../../../docs/content/asset-quality-standard.md#ground-and-snow)). The painted boards show the size letters
-should have: capitals 40 % of the board's height.
+The text has to be drawn **into the surface**, not on a sheet laid on it: a few millimetres are less than the depth
+buffer can tell apart far from the world's origin, and the board would hide the text ([the
+rule](../../../../docs/content/asset-quality-standard.md#ground-and-snow)). So the game cuts each field out of the
+painted face and closes the hole with a quad that shows the same piece of TrimBoards with the letters on it, from an
+atlas it paints when a name changes (`Source/Kestrel/Signs/SignModels.h`). The fields are repeated there; a test compares
+them with the spec. What a new board needs for that: each field lies in one plane of the painted face, whose texture
+coordinates are an even map of it, and all blank models use one sheet. Capitals are 40 % of the board's height, as on the
+painted boards.
 
 Each `…Snow` part is the same thing after a snowfall. The game does not switch to it yet.
 

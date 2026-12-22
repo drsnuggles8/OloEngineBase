@@ -24,6 +24,30 @@ The tool samples the pinned ground at most five metres apart, within the 128-sam
 
 These are EXP-05 proposals. The preview uses a 12 m snapping radius, a 24 m initial width, a 4 m minimum or the rule's minimum if larger, 6 m/s travel and 50 square metres per skier at the narrower end. The sampling interval, override policy and regional thresholds are experimental too. Visibility, conditions, incidents and grooming are separate work. The sample project uses the European set. `KestrelTrails.RegionalRulesAssessTheSameThirtyPercentDescentDifferently` loads a second convention alongside it.
 
+## Signs
+
+The game puts up the slopes' signs by itself (#2186), derived from this network, the lifts, the buildings and the
+ground whenever one of them changes. They are presentation: nothing in the simulation reads them and the state digest
+does not cover them ([G-17](guests-and-networks.md#g-17)). `Source/Kestrel/Signs/SignLayout.cpp` holds the rules and
+their distances.
+
+| Sign | Where | What it says |
+|---|---|---|
+| Marker | both edges of a run, every 40 m from its start | the run's number, in its colour |
+| Signpost, up to five boards | where a run starts, where runs meet or part, and at each lift station a run touches | every run that goes on from there; the nearest lift by skiing time; food and parking within 250 m, once they have opened |
+| Rope with a board | across a closed run, wherever somebody could enter it from open snow | the run is closed |
+
+- **Number.** A run's ID, which counts the runs in the order they were built. It stays the same when another run is
+  removed. A laboratory network whose IDs are larger than 999 numbers its runs 1, 2, 3 instead.
+- **Colour.** The advertised rating's colour, on the nearest of the three painted boards (blue, red, black).
+- **Name.** As the player typed it, in the capitals of the painted boards. A long name is narrowed, then painted
+  smaller, then on two lines, then shortened with an ellipsis. Forty letters fit. Lifts and buildings have the names
+  their panels show.
+- **Arrows.** A board points along its run. When that is within 30 degrees of the way people come, it leans to 30
+  degrees so that they see its face and not its edge.
+- **Places.** A sign stands on the ground, at most half a metre inside a run's edge (where the trees are cleared), and
+  never in a lift's lane, in the queue below it or in a building. A post that finds no such place within 40 m is left out.
+
 ## Commands and queries
 
 Read the scene's network through `Kestrel::PisteNetwork::Find`. The result is a game-thread read view. Submit edits through the scene's native game command queue. The declarations and payloads are in `Source/Kestrel/Network/KestrelPisteNetwork.h`.

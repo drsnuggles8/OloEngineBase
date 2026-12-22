@@ -41,6 +41,7 @@ namespace Kestrel::GuestCrowd
     struct CrowdState
     {
         ProxyWorld World;
+        Signs::World Signposts;
         std::array<BodyClips, kBodyCount> Clips{};
         std::array<OloEngine::UUID, kBodyCount> Owners{};
         Frame Scratch;
@@ -883,6 +884,7 @@ namespace Kestrel::GuestCrowd
         state.Displayed = displayed;
 
         LiftVisuals::Present(scene, state.World.Cableways, displayed, loadModels);
+        Signs::Present(scene, state.Signposts, loadModels);
         if (!state.Created)
             return;
         Refresh(scene, state.World);
@@ -921,6 +923,12 @@ namespace Kestrel::GuestCrowd
         if (roots.begin() == roots.end())
             return nullptr;
         return &roots.get<CrowdState>(*roots.begin()).World.Cableways;
+    }
+
+    const Signs::World* SignFrame(const Scene& scene)
+    {
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        return roots.begin() == roots.end() ? nullptr : &roots.get<CrowdState>(*roots.begin()).Signposts;
     }
 
     std::array<std::span<const InstanceData>, kBodyCount> Members(const Scene& scene)

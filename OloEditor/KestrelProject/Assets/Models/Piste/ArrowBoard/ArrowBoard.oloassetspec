@@ -22,7 +22,7 @@ AssetSpec:
         Good: >-
           A finger board through the pole, painted on both sides, with an empty number field and room for a name.
         Not there yet: >-
-          The game does not write on it yet (#2186).
+          Its text fields are empty here; the game writes on them (#2186).
         Made in: >-
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardBlueSnow.gltf
@@ -42,7 +42,7 @@ AssetSpec:
         Good: >-
           A finger board through the pole, painted on both sides, with an empty number field and room for a name.
         Not there yet: >-
-          The game does not write on it yet (#2186).
+          Its text fields are empty here; the game writes on them (#2186).
         Made in: >-
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardRed.gltf
@@ -62,7 +62,7 @@ AssetSpec:
         Good: >-
           A finger board through the pole, painted on both sides, with an empty number field and room for a name.
         Not there yet: >-
-          The game does not write on it yet (#2186).
+          Its text fields are empty here; the game writes on them (#2186).
         Made in: >-
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardRedSnow.gltf
@@ -82,7 +82,7 @@ AssetSpec:
         Good: >-
           A finger board through the pole, painted on both sides, with an empty number field and room for a name.
         Not there yet: >-
-          The game does not write on it yet (#2186).
+          Its text fields are empty here; the game writes on them (#2186).
         Made in: >-
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardBlack.gltf
@@ -102,7 +102,7 @@ AssetSpec:
         Good: >-
           A finger board through the pole, painted on both sides, with an empty number field and room for a name.
         Not there yet: >-
-          The game does not write on it yet (#2186).
+          Its text fields are empty here; the game writes on them (#2186).
         Made in: >-
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardBlackSnow.gltf
@@ -122,7 +122,7 @@ AssetSpec:
         Good: >-
           A finger board through the pole, painted on both sides, with an empty number field and room for a name.
         Not there yet: >-
-          The game does not write on it yet (#2186).
+          Its text fields are empty here; the game writes on them (#2186).
         Made in: >-
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardPlain.gltf
@@ -140,7 +140,7 @@ AssetSpec:
         Good: >-
           A finger board through the pole, painted on both sides, with an empty number field and room for a name.
         Not there yet: >-
-          The game does not write on it yet (#2186).
+          Its text fields are empty here; the game writes on them (#2186).
         Made in: >-
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardPlainSnow.gltf
@@ -158,7 +158,7 @@ AssetSpec:
         Good: >-
           A finger board through the pole, painted on both sides, with an empty number field and room for a name.
         Not there yet: >-
-          The game does not write on it yet (#2186).
+          Its text fields are empty here; the game writes on them (#2186).
         Made in: >-
           about 15 minutes with the sheet of blank boards.
     - Mesh: SignpostPole.gltf

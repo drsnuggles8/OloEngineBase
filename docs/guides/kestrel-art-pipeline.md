@@ -78,6 +78,9 @@ to be, with three reference assets and the budgets' reasons, in the
    run `Kestrel-Tests --gtest_filter=KestrelReferenceAssetsInGame.*` with `OLO_KESTREL_INGAME=vulkan` or
    `gl`; it also shows the offices and the valley station on a slope. `OLO_KESTREL_INGAME_LIFT=t_bar` or
    `double_chair` shows that lift instead. The PNGs go to `OloEditor/assets/tests/visual/ingame/`.
+   The markers, signposts and ropes that the game places and writes on:
+   `Kestrel-Tests --gtest_filter=KestrelPisteSignsEvidence.*` with `OLO_KESTREL_SIGNS=vulkan` or `gl`, into
+   `OloEditor/assets/tests/visual/signs/`. `OLO_KESTREL_SIGNS_COST=1` measures a thousand markers instead.
 5. A building gets its model handle in `Buildings.olocontent` (`Mesh:`) once the editor has
    registered the file in `AssetRegistry.oar`.
 
