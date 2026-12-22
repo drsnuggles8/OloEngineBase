@@ -141,8 +141,7 @@ def jump_badly(phase):
                       left=Leg(x=.020, z=.180, tip=.16, yaw=.10, edge=.15), right=Leg(x=-.210, z=.260, y=.03, tip=.26, yaw=-.02),
                       left_arm=Arm(hx=.720, hy=.460, hz=-.420, hold=1, px=.80, py=-.35, pz=-.30, elbow=.3),
                       right_arm=Arm(hx=-.280, hy=1.120, hz=-.120, hold=1, px=-.80, py=-.25, pz=.30, elbow=.6))
-    down = lying().add(height=.020, right_y=.08, right_tip=.12, right_arm_hy=.30, tilt=.12)
-    return poses(phase, (0, ready), (.12, gather()), (.22, spring()), (.35, behind), (.47, flails), (.60, tails), (.74, down), (.86, lying().add(height=.006)), (1, lying()))
+    return settling(phase, (0, ready), (.12, gather()), (.22, spring()), (.35, behind), (.47, flails), (.60, tails), (.74, 1))
 
 
 def hop(phase):
@@ -156,11 +155,35 @@ def hop(phase):
 
 # ── Falling and getting up ───────────────────────────────────────────────────
 
+def settling(phase, *keys):
+    """Keys to a fall that ends lying down: from the last one's time the slide runs out, then the legs, the free
+    arm and last the head come to rest."""
+    *rows, (begins, _) = keys
+    rest = lying()
+
+    def ease_out(start, end):
+        return ease((phase - start) / (end - start))
+
+    if phase <= begins:
+        return poses(phase, *rows, (begins, still_moving(rest)))
+    left = 1 - begins
+    out = still_moving(rest)
+    legs, arm, head = ease_out(begins, begins + .55 * left), ease_out(begins + .20 * left, begins + .80 * left), ease_out(begins + .45 * left, 1)
+    settled = out.blend(rest, ease_out(begins, begins + .7 * left))
+    return settled.but(left=out.left.blend(rest.left, legs), right=out.right.blend(rest.right, legs), right_arm=out.right_arm.blend(rest.right_arm, arm),
+                       nod=mix(out.nod, rest.nod, head), look=mix(out.look, rest.look, head), tilt=mix(out.tilt, rest.tilt, head))
+
+
+def still_moving(rest):
+    return rest.add(height=.018, x=-.03, pitch=.06, roll=.12, right_y=.10, right_tip=.10, right_x=-.05, left_z=-.05, right_arm_hy=.24, right_arm_hz=.10, right_arm_hx=.08,
+                    nod=-.30, tilt=.42)
+
+
 def lying():
     """On the left side in the snow, skis across below, one arm out ahead."""
     return Style(
         height=.170, x=.300, z=-.200, hip_pitch=.10, hip_yaw=.15, hip_roll=-1.30, pitch=.42, yaw=.30, roll=-1.16,
-        nod=.25, look=.45, tilt=-1.02,
+        nod=.34, look=.50, tilt=-1.36,
         left=Leg(x=-.200, z=.120, yaw=.12, edge=.62, knee=.55), right=Leg(x=-.430, z=.300, yaw=.30, edge=.50, knee=.55),
         left_arm=Arm(hx=.98, hy=.075, hz=.33, hold=1, px=.88, py=-.05, pz=.45, elbow=-.2),
         right_arm=Arm(hx=.42, hy=.14, hz=.36, hold=1, px=-.75, py=-.10, pz=.55, elbow=.4))
@@ -178,19 +201,18 @@ def fall(phase):
                         right=Leg(x=-.40, y=.12, z=.22, yaw=.42, edge=.25, tip=.20, knee=.30),
                         left_arm=Arm(hx=.80, hy=.34, hz=.22, hold=1, px=.75, py=-.20, pz=.55, elbow=.1),
                         right_arm=Arm(hx=.12, hy=1.02, hz=.42, hold=1, px=-.75, py=.25, pz=.45, elbow=.8))
-    down = lying().add(height=.012, right_y=.05, right_tip=.05, right_arm_hy=.26, right_arm_hz=.06, tilt=.10, nod=-.05)
-    return poses(phase, (0, start), (.26, caught), (.56, going), (.80, down), (1, lying()))
+    return settling(phase, (0, start), (.24, caught), (.50, going), (.70, 1))
 
 
 SITS_AT = .24  # the phase of GetUp in which somebody sits on the hip
 
 
 def sitting_on_the_hip():
-    return Style(height=.215, x=.330, z=-.160, hip_pitch=.10, hip_yaw=.05, hip_roll=-.62, pitch=.55, yaw=-.05, roll=-.42,
-                 nod=.42, look=-.12, tilt=-.18,
-                 left=Leg(x=-.060, z=.10, edge=.50, knee=.35), right=Leg(x=-.250, z=.16, edge=.45, knee=.35),
-                 left_arm=Arm(hx=.93, hy=.14, hz=.18, hold=1, px=.88, py=-.10, pz=.40, elbow=.0),
-                 right_arm=Arm(hx=-.10, hy=.50, hz=.42, hold=1, px=-.85, py=-.42, pz=-.10, elbow=.2))
+    return Style(height=.205, x=.330, z=-.180, hip_pitch=.14, hip_yaw=.10, hip_roll=-.72, pitch=.44, yaw=.26, roll=-.50,
+                 nod=.50, look=.30, tilt=-.30,
+                 left=Leg(x=-.040, z=.10, edge=.50, knee=.40), right=Leg(x=-.225, z=.15, edge=.45, knee=.40),
+                 left_arm=Arm(hx=.86, hy=.115, hz=-.12, hold=1, px=.90, py=-.10, pz=.10, elbow=.0),
+                 right_arm=Arm(hx=.70, hy=.135, hz=.30, hold=1, px=-.80, py=-.08, pz=.60, elbow=.15))
 
 
 def sit_down_backwards(phase):
@@ -215,16 +237,17 @@ def head_over(phase):
     start = straight(0)
     trips = start.add(height=-.040, z=.150, hip_pitch=.40, pitch=.62, nod=.20, left_z=-.06, right_z=-.10, left_heel=.55, right_heel=.62, left_arm_z=.22,
                       right_arm_z=.20, left_arm_y=.34, right_arm_y=.40, left_arm_elbow=.3, right_arm_elbow=.4)
-    flies = Style(height=.560, z=.300, x=.03, hip_pitch=1.18, pitch=1.36, yaw=.12, roll=-.08, nod=.62,
-                  left=Leg(x=.120, y=.16, z=-.330, tip=-.36, heel=.55, yaw=.10), right=Leg(x=-.150, y=.26, z=-.420, tip=-.46, heel=.50, yaw=-.14),
-                  left_arm=Arm(hx=.420, hy=.480, hz=1.080, hold=1, px=.80, py=-.20, pz=.50), right_arm=Arm(hx=-.440, hy=.420, hz=1.060, hold=1, px=-.80, py=-.20, pz=.50))
-    slams = Style(height=.225, z=.340, x=.06, hip_pitch=1.42, pitch=1.52, yaw=.10, roll=-.10, nod=.85, look=.25,
-                  left=Leg(x=.090, y=.30, z=-.330, tip=-.62, heel=.30, yaw=.16), right=Leg(x=-.200, y=.42, z=-.380, tip=-.74, heel=.30, yaw=-.20),
-                  left_arm=Arm(hx=.560, hy=.090, hz=1.040, hold=1, px=.88, py=-.05, pz=.45), right_arm=Arm(hx=-.520, hy=.090, hz=1.000, hold=1, px=-.88, py=-.05, pz=.45))
-    slides = slams.add(height=-.055, z=-.100, left_z=.09, right_z=.07, left_y=-.20, right_y=-.24, left_tip=.36, right_tip=.42, right_yaw=.16, roll=-.10,
-                       hip_roll=-.10)
-    rolls = lying().add(height=.030, z=.10, hip_roll=.45, roll=.40, pitch=.34, hip_pitch=.30, right_y=.04, right_arm_hy=.10, nod=.20, tilt=.36)
-    return poses(phase, (0, start), (.16, trips), (.31, flies), (.43, slams), (.58, slides), (.80, rolls), (1, lying()))
+    # The skis swing out to the side with the legs, or they would go through him.
+    flies = Style(height=.600, z=.260, x=.04, hip_pitch=.80, hip_yaw=.30, hip_roll=-.35, pitch=1.10, yaw=.62, roll=-.42, nod=.55, look=.40, tilt=-.25,
+                  left=Leg(x=-.080, y=.10, z=-.220, tip=-.16, heel=.35, yaw=-.55), right=Leg(x=-.330, y=.26, z=-.240, tip=-.20, heel=.30, yaw=-.75),
+                  left_arm=Arm(hx=.560, hy=.440, hz=.980, hold=1, px=.85, py=-.22, pz=.42), right_arm=Arm(hx=-.300, hy=.760, hz=.860, hold=1, px=-.90, py=.05, pz=.35, elbow=.4))
+    lands = Style(height=.330, z=.260, x=.140, hip_pitch=.62, hip_yaw=.40, hip_roll=-.90, pitch=.98, yaw=.80, roll=-1.00, nod=.62, look=.55, tilt=-.85,
+                  left=Leg(x=-.260, y=.20, z=-.060, tip=-.06, yaw=-.95, edge=.30, knee=.3), right=Leg(x=-.440, y=.42, z=.000, tip=-.10, yaw=-1.15, edge=.20, knee=.3),
+                  left_arm=Arm(hx=.900, hy=.090, hz=.760, hold=1, px=.88, py=-.05, pz=.40), right_arm=Arm(hx=.100, hy=.420, hz=.840, hold=1, px=-.80, py=.12, pz=.55, elbow=.4))
+    slides = Style(height=.205, z=.060, x=.240, hip_pitch=.26, hip_yaw=.20, hip_roll=-1.36, pitch=.62, yaw=.46, roll=-1.24, nod=.36, look=.40, tilt=-1.12,
+                   left=Leg(x=-.260, y=.02, z=.080, tip=.0, yaw=-.45, edge=.55, knee=.5), right=Leg(x=-.520, y=.16, z=.220, tip=.04, yaw=-.55, edge=.40, knee=.5),
+                   left_arm=Arm(hx=.980, hy=.120, hz=.500, hold=1, px=.88, py=-.05, pz=.44), right_arm=Arm(hx=.330, hy=.260, hz=.560, hold=1, px=-.78, py=.0, pz=.58, elbow=.4))
+    return settling(phase, (0, start), (.15, trips), (.29, flies), (.41, lands), (.60, slides), (.80, 1))
 
 
 def get_up(phase, standing):
@@ -240,4 +263,13 @@ def get_up(phase, standing):
     stands = standing.add(height=-.020, pitch=.12, x=.018, roll=-.02, nod=.10).but(
         left_arm=replace(standing.left_arm, plant=0, px=.20, py=-.95, pz=.24, y=-.32, z=.24),
         right_arm=replace(standing.right_arm, plant=0, px=-.18, py=-.95, pz=.26, y=-.32, z=.26))
-    return poses(phase, (0, lying()), (SITS_AT, sitting_on_the_hip()), (.48, crouch), (.68, rises), (.85, stands), (1, standing))
+    sits = sitting_on_the_hip()
+    # Off the hip with both hands, a breath, then the poles.
+    pushes = sits.but(height=.330, x=.250, z=-.220, hip_pitch=.34, hip_roll=-.48, pitch=.72, yaw=.16, roll=-.36, nod=.55, look=.10, tilt=-.20,
+                      left=Leg(x=.010, z=.09, edge=.34, knee=.25), right=Leg(x=-.170, z=.10, edge=.32, knee=.25))
+    # From here the right hand lets go of the snow and takes its pole across,
+    # well in front of the knees.
+    lets_go = pushes.blend(crouch, .35).but(right_arm=replace(crouch.right_arm, plant=0, hx=.300, hy=.440, hz=.640, px=-.76, py=-.25, pz=.62))
+    reaches = pushes.blend(crouch, .70).but(right_arm=replace(crouch.right_arm, plant=0, hx=-.200, hy=.610, hz=.560, px=-.75, py=-.42, pz=.45))
+    return poses(phase, (0, lying()), (.12, lying().blend(sits, .45).add(height=.02, nod=.10)), (SITS_AT, sits), (.33, sits.add(nod=-.18, look=-.35, pitch=-.05)), (.41, pushes),
+                 (.48, lets_go), (.55, reaches), (.63, crouch), (.71, crouch.add(height=.025, nod=-.16, pitch=-.04)), (.82, rises), (.93, stands), (1, standing))

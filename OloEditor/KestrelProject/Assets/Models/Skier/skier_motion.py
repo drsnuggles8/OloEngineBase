@@ -45,7 +45,7 @@ CLIPS = (
     Clip("CarveLeft", 1.60, True),
     Clip("CarveRight", 1.60, True),
     Clip("Fall", .90, False, FAST),
-    Clip("GetUp", 2.10, False, FAST),
+    Clip("GetUp", 4.20, False, FAST),
     Clip("Queue", 3.20, True),
     Clip("Chair", 2.40, True),
     Clip("TBar", 2.00, True),
@@ -179,7 +179,7 @@ def t_bar(phase):
 def lift_ready(kind):
     if kind == "BoardBar":
         # Knees soft, looking back past the inside shoulder, a glove back for the stem.
-        return Style(.850, x=.02, z=-.040, hip_pitch=.10, hip_yaw=.20, pitch=.22, yaw=.52, roll=-.05, nod=.10, look=1.25, tilt=-.05,
+        return Style(.850, x=.02, z=-.040, hip_pitch=.10, hip_yaw=.30, pitch=.20, yaw=.74, roll=-.06, nod=.12, look=1.80, tilt=-.08,
                      left=Leg(x=.125, z=.050), right=Leg(x=-.115, z=-.010),
                      left_arm=Arm(hx=.500, hy=1.090, hz=-.020, hold=1, px=.22, py=-.78, pz=-.58, elbow=.20),
                      right_arm=Arm(x=-.300, y=-.350, z=.330, px=-.20, py=-.80, pz=-.52, elbow=.10))
@@ -197,7 +197,11 @@ def board(name, phase):
         lift_off = still.blend(ready, ease(phase / .375))
         return lift_off.add(height=-.012 * settle)
     if name == "BoardBar":
-        return ready.blend(t_bar(0), ease((phase - HALF) / HALF))
+        # The hand sets the bar under the seat, then it pulls: the trunk stays behind, the knees give.
+        under = ready.blend(t_bar(0), .45).but(look=1.05, nod=.26, yaw=.42, left_arm=replace(ready.left_arm, hx=.400, hy=.900, hz=-.130))
+        tug = pulse(phase, .66, .74, .77, .94)
+        return poses(phase, (HALF, ready), (.66, under), (.84, t_bar(0).add(look=.10)), (1, t_bar(0))).add(
+            pitch=-.17 * tug, hip_pitch=-.07 * tug, nod=-.10 * tug, height=-.045 * tug, z=.030 * tug, right_arm_y=.09 * tug, right_arm_z=.05 * tug)
     # Sits down into the seat before the feet leave the snow.
     seated = chair(0)
     onto = ready.blend(seated, .5).but(height=.640, z=-.230, pitch=.30, look=.45, nod=.12, left=Leg(x=.120, z=.120), right=Leg(x=-.115, z=.100),

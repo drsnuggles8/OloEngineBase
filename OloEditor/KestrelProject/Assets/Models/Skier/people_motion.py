@@ -34,7 +34,7 @@ def wait_cold(phase, still):
         free = pulse(phase, .02, .09, .40, .48)
         beat = .5 - .5 * cos(tau * 6 * (phase - .10) / .30) if .10 < phase < .40 else 0
         stamp = sin(tau * 3 * (phase - .10) / .30) if .10 < phase < .40 else 0
-        style = hands_free(still, free, (.095 + .115 * beat, 1.170 + .02 * beat, .330, .30, -.12, .25), (-.095 - .115 * beat, 1.150 - .02 * beat, .335, -.30, -.10, .25))
+        style = hands_free(still, free, (.042 + .150 * beat, 1.165 + .03 * beat, .340, .34, -.12, .20), (-.042 - .150 * beat, 1.150 + .03 * beat, .345, -.34, -.10, .20))
         return style.add(pitch=.05 * free, nod=.12 * free, shrug=.018 * free, height=-.012 * free - .010 * abs(stamp), x=.026 * free + .020 * stamp,
                          hip_roll=.05 * free + .035 * stamp, left_y=.055 * max(0, -stamp), right_y=.055 * max(0, stamp), look=.10 * free)
     shiver = pulse(phase, .515, .575, .69, .75)
@@ -55,17 +55,18 @@ def wait_talk(phase, still):
         late = pulse(phase, .035, .115, .41, .485)
         tells = pulse(phase, .11, .17, .33, .40)
         beat = ripple(phase, (6, .7, .1), (10, .5, .4)) * tells
-        lifted = replace(still.right_arm, plant=0, hold=1, hx=-.150 + .07 * tells, hy=1.150 + .05 * beat, hz=.360 + .03 * beat, px=-.36, py=-.92, pz=-.16, elbow=.12)
+        lifted = replace(still.right_arm, plant=0, hold=1, hx=-.170 + .06 * tells - .10 * beat, hy=1.130 + .11 * beat, hz=.370 + .07 * beat, px=-.40, py=-.92, pz=-.16, elbow=.12)
         return still.but(right_arm=still.right_arm.blend(lifted, tells)).add(
-            look=1.02 * turned, yaw=.42 * late, hip_yaw=.16 * late, nod=.05 * beat - .02 * turned, tilt=.05 * turned + .04 * beat, x=.050 * late,
+            look=1.02 * turned, yaw=.42 * late, hip_yaw=.16 * late, nod=.08 * beat - .02 * turned, tilt=.05 * turned + .06 * beat, x=.050 * late + .012 * beat,
             hip_roll=.090 * late, roll=-.050 * late, pitch=.03 * late + .02 * beat, left_z=-.03 * late, right_z=.03 * late)
     turned = pulse(phase, .52, .60, .90, .98)
     late = pulse(phase, .535, .615, .91, .985)
     nods = pulse(phase, .61, .64, .70, .73) * (.5 - .5 * cos(tau * 3 * (phase - .61) / .12))
     laughs = pulse(phase, .74, .78, .85, .90)
     shake = sin(tau * 5 * (phase - .74) / .16) * laughs
-    return still.add(look=-.98 * turned, yaw=-.36 * late, hip_yaw=-.12 * late, tilt=-.07 * turned, nod=.17 * nods - .24 * laughs + .03 * shake, pitch=-.09 * laughs + .02 * shake,
-                     shrug=.010 * laughs + .008 * shake, x=.012 * late, roll=-.03 * late, height=.004 * shake)
+    rock = sin(tau * 1.5 * (phase - .74) / .16)
+    return still.add(look=-.98 * turned, yaw=-.36 * late, hip_yaw=-.12 * late, tilt=-.07 * turned, nod=.17 * nods - .22 * laughs + .06 * shake, pitch=(-.10 + .07 * rock) * laughs + .035 * shake,
+                     shrug=.016 * laughs + .016 * shake, x=.012 * late + .020 * rock * laughs, roll=-.03 * late + .03 * rock * laughs, height=.008 * shake - .012 * laughs)
 
 
 # ── On foot ──────────────────────────────────────────────────────────────────
@@ -73,13 +74,14 @@ def wait_talk(phase, still):
 LOOSE = dict(x=.225, y=-.500, z=.060, slack=1)  # an empty hand beside the thigh
 
 
-def stride(phase, length, height, stiff=0.0, lean=.05, swing=1.0):
-    """One walking cycle of two steps, `length` metres long. The left heel lands at phase 0."""
+def stride(phase, length, height, stiff=0.0, lean=.05, swing=1.0, front=.30):
+    """One walking cycle of two steps, `length` metres long. The left heel lands at phase 0,
+    `front` of the cycle's length ahead of the body: less for somebody who pushes behind them."""
     STANCE = .60
 
     def leg(t):
         # On the ground the foot goes back at the walking speed; then it swings through.
-        ahead = .30 * length
+        ahead = front * length
         behind = ahead - length * STANCE
         t %= 1
         if t < STANCE:
@@ -159,8 +161,8 @@ def talk(phase):
     folds = pulse(phase, .53, .63, .88, .98)
     nods = pulse(phase, .66, .69, .75, .78) * (.5 - .5 * cos(tau * 3 * (phase - .66) / .12))
     return base.add(look=-.88 * turned, yaw=-.40 * late, hip_yaw=-.14 * late, nod=.16 * nods, tilt=-.06 * turned, pitch=-.03 * folds, x=.012 * late, roll=-.03 * late,
-                    left_arm_x=-.300 * folds, left_arm_y=.265 * folds, left_arm_z=.180 * folds, right_arm_x=.300 * folds, right_arm_y=.305 * folds, right_arm_z=.215 * folds,
-                    left_arm_elbow=.40 * folds, right_arm_elbow=.40 * folds)
+                    left_arm_x=-.385 * folds, left_arm_y=.300 * folds, left_arm_z=.165 * folds, right_arm_x=.375 * folds, right_arm_y=.235 * folds, right_arm_z=.200 * folds,
+                    left_arm_elbow=.25 * folds, right_arm_elbow=.25 * folds)
 
 
 SEAT = .45        # a bench's height
@@ -202,7 +204,7 @@ def eat(phase):
     """At a table. First half: three spoonfuls, the left hand by the bowl. Second half: a drink from a mug and a
     look round. Both halves begin and end alike; a bowl, a spoon and a mug can be modelled on the pole joints."""
     base = breathing(seated(), phase, 2).add(pitch=.13, nod=.10)
-    mouth = (-.030, 1.215, -.145)
+    mouth = (-.050, 1.055, -.020)  # the hand's place with a spoon or a mug at the lips
 
     def at(x, y, z):
         return dict(hx=x, hy=y, hz=z, hold=1)
@@ -216,13 +218,13 @@ def eat(phase):
         right = at(*hand)
         left = at(.115 * away + .170 * (1 - away), TABLE + .075, .055 * away + .020 * (1 - away))
         return base.but(left_arm=replace(base.left_arm, **left, elbow=.15), right_arm=replace(base.right_arm, **right, elbow=.15 - 1.0 * lift)).add(
-            pitch=.10 * away - .02 * lift, nod=.24 * away - .14 * lift)
+            pitch=.10 * away + .07 * lift, nod=.24 * away - .06 * lift)
     takes = pulse(phase, .52, .57, .87, .93)
     drinks = pulse(phase, .57, .64, .71, .79)
     looks = pulse(phase, .76, .81, .90, .97)
-    mug = tuple(mix(mix(r, b, takes), m, drinks) for r, b, m in zip((rest_right["hx"], rest_right["hy"], rest_right["hz"]), (-.140, TABLE + .105, .080), (-.045, 1.235, -.165)))
+    mug = tuple(mix(mix(r, b, takes), m, drinks) for r, b, m in zip((rest_right["hx"], rest_right["hy"], rest_right["hz"]), (-.140, TABLE + .105, .080), (-.050, 1.085, -.035)))
     return base.but(left_arm=replace(base.left_arm, **rest_left, elbow=.15), right_arm=replace(base.right_arm, **at(*mug), elbow=.15 - .9 * drinks)).add(
-        pitch=-.06 * drinks - .05 * looks, nod=-.26 * drinks - .08 * looks, look=.70 * looks, yaw=.14 * looks)
+        pitch=-.03 * drinks - .05 * looks, nod=-.20 * drinks - .08 * looks, look=.70 * looks, yaw=.14 * looks)
 
 
 def sit_talk(phase):
@@ -271,7 +273,7 @@ def sled(phase):
     x, y, z = HANDLES
     leg = Leg(x=.330 + .010 * push, yaw=-.275 - .020 * push, edge=-.24 - .05 * push, knee=-.22)
     arm = Arm(hx=x, hy=y + .010 * late, hz=z + .014 * late, hold=1, px=.30, py=-.62, pz=-.72, elbow=.05)
-    return Style(height=.790 - .014 * push, z=-.070, hip_pitch=.20, pitch=.42 + .03 * late, yaw=-.17 * back, nod=.14 - .06 * back, look=-1.05 * back, tilt=-.06 * back,
+    return Style(height=.778 - .026 * push, x=.014 * ripple(phase, (1, 1, .3)), z=-.120 - .012 * push, hip_pitch=.10, pitch=.20 + .06 * late, roll=.03 * ripple(phase, (1, 1, .4)), yaw=-.15 * back, nod=.10 - .06 * back, look=-1.05 * back, tilt=-.06 * back,
                  left=leg.but(z=.010), right=leg.but(z=-.015).mirror(), left_arm=arm, right_arm=arm.mirror())
 
 
@@ -302,15 +304,17 @@ def instruct(phase, still):
                                         hip_roll=.09 * points, roll=-.04 * points)
 
 
-ROLLER_LENGTH = .92  # metres for two steps in front of the snow roller
+ROLLER_LENGTH = .84  # metres for two steps in front of the snow roller
 
 
 def pull_roller(phase):
     """Drawing the wooden snow roller: the crossbar at the belly, the whole weight leaning into it, short digging steps."""
-    base = stride(phase, ROLLER_LENGTH, .850, stiff=.6, lean=.52, swing=0)
-    heave = cos(2 * tau * (phase - .10))
-    arm = Arm(hx=.300, hy=.965 + .008 * heave, hz=.400, hold=1, px=.85, py=-.25, pz=-.10, elbow=.35)
-    return base.add(z=.090, hip_pitch=.12, pitch=.03 * heave, nod=.24, height=-.008 * heave).but(left_arm=arm, right_arm=arm.mirror())
+    base = stride(phase, ROLLER_LENGTH, .772, stiff=.6, lean=.86, swing=0, front=.10)
+    heave = cos(2 * tau * (phase - .14))
+    # The body hangs in the bar well ahead of the feet, the long rear leg pushes.
+    arm = Arm(hx=.310, hy=.905 + .010 * heave, hz=.620 + .015 * heave, hold=1, px=.85, py=-.25, pz=-.10, elbow=.35)
+    return base.add(z=.250 + .018 * heave, hip_pitch=.10, pitch=.05 * heave, nod=.34 + .05 * heave, height=-.014 * heave, shrug=.012, left_z=-.030, right_z=-.030).but(
+        left_arm=arm, right_arm=arm.mirror())
 
 
 SHOVEL_GRIP = .420  # from the upper hand down the shaft to the lower one
