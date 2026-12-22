@@ -655,10 +655,10 @@ namespace Kestrel.UI
             ExpectEqual("0,100,0", string.Join(",", LiftQueueCard.Percentages(0, 9, 0)), "one skill is all of it");
             var lines = LiftQueueCard.Explanation(new Queue
             {
-                QueueCause = "More riders join than the 600 an hour it can carry.",
+                QueueCause = "At its limit of 600 an hour: 75 joined in the last 5 min, 50 boarded.",
                 QueueRemedy = "A second lift here, a type that carries more, or a run to another lift."
             });
-            ExpectEqual("More riders join than the 600 an hour it can carry. Helps: A second lift here, a type that carries more, or a run to another lift.",
+            ExpectEqual("At its limit of 600 an hour: 75 joined in the last 5 min, 50 boarded. Helps: A second lift here, a type that carries more, or a run to another lift.",
                         string.Join(" ", lines), "the cause, then what helps, nothing dropped");
             foreach (string line in lines)
                 Expect(line.Length <= 60, $"a line fits the card: '{line}'");

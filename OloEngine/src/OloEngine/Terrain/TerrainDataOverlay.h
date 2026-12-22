@@ -118,7 +118,9 @@ namespace OloEngine
         // so one texel covers the terrain's width / Resolution.
         u32 Resolution = 2048;
         // Bake only a square window of that image: its first texel and its side (0: the whole
-        // image). The window holds the texels the whole image has there.
+        // image). The window holds the texels the whole image has there, except that its edge
+        // ends a class as the whole image's edge does: a class it cuts is outlined along the
+        // cut. CropTerrainOverlay's window cuts none.
         glm::uvec2 WindowOrigin{ 0u };
         u32 WindowSide = 0;
         // Pattern repeat in texels, and the marks' width within it.

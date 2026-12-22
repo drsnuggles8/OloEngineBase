@@ -48,10 +48,10 @@ namespace Kestrel::GuestFlow
     inline constexpr u32 kStrongFlow = 900;
     // Below this share of missed seats, loading is not what holds a lift back.
     inline constexpr u32 kSlowLoadingPercent = 5;
-    // How far back a queue's arrivals are counted, and the share of what the lift carries
-    // below which they say that the queue is clearing. A resort whose guests ride and queue
-    // again hovers near 100, so a queue that only wavers keeps one explanation.
-    inline constexpr u32 kArrivalWindowSeconds = 10 * 60;
+    // How far back a queue's arrivals and boardings are counted, and the arrivals per hundred
+    // boardings below which the queue is clearing. Guests who ride and queue again keep a busy
+    // lift near 100, so a queue that only wavers keeps one explanation.
+    inline constexpr u32 kTrendMinutes = 5;
     inline constexpr u32 kClearingPercent = 80;
 
     enum class Crowding : u8
@@ -76,9 +76,9 @@ namespace Kestrel::GuestFlow
     {
         None,       // nobody waits
         Accepted,   // the wait is one guests accept
-        Full,       // riders join at least about as fast as the lift carries them
+        Full,       // the wait is long and the lift fills every seat
         Loading,    // the same, and less skilled riders miss a share of the seats
-        Clearing,   // the wait is long, but clearly fewer join now than the lift carries
+        Clearing,   // the wait is long, but clearly fewer joined lately than boarded
         NotServing, // the lift takes no new riders
     };
 
@@ -92,8 +92,9 @@ namespace Kestrel::GuestFlow
         Lifts::StopCause Cause = Lifts::StopCause::None;
         u32 Waiting = 0;
         std::array<u32, Lifts::kSkillCount> Skills{}; // of those waiting
-        u32 WaitSeconds = 0;                          // 0 unless the lift serves its queue
-        u32 JoiningPerHour = 0;                       // riders who joined the queue, over the last ten minutes
+        u32 WaitSeconds = 0;                          // Lifts::QueueWaitSeconds
+        u32 Joined = 0;                               // of those waiting, in the last kTrendMinutes
+        u32 Boarded = 0;                              // in the last kTrendMinutes
         u32 RatedPerHour = 0;
         u32 ActualPerHour = 0;
         u32 MissedPercent = 0; // of the seats those waiting are offered (Lifts::QueueMissedPercent)
@@ -117,9 +118,6 @@ namespace Kestrel::GuestFlow
     [[nodiscard]] bool WaitsTooLong(const LiftFlow& lift);
     // 0 without a queue, else 1 to 7: how big the queue's mark is.
     [[nodiscard]] u32 QueueLevel(u32 waiting);
-    // What the lift can carry of the riders it has: its rating, less the seats they miss when
-    // that is what holds it back.
-    [[nodiscard]] u32 CarriesPerHour(const LiftFlow& lift);
     [[nodiscard]] QueueReason ReasonOf(const LiftFlow& lift);
 
     // In words: why the queue is what it is, and what shortens it (empty when

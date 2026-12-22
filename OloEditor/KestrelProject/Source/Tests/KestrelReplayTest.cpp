@@ -1768,11 +1768,11 @@ namespace Kestrel::Tests
                     u64 terrain = 0;
                     std::string reason;
                     EXPECT_TRUE(Overlays::Describe(stepped, Overlays::Kind::Guests, description, reason)) << reason;
-                    // A world without a parcel terrain has nothing to draw on.
-                    shownOn = Overlays::BuildField(stepped, Overlays::Kind::Guests, field, terrain, reason) ? terrain : 0;
+                    ASSERT_TRUE(Overlays::BuildField(stepped, Overlays::Kind::Guests, field, terrain, reason)) << reason;
+                    shownOn = terrain;
                     presentation.Region = CropTerrainOverlay(field).Region;
                 }
-                if (shownOn != 0 && phase % 2 == 0)
+                if (phase % 2 == 0)
                     stepped.ScriptSetTerrainOverlay(UUID(shownOn), phase == 0 ? texture : nullptr, presentation);
             };
         }
@@ -1784,11 +1784,12 @@ namespace Kestrel::Tests
         EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
         if (variant.GuestCrowd && scenario.ExpectGuests)
             EXPECT_GT(mostDrawn, 0u) << "the crowd drew guests, so the case is not vacuous";
+        if (variant.GuestFlow)
+            EXPECT_GT(framesOn, 0u) << "the overlay was on the terrain";
         if (variant.GuestFlow && scenario.ExpectGuests)
         {
             EXPECT_GT(mostRead, 0u) << "the overlay read guests, so the case is not vacuous";
-            EXPECT_GT(framesOn, 0u) << "the overlay was on the terrain";
-            EXPECT_GT(framesOff, 1u) << "and taken off it again";
+            EXPECT_GT(framesOff, 1u) << "and the overlay was taken off again";
         }
         RecordProperty("overlay_frames_on", std::to_string(framesOn));
         RecordProperty("checkpoints", std::to_string(report.CheckpointsCompared));

@@ -91,13 +91,15 @@ namespace Kestrel::Tests
             return numbers;
         }
 
-        LiftFlow QueueOf(u32 waiting, u32 waitMinutes, u32 missedPercent, u32 joining = 900, Lifts::LiftState state = Lifts::LiftState::Running)
+        // A lift that boarded 50 in the last five minutes.
+        LiftFlow QueueOf(u32 waiting, u32 waitMinutes, u32 missedPercent, u32 joined = 75, Lifts::LiftState state = Lifts::LiftState::Running)
         {
             LiftFlow lift;
             lift.State = state;
             lift.Waiting = waiting;
             lift.WaitSeconds = waitMinutes * 60;
-            lift.JoiningPerHour = joining;
+            lift.Joined = std::min(joined, waiting);
+            lift.Boarded = 50;
             lift.RatedPerHour = 600;
             lift.MissedPercent = missedPercent;
             return lift;
@@ -337,14 +339,15 @@ namespace Kestrel::Tests
         EXPECT_EQ(ReasonOf(QueueOf(120, 11, 4)), QueueReason::Full);
         EXPECT_EQ(ReasonOf(QueueOf(120, 11, 5)), QueueReason::Loading);
         EXPECT_EQ(ReasonOf(QueueOf(120, 90, 0, 0, Lifts::LiftState::Closing)), QueueReason::NotServing);
-        EXPECT_EQ(ReasonOf(QueueOf(120, 11, 0, 479)), QueueReason::Clearing) << "clearly fewer join than the 600 it carries";
-        EXPECT_EQ(ReasonOf(QueueOf(120, 11, 0, 480)), QueueReason::Full) << "a queue that only wavers keeps its cause";
-        EXPECT_EQ(ReasonOf(QueueOf(120, 11, 50, 300)), QueueReason::Loading) << "300 join and 300 are carried";
+        EXPECT_EQ(ReasonOf(QueueOf(120, 11, 0, 39)), QueueReason::Clearing) << "clearly fewer joined than the 50 who boarded";
+        EXPECT_EQ(ReasonOf(QueueOf(120, 11, 50, 39)), QueueReason::Clearing);
+        EXPECT_EQ(ReasonOf(QueueOf(120, 11, 0, 40)), QueueReason::Full) << "a queue that only wavers keeps its cause";
+        EXPECT_EQ(ReasonOf(QueueOf(30, 11, 50, 30)), QueueReason::Loading) << "all 30 joined just now, and already wait too long";
 
-        EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 0)), "More riders join than the 600 an hour it can carry.");
-        EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 0, 590)), "About as many riders join as the 600 an hour it can carry.");
-        EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 0, 0)), "Getting shorter: fewer riders join than the 600 an hour it can carry.");
-        EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 28)), "More riders join than the 432 an hour it can carry: less skilled riders miss 28 % of its seats.");
+        EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 0)), "At its limit of 600 an hour: 75 joined in the last 5 min, 50 boarded.");
+        EXPECT_EQ(DescribeQueue(QueueOf(75, 11, 0)), "At its limit of 600 an hour: at least 75 joined in the last 5 min, 50 boarded.");
+        EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 28)), "Less skilled riders miss 28 % of its seats: 75 joined in the last 5 min, 50 boarded.");
+        EXPECT_EQ(DescribeQueue(QueueOf(120, 11, 0, 0)), "Getting shorter: 0 joined in the last 5 min, 50 boarded.");
         for (const auto& lift : { QueueOf(0, 0, 0), QueueOf(5, 2, 0), QueueOf(120, 11, 0, 0), QueueOf(120, 90, 0, 0, Lifts::LiftState::Closing) })
             EXPECT_TRUE(DescribeRemedy(lift).empty()) << "nothing to fix, nothing offered: " << DescribeQueue(lift);
         for (const auto& lift : { QueueOf(120, 11, 0), QueueOf(120, 11, 28) })
@@ -456,5 +459,22 @@ namespace Kestrel::Tests
             onTop += busy ? 1u : 0u;
         }
         EXPECT_EQ(onTop, 2u) << "both stretches cover the point, so each is on top when it is the full one";
+
+        // The tow is closed and draws no arrows: a run drawn over its line is what shows there,
+        // and its line answers only where nothing else is drawn.
+        const auto& network = *PisteNetwork::Find(*scene);
+        ASSERT_EQ(Read(*scene).Lifts.Num(), 1);
+        const u64 tow = Read(*scene).Lifts[0].Id;
+        const auto& line = network.GetGraph().Segments.at(tow);
+        const auto metres = [&](u64 node)
+        {
+            const auto at = network.GetNodes().at(node).Position;
+            return glm::vec3(static_cast<f32>(at.X), 0.0f, static_cast<f32>(at.Z)) * 0.01f;
+        };
+        const glm::vec3 bottom = metres(line.From), top = metres(line.To);
+        const glm::vec3 nearTop = top + glm::normalize(bottom - top) * 5.0f;
+        EXPECT_TRUE(DescribeAt(*scene, nearTop).starts_with("Larch Meadow: ")) << DescribeAt(*scene, nearTop);
+        EXPECT_EQ(LiftAt(*scene, nearTop), 0u);
+        EXPECT_EQ(LiftAt(*scene, (bottom + top) * 0.5f), tow);
     }
 } // namespace Kestrel::Tests

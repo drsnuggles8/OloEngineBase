@@ -1189,7 +1189,7 @@ namespace Kestrel::LiftVisuals
                 }
                 present.insert(record.Id);
                 line.Status = lift ? Lifts::StatusOf(scene, *lift) : Lifts::Status{ Lifts::LiftState::Stopped, Lifts::StopCause::NotInNetwork };
-                line.WaitSeconds = lift && Lifts::ServesQueue(line.Status.State) ? Lifts::WaitEstimateSeconds(scene, *lift) : 0;
+                line.WaitSeconds = lift ? Lifts::QueueWaitSeconds(scene, *lift, line.Status.State) : 0;
                 Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, scene.GetWindSettings());
                 if (lift)
                 {

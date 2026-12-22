@@ -815,26 +815,31 @@ namespace Kestrel::Lifts
             return it != lifts.BuiltAtCache.end() && it->Object == object ? std::optional<u64>(it->BuiltAt) : std::nullopt;
         }
 
-        // The seats the riders waiting now need, in hundredths: a rider with a loading share
-        // of 60 % needs 1.66.
-        u64 SeatHundredths(const Lift& lift, const Machine& machine, bool disruption)
+        // An estimate of the wait of a rider with the riders `ahead` (per skill) in front of
+        // it: the next carrier, then the seats they need at their skills' loading shares at the
+        // machine's carrier rate. The rider's own missed seats and the
+        // lift's current loading credit are not counted.
+        u32 ExpectedWaitSeconds(const Lift& lift, const std::array<u32, kSkillCount>& ahead, const Machine& machine, bool disruption)
         {
-            u64 seats = 0;
+            u64 seatHundredths = 0;
             for (u32 skill = 0; skill < kSkillCount; ++skill)
-                seats += static_cast<u64>(lift.Queued[skill]) * (10'000 / (disruption ? machine.LoadingPercent[skill] : 100u));
-            return seats;
+                seatHundredths += static_cast<u64>(ahead[skill]) * (10'000 / (disruption ? machine.LoadingPercent[skill] : 100u));
+            const u64 firstCarrier = machine.IntervalMs - std::min(lift.CarrierPhaseMs, machine.IntervalMs - 1);
+            const u64 milliseconds = firstCarrier + seatHundredths * machine.IntervalMs / (100ull * machine.CarrierCapacity);
+            return static_cast<u32>(std::min<u64>(milliseconds / 1'000, std::numeric_limits<u32>::max()));
         }
 
-        // An estimate of the wait of a rider joining now: the next carrier, then
-        // the seats the queue ahead needs at its skills' loading shares at the
-        // machine's carrier rate. The joining rider's own missed seats and the
-        // lift's current loading credit are not counted.
-        u32 ExpectedWaitSeconds(const Lift& lift, const Machine& machine, bool disruption)
+        // QueueWaitSeconds, with the machine at hand.
+        u32 ShownWaitSeconds(const Lift& lift, const Machine& machine, bool disruption, LiftState state)
         {
-            // The next carrier, then the seats the queue ahead needs.
-            const u64 firstCarrier = machine.IntervalMs - std::min(lift.CarrierPhaseMs, machine.IntervalMs - 1);
-            const u64 milliseconds = firstCarrier + SeatHundredths(lift, machine, disruption) * machine.IntervalMs / (100ull * machine.CarrierCapacity);
-            return static_cast<u32>(std::min<u64>(milliseconds / 1'000, std::numeric_limits<u32>::max()));
+            if (state == LiftState::Running)
+                return ExpectedWaitSeconds(lift, lift.Queued, machine, disruption);
+            if (state != LiftState::Closing || lift.QueueLength() == 0)
+                return 0;
+            // Nobody joins behind the last rider, so its wait is the longest.
+            auto ahead = lift.Queued;
+            --ahead[static_cast<u32>(lift.Queue.Last().Level)];
+            return ExpectedWaitSeconds(lift, ahead, machine, disruption);
         }
 
         void Publish(Scene& scene, Timestep)
@@ -925,7 +930,7 @@ namespace Kestrel::Lifts
                 beginners[row] = lift.Queued[static_cast<u32>(Skill::Beginner)];
                 intermediates[row] = lift.Queued[static_cast<u32>(Skill::Intermediate)];
                 // A wait only while somebody boards.
-                wait[row] = machine && ServesQueue(status.State) ? ExpectedWaitSeconds(lift, *machine, lifts->LoadingDisruption) : 0;
+                wait[row] = machine ? ShownWaitSeconds(lift, *machine, lifts->LoadingDisruption, status.State) : 0;
                 onLine[row] = lift.OnLine();
                 length[row] = lift.LengthMetres;
                 rise[row] = lift.RiseMetres;
@@ -1187,7 +1192,15 @@ namespace Kestrel::Lifts
         const Component* lifts = Find(scene);
         const auto content = Content::ForScene(scene);
         const auto& machine = MachineFor(content.Raw(), lift);
-        return machine ? ExpectedWaitSeconds(lift, *machine, !lifts || lifts->LoadingDisruption) : 0;
+        return machine ? ExpectedWaitSeconds(lift, lift.Queued, *machine, !lifts || lifts->LoadingDisruption) : 0;
+    }
+
+    u32 QueueWaitSeconds(const Scene& scene, const Lift& lift, LiftState state)
+    {
+        const Component* lifts = Find(scene);
+        const auto content = Content::ForScene(scene);
+        const auto& machine = MachineFor(content.Raw(), lift);
+        return machine ? ShownWaitSeconds(lift, *machine, !lifts || lifts->LoadingDisruption, state) : 0;
     }
 
     u32 QueueMissedPercent(const Scene& scene, const Lift& lift)
@@ -1195,10 +1208,17 @@ namespace Kestrel::Lifts
         const Component* lifts = Find(scene);
         const auto content = Content::ForScene(scene);
         const auto& machine = MachineFor(content.Raw(), lift);
-        if (!machine || lift.QueueLength() == 0)
+        if (!machine || (lifts && !lifts->LoadingDisruption))
             return 0;
-        const u64 seats = SeatHundredths(lift, *machine, !lifts || lifts->LoadingDisruption);
-        return static_cast<u32>((seats - 100ull * lift.QueueLength()) * 100 / seats);
+        // In millionths of a seat: a share of 95 % is 5 % missed, not 4.
+        constexpr u64 kSeat = 1'000'000;
+        u64 seats = 0, riders = 0;
+        for (u32 skill = 0; skill < kSkillCount; ++skill)
+        {
+            riders += lift.Queued[skill];
+            seats += lift.Queued[skill] * (kSeat * 100 / machine->LoadingPercent[skill]);
+        }
+        return seats == 0 ? 0 : static_cast<u32>(((seats - riders * kSeat) * 100 + seats / 2) / seats);
     }
 
     u32 AverageWaitSecondsToday(const Lift& lift)
