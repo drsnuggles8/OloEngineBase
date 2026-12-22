@@ -13,6 +13,7 @@ from skier_motion import (
     descent_path, dot, preview_sample, rotate, skier_pose, sub,
 )
 from skier_moves import ACROSS, SITS_AT
+from people_motion import BENCH_BEHIND, HANDLES, HALF, SEAT, SHOVEL_GRIP, WALK_LENGTH
 from skier_pose import POLE_LENGTH, POLE_SHAFT, Leg, Style, axis_angle, mul, qmul, unit
 from skier_turns import ABILITIES, MANNERS, linked_turns
 
@@ -101,6 +102,10 @@ def pose(name, phase):
 def pole_point(joints, side):
     position, rotation = joints[side + "Pole"]
     return sub(position, mul(rotate(rotation, unit(POLE_SHAFT)), POLE_LENGTH))
+
+
+# For bodies without skis and poles; the attendant's stand in the snow beside.
+ON_FOOT = ("WalkShoes", "Stand", "Talk", "SitDown", "Sit", "SitTalk", "Eat", "PullRoller", "Shovel", "Attendant", "StopSignal")
 
 
 def width(joints, joint):
@@ -205,6 +210,14 @@ class SkierAuthoringTest(unittest.TestCase):
             self.assertLess(step(pose(name, 0), straight), 1e-6, name)
         for name in ("Jump", "Hop"):
             self.assertLess(step(pose(name, 1), straight), 1e-6, name)
+        # Two scenes in one clip: the game can play either half.
+        for name, rest in (("WaitCold", "Queue"), ("WaitTalk", "Queue"), ("Instruct", "Queue"), ("Talk", "Stand"), ("SitTalk", "Sit"), ("Eat", "Eat"), ("Attendant", "Attendant")):
+            for phase in (0, HALF, 1):
+                self.assertLess(step(pose(name, phase), pose(rest, 0)), 1e-6, (name, phase))
+        self.assertLess(step(pose("SitDown", 0), pose("Stand", 0)), 1e-6)
+        self.assertLess(step(pose("SitDown", 1), pose("Sit", 0)), 1e-6)
+        for phase in (0, 1):
+            self.assertLess(step(pose("StopSignal", phase), pose("Attendant", 0)), 1e-6)
         # After a stop the game turns the skier's heading by as much and plays Queue.
         turned = skier_pose(clip_style("Queue", 0), (0, 0, 0), axis_angle((0, 1, 0), -ACROSS))
         self.assertLess(step(pose("Stop", 1), turned), 1e-6)
@@ -238,14 +251,13 @@ class SkierAuthoringTest(unittest.TestCase):
                 joints = pose(clip.name, eighth / 8)
                 with self.subTest(clip=clip.name, eighth=eighth):
                     # Somebody lying in soft snow makes a dent. Powder closes over the skis.
-                    # An attendant's own skis stand in the snow.
                     self.assertGreater(lowest(joints, figure), -.05 if down else -.12 if clip.name == "TurnsPowder" else -.008)
-                    if clip.name != "Attendant":
+                    if clip.name not in ON_FOOT:
                         self.assertGreater(lowest(joints, gear), -.15 if clip.name == "TurnsPowder" else -.012)
 
     def test_the_pole_never_turns_in_the_fist(self):
         for clip in CLIPS:
-            if clip.name in ("Attendant", "Walk"):
+            if clip.name in ("Attendant", "StopSignal", "Walk"):
                 continue  # stuck in the snow, and both in one hand
             for eighth in range(9):
                 joints = pose(clip.name, eighth / 8)
@@ -265,6 +277,25 @@ class SkierAuthoringTest(unittest.TestCase):
                 self.assertLess(max(point[1] for point in points), .03, (name, steep))
                 # Half a cycle later it is the other hand's.
                 self.assertLess(pole_point(skier_pose(linked_turns(.988, ABILITIES.index(name) / 3, steep)), "Right")[1], .03)
+
+    def test_feet_seats_and_tools_stay_where_they_are(self):
+        # A walking foot keeps its place on the ground until it leaves it.
+        placed = [pose("WalkShoes", phase)["LeftFoot"][0][2] + WALK_LENGTH * phase for phase in (.12, .2, .28, .34)]
+        self.assertLess(max(placed) - min(placed), .002)
+        for name in ("Sit", "SitTalk", "Eat"):
+            for eighth in range(9):
+                x, y, z = pose(name, eighth / 8)["Hips"][0]
+                self.assertLess(max(abs(x), abs(y - SEAT - .105), abs(z + BENCH_BEHIND)), .004, (name, eighth))
+        for sixteenth in range(16):
+            joints = pose("Sled", sixteenth / 16)
+            for side, sign in SIDES:
+                at = joints[side + "Pole"][0]
+                self.assertLess(sqrt(sum((a - b) ** 2 for a, b in zip(at, (sign * HANDLES[0], *HANDLES[1:])))), .035, sixteenth)
+            # Both hands stay on one shaft, as far apart as it was gripped.
+            joints = pose("Shovel", sixteenth / 16)
+            low, up = joints["LeftPole"][0], joints["RightPole"][0]
+            shaft = rotate(joints["LeftPole"][1], unit(POLE_SHAFT))
+            self.assertLess(sqrt(sum((a - b) ** 2 for a, b in zip(up, add(low, mul(shaft, SHOVEL_GRIP))))), .03, sixteenth)
 
     def test_ability_and_steepness_show(self):
         def over_a_turn(ability, steep, measure):

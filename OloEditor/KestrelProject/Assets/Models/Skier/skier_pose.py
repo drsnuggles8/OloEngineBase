@@ -212,7 +212,7 @@ class Arm(Blendable):
     px: float = .16    # from the grip to the pole's point
     py: float = -.72
     pz: float = -.66
-    elbow: float = 0   # raised out to the side
+    elbow: float = 0   # raised out to the side; below 0 hanging under the hand, as when it goes to the mouth
     tx: float = .33
     tz: float = .16
     plant: float = 0
@@ -221,6 +221,7 @@ class Arm(Blendable):
     hz: float = 0
     hold: float = 0
     slack: float = 0   # an empty hand: it goes on from the forearm, its pole aside
+    long: float = POLE_LENGTH  # what the hand holds, from the grip to its point: kept out of the snow
 
     MIRRORED = ("x", "px", "tx", "hx")
 
@@ -315,6 +316,7 @@ def solve_leg(joints, style, side, sign, hips, hips_rot):
     # snow, and tips about its end. A boot does so about its own heel and toe.
     tail = mix(-SKI_PROFILE[0][0], SOLE_HEEL, boots) if leg.tip > 0 else mix(SKI_PROFILE[6][0], SOLE_TOE, boots)
     lift = leg.y + SKI_EDGE * abs(sin(leg.edge)) + tail * abs(sin(leg.tip)) * cos(leg.edge)
+    lift += boots * (SOLE_TOE - BINDING) * abs(sin(leg.heel))  # the toes under the ball of a rolling foot
     ski = (leg.x, lift, leg.z)
     # The heel comes up about the toe iron while the ski stays flat; without a ski
     # the foot rolls over the ball.
@@ -354,10 +356,10 @@ def solve_arm(joints, style, side, sign, chest, chest_rot):
     loose = 1 - arm.plant
     clear = mix(.05, .004, arm.plant)
     upright = ease((-pole[1] - .74) / .18)
-    glove = add(glove, (0, upright * (soft_max(0, clear - glove[1] - POLE_LENGTH * pole[1], .001 + .014 * loose) - .0007 * arm.plant), 0))
+    glove = add(glove, (0, upright * (soft_max(0, clear - glove[1] - arm.long * pole[1], .001 + .014 * loose) - .0007 * arm.plant), 0))
     flat = sqrt(pole[0] ** 2 + pole[2] ** 2)
     if loose and flat > 1e-4:
-        lowest = -max(glove[1] - clear, .02) / POLE_LENGTH
+        lowest = -max(glove[1] - clear, .02) / arm.long
         level = max(pole[1], lowest)
         level += loose * (soft_max(pole[1], lowest, .025) - level)
         level = clamp(mix(pole[1], level, 1 - upright), -.999, .999)
@@ -365,7 +367,8 @@ def solve_arm(joints, style, side, sign, chest, chest_rot):
         pole = (pole[0] * scale, level, pole[2] * scale)
     line = (sign * GRIP[0], GRIP[1], GRIP[2])
     # An elbow hangs behind the arm and a little out.
-    bend = (sign * (.55 + .9 * arm.elbow), -.32 + .45 * arm.elbow, -.80)
+    up, down = max(arm.elbow, 0), clamp(-arm.elbow)
+    bend = mix3((sign * (.55 + .9 * up), -.32 + .45 * up, -.80), (sign * .45, -1, -.05), down)
     bend = rotate(slerp(IDENTITY, chest_rot, .7), bend)
     # An arm stretched back that way has its elbow up and out instead.
     behind = ease((dot(unit(sub(glove, shoulder)), unit(bend)) - .55) / .35)

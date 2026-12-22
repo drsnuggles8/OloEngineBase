@@ -8,6 +8,9 @@ How a posture becomes joints is in skier_pose.py; people on foot and at work are
 from dataclasses import dataclass, replace
 from math import atan, atan2, cos, hypot, pi, sin, tau
 
+from people_motion import (
+    eat, instruct, pull_roller, shovel, sit, sit_down, sit_talk, sled, stand, stop_signal, stride, talk, wait_cold, wait_talk, walk_shoes,
+)
 from skier_pose import (
     IDENTITY, JOINTS, POLE_LENGTH, POLE_SHAFT, SIDES, SKI_PROFILE, Arm, Leg, Style, add, angles, axis_angle, clamp, cross,
     dot, ease, inverse, loop, mix, mul, poses, pulse, qmul, ripple, rotate, skier_pose, sub, track, unit,
@@ -74,6 +77,23 @@ CLIPS = (
     Clip("JumpBad", 2.20, False, FAST),
     Clip("FallBack", 1.70, False, FAST),
     Clip("FallForward", 1.70, False, FAST),
+    # In the queue: two short scenes each, as Wait has.
+    Clip("WaitCold", 6.00, True),
+    Clip("WaitTalk", 6.00, True),
+    # On foot, for bodies without skis and poles.
+    Clip("WalkShoes", 1.10, True, FAST),
+    Clip("Stand", 6.00, True),
+    Clip("Talk", 6.00, True),
+    Clip("SitDown", 1.60, False, FAST),
+    Clip("Sit", 6.00, True),
+    Clip("SitTalk", 6.00, True),
+    Clip("Eat", 6.00, True, FAST),
+    # At work.
+    Clip("StopSignal", 3.00, False, FAST),
+    Clip("Sled", 3.20, True),
+    Clip("Instruct", 7.00, True, FAST),
+    Clip("PullRoller", 1.40, True, FAST),
+    Clip("Shovel", 2.60, True, FAST),
 )
 
 
@@ -187,7 +207,6 @@ def board(name, phase):
 
 def walk(phase):
     """In ski boots over trodden snow: heavy, a little stiff in the ankles, skis on the shoulder, the poles as a stick."""
-    from people_motion import stride
     base = stride(phase, length=.98, height=.905, stiff=1.0)
     return base.but(carry=1, right_arm=Arm(x=-.200, y=.030 + .010 * sin(2 * tau * phase), z=.330, px=.0, py=-.35, pz=.94, elbow=.05),
                     left_arm=Arm(x=.330, y=-.345, z=.260, px=.10, py=-.97, pz=.16 - .30 * sin(tau * (phase + .20)), elbow=.10))
@@ -238,10 +257,14 @@ def clip_style(name, phase):
         return held_turn(side, phase, swing(APEX, MANNERS["Good", 0]), .012, .7)
     if name in ("CarveLeft", "CarveRight"):
         return held_turn(side, phase, carve(phase), .010, .6)
-    if name in ("GetUp", "Stop"):
-        return {"GetUp": get_up, "Stop": stop}[name](phase, queue(0))
+    from_queue = {"GetUp": get_up, "Stop": stop, "WaitCold": wait_cold, "WaitTalk": wait_talk, "Instruct": instruct}
+    if name in from_queue:
+        return from_queue[name](phase, queue(0))
+    if name == "StopSignal":
+        return stop_signal(phase, attendant(0))
     simple = {"Skate": skate, "DoublePole": double_pole, "Tuck": tuck, "SideSlip": side_slip, "Hop": hop, "Jump": jump, "JumpBad": jump_badly,
-              "FallBack": sit_down_backwards, "FallForward": head_over, "Straight": straight, "Snowplough": snowplough, "Fall": fall, "Queue": queue, "Shuffle": shuffle,
+              "WalkShoes": walk_shoes, "Stand": stand, "Talk": talk, "SitDown": sit_down, "Sit": sit, "SitTalk": sit_talk, "Eat": eat,
+              "Sled": sled, "PullRoller": pull_roller, "Shovel": shovel, "FallBack": sit_down_backwards, "FallForward": head_over, "Straight": straight, "Snowplough": snowplough, "Fall": fall, "Queue": queue, "Shuffle": shuffle,
               "Wait": wait, "Chair": chair, "TBar": t_bar, "Walk": walk, "Attendant": attendant}
     if name not in simple:
         raise ValueError(f"Unknown skier clip {name}")
