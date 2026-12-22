@@ -241,6 +241,48 @@ namespace OloEngine
 		/// <summary>Assign a font asset by path (engine-relative or project-asset-relative).
 		/// Passing null or empty restores the engine default font.</summary>
 		public bool SetFont(string fontPath) => InternalCalls.UITextComponent_SetFont(Entity.ID, fontPath);
+
+		/// <summary>The canvas units this text takes at the size it is drawn, after the player's UI
+		/// text scale. With a <paramref name="maxWidth"/> above 0 its lines break there, as they do
+		/// when <c>WordWrap</c> is on and the rect is that wide.</summary>
+		public Vector2 Measure(float maxWidth = 0)
+		{
+			InternalCalls.UITextComponent_Measure(Entity.ID, maxWidth, out Vector2 size);
+			return size;
+		}
+	}
+
+	/// <summary>What a panel's or button's <c>Outline</c> is cut to (docs/guides/ui-shapes.md).</summary>
+	public enum UIOutline
+	{
+		Rounded = 0,
+		Notched,
+		Cut,
+		ArrowRight,
+		ArrowLeft,
+		Pennant,
+		Triangle,
+		Diamond,
+		Ellipse,
+		Arc,
+		Needle,
+		Line,
+		Arched,
+		Gabled,
+		Scalloped,
+		Perforated,
+		Torn
+	}
+
+	public partial class UIPanelComponent : Component
+	{
+		/// <summary>The handle of the background texture, or 0. Setting a handle that is not a
+		/// texture asset changes nothing. <c>TextureTile</c> says how it is drawn.</summary>
+		public ulong BackgroundTexture
+		{
+			get => InternalCalls.UIPanelComponent_GetBackgroundTexture(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetBackgroundTexture(Entity.ID, value);
+		}
 	}
 
 	public partial class LightProbeVolumeComponent : Component

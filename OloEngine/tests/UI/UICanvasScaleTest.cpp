@@ -88,6 +88,54 @@ TEST(UITextLayoutTest, NormalizedGlyphSpanMapsToUprightCanvasPixels)
     }
 }
 
+TEST(UITextLayoutTest, WrapBreaksAtWordsThenInsideAWordAndKeepsEveryCharacter)
+{
+    // One unit a byte, two for a multi-byte character's first byte: easy to count by hand.
+    const auto measure = [](const std::string_view text)
+    {
+        return static_cast<f32>(text.size());
+    };
+    const auto lines = [&](const char* text, f32 width)
+    {
+        std::string joined;
+        for (const auto& line : UITextLayout::Wrap(text, width, measure))
+            joined += line.ToStdString() + "|";
+        return joined;
+    };
+    EXPECT_EQ(lines("one two three", 7), "one two|three|");
+    EXPECT_EQ(lines("one two three", 100), "one two three|");
+    EXPECT_EQ(lines("a\r\n\nb", 100), "a||b|") << "newlines always break, an empty line stays";
+    EXPECT_EQ(lines("abcdefgh ij", 3), "abc|def|gh|ij|");
+    // Never inside a UTF-8 sequence, and a character that does not fit still gets its line.
+    EXPECT_EQ(lines("\xC3\xA4\xC3\xB6", 1), "\xC3\xA4|\xC3\xB6|");
+    // A box as wide as its own measurement holds its text.
+    EXPECT_EQ(lines("one two", measure("one two")), "one two|");
+}
+
+TEST(UITextLayoutTest, MeasureFollowsTheTextScaleAndTheWidth)
+{
+    const auto before = AccessibilitySettings::Get();
+    UITextComponent text;
+    text.m_FontSize = 10;
+    text.m_Text = "Guests accept a wait of up to ten minutes";
+    ASSERT_TRUE(text.m_FontAsset) << "the default font";
+    const auto plain = UITextLayout::Measure(text, 0);
+    EXPECT_GT(plain.x, 100);
+    const auto half = UITextLayout::Measure(text, plain.x * 0.6f);
+    EXPECT_LE(half.x, plain.x * 0.6f + 0.1f);
+    EXPECT_NEAR(half.y, 2 * plain.y, 0.01f) << "two lines at 60 % of the width";
+
+    auto large = before;
+    large.UITextScale = 3.0f;
+    AccessibilitySettings::Set(large);
+    const auto tripled = UITextLayout::Measure(text, 0);
+    AccessibilitySettings::Set(before);
+    EXPECT_NEAR(tripled.x, 3 * plain.x, 0.1f);
+    EXPECT_NEAR(tripled.y, 3 * plain.y, 0.1f);
+    text.m_Text.clear();
+    EXPECT_EQ(UITextLayout::Measure(text, 50), glm::vec2(0));
+}
+
 TEST_F(UICanvasScaleTest, ContentScalesWithTheViewportAt1080pAnd1440p)
 {
     // Reference 1280x720: 1080p is x1.5 and 1440p is x2 on both axes.

@@ -4232,6 +4232,30 @@ namespace OloEngine
         Disabled
     };
 
+    // What a panel or button is cut to (UIShapes, Renderer2D_UI.glsl). Scenes and saves hold the
+    // numbers: append only. "Corners" are m_CornerRadii clockwise from the top left, "edges" are
+    // m_CornerRadii read as the top, right, bottom and left edge, "size" is m_OutlineSize.
+    enum class UIOutline : u8
+    {
+        Rounded = 0, // rounded corners
+        Notched,     // corners bitten out in a quarter circle
+        Cut,         // corners cut off straight
+        ArrowRight,  // the right edge drawn out to a point, size deep; every corner rounded by the first
+        ArrowLeft,   // the same on the left
+        Pennant,     // the right edge cut in to a point, size deep
+        Triangle,    // standing on its long edge; every corner rounded by the first
+        Diamond,     // standing on a corner
+        Ellipse,     // a circle in a square rect
+        Arc,         // a ring, size thick, or the part of it m_OutlineAngles gives
+        Needle,      // a pointer from the middle of the rect, size thick at its root
+        Line,        // from the top left to the bottom right, size thick, with round ends
+        Arched,      // the upper edge rises to an arch in the middle, size high
+        Gabled,      // the upper edge rises to a ridge in the middle, size high
+        Scalloped,   // edges end in half circles about size wide, as deep as the edge's number
+        Perforated,  // edges bitten by circles about size apart, their radius the edge's number
+        Torn         // edges torn as deep as the edge's number, in waves about size long
+    };
+
     struct UIImageComponent
     {
         OLO_SERIALIZE(TextureSRGB)
@@ -4281,6 +4305,48 @@ namespace OloEngine
         OLO_PROPERTY()
         bool m_Pill = false;
 
+        // How the outline is cut (UIOutline says what m_CornerRadii and these mean for it).
+        OLO_SERIALIZE(Reject, Min = 0, Max = 16)
+        OLO_PROPERTY(Name = "Outline", Type = "int", Get = "static_cast<int>(comp.m_Outline)", Set = "if ({v} >= 0 && {v} <= 16) comp.m_Outline = static_cast<UIOutline>({v})")
+        UIOutline m_Outline = UIOutline::Rounded;
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_OutlineSize = 0.0f;
+        // Degrees clockwise from twelve o'clock: an arc's start and sweep. A needle's angle and
+        // its tail as a share of its length.
+        OLO_PROPERTY()
+        glm::vec2 m_OutlineAngles{ 0.0f };
+        // A painted line that follows the outline m_LineInset inside it.
+        OLO_PROPERTY()
+        glm::vec4 m_LineColor{ 0.0f };
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_LineWidth = 0.0f;
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_LineInset = 0.0f;
+        // 0 to 1: light on the upper part, shade on the lower and a glint on edges facing up.
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 1)
+        OLO_PROPERTY()
+        f32 m_Sheen = 0.0f;
+        // The plate's thickness, seen under its lower edge. A pressed button sinks by it.
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_Depth = 0.0f;
+        // Diagonal strokes in m_LineColor, this far apart. Negative slants them the other way.
+        OLO_SERIALIZE(Clamp, Min = -4096, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_Hatch = 0.0f;
+        // The gradient runs from the middle to the edge instead of down.
+        OLO_PROPERTY()
+        bool m_Radial = false;
+
+        // m_BackgroundTexture repeats every m_TextureTile units inside the outline, multiplied by the
+        // background. 0 stretches it over the whole rect, without an outline.
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_TextureTile = 0.0f;
+
         UIPanelComponent() = default;
         UIPanelComponent(const UIPanelComponent&) = default;
 
@@ -4303,6 +4369,9 @@ namespace OloEngine
         f32 m_Kerning = 0.0f;
         OLO_PROPERTY()
         f32 m_LineSpacing = 0.0f;
+        // Lines break at the rect's width, at the size the player's text scale draws them.
+        OLO_PROPERTY()
+        bool m_WordWrap = false;
 
         UITextComponent() = default;
         UITextComponent(const UITextComponent&) = default;
@@ -4358,6 +4427,42 @@ namespace OloEngine
         glm::vec4 m_SelectedColor = { 0.2f, 0.5f, 0.8f, 1.0f };
         OLO_PROPERTY()
         bool m_DisabledDashed = true;
+
+        // How the outline is cut (UIOutline says what m_CornerRadii and these mean for it).
+        OLO_SERIALIZE(Reject, Min = 0, Max = 16)
+        OLO_PROPERTY(Name = "Outline", Type = "int", Get = "static_cast<int>(comp.m_Outline)", Set = "if ({v} >= 0 && {v} <= 16) comp.m_Outline = static_cast<UIOutline>({v})")
+        UIOutline m_Outline = UIOutline::Rounded;
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_OutlineSize = 0.0f;
+        // Degrees clockwise from twelve o'clock: an arc's start and sweep. A needle's angle and
+        // its tail as a share of its length.
+        OLO_PROPERTY()
+        glm::vec2 m_OutlineAngles{ 0.0f };
+        // A painted line that follows the outline m_LineInset inside it.
+        OLO_PROPERTY()
+        glm::vec4 m_LineColor{ 0.0f };
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_LineWidth = 0.0f;
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_LineInset = 0.0f;
+        // 0 to 1: light on the upper part, shade on the lower and a glint on edges facing up.
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 1)
+        OLO_PROPERTY()
+        f32 m_Sheen = 0.0f;
+        // The plate's thickness, seen under its lower edge. A pressed button sinks by it.
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_Depth = 0.0f;
+        // Diagonal strokes in m_LineColor, this far apart. Negative slants them the other way.
+        OLO_SERIALIZE(Clamp, Min = -4096, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_Hatch = 0.0f;
+        // The gradient runs from the middle to the edge instead of down.
+        OLO_PROPERTY()
+        bool m_Radial = false;
 
         UIButtonComponent() = default;
         UIButtonComponent(const UIButtonComponent&) = default;
@@ -4445,6 +4550,9 @@ namespace OloEngine
         OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
         OLO_PROPERTY()
         f32 m_CornerRadius = 0.0f;
+        // Each segment is this icon of the instrument atlas: counted figures, coins or stars.
+        OLO_PROPERTY(Name = "SegmentIcon", Type = "string")
+        std::string m_SegmentIcon;
 
         UIProgressBarComponent() = default;
         UIProgressBarComponent(const UIProgressBarComponent&) = default;
@@ -4558,7 +4666,10 @@ namespace OloEngine
         bool m_ShowHorizontalScrollbar = false;
         OLO_PROPERTY()
         bool m_ShowVerticalScrollbar = true;
+        OLO_PROPERTY()
         glm::vec4 m_ScrollbarColor = { 0.4f, 0.4f, 0.4f, 0.6f };
+        // Also the colour behind the whole view.
+        OLO_PROPERTY()
         glm::vec4 m_ScrollbarTrackColor = { 0.15f, 0.15f, 0.15f, 0.3f };
 
         UIScrollViewComponent() = default;

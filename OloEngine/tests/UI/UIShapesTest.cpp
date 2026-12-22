@@ -117,6 +117,57 @@ namespace OloEngine::Tests
         EXPECT_EQ(batch.Count(), 0u);
     }
 
+    TEST(UIShapesTest, OutlineReachesTheShaderInPixelsAndIsClampedToThePlate)
+    {
+        UIPanelComponent panel;
+        panel.m_Outline = UIOutline::ArrowRight;
+        panel.m_OutlineSize = 20;
+        panel.m_LineColor = { 1, 1, 1, 0.5f };
+        panel.m_LineWidth = 1;
+        panel.m_LineInset = 4;
+        panel.m_Sheen = 3; // out of range from a script: at most 1
+        panel.m_Depth = 2;
+        panel.m_Hatch = -5;
+        panel.m_Radial = true;
+        UIShapeBatch batch;
+        batch.Append({ 0, 0 }, { 100, 40 }, UIShapes::Resolve(panel, 2), 1);
+        ASSERT_EQ(batch.Count(), 1u);
+        const auto* v = batch.Data();
+        EXPECT_FLOAT_EQ(v->Outline.x, static_cast<f32>(UIOutline::ArrowRight));
+        EXPECT_FLOAT_EQ(v->Outline.y, 40);
+        EXPECT_FLOAT_EQ(v->Material.x, 0) << "no texture, no tile";
+        EXPECT_FLOAT_EQ(v->Material.y, -10);
+        EXPECT_FLOAT_EQ(v->Material.z, 1);
+        EXPECT_FLOAT_EQ(v->Material.w, 1);
+        EXPECT_EQ(glm::vec3(v->LineDepth), glm::vec3(8, 2, 4));
+        EXPECT_FLOAT_EQ(v->Line.a, 0.5f);
+        // The plate's thickness widens the quad downwards only.
+        EXPECT_FLOAT_EQ(v[0].PositionLocal.y, -1);
+        EXPECT_FLOAT_EQ(v[2].PositionLocal.y, 40 + 1 + 4);
+
+        // A point is at most three quarters of the plate's length deep, a ridge half its height,
+        // a ring half its short edge.
+        const auto sizeOf = [&](UIOutline outline)
+        {
+            panel.m_Outline = outline;
+            panel.m_OutlineSize = 4000;
+            batch.Clear();
+            batch.Append({ 0, 0 }, { 100, 40 }, UIShapes::Resolve(panel, 1), 1);
+            return batch.Data()->Outline.y;
+        };
+        EXPECT_FLOAT_EQ(sizeOf(UIOutline::ArrowLeft), 75);
+        EXPECT_FLOAT_EQ(sizeOf(UIOutline::Arched), 20);
+        EXPECT_FLOAT_EQ(sizeOf(UIOutline::Arc), 20);
+
+        // A plain rounded card is unchanged: every new number is zero.
+        batch.Clear();
+        batch.Append({ 0, 0 }, { 100, 40 }, UIShapes::Resolve(UIPanelComponent{}, 2), 1);
+        const glm::vec4 zero(0);
+        EXPECT_EQ(batch.Data()->Outline, zero);
+        EXPECT_EQ(batch.Data()->Material, zero);
+        EXPECT_EQ(batch.Data()->LineDepth, zero);
+    }
+
     TEST(UIShapesTest, SegmentsPreserveFractionAndTotalWidth)
     {
         UIProgressBarComponent bar;
@@ -170,6 +221,13 @@ Styles:
     Disabled: { Background: [0.2, 0, 0, 1], DashedBorder: true }
     Segments: 18
     SegmentGap: 1
+    Outline: Notched
+    Line: [1, 0, 0, 1]
+    LineWidth: 2
+    LineInset: 7
+    Sheen: 0.5
+    Depth: 2
+    Hatch: -4
 )");
         const auto style = UIShapeStyle::Parse(YAML::Load(YAML::Dump(document))["Styles"]["Instrument"]);
         ASSERT_TRUE(style);
@@ -177,6 +235,10 @@ Styles:
         style->Apply(panel);
         EXPECT_FLOAT_EQ(UIShapes::Resolve(panel, 2).Offset.y, 8);
         EXPECT_FLOAT_EQ(UIShapes::Resolve(panel, 2).End.g, 0.4f);
+        EXPECT_EQ(panel.m_Outline, UIOutline::Notched);
+        EXPECT_FLOAT_EQ(UIShapes::Resolve(panel, 2).LineInset, 14);
+        EXPECT_FLOAT_EQ(UIShapes::Resolve(panel, 2).Hatch, -8);
+        EXPECT_FLOAT_EQ(UIShapes::Resolve(panel, 2).Sheen, 0.5f);
         UIProgressBarComponent bar;
         style->Apply(bar);
         EXPECT_EQ(bar.m_Segments, 18);
@@ -193,7 +255,8 @@ Styles:
         EXPECT_FLOAT_EQ(UIShapes::Resolve(button, 1).Fill.r, 0.2f);
         EXPECT_GT(UIShapes::Resolve(button, 1).Dash, 0);
         for (const auto* bad : { "ShadowBlur: .nan", "ShadowOffset: [0, .inf]", "Segments: 0",
-                                 "CornerRadii: [2, 3]", "Disabled: {Border: [2, 1, 1, 1]}" })
+                                 "CornerRadii: [2, 3]", "Disabled: {Border: [2, 1, 1, 1]}",
+                                 "Outline: Circle", "Hatch: .inf", "OutlineAngles: [1]" })
             EXPECT_FALSE(UIShapeStyle::Parse(YAML::Load(bad))) << bad;
     }
 
@@ -203,7 +266,10 @@ Styles:
         EXPECT_EQ(UIIconAtlas::Find("missing"), -1);
         int expected = 0;
         for (const auto* name : { "lift", "piste", "building", "slope", "runs", "depth", "quality", "stop",
-                                  "test", "open", "demolish", "clock", "snow", "funds", "guests", "close" })
+                                  "test", "open", "demolish", "clock", "snow", "funds", "guests", "close",
+                                  "research", "theme", "problems", "pause", "no", "check", "plus", "minus",
+                                  "save", "load", "left", "right", "down", "star", "figure", "coin",
+                                  "clear", "cloudy", "rain", "fog", "storm", "chair", "tbar", "rope" })
         {
             const int tile = UIIconAtlas::Find(name);
             ASSERT_EQ(tile, expected) << name;
@@ -213,7 +279,7 @@ Styles:
             for (u32 y = 0; y < side; ++y)
                 for (u32 x = 0; x < side; ++x)
                 {
-                    const u32 index = (tile / 4 * side + y) * UIIconAtlas::Width + tile % 4 * side + x;
+                    const u32 index = (tile / UIIconAtlas::Columns * side + y) * UIIconAtlas::Width + tile % UIIconAtlas::Columns * side + x;
                     if ((pixels[index] & 255u) >= 128)
                     {
                         ASSERT_TRUE(x > 0 && x + 1 < side && y > 0 && y + 1 < side) << name;
@@ -257,17 +323,37 @@ Styles:
         panel.m_ShadowColor = { 0, 0, 0, 0.5f };
         panel.m_Gradient = true;
         panel.m_GradientEnd = { 1, 0, 0, 1 };
+        panel.m_Outline = UIOutline::Torn;
+        panel.m_OutlineSize = 12;
+        panel.m_OutlineAngles = { 30, 60 };
+        panel.m_LineColor = { 0, 1, 0, 1 };
+        panel.m_LineWidth = 2;
+        panel.m_LineInset = 5;
+        panel.m_Sheen = 0.25f;
+        panel.m_Depth = 3;
+        panel.m_Hatch = -7;
+        panel.m_Radial = true;
+        panel.m_TextureTile = 128;
+        auto& text = entity.AddComponent<UITextComponent>();
+        text.m_Text = "wrapped";
+        text.m_WordWrap = true;
         auto& button = entity.AddComponent<UIButtonComponent>();
         button.m_Selected = true;
         button.m_Pill = true;
         button.m_BorderWidth = 2;
         button.m_DashedBorder = true;
         button.m_DisabledDashed = false;
+        button.m_Outline = UIOutline::ArrowLeft;
+        button.m_OutlineSize = 9;
+        button.m_LineWidth = 1;
+        button.m_Sheen = 1;
+        button.m_Depth = 2;
         entity.AddComponent<UIImageComponent>().m_IconName = "snow";
         auto& bar = entity.AddComponent<UIProgressBarComponent>();
         bar.m_Segments = 18;
         bar.m_SegmentGap = 1;
         bar.m_CornerRadius = 4;
+        bar.m_SegmentIcon = "figure";
         const auto clone = Scene::Copy(scene);
         auto loaded = Scene::Create();
         ASSERT_TRUE(SceneSerializer(loaded).DeserializeFromYAML(SceneSerializer(scene).SerializeToYAML()));
@@ -276,6 +362,7 @@ Styles:
         ASSERT_TRUE(copy);
         ASSERT_TRUE(decoded);
         CheckPersistence<UIPanelComponent>(entity, copy, decoded);
+        CheckPersistence<UITextComponent>(entity, copy, decoded);
         CheckPersistence<UIButtonComponent>(entity, copy, decoded);
         CheckPersistence<UIImageComponent>(entity, copy, decoded);
         CheckPersistence<UIProgressBarComponent>(entity, copy, decoded);

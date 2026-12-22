@@ -2,11 +2,13 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Containers/Array.h"
+#include "OloEngine/Renderer/Texture.h"
 
 #include <glm/glm.hpp>
 
 namespace OloEngine
 {
+    enum class UIOutline : u8;
     struct UIPanelComponent;
     struct UIButtonComponent;
     struct UIProgressBarComponent;
@@ -24,6 +26,22 @@ namespace OloEngine
         f32 Dash = 0;
         bool Pill = false;
         int Icon = -1;
+        // The part of an icon's width that is drawn, for a figure that is only partly filled.
+        glm::vec2 IconSpan{ 0.0f, 1.0f };
+
+        UIOutline Outline{};
+        f32 Size = 0;
+        glm::vec2 Angles{ 0.0f };
+        glm::vec4 Line{ 0.0f };
+        f32 LineWidth = 0;
+        f32 LineInset = 0;
+        f32 Sheen = 0;
+        f32 Depth = 0;
+        f32 Hatch = 0;
+        bool Radial = false;
+        // Repeated every Tile pixels inside the outline; none draws the plain fill.
+        Ref<Texture2D> Material;
+        f32 Tile = 0;
     };
 
     // Packed stream shared by OpenGL attributes and Vulkan's binding 57.
@@ -37,9 +55,13 @@ namespace OloEngine
         glm::vec4 Border;
         glm::vec4 Shadow;
         glm::vec4 OffsetBlurIcon;
+        glm::vec4 Outline;   // kind, size, angle, sweep
+        glm::vec4 Material;  // tile, hatch pitch, sheen, radial
+        glm::vec4 LineDepth; // line inset, line width, depth, material is sRGB
+        glm::vec4 Line;
         i32 EntityID;
     };
-    static_assert(sizeof(UIShapeVertex) == 33 * sizeof(u32));
+    static_assert(sizeof(UIShapeVertex) == 49 * sizeof(u32));
 
     class UIShapeBatch
     {
@@ -57,17 +79,18 @@ namespace OloEngine
         {
             return m_Vertices.GetData();
         }
-        void Clear()
-        {
-            m_Vertices.Empty();
-        }
-        void Reset()
-        {
-            m_Vertices.Reset();
-        }
+        void Clear();
+        void Reset();
         void Append(glm::vec2 position, glm::vec2 size, const UIShape& shape, int entityID);
+        // One batch draws with one material; a shape with another one starts the next batch.
+        [[nodiscard]] bool Takes(const UIShape& shape) const;
+        [[nodiscard]] const Ref<Texture2D>& Material() const
+        {
+            return m_Material;
+        }
 
       private:
+        Ref<Texture2D> m_Material;
         TArray<UIShapeVertex> m_Vertices;
     };
 

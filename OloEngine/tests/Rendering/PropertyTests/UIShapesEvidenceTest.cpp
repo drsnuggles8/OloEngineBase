@@ -239,6 +239,88 @@ namespace OloEngine::Tests
                 EXPECT_EQ(gold, 0u);
         }
 
+        // One plate per outline, read back at points that lie clearly inside or outside of it by its
+        // definition (UIOutline). Points are shares of the 160 x 80 plate from its top left.
+        void CheckOutlines()
+        {
+            struct Probe
+            {
+                f32 X, Y;
+                bool Inside;
+            };
+            struct Case
+            {
+                const char* Name;
+                UIOutline Outline;
+                f32 Size;
+                glm::vec4 Radii;
+                glm::vec2 Angles;
+                std::vector<Probe> Probes;
+            };
+            const glm::vec4 corners(20);
+            const std::vector<Case> cases{
+                // A 20 px bite: 0.05 is 8 px along and 4 px down, inside the quarter circle.
+                { "Notched", UIOutline::Notched, 0, corners, {}, { { 0.05f, 0.05f, false }, { 0.95f, 0.95f, false }, { 0.2f, 0.05f, true }, { 0.02f, 0.5f, true } } },
+                { "Cut", UIOutline::Cut, 0, corners, {}, { { 0.04f, 0.08f, false }, { 0.11f, 0.2f, true }, { 0.5f, 0.04f, true } } },
+                { "ArrowRight", UIOutline::ArrowRight, 40, glm::vec4(2), {}, { { 0.97f, 0.1f, false }, { 0.96f, 0.5f, true }, { 0.03f, 0.08f, true } } },
+                { "ArrowLeft", UIOutline::ArrowLeft, 40, glm::vec4(2), {}, { { 0.03f, 0.1f, false }, { 0.04f, 0.5f, true }, { 0.97f, 0.08f, true } } },
+                { "Pennant", UIOutline::Pennant, 40, glm::vec4(1), {}, { { 0.95f, 0.5f, false }, { 0.7f, 0.5f, true }, { 0.96f, 0.05f, true } } },
+                { "Triangle", UIOutline::Triangle, 0, glm::vec4(3), {}, { { 0.1f, 0.3f, false }, { 0.5f, 0.3f, true }, { 0.12f, 0.93f, true } } },
+                { "Diamond", UIOutline::Diamond, 0, glm::vec4(3), {}, { { 0.15f, 0.15f, false }, { 0.5f, 0.12f, true }, { 0.1f, 0.5f, true } } },
+                { "Ellipse", UIOutline::Ellipse, 0, {}, {}, { { 0.06f, 0.1f, false }, { 0.5f, 0.03f, true }, { 0.03f, 0.5f, true } } },
+                // A ring 16 px thick in the middle 80 px, from twelve to six o'clock.
+                { "Arc", UIOutline::Arc, 16, {}, { 0, 180 }, { { 0.5f, 0.5f, false }, { 0.7f, 0.5f, true }, { 0.3f, 0.5f, false } } },
+                // Three o'clock, with a tail a quarter as long.
+                { "Needle", UIOutline::Needle, 12, {}, { 90, 0.25f }, { { 0.65f, 0.5f, true }, { 0.46f, 0.5f, true }, { 0.35f, 0.5f, false }, { 0.5f, 0.2f, false } } },
+                { "Line", UIOutline::Line, 10, {}, {}, { { 0.5f, 0.5f, true }, { 0.06f, 0.1f, true }, { 0.9f, 0.1f, false } } },
+                { "Arched", UIOutline::Arched, 24, glm::vec4(2), {}, { { 0.1f, 0.15f, false }, { 0.5f, 0.05f, true }, { 0.1f, 0.4f, true } } },
+                { "Gabled", UIOutline::Gabled, 32, {}, {}, { { 0.1f, 0.2f, false }, { 0.5f, 0.05f, true }, { 0.05f, 0.45f, true } } },
+                // Eight 20 px scallops, 10 px deep: a cusp at an eighth, a crown at a sixteenth.
+                { "Scalloped", UIOutline::Scalloped, 20, { 0, 0, 10, 0 }, {}, { { 0.125f, 0.98f, false }, { 0.0625f, 0.96f, true }, { 0.5f, 0.05f, true } } },
+                // Four 20 px cells down the sides, bitten 6 px deep in the middle of each.
+                { "Perforated", UIOutline::Perforated, 20, { 0, 6, 0, 6 }, {}, { { 0.015f, 0.125f, false }, { 0.985f, 0.375f, false }, { 0.015f, 0.25f, true } } },
+                // Torn at most 16 px deep on the upper edge only.
+                { "Torn", UIOutline::Torn, 12, { 16, 0, 0, 0 }, {}, { { 0.5f, 0.3f, true }, { 0.01f, 0.9f, true }, { 0.5f, 0.98f, true } } },
+            };
+            constexpr glm::vec4 paint{ 1, 0, 1, 1 };
+            const auto placeOf = [](sizet index)
+            { return glm::vec2{ 60.0f + static_cast<f32>(index % 6) * 200.0f, 300.0f + static_cast<f32>(index / 6) * 120.0f }; };
+            for (sizet i = 0; i < cases.size(); ++i)
+            {
+                const auto at = placeOf(i);
+                Panel(at.x - 10, at.y - 10, 180, 100, Recess, 0, Recess);
+                auto& plate = Panel(at.x, at.y, 160, 80, paint, 0, paint);
+                plate.m_BorderWidth = 0;
+                plate.m_Outline = cases[i].Outline;
+                plate.m_OutlineSize = cases[i].Size;
+                plate.m_CornerRadii = cases[i].Radii;
+                plate.m_OutlineAngles = cases[i].Angles;
+            }
+            RunFrames(3);
+            std::vector<u8> pixels;
+            u32 width = 0, height = 0;
+            ASSERT_TRUE(ReadbackComposite(pixels, width, height));
+            ASSERT_EQ(pixels.size(), static_cast<sizet>(width) * height * 4);
+            const auto stride = static_cast<sizet>(width) * 4;
+            std::vector<u8> top(pixels.size());
+            for (u32 y = 0; y < height; ++y)
+                std::copy_n(pixels.data() + (height - y - 1) * stride, stride, top.data() + y * stride);
+            const auto destination = std::filesystem::path("assets/tests/visual") /
+                                     (TestRenderBackend::EvidenceName("UIOutlines") + GetParam().Name + ".png");
+            std::filesystem::create_directories(destination.parent_path());
+            ASSERT_NE(stbi_write_png(destination.string().c_str(), static_cast<int>(width), static_cast<int>(height), 4, top.data(), static_cast<int>(stride)), 0);
+            for (sizet i = 0; i < cases.size(); ++i)
+            {
+                for (const auto& probe : cases[i].Probes)
+                {
+                    const auto at = (placeOf(i) + glm::vec2(probe.X * 160.0f, probe.Y * 80.0f)) * static_cast<f32>(m_Scale);
+                    const auto index = static_cast<sizet>(at.y) * stride + static_cast<sizet>(at.x) * 4;
+                    const bool inside = top[index] > 170 && top[index + 1] < 100 && top[index + 2] > 170;
+                    EXPECT_EQ(inside, probe.Inside) << cases[i].Name << " at " << probe.X << ", " << probe.Y;
+                }
+            }
+        }
+
         void CheckLabelOcclusion()
         {
             // Draw matching labels before and after the opaque panel. Magenta
@@ -331,6 +413,16 @@ namespace OloEngine::Tests
         if (m_Scale == 1 && Enabled("OLO_UI_TIMING"))
             MeasureBusyHud();
         CheckLabelOcclusion();
+    }
+
+    TEST_P(UIShapesEvidenceTest, OutlinesCutThePlatesTheyName)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& settings = Renderer3D::GetRendererSettings();
+        settings.Path = GetParam().Path;
+        settings.EditorDebugDrawsEnabled = false;
+        Renderer3D::ApplyRendererSettings();
+        CheckOutlines();
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, UIShapesEvidenceTest, ::testing::ValuesIn(Paths),

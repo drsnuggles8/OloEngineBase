@@ -95,6 +95,7 @@ The canvas entity must be the **parent** of widget entities via `RelationshipCom
 - `m_Text`, `m_FontAsset`, `m_FontSize`, `m_Color`
 - `m_Alignment` — `TopLeft`, `TopCenter`, ..., `BottomRight` (9 options)
 - `m_Kerning`, `m_LineSpacing`
+- `m_WordWrap` — break lines at the rect's width; [scripts can measure text](ui-shapes.md#text-that-wraps-and-measures)
 
 **UIProgressBarComponent** — Non-interactive fill bar.
 - `m_Value`, `m_MinValue`, `m_MaxValue`
