@@ -848,7 +848,12 @@ namespace OloEngine::Tests
                     continue;
                 const auto file = packaged->HorizonDirectory / TerrainRecipe::TileName(x, z);
                 EXPECT_TRUE(fs::is_regular_file(file)) << file;
+                const auto form = packaged->HorizonDirectory / TerrainRecipe::FormName(x, z);
+                EXPECT_TRUE(!packaged->HorizonForm || fs::is_regular_file(form)) << form;
             }
+        ASSERT_TRUE(packaged->Form && packaged->HorizonForm);
+        EXPECT_TRUE(fs::is_regular_file(packaged->Form->Relief)) << packaged->Form->Relief;
+        EXPECT_TRUE(fs::is_regular_file(packaged->Form->Shares)) << packaged->Form->Shares;
         ASSERT_EQ(fromPackage.Num(), fromProject.Num());
         EXPECT_EQ(std::memcmp(fromPackage.GetData(), fromProject.GetData(), static_cast<sizet>(fromPackage.Num()) * sizeof(f32)), 0)
             << "the packaged height map is not the project's";
