@@ -30,7 +30,7 @@ namespace Kestrel::Guests
         Closing,   // the lifts closed
         NoTerrain, // nothing it can and wants to ride is open
         Recovered, // stranded with no ordinary way home: staff brought it back (G-14)
-        Injured,   // recovered by the abstract patrol after an injury
+        Injured,   // taken away after an injury: by the ski patrol (#1857), or abstractly without one
         Count,
     };
     inline constexpr u32 kDepartureCount = static_cast<u32>(Departure::Count);
@@ -52,6 +52,13 @@ namespace Kestrel::Guests
     };
     inline constexpr u32 kReasons = static_cast<u32>(Reason::Count);
 
+    // Experience::Injured. Without a ski patrol an injured guest is taken away at
+    // the run's end; with one (#1857) it falls at its next wake, part-way down, and
+    // lies on the run, waking no more, until the patrol has brought it down.
+    inline constexpr u8 kInjuredAtRunEnd = 1;
+    inline constexpr u8 kFallsAtWake = 2;
+    inline constexpr u8 kDown = 3;
+
     struct Experience
     {
         u64 QueueLift = 0; // most recent long wait or turned-away queue
@@ -62,7 +69,7 @@ namespace Kestrel::Guests
         u32 Fatigue = 0;
         u16 Complaints = 0;
         u8 Ate = 0;
-        u8 Injured = 0; // pending recovery at the end of the run
+        u8 Injured = 0; // 0, or one of the three above while on the run
     };
 
     struct DayReport

@@ -6,6 +6,7 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -288,6 +289,16 @@ namespace Kestrel::Guests
             }
         }
 
+        // The ski patrol whose held runs the tables leave out (#1857), or null. Before
+        // the day's opening nobody skis: the holds count from then on, so the morning's
+        // sweeps do not rebuild the tables one by one.
+        const KestrelPatrolComponent* HoldingPatrol(const Scene& scene, u64 at)
+        {
+            const auto* clock = Clock::Find(scene);
+            const u32 open = (clock ? Clock::ConfigOf(*clock) : CalendarConfig{}).LiftsOpenSecond;
+            return at % kSecondsPerDay >= open ? Patrol::Find(scene) : nullptr;
+        }
+
         void Build(const Scene& scene, RoutingCache& cache, u64 at)
         {
             cache.NodeIds.Reset();
@@ -356,8 +367,12 @@ namespace Kestrel::Guests
                 }
             }
 
+            const auto* patrol = HoldingPatrol(scene, at);
             for (const auto& [id, segment] : network->GetGraph().Segments)
             {
+                // A run waits for its opening sweep (#1857).
+                if (patrol && segment.Kind == PisteNetwork::SegmentKind::Ski && Patrol::HoldsRun(*patrol, id))
+                    continue;
                 if (!open(PisteNetwork::ElementKind::Segment, id) || !open(PisteNetwork::ElementKind::Node, segment.From) ||
                     !open(PisteNetwork::ElementKind::Node, segment.To))
                     continue;
@@ -650,6 +665,9 @@ namespace Kestrel::Guests
                 Mix(liftKey, Lifts::RideSecondsOf(scene, lift).value_or(0));
             }
         }
+        // Nothing is mixed in without a ski patrol.
+        if (const auto* patrol = HoldingPatrol(scene, at))
+            Mix(liftKey, patrol->SweepRevision + 1);
         const auto* clock = Clock::Find(scene);
         cache.Phase = static_cast<u8>(Calendar::PhaseAt(at, clock ? Clock::ConfigOf(*clock) : CalendarConfig{}));
         if (cache.Valid && cache.NetworkRevision == network && cache.ConstructionRevision == construction && cache.Content == fingerprint &&

@@ -173,6 +173,9 @@ namespace Kestrel::Tests
             hasher.WriteU64(0);
             hasher.WriteI64(0);
             hasher.WriteU64(0);
+            // Version 26: the ski patrol (#1857), which these scenes do not have.
+            hasher.BeginSection("Kestrel.Patrol");
+            hasher.WriteU8(0);
             hasher.BeginSection("Kestrel.PisteNetwork");
             for (int emptyRecordSet = 0; emptyRecordSet < 5; ++emptyRecordSet)
                 hasher.WriteU64(0);

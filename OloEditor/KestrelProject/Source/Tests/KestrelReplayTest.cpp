@@ -35,6 +35,7 @@
 #include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelRngDomains.h"
@@ -429,6 +430,9 @@ namespace Kestrel::Tests
         // morning, a price change, the run closed and reopened, and an advance past
         // closing while the last guests go home. Hourly checkpoints cover every
         // guest's choices, the queues and the pass revenue.
+        // With a ski patrol (#1857) the same day has a crew that sweeps the runs,
+        // two casualties, one beyond the crew's reach at once, and a policy change.
+        template<bool WithPatrol>
         GameTrace RecordGuestsTrace()
         {
             const auto fixture = FoundationFixture();
@@ -538,9 +542,29 @@ namespace Kestrel::Tests
             Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 200, 0 });
             Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 220, 0 });
             Submit(*scene, Guests::kSetArrivalsCommand, Guests::SetArrivalsCommand{ 1, 700, 35, 40 });
+            if constexpr (WithPatrol)
+                Submit(*scene, Patrol::kSetPatrolCommand, Patrol::SetPatrolCommand{ 0, 1, 0, 0 });
             frames(5);
 
             advance(10 * 3'600);
+            if constexpr (WithPatrol)
+            {
+                // Two guests fall on the busiest runs, whoever skis them at this instant.
+                u32 hurt = 0;
+                for (const u64 on : { 607ull, 605ull, 606ull, 608ull })
+                {
+                    const auto* skiers = Guests::Find(*scene);
+                    if (hurt < 2 && std::ranges::any_of(skiers->Present, [on](const Guests::Guest& guest)
+                                                        { return guest.Act == Guests::Activity::Skiing && guest.Where == on && guest.Day.Injured == 0; }))
+                    {
+                        Submit(*scene, Guests::kInjureSkierCommand, Guests::InjureSkierCommand{ on });
+                        ++hurt;
+                    }
+                }
+                EXPECT_EQ(hurt, 2u) << "two of the four long runs have a skier at ten";
+                frames(2);
+                Submit(*scene, Patrol::kSetRunSweepCommand, Patrol::SetRunSweepCommand{ 605, static_cast<u32>(Patrol::SweepOrder::First), 0 });
+            }
             Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 3, 0 });
             frames(2);
             Submit(*scene, Guests::kSetDayPassPriceCommand, Guests::SetDayPassPriceCommand{ 900 });
@@ -552,6 +576,11 @@ namespace Kestrel::Tests
             const auto* guests = Guests::Find(*scene);
             EXPECT_TRUE(guests && guests->Day.Meals > 0) << "the replay exercises the lunch stop";
             EXPECT_TRUE(guests && guests->ArrivedToday > 300 && guests->RidesToday > 1'000) << "the guests skied the day";
+            if constexpr (WithPatrol)
+            {
+                const auto response = Patrol::ResponseOf(*scene);
+                EXPECT_TRUE(response && response->Today.Reached >= 2) << "both casualties were reached";
+            }
 
             auto trace = recorder->Finish(*scene, &error);
             EXPECT_TRUE(trace) << error;
@@ -561,7 +590,13 @@ namespace Kestrel::Tests
 
         const GameTrace& GuestsTrace()
         {
-            static const GameTrace s_Trace = RecordGuestsTrace();
+            static const GameTrace s_Trace = RecordGuestsTrace<false>();
+            return s_Trace;
+        }
+
+        const GameTrace& PatrolTrace()
+        {
+            static const GameTrace s_Trace = RecordGuestsTrace<true>();
             return s_Trace;
         }
 
@@ -1456,6 +1491,7 @@ namespace Kestrel::Tests
             { "Research", &ResearchTrace },
             { "Lifts", &LiftsTrace },
             { "Guests", &GuestsTrace, false, true },
+            { "Patrol", &PatrolTrace, false, true },
             { "Snowpack", &SnowTrace },
             { "Trail", &TrailTrace },
             { "Economy", &EconomyTrace },
@@ -2057,6 +2093,7 @@ namespace Kestrel::Tests
         // v11 excludes yellow pistes in construction 8 (#2068).
         // v12 adds snow operations to snowpack 3 (#1738).
         // v13 adds the market size and business days to economy 2 (#1866).
+        // v15 adds ski patrol 1 and a guest's injury states (#1857). Provisional: v14 is #2157's.
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 8 },
@@ -2065,6 +2102,7 @@ namespace Kestrel::Tests
             { "KestrelGuestsComponent", 2 },
             { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 2 },
+            { "KestrelPatrolComponent", 1 },
             { "KestrelPisteNetworkComponent", 2 },
             { "KestrelProbeComponent", 2 },
             { "KestrelResearchComponent", 1 },
@@ -2072,7 +2110,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 3 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 13u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 15u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

@@ -15,6 +15,7 @@
 // (section "On screen").
 
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
+#include "Kestrel/Patrol/KestrelPatrolComponent.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 
 #include "OloEngine/Containers/Array.h"
@@ -142,8 +143,23 @@ namespace Kestrel::GuestCrowd
 
     // How guest `guest` is drawn at presentation second `now`, with `animation`
     // seconds of real playback time on its clips. False for a guest that is not
-    // on the snow: resting inside a building or gone home.
-    [[nodiscard]] bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out);
+    // on the snow: resting inside a building or gone home. `rescue` is the ski
+    // patrol's call for a guest that is down (#1857), null when it has none.
+    [[nodiscard]] bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out,
+                                const Patrol::Task* rescue = nullptr);
+
+    // ── The ski patrol (#1857) ──────────────────────────────────────────────
+
+    // Every patroller wears this body; the guests wear all three.
+    inline constexpr u8 kPatrolBody = 1; // Garnet
+    // A patroller standing by at its node or skiing the run it sweeps, `index`
+    // its place in the crew. False while it is on its way (the state holds no
+    // route) and on a call, where MapRescuer draws it.
+    [[nodiscard]] bool MapPatroller(const Patrol::Patroller& patroller, u32 index, const ProxyWorld& world, f64 now, f32 animation, Proxy& out);
+    // Whoever comes to `casualty`, the resort's patroller or outside help: down
+    // the run to it, beside it while treating, then ahead of the sled. False
+    // before it is on that run.
+    [[nodiscard]] bool MapRescuer(const Patrol::Task& task, const Guests::Guest& casualty, const ProxyWorld& world, f64 now, f32 animation, Proxy& out);
 
     // ── Crowd members ───────────────────────────────────────────────────────
 
@@ -162,7 +178,8 @@ namespace Kestrel::GuestCrowd
 
     // Every guest's member, per body, sorted by StableID (the guest's serial).
     // `previous` holds last frame's members per body (same order) for motion
-    // vectors. Returns the number of guests drawn.
+    // vectors. Returns the number of guests drawn. The ski patrol's members follow
+    // the guests', with IDs above every serial.
     struct Frame
     {
         std::array<OloEngine::TArray<OloEngine::InstanceData>, kBodyCount> Members;

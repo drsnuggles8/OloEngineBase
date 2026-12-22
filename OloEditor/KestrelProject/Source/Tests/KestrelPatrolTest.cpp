@@ -1,0 +1,696 @@
+// OLO_TEST_LAYER: Functional
+
+#include "OloEnginePCH.h"
+
+// The ski patrol (issue #1857) on small mountains, driven through the game's
+// commands and clock: an injured guest lies where it falls until help comes and
+// is never billed (G-09, G-14); help comes sooner with more patrollers and a
+// shorter way, and the wait reaches the guests' crash complaint and the response
+// time #1860 reads (G-11); runs open once swept, with the player's three orders;
+// wages; the avalanche duties #1739 uses; midnight; save, digest and refusals.
+// The replay at every speed is the Patrol scenario of KestrelReplayTest.cpp.
+
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Serialization/Archive.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    namespace C = Construction;
+    namespace G = Guests;
+    namespace L = Lifts;
+    namespace N = PisteNetwork;
+    namespace P = Patrol;
+
+    namespace
+    {
+        constexpr u64 kTerrainId = 18857001;
+        constexpr u64 kSiteId = 18857002;
+        constexpr N::Id kHome = 1;
+        // Mountain i (1 or 2): stations 10 i and 10 i + 1, lift 100 + i, long run
+        // 220 + i from the top down, connectors 200 + i there and 210 + i back.
+        constexpr N::Id kNearRun = 221;
+        constexpr N::Id kFarRun = 222;
+
+        constexpr u64 At(u32 hour, u32 minute = 0)
+        {
+            return static_cast<u64>(hour) * 3'600 + static_cast<u64>(minute) * 60;
+        }
+
+        template<typename T>
+        void Apply(Scene& scene, std::string_view command, const T& payload)
+        {
+            const auto receipt = scene.GetGameState().Commands.Submit(scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            const auto outcome = scene.GetGameState().Commands.GetOutcome(receipt.Id);
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
+        }
+
+        template<typename T>
+        void ExpectRefused(Scene& scene, std::string_view command, const T& payload, std::string_view reason)
+        {
+            const auto before = StateDigest::Compute(scene);
+            const auto receipt = scene.GetGameState().Commands.Submit(scene, command, payload);
+            EXPECT_FALSE(receipt.Accepted) << command;
+            EXPECT_NE(receipt.Reason.find(reason), std::string::npos) << receipt.Reason;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            EXPECT_EQ(StateDigest::Compute(scene), before);
+        }
+
+        i64 ContentInteger(std::string_view id, std::string_view field)
+        {
+            const auto* definition = GameModuleHost::GetActiveContent()->Database->Find(id);
+            EXPECT_NE(definition, nullptr) << id;
+            return definition ? definition->GetInteger(field).value_or(-1) : -1;
+        }
+
+        void RunUntil(Scene& scene, u64 when)
+        {
+            Apply(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ when, 0, 0 });
+            for (int i = 0; i < 100'000 && Clock::Now(scene) < when; ++i)
+                scene.OnUpdateRuntime(Timestep{ 1.0f });
+            ASSERT_EQ(Clock::Now(scene), when);
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+        }
+
+        // An opened construction record a line follows, on its own 25 m slot.
+        u64 BuildObject(Scene& scene, u32 slot, C::Kind kind, std::string_view definition, f32 length)
+        {
+            const f32 x = 20.0f + 25.0f * static_cast<f32>(slot);
+            const std::array<glm::vec2, 2> line{ glm::vec2{ x, 20.0f }, glm::vec2{ x, 20.0f + length } };
+            auto command = C::ShapeAt(kind, ContentRef::FromId(definition), 0, line, kind == C::Kind::Lift ? kLiftCorridor : 3.0f);
+            command.QuotedCost = C::QuotePlacement(scene, command).Cost;
+            Apply(scene, C::kPlace, command);
+            const u64 object = C::Find(scene)->Records.Last().Id;
+            if (kind == C::Kind::Lift)
+            {
+                Apply(scene, C::kTest, C::ObjectCommand{ object });
+                RunUntil(scene, (Clock::Now(scene) + C::Find(scene)->TestDurationSeconds + 59) / 60 * 60);
+            }
+            Apply(scene, C::kOpen, C::ObjectCommand{ object });
+            return object;
+        }
+
+        void Node(Scene& scene, N::Id id, N::Point at, N::NodeKind kind = N::NodeKind::LiftStation)
+        {
+            Apply(scene, N::kEditNode, N::Node{ id, at, kind });
+        }
+
+        void Run(Scene& scene, N::Id id, N::Id from, N::Id to, u32 travel, u64 object = 0)
+        {
+            N::CorridorEdit corridor;
+            corridor.Edge = { id, from, to, travel, 200, object };
+            corridor.SampleCount = 2;
+            const auto& nodes = N::Find(scene)->GetNodes();
+            corridor.Samples[0] = { nodes.at(from).Position, 100'000, 3'000 };
+            corridor.Samples[1] = { nodes.at(to).Position, 80'000, 3'000 };
+            Apply(scene, N::kEditCorridor, corridor);
+            N::PisteEdit piste;
+            piste.Key = id;
+            piste.SegmentCount = 1;
+            piste.Segments[0] = id;
+            piste.Name = { 'R', 'u', 'n' };
+            constexpr std::string_view kBlue = "kestrel.piste_rule.eu_blue";
+            for (auto* rating : { &piste.Assessed, &piste.Advertised, &piste.Current })
+                std::ranges::copy(kBlue, rating->begin());
+            Apply(scene, N::kEditPiste, piste);
+        }
+
+        // One or two T-bar mountains on a flat 8 km parcel, the second 3 km from
+        // the first, from 00:00 on Monday 6 January 1958, with test staffing.
+        void StartWorld(Scene& scene, u32 mountains = 1)
+        {
+            auto& ground = scene.CreateEntityWithUUID(UUID(kTerrainId), "Ground").AddComponent<TerrainComponent>();
+            ground.m_WorldSizeX = ground.m_WorldSizeZ = 8192.0f;
+            auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kTerrainId;
+            site.OpeningCapital = 100'000'000;
+            auto& clock = Clock::Ensure(scene);
+            clock.StartYear = 1958;
+            clock.StartMonth = 1;
+            clock.StartDay = 6;
+            scene.PrepareNewGameWorld({});
+            auto& started = Clock::Ensure(scene);
+            started.Pacing.Speed = 0;
+            started.DriveTimeOfDay = false;
+            started.StepBudgetMicroseconds = 0;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            constexpr std::string_view kTech = "kestrel.tech.t_bar";
+            Apply(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(kTech), ContentInteger(kTech, "ResearchCost") });
+            Apply(scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 1, 0 });
+            Node(scene, kHome, { 0, 0 }, N::NodeKind::Access);
+            for (u32 i = 1; i <= mountains; ++i)
+            {
+                const N::Id bottom = 10 * i, top = bottom + 1;
+                const i32 x = static_cast<i32>(i - 1) * 300'000;
+                Node(scene, bottom, { x, 10'000 });
+                Node(scene, top, { x, 90'000 });
+                const u64 object = BuildObject(scene, i - 1, C::Kind::Lift, "kestrel.lift.t_bar", 600.0f);
+                Apply(scene, N::kEditLift, N::Link{ 100 + i, bottom, top, 300, 200, object });
+                Apply(scene, L::kRegisterCommand, L::RegisterLiftCommand{ 100 + i, ContentRef::FromId("kestrel.lift.t_bar"), object, 600, 0 });
+                Run(scene, 200 + i, kHome, bottom, 60);
+                Run(scene, 210 + i, bottom, kHome, 60);
+                Run(scene, 220 + i, top, bottom, 300);
+            }
+        }
+
+        void Hire(Scene& scene, u32 patrollers, P::SweepPolicy sweeps = P::SweepPolicy::Automatic)
+        {
+            Apply(scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 0, patrollers, static_cast<u32>(sweeps), 0 });
+        }
+
+        const KestrelPatrolComponent& PatrolOf(const Scene& scene)
+        {
+            const auto* patrol = P::Find(scene);
+            EXPECT_NE(patrol, nullptr);
+            static const KestrelPatrolComponent s_None;
+            return patrol ? *patrol : s_None;
+        }
+
+        P::SweepState SweepOf(const Scene& scene, u64 segment)
+        {
+            const auto* run = P::FindRun(PatrolOf(scene), segment);
+            return run ? run->State : P::SweepState::Closed;
+        }
+
+        // A visitor with no money at a node, on its way home: it skis from there next.
+        u64 VisitorAt(Scene& scene, N::Id node)
+        {
+            auto& guests = G::Ensure(scene);
+            G::Guest visitor;
+            visitor.Id = L::kGuestRiderBit | guests.NextSerial++;
+            visitor.Home = kHome;
+            visitor.Where = node;
+            visitor.Since = visitor.WakeAt = Clock::Now(scene);
+            visitor.Skill = 350;
+            visitor.Mood = 700;
+            visitor.Patience = 5;
+            visitor.StaminaSeconds = G::Tuning::kStaminaMax;
+            visitor.Leaving = G::Departure::Closing;
+            guests.Present.Add(visitor);
+            ++guests.ArrivedToday;
+            guests.Wakes.Add({ visitor.WakeAt, visitor.Id });
+            std::ranges::make_heap(guests.Wakes, [](const G::Wake& a, const G::Wake& b)
+                                   { return a.At != b.At ? a.At > b.At : a.Id > b.Id; });
+            G::Recount(guests);
+            return visitor.Id;
+        }
+
+        const G::Guest& GuestOf(const Scene& scene, u64 id)
+        {
+            const auto* guest = G::FindGuest(*G::Find(scene), id);
+            EXPECT_NE(guest, nullptr);
+            static const G::Guest s_None;
+            return guest ? *guest : s_None;
+        }
+
+        // Somebody falls on `run` at the current instant: the guest's ID, which is an
+        // earlier visitor's when one is skiing the run too.
+        u64 Injure(Scene& scene, u64 run)
+        {
+            const u64 id = VisitorAt(scene, N::Find(scene)->GetGraph().Segments.at(run).From);
+            RunUntil(scene, Clock::Now(scene) + 60);
+            EXPECT_EQ(GuestOf(scene, id).Where, run);
+            Apply(scene, G::kInjureSkierCommand, G::InjureSkierCommand{ run });
+            for (const G::Guest& guest : G::Find(scene)->Present)
+            {
+                if (guest.Where == run && guest.Act == G::Activity::Skiing && guest.Day.Injured != 0)
+                    return guest.Id;
+            }
+            ADD_FAILURE() << "nobody fell on run " << run;
+            return id;
+        }
+
+        // The seconds one guest falling on `run` at nine waits with `crew` patrollers.
+        u32 ResponseTo(u64 run, u32 crew, u32 mountains = 2)
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            StartWorld(*scene, mountains);
+            Hire(*scene, crew);
+            RunUntil(*scene, At(9));
+            (void)Injure(*scene, run);
+            RunUntil(*scene, At(11));
+            const auto response = P::ResponseOf(*scene);
+            EXPECT_TRUE(response && response->Today.Reached == 1);
+            return response ? response->Today.WorstSeconds : 0;
+        }
+
+        i64 Balance(const Scene& scene, Ledger::Account account)
+        {
+            return Ledger::Balance(*Ledger::FindBook(*Ledger::Find(scene), C::kBook), account);
+        }
+
+        std::vector<u8> Write(KestrelPatrolComponent& patrol)
+        {
+            std::vector<u8> bytes;
+            FMemoryWriter writer(bytes);
+            GameModuleHost::FindActiveComponent("KestrelPatrolComponent")->SerializeSaveGame(writer, &patrol);
+            return bytes;
+        }
+    } // namespace
+
+    using KestrelPatrol = KestrelSceneTest;
+
+    TEST_F(KestrelPatrol, AnInjuredGuestLiesWhereItFellUntilThePatrolHasBroughtItDownUnbilled)
+    {
+        StartWorld(*m_Scene);
+        Hire(*m_Scene, 1);
+        RunUntil(*m_Scene, At(9));
+        const i64 revenue = Balance(*m_Scene, Ledger::Account::OtherRevenue);
+        const u64 id = Injure(*m_Scene, kNearRun);
+        ASSERT_EQ(GuestOf(*m_Scene, id).Day.Injured, G::kFallsAtWake);
+        RunUntil(*m_Scene, At(9, 2));
+
+        const auto& patrol = PatrolOf(*m_Scene);
+        ASSERT_EQ(GuestOf(*m_Scene, id).Day.Injured, G::kDown);
+        EXPECT_EQ(G::Find(*m_Scene)->Occupancy.at(kNearRun), 1u) << "it still lies on the run";
+        ASSERT_EQ(patrol.Tasks.Num(), 1);
+        const P::Task task = patrol.Tasks[0];
+        EXPECT_EQ(task.State, P::TaskState::OnTheWay);
+        EXPECT_EQ(task.Subject, id);
+        EXPECT_EQ(task.ReportedAt, At(9, 1) + 1) << "the second it fell, not the tick's end";
+        // The crew of one stands by at the only lift's top, where the run begins.
+        const u32 permille = G::FallPermille(GuestOf(*m_Scene, id));
+        EXPECT_EQ(task.ReachedAt - task.ReportedAt, 300u * permille / 1'000 * P::Tuning::kSkiPercent / 100);
+        EXPECT_EQ(patrol.Crew[0].Does, P::Duty::Rescuing);
+        EXPECT_TRUE(P::HasUnattendedCasualty(patrol, kNearRun));
+        const auto& views = m_Scene->GetGameState().Views;
+        EXPECT_EQ(views.GetColumn<u32>(P::kView, "Casualties")[0], 1u);
+        EXPECT_EQ(views.GetColumn<u64>(P::kView, "NextHelpAt")[0], task.ReachedAt) << "the incident shows its progress";
+
+        RunUntil(*m_Scene, (task.ReachedAt + 59) / 60 * 60);
+        ASSERT_EQ(patrol.Tasks.Num(), 1);
+        EXPECT_EQ(patrol.Tasks[0].State, P::TaskState::Working);
+        EXPECT_FALSE(P::HasUnattendedCasualty(patrol, kNearRun));
+        const u64 done = patrol.Tasks[0].DoneAt;
+        EXPECT_GE(done - task.ReachedAt, P::Tuning::kTreatSeconds);
+
+        RunUntil(*m_Scene, (done + 59) / 60 * 60);
+        EXPECT_TRUE(patrol.Tasks.IsEmpty());
+        EXPECT_EQ(GuestOf(*m_Scene, id).Leaving, G::Departure::Injured);
+        EXPECT_EQ(G::Find(*m_Scene)->Occupancy.count(kNearRun), 0u);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::OtherRevenue), revenue) << "nobody pays for a rescue (G-14)";
+        EXPECT_EQ(patrol.Today.Reached, 1u);
+        EXPECT_EQ(patrol.Today.OutsideHelp, 0u);
+        EXPECT_EQ(patrol.Today.WorstSeconds, task.ReachedAt - task.ReportedAt);
+        RunUntil(*m_Scene, At(10));
+        EXPECT_EQ(patrol.Crew[0].Does, P::Duty::Idle);
+        EXPECT_EQ(patrol.Crew[0].At, 11u) << "back at its post";
+    }
+
+    TEST_F(KestrelPatrol, WithoutAPatrolTheAbstractRecoveryAtTheRunsEndStays)
+    {
+        StartWorld(*m_Scene);
+        RunUntil(*m_Scene, At(9));
+        const u64 id = Injure(*m_Scene, kNearRun);
+        EXPECT_EQ(P::Find(*m_Scene), nullptr);
+        EXPECT_EQ(GuestOf(*m_Scene, id).Day.Injured, G::kInjuredAtRunEnd);
+        const u64 end = GuestOf(*m_Scene, id).WakeAt;
+        RunUntil(*m_Scene, end / 60 * 60);
+        EXPECT_EQ(GuestOf(*m_Scene, id).Act, G::Activity::Skiing);
+        RunUntil(*m_Scene, end / 60 * 60 + 60);
+        EXPECT_EQ(GuestOf(*m_Scene, id).Leaving, G::Departure::Injured);
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetVersion(P::kView), 0u) << "no patrol, no patrol on screen";
+    }
+
+    TEST_F(KestrelPatrol, HelpComesSoonerWithMorePatrollersAndAShorterWay)
+    {
+        // One patroller stands on one of the two mountains, 3 km apart.
+        const u32 nearOne = ResponseTo(kNearRun, 1);
+        const u32 farOne = ResponseTo(kFarRun, 1);
+        const u32 nearTwo = ResponseTo(kNearRun, 2);
+        const u32 farTwo = ResponseTo(kFarRun, 2);
+        EXPECT_GT(std::max(nearOne, farOne), 2 * std::min(nearOne, farOne)) << "distance";
+        EXPECT_LT(std::max(nearTwo, farTwo), std::max(nearOne, farOne) / 2) << "a second patroller covers the other mountain";
+
+        // Two guests fall together where one patroller stands by: the second waits
+        // for the first to be brought down, or for a second patroller.
+        const auto together = [](u32 crew)
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            StartWorld(*scene);
+            Hire(*scene, crew);
+            RunUntil(*scene, At(9));
+            for (u32 i = 0; i < 2; ++i)
+                (void)VisitorAt(*scene, 11);
+            RunUntil(*scene, At(9, 1));
+            for (u32 i = 0; i < 2; ++i)
+                Apply(*scene, G::kInjureSkierCommand, G::InjureSkierCommand{ kNearRun });
+            RunUntil(*scene, At(11));
+            EXPECT_EQ(PatrolOf(*scene).Today.Reached, 2u);
+            return PatrolOf(*scene).Today.WorstSeconds;
+        };
+        EXPECT_GT(together(1), together(2) + P::Tuning::kTreatSeconds / 2);
+    }
+
+    // G-11: the wait is the guest's own crash complaint, so the crash category and
+    // the day's satisfaction carry it; #1860 reads the response time itself.
+    TEST_F(KestrelPatrol, WithNobodyHiredOutsideHelpComesAtTheLimitAndTheWaitCostsSatisfaction)
+    {
+        const auto fall = [](Scene& scene, u32 crew)
+        {
+            StartWorld(scene);
+            Hire(scene, crew);
+            RunUntil(scene, At(9));
+            const u64 id = Injure(scene, kNearRun);
+            RunUntil(scene, At(10, 30));
+            EXPECT_EQ(GuestOf(scene, id).Leaving, G::Departure::Injured) << "recovered with no crew and no money";
+            EXPECT_NE(GuestOf(scene, id).Day.Complaints & G::ReasonBit(G::Reason::Crash), 0);
+            return G::Satisfaction(*G::Find(scene));
+        };
+        const u32 alone = fall(*m_Scene, 0);
+        EXPECT_EQ(PatrolOf(*m_Scene).Today.OutsideHelp, 1u);
+        EXPECT_EQ(PatrolOf(*m_Scene).Today.WorstSeconds, P::Tuning::kOutsideHelpSeconds);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Wages), 0);
+        EXPECT_FALSE(P::HoldsRun(PatrolOf(*m_Scene), kNearRun)) << "nobody to sweep: the runs open unswept";
+        EXPECT_TRUE(P::IsUnswept(PatrolOf(*m_Scene), kNearRun));
+
+        auto staffed = Scene::Create();
+        staffed->SetRenderingEnabled(false);
+        staffed->PinGameContent();
+        const u32 helped = fall(*staffed, 1);
+        EXPECT_EQ(helped - alone, (P::Tuning::kOutsideHelpSeconds - G::Tuning::kToleratedHelpSeconds) / G::Tuning::kWaitSecondsPerPoint);
+    }
+
+    TEST_F(KestrelPatrol, GuestsWhoPassAnUnattendedCasualtyMindOnce)
+    {
+        StartWorld(*m_Scene);
+        Hire(*m_Scene, 0);
+        RunUntil(*m_Scene, At(9));
+        (void)Injure(*m_Scene, kNearRun);
+        RunUntil(*m_Scene, At(9, 2));
+        const u64 id = VisitorAt(*m_Scene, 11);
+        RunUntil(*m_Scene, At(9, 3));
+        const auto& passer = GuestOf(*m_Scene, id);
+        EXPECT_NE(passer.Day.Complaints & G::ReasonBit(G::Reason::Crash), 0);
+        EXPECT_EQ(passer.Day.Injured, 0u);
+    }
+
+    TEST_F(KestrelPatrol, RunsOpenOnceSweptAndTheAutomaticCrewIsDoneBeforeTheLiftsOpen)
+    {
+        StartWorld(*m_Scene, 2);
+        Apply(*m_Scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 1, 0, 0, 0 });
+        Apply(*m_Scene, G::kSetArrivalsCommand, G::SetArrivalsCommand{ kHome, 300, 34, 33 });
+        RunUntil(*m_Scene, At(7));
+        const auto& patrol = PatrolOf(*m_Scene);
+        EXPECT_TRUE(patrol.Crew.IsEmpty()) << "nobody is on duty before the shift";
+        RunUntil(*m_Scene, At(7, 1));
+        // 840 s of open run: two started shares of kRunSecondsPerPatroller.
+        EXPECT_EQ(patrol.Crew.Num(), 2);
+        EXPECT_TRUE(P::HoldsRun(patrol, kNearRun));
+        EXPECT_EQ(patrol.Crew[0].Does, P::Duty::Sweeping);
+        RunUntil(*m_Scene, At(8, 29));
+        for (const P::RunSweep& run : patrol.Runs)
+        {
+            EXPECT_EQ(run.State, P::SweepState::Swept) << run.Segment;
+            EXPECT_GE(run.At, At(7) + 60) << run.Segment;
+            EXPECT_FALSE(P::HoldsRun(patrol, run.Segment)) << run.Segment;
+        }
+        for (const auto& run : patrol.Ways.Runs)
+            EXPECT_LT(run.CoverSeconds, P::Tuning::kOutsideHelpSeconds) << "every open run is covered: " << run.Segment;
+        RunUntil(*m_Scene, At(10));
+        EXPECT_GT(G::Find(*m_Scene)->RunsToday, 0u) << "guests ski the swept runs";
+    }
+
+    TEST_F(KestrelPatrol, ARunThatReopensWaitsForASweepUnlessThePlayerWaivesItOrSaysFirst)
+    {
+        StartWorld(*m_Scene);
+        const u64 trail = BuildObject(*m_Scene, 10, C::Kind::Trail, "kestrel.work.trail", 100.0f);
+        Run(*m_Scene, 231, 11, 10, 300, trail);
+        Run(*m_Scene, 232, 11, 10, 300);
+        Hire(*m_Scene, 1);
+        Apply(*m_Scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ 232, static_cast<u32>(P::SweepOrder::First), 0 });
+        RunUntil(*m_Scene, At(9));
+        const auto& patrol = PatrolOf(*m_Scene);
+        for (const P::RunSweep& run : patrol.Runs)
+            EXPECT_GE(run.At, P::FindRun(patrol, 232)->At) << "232 is swept first, before " << run.Segment;
+
+        const auto onTheRun = [&]
+        { return std::ranges::any_of(G::Find(*m_Scene)->Routing.Segments, [](const G::RoutingSegment& segment)
+                                     { return segment.Id == 231; }); };
+        Apply(*m_Scene, G::kSetArrivalsCommand, G::SetArrivalsCommand{ kHome, 60, 34, 33 });
+        RunUntil(*m_Scene, At(9, 30));
+        EXPECT_TRUE(onTheRun());
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ trail, 1, 0 });
+        RunUntil(*m_Scene, At(9, 31));
+        EXPECT_EQ(SweepOf(*m_Scene, 231), P::SweepState::Closed);
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ trail, 0, 0 });
+        RunUntil(*m_Scene, At(9, 33));
+        EXPECT_EQ(SweepOf(*m_Scene, 231), P::SweepState::Sweeping);
+        EXPECT_FALSE(onTheRun()) << "open, and still held for its sweep";
+        Apply(*m_Scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ 231, static_cast<u32>(P::SweepOrder::Waived), 0 });
+        RunUntil(*m_Scene, At(9, 34));
+        EXPECT_TRUE(onTheRun()) << "waived: guests need not wait";
+        EXPECT_TRUE(P::IsUnswept(patrol, 231)) << "at the risk of an unswept run";
+        RunUntil(*m_Scene, At(10, 30));
+        EXPECT_EQ(SweepOf(*m_Scene, 231), P::SweepState::Swept);
+    }
+
+    // Runs guests already ski are not shut under them when the patrol comes.
+    TEST_F(KestrelPatrol, SwitchingThePatrolOnMidDayKeepsTheRunsOpen)
+    {
+        StartWorld(*m_Scene);
+        RunUntil(*m_Scene, At(11));
+        Hire(*m_Scene, 1);
+        EXPECT_FALSE(P::HoldsRun(PatrolOf(*m_Scene), kNearRun));
+        RunUntil(*m_Scene, At(11, 1));
+        EXPECT_EQ(PatrolOf(*m_Scene).Crew.Num(), 1);
+        EXPECT_EQ(SweepOf(*m_Scene, kNearRun), P::SweepState::Swept);
+    }
+
+    TEST_F(KestrelPatrol, TheCrewIsPaidForItsShiftAndMidnightStartsAFreshDay)
+    {
+        StartWorld(*m_Scene);
+        Hire(*m_Scene, 3);
+        RunUntil(*m_Scene, At(9));
+        (void)Injure(*m_Scene, kNearRun);
+        RunUntil(*m_Scene, At(23));
+        const auto& patrol = PatrolOf(*m_Scene);
+        // 07:00 to 18:00.
+        const i64 hourly = ContentInteger("kestrel.economy.slice_1950s", "OperatorHourlyWage") * P::Tuning::kWagePercent / 100;
+        EXPECT_EQ(patrol.WagesToday, 3 * 11 * hourly);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Wages), 3 * 11 * hourly);
+        EXPECT_EQ(patrol.UnpostedWages, 0);
+        EXPECT_TRUE(patrol.Crew.IsEmpty());
+        const P::ResponseDay today = patrol.Today;
+        ASSERT_EQ(today.Reached, 1u);
+        RunUntil(*m_Scene, At(24, 1));
+        EXPECT_EQ(patrol.Yesterday, today);
+        EXPECT_EQ(patrol.Today, P::ResponseDay{});
+        EXPECT_EQ(patrol.WagesToday, 0);
+        EXPECT_EQ(SweepOf(*m_Scene, kNearRun), P::SweepState::Pending) << "every day starts with a sweep";
+    }
+
+    // #1739's interface: control work with a record of when it was done, and a
+    // rescue that comes before a crash reported earlier.
+    TEST_F(KestrelPatrol, AvalancheDutiesAreOrderedReportedAndDoneByTheSameCrew)
+    {
+        StartWorld(*m_Scene);
+        EXPECT_EQ(P::OrderControl(*m_Scene, { .Subject = 7, .Node = 11, .Place = { 0, 95'000 }, .WorkSeconds = 900, .At = 0 }), 0u) << "no patrol";
+        Hire(*m_Scene, 1);
+        const u64 order = P::OrderControl(*m_Scene, { .Subject = 7, .Node = 11, .Place = { 0, 95'000 }, .WorkSeconds = 900, .At = Clock::Now(*m_Scene) });
+        ASSERT_NE(order, 0u);
+        EXPECT_EQ(P::OrderControl(*m_Scene, { .Subject = 7, .Node = 11, .WorkSeconds = 900 }), order) << "one open order a sector";
+        EXPECT_FALSE(P::ControlledAt(*m_Scene, 7));
+        RunUntil(*m_Scene, At(7, 1));
+        ASSERT_NE(P::FindTask(PatrolOf(*m_Scene), order), nullptr);
+        EXPECT_EQ(P::FindTask(PatrolOf(*m_Scene), order)->State, P::TaskState::OnTheWay) << "control work comes before the sweeps";
+        RunUntil(*m_Scene, At(8));
+        ASSERT_TRUE(P::ControlledAt(*m_Scene, 7).has_value());
+        EXPECT_GE(*P::ControlledAt(*m_Scene, 7), At(7) + 900);
+        EXPECT_EQ(P::FindTask(PatrolOf(*m_Scene), order), nullptr);
+
+        RunUntil(*m_Scene, At(10));
+        ASSERT_TRUE(P::ReportCrash(*m_Scene, { .Guest = 0, .Segment = kNearRun, .Permille = 500, .End = 10, .At = At(10) }));
+        const u64 slide = P::ReportAvalanche(*m_Scene, { .Subject = 0, .Node = 11, .Place = { 5'000, 95'000 }, .WorkSeconds = 600, .At = At(10) + 1 });
+        ASSERT_NE(slide, 0u);
+        // Both are open when the crew of one is next free: hold it with the crash
+        // first, so only the slide's rank could put it ahead.
+        auto& patrol = *P::Find(*m_Scene);
+        patrol.Crew[0].Until = At(10) + 2;
+        ASSERT_EQ(patrol.Crew[0].Does, P::Duty::Idle);
+        RunUntil(*m_Scene, At(10, 1));
+        EXPECT_NE(P::FindTask(patrol, slide)->Patroller, 0u) << "the slide first";
+        EXPECT_EQ(patrol.Tasks[0].State, P::TaskState::Waiting);
+        RunUntil(*m_Scene, At(12));
+        EXPECT_EQ(patrol.Today.Reached, 2u);
+    }
+
+    TEST_F(KestrelPatrol, ASaveInTheMiddleOfARescueContinuesToTheSameState)
+    {
+        StartWorld(*m_Scene, 2);
+        Hire(*m_Scene, 2);
+        Apply(*m_Scene, G::kSetArrivalsCommand, G::SetArrivalsCommand{ kHome, 400, 34, 33 });
+        RunUntil(*m_Scene, At(9));
+        const u64 id = Injure(*m_Scene, kFarRun);
+        RunUntil(*m_Scene, At(9, 2));
+        ASSERT_EQ(GuestOf(*m_Scene, id).Day.Injured, G::kDown);
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        EXPECT_EQ(StateDigest::Compute(*restored), before);
+        for (auto scene : { m_Scene, restored })
+            RunUntil(*scene, At(12));
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+        EXPECT_EQ(PatrolOf(*restored).Today.Reached, PatrolOf(*m_Scene).Today.Reached);
+        EXPECT_GE(PatrolOf(*restored).Today.Reached, 1u);
+
+        // Negative control: one patroller's changed second is seen in this section alone.
+        const auto parts = StateDigest::ComputeParts(*restored);
+        ++P::Find(*restored)->Crew[0].Until;
+        const auto changed = StateDigest::ComputeParts(*restored);
+        for (sizet i = 0; i < parts.size(); ++i)
+            EXPECT_EQ(parts[i].Value == changed[i].Value, parts[i].Name != P::kDigestSection) << parts[i].Name;
+    }
+
+    TEST_F(KestrelPatrol, AnInconsistentPatrolSaveIsRefused)
+    {
+        KestrelPatrolComponent patrol;
+        patrol.NextTask = 3;
+        patrol.Today = { 1, 0, 120, 120 };
+        patrol.Crew.Add({ 11, 100, 900, 2, P::Duty::Rescuing });
+        P::Task task;
+        task.Id = 2;
+        task.ReportedAt = 100;
+        task.ReachedAt = 300;
+        task.Patroller = 1;
+        task.State = P::TaskState::OnTheWay;
+        patrol.Tasks.Add(task);
+        patrol.Runs.Add({ 221, 0, P::SweepOrder::First, P::SweepState::Pending });
+        const auto refuses = [](KestrelPatrolComponent component)
+        {
+            const auto bytes = Write(component);
+            KestrelPatrolComponent loaded;
+            FMemoryReader reader(bytes);
+            GameModuleHost::FindActiveComponent("KestrelPatrolComponent")->SerializeSaveGame(reader, &loaded);
+            EXPECT_TRUE(!reader.IsError() || loaded.Tasks.IsEmpty()) << "a refused block leaves nothing behind";
+            return reader.IsError();
+        };
+        ASSERT_FALSE(refuses(patrol)) << "control: the block itself loads";
+        const auto expect = [&](auto&& corrupt, std::string_view what)
+        {
+            KestrelPatrolComponent broken = patrol;
+            corrupt(broken);
+            EXPECT_TRUE(refuses(broken)) << what;
+        };
+        expect([](auto& broken)
+               { broken.Crew[0].Subject = 1; }, "a patroller on a call that is not open");
+        expect([](auto& broken)
+               { broken.Tasks[0].Patroller = 0; }, "a call answered by nobody");
+        expect([](auto& broken)
+               { broken.Tasks[0].ReachedAt = 50; }, "help before the fall");
+        expect([](auto& broken)
+               { broken.Tasks[0].Id = 3; }, "a call this world never took");
+        expect([](auto& broken)
+               { broken.Today.WorstSeconds = 121; }, "a longest wait above all waits");
+        expect([](auto& broken)
+               { broken.Patrollers = P::kMaxPatrollers + 1; }, "a crew above the limit");
+        expect([](auto& broken)
+               { broken.Runs.Add({ 221 }); }, "a run twice");
+        expect([](auto& broken)
+               { broken.Runs[0].State = P::SweepState::Count; }, "a sweep state out of range");
+    }
+
+    TEST_F(KestrelPatrol, MalformedPatrolCommandsAreRefusedWithTheirReason)
+    {
+        StartWorld(*m_Scene);
+        ExpectRefused(*m_Scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ kNearRun, 1, 0 }, "no ski patrol");
+        ExpectRefused(*m_Scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 1, 4, 0, 0 }, "automatic");
+        ExpectRefused(*m_Scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 0, P::kMaxPatrollers + 1, 0, 0 }, "at most");
+        ExpectRefused(*m_Scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 0, 1, 2, 0 }, "0 or 1");
+        EXPECT_EQ(P::Find(*m_Scene), nullptr) << "a refusal switches nothing on";
+        Hire(*m_Scene, 1);
+        ExpectRefused(*m_Scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ 101, 1, 0 }, "piste");
+        ExpectRefused(*m_Scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ kNearRun, 3, 0 }, "sweep");
+        ExpectRefused(*m_Scene, G::kInjureSkierCommand, G::InjureSkierCommand{ kNearRun }, "No uninjured guest");
+    }
+
+    // On screen: the patroller skis down to the casualty, stands beside it, then
+    // leads the sled to the run's end; the casualty lies where it fell until then.
+    TEST(GuestCrowdPatrol, TheRescueIsDrawnOnTheRun)
+    {
+        GuestCrowd::ProxyWorld world;
+        GuestCrowd::Path path;
+        for (const f32 z : { 0.0f, 500.0f, 1'000.0f })
+        {
+            path.Points.Add({ 0.0f, 500.0f - 0.5f * z, z });
+            path.HalfWidth.Add(15.0f);
+            path.Along.Add(path.Points.Num() == 1 ? 0.0f : path.Along.Last() + glm::distance(path.Points[path.Points.Num() - 2], path.Points.Last()));
+        }
+        path.Length = path.Along.Last();
+        world.Runs.emplace(7, std::move(path));
+        world.Nodes.emplace(1, glm::vec3(0.0f, 500.0f, 0.0f));
+
+        G::Guest guest;
+        guest.Id = L::kGuestRiderBit | 3;
+        guest.Act = G::Activity::Skiing;
+        guest.Where = 7;
+        guest.Since = 1'000;
+        guest.WakeAt = 1'050;
+        guest.Skill = 400;
+        guest.Day.Injured = G::kDown;
+        const f32 fell = static_cast<f32>(G::FallPermille(guest)); // metres along Z: the run is 1 000 m of it
+        P::Task task;
+        task.State = P::TaskState::OnTheWay;
+        task.BeyondSeconds = 100;
+        task.ReachedAt = 1'500;
+
+        GuestCrowd::Proxy casualty, helper;
+        ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, 1'450.0, 0.0f, casualty, &task));
+        EXPECT_EQ(casualty.Pose, GuestCrowd::Clip::Fall);
+        EXPECT_NEAR(casualty.Position.z, fell, 8.0f);
+        EXPECT_FALSE(GuestCrowd::MapRescuer(task, guest, world, 1'300.0, 0.0f, helper)) << "not on this run yet";
+        ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, 1'450.0, 0.0f, helper));
+        EXPECT_NEAR(helper.Position.z, fell / 2.0f, 8.0f) << "half-way down to it";
+
+        task.State = P::TaskState::Working;
+        task.DoneAt = 1'500 + P::Tuning::kTreatSeconds + 200;
+        ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, 1'600.0, 0.0f, helper));
+        ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, 1'600.0, 0.0f, casualty, &task));
+        EXPECT_LT(glm::distance(helper.Position, casualty.Position), 2.0f) << "beside it";
+        EXPECT_EQ(helper.Body, GuestCrowd::kPatrolBody);
+        ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, static_cast<f64>(task.DoneAt), 0.0f, casualty, &task));
+        EXPECT_NEAR(casualty.Position.z, 1'000.0f, 8.0f) << "at the foot of the run";
+        EXPECT_EQ(casualty.Pose, GuestCrowd::Clip::Fall);
+
+        P::Patroller patroller{ 1, 0, 0 };
+        ASSERT_TRUE(GuestCrowd::MapPatroller(patroller, 0, world, 5.0, 0.0f, helper));
+        EXPECT_EQ(helper.Pose, GuestCrowd::Clip::Queue);
+        patroller = { 1, 100, 200, 7, P::Duty::Sweeping };
+        EXPECT_FALSE(GuestCrowd::MapPatroller(patroller, 0, world, 50.0, 0.0f, helper)) << "still on its way up";
+        ASSERT_TRUE(GuestCrowd::MapPatroller(patroller, 0, world, 150.0, 0.0f, helper));
+        EXPECT_NEAR(helper.Position.z, 500.0f, 8.0f);
+    }
+} // namespace Kestrel::Tests

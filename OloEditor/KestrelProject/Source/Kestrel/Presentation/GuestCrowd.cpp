@@ -8,6 +8,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/SkierAnimation.h"
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -33,6 +34,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <utility>
 
 namespace Kestrel::GuestCrowd
 {
@@ -115,6 +117,12 @@ namespace Kestrel::GuestCrowd
         // The phase a held fall pose is drawn at (short of the clip's end, so a
         // looping sampler never wraps it back to standing).
         constexpr f32 kFallHold = 0.95f;
+        // A rescuer stands this far beside the casualty, and skis this far ahead of the sled.
+        constexpr f32 kBesideMetres = 1.4f;
+        constexpr f32 kAheadMetres = 2.5f;
+        // The ski patrol's members, above every guest serial: the crew by place, then the rescuers by call.
+        constexpr u64 kPatrolMember = 1ull << 62;
+        constexpr u64 kRescuerMember = kPatrolMember | (1ull << 61);
         // Queues: rows of three behind the bottom station.
         constexpr u32 kQueueColumns = 3;
         constexpr f32 kQueueFirstRow = 2.0f;
@@ -250,7 +258,19 @@ namespace Kestrel::GuestCrowd
             out.Seconds = animation + 10.0f * Unit(id, 3);
         }
 
-        bool MapSkiing(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
+        // How far down its run, 0 to 1, a casualty lies or its sled is.
+        f32 SledShare(const Guests::Guest& guest, const Patrol::Task* rescue, f64 now)
+        {
+            const f32 fell = static_cast<f32>(Guests::FallPermille(guest)) / 1000.0f;
+            if (!rescue || rescue->State != Patrol::TaskState::Working)
+                return fell;
+            const f64 leaves = static_cast<f64>(rescue->ReachedAt + Patrol::Tuning::kTreatSeconds);
+            const f64 ride = static_cast<f64>(rescue->DoneAt) - leaves;
+            return ride > 0.0 ? glm::mix(fell, 1.0f, static_cast<f32>(std::clamp((now - leaves) / ride, 0.0, 1.0))) : fell;
+        }
+
+        // `share`, when set, is how far down the run it is, whatever the time says.
+        bool MapSkiing(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out, f32 share = -1.0f)
         {
             const auto run = world.Runs.find(guest.Where);
             if (run == world.Runs.end() || run->second.Points.IsEmpty())
@@ -265,15 +285,24 @@ namespace Kestrel::GuestCrowd
             }
             const Path& path = run->second;
             const f64 duration = guest.WakeAt > guest.Since ? static_cast<f64>(guest.WakeAt - guest.Since) : 1.0;
-            const f32 t = static_cast<f32>(std::clamp((now - static_cast<f64>(guest.Since)) / duration, 0.0, 1.0));
+            f32 t = static_cast<f32>(std::clamp((now - static_cast<f64>(guest.Since)) / duration, 0.0, 1.0));
+            // With a ski patrol (#1857) a guest wakes where it falls, not at the end.
+            const bool down = guest.Day.Injured == Guests::kDown;
+            const bool falls = guest.Day.Injured == Guests::kFallsAtWake;
+            const bool landed = down || (falls && now >= static_cast<f64>(guest.WakeAt));
+            if (falls)
+                t *= SledShare(guest, nullptr, now);
+            if (share >= 0.0f)
+                t = std::min(share, 1.0f);
             const f32 speed = path.Length / static_cast<f32>(duration); // simulated metres a second
             const f32 ability = std::clamp(static_cast<f32>(guest.Skill) / 1000.0f, 0.0f, 1.0f);
 
-            // An injured skier falls part-way down and lies there until the
-            // patrol's abstract recovery at the run's end (guests.md).
+            // Without a ski patrol an injured skier falls part-way down and lies there
+            // until the abstract recovery at the run's end (guests.md).
             const f32 crashAt = path.Length * (kCrashFrom + kCrashSpan * Unit(guest.Id ^ guest.Since, 5));
-            const bool fallen = guest.Day.Injured != 0 && t * path.Length >= crashAt;
-            const f32 s = fallen ? crashAt : t * path.Length;
+            const bool abstract = guest.Day.Injured == Guests::kInjuredAtRunEnd && t * path.Length >= crashAt;
+            const bool fallen = abstract || landed;
+            const f32 s = abstract ? crashAt : t * path.Length;
 
             const PathSample sample = SampleAt(path, s);
             const glm::vec3 flat = glm::length(glm::vec2(sample.Tangent.x, sample.Tangent.z)) > 1e-6f
@@ -712,7 +741,75 @@ namespace Kestrel::GuestCrowd
         return static_cast<f64>(clock->State.Now) + owed;
     }
 
-    bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
+    bool MapPatroller(const Patrol::Patroller& patroller, u32 index, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
+    {
+        out = Proxy{};
+        const u64 id = kPatrolMember | index;
+        bool drawn = false;
+        if (patroller.Does == Patrol::Duty::Idle)
+        {
+            if (const auto node = world.Nodes.find(patroller.At); node != world.Nodes.end())
+            {
+                const f32 angle = 6.2831853f * Unit(id, 1);
+                Standing(node->second + glm::vec3(std::sin(angle), 0.0f, std::cos(angle)) * kGatherOuter, angle, animation, id, out);
+                drawn = true;
+            }
+        }
+        else if (patroller.Does == Patrol::Duty::Sweeping && now >= static_cast<f64>(patroller.Since))
+        {
+            // As an expert guest skis, at a sweep's slow pace.
+            Guests::Guest skier;
+            skier.Id = id;
+            skier.Where = patroller.Subject;
+            skier.Destination = patroller.At;
+            skier.Since = patroller.Since;
+            skier.WakeAt = patroller.Until;
+            skier.Skill = 900;
+            drawn = MapSkiing(skier, world, now, animation, out);
+        }
+        out.Body = kPatrolBody;
+        return drawn;
+    }
+
+    bool MapRescuer(const Patrol::Task& task, const Guests::Guest& casualty, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
+    {
+        out = Proxy{};
+        const auto run = world.Runs.find(casualty.Where);
+        if (casualty.Day.Injured != Guests::kDown || run == world.Runs.end())
+            return false;
+        const f32 fell = SledShare(casualty, nullptr, now);
+        // The casualty's own lane and turns, upright.
+        Guests::Guest skier = casualty;
+        skier.Day.Injured = 0;
+        bool drawn = false;
+        if (task.State == Patrol::TaskState::OnTheWay)
+        {
+            const f64 enters = static_cast<f64>(task.ReachedAt) - static_cast<f64>(task.BeyondSeconds);
+            if (now < enters || task.BeyondSeconds == 0)
+                return false;
+            skier.Since = task.ReachedAt - task.BeyondSeconds;
+            skier.WakeAt = task.ReachedAt;
+            skier.Skill = 900;
+            drawn = MapSkiing(skier, world, now, animation, out, fell * static_cast<f32>(std::clamp((now - enters) / task.BeyondSeconds, 0.0, 1.0)));
+        }
+        else if (task.State == Patrol::TaskState::Working)
+        {
+            const bool leaving = now >= static_cast<f64>(task.ReachedAt + Patrol::Tuning::kTreatSeconds);
+            const f32 ahead = leaving && run->second.Length > 0.0f ? kAheadMetres / run->second.Length : 0.0f;
+            drawn = MapSkiing(skier, world, now, animation, out, SledShare(casualty, &task, now) + ahead);
+            if (leaving)
+                out.Pose = Clip::Snowplough; // braking the sled
+            else
+            {
+                out.Position += glm::vec3(std::cos(out.Yaw), 0.0f, -std::sin(out.Yaw)) * kBesideMetres;
+                out.Pose = Clip::Queue;
+            }
+        }
+        out.Body = kPatrolBody;
+        return drawn;
+    }
+
+    bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out, const Patrol::Task* rescue)
     {
         out = Proxy{};
         out.Body = static_cast<u8>(Mix(guest.Id) % kBodyCount);
@@ -730,7 +827,7 @@ namespace Kestrel::GuestCrowd
                 return true;
             }
             case Guests::Activity::Skiing:
-                return MapSkiing(guest, world, now, animation, out);
+                return MapSkiing(guest, world, now, animation, out, guest.Day.Injured == Guests::kDown ? SledShare(guest, rescue, now) : -1.0f);
             case Guests::Activity::WithLift:
                 return MapWithLift(guest, world, now, animation, out);
             case Guests::Activity::Resting:  // inside a restaurant or hut
@@ -778,19 +875,17 @@ namespace Kestrel::GuestCrowd
         for (auto& members : out.Members)
             members.Reset();
         const auto* guests = Guests::Find(scene);
-        if (!guests)
+        const auto* patrol = Patrol::Find(scene);
+        if (!guests && !patrol)
             return 0;
         // Absolute world metres to the renderer's rebased frame.
         const glm::vec3 origin = scene.RebasedToAbsolute(glm::vec3(0.0f));
         std::array<i32, kBodyCount> cursor{};
         u32 drawn = 0;
         Proxy proxy;
-        for (const auto& guest : guests->Present)
+        const auto add = [&](u64 stable)
         {
-            if (!MapGuest(guest, world, now, animation, proxy))
-                continue;
             const u32 body = proxy.Body;
-            const u64 stable = guest.Id & ~Lifts::kGuestRiderBit;
             // Last frame's members are in the same (serial) order: walk them.
             const auto& before = previous.Members[body];
             i32& at = cursor[body];
@@ -798,7 +893,37 @@ namespace Kestrel::GuestCrowd
                 ++at;
             const glm::mat4* last = at < before.Num() && before[at].StableID == stable ? &before[at].Transform : nullptr;
             out.Members[body].Add(ToMember(proxy, stable, origin, clips[body], last));
-            ++drawn;
+        };
+        if (guests)
+        {
+            for (const auto& guest : guests->Present)
+            {
+                const Patrol::Task* rescue = nullptr;
+                if (patrol && guest.Day.Injured == Guests::kDown)
+                {
+                    const auto call = std::ranges::find_if(patrol->Tasks, [&](const Patrol::Task& task)
+                                                           { return task.Kind != Patrol::TaskKind::AvalancheControl && task.Subject == guest.Id; });
+                    rescue = call != patrol->Tasks.end() ? &*call : nullptr;
+                }
+                if (!MapGuest(guest, world, now, animation, proxy, rescue))
+                    continue;
+                add(guest.Id & ~Lifts::kGuestRiderBit);
+                ++drawn;
+            }
+        }
+        if (patrol)
+        {
+            for (i32 i = 0; i < patrol->Crew.Num(); ++i)
+            {
+                if (MapPatroller(patrol->Crew[i], static_cast<u32>(i), world, now, animation, proxy))
+                    add(kPatrolMember | static_cast<u64>(i));
+            }
+            for (const auto& task : patrol->Tasks)
+            {
+                const auto* casualty = guests && task.Subject != 0 && task.Kind != Patrol::TaskKind::AvalancheControl ? Guests::FindGuest(*guests, task.Subject) : nullptr;
+                if (casualty && MapRescuer(task, *casualty, world, now, animation, proxy))
+                    add(kRescuerMember | task.Id);
+            }
         }
         return drawn;
     }
@@ -829,7 +954,7 @@ namespace Kestrel::GuestCrowd
             found = &root.AddComponent<CrowdState>();
         }
         auto& state = *found;
-        if (!state.Created && Guests::Find(scene))
+        if (!state.Created && (Guests::Find(scene) || Patrol::Find(std::as_const(scene))))
             CreateOwners(scene, state, loadModels);
 
         // Real seconds since the last presentation: measured here when the

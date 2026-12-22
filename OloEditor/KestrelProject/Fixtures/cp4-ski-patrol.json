@@ -1,0 +1,9 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "patrol-none", "engine_steps": 1080, "stress": false, "data": { "visitors": 5750, "groups": 16, "beginner_percent": 30, "intermediate_percent": 45, "min_peak": 5000, "patrol": 1, "patrollers": 0 } },
+    { "id": "patrol-4", "engine_steps": 1080, "stress": false, "data": { "visitors": 5750, "groups": 16, "beginner_percent": 30, "intermediate_percent": 45, "patrol": 1, "patrollers": 4 } },
+    { "id": "patrol-16", "engine_steps": 1080, "stress": false, "data": { "visitors": 5750, "groups": 16, "beginner_percent": 30, "intermediate_percent": 45, "patrol": 1, "patrollers": 16 } },
+    { "id": "patrol-automatic", "engine_steps": 1080, "stress": false, "data": { "visitors": 5750, "groups": 16, "beginner_percent": 30, "intermediate_percent": 45, "min_peak": 5000, "patrol": 1 } }
+  ]
+}

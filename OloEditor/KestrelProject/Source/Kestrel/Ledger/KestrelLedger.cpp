@@ -4,6 +4,7 @@
 
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -1521,7 +1522,7 @@ namespace Kestrel::Ledger
                 const CalendarDate previous = Calendar::DateOf(boundaryTime - 1, config);
                 // Finish any refused tick posting in its original month. A later
                 // loan or depreciation retry must not pay that tick twice.
-                if (!Lifts::SettleExpenses(scene, previous.Year, previous.Month))
+                if (!Lifts::SettleExpenses(scene, previous.Year, previous.Month) || !Patrol::SettleWages(scene, previous.Year, previous.Month))
                     return false;
                 auto* ledger = Find(scene);
                 if (!ledger)
