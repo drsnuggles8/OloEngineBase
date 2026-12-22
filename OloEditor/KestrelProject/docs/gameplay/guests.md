@@ -10,7 +10,7 @@ before closing), [G-06](guests-and-networks.md#g-06) (recreational route choice 
 (20,000 individually simulated skiers from the first version, never camera-dependent). Every number is
 an [EXP-05](../OPEN_QUESTIONS.md) placeholder tunable (`Guests::Tuning` in `KestrelGuests.h`); nothing
 here is human-playtested. Slice-scale optimisation is #1747's,
-guests on screen are [below](#on-screen) (#1863); pricing and demand live in the [resort economy](economy.md#native-module-contract-1751) (#1751); the ski school is #1859's; surface-lift falls #2015's.
+guests on screen are [below](#on-screen) (#1863); pricing and demand live in the [resort economy](economy.md#native-module-contract-1751) (#1751); the [ski school](ski-school.md) is #1859's; surface-lift falls #2015's.
 
 **A guest is a record in one contiguous array that acts only at its decision instants: when it arrives,
 when a run or break ends, and when a lift hands it back. Each decision is one weighted draw from
@@ -128,6 +128,12 @@ Cold, exhaustion, crowding and crashes never set the price or unlock a meal. She
 are free, even with no money. Sales go to the [resort book](ledger.md#rules) as direct
 `FoodAndBeverage` revenue. A refused posting stays in `UnpostedFood` for retry, separately from passes.
 
+## Lessons
+
+A guest who wants a lesson and thinks it is worth the price goes to a [ski school](ski-school.md) (#1859), at most once a
+day. It is `Learning` for an hour, then skis with the skill it gained and chooses its next lift afresh. A
+resort without a staffed ski school has none of this.
+
 ## Crashes and satisfaction
 
 At the start of a run a local PCG uses the Guests domain state XOR visitor ID as seed and departure
@@ -176,7 +182,7 @@ rider is at the bottom station and makes its own next choice there.
 `DeclinedToday`, `LeftTiredToday`, `LeftUnhappyToday`, `LeftClosingToday`, `LeftNoTerrainToday`,
 `RecoveredToday`, `RunsToday`, `RidesToday`, `DivertedToday`, `ReroutedToday`, `TurnedAwayToday`,
 `AverageMood`, `DayPassPrice`, `RevenueToday`, `UnpostedRevenue`, `RecoveredLastNight`. The HUD's guest indicator reads
-`Present`. The same row publishes `Resting`, `MealsToday`, `FoodRevenueToday`, `UnpostedFood`,
+`Present`. The same row publishes `Resting`, `Learning` (in a ski lesson), `MealsToday`, `FoodRevenueToday`, `UnpostedFood`,
 `CrashesToday`, `InjuriesRecoveredToday`, `Satisfaction` (mean for all arrivals today) and a count
 ending in `Complaints` for each of Queue, Run, Crowding, Crash, Price, Weather, Hunger, Cold and Fatigue.
 The feed shows satisfaction as a percentage, meals and the leading complaint with its affected guest
@@ -217,6 +223,7 @@ and its riders share one grip transform (#1744).
 | injured on a run | skis, then lies in the held end pose of `Fall` part-way down (30-70 % of the run) until the patrol's recovery at the run's end |
 | queueing for a lift | standing in rows of three behind the bottom station, in queue order, facing the lift, on the ground there (the terrain where it agrees with the station, else the line's gradient carried on downhill) |
 | riding | The arrival second and carrier phase identify the grip. A seated skier follows its chair's swing with the `Chair` clip. T-bar and rope-tow riders use `TBar` on the snow. Riders move off the grip at the upper station during unloading. Network fixtures without engineered supports retain the approximate station-to-station ride. |
+| learning at a ski school | practising beside it ([the class on screen](ski-school.md#on-screen)) |
 | resting in a restaurant or hut, gone home | not drawn |
 
 The displayed instant is the clock's second plus the part of a tick it owes (kept through a pause), carried on at
