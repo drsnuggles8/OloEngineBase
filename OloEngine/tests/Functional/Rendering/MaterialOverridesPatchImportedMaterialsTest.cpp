@@ -180,6 +180,10 @@ TEST_F(MaterialOverridesPatchImportedMaterialsTest, VirtualFallbackPatchesTheSel
     EXPECT_FLOAT_EQ(classic.Patches->Find(levelNose)->GetRoughnessFactor(), 0.35f);
     EXPECT_EQ(classic.Patches->Find(m_ImportedNose.Raw()), nullptr);
 
+    // Prepare accumulates entries across tables while the override list is
+    // unchanged. Start each route cold so an earlier lookup cannot satisfy it.
+    auto& cache = m_Dog.GetComponent<MaterialOverridesComponent>().m_Cache;
+    cache.Reset();
     const auto clusters = GetScene().PrepareVirtualMeshDraw(entity, m_Source, true);
     EXPECT_TRUE(clusters.UseVirtualGeometry);
     ASSERT_EQ(clusters.Source.Raw(), m_Source.Raw());
@@ -191,6 +195,7 @@ TEST_F(MaterialOverridesPatchImportedMaterialsTest, VirtualFallbackPatchesTheSel
     morph.BaseCacheSource = level;
     morph.DeformedSurface = MeshSource::CreateDeformedOverlay(level);
     ASSERT_TRUE(morph.DeformedSurface);
+    cache.Reset();
     const auto overlay = GetScene().PrepareVirtualMeshDraw(entity, m_Source, true);
     EXPECT_FALSE(overlay.UseVirtualGeometry);
     ASSERT_EQ(overlay.Source.Raw(), morph.DeformedSurface.Raw());
@@ -200,11 +205,13 @@ TEST_F(MaterialOverridesPatchImportedMaterialsTest, VirtualFallbackPatchesTheSel
 
     // LOD changes before the morph producer refreshes the overlay.
     lod.m_ActiveAnimatedMesh = nullptr;
+    cache.Reset();
     const auto stale = GetScene().PrepareVirtualMeshDraw(entity, m_Source, true);
     EXPECT_TRUE(stale.UseVirtualGeometry);
     EXPECT_EQ(stale.Source.Raw(), m_Source.Raw());
     ASSERT_NE(stale.Patches, nullptr);
     EXPECT_NE(stale.Patches->Find(m_ImportedNose.Raw()), nullptr);
+    EXPECT_EQ(stale.Patches->Find(levelNose), nullptr);
 }
 
 TEST_F(MaterialOverridesPatchImportedMaterialsTest, ThePatchedSubmeshShadesWithACopyAndTheOtherKeepsItsImportedMaterial)
