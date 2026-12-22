@@ -558,7 +558,7 @@ namespace OloEngine::RayTracing
         // or a world release: no address is published, and the next Update
         // rebuilds even an empty scene's TLAS.
         bool m_TlasCurrent = false;
-        bool m_TlasFailureReported = false; ///< This run of unrecorded builds is in the log.
+        bool m_TlasFailureReported = false;                      ///< This run of unrecorded builds is in the log.
         u32 m_CompleteFrames = VegetationPolicy::RecoveryFrames; ///< See IsComplete.
         bool m_HasRenderOrigin = false;
         glm::vec3 m_RenderOrigin{ 0.0f };
