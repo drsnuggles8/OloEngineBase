@@ -3,6 +3,7 @@
 #if OLO_WITH_VULKAN
 
 #include "Platform/Vulkan/VulkanDeferredReclaim.h"
+#include "Platform/Vulkan/VulkanBufferHeap.h"
 #include "Platform/Vulkan/VulkanBindingState.h"
 
 #include "Platform/Vulkan/VulkanDescriptorSlotCache.h"
@@ -70,6 +71,13 @@ namespace OloEngine
             return;
         }
         Push({ .Buffer = buffer, .Allocation = allocation, .EnqueuedAtGeneration = m_Generation });
+    }
+
+    void VulkanDeferredReclaim::Enqueue(VulkanBufferPage* page, VmaVirtualAllocation token) noexcept
+    {
+        // The page stays resident while any range is live or pending. A
+        // range has no physical VMA allocation of its own to retire.
+        Push({ .Page = page, .Range = token, .EnqueuedAtGeneration = m_Generation });
     }
 
     void VulkanDeferredReclaim::Enqueue(VkSemaphore semaphore) noexcept
@@ -153,6 +161,10 @@ namespace OloEngine
         if (entry.Image != VK_NULL_HANDLE)
         {
             TrackedVmaDestroyRetiredImage(device->GetAllocator(), entry.Image, entry.Allocation, entry.RetireTicket);
+        }
+        else if (entry.Page != nullptr)
+        {
+            ReclaimBufferRange(entry.Page, entry.Range);
         }
         else if (entry.Buffer != VK_NULL_HANDLE)
         {

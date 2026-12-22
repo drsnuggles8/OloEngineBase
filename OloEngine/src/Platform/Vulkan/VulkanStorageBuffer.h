@@ -19,17 +19,19 @@
 // VulkanMemoryAllocator.cpp) — do NOT include either directly here, and NEVER
 // <vulkan/vulkan.h> (volk owns the function pointers, ADR 0011 amendment 41a).
 #include "Platform/Vulkan/VulkanDevice.h"
+#include "Platform/Vulkan/VulkanBufferHeap.h"
 #include "Platform/Vulkan/VulkanFrameArena.h"
 
 #include "OloEngine/Renderer/RHI/RHIResourceRegistry.h"
 #include "OloEngine/Renderer/StorageBuffer.h"
 
 #include <atomic>
+#include <string>
 
 namespace OloEngine
 {
     // -------------------------------------------------------------------------
-    // VulkanStorageBuffer — attribute-only VMA buffer for the TransientPool.
+    // VulkanStorageBuffer — persistent slice, including TransientPool backing.
     // -------------------------------------------------------------------------
     class VulkanStorageBuffer : public StorageBuffer
     {
@@ -48,7 +50,7 @@ namespace OloEngine
         void ClearData() override;
         void ClearData(u32 offset, u32 size) override;
 
-        // Recreates the VMA buffer at the new size (old buffer goes through
+        // Acquires a new range at the requested size (old range goes through
         // VulkanDeferredReclaim). Identity preserved via m_RHIHandle.Sync.
         void Resize(u32 newSize) override;
 
@@ -71,9 +73,17 @@ namespace OloEngine
             return m_Binding;
         }
 
+        [[nodiscard]] VulkanBufferView GetBufferView() const
+        {
+            return m_Slice.View;
+        }
         [[nodiscard]] VkBuffer GetVkBuffer() const
         {
-            return m_Buffer;
+            return m_Slice.View.Buffer;
+        }
+        [[nodiscard]] VkDeviceSize GetBufferOffset() const
+        {
+            return m_Slice.View.Offset;
         }
         // The persistent buffer's address. Stable for the buffer's life;
         // Resize mints a new one. GPU-write participants (compute dispatch
@@ -82,7 +92,7 @@ namespace OloEngine
         // resolves.
         [[nodiscard]] u64 GetDeviceAddress() const override
         {
-            return static_cast<u64>(m_DeviceAddress);
+            return static_cast<u64>(m_Slice.View.Address);
         }
         // The address a DRAW's root-data writer embeds (ADR 0011 §4) — the
         // storage twin of VulkanUniformBuffer::GetRootDataAddress. A CPU
@@ -158,7 +168,7 @@ namespace OloEngine
         // Record that a GPU-SIDE write to the PERSISTENT buffer was enqueued
         // this frame — a ranged/whole ClearData inside a recording bracket, or
         // an external UploadBufferSubData / CopyBufferSubData. Those writes
-        // execute at submit and never touch m_Mapped, so from here to the end
+        // execute at submit and never touch m_Slice.Mapped, so from here to the end
         // of the frame the mapping no longer tells the truth about this
         // buffer's contents and must not be used to fill the bytes a partial
         // write leaves undefined — doing so resurrects exactly the content the
@@ -173,7 +183,7 @@ namespace OloEngine
             return m_Usage == StorageBufferUsage::DynamicCopy || m_Usage == StorageBufferUsage::StreamCommandOrdered;
         }
         [[nodiscard]] bool GpuWroteThisFrame() const;
-        void CreateBuffer();
+        void CreateBuffer(u32 size);
         void ReleaseBuffer();
         // Copies the WHOLE buffer — the just-written range, with every byte
         // it does not define sourced from the live snapshot or the mapped
@@ -193,17 +203,8 @@ namespace OloEngine
             m_SnapshotConsumed.store(false, std::memory_order_relaxed);
         }
 
-        VkBuffer m_Buffer = VK_NULL_HANDLE;
-        VmaAllocation m_Allocation = VK_NULL_HANDLE;
-        // Backing store for the VMA allocation name: vmaSetAllocationName copies the
-        // string, but keeping it also makes the tag greppable from a debugger.
+        VulkanBufferSlice m_Slice;
         std::string m_DebugAllocationName;
-        void* m_Mapped = nullptr; ///< Non-null when VMA gave a host-visible placement.
-        bool m_NeedsFlush = false;
-        // The mapping is cached host memory: reading it back is cheap. Not so
-        // for write-combined memory, which a snapshot fill reads (#1533).
-        bool m_MappedIsCached = false;
-        VkDeviceAddress m_DeviceAddress = 0;
         // Command-ordered draw-read snapshot (see GetRootDataAddress).
         // Valid only while m_SnapshotFrameGeneration matches the arena's
         // current frame — arena ranges recycle after kFramesInFlight.
@@ -229,7 +230,7 @@ namespace OloEngine
         std::atomic<bool> m_SnapshotConsumed{ false };
         u64 m_GpuWriteFrameGeneration = ~0ull; ///< see NoteGpuWriteThisFrame.
         u32 m_SnapshotBytes = 0;
-        // Generation-checked identity for m_Buffer, kept in lockstep by
+        // Generation-checked identity for the slice, kept in lockstep by
         // m_RHIHandle.Sync — same pattern as the GL twin (issue #691).
         RHI::ScopedResourceHandle m_RHIHandle;
         u32 m_Size = 0;
