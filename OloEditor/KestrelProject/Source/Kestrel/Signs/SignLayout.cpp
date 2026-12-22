@@ -6,6 +6,7 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Signs/SignEdits.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Scene/Scene.h"
@@ -86,6 +87,13 @@ namespace Kestrel::Signs
             if (!(length > 1e-6))
                 return {};
             return v / length;
+        }
+
+        // A signpost is its node's, a marker its run's: how many spacings down, and which side.
+        constexpr u64 kPostId = 1ull << 63;
+        u64 MarkerId(u64 piste, u64 step, bool right)
+        {
+            return ((piste << 17 | step << 1 | (right ? 1u : 0u)) + 1) & ~kPostId;
         }
 
         // A small, fixed number for one thing on one sign.
@@ -247,9 +255,22 @@ namespace Kestrel::Signs
         class Builder
         {
           public:
-            Builder(const Scene& scene, const KestrelConstructionComponent& site, const Net::Network& network, const ContentDatabase& content)
-                : m_Scene(scene), m_Site(site), m_Network(network), m_Content(content)
+            Builder(const Scene& scene, const KestrelConstructionComponent& site, const Net::Network& network, const ContentDatabase& content,
+                    std::span<const Edit> edits)
+                : m_Scene(scene), m_Site(site), m_Network(network), m_Content(content), m_Edits(edits)
             {
+            }
+
+            // Why a sign may not stand at a point. Survey first.
+            [[nodiscard]] std::string_view Obstacle(glm::dvec2 p, bool post) const
+            {
+                if (m_Plan.ToRuns(p) < -(post ? kPostDepth : kMarkerDepth))
+                    return "People ski there. Put the sign at the run's edge.";
+                if (m_Plan.ToLifts(p) < (post ? kPostGap : kMarkerLiftGap))
+                    return "Keep the sign out of the lift's lane.";
+                if (m_Plan.ToBuildings(p) < (post ? kPostGap : kMarkerBuildingGap))
+                    return "A building is in the way.";
+                return {};
             }
 
             [[nodiscard]] bool Build(Layout& out)
@@ -266,31 +287,6 @@ namespace Kestrel::Signs
                                                            m_Ground = nullptr;
                                                        })
                     .Accepted;
-            }
-
-          private:
-            const Scene& m_Scene;
-            const KestrelConstructionComponent& m_Site;
-            const Net::Network& m_Network;
-            const ContentDatabase& m_Content;
-            const Construction::GroundHeightQuery* m_Ground = nullptr;
-            Plan m_Plan;
-            std::vector<Run> m_Runs;                               // by key
-            std::map<Net::Id, std::vector<sizet>> m_RunsOfSegment; // indices into m_Runs
-
-            // An undone lift keeps its nodes and segment in the graph for redo.
-            [[nodiscard]] bool Exists(u64 object) const
-            {
-                return object == 0 || Construction::QueryAvailability(m_Scene, object).has_value();
-            }
-
-            [[nodiscard]] std::optional<glm::vec3> OnGround(glm::dvec2 p) const
-            {
-                const glm::vec2 at(p);
-                const auto height = (*m_Ground)(at);
-                if (!height)
-                    return {};
-                return glm::vec3(at.x, *height, at.y);
             }
 
             void Survey()
@@ -334,6 +330,50 @@ namespace Kestrel::Signs
                         m_Plan.Buildings.push_back({ centre - half, centre + half });
                     }
                 }
+            }
+
+          private:
+            const Scene& m_Scene;
+            const KestrelConstructionComponent& m_Site;
+            const Net::Network& m_Network;
+            const ContentDatabase& m_Content;
+            std::span<const Edit> m_Edits;
+            const Construction::GroundHeightQuery* m_Ground = nullptr;
+            Plan m_Plan;
+            std::vector<Run> m_Runs;                               // by key
+            std::map<Net::Id, std::vector<sizet>> m_RunsOfSegment; // indices into m_Runs
+            // Where the game puts the posts: the other signs keep clear of these, so moving one
+            // sign never moves another.
+            std::vector<glm::dvec2> m_PostHomes;
+
+            // An undone lift keeps its nodes and segment in the graph for redo.
+            [[nodiscard]] bool Exists(u64 object) const
+            {
+                return object == 0 || Construction::QueryAvailability(m_Scene, object).has_value();
+            }
+
+            [[nodiscard]] std::optional<glm::vec3> OnGround(glm::dvec2 p) const
+            {
+                const glm::vec2 at(p);
+                const auto height = (*m_Ground)(at);
+                if (!height)
+                    return {};
+                return glm::vec3(at.x, *height, at.y);
+            }
+
+            // Where a sign stands that the game put at `home`: there, where the player moved it,
+            // or nowhere.
+            [[nodiscard]] std::optional<glm::vec3> Edited(u64 sign, glm::vec3 home) const
+            {
+                const auto edit = std::ranges::lower_bound(m_Edits, sign, {}, &Edit::Sign);
+                if (edit == m_Edits.end() || edit->Sign != sign)
+                    return home;
+                const glm::dvec2 known = glm::dvec2(edit->HomeX, edit->HomeZ) * 0.01;
+                if (glm::length(known - glm::dvec2(home.x, home.z)) > 0.05)
+                    return home; // the run changed under it
+                if (edit->Removed)
+                    return {};
+                return OnGround(glm::dvec2(edit->X, edit->Z) * 0.01).value_or(home);
             }
 
             void ReadRuns()
@@ -471,7 +511,7 @@ namespace Kestrel::Signs
                 return best;
             }
 
-            [[nodiscard]] std::optional<glm::vec3> FindPostSite(glm::dvec2 node, glm::dvec2 ahead, const Layout& out) const
+            [[nodiscard]] std::optional<glm::vec3> FindPostSite(glm::dvec2 node, glm::dvec2 ahead) const
             {
                 constexpr i32 kDirections = 24;
                 std::optional<glm::vec3> best;
@@ -488,8 +528,8 @@ namespace Kestrel::Signs
                         const f64 cost = radius + 3.0 * (1.0 - glm::dot(direction, ahead)) + 3.0 * std::max(0.0, clear);
                         if (cost >= lowest || clear < -kPostDepth || m_Plan.ToLifts(p) < kPostGap || m_Plan.ToBuildings(p) < kPostGap)
                             continue;
-                        const bool crowded = std::ranges::any_of(out.Posts, [&](const Signpost& other)
-                                                                 { return glm::length(glm::dvec2(other.Position.x, other.Position.z) - p) < kPostToPost; });
+                        const bool crowded = std::ranges::any_of(m_PostHomes, [&](glm::dvec2 other)
+                                                                 { return glm::length(other - p) < kPostToPost; });
                         if (crowded)
                             continue;
                         if (const auto site = OnGround(p))
@@ -523,7 +563,7 @@ namespace Kestrel::Signs
                 return YawOfX(shown);
             }
 
-            void PlacePosts(Layout& out) const
+            void PlacePosts(Layout& out)
             {
                 const auto& graph = m_Network.GetGraph();
                 for (const auto& [id, node] : m_Network.GetNodes())
@@ -576,12 +616,16 @@ namespace Kestrel::Signs
                         continue; // only a bend of one run
 
                     const glm::dvec2 approach = Unit(in).value_or(Unit(up).value_or(Unit(on).value_or(glm::dvec2(0.0, 1.0))));
-                    const auto place = FindPostSite(centre, approach, out);
+                    const auto home = FindPostSite(centre, approach);
+                    if (home)
+                        m_PostHomes.emplace_back(home->x, home->z);
+                    const auto place = home ? Edited(kPostId | id, *home) : std::nullopt;
                     if (!place)
                         continue;
                     const glm::dvec2 post(place->x, place->z);
 
                     Signpost sign;
+                    sign.Id = kPostId | id;
                     sign.Position = *place;
                     sign.Yaw = static_cast<f32>(kPi) * Wobble(id);
                     sign.Node = id;
@@ -646,7 +690,8 @@ namespace Kestrel::Signs
                 {
                     const f64 length = run.Length();
                     const f64 first = std::min(kFirstMarker, 0.5 * length);
-                    for (f64 distance = first; distance <= std::max(first, length - kLastMarker); distance += kMarkerSpacing)
+                    u64 step = 0;
+                    for (f64 distance = first; distance <= std::max(first, length - kLastMarker); distance += kMarkerSpacing, ++step)
                     {
                         for (const f64 side : { -1.0, 1.0 })
                         {
@@ -659,13 +704,15 @@ namespace Kestrel::Signs
                                 const glm::dvec2 p = at.Position + across * (side * std::max(0.0, at.Half - kMarkerInset));
                                 if (m_Plan.ToRuns(p) < -kMarkerDepth || m_Plan.ToLifts(p) < kMarkerLiftGap || m_Plan.ToBuildings(p) < kMarkerBuildingGap)
                                     continue;
-                                const bool beside = std::ranges::any_of(out.Posts, [&](const Signpost& post)
-                                                                        { return glm::length(glm::dvec2(post.Position.x, post.Position.z) - p) < kPostToMarker; });
-                                const auto site = beside ? std::nullopt : OnGround(p);
-                                if (!site)
+                                const bool beside = std::ranges::any_of(m_PostHomes, [&](glm::dvec2 post)
+                                                                        { return glm::length(post - p) < kPostToMarker; });
+                                const auto home = beside ? std::nullopt : OnGround(p);
+                                if (!home)
                                     continue;
+                                const u64 sign = MarkerId(run.Piste, step, side > 0.0);
                                 // One disc faces uphill, the other down.
-                                out.Markers.Add({ *site, YawOfZ(-at.Direction), run.Piste, run.Number, run.Colour });
+                                if (const auto place = Edited(sign, *home))
+                                    out.Markers.Add({ sign, *place, YawOfZ(-at.Direction), run.Piste, run.Number, run.Colour });
                                 break;
                             }
                         }
@@ -785,7 +832,7 @@ namespace Kestrel::Signs
         return hash.Finish();
     }
 
-    bool BuildLayout(const Scene& scene, Layout& out)
+    static bool BuildEdited(const Scene& scene, std::span<const Edit> edits, Layout& out)
     {
         out = {};
         const auto* network = Net::Find(scene);
@@ -793,10 +840,46 @@ namespace Kestrel::Signs
         const auto content = Content::ForScene(scene);
         if (!network || !site || !content || network->GetCorridors().empty())
             return true; // no runs, no signs
-        if (Builder(scene, *site, *network, *content).Build(out))
+        if (Builder(scene, *site, *network, *content, edits).Build(out))
             return true;
         out = {};
         return false;
+    }
+
+    bool BuildLayout(const Scene& scene, Layout& out)
+    {
+        return BuildEdited(scene, EditsOf(scene), out);
+    }
+
+    std::optional<glm::vec3> HomeOf(const Scene& scene, u64 sign)
+    {
+        Layout untouched;
+        if (sign == 0 || !BuildEdited(scene, {}, untouched))
+            return {};
+        if (const auto post = std::ranges::find(untouched.Posts, sign, &Signpost::Id); post != untouched.Posts.end())
+            return post->Position;
+        if (const auto marker = std::ranges::find(untouched.Markers, sign, &Marker::Id); marker != untouched.Markers.end())
+            return marker->Position;
+        return {};
+    }
+
+    std::string_view CheckEdit(const Scene& scene, u64 sign, std::optional<glm::dvec2> to)
+    {
+        const auto home = HomeOf(scene, sign);
+        if (!home)
+            return "This sign is gone. Point at another one.";
+        if (!to)
+            return {};
+        if (glm::length(*to - glm::dvec2(home->x, home->z)) > kMoveReach)
+            return "Keep the sign within 30 m of its place.";
+        const auto* site = Construction::Find(scene);
+        const auto* network = Net::Find(scene);
+        const auto content = Content::ForScene(scene);
+        if (!site || !network || !content || !Construction::ReadGroundHeight(scene, *site, glm::vec2(*to)))
+            return "There is no ground there.";
+        Builder builder(scene, *site, *network, *content, {});
+        builder.Survey();
+        return builder.Obstacle(*to, (sign & kPostId) != 0);
     }
 
     u64 SourceKey(const Scene& scene)
@@ -806,6 +889,7 @@ namespace Kestrel::Signs
         const auto* site = Construction::Find(scene);
         hash.WriteU64(site ? site->Revision : 0);
         hash.WriteU64(site ? Construction::ReadHeightFingerprint(scene, *site) : 0);
+        hash.WriteU64(EditRevision(scene));
         const auto content = Content::ForScene(scene);
         hash.WriteU64(content ? content->GetFingerprint().Value : 0);
         return hash.Finish();

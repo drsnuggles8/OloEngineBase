@@ -27,8 +27,8 @@ These are EXP-05 proposals. The preview uses a 12 m snapping radius, a 24 m init
 ## Signs
 
 The game puts up the slopes' signs by itself (#2186), derived from this network, the lifts, the buildings and the
-ground whenever one of them changes. They are presentation: nothing in the simulation reads them and the state digest
-does not cover them ([G-17](guests-and-networks.md#g-17)). `Source/Kestrel/Signs/SignLayout.cpp` holds the rules and
+ground whenever one of them changes. The player never has to place one. They are presentation: nothing in the
+simulation reads them and the state digest does not cover them ([G-17](guests-and-networks.md#g-17)). `Source/Kestrel/Signs/SignLayout.cpp` holds the rules and
 their distances.
 
 | Sign | Where | What it says |
@@ -47,6 +47,10 @@ their distances.
   degrees so that they see its face and not its edge.
 - **Places.** A sign stands on the ground, at most half a metre inside a run's edge (where the trees are cleared), and
   never in a lift's lane, in the queue below it or in a building. A post that finds no such place within 40 m is left out.
+- **The player's own places.** **Build → Pistes → Move or remove signs** picks a marker or signpost up, puts it down
+  within 30 m, or takes it away; R puts all of them back. The tool submits `Kestrel.EditSign` (`SignEdits.h`). These
+  choices are saved, since nothing else tells them. One holds while the game would put that sign in the same place, so a
+  redrawn run starts with the game's places again.
 
 ## Commands and queries
 

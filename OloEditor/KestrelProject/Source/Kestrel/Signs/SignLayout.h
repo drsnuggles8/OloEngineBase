@@ -1,7 +1,7 @@
 #pragma once
 
 // Which signs stand on the slopes, where, and what they say (#2186). Derived from the
-// piste network, the lifts, the buildings and the ground on every change, never saved
+// piste network, the lifts, the buildings and the ground on every change, itself never saved
 // and never read by the simulation: the same resort always has the same signs. No
 // models and no renderer here, so the rules are tested headless (PisteSignsTest).
 //
@@ -11,6 +11,7 @@
 //     a run touches. Its boards: each run that goes on from there, the nearest lift that
 //     can be skied to, the nearest food and the way out;
 //   - a rope across a closed run wherever it can be entered from open snow.
+// A marker or post the player moved or removed (SignEdits.h) follows the player instead.
 // A marker or post stands on the ground, not inside a run, a lift's lane or a building.
 
 #include "OloEngine/Containers/Array.h"
@@ -18,6 +19,9 @@
 #include "OloEngine/Core/Base.h"
 
 #include <glm/glm.hpp>
+
+#include <optional>
+#include <string_view>
 
 namespace OloEngine
 {
@@ -47,10 +51,13 @@ namespace Kestrel::Signs
     inline constexpr f32 kBoardJitterRadians = 0.0524f; // 3 degrees
     // One rope model's pickets stand this far apart.
     inline constexpr f64 kRopeSpan = 4.0;
+    // The player may move a sign this far from where the game puts it.
+    inline constexpr f64 kMoveReach = 30.0;
 
     // Positions are absolute world metres on the ground; a yaw turns a model about +Y.
     struct Marker
     {
+        u64 Id = 0; // one sign's own, the same while its run keeps its course
         glm::vec3 Position{ 0.0f };
         f32 Yaw = 0.0f;
         u64 Piste = 0;
@@ -79,6 +86,7 @@ namespace Kestrel::Signs
 
     struct Signpost
     {
+        u64 Id = 0; // one sign's own, as a marker's
         glm::vec3 Position{ 0.0f };
         f32 Yaw = 0.0f; // of the pole
         u64 Node = 0;
@@ -109,6 +117,12 @@ namespace Kestrel::Signs
     // `out` is then empty and the caller asks again.
     [[nodiscard]] bool BuildLayout(const OloEngine::Scene& scene, Layout& out);
 
+    // Where the game itself puts a sign, whatever the player did with it since.
+    [[nodiscard]] std::optional<glm::vec3> HomeOf(const OloEngine::Scene& scene, u64 sign);
+    // Why the player cannot take a sign away (no `to`) or put it at `to`, world metres.
+    // Empty when they can.
+    [[nodiscard]] std::string_view CheckEdit(const OloEngine::Scene& scene, u64 sign, std::optional<glm::dvec2> to);
+
     // Changes whenever something the layout is derived from may have.
     [[nodiscard]] u64 SourceKey(const OloEngine::Scene& scene);
 } // namespace Kestrel::Signs
@@ -129,8 +143,8 @@ namespace OloEngine
     struct TIsTriviallyRelocatable<Kestrel::Signs::Signpost>
     {
         using Row = Kestrel::Signs::Signpost;
-        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Row::Position)> && TIsTriviallyRelocatable_V<decltype(Row::Yaw)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Row::Node)> && TIsTriviallyRelocatable_V<decltype(Row::Approach)> &&
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Row::Id)> && TIsTriviallyRelocatable_V<decltype(Row::Position)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Row::Yaw)> && TIsTriviallyRelocatable_V<decltype(Row::Node)> && TIsTriviallyRelocatable_V<decltype(Row::Approach)> &&
                                       TIsTriviallyRelocatable_V<decltype(Row::Boards)>;
     };
 } // namespace OloEngine

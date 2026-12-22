@@ -91,8 +91,11 @@ olo_add_game_module(Kestrel
         Kestrel/Research/KestrelResearch.cpp
         Kestrel/Research/KestrelResearch.h
         Kestrel/Research/KestrelResearchComponent.h
+        Kestrel/Signs/KestrelSignEditsComponent.h
         Kestrel/Signs/PisteSigns.cpp
         Kestrel/Signs/PisteSigns.h
+        Kestrel/Signs/SignEdits.cpp
+        Kestrel/Signs/SignEdits.h
         Kestrel/Signs/SignLayout.cpp
         Kestrel/Signs/SignLayout.h
         Kestrel/Signs/SignLettering.cpp

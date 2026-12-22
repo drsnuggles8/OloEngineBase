@@ -9,6 +9,7 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Signs/PisteSigns.h"
+#include "Kestrel/Signs/SignEdits.h"
 
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
@@ -467,6 +468,74 @@ namespace Kestrel::Tests
         Signs::Present(*m_Scene, world, false);
         EXPECT_EQ(world.Batches.size(), batches);
         EXPECT_EQ(Instances(*m_Scene, world, "Piste markers"), a.Markers.Num());
+    }
+
+    // The player moves one sign and takes another away: both are saved, nothing else moves,
+    // and a run that takes over an old one's number starts with its own signs.
+    TEST_F(KestrelPisteSigns, MovedAndRemovedSignsAreSavedAndOnlyThatRunKeepsThem)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        const auto trail = Trail("Alm", kBlue, { { 4000, 10000 }, { 22000, 10000 } });
+        ASSERT_NO_FATAL_FAILURE(BuildTrail(*m_Scene, trail));
+        const u64 record = site.Records.Last().Id;
+        Signs::Layout before;
+        ASSERT_TRUE(Signs::BuildLayout(*m_Scene, before));
+        ASSERT_EQ(before.Posts.Num(), 1);
+        ASSERT_GE(before.Markers.Num(), 6);
+        const auto post = before.Posts[0];
+        const auto marker = before.Markers[2];
+        const auto digest = StateDigest::Compute(*m_Scene);
+
+        const auto edit = [](Signs::EditAction action, u64 sign, glm::dvec2 at = {})
+        {
+            return Signs::SignCommand{ sign, static_cast<i32>(std::lround(at.x * 100.0)), static_cast<i32>(std::lround(at.y * 100.0)), static_cast<u32>(action), 0 };
+        };
+        const auto refuses = [&](const Signs::SignCommand& command, std::string_view reason)
+        {
+            const auto receipt = Submit(*m_Scene, Signs::kEditCommand, command);
+            EXPECT_FALSE(receipt.Accepted);
+            EXPECT_NE(receipt.Reason.find(reason), std::string::npos) << receipt.Reason;
+        };
+        using enum Signs::EditAction;
+        refuses(edit(RestoreAll, 0), "where the game put it");
+        refuses(edit(Remove, 12345), "is gone");
+        refuses(edit(Move, post.Id, { post.Position.x + 5.0, 100.0 }), "People ski there");
+        refuses(edit(Move, post.Id, { post.Position.x, post.Position.z + (post.Position.z > 100.0f ? 40.0 : -40.0) }), "within 30 m");
+
+        const glm::dvec2 to(post.Position.x, post.Position.z + (post.Position.z > 100.0f ? 6.0 : -6.0));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Signs::kEditCommand, edit(Move, post.Id, to)));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Signs::kEditCommand, edit(Remove, marker.Id)));
+        const auto check = [&](const Scene& scene)
+        {
+            Signs::Layout after;
+            ASSERT_TRUE(Signs::BuildLayout(scene, after));
+            ASSERT_EQ(after.Posts.Num(), 1);
+            EXPECT_NEAR(after.Posts[0].Position.z, to.y, 0.01);
+            ASSERT_EQ(after.Markers.Num(), before.Markers.Num() - 1);
+            for (const auto& row : after.Markers)
+            {
+                const auto same = std::ranges::find(before.Markers, row.Id, &Signs::Marker::Id);
+                ASSERT_NE(same, before.Markers.end());
+                EXPECT_LT(glm::distance(same->Position, row.Position), 1e-4f) << "another marker moved";
+            }
+        };
+        check(*m_Scene);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), digest) << "signs are presentation";
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto copy = Scene::Create();
+        copy->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*copy, saved));
+        check(*copy);
+
+        // Undone and drawn elsewhere, the run has the same number and all of its own signs.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ record }));
+        ASSERT_NO_FATAL_FAILURE(BuildTrail(*m_Scene, Trail("Neu", kBlue, { { 4000, 14000 }, { 22000, 14000 } })));
+        Signs::Layout fresh;
+        ASSERT_TRUE(Signs::BuildLayout(*m_Scene, fresh));
+        EXPECT_EQ(fresh.Markers.Num(), before.Markers.Num());
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Signs::kEditCommand, edit(RestoreAll, 0)));
+        EXPECT_TRUE(Signs::EditsOf(*m_Scene).empty());
     }
 
     TEST_F(KestrelPisteSigns, SignsKeepOutOfBuildingsAndNameTheNearestFood)

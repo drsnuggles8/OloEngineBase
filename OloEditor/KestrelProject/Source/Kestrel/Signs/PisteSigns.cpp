@@ -2,6 +2,8 @@
 
 #include "Kestrel/Signs/PisteSigns.h"
 
+#include "Kestrel/Signs/SignEdits.h"
+
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
@@ -465,6 +467,7 @@ namespace Kestrel::Signs
 
     void Register(GameModuleRegistry& registry)
     {
+        RegisterEdits(registry);
         for (const auto& part : kMarkerParts)
             registry.AddPackagedContent(std::string(part.Path));
         for (const auto& part : kBoardParts)

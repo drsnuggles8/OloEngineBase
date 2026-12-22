@@ -521,6 +521,9 @@ namespace Kestrel
             sketch.Place(new Vector3(130, 0, 100), 0, false);
             sketch.Resize(2);
             var command = sketch.Payload(GameContent.GetReference("kestrel.work.trail"), GameContent.GetReference("kestrel.piste_rule.eu_red"));
+            var sign = SignTool.Payload(SignTool.Action.Move, 7, new Vector3(1.234f, 9, -5.678f));
+            Require(System.Runtime.InteropServices.Marshal.SizeOf<SignTool.Command>() == 24 && sign.Sign == 7 && sign.X == 123 && sign.Z == -568,
+                    "The sign tool's command is not the native SignCommand.");
             string refusal = TrailTool.Quote(ref command, out string assessed);
             Require(refusal == null && command.Cost == 30000 && assessed.StartsWith("Blue"), refusal ?? "unexpected trail price or rating");
             var receipt = GameCommands.Submit("Kestrel.BuildTrail", command);

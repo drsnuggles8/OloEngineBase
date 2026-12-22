@@ -66,7 +66,7 @@ state.
 | Tab | Rows | Can it be chosen? |
 | --- | --- | --- |
 | **Buildings** | Each `Building` definition the build mode offers, in `MenuOrder`, with its cost | Choose a building and click to place it. An unaffordable building shows the shortfall. |
-| **Pistes** | [Draw a piste](strategy-build-tools.md#trail-construction) | Choose **Draw a piste** or press **T**, add up to 16 points and press **Enter** to submit `Kestrel.BuildTrail`. The preview quotes the line and explains refusals |
+| **Pistes** | [Draw a piste](strategy-build-tools.md#trail-construction) | Choose **Draw a piste** or press **T**, add up to 16 points and press **Enter** to submit `Kestrel.BuildTrail`. The preview quotes the line and explains refusals. **Move or remove signs** changes the [signs](../../OloEditor/KestrelProject/docs/gameplay/piste-network.md#signs) the game puts up |
 | **Lifts** | Each `LiftType` definition with its price (`8,000 + 20/m + 600/tower`) | Yes, unless the funds cannot pay its base price (`Needs 8,000, funds 5,000`). Choosing it selects the lift tool for that type, as the L key does; the line's own price is the tool's preview ([strategy-build-tools.md](strategy-build-tools.md#lift-construction)) |
 | **Built** | Each placed building, lift and named trail with its lifecycle as glyph and words (`> Open`, `~ Test run`, `- Closed`, `= Closed for now: weather`) and what was paid, or, when the last command about it was refused, `Refused: <the module's reason>`. Each record keeps its own refusal until a command about it applies. Named trails show their piste name | Select a piste by name here, or a building on the map |
 
