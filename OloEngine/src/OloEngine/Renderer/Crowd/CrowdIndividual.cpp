@@ -161,7 +161,7 @@ namespace OloEngine
         const i32 entity = member.EntityID >= 0 ? member.EntityID : pickingID;
         // A pick ID can be shared by the whole crowd. The linked instance
         // path preserves tint and picking without sharing a rigid draw's
-        // entity-keyed occlusion query or previous transform.
+        // entity-keyed occlusion query.
         if (!skinned)
         {
             if (auto* packet = Renderer3D::DrawMeshInstanced(mesh, { &member, 1 }, material, false, owner, { &link, 1 }))
