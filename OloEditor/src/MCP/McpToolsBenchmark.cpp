@@ -26,6 +26,7 @@
 #include "MCP/McpSchemaBuilder.h"
 #include "MCP/McpSceneControl.h"
 #include "MCP/BenchmarkCaptureCleanup.h"
+#include "MCP/McpEditorViewSnapshot.h"
 
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/FastRandom.h"
@@ -263,7 +264,9 @@ namespace OloEngine::MCP
             // THROWS out of this handler, so no partial result is ever written).
             struct AppliedState
             {
-                std::optional<McpCameraPose> PriorPose;
+                // The members below hold what was there before. Set on the main thread.
+                bool Snapshotted = false;
+                McpEditorViewSnapshot PriorView;
                 RendererSettings PriorRendererSettings;
                 PostProcessSettings PriorPostProcessSettings;
                 ShadowSettings PriorShadowSettings;
@@ -275,20 +278,50 @@ namespace OloEngine::MCP
                 // the capture's settings are applied (#1259).
                 bool VSync = false;
                 Ref<Scene> StartedStreamer;
+
+                // Main thread only. Puts the user's editor session back: camera,
+                // viewport override, renderer and post-process configuration, render
+                // scale and the viewport helpers. Uses no request state, because it
+                // may run from the game-thread queue after the call has ended.
+                void RestoreEditorSession()
+                {
+                    if (!Snapshotted)
+                        return; // the job that overwrites the session never ran
+                    if (StartedStreamer)
+                    {
+                        StartedStreamer->ShutdownEditorStreamer();
+                        StartedStreamer.Reset();
+                    }
+                    PriorView.Restore();
+                    Renderer3D::GetPostProcessSettings() = PriorPostProcessSettings;
+                    Renderer3D::GetShadowMap().SetSettings(PriorShadowSettings);
+                    Renderer3D::GetSkinDiffusionSettings() = PriorSkinDiffusionSettings;
+                    Renderer3D::GetRendererSettings() = PriorRendererSettings;
+                    Renderer3D::ApplyRendererSettings();
+                    Renderer3D::SetRenderScale(PriorRenderScale);
+                    // From the SNAPSHOT, not to `true`. Hardcoding true switched the
+                    // grid and the gizmos back on for a user who had deliberately
+                    // turned them off before asking for a capture.
+                    if (Ref<Scene> activeScene = PriorView.GetActiveScene())
+                    {
+                        activeScene->SetGridVisible(PriorRendererSettings.ShowGrid);
+                        activeScene->SetWorldAxisHelperVisible(PriorRendererSettings.ShowWorldAxisHelper);
+                        activeScene->SetLightGizmosVisible(PriorRendererSettings.ShowLightGizmos);
+                        activeScene->SetCameraFrustumsVisible(PriorRendererSettings.ShowCameraFrustums);
+                    }
+                }
             };
             auto applied = std::make_shared<AppliedState>();
             const auto manifestCopy = std::make_shared<Benchmark::BenchmarkManifest>(*manifest);
 
-            // Renderer settings are restored on EVERY exit path, not just the
-            // happy one. A marshal timeout THROWS out of this handler (see the
-            // comment above), and the capture now clears ShowGrid /
-            // ShowLightGizmos / ShowWorldAxisHelper / ShowCameraFrustums in
-            // RendererSettings — which EditorLayer::SyncPrefsFromMembers copies
-            // into m_Prefs and serialises. So an abandoned capture would leave
-            // the user's editor permanently without a grid AND write that into
-            // their preferences file. The scene-only disable this replaced was
-            // self-healing by accident; this is self-healing on purpose.
-            struct RendererStateRestoreGuard
+            // The editor session is restored on EVERY exit path: a marshal timeout or
+            // a cancellation THROWS out of this handler (see the comment above), and
+            // the capture clears ShowGrid / ShowLightGizmos / ShowWorldAxisHelper /
+            // ShowCameraFrustums in RendererSettings, which
+            // EditorLayer::SyncPrefsFromMembers copies into m_Prefs and serialises.
+            // An abandoned capture would otherwise leave the user's editor without a
+            // grid and write that into their preferences file.
+            struct EditorSessionRestoreGuard
             {
                 IAutomationHost* Host = nullptr;
                 std::shared_ptr<AppliedState> State;
@@ -299,22 +332,16 @@ namespace OloEngine::MCP
                     Armed = false;
                 }
 
-                ~RendererStateRestoreGuard()
+                ~EditorSessionRestoreGuard()
                 {
                     if (!Armed || Host == nullptr)
                     {
                         return;
                     }
+                    // Not a plain marshal: that refuses a cancelled call.
                     CleanupOnMainThread(*Host, [state = State]() -> Json
                                         {
-                        Renderer3D::GetRendererSettings() = state->PriorRendererSettings;
-                        Renderer3D::GetPostProcessSettings() = state->PriorPostProcessSettings;
-                        Renderer3D::GetShadowMap().SetSettings(state->PriorShadowSettings);
-                        Renderer3D::GetSkinDiffusionSettings() = state->PriorSkinDiffusionSettings;
-                        Renderer3D::ApplyRendererSettings();
-                        Renderer3D::SetRenderScale(state->PriorRenderScale);
-                        if (state->StartedStreamer)
-                            state->StartedStreamer->ShutdownEditorStreamer();
+                        state->RestoreEditorSession();
                         return Json{ { "ok", true } }; });
                 }
             } restoreGuard{ &host, applied, /*Armed=*/false };
@@ -326,6 +353,9 @@ namespace OloEngine::MCP
             if (!presetAdmission.value("ok", false))
                 return ToolResult::Error(presetAdmission.value("error", std::string("preset admission failed")));
 
+            // Live before the job runs: one that throws half-way has overwritten part
+            // of the session already.
+            restoreGuard.Armed = true;
             host.MarshalRead(
                 [&host, applied, manifestCopy, isVulkan]() -> Json
                 {
@@ -336,6 +366,8 @@ namespace OloEngine::MCP
                     applied->PriorShadowSettings = Renderer3D::GetShadowMap().GetSettings();
                     applied->PriorSkinDiffusionSettings = Renderer3D::GetSkinDiffusionSettings();
                     applied->PriorRenderScale = Renderer3D::GetRenderScale();
+                    applied->PriorView = McpEditorViewSnapshot::Take(host.Context());
+                    applied->Snapshotted = true;
 
                     // The manifest's renderer-side state — ONE shared
                     // implementation with the test-binary front door.
@@ -381,10 +413,6 @@ namespace OloEngine::MCP
                         }
                     }
 
-                    if (host.Context().GetCameraPose)
-                    {
-                        applied->PriorPose = host.Context().GetCameraPose();
-                    }
                     // A headless host has no application, so no window to sync.
                     if (auto* application = Application::TryGet())
                         applied->VSync = application->GetWindow().IsVSync();
@@ -403,65 +431,12 @@ namespace OloEngine::MCP
                 },
                 kBenchmarkMarshalTimeout);
 
-            // The settings are now overwritten, so the guard becomes live.
-            restoreGuard.Armed = true;
-
-            // Main thread only. Shared by the epilogue and the early returns; the
-            // guard above covers a throw, and restores the renderer state alone. Jobs copy it: one whose wait timed out still runs later.
-            const auto restoreEditorSession = [&host, applied]()
-            {
-                if (applied->StartedStreamer)
-                {
-                    applied->StartedStreamer->ShutdownEditorStreamer();
-                    applied->StartedStreamer.Reset();
-                }
-                // Put the user's editor session back: camera, renderer +
-                // post-process configuration, render scale, viewport
-                // override, and the viewport helpers (restored to their
-                // editor defaults — the benchmark scene is still open, so
-                // "prior" toggles belong to a scene that is gone).
-                if (applied->PriorPose && host.Context().RestoreCameraPose)
-                {
-                    host.Context().RestoreCameraPose(*applied->PriorPose);
-                }
-                Renderer3D::GetPostProcessSettings() = applied->PriorPostProcessSettings;
-                Renderer3D::GetShadowMap().SetSettings(applied->PriorShadowSettings);
-                Renderer3D::GetSkinDiffusionSettings() = applied->PriorSkinDiffusionSettings;
-                Renderer3D::GetRendererSettings() = applied->PriorRendererSettings;
-                Renderer3D::ApplyRendererSettings();
-                Renderer3D::SetRenderScale(applied->PriorRenderScale);
-                if (host.Context().SetViewportSizeOverride)
-                {
-                    host.Context().SetViewportSizeOverride(0, 0); // clear the override
-                }
-                if (host.Context().GetActiveScene)
-                {
-                    // Restore from the SNAPSHOT, not to `true`. Hardcoding
-                    // true switched the grid and the gizmos back on for a
-                    // user who had deliberately turned them off before
-                    // asking for a capture.
-                    const auto& prior = applied->PriorRendererSettings;
-                    if (Ref<Scene> activeScene = host.Context().GetActiveScene())
-                    {
-                        activeScene->SetGridVisible(prior.ShowGrid);
-                        activeScene->SetWorldAxisHelperVisible(prior.ShowWorldAxisHelper);
-                        activeScene->SetLightGizmosVisible(prior.ShowLightGizmos);
-                        activeScene->SetCameraFrustumsVisible(prior.ShowCameraFrustums);
-                    }
-                }
-            };
-
-            // An early return that puts the session back first. A throw out of
-            // the marshal leaves the guard armed.
-            const auto abortCapture = [&host, &restoreGuard, restoreEditorSession](const std::string& reason) -> ToolResult
+            // Every early return: say why, and leave the restoring to the guard. It
+            // must not marshal here: a cancelled call may not, and the throw would
+            // replace the reason.
+            const auto abortCapture = [](const std::string& reason) -> ToolResult
             {
                 OLO_CORE_ERROR("olo_benchmark_capture aborted: {}", reason);
-                host.MarshalRead([restoreEditorSession]() -> Json
-                                 {
-                    restoreEditorSession();
-                    return Json{ { "ok", true } }; },
-                                 kBenchmarkMarshalTimeout);
-                restoreGuard.Disarm();
                 return ToolResult::Error(reason);
             };
 
@@ -739,7 +714,7 @@ namespace OloEngine::MCP
             auto crowd = std::make_shared<CrowdVisibilityCounts>();
             auto memoryReport = std::make_shared<std::optional<RendererMemoryReport>>();
             host.MarshalRead(
-                [&host, restoreEditorSession, passTimings, timingValidity, resolution, counters, crowd, memoryReport, configuration]() -> Json
+                [&host, applied, passTimings, timingValidity, resolution, counters, crowd, memoryReport, configuration]() -> Json
                 {
                     *passTimings = Benchmark::SnapshotPassTimings();
                     *timingValidity = Benchmark::SnapshotTimingValidity();
@@ -756,7 +731,7 @@ namespace OloEngine::MCP
                     // (#1342): owners, capacity versus demand, reconciliation, residency.
                     *memoryReport = RendererMemoryTracker::GetInstance().BuildReport();
                     *configuration = Benchmark::SnapshotAppliedConfiguration();
-                    restoreEditorSession();
+                    applied->RestoreEditorSession();
                     return Json{ { "ok", true } };
                 });
 

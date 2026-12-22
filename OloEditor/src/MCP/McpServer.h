@@ -711,6 +711,13 @@ namespace OloEngine::MCP
         // resolution); width/height 0 clears the override and returns the
         // viewport to the ImGui panel size.
         std::function<void(u32 width, u32 height)> SetViewportSizeOverride;
+        // The override in force, 0x0 when there is none, so a tool that borrows
+        // the viewport can put back what it found.
+        std::function<glm::uvec2()> GetViewportSizeOverride;
+        // Expires with this context. The functions here capture the editor, so a
+        // main-thread job that can outlive the server (a cleanup queued by a
+        // cancelled call) checks it before it calls a copy of one.
+        std::shared_ptr<const bool> Alive = std::make_shared<const bool>(true);
         // Monotonic editor frame counter + whether the framebuffer is currently
         // NOT capture-ready: the last frame skipped scene rendering (frame-budget
         // throttle), or a viewport resize happened within the last few frames

@@ -491,8 +491,11 @@ namespace OloEngine::Tests
             // "override cleared -> falls back to the natural size" behaviour.
             if (m_Hooks.SetViewportSize)
             {
+                ctx.GetViewportSizeOverride = [this]() -> glm::uvec2
+                { return m_ViewportSizeOverride; };
                 ctx.SetViewportSizeOverride = [this](u32 width, u32 height)
                 {
+                    m_ViewportSizeOverride = { width, height };
                     if (width == 0 && height == 0)
                     {
                         width = m_InitialRenderWidth;
@@ -531,6 +534,7 @@ namespace OloEngine::Tests
         // any resize can mutate m_Hooks.RenderWidth/RenderHeight.
         const u32 m_InitialRenderWidth;
         const u32 m_InitialRenderHeight;
+        glm::uvec2 m_ViewportSizeOverride{ 0u, 0u }; // as requested; 0x0 = none
         Scope<MCP::McpServer> m_Server;
         std::atomic<u64> m_FrameIndex{ 0 };
         std::atomic<int> m_NextId{ 0 };

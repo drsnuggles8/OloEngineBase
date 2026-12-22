@@ -600,6 +600,8 @@ namespace OloEngine
                 }
                 m_McpViewportSizeOverride = { width, height };
             };
+            mcpContext.GetViewportSizeOverride = [this]() -> glm::uvec2
+            { return m_McpViewportSizeOverride; };
             // Consented, undoable project writes (#306). The write tools run
             // their mutation through the same undo stack as the editor's own edits,
             // so an agent's change is a single Ctrl-Z. Main-thread-only, like the
