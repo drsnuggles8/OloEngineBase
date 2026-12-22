@@ -730,6 +730,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/OcclusionCullVisualEvidenceTest.cpp
 		Rendering/PropertyTests/AutoMeshLODVisualEvidenceTest.cpp
 		Rendering/PropertyTests/OcclusionCullDeferredVisualEvidenceTest.cpp
+		Rendering/PropertyTests/TemporalOcclusionEvidenceTest.cpp
 		Rendering/PropertyTests/DeferredInstancedShadingEvidenceTest.cpp
 		Rendering/PropertyTests/InstanceColourEvidenceTest.cpp
 		Rendering/PropertyTests/MultiViewRenderingTest.cpp

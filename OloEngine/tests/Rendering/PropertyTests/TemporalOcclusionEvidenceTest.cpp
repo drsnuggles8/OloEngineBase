@@ -1,0 +1,254 @@
+// OLO_TEST_LAYER: L8
+// =============================================================================
+// TemporalOcclusionEvidenceTest.cpp — RendererSettings::OcclusionCullingEnabled
+// hides what is hidden and nothing else (issue #1935).
+//
+// THE BUG. An object got a query only while the previous frame had issued one,
+// so the first query was never issued and the setting did nothing. Behind that
+// sat five more, each of which this scene would show:
+//   * the proxy boxes were tested ahead of the colour draws, against a cleared
+//     depth buffer unless a depth prepass had run: everything passed;
+//   * a frame in which an occluded object was not tested read as "visible", so
+//     a hidden object was drawn every other frame;
+//   * every submesh draw of an entity began the entity's query again;
+//   * from inside its box an object's proxy is behind everything: hidden;
+//   * an answer the GPU delivered later than the next frame was dropped.
+//
+// THE SCENE. A wall; six cubes and a multi-mesh ModelComponent behind it; a cube
+// in front of it; and a two-sided room around everything, the camera included.
+// Culling must remove exactly the hidden draws, every frame, without changing a
+// pixel, and give them back when the wall goes.
+//
+// Evidence: OloEditor/assets/tests/visual/TemporalOcclusion_<Backend>_<Path>_*.png
+// Runs in the --olo-rhi=vulkan process too. The rule itself is CPU-tested in
+// OcclusionStateTest.cpp. SKIPs cleanly without a GPU context.
+// =============================================================================
+
+#include "OloEnginePCH.h"
+
+#include "RendererAttachedTest.h"
+#include "TestRenderBackend.h"
+
+#include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/Model.h"
+#include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+
+#include <gtest/gtest.h>
+#include <glm/glm.hpp>
+#include <stb_image/stb_image_write.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace OloEngine::Tests
+{
+    namespace
+    {
+        constexpr u32 kSize = 256;
+        // Occlusion answers arrive when the GPU gets to them, and an occluded
+        // object is re-tested every kOcclusionRetestInterval frames. A bound for
+        // "within a few frames", not a measurement.
+        constexpr u32 kSettleFrames = 40;
+        constexpr const char* kModelPath = "SandboxProject/Assets/Models/KenneyVehicles/ship-small-hull.glb";
+        constexpr glm::vec3 kWallInFront{ 0.0f, 0.0f, 2.0f };
+        constexpr glm::vec3 kWallBehind{ 0.0f, 0.0f, -25.0f };
+
+        [[nodiscard]] const char* PathName(RenderingPath path)
+        {
+            switch (path)
+            {
+                case RenderingPath::Forward:
+                    return "Forward";
+                case RenderingPath::ForwardPlus:
+                    return "ForwardPlus";
+                case RenderingPath::Deferred:
+                    return "Deferred";
+                default:
+                    return "Other";
+            }
+        }
+
+        void WriteEvidence(const std::string& name, const std::vector<u8>& rgba)
+        {
+            const std::filesystem::path dir = std::filesystem::path("assets") / "tests" / "visual";
+            std::error_code ec;
+            std::filesystem::create_directories(dir, ec);
+            const std::string file = (dir / (name + ".png")).string();
+            EXPECT_NE(::stbi_write_png(file.c_str(), static_cast<int>(kSize), static_cast<int>(kSize), 4, rgba.data(),
+                                       static_cast<int>(kSize) * 4),
+                      0)
+                << "could not write " << file;
+        }
+
+        [[nodiscard]] u32 ChangedPixels(const std::vector<u8>& a, const std::vector<u8>& b)
+        {
+            if (a.size() != b.size())
+                return kSize * kSize;
+            u32 changed = 0;
+            for (sizet i = 0; i + 3u < a.size(); i += 4u)
+            {
+                int delta = 0;
+                for (sizet channel = 0; channel < 3u; ++channel)
+                    delta = std::max(delta, std::abs(static_cast<int>(a[i + channel]) - static_cast<int>(b[i + channel])));
+                changed += delta > 2 ? 1u : 0u;
+            }
+            return changed;
+        }
+    } // namespace
+
+    class TemporalOcclusionEvidence : public RendererAttachedTest, public ::testing::WithParamInterface<RenderingPath>
+    {
+      protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void BuildScene() override
+        {
+            Scene& scene = GetScene();
+            Entity camera = scene.CreateEntity("Camera");
+            camera.GetComponent<TransformComponent>().Translation = { 0.0f, 0.0f, 10.0f };
+            auto& cam = camera.AddComponent<CameraComponent>();
+            cam.Primary = true;
+            cam.Camera.SetProjectionType(SceneCamera::ProjectionType::Perspective);
+
+            Entity sun = scene.CreateEntity("Sun");
+            auto& light = sun.AddComponent<DirectionalLightComponent>();
+            light.m_Direction = glm::normalize(glm::vec3(-0.4f, -0.6f, -0.7f));
+            light.m_Intensity = 2.5f;
+            light.m_CastShadows = false; // the room would shut the sun out
+
+            m_Cube = MeshPrimitives::CreateCube()->GetMeshSource();
+            // Two-sided, and the camera is inside it: its proxy box is behind
+            // every surface of the frame.
+            Entity room = AddCube("Room", glm::vec3(0.0f), glm::vec3(70.0f), glm::vec3(0.3f, 0.45f, 0.6f));
+            room.GetComponent<MaterialComponent>().m_Material.SetFlag(MaterialFlag::TwoSided, true);
+
+            m_Wall = AddCube("Wall", kWallInFront, glm::vec3(5.0f, 5.0f, 0.5f), glm::vec3(0.6f, 0.6f, 0.55f));
+            AddCube("InFront", glm::vec3(0.0f, 0.0f, 5.0f), glm::vec3(0.6f), glm::vec3(0.9f, 0.2f, 0.1f));
+            for (i32 i = 0; i < 6; ++i)
+            {
+                AddCube("Hidden", glm::vec3(-1.5f + (1.5f * static_cast<f32>(i % 3)), i < 3 ? -0.9f : 0.9f, -6.0f),
+                        glm::vec3(0.6f), glm::vec3(0.2f, 0.8f, 0.2f));
+            }
+
+            const Ref<Model> model = Ref<Model>::Create(std::string(kModelPath));
+            ASSERT_TRUE(model && model->GetMeshCount() > 1)
+                << "'" << kModelPath << "' did not load as a multi-mesh model; the test binary runs from the repo root";
+            Entity ship = scene.CreateEntity("HiddenModel");
+            auto& transform = ship.GetComponent<TransformComponent>();
+            transform.Translation = { 0.0f, 0.0f, -10.0f };
+            transform.Scale = glm::vec3(1.5f / std::max(model->GetBoundingSphere().Radius, 0.001f));
+            ship.AddComponent<ModelComponent>(model, std::string(kModelPath));
+            m_HiddenDraws = 6u + static_cast<u32>(model->GetMeshCount());
+
+            auto& post = Renderer3D::GetPostProcessSettings();
+            post.TAAEnabled = false; // two frames of one state must be one image
+            EnableRendering(kSize, kSize);
+        }
+
+        Entity AddCube(const char* name, const glm::vec3& position, const glm::vec3& scale, const glm::vec3& colour)
+        {
+            Entity cube = GetScene().CreateEntity(name);
+            auto& transform = cube.GetComponent<TransformComponent>();
+            transform.Translation = position;
+            transform.Scale = scale;
+            auto& mesh = cube.AddComponent<MeshComponent>();
+            mesh.m_Primitive = MeshPrimitive::Cube;
+            mesh.m_MeshSource = m_Cube;
+            cube.AddComponent<MaterialComponent>().m_Material.SetBaseColorFactor(glm::vec4(colour, 1.0f));
+            return cube;
+        }
+
+        static void SetOcclusion(bool on)
+        {
+            Renderer3D::GetRendererSettings().OcclusionCullingEnabled = on;
+            Renderer3D::ApplyRendererSettings();
+        }
+
+        // Frames rendered until exactly `wanted` draws are culled, or the bound.
+        [[nodiscard]] u32 RunUntilCulled(u32 wanted)
+        {
+            for (u32 frame = 1; frame <= kSettleFrames; ++frame)
+            {
+                RunFrames(1);
+                if (Renderer3D::GetStats().CulledMeshes == wanted)
+                    return frame;
+            }
+            return kSettleFrames + 1u;
+        }
+
+        [[nodiscard]] std::vector<u8> Read()
+        {
+            std::vector<u8> pixels;
+            u32 w = 0;
+            u32 h = 0;
+            EXPECT_TRUE(ReadbackComposite(pixels, w, h));
+            EXPECT_EQ(w, kSize);
+            return pixels;
+        }
+
+        Ref<MeshSource> m_Cube;
+        Entity m_Wall;
+        u32 m_HiddenDraws = 0;
+    };
+
+    TEST_P(TemporalOcclusionEvidence, HiddenDrawsAreCulledEveryFrameAndComeBackWhenTheWallGoes)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const std::string cell = std::string(TestRenderBackend::EvidenceName("TemporalOcclusion")) + PathName(GetParam());
+        Renderer3D::GetRendererSettings().Path = GetParam();
+        SetOcclusion(false);
+
+        RunFrames(8);
+        ASSERT_EQ(Renderer3D::GetStats().CulledMeshes, 0u) << "the premise: every draw is inside the frustum";
+        const std::vector<u8> wallOff = Read();
+        RunFrames(1);
+        ASSERT_EQ(ChangedPixels(wallOff, Read()), 0u) << "the control: two frames of one state differ";
+
+        SetOcclusion(true);
+        const u32 hiddenAfter = RunUntilCulled(m_HiddenDraws);
+        ASSERT_LE(hiddenAfter, kSettleFrames)
+            << "culled " << Renderer3D::GetStats().CulledMeshes << " draws, wanted the " << m_HiddenDraws
+            << " behind the wall. 0 means no query was issued or every box passed; more means visible geometry was culled";
+
+        // Every frame from here on, across several re-tests.
+        for (u32 frame = 0; frame < 12u; ++frame)
+        {
+            RunFrames(1);
+            ASSERT_EQ(Renderer3D::GetStats().CulledMeshes, m_HiddenDraws) << "frame " << frame << " after they were hidden";
+        }
+        const std::vector<u8> wallOn = Read();
+        WriteEvidence(cell + "_Wall", wallOn);
+        EXPECT_EQ(ChangedPixels(wallOff, wallOn), 0u) << "culling hidden draws changed the picture";
+
+        m_Wall.GetComponent<TransformComponent>().Translation = kWallBehind;
+        const u32 shownAfter = RunUntilCulled(0u);
+        EXPECT_LE(shownAfter, kSettleFrames) << Renderer3D::GetStats().CulledMeshes << " draws stayed hidden with no wall";
+        RunFrames(4);
+        const std::vector<u8> openOn = Read();
+        WriteEvidence(cell + "_Open", openOn);
+
+        SetOcclusion(false);
+        RunFrames(4);
+        const std::vector<u8> openOff = Read();
+        EXPECT_EQ(ChangedPixels(openOff, openOn), 0u) << "with the wall gone, culling still changes the picture";
+        EXPECT_GT(ChangedPixels(openOff, wallOff), 500u) << "the hidden geometry never shows: the scene proves nothing";
+        std::cout << "[ occlusion ] " << cell << ": hidden after " << hiddenAfter << " frame(s), back after " << shownAfter
+                  << '\n';
+    }
+
+    INSTANTIATE_TEST_SUITE_P(AllPaths, TemporalOcclusionEvidence,
+                             ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus,
+                                               RenderingPath::Deferred),
+                             [](const ::testing::TestParamInfo<RenderingPath>& info)
+                             { return std::string(PathName(info.param)); });
+} // namespace OloEngine::Tests

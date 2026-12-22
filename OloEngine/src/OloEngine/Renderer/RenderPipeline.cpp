@@ -26,6 +26,7 @@
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/GBuffer.h"
 #include "OloEngine/Renderer/GPUResourceQueue.h"
+#include "OloEngine/Renderer/Occlusion/OcclusionCuller.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionQueryPool.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionState.h"
 #include "OloEngine/Renderer/OITBlendState.h"
@@ -1077,16 +1078,13 @@ namespace OloEngine
         data.Frame.Stats.Reset();
         data.Frame.CommandCounter = 0;
 
-        // Advance occlusion culling frame (reads back previous frame's query results).
+        // Advance the occlusion culling frame and take the answers that arrived.
+        // The frame number advances with culling off too: it is how an object
+        // notices that it was not tested for a while (OcclusionState).
+        OcclusionCuller::GetInstance().DiscardQueued();
+        OcclusionStateManager::GetInstance().BeginFrame();
         if (data.OcclusionCullingEnabled)
-        {
-            data.Frame.OcclusionResultsAvailable = OcclusionQueryPool::GetInstance().BeginFrame();
-            OcclusionStateManager::GetInstance().BeginFrame();
-        }
-        else
-        {
-            data.Frame.OcclusionResultsAvailable = false;
-        }
+            OcclusionQueryPool::GetInstance().BeginFrame(OcclusionStateManager::GetInstance().GetCurrentFrame());
 
         {
             // Camera-relative (issue #429): the view / view-projection are
@@ -1170,32 +1168,6 @@ namespace OloEngine
             data.Shadow->GetAtlasHandle(),
             data.Shadow->GetCSMRawHandle(),
             data.Shadow->GetAtlasRawHandle());
-
-        // Initialize parallel scene context with immutable frame data.
-        data.ParallelContext.ViewMatrix = data.View.ViewMatrix;
-        data.ParallelContext.ProjectionMatrix = data.View.ProjectionMatrix;
-        data.ParallelContext.ViewProjectionMatrix = data.View.ViewProjectionMatrix;
-        data.ParallelContext.ViewPosition = data.View.ViewPos;
-        data.ParallelContext.CullViewPosition = data.View.CullViewPos;
-        data.ParallelContext.LODView = data.View.LODView;
-        data.ParallelContext.ViewFrustum = data.View.ViewFrustum;
-        data.ParallelContext.FrustumCullingEnabled = data.FrustumCullingEnabled;
-        data.ParallelContext.DynamicCullingEnabled = data.DynamicCullingEnabled;
-
-        // Cache shader references for parallel access.
-        // Route PBR shader slot to the G-Buffer write variant in Deferred mode
-        // so parallel-submission workers pick the correct program without
-        // needing to query RendererSettings per draw.
-        const bool deferredActive = (data.Settings.Path == RenderingPath::Deferred);
-        data.ParallelContext.PBRShader = (deferredActive && data.PBRGBufferShader)
-                                             ? data.PBRGBufferShader
-                                             : data.PBRShader;
-        data.ParallelContext.PBRSkinnedShader = (deferredActive && data.PBRGBufferSkinnedShader)
-                                                    ? data.PBRGBufferSkinnedShader
-                                                    : data.PBRSkinnedShader;
-        data.ParallelContext.LightCubeShader = data.LightCubeShader;
-        data.ParallelContext.SkyboxShader = data.SkyboxShader;
-        data.ParallelContext.QuadShader = data.QuadShader;
 
         data.Frame.ParallelSubmissionActive = false;
     }

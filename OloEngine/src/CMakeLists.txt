@@ -810,6 +810,7 @@ set(SOURCES
 		"OloEngine/Renderer/Mesh.h"
 		"OloEngine/Renderer/MeshSource.cpp"
 		"OloEngine/Renderer/MeshSource.h"
+		"OloEngine/Renderer/MeshSubmission.h"
 		"OloEngine/Renderer/SubmeshMaterialResolve.h"
 		"OloEngine/Renderer/LightCommon.h"
 		"OloEngine/Renderer/MeshOptimization.cpp"

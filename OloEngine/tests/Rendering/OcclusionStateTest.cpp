@@ -312,3 +312,150 @@ TEST_F(OcclusionStateManagerTest, StressAllocFree)
     // Exhausted again
     EXPECT_EQ(mgr.AllocateQueryIndex(), UINT32_MAX);
 }
+
+// =============================================================================
+// ResolveOcclusion: the culling rule (#1935)
+// =============================================================================
+
+namespace
+{
+    const BoundingBox kBox(glm::vec3(-1.0f), glm::vec3(1.0f));
+    const BoundingBox kPadded(glm::vec3(-1.1f), glm::vec3(1.1f));
+
+    // One object's query with an ideal GPU: `latency` frames after a query is
+    // issued its answer is read. `hidden(frame)` is what the depth buffer says.
+    struct OcclusionRig
+    {
+        OcclusionState State;
+        OcclusionQueryState Query;
+        u32 Latency = 1;
+        u32 Tests = 0;
+
+        OcclusionVerdict Step(u32 frame, bool hidden, const BoundingBox& bounds = kBox)
+        {
+            if (Query.InFlight && frame - Query.InFlightFrame >= Latency)
+            {
+                Query.InFlight = false;
+                Query.HasResult = true;
+                Query.Visible = !m_InFlightHidden;
+                Query.IssuedFrame = Query.InFlightFrame;
+                Query.TestedBounds = Query.InFlightBounds;
+            }
+            const OcclusionVerdict verdict = ResolveOcclusion(State, frame, Query, bounds);
+            if (verdict.QueueTest)
+            {
+                ++Tests;
+                EXPECT_FALSE(Query.InFlight) << "a query was issued again before its answer was read";
+                Query.InFlight = true;
+                Query.InFlightFrame = frame;
+                Query.InFlightBounds = kPadded;
+                m_InFlightHidden = hidden;
+            }
+            return verdict;
+        }
+
+      private:
+        bool m_InFlightHidden = false;
+    };
+} // namespace
+
+// The deadlock this feature shipped with: no result, so no query, so no result.
+TEST(ResolveOcclusionRule, TheFirstFrameTestsAnObjectNothingIsKnownAbout)
+{
+    OcclusionRig rig;
+    const OcclusionVerdict first = rig.Step(1, true);
+    EXPECT_TRUE(first.QueueTest);
+    EXPECT_FALSE(first.Culled);
+    EXPECT_FALSE(first.GateOnGPU) << "nothing was issued before this frame";
+}
+
+TEST(ResolveOcclusionRule, AHiddenObjectStaysCulledBetweenItsReTestsAtAnyLatency)
+{
+    for (const u32 latency : { 1u, 2u, 3u })
+    {
+        OcclusionRig rig;
+        rig.Latency = latency;
+        for (u32 frame = 1; frame <= 40; ++frame)
+        {
+            const bool culled = rig.Step(frame, true).Culled;
+            EXPECT_EQ(culled, frame > latency) << "latency " << latency << ", frame " << frame;
+        }
+        EXPECT_GE(rig.Tests, 6u) << "a hidden object must keep being re-tested, latency " << latency;
+        EXPECT_LE(rig.Tests, 12u) << "and only periodically, latency " << latency;
+    }
+}
+
+TEST(ResolveOcclusionRule, AnObjectComesBackWithinOneReTestAndTheLatency)
+{
+    constexpr u32 kShown = 20;
+    for (const u32 latency : { 1u, 3u })
+    {
+        OcclusionRig rig;
+        rig.Latency = latency;
+        u32 back = 0;
+        for (u32 frame = 1; frame <= 60 && back == 0; ++frame)
+        {
+            if (const bool culled = rig.Step(frame, frame < kShown).Culled; frame > kShown && !culled)
+                back = frame;
+        }
+        ASSERT_NE(back, 0u);
+        EXPECT_LE(back, kShown + (2u * kOcclusionRetestInterval) + latency);
+    }
+}
+
+// Every draw of an object in one frame gets one verdict and one query.
+TEST(ResolveOcclusionRule, TheDrawsOfOneFrameShareOneVerdict)
+{
+    OcclusionState state;
+    OcclusionQueryState hidden;
+    hidden.HasResult = true;
+    hidden.Visible = false;
+    hidden.IssuedFrame = 5;
+    hidden.TestedBounds = kPadded;
+    state.TrackedSinceFrame = 1;
+    state.LastTestedFrame = 5;
+    for (u32 draw = 0; draw < 3; ++draw)
+        EXPECT_TRUE(ResolveOcclusion(state, 6, hidden, kBox).Culled);
+    EXPECT_EQ(state.InvisibleFrameCount, 1u) << "counted per draw, a 40-mesh model would be re-tested 40 times too often";
+}
+
+// The #1934 rule: an answer says nothing about geometry outside the tested box.
+TEST(ResolveOcclusionRule, ADrawOutsideTheTestedBoxIsDrawn)
+{
+    OcclusionRig rig;
+    for (u32 frame = 1; frame <= 5; ++frame)
+        (void)rig.Step(frame, true);
+    ASSERT_TRUE(rig.Step(6, true).Culled);
+    const BoundingBox proxy(glm::vec3(-31.0f, -1.0f, -1.0f), glm::vec3(-29.0f, 1.0f, 1.0f));
+    const OcclusionVerdict outside = ResolveOcclusion(rig.State, 6, rig.Query, proxy);
+    EXPECT_FALSE(outside.Culled);
+    EXPECT_FALSE(outside.GateOnGPU);
+}
+
+// Off screen, inside its own box, or with the setting off, an object is not
+// resolved. What was known before the gap is not known after it.
+TEST(ResolveOcclusionRule, AnAnswerFromBeforeAGapIsIgnored)
+{
+    OcclusionRig rig;
+    for (u32 frame = 1; frame <= 5; ++frame)
+        (void)rig.Step(frame, true);
+    ASSERT_TRUE(rig.Step(6, true).Culled);
+    const OcclusionVerdict back = rig.Step(30, false);
+    EXPECT_FALSE(back.Culled);
+    EXPECT_FALSE(rig.Step(31, false).Culled);
+}
+
+TEST_F(OcclusionStateManagerTest, ObjectsNobodyResolvesGiveTheirQueryBack)
+{
+    auto& mgr = OcclusionStateManager::GetInstance();
+    mgr.SetMaxQueries(1);
+    mgr.BeginFrame();
+    auto& destroyed = mgr.GetOrCreate(7);
+    destroyed.QueryIndex = mgr.AllocateQueryIndex();
+    destroyed.LastTestedFrame = mgr.GetCurrentFrame();
+    ASSERT_EQ(mgr.AllocateQueryIndex(), UINT32_MAX) << "the pool of one is used up";
+    for (u32 i = 0; i < 2u * OcclusionStateManager::kForgetAfterFrames; ++i)
+        mgr.BeginFrame();
+    EXPECT_FALSE(mgr.Has(7));
+    EXPECT_NE(mgr.AllocateQueryIndex(), UINT32_MAX);
+}

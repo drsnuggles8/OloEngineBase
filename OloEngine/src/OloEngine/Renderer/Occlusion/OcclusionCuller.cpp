@@ -44,14 +44,23 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
         m_ProxyCube.Reset();
-        m_PendingQueries.Reset();
+        DiscardQueued();
         m_Initialized = false;
     }
 
     void OcclusionCuller::QueueBoundingBox(u32 queryIndex, const BoundingBox& worldBounds)
     {
-        OLO_PROFILE_FUNCTION();
-        m_PendingQueries.Add({ queryIndex, worldBounds });
+        const auto [slot, inserted] = m_PendingByQuery.try_emplace(queryIndex, m_PendingQueries.Num());
+        if (inserted)
+            m_PendingQueries.Add({ queryIndex, worldBounds });
+        else
+            m_PendingQueries[slot->second].Bounds = m_PendingQueries[slot->second].Bounds.Union(worldBounds);
+    }
+
+    void OcclusionCuller::DiscardQueued()
+    {
+        m_PendingQueries.Reset();
+        m_PendingByQuery.clear();
     }
 
     void OcclusionCuller::FlushQueuedQueries()
@@ -64,7 +73,24 @@ namespace OloEngine
         auto& queryPool = OcclusionQueryPool::GetInstance();
         if (!queryPool.IsActive())
         {
-            m_PendingQueries.Reset();
+            DiscardQueued();
+            return;
+        }
+
+        // Everything the queries need, before any state changes: an early return
+        // below the colour mask would leave it at all-false for the next pass.
+        auto proxyShader = Renderer3D::GetShaderLibrary().Get("OcclusionProxy");
+        auto instanceBuffer = Renderer3D::GetModelInstanceBuffer();
+        if (!proxyShader || !instanceBuffer)
+        {
+            if (static bool s_Warned = false; !s_Warned)
+            {
+                s_Warned = true;
+                OLO_CORE_WARN("OcclusionCuller: {} not available, so occlusion culling tests nothing and culls "
+                              "nothing. Warned once.",
+                              proxyShader ? "the model instance buffer" : "the OcclusionProxy shader");
+            }
+            DiscardQueued();
             return;
         }
 
@@ -80,30 +106,19 @@ namespace OloEngine
         api.DisableStencilTest();
         api.DisableScissorTest();
 
-        // Bind the occlusion proxy shader
-        auto proxyShader = Renderer3D::GetShaderLibrary().Get("OcclusionProxy");
-        if (!proxyShader)
-        {
-            OLO_CORE_WARN("OcclusionCuller: OcclusionProxy shader not found, skipping queries");
-            m_PendingQueries.Reset();
-            return;
-        }
-
-        auto instanceBuffer = Renderer3D::GetModelInstanceBuffer();
-        if (!instanceBuffer)
-        {
-            OLO_CORE_WARN("OcclusionCuller: ModelInstanceBuffer not available, skipping queries");
-            m_PendingQueries.Reset();
-            return;
-        }
-
         proxyShader->Bind();
 
         for (const auto& pending : m_PendingQueries)
         {
+            // Test a slightly larger box than was asked about: the answer then also
+            // covers an object that drifts a little before it is read, and a box that
+            // is hidden with a margin is hidden without one.
+            const glm::vec3 pad = pending.Bounds.GetSize() * 0.05f + 0.001f;
+            const BoundingBox tested(pending.Bounds.Min - pad, pending.Bounds.Max + pad);
+
             // Compute model matrix to scale/translate unit cube [-0.5,0.5]^3 to match AABB
-            glm::vec3 center = (pending.Bounds.Min + pending.Bounds.Max) * 0.5f;
-            glm::vec3 extent = pending.Bounds.Max - pending.Bounds.Min;
+            glm::vec3 center = tested.GetCenter();
+            glm::vec3 extent = tested.GetSize();
 
             glm::mat4 model = glm::translate(glm::mat4(1.0f), center);
             model = glm::scale(model, extent);
@@ -128,11 +143,12 @@ namespace OloEngine
             instanceBuffer->Bind();
 
             // Issue the query: draw the box between Begin/EndQuery
-            queryPool.BeginQuery(pending.QueryIndex);
+            if (!queryPool.BeginQuery(pending.QueryIndex, tested))
+                continue;
             RenderCommand::DrawIndexedRaw(
                 m_ProxyCube->GetVertexArray()->GetRHIHandle(),
                 m_ProxyCube->GetIndexCount());
-            queryPool.EndQuery(pending.QueryIndex);
+            queryPool.EndQuery();
         }
 
         // Restore default state
@@ -140,6 +156,6 @@ namespace OloEngine
         api.SetDepthMask(true);
         api.SetDepthFunc(RHI::CompareOp::Less);
 
-        m_PendingQueries.Reset();
+        DiscardQueued();
     }
 } // namespace OloEngine

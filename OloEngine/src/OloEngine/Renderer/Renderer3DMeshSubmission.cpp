@@ -24,6 +24,7 @@
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Commands/DrawKey.h"
 #include "OloEngine/Renderer/Commands/FrameDataBuffer.h"
+#include "OloEngine/Renderer/Commands/FrameResourceManager.h"
 #include "OloEngine/Renderer/Commands/RenderCommand.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.h"
 #include "OloEngine/Scene/Components.h"
@@ -35,9 +36,11 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <limits>
 #include <mutex>
-#include <string_view>
 #include <numeric>
+#include <string_view>
+#include <unordered_map>
 
 #include <atomic>
 
@@ -50,10 +53,10 @@ namespace
     // ForwardOverlayPass; this wrapper feeds it a material and reports the case
     // where there is nowhere correct to send the draw.
     //
-    // WHY IT IS A FUNCTION RATHER THAN REPEATED AT EACH SITE. Four submission
-    // paths choose a shader — DrawMesh, SelectInstancedShaderRouting,
-    // DrawAnimatedMesh and DrawMeshParallel — and every one of them has to make
-    // the SAME decision, or a transmissive or blended material renders wrong on
+    // WHY IT IS A FUNCTION RATHER THAN REPEATED AT EACH SITE. Three submission
+    // paths choose a shader — ResolveMeshDrawMaterial (DrawMesh and the mesh
+    // batches), SelectInstancedShaderRouting and DrawAnimatedMesh — and every one
+    // of them has to make the SAME decision, or a transmissive or blended material renders wrong on
     // whichever path a given scene happens to take. The first cut of #970 wrote
     // the rule inline at two of them and left the skinned and parallel paths
     // silently opaque; that is the same class of divergence issue #515's
@@ -231,13 +234,11 @@ namespace OloEngine
         // submission (issues #1242, #1533): RT5 holds the draw's baked
         // irradiance, so neither of the skin lanes that ride it -- the per-pixel
         // thickness in red, the coat's variance kernel in green -- reaches the
-        // lighting pass. Called from both submission branches; #1242 first
-        // reported from the serial one only, and a batch that crossed the
-        // parallel threshold stopped reporting a conflict that was still there.
+        // lighting pass.
         //
         // SkinProfileTable::Resolve and ReportTransmissionFallback are
-        // documented thread-safe, which is what makes this callable from inside
-        // the parallel lambda.
+        // documented thread-safe, which is what makes this callable from a
+        // submission worker.
         void ReportSkinDeferredLaneFallbacks(const Material& mat)
         {
             if (mat.GetMaterialKind() != MaterialKind::Skin)
@@ -753,16 +754,9 @@ namespace OloEngine
         return data;
     }
 
-    CommandPacket* Renderer3D::DrawMesh(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix, const Material& material, bool isStatic, i32 entityID, const LODGroup* lodGroup, u32 gpuSceneDrawLink)
+    MeshDrawSelection Renderer3D::SelectMeshDraw(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix, bool isStatic,
+                                                 const LODGroup* lodGroup)
     {
-        OLO_PROFILE_FUNCTION();
-        if (!s_Data.Pipeline->FrameCorePasses.Scene)
-        {
-            OLO_CORE_ERROR("Renderer3D::DrawMesh: ScenePass is null!");
-            return nullptr;
-        }
-        ++s_Data.Frame.Stats.TotalMeshes;
-
         // LOD selection comes first, so the draw is culled on the geometry it will
         // actually draw (#1933): an authored proxy level can reach outside the base
         // mesh's bounds, and culled on the base it would vanish at the frustum edge.
@@ -771,113 +765,95 @@ namespace OloEngine
         // levels it was frozen with. Flying the observer closer would otherwise swap
         // in a finer mesh and the picture would stop being the one the culling
         // camera produced.
-        Ref<Mesh> meshToUse;
-        const LODSelectionResult lodResult = SelectLODMesh(mesh, modelMatrix, s_Data.View.LODView, lodGroup, meshToUse);
-        if (lodResult.CoveredByProxy)
+        MeshDrawSelection selection;
+        selection.LOD = SelectLODMesh(mesh, modelMatrix, s_Data.View.LODView, lodGroup, selection.Drawn);
+        if (selection.LOD.CoveredByProxy)
         {
             // Submesh 0's draw carries this entity's proxy level (#1933): this
             // draw draws nothing and is no object at any level.
-            return nullptr;
+            selection.Result = MeshDrawSelection::Outcome::CoveredByProxy;
+        }
+        else if (s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled) && selection.Drawn &&
+                 !IsVisibleInFrustum(selection.Drawn, modelMatrix))
+        {
+            selection.Result = MeshDrawSelection::Outcome::Culled;
+        }
+        return selection;
+    }
+
+    void Renderer3D::ResolveMeshOcclusion(MeshDrawSelection& selection, const glm::mat4& modelMatrix, i32 entityID)
+    {
+        // Temporal occlusion culling: skip objects whose box was hidden when it was
+        // last tested, and queue boxes for the next test. The rule is
+        // ResolveOcclusion (OcclusionState.h). Off while the culling camera is
+        // frozen, like the Hi-Z cull: the queries test the RENDER camera's depth.
+        if (!s_Data.OcclusionCullingEnabled || IsForceDisableCulling() || IsCullingCameraFrozen() || entityID < 0 ||
+            selection.Result != MeshDrawSelection::Outcome::Draw || !selection.Drawn)
+        {
+            return;
         }
 
-        if (s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled))
+        // The query is the ENTITY's, shared by every submesh draw. Each draw adds
+        // the whole selected level: its whole mesh source, which for an authored
+        // proxy is the proxy (#1933). The meshes of a Model can each have a source
+        // of their own, and the culler merges their boxes.
+        BoundingSphere sphere = selection.Drawn->GetTransformedBoundingSphere(modelMatrix);
+        if (const Ref<MeshSource> source = selection.Drawn->GetMeshSource())
         {
-            if (meshToUse && !IsVisibleInFrustum(meshToUse, modelMatrix))
-            {
-                ++s_Data.Frame.Stats.CulledMeshes;
-                return nullptr;
-            }
+            const BoundingBox& whole = source->GetBoundingBox();
+            const glm::vec3 center = whole.GetCenter();
+            sphere = BoundingSphere(center, glm::length(whole.Max - center)).Transform(modelMatrix);
+        }
+        const BoundingBox bounds(sphere.Center - glm::vec3(sphere.Radius), sphere.Center + glm::vec3(sphere.Radius));
+
+        // From inside its box, or closer than the near plane to it, an object's
+        // box is clipped away or drawn from behind, and either reads as hidden.
+        // The object is drawn untested; the gap in its history drops the older
+        // answers (OcclusionState::TrackedSinceFrame).
+        const glm::vec3 margin((0.1f * sphere.Radius) + (3.0f * s_Data.View.CameraNearClip));
+        if (ContainsBounds(BoundingBox(bounds.Min - margin, bounds.Max + margin),
+                           BoundingBox(s_Data.View.ViewPos, s_Data.View.ViewPos)))
+        {
+            return;
         }
 
-        // Temporal occlusion culling: skip objects that were occluded last frame,
-        // and submit proxy bounding boxes for re-testing.
-        //
-        // The query is the ENTITY's, shared by every submesh draw, so its box covers
-        // the whole drawn level: the selected level's whole mesh source, which for an
-        // authored proxy is the proxy (#1933) and otherwise contains every submesh of
-        // that level. Testing the base mesh's bounds could hide a proxy that reaches
-        // outside them.
-        bool occlusionResultIsStale = false;
-        auto queryBounds = [&]
-        {
-            const Ref<Mesh>& drawn = meshToUse ? meshToUse : mesh;
-            BoundingSphere bs = drawn->GetTransformedBoundingSphere(modelMatrix);
-            if (const Ref<MeshSource> source = drawn->GetMeshSource())
-            {
-                const BoundingBox& whole = source->GetBoundingBox();
-                glm::vec3 const center = (whole.Min + whole.Max) * 0.5f;
-                bs = BoundingSphere(center, glm::length(whole.Max - center)).Transform(modelMatrix);
-            }
-            BoundingBox worldBounds;
-            worldBounds.Min = bs.Center - glm::vec3(bs.Radius);
-            worldBounds.Max = bs.Center + glm::vec3(bs.Radius);
-            return worldBounds;
-        };
-        if (s_Data.OcclusionCullingEnabled && s_Data.Frame.OcclusionResultsAvailable && entityID >= 0 && mesh)
-        {
-            auto& stateMgr = OcclusionStateManager::GetInstance();
-            auto& state = stateMgr.GetOrCreate(static_cast<u64>(entityID));
+        auto& states = OcclusionStateManager::GetInstance();
+        OcclusionState& state = states.GetOrCreate(static_cast<u64>(entityID));
+        if (state.QueryIndex == std::numeric_limits<u32>::max())
+            state.QueryIndex = states.AllocateQueryIndex();
+        if (state.QueryIndex == std::numeric_limits<u32>::max())
+            return; // more objects than queries: this one is always drawn
 
-            // A level switch makes the last result one tested on other bounds. Every
-            // submesh draw of the entity this frame sees the same answer.
-            if (u32 const frame = stateMgr.GetCurrentFrame(); state.QueriedLODIndex != lodResult.SelectedLODIndex)
-            {
-                state.QueriedLODIndex = lodResult.SelectedLODIndex;
-                state.LevelChangedFrame = frame;
-            }
-            occlusionResultIsStale = state.LevelChangedFrame == stateMgr.GetCurrentFrame();
+        const OcclusionQueryState& query = OcclusionQueryPool::GetInstance().GetQuery(state.QueryIndex);
+        const OcclusionVerdict verdict = ResolveOcclusion(state, states.GetCurrentFrame(), query, bounds);
+        if (verdict.QueueTest)
+            OcclusionCuller::GetInstance().QueueBoundingBox(state.QueryIndex, bounds);
+        if (verdict.Culled)
+            selection.Result = MeshDrawSelection::Outcome::Culled;
+        else if (verdict.GateOnGPU)
+            selection.OcclusionQueryIndex = state.QueryIndex;
+    }
 
-            // Allocate query index if this is a new object.
-            if (state.QueryIndex == UINT32_MAX)
-            {
-                state.QueryIndex = stateMgr.AllocateQueryIndex();
-            }
-
-            // Read back previous frame's result.
-            if (state.QueryIndex != UINT32_MAX)
-            {
-                const auto& queryPool = OcclusionQueryPool::GetInstance();
-                const bool visible = occlusionResultIsStale || queryPool.WasVisible(state.QueryIndex);
-                state.WasVisible = visible;
-
-                if (!visible)
-                {
-                    ++state.InvisibleFrameCount;
-                    // Re-test periodically to detect when occluded objects become visible.
-                    if (state.InvisibleFrameCount % kOcclusionRetestInterval == 0)
-                    {
-                        OcclusionCuller::GetInstance().QueueBoundingBox(state.QueryIndex, queryBounds());
-                    }
-                    ++s_Data.Frame.Stats.CulledMeshes;
-                    return nullptr;
-                }
-
-                state.InvisibleFrameCount = 0;
-                // Queue visible objects for occlusion testing so they can
-                // transition to occluded when something moves in front of them.
-                OcclusionCuller::GetInstance().QueueBoundingBox(state.QueryIndex, queryBounds());
-            }
-        }
+    void Renderer3D::CountMeshSelection(const MeshDrawSelection& selection)
+    {
+        auto& stats = s_Data.Frame.Stats;
+        ++stats.TotalMeshes;
+        if (selection.Result == MeshDrawSelection::Outcome::Culled)
+            ++stats.CulledMeshes;
 
         // LOD statistics, for the draws that survived culling.
-        if (lodResult.SelectedLODIndex >= 0)
-        {
-            if (lodResult.SelectedLODIndex >= s_Data.Frame.Stats.ObjectsPerLODLevel.Num())
-            {
-                s_Data.Frame.Stats.ObjectsPerLODLevel.SetNumZeroed(static_cast<i64>(lodResult.SelectedLODIndex + 1));
-            }
-            ++s_Data.Frame.Stats.ObjectsPerLODLevel[lodResult.SelectedLODIndex];
-            if (lodResult.Switched)
-            {
-                ++s_Data.Frame.Stats.LODSwitches;
-            }
-        }
+        if (selection.Result != MeshDrawSelection::Outcome::Draw || selection.LOD.SelectedLODIndex < 0)
+            return;
+        if (selection.LOD.SelectedLODIndex >= stats.ObjectsPerLODLevel.Num())
+            stats.ObjectsPerLODLevel.SetNumZeroed(static_cast<i64>(selection.LOD.SelectedLODIndex + 1));
+        ++stats.ObjectsPerLODLevel[selection.LOD.SelectedLODIndex];
+        if (selection.LOD.Switched)
+            ++stats.LODSwitches;
+    }
 
-        if (!meshToUse || !meshToUse->GetVertexArray())
-        {
-            OLO_CORE_ERROR("Renderer3D::DrawMesh: Invalid mesh or vertex array!");
-            return nullptr;
-        }
+    Renderer3D::MeshDrawMaterial Renderer3D::ResolveMeshDrawMaterial(const Material& material)
+    {
+        MeshDrawMaterial draw;
 
         Ref<Shader> shaderToUse;
         // Deferred mode demands that every ScenePass draw write the full
@@ -894,17 +870,19 @@ namespace OloEngine
         // G-Buffer, so the forward-only surface shades itself and blits over the
         // lit deferred image unscathed. Mirrors the same pattern DrawSkybox
         // uses for the skybox-on-deferred fallback.
-        bool overlayRoute = false;
+        //
         // A see-through debug draw (DrawLine / DrawSphere, #1533) goes to the
         // late DebugOverlayPass on every path, after every scene-colour writer:
         // drawn in ScenePass (or ForwardOverlayPass on Deferred) it came before
         // the foliage, the fur and the water, which painted over it. Shaded by
         // the forward PBR program, since that pass binds the scene framebuffer.
-        const bool debugRoute = Renderer3DDetail::t_DebugDraw.Active &&
-                                s_Data.Pipeline->RenderStreamPasses.DebugOverlay && s_Data.PBRShader;
-        if (debugRoute)
+        const auto& debugDraw = Renderer3DDetail::t_DebugDraw;
+        draw.DebugDraw = debugDraw.Active;
+        const bool deferred = s_Data.Settings.Path == RenderingPath::Deferred;
+        if (debugDraw.Active && s_Data.Pipeline->RenderStreamPasses.DebugOverlay && s_Data.PBRShader)
         {
             shaderToUse = s_Data.PBRShader;
+            draw.Stream = RenderStreamType::DebugOverlay;
         }
         else if (material.GetShader())
         {
@@ -913,28 +891,23 @@ namespace OloEngine
             // output locations onto G-Buffer slots. Reroute to
             // ForwardOverlayPass so the override gets the forward FB layout
             // it was authored against.
-            if (s_Data.Settings.Path == RenderingPath::Deferred && s_Data.Pipeline->RenderStreamPasses.ForwardOverlay &&
-                !IsDeferredCapableShader(shaderToUse))
-            {
-                overlayRoute = true;
-            }
+            if (deferred && s_Data.Pipeline->RenderStreamPasses.ForwardOverlay && !IsDeferredCapableShader(shaderToUse))
+                draw.Stream = RenderStreamType::ForwardOverlay;
         }
         else
         {
             // Transmission (issue #970) and alpha blending (issue #1404) have no
             // G-Buffer representation — see ShouldRerouteToForwardOverlay at the
             // top of this file.
-            const bool deferred = s_Data.Settings.Path == RenderingPath::Deferred;
             const bool hasForwardOverlay = s_Data.Pipeline->RenderStreamPasses.ForwardOverlay != nullptr;
             // A see-through debug draw with no DebugOverlayPass to take it (a
             // pipeline built without one) keeps the old route on Deferred — see
             // Renderer3DDetail::DebugDrawRequest.
-            const bool debugOverlay = deferred && Renderer3DDetail::t_DebugDraw.Active && hasForwardOverlay &&
-                                      s_Data.PBRShader;
+            const bool debugOverlay = deferred && debugDraw.Active && hasForwardOverlay && s_Data.PBRShader;
             if (debugOverlay || ShouldRerouteToForwardOverlay(material, deferred, hasForwardOverlay, s_Data.PBRShader))
             {
                 shaderToUse = s_Data.PBRShader;
-                overlayRoute = true;
+                draw.Stream = RenderStreamType::ForwardOverlay;
             }
             // Route PBR default shader to the G-Buffer write variant when the
             // deferred path is active. Material overrides still win. (Terrain,
@@ -950,20 +923,75 @@ namespace OloEngine
         if (!shaderToUse)
         {
             OLO_CORE_ERROR("Renderer3D::DrawMesh: No shader available!");
-            return nullptr;
+            return draw;
         }
 
+        draw.ShaderID = shaderToUse->GetRHIHandle();
+        draw.ShaderHandle = shaderToUse->GetHandle();
+        draw.MaterialID = ComputeMaterialID(material);
+        draw.Blended = material.GetFlag(MaterialFlag::Blend);
+        // Material data via table.
+        draw.MaterialDataIndex = FrameDataBufferManager::Get().AllocateMaterialData(
+            CreatePODMaterialDataForMaterial(material, draw.ShaderID));
+
+        PODRenderState state = CreatePODRenderStateForMaterial(material);
+        // A see-through debug draw is always visible through geometry, writes
+        // colour attachment 0 only (no entity ID, no view normal) and is
+        // two-sided when the mesh needs it. BuildMeshPacket sorts it after all
+        // 3D geometry.
+        if (debugDraw.Active)
+        {
+            state.depthTestEnabled = false;
+            // The attachments it may write depend on the target it LANDS in.
+            // The scene framebuffer (Forward, or Deferred through an overlay
+            // stream) is colour (0), entity ID (1), view normals (2): write
+            // colour, leave picking and AO alone. The G-Buffer — only reached on
+            // Deferred when no ForwardOverlayPass exists — is albedo (0), normal
+            // (1), emissive + material flags (2), velocity (3), entity ID (4),
+            // baked GI (5); there 0x01 wrote the albedo alone and the pixel kept
+            // the emissive and flags of whatever was behind it (#1457), so it
+            // writes the lanes the draw is SHADED from and still skips velocity
+            // and entity ID.
+            constexpr u8 kSceneColourOnly = 0x01;
+            constexpr u8 kGBufferSurfaceLanes = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 5);
+            const bool intoGBuffer = deferred && draw.Stream == RenderStreamType::Geometry;
+            state.colorAttachmentWriteMask = intoGBuffer ? kGBufferSurfaceLanes : kSceneColourOnly;
+            if (debugDraw.TwoSided)
+                state.cullingEnabled = false;
+        }
+        draw.RenderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(state);
+
+        // Even opaque sections are order dependent without a depth test.
+        draw.FarFieldEligible = !debugDraw.Active && draw.Stream == RenderStreamType::Geometry &&
+                                material.GetAlphaMode() == AlphaMode::Opaque && !draw.Blended &&
+                                material.GetTransmissionFactor() <= 0.0f && material.GetFlag(MaterialFlag::DepthTest) &&
+                                (shaderToUse == s_Data.PBRMultiLightShader || shaderToUse == s_Data.PBRGBufferShader);
+        draw.Valid = true;
+        return draw;
+    }
+
+    CommandPacket* Renderer3D::BuildMeshPacket(const MeshDrawSelection& selection, const MeshDrawMaterial& material,
+                                               const glm::mat4& modelMatrix, bool isStatic, i32 entityID,
+                                               u32 gpuSceneDrawLink, CommandAllocator* allocator)
+    {
+        const Ref<Mesh>& meshToUse = selection.Drawn;
+        if (!meshToUse || !meshToUse->GetVertexArray())
+        {
+            OLO_CORE_ERROR("Renderer3D::DrawMesh: Invalid mesh or vertex array!");
+            return nullptr;
+        }
         const RHI::ResourceHandle vertexArrayID = meshToUse->GetVertexArray()->GetRHIHandle();
-        const RHI::ResourceHandle shaderRendererID = shaderToUse->GetRHIHandle();
-        if (!ValidateDrawMeshResources("Renderer3D::DrawMesh", vertexArrayID, shaderRendererID))
+        if (!material.Valid || !ValidateDrawMeshResources("Renderer3D::DrawMesh", vertexArrayID, material.ShaderID))
             return nullptr;
 
         // Create POD command using asset handles and renderer IDs.
-        CommandPacket* packet = debugRoute     ? CreateDebugOverlayDrawCall<DrawMeshCommand>()
-                                : overlayRoute ? CreateForwardOverlayDrawCall<DrawMeshCommand>()
-                                               : CreateDrawCall<DrawMeshCommand>();
+        CommandPacket* packet = allocator ? allocator->AllocatePacketWithCommand<DrawMeshCommand>(PacketMetadata{})
+                                          : CreateRenderStreamDrawCall<DrawMeshCommand>(material.Stream);
         if (!packet)
+        {
+            OLO_CORE_ERROR("Renderer3D::DrawMesh: Failed to allocate command packet!");
             return nullptr;
+        }
         auto* cmd = packet->GetCommandData<DrawMeshCommand>();
         cmd->header.type = CommandType::DrawMesh;
 
@@ -977,111 +1005,84 @@ namespace OloEngine
         cmd->SetStaticTransform(modelMatrix);
         cmd->gpuSceneDrawLink = gpuSceneDrawLink;
         cmd->entityID = entityID;
-        cmd->shaderHandle = shaderToUse->GetHandle();
-
-        // Material data via table.
-        cmd->materialDataIndex = FrameDataBufferManager::Get().AllocateMaterialData(
-            CreatePODMaterialDataForMaterial(material, shaderRendererID));
-
-        // Render state via table.
-        cmd->renderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(CreatePODRenderStateForMaterial(material));
+        cmd->shaderHandle = material.ShaderHandle;
+        cmd->materialDataIndex = material.MaterialDataIndex;
+        cmd->renderStateIndex = material.RenderStateIndex;
 
         // No bone matrices for non-animated mesh.
         cmd->isAnimatedMesh = false;
         cmd->boneBufferOffset = 0;
         cmd->boneCount = 0;
 
-        // Store occlusion query index for conditional rendering in dispatch. Not on
-        // the frame of a level switch: the GPU would gate this level on a query
-        // that tested another level's bounds.
-        if (s_Data.OcclusionCullingEnabled && entityID >= 0 && !occlusionResultIsStale)
-        {
-            auto& stateMgr = OcclusionStateManager::GetInstance();
-            if (stateMgr.Has(static_cast<u64>(entityID)))
-            {
-                u32 queryIdx = stateMgr.GetOrCreate(static_cast<u64>(entityID)).QueryIndex;
-                if (queryIdx != UINT32_MAX)
-                {
-                    cmd->occlusionQueryIndex = queryIdx;
-                }
-            }
-        }
+        // The occlusion query the dispatcher gates this draw on, if any.
+        cmd->occlusionQueryIndex = selection.OcclusionQueryIndex;
 
         packet->SetCommandType(cmd->header.type);
         packet->SetDispatchFunction(CommandDispatch::GetDispatchFunction(cmd->header.type));
 
-        // Set sort key for optimal command sorting.
+        // Set sort key for optimal command sorting. The view's own matrix, not
+        // CommandDispatch's: a worker has no dispatch view.
         PacketMetadata metadata = packet->GetMetadata();
-        u32 shaderID = shaderRendererID.Index & 0xFFFF; // 16-bit shader ID.
-        u32 materialID = ComputeMaterialID(material);
-        u32 depth = ComputeDepthForSortKey(modelMatrix);
-        if (material.GetFlag(MaterialFlag::Blend))
-            metadata.m_SortKey = DrawKey::CreateTransparent(0, ViewLayerType::ThreeD, shaderID, materialID, depth);
+        const u32 shaderID = material.ShaderID.Index & 0xFFFF; // 16-bit shader ID.
+        const u32 depth = ComputeDepthForSortKeyWithView(modelMatrix, s_Data.View.ViewMatrix);
+        if (material.Blended)
+            metadata.m_SortKey = DrawKey::CreateTransparent(0, ViewLayerType::ThreeD, shaderID, material.MaterialID, depth);
         else
-            metadata.m_SortKey = DrawKey::CreateOpaque(0, ViewLayerType::ThreeD, shaderID, materialID, depth);
+            metadata.m_SortKey = DrawKey::CreateOpaque(0, ViewLayerType::ThreeD, shaderID, material.MaterialID, depth);
+        if (material.DebugDraw)
+            metadata.m_SortKey.SetViewLayer(ViewLayerType::UI);
         metadata.m_IsStatic = isStatic;
         metadata.m_DebugName = GetMeshDebugName(meshToUse);
-
-        // A see-through debug draw is patched HERE, before any route can submit
-        // it (Renderer3DDetail::DebugDrawRequest): always visible through
-        // geometry, colour attachment 0 only (no entity ID, no view normal),
-        // after all 3D geometry, and two-sided when the mesh needs it.
-        if (const auto& debugDraw = Renderer3DDetail::t_DebugDraw; debugDraw.Active)
-        {
-            PODRenderState debugState = FrameDataBufferManager::Get().GetRenderState(cmd->renderStateIndex);
-            debugState.depthTestEnabled = false;
-            // The attachments it may write depend on the target it LANDS in.
-            // The scene framebuffer (Forward, or Deferred through the overlay
-            // route above) is colour (0), entity ID (1), view normals (2): write
-            // colour, leave picking and AO alone. The G-Buffer — only reached on
-            // Deferred when no ForwardOverlayPass exists — is albedo (0), normal
-            // (1), emissive + material flags (2), velocity (3), entity ID (4),
-            // baked GI (5); there 0x01 wrote the albedo alone and the pixel kept
-            // the emissive and flags of whatever was behind it (#1457), so it
-            // writes the lanes the draw is SHADED from and still skips velocity
-            // and entity ID.
-            constexpr u8 kSceneColourOnly = 0x01;
-            constexpr u8 kGBufferSurfaceLanes = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 5);
-            const bool intoGBuffer = s_Data.Settings.Path == RenderingPath::Deferred && !overlayRoute && !debugRoute;
-            debugState.colorAttachmentWriteMask = intoGBuffer ? kGBufferSurfaceLanes : kSceneColourOnly;
-            if (debugDraw.TwoSided)
-                debugState.cullingEnabled = false;
-            cmd->renderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(debugState);
-            metadata.m_SortKey.SetViewLayer(ViewLayerType::UI);
-        }
         packet->SetMetadata(metadata);
+        return packet;
+    }
 
-        if (debugRoute)
+    void Renderer3D::StageFarFieldCandidate(CommandPacket* packet, const MeshDrawSelection& selection,
+                                            const MeshDrawMaterial& material, const glm::mat4& modelMatrix, bool isStatic,
+                                            const LODGroup* lodGroup)
+    {
+        // Keep the nominal, independently culled packet. Only the main
+        // bucket may replace it, after checking the entire instance group.
+        if (!material.FarFieldEligible || !isStatic || !lodGroup || selection.LOD.SelectedLODIndex < 0 ||
+            !lodGroup->HasErrorData() || s_Data.OcclusionCullingEnabled)
         {
-            // Straight to the late debug bucket, returning nullptr for the same
-            // reason the overlay route below does.
-            SubmitDebugOverlayPacket(packet);
+            return;
+        }
+        packet->GetCommandData<DrawMeshCommand>()->farFieldCandidate =
+            s_Data.Pipeline->FrameCorePasses.Scene->GetFarFieldHLOD().Stage(selection.Drawn->GetMeshSource(), modelMatrix,
+                                                                            s_Data.View.LODView);
+    }
+
+    CommandPacket* Renderer3D::DrawMesh(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix, const Material& material, bool isStatic, i32 entityID, const LODGroup* lodGroup, u32 gpuSceneDrawLink)
+    {
+        OLO_PROFILE_FUNCTION();
+        if (!s_Data.Pipeline->FrameCorePasses.Scene)
+        {
+            OLO_CORE_ERROR("Renderer3D::DrawMesh: ScenePass is null!");
             return nullptr;
         }
-        if (overlayRoute)
+
+        MeshDrawSelection selection = SelectMeshDraw(mesh, modelMatrix, isStatic, lodGroup);
+        ResolveMeshOcclusion(selection, modelMatrix, entityID);
+        CountMeshSelection(selection);
+        if (selection.Result != MeshDrawSelection::Outcome::Draw)
+            return nullptr;
+
+        const MeshDrawMaterial draw = ResolveMeshDrawMaterial(material);
+        CommandPacket* packet = BuildMeshPacket(selection, draw, modelMatrix, isStatic, entityID, gpuSceneDrawLink, nullptr);
+        if (!packet)
+            return nullptr;
+
+        if (draw.Stream != RenderStreamType::Geometry)
         {
             // Submit to the overlay bucket directly; return nullptr so the
             // caller's follow-up SubmitPacket(packet) becomes a safe no-op
             // (same pattern DrawSkybox/DrawInfiniteGrid use).
-            SubmitForwardOverlayPacket(packet);
+            SubmitRenderStreamPacket(draw.Stream, packet);
             return nullptr;
         }
 
-        // Keep the nominal, independently culled packet. Only the main
-        // bucket may replace it, after checking the entire instance group.
-        const bool rigidLOD = isStatic && lodGroup && lodResult.SelectedLODIndex >= 0 && lodGroup->HasErrorData();
-        if (rigidLOD && !s_Data.OcclusionCullingEnabled && !Renderer3DDetail::t_DebugDraw.Active)
-        {
-            // Even opaque sections are order dependent without a depth test.
-            const bool opaque = material.GetAlphaMode() == AlphaMode::Opaque && !material.GetFlag(MaterialFlag::Blend) &&
-                                material.GetTransmissionFactor() <= 0.0f && material.GetFlag(MaterialFlag::DepthTest);
-            if (opaque && (shaderToUse == s_Data.PBRMultiLightShader || shaderToUse == s_Data.PBRGBufferShader))
-            {
-                cmd->farFieldCandidate = s_Data.Pipeline->FrameCorePasses.Scene->GetFarFieldHLOD().Stage(
-                    meshToUse->GetMeshSource(), modelMatrix, s_Data.View.LODView);
-            }
-        }
-
+        StageFarFieldCandidate(packet, selection, draw, modelMatrix, isStatic, lodGroup);
         return packet;
     }
 
@@ -2052,212 +2053,6 @@ namespace OloEngine
         return packet;
     }
 
-    CommandPacket* Renderer3D::DrawMeshParallel(WorkerSubmitContext& ctx,
-                                                const Ref<Mesh>& mesh,
-                                                const glm::mat4& modelMatrix,
-                                                const Material& material,
-                                                bool isStatic,
-                                                i32 entityID,
-                                                const LODGroup* lodGroup,
-                                                u32 gpuSceneDrawLink)
-    {
-        OLO_PROFILE_FUNCTION();
-
-        if (!ctx.Allocator || !ctx.SceneContext)
-        {
-            OLO_CORE_ERROR("Renderer3D::DrawMeshParallel: Invalid worker context!");
-            return nullptr;
-        }
-
-        // LOD selection first, then cull on the geometry that will draw (#1933) -
-        // see the single-threaded twin in DrawMesh(). Culling-camera LOD params, not
-        // the render camera's (issue #726).
-        Ref<Mesh> meshToUse;
-        const LODSelectionResult lodResult = SelectLODMesh(mesh, modelMatrix, ctx.SceneContext->LODView, lodGroup, meshToUse);
-        if (lodResult.CoveredByProxy)
-        {
-            return nullptr; // submesh 0's draw carries this entity's proxy level (#1933)
-        }
-
-        // Frustum culling using parallel scene context.
-        if (ctx.SceneContext->FrustumCullingEnabled &&
-            (isStatic || ctx.SceneContext->DynamicCullingEnabled))
-        {
-            if (meshToUse)
-            {
-                BoundingSphere sphere = meshToUse->GetTransformedBoundingSphere(modelMatrix);
-                sphere.Radius *= 1.3f;
-
-                if (!ctx.SceneContext->ViewFrustum.IsBoundingSphereVisible(sphere))
-                {
-                    ++ctx.MeshesCulled;
-                    return nullptr;
-                }
-            }
-        }
-
-        // LOD statistics, for the draws that survived culling.
-        if (lodResult.SelectedLODIndex >= 0)
-        {
-            if (lodResult.SelectedLODIndex >= ctx.ObjectsPerLODLevel.Num())
-            {
-                ctx.ObjectsPerLODLevel.SetNumZeroed(static_cast<i64>(lodResult.SelectedLODIndex + 1));
-            }
-            ++ctx.ObjectsPerLODLevel[lodResult.SelectedLODIndex];
-            if (lodResult.Switched)
-            {
-                ++ctx.LODSwitches;
-            }
-        }
-
-        if (!meshToUse || !meshToUse->GetVertexArray())
-        {
-            OLO_CORE_ERROR("Renderer3D::DrawMeshParallel: Invalid mesh or vertex array!");
-            return nullptr;
-        }
-
-        // Select shader from parallel context.
-        Ref<Shader> shaderToUse;
-        if (material.GetShader())
-        {
-            shaderToUse = material.GetShader();
-        }
-        else
-        {
-            // Transmission (issue #970) and alpha blending (issue #1404) have no
-            // G-Buffer representation.
-            //
-            // ctx.SceneContext->PBRShader is ALREADY swapped to PBRGBufferShader
-            // on the Deferred path (RenderPipeline.cpp), so a transmissive or
-            // blended material would look deferred-capable here and the overlayReroute
-            // gate below would stay false — the draw would land in the G-Buffer
-            // and shade opaque. Selecting the genuine forward shader instead
-            // makes that same gate route it to ForwardOverlayPass, with no
-            // second copy of the rule.
-            const bool deferred = s_Data.Settings.Path == RenderingPath::Deferred;
-            if (ShouldRerouteToForwardOverlay(material, deferred,
-                                              s_Data.Pipeline->RenderStreamPasses.ForwardOverlay != nullptr,
-                                              s_Data.PBRShader))
-            {
-                shaderToUse = s_Data.PBRShader;
-            }
-            else
-            {
-                shaderToUse = ctx.SceneContext->PBRShader;
-            }
-        }
-
-        if (!shaderToUse)
-        {
-            OLO_CORE_ERROR("Renderer3D::DrawMeshParallel: No shader available!");
-            return nullptr;
-        }
-
-        // Deferred-path gating: workers submit exclusively into ScenePass's
-        // per-thread bucket, which is the G-Buffer producer. Forward-only
-        // override shaders on this path would alias forward
-        // outputs onto G-Buffer slots (breaking lighting for every
-        // subsequent pixel). Instead of dropping the draw we reroute the
-        // fully-assembled packet into ForwardOverlayPass's global bucket,
-        // matching the serial `DrawMesh` overlay-reroute behaviour so
-        // worker-submitted forward-only materials render as overlays
-        // after DeferredLightingPass composes the G-Buffer.
-        //
-        // Note: `ForwardOverlayPass::SubmitPacket` is mutex-protected
-        // (CommandBucket's internal lock) so calling it from a worker is
-        // safe — the serialisation cost is acceptable for rare forward-
-        // only materials on the Deferred path. The packet memory is still
-        // owned by the worker's allocator (both allocators reset at end-
-        // of-frame; the overlay bucket stores pointers, not copies).
-        //
-        // In Deferred `ctx.SceneContext->PBRShader` is already swapped to
-        // `PBRGBufferShader` (see ParallelContext init), so an un-overridden
-        // PBR material never triggers this reroute.
-        const bool overlayReroute = (s_Data.Settings.Path == RenderingPath::Deferred) &&
-                                    !IsDeferredCapableShader(shaderToUse) &&
-                                    s_Data.Pipeline->RenderStreamPasses.ForwardOverlay;
-
-        const RHI::ResourceHandle vertexArrayID = meshToUse->GetVertexArray()->GetRHIHandle();
-        const RHI::ResourceHandle shaderRendererID = shaderToUse->GetRHIHandle();
-        if (!ValidateDrawMeshResources("Renderer3D::DrawMeshParallel", vertexArrayID, shaderRendererID))
-            return nullptr;
-
-        // The pass declarations' content hook (#1669). The serial paths are
-        // noted where their packets are submitted (SubmitRenderStreamPacket);
-        // a worker's packet goes straight into the bucket, so it is noted here,
-        // where the program and the stream it lands in are both known.
-        NoteStreamContent(overlayReroute ? RenderStreamType::ForwardOverlay : RenderStreamType::Geometry,
-                          shaderToUse->GetRHIHandle());
-
-        // Create POD command using worker's allocator.
-        PacketMetadata initialMetadata;
-        CommandPacket* packet = ctx.Allocator->AllocatePacketWithCommand<DrawMeshCommand>(initialMetadata);
-        if (!packet)
-        {
-            OLO_CORE_ERROR("Renderer3D::DrawMeshParallel: Failed to allocate command packet!");
-            return nullptr;
-        }
-
-        auto* cmd = packet->GetCommandData<DrawMeshCommand>();
-        cmd->header.type = CommandType::DrawMesh;
-
-        // Store asset handles and renderer IDs (POD).
-        cmd->meshHandle = meshToUse->GetHandle();
-        cmd->vertexArrayID = vertexArrayID;
-        cmd->indexCount = meshToUse->GetIndexCount();
-        cmd->baseIndex = meshToUse->GetBaseIndex();
-        cmd->SetStaticTransform(modelMatrix);
-        cmd->gpuSceneDrawLink = gpuSceneDrawLink;
-        cmd->shaderHandle = shaderToUse->GetHandle();
-
-        // Material data via table.
-        cmd->materialDataIndex = FrameDataBufferManager::Get().AllocateMaterialData(
-            CreatePODMaterialDataForMaterial(material, shaderRendererID));
-
-        // Render state via table.
-        cmd->renderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(CreatePODRenderStateForMaterial(material));
-
-        // Entity ID for picking.
-        cmd->entityID = entityID;
-
-        // No bone matrices for non-animated mesh.
-        cmd->isAnimatedMesh = false;
-        cmd->boneBufferOffset = 0;
-        cmd->boneCount = 0;
-
-        packet->SetCommandType(cmd->header.type);
-        packet->SetDispatchFunction(CommandDispatch::GetDispatchFunction(cmd->header.type));
-
-        // Set sort key using parallel context view matrix for depth.
-        PacketMetadata metadata = packet->GetMetadata();
-        const u32 shaderID = shaderRendererID.Index & 0xFFFF;
-        const u32 materialID = ComputeMaterialID(material);
-        const u32 depthKey = ComputeDepthForSortKeyWithView(modelMatrix, ctx.SceneContext->ViewMatrix);
-
-        if (material.GetFlag(MaterialFlag::Blend))
-            metadata.m_SortKey = DrawKey::CreateTransparent(0, ViewLayerType::ThreeD, shaderID, materialID, depthKey);
-        else
-            metadata.m_SortKey = DrawKey::CreateOpaque(0, ViewLayerType::ThreeD, shaderID, materialID, depthKey);
-        metadata.m_IsStatic = isStatic;
-        metadata.m_DebugName = GetMeshDebugName(meshToUse);
-        packet->SetMetadata(metadata);
-
-        if (overlayReroute)
-        {
-            // Hand the packet off to the overlay bucket directly and return
-            // nullptr so the caller's follow-up SubmitPacketParallel becomes
-            // a no-op (mirrors the serial DrawMesh overlay-reroute pattern).
-            // The global bucket's mutex serialises worker submissions; the
-            // volume of forward-only draws on Deferred is expected to be
-            // small enough that this doesn't become a contention point.
-            SubmitRenderStreamPacket(RenderStreamType::ForwardOverlay, packet);
-            ++ctx.ForwardOverlaySubmitted;
-            return nullptr;
-        }
-
-        return packet;
-    }
-
     u32 Renderer3D::SubmitMeshesParallel(std::span<const MeshSubmitDesc> meshes,
                                          i32 minBatchSize)
     {
@@ -2267,23 +2062,116 @@ namespace OloEngine
         {
             return 0;
         }
+        if (!s_Data.Pipeline->FrameCorePasses.Scene)
+        {
+            OLO_CORE_ERROR("Renderer3D::SubmitMeshesParallel: ScenePass is null!");
+            return 0;
+        }
 
         const i32 numMeshes = static_cast<i32>(meshes.size());
 
-        // For small batches, use single-threaded path. SerialMeshSubmission
-        // sends every batch this way: the two branches must produce the same
-        // packets, and the lever is how the renderer state-machine harness
-        // (#1349) compares them.
-        if (numMeshes < minBatchSize * 2 || Levers::SerialMeshSubmission())
+        // Small batches stay on the calling thread. SerialMeshSubmission keeps
+        // every batch there: the two ways must produce the same packets, and the
+        // lever is how the renderer state-machine harness (#1349) compares them.
+        const bool onWorkers = numMeshes >= minBatchSize * 2 && !Levers::SerialMeshSubmission();
+        if (onWorkers)
+            BeginParallelSubmission(static_cast<u32>(numMeshes));
+
+        // The scheduler may expose more tasks than the renderer's fixed worker
+        // slots (including the calling thread). One context per slot bounds both
+        // to valid allocator indices.
+        struct WorkerSlot
         {
-            u32 totalSubmitted = 0;
-            for (const auto& desc : meshes)
+            CommandAllocator* Allocator = nullptr;
+        };
+        std::array<WorkerSlot, MAX_RENDER_WORKERS> slots;
+        if (onWorkers)
+        {
+            for (u32 worker = 0; worker < MAX_RENDER_WORKERS; ++worker)
+                slots[worker].Allocator = FrameResourceManager::Get().GetWorkerAllocator(worker);
+        }
+        const auto forEach = [&](const char* name, i32 count, const auto& body)
+        {
+            if (onWorkers)
             {
-                OLO_CORE_ASSERT(desc.MaterialData, "MeshSubmitDesc without a material");
-                CommandPacket* packet = DrawMesh(desc.Mesh, desc.Transform, *desc.MaterialData, desc.IsStatic,
-                                                 desc.EntityID, desc.LODGroupPtr, desc.DrawLink);
-                if (packet)
+                ParallelForWithExistingTaskContext(name, TArrayView<WorkerSlot>(slots.data(), MAX_RENDER_WORKERS), count,
+                                                   minBatchSize, body, EParallelForFlags::None);
+                return;
+            }
+            for (i32 i = 0; i < count; ++i)
+                body(slots[0], i);
+        };
+
+        // 1. Which level each mesh draws, and whether the frustum holds it.
+        TArray<MeshDrawSelection> selections;
+        selections.SetNum(numMeshes);
+        forEach("SubmitMeshesParallel::Select", numMeshes,
+                [&](WorkerSlot&, i32 index)
                 {
+                    const MeshSubmitDesc& desc = meshes[static_cast<sizet>(index)];
+                    selections[index] = SelectMeshDraw(desc.Mesh, desc.Transform, desc.IsStatic, desc.LODGroupPtr);
+                });
+
+        // 2. The shared state, on this thread and in descriptor order: occlusion
+        // verdicts, statistics, and each distinct material once. The frame tables
+        // then assign the same indices whether or not workers ran.
+        struct Survivor
+        {
+            i32 Mesh = 0;
+            i32 Material = 0;
+        };
+        TArray<Survivor> survivors;
+        survivors.Reserve(numMeshes);
+        TArray<MeshDrawMaterial> materials;
+        std::unordered_map<const Material*, i32> materialIndices;
+        const Material* lastMaterial = nullptr;
+        i32 lastMaterialIndex = 0;
+        for (i32 i = 0; i < numMeshes; ++i)
+        {
+            const MeshSubmitDesc& desc = meshes[static_cast<sizet>(i)];
+            MeshDrawSelection& selection = selections[i];
+            ResolveMeshOcclusion(selection, desc.Transform, desc.EntityID);
+            CountMeshSelection(selection);
+            if (selection.Result != MeshDrawSelection::Outcome::Draw)
+                continue;
+
+            OLO_CORE_ASSERT(desc.MaterialData, "MeshSubmitDesc without a material");
+            if (desc.MaterialData != lastMaterial)
+            {
+                lastMaterial = desc.MaterialData;
+                const auto [slot, inserted] = materialIndices.try_emplace(lastMaterial, materials.Num());
+                lastMaterialIndex = slot->second;
+                if (inserted)
+                {
+                    const MeshDrawMaterial& material = materials.Add_GetRef(ResolveMeshDrawMaterial(*lastMaterial));
+                    // The pass declarations' content hook (#1669). A serial packet
+                    // is noted where it is submitted (SubmitRenderStreamPacket); a
+                    // worker's goes straight into the bucket.
+                    if (onWorkers && material.Valid)
+                        NoteStreamContent(material.Stream, material.ShaderID);
+                }
+            }
+            survivors.Add(Survivor{ i, lastMaterialIndex });
+        }
+
+        // 3. The packets. Each goes into the slot of its position, so the merge
+        // keeps descriptor order whatever the scheduler did.
+        TArray<CommandPacket*> packets;
+        packets.SetNumZeroed(survivors.Num());
+        CommandBucket* workerBucket =
+            onWorkers ? &GetRenderStreamNode(RenderStreamType::Geometry)->GetCommandBucket() : nullptr;
+        forEach("SubmitMeshesParallel::Build", survivors.Num(),
+                [&](WorkerSlot& slot, i32 index)
+                {
+                    const Survivor& survivor = survivors[index];
+                    const MeshSubmitDesc& desc = meshes[static_cast<sizet>(survivor.Mesh)];
+                    const MeshDrawMaterial& material = materials[survivor.Material];
+                    CommandPacket* packet = BuildMeshPacket(selections[survivor.Mesh], material, desc.Transform, desc.IsStatic,
+                                                            desc.EntityID, desc.DrawLink, slot.Allocator);
+                    packets[index] = packet;
+                    if (!packet || material.Stream != RenderStreamType::Geometry)
+                        return;
+
                     // Baked lightmap region (issue #867), patched before
                     // submission — the same shape and the same `.x > 0` gate
                     // Scene.cpp's SubmitMeshSourceClassic uses.
@@ -2300,10 +2188,9 @@ namespace OloEngine
                         // term reads a thickness of 0 and does not fire.
                         //
                         // REPORTED HERE because this is the only site that knows
-                        // BOTH facts: the material (through MaterialData) and
-                        // whether this draw carries a lightmap region. The
-                        // shader cannot log, and the material-fill function
-                        // cannot see the lightmap.
+                        // BOTH facts: the material and whether this draw carries
+                        // a lightmap region. The shader cannot log, and the
+                        // material-fill function cannot see the lightmap.
                         //
                         // Counted even on the forward paths, where the term
                         // actually works, because the condition is a property of
@@ -2311,118 +2198,43 @@ namespace OloEngine
                         // switched to Deferred will silently lose the effect, and
                         // that is worth knowing before the switch rather than
                         // after. The reason's name says which path it bites.
-                        // `desc.MaterialData` names a Material, not the resolved
-                        // POD, so the transport version has to come from the
-                        // profile. Resolve() is the right call rather than a
-                        // surprise: its own header says the slot is sticky and
-                        // the cost is one asset-manager lookup per skin
-                        // submission, and this site only reaches it for a
-                        // lightmapped skin draw.
+                        // Resolve() and ReportTransmissionFallback are documented
+                        // thread-safe.
                         ReportSkinDeferredLaneFallbacks(*desc.MaterialData);
                     }
-                    SubmitPacket(packet);
-                    ++totalSubmitted;
-                }
-            }
-            return totalSubmitted;
-        }
+                    if (workerBucket)
+                        workerBucket->SubmitPacketParallel(packet, static_cast<u32>(index));
+                });
 
-        // The scheduler may expose more tasks than the renderer's fixed worker
-        // slots (including the calling thread). Existing contexts bound both
-        // the worker tasks and the caller to valid allocator/bucket indices.
-        // Each descriptor yields at most one packet, so numMeshes bounds the
-        // slots the bucket must reserve before any worker starts.
-        BeginParallelSubmission(static_cast<u32>(numMeshes));
+        if (onWorkers)
+            EndParallelSubmission();
 
-        // Per-worker accumulator to track statistics.
-        struct WorkerStats
+        // 4. What is left for this thread: every packet of a serial batch, the
+        // overlay packets of either, and the far-field nominations.
+        u32 geometrySubmitted = 0;
+        u32 built = 0;
+        for (i32 index = 0; index < survivors.Num(); ++index)
         {
-            WorkerSubmitContext Context;
-            u32 Submitted = 0;
-            u32 Culled = 0;
-        };
-
-        std::array<WorkerStats, MAX_RENDER_WORKERS> workerStats;
-        for (u32 worker = 0; worker < MAX_RENDER_WORKERS; ++worker)
-        {
-            workerStats[worker].Context = GetWorkerContext(worker);
-        }
-
-        ParallelForWithExistingTaskContext(
-            "SubmitMeshesParallel",
-            TArrayView<WorkerStats>(workerStats.data(), MAX_RENDER_WORKERS),
-            numMeshes,
-            minBatchSize,
-            // Body - process one mesh descriptor.
-            [&meshes](WorkerStats& stats, i32 index)
+            CommandPacket* packet = packets[index];
+            if (!packet)
+                continue;
+            ++built;
+            const Survivor& survivor = survivors[index];
+            const MeshDrawMaterial& material = materials[survivor.Material];
+            if (material.Stream != RenderStreamType::Geometry)
             {
-                const MeshSubmitDesc& desc = meshes[index];
-
-                OLO_CORE_ASSERT(desc.MaterialData, "MeshSubmitDesc without a material");
-                CommandPacket* packet = Renderer3D::DrawMeshParallel(
-                    stats.Context, desc.Mesh, desc.Transform, *desc.MaterialData, desc.IsStatic,
-                    desc.EntityID, desc.LODGroupPtr, desc.DrawLink);
-
-                if (packet)
-                {
-                    // Same patch as the serial path above; the two must agree,
-                    // and a batch that merely crossed the parallel threshold
-                    // silently losing its baked GI is exactly the kind of split
-                    // this repo keeps paying for.
-                    if (desc.LightmapScaleOffset.x > 0.0f)
-                    {
-                        packet->GetCommandData<DrawMeshCommand>()->lightmapScaleOffset = desc.LightmapScaleOffset;
-
-                        // AND THE SAME DIAGNOSTIC (issue #1242), for exactly the
-                        // reason the comment above gives. #1242 first added this
-                        // report to the serial branch only, so a batch of
-                        // lightmapped skin materials that merely crossed the
-                        // parallel threshold stopped reporting a conflict that
-                        // was still happening — the split this comment warns
-                        // about, reintroduced by the change that quotes it.
-                        //
-                        // SkinProfileTable::Resolve and ReportTransmissionFallback
-                        // are both documented thread-safe (mesh submission runs
-                        // on more than one thread), which is what makes this
-                        // callable from inside the parallel lambda.
-                        ReportSkinDeferredLaneFallbacks(*desc.MaterialData);
-                    }
-                    Renderer3D::SubmitPacketParallel(stats.Context, packet);
-                    ++stats.Submitted;
-                }
-                else
-                {
-                    ++stats.Culled;
-                }
-            },
-            EParallelForFlags::None);
-
-        EndParallelSubmission();
-
-        // Aggregate statistics.
-        u32 totalSubmitted = 0;
-        u32 overlaySubmitted = 0;
-        for (i32 i = 0; i < MAX_RENDER_WORKERS; ++i)
-        {
-            totalSubmitted += workerStats[i].Submitted;
-            overlaySubmitted += workerStats[i].Context.ForwardOverlaySubmitted;
-            s_Data.Frame.Stats.LODSwitches += workerStats[i].Context.LODSwitches;
-            for (sizet j = 0; j < static_cast<sizet>(workerStats[i].Context.ObjectsPerLODLevel.Num()); ++j)
-            {
-                if (j >= static_cast<sizet>(s_Data.Frame.Stats.ObjectsPerLODLevel.Num()))
-                {
-                    s_Data.Frame.Stats.ObjectsPerLODLevel.SetNumZeroed(static_cast<i64>(j + 1));
-                }
-                s_Data.Frame.Stats.ObjectsPerLODLevel[j] += workerStats[i].Context.ObjectsPerLODLevel[j];
+                SubmitRenderStreamPacket(material.Stream, packet);
+                continue;
             }
+            ++geometrySubmitted;
+            const MeshSubmitDesc& desc = meshes[static_cast<sizet>(survivor.Mesh)];
+            StageFarFieldCandidate(packet, selections[survivor.Mesh], material, desc.Transform, desc.IsStatic, desc.LODGroupPtr);
+            if (!onWorkers)
+                SubmitPacket(packet);
         }
-        // The statistic is the worker branch's evidence, so it counts every
-        // draw a worker produced, the ForwardOverlayPass reroutes included. The
-        // return value matches the serial branch instead: DrawMesh submits an
-        // overlay draw itself and returns nullptr, so that branch does not count
-        // it either.
-        s_Data.Frame.Stats.ParallelSubmittedMeshes += totalSubmitted + overlaySubmitted;
+        if (onWorkers)
+            s_Data.Frame.Stats.ParallelSubmittedMeshes += built;
 
-        return totalSubmitted;
+        return geometrySubmitted;
     }
 } // namespace OloEngine

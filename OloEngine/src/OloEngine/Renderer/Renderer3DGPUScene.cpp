@@ -10,6 +10,8 @@
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/Occlusion/OcclusionQueryPool.h"
+#include "OloEngine/Renderer/Occlusion/OcclusionState.h"
 #include "OloEngine/Renderer/Passes/GpuPathTracerPass.h"
 #include "OloEngine/Renderer/RayTracing/VegetationPolicy.h"
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
@@ -1293,6 +1295,9 @@ namespace OloEngine
         ForEachView(
             []()
             {
+                // Occlusion answers are about the previous world's walls.
+                OcclusionStateManager::GetInstance().Clear();
+                OcclusionQueryPool::GetInstance().ForgetResults();
                 if (!s_Data.Pipeline)
                     return;
                 s_Data.Pipeline->ForEachPass(
