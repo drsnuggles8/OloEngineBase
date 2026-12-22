@@ -1130,7 +1130,8 @@ namespace Kestrel::Tests
                       { ++c.DayPassAskedSum; });
         expectChanges([](KestrelEconomyComponent& c)
                       { c.DayOpeningStart += kSecondsPerDay; });
-        for (Ledger::Money Ledger::OperatingLines::* line :
+        // `auto`: MSVC reads `Ledger::Money Ledger::OperatingLines::*` as one qualified name (C2510).
+        for (auto line :
              { &Ledger::OperatingLines::Passes, &Ledger::OperatingLines::Food, &Ledger::OperatingLines::OtherIncome, &Ledger::OperatingLines::Wages,
                &Ledger::OperatingLines::Lifts, &Ledger::OperatingLines::Snow, &Ledger::OperatingLines::OtherCosts })
         {
@@ -1139,7 +1140,7 @@ namespace Kestrel::Tests
             expectChanges([line](KestrelEconomyComponent& c)
                           { ++(c.Days[0].Flows.*line); });
         }
-        for (u64 E::BusinessDay::* count :
+        for (auto count :
              { &E::BusinessDay::DayStart, &E::BusinessDay::Candidates, &E::BusinessDay::Visitors, &E::BusinessDay::SeasonPassVisitors,
                &E::BusinessDay::DayPassesSold, &E::BusinessDay::SeasonPassesSold, &E::BusinessDay::Meals, &E::BusinessDay::TopComplaintGuests })
             expectChanges([count](KestrelEconomyComponent& c)
