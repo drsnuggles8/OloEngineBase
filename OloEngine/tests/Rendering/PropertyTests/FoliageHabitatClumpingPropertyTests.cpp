@@ -46,6 +46,7 @@
 
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
+#include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainGenerator.h"
 
 #include <gtest/gtest.h>
@@ -57,6 +58,7 @@
 #include <cstring>
 #include <glm/gtc/constants.hpp>
 #include <limits>
+#include <map>
 #include <set>
 #include <unordered_map>
 #include <vector>
@@ -1005,4 +1007,46 @@ TEST(FoliageHabitatClumping, GeneratedSpeciesActuallyScatterOnGeneratedTerrain)
         const auto placed = Generate(layers[i], i, heights);
         EXPECT_FALSE(placed.IsEmpty()) << layers[i].Name.ToView() << ": placed nothing on a full-range ramp";
     }
+}
+
+TEST(FoliageHabitatClumping, GroundCoverWindowsHoldExactlyTheWholeLayersPlants)
+{
+    // Ground cover (#2166) grows square by square around the camera. A square that
+    // placed its plants differently from the layer would change them on every visit.
+    f32 slope = 0.0f;
+    const auto heights = TiltedField(0.2f, slope);
+    const auto terrain = TerrainData::FromCPUHeights(kResolution, heights);
+    ASSERT_TRUE(terrain);
+    FoliageLayer layer;
+    layer.Density = 2.0f;
+    layer.ClumpStrength = 0.5f;
+    const auto whole = Generate(layer, 1u, heights);
+    ASSERT_GT(whole.Num(), 1000);
+
+    layer.CoverRadius = 20.0f;
+    EXPECT_TRUE(Generate(layer, 1u, heights).IsEmpty()) << "ground cover must not also grow over the whole terrain";
+
+    std::map<std::pair<u32, u32>, FoliageInstanceData> expected;
+    for (const auto& plant : whole)
+        expected[{ plant.m_CellX, plant.m_CellZ }] = plant.m_Row;
+    const auto cells = static_cast<u32>(std::ceil(kWorldSize / FP::SpacingForDensity(layer.Density)));
+    constexpr u32 kSquare = 11; // does not divide the grid: the last squares hang over the edge
+    TArray<FP::Placement> square;
+    sizet seen = 0;
+    for (u32 z = 0; z < cells; z += kSquare)
+    {
+        for (u32 x = 0; x < cells; x += kSquare)
+        {
+            FP::GenerateCover(layer, 1u, *terrain, nullptr, 0u, {}, kWorldSize, kWorldSize, kHeightScale,
+                              { { x, z }, { x + kSquare, z + kSquare } }, square);
+            for (const auto& plant : square)
+            {
+                const auto found = expected.find({ plant.m_CellX, plant.m_CellZ });
+                ASSERT_NE(found, expected.end());
+                ASSERT_EQ(std::memcmp(&found->second, &plant.m_Row, sizeof(plant.m_Row)), 0);
+                ++seen;
+            }
+        }
+    }
+    EXPECT_EQ(seen, expected.size());
 }

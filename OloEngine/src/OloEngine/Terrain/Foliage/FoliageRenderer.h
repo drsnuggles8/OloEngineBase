@@ -37,6 +37,7 @@ namespace OloEngine
     class TerrainData;
     class TerrainStreamer;
     class TerrainMaterial;
+    class SnowSurfaceMap;
     class Frustum;
 
     // Lightweight POD struct exposing per-layer data needed for command submission.
@@ -989,6 +990,12 @@ namespace OloEngine
         // extracts this frame. A true return requests one identity-preserving
         // reconcile and temporal-history invalidation from the owning scene.
         void SetStreamingEnabled(bool enabled);
+        // Layers with a CoverRadius: grows the ground they newly reach, drops what
+        // they left and sinks every plant by the snow on it. Once per frame, from the
+        // primary view, with `cameraPosition` in world space. `snow` may be null.
+        void UpdateGroundCover(const TArray<FoliageLayer>& layers, const TerrainData& terrainData, const TerrainMaterial* material,
+                               f32 worldSizeX, f32 worldSizeZ, f32 heightScale, const SnowSurfaceMap* snow,
+                               const glm::vec3& cameraPosition);
         [[nodiscard]] bool UpdateStreamingResidency(const TArray<FoliageLayer>& layers, const glm::vec3& cameraPosition);
         [[nodiscard]] const FFoliageStreamingStats& GetStreamingStats() const
         {
@@ -1111,6 +1118,15 @@ namespace OloEngine
         f64 m_RebuildLatencyMs = 0;
         TArray<f32> m_PublishedHeights;
         TArray<FoliageLayer> m_PublishedLayers;
+        // One ground-cover layer's plants, by square of the layer's own cells.
+        struct FCoverLayer
+        {
+            std::map<std::pair<i32, i32>, TArray<FoliageInstanceData>> Tiles;
+            u64 SnowRevision = ~0ull;
+            u32 Shown = 0; // rows uploaded; the layer holds fewer once a rebuild replaced it
+        };
+        std::map<i32, FCoverLayer> m_Cover;
+        TArray<FoliageLayer> m_CoverLayers; // what m_Cover was grown from
         u32 m_PublishedResolution = 0;
         glm::vec3 m_PublishedTerrainSize{ 0.0f };
         void CancelRebuild();
@@ -1267,6 +1283,7 @@ namespace OloEngine
         };
         TerrainSource m_RequestedSource;
         TerrainSource m_RetrySource;
+        TerrainSource m_CoverSource;
         u32 m_ExclusionChannel = 0;
         TArray<u8> m_ExclusionWeights;
         u64 m_ExclusionRevision = 0;

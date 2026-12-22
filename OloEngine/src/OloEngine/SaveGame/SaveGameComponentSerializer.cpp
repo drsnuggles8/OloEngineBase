@@ -614,7 +614,7 @@ namespace OloEngine
         ar << l.ExclusionSplatmapChannel << l.ExclusionThreshold;
         ar << l.ClumpStrength << l.ClumpScale << l.ClumpFalloff << l.ClumpScaleInfluence;
         ar << l.ClumpGroup;
-        ar << l.GroundOffset << l.SlopeSinkFactor;
+        ar << l.GroundOffset << l.SlopeSinkFactor << l.CoverRadius;
 
         if (ar.IsLoading())
         {
@@ -625,6 +625,9 @@ namespace OloEngine
             // more trusted than a .olo. Kept textually parallel to that
             // deserializer so a future edit to one is visibly missing from
             // the other.
+            if (!std::isfinite(l.CoverRadius))
+                l.CoverRadius = 0.0f;
+            l.CoverRadius = std::clamp(l.CoverRadius, 0.0f, 500.0f);
             if (!std::isfinite(l.SlopeFeather))
                 l.SlopeFeather = 0.0f;
             l.SlopeFeather = std::clamp(l.SlopeFeather, 0.0f, 90.0f);

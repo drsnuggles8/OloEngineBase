@@ -350,3 +350,16 @@ C#); each picks a fresh seed on start and regenerates on the **R** key.
   `AtlasAllocator` (#718), and BC7-compressed cache tiles. The invariants and
   the failure modes are in
   [terrain-virtual-texturing.md](../agent-rules/terrain-virtual-texturing.md).
+
+### Ground cover around the camera
+
+`FoliageLayer::CoverRadius` (metres, 0 = off) turns a layer into ground cover: it grows only within
+that distance of the camera, so tens of plants per square metre are affordable on a terrain of
+kilometres. A plant stands where the whole layer would have put it, so walking back finds the same
+grass. The layer's splatmap channel, slope, moisture and exclusion rules apply unchanged.
+
+- Set `ViewDistance` to the same radius, and `FadeStartDistance` well inside it, or the edge shows.
+- Mapped snow presses the plants down and buries those it covers by more than 60 %.
+- A plant is lit mostly by the normal of the ground under it, so a meadow and its grass turn dark together. The
+  renderer packs that normal into the instance's fade lane (`foliageGroundLitNormal`).
+- Cover plants have no identity in the instance registry: nothing can select, hide or fell one.

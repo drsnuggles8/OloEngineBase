@@ -143,7 +143,7 @@ void main()
     float scale = plant.positionScale.w;
     float rotation = plant.rotationHeight.x;
     float height = plant.rotationHeight.y;
-    float fade = a_RotationHeight.z;
+    float fade = foliageInstanceFade(a_RotationHeight.z);
     bool isAuthoredMesh = u_MeshParams.x > 0.5;
 
     // ── LOD transition + density (issue #1237) ──────────────────────────────
@@ -229,6 +229,8 @@ void main()
         rotatedNormal = foliageWindNormal(localNormal, a_Position, plant.positionScale.xyz, a_RotationHeight.w,
                                           shapeJacobian, displacement, plantParent.current);
     }
+
+    rotatedNormal = foliageGroundLitNormal(a_RotationHeight.z, rotatedNormal);
 
     // World position
     vec3 instancePos = plant.positionScale.xyz;

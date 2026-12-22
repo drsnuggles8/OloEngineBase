@@ -7434,6 +7434,11 @@ namespace OloEngine
                             if (ImGui::DragFloat("Clump Scale", &layer.ClumpScale, 0.1f, 0.01f, 500.0f))
                                 component.m_NeedsRebuild = true;
                             ImGui::SetItemTooltip("Roughly one patch across, in world units.");
+                            if (ImGui::DragFloat("Cover Radius", &layer.CoverRadius, 0.5f, 0.0f, 500.0f))
+                                component.m_NeedsRebuild = true;
+                            ImGui::SetItemTooltip(
+                                "Above 0 the layer grows only this many metres around the camera and "
+                                "follows it: for grass far too dense for the whole terrain.");
                             if (ImGui::DragFloat("Clump Falloff", &layer.ClumpFalloff, 0.01f, 0.05f, 16.0f))
                                 component.m_NeedsRebuild = true;
                             ImGui::SetItemTooltip("Above 1 tightens patches; below 1 diffuses their edges.");
