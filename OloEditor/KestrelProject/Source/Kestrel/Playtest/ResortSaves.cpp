@@ -454,12 +454,12 @@ namespace Kestrel::ResortSaves
     void QuickSave(Scene& scene, CurrentResort& resort, Notice& notice)
     {
         const auto options = resort.QuickSave(scene);
-        auto ended = resort.WhenEnded(notice.Begin(resort.Name()));
         if (!options)
         {
-            Refuse(std::move(ended));
+            Refuse(resort.WhenEnded(notice.Begin({})));
             return;
         }
+        auto ended = resort.WhenEnded(notice.Begin(resort.Name()));
         // Every refusal reaches the callback too, so the notice always ends with a result.
         if (const auto queued = SaveGameManager::QuickSave(scene, {}, std::move(ended), *options); queued != SaveLoadResult::Pending)
             OLO_CORE_WARN("[Playtest] Could not queue quick save ({})", ToString(queued));

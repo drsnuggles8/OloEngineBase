@@ -744,10 +744,19 @@ namespace Kestrel::Tests
         Press(Key::Down);
         Press(Key::Enter);
         Type("Opening day");
-        ASSERT_TRUE(m_Ui.OnKey(Key::Enter)); // The name is used, and no frame has drawn since.
-        EXPECT_EQ(Ask(), Answer::Stay) << "closed before the player saw the question";
-        DrawMenu();
-        EXPECT_EQ(Ask(), Answer::Close) << "the question was on screen, and the player closes again";
+        for (const bool taken : { false, true })
+        {
+            // The name is used. Either no frame has drawn since Enter, or the one that took it
+            // still showed the name field.
+            ASSERT_TRUE(m_Ui.OnKey(Key::Enter));
+            if (taken)
+                DrawMenu();
+            EXPECT_EQ(Ask(), Answer::Stay) << "closed before the player saw the question";
+            DrawMenu();
+            EXPECT_EQ(Ask(), Answer::Close) << "the question was on screen, and the player closes again";
+            (void)m_Menu.KeyPressed(Key::Escape, *m_Scene, true, m_Settings); // Back to the name.
+            DrawMenu();
+        }
     }
 
     TEST_F(KestrelCloseGame, AFailureUnderTheFeedbackFormStaysUnread)
@@ -792,7 +801,7 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-2_1"), 1.0f);
     }
 
-    TEST_F(KestrelCloseGame, AReplaceAnsweredDuringAQuickSaveWaitsItsTurn)
+    TEST_F(KestrelCloseGame, AReplaceAnsweredDuringAQuickSaveIsNotLostWhenTheGameCloses)
     {
         SetMarker(1.0f);
         ASSERT_NO_FATAL_FAILURE(OpenSavePage());
@@ -814,8 +823,10 @@ namespace Kestrel::Tests
         DrawMenu();
         EXPECT_EQ(Ask(), Answer::Wait);
         ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
-        EXPECT_TRUE(m_Closed);
+        EXPECT_FALSE(m_Closed) << "the save the player asked for was not made";
         EXPECT_EQ(m_Notice.Finished(), 2u) << "two saves ran at once";
+        DrawMenu();
+        EXPECT_EQ(Ask(), Answer::Close) << "the reason was on screen, and the player closes again";
         EXPECT_FLOAT_EQ(LoadedMarker("quicksave_sandbox-1_0"), 2.0f);
         EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 1.0f);
     }

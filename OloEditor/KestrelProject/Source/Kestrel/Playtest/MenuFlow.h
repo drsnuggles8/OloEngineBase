@@ -155,7 +155,7 @@ namespace Kestrel
         std::string m_Name;
         bool m_NameSelected = false;
         std::string m_NameError;
-        // The last submitted name led to a question or an error, not to a save.
+        // A save the player asked for led to a question or an error that no frame has shown yet.
         bool m_NameNeedsAnswer = false;
         std::optional<OloEngine::SaveFileInfo> m_Replacing;
         u64 m_PausedAt = 0;

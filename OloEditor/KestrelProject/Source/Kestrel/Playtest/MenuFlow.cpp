@@ -236,6 +236,7 @@ namespace Kestrel
 
     bool MenuFlow::Draw(Menu::Ui& ui, const bool onGame, SettingsScreen& settings)
     {
+        m_NameNeedsAnswer = false;
         if (!onGame || !m_Paused)
             return false;
         if (settings.IsOpen())
@@ -377,17 +378,20 @@ namespace Kestrel
         // Not while the main menu opens: the paused scene is about to go.
         if (onGame && m_Paused && !m_Returning)
         {
-            m_NameNeedsAnswer = false;
+            // These frames only take the input that waits; the player does not see them.
+            bool unseen = m_NameNeedsAnswer;
             while (m_Requested == PauseAction::None && !settings.IsOpen() && ui.BeginWaiting())
             {
                 (void)Draw(ui, onGame, settings);
                 ui.End();
+                unseen |= m_NameNeedsAnswer;
             }
             if (m_Requested == PauseAction::Save)
             {
                 m_Requested = PauseAction::None;
-                m_NameNeedsAnswer = !SaveNamed(*m_PausedScene);
+                unseen = !SaveNamed(*m_PausedScene);
             }
+            m_NameNeedsAnswer = unseen;
             // Closing now would lose what the player just asked to keep.
             if (m_NameNeedsAnswer && !m_Notice->Saving())
                 return CloseAnswer::Stay;
