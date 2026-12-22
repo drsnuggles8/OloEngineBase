@@ -7661,6 +7661,10 @@ namespace OloEngine
                                                     achieved, sane.End);
                             }
                         }
+                        if (ImGui::DragFloat("Min Screen Height", &layer.MinScreenHeight, 0.1f, 0.0f, 256.0f, "%.1f px"))
+                            component.m_NeedsRebuild = true;
+                        ImGui::SetItemTooltip("A plant smaller than this on the screen is not drawn: the canopy layer "
+                                              "of a forest stands for it. 0 draws every plant up to View Distance.");
 
                         ImGui::Separator();
                         ImGui::Text("Wind");

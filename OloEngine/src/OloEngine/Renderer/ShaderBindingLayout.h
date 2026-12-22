@@ -688,7 +688,7 @@ namespace OloEngine
             // Octahedral impostor params (issue #433). Consumed only by the
             // Foliage_Impostor shader; zero/ignored on the flat-billboard path.
             glm::vec4 ImpostorParams0{ 0.0f }; // x=framesPerAxis, y=hemi(0/1), z=startDistance, w=transitionBand
-            glm::vec4 ImpostorParams1{ 0.0f }; // x=enabled(0/1), y=meshRadius(object space), z=parallaxScale, w=instanced self-prepass draw: 1 depth+normal, 2 depth only (#1840)
+            glm::vec4 ImpostorParams1{ 0.0f }; // x=enabled (0/1, 2 with the far level, #2093), y=meshRadius(object space), z=parallaxScale, w=instanced self-prepass draw: 1 depth+normal, 2 depth only (#1840)
 
             // Authored plant mesh near field (issue #1233).
             //   x = the level this draw is (#2093): 0 the flat card or impostor, 1 the
@@ -701,7 +701,9 @@ namespace OloEngine
             //       same interval, so exactly one of them covers a plant.
             //   w = the far card's normal lane (#1533, FoliageLod::CardNormalLane):
             //       0 for a legacy card; in [1, 2] the card is the layer mesh's bake,
-            //       faced to the eye, its normal rising by 2 (w - 1) - 1.
+            //       faced to the eye, its normal rising by 2 (w - 1) - 1. On an impostor,
+            //       which has its normals in the atlas: half the plant's width as a share of
+            //       the card's (#2093), 0 for the whole card.
             glm::vec4 MeshParams{ 0.0f };
 
             // xyz = the view position the hand-over is measured from, in the
@@ -808,6 +810,9 @@ namespace OloEngine
             //       FoliageBoundsProfile::m_InteractionDisplacement pads the
             //       instance AABB by. The shader clamps to it, so no number of
             //       overlapping actors can push a plant out of its own bound.
+            //   w - how far away a plant one metre tall is still drawn (#2093,
+            //       FoliageLod::ScreenReach); 0 = no limit. Not interaction: it has
+            //       the one lane of this block that was free on every draw.
             glm::vec4 InteractionParams{ 0.0f };
             FoliageInteractionSlot Interactions[kFoliageInteractionSlots]{};
 

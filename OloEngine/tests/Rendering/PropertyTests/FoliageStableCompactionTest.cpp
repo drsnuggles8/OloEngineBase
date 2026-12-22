@@ -44,8 +44,10 @@ namespace OloEngine::Tests
             if (nearest > view.MaxDistance || !inputs.ViewFrustum.IsBoundingBoxVisible(box))
                 return 0u;
             const f32 distance = glm::length(inputs.ToWorld * (tree.Position - inputs.DistanceOrigin));
-            // Thinning only grows with distance, so the slack is a step towards the eye.
-            if (FoliageLod::EvaluateDensity(lod, tree.Seed, std::max(distance - slack, 0.0f)).IsCulled())
+            // Thinning and shrinking only grow with distance, so the slack is a step towards the eye.
+            const f32 nearer = std::max(distance - slack, 0.0f);
+            if (FoliageLod::EvaluateDensity(lod, tree.Seed, nearer).IsCulled() ||
+                FoliageLod::ScreenSizeAlpha(nearer, tree.Scale * tree.Height, view.ScreenReach) <= 0.0f)
                 return 0u;
             return (distance <= view.NearTo + slack ? 1u : 0u) |
                    (distance >= view.MiddleFrom - slack && distance <= view.MiddleTo + slack ? 2u : 0u) |
@@ -228,6 +230,7 @@ namespace OloEngine::Tests
             layers[0].MiddleTo = 130.0f;
             layers[0].PictureFrom = 110.0f;
             layers[1].MaxDistance = 200.0f; // a picture only
+            layers[1].ScreenReach = 9.0f;   // 10 m plants stop at 90 m, 20 m ones at 180 m
             for (auto& layer : layers)
             {
                 layer.Transition0 = { FoliageLod::PackFlags(lod), lod.Start, lod.End, lod.MinFraction };

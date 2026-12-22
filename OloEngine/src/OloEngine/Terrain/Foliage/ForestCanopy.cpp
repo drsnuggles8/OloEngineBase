@@ -9,6 +9,7 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/ModelTexturePath.h"
 #include "OloEngine/Renderer/RenderCommand.h"
+#include "OloEngine/Terrain/Foliage/FoliageLodTransition.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainTile.h"
 
@@ -17,6 +18,7 @@
 #include <stb_image/stb_image.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstring>
@@ -770,6 +772,40 @@ namespace OloEngine
 
     namespace
     {
+        // The texels under a list of UVs, one after the other, in the image's own format. A UV outside the
+        // square repeats, as the plant's sampler does.
+        TArray64<u8> GatherTexels(const u8* pixels, u32 width, u32 height, u64 texelBytes, std::span<const glm::vec2> surface)
+        {
+            TArray64<u8> gathered;
+            gathered.Reserve(static_cast<i64>(surface.size() * texelBytes));
+            for (const glm::vec2& uv : surface)
+            {
+                if (!std::isfinite(uv.x) || !std::isfinite(uv.y))
+                    continue;
+                const glm::vec2 inside = glm::fract(uv);
+                const u64 x = std::min(static_cast<u32>(inside.x * static_cast<f32>(width)), width - 1u);
+                const u64 y = std::min(static_cast<u32>(inside.y * static_cast<f32>(height)), height - 1u);
+                gathered.Append(pixels + (y * width + x) * texelBytes, static_cast<i64>(texelBytes));
+            }
+            return gathered;
+        }
+    } // namespace
+
+    glm::vec4 ForestCanopy::ComputeSurfaceMeanFromRgba(const u8* rgbaPixels, u32 width, u32 height, f32 alphaCutoff,
+                                                       std::span<const glm::vec2> surface)
+    {
+        if (rgbaPixels && width > 0u && height > 0u && !surface.empty())
+        {
+            const auto texels = GatherTexels(rgbaPixels, width, height, 4u, surface);
+            const glm::vec4 mean = ComputeTextureMeanFromRgba(texels.GetData(), static_cast<u64>(texels.Num()) / 4u, alphaCutoff);
+            if (texels.Num() > 0 && mean.a >= 0.5f)
+                return mean;
+        }
+        return ComputeTextureMeanFromRgba(rgbaPixels, static_cast<u64>(width) * height, alphaCutoff);
+    }
+
+    namespace
+    {
         struct FailedResidentReadbacks
         {
             std::mutex Mutex;
@@ -809,7 +845,8 @@ namespace OloEngine
         return failures.Remaining;
     }
 
-    std::optional<glm::vec4> ForestCanopy::TryComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff)
+    std::optional<glm::vec4> ForestCanopy::TryComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff,
+                                                                             std::span<const glm::vec2> surface)
     {
         // Only the readback itself can fail and succeed later. A texture whose
         // format or size this cannot measure is measured as opaque white, as before.
@@ -818,71 +855,85 @@ namespace OloEngine
         // A texture that failed to load has nothing to read back, now or later.
         if (!texture.IsLoaded())
             return glm::vec4(1.0f);
-        TArray64<u8> pixels;
-        if (!texture.GetData(pixels, 0))
+        TArray64<u8> image;
+        if (!texture.GetData(image, 0))
             return std::nullopt;
-        const u64 pixelCount = static_cast<u64>(texture.GetWidth()) * static_cast<u64>(texture.GetHeight());
-        const u64 byteCount = static_cast<u64>(pixels.Num());
-        if (byteCount == 0u && pixelCount != 0u)
+        const u64 imagePixels = static_cast<u64>(texture.GetWidth()) * static_cast<u64>(texture.GetHeight());
+        const u64 imageBytes = static_cast<u64>(image.Num());
+        if (imageBytes == 0u && imagePixels != 0u)
             return std::nullopt;
-        if (pixelCount == 0u)
+        if (imagePixels == 0u)
             return glm::vec4(1.0f);
-        const ImageFormat format = texture.GetSpecification().Format;
-        if (IsCompressedFormat(format) || format == ImageFormat::RGBA8)
+        const auto measure = [&texture, alphaCutoff](const TArray64<u8>& pixels, u64 pixelCount) -> glm::vec4
         {
-            if (byteCount < pixelCount * 4u)
-                return glm::vec4(1.0f);
-            return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 4u, alphaCutoff));
-        }
-        if (format == ImageFormat::RGB8)
-        {
-            // Vulkan widens RGB8 to RGBA8 on readback; OpenGL returns native 3-byte RGB8.
-            if (byteCount == pixelCount * 4u)
+            const auto byteCount = static_cast<u64>(pixels.Num());
+            const ImageFormat format = texture.GetSpecification().Format;
+            if (IsCompressedFormat(format) || format == ImageFormat::RGBA8)
+            {
+                if (byteCount < pixelCount * 4u)
+                    return glm::vec4(1.0f);
                 return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 4u, alphaCutoff));
-            if (byteCount == pixelCount * 3u)
-                return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 3u, alphaCutoff));
-            return glm::vec4(1.0f);
-        }
-        if (format == ImageFormat::RG8 || format == ImageFormat::R8)
-        {
-            // Sampled as (r, g, 0, 1) / (r, 0, 0, 1). Accept a native-width
-            // readback or one widened to four bytes per texel.
-            const u32 channels = format == ImageFormat::RG8 ? 2u : 1u;
-            if (byteCount == pixelCount * channels)
-                return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, channels, alphaCutoff));
-            if (byteCount != pixelCount * 4u)
+            }
+            if (format == ImageFormat::RGB8)
+            {
+                // Vulkan widens RGB8 to RGBA8 on readback; OpenGL returns native 3-byte RGB8.
+                if (byteCount == pixelCount * 4u)
+                    return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 4u, alphaCutoff));
+                if (byteCount == pixelCount * 3u)
+                    return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 3u, alphaCutoff));
                 return glm::vec4(1.0f);
-            TArray64<u8> packed;
-            packed.SetNumUninitialized(static_cast<i64>(pixelCount * channels));
-            for (u64 i = 0; i < pixelCount; ++i)
-                for (u32 c = 0; c < channels; ++c)
-                    packed[static_cast<i64>(i * channels + c)] = pixels[static_cast<i64>(i * 4u + c)];
-            return PackTextureMean(ComputeMeanFromUnorm8Pixels(packed.GetData(), pixelCount, channels, alphaCutoff));
-        }
-        if (format == ImageFormat::RGBA32F || format == ImageFormat::RGB32F || format == ImageFormat::RGBA16F)
+            }
+            if (format == ImageFormat::RG8 || format == ImageFormat::R8)
+            {
+                // Sampled as (r, g, 0, 1) / (r, 0, 0, 1). Accept a native-width
+                // readback or one widened to four bytes per texel.
+                const u32 channels = format == ImageFormat::RG8 ? 2u : 1u;
+                if (byteCount == pixelCount * channels)
+                    return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, channels, alphaCutoff));
+                if (byteCount != pixelCount * 4u)
+                    return glm::vec4(1.0f);
+                TArray64<u8> packed;
+                packed.SetNumUninitialized(static_cast<i64>(pixelCount * channels));
+                for (u64 i = 0; i < pixelCount; ++i)
+                    for (u32 c = 0; c < channels; ++c)
+                        packed[static_cast<i64>(i * channels + c)] = pixels[static_cast<i64>(i * 4u + c)];
+                return PackTextureMean(ComputeMeanFromUnorm8Pixels(packed.GetData(), pixelCount, channels, alphaCutoff));
+            }
+            if (format == ImageFormat::RGBA32F || format == ImageFormat::RGB32F || format == ImageFormat::RGBA16F)
+            {
+                if (byteCount == pixelCount * 16u)
+                {
+                    return PackTextureMean(ComputeMeanFromFloat32Pixels(
+                        reinterpret_cast<const f32*>(pixels.GetData()), pixelCount, 4u, alphaCutoff));
+                }
+                if (byteCount == pixelCount * 12u)
+                {
+                    return PackTextureMean(ComputeMeanFromFloat32Pixels(
+                        reinterpret_cast<const f32*>(pixels.GetData()), pixelCount, 3u, alphaCutoff));
+                }
+                if (format == ImageFormat::RGBA16F && byteCount == pixelCount * 8u)
+                {
+                    return PackTextureMean(ComputeMeanFromHalfRgbaPixels(
+                        reinterpret_cast<const u16*>(pixels.GetData()), pixelCount, alphaCutoff));
+                }
+            }
+            return glm::vec4(1.0f);
+        };
+        if (!surface.empty() && imageBytes % imagePixels == 0u)
         {
-            if (byteCount == pixelCount * 16u)
-            {
-                return PackTextureMean(ComputeMeanFromFloat32Pixels(
-                    reinterpret_cast<const f32*>(pixels.GetData()), pixelCount, 4u, alphaCutoff));
-            }
-            if (byteCount == pixelCount * 12u)
-            {
-                return PackTextureMean(ComputeMeanFromFloat32Pixels(
-                    reinterpret_cast<const f32*>(pixels.GetData()), pixelCount, 3u, alphaCutoff));
-            }
-            if (format == ImageFormat::RGBA16F && byteCount == pixelCount * 8u)
-            {
-                return PackTextureMean(ComputeMeanFromHalfRgbaPixels(
-                    reinterpret_cast<const u16*>(pixels.GetData()), pixelCount, alphaCutoff));
-            }
+            const u64 texelBytes = imageBytes / imagePixels;
+            const auto texels = GatherTexels(image.GetData(), texture.GetWidth(), texture.GetHeight(), texelBytes, surface);
+            // A surface whose every texel is cut away says nothing about a colour.
+            if (texels.Num() > 0)
+                if (const glm::vec4 mean = measure(texels, static_cast<u64>(texels.Num()) / texelBytes); mean.a >= 0.5f)
+                    return mean;
         }
-        return glm::vec4(1.0f);
+        return measure(image, imagePixels);
     }
 
-    glm::vec4 ForestCanopy::ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff)
+    glm::vec4 ForestCanopy::ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff, std::span<const glm::vec2> surface)
     {
-        if (auto mean = TryComputeTextureMeanFromResident(texture, alphaCutoff))
+        if (auto mean = TryComputeTextureMeanFromResident(texture, alphaCutoff, surface))
             return *mean;
         OLO_CORE_WARN("ForestCanopy: readback of resident texture '{}' ({}x{}) failed; this canopy mean uses white",
                       texture.GetPath(), texture.GetWidth(), texture.GetHeight());
@@ -990,16 +1041,10 @@ namespace OloEngine
         m_HeightRevision = terrain.GetHeightRevision();
         m_ClearingRevision = terrain.GetClearingRevision();
         m_ClearsHorizon = exterior;
-        m_Start = m_End = 0.0f;
-        for (const auto& layer : layers)
-        {
-            if (layer.Enabled && layer.Density > 0.0f && layer.ViewDistance > m_End)
-            {
-                m_Start = std::max(0.0f, layer.FadeStartDistance);
-                m_End = layer.ViewDistance;
-            }
-        }
-        m_End = std::max(m_End, m_Start + 1.0f);
+        const glm::vec2 handover = FitHandover(layers, 0.0f);
+        m_Start = handover.x;
+        m_End = handover.y;
+        m_HandoverPixelScale = -1.0f;
         ForestImage image;
         const LaunchTimeline::ScopedActivity forest(LaunchTimeline::Activity::Forest);
         RunForestPreparation([&]()
@@ -1081,6 +1126,121 @@ namespace OloEngine
         if (const auto it = m_Maps.find(tile->GetRuntimeId()); it != m_Maps.end())
             return it->second;
         return {};
+    }
+
+    f32 ForestCanopy::DrawnCover(const TArray<FoliageLayer>& layers, f32 pixelScale, f32 dist)
+    {
+        f32 drawn = 0.0f;
+        f32 all = 0.0f;
+        for (const auto& layer : layers)
+        {
+            if (!layer.Enabled || !(layer.Density > 0.0f))
+                continue;
+            FoliageLod::Params lod;
+            lod.Enabled = layer.UseDensityLod;
+            lod.Start = layer.DensityLodStartDistance;
+            lod.End = layer.DensityLodEndDistance;
+            lod.MinFraction = layer.DensityLodMinFraction;
+            lod.FadeFraction = layer.DensityLodFadeFraction;
+            lod.MaxScale = layer.DensityLodMaxScale;
+            const f32 scale = 0.5f * (layer.MinScale + layer.MaxScale);
+            const f32 height = 0.5f * (layer.MinHeight + layer.MaxHeight) * scale;
+            // As much of the canopy as the layer's crowns cover.
+            const f32 weight = layer.Density * layer.PopulationShare * height * height;
+            if (!(weight > 0.0f) || !std::isfinite(weight))
+                continue;
+            drawn += weight * FoliageLod::DrawnCover(FoliageLod::Sanitise(lod), std::max(layer.FadeStartDistance, 0.0f), layer.ViewDistance,
+                                                     layer.MinHeight * scale, layer.MaxHeight * scale,
+                                                     FoliageLod::ScreenReach(pixelScale, layer.MinScreenHeight), dist);
+            all += weight;
+        }
+        return all > 0.0f ? drawn / all : 0.0f;
+    }
+
+    glm::vec2 ForestCanopy::FitHandover(const TArray<FoliageLayer>& layers, f32 pixelScale)
+    {
+        f32 farthest = 0.0f;
+        for (const auto& layer : layers)
+            if (layer.Enabled && layer.Density > 0.0f && std::isfinite(layer.ViewDistance))
+                farthest = std::max(farthest, layer.ViewDistance);
+        if (!(farthest > 0.0f))
+            return { 0.0f, 1.0f };
+        // The cover only falls with distance, so halving finds where it passes a value.
+        const auto distanceAt = [&](f32 cover)
+        {
+            f32 low = 0.0f;
+            f32 high = farthest;
+            for (i32 i = 0; i < 20; ++i)
+            {
+                const f32 middle = 0.5f * (low + high);
+                (DrawnCover(layers, pixelScale, middle) > cover ? low : high) = middle;
+            }
+            return high;
+        };
+        // A smoothstep is 0.1 at 0.1958 of its way and 0.9 at the mirror of that.
+        constexpr f32 kTenth = 0.195800f;
+        const f32 first = distanceAt(0.9f);
+        const f32 last = distanceAt(0.1f);
+        const f32 length = (last - first) / (1.0f - 2.0f * kTenth);
+        glm::vec2 best(std::max(first - kTenth * length, 0.0f), 0.0f);
+        best.y = best.x + std::max(length, 1.0f);
+
+        // From there, move both ends while that brings the two curves closer at their worst point.
+        constexpr i32 kSamples = 48;
+        std::array<f32, kSamples> left{};
+        for (i32 i = 0; i < kSamples; ++i)
+            left[static_cast<sizet>(i)] = 1.0f - DrawnCover(layers, pixelScale, farthest * (static_cast<f32>(i) + 0.5f) / kSamples);
+        const auto worst = [&left, farthest](const glm::vec2& ends)
+        {
+            f32 error = 0.0f;
+            for (i32 i = 0; i < kSamples; ++i)
+                error = std::max(error, std::abs(left[static_cast<sizet>(i)] -
+                                                 glm::smoothstep(ends.x, ends.y, farthest * (static_cast<f32>(i) + 0.5f) / kSamples)));
+            return error;
+        };
+        f32 error = worst(best);
+        for (f32 step = 0.25f * (best.y - best.x); step > 2.0f;)
+        {
+            glm::vec2 better = best;
+            f32 least = error;
+            for (i32 at = 0; at < 9; ++at)
+            {
+                glm::vec2 ends(std::max(best.x + static_cast<f32>(at % 3 - 1) * step, 0.0f), best.y + static_cast<f32>(at / 3 - 1) * step);
+                ends.y = std::max(ends.y, ends.x + 1.0f);
+                if (const f32 candidate = worst(ends); candidate < least)
+                {
+                    least = candidate;
+                    better = ends;
+                }
+            }
+            if (least < error - 1e-6f)
+            {
+                best = better;
+                error = least;
+            }
+            else
+            {
+                step *= 0.5f;
+            }
+        }
+        return best;
+    }
+
+    glm::vec4 ForestCanopy::Parameters(bool horizon, f32 pixelScale) const
+    {
+        glm::vec2 handover(m_Start, m_End);
+        const bool usesPixels = pixelScale > 0.0f && std::ranges::any_of(m_Layers, [](const FoliageLayer& layer)
+                                                                         { return layer.MinScreenHeight > 0.0f; });
+        if (usesPixels)
+        {
+            if (!Math::BitwiseEqual(m_HandoverPixelScale, pixelScale))
+            {
+                m_Handover = FitHandover(m_Layers, pixelScale);
+                m_HandoverPixelScale = pixelScale;
+            }
+            handover = m_Handover;
+        }
+        return { -1.0f, handover.x, handover.y, horizon ? 1.0f : 0.0f };
     }
 
     bool ForestCanopy::HasSameVisibleSurface(const ForestCanopy& other) const

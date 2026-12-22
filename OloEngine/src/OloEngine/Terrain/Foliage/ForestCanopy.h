@@ -97,10 +97,16 @@ namespace OloEngine
         // from a resident GPU Texture2D's mip 0 at `alphaCutoff`, converting native
         // readback formats (RGB8, RG8, R8, RGBA8, float, decoded compressed) cleanly.
         // A failed or unusable readback logs a warning and yields opaque white.
-        [[nodiscard]] static glm::vec4 ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff);
+        //
+        // `surface` weighs the texels by how much of the plant they are on (#2093): UVs spread evenly
+        // over its surface (FoliageAlphaCoverage::SampleSurfaceUVs). Without it every texel counts
+        // alike, and in an atlas the bark of one stem is as much of the forest as all its needles.
+        [[nodiscard]] static glm::vec4 ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff,
+                                                                      std::span<const glm::vec2> surface = {});
         // As ComputeTextureMeanFromResident, but std::nullopt when the readback fails,
         // so a caller that records the mean never records a failure as white.
-        [[nodiscard]] static std::optional<glm::vec4> TryComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff);
+        [[nodiscard]] static std::optional<glm::vec4> TryComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff,
+                                                                                        std::span<const glm::vec2> surface = {});
         // Test hook: the next `count` resident readbacks of a texture whose file name
         // is `textureFileName` fail as a GPU readback can. Count 0 disarms it.
         static void FailResidentReadbacksForTesting(std::string_view textureFileName, u32 count);
@@ -108,6 +114,9 @@ namespace OloEngine
         // Computes the linear mean opaque albedo (rgb) and visibility flag (a = 1 or 0)
         // directly from tightly packed RGBA8 sRGB texels at `alphaCutoff`.
         [[nodiscard]] static glm::vec4 ComputeTextureMeanFromRgba(const u8* rgbaPixels, u64 pixelCount, f32 alphaCutoff);
+        // The same over the texels `surface` names, see ComputeTextureMeanFromResident.
+        [[nodiscard]] static glm::vec4 ComputeSurfaceMeanFromRgba(const u8* rgbaPixels, u32 width, u32 height, f32 alphaCutoff,
+                                                                  std::span<const glm::vec2> surface);
         // Shared bark/trunk material classifier used across disk, eager, and streaming paths.
         [[nodiscard]] static bool IsBarkMaterial(std::string_view materialName, std::string_view texturePath);
         // Resolves only the layer's card AlbedoPath (or untextured white), without opening
@@ -145,10 +154,18 @@ namespace OloEngine
             return m_ResolvedTextureMeans[layerIndex];
         }
         [[nodiscard]] bool HasSameVisibleSurface(const ForestCanopy& other) const;
-        [[nodiscard]] glm::vec4 Parameters(bool horizon) const
-        {
-            return { -1.0f, m_Start, m_End, horizon ? 1.0f : 0.0f };
-        }
+        // What the terrain blends the map in by, TerrainUBO::MacroParams: from nothing at y to all of it at
+        // z metres, or all of it everywhere on the horizon.
+        //
+        // The map takes over exactly what the trees leave (#2093): the distances are fitted to
+        // 1 - the ground cover the layers still draw, so a layer that thins earlier, or stops
+        // at a height on the screen, needs nothing set here. `pixelScale` is
+        // Renderer3D::GetCullPixelScale of the view.
+        [[nodiscard]] glm::vec4 Parameters(bool horizon, f32 pixelScale) const;
+        // The share of the ground the trees of all layers cover at `dist`, of what they cover up close.
+        [[nodiscard]] static f32 DrawnCover(const TArray<FoliageLayer>& layers, f32 pixelScale, f32 dist);
+        // The two distances of a smoothstep that runs from 0 to 1 as DrawnCover runs from 1 to 0.
+        [[nodiscard]] static glm::vec2 FitHandover(const TArray<FoliageLayer>& layers, f32 pixelScale);
 
       private:
         std::unordered_map<u64, Ref<Texture2D>> m_Maps;
@@ -162,7 +179,10 @@ namespace OloEngine
         u64 m_HeightRevision = 0;
         u64 m_ClearingRevision = 0;
         bool m_ClearsHorizon = false;
-        f32 m_Start = 0.0f;
+        f32 m_Start = 0.0f; // the hand-over of a view without a pixel scale
         f32 m_End = 0.0f;
+        // The last view's, because a frame asks once for every terrain tile.
+        mutable f32 m_HandoverPixelScale = -1.0f;
+        mutable glm::vec2 m_Handover{ 0.0f };
     };
 } // namespace OloEngine

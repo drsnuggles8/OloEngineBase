@@ -3777,7 +3777,8 @@ namespace OloEngine
             // ShaderBindingLayout::FoliageUBO::MeshViewPos. Same expression the
             // camera UBO uses for its own Position, so the two agree exactly.
             foliageData.MeshParams =
-                glm::vec4(cmd->meshLevel, cmd->meshHandoverStart, cmd->meshHandoverEnd, cmd->cardNormalLane);
+                glm::vec4(cmd->meshLevel, cmd->meshHandoverStart, cmd->meshHandoverEnd,
+                          cmd->impostorEnabled > 0.5f ? cmd->impostorHalfWidth : cmd->cardNormalLane);
             foliageData.MeshViewPos =
                 glm::vec4(MakePositionRelative(Data().View.ViewPosition, Data().View.RenderOrigin), cmd->middleHandoverStart);
             // LOD transition + coverage-preserving density (issue #1237).
@@ -3794,6 +3795,7 @@ namespace OloEngine
             // field ticked would otherwise bend this layer against last frame's
             // influences while the shadow pass used this frame's.
             ApplyFoliageInteraction(foliageData, cmd->interactionResponse);
+            foliageData.InteractionParams.w = cmd->screenReach;
 
             // ── Leaf material (issue #1234) ─────────────────────────────────
             // The map bitfield is derived from the HANDLES, not from the

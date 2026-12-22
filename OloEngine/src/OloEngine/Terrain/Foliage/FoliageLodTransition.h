@@ -400,6 +400,56 @@ namespace OloEngine::FoliageLod
         return out;
     }
 
+    // @brief How much of a plant is drawn as it shrinks on the screen (#2093): 1 until it is
+    // within kScreenFade of the least height it is drawn at, 0 from there on. Twin of
+    // foliageScreenSizeAlpha.
+    //
+    // `reach` is how many metres away a plant one metre tall reaches that height, from
+    // ScreenReach; 0 = no limit. It multiplies the thinning alpha, so a plant that has shrunk away
+    // is dropped by the cull and dissolved by the draws exactly as a thinned one is.
+    inline constexpr f32 kScreenFade = 0.7f;
+    [[nodiscard]] inline f32 ScreenSizeAlpha(f32 dist, f32 plantHeight, f32 reach)
+    {
+        if (!(reach > 0.0f))
+            return 1.0f;
+        const f32 gone = glm::max(reach * plantHeight, 1e-3f);
+        return 1.0f - glm::smoothstep(kScreenFade * gone, gone, dist);
+    }
+
+    // @brief `pixelScale` is how many pixels an object one metre tall covers one metre away
+    // (Renderer3D::GetCullPixelScale), 0 for a view where size does not depend on distance.
+    [[nodiscard]] inline f32 ScreenReach(f32 pixelScale, f32 minScreenHeight)
+    {
+        return pixelScale > 0.0f && minScreenHeight > 0.0f && std::isfinite(pixelScale) ? pixelScale / minScreenHeight : 0.0f;
+    }
+
+    // @brief The share of a layer's ground cover its drawn plants still give at `dist`: thinning with
+    // its growth, the fade at the end of the layer, and the plants too small to draw. The
+    // canopy layer takes the rest (ForestCanopy::Parameters).
+    [[nodiscard]] inline f32 DrawnCover(const Params& lod, f32 fadeStart, f32 viewDistance, f32 minHeight, f32 maxHeight,
+                                        f32 reach, f32 dist)
+    {
+        f32 cover = 1.0f;
+        if (lod.Enabled)
+        {
+            const f32 keep = DensityKeepFraction(dist, lod.Start, lod.End, lod.MinFraction);
+            const f32 grown = CoverageCompensation(keep, lod.FadeFraction, lod.MaxScale);
+            cover = glm::min(EffectiveKeepFraction(keep, lod.FadeFraction) * grown * grown, 1.0f);
+        }
+        cover *= viewDistance > fadeStart ? 1.0f - glm::smoothstep(fadeStart, viewDistance, dist) : (dist < viewDistance ? 1.0f : 0.0f);
+        // Heights are uniform between the two, and a plant covers ground with the square of its own.
+        constexpr i32 kSteps = 6;
+        f32 drawn = 0.0f;
+        f32 all = 0.0f;
+        for (i32 i = 0; i < kSteps; ++i)
+        {
+            const f32 height = glm::mix(minHeight, maxHeight, (static_cast<f32>(i) + 0.5f) / static_cast<f32>(kSteps));
+            drawn += height * height * ScreenSizeAlpha(dist, height, reach);
+            all += height * height;
+        }
+        return all > 0.0f ? cover * drawn / all : cover;
+    }
+
     // @brief The per-instance density result at one distance: what to multiply
     // the plant's alpha by, and what to multiply its size by.
     struct InstanceDensity

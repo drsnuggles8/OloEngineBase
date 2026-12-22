@@ -1219,6 +1219,8 @@ namespace OloEngine
         f32 meshHandoverEnd = 0.0f;
         // The far card's normal lane (#1533), FoliageUBO::MeshParams.w.
         f32 cardNormalLane = 0.0f;
+        // How far away a plant one metre tall is still drawn (#2093), FoliageUBO::InteractionParams.w.
+        f32 screenReach = 0.0f;
         glm::vec4 baseColor = glm::vec4(1.0f); // xyz = color, w = unused
 
         // Albedo texture (0 = no texture). On the impostor path this is the
@@ -1228,13 +1230,14 @@ namespace OloEngine
         // Octahedral impostor atlas (issue #433): normal+depth atlas + params.
         // impostorEnabled == 0 for the flat-billboard path (fields ignored).
         RHI::ResourceHandle impostorNormalDepthTextureID{};
-        f32 impostorEnabled = 0.0f;
+        f32 impostorEnabled = 0.0f; // 1 = as an impostor, 2 = with its far level (#2093)
         f32 impostorFramesPerAxis = 8.0f;
         f32 impostorHemi = 1.0f;
         f32 impostorStartDistance = 40.0f;
         f32 impostorBand = 15.0f;
         f32 impostorRadius = 1.0f;
         f32 impostorParallaxScale = 0.5f;
+        f32 impostorHalfWidth = 0.0f; // of the plant, as a share of impostorRadius (#2093); 0 = the whole card
 
         // ── LOD transitions + coverage-preserving density (issue #1237) ──
         // Exactly the two lanes FoliageUBO::LodTransition0/1 carry, packed once

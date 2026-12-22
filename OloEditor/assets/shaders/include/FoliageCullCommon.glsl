@@ -97,6 +97,7 @@ struct FoliageLayerView
     float MiddleFrom;  // the middle mesh between these two
     float MiddleTo;
     float PictureFrom; // the card or impostor from here on
+    float ScreenReach; // u_InteractionParams.w: metres a plant one metre tall is drawn to, 0 = no limit
     vec4 Lod0;         // FoliageParams' u_LodTransition0 and 1, so both thin alike
     vec4 Lod1;
 };
@@ -114,6 +115,7 @@ FoliageLayerView oloLayerView(uint layer)
     view.MiddleFrom = oloLayerViewFloat(layer, 2u);
     view.MiddleTo = oloLayerViewFloat(layer, 3u);
     view.PictureFrom = oloLayerViewFloat(layer, 4u);
+    view.ScreenReach = oloLayerViewFloat(layer, 5u);
     view.Lod0 = vec4(oloLayerViewFloat(layer, 8u), oloLayerViewFloat(layer, 9u), oloLayerViewFloat(layer, 10u),
                      oloLayerViewFloat(layer, 11u));
     view.Lod1 = vec4(oloLayerViewFloat(layer, 12u), oloLayerViewFloat(layer, 13u), oloLayerViewFloat(layer, 14u),

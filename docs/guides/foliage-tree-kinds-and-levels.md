@@ -52,6 +52,41 @@ atlas: a file several of them name is loaded once per species. The impostor is b
 `ImpostorAtlasResolution` is paid per kind (1024: 11 MB). A middle mesh that will not load is an error in the log and the near mesh
 is drawn in its place, at its full triangle count.
 
+## Far trees
+
+Past the meshes a tree is an impostor: a card with 64 baked pictures of it. What the far field costs is the pixels of those cards, so
+three things keep them few and cheap (#2093):
+
+- **The card is cut to the tree.** It is baked as a square around the bounding sphere, of which a conifer fills a third. From 220 m on
+  (where the parallax has faded) the vertex stage crops it to the upright cylinder around the mesh, as it looks from the camera: 40 % of the
+  square from the side, 34 % from 60 degrees above. Nothing of the tree is lost, because each pixel finds its place in the pictures by itself.
+- **A small card takes one picture a pixel.** Below 56 pixels of card height a pixel reads one of the three nearest pictures, as often
+  as its weight says, instead of blending all three: two texture reads instead of six.
+- **`MinScreenHeight`** ends a layer by size instead of distance: a plant smaller than this many pixels is not drawn, and it dissolves
+  over the last 30 % of the way there. It follows the field of view and the resolution, which `ViewDistance` does not. 0 is off.
+
+**The canopy layer takes over what the trees leave.** The terrain blends in the painted canopy by distance. Those distances are fitted
+to the share of the ground the drawn trees still cover: the density LOD with its growth, the fade at the end of the layer, and `MinScreenHeight`.
+So tune the trees alone. An earlier `DensityLodStartDistance` or a lower `DensityLodMinFraction` brings the canopy in earlier by itself; the
+two add up to within 7 % at every distance (`Forest.TheCanopyTakesOverWhatTheTreesLeave`).
+
+For conifers at 150 trees a hectare, drawing about two thirds of the impostors that the values of #2076 draw:
+
+```yaml
+  DensityLodStartDistance: 300
+  DensityLodEndDistance: 1000
+  DensityLodMinFraction: 0.30
+  DensityLodMaxScale: 1.35
+  FadeStartDistance: 800
+  ViewDistance: 1300
+  MinScreenHeight: 14
+```
+
+**The canopy's colour is the plant's.** It is the mean of the mesh's albedo weighed by the surface each texel is on, so the bark in a shared
+atlas counts for the one stem it covers and not for its half of the texture.
+
+`OLO_FOLIAGE_NO_FAR_LEVELS=1` (or `olo_debug_levers_set`) draws far trees as before #2093, for a comparison in one session.
+
 ## In the code
 
 `FoliageKinds::Expand` turns the authored layers into the renderer's list: the authored layers in their order, then one layer per kind

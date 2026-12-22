@@ -888,4 +888,103 @@ namespace OloEngine::Tests
         EXPECT_NEAR(rg8.b, 0.0f, kTolerance);
         EXPECT_NEAR(rg8.a, 1.0f, kTolerance) << "RG8 samples alpha 1, so the cutoff discards nothing";
     }
+
+    TEST(Forest, TheCanopyTakesOverWhatTheTreesLeave)
+    {
+        // The three species of the start mountain as they are authored, and with an earlier curve and a
+        // least height on the screen.
+        const auto species = [](f32 density, f32 low, f32 high)
+        {
+            FoliageLayer layer;
+            layer.Density = density;
+            layer.MinHeight = low;
+            layer.MaxHeight = high;
+            layer.MinScale = layer.MaxScale = 1.0f;
+            layer.ViewDistance = 1400.0f;
+            layer.FadeStartDistance = 900.0f;
+            layer.UseDensityLod = true;
+            layer.DensityLodStartDistance = 550.0f;
+            layer.DensityLodEndDistance = 1350.0f;
+            layer.DensityLodMinFraction = 0.35f;
+            layer.DensityLodMaxScale = 1.25f;
+            return layer;
+        };
+        const TArray<FoliageLayer> authored{ species(0.009f, 11.0f, 24.0f), species(0.003f, 10.0f, 22.0f), species(0.003f, 8.0f, 18.0f) };
+        auto earlier = authored;
+        for (auto& layer : earlier)
+        {
+            layer.DensityLodStartDistance = 300.0f;
+            layer.DensityLodEndDistance = 1000.0f;
+            layer.DensityLodMinFraction = 0.3f;
+            layer.DensityLodMaxScale = 1.35f;
+            layer.FadeStartDistance = 800.0f;
+            layer.ViewDistance = 1300.0f;
+            layer.MinScreenHeight = 14.0f;
+        }
+        auto plain = authored;
+        for (auto& layer : plain)
+            layer.UseDensityLod = false;
+
+        constexpr f32 kPixelScale = 1303.7f;
+        for (const TArray<FoliageLayer>* layers : std::array<const TArray<FoliageLayer>*, 3>{ &authored, &earlier, &plain })
+        {
+            const glm::vec2 ends = ForestCanopy::FitHandover(*layers, kPixelScale);
+            ASSERT_LT(ends.x, ends.y);
+            EXPECT_FLOAT_EQ(ForestCanopy::DrawnCover(*layers, kPixelScale, 50.0f), 1.0f);
+            EXPECT_FLOAT_EQ(ForestCanopy::DrawnCover(*layers, kPixelScale, 1500.0f), 0.0f);
+            for (f32 dist = 0.0f; dist < 1600.0f; dist += 7.0f)
+            {
+                const f32 together = ForestCanopy::DrawnCover(*layers, kPixelScale, dist) + glm::smoothstep(ends.x, ends.y, dist);
+                EXPECT_NEAR(together, 1.0f, 0.07f) << "the forest is thinner or thicker at " << dist << " m";
+            }
+        }
+        // As authored it stays where it was, between where the trees fade out and where they are gone.
+        const glm::vec2 today = ForestCanopy::FitHandover(authored, kPixelScale);
+        EXPECT_NEAR(today.x, 900.0f, 60.0f);
+        EXPECT_NEAR(today.y, 1400.0f, 60.0f);
+        EXPECT_LT(ForestCanopy::FitHandover(earlier, kPixelScale).x, today.x);
+        // Half the lines on the screen: trees stop sooner, and the canopy is there sooner.
+        EXPECT_LT(ForestCanopy::FitHandover(earlier, 0.5f * kPixelScale).y, ForestCanopy::FitHandover(earlier, kPixelScale).y);
+        // Nothing to hand over from.
+        EXPECT_GT(ForestCanopy::FitHandover({}, kPixelScale).y, 0.0f);
+    }
+
+    TEST(Forest, TheCanopyIsTheColourOfThePlantsSurfaceAndNotOfItsAtlas)
+    {
+        // An atlas with bark on its left half and needles on its right, cut out of the lower part.
+        constexpr u32 kAtlas = 64;
+        TArray<u8> pixels;
+        for (u32 y = 0; y < kAtlas; ++y)
+            for (u32 x = 0; x < kAtlas; ++x)
+            {
+                const bool bark = x < kAtlas / 2u;
+                pixels.Add(bark ? 180 : 20);
+                pixels.Add(bark ? 60 : 160);
+                pixels.Add(20);
+                pixels.Add(y < kAtlas / 4u && !bark ? 0 : 255);
+            }
+        // Nineteen twentieths of the tree is needles.
+        TArray<glm::vec2> surface;
+        for (u32 i = 0; i < 2000; ++i)
+        {
+            const f32 along = static_cast<f32>(i % 97) / 97.0f;
+            const f32 up = static_cast<f32>(i % 89) / 89.0f;
+            surface.Add(i % 20u == 0u ? glm::vec2(0.5f * along, up) : glm::vec2(0.5f + 0.5f * along, up));
+        }
+        const std::span<const glm::vec2> samples(surface.GetData(), static_cast<sizet>(surface.Num()));
+        const auto atlas = ForestCanopy::ComputeTextureMeanFromRgba(pixels.GetData(), kAtlas * kAtlas, 0.5f);
+        const auto plant = ForestCanopy::ComputeSurfaceMeanFromRgba(pixels.GetData(), kAtlas, kAtlas, 0.5f, samples);
+        TArray<glm::vec2> needles{ { 0.75f, 0.9f } };
+        const auto green = ForestCanopy::ComputeSurfaceMeanFromRgba(pixels.GetData(), kAtlas, kAtlas, 0.5f, { needles.GetData(), 1 });
+        EXPECT_GT(atlas.r, atlas.g) << "the atlas alone makes a brown forest";
+        EXPECT_GT(plant.g, 4.0f * plant.r);
+        EXPECT_NEAR(plant.g, green.g, 0.1f * green.g);
+        // Tiled UVs repeat, and a surface that is all cut away falls back to the texture.
+        TArray<glm::vec2> tiled{ { 7.75f, -3.1f } };
+        const auto repeated = ForestCanopy::ComputeSurfaceMeanFromRgba(pixels.GetData(), kAtlas, kAtlas, 0.5f, { tiled.GetData(), 1 });
+        EXPECT_TRUE(Math::BitwiseEqual(repeated, green));
+        TArray<glm::vec2> cutAway{ { 0.75f, 0.1f } };
+        const auto fallback = ForestCanopy::ComputeSurfaceMeanFromRgba(pixels.GetData(), kAtlas, kAtlas, 0.5f, { cutAway.GetData(), 1 });
+        EXPECT_TRUE(Math::BitwiseEqual(fallback, atlas));
+    }
 } // namespace OloEngine::Tests

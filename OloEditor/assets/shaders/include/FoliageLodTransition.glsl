@@ -137,6 +137,17 @@ float foliageDensityScaleAt(vec4 p0, vec4 p1, float dist)
     return foliageCoverageCompensation(keep, p1.x, p1.y);
 }
 
+// How much of a plant is drawn as it shrinks on the screen (#2093): 1 until it is within a third
+// of the least height it is drawn at, 0 from there on. `reach` is how many metres away a plant
+// one metre tall gets there, 0 = no limit. Twin of FoliageLod::ScreenSizeAlpha.
+float foliageScreenSizeAlpha(float dist, float plantHeight, float reach)
+{
+    if (!(reach > 0.0))
+        return 1.0;
+    float gone = max(reach * plantHeight, 1e-3);
+    return 1.0 - smoothstep(0.7 * gone, gone, dist);
+}
+
 float foliageLodSpread(vec4 p1)
 {
     return p1.z;

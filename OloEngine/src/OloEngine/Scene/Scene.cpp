@@ -39,6 +39,7 @@
 #include "OloEngine/Tilemap/Tileset.h"
 #include "OloEngine/Asset/VolumeAsset.h"
 #include "OloEngine/Core/Application.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Core/InputActionManager.h"
@@ -16357,7 +16358,7 @@ namespace OloEngine
                             if (const auto crowns = canopy ? canopy->Find(terrainData) : nullptr)
                             {
                                 macroMapID = crowns->GetRHIHandle();
-                                terrainUBOData.MacroParams = canopy->Parameters(horizon);
+                                terrainUBOData.MacroParams = canopy->Parameters(horizon, Levers::FoliageNoFarLevels() ? 0.0f : Renderer3D::GetCullPixelScale());
                             }
 
                             // Virtual texturing (issue #715). PER TERRAIN, not per
@@ -16800,7 +16801,7 @@ namespace OloEngine
                     // quietly followed the observer would produce a plausible
                     // set that is not the frozen one.
                     foliage.m_Renderer->DispatchMainViewCulling(Renderer3D::GetCullViewProjectionMatrix(),
-                                                                Renderer3D::GetCullViewPosition());
+                                                                Renderer3D::GetCullViewPosition(), Renderer3D::GetCullPixelScale());
 
                     auto layerInfos = foliage.m_Renderer->GetActiveLayerDrawInfo();
                     for (const auto& layer : layerInfos)
@@ -16816,6 +16817,8 @@ namespace OloEngine
                             impostor.StartDistance = layer.ImpostorStartDistance;
                             impostor.TransitionBand = layer.ImpostorTransitionBand;
                             impostor.Radius = layer.ImpostorRadius;
+                            impostor.HalfWidth = layer.ImpostorHalfWidth;
+                            impostor.FarLevel = layer.ImpostorFarLevel;
                         }
 
                         // The layer's leaf material (issue #1234). Copied
@@ -16846,6 +16849,7 @@ namespace OloEngine
                         ladder.MeshStart = layer.MeshHandoverStartDistance;
                         ladder.MeshEnd = layer.MeshHandoverEndDistance;
                         ladder.CardNormalLane = layer.CardNormalLane;
+                        ladder.ScreenReach = layer.ScreenReach;
 
                         Renderer3D::DrawFoliageLayer(
                             layer.VertexArrayID, layer.BaseIndex, layer.IndexCount, layer.InstanceCount,

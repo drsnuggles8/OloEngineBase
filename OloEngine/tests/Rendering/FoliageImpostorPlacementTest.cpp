@@ -296,7 +296,7 @@ TEST(FoliageImpostorPlacementTest, PreviousCardExtentUsesThePreviousPlantSize)
         // A plant growing from 2 to 4 at unit scale and fixed LOD must still
         // reproject its edges at radius 1 for a bake radius of 0.5.
         EXPECT_NE(vertex.find("previousSize = plant.previousRotationHeight.y * plant.previousPositionScale.w * lodScalePrev;"), std::string::npos);
-        EXPECT_NE(vertex.find("previousOffset = (a_TexCoord - 0.5) * (2.0 * u_ImpostorParams1.y * previousSize);"), std::string::npos);
+        EXPECT_NE(vertex.find("previousOffset = (a_TexCoord - 0.5) * (2.0 * u_ImpostorParams1.y * previousSize) * cardCrop;"), std::string::npos);
         EXPECT_NE(vertex.find("cardWorldPrev = foliageImpostorPoint(cardCenterPrev, u_PrevMeshViewPos.xyz, previousOffset);"), std::string::npos);
         EXPECT_NE(vertex.find("v_PrevCardWorld = cardWorldPrev;"), std::string::npos);
     }

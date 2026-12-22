@@ -18,8 +18,8 @@ layout(std140, binding = 12) uniform FoliageParams
     // OLO_FOLIAGE_DITHER_FRAME (include/FoliageInstanceGeometry.glsl).
     float u_FoliageDitherFrame;
     vec4 u_ImpostorParams0;
-    vec4 u_ImpostorParams1;
-    vec4 u_MeshParams;  // level (0 picture, 1 near mesh, 2 middle mesh), mesh band start and end, card normal lane
+    vec4 u_ImpostorParams1; // on (2 = with the far level, #2093), radius, parallax, prepass
+    vec4 u_MeshParams;  // level (0 picture, 1 near mesh, 2 middle mesh), mesh band start and end, card normal lane (impostor: half width of the plant in the card, #2093)
     vec4 u_MeshViewPos; // main eye; w = start of the near-to-middle band (#2093)
     vec4 u_LeafSurface;
     vec4 u_LeafTransmit;
@@ -40,7 +40,8 @@ layout(std140, binding = 12) uniform FoliageParams
     //   x = active influence count, y = this layer's response scale (0 = the
     //   layer does not react at all), z = the summed-push ceiling in world
     //   units — the same number FoliageInteractionMaximumDisplacement pads the
-    //   instance AABB by, which is what makes a bent plant uncullable.
+    //   instance AABB by, which is what makes a bent plant uncullable,
+    //   w = how far away a plant one metre tall is still drawn (#2093, foliageScreenSizeAlpha), 0 = no limit.
     vec4 u_InteractionParams;
     // OLO_FOLIAGE_INTERACTION_SLOTS influences, four vec4 each, laid out
     // exactly as FoliageInteractionSlot: Center/radius, Push/falloff,

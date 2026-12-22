@@ -55,6 +55,7 @@ namespace OloEngine::Tests
             l.DensityLodMinFraction = 0.31640625f;
             l.DensityLodFadeFraction = 0.08203125f;
             l.DensityLodMaxScale = 2.703125f;
+            l.MinScreenHeight = 9.40625f;
             return l;
         }
 
@@ -69,6 +70,7 @@ namespace OloEngine::Tests
             EXPECT_TRUE(Math::BitwiseEqual(got.DensityLodMinFraction, want.DensityLodMinFraction));
             EXPECT_TRUE(Math::BitwiseEqual(got.DensityLodFadeFraction, want.DensityLodFadeFraction));
             EXPECT_TRUE(Math::BitwiseEqual(got.DensityLodMaxScale, want.DensityLodMaxScale));
+            EXPECT_TRUE(Math::BitwiseEqual(got.MinScreenHeight, want.MinScreenHeight));
         }
     } // namespace
 
@@ -116,7 +118,9 @@ namespace OloEngine::Tests
                                                                  [](FoliageLayer& l)
                                                                  { l.DensityLodFadeFraction += 0.01f; },
                                                                  [](FoliageLayer& l)
-                                                                 { l.DensityLodMaxScale += 0.01f; } })
+                                                                 { l.DensityLodMaxScale += 0.01f; },
+                                                                 [](FoliageLayer& l)
+                                                                 { l.MinScreenHeight += 1.0f; } })
         {
             FoliageLayer mutated = layers[0];
             mutate(mutated);

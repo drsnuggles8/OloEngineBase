@@ -146,7 +146,8 @@ void main()
     float lodDist = distance(instWorldPivot, u_MeshViewPos.xyz);
     float lodPrevDist = distance(instWorldPrev, u_PrevMeshViewPos.xyz);
     float instanceSeed = plant.seed;
-    float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist);
+    float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist) *
+                         foliageScreenSizeAlpha(lodDist, height * scale, u_InteractionParams.w);
     float lodScale = foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodDist);
     // The previous frame's compensation, so the growth reaches this card's
     // motion vector too — see the twin note in FoliageInstanceVertexStage.glsl.
@@ -209,13 +210,31 @@ void main()
 #else
     vec3 toCam = u_CameraPosition - cardCenterCur;
 #endif
-    vec2 offset = (a_TexCoord - 0.5) * (2.0 * radius);
+    // The card is a square around the plant's bounding sphere, and a conifer fills a third of it. Cut it
+    // down to the upright cylinder around the plant, as it looks from here (#2093): the fragments
+    // project onto the baked pictures themselves, so nothing but empty card is lost. The margin
+    // covers the perspective of the near side and the spread of the coarser mips. Near, where the
+    // parallax shifts the picture, the card stays whole; the two meet where that has faded.
+    vec2 cardCrop = vec2(1.0);
+#ifndef OLO_FOLIAGE_SHADOW
+    if (u_MeshParams.w > 0.0)
+    {
+        float eyeDistance = max(length(toCam), 1e-3);
+        float rise = abs(toCam.y) / eyeDistance;
+        float halfWidth = min(u_MeshParams.w, 1.0);
+        float halfHeight = sqrt(1.0 - halfWidth * halfWidth);
+        vec2 tight = vec2(halfWidth, halfHeight * sqrt(max(1.0 - rise * rise, 0.0)) + halfWidth * rise) + 0.04;
+        cardCrop = mix(vec2(1.0), min(tight, vec2(1.0)), smoothstep(140.0, 220.0, eyeDistance));
+    }
+#endif
+    vec2 offset = (a_TexCoord - 0.5) * (2.0 * radius) * cardCrop;
     vec3 cardWorld = foliageImpostorPoint(cardCenterCur, cardCenterCur + toCam, offset);
     // Carry the previous main eye explicitly. VP alone cannot recover an
     // orthographic eye; a current-eye fallback loses camera-facing history.
     // The plant can change height or scale even when its LOD stays fixed.
     // Use the same previous size for the card's extent and its centre.
-    vec2 previousOffset = (a_TexCoord - 0.5) * (2.0 * u_ImpostorParams1.y * previousSize);
+    // The crop is this frame's on both, or a card cropped further would look like it moved.
+    vec2 previousOffset = (a_TexCoord - 0.5) * (2.0 * u_ImpostorParams1.y * previousSize) * cardCrop;
     vec3 cardWorldPrev = foliageImpostorPoint(cardCenterPrev, u_PrevMeshViewPos.xyz, previousOffset);
 
     v_CardWorld = cardWorld;

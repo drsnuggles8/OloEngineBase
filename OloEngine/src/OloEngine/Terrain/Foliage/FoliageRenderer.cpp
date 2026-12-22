@@ -801,7 +801,27 @@ namespace OloEngine
             TArray<FoliageLayerDrawPart> Parts;
             TArray<TArray<glm::vec2>> PartSurfaceUVs;
             BoundingBox Box;
+            f32 CrownRadius = 0.0f; // FoliageLayerRenderData::MeshCrownRadius
         };
+
+        [[nodiscard]] f32 MeasureCrownRadius(std::span<const Vertex> vertices, const BoundingBox& box)
+        {
+            const glm::vec3 middle = 0.5f * (box.Min + box.Max);
+            f32 squared = 0.0f;
+            for (const Vertex& vertex : vertices)
+            {
+                const glm::vec2 out(vertex.Position.x - middle.x, vertex.Position.z - middle.z);
+                squared = std::max(squared, glm::dot(out, out));
+            }
+            return std::sqrt(squared);
+        }
+
+        [[nodiscard]] Ref<FFoliageSurfaceSamples> ShareSurface(const TArray<glm::vec2>& uvs)
+        {
+            auto surface = Ref<FFoliageSurfaceSamples>::Create();
+            surface->UVs = uvs;
+            return surface;
+        }
 
         // nullptr on success, otherwise why the model yields nothing drawable.
         [[nodiscard]] const char* ExtractPlantGeometry(const Model& model, PlantGeometry& out,
@@ -907,10 +927,11 @@ namespace OloEngine
             // one per part, sampled here because this is where the CPU vertices
             // are in hand.
             const std::span<const Vertex> vertexSpan(srcVertices.GetData(), static_cast<sizet>(srcVertices.Num()));
-            for (const auto& part : out.Parts)
+            for (auto& part : out.Parts)
             {
                 out.PartSurfaceUVs.Add(FoliageAlphaCoverage::SampleSurfaceUVs(
                     vertexSpan, std::span<const u32>(out.Indices.GetData() + part.BaseIndex, part.IndexCount)));
+                part.Surface = ShareSurface(out.PartSurfaceUVs.Last());
             }
 
             // Measured from the vertices, not from MeshSource::GetBoundingBox():
@@ -929,6 +950,7 @@ namespace OloEngine
                 out.Box.Min = glm::min(out.Box.Min, position);
                 out.Box.Max = glm::max(out.Box.Max, position);
             }
+            out.CrownRadius = MeasureCrownRadius(vertexSpan, out.Box);
             return nullptr;
         }
 
@@ -984,6 +1006,7 @@ namespace OloEngine
         data.MeshVertexCount = 0;
         data.MeshIndexCount = 0;
         data.MeshBounds = BoundingBox{};
+        data.MeshCrownRadius = 0.0f;
         data.MeshGeometryPath.Empty();
         data.GeometryBoundsProfile = FoliageBoundsProfile{};
         data.CardNormalTilt = 0.0f;
@@ -1067,6 +1090,7 @@ namespace OloEngine
         data.MeshVertexCount = static_cast<u32>(srcVertices.Num());
         data.MeshIndexCount = static_cast<u32>(plant.Indices.Num());
         data.MeshBounds = plant.Box;
+        data.MeshCrownRadius = plant.CrownRadius;
         data.MeshModel = model;
         data.MeshGeometryPath = layer.MeshPath;
         data.HasResidentCanopyMean = false;
@@ -1316,6 +1340,7 @@ namespace OloEngine
         data.MeshVertexCount = 0;
         data.MeshIndexCount = 0;
         data.MeshBounds = BoundingBox{};
+        data.MeshCrownRadius = 0.0f;
         data.AlphaCoverageDirty = true;
         m_ReflectionSplit.Valid = false;
         m_MainViewCulled = false;
@@ -1537,16 +1562,16 @@ namespace OloEngine
                 hasAnyTexturedPart = true;
                 if (needCanopyMean)
                 {
-                    const u64 pixelCount = static_cast<u64>(image->Width) * static_cast<u64>(image->Height);
+                    const std::span<const glm::vec2> surface(surfaceUVs.GetData(), static_cast<sizet>(surfaceUVs.Num()));
                     if (!source.IsBark && !preferredPartMean.has_value())
                     {
-                        const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromRgba(image->Pixels.GetData(), pixelCount, layer.AlphaCutoff);
+                        const glm::vec4 mean = ForestCanopy::ComputeSurfaceMeanFromRgba(image->Pixels.GetData(), image->Width, image->Height, layer.AlphaCutoff, surface);
                         if (mean.a >= 0.5f)
                             preferredPartMean = mean;
                     }
                     else if (source.IsBark && !fallbackPartMean.has_value())
                     {
-                        const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromRgba(image->Pixels.GetData(), pixelCount, layer.AlphaCutoff);
+                        const glm::vec4 mean = ForestCanopy::ComputeSurfaceMeanFromRgba(image->Pixels.GetData(), image->Width, image->Height, layer.AlphaCutoff, surface);
                         if (mean.a >= 0.5f)
                             fallbackPartMean = mean;
                     }
@@ -1560,6 +1585,7 @@ namespace OloEngine
             {
                 hasUntexturedPart = true;
             }
+            part.Surface = ShareSurface(surfaceUVs);
             data.MeshParts.Add(std::move(part));
             data.MeshPartSurfaceUVs.Add(std::move(surfaceUVs));
         }
@@ -1603,6 +1629,7 @@ namespace OloEngine
                                                     { return part.Albedo && part.Albedo->IsLoaded(); });
         data.CardNormalTilt = MeanFrontFacingNormalElevation(payload->Vertices, data.MeshRayTracingIndices);
         data.MeshBounds = payload->Bounds; // the near mesh, which the impostor is baked from
+        data.MeshCrownRadius = MeasureCrownRadius({ payload->Vertices.GetData(), static_cast<sizet>(payload->NearVertexCount) }, payload->Bounds);
         const BoundingBox box = payload->MiddleParts.IsEmpty() ? payload->Bounds : payload->Bounds.Union(payload->MiddleBounds);
         const f32 radius = std::max({ std::abs(box.Min.x), std::abs(box.Max.x), std::abs(box.Min.z), std::abs(box.Max.z) });
         data.GeometryBoundsProfile.m_HalfExtentXZHeightScaled = std::max(data.GeometryBoundsProfile.m_HalfExtentXZHeightScaled, radius * glm::root_two<f32>());
@@ -2124,6 +2151,11 @@ namespace OloEngine
         return lod;
     }
 
+    f32 FoliageRenderer::ActiveScreenReach(const LayerRenderData& data) const
+    {
+        return Levers::FoliageNoFarLevels() ? 0.0f : FoliageLod::ScreenReach(m_PixelScale, data.MinScreenHeight);
+    }
+
     void FoliageRenderer::EnumerateLayerDraws(const LayerRenderData& data, TArray<LayerDraw>& out) const
     {
         out.Reset();
@@ -2245,6 +2277,7 @@ namespace OloEngine
                 renderData.MeshVertexCount = 0;
                 renderData.MeshIndexCount = 0;
                 renderData.MeshBounds = BoundingBox{};
+                renderData.MeshCrownRadius = 0.0f;
                 renderData.MeshGeometryPath.Empty();
                 renderData.CardUsesMeshBake = false;
                 renderData.CardNormalTilt = 0.0f;
@@ -2314,6 +2347,7 @@ namespace OloEngine
             authored.TransitionSpread = layer.LodTransitionSpread;
             authored.Hysteresis = layer.LodHysteresis;
             renderData.Lod = FoliageLod::Sanitise(authored);
+            renderData.MinScreenHeight = std::isfinite(layer.MinScreenHeight) ? std::max(layer.MinScreenHeight, 0.0f) : 0.0f;
         }
 
         // Near-field hand-over band (issue #1233). Sanitised here rather
@@ -2808,12 +2842,12 @@ namespace OloEngine
                     continue;
                 if (!outReadbackFailed)
                 {
-                    const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromResident(*part.Albedo, alphaCutoff);
+                    const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromResident(*part.Albedo, alphaCutoff, part.GetSurface());
                     if (mean.a >= 0.5f)
                         return mean;
                     continue;
                 }
-                const auto mean = ForestCanopy::TryComputeTextureMeanFromResident(*part.Albedo, alphaCutoff);
+                const auto mean = ForestCanopy::TryComputeTextureMeanFromResident(*part.Albedo, alphaCutoff, part.GetSurface());
                 if (!mean)
                 {
                     *outReadbackFailed = true;
@@ -4562,6 +4596,7 @@ namespace OloEngine
                 // itself, exactly as the wind snapshot above is — the set is
                 // global per frame, so only the layer's response is per draw.
                 ApplyFoliageInteraction(foliageUBOData, layer.InteractionResponse);
+                foliageUBOData.InteractionParams.w = ActiveScreenReach(layer);
 
                 // The leaf material (issue #1234). Filled here so this path
                 // stays coherent: a default-constructed FoliageUBO would upload
@@ -4692,6 +4727,7 @@ namespace OloEngine
             mix(&layer.InteractionResponse, sizeof(layer.InteractionResponse));
             mix(&lod0, sizeof(lod0));
             mix(&lod1, sizeof(lod1));
+            mix(&layer.MinScreenHeight, sizeof(layer.MinScreenHeight));
             const void* albedo = layer.AlbedoTexture.Raw();
             mix(&albedo, sizeof(albedo));
         }
@@ -4931,6 +4967,7 @@ namespace OloEngine
                 // Without it a plant bends and its shadow does not, which reads
                 // as a detached shadow rather than as a missing feature.
                 ApplyFoliageInteraction(foliageUBOData, layer.InteractionResponse);
+                foliageUBOData.InteractionParams.w = ActiveScreenReach(layer);
                 // Ordinary depth draws have no distance fade by default. A
                 // configured range also applies to the uncompacted fallback.
                 foliageUBOData.ViewDistance = m_CasterDistance;
@@ -5315,6 +5352,7 @@ namespace OloEngine
             plant.Parts = data.MeshParts;
             plant.PartSurfaceUVs = data.MeshPartSurfaceUVs;
             plant.Box = data.MeshBounds;
+            plant.CrownRadius = data.MeshCrownRadius;
         }
         else if (!data.MeshModel || data.MeshGeometryPath != layer.MeshPath)
         {
@@ -5405,6 +5443,7 @@ namespace OloEngine
             dropBakedParts();
             return;
         }
+        data.Impostor.HalfWidth = plant.CrownRadius;
 
         // What the atlas was baked from, for the alpha-coverage diagnostic.
         // Replaced — and the entries re-measured — only when the parts or
@@ -5526,6 +5565,7 @@ namespace OloEngine
                 info.MeshHandoverStartDistance = draw.HandoverStart;
                 info.MeshHandoverEndDistance = draw.HandoverEnd;
                 info.CardNormalLane = draw.CardNormalLane;
+                info.ScreenReach = ActiveScreenReach(layer);
                 info.ViewDistance = draw.ViewDistance;
                 info.FadeStartDistance = draw.FadeStart;
                 info.LodTransition0 = draw.LodTransition0;
@@ -5571,6 +5611,8 @@ namespace OloEngine
                     info.ImpostorStartDistance = layer.ImpostorStartDistance;
                     info.ImpostorTransitionBand = layer.ImpostorTransitionBand;
                     info.ImpostorRadius = layer.Impostor.Radius;
+                    info.ImpostorFarLevel = !Levers::FoliageNoFarLevels();
+                    info.ImpostorHalfWidth = info.ImpostorFarLevel ? std::clamp(layer.Impostor.HalfWidth / std::max(layer.Impostor.Radius, 1e-4f), 0.0f, 1.0f) : 0.0f;
                 }
 
                 result.Add(info);
@@ -5646,9 +5688,10 @@ namespace OloEngine
     }
 
     void FoliageRenderer::DispatchMainViewCulling(const glm::mat4& worldViewProjection,
-                                                  const glm::vec3& viewWorldPosition)
+                                                  const glm::vec3& viewWorldPosition, f32 pixelScale)
     {
         OLO_PROFILE_FUNCTION();
+        m_PixelScale = pixelScale;
         // Its own GPU bracket (#1391). This dispatch runs at scene submission,
         // outside every render-graph pass, so without one its cost is in the
         // frame's total and in no pass at all. Top-level, because no pass is
@@ -5942,6 +5985,7 @@ namespace OloEngine
             const FoliageLod::Params lod = ActiveLod(layer);
             view.Transition0 = FoliageLodTransition0(lod);
             view.Transition1 = FoliageLodTransition1(lod);
+            view.ScreenReach = ActiveScreenReach(layer);
 
             // Every draw of a layer carries the same bands. A cards-only view (#1580) gives every
             // plant to the picture.

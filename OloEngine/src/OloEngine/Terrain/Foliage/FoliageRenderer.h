@@ -102,6 +102,8 @@ namespace OloEngine
         // legacy card; otherwise the card is the layer mesh's bake, which the
         // vertex stage faces to the eye with the normal this lane carries.
         f32 CardNormalLane = 0.0f;
+        // How far away a plant one metre tall is still drawn (#2093, FoliageLod::ScreenReach), 0 = no limit.
+        f32 ScreenReach = 0.0f;
         f32 ViewDistance = 100.0f;
         f32 FadeStartDistance = 80.0f;
         f32 WindStrength = 0.3f;
@@ -149,6 +151,10 @@ namespace OloEngine
         f32 ImpostorStartDistance = 40.0f;
         f32 ImpostorTransitionBand = 15.0f;
         f32 ImpostorRadius = 1.0f;
+        // Half the width of the plant as a share of ImpostorRadius (#2093); 0 = not known, draw the whole card.
+        f32 ImpostorHalfWidth = 0.0f;
+        // Small on the screen, one of the atlas's pictures a pixel instead of three blended (#2093).
+        bool ImpostorFarLevel = true;
 
         // LOD transitions + coverage-preserving density (issue #1237), already
         // packed into the two lanes FoliageUBO::LodTransition0/1 carries and
@@ -163,6 +169,14 @@ namespace OloEngine
     // Manages foliage instance generation, culling, and instanced rendering.
     // Generates instances on the CPU from terrain data + foliage layer config,
     // uploads to a per-layer instance VBO, and draws with DrawIndexedInstanced.
+    // Points spread evenly over the surface of a mesh part, by their UVs (#1399). Shared between the
+    // copies of the part that wait for a measurement.
+    class FFoliageSurfaceSamples final : public RefCounted
+    {
+      public:
+        TArray<glm::vec2> UVs;
+    };
+
     struct FoliageLayerDrawPart
     {
         u32 BaseIndex = 0;
@@ -173,6 +187,13 @@ namespace OloEngine
         FString AlbedoSourcePath; // immutable streaming decode has no texture file constructor
         bool IsBark = false;
         FoliageAlphaCoverage::Histogram SampledAlphaCoverage;
+        // What the canopy's colour weighs the albedo by (#2093). Null on a middle mesh.
+        Ref<FFoliageSurfaceSamples> Surface;
+
+        [[nodiscard]] std::span<const glm::vec2> GetSurface() const
+        {
+            return Surface ? std::span<const glm::vec2>(Surface->UVs.GetData(), static_cast<sizet>(Surface->UVs.Num())) : std::span<const glm::vec2>{};
+        }
     };
 
     // An external texture Ref and scalar index range; no self-address escapes.
@@ -184,7 +205,8 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::Albedo)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::AlbedoSourcePath)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::IsBark)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::SampledAlphaCoverage)>::Value;
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::SampledAlphaCoverage)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::Surface)>::Value;
     };
 
     struct FoliageLayerRenderData
@@ -230,6 +252,9 @@ namespace OloEngine
         bool MeshRequested = false; // UseAuthoredMesh && !MeshPath.empty()
         u32 MeshVertexCount = 0;
         u32 MeshIndexCount = 0;
+        // The farthest a vertex of the near mesh is from the upright axis through the middle of its bounds:
+        // how wide its picture can be from any side (#2093).
+        f32 MeshCrownRadius = 0.0f;
         BoundingBox MeshBounds{}; // Exact optional geometry bounds used for resident impostor rebakes
         // The pinned card/mesh shape before density compensation. Preserved
         // through optional-detail eviction, then composed afresh per generation.
@@ -320,6 +345,7 @@ namespace OloEngine
         // identity default is what a layer that did not author the feature
         // keeps.
         FoliageLod::Params Lod{};
+        f32 MinScreenHeight = 0.0f; // pixels (#2093)
 
         // ── Alpha coverage diagnostic (issue #1399) ──────────────────────
         // How much of each texture this layer draws survives its cutoff —
@@ -894,7 +920,10 @@ namespace OloEngine
         // is the cutoff, because that is the distance its shaders fade it out
         // at, and a second authored number would be a second thing to keep in
         // step.
-        void DispatchMainViewCulling(const glm::mat4& worldViewProjection, const glm::vec3& viewWorldPosition);
+        //
+        // `pixelScale` is Renderer3D::GetCullPixelScale of the view, for the layers that stop at a height
+        // in pixels (#2093); the shadow views that follow use the same one.
+        void DispatchMainViewCulling(const glm::mat4& worldViewProjection, const glm::vec3& viewWorldPosition, f32 pixelScale = 0.0f);
 
         // Terrain-local cull inputs for a view given its WORLD view-projection
         // and the MAIN view's world position. Exposed because ShadowRenderPass
@@ -1079,6 +1108,8 @@ namespace OloEngine
         // accessor, so the cull can never drop a plant the draw still thins
         // to alpha zero by a different rule.
         [[nodiscard]] static FoliageLod::Params ActiveLod(const LayerRenderData& data);
+        // FoliageLod::ScreenReach of a layer in the current main view.
+        [[nodiscard]] f32 ActiveScreenReach(const LayerRenderData& data) const;
         // u_MeshParams.w of the layer's far card (#1533): FoliageLod::CardNormalLane
         // when the card is the mesh's bake, 0 for the legacy tuft. See the
         // definition for when a card counts as a bake.
@@ -1385,6 +1416,7 @@ namespace OloEngine
         Ref<Shader> m_ImpostorDepthShader;
         FoliageWindHistory m_WindHistory;
         f32 m_Time = 0.0f;
+        f32 m_PixelScale = 0.0f; // of the main view being drawn, DispatchMainViewCulling
         f32 m_PrevTime = 0.0f;
 
         struct FStreamingLayer

@@ -37,6 +37,9 @@ layout(binding = 0) uniform sampler2D u_AlbedoAtlas;      // rgb=albedo, a=cover
 layout(binding = 1) uniform sampler2D u_NormalDepthAtlas; // rgb=obj normal, a=depth — TEX_SPECULAR
 #endif
 
+// The height of a card, in pixels, below which it is drawn at the far level.
+#define OLO_IMPOSTOR_FAR_PIXELS 56.0
+
 #include "OctahedralImpostor.glsl"
 #include "FoliageInstanceGeometry.glsl"
 
@@ -142,6 +145,20 @@ ImpostorSample SampleImpostorCard()
     vec2 frame0 = gridFloor;
     vec2 frame1 = clamp(gridFloor + diag, vec2(0.0), maxFrame);
     vec2 frame2 = clamp(gridFloor + vec2(1.0, 1.0), vec2(0.0), maxFrame);
+
+    // Far level (#2093): on a card this small the three pictures differ by less than a pixel shows, so a
+    // pixel takes one of them, as often as its weight says, and the temporal resolve
+    // averages them. Drawn per 2x2 block, whose four pixels have to agree for the
+    // derivatives below. Two texture reads instead of six.
+    float pixelMetres = max(length(dFdx(v_CardWorld)), length(dFdy(v_CardWorld)));
+    if (u_ImpostorParams1.x > 1.5 && 2.0 * radius < OLO_IMPOSTOR_FAR_PIXELS * pixelMetres)
+    {
+        float draw = foliageLodDither(floor(gl_FragCoord.xy * 0.5), fract(v_LodSeedFade.x + 0.25), true);
+        vec3 one = draw < w0 ? vec3(1.0, 0.0, 0.0) : draw < w0 + w1 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+        w0 = one.x;
+        w1 = one.y;
+        w2 = one.z;
+    }
 
     vec2 frames[3] = vec2[3](frame0, frame1, frame2);
     float weights[3] = float[3](w0, w1, w2);

@@ -52,6 +52,10 @@ void main()
 
     uint word = oloTreeChunk(chunk);
     float maxDistance = oloLayerViewFloat(oloTreeChunkLayer(word), 0u);
+    // Past here even the tallest plant of the chunk is too small on the screen (#2093).
+    float screenReach = oloLayerViewFloat(oloTreeChunkLayer(word), 5u);
+    if (screenReach > 0.0)
+        maxDistance = min(maxDistance, screenReach * oloTreeFloat(word + 7u));
     bool visible = false;
     // Every chunk within the reach of a layer is resident, so one that is not is too far to draw.
     if (maxDistance >= 0.0 && oloTreeChunkIsResident(word) && oloTreeChunkCount(word) > 0u)

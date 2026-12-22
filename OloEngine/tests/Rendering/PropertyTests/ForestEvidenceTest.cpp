@@ -658,6 +658,88 @@ namespace OloEngine::Tests
         EditorCamera m_Camera{ 70.0f, static_cast<f32>(kWidth) / kHeight, 0.5f, 60000.0f };
     };
 
+    // Far levels (#2093): the cropped card with one picture a pixel, against the whole card with three, on
+    // the same frames. And the least height on the screen, which has to draw fewer trees and leave the
+    // forest as dense as it was, because the canopy takes over what the trees leave.
+    TEST_P(ForestEvidence, TheFarLevelsLookLikeTheFullOnes)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        struct RestoreLever
+        {
+            ~RestoreLever()
+            {
+                Levers::SetFoliageNoFarLevels(false);
+            }
+        } restoreLever;
+        ASSERT_TRUE(m_Terrain.HasComponent<FoliageComponent>());
+        auto& foliage = m_Terrain.GetComponent<FoliageComponent>();
+        auto& post = Renderer3D::GetPostProcessSettings();
+        const auto luminance = [](const std::vector<u8>& frame, u32 firstRow, u32 rows)
+        {
+            f64 sum = 0.0;
+            for (u32 y = firstRow; y < firstRow + rows; ++y)
+                for (u32 x = 0; x < kWidth; ++x)
+                {
+                    const sizet at = 4u * (static_cast<sizet>(y) * kWidth + x);
+                    sum += 0.2126 * frame[at] + 0.7152 * frame[at + 1u] + 0.0722 * frame[at + 2u];
+                }
+            return sum / (static_cast<f64>(rows) * kWidth);
+        };
+        const auto drawnRefs = [&]()
+        {
+            FoliageGPUCuller::Readback view;
+            EXPECT_TRUE(foliage.m_Renderer->ReadbackCull(FoliageGPUCuller::ViewSlot::Main, view));
+            return view.Wanted;
+        };
+        for (const bool temporal : { false, true })
+        {
+            post.TAAEnabled = temporal;
+            Renderer3D::ApplyRendererSettings();
+            for (const sizet pose : { sizet{ 1 }, sizet{ 2 }, sizet{ 4 } })
+            {
+                const std::string name = std::string(kStrategyPoses[pose].Name) + (temporal ? "_TAA" : "");
+                SCOPED_TRACE(name);
+                std::array<std::vector<u8>, 3> frames;
+                std::array<u32, 3> refs{};
+                for (sizet arm = 0; arm < frames.size(); ++arm)
+                {
+                    Levers::SetFoliageNoFarLevels(arm == 0);
+                    const f32 least = arm == 2 ? 14.0f : 0.0f;
+                    if (!Math::BitwiseEqual(foliage.m_Layers[0].MinScreenHeight, least))
+                    {
+                        for (auto& layer : foliage.m_Layers)
+                            layer.MinScreenHeight = least;
+                        foliage.m_NeedsRebuild = true;
+                        Look(kStrategyPoses[pose], 1);
+                        const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(3);
+                        while (foliage.m_Renderer->IsRebuilding() && std::chrono::steady_clock::now() < deadline)
+                            Look(kStrategyPoses[pose], 1);
+                        ASSERT_FALSE(foliage.m_Renderer->IsRebuilding());
+                    }
+                    Look(kStrategyPoses[pose], temporal ? 24 : 6);
+                    refs[arm] = drawnRefs();
+                    ASSERT_NO_FATAL_FAILURE(Save("Far_" + name + (arm == 0 ? "_Full" : arm == 1 ? "_FarLevel"
+                                                                                                : "_FarLevel_14px"),
+                                                 frames[arm]));
+                }
+                const u32 changedLevel = ChangedPixels(frames[1], frames[0]);
+                const u32 changedPixels = ChangedPixels(frames[2], frames[0]);
+                std::cout << "[Forest far] " << PathName(GetParam()) << ' ' << name << " refs=" << refs[0] << '/' << refs[1] << '/' << refs[2]
+                          << " changed=" << changedLevel << '/' << changedPixels << '\n';
+                EXPECT_EQ(refs[1], refs[0]) << "the far level changes how a tree is drawn, not whether";
+                EXPECT_LE(refs[2], refs[1]);
+                // Bands of the picture from the horizon down: no ring of thinner or lighter forest.
+                for (u32 band = 0; band < 9; ++band)
+                {
+                    const u32 rows = kHeight / 9u;
+                    const f64 full = luminance(frames[0], band * rows, rows);
+                    EXPECT_NEAR(luminance(frames[1], band * rows, rows), full, 1.0 + 0.02 * full) << "band " << band;
+                    EXPECT_NEAR(luminance(frames[2], band * rows, rows), full, 1.5 + 0.04 * full) << "band " << band << " with 14 px";
+                }
+            }
+        }
+    }
+
     TEST_P(ForestEvidence, CoverSurvivesCutsAndFollowsConstruction)
     {
         OLO_ENSURE_GPU_OR_SKIP();

@@ -32,6 +32,8 @@ uint oloPlantLevels(uint chunkWord, uint slot)
     // same keep fraction and the same ramp, from the include both sides compile.
     if (foliageDensityEnabled(view.Lod0) && foliageDensityAlphaAt(view.Lod0, view.Lod1, tree.Seed, dist) <= 0.0)
         return 0u;
+    if (foliageScreenSizeAlpha(dist, tree.Height * tree.Scale, view.ScreenReach) <= 0.0)
+        return 0u;
 
     // The limits already carry each band's spread and hysteresis, so a level gets
     // every plant it owns a pixel of; the vertex stages decide the exact shares.

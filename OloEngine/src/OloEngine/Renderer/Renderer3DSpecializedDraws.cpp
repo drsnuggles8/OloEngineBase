@@ -347,6 +347,7 @@ namespace OloEngine
         cmd->meshHandoverStart = ladder.MeshStart;
         cmd->meshHandoverEnd = ladder.MeshEnd;
         cmd->cardNormalLane = ladder.CardNormalLane;
+        cmd->screenReach = ladder.ScreenReach;
 
         // Leaf material (issue #1234). Copied for EVERY draw of the layer —
         // the authored mesh, the flat card and the impostor card alike — so a
@@ -379,7 +380,8 @@ namespace OloEngine
         if (useImpostor)
         {
             cmd->impostorNormalDepthTextureID = impostor.NormalDepthAtlasID;
-            cmd->impostorEnabled = 1.0f;
+            cmd->impostorEnabled = impostor.FarLevel ? 2.0f : 1.0f;
+            cmd->impostorHalfWidth = impostor.HalfWidth;
             cmd->impostorFramesPerAxis = static_cast<f32>(impostor.FramesPerAxis);
             cmd->impostorHemi = impostor.Hemi ? 1.0f : 0.0f;
             cmd->impostorStartDistance = impostor.StartDistance;

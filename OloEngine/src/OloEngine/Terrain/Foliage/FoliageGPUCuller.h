@@ -150,9 +150,12 @@ namespace OloEngine
             f32 MiddleFrom = 0.0f;
             f32 MiddleTo = -1.0f;
             f32 PictureFrom = 0.0f;
+            // How far away a plant one metre tall is still drawn (FoliageLod::ScreenReach), 0 = no
+            // limit. Not part of what a stream is sized for: it changes with the resolution, and
+            // it only ever leaves plants out.
+            f32 ScreenReach = 0.0f;
             f32 Pad0 = 0.0f;
             f32 Pad1 = 0.0f;
-            f32 Pad2 = 0.0f;
             // The two lanes FoliageUBO::LodTransition0/1 carry, so the cull thins exactly the
             // plants the draws would draw at alpha zero.
             glm::vec4 Transition0{ 0.0f, 30.0f, 80.0f, 0.25f };

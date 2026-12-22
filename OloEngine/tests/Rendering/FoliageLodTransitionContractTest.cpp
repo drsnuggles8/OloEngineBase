@@ -581,4 +581,76 @@ namespace OloEngine
             EXPECT_FLOAT_EQ(FoliageLod::LevelShare(FoliageLod::kPictureLevel, shares), before);
         }
     }
+
+    // ── Far levels (#2093) ──────────────────────────────────────────────────
+
+    TEST(FoliageLodTransitionContract, APlantStopsAtItsLeastHeightOnTheScreen)
+    {
+        // 1080 lines at a 45 degree field of view: a metre is 1304 pixels a metre away.
+        constexpr f32 kPixelScale = 1303.7f;
+        EXPECT_FLOAT_EQ(FoliageLod::ScreenReach(kPixelScale, 0.0f), 0.0f);
+        EXPECT_FLOAT_EQ(FoliageLod::ScreenReach(0.0f, 12.0f), 0.0f) << "an orthographic view has no such distance";
+        const f32 reach = FoliageLod::ScreenReach(kPixelScale, 12.0f);
+        for (const f32 height : { 4.0f, 11.0f, 24.0f })
+        {
+            const f32 gone = kPixelScale * height / 12.0f; // where it is 12 pixels tall
+            EXPECT_FLOAT_EQ(FoliageLod::ScreenSizeAlpha(0.69f * gone, height, reach), 1.0f);
+            EXPECT_FLOAT_EQ(FoliageLod::ScreenSizeAlpha(1.001f * gone, height, reach), 0.0f);
+            f32 last = 1.0f;
+            for (f32 dist = 0.6f * gone; dist < 1.1f * gone; dist += 0.001f * gone)
+            {
+                const f32 alpha = FoliageLod::ScreenSizeAlpha(dist, height, reach);
+                EXPECT_LE(alpha, last);
+                EXPECT_LT(last - alpha, 0.01f) << "a step that can be seen";
+                last = alpha;
+            }
+        }
+        // Off, no distance and no height is too much.
+        EXPECT_FLOAT_EQ(FoliageLod::ScreenSizeAlpha(1.0e6f, 0.01f, 0.0f), 1.0f);
+        // A smaller picture lets the same tree go sooner.
+        EXPECT_LT(FoliageLod::ScreenReach(0.67f * kPixelScale, 12.0f), reach);
+    }
+
+    TEST(FoliageLodTransitionContract, TheCroppedCardHoldsAllOfThePlantFromEverySide)
+    {
+        // The crop of FoliageImpostorVertexStage.glsl, over plants from a pole to a flat bush. The
+        // card is a square of half size 1 around the plant's bounding sphere.
+        const auto crop = [](f32 halfWidth, const glm::vec3& toEye)
+        {
+            const f32 distance = glm::length(toEye);
+            const f32 rise = std::abs(toEye.y) / distance;
+            const f32 halfHeight = std::sqrt(1.0f - halfWidth * halfWidth);
+            return glm::min(glm::vec2(halfWidth, halfHeight * std::sqrt(std::max(1.0f - rise * rise, 0.0f)) + halfWidth * rise) + 0.04f, glm::vec2(1.0f));
+        };
+        f32 thinnest = 1.0f;
+        for (const f32 halfWidth : { 0.1f, 0.37f, 0.7f, 0.95f })
+        {
+            // A cylinder that touches the sphere is the largest plant with this width.
+            const f32 halfHeight = std::sqrt(1.0f - halfWidth * halfWidth);
+            for (f32 elevation = -80.0f; elevation <= 90.0f; elevation += 5.0f)
+            {
+                const f32 rise = glm::radians(elevation);
+                // The nearest a cropped card gets: a 24 m tree at 220 m is 13 m to 220 m.
+                const glm::vec3 eye = 16.0f * glm::vec3(std::cos(rise), std::sin(rise), 0.0f);
+                const glm::vec3 z = glm::normalize(eye);
+                const glm::vec3 up = std::abs(z.y) > 0.999f ? glm::vec3(0.0f, 0.0f, -1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+                const glm::vec3 x = glm::normalize(glm::cross(up, z));
+                const glm::vec3 y = glm::normalize(glm::cross(z, x));
+                const glm::vec2 half = crop(halfWidth, eye);
+                thinnest = std::min(thinnest, half.x * half.y);
+                for (f32 turn = 0.0f; turn < 6.28f; turn += 0.1f)
+                    for (const f32 level : { -1.0f, 1.0f })
+                    {
+                        const glm::vec3 rim(halfWidth * std::cos(turn), level * halfHeight, halfWidth * std::sin(turn));
+                        // Where the ray from the eye through the point crosses the card.
+                        const f32 along = glm::length(eye) / glm::dot(eye - rim, z);
+                        const glm::vec3 onCard = eye + (rim - eye) * along;
+                        // A side that is not cropped is the whole card's, which perspective overruns a little.
+                        EXPECT_TRUE(half.x >= 1.0f || std::abs(glm::dot(onCard, x)) <= half.x + 1.0e-4f) << halfWidth << " at " << elevation;
+                        EXPECT_TRUE(half.y >= 1.0f || std::abs(glm::dot(onCard, y)) <= half.y + 1.0e-4f) << halfWidth << " at " << elevation;
+                    }
+            }
+        }
+        EXPECT_LT(thinnest, 0.2f) << "the crop saves nothing";
+    }
 } // namespace OloEngine

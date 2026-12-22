@@ -1580,6 +1580,9 @@ namespace OloEngine
         // level at the frame boundary, ahead of the deformation pass that has to
         // write to whichever mesh the renderer will draw (#1227).
         [[nodiscard]] static const LODViewParams& GetLODViewParams();
+        // How many pixels something one metre tall covers one metre in front of the culling
+        // camera. 0 for an orthographic view, where that does not depend on the distance.
+        [[nodiscard]] static f32 GetCullPixelScale();
         [[nodiscard]] static f32 GetCullNearClip();
         [[nodiscard]] static f32 GetCullFarClip();
         // Render-origin-relative forms, for the GPU cull dispatches (which read
@@ -2208,6 +2211,8 @@ namespace OloEngine
             f32 TransitionBand = 15.0f;
             f32 Radius = 1.0f;
             f32 ParallaxScale = 0.5f;
+            f32 HalfWidth = 0.0f;  // the plant's, as a share of Radius (#2093); 0 = draw the whole card
+            bool FarLevel = false; // one picture a pixel while the card is small on the screen (#2093)
         };
 
         // The layer's LEAF MATERIAL (issue #1234) — the per-layer half of the
@@ -2264,6 +2269,8 @@ namespace OloEngine
             // a legacy card, whose +Y normal and instance yaw are untouched;
             // otherwise the card is the layer mesh's bake, faced to the eye.
             f32 CardNormalLane = 0.0f;
+            // How far away a plant one metre tall is still drawn, in metres (#2093); 0 = no limit.
+            f32 ScreenReach = 0.0f;
 
             [[nodiscard]] bool IsMesh() const noexcept
             {

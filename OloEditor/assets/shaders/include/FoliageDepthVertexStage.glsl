@@ -86,7 +86,8 @@ void main()
     float lodDist = distance(lodPivot, u_MeshViewPos.xyz);
     float lodPrevDist = distance(lodPivotPrev, u_PrevMeshViewPos.xyz);
     float instanceSeed = plant.seed;
-    float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist);
+    float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist) *
+                         foliageScreenSizeAlpha(lodDist, height * scale, u_InteractionParams.w);
     scale *= foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodDist);
     v_LodSeedFade = vec2(instanceSeed, densityAlpha);
 

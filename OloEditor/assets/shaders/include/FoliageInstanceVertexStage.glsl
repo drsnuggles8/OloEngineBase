@@ -147,7 +147,8 @@ void main()
 
     // The thinning fade is v_Fade, which both fragment programs and the alpha the
     // G-Buffer resolves already multiply by; with the feature off it is exactly 1.
-    float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist);
+    float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist) *
+                         foliageScreenSizeAlpha(lodDist, height * scale, u_InteractionParams.w);
     // Coverage preservation: the survivors grow by the factor that keeps the
     // layer covering what it covered unthinned. UNIFORM in `scale`, which is
     // the same lane the card's anisotropy and the mesh's uniform scaling both

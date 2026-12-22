@@ -718,7 +718,7 @@ namespace OloEngine
         ar << l.CastShadows;
         // Middle mesh, tree kinds and the forest's edge (#2092, #2093).
         ar << l.MiddleMeshPath << l.MiddleMeshDistance << l.MiddleMeshFadeStartDistance;
-        ar << l.ForestEdgeWidth;
+        ar << l.ForestEdgeWidth << l.MinScreenHeight;
         u32 kindCount = static_cast<u32>(l.Kinds.Num());
         ar << kindCount;
         if (ar.IsLoading())
@@ -731,6 +731,7 @@ namespace OloEngine
             l.MiddleMeshDistance = bounded(l.MiddleMeshDistance, 0.0f, kUnbounded, 15.0f);
             l.MiddleMeshFadeStartDistance = bounded(l.MiddleMeshFadeStartDistance, 0.0f, l.MiddleMeshDistance, 0.7f * l.MiddleMeshDistance);
             l.ForestEdgeWidth = bounded(l.ForestEdgeWidth, 0.0f, kUnbounded, 0.0f);
+            l.MinScreenHeight = bounded(l.MinScreenHeight, 0.0f, 256.0f, 0.0f);
             if (kindCount > static_cast<u32>(kMaxFoliageTreeKinds))
             {
                 OLO_CORE_ERROR("SaveGame: foliage layer '{}' stores {} tree kinds, more than the {} a layer can have; "

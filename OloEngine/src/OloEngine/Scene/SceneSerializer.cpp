@@ -1704,6 +1704,8 @@ namespace OloEngine
                     layer.DensityLodFadeFraction = std::clamp(v, 0.0f, 1.0f);
                 if (const f32 v = layerNode["DensityLodMaxScale"].as<f32>(layer.DensityLodMaxScale); std::isfinite(v))
                     layer.DensityLodMaxScale = std::clamp(v, 1.0f, 8.0f);
+                if (const f32 v = layerNode["MinScreenHeight"].as<f32>(layer.MinScreenHeight); std::isfinite(v))
+                    layer.MinScreenHeight = std::clamp(v, 0.0f, 256.0f);
                 layer.ImpostorFramesPerAxis = layerNode["ImpostorFramesPerAxis"].as<u32>(layer.ImpostorFramesPerAxis);
                 layer.ImpostorAtlasResolution = layerNode["ImpostorAtlasResolution"].as<u32>(layer.ImpostorAtlasResolution);
                 layer.ImpostorHemiOctahedral = layerNode["ImpostorHemiOctahedral"].as<bool>(layer.ImpostorHemiOctahedral);
@@ -5793,6 +5795,7 @@ namespace OloEngine
                     out << YAML::Key << "DensityLodMinFraction" << YAML::Value << layer.DensityLodMinFraction;
                     out << YAML::Key << "DensityLodFadeFraction" << YAML::Value << layer.DensityLodFadeFraction;
                     out << YAML::Key << "DensityLodMaxScale" << YAML::Value << layer.DensityLodMaxScale;
+                    out << YAML::Key << "MinScreenHeight" << YAML::Value << layer.MinScreenHeight;
                     out << YAML::Key << "ImpostorFramesPerAxis" << YAML::Value << layer.ImpostorFramesPerAxis;
                     out << YAML::Key << "ImpostorAtlasResolution" << YAML::Value << layer.ImpostorAtlasResolution;
                     out << YAML::Key << "ImpostorHemiOctahedral" << YAML::Value << layer.ImpostorHemiOctahedral;

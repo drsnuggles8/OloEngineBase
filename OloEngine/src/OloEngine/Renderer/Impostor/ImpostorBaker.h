@@ -48,6 +48,9 @@ namespace OloEngine
         bool Hemi = true;           // hemi-octahedron vs full sphere
         f32 Radius = 1.0f;          // object-space bounding-sphere radius the tiles were framed to
         glm::vec3 Center{ 0.0f };   // object-space bounding-sphere centre
+        // The farthest a vertex is from the upright axis through Center, set by whoever knows the
+        // vertices (#2093); 0 = not known. A tall thin tree fills a third of a Radius card.
+        f32 HalfWidth = 0.0f;
 
         // Shared atlas-allocator budget claim (issue #718). Every bake must
         // reserve a square region of a process-wide OloEngine::AtlasAllocator
@@ -76,6 +79,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(ImpostorAtlas::NormalDepth)>::Value &&
                                       TIsTriviallyRelocatable<decltype(ImpostorAtlas::FramesPerAxis)>::Value &&
                                       TIsTriviallyRelocatable<decltype(ImpostorAtlas::Hemi)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(ImpostorAtlas::HalfWidth)>::Value &&
                                       TIsTriviallyRelocatable<decltype(ImpostorAtlas::Radius)>::Value &&
                                       TIsTriviallyRelocatable<decltype(ImpostorAtlas::Center)>::Value &&
                                       TIsTriviallyRelocatable<decltype(ImpostorAtlas::BudgetNode)>::Value;
