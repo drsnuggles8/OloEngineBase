@@ -15,7 +15,7 @@ import bmesh
 import kestrel_slope_sheets  # noqa: F401  (adds the slopes' trim sheets)
 from kestrel_alpine_kit import RIM, ROCK, SKIRT, SNOW, ripple, run_out, snow_bank  # noqa: F401  (snow_bank and run_out for the generators)
 from kestrel_art import Builder, from_blender, to_blender
-from kestrel_snow import snow_cap, snow_disc, wild
+from kestrel_snow import smooth01, snow_cap, snow_disc, wild
 
 BLUE, RED, BLACK, WHITE, YELLOW = (f"TrimSlope:{n}" for n in ("blue", "red", "black", "white", "yellow"))
 POLE, LARCH, CANE, ROPE, IRON, ZINC = (f"TrimSlope:{n}" for n in ("pole", "larch", "cane", "rope", "iron", "zinc"))
@@ -87,9 +87,10 @@ def round_post(b: Builder, x: float, z: float, top: float, radius: float = 0.055
     b.tube(neck, head, radius * 0.93, material, sides=sides, radius_b=radius * 0.62)
 
 
-def log(b: Builder, a, c, radius: float, radius_c: float, material: str = POLE, sides: int = 18, seed: float = 1.0, step: float = 0.16, bow: float = 0.012, chamfer: float = 0.02, painted=None):
+def log(b: Builder, a, c, radius: float, radius_c: float, material: str = POLE, sides: int = 18, seed: float = 1.0, step: float = 0.16, bow: float = 0.012, chamfer: float = 0.02, painted=None, cracks=()):
     """A peeled trunk from a to c as it grew: not quite straight, not quite round, a swelling where a branch sat, its edges axed off.
-    `painted` is (from, to, material): a ring of paint, in metres from a."""
+    `painted` is (from, to, material): a ring of paint, in metres from a. `cracks` are (angle in degrees, from, to): the long checks that open as
+    a trunk dries, a finger's breadth deep."""
     p, q = b.world(a), b.world(c)
     axis = (q - p).normalized()
     u = axis.cross(b.direction((1, 0, 0)) if abs(axis.x) < 0.9 else b.direction((0, 0, 1))).normalized()
@@ -99,6 +100,12 @@ def log(b: Builder, a, c, radius: float, radius_c: float, material: str = POLE, 
     at = [0.0, *[chamfer + (length - 2 * chamfer) * k / n for k in range(n + 1)], length]
     if painted:
         at = sorted([d for d in at if min(abs(d - painted[0]), abs(d - painted[1])) > 0.03] + list(painted[:2]))
+    turns = [math.tau * k / sides for k in range(sides)]
+    for degrees, _, _ in cracks:
+        w = math.radians(degrees) % math.tau
+        turns = [q for q in turns if abs((q - w + math.pi) % math.tau - math.pi) > 0.09] + [w - 0.045, w, (w + 0.045) % math.tau]
+    turns = sorted(q % math.tau for q in turns)
+    sides = len(turns)
     rings = []
     for d in at:
         t = d / length
@@ -106,9 +113,9 @@ def log(b: Builder, a, c, radius: float, radius_c: float, material: str = POLE, 
         end = 1.0 - (0.13 if d in (0.0, length) else 0.0)
         off = u * (bow * length * 0.5 * wild(d / 1.9, 1.0, seed)) + v * (bow * length * 0.5 * wild(d / 1.6, 5.0, seed))
         ring = []
-        for k in range(sides):
-            w = math.tau * k / sides
-            g = 1 + 0.045 * wild(math.cos(w) * 0.8, d / 0.7 + math.sin(w), seed + 1) + 0.035 * max(0.0, wild(math.cos(w) * 1.9, d / 0.22 + 2 * math.sin(w), seed + 2) - 0.22)
+        for w in turns:
+            deep = sum(smooth01((d - low) / 0.18) * smooth01((high - d) / 0.18) for degrees, low, high in cracks if abs((w - math.radians(degrees) + math.pi) % math.tau - math.pi) < 0.01)
+            g = 1 - 0.016 / r * deep + 0.045 * wild(math.cos(w) * 0.8, d / 0.7 + math.sin(w), seed + 1) + 0.035 * max(0.0, wild(math.cos(w) * 1.9, d / 0.22 + 2 * math.sin(w), seed + 2) - 0.22)
             ring.append(b.bm.verts.new(to_blender(p + axis * d + off + (u * math.cos(w) + v * math.sin(w)) * r * g * end)))
         rings.append(ring)
     faces = [b.bm.faces.new([m[k], m[(k + 1) % sides], o[(k + 1) % sides], o[k]]) for m, o in zip(rings, rings[1:]) for k in range(sides)]
@@ -309,12 +316,31 @@ def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: flo
         c, s = math.cos(a), math.sin(a)
         t = rows[round(v * rings)]
         side = math.cos(a - lee)
-        wobble = 1 + 0.16 * side + 0.26 * wild(c * 1.2, s * 1.2, seed + 2)
+        wobble = 1 + 0.34 * side + 0.42 * wild(c * 1.2, s * 1.2, seed + 2) + 0.12 * wild(c * 4.0, s * 4.0, seed + 5)
         q = t / heap
         shape = 0.55 * run_out(q) + 0.45 * run_out(min(1.0, q * 1.7))  # a small heap on a wide, flat run-out
         shape *= 1 - hollow * math.exp(-((t / 0.20) ** 2))
-        up = 0.80 * height * shape * (1 + 0.40 * side * min(1.0, 3 * t) + 0.55 * wild(c * t * 2.6 + x, s * t * 2.6 + z, seed)) + 0.05 * height * wild(c * t * 9, s * t * 9, seed + 1) * run_out(q)
+        up = 0.62 * height * shape * (1 + 0.75 * side * min(1.0, 3 * t) + 0.70 * wild(c * t * 2.6 + x, s * t * 2.6 + z, seed)) + 0.05 * height * wild(c * t * 9, s * t * 9, seed + 1) * run_out(q)
         up -= sunk[round(v * rings)]
         return (x + c * rx * t * wobble * reach, up, z + s * rz * t * wobble * reach)
 
     b.sheet(point, sides, rings, SNOW, facing=(0, 1, 0))
+
+
+def snow_heap(b: Builder, x: float, z: float, rx: float, rz: float, height: float, seed: float, yaw: float = 0.0, below: float = PROP_FOUNDATION, rings: int = 15, sides: int = 38):
+    """Snow thrown up by shovels: broken blocks and hollows, no slope the same, its foot ragged. Lower and longer than one would draw it."""
+    def point(u: float, v: float):
+        a = math.tau * u
+        t = v * 1.12
+        c, s = math.cos(a), math.sin(a)
+        ragged = 1 + 0.22 * wild(c * 1.5, s * 1.5, seed) + 0.16 * wild(c * 4.5, s * 4.5, seed + 1)
+        px, pz = c * rx * t * ragged, s * rz * t * ragged
+        lump = lambda size, k: 0.5 - abs(wild(px / size, pz / size, seed + k))  # noqa: E731  (ridged: edges where blocks broke)
+        body = run_out(min(1.0, t)) ** 0.8 * (0.55 + 0.75 * wild(px / 0.55 + 3, pz / 0.55, seed + 2) + 0.55 * lump(0.34, 3) + 0.30 * lump(0.15, 4) + 0.12 * lump(0.07, 5))
+        up = height * max(0.0, body) - 0.020 * min(1.0, t) ** 4
+        if t > 1.0:
+            up = -0.020 - (below - 0.020) * ((t - 1.0) / 0.12) ** 2
+        return (px, up, pz)
+
+    with b.push((x, 0, z), yaw):
+        b.sheet(point, sides, rings, SNOW, facing=(0, 1, 0))

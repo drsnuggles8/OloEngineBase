@@ -351,7 +351,7 @@ def trim_slope(rng) -> Surface:
     sheet.put("cane", scans.bamboo(rng, *sheet.size("cane")))
     sheet.put("rope", hemp(rng, *sheet.size("rope")))
     sheet.put("iron", scans.bare_metal(rng, *sheet.size("iron"), (0.125, 0.118, 0.110), 0.55, 0.25, tarnish=0.40, dark=(0.20, 0.105, 0.06)))
-    sheet.put("zinc", scans.galvanised(rng, *sheet.size("zinc")))
+    sheet.put("zinc", scans.old_zinc(rng, *sheet.size("zinc")))
     # Cloth: the resort's own flag (an invented design: a white peak and a sun on blue over a red foot), a plain red one, waxed canvas, sacking.
     h, w = sheet.size("flagResort")
     art = np.broadcast_to(np.asarray((0.075, 0.20, 0.44), np.float32), (h, w, 3)).copy()
@@ -591,13 +591,15 @@ def coachwork(rng, height: int, width: int, color, dirt: float) -> Surface:
 
 
 def track_belt(rng, height: int, width: int) -> Surface:
-    """Rubber belting with cords along it and bolt rows, packed with old snow in the hollows."""
-    s = blank(height, width, (0.070, 0.068, 0.066), 0.78)
+    """Rubber belting with cords along it, scuffed grey, with a little old snow left deep in the grooves."""
+    s = blank(height, width, (0.062, 0.060, 0.058), 0.80)
     y = np.linspace(0, 1, height, dtype=np.float32)[:, None]
     ribs = np.sqrt(np.clip(np.sin(y * math.pi * 16), 0, 1))
-    s.color = np.clip(s.color * (0.7 + 0.5 * ribs + 0.5 * noise(height, width, 60, rng, 4))[..., None], 0, 1)
-    white = np.clip((noise(height, width, 26, rng, 5) - 0.56) * 7, 0, 1) * (1 - 0.7 * ribs)
-    s.color = s.color * (1 - 0.55 * white[..., None]) + np.array([0.80, 0.83, 0.87], np.float32) * (0.55 * white[..., None])
+    s.color = np.clip(s.color * (0.75 + 0.35 * ribs + 0.55 * noise(height, width, 60, rng, 4))[..., None], 0, 1)
+    scuff = np.clip((noise(height, width, 34, rng, 5) - 0.50) * 2.2, 0, 1) * (0.35 + 0.65 * ribs)
+    s.color = s.color * (1 - 0.30 * scuff[..., None]) + np.array([0.20, 0.195, 0.185], np.float32) * (0.30 * scuff[..., None])
+    white = np.clip((noise(height, width, 42, rng, 6) - 0.60) * 5, 0, 1) * (1 - ribs) ** 2
+    s.color = s.color * (1 - 0.40 * white[..., None]) + np.array([0.74, 0.77, 0.81], np.float32) * (0.40 * white[..., None])
     s.slope = np.clip(gradient(0.0022 * ribs, working_pixel()), -1.2, 1.2)
     return s
 
@@ -606,7 +608,7 @@ def trim_machine(rng) -> Surface:
     sheet = Sheet("TrimMachine", rng)
     sheet.put("body", coachwork(rng, *sheet.size("body"), (0.60, 0.115, 0.055), 0.75))
     sheet.put("roof", coachwork(rng, *sheet.size("roof"), (0.80, 0.765, 0.66), 0.35))
-    sheet.put("frame", scans.enamel(rng, *sheet.size("frame"), (0.135, 0.14, 0.145), 700, 0.22))
+    sheet.put("frame", scans.steel_paint(rng, *sheet.size("frame"), (0.135, 0.14, 0.145), 700, 0.22))
     sheet.put("track", track_belt(rng, *sheet.size("track")))
     sheet.put("grouser", scans.bare_metal(rng, *sheet.size("grouser"), (0.50, 0.49, 0.47), 0.38, 0.20, tarnish=0.42, dark=(0.25, 0.135, 0.07)))
     ash = fit(scan("fine_grained_wood").turned(), *sheet.size("ash"), 500)
@@ -687,7 +689,7 @@ def trim_boards(rng) -> Surface:
     old = scans._boards("old_planks_02", scans.OLD)
     sheet.put("larch", scans.timber(old[2], rng, *sheet.size("larch"), (0.55, 0.385, 0.235), 0.9, 1.0, 0.4))
     sheet.put("plank", scans.timber(old[3], rng, *sheet.size("plank"), (0.44, 0.365, 0.285), 1.05, 0.9, 0.5))
-    sheet.put("zinc", scans.galvanised(rng, *sheet.size("zinc")))
+    sheet.put("zinc", scans.old_zinc(rng, *sheet.size("zinc")))
     sheet.put("iron", scans.bare_metal(rng, *sheet.size("iron"), (0.125, 0.118, 0.110), 0.55, 0.25, tarnish=0.40, dark=(0.20, 0.105, 0.06)))
     for band, color in (("arrowBlue", BLUE), ("arrowRed", RED), ("arrowBlack", BLACK), ("arrowPlain", CREAM)):
         arrow_board(rng, sheet, band, color, "", 1, field=0.0 if color is CREAM else FINGER_FIELD)
