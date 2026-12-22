@@ -301,8 +301,19 @@ Configure again after every commit before the Release build: the build ID and co
 captured at configure time. The builder refuses a candidate whose manifest (written from the
 editor's build identity) names a different commit than the checkout; `Test-KestrelPlaytest.ps1`
 then refuses a packaged executable whose own build banner differs from the manifest. Use a fresh output root for a second cook of the same commit. The builder writes
-`kestrel-<commit>/KESTREL/` using GameBuildPipeline. Keep `package-build.log`
-beside the game folder. The dry run uses placeholder App and Depot IDs.
+`kestrel-<commit>/KESTREL/` using GameBuildPipeline. Keep `package-build.log` and `symbols/`
+beside the game folder: `symbols/OloRuntime.pdb` is what reads a crash dump from this build, and the next build
+overwrites the one under `bin/`.
+
+The builder refuses, with the reason: a checkout with changed or new files, or one that moved during the cook; a
+`-dirty` build ID; a cook that left content out (the log's *will not find*, *NOT in the pack* and *Failed to load
+asset* warnings); a build without symbols; and `-OwnerZip` without `-IncludeVulkan`. If a cook warning is known to be
+harmless, name it with `-AcceptCookWarning '<regex>'`; each accepted line is printed. The checks are in
+`scripts/steam/KestrelPackage.psm1` and tested by `scripts/test_kestrel_package.py`.
+
+A packaged game (Release or Dist) opens no console window. `KESTREL.exe --console` attaches one. **F3** and **F4** (the
+engine's debug overlay and performance window) are off unless the game starts with `--debug-overlays`, and **F1** (the
+engine's rebind panel) does nothing in KESTREL until #2083. A game in a folder it cannot write to says so and stops. The dry run uses placeholder App and Depot IDs.
 
 The manually dispatched `release.yml` workflow cooks the same package and runs
 the clean-profile check in a Windows Server container with the candidate
@@ -341,10 +352,12 @@ The launcher is KESTREL's code: it lives in the game module
 Start `KESTREL.exe` from the installed game directory. It opens borderless fullscreen at the
 desktop's resolution (the owner's CP1 decision on #1759) on the main menu. Choose **New sandbox**
 to open the current KESTREL start scene, or **First Descent lab** for the same scene at 1950's
-first morning with test operators. Press **F5** in the game to quick-save. **Continue** loads the
-newest save this build can read. **Load** lists every save the game's loader can enumerate from
-the installation's `Saves` folder, says why one cannot be loaded, and keeps the menu open if a
-restore fails.
+first morning with test operators. Press **F5** in the game to quick-save, or choose **Save** in the
+pause menu to give the save a name; both say on screen whether it worked. **Continue** loads the
+newest save this build can read. **Load** lists every save in the installation's `Saves` folder by
+resort, says why one cannot be loaded, deletes one after a question, and keeps the menu open if a
+restore fails. Which file a save goes to:
+[save-and-resume.md](../../OloEditor/KestrelProject/docs/validation/save-and-resume.md#which-file-a-save-goes-to).
 
 **Settings** has five tabs: Graphics (preset and options), Display (borderless fullscreen,
 windowed or exclusive fullscreen, the window size or video mode, and vertical sync), Audio
@@ -359,11 +372,11 @@ through the engine's C# `PlayerSettings` (`UiTheme`, `SaveUiTheme`, which saves 
 A settings file that cannot be read is logged and kept as `Settings.yaml.unreadable`, the game runs
 on the defaults until a save replaces the file, and the Settings screen says so; it also says when the window refused a display
 mode (the choice stays saved for the next launch) and keeps **Apply** available after a failed
-save. `--windowed`, `--borderless` and `--fullscreen`
+save. A window the player resized by hand keeps its size until another size or mode is chosen. `--windowed`, `--borderless` and `--fullscreen`
 choose the window mode for one session.
 
 **Esc** in the game closes the open panel or cancels the tool first. With nothing open it pauses the
-game, simulation and clock included, on a menu with **Resume**, **Settings**, **Return to main
+game, simulation and clock included, on a menu with **Resume**, **Save**, **Settings**, **Return to main
 menu** and **Quit to desktop**. Returning to the main menu releases the game's scene, so the next
 mode starts from its file without a restart; if the main menu cannot be opened, the game stays
 paused behind the menu with the error on it. **Credits** displays every entry of
@@ -380,9 +393,11 @@ and synthetic verification with the private HTTPS fixture.
 KestrelStart, then runs the busiest-view tour in KestrelStress. Run
 `scripts/steam/Build-KestrelBenchmark.ps1 -OutputRoot <fresh-folder>` on the build PC.
 The ZIP beside the staged KESTREL directory contains a README and one command,
-`.\RunBenchmark.cmd`. Extract it to a writable folder first. The command uses
-OpenGL for the optional Windows comparison, runs both views, prints the
-report path and exits. Both entry points use a borderless 1920×1080 window for
+`RunBenchmark.cmd`. Extract it to a writable folder first and double-click it. The command uses
+OpenGL for the optional Windows comparison, runs both views, prints the report path, copies the
+report next to itself and waits for a key (`/nopause` ends at once, for scripts).
+A benchmark always runs with the High preset and vertical sync off, whatever the saved settings
+are, and the menu's benchmark gives the player's settings back afterwards. Both entry points use a borderless 1920×1080 window for
 both views and reject a framebuffer size change. The menu restores the launcher
 window afterward and shows the absolute report path. Choose **Open folder**
 to select the report in Explorer. The path also appears in OloEngine.log.
@@ -401,7 +416,8 @@ schema 3 report with the device probe and separate `startView` and `busiestView`
 sections. Each has 12 warm-up frames, 300 measured frames, its own frame-time
 percentiles and a separate VRAM peak. Only the busiest view runs the stress fixture.
 The scripted benchmark writes just that file. Frame times are wall-clock render-frame intervals.
-The report records the last observed framebuffer resolution and preset, the
+The report names the build and the computer (`machine`: processor, logical processors, physical
+RAM and Windows version). It records the last observed framebuffer resolution, preset and `vsync`, the
 renderer-tracked peak VRAM (an allocation estimate on OpenGL), and
 `peakProcessLifetimeRamBytes`, the maximum RAM working set since process startup.
 Unavailable readings are

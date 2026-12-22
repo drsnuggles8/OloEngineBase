@@ -9,6 +9,7 @@
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Core/UTF8.h"
 #include "OloEngine/Scene/Scene.h"
 
 #include <algorithm>
@@ -28,6 +29,7 @@ namespace Kestrel::ResortSaves
     {
         constexpr std::string_view kSandbox = "sandbox-";
         constexpr std::string_view kLab = "lab-";
+        constexpr std::string_view kNamed = "save_";
 
         struct Resort
         {
@@ -59,12 +61,29 @@ namespace Kestrel::ResortSaves
         }
     } // namespace
 
+    bool IsNamed(const std::string_view slot)
+    {
+        return slot.starts_with(kNamed);
+    }
+
+    std::string IdOf(const std::string_view slot)
+    {
+        std::string id = SaveGameManager::QuickSaveGroupOf(slot);
+        if (IsNamed(slot))
+        {
+            const std::string_view rest = slot.substr(kNamed.size());
+            const auto separator = rest.rfind('_');
+            id = separator == std::string_view::npos ? std::string{} : std::string(rest.substr(0, separator));
+        }
+        return ParseId(id) ? id : std::string{};
+    }
+
     std::string NewId(const Kind kind, const std::span<const std::string> slots)
     {
         u32 newest = 0;
         for (const auto& slot : slots)
         {
-            if (const auto resort = ParseId(SaveGameManager::QuickSaveGroupOf(slot)))
+            if (const auto resort = ParseId(IdOf(slot)))
                 newest = std::max(newest, resort->Number);
         }
         return std::format("{}{}", kind == Kind::Lab ? kLab : kSandbox, newest + 1);
@@ -84,23 +103,27 @@ namespace Kestrel::ResortSaves
 
     std::string ResortName(const std::string_view slot)
     {
-        const auto resort = ParseId(SaveGameManager::QuickSaveGroupOf(slot));
+        const auto resort = ParseId(IdOf(slot));
         if (!resort)
             return "Earlier saves";
         return std::format("{} {}", resort->Of == Kind::Lab ? "First Descent lab" : "Sandbox", resort->Number);
     }
 
-    std::string Progress(const Scene& scene)
+    std::string GameDate(const Scene& scene)
     {
         constexpr std::array<const char*, 12> months{ "January", "February", "March", "April", "May", "June", "July",
                                                       "August", "September", "October", "November", "December" };
-        std::string text;
-        if (const auto* clock = Clock::Find(scene); clock && clock->Pacing.Initialized)
-        {
-            const auto date = Calendar::DateOf(Clock::Now(scene), Clock::ConfigOf(*clock));
-            text = std::format("{} {} {}, {:02}:{:02}", date.Day, months[std::clamp(date.Month, 1u, 12u) - 1], date.Year,
-                               date.SecondOfDay / 3600, date.SecondOfDay / 60 % 60);
-        }
+        const auto* clock = Clock::Find(scene);
+        if (!clock || !clock->Pacing.Initialized)
+            return {};
+        const auto date = Calendar::DateOf(Clock::Now(scene), Clock::ConfigOf(*clock));
+        return std::format("{} {} {}, {:02}:{:02}", date.Day, months[std::clamp(date.Month, 1u, 12u) - 1], date.Year,
+                           date.SecondOfDay / 3600, date.SecondOfDay / 60 % 60);
+    }
+
+    std::string Progress(const Scene& scene)
+    {
+        std::string text = GameDate(scene);
         if (const auto* lifts = Lifts::Find(scene); lifts && !lifts->Operated.IsEmpty())
             text += (text.empty() ? "" : ", ") + Counted(static_cast<sizet>(lifts->Operated.Num()), "lift");
         return text;
@@ -134,14 +157,42 @@ namespace Kestrel::ResortSaves
         return std::chrono::duration_cast<std::chrono::seconds>(system.time_since_epoch()).count();
     }
 
+    std::string CleanName(const std::string_view typed)
+    {
+        std::string name;
+        u32 length = 0;
+        for (sizet at = 0; at < typed.size() && length < kMaxNameCharacters;)
+        {
+            u32 codepoint = 0;
+            sizet advance = 1;
+            UTF8::DecodeCodepoint(typed, at, codepoint, advance);
+            at += std::max<sizet>(advance, 1);
+            const bool control = codepoint < 0x20 || (codepoint >= 0x7F && codepoint <= 0x9F) || codepoint == 0xFFFD;
+            if (control || (codepoint == ' ' && name.empty()))
+                continue;
+            UTF8::EncodeCodepoint(codepoint, name);
+            ++length;
+        }
+        while (name.ends_with(' '))
+            name.pop_back();
+        return name;
+    }
+
     Row Describe(const SaveFileInfo& save)
     {
         const std::string slot = save.FilePath.stem().string();
         const auto& metadata = save.Metadata;
-        // Every slot a KESTREL save uses is a quick-save today; another file is named by its slot.
-        const bool quick = slot.starts_with("quicksave_");
         Row row;
-        row.Label = std::format("{}, {}", quick ? "Quick save" : slot, LocalTime(SavedAt(save)));
+        // A save of another format has no readable name; its kind and time still tell it apart.
+        if (IsNamed(slot) && !metadata.DisplayName.empty())
+        {
+            row.Label = metadata.DisplayName;
+            row.Detail = "Named save, " + LocalTime(SavedAt(save));
+            return row;
+        }
+        // Another file in the folder is named by its slot.
+        const bool quick = slot.starts_with("quicksave_");
+        row.Label = std::format("{}, {}", quick ? "Quick save" : IsNamed(slot) ? "Named save" : slot, LocalTime(SavedAt(save)));
         // The display name repeats the resort for readers without this page (the editor's list).
         const std::string prefix = ResortName(slot) + ": ";
         if (metadata.DisplayName.starts_with(prefix))
@@ -179,18 +230,53 @@ namespace Kestrel::ResortSaves
         if (!m_Id.empty())
             slots.push_back("quicksave_" + m_Id + "_0");
         m_Id = NewId(kind, slots);
+        m_LastNamed = 0;
         OLO_CORE_INFO("[Playtest] New game: its quick saves are {}", m_Id);
     }
 
     void CurrentResort::Continue(const std::string& slot)
     {
-        const std::string id = SaveGameManager::QuickSaveGroupOf(slot);
-        if (!ParseId(id))
+        const std::string id = IdOf(slot);
+        if (id.empty())
         {
             StartNew(Kind::Sandbox);
             return;
         }
         m_Id = id;
+        m_LastNamed = 0;
+    }
+
+    std::string CurrentResort::DefaultName(const Scene& scene) const
+    {
+        const std::string date = GameDate(scene);
+        const std::string name = ResortName("quicksave_" + m_Id + "_0");
+        return CleanName(date.empty() ? name : name + ", " + date);
+    }
+
+    std::optional<SaveFileInfo> CurrentResort::FindNamed(const std::string& name) const
+    {
+        for (auto& save : SaveGameManager::EnumerateSaves())
+        {
+            const std::string slot = save.FilePath.stem().string();
+            if (IsNamed(slot) && IdOf(slot) == m_Id && save.Metadata.DisplayName == name)
+                return std::move(save);
+        }
+        return std::nullopt;
+    }
+
+    std::string CurrentResort::NewNamedSlot()
+    {
+        const std::string prefix = std::string(kNamed) + m_Id + "_";
+        for (const auto& slot : SlotsOnDisk())
+        {
+            if (!slot.starts_with(prefix))
+                continue;
+            u32 number = 0;
+            const char* const end = slot.data() + slot.size();
+            if (const auto [at, error] = std::from_chars(slot.data() + prefix.size(), end, number); error == std::errc{} && at == end)
+                m_LastNamed = std::max(m_LastNamed, number);
+        }
+        return prefix + std::to_string(++m_LastNamed);
     }
 
     QuickSaveOptions CurrentResort::QuickSave(const Scene& scene) const
@@ -200,12 +286,12 @@ namespace Kestrel::ResortSaves
         return { m_Id, progress.empty() ? name : name + ": " + progress };
     }
 
-    std::string ResultText(const SaveLoadResult result, const std::string& slot)
+    std::string ResultText(const SaveLoadResult result, const std::string_view subject)
     {
         switch (result)
         {
             case SaveLoadResult::Success:
-                return "Saved " + ResortName(slot) + ".";
+                return std::format("Saved {}.", subject);
             case SaveLoadResult::IOError:
                 return "Not saved: the file could not be written. Check the free disk space and that the game's folder is not read-only.";
             case SaveLoadResult::SerializationFailed:
@@ -215,24 +301,24 @@ namespace Kestrel::ResortSaves
         }
     }
 
-    SaveLoadCompletionCallback Notice::Begin(const Clock::time_point now)
+    SaveLoadCompletionCallback Notice::Begin(std::string subject, const Clock::time_point now)
     {
         m_State->Text = "Saving...";
         m_State->Failed = false;
         m_State->Saving = true;
         // Until the result replaces it.
         m_State->Until = now + std::chrono::minutes(1);
-        return [state = m_State](const SaveLoadResult result, const std::string& slot)
+        return [state = m_State, subject = std::move(subject)](const SaveLoadResult result, const std::string& slot)
         {
             const bool failed = result != SaveLoadResult::Success;
-            state->Text = ResultText(result, slot);
+            state->Text = ResultText(result, subject);
             state->Failed = failed;
             state->Saving = false;
             state->Until = Clock::now() + std::chrono::seconds(failed ? 10 : 4);
             if (failed)
-                OLO_CORE_WARN("[Playtest] Quick save failed ({})", ToString(result));
+                OLO_CORE_WARN("[Playtest] Saving to {} failed ({})", slot, ToString(result));
             else
-                OLO_CORE_INFO("[Playtest] Quick save written to {}", slot);
+                OLO_CORE_INFO("[Playtest] Saved to {}", slot);
         };
     }
 

@@ -220,6 +220,11 @@ if ($Backend -eq 'Headless') {
     # The OpenGL package starts the benchmark through its RunBenchmark.cmd when it ships one.
     $benchmarkCmd = $Backend -eq 'OpenGL' -and (Test-Path -LiteralPath "$isolated/RunBenchmark.cmd")
     $arguments = "$rhi --playtest-benchmark"
+    # The player's settings must not reach the measurement (#2163).
+    $settingsFile = Join-Path $profile 'Local/KESTREL/Settings.yaml'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $settingsFile) -Force | Out-Null
+    @('UserSettings:', '  SchemaVersion: 1', '  Display:', '    Mode: Windowed', '    VSync: true',
+      '  Graphics:', '    Preset: Low') | Set-Content -LiteralPath $settingsFile -Encoding ascii
     $marker = '[Playtest] Start view complete, opening KestrelStress'
 } elseif ($MenuRoundTrip) {
     # New sandbox, First Descent lab, twice: each entered from the main menu, paused with Esc and
@@ -260,6 +265,9 @@ if ($Backend -eq 'Headless') {
 }
 
 $logText = Invoke-Kestrel $arguments 'launch' -BenchmarkCmd:$benchmarkCmd
+if ($Benchmark -and -not ($logText -match '\[Settings\] .*vsync on, graphics Low')) {
+    throw 'The benchmark check did not start from the saved Low preset and vertical sync.'
+}
 
 $appName = if ($Backend -eq 'Headless') { 'OloEngine Game' } else { 'KESTREL' }
 $appBuild = [regex]::Match($logText, "\[$([regex]::Escape($appName))\] Build: (?<id>[^\r\n]+)")
@@ -331,7 +339,7 @@ if ($Backend -ne 'Headless') {
         $report = Get-Content -LiteralPath $written[0].FullName -Raw | ConvertFrom-Json
         $fields = @(
             'schemaVersion', 'mode', 'buildId', 'commit', 'contentFingerprint', 'gpu', 'driver',
-            'backend', 'preset', 'renderingPath', 'resolution', 'peakProcessLifetimeRamBytes'
+            'backend', 'preset', 'vsync', 'machine', 'renderingPath', 'resolution', 'peakProcessLifetimeRamBytes'
         )
         $measurements = @('benchmarkScene', 'elapsedSeconds', 'frameCount', 'frameTimeMs',
                           'peakTrackedVramBytes', 'population', 'simulationSpeed')
@@ -364,6 +372,14 @@ if ($Backend -ne 'Headless') {
             $report.commit -ne $commit -or $report.contentFingerprint -cne $fingerprint -or
             $report.backend -ne $Backend -or $report.resolution.width -lt 1 -or $report.resolution.height -lt 1) {
             throw "The $mode report did not match the launched build."
+        }
+        $machine = $report.machine
+        if (-not $machine.processor -or $machine.logicalProcessors -lt 1 -or $machine.physicalRamBytes -lt 1GB -or
+            $machine.windows -notmatch '^\d+\.\d+\.\d+$') {
+            throw "The $mode report does not say which computer it was made on."
+        }
+        if ($Benchmark -and ($report.preset -cne 'High' -or $report.vsync -ne $false)) {
+            throw "The saved settings changed the benchmark: preset $($report.preset), vsync $($report.vsync)."
         }
         foreach ($view in $views) {
             if ($view.frameCount -lt 1 -or ($Benchmark -and $view.frameCount -ne 300) -or

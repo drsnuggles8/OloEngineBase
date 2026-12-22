@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -15,13 +16,17 @@ namespace OloEngine
     class Scene;
 } // namespace OloEngine
 
-// Which resort a quick-save belongs to, and what the menus say about it (issue #2163).
+// Which resort a save belongs to, and what the menus say about it (issue #2163).
 //
 // Every new game gets a resort ID ("sandbox-4", "lab-5"), and its F5 rotates over that
 // resort's own three slots, quicksave_<id>_0 to _2 (SaveGameManager's QuickSaveOptions). So a
-// throwaway sandbox never replaces another resort's saves. The ID is in the slot name, not in
-// the save: the save format does not know it. A save from before the IDs (quicksave_0) still
-// loads; the game continued from it gets a new ID with its first F5, and the old file stays.
+// throwaway sandbox never replaces another resort's saves. A save the player names (the pause
+// menu's Save) goes to a slot of its own, save_<id>_<n>: the name is only text in the save's
+// metadata, never a file name, and nothing but the player's yes replaces or deletes it.
+//
+// The ID is in the slot name, not in the save: the save format does not know it. A save from
+// before the IDs (quicksave_0) still loads; the game continued from it gets a new ID, and the
+// old file stays.
 namespace Kestrel::ResortSaves
 {
     enum class Kind : u8
@@ -35,21 +40,35 @@ namespace Kestrel::ResortSaves
     // The slots in the save folder.
     [[nodiscard]] std::vector<std::string> SlotsOnDisk();
 
+    // The resort ID in a slot's name; empty for a slot without one.
+    [[nodiscard]] std::string IdOf(std::string_view slot);
+    // Whether the player named the save in this slot.
+    [[nodiscard]] bool IsNamed(std::string_view slot);
+
     // "Sandbox 4", "First Descent lab 5"; "Earlier saves" for a slot without an ID.
     [[nodiscard]] std::string ResortName(std::string_view slot);
-    // The simulated date and what is built: "3 January 1950, 09:20, 2 lifts, 1 piste".
+    // The simulated date: "3 January 1950, 09:20"; empty for a scene without a clock.
+    [[nodiscard]] std::string GameDate(const OloEngine::Scene& scene);
+    // The simulated date and what is built: "3 January 1950, 09:20, 2 lifts".
     [[nodiscard]] std::string Progress(const OloEngine::Scene& scene);
     // A UTC timestamp in this computer's time zone: "22 Dec 2026, 11:02".
     [[nodiscard]] std::string LocalTime(i64 utcSeconds);
     // When the save was made; its file's time when the header does not say.
     [[nodiscard]] i64 SavedAt(const OloEngine::SaveFileInfo& save);
 
+    // The longest name a player can give a save.
+    inline constexpr u32 kMaxNameCharacters = 60;
+    // A typed name as it is kept: no spaces around it, no control characters, no broken UTF-8,
+    // at most kMaxNameCharacters. Empty when nothing is left.
+    [[nodiscard]] std::string CleanName(std::string_view typed);
+
     // One line of the Load page.
     struct Row
     {
-        // "Quick save, 22 Dec 2026, 11:02".
+        // A named save's name; else the kind and time, "Quick save, 22 Dec 2026, 11:02".
         std::string Label;
-        // "3 January 1950, 09:20, 2 lifts", or empty when the save does not say.
+        // A named save's kind and time; else what is in the resort, "3 January 1950, 09:20,
+        // 2 lifts", or empty when the save does not say.
         std::string Detail;
     };
     [[nodiscard]] Row Describe(const OloEngine::SaveFileInfo& save);
@@ -70,8 +89,16 @@ namespace Kestrel::ResortSaves
         // The slots and the display name of a quick-save of `scene` now.
         [[nodiscard]] OloEngine::QuickSaveOptions QuickSave(const OloEngine::Scene& scene) const;
 
+        // What the Save page offers: "Sandbox 4, 3 January 1950, 09:20".
+        [[nodiscard]] std::string DefaultName(const OloEngine::Scene& scene) const;
+        // The save this resort already has under `name`, a name CleanName returned.
+        [[nodiscard]] std::optional<OloEngine::SaveFileInfo> FindNamed(const std::string& name) const;
+        // A slot no save of this resort uses or used in this session.
+        [[nodiscard]] std::string NewNamedSlot();
+
       private:
         std::string m_Id;
+        u32 m_LastNamed = 0;
     };
 
     // What F5 did, shown for a few seconds over any screen. A save finishes on a later frame,
@@ -82,8 +109,9 @@ namespace Kestrel::ResortSaves
       public:
         using Clock = std::chrono::steady_clock;
 
-        // Shows "Saving" and returns the callback for SaveGameManager.
-        [[nodiscard]] OloEngine::SaveLoadCompletionCallback Begin(Clock::time_point now = Clock::now());
+        // Shows "Saving" and returns the callback for SaveGameManager. `subject` is what is
+        // saved, as the result names it ("Sandbox 4", a save's name).
+        [[nodiscard]] OloEngine::SaveLoadCompletionCallback Begin(std::string subject, Clock::time_point now = Clock::now());
         // The text to draw at `now`; empty when there is nothing to say.
         [[nodiscard]] std::string_view Text(Clock::time_point now = Clock::now()) const;
         [[nodiscard]] bool Failed() const
@@ -106,6 +134,6 @@ namespace Kestrel::ResortSaves
         };
         std::shared_ptr<State> m_State = std::make_shared<State>();
     };
-    // What the player is told about a save that ended with `result`.
-    [[nodiscard]] std::string ResultText(OloEngine::SaveLoadResult result, const std::string& slot);
+    // What the player is told about a save of `subject` that ended with `result`.
+    [[nodiscard]] std::string ResultText(OloEngine::SaveLoadResult result, std::string_view subject);
 } // namespace Kestrel::ResortSaves

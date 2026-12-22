@@ -20,7 +20,8 @@ namespace OloEngine
 //
 // Pause menu. Esc that no panel or tool consumed (Input::ConsumeKeyPress, the hook the HUD and
 // the build mode call) opens it after the simulation tick that saw the press. It pauses the
-// scene, so the simulation, its clock and every script stop, and offers Resume, Settings,
+// scene, so the simulation, its clock and every script stop, and offers Resume, Save (a save the
+// player names; a name the resort already uses is replaced only after a question), Settings,
 // Return to main menu and Quit. Return to main menu opens the launcher scene; the game scene is
 // stopped and released like any scene switch, so the next mode starts from its file.
 namespace Kestrel
@@ -28,6 +29,7 @@ namespace Kestrel
     namespace ResortSaves
     {
         class CurrentResort;
+        class Notice;
     } // namespace ResortSaves
     class PlaytestShell;
     class SettingsScreen;
@@ -56,11 +58,12 @@ namespace Kestrel
         };
 
         void Start(const OloEngine::GameAppShellLaunch& launch);
-        // The running game's resort, so the scripted save (--playtest-save-load) goes to the
-        // slots F5 uses. It must outlive this object; without one the save has no resort.
-        void UseResort(const ResortSaves::CurrentResort& resort)
+        // The running game's resort and the notice that shows what a save did. Both must outlive
+        // this object. Without them the pause menu cannot save.
+        void UseResort(ResortSaves::CurrentResort& resort, ResortSaves::Notice& notice)
         {
             m_Resort = &resort;
+            m_Notice = &notice;
         }
         // From the shell's SceneChanged: `started` is the new running scene.
         void SceneStarted(OloEngine::Scene& started, bool onShell, bool onGame);
@@ -88,10 +91,25 @@ namespace Kestrel
         {
             None,
             Resume,
+            OpenSave,
+            Save,
             Settings,
             MainMenu,
             Quit
         };
+
+        // The pause menu's own pages.
+        enum class Page : u8
+        {
+            Menu,
+            Save,
+            // "This name is already used": the save it would replace is m_Replacing.
+            Replace
+        };
+        void DrawSavePage(Menu::Ui& ui);
+        void DrawReplacePage(Menu::Ui& ui);
+        void SubmitName();
+        void SaveNamed(OloEngine::Scene& running);
 
         void Pause(OloEngine::Scene& running);
         void Resume(OloEngine::Scene& running);
@@ -101,6 +119,11 @@ namespace Kestrel
 
         PauseAction m_Requested = PauseAction::None;
         bool m_Paused = false;
+        Page m_Page = Page::Menu;
+        std::string m_Name;
+        bool m_NameSelected = false;
+        std::string m_NameError;
+        std::optional<OloEngine::SaveFileInfo> m_Replacing;
         u64 m_PausedAt = 0;
         u32 m_PausedFrames = 0;
         // A return to the main menu is waiting for the shell; the error if it was refused.
@@ -138,7 +161,8 @@ namespace Kestrel
         bool m_SaveLoadCheck = false;
         bool m_SaveQueued = false;
         std::shared_ptr<SaveOutcome> m_SaveOutcome;
-        const ResortSaves::CurrentResort* m_Resort = nullptr;
+        ResortSaves::CurrentResort* m_Resort = nullptr;
+        ResortSaves::Notice* m_Notice = nullptr;
 
         // --playtest-settings changes and saves; --playtest-settings-check reads them back.
         bool m_SettingsChange = false;

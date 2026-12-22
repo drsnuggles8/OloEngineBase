@@ -194,7 +194,7 @@ class Stub {
 }
 """
 REPORT = {
-    "schemaVersion": 4,
+    "schemaVersion": 3,
     "capability": "x",
     "resolution": {"width": 1920, "height": 1080},
     "startView": {"benchmarkScene": "KestrelStart", "frameCount": 300},
@@ -247,7 +247,7 @@ class RunBenchmark(unittest.TestCase):
         output, _ = (process := self.start("fail", "/nopause")).communicate(timeout=120)
         self.assertEqual(process.returncode, 1, output)
         self.assertIn("Benchmark did not finish", output)
-        (self.game / "stub.json").write_text(json.dumps({**REPORT, "schemaVersion": 3}), encoding="utf-8")
+        (self.game / "stub.json").write_text(json.dumps({**REPORT, "schemaVersion": 2}), encoding="utf-8")
         output, _ = (process := self.start("pass", "/nopause")).communicate(timeout=120)
         self.assertEqual(process.returncode, 1, output)
 

@@ -101,7 +101,7 @@ namespace Kestrel::Tests
         using namespace std::chrono_literals;
         SaveNotice notice;
         EXPECT_TRUE(notice.Text().empty());
-        const auto saved = notice.Begin();
+        const auto saved = notice.Begin("Sandbox 4");
         EXPECT_TRUE(notice.Saving());
         EXPECT_EQ(notice.Text(), "Saving...");
         saved(SaveLoadResult::Success, "quicksave_sandbox-4_1");
@@ -110,7 +110,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(notice.Text(), "Saved Sandbox 4.");
         EXPECT_TRUE(notice.Text(SaveNotice::Clock::now() + 6s).empty());
 
-        const auto failed = notice.Begin();
+        const auto failed = notice.Begin("Sandbox 4");
         failed(SaveLoadResult::IOError, "quicksave_sandbox-4_2");
         EXPECT_TRUE(notice.Failed());
         EXPECT_NE(notice.Text().find("could not be written"), std::string_view::npos) << notice.Text();
@@ -120,7 +120,7 @@ namespace Kestrel::Tests
     TEST(KestrelResortSaves, ASaveMayFinishAfterItsSession)
     {
         std::optional<SaveNotice> notice{ std::in_place };
-        const auto done = notice->Begin();
+        const auto done = notice->Begin("Sandbox 1");
         notice.reset();
         done(SaveLoadResult::Success, "quicksave_sandbox-1_0"); // Under ASan: no use after free.
     }

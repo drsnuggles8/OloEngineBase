@@ -3,6 +3,7 @@
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/SaveGame/SaveGameManager.h"
 
 #include "Kestrel/Playtest/ResortSaves.h"
@@ -64,6 +65,33 @@ namespace Kestrel
         bool m_Decorated = false;
         bool m_Maximized = false;
     };
+
+    // What a benchmark runs with, whatever the player's settings are (#2163): KESTREL's default
+    // tier and no vertical sync, so two reports compare. Between frames only, like any settings
+    // change. The player's settings are neither changed nor saved.
+    class BenchmarkSettings
+    {
+      public:
+        static constexpr OloEngine::QualityPreset Preset = OloEngine::QualityPreset::High;
+
+        void Enter();
+        void Restore() const;
+
+      private:
+        OloEngine::QualityTieringSettings m_Tiering;
+        bool m_VSync = false;
+    };
+
+    // The computer a report was made on: names and sizes, nothing that identifies a person.
+    struct MachineIdentity
+    {
+        std::string Processor;
+        u32 LogicalProcessors = 0;
+        u64 PhysicalRamBytes = 0;
+        // "10.0.19045".
+        std::string Windows;
+    };
+    [[nodiscard]] MachineIdentity ReadMachineIdentity();
 
     // Frame() runs after rendering. Each call consumes the previous step's
     // interval and prepares the next one. Each scene gets a fresh pass.
@@ -155,6 +183,11 @@ namespace Kestrel
         }
         // Opens the Load page (--playtest-page=load).
         void ShowSaves();
+        // The Load page's saves, newest resort first.
+        [[nodiscard]] const std::vector<OloEngine::SaveFileInfo>& Saves() const
+        {
+            return m_Saves;
+        }
 
       private:
         using Clock = std::chrono::steady_clock;
@@ -168,6 +201,8 @@ namespace Kestrel
         };
 
         [[nodiscard]] bool WriteReport(bool benchmark);
+        // "Delete this save?" on the Load page, and what happens after the yes.
+        void DrawDelete(Menu::Ui& ui);
 
         std::optional<Stress::Run> m_Run;
         BenchmarkPass m_StartView;
@@ -185,13 +220,15 @@ namespace Kestrel
         std::string m_GPU;
         std::string m_Driver;
         std::string m_Backend;
-        std::string m_Preset;
         std::string m_Path;
         std::string m_SaveSlot;
         std::optional<u32> m_SimulationSpeed;
         std::vector<Credit> m_Credits;
         std::vector<OloEngine::SaveFileInfo> m_Saves;
         std::optional<OloEngine::SaveFileInfo> m_Newest;
+        std::optional<OloEngine::SaveFileInfo> m_Deleting;
+        std::string m_DeleteResult;
+        bool m_DeleteFailed = false;
         SettingsScreen m_Settings;
         OloEngine::TArray<f32> m_SessionSamples;
         Clock::time_point m_Start{};
@@ -199,6 +236,9 @@ namespace Kestrel
         u32 m_Width = 0;
         u32 m_CreditsFrames = 0;
         u32 m_Height = 0;
+        // As the last frame was drawn; a session's report is written while the app shuts down.
+        OloEngine::QualityPreset m_Preset = OloEngine::QualityPreset::High;
+        bool m_VSync = false;
         bool m_ShowCredits = false;
         bool m_ShowSaves = false;
         bool m_LoadError = false;

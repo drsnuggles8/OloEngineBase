@@ -88,6 +88,7 @@ namespace Kestrel
     {
         // A scene starts unpaused, and keys pressed in the scene before it are not its own.
         m_Paused = false;
+        m_Page = Page::Menu;
         m_Requested = PauseAction::None;
         m_PausedFrames = 0;
         m_Returning = false;
@@ -164,6 +165,15 @@ namespace Kestrel
             case PauseAction::Resume:
                 Resume(running);
                 break;
+            case PauseAction::OpenSave:
+                m_Page = Page::Save;
+                m_Name = m_Resort->DefaultName(running);
+                m_NameSelected = true;
+                m_NameError.clear();
+                break;
+            case PauseAction::Save:
+                SaveNamed(running);
+                break;
             case PauseAction::Settings:
                 settings.Open();
                 break;
@@ -186,6 +196,7 @@ namespace Kestrel
     {
         running.SetPaused(true);
         m_Paused = true;
+        m_Page = Page::Menu;
         m_PausedFrames = 0;
         m_PausedAt = SimulatedSecond(running).value_or(0);
         OLO_CORE_INFO("[Menu] Paused at simulated second {}", m_PausedAt);
@@ -229,6 +240,17 @@ namespace Kestrel
             return true;
         }
 
+        if (m_Page == Page::Save)
+        {
+            DrawSavePage(ui);
+            return true;
+        }
+        if (m_Page == Page::Replace)
+        {
+            DrawReplacePage(ui);
+            return true;
+        }
+
         // The mountain is dimmed behind the menu, so the menu reads as the focus.
         ui.BeginWindow("Pause", 520.0f, /*fillHeight=*/false, /*dim=*/true);
         ui.Title("Paused");
@@ -238,6 +260,8 @@ namespace Kestrel
         ui.Spacing();
         if (ui.Button("Resume", true, /*primary=*/true))
             m_Requested = PauseAction::Resume;
+        if (ui.Button("Save", m_Resort && m_Notice))
+            m_Requested = PauseAction::OpenSave;
         if (ui.Button("Settings"))
             m_Requested = PauseAction::Settings;
         if (ui.Button("Return to main menu"))
@@ -245,9 +269,74 @@ namespace Kestrel
         if (ui.Button("Quit to desktop"))
             m_Requested = PauseAction::Quit;
         ui.Spacing();
-        ui.Note("Progress since your last quick save (F5) is lost when you leave.");
+        ui.Note("Progress since your last save is lost when you leave. F5 makes a quick save.");
         ui.EndWindow();
         return true;
+    }
+
+    void MenuFlow::DrawSavePage(Menu::Ui& ui)
+    {
+        ui.BeginWindow("PauseSave", 760.0f, /*fillHeight=*/false, /*dim=*/true);
+        ui.Title("Save");
+        bool submit = ui.TextField("Name", m_Name, m_NameSelected, ResortSaves::kMaxNameCharacters);
+        if (!m_NameError.empty())
+            ui.Warning(m_NameError);
+        ui.Note("A named save stays until you replace or delete it. You find it under Load in the main menu.");
+        ui.Spacing();
+        ui.BeginRow(2);
+        submit |= ui.Button("Save", true, /*primary=*/true);
+        if (ui.Button("Back"))
+            m_Page = Page::Menu;
+        else if (submit)
+            SubmitName();
+        ui.EndRow();
+        ui.EndWindow();
+    }
+
+    void MenuFlow::DrawReplacePage(Menu::Ui& ui)
+    {
+        ui.BeginWindow("PauseReplace", 760.0f, /*fillHeight=*/false, /*dim=*/true);
+        ui.Title("Replace this save?");
+        const auto row = ResortSaves::Describe(*m_Replacing);
+        ui.Text(row.Label);
+        ui.Note(row.Detail);
+        ui.Text("This resort already has a save with this name. Replacing it cannot be undone.");
+        ui.Spacing();
+        ui.BeginRow(2);
+        // The safe answer comes first, so Enter pressed once too often replaces nothing.
+        if (ui.Button("Choose another name"))
+            m_Page = Page::Save;
+        if (ui.Button("Replace"))
+            m_Requested = PauseAction::Save;
+        ui.EndRow();
+        ui.EndWindow();
+    }
+
+    void MenuFlow::SubmitName()
+    {
+        m_Name = ResortSaves::CleanName(m_Name);
+        m_NameSelected = false;
+        m_NameError.clear();
+        m_Replacing.reset();
+        if (m_Name.empty())
+            m_NameError = "Type a name for this save.";
+        else if (m_Notice->Saving())
+            m_NameError = "The last save is still being written. Try again in a moment.";
+        else if (m_Replacing = m_Resort->FindNamed(m_Name); m_Replacing)
+            m_Page = Page::Replace;
+        else
+            m_Requested = PauseAction::Save;
+    }
+
+    void MenuFlow::SaveNamed(Scene& running)
+    {
+        // The player's yes covers the save they were shown, so only its slot is written over.
+        const std::string slot = m_Replacing ? m_Replacing->FilePath.stem().string() : m_Resort->NewNamedSlot();
+        m_Replacing.reset();
+        m_Page = Page::Menu;
+        const auto queued = SaveGameManager::Save(running, slot, m_Name, {}, m_Notice->Begin(m_Name));
+        if (queued != SaveLoadResult::Pending)
+            OLO_CORE_WARN("[Menu] Could not queue the save to {} ({})", slot, ToString(queued));
     }
 
     bool MenuFlow::KeyPressed(const KeyCode key, Scene& running, const bool onGame, SettingsScreen& settings)
@@ -258,6 +347,10 @@ namespace Kestrel
         {
             if (settings.IsOpen())
                 settings.OnEscape();
+            else if (m_Page == Page::Replace)
+                m_Page = Page::Save;
+            else if (m_Page == Page::Save)
+                m_Page = Page::Menu;
             else
                 Resume(running);
             return true;

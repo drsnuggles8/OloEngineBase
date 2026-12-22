@@ -1,0 +1,372 @@
+// OLO_TEST_LAYER: Functional
+
+// The pause menu's named saves and the Load page's Delete (#2163), driven through the menus the
+// way a player drives them: keys and typed characters into the styled UI, with the real save
+// manager on a temporary folder. The saved world is a scene with one marker, so the test needs
+// no game content.
+
+#include "OloEnginePCH.h"
+
+#ifdef OLO_PLATFORM_WINDOWS
+#include "KestrelTestSupport.h"
+#include "Kestrel/Playtest/MenuFlow.h"
+#include "Kestrel/Playtest/PlaytestShell.h"
+#include "Kestrel/Playtest/ResortSaves.h"
+#include "Kestrel/Playtest/SettingsScreen.h"
+#include "Kestrel/Playtest/StyledMenu.h"
+
+#include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/UTF8.h"
+#include "OloEngine/SaveGame/SaveGameManager.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Task/NamedThreads.h"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        using namespace std::chrono_literals;
+
+        class KestrelNamedSave : public ::testing::Test
+        {
+          protected:
+            void SetUp() override
+            {
+                ProjectConfig config;
+                config.Name = "kestrel-named-save";
+                config.AssetDirectory = "Assets";
+                Project::NewInMemory(FreshTempDir("named-save"), config);
+                std::filesystem::create_directories(SaveGameManager::GetSaveDirectory());
+                m_Scene = Scene::Create();
+                m_Scene->SetRenderingEnabled(false);
+                m_Scene->CreateEntity("Marker");
+                m_Scene->OnRuntimeStart();
+                m_Resort.StartNew(ResortSaves::Kind::Sandbox);
+                m_Menu.UseResort(m_Resort, m_Notice);
+            }
+
+            void TearDown() override
+            {
+                m_Scene->SetPaused(false);
+                m_Scene->OnRuntimeStop();
+                Input::DiscardPendingKeyPresses();
+                Project::RestoreActive(m_PreviousProject, m_PreviousAssets);
+            }
+
+            void SetMarker(const f32 x)
+            {
+                m_Scene->FindEntityByName("Marker").GetComponent<TransformComponent>().Translation.x = x;
+            }
+
+            [[nodiscard]] f32 LoadedMarker(const std::string& slot)
+            {
+                auto target = Scene::Create();
+                target->SetRenderingEnabled(false);
+                EXPECT_EQ(SaveGameManager::Load(*target, slot), SaveLoadResult::Success) << slot;
+                const Entity marker = target->FindEntityByName("Marker");
+                return marker ? marker.GetComponent<TransformComponent>().Translation.x : -1.0f;
+            }
+
+            // One frame of the game: the menu acts on the last frame's choice, then draws.
+            void Frame()
+            {
+                (void)m_Menu.Frame(*m_Scene, /*onShell=*/false, /*onGame=*/true, m_Settings);
+                Draw([&]
+                     { (void)m_Menu.Draw(m_Ui, /*onGame=*/true, m_Settings); });
+                Tasks::FNamedThreadManager::Get().GetQueue(Tasks::ENamedThread::GameThread).ProcessAll(true);
+            }
+
+            template<typename Screen>
+            void Draw(const Screen& screen)
+            {
+                m_Ui.Begin(1920, 1080, Menu::Themes()[0], true, { 2.0f, 2.0f });
+                screen();
+                m_Ui.End();
+            }
+
+            void Press(const KeyCode key)
+            {
+                EXPECT_TRUE(m_Ui.OnKey(key)) << "the screen did not take key " << key;
+                Frame();
+                Frame();
+            }
+
+            void Type(const std::string_view text)
+            {
+                for (sizet at = 0; at < text.size();)
+                {
+                    u32 codepoint = 0;
+                    sizet advance = 1;
+                    UTF8::DecodeCodepoint(text, at, codepoint, advance);
+                    at += advance;
+                    (void)m_Ui.OnCharacter(codepoint);
+                }
+                Frame();
+            }
+
+            // Esc in the game, then Save on the pause menu (its second button).
+            void OpenSavePage()
+            {
+                Input::OnKeyAction(Key::Escape, true);
+                m_Scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                Input::OnKeyAction(Key::Escape, false);
+                Frame();
+                ASSERT_TRUE(m_Menu.IsPaused()) << "Esc did not pause the game";
+                Frame();
+                Press(Key::Down);
+                Press(Key::Down);
+                Press(Key::Enter);
+            }
+
+            void WaitForTheSave()
+            {
+                const auto deadline = std::chrono::steady_clock::now() + 30s;
+                while (m_Notice.Saving() && std::chrono::steady_clock::now() < deadline)
+                {
+                    Frame();
+                    std::this_thread::sleep_for(1ms);
+                }
+                EXPECT_FALSE(m_Notice.Saving()) << "the save never reported back";
+            }
+
+            [[nodiscard]] static std::vector<SaveFileInfo> Saves()
+            {
+                return SaveGameManager::EnumerateSaves();
+            }
+
+            Ref<Scene> m_Scene;
+            MenuFlow m_Menu;
+            SettingsScreen m_Settings;
+            Menu::Ui m_Ui;
+            ResortSaves::CurrentResort m_Resort;
+            ResortSaves::Notice m_Notice;
+
+          private:
+            Ref<Project> m_PreviousProject = Project::GetActive();
+            Ref<AssetManagerBase> m_PreviousAssets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+        };
+    } // namespace
+
+    TEST_F(KestrelNamedSave, ATypedNameIsSavedAndLoadedBack)
+    {
+        SetMarker(7.0f);
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        // The offered name is selected: typing replaces it.
+        Type("Before the new lift");
+        Press(Key::Enter);
+        WaitForTheSave();
+        EXPECT_EQ(m_Notice.Text(), "Saved Before the new lift.");
+
+        const auto saves = Saves();
+        ASSERT_EQ(saves.size(), 1u);
+        EXPECT_EQ(saves[0].Metadata.DisplayName, "Before the new lift");
+        EXPECT_EQ(saves[0].Metadata.SlotType, SaveSlotType::Manual);
+        EXPECT_EQ(saves[0].FilePath.stem().string(), "save_sandbox-1_1") << "the name must not reach the file name";
+        SetMarker(1.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 7.0f);
+
+        const auto row = ResortSaves::Describe(saves[0]);
+        EXPECT_EQ(row.Label, "Before the new lift");
+        EXPECT_TRUE(row.Detail.starts_with("Named save, ")) << row.Detail;
+        EXPECT_EQ(ResortSaves::ResortName("save_sandbox-1_1"), "Sandbox 1");
+        ResortSaves::CurrentResort continued;
+        continued.Continue("save_sandbox-1_1");
+        EXPECT_EQ(continued.Id(), "sandbox-1") << "the game continued from it stays in its resort";
+    }
+
+    TEST_F(KestrelNamedSave, TheOfferedNameIsTheResortAndEnterTakesIt)
+    {
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        Press(Key::Enter);
+        WaitForTheSave();
+        const auto saves = Saves();
+        ASSERT_EQ(saves.size(), 1u);
+        EXPECT_EQ(saves[0].Metadata.DisplayName, "Sandbox 1");
+    }
+
+    TEST_F(KestrelNamedSave, AUsedNameIsReplacedOnlyAfterAYes)
+    {
+        SetMarker(1.0f);
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        Type("Opening day");
+        Press(Key::Enter);
+        WaitForTheSave();
+        ASSERT_EQ(Saves().size(), 1u);
+
+        // The same name again, still on the pause menu: a question, and nothing written yet.
+        SetMarker(2.0f);
+        Press(Key::Down);
+        Press(Key::Down);
+        Press(Key::Enter);
+        Type("  Opening day ");
+        Press(Key::Enter);
+        EXPECT_FALSE(m_Notice.Saving());
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 1.0f) << "replaced before the answer";
+
+        // The first answer keeps it, and so does Esc.
+        Press(Key::Down);
+        Press(Key::Enter);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 1.0f);
+        Press(Key::Enter);
+        (void)m_Menu.KeyPressed(Key::Escape, *m_Scene, true, m_Settings);
+        Frame();
+        EXPECT_TRUE(m_Menu.IsPaused()) << "Esc on the question goes one page back, not to the game";
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 1.0f);
+
+        // The second answer replaces that save and only that one.
+        Frame();
+        Press(Key::Enter);
+        Press(Key::Down);
+        Press(Key::Down);
+        Press(Key::Enter);
+        WaitForTheSave();
+        ASSERT_EQ(Saves().size(), 1u) << "the replaced save kept its slot";
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 2.0f);
+
+        // The same name in another resort is another save.
+        m_Resort.StartNew(ResortSaves::Kind::Lab);
+        EXPECT_FALSE(m_Resort.FindNamed("Opening day"));
+    }
+
+    TEST_F(KestrelNamedSave, AQuickSaveNeverTouchesANamedOne)
+    {
+        SetMarker(3.0f);
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        Press(Key::Enter);
+        WaitForTheSave();
+        SetMarker(4.0f);
+        for (int i = 0; i < 4; ++i)
+        {
+            (void)SaveGameManager::QuickSave(*m_Scene, {}, m_Notice.Begin("Sandbox 1"), m_Resort.QuickSave(*m_Scene));
+            WaitForTheSave();
+        }
+        EXPECT_EQ(Saves().size(), 4u) << "three quick saves and the named one";
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 3.0f);
+    }
+
+    TEST_F(KestrelNamedSave, OddNamesAreKeptAsTextAndNeverReachTheDisk)
+    {
+        const std::vector<std::string> names{ "CON", "..\\..\\evil", "a/b:c*?\"<>|", "Zürich – Łódź", "nul.olosave", "100% {0} %s" };
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        for (sizet i = 0; i < names.size(); ++i)
+        {
+            if (i > 0)
+            {
+                Press(Key::Down);
+                Press(Key::Down);
+                Press(Key::Enter);
+            }
+            Type(names[i]);
+            Press(Key::Enter);
+            WaitForTheSave();
+            EXPECT_FALSE(m_Notice.Failed()) << names[i];
+            const auto saved = m_Resort.FindNamed(names[i]);
+            ASSERT_TRUE(saved) << names[i];
+            EXPECT_EQ(saved->FilePath, SaveGameManager::GetSaveFilePath("save_sandbox-1_" + std::to_string(i + 1)));
+        }
+        EXPECT_EQ(Saves().size(), names.size());
+    }
+
+    TEST_F(KestrelNamedSave, ANameIsCleanedAndBounded)
+    {
+        EXPECT_EQ(ResortSaves::CleanName("  two  words \t\n"), "two  words");
+        EXPECT_EQ(ResortSaves::CleanName(" \r\n\x01 "), "");
+        EXPECT_EQ(ResortSaves::CleanName("bad \xFF\xC3 bytes"), "bad  bytes");
+        const std::string longest = ResortSaves::CleanName(std::string(500, 'x'));
+        EXPECT_EQ(longest.size(), ResortSaves::kMaxNameCharacters);
+
+        // The field: nothing but spaces is refused with a reason, and it stops at the longest name.
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        Type("   ");
+        Press(Key::Enter);
+        EXPECT_FALSE(m_Notice.Saving());
+        EXPECT_TRUE(Saves().empty());
+        (void)m_Ui.OnKey(Key::Delete);
+        Frame();
+        Type(std::string(200, 'y'));
+        Press(Key::Backspace);
+        Press(Key::Enter);
+        WaitForTheSave();
+        ASSERT_EQ(Saves().size(), 1u);
+        EXPECT_EQ(Saves()[0].Metadata.DisplayName, std::string(ResortSaves::kMaxNameCharacters - 1, 'y'));
+    }
+
+    TEST_F(KestrelNamedSave, AFolderThatCannotBeWrittenIsReported)
+    {
+        // A file where the folder belongs: every write into it fails, as on a full or read-only disk.
+        const auto folder = SaveGameManager::GetSaveDirectory();
+        std::filesystem::remove_all(folder);
+        std::ofstream(folder) << "not a folder";
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        Press(Key::Enter);
+        WaitForTheSave();
+        EXPECT_TRUE(m_Notice.Failed());
+        EXPECT_NE(m_Notice.Text().find("could not be written"), std::string_view::npos) << m_Notice.Text();
+    }
+
+    TEST_F(KestrelNamedSave, TheLoadPageDeletesASaveOnlyAfterAYes)
+    {
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        Press(Key::Enter);
+        WaitForTheSave();
+        ASSERT_EQ(Saves().size(), 1u);
+
+        PlaytestShell shell;
+        shell.ShowSaves();
+        ASSERT_EQ(shell.Saves().size(), 1u);
+        PlaytestShell::Choice chosen = PlaytestShell::Choice::None;
+        const auto press = [&](const KeyCode key)
+        {
+            EXPECT_TRUE(m_Ui.OnKey(key));
+            for (int i = 0; i < 2; ++i)
+            {
+                Draw([&]
+                     { chosen = std::max(chosen, shell.Draw(m_Ui)); });
+            }
+        };
+        Draw([&]
+             { (void)shell.Draw(m_Ui); });
+        // Back, the save, its Delete.
+        press(Key::Down);
+        press(Key::Down);
+        press(Key::Down);
+        press(Key::Enter);
+        EXPECT_EQ(Saves().size(), 1u) << "deleted before the answer";
+        // Keep it is the first answer; Esc keeps it too.
+        press(Key::Down);
+        press(Key::Enter);
+        EXPECT_EQ(Saves().size(), 1u);
+        press(Key::Down);
+        press(Key::Down);
+        press(Key::Down);
+        press(Key::Enter);
+        EXPECT_TRUE(shell.OnEscape());
+        Draw([&]
+             { (void)shell.Draw(m_Ui); });
+        EXPECT_EQ(Saves().size(), 1u);
+        press(Key::Down);
+        press(Key::Down);
+        press(Key::Down);
+        press(Key::Enter);
+        press(Key::Down);
+        press(Key::Down);
+        press(Key::Enter);
+        EXPECT_TRUE(Saves().empty());
+        EXPECT_TRUE(shell.Saves().empty()) << "the page still lists the deleted save";
+        EXPECT_EQ(chosen, PlaytestShell::Choice::None) << "deleting a save must not load one";
+    }
+} // namespace Kestrel::Tests
+#endif

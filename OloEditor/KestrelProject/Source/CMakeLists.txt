@@ -123,6 +123,7 @@ olo_add_game_module(Kestrel
         Kestrel/Weather/KestrelWeatherComponent.h
     TEST_SOURCES
         Tests/KestrelStressTest.cpp
+        Tests/KestrelNamedSaveTest.cpp
         Tests/KestrelResortSavesTest.cpp
         Tests/GuestCrowdCostTest.cpp
         Tests/GuestCrowdTest.cpp

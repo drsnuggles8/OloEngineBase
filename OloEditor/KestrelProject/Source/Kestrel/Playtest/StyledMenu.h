@@ -87,6 +87,9 @@ namespace Kestrel::Menu
         void OnMouseButton(bool pressed, glm::vec2 at);
         // Wheel notches (y > 0 away from the user) at `at`, in order with the clicks and keys.
         void OnScroll(f32 notches, glm::vec2 at);
+        // A character the player typed; the focused text field takes it on the next frame.
+        // True when a text field has the focus.
+        bool OnCharacter(u32 codepoint);
         // A navigation key while the last frame showed controls: true when it was the menu's.
         bool OnKey(OloEngine::KeyCode key);
         // Whether the last ended frame showed a control the player can use.
@@ -129,7 +132,8 @@ namespace Kestrel::Menu
         // `primary` uses the active fill: the screen's main action.
         bool Button(std::string_view label, bool enabled = true, bool primary = false);
         // The widgets until EndRow share one line in `columns` equal cells.
-        void BeginRow(u32 columns);
+        // With two columns, `firstShare` (0 to 1) gives the first one that share of the width.
+        void BeginRow(u32 columns, f32 firstShare = 0.0f);
         void EndRow();
 
         // A tab strip; returns the tab clicked this frame, else `selected`.
@@ -140,6 +144,11 @@ namespace Kestrel::Menu
         bool Toggle(std::string_view label, bool& value, bool enabled = true);
         // A segmented track from `min` to `max`; click or drag to set. True when it changed.
         bool Slider(std::string_view label, i32& value, i32 min, i32 max, std::string_view suffix);
+        // A line of text the player edits, at most `maxCharacters` long. It takes the focus when
+        // its screen opens. While `selected`, the text is replaced by the first character typed
+        // (Backspace clears it), as a selected default is in any other form. Only characters the
+        // menu fonts carry are taken. True when Enter was pressed in it.
+        bool TextField(std::string_view label, std::string& text, bool& selected, u32 maxCharacters);
         // Two wrapped columns, the left `leftShare` of the width (the Controls table).
         void TableRow(std::string_view left, std::string_view right, f32 leftShare = 0.42f);
 
@@ -196,6 +205,9 @@ namespace Kestrel::Menu
             Activate,
             Decrease,
             Increase,
+            // Backspace and Delete in a text field: the last character, all of it.
+            Erase,
+            Clear,
             // Page Up / Page Down: scroll the screen's scroll region by most of its height.
             PageUp,
             PageDown,
@@ -322,6 +334,10 @@ namespace Kestrel::Menu
         u64 m_FocusId = 0;
         OloEngine::TArray<u64> m_FocusOrder;
         OloEngine::TArray<u64> m_LastFocusOrder;
+        // Characters typed since the last frame, and whether a text field has the focus.
+        OloEngine::TArray<u32> m_Typed;
+        bool m_TextFocused = false;
+        bool m_WasTextFocused = false;
         std::string m_FocusScreen;
         std::string m_FirstWindow;
         bool m_Interactive = false;
@@ -341,6 +357,7 @@ namespace Kestrel::Menu
         ScrollFrame m_Scroll;
         u32 m_RowColumns = 0;
         u32 m_RowColumn = 0;
+        f32 m_RowFirstShare = 0.0f;
         f32 m_RowHeight = 0.0f;
         std::unordered_map<u64, u32> m_IdUses;
         // Each window's content height in units, measured the frame before.
