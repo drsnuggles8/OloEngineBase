@@ -314,10 +314,16 @@ class SkierAuthoringTest(unittest.TestCase):
             self.assertGreater(apart[2], apart[3], steep)
             arms = [sum(over_a_turn(ability, steep, hands)) / 24 for ability in range(4)]
             self.assertGreater(arms[0], arms[2] + .1, steep)
-            self.assertGreater(arms[2], arms[3] + .05, steep)
             # Only a parallel turn goes down and up, and a good skier shows it most.
             bob = [max(h) - min(h) for h in (over_a_turn(ability, steep, lambda joints, _: joints["Hips"][0][1]) for ability in range(4))]
             self.assertGreater(bob[2], 2 * bob[0], steep)
+        # The legs lean out from under the body, an expert's furthest: twice a holiday skier's.
+        def lean(joints, _):
+            return abs(joints["Hips"][0][0] - .5 * (joints["LeftFoot"][0][0] + joints["RightFoot"][0][0]))
+
+        leans = [max(over_a_turn(ability, 0, lean)) for ability in range(4)]
+        self.assertGreater(leans[3], leans[2] + .1)
+        self.assertGreater(leans[3], 2 * leans[1])
         # A beginner on steep ground sits lower and further back than on the nursery slope.
         for axis in (1, 2):
             gentle, hill = (sum(over_a_turn(0, steep, lambda joints, _, axis=axis: joints["Hips"][0][axis])) for steep in (0, 1))

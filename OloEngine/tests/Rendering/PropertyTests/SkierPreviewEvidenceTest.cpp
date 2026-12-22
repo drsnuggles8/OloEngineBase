@@ -376,7 +376,9 @@ namespace OloEngine::Tests
                     const auto current = glm::vec3(rig->m_GlobalTransforms[hips][3]);
                     const f32 step = glm::length(previous - current);
                     ASSERT_TRUE(std::isfinite(step));
-                    largestStep = std::max(largestStep, step);
+                    // The very first update takes the rig out of its bind pose.
+                    if (tick > 0)
+                        largestStep = std::max(largestStep, step);
                     // This trace uses mounted poses throughout. The separate
                     // Walk clip intentionally moves the skis into the hands.
                     for (const auto ski : { left, right })

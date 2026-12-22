@@ -49,6 +49,7 @@ class Manner:
     bow: float = .39       # the trunk forward at the bottom
     hop: float = .030      # the skis lifted where the edges change
     reach: float = 1.0     # how far the pole swings out for its plant
+    flick: float = .40     # when it leaves its trail for that, in cycles: a wrist needs its fifth of a second
     hands: float = .330    # out from the middle, and below the shoulders
     drop: float = -.400
     ahead: float = .16     # how far down its line it looks, in cycles
@@ -77,18 +78,32 @@ MANNERS = {
     ("Beginner", 1): Manner(15, 4.6, 6.0, ahead=.10),
     ("Intermediate", 0): Manner(20, 3.4, 3.8, ahead=.13),
     ("Intermediate", 1): Manner(17, 4.0, 4.4, ahead=.13),
-    ("Good", 0): Manner(24, 3.5, 3.2, low=.735, inside=.165, over=.25, hands=.350, drop=-.380, reach=1.1),
+    ("Good", 0): Manner(24, 3.5, 3.2, low=.735, inside=.195, edge=.46, over=.27, hands=.360, drop=-.370, reach=1.1),
     ("Good", 1): Manner(17, 2.9, 2.8, tall=.895, low=.690, inside=.205, feet=.105, edge=.55, skid=.32, face=.74, over=.32,
                         late=.030, bow=.50, hop=.055, reach=1.1, hands=.385, drop=-.350),
-    ("Expert", 0): Manner(33, 4.0, 3.4, tall=.925, low=.825, inside=.270, feet=.074, edge=.50, skid=.05, face=.55, over=.03,
-                          bow=.26, hop=0, reach=.45, hands=.285, drop=-.455, ahead=.20),
-    ("Expert", 1): Manner(9.5, .85, 1.5, tall=.905, low=.745, inside=.150, feet=.074, edge=.50, skid=.52, face=1.0, over=.30,
-                          bow=.36, hop=.085, reach=.75, hands=.290, drop=-.400, ahead=.75),
+    # As Stein Eriksen skied: the legs far out under a body that stays over the outside ski, the arms open and low.
+    ("Expert", 0): Manner(33, 4.0, 3.4, tall=.920, low=.752, inside=.335, feet=.070, edge=.74, skid=.10, face=.90, over=.34, late=.015,
+                          bow=.36, hop=0, reach=.55, hands=.435, drop=-.400, ahead=.20),
+    ("Expert", 1): Manner(9.5, .85, 1.5, tall=.905, low=.735, inside=.185, feet=.070, edge=.58, skid=.52, face=1.0, over=.33,
+                          bow=.36, hop=.085, reach=.75, flick=.31, hands=.345, drop=-.385, ahead=.75),
 }
 # In deep snow a good skier bobs: down into it, up and nearly out of it, the tips held up.
 POWDER = Manner(15, 1.7, 2.4, tall=.925, low=.690, inside=.110, feet=.072, edge=.24, skid=.10, face=.85, over=.12, bow=.34, hop=.050, reach=.9,
                 hands=.345, drop=-.330, ahead=.40, sink=.130, back=.045)
 TRAIL = dict(px=.16, py=-.60, pz=-.78)
+
+
+def lived_in(style, u, chatter=1.0, side=1.0):
+    """What no two turns share: everybody has a better side, and the snow is never glass. The skis chatter where
+    they are pressed hardest, the knees take it up and the hands follow late."""
+    pressed = .35 + .65 * (.5 - .5 * cos(2 * tau * (u - .04)))
+    bumps = ripple(u, (7, .8, .13), (11, .6, .47), (17, .45, .81)) * pressed * chatter
+    late = ripple(u - .012, (7, .8, .13), (11, .6, .47), (17, .45, .81)) * pressed * chatter
+    better = side * sin(tau * (u - .03))
+    return style.add(
+        height=-.0085 * better + .0060 * bumps, x=-.006 * better, z=.0030 * bumps, pitch=.016 * better - .006 * late, roll=.014 * better + .005 * late,
+        yaw=.030 * better, nod=.006 * late, look=.02 * better, left_edge=.030 * bumps, right_edge=.030 * late, left_yaw=.006 * late, right_yaw=-.006 * bumps,
+        left_arm_y=.014 * better + .009 * late, right_arm_y=.020 * better - .008 * bumps, left_arm_x=.010 * better, left_arm_z=.012 * better, right_arm_z=-.016 * better)
 
 
 def swing(u, m):
@@ -118,12 +133,15 @@ def swing(u, m):
         stays = .484 + .5 / m.length
         plant = pulse(t, .464, .484, stays, stays + .024)
         r = m.reach
+        upright = m.flick + .56 * (.474 - m.flick)
+        # From deep in a short turn there is no room under the hand: the pole goes round the side.
+        aside = min((.40 - m.flick) / .09, 1)
         return Arm(x=m.hands + loop(t, (.10, .005), (.30, .045), (.44, -.015), (.53, -.005), (.70, -.03), (.90, -.025)),
                    y=m.drop + r * loop(t, (.08, .0), (.30, .025), (.38, .055), (.45, .125), (.49, .115), (.55, .050), (.66, .0), (.85, -.020)),
                    z=.270 + r * loop(t, (.08, .010), (.28, -.005), (.38, .060), (.47, .150), (.54, .130), (.66, .060), (.85, .030)),
-                   px=loop(t, (.10, .16), (.34, .18), (.46, .06), (.58, .16), (.80, .17)),
-                   py=loop(t, (.05, -.66), (.30, -.60), (.40, -.66), (.442, -.98), (.474, -.90), (.53, -.84), (.62, -.58), (.80, -.60)),
-                   pz=loop(t, (.05, -.72), (.30, -.76), (.40, -.66), (.442, -.10), (.474, .42 * r), (.53, -.46), (.62, -.84), (.80, -.78)),
+                   px=loop(t, (.10, .16), (m.flick - .06, .18), (upright, mix(.10, .62, aside)), (.474, .06), (.58, .16), (.80, .17)),
+                   py=loop(t, (.05, -.66), (m.flick - .10, -.60), (m.flick, -.66), (upright, mix(-.98, -.72, aside)), (.474, -.90), (.53, -.84), (.62, -.58), (.80, -.60)),
+                   pz=loop(t, (.05, -.72), (m.flick - .10, -.76), (m.flick, -.66), (upright, -.10), (.474, .42 * r), (.53, -.46), (.62, -.84), (.80, -.78)),
                    elbow=r * loop(t, (.10, .10), (.30, .22), (.47, .05), (.70, .08)),
                    tx=m.hands + .07, tz=.10 + .36 * r - m.length * (t - .480), plant=plant)
 
@@ -230,10 +248,10 @@ def linked_turns(phase, ability, steep):
     """Two turns by anybody anywhere: ability 0 (first day) to 1 (racer), steep 0 (nursery slope) to 1."""
     def at(name, s):
         if name == "Beginner":
-            return plough_turns(phase, s)
+            return lived_in(plough_turns(phase, s), phase, 1.0, -.6)
         if name == "Intermediate":
-            return stem_turns(phase, s)
-        return swing(phase, MANNERS[name, s])
+            return lived_in(stem_turns(phase, s), phase, 1.0, 1.4)
+        return lived_in(swing(phase, MANNERS[name, s]), phase, .8 + .5 * s)
 
     place = max(0.0, min(ability, 1.0)) * (len(ABILITIES) - 1)
     first = min(int(place), len(ABILITIES) - 2)

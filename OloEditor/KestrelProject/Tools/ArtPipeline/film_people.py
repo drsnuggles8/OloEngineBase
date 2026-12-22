@@ -28,7 +28,9 @@ sys.path.insert(0, str(SKIER))
 sys.dont_write_bytecode = True
 
 import skier_motion as motion  # noqa: E402
-from skier_pose import JOINTS, axis_angle, skier_pose  # noqa: E402
+from people_motion import BENCH_BEHIND, HANDLES, ROLLER_LENGTH, SEAT, SHOVEL_GRIP, TABLE, WALK_LENGTH  # noqa: E402
+from skier_moves import ACROSS, LANDING, POLING_LENGTH, SITS_AT, TAKE_OFF  # noqa: E402
+from skier_pose import JOINTS, POLE_SHAFT, axis_angle, ease, skier_pose, unit  # noqa: E402
 from skier_turns import ABILITIES, MANNERS  # noqa: E402
 
 NAMES = list(JOINTS)
@@ -157,7 +159,7 @@ def snow_material(name="snow", dark=False):
     shader = nodes["Principled BSDF"]
     shader.inputs["Roughness"].default_value = .6
     if dark:
-        shader.inputs["Base Color"].default_value = (.52, .61, .76, 1)
+        shader.inputs["Base Color"].default_value = (.40, .50, .68, 1)
         return made, None
     where = nodes.new("ShaderNodeTexCoord")
     moved = nodes.new("ShaderNodeMapping")
@@ -167,7 +169,7 @@ def snow_material(name="snow", dark=False):
     patches.inputs["Scale"].default_value, patches.inputs["Detail"].default_value = 1.4, 6
     ramp = nodes.new("ShaderNodeValToRGB")
     ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = .40, .62
-    ramp.color_ramp.elements[0].color, ramp.color_ramp.elements[1].color = (.66, .73, .84, 1), (.86, .89, .94, 1)
+    ramp.color_ramp.elements[0].color, ramp.color_ramp.elements[1].color = (.72, .78, .87, 1), (.86, .89, .94, 1)
     links.new(moved.outputs["Vector"], patches.inputs["Vector"])
     links.new(patches.outputs["Fac"], ramp.inputs[0])
     links.new(ramp.outputs[0], shader.inputs["Base Color"])
@@ -182,7 +184,15 @@ def snow_material(name="snow", dark=False):
     links.new(moved.outputs["Vector"], size.inputs[0])
     links.new(size.outputs[0], relief.inputs["Vector"])
     links.new(relief.outputs["Color"], bend.inputs["Color"])
-    links.new(bend.outputs["Normal"], shader.inputs["Normal"])
+    # And the grain of the snow itself.
+    grain = nodes.new("ShaderNodeTexNoise")
+    grain.inputs["Scale"].default_value, grain.inputs["Detail"].default_value = 55, 3
+    fine = nodes.new("ShaderNodeBump")
+    fine.inputs["Strength"].default_value, fine.inputs["Distance"].default_value = .35, .012
+    links.new(moved.outputs["Vector"], grain.inputs["Vector"])
+    links.new(grain.outputs["Fac"], fine.inputs["Height"])
+    links.new(bend.outputs["Normal"], fine.inputs["Normal"])
+    links.new(fine.outputs["Normal"], shader.inputs["Normal"])
     return made, moved
 
 
@@ -249,7 +259,7 @@ def label(text, at, camera_turn, size=.34):
     curve.body, curve.size, curve.align_x = text, size, "CENTER"
     ink = bpy.data.materials.new("ink")
     ink.use_nodes = True
-    ink.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (.02, .04, .10, 1)
+    ink.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (.01, .015, .03, 1)
     curve.materials.append(ink)
     thing = bpy.data.objects.new("label", curve)
     thing.location, thing.rotation_euler = to_blender(at), camera_turn
@@ -268,11 +278,11 @@ def stage(options):
     world = bpy.data.worlds.new("sky")
     scene.world = world
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs["Color"].default_value = (.36, .52, .78, 1)
-    world.node_tree.nodes["Background"].inputs["Strength"].default_value = .75
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (.42, .60, .90, 1)
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = .95
     bpy.ops.object.light_add(type="SUN", rotation=(math.radians(52), 0, math.radians(38)))
     sun = bpy.context.object.data
-    sun.energy, sun.angle, sun.color = 3.6, math.radians(1.2), (1, .93, .82)
+    sun.energy, sun.angle, sun.color = 5.2, math.radians(1.2), (1, .93, .82)
     camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     scene.collection.objects.link(camera)
     scene.camera = camera
@@ -280,12 +290,13 @@ def stage(options):
     scene.render.engine = "CYCLES"
     c = scene.cycles
     c.device, c.samples, c.use_denoising, c.max_bounces, c.use_adaptive_sampling, c.adaptive_threshold = "CPU", options["samples"], True, 3, True, .05
-    c.denoiser = "OPENIMAGEDENOISE"
+    # The denoiser's own best setting takes three times as long as the picture.
+    c.denoiser, c.denoising_quality, c.denoising_prefilter, c.denoising_use_gpu = "OPENIMAGEDENOISE", "FAST", "NONE", False
     c.use_auto_tile = False
     scene.render.use_persistent_data = True
     scene.render.resolution_x, scene.render.resolution_y = options["res"]
     scene.render.image_settings.file_format = "PNG"
-    scene.view_settings.view_transform, scene.view_settings.look = "AgX", "AgX - Medium High Contrast"
+    scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure = "AgX", "AgX - Medium High Contrast", .35
     return scene, camera
 
 
@@ -308,6 +319,73 @@ class Lane:
     path: object = None    # seconds -> aside, along, heading; None stays
     bare: bool = False
     body: str = ""
+    lift: object = None    # seconds -> metres above the snow
+    props: tuple = ()      # (parts, seconds and joints -> 4 x 4 in the person's frame)
+
+
+def still(at=(0, 0, 0), turn=0.0):
+    """A prop that stays where it is."""
+    place = np.eye(4)
+    place[:3, :3], place[:3, 3] = matrix(axis_angle((0, 1, 0), turn)), at
+    return lambda t, joints: place
+
+
+def in_hand(joint):
+    """A prop on a pole joint, its +Y along the shaft from the point to the top."""
+    shaft = np.array(unit(POLE_SHAFT))
+    side = np.array([1.0, 0, 0])
+    local = np.stack([side, shaft, np.cross(side, shaft)], 1)
+
+    def where(t, joints):
+        place = np.eye(4)
+        place[:3, :3], place[:3, 3] = matrix(joints[joint][1]) @ local, joints[joint][0]
+        return place
+    return where
+
+
+WOOD, STEEL, DARK, RED, WHITE = (.24, .12, .05), (.35, .37, .40), (.03, .03, .035), (.45, .03, .02), (.75, .75, .72)
+
+
+def stand_in(parts):
+    """Simple props, so that a movement makes sense: boxes (x, y, z) and rods ("x" or "y", radius, length), each at a place."""
+    points, faces, slots, shades = [], [], [], []
+    for size, at, colour in parts:
+        base = len(points)
+        if not isinstance(size[0], str):
+            points += [tuple(a + s * b / 2 for a, b, s in zip(at, size, corner)) for corner in
+                       ((-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1))]
+            rows = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (2, 3, 7, 6), (1, 2, 6, 5), (0, 4, 7, 3)]
+        else:
+            axis, radius, long = size
+            n = 20
+            for end in (-long / 2, long / 2):
+                for k in range(n):
+                    a = 2 * math.pi * k / n
+                    c, d = radius * math.cos(a), radius * math.sin(a)
+                    points.append(tuple(x + y for x, y in zip(at, (c, end, d) if axis == "y" else (end, c, d))))
+            rows = [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)] + [tuple(range(n)), tuple(range(n, 2 * n))]
+        faces += [tuple(base + i for i in row) for row in rows]
+        if colour not in shades:
+            shades.append(colour)
+        slots += [shades.index(colour)] * len(rows)
+    mesh = bpy.data.meshes.new("prop")
+    mesh.from_pydata([tuple(p) for p in np.array(points, float) @ TO_BLENDER.T], [], faces)
+    for colour in shades:
+        made = bpy.data.materials.new("prop")
+        made.use_nodes = True
+        made.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*colour, 1)
+        made.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = .7
+        mesh.materials.append(made)
+    mesh.polygons.foreach_set("material_index", slots)
+    thing = bpy.data.objects.new("prop", mesh)
+    bpy.context.scene.collection.objects.link(thing)
+    return thing
+
+
+def put(thing, place):
+    m = np.eye(4)
+    m[:3, :3], m[:3, 3] = TO_BLENDER @ place[:3, :3] @ TO_BLENDER.T, TO_BLENDER @ place[:3, 3]
+    thing.matrix_world = Matrix(m.tolist())
 
 
 def turning(name, speed, start=0.0):
@@ -341,6 +419,7 @@ def playing(*names, starts=None):
 
 
 def side_by_side(scene, camera, bodies, lanes, slope, spacing, shots, fps, lane_fill=60):
+    """`shots`: (seconds, azimuth, elevation) from far off with a long lens, so that everybody is the same size."""
     slope = math.radians(slope)
     world = tilt(slope)
     shade, _ = snow_material("track", dark=True)
@@ -361,7 +440,8 @@ def side_by_side(scene, camera, bodies, lanes, slope, spacing, shots, fps, lane_
                 place[:3, :3], place[:3, 3] = matrix(axis_angle((0, 1, 0), heading)), (aside, 0, along)
                 for row, edge in zip(rows, ski_edges(lane.act(k / fps), place)):
                     row.append(edge)
-        stages.append((lane, x, moved, body, body.person(), [Track(row, shade) for row in rows if row]))
+        stages.append((lane, x, moved, body, body.person(), [Track(row, shade) for row in rows if row and not lane.bare],
+                       [(stand_in(parts), where) for parts, where in lane.props]))
     rope, _ = snow_material("rope", dark=True)
     for i in range(1, len(lanes)):
         x = (i - len(lanes) / 2) * spacing
@@ -371,11 +451,14 @@ def side_by_side(scene, camera, bodies, lanes, slope, spacing, shots, fps, lane_
 
     def show(frame):
         t = frame / fps
-        for lane, x, moved, body, thing, tracks in stages:
+        for lane, x, moved, body, thing, tracks, props in stages:
             aside, along, heading = lane.path(t) if lane.path else (0, 0, 0)
             place = np.eye(4)
-            place[:3, :3], place[:3, 3] = matrix(axis_angle((0, 1, 0), heading)), (x, 0, 0)
-            body.pose(thing, lane.act(t), world @ place)
+            place[:3, :3], place[:3, 3] = matrix(axis_angle((0, 1, 0), heading)), (x, lane.lift(t) if lane.lift else 0, 0)
+            joints = lane.act(t)
+            body.pose(thing, joints, world @ place)
+            for prop, where in props:
+                put(prop, world @ place @ where(t, joints))
             # The object's own frame is Blender's: the run's length is its -Y.
             moved.inputs["Location"].default_value = (aside - x, -along, 0)
             shift = np.eye(4)
@@ -383,17 +466,22 @@ def side_by_side(scene, camera, bodies, lanes, slope, spacing, shots, fps, lane_
             for track in tracks:
                 track.show(pre + frame, world @ shift, (aside - spacing / 2, aside + spacing / 2))
         begun = 0.0
-        for seconds, azimuth, elevation, distance, fov, height in shots:
+        for seconds, azimuth, elevation in shots:
             if t < begun + seconds or (seconds, azimuth) == shots[-1][:2]:
-                target = (0, height, 0)
-                aim(camera, around(target, azimuth, elevation, distance), target, fov)
+                # Everybody with their labels in the frame: across it, and up and down it.
+                a, e = math.radians(azimuth), math.radians(elevation)
+                across = len(lanes) * spacing
+                depth = abs(across * math.sin(a) * math.sin(e))
+                high = max((across * abs(math.cos(a)) + 2.0 * abs(math.sin(a)) + .4) * scene.render.resolution_y / scene.render.resolution_x, 3.1 + depth)
+                target = (0, 1.12, 0)
+                aim(camera, around(target, azimuth, elevation, 30), target, 2 * math.degrees(math.atan(high / 2 / 30)))
                 break
             begun += seconds
         for old in labels:
             bpy.data.objects.remove(old)
         labels.clear()
         for lane, x, *_ in stages:
-            labels.append(label(lane.title, (x, 2.32, 0), camera.rotation_euler))
+            labels.append(label(lane.title, (x, 2.12 + (.24 if len(lanes) > 4 and lanes.index(lane) % 2 else 0), 0), camera.rotation_euler, .24 if spacing > 2 else .15))
 
     return show, total
 
@@ -436,13 +524,122 @@ def abilities(steep):
     return [Lane(ability, *turning("Turns" + ability + ("Steep" if steep else ""), speeds[i][steep])) for i, ability in enumerate(ABILITIES)]
 
 
-FRONT, GAME = (5.5, 8, 9, 15, 24, .95), (5.5, 158, 26, 17, 22, .85)
+def straight_on(speed, stops=None):
+    """Along the run at a speed; `stops` is (from, seconds): it slows down to nothing over that time."""
+    def path(t):
+        if stops and t > stops[0]:
+            gone = min((t - stops[0]) / stops[1], 1)
+            return 0, speed * (stops[0] + stops[1] * (gone - .5 * gone * gone)), 0
+        return 0, speed * t, 0
+    return path
+
+
+def then_stands(t, turned_at):
+    """After Stop the heading turns and Queue goes on, as in the game."""
+    return skier_pose(motion.clip_style("Queue", ((t - turned_at) / CLIPS["Queue"].seconds) % 1), (0, 0, 0), axis_angle((0, 1, 0), -ACROSS))
+
+
+def sequence(*rows):
+    """(clip, start second, first phase, last phase or None for a loop) one after another."""
+    def act(t):
+        for name, begins, first, last in reversed(rows):
+            if t >= begins:
+                share = first + (t - begins) / CLIPS[name].seconds
+                return skier_pose(motion.clip_style(name, share % 1 if last is None else min(share, last)))
+        return skier_pose(motion.clip_style(rows[0][0], 0 if rows[0][3] else (t / CLIPS[rows[0][0]].seconds) % 1))
+    return act
+
+
+def flight(begins, clip, height):
+    """How high the skis are during a jump clip that begins at a second."""
+    def lift(t):
+        share = ((t - begins) / CLIPS[clip].seconds - TAKE_OFF) / (LANDING - TAKE_OFF)
+        return 4 * height * share * (1 - share) if 0 < share < 1 else 0
+    return lift
+
+
+def film_flat(scene, camera, bodies, fps):
+    lanes = [Lane("Skating", sequence(("Skate", -9, 0, None)), straight_on(4.0)), Lane("Double poling", sequence(("DoublePole", -9.5, 0, None)), straight_on(POLING_LENGTH / 1.9)),
+             Lane("Tuck", sequence(("Tuck", -9, 0, None)), straight_on(15)), Lane("Side slip", sequence(("SideSlip", -9, 0, None)), straight_on(1.3))]
+    return side_by_side(scene, camera, bodies, lanes, 6, 2.9, ((4.5, 22, 10), (4.5, 60, 10)), fps)
+
+
+def film_air(scene, camera, bodies, fps):
+    def stopping(t):
+        return sequence(("Straight", -9, 0, None), ("Stop", 1.6, 0, 1))(t) if t < 3.1 else then_stands(t, 3.1)
+    lanes = [Lane("Stop", stopping, straight_on(7, (1.9, 1.0))), Lane("Bump", sequence(("Straight", -8, 0, None), ("Hop", 1.6, 0, 1), ("Straight", 2.4, 0, None)), straight_on(7)),
+             Lane("Jump", sequence(("Straight", -8, 0, None), ("Jump", 1.6, 0, 1), ("Straight", 3.5, 0, None)), straight_on(9), lift=flight(1.6, "Jump", 1.0)),
+             Lane("Jump, landed badly", sequence(("Straight", -8, 0, None), ("JumpBad", 1.6, 0, 1), ("GetUp", 4.6, 0, 1), ("Queue", 6.7, 0, None)), straight_on(9, (2.8, 1.3)), lift=flight(1.6, "JumpBad", .9))]
+    return side_by_side(scene, camera, bodies, lanes, 10, 3.2, ((7.6, 50, 11),), fps)
+
+
+def film_falls(scene, camera, bodies, fps):
+    fast = [(name, sequence(("Straight", -8, 0, None), (name, 1.0, 0, 1), ("GetUp", 3.6, 0, 1), ("Queue", 5.7, 0, None))) for name in ("Fall", "FallForward")]
+    lanes = [Lane("Beginner: sits down", sequence(("Snowplough", -8, 0, None), ("FallBack", 1.0, 0, 1), ("GetUp", 3.6, SITS_AT, 1), ("Queue", 5.2, 0, None)), straight_on(2.6, (1.3, .9))),
+             Lane("Caught an edge", fast[0][1], straight_on(6, (1.2, 1.2))), Lane("At speed: over the front", fast[1][1], straight_on(9, (1.3, 1.6)))]
+    return side_by_side(scene, camera, bodies, lanes, 14, 3.4, ((6.6, 25, 14),), fps)
+
+
+def film_queue(scene, camera, bodies, fps):
+    def waits(*halves):
+        # (clip, half) scenes of three seconds with a rest between them.
+        rows, at = [("Queue", -9.6, 0, None)], .6
+        for name, half in halves:
+            rows += [(name, at, .5 * half, .5 * half + .5), ("Queue", at + .5 * CLIPS[name].seconds, 0, None)]
+            at += .5 * CLIPS[name].seconds + .7
+        return sequence(*rows)
+    lanes = [Lane("Looks round", waits(("Wait", 0), ("Wait", 1), ("WaitCold", 0))), Lane("Tells", waits(("WaitTalk", 0), ("WaitTalk", 0), ("Wait", 1))),
+             Lane("Listens", waits(("WaitTalk", 1), ("WaitTalk", 1), ("WaitCold", 1)), body="Garnet"), Lane("Cold", waits(("WaitCold", 0), ("WaitCold", 1), ("Wait", 0)))]
+    return side_by_side(scene, camera, bodies, lanes, 4, 1.35, ((6.2, 14, 7), (5.4, 35, 9)), fps)
+
+
+def film_lifts(scene, camera, bodies, fps):
+    def taken(board, ride):
+        return sequence(("Wait", -3.0, 0, .5), ("Queue", 0, 0, None), (board, .8, 0, .5), (board, 2.2, .5, 1), (ride, 3.2, 0, None))
+    lanes = [Lane("Moves up", sequence(("Shuffle", -8, 0, None)), straight_on(.55 / .8)), Lane("Takes the bar", taken("BoardBar", "TBar"), lambda t: (0, 2.2 * max(0, t - 2.6), 0)),
+             Lane("Sits down", taken("BoardChair", "Chair"), lambda t: (0, 1.8 * max(0, t - 2.6), 0), lift=lambda t: .9 * ease((t - 3.4) / 2.5))]
+    return side_by_side(scene, camera, bodies, lanes, -12, 2.6, ((8.0, 48, 8),), fps)
+
+
+BENCH = [((1.3, .05, .36), (0, SEAT - .025, -BENCH_BEHIND - .02), WOOD), ((.08, SEAT, .30), (-.5, SEAT / 2, -BENCH_BEHIND - .02), WOOD), ((.08, SEAT, .30), (.5, SEAT / 2, -BENCH_BEHIND - .02), WOOD)]
+MEAL = [((.95, .04, .55), (0, TABLE - .02, .18), WOOD), ((.06, TABLE, .06), (-.40, TABLE / 2, .38), WOOD), ((.06, TABLE, .06), (.40, TABLE / 2, .38), WOOD), (("y", .085, .055), (.0, TABLE + .028, .10), WHITE)]
+
+
+def film_foot(scene, camera, bodies, fps):
+    seat = (BENCH, still())
+    walking = dict(bare=True)
+    lanes = [Lane("Walks", sequence(("WalkShoes", -9, 0, None)), straight_on(WALK_LENGTH / 1.1), **walking), Lane("Waits", sequence(("Stand", -6, 0, None)), body="Garnet", **walking), Lane("Tells", sequence(("Talk", 0, 0, .5), ("Talk", 3.2, 0, .5), ("Talk", 6.4, .5, 1)), **walking),
+             Lane("Listens", sequence(("Talk", 0, .5, 1), ("Talk", 3.2, .5, 1), ("Talk", 6.4, 0, .5)), body="Garnet", **walking),
+             Lane("Sits down, gets up", lambda t: sequence(("Stand", 0, 0, None), ("SitDown", .8, 0, 1), ("Sit", 2.4, 0, None))(t) if t < 8.4 else skier_pose(motion.clip_style("SitDown", max(0, 1 - (t - 8.4) / 1.6))), props=(seat,), **walking),
+             Lane("Eats and drinks", sequence(("Eat", 0, 0, None)), body="Garnet", props=(seat, (MEAL, still())), **walking)]
+    return side_by_side(scene, camera, bodies, lanes, 0, 1.5, ((10.4, 18, 9),), fps)
+
+
+def film_work(scene, camera, bodies, fps):
+    x, y, z = HANDLES
+    sled = [((.62, .10, 1.90), (0, .22, -1.95), WOOD), ((.05, .05, 2.3), (-.27, .05, -1.95), DARK), ((.05, .05, 2.3), (.27, .05, -1.95), DARK), ((.50, .16, 1.50), (0, .34, -1.95), RED)]
+    for side in (-1, 1):
+        for k in range(12):  # a handle: from the sled's nose to the hand
+            f = k / 11
+            sled.append(((.035, .035, .10), (side * (.27 + (x - .27) * f), .25 + (y - .25) * f, -1.05 + (z + 1.05) * f), WOOD))
+    roller = [(("x", .46, 1.5), (0, .46, -1.75), WOOD), ((1.8, .06, .06), (0, .97, .40), WOOD), ((.06, .06, 2.2), (-.85, .72, -.68), WOOD), ((.06, .06, 2.2), (.85, .72, -.68), WOOD)]
+    shovel = [(("y", .018, 1.15), (0, -.15, 0), WOOD), ((.30, .36, .02), (0, -.86, 0), STEEL), ((.13, .03, .03), (0, SHOVEL_GRIP + .01, 0), WOOD)]
+    helper = sequence(("Attendant", 0, 0, 1), ("StopSignal", 6.0, 0, 1), ("Attendant", 9.0, 0, None))
+    lanes = [Lane("Lift attendant", helper), Lane("Patroller with the sled", sequence(("Sled", -9.6, 0, None)), straight_on(3), props=((sled, still()),)), Lane("Instructor", sequence(("Instruct", 0, 0, None))),
+             Lane("Snow roller", sequence(("PullRoller", -9.8, 0, None)), straight_on(ROLLER_LENGTH / 1.4), bare=True, props=((roller, still()),)), Lane("Shovelling", sequence(("Shovel", 0, 0, None)), bare=True, props=((shovel, in_hand("LeftPole")),))]
+    return side_by_side(scene, camera, bodies, lanes, 3, 2.4, ((9.6, 40, 11),), fps)
+
+
+FRONT, GAME = (5.5, 8, 10), (5.5, 155, 30)
 
 
 def films(name, scene, camera, bodies, fps):
     if name in ("abilities-gentle", "abilities-steep"):
         steep = name.endswith("steep")
-        return side_by_side(scene, camera, bodies, abilities(steep), 28 if steep else 11, 3.1, (FRONT, GAME), fps)
+        return side_by_side(scene, camera, bodies, abilities(steep), 28 if steep else 11, 2.8, (FRONT, GAME), fps)
+    groups = {"flat-and-speed": film_flat, "stop-and-jump": film_air, "falls": film_falls, "queue": film_queue, "lifts": film_lifts, "on-foot": film_foot, "at-work": film_work}
+    if name in groups:
+        return groups[name](scene, camera, bodies, fps)
     if name == "hill":
         # From where the game's camera usually is. Good and expert skiers overtake the others.
         steady = [("TurnsBeginner", 3.0, -9, 4, .1, ""), ("TurnsBeginner", 2.7, 7, -2, .6, "Garnet"), ("TurnsBeginner", 3.2, 1, -14, .3, "Slate"),
@@ -495,7 +692,7 @@ def main():
         show, total = films(name, scene, camera, bodies, fps)
         frames = folder / (name + "-frames")
         frames.mkdir(parents=True, exist_ok=True)
-        wanted = [int(float(s) * fps) for s in flags["still"].split(",")] if "still" in flags else range(total)
+        wanted = [min(int(float(s) * fps), total - 1) for s in flags["still"].split(",")] if "still" in flags else range(total)
         for frame in wanted:
             file = frames / f"{frame:04}.png"
             if file.exists() and "still" not in flags:
