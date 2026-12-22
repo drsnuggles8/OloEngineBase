@@ -298,6 +298,15 @@ namespace OloEngine::Tests
                 plate.m_CornerRadii = cases[i].Radii;
                 plate.m_OutlineAngles = cases[i].Angles;
             }
+            // In the next place, a vertical bar of one half-filled star: full above its middle, empty below.
+            const auto star = placeOf(cases.size());
+            Panel(star.x - 10, star.y - 10, 180, 100, Recess, 0, Recess);
+            auto& bar = Widget("Star", star.x, star.y, 80, 80).AddComponent<UIProgressBarComponent>();
+            bar.m_FillMethod = UIFillMethod::Vertical;
+            bar.m_SegmentIcon = "star";
+            bar.m_Value = 0.5f;
+            bar.m_FillColor = paint;
+            bar.m_BackgroundColor = Cyan;
             RunFrames(3);
             std::vector<u8> pixels;
             u32 width = 0, height = 0;
@@ -321,6 +330,23 @@ namespace OloEngine::Tests
                     EXPECT_EQ(inside, probe.Inside) << cases[i].Name << " at " << probe.X << ", " << probe.Y;
                 }
             }
+            // Two pixels around the middle belong to neither half: the edge is antialiased.
+            const auto filledIn = [&](f32 from, f32 to)
+            {
+                u32 count = 0;
+                const auto scale = static_cast<f32>(m_Scale);
+                for (auto y = static_cast<sizet>((star.y + from) * scale); y < static_cast<sizet>((star.y + to) * scale); ++y)
+                {
+                    for (auto x = static_cast<sizet>(star.x * scale); x < static_cast<sizet>((star.x + 80) * scale); ++x)
+                    {
+                        const auto index = y * stride + x * 4;
+                        count += top[index] > 170 && top[index + 1] < 100 && top[index + 2] > 170 ? 1 : 0;
+                    }
+                }
+                return count;
+            };
+            EXPECT_GT(filledIn(0, 38), 50u) << "the star's upper half is filled";
+            EXPECT_EQ(filledIn(42, 80), 0u) << "and its lower half is not";
         }
 
         void CheckLabelOcclusion()

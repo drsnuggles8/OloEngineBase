@@ -379,8 +379,8 @@ void main()
         float distanceToStroke = (texture(u_Texture, sampleUV).r - 0.5) * 6.0;
         float aa = max(fwidth(uv.x), fwidth(uv.y)) * 24.0;
         float alpha = v_Fill.a * clamp(0.5 + distanceToStroke / aa, 0.0, 1.0);
-        // v_Radii.xy keep a part of the icon's width: the filled share of a counted figure.
-        if (alpha <= 0.0 || any(lessThan(uv, vec2(v_Radii.x, 0.0))) || any(greaterThan(uv, vec2(v_Radii.y, 1.0))))
+        // v_Radii keeps a part of the icon's width (xy) and height (zw): the filled share of a counted figure.
+        if (alpha <= 0.0 || any(lessThan(uv, v_Radii.xz)) || any(greaterThan(uv, v_Radii.yw)))
             discard;
         o_Color = vec4(v_Fill.rgb, alpha);
         o_EntityID = v_EntityID;

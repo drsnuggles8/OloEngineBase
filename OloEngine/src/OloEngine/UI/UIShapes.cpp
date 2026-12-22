@@ -100,18 +100,23 @@ namespace OloEngine
                 if (filled < 1.0f)
                 {
                     shape.Fill = bar.m_BackgroundColor;
-                    shape.IconSpan = { filled, 1.0f };
+                    shape.IconSpan = UIShapes::IconSpanAlong(axis, filled, 1.0f);
                     Renderer2D::DrawUIShape(start, cell, shape, entityID);
                 }
                 if (filled > 0.0f)
                 {
                     shape.Fill = bar.m_FillColor;
-                    shape.IconSpan = { 0.0f, filled };
+                    shape.IconSpan = UIShapes::IconSpanAlong(axis, 0.0f, filled);
                     Renderer2D::DrawUIShape(start, cell, shape, entityID);
                 }
             }
         }
     } // namespace
+
+    glm::vec4 UIShapes::IconSpanAlong(int axis, f32 from, f32 to)
+    {
+        return axis == 0 ? glm::vec4(from, to, 0.0f, 1.0f) : glm::vec4(0.0f, 1.0f, from, to);
+    }
 
     UIShape UIShapes::Resolve(const UIPanelComponent& panel, f32 scale)
     {
@@ -175,7 +180,7 @@ namespace OloEngine
         for (int i = 0; i < 4; ++i)
             radii[i] = shape.Pill ? limit : std::min(Metric(radii[i]), limit);
         if (shape.Icon >= 0)
-            radii = { shape.IconSpan, 0.0f, 0.0f };
+            radii = shape.IconSpan;
         if (shape.Material)
             m_Material = shape.Material;
         const f32 outlineSize = OutlineSize(shape, extent);

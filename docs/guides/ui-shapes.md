@@ -158,7 +158,8 @@ signed distance atlas from the round strokes. Cooked games need no loose SVG.
 ## Selected lift example
 
 A progress bar with a `SegmentIcon` draws one icon per segment instead of a block: 28 `figure`s with
-19 filled say "19 of 28", and a rating of 3.9 fills nine tenths of the fourth `star`.
+19 filled say "19 of 28", and a rating of 3.9 fills nine tenths of the fourth `star`, from the left in a
+horizontal bar and from the top in a vertical one.
 
 `AllPaths/UIShapesEvidenceTest.OutlinesCutThePlatesTheyName` draws every outline and reads it back.
 Run `AllPaths/UIShapesEvidenceTest.SelectedLiftCard/Forward` from `OloEditor`.

@@ -26,8 +26,9 @@ namespace OloEngine
         f32 Dash = 0;
         bool Pill = false;
         int Icon = -1;
-        // The part of an icon's width that is drawn, for a figure that is only partly filled.
-        glm::vec2 IconSpan{ 0.0f, 1.0f };
+        // The part of an icon that is drawn, as shares of its width (from, to) and height (from, to):
+        // for a figure that is only partly filled.
+        glm::vec4 IconSpan{ 0.0f, 1.0f, 0.0f, 1.0f };
 
         UIOutline Outline{};
         f32 Size = 0;
@@ -110,6 +111,8 @@ namespace OloEngine
             [[nodiscard]] f32 FillLength(i32 index) const;
         };
         Bar LayoutBar(const UIProgressBarComponent& bar, f32 signedLength, f32 scale);
+        // An icon cut across the bar's axis (0 horizontal, 1 vertical), keeping the share `from` to `to` of it.
+        glm::vec4 IconSpanAlong(int axis, f32 from, f32 to);
         void DrawBar(glm::vec2 position, glm::vec2 size, const UIProgressBarComponent& bar, int entityID, f32 scale);
     } // namespace UIShapes
 } // namespace OloEngine

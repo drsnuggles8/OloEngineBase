@@ -168,6 +168,27 @@ namespace OloEngine::Tests
         EXPECT_EQ(batch.Data()->LineDepth, zero);
     }
 
+    TEST(UIShapesTest, APartlyFilledIconIsCutAcrossTheBarsAxis)
+    {
+        UIShape shape;
+        shape.Icon = UIIconAtlas::Find("star");
+        ASSERT_GE(shape.Icon, 0);
+        UIShapeBatch batch;
+        const auto spanOf = [&](int axis)
+        {
+            shape.IconSpan = UIShapes::IconSpanAlong(axis, 0.0f, 0.5f);
+            batch.Clear();
+            batch.Append({ 0, 0 }, { 20, 20 }, shape, 1);
+            return batch.Data()->Radii; // the shader's width (from, to) and height (from, to)
+        };
+        EXPECT_EQ(spanOf(0), glm::vec4(0.0f, 0.5f, 0.0f, 1.0f)) << "a row of icons fills from the left";
+        EXPECT_EQ(spanOf(1), glm::vec4(0.0f, 1.0f, 0.0f, 0.5f)) << "a column fills from the top";
+        // A whole icon, as an image draws it, keeps everything.
+        batch.Clear();
+        batch.Append({ 0, 0 }, { 20, 20 }, UIShape{ .Icon = shape.Icon }, 1);
+        EXPECT_EQ(batch.Data()->Radii, glm::vec4(0.0f, 1.0f, 0.0f, 1.0f));
+    }
+
     TEST(UIShapesTest, SegmentsPreserveFractionAndTotalWidth)
     {
         UIProgressBarComponent bar;
