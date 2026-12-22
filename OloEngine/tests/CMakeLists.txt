@@ -2451,6 +2451,17 @@ if(CMAKE_GENERATOR MATCHES "^Visual Studio" AND NOT DEFINED CMAKE_GTEST_DISCOVER
 	set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
 endif()
 
+# Discovery runs after every link of this target, so its cost is part of every test build.
+# CMake asks gtest for a JSON listing, which names all ~2,000 suites whatever the filter is,
+# and its parser reads the whole document again for each value: the three calls below took
+# 35-65 s per link for 1,602 cases, and the binary itself needs about 1 s a call. An empty
+# --gtest_output, after CMake's own, leaves no JSON file and selects its text parser: 4-5 s,
+# the same tests and properties, minus the source line an IDE would jump to (#1574).
+set(OLO_TESTS_DISCOVERY_ARGS "")
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.31) # DISCOVERY_EXTRA_ARGS is new in 3.31
+	set(OLO_TESTS_DISCOVERY_ARGS DISCOVERY_EXTRA_ARGS "--gtest_output=")
+endif()
+
 # The mesh-cache, Sandbox registry and heavy filters are disjoint. The suite
 # pass below excludes all three so every case lands in exactly one pass.
 gtest_discover_tests(OloEngine-Tests
@@ -2458,6 +2469,7 @@ gtest_discover_tests(OloEngine-Tests
 	DISCOVERY_TIMEOUT 120
 	TEST_FILTER "${OLO_MESH_CACHE_TESTS}"
 	EXTRA_ARGS ${OLO_TESTS_CTEST_ARGS}
+	${OLO_TESTS_DISCOVERY_ARGS}
 	PROPERTIES RESOURCE_LOCK "olo_mesh_cache" PROCESSORS 2 COST 100
 )
 # The fixtures that load the real Sandbox project and put its tracked
@@ -2471,6 +2483,7 @@ gtest_discover_tests(OloEngine-Tests
 	DISCOVERY_TIMEOUT 120
 	TEST_FILTER "${OLO_SANDBOX_REGISTRY_TESTS}-${OLO_MESH_CACHE_TESTS}:${OLO_HEAVY_TESTS}"
 	EXTRA_ARGS ${OLO_TESTS_CTEST_ARGS}
+	${OLO_TESTS_DISCOVERY_ARGS}
 	PROPERTIES RESOURCE_LOCK "olo_sandbox_registry" PROCESSORS 2 COST 100
 )
 gtest_discover_tests(OloEngine-Tests
@@ -2478,6 +2491,7 @@ gtest_discover_tests(OloEngine-Tests
 	DISCOVERY_TIMEOUT 120
 	TEST_FILTER "${OLO_HEAVY_TESTS}-${OLO_MESH_CACHE_TESTS}"
 	EXTRA_ARGS ${OLO_TESTS_CTEST_ARGS}
+	${OLO_TESTS_DISCOVERY_ARGS}
 	PROPERTIES PROCESSORS 2 COST 100
 )
 # The light majority, one ctest entry per SUITE. Wired the way gtest_discover_tests
