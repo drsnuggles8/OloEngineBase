@@ -72,8 +72,11 @@ Entities:
       TargetTriangleSize: 10
       VirtualTextureEnabled: true
       VTAdaptiveEnabled: true
-      VTCacheTilesWide: 16
-      VTMaxTileBakesPerFrame: 8
+      # 10 km in 8 sectors of 1024 pages: 1 cm texels underfoot. 64 pages gave 15 cm.
+      VTVirtualPagesWide: 2048
+      VTMaxImagePagesWide: 1024
+      VTCacheTilesWide: 32
+      VTMaxTileBakesPerFrame: 16
       VTCompressedCache: true
       AutoMaterial: true
       SplatmapGenResolution: 1024

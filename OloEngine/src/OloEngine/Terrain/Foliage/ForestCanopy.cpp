@@ -14,6 +14,7 @@
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/packing.hpp>
+#include <nlohmann/json.hpp>
 #include <stb_image/stb_image.h>
 
 #include <algorithm>
@@ -95,11 +96,113 @@ namespace OloEngine
                 list.push_back(path);
         }
 
+        // glTF names its images by URI, so "My%20Tree.png" is "My Tree.png" on disk.
+        std::string DecodeUri(std::string_view uri)
+        {
+            const auto hex = [](char ch)
+            { return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10
+                                                     : ch >= 'A' && ch <= 'F'   ? ch - 'A' + 10
+                                                                                : -1; };
+            std::string out;
+            out.reserve(uri.size());
+            for (sizet i = 0; i < uri.size(); ++i)
+            {
+                if (uri[i] == '%' && i + 2 < uri.size() && hex(uri[i + 1]) >= 0 && hex(uri[i + 2]) >= 0)
+                {
+                    out.push_back(static_cast<char>(hex(uri[i + 1]) * 16 + hex(uri[i + 2])));
+                    i += 2;
+                }
+                else
+                    out.push_back(uri[i]);
+            }
+            return out;
+        }
+
+        MeshAlbedoCandidates FindFoliageAlbedosForGltf(const std::filesystem::path& meshFile)
+        {
+            MeshAlbedoCandidates candidates;
+            std::ifstream file(meshFile);
+            const auto gltf = nlohmann::json::parse(file, nullptr, false);
+            if (!gltf.is_object())
+            {
+                OLO_CORE_WARN("ForestCanopy: '{}' is not readable glTF; its far trees are drawn white", meshFile.string());
+                return candidates;
+            }
+            // Element `index` of a top-level array, or null.
+            const auto element = [&](const char* list, const nlohmann::json& index) -> const nlohmann::json*
+            {
+                const auto it = gltf.find(list);
+                if (it == gltf.end() || !it->is_array() || !index.is_number_unsigned() || index.get<u64>() >= it->size())
+                    return nullptr;
+                const nlohmann::json& found = (*it)[index.get<u64>()];
+                return found.is_object() ? &found : nullptr;
+            };
+            const auto field = [](const nlohmann::json* object, const char* key) -> const nlohmann::json*
+            {
+                if (!object || !object->is_object())
+                    return nullptr;
+                const auto it = object->find(key);
+                return it == object->end() ? nullptr : &*it;
+            };
+
+            const std::filesystem::path projectAssets =
+                Project::GetActive() ? std::filesystem::path(Project::GetAssetDirectory()) : std::filesystem::path();
+            const auto addMaterial = [&](const nlohmann::json* material)
+            {
+                const auto* textureIndex = field(field(field(material, "pbrMetallicRoughness"), "baseColorTexture"), "index");
+                const auto* imageIndex = textureIndex ? field(element("textures", *textureIndex), "source") : nullptr;
+                const auto* uri = imageIndex ? field(element("images", *imageIndex), "uri") : nullptr;
+                if (!uri || !uri->is_string() || uri->get_ref<const std::string&>().starts_with("data:"))
+                {
+                    if (textureIndex)
+                        OLO_CORE_WARN("ForestCanopy: '{}' embeds a base colour texture; the far forest reads image files only", meshFile.string());
+                    candidates.HasUntexturedUsedMaterial = true;
+                    return;
+                }
+                const std::string texName = DecodeUri(uri->get_ref<const std::string&>());
+                std::string refusal;
+                const auto resolved = ModelTexturePath::Resolve(meshFile.parent_path(), std::filesystem::path(texName), projectAssets, refusal);
+                if (!resolved)
+                {
+                    OLO_CORE_WARN("ForestCanopy: rejecting material texture path '{}' from '{}': {}", texName, meshFile.string(), refusal);
+                    candidates.HasUntexturedUsedMaterial = true;
+                    return;
+                }
+                const auto* name = field(material, "name");
+                const bool isBark = ForestCanopy::IsBarkMaterial(name && name->is_string() ? name->get_ref<const std::string&>() : "", texName);
+                AppendUniquePath(isBark ? candidates.Fallback : candidates.Preferred, *resolved);
+            };
+
+            const auto* meshes = field(&gltf, "meshes");
+            if (!meshes || !meshes->is_array())
+                return candidates;
+            for (const auto& mesh : *meshes)
+            {
+                const auto* primitives = field(&mesh, "primitives");
+                if (!primitives || !primitives->is_array())
+                    continue;
+                for (const auto& primitive : *primitives)
+                {
+                    const auto* index = field(&primitive, "material");
+                    addMaterial(index ? element("materials", *index) : nullptr);
+                }
+            }
+            return candidates;
+        }
+
         MeshAlbedoCandidates FindFoliageAlbedosForMesh(const std::filesystem::path& meshFile)
         {
             MeshAlbedoCandidates candidates;
-            if (meshFile.empty() || LowerAscii(meshFile.extension().string()) != ".obj")
+            if (meshFile.empty())
                 return candidates;
+            const std::string extension = LowerAscii(meshFile.extension().string());
+            if (extension == ".gltf")
+                return FindFoliageAlbedosForGltf(meshFile);
+            if (extension != ".obj")
+            {
+                OLO_CORE_WARN("ForestCanopy: cannot read the materials of '{}'; the far forest takes the layer's AlbedoPath, or white", meshFile.string());
+                return candidates;
+            }
             std::ifstream obj(meshFile);
             if (!obj)
                 return candidates;
@@ -369,7 +472,7 @@ namespace OloEngine
 
         // Effective linear texture multiplier for a participating species layer:
         //  - Inactive layers (disabled or zero density) skip all file I/O.
-        //  - Authored meshes inspect their used OBJ material maps in precedence
+        //  - Authored meshes inspect their used OBJ or glTF material maps in precedence
         //    order (non-bark foliage before bark), falling through to other
         //    visible parts (or untextured parts via card AlbedoPath / white)
         //    when one map has zero texels surviving AlphaCutoff.

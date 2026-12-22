@@ -11,6 +11,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -308,6 +309,25 @@ namespace OloEngine::Tests
         EXPECT_GT(meanG, meanR + 20.0);
         EXPECT_GT(meanG, meanB + 15.0);
         EXPECT_LT(meanR, 140.0);
+
+        // A glTF tree with the same needles bakes the same far forest. Its bark comes first
+        // and must not colour the crown, and its image name is percent-encoded.
+        std::array<u8, 4 * 4 * 4> bark{};
+        for (sizet i = 0; i < bark.size(); ++i)
+            bark[i] = i % 4 == 0 || i % 4 == 3 ? 255 : 10;
+        ASSERT_NE(stbi_write_png((dir / "Bark.png").string().c_str(), 4, 4, 4, bark.data(), 16), 0);
+        std::filesystem::copy_file(dir / "SpruceBough.png", dir / "Spruce Bough.png", std::filesystem::copy_options::overwrite_existing);
+        const auto gltfPath = dir / "Spruce.gltf";
+        std::ofstream(gltfPath) << R"({"asset":{"version":"2.0"},
+            "images":[{"uri":"Bark.png"},{"uri":"Spruce%20Bough.png"}],
+            "textures":[{"source":0},{"source":1}],
+            "materials":[{"name":"Bark","pbrMetallicRoughness":{"baseColorTexture":{"index":0}}},
+                         {"name":"SpruceFoliage","pbrMetallicRoughness":{"baseColorTexture":{"index":1}}}],
+            "meshes":[{"primitives":[{"attributes":{},"material":0},{"attributes":{},"material":1}]}]})";
+        layers[0].MeshPath = gltfPath.string();
+        const auto gltfImage = ForestImage::FromTrees(kSize, glm::vec2(kExtent), layers, trees, {});
+        ASSERT_EQ(gltfImage.Pixels.Num(), image.Pixels.Num());
+        EXPECT_TRUE(std::ranges::equal(gltfImage.Pixels, image.Pixels)) << "the far forest reads another colour from glTF";
     }
 
     TEST(Forest, CanopyRespectsObjUsemtlAlphaCutoffAndSunIndependence)
