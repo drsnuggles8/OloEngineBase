@@ -384,35 +384,6 @@ namespace Kestrel::Lifts
                 lift.RecentMinutes.RemoveAt(0, stale, EAllowShrinking::No);
         }
 
-        // Cost of `seconds` of operation at `perHour` minor units, carrying the part
-        // below one minor unit in `remainder` so no fraction is ever lost.
-        i64 Accrue(i64 perHour, u32 seconds, u64& remainder)
-        {
-            const u64 owed = static_cast<u64>(perHour) * seconds + remainder;
-            remainder = owed % kSecondsPerHour;
-            return static_cast<i64>(owed / kSecondsPerHour);
-        }
-
-        // Posts the tick's running cost; a refusal keeps it owed and says so once.
-        void Post(Scene& scene, Ledger::LedgerMonth month, Ledger::ExpenseCategory category, i64& unposted, bool& reported, i64 amount)
-        {
-            const i64 owed = unposted + amount;
-            if (owed <= 0)
-                return;
-            auto* ledger = Ledger::Find(scene);
-            const auto error = ledger ? Ledger::RecordExpense(*ledger, kBook, month, category, owed) : Ledger::PostingError::UnknownBook;
-            if (error == Ledger::PostingError::None)
-            {
-                unposted = 0;
-                reported = false;
-                return;
-            }
-            unposted = owed;
-            if (!std::exchange(reported, true))
-                OLO_ERROR("[Kestrel.Lifts] The ledger refused the lifts' {} cost ({}): {} minor units stay owed and are retried every tick.",
-                          Ledger::GetAccountInfo(Ledger::ToAccount(category)).Name, Ledger::Describe(error), owed);
-        }
-
         // ── The clock listener ──────────────────────────────────────────────
 
         bool HasArrears(const Component& lifts)
@@ -420,11 +391,12 @@ namespace Kestrel::Lifts
             return lifts.UnpostedEnergy > 0 || lifts.UnpostedMaintenance > 0 || lifts.UnpostedWages > 0;
         }
 
-        void PostExpenses(Scene& scene, Component& lifts, Ledger::LedgerMonth month, i64 wages, i64 energy, i64 maintenance)
+        void PostExpenses(Scene& scene, Component& lifts, Ledger::LedgerMonth month)
         {
-            Post(scene, month, Ledger::ExpenseCategory::Wages, lifts.UnpostedWages, lifts.WageErrorReported, wages);
-            Post(scene, month, Ledger::ExpenseCategory::Energy, lifts.UnpostedEnergy, lifts.EnergyErrorReported, energy);
-            Post(scene, month, Ledger::ExpenseCategory::Maintenance, lifts.UnpostedMaintenance, lifts.MaintenanceErrorReported, maintenance);
+            constexpr std::string_view whose = "the lifts'";
+            (void)Ledger::PostOwed(scene, kBook, month, Ledger::ExpenseCategory::Wages, lifts.UnpostedWages, lifts.WageErrorReported, whose);
+            (void)Ledger::PostOwed(scene, kBook, month, Ledger::ExpenseCategory::Energy, lifts.UnpostedEnergy, lifts.EnergyErrorReported, whose);
+            (void)Ledger::PostOwed(scene, kBook, month, Ledger::ExpenseCategory::Maintenance, lifts.UnpostedMaintenance, lifts.MaintenanceErrorReported, whose);
         }
 
         u64 NextTick(const Scene& scene, const CalendarConfig& config, const ClockState&, u64 from)
@@ -512,10 +484,10 @@ namespace Kestrel::Lifts
                 if (lift.OperatorSlot != 0)
                 {
                     lifts.OperatorSeconds += running;
-                    wages += Accrue(lifts.Roster.HourlyWage, running, lifts.WageRemainder);
+                    wages += Ledger::AccrueHourly(lifts.Roster.HourlyWage, running, lifts.WageRemainder);
                 }
-                const i64 segmentEnergy = Accrue(machine->EnergyPerHour, running, lift.EnergyRemainder);
-                const i64 segmentMaintenance = Accrue(machine->MaintenancePerHour, running, lift.MaintenanceRemainder);
+                const i64 segmentEnergy = Ledger::AccrueHourly(machine->EnergyPerHour, running, lift.EnergyRemainder);
+                const i64 segmentMaintenance = Ledger::AccrueHourly(machine->MaintenancePerHour, running, lift.MaintenanceRemainder);
                 lift.CostToday += segmentEnergy + segmentMaintenance;
                 energy += segmentEnergy;
                 maintenance += segmentMaintenance;
@@ -543,7 +515,10 @@ namespace Kestrel::Lifts
             }
             const CalendarDate date = Calendar::DateOf(start, config);
             const Ledger::LedgerMonth month{ date.Year, date.Month };
-            PostExpenses(scene, *lifts, month, wages, energy, maintenance);
+            lifts->UnpostedWages += wages;
+            lifts->UnpostedEnergy += energy;
+            lifts->UnpostedMaintenance += maintenance;
+            PostExpenses(scene, *lifts, month);
             ++lifts->Revision;
         }
 
@@ -1366,7 +1341,7 @@ namespace Kestrel::Lifts
 
         // A retry can succeed for just one account. Post clears each balance
         // separately so another retry never charges a successful one again.
-        PostExpenses(scene, *lifts, { year, month }, 0, 0, 0);
+        PostExpenses(scene, *lifts, { year, month });
         ++lifts->Revision;
         return !HasArrears(*lifts);
     }

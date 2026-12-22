@@ -7,13 +7,9 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
-#include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
-#include "Kestrel/Weather/KestrelMicroclimate.h"
-#include "Kestrel/Weather/KestrelWeather.h"
-#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
@@ -37,8 +33,6 @@ namespace Kestrel::Patrol
     {
         using Verdict = GameCommandVerdict;
         using Component = KestrelPatrolComponent;
-
-        constexpr u64 kSecondsPerHour = 3'600;
 
         bool IsRescue(const Task& task)
         {
@@ -137,17 +131,7 @@ namespace Kestrel::Patrol
         // the patrol looks for; ice and chopped-up snow need marking.
         u32 SnowPercent(const Scene& scene, const PlanRun& run)
         {
-            const auto* field = Snow::Find(scene);
-            const auto* weather = Weather::Find(scene);
-            if (!field || !weather || !weather->Microclimate)
-                return 100;
-            const auto uv = Weather::TerrainUV(*weather->Microclimate, { run.SnowX, run.SnowZ });
-            if (!uv)
-                return 100;
-            const auto cell = [](f32 fraction)
-            { return std::min(static_cast<i32>(fraction * Snow::kResolution), Snow::kResolution - 1); };
-            const i32 index = field->Grid.Index(cell(uv->x), cell(uv->y));
-            switch (Snow::Classify(field->Grid[index].Snow, field->Wear[index]))
+            switch (Snow::QualityAt(scene, { run.SnowX, run.SnowZ }))
             {
                 case Snow::Quality::Powder:
                     return 200;
@@ -439,28 +423,14 @@ namespace Kestrel::Patrol
 
         void PostWages(Scene& scene, Component& patrol, Ledger::LedgerMonth month)
         {
-            if (patrol.UnpostedWages <= 0)
-                return;
-            auto* ledger = Ledger::Find(scene);
-            const auto error = ledger ? Ledger::RecordExpense(*ledger, Construction::kBook, month, Ledger::ExpenseCategory::Wages, patrol.UnpostedWages)
-                                      : Ledger::PostingError::UnknownBook;
-            if (error == Ledger::PostingError::None)
-            {
-                patrol.UnpostedWages = 0;
-                patrol.WageErrorReported = false;
-                return;
-            }
-            if (!std::exchange(patrol.WageErrorReported, true))
-                OLO_ERROR("[Kestrel.Patrol] The ledger refused the patrol's wages ({}): {} minor units stay owed and are retried every tick.",
-                          Ledger::Describe(error), patrol.UnpostedWages);
+            (void)Ledger::PostOwed(scene, Construction::kBook, month, Ledger::ExpenseCategory::Wages, patrol.UnpostedWages, patrol.WageErrorReported, "the ski patrol's");
         }
 
         void AccrueWages(Component& patrol, u64 seconds)
         {
-            const u64 owed = static_cast<u64>(patrol.Ways.HourlyWage) * seconds * static_cast<u64>(patrol.Crew.Num()) + patrol.WageRemainder;
-            patrol.WageRemainder = owed % kSecondsPerHour;
-            patrol.WagesToday += static_cast<i64>(owed / kSecondsPerHour);
-            patrol.UnpostedWages += static_cast<i64>(owed / kSecondsPerHour);
+            const i64 wages = Ledger::AccrueHourly(patrol.Ways.HourlyWage, seconds * static_cast<u64>(patrol.Crew.Num()), patrol.WageRemainder);
+            patrol.WagesToday += wages;
+            patrol.UnpostedWages += wages;
         }
 
         // ── The clock listener ──────────────────────────────────────────────

@@ -4,17 +4,12 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
-#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
-#include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
-#include "Kestrel/Weather/KestrelMicroclimate.h"
-#include "Kestrel/Weather/KestrelWeather.h"
-#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Core/Log.h"
@@ -178,21 +173,10 @@ namespace Kestrel::SkiSchool
             return office.Pupils[index];
         }
 
-        // The snow at the school, sampled where its classes meet. A world without a
-        // snowpack (a flat headless network) counts as packed snow, as for a run.
+        // The snow at the school, sampled where its classes meet.
         Snow::Quality SnowAt(const Scene& scene, const School& school)
         {
-            const Snow::Field* field = Snow::Find(scene);
-            const KestrelWeatherComponent* weather = Weather::Find(scene);
-            if (!field || !weather || !weather->Microclimate)
-                return Snow::Quality::Packed;
-            const auto uv = Weather::TerrainUV(*weather->Microclimate, { school.Center.x, school.Center.z });
-            if (!uv)
-                return Snow::Quality::Packed;
-            const auto cell = [](f32 fraction)
-            { return std::min(static_cast<i32>(fraction * Snow::kResolution), Snow::kResolution - 1); };
-            const i32 index = field->Grid.Index(cell(uv->x), cell(uv->y));
-            return Snow::Classify(field->Grid[index].Snow, field->Wear[index]);
+            return Snow::QualityAt(scene, { school.Center.x, school.Center.z });
         }
 
         // ── Money ───────────────────────────────────────────────────────────
@@ -202,32 +186,11 @@ namespace Kestrel::SkiSchool
             return office.UnpostedIncome > 0 || office.UnpostedWages > 0;
         }
 
-        // Posts what is owed; a refusal keeps it owed and is said once.
-        void PostOwed(Scene& scene, Component& office, Ledger::LedgerMonth month)
+        void PostMoney(Scene& scene, Component& office, Ledger::LedgerMonth month)
         {
-            auto* ledger = Ledger::Find(scene);
-            const auto post = [&](i64& owed, bool& reported, std::string_view what, auto&& record)
-            {
-                if (owed <= 0)
-                    return false;
-                const auto error = ledger ? record(owed) : Ledger::PostingError::UnknownBook;
-                if (error == Ledger::PostingError::None)
-                {
-                    owed = 0;
-                    reported = false;
-                    return true;
-                }
-                if (!std::exchange(reported, true))
-                    OLO_ERROR("[Kestrel.SkiSchool] The ledger refused the ski school's {} ({}): {} minor units stay owed and are retried every tick.",
-                              what, Ledger::Describe(error), owed);
-                return false;
-            };
-            const bool paid = post(office.UnpostedIncome, office.IncomeErrorReported, "lesson income", [&](i64 amount)
-                                   { return Ledger::RecordRevenue(*ledger, Construction::kBook, month, Ledger::RevenueCategory::SkiSchool, amount); });
-            (void)post(office.UnpostedWages, office.WageErrorReported, "wages", [&](i64 amount)
-                       { return Ledger::RecordExpense(*ledger, Construction::kBook, month, Ledger::ExpenseCategory::Wages, amount); });
-            if (paid)
-                Economy::RefreshDistressRecovery(scene);
+            constexpr std::string_view whose = "the ski school's";
+            (void)Ledger::PostOwed(scene, Construction::kBook, month, Ledger::RevenueCategory::SkiSchool, office.UnpostedIncome, office.IncomeErrorReported, whose);
+            (void)Ledger::PostOwed(scene, Construction::kBook, month, Ledger::ExpenseCategory::Wages, office.UnpostedWages, office.WageErrorReported, whose);
         }
 
         // ── The clock listener ──────────────────────────────────────────────
@@ -264,14 +227,12 @@ namespace Kestrel::SkiSchool
                 for (const School& school : desk.Schools)
                     instructors += school.Staffed() ? school.Instructors : 0;
                 const u64 open = Calendar::PhaseSecondsBetween(start, start + seconds, config).LiftsOpen;
-                const u64 owed = instructors * static_cast<u64>(desk.Rules->HourlyWage) * open + office->WageRemainder;
-                office->WageRemainder = owed % kSecondsPerHour;
-                const i64 wages = static_cast<i64>(owed / kSecondsPerHour);
+                const i64 wages = Ledger::AccrueHourly(desk.Rules->HourlyWage, instructors * open, office->WageRemainder);
                 office->UnpostedWages += wages;
                 office->WagesToday += wages;
             }
             const CalendarDate date = Calendar::DateOf(start, config);
-            PostOwed(scene, *office, { date.Year, date.Month });
+            PostMoney(scene, *office, { date.Year, date.Month });
             ++office->Revision;
         }
 
@@ -698,7 +659,7 @@ namespace Kestrel::SkiSchool
         Component* office = FindWritable(scene);
         if (!office || !HasArrears(*office))
             return true;
-        PostOwed(scene, *office, { year, month });
+        PostMoney(scene, *office, { year, month });
         ++office->Revision;
         return !HasArrears(*office);
     }

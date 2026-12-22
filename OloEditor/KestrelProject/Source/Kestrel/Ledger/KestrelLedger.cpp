@@ -26,6 +26,7 @@
 #include <optional>
 #include <span>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace Kestrel::Ledger
@@ -1028,6 +1029,53 @@ namespace Kestrel::Ledger
         if (category >= ExpenseCategory::Count)
             return PostingError::InvalidCategory;
         return PostPair(ledger, book, month, ToAccount(category), Account::Cash, amount);
+    }
+
+    Money AccrueHourly(Money perHour, u64 seconds, u64& remainder)
+    {
+        constexpr u64 kSecondsPerHour = 3'600;
+        const u64 owed = static_cast<u64>(perHour) * seconds + remainder;
+        remainder = owed % kSecondsPerHour;
+        return static_cast<Money>(owed / kSecondsPerHour);
+    }
+
+    namespace
+    {
+        template<typename Category>
+        bool PostOwedTo(Scene& scene, BookKey book, LedgerMonth month, Category category, Money& owed, bool& reported, std::string_view whose)
+        {
+            if (owed <= 0)
+                return false;
+            auto* ledger = Find(scene);
+            PostingError error = PostingError::UnknownBook;
+            if constexpr (std::is_same_v<Category, ExpenseCategory>)
+                error = ledger ? RecordExpense(*ledger, book, month, category, owed) : error;
+            else
+                error = ledger ? RecordRevenue(*ledger, book, month, category, owed) : error;
+            if (error == PostingError::None)
+            {
+                owed = 0;
+                reported = false;
+                return true;
+            }
+            if (!std::exchange(reported, true))
+                OLO_ERROR("[Kestrel.Ledger] The ledger refused {} {} ({}): {} minor units stay owed and are retried every tick.",
+                          whose, GetAccountInfo(ToAccount(category)).Name, Describe(error), owed);
+            return false;
+        }
+    } // namespace
+
+    bool PostOwed(Scene& scene, BookKey book, LedgerMonth month, ExpenseCategory category, Money& owed, bool& reported, std::string_view whose)
+    {
+        return PostOwedTo(scene, book, month, category, owed, reported, whose);
+    }
+
+    bool PostOwed(Scene& scene, BookKey book, LedgerMonth month, RevenueCategory category, Money& owed, bool& reported, std::string_view whose)
+    {
+        if (!PostOwedTo(scene, book, month, category, owed, reported, whose))
+            return false;
+        Economy::RefreshDistressRecovery(scene);
+        return true;
     }
 
     PostingError DrawLoan(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, Money principal)

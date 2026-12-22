@@ -1031,27 +1031,6 @@ namespace Kestrel::Guests
             }
         }
 
-        // ── Revenue ─────────────────────────────────────────────────────────
-
-        void PostRevenue(Scene& scene, Ledger::LedgerMonth month, Ledger::RevenueCategory category, i64& owed, bool& reported)
-        {
-            if (owed <= 0)
-                return;
-            auto* ledger = Ledger::Find(scene);
-            const auto error = ledger ? Ledger::RecordRevenue(*ledger, Construction::kBook, month, category, owed)
-                                      : Ledger::PostingError::UnknownBook;
-            if (error == Ledger::PostingError::None)
-            {
-                owed = 0;
-                reported = false;
-                Economy::RefreshDistressRecovery(scene);
-                return;
-            }
-            if (!std::exchange(reported, true))
-                OLO_ERROR("[Kestrel.Guests] The ledger refused {} revenue ({}). {} minor units stay owed and are retried every tick.",
-                          category == Ledger::RevenueCategory::PassSales ? "day-pass" : "food", Ledger::Describe(error), owed);
-        }
-
         // ── Derived state ───────────────────────────────────────────────────
 
         // Drops departed records and rebuilds the wake heap and the occupancy from
@@ -1168,8 +1147,8 @@ namespace Kestrel::Guests
             }
             const CalendarDate date = Calendar::DateOf(start, config);
             const Ledger::LedgerMonth month{ date.Year, date.Month };
-            PostRevenue(scene, month, Ledger::RevenueCategory::PassSales, guests->UnpostedRevenue, guests->RevenueErrorReported);
-            PostRevenue(scene, month, Ledger::RevenueCategory::FoodAndBeverage, guests->UnpostedFood, guests->FoodErrorReported);
+            (void)Ledger::PostOwed(scene, Construction::kBook, month, Ledger::RevenueCategory::PassSales, guests->UnpostedRevenue, guests->RevenueErrorReported, "the guests'");
+            (void)Ledger::PostOwed(scene, Construction::kBook, month, Ledger::RevenueCategory::FoodAndBeverage, guests->UnpostedFood, guests->FoodErrorReported, "the guests'");
             const u32 present = static_cast<u32>(guests->Present.Num()) - guests->Departed;
             guests->PeakToday = std::max(guests->PeakToday, present);
             if (guests->Departed > 1'024 && guests->Departed * 4 > static_cast<u32>(guests->Present.Num()))
