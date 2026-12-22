@@ -34,14 +34,15 @@ A new game starts in 1950, so the first row has to be complete before the later 
 
 | From | Lifts | Buildings | Snow and slopes |
 |---|---|---|---|
-| **1950, the start** | rope tow, T-bar | ticket office, hut, restaurant, parking; ski school and first-aid hut once researched | packing by foot, which needs no model; all piste furniture |
+| **1950, the start** | rope tow; T-bar once researched | ticket office, hut, restaurant, parking; ski school and first-aid hut once researched | packing by foot, which needs no model; all piste furniture |
 | 1952 | — | groomer depot | snow roller |
 | 1955 | **single chair**; tall, short and hold-down towers | — | — |
 | 1958 | **double chair** | — | — |
 | 1962 | — | — | tracked groomer |
 | 1963 | — | pump house | snow gun, hydrant |
 
-Two lifts exist on the first day, the rope tow and the T-bar, and both models are below the bar. The single chair is a
+On the first day a resort can build only the rope tow; the T-bar can be researched at once (5,000). Both models are
+below the bar. The single chair is a
 reference asset because its kit serves the double chair and the T-bar, not because a 1950 start shows it. In part 2
 the rope tow and the T-bar therefore come before the double chair. CP1 asks for one surface lift, so no chairlift is
 needed before CP3.
@@ -61,7 +62,7 @@ and not by the slice.
 | Hut (shelter) | `kestrel.building.hut`; [warm-up stops](../gameplay/guests.md) | 1950 | P0 | CP1 | 5–20 | close | snow, lit; log and stone versions | chimney smoke (effect) | kit | 40,000 | M | below bar |
 | Restaurant with sun terrace | `kestrel.building.restaurant` | 1950 | P0 | CP2 | 2–6 | close | snow, lit; summer terrace | smoke, terrace guests | kit | 40,000 | L | below bar |
 | Parking | `kestrel.building.parking` | 1950 | P1 | CP2 | 1–4 | station | snow-cleared, full and empty | none | kit | 8,000 | S | below bar |
-| Ski school with meeting place | `kestrel.building.ski_school`; #1859 | 1950 | P1 | CP4 | 1–3 | close | snow, lit | none | kit | 40,000 | M | below bar |
+| Ski school with meeting place | `kestrel.building.ski_school`; #1859 | 1950 | P1 | CP5 | 1–3 | close | snow, lit | none | kit | 40,000 | M | below bar |
 | First-aid hut | `kestrel.building.first_aid_hut`; #1857 | 1950 | P1 | CP4 | 2–6 | close | snow, lit | none | kit | 30,000 | S | below bar |
 | Groomer depot | `kestrel.building.groomer_depot`; #1738 | 1952 | P1 | CP4 | 1–2 | station | snow, lit, doors open | doors | kit | 40,000 | M | stand-in (ticket office) |
 | Pump house | `kestrel.building.reservoir`; [W-06](../gameplay/snow-and-weather.md#w-06) | 1963 | P1 | CP4 | 1–3 | station | snow | none | kit | 25,000 | S | stand-in (ticket office) |
@@ -169,7 +170,7 @@ say what the slice needs from them. Budgets are LOD 0 triangles for the body wit
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|
 | Day skiers, women and men (6 outfits) | [U-15](../experience/art-direction.md#u-15) | 1950 | P0 | CP1 | 20,000 | close | 5+ colours; 1950s wool and gabardine, a sleeker 1960s cut | straight run, snowplough, parallel turn, carve, fall, get up, queue, ride chair and T-bar, walk in boots (#1748's list) | kit: `build_skier.py`, body **P** (below) | 9,000 + crowd tiers | 3 variants, stand-in quality; all of these clips exist |
-| Lift attendant, patroller, instructor, groomer crew | #1750, #1857, #1859, #1738 | 1950; crew 1952 | P1 | CP4 | 20–80 | close | winter, rain cape | the skier's; plus help a guest on, stop signal, pull the rescue sled, show an exercise, pull the roller | kit: the skier's body and rig, new clothes and clips | 9,000 | none |
+| Lift attendant, patroller, instructor, groomer crew | #1750, #1857, #1859, #1738 | 1950; crew 1952 | P1 | CP2 attendant, CP4, CP5 instructor | 20–80 | close | winter, rain cape | the skier's; plus help a guest on, stop signal, pull the rescue sled, show an exercise, pull the roller | kit: the skier's body and rig, new clothes and clips | 9,000 | none |
 | Seated and standing visitors on foot | restaurant terrace, **P** | 1950 | P1 | CP2 | 50–200 | close | sun, winter coat | sit, eat and drink, talk, stand, walk in shoes | kit: as above, without skis | 6,000 | none |
 | Children | **P** | 1950 | P2 | CP5 | 1,000s | station | 3 outfits | the skier's clips fitted to a shorter body; sledding | kit: as above, own proportions | 6,000 | none |
 
