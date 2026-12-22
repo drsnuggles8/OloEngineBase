@@ -91,12 +91,11 @@ namespace Kestrel::Tests
             const char* Name; // of its pictures
             std::string_view Type;
             f32 Corridor; // LiftTypes.olocontent, CorridorHalfWidthMetres
-            glm::vec2 Top;
         };
         constexpr std::array<LiftKind, 3> kLiftKinds{ {
-            { "single_chair", "SingleChair", "kestrel.lift.single_chair", 3.0f, kLiftTop },
-            { "t_bar", "TBar", "kestrel.lift.t_bar", 3.0f, kLiftTop },
-            { "double_chair", "DoubleChair", "kestrel.lift.double_chair", 3.5f, kLiftTop },
+            { "single_chair", "SingleChair", "kestrel.lift.single_chair", 3.0f },
+            { "t_bar", "TBar", "kestrel.lift.t_bar", 3.0f },
+            { "double_chair", "DoubleChair", "kestrel.lift.double_chair", 3.5f },
         } };
 
         KestrelConstructionComponent& WritableSite(Scene& scene)
@@ -171,7 +170,7 @@ namespace Kestrel::Tests
                                               Research::ResearchCommand{ ContentRef::FromId(tech), definition->GetInteger("ResearchCost").value() }));
             }
             ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
-            auto line = Shaped(*scene, C::Kind::Lift, kind->Type, { kLiftBottom, kind->Top }, kind->Corridor);
+            auto line = Shaped(*scene, C::Kind::Lift, kind->Type, { kLiftBottom, kLiftTop }, kind->Corridor);
             const auto quote = C::QuotePlacement(*scene, line);
             ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
             line.Uses = quote.Required;
