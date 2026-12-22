@@ -33,6 +33,10 @@ python OloEditor/KestrelProject/Tools/ArtPipeline/build_scans.py --check
 Colour and normal maps are 2048 pixels, about 1,024 per metre (snow: 1024 pixels), ORM maps half that: 12 MiB
 a set on the graphics card. The layout is counted in 1024 units whatever the map size (`MAP_SCALE`).
 
+`TrimVehicle` and the paints `CarPaint<Colour>` belong to the vehicles and have a script of their own, `build_vehicle_sheets.py`
+(layout and painters in `kestrel_vehicle_sheets.py`). A paint has only a colour map, 1024 pixels; `CarPaintNormal` and `CarPaintORM`
+serve all of them.
+
 The scans (about 700 MB) are downloaded once into `~/.cache/kestrel-scans`, checked against the
 pinned hashes, and never committed.
 

@@ -139,7 +139,7 @@ Nothing in this group exists. It is what makes a slope read as a piste rather th
 
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
-| Small cars of the 1950s (4 shapes) | parking fills with arrivals, **P** | 1950 | P1 | CP2 | 40–200 | station | 6 paints, snow on the roof, chains | wheels (P3) | buy or kit, own shapes | 10,000 | L for four | none |
+| [Small cars of the 1950s](../../Assets/Models/Vehicles/README.md) (4 shapes: round saloon, bubble car, family saloon, estate) | parking fills with arrivals, **P** | 1950 | P1 | CP2 | 40–200 | station | 6 paints, snow, skis on the roof; no chains yet | wheels (P3) | kit, own shapes | 10,000 | L for four | made (#2147), not yet judged |
 | Post coach | **P**, how most guests arrived | 1950 | P1 | CP2 | 1–4 | close | snow, lit | wheels, door | buy or kit, own shape | 18,000 | L | none |
 | Delivery lorry | **P** | 1950 | P2 | CP5 | 1–4 | station | — | wheels | buy or kit | 12,000 | M | none |
 | Farm tractor, horse sledge | **P** | 1950 | P3 | CP5 | 1–5 | station | — | — | buy | 12,000 | M | none |

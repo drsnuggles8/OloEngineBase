@@ -1,0 +1,68 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+# The other five paints of each model are descriptors on the same buffer; KestrelVehiclePaints checks them.
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: RoundSaloonDove.gltf
+      Kind: Car
+      Size: [1.57, 1.44, 3.67]
+      Footprint: [-0.75, -1.3, 0.75, 1.35]
+      CloseUps:
+        - [3.1, 1.45, 4.0, 0, 0.62, 0.1, 30]
+        - [0.75, 1.05, 2.95, 0.25, 0.6, 1.6, 38]
+        - [-2.0, 1.3, -3.4, -0.1, 0.7, -1.1, 36]
+        - [1.5, 1.3, 0.75, 0, 0.85, -0.25, 42]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          Smooth panels with exact normals, so the paint mirrors without a ripple; panel gaps, window rubbers, a lining, seats, dashboard and wheel behind clear glass; road dirt and salt on the lower body.
+        Not there yet: >-
+          Lamps do not light; the doors do not open; no tyre chains.
+        Made in: >-
+          about 75 minutes of agent session, with the surface kernel, the vehicle kit and the texture sheets that every later vehicle uses.
+    - Mesh: RoundSaloonSnowWine.gltf
+      Kind: Car
+      Size: [1.57, 1.53, 3.67]
+      Footprint: [-0.75, -1.3, 0.75, 1.35]
+      CloseUps:
+        - [3.0, 1.75, 3.9, 0, 0.68, 0.1, 30]
+        - [1.7, 1.5, 2.6, 0.1, 0.95, 0.8, 40]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          The same car after a night's snow: thick on the roof, thinner on the bonnet and the boot, slipped off the glass.
+        Not there yet: >-
+          The snow has one shape; the windows are clear, not frosted.
+        Made in: >-
+          part of its car.
+    - Mesh: RoundSaloonSkisReed.gltf
+      Kind: Car
+      Size: [1.57, 1.69, 3.67]
+      Footprint: [-0.75, -1.3, 0.75, 1.35]
+      CloseUps:
+        - [3.3, 1.9, -3.7, 0, 0.8, -0.1, 30]
+        - [2.1, 2.0, -2.4, 0, 1.35, -0.3, 40]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          The same car with two ash bars clamped to its drip rails and two pairs of wooden skis strapped on, tips up behind, cables taken off for the drive.
+        Not there yet: >-
+          The skis come from the ski rack's kit in their plain version.
+        Made in: >-
+          part of its car.
+    - Mesh: RoundSaloonWheel.gltf
+      Kind: Wheel
+      Size: [0.14, 0.3, 0.6]
+      Footprint: [-0.1, -0.3, 0.1, 0.3]
+      CloseUps:
+        - [0.75, 0.35, 0.55, 0, 0, 0, 40]
+      Notes:
+        Good: >-
+          The car's wheel by itself, its pivot in the axle's middle, its outer side to +X.
+        Not there yet: >-
+          No game code turns it yet.
+        Made in: >-
+          part of its car.

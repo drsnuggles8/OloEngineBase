@@ -17,6 +17,7 @@ to be, with three reference assets and the budgets' reasons, in the
 | material library | `Tools/ArtPipeline/kestrel_materials.py` → `Assets/Materials/Library/` | seeded tiling PBR sets, each with its import settings |
 | scan-based sets | `Tools/ArtPipeline/kestrel_scans.py`, `build_scans.py` → the same folder | tiles and trim sheets composed from CC0 scans; what new assets use |
 | part kits | `kestrel_alpine_kit.py`, `kestrel_lift_kit.py`, `kestrel_ski_kit.py` | walls, roofs, joinery, snow; towers, sheaves, bullwheels, chairs; skis, bindings, poles |
+| vehicles | `kestrel_shell.py`, `kestrel_vehicle_kit.py`, `kestrel_vehicle_sheets.py`, `build_vehicle_sheets.py` | smooth bodies cut into panels, with exact normals; wheels, lamps, glass, seats, snow; paints that share one mesh ([Vehicles/README.md](../../OloEditor/KestrelProject/Assets/Models/Vehicles/README.md)) |
 | import settings | `<map>.png.oloimport`, `<model>.gltf.oloimport` | BC7/BC5 and colour space per map; auto-LOD settings per model |
 | validate | `OloEngine/src/OloEngine/Asset/Validation/` | `AssetValidation::Validate` against `Tools/ArtPipeline/ArtPipeline.yaml` |
 | capture | `KestrelArtCaptureEvidenceTest`, `contact_sheet.py` | close-up, turntable and strategy-distance frames on both backends, laid out per part |
@@ -126,6 +127,8 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | LiftStation | 24,000 | 2048 | 92 MiB | 3 | 1.5–16 m | BaseAnchor |
 | Building | 40,000 | 2048 | 100 MiB | 3 | 0.3–32 m | BaseCentre |
 | Prop | 15,000 | 2048 | 28 MiB | 3 | 0.2–6 m | BaseCentre |
+| Car | 10,000 | 2048 | 32 MiB | 3 | 1.2–2 m | BaseCentre |
+| Wheel | 1,200 | 2048 | 16 MiB | 2 | 0.2–0.7 m | BaseAnchor |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 
 Library maps are shared, so a part's map memory is the most it can add, not what it adds: a

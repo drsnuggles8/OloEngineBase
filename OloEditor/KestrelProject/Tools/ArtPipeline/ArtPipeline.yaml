@@ -70,3 +70,24 @@ ArtPipeline:
       Height: [1.5, 2.1]
       MaxBelowGround: 0.05
       Pivot: BaseCentre
+    # Cars, coaches and what belongs to them (#2147 part 2).
+    # A car park shows up to 200 of them; each state (bare, snow, skis) keeps the budget. Paint 3 MiB, TrimVehicle, snow or TrimSki.
+    - Kind: Car
+      MaxTriangles: 10000
+      MaxTextureSize: 2048
+      MaxTextureMiB: 32
+      MinLodLevels: 3
+      Height: [1.2, 2.0]
+      MaxBelowGround: 0.05
+      Pivot: BaseCentre
+      RequireFootprint: true
+    # A wheel by itself, to turn: the pivot is its axle's middle, so half of it lies below.
+    - Kind: Wheel
+      MaxTriangles: 1200
+      MaxTextureSize: 2048
+      MaxTextureMiB: 16
+      MinLodLevels: 2
+      Height: [0.2, 0.7]
+      MaxBelowGround: 0.7
+      Pivot: BaseAnchor
+      RequireFootprint: true
