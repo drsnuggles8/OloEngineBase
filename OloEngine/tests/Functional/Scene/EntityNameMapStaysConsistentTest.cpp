@@ -117,6 +117,9 @@ TEST_F(EntityNameMapStaysConsistentTest, RestoredSceneKeepsItsNameIndex)
     auto beta = restored->TryGetEntityWithUUID(m_B.GetUUID());
     ASSERT_TRUE(beta);
 
+    // Restored entities are created under a placeholder name first.
+    EXPECT_FALSE(restored->FindEntityByName("Entity")) << "the index still holds a placeholder name";
+
     // The tag is changed behind the index's back, so only the index can still
     // answer to the old name. Without it the lookup falls back to the tags.
     beta->GetComponent<TagComponent>().Tag = "Changed";

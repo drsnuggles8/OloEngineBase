@@ -858,6 +858,7 @@ namespace OloEngine
 
             // Create entity with the saved UUID
             Entity entity = staging.CreateEntityWithUUID(uuid, "");
+            const std::string createdName = entity.GetComponent<TagComponent>().Tag;
 
             bool loadFailed = false;
             std::optional<std::vector<u8>> materialData;
@@ -992,6 +993,10 @@ namespace OloEngine
 
                 // Unknown component types are silently skipped (forward compatible)
             }
+
+            // The tag was read straight into its component, so the name index still
+            // holds the entity under the name it was created with.
+            staging.UpdateEntityName(static_cast<entt::entity>(entity), createdName, entity.GetComponent<TagComponent>().Tag);
 
             if (materialData)
             {
