@@ -101,7 +101,7 @@ def valley(snow: float = 0.0) -> art.Builder:
         for k in range(4):
             b.box((-0.32 + rng.uniform(-0.02, 0.02), FLOOR + 0.515 + 0.055 * k, 0.14 + rng.uniform(-0.01, 0.01)), (0.46, 0.052, 0.34), "TrimJoinery:red" if k % 2 else "TrimJoinery:stain", yaw=rng.uniform(-4, 4), bevel=0.018)
     if snow:
-        limit = (-HALF - 1.10, z0 - 1.10, HALF + 1.35, z1 + 0.95)
+        limit = (-HALF - 2.05, z0 - 2.05, HALF + 2.05, z1 + 0.95)
 
         def height(side: str, x: float) -> float:
             if side == "front":
@@ -174,7 +174,7 @@ def top(snow: float = 0.0) -> art.Builder:
     with walls["back"]:  # it faces the arriving chairs
         b.picture(HALF + 0.11 - 0.85, PLATE + 0.30, 1.70, 0.34, 0.070, 0.030, "TrimSigns:doppellift", "TrimJoinery:stain", margin=0.035)
     if snow:
-        limit = (-HALF - 1.10, z0 - 0.75, HALF + 1.10, z1 + 1.15)
+        limit = (-HALF - 2.05, z0 - 0.75, HALF + 2.05, z1 + 2.05)
 
         def height(side: str, x: float) -> float:
             if side == "back":

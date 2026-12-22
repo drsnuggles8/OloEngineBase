@@ -91,7 +91,7 @@ def valley(snow: float = 0.0) -> art.Builder:
     st.fence(b, [(-2.74, 2.55), (-2.80, 3.70)], rng, side=1, snow=snow * 0.35)
     with b.push((-0.10, 0, -3.95)):
         walls, roof = st.hut(b, rng, 2.7, 2.3, 2.30, 3.20, 0.36, [("front", 0.75, 1.20, 1.20, 0.90), ("left", 0.70, 1.20, 0.80, 0.85)], ("right", 0.62, 0.30, 0.86, 1.90),
-                             stovepipe=(-0.72, -0.35), snow=snow, limit=(-2.35, -1.95, 2.35, 1.75) if snow else None, seed=11.0)
+                             stovepipe=(-0.72, -0.35), snow=snow, limit=(-2.75, -2.55, 2.75, 1.95) if snow else None, seed=11.0)
         with walls["back"]:
             b.picture(0.72, 1.70, 1.25, 0.25, 0.066, 0.028, "TrimSigns:schlepplift", "TrimJoinery:stain", margin=0.03)
             kit.lamp(b, 1.35, 2.42)
@@ -105,7 +105,7 @@ def valley(snow: float = 0.0) -> art.Builder:
         slope.snow_mound(b, 0.0, 0.0, 1.15, 1.10, 0.36, 7.0, below=st.DEEP * 0.4)
         slope.snow_mound(b, -2.72, 2.05, 0.55, 0.60, 0.24, 9.0, below=st.DEEP * 0.4)
         for k, (x, z) in enumerate(((2.86, 0.62), (2.90, 2.10), (2.88, 3.55), (-2.74, 2.55), (-2.80, 3.70))):
-            slope.snow_mound(b, x, z, 0.36, 0.40, 0.16, 12.0 + k, below=0.8, sides=8, rings=3)
+            slope.snow_mound(b, x, z, 0.36, 0.40, 0.16, 12.0 + k, below=0.8, sides=7, rings=3)
     return b
 
 

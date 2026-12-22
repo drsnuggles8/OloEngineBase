@@ -8,8 +8,8 @@ AssetSpec:
   Parts:
     - Mesh: TBarTower.gltf
       Kind: LiftTower
-      Size: [3.26, 7.49, 1.05]
-      Footprint: [-0.6, -0.6, 0.6, 0.6]
+      Size: [3.27, 7.49, 1.05]
+      Footprint: [-0.55, -0.55, 0.55, 0.55]
       CloseUps:
         - [2.8, 7.7, 2.9, 0.4, 6.7, 0, 42]
         - [2.0, 1.4, -3.2, 0, 1.3, 0, 48]
@@ -55,8 +55,8 @@ AssetSpec:
           about 75 minutes of agent session for the four stations with their kit and texture sheets.
     - Mesh: TBarValleyStationSnow.gltf
       Kind: LiftStation
-      Size: [7.08, 6.38, 9.98]
-      Footprint: [-3.55, -5.9, 3.55, 4.1]
+      Size: [7.08, 6.38, 10.55]
+      Footprint: [-3.55, -6.5, 3.55, 4.1]
       CloseUps:
         - [2.6, 1.75, 5.2, -0.2, 3.0, 0, 52]
         - [3.4, 2.4, -7.6, -0.2, 1.7, -4.2, 40]

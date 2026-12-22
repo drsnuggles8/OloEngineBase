@@ -256,8 +256,8 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
         walked += length
         after = sides[(k + 1) % 4]
         corner = foot[-1][0]
-        for i in (1, 2, 3):
-            t = math.pi / 2 * i / 4
+        for i in range(1, 6):
+            t = math.pi / 2 * i / 6
             turn = (out[0] * math.cos(t) + after[3][0] * math.sin(t), out[1] * math.cos(t) + after[3][1] * math.sin(t))
             foot.append((corner, turn, 0.5 * (height(name, length) + height(after[0], 0.0)), walked))
     total = walked
@@ -278,9 +278,9 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
         (px, pz), (nx, nz), _, s = foot[k]
         turn = math.tau * s / total
         wander = ripple(math.cos(turn) * total * 0.10, math.sin(turn) * total * 0.10, seed)
-        h = max(0.015, levels[k] * (1 + 0.22 * wander))
+        h = max(0.015, levels[k] * (1 + 0.40 * wander))
         room = min(((limit[2] if nx > 0 else limit[0]) - px) / nx if abs(nx) > 1e-6 else math.inf, ((limit[3] if nz > 0 else limit[1]) - pz) / nz if abs(nz) > 1e-6 else math.inf) - 0.02
-        run = min(room - 0.10, (0.55 + 1.55 * h) * (1 + 0.20 * ripple(math.sin(turn) * total * 0.13, math.cos(turn) * total * 0.13, seed + 5)))
+        run = min(room - 0.10, (0.60 + 1.90 * h) * (1 + 0.28 * ripple(math.sin(turn) * total * 0.13, math.cos(turn) * total * 0.13, seed + 5)))
         t = spacing[round(v * rows)]
         r = room * t
         q = min(1.0, r / run)
