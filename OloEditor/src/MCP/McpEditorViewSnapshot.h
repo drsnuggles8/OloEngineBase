@@ -8,6 +8,10 @@
 // more, so its cleanup runs from the game-thread queue, where the host may be gone.
 // The snapshot therefore keeps copies of the context's functions and calls none of
 // them once the context has expired.
+//
+// A command that moves the camera or resizes the viewport to stay there notes its
+// request. One that arrives while the view is borrowed was answered with success, so
+// it is what comes back, not the older state the borrower found.
 // =============================================================================
 
 #include "MCP/McpServer.h"
@@ -20,6 +24,24 @@
 
 namespace OloEngine::MCP
 {
+    // Main thread only, after the camera has moved. Not for a tool that puts the
+    // camera back, and not for the user's mouse: a nudge during a capture starts
+    // from the capture's pose, so there is no view of the user's to keep.
+    inline void NoteCameraRequest(const EditorMcpContext& context)
+    {
+        if (!context.GetCameraPose)
+            return;
+        context.ViewRequests->Camera = context.GetCameraPose();
+        ++context.ViewRequests->CameraCount;
+    }
+
+    // Main thread only. 0x0: the override was cleared.
+    inline void NoteViewportRequest(const EditorMcpContext& context, glm::uvec2 size)
+    {
+        context.ViewRequests->Viewport = size;
+        ++context.ViewRequests->ViewportCount;
+    }
+
     // Main thread only.
     class McpEditorViewSnapshot
     {
@@ -30,6 +52,9 @@ namespace OloEngine::MCP
             McpEditorViewSnapshot snapshot;
             snapshot.m_ContextAlive = context.Alive;
             snapshot.m_GetActiveScene = context.GetActiveScene;
+            snapshot.m_Requests = context.ViewRequests;
+            snapshot.m_CameraCount = context.ViewRequests->CameraCount;
+            snapshot.m_ViewportCount = context.ViewRequests->ViewportCount;
             if (context.GetCameraPose && context.RestoreCameraPose)
             {
                 snapshot.m_Pose = context.GetCameraPose();
@@ -56,10 +81,13 @@ namespace OloEngine::MCP
             if (m_ContextAlive.expired())
                 return;
             if (m_Pose)
-                m_RestoreCameraPose(*m_Pose);
-            // 0x0 clears the override: there was none.
+                m_RestoreCameraPose(m_Requests->CameraCount == m_CameraCount ? *m_Pose : m_Requests->Camera);
             if (m_SetViewportSizeOverride)
-                m_SetViewportSizeOverride(m_ViewportOverride.x, m_ViewportOverride.y);
+            {
+                // 0x0 clears the override: there was none.
+                const glm::uvec2 size = m_Requests->ViewportCount == m_ViewportCount ? m_ViewportOverride : m_Requests->Viewport;
+                m_SetViewportSizeOverride(size.x, size.y);
+            }
         }
 
         // The scene open now, or null when there is none or the editor is gone.
@@ -73,6 +101,9 @@ namespace OloEngine::MCP
       private:
         std::weak_ptr<const bool> m_ContextAlive;
         std::function<Ref<Scene>()> m_GetActiveScene;
+        std::shared_ptr<const McpViewRequests> m_Requests;
+        u64 m_CameraCount = 0;
+        u64 m_ViewportCount = 0;
         std::optional<McpCameraPose> m_Pose;
         std::function<void(const McpCameraPose&)> m_RestoreCameraPose;
         glm::uvec2 m_ViewportOverride{ 0u, 0u };

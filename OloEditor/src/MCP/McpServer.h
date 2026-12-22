@@ -250,6 +250,18 @@ namespace OloEngine::MCP
         u32 ViewportHeight = 0;
     };
 
+    // The camera and viewport size a command last asked the editor to KEEP, and how
+    // many did. A capture tool that borrows the view puts back what it found, or,
+    // when a request came in while it held the view, that request
+    // (McpEditorViewSnapshot.h). Main thread only.
+    struct McpViewRequests
+    {
+        u64 CameraCount = 0;
+        McpCameraPose Camera;
+        u64 ViewportCount = 0;
+        glm::uvec2 Viewport{ 0u, 0u }; // 0x0: the override was cleared
+    };
+
     // Outcome of a consented script reload (issue #306), returned by
     // EditorMcpContext::ReloadScriptAssembly. `Available` is false when C# scripting
     // is not compiled into this build or the engine has no core assembly loaded — the
@@ -717,6 +729,8 @@ namespace OloEngine::MCP
         // The override in force, 0x0 when there is none, so a tool that borrows
         // the viewport can put back what it found.
         std::function<glm::uvec2()> GetViewportSizeOverride;
+        // See McpViewRequests. Written through NoteCameraRequest / NoteViewportRequest.
+        std::shared_ptr<McpViewRequests> ViewRequests = std::make_shared<McpViewRequests>();
         // Expires with this context. The functions here capture the editor, so a
         // main-thread job that can outlive the server (a cleanup queued by a
         // cancelled call) checks it before it calls a copy of one.

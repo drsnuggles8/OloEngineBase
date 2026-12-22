@@ -328,6 +328,44 @@ TEST_F(McpBorrowedView, AQueuedCleanupPutsTheCameraAndTheViewportOverrideBack)
     EXPECT_FALSE(admission.CleanupFailed());
 }
 
+// Another command moves the camera and sizes the viewport while a benchmark capture
+// holds both, and is told it succeeded. The capture's cleanup must not undo that,
+// also when the capture has moved the camera again since.
+TEST_F(McpBorrowedView, ARequestMadeWhileTheViewIsBorrowedIsWhatComesBack)
+{
+    const auto borrowed = McpEditorViewSnapshot::Take(m_Server.Context());
+    m_Editor.Yaw = 2.0f;
+    m_Editor.Override = { 1920u, 1080u };
+    ASSERT_FALSE(Call("olo_camera_set_pose", Pose())["result"].value("isError", false));
+    ASSERT_FALSE(Call("olo_viewport_set_size", { { "width", 640 }, { "height", 360 } })["result"].value("isError", false));
+    m_Editor.Yaw = 3.0f;
+    borrowed.Restore();
+    EXPECT_FLOAT_EQ(m_Editor.Yaw, glm::radians(90.0f));
+    EXPECT_EQ(m_Editor.Override, glm::uvec2(640u, 360u));
+
+    // Clearing the override is a request too. The camera request above is older than
+    // this borrow, so it does not come back.
+    m_Editor.Yaw = kUserYaw;
+    const auto again = McpEditorViewSnapshot::Take(m_Server.Context());
+    m_Editor.Override = { 1920u, 1080u };
+    ASSERT_FALSE(Call("olo_viewport_set_size", { { "reset", true } })["result"].value("isError", false));
+    m_Editor.Yaw = 2.0f;
+    again.Restore();
+    EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
+    EXPECT_EQ(m_Editor.Override, glm::uvec2(0u, 0u));
+}
+
+// A tool that borrows the camera itself asks for nothing to be kept.
+TEST_F(McpBorrowedView, AScreenshotDuringACaptureIsNotARequest)
+{
+    const auto borrowed = McpEditorViewSnapshot::Take(m_Server.Context());
+    m_Editor.Yaw = 2.0f;
+    ASSERT_FALSE(Call("olo_screenshot", { { "camera", Pose() } })["result"].value("isError", false));
+    EXPECT_FLOAT_EQ(m_Editor.Yaw, 2.0f);
+    borrowed.Restore();
+    EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
+}
+
 TEST_F(McpBorrowedView, AQueuedRestoreCallsNothingOnceTheEditorIsGone)
 {
     FakeEditor gone;

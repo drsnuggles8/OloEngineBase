@@ -50,6 +50,7 @@ namespace OloEngine::MCP
             const Json pose = host.MarshalRead([&host, request]() -> Json
                                                {
                 ApplyCameraRequest(host.Context(), request);
+                NoteCameraRequest(host.Context());
                 return PoseToJson(host.Context().GetCameraPose()); });
             return ToolResult::Structured(pose);
         }
@@ -66,6 +67,7 @@ namespace OloEngine::MCP
             const Json pose = host.MarshalRead([&host, request]() -> Json
                                                {
                 ApplyCameraRequest(host.Context(), request);
+                NoteCameraRequest(host.Context());
                 return PoseToJson(host.Context().GetCameraPose()); });
             return ToolResult::Structured(pose);
         }
@@ -85,6 +87,7 @@ namespace OloEngine::MCP
                                                  {
                 if (!host.Context().FrameEntity(idValue))
                     return Json{ { "__error", "No entity with that UUID in the active scene." } };
+                NoteCameraRequest(host.Context());
                 Json j = PoseToJson(host.Context().GetCameraPose());
                 j["framedEntity"] = std::to_string(idValue);
                 return j; });
@@ -114,6 +117,7 @@ namespace OloEngine::MCP
             const Json result = host.MarshalRead([&host, width, height, reset]() -> Json
                                                  {
                 host.Context().SetViewportSizeOverride(width, height);
+                NoteViewportRequest(host.Context(), { width, height });
                 Json j;
                 j["override"] = !reset;
                 if (!reset)

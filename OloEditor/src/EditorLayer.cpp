@@ -15,6 +15,7 @@
 #include "MCP/McpServerPanel.h"
 #include "MCP/McpTools.h"
 #include "MCP/McpEditorPanels.h"
+#include "MCP/McpEditorViewSnapshot.h"
 #include "MCP/McpEditorDebugDraw.h"
 #include "MCP/McpEditorActions.h"
 #include "OloEngine/Renderer/Preview/AssetPreviewRenderer.h"
@@ -4962,6 +4963,9 @@ namespace OloEngine
             // ~37° downward: a top-down-ish overview that shows the terrain's flat
             // (grass) tops rather than a grazing angle full of steep rock faces.
             m_EditorCamera.Focus(center, distance, 0.0f, 0.65f);
+            // A capture tool holding the camera must not put the last scene's view back.
+            if (m_McpServer)
+                MCP::NoteCameraRequest(m_McpServer->Context());
         }
     }
 
