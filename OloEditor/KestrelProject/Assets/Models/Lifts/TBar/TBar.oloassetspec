@@ -1,16 +1,40 @@
-# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2150).
 # Size is each part's bounding box in metres (x, y up, z along the line). Footprint is the ground
 # rectangle [x0, z0, x1, z1] the part stands in, which the lift tool reserves (#1741); a carrier hangs.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
 AssetSpec:
   Version: 1
   Parts:
     - Mesh: TBarTower.gltf
       Kind: LiftTower
-      Size: [3.8, 7.68, 1.2]
-      Footprint: [-0.7, -0.7, 0.7, 0.7]
+      Size: [3.26, 8.79, 1.05]
+      Footprint: [-0.6, -0.6, 0.6, 0.6]
+      CloseUps:
+        - [2.8, 7.7, 2.9, 0.4, 6.7, 0, 42]
+        - [2.0, 1.4, -3.2, 0, 1.3, 0, 48]
+      Reference: docs/content/reference/t-bar-kalte-herberge-1971.jpg
+      Notes:
+        Good: >-
+          A tube mast with crossarm and ladder like the photograph's, a ribbed base plate, clamped arm and struts, two spoked sheaves under each rope.
+        Not there yet: >-
+          The photograph is of 1971 and shows a drive mast; that a line tower of the 1950s looked like this is a guess (the 1966 photograph shows portals of tube). No snow on the arms; every tower carries the number 7.
+        Made in: >-
+          about 20 minutes of agent session for all four parts, research apart.
     - Mesh: TBarCarrier.gltf
       Kind: LiftCarrier
-      Size: [1.16, 3.09, 0.36]
+      Size: [1.16, 3.05, 0.38]
+      CloseUps:
+        - [0.8, -0.9, 1.5, 0.03, -1.25, 0, 42]
+        - [0.8, -2.5, 1.4, 0, -2.8, 0, 45]
+      Reference: docs/content/reference/t-bar-kalte-herberge-1971.jpg
+      Notes:
+        Good: >-
+          Bent hanger that clears the sheaves, spring drum in its fork, wooden shank and drooping bar with steel cheeks. In the game only the cable pays out; drum and bar keep their shape.
+        Not there yet: >-
+          The red drum is a guess (the photographs show white or bare metal); it is kept from the first model because it reads from far away. The cable hangs straight down instead of trailing back to the riders.
+        Made in: >-
+          part of the same 20 minutes.
     - Mesh: TBarValleyStation.gltf
       Kind: LiftStation
       Size: [9.45, 4.16, 7.1]
