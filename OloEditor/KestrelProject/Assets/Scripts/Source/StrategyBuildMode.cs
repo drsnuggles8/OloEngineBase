@@ -343,20 +343,33 @@ namespace Kestrel
         }
 
         private (string Status, string Controls, float Growth, int Layout) m_LaidReadout;
+        private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
 
-        // Bottom left, growing upwards with its words and the player's text size (#2097).
+        // Bottom left, growing upwards with its words and the player's text size (#2097). Where a panel at
+        // the right edge needs part of its width it is narrower; the key help then goes while it would make
+        // the readout taller than it was (Settings > Controls has every key).
         private void LayReadout()
         {
             var now = (m_LastStatus, m_Controls?.Text, UiText.Growth, HudLayout.Revision);
             if (now.Equals(m_LaidReadout))
                 return;
-            float pad = KestrelChrome.HasForm ? 14 : 12, width = HudLayout.Grow(520, 0.62f), inner = width - 2 * pad;
-            float status = UiText.Wrap(m_Status, inner, 28), controls = UiText.Wrap(m_Controls, inner, 30);
-            float height = Math.Max(80, 10 + status + 4 + controls + 8);
-            SetRect(m_Readout?.Entity, new Vector2(12, -12), new Vector2(width, height));
-            SetRect(m_Controls?.Entity, new Vector2(12 + pad, -20), new Vector2(inner, controls));
-            SetRect(m_Status?.Entity, new Vector2(12 + pad, -24 - controls), new Vector2(inner, status));
-            HudLayout.Set(readoutTop: HudLayout.Canvas.Y - 12 - height);
+            float pad = KestrelChrome.HasForm ? 14 : 12, full = HudLayout.Grow(520, 0.62f), width = Math.Min(full, HudLayout.FreeRight - 12);
+            (float Status, float Controls, float Height) Size(float inner, bool help)
+            {
+                float status = UiText.Wrap(m_Status, inner, 28), controls = help ? UiText.Wrap(m_Controls, inner, 30) + 4 : 0;
+                return (status, controls, Math.Max(80, 10 + status + controls + 8));
+            }
+            var rest = Size(full - 2 * pad, true);
+            var laid = width < full - 0.5f ? Size(width - 2 * pad, true) : rest;
+            bool withHelp = laid.Height <= rest.Height + 0.5f;
+            if (!withHelp)
+                laid = Size(width - 2 * pad, false);
+            SetRect(m_Readout?.Entity, new Vector2(12, -12), new Vector2(width, laid.Height));
+            m_Visibility.SetShown(m_Controls?.Entity, withHelp);
+            if (withHelp)
+                m_Visibility.Place(m_Controls?.Entity, new Vector2(12 + pad, -20), new Vector2(width - 2 * pad, laid.Controls - 4));
+            SetRect(m_Status?.Entity, new Vector2(12 + pad, -20 - laid.Controls), new Vector2(width - 2 * pad, laid.Status));
+            HudLayout.Set(readoutTop: HudLayout.Canvas.Y - 12 - laid.Height, readoutRight: 12 + width, toolsBottom: HudLayout.Canvas.Y - 12 - rest.Height);
             m_LaidReadout = (m_LastStatus, m_Controls?.Text, UiText.Growth, HudLayout.Revision);
         }
 

@@ -175,7 +175,8 @@ namespace Kestrel.UI
             if (x + total > speedLeft)
             {
                 x = HudLayout.Margin;
-                y = barBottom + KestrelStyle.TileGap;
+                // Below the speeds as well where the row reaches under them.
+                y = (x + total > speedLeft ? Math.Max(barBottom, speedBottom) : barBottom) + KestrelStyle.TileGap;
                 below = y + height;
             }
             foreach (Item item in beside)
@@ -194,7 +195,7 @@ namespace Kestrel.UI
                 if (item.Holder != null)
                     column = Math.Max(column, UiText.Width(item.Label) + 16);
             column = Math.Max(column, UiText.Width(m_ProblemsLabel) + 16);
-            float bottom = HudLayout.ReadoutTop - KestrelStyle.PanelGap;
+            float bottom = HudLayout.ToolsBottom - KestrelStyle.PanelGap;
             float left = HudLayout.Margin, at = top;
             at = LayCard(state, m_Dock, m_DockTitle, false, left, at, column, icon, 44, 7) + KestrelStyle.PanelGap;
             float maps = CardHeight(true, icon, 38, 5);
@@ -315,7 +316,7 @@ namespace Kestrel.UI
             KestrelChrome.Clear(m_Dock?.GetComponent<UIPanelComponent>());
             KestrelChrome.Clear(m_Maps?.GetComponent<UIPanelComponent>());
             float top = Math.Max(HudLayout.AuthoredTop, barBottom + KestrelChrome.Px(24));
-            float bottom = HudLayout.ReadoutTop - KestrelChrome.Px(24);
+            float bottom = HudLayout.ToolsBottom - KestrelChrome.Px(24);
             float icon = KestrelChrome.Px(26) * g, height = 0, label = 0;
             foreach (Item item in m_Items)
             {
@@ -474,7 +475,7 @@ namespace Kestrel.UI
             KestrelChrome.Clear(m_Dock?.GetComponent<UIPanelComponent>());
             KestrelChrome.Clear(m_Maps?.GetComponent<UIPanelComponent>());
             float top = Math.Max(HudLayout.AuthoredTop, barBottom + KestrelChrome.Px(26));
-            float bottom = HudLayout.ReadoutTop - KestrelChrome.Px(24), first = top + KestrelChrome.Px(9);
+            float bottom = HudLayout.ToolsBottom - KestrelChrome.Px(24), first = top + KestrelChrome.Px(9);
             float knob = KestrelChrome.Px(40) * HudLayout.Instrument(KnobGrowth), height = knob + KestrelChrome.Px(9), label = 0;
             foreach (Item item in m_Items)
             {

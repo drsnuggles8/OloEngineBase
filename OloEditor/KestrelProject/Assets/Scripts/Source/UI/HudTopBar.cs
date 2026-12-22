@@ -43,7 +43,8 @@ namespace Kestrel.UI
         // The year at the foot of the notebook's date stamp, and the scale bar along its map.
         private readonly UITextComponent m_Year;
         private readonly Entity m_Scale, m_ScaleMarks;
-        private readonly float m_AuthoredTop;
+        // The scene's own position; a saved scene can hold the bar where a theme moved it.
+        private const float AuthoredTop = 9;
         private int m_ShownMinute = -1;
 
         public HudTopBar(Func<string, Entity> find, WidgetVisibility visibility)
@@ -74,7 +75,6 @@ namespace Kestrel.UI
             m_Year = Text("HUD Year");
             m_Scale = find("HUD Scale");
             m_ScaleMarks = find("HUD Scale Marks");
-            m_AuthoredTop = m_Bar?.GetComponent<UIRectTransformComponent>()?.AnchoredPosition.Y ?? 9;
             m_Gauge = find("HUD Gauge Face");
             m_GaugeHand = find("HUD Gauge Hand");
             m_GaugeHub = find("HUD Gauge Hub");
@@ -268,7 +268,7 @@ namespace Kestrel.UI
             var barRect = m_Bar.GetComponent<UIRectTransformComponent>();
             // A beam starts beyond the window's edge, as if it came out of a wall; the map lies in the corner.
             bool map = KestrelChrome.IsNotebook;
-            var corner = new Vector2(map ? 0 : KestrelStyle.Form == KestrelForm.Boards ? -KestrelChrome.Px(20) : HudLayout.Margin, map ? 0 : m_AuthoredTop);
+            var corner = new Vector2(map ? 0 : KestrelStyle.Form == KestrelForm.Boards ? -KestrelChrome.Px(20) : HudLayout.Margin, map ? 0 : AuthoredTop);
             if (barRect != null && (Math.Abs(barRect.AnchoredPosition.X - corner.X) > 0.25f || Math.Abs(barRect.AnchoredPosition.Y - corner.Y) > 0.25f))
                 barRect.AnchoredPosition = corner;
             if (barRect != null && (Math.Abs(barRect.SizeDelta.X - size.X) > 0.5f || Math.Abs(barRect.SizeDelta.Y - size.Y) > 0.5f))

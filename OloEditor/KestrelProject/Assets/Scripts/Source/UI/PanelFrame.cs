@@ -8,15 +8,18 @@ namespace Kestrel.UI
     internal static class UiText
     {
         /// <summary>How much larger than authored the player's text is drawn: 1 at 100 % and below, up to
-        /// 3. Icons, buttons and panel widths grow with it.</summary>
+        /// 3. Icons, buttons and panel widths grow with it. The player's minimum font size can draw the
+        /// words larger still; what is measured (Measure, Width, Line) follows them all the way.</summary>
         public static float Growth
         {
             get
             {
                 float authored = KestrelChrome.BodyType;
-                return Math.Max(1, KestrelChrome.RenderedFontSize(authored) / authored);
+                return Math.Max(1, Math.Min(MostGrowth, KestrelChrome.RenderedFontSize(authored) / authored));
             }
         }
+
+        private const float MostGrowth = 3;
 
         /// <summary>The canvas units a label takes, wrapped at <paramref name="width"/> (0: one line per
         /// newline). An estimate where the font has no glyph data (a check without the engine's fonts).</summary>
@@ -75,17 +78,32 @@ namespace Kestrel.UI
         public static float RailRight { get; private set; } = 67;
         /// <summary>Where the status feed starts, or the canvas' lower edge.</summary>
         public static float FeedTop { get; private set; } = 600;
+        /// <summary>The status feed's left and right edge.</summary>
+        public static float FeedLeft { get; private set; } = 540;
+        public static float FeedRight { get; private set; } = 960;
         /// <summary>Where the build readout at the bottom left starts.</summary>
         public static float ReadoutTop { get; private set; } = 628;
+        public static float ReadoutRight { get; private set; } = 532;
+        /// <summary>How far down the tools may reach: the readout's top at its full width, so that a panel
+        /// that makes it narrower moves no tool.</summary>
+        public static float ToolsBottom { get; private set; } = 628;
+        /// <summary>Where the room of the readout and the feed ends: at the canvas' margin, or before what
+        /// is open at the right edge.</summary>
+        public static float FreeRight { get; private set; } = 1280 - Margin;
+        /// <summary>The least height the overlay legend can have, 0 while no overlay is on, and its left edge.</summary>
+        public static float LegendLeast { get; private set; }
+        public static float LegendLeft { get; private set; } = 1280;
         public static int Revision { get; private set; } = 1;
 
-        public static void Set(Vector2? canvas = null, float? leftTop = null, float? rightTop = null, float? railRight = null, float? feedTop = null, float? readoutTop = null)
+        public static void Set(Vector2? canvas = null, float? leftTop = null, float? rightTop = null, float? railRight = null, float? feedTop = null, float? feedLeft = null,
+                               float? feedRight = null, float? readoutTop = null, float? readoutRight = null, float? toolsBottom = null, float? freeRight = null,
+                               float? legendLeast = null, float? legendLeft = null)
         {
-            bool moved = false;
             Vector2 size = canvas ?? Canvas;
-            moved |= Differs(size.X, Canvas.X) || Differs(size.Y, Canvas.Y);
-            moved |= Differs(leftTop ?? LeftTop, LeftTop) || Differs(rightTop ?? RightTop, RightTop);
-            moved |= Differs(railRight ?? RailRight, RailRight) || Differs(feedTop ?? FeedTop, FeedTop) || Differs(readoutTop ?? ReadoutTop, ReadoutTop);
+            bool moved = Moves(size.X, Canvas.X) || Moves(size.Y, Canvas.Y) || Moves(leftTop, LeftTop) || Moves(rightTop, RightTop) || Moves(railRight, RailRight) ||
+                         Moves(feedTop, FeedTop) || Moves(feedLeft, FeedLeft) || Moves(feedRight, FeedRight) || Moves(readoutTop, ReadoutTop) ||
+                         Moves(readoutRight, ReadoutRight) || Moves(toolsBottom, ToolsBottom) || Moves(freeRight, FreeRight) ||
+                         Moves(legendLeast, LegendLeast) || Moves(legendLeft, LegendLeft);
             if (!moved)
                 return;
             Canvas = size;
@@ -93,11 +111,49 @@ namespace Kestrel.UI
             RightTop = rightTop ?? RightTop;
             RailRight = railRight ?? RailRight;
             FeedTop = feedTop ?? FeedTop;
+            FeedLeft = feedLeft ?? FeedLeft;
+            FeedRight = feedRight ?? FeedRight;
             ReadoutTop = readoutTop ?? ReadoutTop;
+            ReadoutRight = readoutRight ?? ReadoutRight;
+            ToolsBottom = toolsBottom ?? ToolsBottom;
+            FreeRight = freeRight ?? FreeRight;
+            LegendLeast = legendLeast ?? LegendLeast;
+            LegendLeft = legendLeft ?? LegendLeft;
             ++Revision;
         }
 
-        private static bool Differs(float a, float b) => Math.Abs(a - b) > 0.25f;
+        private static bool Moves(float? to, float from) => to is float value && Math.Abs(value - from) > 0.25f;
+
+        /// <summary>Puts the status feed beside the build readout, near the middle of the lower edge; where
+        /// what is open at the right leaves no room there, above the readout, unless a panel on the left
+        /// stands there. False: there is no room for <paramref name="least"/> units, and the feed waits.</summary>
+        public static bool PlaceFeed(float want, float least, bool leftPanel, out float left, out float width, out float bottom)
+        {
+            const float middleFromRight = 530; // as authored
+            left = ReadoutRight + KestrelStyle.PanelGap;
+            bottom = Canvas.Y - 8;
+            if (FreeRight - left < least && !leftPanel)
+            {
+                left = RailRight + KestrelStyle.PanelGap;
+                bottom = ReadoutTop - KestrelStyle.PanelGap;
+            }
+            width = Math.Min(want, FreeRight - left);
+            if (width < least)
+                return false;
+            left = Math.Max(left, Math.Min(Canvas.X - middleFromRight - width * 0.5f, FreeRight - width));
+            return true;
+        }
+
+        /// <summary>How tall a panel in the middle can be before it covers the readout or the feed.</summary>
+        public static float RoomAt(float top, float left, float right)
+        {
+            float bottom = Canvas.Y - Margin;
+            if (left < ReadoutRight)
+                bottom = Math.Min(bottom, ReadoutTop - KestrelStyle.PanelGap);
+            if (left < FeedRight && right > FeedLeft)
+                bottom = Math.Min(bottom, FeedTop - KestrelStyle.PanelGap);
+            return bottom - top;
+        }
 
         /// <summary>How tall a panel on the left or in the middle that starts at <paramref name="top"/> can
         /// be before it covers the build readout or the status feed.</summary>
@@ -148,8 +204,6 @@ namespace Kestrel.UI
         public Entity Panel { get; }
         public float Width { get; private set; }
         public float Height { get; private set; }
-        /// <summary>The height it takes from where MoveTo put it, a gable included.</summary>
-        public float Taken => Height + Ridge;
         /// <summary>Whether the middle holds more than it shows.</summary>
         public bool Scrolls => m_Scroll != null && m_ContentHeight > m_ViewHeight + 0.5f;
 
@@ -340,9 +394,7 @@ namespace Kestrel.UI
         public float Fit(float head, float content, float foot, float most)
         {
             most -= Ridge;
-            // Never less than two lines of the middle: below that the panel runs past its limit instead.
-            float least = Math.Min(content, 2.5f * KestrelChrome.RenderedFontSize(KestrelChrome.BodyType) * 1.36f);
-            float view = Math.Max(least, Math.Min(content, most - head - foot));
+            float view = Math.Max(LeastMiddle(content), Math.Min(content, most - head - foot));
             if (m_Scroll == null)
                 view = content;
             m_ContentHeight = content;
@@ -372,6 +424,44 @@ namespace Kestrel.UI
             }
             return head + view;
         }
+
+        // Never less than two lines of the middle: below that the panel runs past its limit instead.
+        private static float LeastMiddle(float content) => Math.Min(content, 2.5f * KestrelChrome.RenderedFontSize(KestrelChrome.BodyType) * 1.36f);
+
+        /// <summary>The least height a panel with this content can have, a gable included.</summary>
+        public static float LeastHeight(float head, float content, float foot) => Ridge + head + LeastMiddle(content) + foot;
+
+        /// <summary>Fit for a panel at the right edge from <paramref name="top"/> down: to the canvas' margin,
+        /// or to the overlay legend where the panel can leave it its least height.</summary>
+        public float FitAtRight(float head, float content, float foot, float top)
+        {
+            float most = HudLayout.Canvas.Y - HudLayout.Margin - top;
+            if (HudLayout.LegendLeast > 0)
+            {
+                float above = most - HudLayout.LegendLeast - KestrelStyle.PanelGap;
+                if (above >= LeastHeight(head, content, foot))
+                    most = above;
+            }
+            return Fit(head, content, foot, most);
+        }
+
+        /// <summary>Where the panel stands on the canvas: left, top, right and bottom, a gable included. All
+        /// zero while it is hidden.</summary>
+        public Vector4 Box
+        {
+            get
+            {
+                if (m_Rect == null || !m_Visibility.IsShown(Panel))
+                    return Vector4.Zero;
+                Vector2 at = m_Rect.AnchoredPosition, size = m_Rect.SizeDelta, anchor = m_Rect.AnchorMin, pivot = m_Rect.Pivot;
+                float left = anchor.X * HudLayout.Canvas.X + at.X - pivot.X * size.X, top = anchor.Y * HudLayout.Canvas.Y + at.Y - pivot.Y * size.Y;
+                return new Vector4(left, top - Ridge, left + size.X, top + size.Y);
+            }
+        }
+
+        /// <summary>Whether two boxes cover each other by more than a unit; a hidden panel's covers nothing.</summary>
+        public static bool Overlap(Vector4 a, Vector4 b) =>
+            a.X < b.Z - 1 && b.X < a.Z - 1 && a.Y < b.W - 1 && b.Y < a.W - 1;
 
         /// <summary>Puts the panel at a canvas position (its anchor and pivot are the scene's).</summary>
         public void MoveTo(float x, float y) => m_Visibility.Place(Panel, new Vector2(x, y + Ridge), m_Rect?.SizeDelta ?? Vector2.Zero);

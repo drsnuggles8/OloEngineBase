@@ -25,10 +25,7 @@ namespace Kestrel.UI
             ShowActions(building);
             m_Visibility.SetShown(m_LiftPanel, lift != null || building != null);
             if (lift == null && building == null)
-            {
-                m_Dock?.LeaveRoomBelow(0);
                 return;
-            }
 
             bool route = building != null && m_BuildMode?.Construction.IsRouteAsset(building.Id) == true;
             bool isLift = route && m_BuildMode.Construction.IsLift(building.Id);
@@ -142,7 +139,7 @@ namespace Kestrel.UI
             float demolish = removes ? Math.Max(78, UiText.Width(remove.Label) + 20) : 0;
             bool stacked = removes && details + demolish + 6 > width;
             float top = form ? KestrelChrome.Px(8) : 7, foot = top + buttonHeight * (stacked ? 2 : 1) + (stacked ? 5 : 0) + (form ? KestrelChrome.Px(20) : 10);
-            float at = m_LiftFrame.Fit(head, y, foot, HudLayout.Canvas.Y - HudLayout.RightTop - HudLayout.Margin);
+            float at = m_LiftFrame.FitAtRight(head, y, foot, HudLayout.RightTop);
             m_LiftFrame.MoveTo(-HudLayout.Margin - (form ? KestrelChrome.Px(14) : 0), HudLayout.RightTop);
             m_Visibility.SetShown(m_LiftFooterRule, !form);
             m_Visibility.Place(m_LiftFooterRule, new Vector2(0, at), new Vector2(panel, 1));
@@ -153,7 +150,6 @@ namespace Kestrel.UI
                 m_Visibility.Place(remove.Entity, new Vector2(stacked ? pad : pad + width - demolish, at + top + (stacked ? buttonHeight + 5 : 0)), new Vector2(demolish, buttonHeight));
                 SetRect(remove.Label?.Entity, 0, 0, demolish, buttonHeight);
             }
-            m_Dock?.LeaveRoomBelow(HudLayout.RightTop + m_LiftFrame.Taken);
         }
 
         private int ShownStates()

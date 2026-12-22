@@ -37,6 +37,34 @@ namespace Kestrel.UI
         }
     }
 
+    /// <summary>Clicks on the rows of a list that can change its order while the button is down: a click
+    /// means what the row showed when it was pressed, not what has moved there since.</summary>
+    internal sealed class RowClicks<T> where T : struct
+    {
+        private readonly T?[] m_Held;
+
+        public RowClicks(int rows)
+        {
+            m_Held = new T?[rows];
+        }
+
+        /// <summary>Call once per frame and row with what the row shows. The item that was pressed, on the
+        /// frame the click completes; else null.</summary>
+        public T? Poll(int row, ButtonClick click, T? shown)
+        {
+            bool before = click.IsPressed;
+            bool clicked = click.Poll();
+            return Note(row, !before && click.IsPressed, clicked, shown);
+        }
+
+        internal T? Note(int row, bool pressed, bool clicked, T? shown)
+        {
+            if (pressed)
+                m_Held[row] = shown;
+            return clicked ? m_Held[row] : null;
+        }
+    }
+
     /// <summary>Shows and hides a widget subtree. The runtime UI has no visibility
     /// flag, so a hidden widget's anchored position is parked far outside the
     /// canvas; children follow their parent, and an off-screen button can be

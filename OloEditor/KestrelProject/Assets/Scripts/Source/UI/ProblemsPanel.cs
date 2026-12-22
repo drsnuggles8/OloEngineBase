@@ -20,6 +20,7 @@ namespace Kestrel.UI
         private readonly UITextComponent[] m_Numbers = new UITextComponent[Rows], m_Levels = new UITextComponent[Rows], m_Whats = new UITextComponent[Rows],
                                            m_Whys = new UITextComponent[Rows], m_ShowLabels = new UITextComponent[Rows];
         private readonly ButtonClick[] m_ShowClicks = new ButtonClick[Rows];
+        private readonly RowClicks<ResortProblem> m_ShowRows = new RowClicks<ResortProblem>(Rows);
         private readonly Action<ResortProblem> m_Show;
         private List<ResortProblem> m_Problems = new List<ResortProblem>();
         private long m_CollectedAt = -1;
@@ -118,6 +119,14 @@ namespace Kestrel.UI
             if (m_Close.Poll())
                 Close();
             m_Frame.Update();
+            // Before the list is read again: a press is on the row the player saw.
+            ResortProblem? clicked = null;
+            for (int i = 0; i < Rows; ++i)
+            {
+                ResortProblem? row = m_ShowRows.Poll(i, m_ShowClicks[i], i < m_Problems.Count ? m_Problems[i] : (ResortProblem?)null);
+                if (IsOpen && row?.HasPlace == true)
+                    clicked = row;
+            }
             if (view != null && view.Revision != m_CollectedAt)
             {
                 m_CollectedAt = view.Revision;
@@ -128,13 +137,8 @@ namespace Kestrel.UI
                     m_Stale = true;
                 }
             }
-            int clicked = -1;
-            for (int i = 0; i < Rows; ++i)
-                if (m_ShowClicks[i].Poll() && IsOpen && i < m_Problems.Count && m_Problems[i].HasPlace)
-                    clicked = i;
-            if (clicked >= 0)
+            if (clicked is ResortProblem problem)
             {
-                ResortProblem problem = m_Problems[clicked];
                 Close();
                 m_Show(problem);
             }
@@ -222,7 +226,7 @@ namespace Kestrel.UI
                 m_Visibility.Place(m_ShowLabels[i]?.Entity, Vector2.Zero, new Vector2(show, showHeight));
                 y += height;
             }
-            m_Frame.Fit(head, y, KestrelChrome.Px(24), HudLayout.Canvas.Y - HudLayout.RightTop - HudLayout.Margin);
+            m_Frame.FitAtRight(head, y, KestrelChrome.Px(24), HudLayout.RightTop);
             m_Frame.MoveTo(-HudLayout.Margin - (KestrelChrome.HasForm ? KestrelChrome.Px(14) : 0), HudLayout.RightTop);
         }
 

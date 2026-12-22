@@ -88,6 +88,7 @@ namespace Kestrel.UI
         private float m_HoverAge;
         private ulong m_ReturnLift;
         private ulong m_PresentedSnow;
+        private bool m_PresentedLeftPanel;
         private long m_ReturnVersion;
         private string m_ReturnLabel;
         private readonly Dictionary<ulong, ulong> m_Tests = new Dictionary<ulong, ulong>();
@@ -560,6 +561,7 @@ namespace Kestrel.UI
             }
             // The panels were opened here, not by a click: do not let the next tick treat them as new.
             m_MenuWasOpen = m_Dock?.IsMenuOpen ?? false;
+            m_PanelIsNewer = true;
             m_PresentedRevision = -1;
         }
 
@@ -698,8 +700,10 @@ namespace Kestrel.UI
                 {
                     m_Dock.SetMenuOpen(false);
                 }
+                m_PanelIsNewer |= menuOpened;
                 m_MenuWasOpen = m_Dock.IsMenuOpen;
             }
+            m_PanelIsNewer |= advanceOpened || researchOpened || financeOpened || themeOpened;
             if (m_StyledVersion != KestrelStyle.Version)
             {
                 ApplyStyle();
@@ -719,9 +723,11 @@ namespace Kestrel.UI
             int textScale = (int)Math.Round(KestrelChrome.RenderedFontSize(100.0f));
             var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Feed.DismissedCount, textScale, HudLayout.Revision);
             ulong snow = m_BuildMode?.Construction.Snow.Version ?? 0;
-            if (snow != m_PresentedSnow || m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState) || m_Advance.Revision != m_PresentedAdvance)
+            bool leftPanel = LeftPanelOpen();
+            if (leftPanel != m_PresentedLeftPanel || snow != m_PresentedSnow || m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState) || m_Advance.Revision != m_PresentedAdvance)
             {
                 m_PresentedSnow = snow;
+                m_PresentedLeftPanel = leftPanel;
                 m_PresentedRevision = m_View.Revision;
                 m_PresentedUiState = uiState;
                 m_PresentedAdvance = m_Advance.Revision;
@@ -730,6 +736,7 @@ namespace Kestrel.UI
                 m_PresentedUiState = (uiState.m_SelectedLift, uiState.m_SelectedBuilding, uiState.m_ShowDetail, shown, m_Feed.DismissedCount, textScale, HudLayout.Revision);
             }
             LayEdges();
+            ShareRoom();
         }
 
         // The tools, maps and the problems sign follow what is open and where the readouts end.
@@ -1018,7 +1025,10 @@ namespace Kestrel.UI
                 liftId = -1;
             }
             if (liftId != m_SelectedLift || buildingId != m_SelectedBuilding)
+            {
                 m_ShowDetail = false;
+                m_PanelIsNewer = false;
+            }
             m_SelectedLift = liftId;
             m_SelectedBuilding = buildingId;
         }
@@ -1107,6 +1117,13 @@ namespace Kestrel.UI
             SetText(m_Indicators, HudFormat.Indicators(m_View, shown));
             m_SpeedControls.Present(m_View, HudFormat.ClockState(m_View), m_Rail.SignWidth);
             m_TopBar.Present(m_View, shown, m_SpeedControls.Left - HudLayout.Margin - TopBarGap());
+            // Words far past 300 % (a large minimum font size) can need more than their share of the row: the
+            // readouts then take all of it, and the speeds the next one.
+            if (m_TopBar.IsBound && m_TopBar.Right > m_SpeedControls.Left)
+            {
+                m_TopBar.Present(m_View, shown, HudLayout.Canvas.X - 2 * HudLayout.Margin);
+                m_SpeedControls.Present(m_View, HudFormat.ClockState(m_View), m_Rail.SignWidth, m_TopBar.Bottom + KestrelStyle.PanelGap);
+            }
             LayEdges();
             PresentFeed();
             PresentAdvance();
@@ -1131,6 +1148,9 @@ namespace Kestrel.UI
             SetText(Text("Advance Status"), m_Advance.StatusText(m_View));
             LayAdvance();
         }
+
+        // In a form, or with large text, the dialog stands at the right edge, where the selection's panel does.
+        private static bool AdvanceAtRight => KestrelChrome.HasForm || UiText.Growth >= 1.5f;
 
         // Targets and stop conditions in two columns, one where they do not fit; Go and Cancel in the foot.
         private void LayAdvance()
@@ -1178,7 +1198,11 @@ namespace Kestrel.UI
             var status = Text("Advance Status");
             float words = UiText.Wrap(status, inner, 16), act = Math.Max(24, UiText.Line(Text("Advance Go Label")) + (form ? KestrelChrome.Px(15) : 8));
             float foot = 4 + words + 5 + act + (form ? KestrelChrome.Px(22) : 8);
-            float at = m_AdvanceFrame.Fit(head, y, foot, HudLayout.Canvas.Y - HudLayout.RightTop - HudLayout.Margin);
+            // Else left of the status column, as authored; further left as the panel grows.
+            bool atRight = AdvanceAtRight;
+            float right = atRight ? HudLayout.Margin : Math.Min(444, Math.Max(HudLayout.Margin, HudLayout.Canvas.X - HudLayout.RailRight - HudLayout.Margin - width));
+            float left = HudLayout.Canvas.X - right - width, top = form ? HudLayout.RightTop : Math.Max(48, HudLayout.RightTop - 4);
+            float at = atRight ? m_AdvanceFrame.FitAtRight(head, y, foot, top) : m_AdvanceFrame.Fit(head, y, foot, HudLayout.RoomAt(top, left, left + width));
             m_Visibility.Place(status?.Entity, new Vector2(pad, at + 4), new Vector2(inner, words));
             float half = (inner - gap) * 0.5f;
             foreach (var (name, x) in new[] { ("Advance Go", pad), ("Advance Cancel", pad + half + gap) })
@@ -1186,9 +1210,7 @@ namespace Kestrel.UI
                 m_Visibility.Place(FindEntityByName(name), new Vector2(x, at + 4 + words + 5), new Vector2(half, act));
                 SetRect(Text(name + " Label")?.Entity, 0, 0, half, act);
             }
-            // Left of the status column at 100 %, as authored; further left as the panel grows.
-            float right = Math.Min(form ? HudLayout.Margin : 444, Math.Max(HudLayout.Margin, HudLayout.Canvas.X - HudLayout.RailRight - HudLayout.Margin - width));
-            m_AdvanceFrame.MoveTo(-right, form ? HudLayout.RightTop : Math.Max(48, HudLayout.RightTop - 4));
+            m_AdvanceFrame.MoveTo(-right, top);
         }
 
         private void PresentFeed()
@@ -1222,30 +1244,124 @@ namespace Kestrel.UI
             LayFeed();
         }
 
-        // Bottom centre: each row as tall as its words need, the last one's end where it was authored.
+        // Bottom centre: each row as tall as its words need, the last one's end where it was authored. The
+        // rows that fit two fifths of the canvas are shown, the newest first; the others wait.
         private void LayFeed()
         {
-            const float gap = 4, fromRight = 530; // the feed's middle, from the canvas' right edge
-            float g = UiText.Growth, width = HudLayout.Grow(KestrelChrome.HasForm ? 460 : 420, 0.6f);
+            const float gap = 4;
+            float g = UiText.Growth, want = HudLayout.Grow(KestrelChrome.HasForm ? 460 : 420, 0.6f);
+            bool placed = HudLayout.PlaceFeed(want, Math.Min(want, 130 * g), LeftPanelOpen(), out float left, out float width, out float bottom);
+            float most = placed ? Math.Min(HudLayout.Canvas.Y * 0.4f, bottom - HudLayout.LeftTop) : 0;
             float badge = 14 * g, textX = 5 + badge + 7, y = 0;
-            for (int i = 0; i < m_ShownFeedRows; ++i)
+            int rows = 0;
+            for (; placed && rows < m_ShownFeedRows; ++rows)
             {
+                int i = rows;
                 float text = UiText.Wrap(m_FeedText[i], width - textX - 6), height = Math.Max(24, text + 6);
+                if (y + height > most)
+                    break;
                 m_Visibility.Place(m_FeedRows[i], new Vector2(0, y), new Vector2(width, height));
                 SetRect(m_FeedBadge[i]?.Entity, 5, (height - badge) * 0.5f, badge, badge);
                 SetRect(m_FeedGlyph[i]?.Entity, 0, 0, badge, badge);
                 SetRect(m_FeedText[i]?.Entity, textX, 0, width - textX - 6, height);
                 y += height + gap;
             }
+            for (int i = rows; i < m_ShownFeedRows; ++i)
+                m_Visibility.SetShown(m_FeedRows[i], false);
+            m_ShownFeedRows = rows;
             m_FeedHeight = y;
-            float top = Math.Min(600, HudLayout.Canvas.Y - 8 - y);
+            if (rows == 0)
+            {
+                HudLayout.Set(feedTop: HudLayout.Canvas.Y, feedLeft: HudLayout.Canvas.X, feedRight: HudLayout.Canvas.X);
+                return;
+            }
+            float top = Math.Min(600, bottom - y);
             var rect = m_FeedRoot?.GetComponent<UIRectTransformComponent>();
             if (rect != null)
             {
-                rect.AnchoredPosition = new Vector2(-(fromRight - width * 0.5f), top);
+                rect.AnchoredPosition = new Vector2(left + width - HudLayout.Canvas.X, top);
                 rect.SizeDelta = new Vector2(width, Math.Max(24, y));
             }
-            HudLayout.Set(feedTop: m_ShownFeedRows > 0 ? top : HudLayout.Canvas.Y);
+            HudLayout.Set(feedTop: top, feedLeft: left, feedRight: left + width);
+        }
+
+        private bool LeftPanelOpen() => m_Dock?.IsMenuOpen == true || m_Research.IsOpen || m_Finance.IsOpen || m_Theme.IsOpen;
+
+        // Whether the selection's panel or the one beside it was opened last.
+        private bool m_PanelIsNewer;
+        // What was open when the legend was last found covered, and for how many ticks since that changed.
+        private (int Open, float Growth, float Width, float Height, MapOverlay Overlay) m_LegendKey;
+        private int m_LegendTicks;
+        private bool m_LegendCovered;
+
+        // What is open shares the canvas (#2097). A panel that would cover the selection's closes, or the
+        // selection's does when it was there first; the readout and the feed keep left of what stands at the
+        // right edge; and the overlay legend stands under it, or waits where there is no room.
+        private void ShareRoom()
+        {
+            Vector4 selection = m_LiftFrame.Box;
+            bool Covers(PanelFrame frame) => selection.Z > 0 && frame != null && PanelFrame.Overlap(selection, frame.Box);
+            bool menu = Covers(m_Dock?.MenuFrame), research = Covers(m_Research.Frame), finance = Covers(m_Finance.Frame), theme = Covers(m_Theme.Frame), advance = Covers(m_AdvanceFrame);
+            if (m_PanelIsNewer && (menu || research || finance || theme || advance))
+            {
+                Select(-1, 0);
+            }
+            else
+            {
+                if (menu)
+                    m_Dock.SetMenuOpen(false);
+                if (research)
+                    m_Research.Close();
+                if (finance)
+                    m_Finance.Close();
+                if (theme)
+                    m_Theme.Close();
+                if (advance)
+                    m_Advance.Close();
+            }
+
+            float edge = HudLayout.Canvas.X - HudLayout.Margin + KestrelStyle.PanelGap, above = 0;
+            bool covered = false;
+            int open = 0, bit = 1;
+            float free = HudLayout.Canvas.Y - HudLayout.Margin - HudLayout.LegendLeast - KestrelStyle.PanelGap;
+            void Weigh(PanelFrame frame, bool atRight)
+            {
+                Vector4 box = frame?.Box ?? Vector4.Zero;
+                if (box.Z > 0)
+                {
+                    open |= bit;
+                    if (atRight)
+                        edge = Math.Min(edge, box.X);
+                    if (HudLayout.LegendLeast > 0 && box.Z > HudLayout.LegendLeft)
+                    {
+                        above = Math.Max(above, box.W);
+                        covered |= !atRight && box.W > free + 0.5f;
+                    }
+                }
+                bit <<= 1;
+            }
+            Weigh(m_LiftFrame, true);
+            Weigh(m_Problems.Frame, true);
+            Weigh(m_AdvanceFrame, AdvanceAtRight);
+            Weigh(m_Dock?.MenuFrame, false);
+            Weigh(m_Research.Frame, false);
+            Weigh(m_Finance.Frame, false);
+            Weigh(m_Theme.Frame, false);
+            // A panel on the left can be shorter while the legend is away, so once it was in the way the
+            // legend stays away until something opens, closes or changes its size, or it would blink.
+            var key = (open, UiText.Growth, HudLayout.Canvas.X, HudLayout.Canvas.Y, m_Dock?.ActiveOverlay ?? MapOverlay.None);
+            if (!key.Equals(m_LegendKey))
+            {
+                m_LegendKey = key;
+                m_LegendTicks = 0;
+            }
+            m_LegendCovered = covered || (m_LegendCovered && m_LegendTicks > 4);
+            m_LegendTicks = Math.Min(m_LegendTicks + 1, 1000);
+            m_Dock?.LeaveRoomBelow(above, m_LegendCovered);
+            Vector4 legend = m_Dock?.LegendFrame?.Box ?? Vector4.Zero;
+            if (legend.Z > 0)
+                edge = Math.Min(edge, legend.X);
+            HudLayout.Set(freeRight: edge - KestrelStyle.PanelGap);
         }
 
         // The same tow has a construction record and an operating line. Keep the

@@ -282,21 +282,28 @@ namespace Kestrel.UI
             return CanvasRect.Contains(this, cursor, viewport, s_Reference) ||
                    (m_MapTools != null && CanvasRect.Contains(m_MapTools, cursor, viewport, s_Reference)) ||
                    (m_MenuOpen && CanvasRect.Contains(m_Menu, cursor, viewport, s_Reference)) ||
-                   (IsLegendShown && CanvasRect.Contains(m_Legend, cursor, viewport, s_Reference));
+                   (IsLegendShown && m_LegendFits && CanvasRect.Contains(m_Legend, cursor, viewport, s_Reference));
         }
 
         /// <summary>Where the panel above the legend ends, in canvas units, or 0 without one. The
-        /// legend's notes take the room that is left; the More button turns their pages.</summary>
-        internal void LeaveRoomBelow(float panelBottom)
+        /// legend's notes take the room that is left; the More button turns their pages. Where less than its
+        /// least height is left, or its place is <paramref name="covered"/> by a panel, the legend waits
+        /// until the panel closes; the rail still marks the overlay that is on.</summary>
+        internal void LeaveRoomBelow(float panelBottom, bool covered)
         {
-            if (Math.Abs(panelBottom - m_PanelBottom) < 0.5f)
+            if (Math.Abs(panelBottom - m_PanelBottom) < 0.5f && covered == m_LegendCovered)
                 return;
             m_PanelBottom = panelBottom;
+            m_LegendCovered = covered;
             if (IsLegendShown)
                 PresentLegend(keepPage: true);
         }
 
+        internal PanelFrame MenuFrame => m_MenuFrame;
+        internal PanelFrame LegendFrame => m_LegendFrame;
+
         private float m_PanelBottom;
+        private bool m_LegendCovered, m_LegendFits = true;
         private int m_NoteRoom = NoteLines;
         private MapOverlay m_LegendOverlay = MapOverlay.None;
 
@@ -714,9 +721,13 @@ namespace Kestrel.UI
         private void PresentLegend(bool keepPage = false)
         {
             bool shown = IsLegendShown;
-            m_Visibility.SetShown(m_Legend, shown);
+            m_Visibility.SetShown(m_Legend, shown && m_LegendFits);
             if (!shown)
+            {
+                HudLayout.Set(legendLeast: 0);
+                LegendInset = Vector2.Zero;
                 return;
+            }
             OverlayDescription description = m_Overlays.Description;
             SetText(m_LegendTitle, m_Overlays.Problem != null ? "Overlay unavailable" : description.Title);
             for (int i = 0; i < LegendRows; ++i)
@@ -822,9 +833,16 @@ namespace Kestrel.UI
             float pad = form ? PanelFrame.Pad : 10, width = m_LegendFrame.Width, notes = Math.Max(1, noteLines) * NoteLineHeight;
             m_Visibility.Place(m_LegendNotes?.Entity, new Vector2(pad, m_LegendRowsHeight), new Vector2(width - 2 * pad, notes));
             float top = m_PanelBottom > 0 ? m_PanelBottom + KestrelStyle.PanelGap : HudLayout.RightTop;
-            m_LegendFrame.Fit(m_LegendHead, m_LegendRowsHeight + notes, form ? KestrelChrome.Px(24) : 10, HudLayout.Canvas.Y - HudLayout.Margin - top);
+            float content = m_LegendRowsHeight + notes, foot = form ? KestrelChrome.Px(24) : 10, room = HudLayout.Canvas.Y - HudLayout.Margin - top;
+            m_LegendFrame.Fit(m_LegendHead, content, foot, room);
+            // It grows upwards from the lower edge, so without its least height it would cover the panel.
+            float least = PanelFrame.LeastHeight(m_LegendHead, content, foot);
+            m_LegendFits = !m_LegendCovered && (m_PanelBottom <= 0 || room >= least - 0.5f);
+            m_Visibility.SetShown(m_Legend, m_LegendFits);
+            HudLayout.Set(legendLeast: least, legendLeft: HudLayout.Canvas.X - HudLayout.Margin - width);
             var rect = m_Legend?.GetComponent<UIRectTransformComponent>();
-            if (rect != null)
+            LegendInset = Vector2.Zero;
+            if (rect != null && m_LegendFits)
                 LegendInset = new Vector2(rect.SizeDelta.X - rect.AnchoredPosition.X, rect.SizeDelta.Y - rect.AnchoredPosition.Y);
         }
 

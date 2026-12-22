@@ -194,6 +194,7 @@ namespace Kestrel.UI
             ProblemsAreNamedWithTheirCauseWorstFirst();
             EveryPartOfAFormIsCutAndReads();
             TheLegendsNotesTakeTheRoomThePanelLeaves();
+            AClickMeansTheRowThatWasPressed();
             ThemeChecks.Run();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
@@ -790,6 +791,18 @@ namespace Kestrel.UI
             ExpectEqual(1, KestrelBuildDock.NoteRoom(3 * above, 440, 720, 3 * line), "at a large text size at least one line, and the legend scrolls");
             ExpectEqual(4, KestrelBuildDock.PagesFor(13, 4), "the pages follow the room");
             ExpectEqual("e", string.Join(",", KestrelBuildDock.NotesPage(new List<string> { "a", "b", "c", "d", "e" }, 1, 4)), "the last page holds the rest");
+        }
+
+        private static void AClickMeansTheRowThatWasPressed()
+        {
+            var rows = new RowClicks<int>(2);
+            Expect(rows.Note(0, true, false, 7) == null, "a press is no click");
+            Expect(rows.Note(0, false, false, 9) == null, "another item moves into the row while the button is down");
+            Expect(rows.Note(0, false, true, 9) == 7, "the click is the pressed item's");
+            rows.Note(0, true, false, 9);
+            Expect(rows.Note(0, false, true, 9) == 9, "the next click is the row's new item's");
+            rows.Note(1, true, false, null);
+            Expect(rows.Note(1, false, true, 9) == null, "a row that was empty when pressed gives nothing");
         }
 
         private static void AdvanceStopConditionsAndRefusalsAreInWords()

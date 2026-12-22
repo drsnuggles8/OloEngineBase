@@ -19,7 +19,8 @@ namespace Kestrel.UI
         private readonly UITextComponent[] m_Labels = new UITextComponent[Buttons];
         private readonly Entity m_PauseIcon;
         private readonly UITextComponent m_State, m_AdvanceLabel;
-        private (string State, SimSpeed Speed, bool Available, bool Marker, int Max, float Growth, int Style, int Layout, float Beside) m_Laid = (null, 0, false, false, 0, 0, 0, 0, 0);
+        private (string State, SimSpeed Speed, bool Available, bool Marker, int Max, float Text, int Style, int Layout, float Beside, float Below) m_Laid;
+        private const float AuthoredTop = 9;
         // Where the next sign at the right edge can start, from the controls' top; negative: below them.
         private float m_SignTop = -1;
 
@@ -72,17 +73,23 @@ namespace Kestrel.UI
         public float SignTop => m_SignTop < 0 ? Bottom + KestrelChrome.Px(10) : (PanelRect?.AnchoredPosition.Y ?? 0) + m_SignTop;
 
         /// <summary>Shows the clock's state and lays the controls out when anything about them changed.
-        /// <paramref name="beside"/> is the room a sign at the right edge needs next to a dial.</summary>
-        public void Present(IResortStateView view, string state, float beside)
+        /// <paramref name="beside"/> is the room a sign at the right edge needs next to a dial. They stand at
+        /// the upper edge, or from <paramref name="below"/> down where the readouts take the whole row.</summary>
+        public void Present(IResortStateView view, string state, float beside, float below = 0)
         {
             bool available = view.ClockAvailable;
             SimSpeed speed = available ? view.Speed : (SimSpeed)(-1);
             bool marker = available && (!view.Advancing || view.Speed != SimSpeed.Paused);
             int most = Math.Min(Buttons - 1, (int)view.MaxSpeed);
-            var now = (state, speed, available, marker, most, UiText.Growth, KestrelStyle.Version, HudLayout.Revision, beside);
+            // The drawn size, not Growth, which stops at 3: larger words still need another layout.
+            var now = (state, speed, available, marker, most, KestrelChrome.RenderedFontSize(KestrelChrome.BodyType), KestrelStyle.Version, HudLayout.Revision, beside, below);
             if (now.Equals(m_Laid))
                 return;
             m_Laid = now;
+            var rect = PanelRect;
+            float top = below > 0 ? below : AuthoredTop;
+            if (rect != null && Math.Abs(rect.AnchoredPosition.Y - top) > 0.25f)
+                rect.AnchoredPosition = new Vector2(rect.AnchoredPosition.X, top);
             if (m_State != null && m_State.Text != state)
                 m_State.Text = state;
             for (int i = 0; i < Buttons; ++i)
@@ -92,7 +99,8 @@ namespace Kestrel.UI
             KestrelChrome.Strong(m_AdvanceLabel);
             BadgeTone tone = !available ? BadgeTone.Neutral : speed == SimSpeed.Paused ? BadgeTone.Caution : BadgeTone.Good;
             KestrelChrome.Pill(m_Lamp?.GetComponent<UIPanelComponent>(), KestrelStyle.Tone(tone), Vector4.Zero);
-            bool dial = KestrelStyle.Form == KestrelForm.Boards;
+            // A dial hangs from the canvas' upper edge, so it is discs in a row where the controls go lower.
+            bool dial = KestrelStyle.Form == KestrelForm.Boards && below <= 0;
             foreach (Entity part in new[] { m_Dial, m_DialPlate, m_Hand, m_Hub })
                 m_Visibility.SetShown(part, dial);
             m_SignTop = -1;
@@ -130,14 +138,17 @@ namespace Kestrel.UI
             float segment = 20 * g, pitch = segment + 1, trackWidth = Buttons * pitch + 6, trackHeight = segment + 4;
             float advance = Math.Max(62, UiText.Width(m_AdvanceLabel) + 18);
             // The state stands left of the track: "Speed 2" in the authored room, a stop reason in as much
-            // as it needs, wrapped before the controls pass half the screen.
-            float fixedWidth = 19 + 1 + trackWidth + 6 + advance + 6;
-            float room = Math.Max(46, Math.Min(UiText.Width(m_State) + 2, HudLayout.Canvas.X * 0.62f - fixedWidth));
-            float text = UiText.Wrap(m_State, room);
-            float height = Math.Max(32, Math.Max(trackHeight + 8, text + 6)), middle = height * 0.5f;
-            m_Visibility.Place(m_State?.Entity, new Vector2(19, 0), new Vector2(room, height));
-            m_Visibility.Place(m_Lamp, new Vector2(10, middle - 2.5f), new Vector2(5, 5));
-            float x = 19 + room + 1;
+            // as it needs, wrapped before the controls pass half the screen. Words too large for that stand
+            // under the track, so that the controls leave the readouts their room.
+            float fixedWidth = 19 + 1 + trackWidth + 6 + advance + 6, want = UiText.Width(m_State) + 2, most = HudLayout.Canvas.X * 0.62f - fixedWidth;
+            bool under = most < Math.Min(want, 60 * g);
+            float room = under ? trackWidth + 6 + advance - 11 : Math.Max(46, Math.Min(want, most));
+            float text = UiText.Wrap(m_State, room), row = Math.Max(32, trackHeight + 8);
+            float height = under ? row + text + 6 : Math.Max(row, text + 6), middle = (under ? row : height) * 0.5f;
+            float line = under ? row + text * 0.5f : middle;
+            m_Visibility.Place(m_State?.Entity, new Vector2(19, under ? row : 0), new Vector2(room, under ? text : height));
+            m_Visibility.Place(m_Lamp, new Vector2(10, line - 2.5f), new Vector2(5, 5));
+            float x = under ? 8 : 19 + room + 1;
             m_Visibility.Place(m_Track, new Vector2(x, middle - trackHeight * 0.5f), new Vector2(trackWidth, trackHeight));
             for (int i = 0; i < Buttons; ++i)
             {

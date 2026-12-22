@@ -14,7 +14,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Rails, left edge | A **Tools** rail with **Build** and an **Overlays** rail with **Slope**, **Runs**, **Depth**, **Quality** and **Guests**, each an icon over its name. The active tool or map is filled and outlined in the accent | Click **Build** to toggle the menu. Click a map to show it and click again to hide it. One overlay shows at a time |
 | Build menu, beside the rails | `CONSTRUCTION` over the **Build** title, the funds, a tab strip (**Lifts**, **Pistes**, **Buildings**, **Built**), then one card per row: an icon tile, the name (a `SELECTED` pill on the chosen tool), the price with its rates under it, and in the alert ink what an unaffordable row needs ([below](#build-menu-and-map-overlays)) | Click a tab; click a row to choose its tool, then click the map to place it; the close icon or Esc closes |
 | **Problems** sign and list | How many things in the resort do not work, on a sign: under the speeds in the themes with signs, under the maps in Glacier Instrument. The list says for each what, why and, where the game knows it, what helps, the worst first, with a triangle, a diamond or a disc and its word for how bad it is ([below](#the-list-of-problems)) | Click the sign to open or close; **Show** selects the thing and turns the camera to it; **x** or Esc closes |
-| Overlay legend, bottom right | The active overlay's classes, each a swatch with its pattern glyph, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable. With a lift or building selected the notes take the room its panel leaves | Shown while an overlay is on |
+| Overlay legend, bottom right | The active overlay's classes, each a swatch with its pattern glyph, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable. With a lift or building selected the notes take the room its panel leaves; the panel scrolls to leave it the least height, and where both cannot have theirs (large text) the legend waits until the panel closes | Shown while an overlay is on |
 | Info panel, top right | A small-caps kind line (`LIFT · CONTROL`, `PISTE · ROUTE`, `BUILDING`), the name and subtitle. A lift or piste has **Closed**, **Test** and **Open** tiles under `OPERATING STATE`, each a lamp, the state word and its shortcut, the current state filled in its colour and an unavailable one dashed. A status card in the state's colour holds the lifecycle in words and, during a test run, a segmented progress bar. A lift's line adds **Riders**, **Queue** and **Line** cards and the [queue section](#the-lift-queue). The footer holds **Show details**, which expands the selection's details in place (it then reads **Hide details**), and **Demolish** (or **Undo build** before the first opening). Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
 
 Choose a named run on **Built** to see its Piste panel. It shows the lifecycle, construction date, cost and commands. The first opening ends the refund period.
@@ -216,11 +216,16 @@ cases there and, where its layout differs, in `HudTopBar`, `HudSpeed`, `HudRail`
 A panel tells what lies under its words (`Paint(part, paint).Ink`, `KnobInk`, `ChosenRowInk`), so an ink
 never assumes a filled row or a dark plate.
 
-**Every panel fits every text size (#2097).** `UiText` measures labels at the size they are drawn, up to
-300 %. Three parts use it:
+**Every panel fits every text size (#2097).** `UiText` measures labels at the size they are drawn. Panels,
+icons and buttons grow up to 300 %; a minimum font size beyond that only draws the words larger, and
+then the readouts and the speeds go below each other. Four parts use it:
 
 - `HudLayout` keeps where the readouts, speeds, tools, feed and build readout end, so panels start clear
   of them. `KestrelHud` writes it; its `Revision` tells panels to lay out again.
+- `KestrelHud.ShareRoom` settles what would overlap: of two panels in one place the one opened last stays;
+  the build readout and the feed keep left of what is open at the right edge (`FreeRight`), the readout
+  without its key help where that would make it taller, the feed above it or waiting where nothing is
+  free beside it.
 - `PanelFrame` is a panel with a head, a middle and a foot. It grows with the text up to its limit, its
   words wrap, then the middle scrolls: "More below" shows there is more and turns a page. Title and
   buttons stay in view. The wheel over a scrolling panel does not zoom the camera.
@@ -246,7 +251,7 @@ its plain fill.
 
 Checks: `ThemeChecks` (tokens, contrast, live swaps), `HudSeamChecks` (problems, figures, every part and
 paint of a form), `KestrelHudLayout.*` (every panel at 100, 200 and 300 % in every theme: labels fit,
-panels stay on the screen and apart) and `KestrelUiThemeVisualEvidence.*`
+panels stay on the screen and apart, from the readout, the feed and the legend too) and `KestrelUiThemeVisualEvidence.*`
 (`OLO_KESTREL_THEME_VISUAL=gl` or `vulkan`), which writes a picture of every panel.
 
 Today's widgets have no click event, visibility flag or pointer-over-UI query for scripts. `UiWidgets.cs`
