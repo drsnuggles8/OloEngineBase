@@ -1102,11 +1102,13 @@ namespace Kestrel::LiftVisuals
                 else
                 {
                     // Uphill the bar rides 0.83 m above the snow. Coming back it is wound in.
+                    // On a steep side slope the rope can be too low for that. Then the shank
+                    // slides up behind the drum and the cable shrinks to nothing, not below.
                     f32 paid = 0.0f;
                     if (line.Arcs[i] <= line.Rope.Outgoing())
-                        paid = std::max(0.0f, frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f - kBarDrop);
+                        paid = frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f - kBarDrop;
                     auto cable = glm::translate(frame, glm::vec3(0, -kDrumEnd, 0));
-                    cable = glm::scale(cable, glm::vec3(1, 1.0f + paid / (kShankTop - kDrumEnd), 1));
+                    cable = glm::scale(cable, glm::vec3(1, std::max(0.01f, 1.0f + paid / (kShankTop - kDrumEnd)), 1));
                     write(*drawn[0], line.FirstCarrier + i, glm::translate(cable, glm::vec3(0, kDrumEnd, 0)), glm::vec4(1));
                     write(*drawn[1], line.FirstCarrier + i, glm::translate(frame, glm::vec3(0, -paid, 0)), glm::vec4(1));
                 }

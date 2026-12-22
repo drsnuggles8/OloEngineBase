@@ -428,6 +428,53 @@ namespace Kestrel::Tests
         EXPECT_GT(woundIn, 0);
     }
 
+    // #2150: on a steep side slope the snow under one rope is higher than under the middle of the line, which
+    // is where the clearance is checked. The bar came out below it.
+    TEST_F(KestrelLiftTool, ATBarStaysOutOfTheSnowOnASideSlope)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, true, 5'000'000, 256, [](f32 x, f32 z)
+                               { return 5.0f + 0.9f * std::abs(x - 128.0f) + 0.1f * z; });
+        // The rope going up is on +X, over the higher snow.
+        for (const f32 x : { 178.0f })
+        {
+            const auto bar = Build(scene, Line(scene, "kestrel.lift.t_bar", { { x, 20 }, { x, 84 } }));
+            ASSERT_NE(bar.Record, 0u);
+            Apply(scene, C::kTest, C::ObjectCommand{ bar.Record });
+        }
+        AdvanceTo(scene, site.TestDurationSeconds);
+        LiftVisuals::World frame;
+        LiftVisuals::Present(scene, frame, site.TestDurationSeconds, false);
+        ASSERT_EQ(frame.Lines.size(), 1u);
+        i32 raised = 0;
+        for (const auto& [record, line] : frame.Lines)
+        {
+            const auto instances = [&](u64 owner) -> const auto&
+            { return scene.TryGetEntityWithUUID(UUID(owner))->GetComponent<InstancedMeshComponent>().Instances; };
+            for (i32 i = 0; i < line.Grips.Num(); ++i)
+            {
+                const i32 slot = line.FirstCarrier + i;
+                const auto& part = instances(line.Drawn[1])[slot].Transform;
+                const glm::vec3 end(part * glm::vec4(0, -LiftVisuals::kBarDrop, 0, 1));
+                const auto snow = C::GroundHeight(scene, { end.x, end.z });
+                ASSERT_TRUE(snow);
+                const bool uphill = line.Arcs[i] <= line.Rope.Outgoing();
+                SCOPED_TRACE(std::format("lift {}, {} at x {:.2f}, z {:.2f}", record, uphill ? "up" : "back", end.x, end.z));
+                EXPECT_GT(end.y - *snow, 0.80f);
+                if (uphill)
+                    EXPECT_NEAR(end.y - *snow, 0.83f, 0.03f);
+                for (i32 axis = 0; axis < 3; ++axis)
+                    EXPECT_NEAR(glm::length(glm::vec3(part[axis])), 1.0f, 1e-4f);
+                // The cable has no length left, but never turns inside out.
+                const auto& cable = instances(line.Drawn[0])[slot].Transform;
+                EXPECT_GT(cable[1].y, 0.0f);
+                if (line.Grips[i][3].y - end.y < LiftVisuals::kBarDrop - 0.05f)
+                    ++raised;
+            }
+        }
+        EXPECT_GT(raised, 0);
+    }
+
     // The game cuts the model at two heights and stretches what lies between. A cable that reached
     // past a cut stood out of the drum by a metre and a half.
     TEST(KestrelLiftModels, TheTBarModelComesApartAtTheCable)

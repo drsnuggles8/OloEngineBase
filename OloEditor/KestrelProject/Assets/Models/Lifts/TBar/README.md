@@ -7,7 +7,8 @@ hanger, spring drum, wooden T), `TBarValleyStation`, `TBarTopStation`. Gauge 3.0
 
 **The carrier is modelled with its cable wound in**: the bar is 2.97 m below the grip. Going uphill the game pays out the
 cable until the bar rides 0.83 m above the snow. It draws the carrier in three pieces, cut at 1.54 m (under the
-drum) and 1.62 m (at the top of the shank), and stretches only the cable between them. The heights are
+drum) and 1.62 m (at the top of the shank), and stretches only the cable between them. Where a steep side slope brings the snow too close to the rope, it slides the T
+up instead, behind the drum. The heights are
 `DRUM_END`, `SHANK_TOP` and `BAR` in `kestrel_lift_kit.py` and `kDrumEnd`, `kShankTop` and `kBarDrop` in
 `Source/Kestrel/Presentation/LiftVisuals.h`: change them together. No triangle may cross a cut;
 `KestrelLiftModels.TheTBarModelComesApartAtTheCable` checks the model.
