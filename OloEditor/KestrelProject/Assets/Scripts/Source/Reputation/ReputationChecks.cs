@@ -28,7 +28,12 @@ namespace Kestrel
                     "a driver names how many it touched");
             Require(ReputationText.Line(Cause(ReputationCause.SlowRescue, false, 0.5f, 0.2f), today: false) == "The injured waited for help",
                     "an average wait is not a number of guests");
-            Require(ReputationText.Cost(0.42f) == "-0.4", "a cost carries its minus sign");
+            Require(ReputationText.Cost(0.42f) == "-0.4" && ReputationText.Cost(0.05f) == "-0.1", "a cost carries its minus sign");
+            Require(ReputationText.Cost(0.04f) == "<0.1", "a small cost is not shown as none");
+            // The top bar and the panel say the same of every score the module can publish.
+            for (uint score = 0; score <= 1_000; ++score)
+                Require(HudFormat.Rating(score / 200.0f) == $"Rating {ReputationText.Stars(score / 200.0f)} / 5",
+                        $"score {score}: {HudFormat.Rating(score / 200.0f)}, the panel {ReputationText.Stars(score / 200.0f)}");
 
             for (ReputationCategory category = ReputationCategory.Snow; category <= ReputationCategory.Safety; ++category)
                 Require(!string.IsNullOrEmpty(ReputationText.Category(category)), $"{category} has a name");
@@ -64,6 +69,15 @@ namespace Kestrel
             Require(causes[0].Cause == ReputationCause.IcyRuns && causes[1].Cause == ReputationCause.LongWaits, "the dearest first, equal ones in a fixed order");
             ReputationText.Sort(causes, rated: false);
             Require(causes[0].Cause == ReputationCause.Hunger, "before a rating, today's most common first");
+
+            // 4 % of runs on ice and 4 % of guests who waited too long: a tenth together, neither alone.
+            var small = new[] { Cause(ReputationCause.IcyRuns, true, 0.04f, 0.04f), Cause(ReputationCause.LongWaits, false, 0.04f, 0.04f), Cause(ReputationCause.Hunger, false, 0, 0) };
+            List<CauseReputation> drivers = ReputationText.Drivers(small, rated: true);
+            Require(drivers.Count == 2 && drivers[0].Cause == ReputationCause.IcyRuns && drivers[1].Cause == ReputationCause.LongWaits, "a reduced rating names what reduced it");
+            // One injury in 200 guests is a fifth of the safety stars, on the first day too.
+            var rare = new[] { Cause(ReputationCause.Injuries, false, 0, 0, today: 0.005f) };
+            Require(ReputationText.Drivers(rare, rated: false).Count == 1, "a rare trouble today is named");
+
             Require(ReputationText.Missing(new KestrelReputation()) == "unavailable", "a world without reputation is not an unrated resort");
         }
     }

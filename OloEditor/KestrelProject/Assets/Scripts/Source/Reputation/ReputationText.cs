@@ -11,9 +11,10 @@ namespace Kestrel
         private static readonly CultureInfo s_Culture = CultureInfo.InvariantCulture;
         // A category from here up is praised.
         private const float PraisedStars = 4.5f;
-        // Below this a cause costs nothing the player can see.
-        internal const float VisibleStars = 0.05f;
+        // Less than this is no tenth of a star.
+        private const float VisibleStars = 0.05f;
 
+        /// <summary>The one way a star figure is worded, here and in the top bar.</summary>
         public static string Stars(float stars) => Math.Round(Math.Max(0, Math.Min(5, stars)), 1, MidpointRounding.AwayFromZero).ToString("0.0", s_Culture);
 
         public static string Category(ReputationCategory category) => category switch
@@ -62,16 +63,18 @@ namespace Kestrel
             return cause.Cause == ReputationCause.SlowRescue ? what : $"{what}: {Share(today ? cause.TodayShare : cause.Share, cause.OfRuns)}";
         }
 
-        public static string Cost(float stars) => "-" + Stars(stars);
+        public static string Cost(float stars) => stars < VisibleStars ? "<0.1" : "-" + Stars(stars);
 
-        /// <summary>The causes worth a line, the dearest first; before the resort is rated, today's most common.</summary>
-        public static List<CauseReputation> Drivers(KestrelReputation reputation)
+        /// <summary>Every cause that takes something, the dearest first; before the resort is rated,
+        /// today's most common. None is left out for being small: several can take a tenth together,
+        /// and one alone can show in its category.</summary>
+        public static List<CauseReputation> Drivers(IReadOnlyList<CauseReputation> causes, bool rated)
         {
             var drivers = new List<CauseReputation>();
-            foreach (CauseReputation cause in reputation.Causes)
-                if (reputation.Rated ? cause.StarsLost >= VisibleStars : cause.TodayShare >= 0.01f)
+            foreach (CauseReputation cause in causes)
+                if ((rated ? cause.StarsLost : cause.TodayShare) > 0)
                     drivers.Add(cause);
-            Sort(drivers, reputation.Rated);
+            Sort(drivers, rated);
             return drivers;
         }
 

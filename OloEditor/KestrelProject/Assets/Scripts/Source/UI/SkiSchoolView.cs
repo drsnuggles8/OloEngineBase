@@ -187,7 +187,8 @@ namespace Kestrel.UI
             string trade = reached ? $"Lessons today {HudFormat.Number(school.Lessons)}, income {KestrelMoney.FormatMoney(school.Income)}"
                                    : BuildingService.Reach(stop);
             // The one thing worth knowing next: a class that is too small, else what the lessons did.
-            string news = school.NoPlace > 0 ? $"{HudFormat.Number((long)school.NoPlace)} found no place: hire an instructor"
+            string more = school.Instructors < terms.MaxInstructors ? "hire an instructor" : "build another school";
+            string news = school.NoPlace > 0 ? $"{HudFormat.Number((long)school.NoPlace)} found no place: {more}"
                 : school.Promoted > 0 ? $"{Count(school.Promoted, "pupil")} can now ski harder runs"
                 : "Beginners come here to learn";
             return new InfoPanelContent(original.Title, $"Ski lessons   Build cost {KestrelMoney.FormatMoney(building.BuildCost)}", original.Badge,
@@ -195,6 +196,18 @@ namespace Kestrel.UI
                                         $"A lesson lasts {terms.Minutes} minutes.\n" +
                                         $"An instructor teaches {terms.Group} guests at once\nand costs {KestrelMoney.FormatMoney(terms.Wage)} an hour.\n" +
                                         "Good snow teaches better than ice or slush.\nBetter skiers choose harder runs.");
+        }
+
+        /// <summary>What today's lessons did, for the guests' line; null before the first one. Skill is
+        /// on the module's scale of 0 to 1000.</summary>
+        internal static string Feedback(uint lessons, uint learned, uint averageGain, uint promoted)
+        {
+            if (lessons == 0)
+                return null;
+            string line = $"Lessons {HudFormat.Number((long)lessons)}";
+            if (learned > 0)
+                line += $", skill +{averageGain}";
+            return promoted > 0 ? $"{line}, {HudFormat.Number((long)promoted)} ready for harder runs" : line;
         }
 
         /// <summary>Whether pupils can come. A stop another kitchen serves is no hindrance to a school.</summary>

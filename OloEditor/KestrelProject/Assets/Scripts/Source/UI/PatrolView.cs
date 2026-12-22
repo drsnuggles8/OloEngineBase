@@ -23,7 +23,7 @@ namespace Kestrel.UI
         /// <summary>The Kestrel.Patrol row the texts read.</summary>
         internal struct Watch
         {
-            public bool Automatic;
+            public bool Automatic, NextHelpFromOutside;
             public uint Patrollers, Hired, OnDuty, Sweeps, RunsHeld, Casualties, AverageSeconds;
             public ulong NextHelpAt, Reached;
         }
@@ -53,7 +53,7 @@ namespace Kestrel.UI
 
         private uint[] m_Value = new uint[0], m_TaskKind = new uint[0], m_TaskState = new uint[0];
         private uint[] m_RunOrder = new uint[0], m_RunState = new uint[0], m_RunHeld = new uint[0], m_RunCover = new uint[0];
-        private ulong[] m_Wide = new ulong[0], m_TaskObject = new ulong[0], m_TaskReached = new ulong[0];
+        private ulong[] m_Wide = new ulong[0], m_TaskObject = new ulong[0], m_TaskHelp = new ulong[0];
         private ulong[] m_RunSegment = new ulong[0], m_RunObject = new ulong[0], m_RunAt = new ulong[0];
         private int m_TaskCount, m_RunCount;
         private ulong m_Version;
@@ -87,19 +87,20 @@ namespace Kestrel.UI
                 Casualties = Read("Casualties"),
                 AverageSeconds = Read("AverageResponseToday"),
                 NextHelpAt = ReadWide("NextHelpAt"),
+                NextHelpFromOutside = Read("NextHelpFromOutside") != 0,
                 Reached = ReadWide("ReachedToday")
             };
 
             m_TaskCount = GameState.ReadColumn(Tasks, "Kind", ref m_TaskKind);
             m_TaskCount = Math.Min(m_TaskCount, GameState.ReadColumn(Tasks, "State", ref m_TaskState));
             m_TaskCount = Math.Min(m_TaskCount, GameState.ReadColumn(Tasks, "Object", ref m_TaskObject));
-            m_TaskCount = Math.Min(m_TaskCount, GameState.ReadColumn(Tasks, "ReachedAt", ref m_TaskReached));
-            // The one help reaches next; before anybody is on the way, the one who waits longest.
+            m_TaskCount = Math.Min(m_TaskCount, GameState.ReadColumn(Tasks, "HelpAt", ref m_TaskHelp));
+            // The one help reaches next, the earliest call of several.
             for (int i = m_TaskCount - 1; i >= 0; --i)
             {
                 if ((TaskKind)m_TaskKind[i] == TaskKind.AvalancheControl || (TaskState)m_TaskState[i] == TaskState.Working)
                     continue;
-                if (m_Watch.NextHelpAt == 0 || m_TaskReached[i] == m_Watch.NextHelpAt)
+                if (m_TaskHelp[i] == m_Watch.NextHelpAt)
                     CasualtyOn = m_TaskObject[i];
             }
 
@@ -126,7 +127,7 @@ namespace Kestrel.UI
             if (watch.Casualties > 0)
             {
                 string who = watch.Casualties == 1 ? $"Skier hurt on {casualtyOn}" : $"{HudFormat.Number(watch.Casualties)} skiers hurt";
-                string help = watch.NextHelpAt == 0 ? "nobody free to help yet" : $"help in {Minutes(watch.NextHelpAt - Math.Min(now, watch.NextHelpAt))}";
+                string help = $"{(watch.NextHelpFromOutside ? "valley rescue" : "help")} in {Minutes(watch.NextHelpAt - Math.Min(now, watch.NextHelpAt))}";
                 return $"{who}, {help}   |   {crew}";
             }
             if (watch.RunsHeld > 0 && watch.OnDuty > 0)

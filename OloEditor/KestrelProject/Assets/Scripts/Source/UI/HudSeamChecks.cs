@@ -217,9 +217,13 @@ namespace Kestrel.UI
             var watch = new PatrolView.Watch { Automatic = true, Hired = 3, OnDuty = 3, Casualties = 1, NextHelpAt = 1_240, RunsHeld = 2, Reached = 4, AverageSeconds = 400 };
             ExpectEqual("Skier hurt on Larch Meadow, help in 4 min   |   Patrol 3 on duty", PatrolView.Line(watch, 1_000, "Larch Meadow"), "help on the way");
             ExpectEqual("Skier hurt on Larch Meadow, help in under a minute   |   Patrol 3 on duty", PatrolView.Line(watch, 1_300, "Larch Meadow"), "help is due");
-            watch.NextHelpAt = 0;
+            watch.NextHelpFromOutside = true;
+            watch.NextHelpAt = 1_000 + 38 * 60;
             watch.Casualties = 2;
-            ExpectEqual("2 skiers hurt, nobody free to help yet   |   Patrol 3 on duty", PatrolView.Line(watch, 1_000, "Larch Meadow"), "everybody busy");
+            ExpectEqual("2 skiers hurt, valley rescue in 38 min   |   Patrol 3 on duty", PatrolView.Line(watch, 1_000, "Larch Meadow"), "everybody busy");
+            ExpectEqual("2 skiers hurt, valley rescue in 28 min   |   Patrol 3 on duty", PatrolView.Line(watch, 1_600, "Larch Meadow"), "the wait counts down");
+            ExpectEqual("Skier hurt on Larch Meadow, valley rescue in 38 min   |   No ski patrol hired",
+                        PatrolView.Line(new PatrolView.Watch { Casualties = 1, NextHelpAt = 1_000 + 38 * 60, NextHelpFromOutside = true }, 1_000, "Larch Meadow"), "nobody hired, somebody hurt");
             watch.Casualties = 0;
             ExpectEqual("Patrol 3 on duty   |   2 pistes wait for the opening sweep", PatrolView.Line(watch, 1_000, ""), "morning");
             watch.RunsHeld = 0;
@@ -507,6 +511,7 @@ namespace Kestrel.UI
             ExpectEqual("Funds -1,500", HudFormat.Money(-150_000), "debt keeps its sign");
             ExpectEqual("Rating 5.0 / 5", HudFormat.Rating(float.PositiveInfinity), "rating clamps");
             ExpectEqual("Rating 0.0 / 5", HudFormat.Rating(-3), "rating clamps low");
+            ExpectEqual("Rating 4.3 / 5", HudFormat.Rating(4.25f), "half a tenth rounds up, as in the rating panel");
             ExpectEqual("Guests 1,000,000", HudFormat.Guests(1000000), "a million guests");
             ExpectEqual("Sat 1 Jan 10000  00:00", HudFormat.Date(new ResortDate(10000, 1, 1, 0)),
                         "the native clock can advance beyond System.DateTime's range");

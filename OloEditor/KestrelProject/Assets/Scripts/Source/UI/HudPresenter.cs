@@ -103,7 +103,7 @@ namespace Kestrel.UI
         public static string Guests(int guests) => $"Guests {Number(guests)}";
 
         public static string Rating(float rating) =>
-            $"Rating {Math.Round(float.IsNaN(rating) ? 0 : Math.Max(0, Math.Min(5, rating)), 1).ToString("0.0", s_Culture)} / 5";
+            $"Rating {ReputationText.Stars(float.IsNaN(rating) ? 0 : rating)} / 5";
 
         /// <summary>The rating after its caption: the stars, or why there are none.</summary>
         public static string RatingValue(IResortStateView view) =>

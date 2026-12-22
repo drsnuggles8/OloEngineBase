@@ -42,6 +42,9 @@ namespace Kestrel
             Require(Summary(row, stop).Contains("1 pupil can now ski harder runs"), Summary(row, stop));
             row.NoPlace = 7;
             Require(Summary(row, stop).Contains("7 found no place: hire an instructor"), Summary(row, stop));
+            row.Instructors = terms.MaxInstructors;
+            Require(Summary(row, stop).Contains("7 found no place: build another school"), "a full staff is not told to hire: " + Summary(row, stop));
+            row.Instructors = 2;
 
             // Why it teaches nobody, each in its own words.
             foreach (var (state, words) in new[]
@@ -61,6 +64,11 @@ namespace Kestrel
             // A restaurant on the same stop does not hinder a school.
             Require(SkiSchoolView.SiteHint(new FoodStop(FoodStop.Reach.Served, 12, 80)).StartsWith("Valid. Guests walk 12 m"), "a served stop still brings pupils");
             Require(SkiSchoolView.SiteHint(far).StartsWith("Valid, but no guests"), "the build tool warns before the player pays");
+
+            // The guests' line in the feed says what the lessons changed.
+            Require(SkiSchoolView.Feedback(0, 0, 0, 0) == null && SkiSchoolView.Feedback(12, 0, 0, 0) == "Lessons 12", "no change before a lesson ends");
+            Require(SkiSchoolView.Feedback(43, 30, 96, 0) == "Lessons 43, skill +96", SkiSchoolView.Feedback(43, 30, 96, 0));
+            Require(SkiSchoolView.Feedback(43, 30, 96, 5) == "Lessons 43, skill +96, 5 ready for harder runs", SkiSchoolView.Feedback(43, 30, 96, 5));
 
             // The two buttons say what is set and what a click sets.
             Require(SkiSchoolView.PriceLabel(300) == "Lesson 3   /   Set 4", SkiSchoolView.PriceLabel(300));

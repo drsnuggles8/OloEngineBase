@@ -91,8 +91,10 @@ namespace Kestrel
         public bool Available { get; private set; }
         /// <summary>Enough guests have been here to say anything.</summary>
         public bool Rated { get; private set; }
-        /// <summary>0 to 5; meaningful while Rated.</summary>
-        public float Stars { get; private set; }
+        /// <summary>The module's own figure, 0 to 1000; meaningful while Rated.</summary>
+        public uint Score { get; private set; }
+        /// <summary>Score as 0 to 5 stars.</summary>
+        public float Stars => StarsOf(Score);
         /// <summary>Against ChangeDays days with guests ago; 0 days: nothing earlier to compare with.</summary>
         public float Change { get; private set; }
         public uint ChangeDays { get; private set; }
@@ -136,7 +138,7 @@ namespace Kestrel
             if (!read)
                 return false;
             Rated = m_A[0] != 0;
-            Stars = StarsOf(m_B[0]);
+            Score = m_B[0];
             ChangeDays = m_C[0];
             Today = m_D[0] != 0 ? StarsOf(m_E[0]) : (float?)null;
             Change = m_Signed[0] / 200.0f;

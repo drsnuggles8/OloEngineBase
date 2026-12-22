@@ -210,7 +210,7 @@ namespace Kestrel
                 SetText(m_Scores[i], stars is float s ? ReputationText.Stars(s) : "-");
                 SetText(m_Today[i], today is float t ? ReputationText.Stars(t) : "-");
             }
-            List<CauseReputation> drivers = ReputationText.Drivers(m_View);
+            List<CauseReputation> drivers = ReputationText.Drivers(m_View.Causes, m_View.Rated);
             SetText(m_DriversCaption, drivers.Count == 0 ? "NOTHING COSTS STARS" : m_View.Rated ? "WHAT COSTS THE MOST STARS" : "TROUBLE TODAY");
             for (int i = 0; i < DriverRows; ++i)
             {

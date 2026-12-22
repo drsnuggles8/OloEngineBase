@@ -108,6 +108,7 @@ namespace Kestrel.UI
         internal ulong? MealsToday { get; private set; }
         internal long? FoodIncomeToday { get; private set; }
         public float? Rating { get; private set; }
+        private uint? m_RatingScore; // what Rating was read from
         /// <summary>The views behind the rating (#1860), which the rating panel shows.</summary>
         internal KestrelReputation Reputation { get; } = new KestrelReputation();
         internal string MissingRating { get; private set; } = "unavailable";
@@ -205,11 +206,12 @@ namespace Kestrel.UI
 
             if (Reputation.RefreshIfStale())
             {
-                float? rating = Reputation.Rated ? Reputation.Stars : (float?)null;
+                uint? score = Reputation.Rated ? Reputation.Score : (uint?)null;
                 string missing = ReputationText.Missing(Reputation);
-                if (Rating != rating || MissingRating != missing)
+                if (m_RatingScore != score || MissingRating != missing)
                 {
-                    Rating = rating;
+                    m_RatingScore = score;
+                    Rating = score.HasValue ? Reputation.Stars : (float?)null;
                     MissingRating = missing;
                     ++Revision;
                 }
@@ -273,11 +275,14 @@ namespace Kestrel.UI
                 }
             }
             string line = $"Satisfaction {(score + 5) / 10}%   |   Meals {meals}";
-            // Only once a ski school (#1859) has taught someone today.
-            if (GameState.ReadColumn(SkiSchoolStateView, "LessonsToday", ref m_GuestColumn) == 1 && m_GuestColumn[0] > 0)
-                line += $"   |   Lessons {m_GuestColumn[0]}";
+            // Only once a ski school (#1859) has a pupil today.
+            if (SkiSchoolView.Feedback(ReadSchool("LessonsToday"), ReadSchool("LearnedToday"), ReadSchool("AverageGain"), ReadSchool("PromotedToday")) is string lessons)
+                line += $"   |   {lessons}";
             return cause == null ? line : $"{line}   |   {cause} ({most})";
         }
+
+        // 0 in a resort without a ski school.
+        private uint ReadSchool(string column) => GameState.ReadColumn(SkiSchoolStateView, column, ref m_GuestColumn) == 1 ? m_GuestColumn[0] : 0;
 
         // The guests on the mountain (#1745), or null when no guest view is published.
         private int? ReadGuests()
