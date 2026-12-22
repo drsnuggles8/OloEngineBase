@@ -264,7 +264,7 @@ and how the riders arriving at a lift compare with what it carries.
 | a mark at a lift's bottom station | its queue. It grows with each doubling from 10 waiting, and changes class when the wait passes the 10 minutes after which guests lose mood. A closing lift's wait is the time until the last of its queue boards |
 | on their way | guests whose chosen lift it is and who are skiing to it or deciding |
 | the cause | nobody waits; a wait guests accept; a lift at its limit; the same with 5 % or more of the seats missed by the riders waiting now (G-07's loading; none with the disruption off); a queue getting shorter; or a lift that takes no riders |
-| joined, boarded | the riders who joined the queue and those who left it for a seat in the last five minutes. With under 80 joined for each 100 boarded the queue is getting shorter and nothing needs fixing |
+| joined, boarded | the riders who joined the queue and those who left it for a seat in the last five minutes, both counted from the start of a minute. With under 80 joined for each 100 boarded the queue is getting shorter and nothing needs fixing |
 
 The four run bands, the arrow steps, the mark's sizes and the 80 % are inspection aids, like the snow bands
 ([EXP-05](../OPEN_QUESTIONS.md) tunables); the capacity and the tolerated wait are the simulation's own.

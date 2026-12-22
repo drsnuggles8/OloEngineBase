@@ -199,12 +199,13 @@ namespace Kestrel::GuestFlow
             bool m_Measured = true;
         };
 
-        // The queue's arrivals and boardings over the last kTrendMinutes. It is first come, first
-        // served: while its front rider is older than that, everyone who joined since still
-        // stands in it, and Joined less Boarded is exactly how much the queue grew.
+        // The queue's arrivals and boardings over the last kTrendMinutes, both from the start of a
+        // minute: boardings are kept per minute, and a clock tick can end inside one. It is first
+        // come, first served: while its front rider is older than that, everyone who joined since
+        // still stands in it, and Joined less Boarded is exactly how much the queue grew.
         void ReadTrend(const Lifts::Lift& lift, u64 now, LiftFlow& row)
         {
-            const u64 from = now - std::min<u64>(now, kTrendMinutes * 60);
+            const u64 from = (now - std::min<u64>(now, kTrendMinutes * 60)) / 60 * 60;
             for (i32 i = lift.Queue.Num() - 1; i >= static_cast<i32>(lift.QueueHead) && lift.Queue[i].Since >= from; --i)
                 ++row.Joined;
             for (const Lifts::MinuteCount& minute : lift.RecentMinutes)

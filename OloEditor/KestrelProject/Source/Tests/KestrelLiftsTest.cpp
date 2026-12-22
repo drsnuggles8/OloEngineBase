@@ -296,6 +296,30 @@ namespace Kestrel::Tests
         EXPECT_EQ(GuestFlow::DescribeRemedy(*flow), "");
     }
 
+    // Boardings are kept per minute, and a 30 s tick ends inside one: a queue's arrivals and its
+    // boardings are counted over the same time all the same (#1861).
+    TEST_F(KestrelLifts, AQueuesArrivalsAndBoardingsAreCountedOverTheSameTimeInsideAMinute)
+    {
+        CalendarSetup calendar;
+        calendar.TickSeconds = 30;
+        StartWorld(*m_Scene, kStartYear, true, calendar);
+        AddLift(*m_Scene, 10, "kestrel.lift.rope_tow", 0);
+        const auto rated = static_cast<u32>(ContentInteger("kestrel.lift.rope_tow", "RatedCapacity"));
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 10, rated * 3, 0, 0 });
+        RunUntil(*m_Scene, At(10));
+        // 78 arrive for each 100 the tow takes: getting shorter, whichever second it is read at.
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 10, rated * 78 / 100, 0, 0 });
+        for (const u64 second : { 0u, 30u })
+        {
+            RunUntil(*m_Scene, At(10, 30) + second);
+            const auto flow = GuestFlow::ReadLift(*m_Scene, 10);
+            ASSERT_TRUE(flow);
+            EXPECT_EQ(flow->Boarded, rated * (300 + second) / kHour) << "at " << second << " s";
+            EXPECT_NEAR(flow->Joined, 0.78 * flow->Boarded, 1.0) << "at " << second << " s";
+            EXPECT_EQ(GuestFlow::ReasonOf(*flow), GuestFlow::QueueReason::Clearing) << GuestFlow::DescribeQueue(*flow);
+        }
+    }
+
     // The machine's own figure agrees with the catalogue: spacing and rope speed
     // deliver the rated capacity, so the content cannot drift from what it claims.
     TEST(KestrelLiftsContent, RatedCapacityEveryTypesMachineDeliversItsCatalogueFigure)
