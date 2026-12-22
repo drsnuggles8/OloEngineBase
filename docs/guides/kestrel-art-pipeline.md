@@ -43,7 +43,9 @@ to be, with three reference assets and the budgets' reasons, in the
    `[x0, z0, x1, z1]` (the ground rectangle in its own space that placement reserves). A
    building's Size is its `Buildings.olocontent` Size, and its Footprint is ±Size/2 in x and z.
    Add two or three `CloseUps`, camera positions `[ex, ey, ez, tx, ty, tz, fov]` in the part's own
-   space, where the detail has to hold up; the captures read them, the validator ignores them.
+   space, where the detail has to hold up, a `Reference` photograph and `Notes` (what is good, what
+   is not there yet, how long it took). The captures and the contact sheet read these; the validator
+   ignores them.
    Add a register entry for the new asset folder (see [the licence register](#the-licence-register)).
 4. Validate: `OloEngine-Tests --gtest_filter=KestrelArtPipeline*` (headless, about a second per
    asset). For the look, `Tools/ArtPipeline/preview.py` renders a Blender preview (`--shot=` takes a

@@ -1,10 +1,12 @@
 """Contact sheets from the engine's captures, for looking at an asset batch (#2147).
 
     python OloEditor/KestrelProject/Tools/ArtPipeline/contact_sheet.py [--capture] [--out DIR]
-        [--binary OloEngine-Tests.exe] [--reference PART=IMAGE ...] <Name>.oloassetspec ...
+        [--binary OloEngine-Tests.exe] <Name>.oloassetspec ...
 
 One sheet per part: the close-ups, the turntable and the two strategy distances, OpenGL above
-Vulkan, with the reference photograph and the validator's figures. --capture first runs the validator
+Vulkan, with the validator's figures and what the spec says about the part: its `Reference`
+photograph (relative to KestrelProject) and its `Notes` (what is good, what is not there yet, how
+long it took). --capture first runs the validator
 and the captures on both backends (KestrelArtCaptureEvidenceTest); without it the sheets are laid out
 from the PNGs already in OloEditor/assets/tests/visual. A picture that is missing is drawn as a
 labelled gap and makes the exit code 1: a sheet never passes for complete when it is not.
@@ -69,6 +71,17 @@ def summary(line: str) -> list[str]:
     return out
 
 
+def wrapped(draw: ImageDraw.ImageDraw, text: str, font, width: int) -> list[str]:
+    lines, line = [], ""
+    for word in text.split():
+        if line and draw.textlength(line + " " + word, font=font) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = f"{line} {word}".strip()
+    return lines + [line]
+
+
 def picture(path: Path) -> Image.Image | None:
     if not path.is_file():
         return None
@@ -77,23 +90,23 @@ def picture(path: Path) -> Image.Image | None:
     return image
 
 
-def sheet(part: str, closeups: int, lines: list[str], reference: Path | None, out: Path) -> list[str]:
+def sheet(part: str, closeups: int, lines: list[str], notes: dict[str, str], reference: Path | None, out: Path) -> list[str]:
     poses = [f"CloseUp{k}" for k in range(closeups)] + [f"Turntable{k}" for k in range(4)] + ["Station50m", "Slope250m"]
-    columns, margin, head = 5, 14, 190
-    rows = -(-len(poses) // columns)
+    columns, margin = 5, 14
+    rows = -(-(len(poses) + bool(reference)) // columns)
     block = 34 + rows * (CELL[1] + 30)
     width = margin + columns * (CELL[0] + margin)
+    measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    said = [line for key, text in notes.items() for line in wrapped(measure, f"{key}: {' '.join(str(text).split())}", ImageFont.load_default(25), width - 2 * margin)]
+    head = 72 + 34 * (len(lines) + len(said)) + 16
     image = Image.new("RGB", (width, head + 2 * block + margin), PAPER)
     draw = ImageDraw.Draw(image)
     title, body, small = (ImageFont.load_default(size) for size in (44, 25, 19))
     draw.text((margin, 14), part, font=title, fill=INK)
     for k, line in enumerate(lines):
-        draw.text((margin, 72 + 34 * k), line, font=body, fill=INK if k else FAINT)
-    if reference:
-        photo = Image.open(reference).convert("RGB")
-        photo.thumbnail((460, head - 34), Image.Resampling.LANCZOS)
-        image.paste(photo, (width - margin - photo.width, 8))
-        draw.text((width - margin - photo.width, 10 + photo.height), "reference: " + reference.name, font=small, fill=FAINT)
+        draw.text((margin, 72 + 34 * k), line, font=body, fill=FAINT)
+    for k, line in enumerate(said):
+        draw.text((margin, 72 + 34 * (len(lines) + k)), line, font=body, fill=INK)
     missing = []
     for b, (backend, prefix) in enumerate(BACKENDS):
         top = head + b * block
@@ -110,6 +123,14 @@ def sheet(part: str, closeups: int, lines: list[str], reference: Path | None, ou
                 draw.rectangle((x, y, x + CELL[0], y + CELL[1]), fill=GAP)
                 draw.text((x + 20, y + 20), "not captured", font=body, fill=INK)
             draw.text((x, y + CELL[1] + 3), pose, font=small, fill=FAINT)
+        if reference:
+            k = len(poses)
+            x, y = margin + (k % columns) * (CELL[0] + margin), top + 34 + (k // columns) * (CELL[1] + 30)
+            photo = picture(reference)
+            if photo is None:
+                raise SystemExit(f"{reference}: the reference photograph is missing")
+            image.paste(photo, (x, y))
+            draw.text((x, y + CELL[1] + 3), "Photograph: " + reference.stem, font=small, fill=FAINT)
     out.parent.mkdir(parents=True, exist_ok=True)
     image.save(out, quality=92)
     return missing
@@ -121,9 +142,7 @@ def main() -> int:
     parser.add_argument("--capture", action="store_true")
     parser.add_argument("--out", type=Path, default=VISUAL / "sheets")
     parser.add_argument("--binary", type=Path, default=ROOT / "build-cached" / "OloEngine" / "tests" / "Debug" / ("OloEngine-Tests.exe" if os.name == "nt" else "OloEngine-Tests"))
-    parser.add_argument("--reference", action="append", default=[], metavar="PART=IMAGE")
     args = parser.parse_args()
-    references = dict(entry.split("=", 1) for entry in args.reference)
     report = VISUAL / REPORT
     if args.capture:
         VISUAL.mkdir(parents=True, exist_ok=True)
@@ -142,7 +161,7 @@ def main() -> int:
                 continue
             name = Path(part["Mesh"]).stem
             out = args.out / f"{name}.jpg"
-            missing += sheet(name, len(part.get("CloseUps", [])), summary(known.get(name, "")), Path(references[name]) if name in references else None, out)
+            missing += sheet(name, len(part.get("CloseUps", [])), summary(known.get(name, "")), part.get("Notes", {}), PROJECT / part["Reference"] if "Reference" in part else None, out)
             print(out.resolve())
     for gap in missing:
         print("missing: " + gap, file=sys.stderr)
