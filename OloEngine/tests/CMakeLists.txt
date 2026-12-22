@@ -1820,6 +1820,8 @@ add_executable(OloEngine-Tests
 		MCP/McpReloadScriptTest.cpp
 		# Issue #1841: olo_game_state_digest payload (MCP/McpGameStateDigest.h).
 		MCP/McpGameStateDigestTest.cpp
+		# Issue #2160: olo_game_state_views over a real test module and store.
+		MCP/McpGameStateViewsTest.cpp
 		MCP/McpGameCommandsTest.cpp
 		# Consented MCP WRITE tool: olo_renderer_settings_set (#306 item C) — set a
 		# multi-valued, session-global renderer / post-process setting (FSR1 upscale

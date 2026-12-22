@@ -4,6 +4,7 @@
 #include "MCP/McpCapturePath.h"
 #include "MCP/McpGameCommands.h"
 #include "MCP/McpGameStateDigest.h"
+#include "MCP/McpGameStateViews.h"
 #include "MCP/McpGenericFieldWrite.h"
 #include "MCP/McpReflectionProbeBake.h"
 #include "MCP/McpSceneControl.h"
@@ -91,6 +92,42 @@ namespace OloEngine::MCP
                 facts.SimulationTick = scene->GetSimulationTick();
                 facts.Digest = GameModuleHost::ComputeActiveStateDigest(*scene, &facts.Reason);
                 return GameStateDigestTool::ToJson(facts); });
+            return ToolResult::Structured(payload);
+        }
+
+        // ---- olo_game_state_views (main-marshaled) -----------------------------
+        // The tables the active game module publishes for its HUD (issue #2160). A
+        // column's memory belongs to the store until the next publish, so the whole
+        // answer is built inside the marshaled read.
+        ToolResult Handle_GameStateViews(IAutomationHost& host, const Json& args)
+        {
+            std::string error;
+            const auto request = GameStateViewsTool::ParseArgs(args, error);
+            if (!request)
+                return ToolResult::Error(error);
+            Json payload = host.MarshalRead([&host, &request]() -> Json
+                                            {
+                GameStateViewsTool::Facts facts;
+                const Ref<Scene> scene = host.Context().GetActiveScene ? host.Context().GetActiveScene() : nullptr;
+                facts.IsPlaying = host.Context().IsPlaying && host.Context().IsPlaying();
+                if (const GameModuleRegistry* module = GameModuleHost::GetActive())
+                {
+                    facts.ModuleName = std::string(GameModuleHost::GetActiveName());
+                    facts.Declared = module->GetStateViews();
+                }
+                if (scene)
+                {
+                    facts.HasActiveScene = true;
+                    facts.SimulationTick = scene->GetSimulationTick();
+                    // Find, not Get: a read must not create the scene's game state.
+                    if (const GameSceneState* state = scene->FindGameState())
+                        facts.Store = &state->Views;
+                }
+                std::string reason;
+                auto built = GameStateViewsTool::Build(facts, *request, reason);
+                return built ? std::move(*built) : Json{ { "__error", reason } }; });
+            if (payload.contains("__error"))
+                return ToolResult::Error(payload["__error"].get<std::string>());
             return ToolResult::Structured(payload);
         }
 
@@ -958,6 +995,27 @@ namespace OloEngine::MCP
             tool.OutputSchema = GameStateDigestTool::OutputSchema();
             tool.MainMarshaled = true;
             tool.Handler = Handle_GameStateDigest;
+            registry.Register(std::move(tool));
+        }
+
+        {
+            ToolDef tool;
+            tool.Name = "olo_game_state_views";
+            tool.Toolset = "scene";
+            tool.Title = "Game state views";
+            tool.Annotations = ReadOnlyAnnotations();
+            tool.Description =
+                "Read the tables the active game module publishes for its own HUD and scripts (its state views). "
+                "Without 'view': every view the module declares, with its columns, and whether the open scene has "
+                "published it. With 'view': one page of its rows, optionally only some 'columns' - the same numbers "
+                "the game's panels show, without reading a screenshot. Changes no simulation state. An unknown view "
+                "or column, a view not published yet and a missing module are errors, never an empty table. 'version' "
+                "changes with every publish: pause the game (olo_editor_pause) to page through one publish.";
+            tool.InputSchema = GameStateViewsTool::InputSchema();
+            tool.OutputSchema = GameStateViewsTool::OutputSchema();
+            tool.Undo = Automation::AutomationUndo::None;
+            tool.MainMarshaled = true;
+            tool.Handler = Handle_GameStateViews;
             registry.Register(std::move(tool));
         }
 

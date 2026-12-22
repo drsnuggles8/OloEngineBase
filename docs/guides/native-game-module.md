@@ -221,6 +221,9 @@ error: spawning and removing game entities are module commands too.
   `i32`, `u32`, `u64`, `i64` (money: KESTREL's ledger publishes balances in it) and `vec2` to `vec4`.
   `GameState.GetVersion(view)` rises by one per publish and never repeats across a save-game restore
   (the store drops its views but keeps counting), so a reader may cache columns until it changes.
+  Over MCP, `olo_game_state_views` lists a module's views and returns their rows, so a live check reads
+  the numbers behind a panel instead of a screenshot
+  ([mcp-diagnostics-server.md](mcp-diagnostics-server.md#tools)).
 
 From C# (`OloEngine-ScriptCore`): `GameCommands.Submit(name, payload)` and
 `GameState.ReadColumn(view, column, ref buffer)`. The project's assembly wraps them with typed
