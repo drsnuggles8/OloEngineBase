@@ -446,6 +446,68 @@ namespace Kestrel::Tests
         EXPECT_FALSE(Shown("Finance Panel"));
     }
 
+    // Every loan can be read and repaid, however many there are, and a click repays the
+    // loan its button showed when it went down.
+    TEST_F(KestrelFinanceScript, EveryLoanIsWithinReachAndAClickNeverMovesToAnother)
+    {
+        Pause();
+        auto& queue = m_Scene->GetGameState().Commands;
+        const auto submit = [&](std::string_view name, const auto& command)
+        {
+            const auto receipt = queue.Submit(*m_Scene, name, command);
+            ASSERT_TRUE(receipt.Accepted) << name << ": " << receipt.Reason;
+            Steps(2);
+            ASSERT_EQ(queue.GetOutcome(receipt.Id).Status, GameCommandStatus::Applied) << name;
+        };
+        const auto draw = [&](std::string_view product, Ledger::Money principal)
+        { submit(Economy::kDrawLoanCommand, Economy::DrawLoanCommand{ ContentRef::FromId(product), principal }); };
+        for (i32 i = 0; i < 4; ++i)
+            draw("kestrel.loan.mountain_development", 1'200'000);
+        draw("kestrel.loan.bank_credit", 500'000);
+        const auto& loans = Economy::Find(*m_Scene)->Loans;
+        ASSERT_EQ(loans.Num(), 5);
+        const auto principal = [&](u64 id)
+        {
+            const auto found = std::ranges::find(loans, id, &Economy::LoanRecord::LoanId);
+            return found != loans.end() ? found->Principal : 0;
+        };
+        const u64 first = loans[0].LoanId, second = loans[1].LoanId, fifth = loans[4].LoanId;
+
+        Click("Finance Button");
+        Click("Finance Tab 2");
+        EXPECT_EQ(Text("Finance Loans Page"), "Loans 1 to 4 of 5");
+        EXPECT_EQ(Text("Finance Loan Text 3").find("Alpine development loan"), 0u);
+        EXPECT_FALSE(Widget("Finance Loans Previous").GetComponent<UIButtonComponent>().m_Interactable);
+        Click("Finance Loans Next");
+        EXPECT_EQ(Text("Finance Loans Page"), "Loan 5 of 5");
+        EXPECT_EQ(Text("Finance Loan Text 3").find("Local bank credit line"), 0u) << Text("Finance Loan Text 3");
+        EXPECT_FALSE(Shown("Finance Loan 4"));
+        Click("Finance Loan Button 3");
+        EXPECT_EQ(principal(fifth), 0) << Text("Finance Note");
+        EXPECT_EQ(principal(first), 1'200'000);
+        EXPECT_FALSE(Shown("Finance Loans Next")) << "four loans fit one page";
+        EXPECT_TRUE(Shown("Finance Loan 6"));
+
+        // The button goes down on the first loan; that loan is paid off, as a month end
+        // does, and the second moves into its row; then the button comes up.
+        const auto press = [&](UIButtonState state)
+        {
+            Widget("Finance Loan Button 3").GetComponent<UIButtonComponent>().m_State = state;
+            Steps(1);
+        };
+        press(UIButtonState::Pressed);
+        ASSERT_NO_FATAL_FAILURE(submit(Economy::kRepayLoanCommand, Economy::RepayLoanCommand{ first, 1'200'000 }));
+        ASSERT_EQ(principal(first), 0);
+        press(UIButtonState::Hovered);
+        press(UIButtonState::Normal);
+        Steps(2);
+        EXPECT_EQ(principal(second), 1'200'000) << "the loan that moved up was not clicked";
+        EXPECT_EQ(Text("Finance Note"), "That loan is already paid back.");
+        // The next click is meant for the loan the row shows now.
+        Click("Finance Loan Button 3");
+        EXPECT_EQ(principal(second), 0) << Text("Finance Note");
+    }
+
     // The one investment, from the panel: a placed restaurant says what to do next,
     // is tested and opened with the on-screen buttons, and then sells lunch.
     TEST_F(KestrelFinanceScript, ARestaurantIsTestedAndOpenedFromItsPanelAndSellsLunch)

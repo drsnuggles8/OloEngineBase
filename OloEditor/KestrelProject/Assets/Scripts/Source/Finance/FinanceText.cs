@@ -215,8 +215,10 @@ namespace Kestrel
             return year > 0 ? day.Substring(0, year) : day;
         }
 
-        /// <summary>Where the resort stands with its lenders (AUD-11), in words.</summary>
-        public static string Standing(DemandViewSnapshot? demand, long? cash, long? owed)
+        /// <summary>Where the resort stands with its lenders (AUD-11), in words: the rule the module lends
+        /// by (Economy::RecoveredFromRestructuring), not only its most common case.
+        /// <paramref name="emergency"/> says whether emergency credit is left to draw, null when none is offered.</summary>
+        public static string Standing(DemandViewSnapshot? demand, long? cash, long? owed, bool overdue, bool? emergency)
         {
             if (!(cash is long money) || !(owed is long loans))
                 return "The resort's book is unavailable.";
@@ -225,8 +227,11 @@ namespace Kestrel
             KestrelDistressStage stage = demand?.DistressStage ?? KestrelDistressStage.Healthy;
             return stage switch
             {
+                KestrelDistressStage.Illiquid when money >= 0 && overdue => line + "\nA loan is overdue. Repay it before the banks stop lending.",
                 KestrelDistressStage.Illiquid => line + "\nCash has run out. Earn, close idle lifts or borrow before the shortfall lasts.",
-                KestrelDistressStage.Restructuring => line + "\nThe banks lend no more until cash is back above zero and nothing is overdue. Emergency credit is open.",
+                KestrelDistressStage.Restructuring => line + "\nThe banks lend no more until cash is not below zero" +
+                    (loans == 0 ? "." : ", no loan is overdue and the resort owns at least what it owes.") +
+                    (emergency == true ? " Emergency credit is open." : emergency == false ? " Emergency credit is used up." : ""),
                 _ => line + "\nBorrowed money is not income: it has to be paid back out of what the resort earns."
             };
         }
@@ -234,13 +239,19 @@ namespace Kestrel
         public static string Rate(uint basisPoints) => (basisPoints / 100m).ToString("0.##", CultureInfo.InvariantCulture) + " %";
 
         public static string LoanOffer(string name, uint rate, long term, long limit, bool emergency) =>
-            $"{name}\n{Rate(rate)} a year, over {term} months, up to {Money(limit)}" + (emergency ? ", only when cash has run out" : "");
+            $"{name}\n{Rate(rate)} a year, over {term} months, up to {Money(limit)}" + (emergency ? ", only in financial trouble" : "");
 
         public static string LoanOwed(string name, LoanViewRow loan) =>
             $"{name}\n{Money(loan.Principal)} of {Money(loan.OriginalPrincipal)} left at {Rate(loan.AnnualInterestBasisPoints)}, " +
-            (loan.MonthsElapsed >= loan.TermMonths ? "overdue" : $"due in {loan.TermMonths - loan.MonthsElapsed} months");
+            (IsOverdue(loan) ? "overdue" : $"due in {loan.TermMonths - loan.MonthsElapsed} months");
+
+        /// <summary>Past its term with money still owed (a month end could not pay it off).</summary>
+        public static bool IsOverdue(LoanViewRow loan) => loan.MonthsElapsed >= loan.TermMonths;
 
         /// <summary>One click's worth of a loan: a fifth of the facility, never below its smallest draw.</summary>
         public static long LoanLot(long minDraw, long maxPrincipal) => Math.Max(minDraw, maxPrincipal / 5);
+
+        /// <summary>What a click draws of the emergency credit <paramref name="left"/>: 0 when that is below the smallest draw.</summary>
+        public static long EmergencyLot(long lot, long minDraw, long left) => left < minDraw ? 0 : Math.Min(lot, left);
     }
 }

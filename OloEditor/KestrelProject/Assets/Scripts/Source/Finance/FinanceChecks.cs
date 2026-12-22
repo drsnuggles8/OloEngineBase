@@ -85,10 +85,23 @@ namespace Kestrel
             for (GuestComplaint complaint = GuestComplaint.Queue; complaint <= GuestComplaint.Fatigue; ++complaint)
                 Require(!string.IsNullOrEmpty(FinanceText.Complaint(complaint)), $"{complaint} has words");
 
-            Require(FinanceText.Standing(Demand(0, 0, stage: KestrelDistressStage.Illiquid), -50_000, 0).Contains("Cash has run out"), "a shortfall is said");
-            Require(FinanceText.Standing(null, null, null).Contains("unavailable"), "a missing book is never zero");
+            // The lenders' rule in every state the module can be in (AUD-11).
+            DemandViewSnapshot illiquid = Demand(0, 0, stage: KestrelDistressStage.Illiquid), frozen = Demand(0, 0, stage: KestrelDistressStage.Restructuring);
+            Require(FinanceText.Standing(illiquid, -50_000, 0, false, true).Contains("Cash has run out"), "a shortfall is said");
+            string late = FinanceText.Standing(illiquid, 50_000, 90_000, true, true);
+            Require(late.Contains("A loan is overdue") && !late.Contains("run out"), late);
+            string worthless = FinanceText.Standing(frozen, 50_000, 900_000, false, true);
+            Require(worthless.Contains("the resort owns at least what it owes") && worthless.Contains("Emergency credit is open") && !worthless.Contains("run out"), worthless);
+            string spent = FinanceText.Standing(frozen, -50_000, 900_000, false, false);
+            Require(spent.Contains("Emergency credit is used up") && !spent.Contains("is open"), spent);
+            string free = FinanceText.Standing(frozen, -50_000, 0, false, null);
+            Require(free.Contains("until cash is not below zero.") && !free.Contains("owns") && !free.Contains("Emergency"), free);
+            Require(FinanceText.Wrap(worthless).Split('\n').Length <= 3, "the longest standing fits above the loans");
+            Require(FinanceText.Standing(null, null, null, false, null).Contains("unavailable"), "a missing book is never zero");
+            Require(FinanceText.EmergencyLot(300_000, 50_000, 1_500_000) == 300_000 && FinanceText.EmergencyLot(300_000, 50_000, 60_000) == 60_000 &&
+                    FinanceText.EmergencyLot(300_000, 50_000, 40_000) == 0, "the last of the emergency credit can be drawn, and no more");
             Require(FinanceText.LoanLot(50_000, 2_500_000) == 500_000 && FinanceText.LoanLot(600_000, 1_500_000) == 600_000, "a click borrows a fifth, never below the smallest draw");
-            Require(FinanceText.LoanOffer("Credit", 750, 48, 1_500_000, true) == "Credit\n7.5 % a year, over 48 months, up to 15,000, only when cash has run out",
+            Require(FinanceText.LoanOffer("Credit", 750, 48, 1_500_000, true) == "Credit\n7.5 % a year, over 48 months, up to 15,000, only in financial trouble",
                     "emergency credit says when it is open");
             Require(FinanceText.Rate(350) == "3.5 %" && FinanceText.Rate(500) == "5 %", "rates in percent");
             string[] wrapped = FinanceText.Wrap(new string('a', 60) + " " + new string('b', 60) + "\nshort").Split('\n');

@@ -62,6 +62,14 @@ namespace Kestrel
         private readonly Entity[] m_LoanRows = new Entity[Offers + Owed], m_LoanButtons = new Entity[Offers + Owed];
         private readonly ButtonClick[] m_LoanClicks = new ButtonClick[Offers + Owed];
         private readonly UITextComponent[] m_LoanTexts = new UITextComponent[Offers + Owed], m_LoanLabels = new UITextComponent[Offers + Owed];
+        // What each loan row shows (an offer's product key or an owed loan's ID, 0 for
+        // nothing) and what it showed when its button went down. A month end can pay a
+        // loan off and move the others up while the player holds the button.
+        private readonly ulong[] m_LoanShown = new ulong[Offers + Owed], m_LoanHeld = new ulong[Offers + Owed];
+        private readonly Entity m_LoansPrevious, m_LoansNext;
+        private readonly ButtonClick m_LoansPreviousClick, m_LoansNextClick;
+        private readonly UITextComponent m_LoansPage;
+        private int m_LoanPage;
         private readonly Dictionary<ulong, string> m_LastText = new Dictionary<ulong, string>();
 
         private Tab m_Tab;
@@ -70,11 +78,11 @@ namespace Kestrel
         // The price the clicks have reached while the last one is still queued.
         private readonly long?[] m_WantedPrice = new long?[Passes];
         private int m_PendingPass = -1;
-        private (Tab Tab, ulong Ledger, ulong Products, ulong Demand, ulong Loans, ulong Days, long View, string Result, ulong Pending, long Wanted) m_Presented;
+        private (Tab Tab, ulong Ledger, ulong Products, ulong Demand, ulong Loans, ulong Days, long View, string Result, ulong Pending, long Wanted, int LoanPage) m_Presented;
         private bool m_Stale = true;
         // Positions, sizes and styles change with the tab, the theme and the number of loans only.
         private bool m_LayoutStale = true;
-        private int m_LaidOutLoans = -1;
+        private (int Rows, bool Paged) m_LaidOutLoans = (-1, false);
 
         private sealed class LoanOffer
         {
@@ -144,6 +152,13 @@ namespace Kestrel
                 m_LoanClicks[i] = new ButtonClick(m_LoanButtons[i]);
                 m_LoanLabels[i] = Text($"Finance Loan Label {i}");
             }
+            m_LoansPrevious = find("Finance Loans Previous");
+            m_LoansNext = find("Finance Loans Next");
+            m_LoansPreviousClick = new ButtonClick(m_LoansPrevious);
+            m_LoansNextClick = new ButtonClick(m_LoansNext);
+            m_LoansPage = Text("Finance Loans Page");
+            SetText(Text("Finance Loans Previous Label"), "<");
+            SetText(Text("Finance Loans Next Label"), ">");
             SetText(m_OpenLabel, "Finance");
             SetText(m_CloseLabel, "Close");
             SetText(m_Title, "Finance");
@@ -192,6 +207,11 @@ namespace Kestrel
                 KestrelChrome.Control(m_LoanButtons[i]?.GetComponent<UIButtonComponent>());
                 KestrelChrome.Small(m_LoanLabels[i], muted: false);
             }
+            KestrelChrome.Small(m_LoansPage);
+            KestrelChrome.Control(m_LoansPrevious?.GetComponent<UIButtonComponent>());
+            KestrelChrome.Control(m_LoansNext?.GetComponent<UIButtonComponent>());
+            KestrelChrome.Small(m_FindText("Finance Loans Previous Label"), muted: false);
+            KestrelChrome.Small(m_FindText("Finance Loans Next Label"), muted: false);
             StyleTabs();
             m_Stale = m_LayoutStale = true;
         }
@@ -284,15 +304,30 @@ namespace Kestrel
                 if (IsOpen && m_Tab == Tab.Prices && less != more)
                     StepPrice(i, more ? s_PriceSteps[i] : -s_PriceSteps[i]);
             }
-            int loan = -1;
+            // Before Refresh: a click means what the row showed when the button went down.
+            bool loansOpen = IsOpen && m_Tab == Tab.Loans;
+            ulong offer = 0, owed = 0;
             for (int i = 0; i < m_LoanClicks.Length; ++i)
-                if (m_LoanClicks[i].Poll() && IsOpen && m_Tab == Tab.Loans)
-                    loan = i;
+            {
+                bool held = m_LoanClicks[i].IsPressed;
+                bool clicked = m_LoanClicks[i].Poll();
+                if (!held && m_LoanClicks[i].IsPressed)
+                    m_LoanHeld[i] = m_LoanShown[i];
+                if (clicked && loansOpen && i < Offers)
+                    offer = m_LoanHeld[i];
+                else if (clicked && loansOpen)
+                    owed = m_LoanHeld[i];
+            }
+            bool previous = m_LoansPreviousClick.Poll(), next = m_LoansNextClick.Poll();
+            if (loansOpen && previous != next)
+                m_LoanPage += next ? 1 : -1;
             if (!IsOpen)
                 return opened;
             Refresh();
-            if (loan >= 0)
-                ActOnLoan(loan);
+            if (offer != 0)
+                Borrow(offer);
+            else if (owed != 0)
+                Repay(owed);
             Present();
             return opened;
         }
@@ -379,25 +414,45 @@ namespace Kestrel
             }
         }
 
-        private void ActOnLoan(int index)
+        private void Borrow(ulong product)
         {
             if (m_Pending != 0)
                 return;
-            if (index < Offers)
+            foreach (LoanOffer offer in m_Offers)
             {
-                if (index >= m_Offers.Length)
-                    return;
-                LoanOffer offer = m_Offers[index];
-                long lot = FinanceText.LoanLot(offer.MinDraw, offer.MaxPrincipal);
-                Track(KestrelEconomyCommands.SubmitDrawLoan(offer.Key, lot), $"Borrowed {FinanceText.Money(lot)}: {offer.Name}.");
+                if (offer.Key != product)
+                    continue;
+                long lot = DrawLot(offer);
+                if (lot > 0)
+                    Track(KestrelEconomyCommands.SubmitDrawLoan(offer.Key, lot), $"Borrowed {FinanceText.Money(lot)}: {offer.Name}.");
                 return;
             }
-            int row = index - Offers;
-            if (row >= m_Loans.Count)
+        }
+
+        private void Repay(ulong loanId)
+        {
+            if (m_Pending != 0)
                 return;
-            LoanViewRow loan = m_Loans.Row(row);
-            long amount = RepayLot(loan);
-            Track(KestrelEconomyCommands.SubmitRepayLoan(loan.LoanId, amount), $"Repaid {FinanceText.Money(amount)}.");
+            for (int i = 0; i < m_Loans.Count; ++i)
+            {
+                LoanViewRow loan = m_Loans.Row(i);
+                if (loan.LoanId != loanId)
+                    continue;
+                long amount = RepayLot(loan);
+                Track(KestrelEconomyCommands.SubmitRepayLoan(loan.LoanId, amount), $"Repaid {FinanceText.Money(amount)}.");
+                return;
+            }
+            m_Result = "That loan is already paid back.";
+        }
+
+        // One click's worth of an offer. Emergency credit has a limit for the whole game,
+        // and the last click takes what is left of it: 0 when that is too little to lend.
+        private long DrawLot(LoanOffer offer)
+        {
+            long lot = FinanceText.LoanLot(offer.MinDraw, offer.MaxPrincipal);
+            return offer.Emergency && m_Demand.Current is DemandViewSnapshot demand
+                ? FinanceText.EmergencyLot(lot, offer.MinDraw, demand.DistressAssistanceRemaining)
+                : lot;
         }
 
         private long RepayLot(LoanViewRow loan)
@@ -447,17 +502,21 @@ namespace Kestrel
         {
             IResortStateView view = m_View();
             var state = (m_Tab, m_Periods.Version, m_Products.Version, m_Demand.Version, m_Loans.Version, m_Days.Version, view?.Revision ?? 0, m_Result,
-                         m_Pending, (m_WantedPrice[0] ?? -1) * 31 + (m_WantedPrice[1] ?? -1));
+                         m_Pending, (m_WantedPrice[0] ?? -1) * 31 + (m_WantedPrice[1] ?? -1), m_LoanPage);
             if (!m_Stale && state.Equals(m_Presented))
                 return;
             m_Presented = state;
             m_Stale = false;
-            int loanRows = Math.Min(Owed, m_Loans.Count);
-            if (m_LayoutStale || loanRows != m_LaidOutLoans)
+            // The last page can empty when a loan is paid off.
+            m_LoanPage = Math.Max(0, Math.Min(m_LoanPage, (m_Loans.Count - 1) / Owed));
+            int loanRows = Math.Min(Owed, m_Loans.Count - m_LoanPage * Owed);
+            // The first page's rows stand on every page, so the pager stays under the pointer.
+            var loanLayout = (loanRows, m_Loans.Count > Owed);
+            if (m_LayoutStale || loanLayout != m_LaidOutLoans)
             {
                 m_LayoutStale = false;
-                m_LaidOutLoans = loanRows;
-                Layout(loanRows);
+                m_LaidOutLoans = loanLayout;
+                Layout(loanRows, m_Loans.Count > Owed);
             }
 
             var book = m_Book();
@@ -480,9 +539,9 @@ namespace Kestrel
             SetText(m_Note, m_Pending != 0 ? "Sent to the office..." : string.IsNullOrEmpty(m_Result) ? note : m_Result);
         }
 
-        private const float ResultsTop = 136, DaysTop = 306, Pitch = 18, LoansTop = 134, LoanHeight = 38;
+        private const float ResultsTop = 136, DaysTop = 306, Pitch = 18, LoansTop = 134, LoanHeight = 38, PagerHeight = 22;
 
-        private void Layout(int loanRows)
+        private void Layout(int loanRows, bool paged)
         {
             const float full = Width - 2 * Inset;
             bool results = m_Tab == Tab.Results, prices = m_Tab == Tab.Prices, loans = m_Tab == Tab.Loans;
@@ -545,6 +604,18 @@ namespace Kestrel
                     at += 10;
                 Place(m_LoanRows[i], Inset, at, full, LoanHeight);
                 at += LoanHeight + 6;
+            }
+            bool pager = loans && paged;
+            m_Visibility.SetShown(m_LoansPage?.Entity, pager);
+            m_Visibility.SetShown(m_LoansPrevious, pager);
+            m_Visibility.SetShown(m_LoansNext, pager);
+            if (pager)
+            {
+                at += (Owed - loanRows) * (LoanHeight + 6);
+                Place(m_LoansPage?.Entity, Inset + 10, at, 300, PagerHeight);
+                Place(m_LoansPrevious, Inset + full - 74, at, 32, PagerHeight);
+                Place(m_LoansNext, Inset + full - 38, at, 32, PagerHeight);
+                at += PagerHeight;
             }
             if (loans)
                 bottom = at + 4;
@@ -650,25 +721,41 @@ namespace Kestrel
 
         private string PresentLoans(long? cash, long? owed, int loanRows)
         {
-            SetText(m_Headline, FinanceText.Wrap(FinanceText.Standing(m_Demand.Current, cash, owed)));
-            for (int i = 0; i < Offers && i < m_Offers.Length; ++i)
+            bool overdue = false;
+            bool? emergency = null; // unknown until the content offers such a loan
+            for (int i = 0; i < m_Loans.Count; ++i)
+                overdue |= FinanceText.IsOverdue(m_Loans.Row(i));
+            for (int i = 0; i < Offers; ++i)
             {
-                LoanOffer offer = m_Offers[i];
+                LoanOffer offer = i < m_Offers.Length ? m_Offers[i] : null;
+                m_LoanShown[i] = offer?.Key ?? 0;
+                if (offer == null)
+                    continue;
+                long lot = DrawLot(offer);
+                if (offer.Emergency)
+                    emergency = emergency == true || lot > 0;
                 LoanRow(i, FinanceText.LoanOffer(offer.Name, offer.Rate, offer.Term, offer.MaxPrincipal, offer.Emergency),
-                        $"Borrow {FinanceText.Money(FinanceText.LoanLot(offer.MinDraw, offer.MaxPrincipal))}",
-                        !offer.Emergency || (m_Demand.Current?.DistressStage ?? KestrelDistressStage.Healthy) != KestrelDistressStage.Healthy);
+                        lot > 0 ? $"Borrow {FinanceText.Money(lot)}" : "Used up",
+                        lot > 0 && (!offer.Emergency || (m_Demand.Current?.DistressStage ?? KestrelDistressStage.Healthy) != KestrelDistressStage.Healthy));
             }
-            for (int i = 0; i < loanRows; ++i)
+            SetText(m_Headline, FinanceText.Wrap(FinanceText.Standing(m_Demand.Current, cash, owed, overdue, emergency)));
+            int first = m_LoanPage * Owed;
+            for (int i = 0; i < Owed; ++i)
             {
-                LoanViewRow loan = m_Loans.Row(i);
+                m_LoanShown[Offers + i] = i < loanRows ? m_Loans.Row(first + i).LoanId : 0;
+                if (i >= loanRows)
+                    continue;
+                LoanViewRow loan = m_Loans.Row(first + i);
                 string name = "Loan";
                 foreach (LoanOffer offer in m_Offers)
                     if (offer.Key == loan.ProductKey)
                         name = offer.Name;
                 LoanRow(Offers + i, FinanceText.LoanOwed(name, loan), $"Repay {FinanceText.Money(RepayLot(loan))}", true);
             }
-            return m_Loans.Count > Owed ? $"{m_Loans.Count - Owed} more loans follow when these are repaid."
-                 : m_Loans.Count == 0 ? "Each click borrows a fifth of a loan's limit." : "Repaying early saves the interest of the months left.";
+            SetText(m_LoansPage, loanRows == 1 ? $"Loan {first + 1} of {m_Loans.Count}" : $"Loans {first + 1} to {first + loanRows} of {m_Loans.Count}");
+            SetInteractable(m_LoansPrevious, m_LoanPage > 0);
+            SetInteractable(m_LoansNext, first + loanRows < m_Loans.Count);
+            return m_Loans.Count == 0 ? "Each click borrows a fifth of a loan's limit." : "Repaying early saves the interest of the months left.";
         }
 
         private void LoanRow(int index, string text, string action, bool offered)

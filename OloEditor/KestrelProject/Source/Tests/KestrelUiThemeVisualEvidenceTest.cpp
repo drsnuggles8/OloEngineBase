@@ -15,6 +15,7 @@
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
@@ -339,6 +340,10 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(advanceTo(5 * kSecondsPerDay + FirstDescent::kMorning + 60 + test));
                 ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ restaurant }));
                 ASSERT_NO_FATAL_FAILURE(advanceTo(12 * kSecondsPerDay + 14 * 3'600));
+                // Five loans: the loans tab at its tallest, with its pager.
+                for (const std::string_view product : { "kestrel.loan.mountain_development", "kestrel.loan.mountain_development", "kestrel.loan.bank_credit",
+                                                        "kestrel.loan.bank_credit", "kestrel.loan.bank_credit" })
+                    ASSERT_NO_FATAL_FAILURE(submit(Economy::kDrawLoanCommand, Economy::DrawLoanCommand{ ContentRef::FromId(product), 500'000 }));
                 for (const ThemeCase& themeCase : kThemes)
                     for (const StageCase& stage : kBusinessStages)
                         (void)capture(themeCase, stage, restaurant);
