@@ -42,10 +42,12 @@ ArtPipeline:
       Pivot: BaseAnchor
       RequireFootprint: true
     - Kind: Building
-      # The snow variant of the reference ticket office is 34,672 (#2147).
-      MaxTriangles: 40000
+      # 40,000 until 2026-12-22, when the owner asked for more finish up close: the snow's ragged edge alone is 5,000 to 12,000 on
+      # a large roof with its sills and rails. The restaurant under snow is the heaviest with 50,384 (#2147). Only the closest
+      # level may grow; the levels behind it stay as cheap as before.
+      MaxTriangles: 60000
       MaxTextureSize: 2048
-      MaxTextureMiB: 100
+      MaxTextureMiB: 120
       MinLodLevels: 3
       Height: [0.3, 32]  # up to a church tower
       # The farthest foot of the largest building x tan 18 degrees: kestrel_alpine_kit.foundation.

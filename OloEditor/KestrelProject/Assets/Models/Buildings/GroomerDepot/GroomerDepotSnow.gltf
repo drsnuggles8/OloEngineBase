@@ -503,35 +503,35 @@
   {
    "bufferView": 24,
    "componentType": 5126,
-   "count": 3052,
+   "count": 6460,
    "max": [
-    5.118287086486816,
-    4.782826900482178,
-    3.9800000190734863
+    5.109662055969238,
+    4.844727516174316,
+    4.007683753967285
    ],
    "min": [
-    -5.118287086486816,
+    -5.0868682861328125,
     -2.1305012702941895,
-    -3.9800000190734863
+    -4.023126125335693
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 25,
    "componentType": 5126,
-   "count": 3052,
+   "count": 6460,
    "type": "VEC3"
   },
   {
    "bufferView": 26,
    "componentType": 5126,
-   "count": 3052,
+   "count": 6460,
    "type": "VEC2"
   },
   {
    "bufferView": 27,
    "componentType": 5123,
-   "count": 14064,
+   "count": 26586,
    "type": "SCALAR"
   },
   {
@@ -716,56 +716,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 36624,
+   "byteLength": 77520,
    "byteOffset": 982392,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 36624,
-   "byteOffset": 1019016,
+   "byteLength": 77520,
+   "byteOffset": 1059912,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 24416,
-   "byteOffset": 1055640,
+   "byteLength": 51680,
+   "byteOffset": 1137432,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 28128,
-   "byteOffset": 1080056,
+   "byteLength": 53172,
+   "byteOffset": 1189112,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 15120,
-   "byteOffset": 1108184,
+   "byteOffset": 1242284,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 15120,
-   "byteOffset": 1123304,
+   "byteOffset": 1257404,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 10080,
-   "byteOffset": 1138424,
+   "byteOffset": 1272524,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3780,
-   "byteOffset": 1148504,
+   "byteOffset": 1282604,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1152284,
+   "byteLength": 1286384,
    "uri": "GroomerDepotSnow.bin"
   }
  ],

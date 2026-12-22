@@ -720,19 +720,29 @@ def board_wall(rng) -> Surface:
 
 
 def snow_settled(rng) -> Surface:
-    s = scan("snow_02")
+    """Snow that has lain for days, 2 m a side: soft hollows, a crust broken into crumbs, and grains one can see from a metre."""
+    s = scan("snow_02").resized(2048, 2048)
+    n = 2048
     # Grass stalks pierce the scanned snow; their dents would repeat across every roof. Fill them in.
     tone = luma(s.color)
     stalks = np.clip(blur((tone < blur(tone, 60) - 0.05).astype(np.float32), 26) * 14, 0, 1)
-    settled = gradient(0.012 * noise(2048, 2048, 14, rng, 5) + 0.030 * noise(2048, 2048, 4, rng, 3), 2.0 / 2048)
-    s.slope = s.slope * (1 - stalks[..., None]) + settled
+    hollows = 0.012 * noise(n, n, 14, rng, 5) + 0.030 * noise(n, n, 4, rng, 3)
+    # Crumbs of 5 to 20 mm lie in patches; between them the crust is smooth.
+    crumbs = np.clip(noise(n, n, 150, rng, 2) - 0.50, 0, 1) * np.clip((noise(n, n, 7, rng, 3) - 0.42) * 5, 0, 1)
+    grain = rng.normal(0, 1, (n, n)).astype(np.float32)
+    grain = grain - blur(grain, 2.2)
+    grain = 0.6 * grain + 0.9 * blur(grain, 0.8)
+    height = hollows + 0.0062 * crumbs + 0.00040 * grain
+    s.slope = s.slope * (1 - stalks[..., None]) * 0.8 + gradient(height, 2.0 / n)
     fine = np.clip(tone / np.maximum(blur(tone, 60), 0.05), 0.9, 1.08) * (1 - stalks) + stalks
-    s.color = np.clip(np.array([0.925, 0.938, 0.955], np.float32) * (1 + (fine - 1) * 0.35)[..., None], 0, 0.97).astype(np.float32)
-    s.slope = np.clip(s.slope, -0.7, 0.7) * 0.7
-    s.ao = np.clip(s.ao, 0.85, 1)
-    s.rough = np.clip(0.60 + 0.12 * noise(2048, 2048, 60, rng, 3), 0, 1)
+    lit = 1 + (fine - 1) * 0.40 + 0.020 * grain + 0.03 * (crumbs - crumbs.mean())
+    s.color = np.clip(np.array([0.915, 0.930, 0.950], np.float32) * lit[..., None], 0, 0.975).astype(np.float32)
+    s.slope = np.clip(s.slope, -0.9, 0.9) * 0.8
+    s.ao = np.clip(s.ao - 0.5 * np.clip(blur(crumbs, 3) - crumbs, 0, 1), 0.8, 1)
+    # Most of it is dull; here and there a crystal lies flat and flashes.
+    s.rough = np.clip(0.70 + 0.10 * noise(n, n, 60, rng, 3) - 0.42 * (grain > 2.6), 0.2, 1).astype(np.float32)
     s.metal[:] = 0
-    return s.resized(512 * MAP_SCALE, 512 * MAP_SCALE)
+    return s
 
 
 # --- trim sheets --------------------------------------------------------------------------------

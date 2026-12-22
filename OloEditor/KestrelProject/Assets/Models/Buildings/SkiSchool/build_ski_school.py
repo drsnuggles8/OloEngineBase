@@ -143,7 +143,7 @@ def under_snow(b, walls):
                 kit.snow_cap(b, 4.94, 5.90, 0.10, 0.46, 1.065, 0.13, 2.7)
     with b.push((SIGN[0], 0, SIGN[1])):
         for x in (-0.78, 0.78):
-            kit.snow_foot(b, x, 0.0, radius=0.24, height=0.13)
+            kit.snow_foot(b, x, 0.0, radius=0.17, height=0.11)
         kit.snow_cap(b, -0.92, 0.92, -0.19, 0.19, 1.92 + 0.36 + 0.27, 0.13, 2.0, n=5)
     for x in (0.90, 2.25, 3.60):
         kit.snow_foot(b, x, 5.02, radius=0.26, height=0.13)

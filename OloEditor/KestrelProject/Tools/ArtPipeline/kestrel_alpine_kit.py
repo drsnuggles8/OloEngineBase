@@ -18,6 +18,7 @@ import random
 from mathutils import Vector
 
 from kestrel_art import Builder
+from kestrel_snow import snow_cap, snow_foot, snow_roof, wild  # noqa: E402,F401 - the kit passes them on
 from kestrel_scans import SHINGLE_DAMP, SHINGLE_ROWS, WALL_BOARDS, WALL_STOREY
 
 COURSE = 0.2  # metres of shingle showing per course; ShingleRoof has SHINGLE_ROWS of them in its 2.4 m
@@ -541,7 +542,7 @@ def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05, cov
     uneven line, single shingles along the eave where they show against the sky, and a few that have worked loose.
 
     Each course takes its own row of the map at its own offset, so nothing repeats up the roof; the lowest courses take the
-    damp, mossy rows. `covered`: under snow only the two courses at the eave are laid. A `piece` of a metre or more is for
+    damp, mossy rows. `covered`: under snow only the four courses at the eave are laid. A `piece` of a metre or more is for
     scenery: long runs, and no single shingles along the eave.
     """
     courses = math.ceil((roof.length + over) / COURSE)
@@ -550,7 +551,7 @@ def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05, cov
         if not covered:  # dark under the shingles: they lie unevenly, and between two of them one could look into the house
             b.poly([roof.at(side, 0.0, roof.z0 + 0.02, 0.003), roof.at(side, 0.0, roof.z1 - 0.02, 0.003), roof.at(side, roof.length, roof.z1 - 0.02, 0.003), roof.at(side, roof.length, roof.z0 + 0.02, 0.003)][::side], DARK[2])
         last = [0, 0]
-        for c in range(max(0, courses - 2) if covered else 0, courses):
+        for c in range(max(0, courses - 4) if covered else 0, courses):
             s0, s1 = c * COURSE, min((c + 1) * COURSE, roof.length + over)
             damp = SHINGLE_ROWS - SHINGLE_DAMP
             wet = c >= courses - SHINGLE_DAMP and courses > 6
@@ -749,82 +750,6 @@ def firewood(b: Builder, x: float, y: float, z: float, length: float, height: fl
 # --- snow -----------------------------------------------------------------------------------------
 
 
-def snow_roof(b: Builder, roof: Roof, depth: float, seed: float, over: float = 0.07, holes=(), nz: int = 26, ns: int = 34, bare: float = 0.0):
-    """One settled blanket over both slopes: full at mid-slope, rounded over the rakes, rolling out over the eaves.
-
-    `holes` are (x, z, radius) melt rings around chimneys. `nz` by `ns` cells cover it, along the ridge and across both
-    slopes: 16 by 22 is enough for a hut of 3 m. On an iron roof the blanket slides: `bare` metres below the ridge are free of it.
-    """
-    z0, z1 = roof.z0 - over * 0.6, roof.z1 + over * 0.6
-    reach = roof.length + over
-
-    def thickness(side: int, s: float, z: float) -> float:
-        edge = min(z - z0, z1 - z)
-        t = depth * (1 + 0.16 * ripple(s * 0.9, z * 0.8, seed) + 0.05 * ripple(s * 3.1, z * 2.7, seed + 2))
-        t *= math.sqrt(max(0.0, 1 - (1 - min(1.0, edge / 0.26)) ** 2)) if edge < 0.26 else 1.0
-        if len(roof.sides) == 1 and s < 0.26:  # its high edge is an edge too
-            t *= math.sqrt(max(0.0, 1 - (1 - s / 0.26) ** 2))
-        if bare:
-            t *= smooth01((s - bare * (1 + 0.22 * ripple(z * 0.9, side * 3.0, seed))) / 0.45)
-        for hx, hz, r in holes:
-            if (hx >= 0) == (side > 0):
-                t *= smooth01((math.hypot(s * math.cos(roof.pitch) - abs(hx), z - hz) - r * 0.75) / (r * 0.8))
-        return max(0.006, t)
-
-    def spaced(v: float) -> float:  # denser towards the edges, where the snow turns over
-        return 0.5 - 0.5 * math.copysign(abs(math.cos(math.pi * v)) ** 0.72, math.cos(math.pi * v))
-
-    turn = min(0.34, 0.2 * reach)  # the last stretch before the eave, where the blanket turns over
-    edge_cells = max(2, round(ns * 0.17)) / (ns / 2)  # and the share of a slope's cells it gets
-
-    def point(u: float, v: float):
-        z = z0 + (z1 - z0) * spaced(u)
-        w = v if len(roof.sides) == 1 else 2 * v - 1
-        side = 1 if w >= 0 else -1
-        along = abs(w) / (1 - edge_cells)
-        if along <= 1:
-            s = (reach - turn) * along
-            t, out = thickness(side, s, z), 0.0
-        else:  # an arc: out past the eave by a third of the depth, and a little under it
-            q = (along - 1) * (1 - edge_cells) / edge_cells
-            full = thickness(side, reach - turn, z)
-            s = reach - turn + (turn + 0.30 * full) * math.sin(min(q * 1.75, math.pi / 2)) - 0.06 * smooth01((q - 0.9) / 0.1)
-            t, out = full * (math.cos(q * 1.62) if q < 0.97 else 0.0), 0.0
-        # Where nothing lies the sheet dips under the roof's skin.
-        x, y, _ = roof.at(side, s + out, z, 0.03 + max(0.0, t) - (0.09 * (1 - smooth01(t / 0.05)) if bare else 0.0))
-        ridge = smooth01(1 - s / 0.55) if len(roof.sides) == 2 else 0.0  # the ridge line is buried: round it over
-        droop = 0.05 * smooth01((s - reach + 0.35) / 0.45)
-        return (x if s > 0 else 0.0, y - 0.045 * ridge * ridge - droop + 0.02 * ridge * ripple(z, 0.3, seed), z)
-
-    b.sheet(point, nz, ns, SNOW, facing=(0, 1, 0))
-    # The underside of the overhanging lip, so the eave shows snow and not a paper edge.
-    for side in roof.sides:
-        def lip(u: float, v: float, side=side):
-            z = z0 + (z1 - z0) * spaced(u)
-            top = point(u, 1.0 if side > 0 else 0.0)
-            inner = roof.at(side, roof.length - 0.02, z, 0.02)
-            return tuple(a + (c - a) * v for a, c in zip(top, inner))
-
-        b.sheet(lip, nz, 1, SNOW, facing=(0, -1, 0))
-
-
-def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, depth: float, seed: float, tilt: float = 0.0, n: int = 6, over: float = 0.015):
-    """A pillow of snow on a flat or tilted ledge (sill, rail, bench, chimney hood)."""
-    x0, x1, z0, z1 = x0 - over, x1 + over, z0 - over, z1 + over
-    nx, nz = max(3, min(16, round((x1 - x0) / 0.14))), max(3, min(n, round((z1 - z0) / 0.06) + 2))
-
-    def point(u: float, v: float):
-        a, c = 2 * u - 1, 2 * v - 1
-        round_u = math.sqrt(max(0.0, 1 - abs(a) ** 6))
-        round_v = math.sqrt(max(0.0, 1 - abs(c) ** 3.2))
-        x = x0 + (x1 - x0) * (0.5 + 0.5 * math.copysign(abs(a) ** 0.75, a))
-        z = z0 + (z1 - z0) * (0.5 + 0.5 * math.copysign(abs(c) ** 0.85, c))
-        t = depth * round_u * round_v * (1 + 0.18 * ripple(x * 3.0, z * 4.0, seed))
-        return (x, y + tilt * (z - z0) + t - 0.004, z)
-
-    b.sheet(point, nx, nz, SNOW, facing=(0, 1, 0))
-
-
 def sill_snow(b: Builder, x0: float, x1: float, y: float, seed: float, depth: float = 0.075, reveal: float = 0.13):
     """Snow on the sill `casement` puts under an opening from x0 to x1 whose lower edge is at y; it lies on the sill's own slope."""
     snow_cap(b, x0 - 0.11, x1 + 0.11, 0.055 - reveal, 0.085, y + 0.036 - 0.045 + 0.004, depth, seed, tilt=-0.030 / (reveal + 0.055), n=5)
@@ -889,7 +814,7 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
         wide, deep_ = (limit[2] if nx > 0 else limit[0]) - px, (limit[3] if nz > 0 else limit[1]) - pz
         room = 1.0 / math.hypot(nx / wide if abs(nx) > 1e-6 else 0.0, nz / deep_ if abs(nz) > 1e-6 else 0.0) - 0.02
         # Where the plot leaves a narrow strip the bank stays low, or it would end like a kerb.
-        h = min(max(0.015, levels[k] * (1 + 0.30 * wander)), 0.55 * room)
+        h = min(max(0.015, levels[k] * (1 + 0.30 * wander + 0.25 * wild(s / 1.3, 0.0, seed + 2))), 0.55 * room)
         run = min(room * 0.80, (0.70 + 2.10 * h) * (1 + 0.28 * ripple(math.sin(turn) * total * 0.13, math.cos(turn) * total * 0.13, seed + 5)))
         row = round(v * rows)
         if row > heap:
@@ -899,7 +824,8 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
         q = (row / heap) ** 1.05
         r = run * q
         shape = run_out(q) * (1 - 0.34 * math.exp(-((r / 0.17) ** 2)))  # the hollow at the wall
-        y = h * shape - RIM * q**3
+        # Lumps from what fell off the roof, none at the rim.
+        y = h * shape * (1 + 0.20 * wild((px + nx * r) / 0.42, (pz + nz * r) / 0.42, seed) + 0.10 * wild((px + nx * r) / 0.16, (pz + nz * r) / 0.16, seed + 1)) - RIM * q**3
         return (px + nx * r, y, pz + nz * r)
 
     def along(u: float, v: float) -> float:
@@ -909,11 +835,6 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
         return sum(math.dist(p, q) for p, q in zip(at, at[1:]))
 
     b.sheet(point, len(foot), rows, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.3 + u * total / 2.0, along(u, v) / 2.0))
-def snow_foot(b: Builder, x: float, z: float, radius: float = 0.34, height: float = 0.17, y: float = 0.0):
-    """The little mound that gathers round a post in the open."""
-    b.lathe((x, y, z), (0, 1, 0), [(0.0, height), (0.30 * radius, 0.94 * height), (0.58 * radius, 0.62 * height), (0.82 * radius, 0.22 * height), (radius, 0.03 * height), (1.12 * radius, -0.06)], SNOW, segments=12)
-
-
 def icicles(b: Builder, roof: Roof, rng: random.Random, count: int = 26, longest: float = 0.34):
     """Icicles in groups along the eaves, at most about `count` on each; the snow variant's only transparent-looking part is opaque glass-grey ice."""
     spread = max(1.0, (roof.z1 - roof.z0 - 0.6) / 0.21 / count)
