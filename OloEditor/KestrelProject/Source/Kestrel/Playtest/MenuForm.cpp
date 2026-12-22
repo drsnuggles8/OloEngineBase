@@ -237,6 +237,15 @@ namespace Kestrel::Menu
         return {};
     }
 
+    std::string_view LetteringOf(const Theme& theme, const Part part, const bool on)
+    {
+        if (theme.Style != Form::Notebook)
+            return on ? theme.DisplayFont : theme.NumericFont;
+        // The notebook's tags are typed, its tabs written by hand, its round buttons drawn large.
+        return part == Part::Button ? theme.NumericFont : part == Part::Disc ? theme.DisplayFont
+                                                                             : theme.BodyFont;
+    }
+
     PartStyle StyleOf(const Theme& theme, const Part part, const Paint paint)
     {
         OLO_CORE_ASSERT(HasForm(theme), "[Menu] a theme without a form has no parts");

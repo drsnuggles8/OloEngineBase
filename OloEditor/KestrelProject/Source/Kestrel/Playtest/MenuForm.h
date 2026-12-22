@@ -65,6 +65,10 @@ namespace Kestrel::Menu
         return theme.Style != Form::Instrument;
     }
 
+    // The font a part that is pressed is lettered in (KestrelForms.Lettering): one of the theme's three.
+    // `on` is the main action, and what is chosen. Only for a theme with a form.
+    [[nodiscard]] std::string_view LetteringOf(const Theme& theme, Part part, bool on);
+
     // The part in the theme's form. Only for a theme with one.
     [[nodiscard]] PartStyle StyleOf(const Theme& theme, Part part, Paint paint);
 } // namespace Kestrel::Menu

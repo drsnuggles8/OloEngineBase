@@ -132,6 +132,8 @@ namespace Kestrel.UI
             Colour("Ink", coat.Ink);
             Colour("End", coat.End);
             text.Append("Material=").Append(coat.Material).Append(';');
+            text.Append("Lettering=").Append(KestrelForms.Lettering(theme, kind, false)).Append(';');
+            text.Append("LetteringOn=").Append(KestrelForms.Lettering(theme, kind, true)).Append(';');
             return text.ToString();
         }
 

@@ -288,6 +288,16 @@ namespace Kestrel::Tests
                     const auto material = values.find("Material");
                     ASSERT_NE(material, values.end());
                     EXPECT_EQ(material->second, kMaterials[std::to_underlying(style.Texture)]);
+                    // The typeface on what is pressed, at rest and chosen.
+                    if (part.Part == Menu::Part::Button || part.Part == Menu::Part::Tab || part.Part == Menu::Part::Disc)
+                    {
+                        for (const auto& [name, on] : { std::pair{ "Lettering", false }, std::pair{ "LetteringOn", true } })
+                        {
+                            const auto lettering = values.find(name);
+                            ASSERT_NE(lettering, values.end());
+                            EXPECT_EQ(lettering->second, Menu::LetteringOf(theme, part.Part, on)) << name;
+                        }
+                    }
                 }
             }
         }
