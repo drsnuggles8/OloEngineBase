@@ -668,7 +668,15 @@ namespace OloEngine
 
             if (kind == RHI::ResourceKind::Buffer)
             {
-                auto vkBarrier = VulkanBarrierLowering::BuildBufferBarrier(barrier, reinterpret_cast<VkBuffer>(native));
+                const auto view = ResolveVulkanBufferView(barrier.Resource);
+                if (!view.Buffer || !view.Size)
+                {
+                    anyUnresolved = true;
+                    continue;
+                }
+                auto vkBarrier = VulkanBarrierLowering::BuildBufferBarrier(barrier, view.Buffer);
+                vkBarrier.offset = view.Offset;
+                vkBarrier.size = view.Size;
                 vkBarrier.srcStageMask &= m_EnabledStageMask;
                 vkBarrier.dstStageMask &= m_EnabledStageMask;
                 bufferBarriers.push_back(vkBarrier);
@@ -1183,16 +1191,7 @@ namespace OloEngine
             destinationOffset > destinationBuffer->GetSize() - sizeof(VkDeviceAddress))
             return false;
 
-        const u64 destinationNative = RHI::ResourceRegistry::Get().ResolveNativeForBackend(destination);
-        const u64 sourceNative = RHI::ResourceRegistry::Get().ResolveNativeForBackend(source);
-        auto* device = VulkanDevice::Get();
-        if (destinationNative == 0u || sourceNative == 0u || device == nullptr)
-            return false;
-
-        VkBufferDeviceAddressInfo addressInfo{};
-        addressInfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
-        addressInfo.buffer = reinterpret_cast<VkBuffer>(sourceNative);
-        const VkDeviceAddress sourceAddress = vkGetBufferDeviceAddress(device->GetDevice(), &addressInfo);
+        const VkDeviceAddress sourceAddress = ResolveVulkanBufferView(source).Address;
         if (sourceAddress == 0u)
             return false;
 
@@ -1200,7 +1199,7 @@ namespace OloEngine
         // The cull compute consumes this one address as input and writes the
         // root ABI itself before its indirect draw is recorded.
         EndRenderingScope();
-        vkCmdUpdateBuffer(ctx.Cmd, reinterpret_cast<VkBuffer>(destinationNative), destinationOffset,
+        vkCmdUpdateBuffer(ctx.Cmd, destinationBuffer->GetVkBuffer(), destinationBuffer->GetBufferOffset() + destinationOffset,
                           sizeof(sourceAddress), &sourceAddress);
         return true;
     }
@@ -1292,7 +1291,7 @@ namespace OloEngine
         {
             if (size == 0u)
                 return;
-            vkCmdUpdateBuffer(ctx.Cmd, native, offset, size, ctx.RootScratch.data() + offset);
+            vkCmdUpdateBuffer(ctx.Cmd, native, rootBuffer->GetBufferOffset() + offset, size, ctx.RootScratch.data() + offset);
         };
         if (gpuField->Offset > 0u)
             updateRange(0u, gpuField->Offset);
@@ -1312,7 +1311,7 @@ namespace OloEngine
         rootBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         rootBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         rootBarrier.buffer = native;
-        rootBarrier.offset = 0u;
+        rootBarrier.offset = rootBuffer->GetBufferOffset();
         rootBarrier.size = layout.SizeBytes;
         VkDependencyInfo dependency{};
         dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
@@ -1525,8 +1524,9 @@ namespace OloEngine
 
         // Transfer commands are illegal inside a dynamic-rendering scope.
         EndRenderingScope();
-        const u64 native = RHI::ResourceRegistry::Get().ResolveNativeForBackend(buffer);
-        if (native == 0u)
+        const auto view = ResolveVulkanBufferView(buffer);
+        const auto bytes = view.FillSize(0, VK_WHOLE_SIZE);
+        if (!bytes)
             return;
 
         // Conservative bracket: the poison fill must be ordered against
@@ -1544,7 +1544,7 @@ namespace OloEngine
         dep.pMemoryBarriers = &global;
 
         ctx.RecordBarrier(dep);
-        vkCmdFillBuffer(ctx.Cmd, reinterpret_cast<VkBuffer>(native), 0, VK_WHOLE_SIZE, std::bit_cast<u32>(value));
+        vkCmdFillBuffer(ctx.Cmd, view.Buffer, view.Offset, bytes, std::bit_cast<u32>(value));
         ctx.RecordBarrier(dep);
     }
 
@@ -1560,8 +1560,9 @@ namespace OloEngine
 
         // Transfer commands are illegal inside a dynamic-rendering scope.
         EndRenderingScope();
-        const u64 native = RHI::ResourceRegistry::Get().ResolveNativeForBackend(buffer);
-        if (native == 0u)
+        const auto view = ResolveVulkanBufferView(buffer);
+        const auto bytes = view.FillSize(offset, size);
+        if (!bytes)
             return;
 
         VkMemoryBarrier2 global{};
@@ -1576,8 +1577,7 @@ namespace OloEngine
         dep.pMemoryBarriers = &global;
 
         ctx.RecordBarrier(dep);
-        // ~0ull is VK_WHOLE_SIZE, so the default covers the whole buffer.
-        vkCmdFillBuffer(ctx.Cmd, reinterpret_cast<VkBuffer>(native), offset, size == ~0ull ? VK_WHOLE_SIZE : size, value);
+        vkCmdFillBuffer(ctx.Cmd, view.Buffer, view.Offset + offset, bytes, value);
         ctx.RecordBarrier(dep);
     }
 
@@ -5840,27 +5840,16 @@ namespace OloEngine
         // RAW index arena and the OBJECT-backed vertex StorageBuffer through
         // this one entry point.
         auto& ctx = Ctx();
-        auto& registry = RHI::ResourceRegistry::Get();
-        const u64 native =
-            registry.KindOf(buffer) == RHI::ResourceKind::Buffer ? registry.ResolveNativeForBackend(buffer) : 0u;
-        if (native == 0u)
+        const auto dst = ResolveVulkanBufferView(buffer);
+        if (!dst.Buffer)
         {
             UnimplementedStub("UploadBufferSubData(unresolvable buffer)", StubKind::PreconditionFailure);
             return false;
         }
-        const auto dst = reinterpret_cast<VkBuffer>(native);
-
-        // Range-check against the destination the way ReadBufferSubData does.
-        // vkCmdCopyBuffer past the end is a VUID violation (and undefined
-        // behaviour on a device without robustness); a counted refusal names
-        // the caller instead. Only the raw family can be measured — an
-        // object-backed buffer's size lives on its C++ object, and the
-        // registry does not carry one.
-        if (const auto* rawDst = VulkanRawBufferRegistry::Get().Lookup(buffer);
-            rawDst != nullptr && offsetBytes + sizeBytes > rawDst->Size)
+        if (!dst.Contains(offsetBytes, sizeBytes))
         {
             OLO_CORE_WARN("[RHI/Vulkan] UploadBufferSubData: out-of-range write ({}+{} of {}) — dropped", offsetBytes,
-                          sizeBytes, rawDst->Size);
+                          sizeBytes, dst.Size);
             UnimplementedStub("UploadBufferSubData(out-of-range)", StubKind::PreconditionFailure);
             return false;
         }
@@ -5916,7 +5905,7 @@ namespace OloEngine
         if (rootEntry && rootEntry->Kind == VulkanRootObjectKind::VertexBuffer &&
             static_cast<VulkanVertexBuffer*>(rootEntry->Object)->IsCommandOrdered() &&
             device->IsRayQueryEnabled() && sizeBytes <= VulkanVertexBuffer::CommandOrderedThresholdBytes() &&
-            (offsetBytes | sizeBytes) % 4u == 0u)
+            ((dst.Offset + offsetBytes) | sizeBytes) % 4u == 0u)
         {
             EndRenderingScope();
             globalBarrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
@@ -5924,7 +5913,7 @@ namespace OloEngine
             constexpr u64 chunk = 64u * 1024u;
             for (u64 pos = 0; pos < sizeBytes; pos += chunk)
             {
-                vkCmdUpdateBuffer(ctx.Cmd, dst, offsetBytes + pos, std::min(chunk, sizeBytes - pos),
+                vkCmdUpdateBuffer(ctx.Cmd, dst.Buffer, dst.Offset + offsetBytes + pos, std::min(chunk, sizeBytes - pos),
                                   static_cast<const u8*>(data) + pos);
             }
             globalBarrier(VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -5963,7 +5952,7 @@ namespace OloEngine
         // families differ on VK_BUFFER_USAGE_STORAGE_BUFFER_BIT (VulkanIndexBuffer
         // has none, the rest do) — so this is the one site that genuinely cannot
         // name the storage usage and says so. See VulkanAddressCommands::StorageUsage.
-        const VkDeviceAddress dstAddress = VulkanAddressCommands::QueryAddress(device->GetDevice(), dst);
+        const VkDeviceAddress dstAddress = dst.Address;
         if (dstAddress == 0)
         {
             // The one precondition the address form ADDED: the destination must
@@ -6049,20 +6038,13 @@ namespace OloEngine
         if (sizeBytes == 0)
             return;
 
-        auto& registry = RHI::ResourceRegistry::Get();
-        const u64 srcNative = registry.KindOf(srcBuffer) == RHI::ResourceKind::Buffer
-                                  ? registry.ResolveNativeForBackend(srcBuffer)
-                                  : 0u;
-        const u64 dstNative = registry.KindOf(dstBuffer) == RHI::ResourceKind::Buffer
-                                  ? registry.ResolveNativeForBackend(dstBuffer)
-                                  : 0u;
-        if (srcNative == 0u || dstNative == 0u)
+        const auto src = ResolveVulkanBufferView(srcBuffer);
+        const auto dst = ResolveVulkanBufferView(dstBuffer);
+        if (!src.Contains(srcOffsetBytes, sizeBytes) || !dst.Contains(dstOffsetBytes, sizeBytes))
         {
-            UnimplementedStub("CopyBufferSubData(unresolvable buffer)", StubKind::PreconditionFailure);
+            UnimplementedStub("CopyBufferSubData(unresolvable buffer or invalid range)", StubKind::PreconditionFailure);
             return;
         }
-        const auto src = reinterpret_cast<VkBuffer>(srcNative);
-        const auto dst = reinterpret_cast<VkBuffer>(dstNative);
 
         // The copy lands in the destination's PERSISTENT buffer, so a live
         // frame-arena snapshot staged by an earlier SetData would shadow it for
@@ -6084,8 +6066,8 @@ namespace OloEngine
             UnimplementedStub("CopyBufferSubData(no live VulkanDevice)", StubKind::PreconditionFailure);
             return;
         }
-        const VkDeviceAddress srcAddress = VulkanAddressCommands::QueryAddress(device->GetDevice(), src);
-        const VkDeviceAddress dstAddress = VulkanAddressCommands::QueryAddress(device->GetDevice(), dst);
+        const VkDeviceAddress srcAddress = src.Address;
+        const VkDeviceAddress dstAddress = dst.Address;
         if (srcAddress == 0 || dstAddress == 0)
         {
             // See UploadBufferSubData: SHADER_DEVICE_ADDRESS_BIT is the address

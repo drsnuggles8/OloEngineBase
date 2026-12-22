@@ -35,6 +35,7 @@
 // =============================================================================
 
 #include "Platform/Vulkan/VulkanDevice.h"
+#include "Platform/Vulkan/VulkanBufferHeap.h"
 
 #include "OloEngine/Renderer/IndexBuffer.h"
 #include "OloEngine/Renderer/RHI/RHIResourceRegistry.h"
@@ -201,6 +202,8 @@ namespace OloEngine
         std::unordered_map<u64, Entry> m_Entries;
     };
 
+    [[nodiscard]] VulkanBufferView ResolveVulkanBufferView(RHI::ResourceHandle handle);
+
     // -------------------------------------------------------------------------
     // VulkanUniformBuffer — arena-versioned uniform data, no VkBuffer of its
     // own.
@@ -293,7 +296,7 @@ namespace OloEngine
     };
 
     // -------------------------------------------------------------------------
-    // VulkanVertexBuffer — persistent VMA buffer, pulled by device address.
+    // VulkanVertexBuffer — persistent heap slice, pulled by device address.
     //
     // Usage includes STORAGE_BUFFER because §5's vertex pulling reads the
     // stream through `layout(std430, binding = 57) readonly buffer` — the
@@ -338,9 +341,17 @@ namespace OloEngine
             return 0;
         }
 
+        [[nodiscard]] VulkanBufferView GetBufferView() const
+        {
+            return m_Slice.View;
+        }
         [[nodiscard]] VkBuffer GetVkBuffer() const
         {
-            return m_Buffer;
+            return m_Slice.View.Buffer;
+        }
+        [[nodiscard]] VkDeviceSize GetBufferOffset() const
+        {
+            return m_Slice.View.Offset;
         }
         [[nodiscard]] u64 GetDeviceAddress() const override
         {
@@ -349,14 +360,14 @@ namespace OloEngine
             // GetPullAddress snapshots do not protect these readers.
             if (!m_PersistentAddressExposed.load(std::memory_order_relaxed))
                 m_PersistentAddressExposed.store(true, std::memory_order_relaxed);
-            return m_OrderedWriteFailed.load(std::memory_order_relaxed) ? 0u : m_DeviceAddress;
+            return m_OrderedWriteFailed.load(std::memory_order_relaxed) ? 0u : m_Slice.View.Address;
         }
 
         // Binding a foliage SSBO does not make it a ray input. Keep its
         // existing upload policy and full allocation for indexed reads.
         [[nodiscard]] u64 GetStorageAddress() const
         {
-            return m_DeviceAddress;
+            return m_Slice.View.Address;
         }
         [[nodiscard]] u32 GetSize() const
         {
@@ -424,11 +435,7 @@ namespace OloEngine
         BufferLayout m_Layout;
         u32 m_Size = 0;
 
-        VkBuffer m_Buffer = VK_NULL_HANDLE;
-        VmaAllocation m_Allocation = VK_NULL_HANDLE;
-        void* m_Mapped = nullptr; ///< Non-null when VMA gave a host-visible placement.
-        bool m_NeedsFlush = false;
-        VkDeviceAddress m_DeviceAddress = 0;
+        VulkanBufferSlice m_Slice;
         RHI::ScopedResourceHandle m_RHIHandle;
 
         // Streaming state. Static constructor uploads never allocate a shadow.
@@ -460,7 +467,7 @@ namespace OloEngine
     };
 
     // -------------------------------------------------------------------------
-    // VulkanIndexBuffer — persistent VMA buffer for vkCmdBindIndexBuffer3KHR.
+    // VulkanIndexBuffer — persistent heap slice for vkCmdBindIndexBuffer3KHR.
     // The engine's index format is fixed 32-bit (IndexBuffer.h contract).
     // -------------------------------------------------------------------------
     class VulkanIndexBuffer : public IndexBuffer
@@ -486,9 +493,17 @@ namespace OloEngine
             return 0;
         }
 
+        [[nodiscard]] VulkanBufferView GetBufferView() const
+        {
+            return m_Slice.View;
+        }
         [[nodiscard]] VkBuffer GetVkBuffer() const
         {
-            return m_Buffer;
+            return m_Slice.View.Buffer;
+        }
+        [[nodiscard]] VkDeviceSize GetBufferOffset() const
+        {
+            return m_Slice.View.Offset;
         }
         [[nodiscard]] RHI::ResourceHandle GetRHIHandle() const override
         {
@@ -496,16 +511,14 @@ namespace OloEngine
         }
         [[nodiscard]] u64 GetDeviceAddress() const override
         {
-            return m_DeviceAddress;
+            return m_Slice.View.Address;
         }
 
       private:
         void ReleaseBuffer();
 
         u32 m_Count = 0;
-        VkBuffer m_Buffer = VK_NULL_HANDLE;
-        VmaAllocation m_Allocation = VK_NULL_HANDLE;
-        VkDeviceAddress m_DeviceAddress = 0;
+        VulkanBufferSlice m_Slice;
         RHI::ScopedResourceHandle m_RHIHandle;
     };
 

@@ -308,12 +308,13 @@ TEST_F(RayTracingDevice, VegetationDetailedVersusCardExperiment)
                     {
                         const u32 bytes = build.VertexCount * sizeof(Vertex);
                         auto readback = StorageBuffer::Create(bytes, StorageBuffer::kNoBinding, StorageBufferUsage::DynamicCopy);
+                        const auto& vertexBuffer = static_cast<const VulkanVertexBuffer&>(*output);
+                        const auto& readbackBuffer = static_cast<const VulkanStorageBuffer&>(*readback);
                         RecordAndSubmit([&]
                                         {
                             RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage);
-                            VkBufferCopy copy{}; copy.size=bytes;
-                            vkCmdCopyBuffer(m_Cmd,static_cast<VulkanVertexBuffer&>(*output).GetVkBuffer(),
-                                static_cast<VulkanStorageBuffer&>(*readback).GetVkBuffer(),1,&copy); });
+                            const VkBufferCopy copy{ vertexBuffer.GetBufferOffset(), readbackBuffer.GetBufferOffset(), bytes };
+                            vkCmdCopyBuffer(m_Cmd, vertexBuffer.GetVkBuffer(), readbackBuffer.GetVkBuffer(), 1, &copy); });
                         std::vector<Vertex> vertices(build.VertexCount);
                         readback->GetData(vertices.data(), bytes);
                         if (representation == 0u)
