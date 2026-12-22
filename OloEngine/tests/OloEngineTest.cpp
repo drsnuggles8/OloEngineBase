@@ -270,6 +270,12 @@ int main(int argc, char** argv)
     {
         GTEST_FLAG_SET(filter, "BenchmarkCapture.*");
     }
+    // `--olo-film=` is a tool run the same way (issue #2161).
+    const bool filmToolRun = !OloEngine::Tests::Options().FilmPlan.empty();
+    if (filmToolRun && std::getenv("GTEST_FILTER") == nullptr)
+    {
+        GTEST_FLAG_SET(filter, OloEngine::Tests::Options().FilmDryRun ? "FilmDryRun.*" : "FilmCapture.*");
+    }
 
     // Issue #1372: one report file per process, before gtest resolves the name.
     MakeGTestOutputUniqueToThisProcess(argc, argv);
@@ -344,6 +350,15 @@ int main(int argc, char** argv)
         std::fprintf(stderr,
                      "OloEngine-Tests: --olo-capture-manifest was given but the active gtest filter "
                      "matched no tests (expected the BenchmarkCapture suite).\n");
+        ShutDownEngine();
+        return 2;
+    }
+
+    if (filmToolRun && ::testing::UnitTest::GetInstance()->test_to_run_count() == 0)
+    {
+        std::fprintf(stderr,
+                     "OloEngine-Tests: --olo-film was given but the active gtest filter matched no tests "
+                     "(expected FilmCapture or FilmDryRun).\n");
         ShutDownEngine();
         return 2;
     }

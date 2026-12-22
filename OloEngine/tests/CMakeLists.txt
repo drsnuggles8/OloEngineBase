@@ -830,6 +830,12 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/WaterSingleDisplacementEvidenceTest.cpp
 		Rendering/PropertyTests/TilemapVisualEvidenceTest.cpp
 		Rendering/PropertyTests/BenchmarkCaptureTest.cpp
+		# The play-and-film check (issue #2161): the plan, camera and clearance reads
+		# with their tests, and the two tool runs --olo-film starts.
+		Rendering/Film/Film.cpp
+		Rendering/Film/Film.h
+		Rendering/Film/FilmPlanTest.cpp
+		Rendering/Film/FilmTest.cpp
 		Rendering/PropertyTests/ReferenceFixtureManifestTest.cpp
 		Rendering/PropertyTests/MaterialLabSceneEvidenceTest.cpp
 		Rendering/PropertyTests/ParallelRecordingSceneEvidenceTest.cpp

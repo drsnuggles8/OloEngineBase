@@ -70,9 +70,11 @@ namespace OloEngine::Tests
                 "  --olo-mcp-attach-seconds=<n>   MCP discovery-file wait for the attach test\n"
                 "  --olo-bake-shader-pack=<path>  bake a ShaderPack.osp to this path (headless)\n"
                 "  --olo-capture-manifest=<path>  run the benchmark capture this manifest describes\n"
-                "  --olo-mountain-zoom            save all 241 frames of the mountain evidence zoom\n"
                 "  --olo-capture-out=<dir>        override the capture's result directory (a relative\n"
                 "                                 dir resolves against OloEditor/, the capture cwd)\n"
+                "  --olo-film=<plan.json>         play and film a plan (scripts/film/film.py runs this, #2161)\n"
+                "  --olo-film-out=<dir>           where the film's rows and pictures go (required with it)\n"
+                "  --olo-film-dry-run             play and check the plan with rendering off and no GPU\n"
                 "  --olo-state-machine-replay=<path> replay one renderer state-machine trace (#1349)\n"
                 "  --olo-state-machine-seeds=<n,n,...> run these generator seeds instead of the smoke seeds\n"
                 "  --olo-state-machine-length=<n> operations per generated trace (default 12)\n"
@@ -282,9 +284,22 @@ namespace OloEngine::Tests
             {
                 s_Options.BakeShaderPackPath = *v;
             }
-            else if (arg == "--olo-mountain-zoom")
+            else if (const auto v = ValueOf(arg, "--olo-film"))
             {
-                s_Options.MountainZoom = true;
+                if (v->empty())
+                    Fail("--olo-film needs a plan file", arg);
+                // Absolute now: the run changes to OloEditor/ before it reads it.
+                s_Options.FilmPlan = std::filesystem::absolute(std::filesystem::path(std::string(*v))).string();
+            }
+            else if (const auto v = ValueOf(arg, "--olo-film-out"))
+            {
+                if (v->empty())
+                    Fail("--olo-film-out needs a directory", arg);
+                s_Options.FilmOut = std::filesystem::absolute(std::filesystem::path(std::string(*v))).string();
+            }
+            else if (arg == "--olo-film-dry-run")
+            {
+                s_Options.FilmDryRun = true;
             }
             else if (const auto v = ValueOf(arg, "--olo-capture-manifest"))
             {

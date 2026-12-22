@@ -1,0 +1,298 @@
+// OLO_TEST_LAYER: unit
+// The play-and-film tool's CPU half (issue #2161): what a plan may say, where the
+// camera is at a step, and what a camera counts as being inside of. The tool runs
+// themselves are in FilmTest.cpp.
+
+#include "OloEnginePCH.h"
+
+#include "Film.h"
+
+#include "../../TestTempDir.h"
+
+#include "OloEngine/Animation/AnimatedMeshComponents.h"
+#include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
+#include "OloEngine/Terrain/TerrainData.h"
+
+#include <gtest/gtest.h>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <fstream>
+#include <functional>
+#include <stdexcept>
+#include <string>
+
+namespace OloEngine::Tests::Film
+{
+    namespace
+    {
+        Json Minimal()
+        {
+            return Json::parse(R"({
+                "schema_version": 1, "id": "test", "input": { "scene": "Scenes/X.olo" }, "pictures": 3,
+                "camera": { "path": [ { "position": [0, 10, 0] } ] }
+            })");
+        }
+
+        // What the parser says about a plan it must refuse; "" when it accepted it.
+        std::string Refusal(const std::function<void(Json&)>& change)
+        {
+            auto document = Minimal();
+            change(document);
+            try
+            {
+                (void)ParsePlan(document);
+            }
+            catch (const std::invalid_argument& error)
+            {
+                return error.what();
+            }
+            return {};
+        }
+
+        ::testing::AssertionResult Says(const std::string& text, std::string_view part)
+        {
+            if (text.find(part) != std::string::npos)
+                return ::testing::AssertionSuccess();
+            return ::testing::AssertionFailure() << "'" << text << "' does not say '" << part << "'";
+        }
+
+        bool Near(const glm::vec3& a, const glm::vec3& b, f32 tolerance = 1.0e-3f)
+        {
+            return glm::distance(a, b) <= tolerance;
+        }
+
+        constexpr f32 kExtent = 256.0f;
+
+        // A flat 50 m high field with one layer of trees, all on the CPU.
+        Entity AddForest(Scene& scene, const std::string& mesh)
+        {
+            Entity terrain = scene.CreateEntity("Hill");
+            auto& surface = terrain.AddComponent<TerrainComponent>();
+            surface.m_WorldSizeX = surface.m_WorldSizeZ = kExtent;
+            surface.m_HeightScale = 100.0f;
+            TArray<f32> heights;
+            heights.Init(0.5f, 33 * 33);
+            surface.m_TerrainData = TerrainData::FromCPUHeights(33, std::move(heights));
+            FoliageLayer trees;
+            trees.Name = "Spruce";
+            trees.MeshPath = FString(mesh);
+            trees.Density = 0.004f;
+            trees.MinHeight = trees.MaxHeight = 20.0f;
+            trees.MinScale = trees.MaxScale = 1.0f;
+            terrain.AddComponent<FoliageComponent>().m_Layers.Add(trees);
+            return terrain;
+        }
+
+        // A cone: as wide as 0.4 of its height at the base, a point at the top.
+        std::filesystem::path WriteCone()
+        {
+            const auto file = TempFile("cone.obj");
+            std::ofstream out(file);
+            for (int i = 0; i <= 16; ++i)
+                out << "v " << 0.4 * (16 - i) / 16.0 << ' ' << i / 16.0 << " 0\n";
+            return file;
+        }
+    } // namespace
+
+    TEST(FilmPlan, RefusesWhatItWouldOtherwiseFilmWrongAndNamesTheField)
+    {
+        EXPECT_EQ(Refusal([](Json&) {}), "");
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["steps_per_pictures"] = 4; }),
+                         "unknown key 'steps_per_pictures'"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["camera"]["path"][0]["yawn"] = 4; }),
+                         "camera.path[0]"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["schema_version"] = 2; }),
+                         "schema_version"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["pictures"] = 0; }),
+                         "pictures"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["input"]["trace"] = "a.json"; }),
+                         "exactly one of"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["input"] = { { "save", "a.olosave" } }; }),
+                         "project"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["project"] = "P.oloproj"; d["input"] = { { "fixture", "a.json" } }; }),
+                         "configuration"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["picture"] = { { "path", "Forward" }, { "msaa", 4 } }; }),
+                         "msaa"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["picture"] = { { "quality", "Best" } }; }),
+                         "quality"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["camera"]["zoom"] = { { "target", { 0, 0, 0 } }, { "from", 1 }, { "to", 2 } }; }),
+                         "exactly one of"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["camera"]["path"][0]["look_at"] = { 0, 0, 0 }; d["camera"]["path"][0]["yaw"] = 1; }),
+                         "both look_at"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["camera"]["path"].push_back({ { "at", 0 }, { "position", { 0, 0, 0 } } }); }),
+                         "later than"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["id"] = "../out"; }),
+                         "id"));
+    }
+
+    TEST(FilmPlan, PicturesAreStepsApartAndTheLastStepIsThePictureThatEndsTheFilm)
+    {
+        auto document = Minimal();
+        document["pictures"] = 24;
+        document["steps_per_picture"] = 15;
+        EXPECT_EQ(ParsePlan(document).TotalSteps(), 23u * 15u + 1u);
+        document["pictures"] = 1;
+        EXPECT_EQ(ParsePlan(document).TotalSteps(), 1u);
+    }
+
+    TEST(FilmCamera, LooksWhereTheEditorCameraWithTheSameAnglesLooks)
+    {
+        for (const glm::vec3 at : { glm::vec3(10, 0, 0), glm::vec3(-3, 5, -20), glm::vec3(4, -9, 7) })
+        {
+            const auto pose = LookingAt(glm::vec3(0.0f), at);
+            EditorCamera camera(45.0f, 1.0f, 0.1f, 100.0f);
+            camera.SetPose(pose.Position, glm::radians(pose.YawDegrees), glm::radians(pose.PitchDegrees));
+            EXPECT_TRUE(Near(camera.GetForwardDirection(), glm::normalize(at)));
+        }
+    }
+
+    TEST(FilmCamera, TravelsBetweenKeysTurnsTheShortWayAndCuts)
+    {
+        CameraPlan plan;
+        plan.Move = std::vector<CameraKey>{
+            { .At = 0.0f, .Position = { { 0, 0, 0 } }, .YawDegrees = 350.0f },
+            { .At = 0.5f, .Position = { { 100, 0, 0 } }, .YawDegrees = 10.0f },
+            { .At = 0.75f, .Position = { { 0, 50, 0 } }, .Cut = true },
+        };
+        const auto quarter = PoseAt(plan, 0.25f, {});
+        EXPECT_TRUE(Near(quarter.Position, { 50, 0, 0 }));
+        EXPECT_NEAR(std::remainder(quarter.YawDegrees, 360.0f), 0.0f, 1.0e-3f);
+        EXPECT_TRUE(Near(PoseAt(plan, 0.74f, {}).Position, { 100, 0, 0 })) << "a cut holds the key before it";
+        EXPECT_TRUE(Near(PoseAt(plan, 0.75f, {}).Position, { 0, 50, 0 }));
+        EXPECT_TRUE(Near(PoseAt(plan, 1.0f, {}).Position, { 0, 50, 0 }));
+    }
+
+    TEST(FilmCamera, AZoomChangesDistanceByOneFactorAndKeepsLookingAtItsTarget)
+    {
+        CameraPlan plan;
+        const glm::vec3 target{ 5, 600, -7 };
+        plan.Move = CameraZoom{ .Target = { target }, .FromMetres = 500.0f, .ToMetres = 6000.0f, .YawDegrees = { 20, 60 }, .PitchDegrees = { 15, 60 } };
+        EXPECT_NEAR(glm::distance(PoseAt(plan, 0.0f, {}).Position, target), 500.0f, 0.1f);
+        EXPECT_NEAR(glm::distance(PoseAt(plan, 0.5f, {}).Position, target), std::sqrt(500.0f * 6000.0f), 1.0f);
+        EXPECT_NEAR(glm::distance(PoseAt(plan, 1.0f, {}).Position, target), 6000.0f, 1.0f);
+        for (const f32 t : { 0.0f, 0.3f, 1.0f })
+        {
+            const auto pose = PoseAt(plan, t, {});
+            const auto towards = LookingAt(pose.Position, target);
+            EXPECT_NEAR(towards.YawDegrees, pose.YawDegrees, 0.05f);
+            EXPECT_NEAR(towards.PitchDegrees, pose.PitchDegrees, 0.05f);
+            EXPECT_GT(pose.Position.y, target.y) << "a positive pitch looks down from above";
+        }
+    }
+
+    TEST(FilmCamera, RidesOnOneInstanceAndSaysWhenItsTargetIsNotThere)
+    {
+        auto scene = Scene::Create();
+        Entity chairs = scene->CreateEntity("Lift carriers");
+        auto& group = chairs.AddComponent<InstancedMeshComponent>();
+        for (const f32 x : { 1.0f, 2.0f })
+        {
+            InstanceData chair;
+            chair.Transform = glm::translate(glm::mat4(1.0f), glm::vec3(x, 30.0f, 0.0f));
+            group.Instances.Add(chair);
+        }
+        std::string reason;
+        CameraFollow follow{ .Entity = "Lift carriers", .Instance = 1u };
+        const auto target = FindTarget(*scene, follow, reason);
+        ASSERT_TRUE(target) << reason;
+        EXPECT_TRUE(Near(*target, { 2, 30, 0 }));
+
+        follow.Instance = 2u;
+        EXPECT_FALSE(FindTarget(*scene, follow, reason));
+        EXPECT_TRUE(Says(reason, "which has 2"));
+        follow.Entity = "Lift carrier";
+        EXPECT_FALSE(FindTarget(*scene, follow, reason));
+        EXPECT_TRUE(Says(reason, "did you mean 'Lift carriers'"));
+    }
+
+    TEST(FilmClearance, FindsACameraInTheGroundInATreesCrownAndInAnObjectAndNowhereElse)
+    {
+        const auto cone = WriteCone();
+        auto scene = Scene::Create();
+        Entity terrain = AddForest(*scene, cone.string());
+        auto& surface = terrain.GetComponent<TerrainComponent>();
+
+        // The tree the renderer would draw, from the generator it uses.
+        TArray<FoliagePlacement::Placement> trees;
+        FoliagePlacement::GenerateLayer(terrain.GetComponent<FoliageComponent>().m_Layers[0], 0, surface.m_TerrainData->GetHeightData(), 33,
+                                        FoliagePlacement::MaskSnapshot{}, kExtent, kExtent, 100.0f, trees);
+        ASSERT_GT(trees.Num(), 10);
+        // One inland with no neighbour's crown in reach, so "beside it" is free.
+        const auto alone = std::ranges::find_if(trees, [&trees](const auto& tree)
+                                                { const glm::vec3 at(tree.m_Row.PositionScale);
+                                                  return std::min(at.x, at.z) > 40.0f && std::max(at.x, at.z) < kExtent - 40.0f && std::ranges::count_if(trees, [&tree](const auto& other)
+                                                                               { return glm::distance(glm::vec3(tree.m_Row.PositionScale), glm::vec3(other.m_Row.PositionScale)) < 18.0f; }) == 1; });
+        ASSERT_NE(alone, trees.end());
+        const glm::vec3 root(alone->m_Row.PositionScale);
+
+        Clearance clearance(*scene, 0.5f, {});
+        const auto at = [&clearance](const glm::vec3& position)
+        {
+            const auto found = clearance.Check(position);
+            return found.empty() ? std::string() : found.front();
+        };
+        EXPECT_TRUE(Says(at(root + glm::vec3(0, -5, 0)), "the ground (5.0 m deep)"));
+        EXPECT_TRUE(Says(at(root + glm::vec3(0, 0.2f, 10)), "clearance"));
+        EXPECT_TRUE(Says(at(root + glm::vec3(6.0f, 2, 0)), "a tree of layer 'Spruce'"));
+        EXPECT_EQ(at(root + glm::vec3(6.0f, 15, 0)), "") << "the crown is a cone: narrow near its top";
+        EXPECT_EQ(at(root + glm::vec3(0, 21, 0)), "") << "above the tree";
+        EXPECT_TRUE(clearance.Notes().empty()) << clearance.Notes().front();
+
+        // A clearing takes the tree away without a new placement.
+        const std::array cut{ ForestCorridor{ { root.x - 20, root.z }, { root.x + 20, root.z }, 30.0f } };
+        ASSERT_TRUE(surface.m_TerrainData->SetForestClearings(cut));
+        EXPECT_EQ(at(root + glm::vec3(6.0f, 2, 0)), "");
+
+        TArray<Vertex> corners;
+        for (const f32 side : { -1.0f, 1.0f })
+        {
+            Vertex corner;
+            corner.Position = glm::vec3(side);
+            corners.Add(corner);
+        }
+        Entity hut = scene->CreateEntity("Hut");
+        hut.GetComponent<TransformComponent>().Translation = { 128, 120, 128 };
+        hut.GetComponent<TransformComponent>().Scale = glm::vec3(4.0f);
+        auto mesh = Ref<MeshSource>::Create(std::move(corners), TArray<u32>{ 0, 1, 0 });
+        Submesh whole;
+        whole.m_IndexCount = 3;
+        whole.m_VertexCount = 2;
+        whole.m_BoundingBox = BoundingBox(glm::vec3(-1.0f), glm::vec3(1.0f));
+        mesh->AddSubmesh(whole);
+        hut.AddComponent<MeshComponent>(mesh);
+        EXPECT_TRUE(Says(at({ 130, 122, 126 }), "the box of the object 'Hut'"));
+        EXPECT_EQ(at({ 133, 122, 126 }), "");
+        Clearance allowed(*scene, 0.5f, { "Hut" });
+        EXPECT_TRUE(allowed.Check({ 130, 122, 126 }).empty());
+    }
+
+    TEST(FilmClearance, SaysWhichPlantsItCouldOnlyCheckRoughly)
+    {
+        auto scene = Scene::Create();
+        AddForest(*scene, "tree.gltf");
+        Clearance clearance(*scene, 0.5f, {});
+        (void)clearance.Check({ 10, 60, 10 });
+        ASSERT_EQ(clearance.Notes().size(), 1u);
+        EXPECT_TRUE(Says(clearance.Notes().front(), "checked as cylinders"));
+    }
+} // namespace OloEngine::Tests::Film
