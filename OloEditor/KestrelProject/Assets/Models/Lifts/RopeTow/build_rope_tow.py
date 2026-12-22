@@ -25,6 +25,7 @@ HUB = LOW + RISE / 2
 RADIUS = math.hypot(HALF, RISE / 2)
 AXLE = (RISE / 2 / RADIUS, HALF / RADIUS, 0.0)  # the wheel's axle leans towards the uphill rope
 ACROSS = (HALF / RADIUS, -RISE / 2 / RADIUS, 0.0)
+STOP, NOTICE = -0.80, -2.45  # the return's stop cord and its notice: riders let go between them, at z = -1.2
 WOOD, OLD, HEWN = kit.GREY[0], kit.GREY[1], kit.HEWN
 BARK = "TrimTimber:brown0"
 
@@ -254,7 +255,7 @@ def drive(snow: float = 0.0) -> art.Builder:
         for k, (x, z) in enumerate(((1.72, -1.10), (1.76, 0.30), (1.74, 1.60))):
             slope.snow_mound(b, x, z, 0.36, 0.40, 0.16, 12.0 + k, below=0.8, sides=8, rings=3)
         with b.push((-0.42, 0, -2.52)):
-            kit.snow_drift(b, (-1.20, -1.125, 1.20, 1.125), (-1.95, -1.75, 2.0, 1.60), lambda side, x: 0.03 if side == "front" else 0.42, 6.0)
+            slope.snow_bank(b, (-1.20, -1.125, 1.20, 1.125), (-1.95, -1.75, 2.0, 1.60), lambda side, x: 0.02 if side == "front" else 0.40, 6.0, step=0.36, rows=9)
     return b
 
 
@@ -323,26 +324,26 @@ def ret(snow: float = 0.0) -> art.Builder:
     b.lathe((cx, cy + h + 0.47, cz), (0, 0, 1), [(0.020, -0.010), (0.044, -0.010), (0.044, 0.010), (0.020, 0.010), (0.020, -0.010)], "TrimJoinery:iron", segments=12)
     st.rope_run(b, [(cx, cy + h + 0.50, cz), (cx, top_y, cz)], 0.009)
     # Where to let go: the notice, and a cord across the track that stops the engine.
-    for x in (0.34, 1.62):
-        slope.round_post(b, x, -1.72, 1.16, 0.050, below=st.DEEP, material=WOOD)
-    slope.hang(b, (0.36, 0.84, -1.72), (1.60, 0.84, -1.72), 0.09, 0.007, "TrimJoinery:red", n=8, sides=5)
+    for x in (0.52, 1.72):
+        slope.round_post(b, x, STOP, 1.16, 0.050, below=st.DEEP, material=WOOD)
+    slope.hang(b, (0.54, 0.84, STOP), (1.70, 0.84, STOP), 0.09, 0.007, "TrimJoinery:red", n=8, sides=5)
     for k in range(3):
         u = (k + 1) / 4
-        x, y = 0.36 + 1.24 * u, 0.84 - 4 * 0.09 * u * (1 - u)
-        b.sheet(lambda s, t, x=x, y=y, k=k: (x - 0.05 + 0.10 * s, y - 0.16 * t, -1.72 + 0.018 * math.sin(3.0 * t + 5.0 * s + k) * t), 3, 3, "TrimJoinery:red", facing=(0, 0, -1))
-        b.sheet(lambda s, t, x=x, y=y, k=k: (x - 0.05 + 0.10 * s, y - 0.16 * t, -1.719 + 0.018 * math.sin(3.0 * t + 5.0 * s + k) * t), 3, 3, "TrimJoinery:red", facing=(0, 0, 1))
-    slope.round_post(b, 1.96, -1.95, 1.86, 0.055, below=st.DEEP, material=WOOD)
-    with b.push((1.96, 1.42, -2.005), 180):
+        x, y = 0.54 + 1.16 * u, 0.84 - 4 * 0.09 * u * (1 - u)
+        b.sheet(lambda s, t, x=x, y=y, k=k: (x - 0.05 + 0.10 * s, y - 0.16 * t, STOP + 0.018 * math.sin(3.0 * t + 5.0 * s + k) * t), 3, 3, "TrimJoinery:red", facing=(0, 0, -1))
+        b.sheet(lambda s, t, x=x, y=y, k=k: (x - 0.05 + 0.10 * s, y - 0.16 * t, STOP + 0.001 + 0.018 * math.sin(3.0 * t + 5.0 * s + k) * t), 3, 3, "TrimJoinery:red", facing=(0, 0, 1))
+    slope.round_post(b, 1.96, NOTICE, 1.86, 0.055, below=st.DEEP, material=WOOD)
+    with b.push((1.96, 1.42, NOTICE - 0.055), 180):
         b.picture(-0.375, 0.0, 0.75, 0.25, 0.026, 0.026, "TrimSigns:loslassen", st.PLANKS[1], margin=0.018)
     if snow:
         slope.snow_pad(b, base_x - 0.86, base_x + 0.86, z - 0.075, z + 0.075, 2.885, snow * 0.45, 3.0, nx=14, nz=5)
         slope.snow_pad(b, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, cy + h + 0.02, snow * 0.6, 4.0)
         slope.snow_mound(b, base_x, 0.1, 1.15, 1.75, 0.34, 5.0, below=st.DEEP * 0.35, rings=6, sides=16)
         slope.snow_mound(b, base_x, z, 1.05, 0.70, 0.30, 7.0, below=st.DEEP * 0.4)
-        for k, (x, zz) in enumerate(((0.34, -1.72), (1.62, -1.72), (1.96, -1.95))):
+        for k, (x, zz) in enumerate(((0.52, STOP), (1.72, STOP), (1.96, NOTICE))):
             slope.snow_mound(b, x, zz, 0.34, 0.34, 0.15, 9.0 + k, below=0.8, sides=8, rings=3)
             slope.snow_ball(b, x, (1.16, 1.16, 1.86)[k], zz, 0.055, snow * 0.28, k)
-        slope.snow_line(b, (1.585, 1.69, -2.018), (2.335, 1.69, -2.018), 0.040, snow * 0.22, 2.0)
+        slope.snow_line(b, (1.585, 1.69, NOTICE - 0.068), (2.335, 1.69, NOTICE - 0.068), 0.040, snow * 0.22, 2.0)
     return b
 
 

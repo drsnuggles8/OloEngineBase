@@ -469,35 +469,35 @@
   {
    "bufferView": 20,
    "componentType": 5126,
-   "count": 1709,
+   "count": 1737,
    "max": [
-    2.1125967502593994,
+    2.122995138168335,
     3.1248397827148438,
-    2.001429557800293
+    2.0099856853485107
    ],
    "min": [
-    -2.6709036827087402,
+    -2.5748090744018555,
     -0.9134859442710876,
-    -4.252679347991943
+    -4.255857944488525
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 21,
    "componentType": 5126,
-   "count": 1709,
+   "count": 1737,
    "type": "VEC3"
   },
   {
    "bufferView": 22,
    "componentType": 5126,
-   "count": 1709,
+   "count": 1737,
    "type": "VEC2"
   },
   {
    "bufferView": 23,
    "componentType": 5123,
-   "count": 6678,
+   "count": 7170,
    "type": "SCALAR"
   },
   {
@@ -692,80 +692,80 @@
   },
   {
    "buffer": 0,
-   "byteLength": 20508,
+   "byteLength": 20844,
    "byteOffset": 703280,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 20508,
-   "byteOffset": 723788,
+   "byteLength": 20844,
+   "byteOffset": 724124,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13672,
-   "byteOffset": 744296,
+   "byteLength": 13896,
+   "byteOffset": 744968,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13356,
-   "byteOffset": 757968,
+   "byteLength": 14340,
+   "byteOffset": 758864,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 5760,
-   "byteOffset": 771324,
+   "byteOffset": 773204,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5760,
-   "byteOffset": 777084,
+   "byteOffset": 778964,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3840,
-   "byteOffset": 782844,
+   "byteOffset": 784724,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1440,
-   "byteOffset": 786684,
+   "byteOffset": 788564,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 48,
-   "byteOffset": 788124,
+   "byteOffset": 790004,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 48,
-   "byteOffset": 788172,
+   "byteOffset": 790052,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 32,
-   "byteOffset": 788220,
+   "byteOffset": 790100,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 12,
-   "byteOffset": 788252,
+   "byteOffset": 790132,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 788264,
+   "byteLength": 790144,
    "uri": "RopeTowDriveSnow.bin"
   }
  ],

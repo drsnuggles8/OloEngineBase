@@ -217,14 +217,79 @@ def snow_gable(b: Builder, x0: float, x1: float, z: float, half: float, ridge: f
     b.sheet(point, nx, nz, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.37 + u * (x1 - x0) / 2.0, seed * 0.21 + v * (2.4 * half + 2 * depth) / 2.0))
 
 
-def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: float, seed: float, below: float = PROP_FOUNDATION, rings: int = 5, sides: int = 14, reach: float = 1.0):
-    """Snow heaped round something's foot. It runs on below the pivot's ground, so it meets a slope as a bank."""
+def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: float, seed: float, below: float = PROP_FOUNDATION, rings: int = 6, sides: int = 16, reach: float = 1.0, hollow: float = 0.45):
+    """Snow gathered round something's foot: a round-shouldered heap with a long run-out, and a hollow the wind keeps open
+    round the post itself. It bends down at its rim, below the pivot's ground, so it meets a slope as well as level snow."""
+    rows = [0.0, *[((k + 1) / rings) ** 0.85 for k in range(rings)]]
 
     def point(u: float, v: float):
         a = math.tau * u
-        wobble = 1 + 0.12 * ripple(math.cos(a) * 1.7 + x, math.sin(a) * 1.7 + z, seed)
-        r = v * wobble
-        up = height * (1 - smooth01(v / 0.80)) * (1 + 0.15 * ripple(math.cos(a) * v * 2 + z, math.sin(a) * v * 2, seed)) - below * max(0.0, (v - 0.62) / 0.38) ** 1.8
-        return (x + math.cos(a) * rx * r * reach, up, z + math.sin(a) * rz * r * reach)
+        t = rows[round(v * rings)]
+        wobble = 1 + 0.14 * ripple(math.cos(a) * 1.1 + x, math.sin(a) * 1.1 + z, seed)
+        shape = (1 - (t / 0.94) ** 2) ** 2 if t < 0.94 else 0.0
+        shape *= 1 - hollow * math.exp(-((t / 0.24) ** 2))
+        up = height * shape * (1 + 0.16 * ripple(math.cos(a) * t * 1.6 + z, math.sin(a) * t * 1.6, seed))
+        up -= 0.05 * t**4 + (below - 0.05) * max(0.0, (t - 0.90) / 0.10) ** 1.5
+        return (x + math.cos(a) * rx * t * wobble * reach, up, z + math.sin(a) * rz * t * wobble * reach)
 
     b.sheet(point, sides, rings, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.37 + math.cos(math.tau * u) * v * (rx + height) / 2.0, seed * 0.21 + math.sin(math.tau * u) * v * (rz + height) / 2.0))
+
+
+def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, rows: int = 11, below: float | None = None):
+    """Snow against a building, soft: a hollow the wind keeps open at the wall, a rounded crest, a long run-out to the ground.
+
+    The arguments are kestrel_alpine_kit.snow_drift's: `rect` and `limit` are (x0, z0, x1, z1), the walls and the ground to
+    stay inside; `height(side, x)` is the snow's height in that wall's frame, near 0 where people keep it clear. The heights
+    are smoothed along the wall and the crest wanders, so no crease runs across the bank. It is one piece round all corners
+    and bends down below the pivot's level at its rim, for ground that falls away.
+    """
+    x0, z0, x1, z1 = rect
+    deep = below if below is not None else min(2.05, math.tan(math.radians(18.0)) * math.hypot(max(map(abs, limit[::2])), max(map(abs, limit[1::2]))) + 0.05)
+    sides = [("front", (x0, z1), (1, 0), (0, 1), x1 - x0), ("right", (x1, z1), (0, -1), (1, 0), z1 - z0), ("back", (x1, z0), (-1, 0), (0, -1), x1 - x0), ("left", (x0, z0), (0, 1), (-1, 0), z1 - z0)]
+    foot = []  # (wall point, outward direction, wanted height, the distance walked)
+    walked = 0.0
+    for k, (name, origin, along, out, length) in enumerate(sides):
+        n = max(3, round(length / step))
+        for i in range(n + 1):
+            d = length * i / n
+            foot.append(((origin[0] + along[0] * d, origin[1] + along[1] * d), out, height(name, d), walked + d))
+        walked += length
+        after = sides[(k + 1) % 4]
+        corner = foot[-1][0]
+        for i in (1, 2, 3):
+            t = math.pi / 2 * i / 4
+            turn = (out[0] * math.cos(t) + after[3][0] * math.sin(t), out[1] * math.cos(t) + after[3][1] * math.sin(t))
+            foot.append((corner, turn, 0.5 * (height(name, length) + height(after[0], 0.0)), walked))
+    total = walked
+
+    def soft(at: float) -> float:
+        weight = level = 0.0
+        for _, _, h, s in foot:
+            gap = abs((s - at + total / 2) % total - total / 2)
+            w = math.exp(-((gap / 0.62) ** 2))
+            weight, level = weight + w, level + w * h
+        return level / weight
+
+    levels = [soft(s) for *_, s in foot]
+    spacing = [(k / rows) ** 1.12 for k in range(rows + 1)]
+
+    def point(u: float, v: float):
+        k = round(u * len(foot)) % len(foot)
+        (px, pz), (nx, nz), _, s = foot[k]
+        turn = math.tau * s / total
+        wander = ripple(math.cos(turn) * total * 0.10, math.sin(turn) * total * 0.10, seed)
+        h = max(0.015, levels[k] * (1 + 0.22 * wander))
+        room = min(((limit[2] if nx > 0 else limit[0]) - px) / nx if abs(nx) > 1e-6 else math.inf, ((limit[3] if nz > 0 else limit[1]) - pz) / nz if abs(nz) > 1e-6 else math.inf) - 0.02
+        run = min(room - 0.10, (0.55 + 1.55 * h) * (1 + 0.20 * ripple(math.sin(turn) * total * 0.13, math.cos(turn) * total * 0.13, seed + 5)))
+        t = spacing[round(v * rows)]
+        r = room * t
+        q = min(1.0, r / run)
+        shape = (1 - q) ** 2 * (1 + 2.0 * q + 1.1 * q * q)  # level at the wall, tangent to the ground at its rim
+        shape *= 1 - 0.34 * math.exp(-((r / 0.17) ** 2))  # the hollow at the wall
+        y = h * shape - 0.045 * q**3
+        if r > run:
+            past = (r - run) / (room - run)
+            y -= (deep - 0.045) * past**2.2
+        return (px + nx * r, y, pz + nz * r)
+
+    b.sheet(point, len(foot), rows, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.3 + u * total / 2.0, v * 1.7 / 2.0))

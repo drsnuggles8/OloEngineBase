@@ -31,8 +31,8 @@ AssetSpec:
           about 75 minutes of agent session for the four stations with their kit and texture sheets.
     - Mesh: TBarValleyStationSnow.gltf
       Kind: LiftStation
-      Size: [7.02, 6.38, 10.0]
-      Footprint: [-3.55, -5.9, 3.5, 4.15]
+      Size: [7.08, 6.38, 9.98]
+      Footprint: [-3.55, -5.9, 3.55, 4.1]
       CloseUps:
         - [2.6, 1.75, 5.2, -0.2, 3.0, 0, 52]
         - [3.4, 2.4, -7.6, -0.2, 1.7, -4.2, 40]
@@ -62,8 +62,8 @@ AssetSpec:
           part of the four stations' session, about 75 minutes with their kit and sheets.
     - Mesh: TBarTopStationSnow.gltf
       Kind: LiftStation
-      Size: [7.07, 6.37, 8.68]
-      Footprint: [-3.55, -3.7, 3.55, 5.0]
+      Size: [7.07, 6.37, 8.67]
+      Footprint: [-3.55, -3.7, 3.6, 5.0]
       CloseUps:
         - [1.6, 1.7, -5.6, 0.2, 4.2, 0, 52]
         - [2.3, 3.6, 6.6, 0.0, 4.2, 2.2, 46]

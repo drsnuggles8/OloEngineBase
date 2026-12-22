@@ -22,6 +22,7 @@ RADIUS = 2.1  # half the gauge
 HALF = 3.36  # the halls' posts: a chair passes 2.85 m from the wheel's axis
 FLOOR = 0.46
 PLATE = 4.42
+WALLS = ("TrimTimber:dark0", "TrimTimber:dark2")
 DECK = 1.06  # the boarding deck: the seat is then 0.62 m above it
 
 
@@ -52,7 +53,7 @@ def valley(snow: float = 0.0) -> art.Builder:
         # The right wall's frame starts at the front: a parapet beside the deck, the way in, then boards to the back.
         "right": [(0.0, 1.98, FLOOR - 0.10, 2.12, ()), (3.42, full, FLOOR - 0.10, None, ((0.95, 1.55, 1.30, 1.15),))],
     }
-    walls, roof = st.hall(b, rng, HALF, z0, z1, PLATE, 24.0, sides, kit.DARK, floor=FLOOR, snow=snow, seed=8.0)
+    walls, roof = st.hall(b, rng, HALF, z0, z1, PLATE, 24.0, sides, WALLS, floor=FLOOR, snow=snow, seed=8.0)
     # The drive in the middle of the floor: motor, brake, bevel gear and the shaft up to the wheel.
     lift.pedestal(b, WHEEL, 0.98, 0.98, FLOOR + 0.03)
     lift.bullwheel(b, WHEEL, RADIUS, spokes=10)
@@ -109,9 +110,9 @@ def valley(snow: float = 0.0) -> art.Builder:
                 way = min(1.0, max(0.0, (abs(x - 2.70) - 0.75) / 1.1))
                 bench = min(1.0, max(0.0, (abs(x - 5.0) - 0.75) / 0.9))
                 return 0.06 + 0.42 * kit.smooth01(way) * kit.smooth01(bench)
-            return 0.58
+            return 0.50
 
-        kit.snow_drift(b, (-HALF - 0.19, z0 - 0.19, HALF + 0.19, z1 + 0.19), limit, height, 4.0)
+        slope.snow_bank(b, (-HALF - 0.19, z0 - 0.19, HALF + 0.19, z1 + 0.19), limit, height, 4.0)
         with walls["right"]:
             slope.snow_pad(b, 4.36, 5.68, 0.10, 0.46, 0.468, 0.10, 3.0, nx=12)
             slope.snow_line(b, (0.05, 2.12, 0.03), (1.95, 2.12, 0.03), 0.10, 0.12, 2.0)
@@ -182,9 +183,9 @@ def top(snow: float = 0.0) -> art.Builder:
                 way = min(1.0, max(0.0, (4.20 - x) / 1.3))
                 bench = min(1.0, max(0.0, (abs(x - 1.15) - 0.75) / 0.9))
                 return 0.05 + 0.45 * kit.smooth01(way) * kit.smooth01(bench)
-            return 0.66
+            return 0.56
 
-        kit.snow_drift(b, (-HALF - 0.19, z0 - 0.19, HALF + 0.19, z1 + 0.19), limit, height, 9.0)
+        slope.snow_bank(b, (-HALF - 0.19, z0 - 0.19, HALF + 0.19, z1 + 0.19), limit, height, 9.0)
         slope.snow_pad(b, -0.90, 0.94, 3.50, 4.96, 5.085, snow * 0.8, 6.0, tilt=-0.172, nx=10, nz=9)
         slope.snow_mound(b, 0.0, 4.42, 1.75, 1.25, 0.50, 7.0, below=st.DEEP * 0.4)
         with walls["right"]:
