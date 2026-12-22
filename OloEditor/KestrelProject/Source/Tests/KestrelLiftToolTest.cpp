@@ -21,9 +21,11 @@
 #include "Kestrel/Research/KestrelResearch.h"
 #include "OloEngine/Terrain/TerrainProfile.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "OloEngine/Asset/Interchange/MeshImporterRegistry.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/UI/UILayoutSystem.h"
@@ -396,7 +398,6 @@ namespace Kestrel::Tests
         const auto& bars = instances(line.Drawn[1]);
         ASSERT_EQ(cables.Num(), drums.Num());
         ASSERT_EQ(bars.Num(), drums.Num());
-        // Heights in the model: the cable from 1.54 to 1.62 m below the rope, the bar at 2.97 m.
         const auto at = [](const InstanceData& part, f32 y)
         { return glm::vec3(part.Transform * glm::vec4(0, y, 0, 1)); };
         i32 paidOut = 0;
@@ -409,12 +410,12 @@ namespace Kestrel::Tests
                 for (i32 axis = 0; axis < 3; ++axis)
                     EXPECT_NEAR(glm::length(glm::vec3(rigid->Transform[axis])), 1.0f, 1e-4f);
             }
-            EXPECT_LT(glm::distance(at(cables[slot], -1.54f), at(drums[slot], -1.54f)), 1e-3f);
-            EXPECT_LT(glm::distance(at(cables[slot], -1.62f), at(bars[slot], -1.62f)), 1e-3f);
-            const auto end = at(bars[slot], -2.97f);
+            EXPECT_LT(glm::distance(at(cables[slot], -LiftVisuals::kDrumEnd), at(drums[slot], -LiftVisuals::kDrumEnd)), 1e-3f);
+            EXPECT_LT(glm::distance(at(cables[slot], -LiftVisuals::kShankTop), at(bars[slot], -LiftVisuals::kShankTop)), 1e-3f);
+            const auto end = at(bars[slot], -LiftVisuals::kBarDrop);
             if (line.Arcs[i] > line.Rope.Outgoing())
             {
-                EXPECT_LT(glm::distance(end, at(drums[slot], -2.97f)), 1e-3f);
+                EXPECT_LT(glm::distance(end, at(drums[slot], -LiftVisuals::kBarDrop)), 1e-3f);
                 ++woundIn;
                 continue;
             }
@@ -425,6 +426,33 @@ namespace Kestrel::Tests
         }
         EXPECT_GT(paidOut, 0);
         EXPECT_GT(woundIn, 0);
+    }
+
+    // The game cuts the model at two heights and stretches what lies between. A cable that reached
+    // past a cut stood out of the drum by a metre and a half.
+    TEST(KestrelLiftModels, TheTBarModelComesApartAtTheCable)
+    {
+        const auto result = MeshImporterRegistry::Get().Import(ProjectDirectory() / "Assets/Models/Lifts/TBar/TBarCarrier.gltf");
+        ASSERT_TRUE(result.Succeeded()) << result.Error;
+        const auto& vertices = result.Source->GetVertices();
+        const auto& indices = result.Source->GetIndices();
+        constexpr f32 slack = 1e-4f;
+        std::array<u32, 3> triangles{};
+        for (i32 i = 0; i + 2 < indices.Num(); i += 3)
+        {
+            const auto [low, high] = std::minmax({ vertices[indices[i]].Position.y, vertices[indices[i + 1]].Position.y, vertices[indices[i + 2]].Position.y });
+            if (low >= -LiftVisuals::kDrumEnd - slack)
+                ++triangles[0];
+            else if (high <= -LiftVisuals::kDrumEnd + slack && low >= -LiftVisuals::kShankTop - slack)
+                ++triangles[1];
+            else if (high <= -LiftVisuals::kShankTop + slack)
+                ++triangles[2];
+            else
+                ADD_FAILURE() << "a triangle from " << low << " to " << high << " m crosses a cut";
+        }
+        EXPECT_GT(triangles[0], 100u);
+        EXPECT_EQ(triangles[1], 12u) << "six sides of cable";
+        EXPECT_GT(triangles[2], 100u);
     }
 
     TEST_F(KestrelLiftTool, SlopedSupportsAndMotionHistoryFollowTheRebasedOriginOnce)

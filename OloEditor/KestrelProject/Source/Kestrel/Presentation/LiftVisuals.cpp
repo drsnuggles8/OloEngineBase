@@ -58,13 +58,6 @@ namespace Kestrel::LiftVisuals
         constexpr f32 kMastClearanceAboveWheel = 0.85f;
         constexpr f32 kSemaphoreArmLength = 0.90f;
 
-        // A T-bar's carrier is modelled wound in, and the game pays out its cable. Metres below the
-        // rope: the drum hangs above kDrumEnd, the T starts at kShankTop, and only the cable between
-        // them stretches (DRUM_END, SHANK_TOP and BAR in kestrel_lift_kit.py).
-        constexpr f32 kDrumEnd = 1.54f;
-        constexpr f32 kShankTop = 1.62f;
-        constexpr f32 kBarDrop = 2.97f;
-
         // Registry handles and the #1930 attachment table in Assets/Models/Lifts.
         struct Parts
         {

@@ -9,7 +9,8 @@ hanger, spring drum, wooden T), `TBarValleyStation`, `TBarTopStation`. Gauge 3.0
 cable until the bar rides 0.83 m above the snow. It draws the carrier in three pieces, cut at 1.54 m (under the
 drum) and 1.62 m (at the top of the shank), and stretches only the cable between them. The heights are
 `DRUM_END`, `SHANK_TOP` and `BAR` in `kestrel_lift_kit.py` and `kDrumEnd`, `kShankTop` and `kBarDrop` in
-`Source/Kestrel/Presentation/LiftVisuals.cpp`: change them together. Nothing but the cable may cross the two cuts.
+`Source/Kestrel/Presentation/LiftVisuals.h`: change them together. No triangle may cross a cut;
+`KestrelLiftModels.TheTBarModelComesApartAtTheCable` checks the model.
 The hanger passes the sheaves on +X, away from the towers; a rider stands on each side of the shank.
 
 The tower and the carrier each use **one material** (`TrimLift`), so the game draws them textured; they share the

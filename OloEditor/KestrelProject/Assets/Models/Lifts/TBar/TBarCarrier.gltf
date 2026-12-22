@@ -66,7 +66,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 3000,
+   "count": 3026,
    "max": [
     0.5821993350982666,
     0.03400000184774399,
@@ -82,51 +82,51 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 3000,
+   "count": 3026,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 3000,
+   "count": 3026,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 7308,
+   "count": 7380,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 36000,
+   "byteLength": 36312,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 36000,
-   "byteOffset": 36000,
+   "byteLength": 36312,
+   "byteOffset": 36312,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 24000,
-   "byteOffset": 72000,
+   "byteLength": 24208,
+   "byteOffset": 72624,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 14616,
-   "byteOffset": 96000,
+   "byteLength": 14760,
+   "byteOffset": 96832,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 110616,
+   "byteLength": 111592,
    "uri": "TBarCarrier.bin"
   }
  ],
