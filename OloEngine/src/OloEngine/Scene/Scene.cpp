@@ -18921,7 +18921,8 @@ namespace OloEngine
 
             // Keep the three CPU zones (#2088). Stage records before drawing so
             // each model can pass its links in mesh order, including null slots.
-            // Each model still selects serial or worker submission independently.
+            // Every model's meshes then go to the renderer as one batch, which is
+            // what gets them to the submission workers (#2106).
             // No component is added or removed between passes.
             struct ModelSubmission
             {
@@ -18967,7 +18968,7 @@ namespace OloEngine
                     // of the model and ahead of its draws, its records and its
                     // casters: the model is in the frame whole or not at all. The
                     // material of each mesh is resolved exactly as the record pass
-                    // (and Model::DrawParallel) resolves it.
+                    // (and Model::AppendDraws) resolves it.
                     {
                         Renderer3D::MeshPipelineGate gate(static_cast<i32>(std::to_underlying(entity)), /*skinned=*/false);
                         const auto& gateMaterials = model.m_Model->GetMaterials();
@@ -19003,7 +19004,7 @@ namespace OloEngine
 
                     // ONE pass over the model's meshes, feeding three consumers:
                     // the canonical GPU Scene records, the DDGI capture, and the
-                    // shadow caster list. Model::DrawParallel only enqueues colour
+                    // shadow caster list. Model::AppendDraws only collects colour
                     // draws, so without this loop a ModelComponent reaches neither
                     // ShadowRenderPass nor — before issue #1065 — the GPU Scene at
                     // all.
@@ -19048,7 +19049,7 @@ namespace OloEngine
 
                         // The model's node transforms are baked into its vertices
                         // (Assimp's aiProcess_PreTransformVertices) and
-                        // Model::DrawParallel draws every mesh with the entity
+                        // Model::AppendDraws places every mesh with the entity
                         // transform alone, so the entity transform IS each
                         // submesh's world transform. Anything else here would put
                         // the traced geometry where the raster frame did not draw
@@ -19090,6 +19091,8 @@ namespace OloEngine
 
             {
                 OLO_PERF_SCOPE_AUTO("Submit3D::ModelDraws");
+                TArray<MeshSubmitDesc> modelDraws;
+                modelDraws.Reserve(modelLinks.Num());
                 for (const ModelSubmission& submission : modelSubmissions)
                 {
                     const entt::entity entity = submission.Entity;
@@ -19122,10 +19125,11 @@ namespace OloEngine
                     // Workers copy link indices only. EndScene resolves them after commit.
                     const auto links = std::span<const u32>{ modelLinks.GetData(), static_cast<sizet>(modelLinks.Num()) }
                                            .subspan(submission.FirstLink, model.m_Model->GetMeshes().size());
-                    model.m_Model->DrawParallel(submission.Transform, submission.OverrideMaterial, GetDefaultMaterial(),
-                                                static_cast<int>(std::to_underlying(entity)),
-                                                lightmapRegionForMesh, submission.MaterialPatches, links);
+                    model.m_Model->AppendDraws(modelDraws, submission.Transform, submission.OverrideMaterial,
+                                               GetDefaultMaterial(), static_cast<int>(std::to_underlying(entity)),
+                                               lightmapRegionForMesh, submission.MaterialPatches, links);
                 }
+                Renderer3D::SubmitMeshesParallel({ modelDraws.GetData(), static_cast<sizet>(modelDraws.Num()) });
             }
         }
 

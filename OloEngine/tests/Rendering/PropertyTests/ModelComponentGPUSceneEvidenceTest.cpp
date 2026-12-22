@@ -48,6 +48,7 @@
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/Model.h"
+#include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Scene/Components.h"
@@ -356,10 +357,64 @@ namespace OloEngine::Tests
                 EXPECT_TRUE(MatricesNearlyEqual(DecodeGPUSceneTransform(record->CurrentTransform), expected))
                     << "pose '" << pose.Name << "': model mesh " << i
                     << " is staged at a transform that is not the entity's. The model's node transforms are baked "
-                       "into its vertices (aiProcess_PreTransformVertices) and Model::DrawParallel draws every mesh "
+                       "into its vertices (aiProcess_PreTransformVertices) and Model::AppendDraws places every mesh "
                        "with the entity transform alone, so anything else here puts the traced geometry where the "
                        "raster frame did not draw it.";
             }
         }
+    }
+
+    // A fleet of the same model: each has far fewer meshes than the submission
+    // workers' threshold, together they are above it. The KESTREL case (#2106).
+    class ModelFleetScene : public ModelComponentGPUSceneScene
+    {
+      protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void BuildScene() override
+        {
+            ModelComponentGPUSceneScene::BuildScene();
+            if (HasFatalFailure())
+                return;
+            m_ModelMeshes = static_cast<u32>(m_Model->GetMeshCount());
+            ASSERT_LT(m_ModelMeshes, 32u) << "one model alone must stay under SubmitMeshesParallel's threshold";
+            m_Fleet.push_back(m_ModelEntity);
+            for (u32 i = 1; static_cast<u32>(m_Fleet.size()) * m_ModelMeshes < 48u; ++i)
+            {
+                Entity ship = GetScene().CreateEntity("Fleet");
+                auto& transform = ship.GetComponent<TransformComponent>();
+                transform.Translation = { (i % 2u ? -3.0f : 3.0f) * static_cast<f32>((i + 1u) / 2u), 0.0f, -2.0f };
+                transform.Scale = glm::vec3(0.5f);
+                ship.AddComponent<ModelComponent>(m_Model, std::string(kModelPath));
+                m_Fleet.push_back(ship);
+            }
+            m_FleetMeshes = static_cast<u32>(m_Fleet.size()) * m_ModelMeshes;
+            Renderer3D::GetPostProcessSettings().TAAEnabled = false;
+        }
+
+        void Tick(u32 frames = 1)
+        {
+            EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 500.0f);
+            camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+            camera.SetPose({ 0.0f, 5.0f, 18.0f }, 0.0f, 0.22f);
+            RunEditorFrames(camera, frames);
+        }
+
+        std::vector<Entity> m_Fleet;
+        u32 m_ModelMeshes = 0;
+        u32 m_FleetMeshes = 0;
+    };
+
+    TEST_F(ModelFleetScene, SmallModelsReachTheSubmissionWorkersTogether)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Tick(2);
+        EXPECT_EQ(Renderer3D::GetStats().ParallelSubmittedMeshes + Renderer3D::GetStats().CulledMeshes, m_FleetMeshes)
+            << "every model mesh is either culled or built on a worker";
+        EXPECT_GE(Renderer3D::GetStats().ParallelSubmittedMeshes, m_FleetMeshes / 2u);
+        EXPECT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
     }
 } // namespace OloEngine::Tests

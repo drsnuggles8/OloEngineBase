@@ -26,7 +26,7 @@ namespace OloEngine
         // SubmitMeshesParallel call and must not change during it, because the
         // call resolves each distinct material once. A pointer, not a copy
         // (#2088): Material's copy clones its uniform maps and texture
-        // references, and Model::DrawParallel copied it twice per mesh -- about
+        // references, and the model path copied it twice per mesh -- about
         // 10 ms of a 30 ms frame for the KESTREL stress scene's 3,700 lift and
         // building meshes on Vulkan. Never null.
         const Material* MaterialData = nullptr;

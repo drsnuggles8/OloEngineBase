@@ -2193,31 +2193,11 @@ namespace OloEngine
         }
     }
 
-    void Model::DrawParallel(const glm::mat4& transform, const Material& fallbackMaterial, i32 entityID) const
+    void Model::AppendDraws(TArray<MeshSubmitDesc>& batch, const glm::mat4& transform, const Material* overrideMaterial,
+                            const Material& fallbackMaterial, i32 entityID,
+                            const std::function<glm::vec4(sizet)>& lightmapRegionForMesh,
+                            const MaterialOverrideCache* materialPatches, std::span<const u32> drawLinks) const
     {
-        DrawParallel(transform, nullptr, fallbackMaterial, entityID);
-    }
-
-    void Model::DrawParallel(const glm::mat4& transform, const Material* overrideMaterial,
-                             const Material& fallbackMaterial, i32 entityID) const
-    {
-        DrawParallel(transform, overrideMaterial, fallbackMaterial, entityID, {});
-    }
-
-    void Model::DrawParallel(const glm::mat4& transform, const Material* overrideMaterial,
-                             const Material& fallbackMaterial, i32 entityID,
-                             const std::function<glm::vec4(sizet)>& lightmapRegionForMesh,
-                             const MaterialOverrideCache* materialPatches, std::span<const u32> drawLinks) const
-    {
-        OLO_PROFILE_FUNCTION();
-
-        if (m_Meshes.IsEmpty())
-            return;
-
-        // Collect mesh descriptors for parallel submission
-        TArray<Renderer3D::MeshSubmitDesc> meshDescriptors;
-        meshDescriptors.Reserve(static_cast<sizet>(m_Meshes.Num()));
-
         for (sizet i = 0; i < static_cast<sizet>(m_Meshes.Num()); ++i)
         {
             if (!m_Meshes[i])
@@ -2226,7 +2206,7 @@ namespace OloEngine
 
             // override -> patched -> imported -> fallback, through the shared
             // resolve (#629, #1533). Borrowed, not copied (#2088): every
-            // candidate outlives the submission below -- the override and the
+            // candidate outlives the submission -- the override and the
             // fallback are the caller's, the imported material is this model's
             // and the patch lives in the caller's MaterialOverrideCache.
             const Material* imported = (submesh.m_MaterialIndex < static_cast<sizet>(m_Materials.Num()) && m_Materials[submesh.m_MaterialIndex])
@@ -2235,13 +2215,11 @@ namespace OloEngine
             const Material& meshMaterial = ResolveSubmeshMaterial(overrideMaterial, ResolveMaterialPatch(materialPatches, imported),
                                                                   imported, fallbackMaterial);
 
-            Renderer3D::MeshSubmitDesc descriptor{
-                m_Meshes[i],
-                transform,
-                &meshMaterial,
-                true,    // IsStatic
-                entityID // EntityID for picking
-            };
+            MeshSubmitDesc& descriptor = batch.AddDefaulted_GetRef();
+            descriptor.Mesh = m_Meshes[i];
+            descriptor.Transform = transform;
+            descriptor.MaterialData = &meshMaterial;
+            descriptor.EntityID = entityID; // for picking
             if (i < drawLinks.size())
                 descriptor.DrawLink = drawLinks[i];
             // Baked lightmap region for this mesh (issue #867). A model fans one
@@ -2253,26 +2231,7 @@ namespace OloEngine
             {
                 descriptor.LightmapScaleOffset = lightmapRegionForMesh(i);
             }
-            meshDescriptors.Add(std::move(descriptor));
         }
-
-        // Submit all meshes in parallel
-        Renderer3D::SubmitMeshesParallel({ meshDescriptors.GetData(), static_cast<sizet>(meshDescriptors.Num()) });
-    }
-
-    void Model::DrawParallel(const glm::mat4& transform, i32 entityID) const
-    {
-        // Static default material
-        static Material s_DefaultMaterial = []() -> Material
-        {
-            if (auto defaultMaterialRef = Material::CreatePBR("Default PBR", glm::vec3(0.8f), 0.0f, 0.5f); defaultMaterialRef)
-            {
-                return *defaultMaterialRef;
-            }
-            return Material{};
-        }();
-
-        DrawParallel(transform, nullptr, s_DefaultMaterial, entityID);
     }
 
     Ref<MeshSource> Model::CreateCombinedMeshSource() const
