@@ -2,6 +2,7 @@
 
 #include "OloEngine/Core/Base.h"
 
+#include <filesystem>
 #include <string>
 
 struct aiMesh;
@@ -29,12 +30,17 @@ namespace OloEngine
     // A mesh that already has normals, or has no triangles, is left alone.
     void GenerateMissingSmoothNormals(aiMesh& mesh, f32 maxSmoothingAngleDegrees);
 
+    // `path` as Assimp reads it. Assimp takes UTF-8 on every platform, while a
+    // std::filesystem::path's string() is in the process's code page on Windows, so a
+    // model in a folder named "Müller" was not found (#2163).
+    [[nodiscard]] std::string AssimpPath(const std::filesystem::path& path);
+
     // ReadFile(path, flags) with GenerateMissingSmoothNormals run on every mesh of the
     // raw scene before any post-processing, at the importer's
     // AI_CONFIG_PP_GSN_MAX_SMOOTHING_ANGLE. aiProcess_GenSmoothNormals in `flags` then
     // finds the normals present and leaves them be. Returns what ReadFile would:
     // null on failure, with the reason in importer.GetErrorString().
-    [[nodiscard]] const aiScene* ReadSceneWithSmoothNormals(Assimp::Importer& importer, const std::string& path,
+    [[nodiscard]] const aiScene* ReadSceneWithSmoothNormals(Assimp::Importer& importer, const std::filesystem::path& path,
                                                             u32 flags);
 
     // The middle step on its own, for an importer that already holds the raw scene
