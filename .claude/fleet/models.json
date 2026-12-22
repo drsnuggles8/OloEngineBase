@@ -10,7 +10,7 @@
   },
   "defaults": {
     "claude": {
-      "model": "claude-opus-5-5",
+      "model": "claude-opus-5-6",
       "effort": "high"
     },
     "codex": {
@@ -18,7 +18,7 @@
       "effort": "high"
     },
     "agy": {
-      "fix": "claude-opus-5-5-medium",
+      "fix": "gemini-4-neon-medium",
       "review": "gemini-4-neon-medium",
       "engine_review": "claude-opus-5-5-high"
     }
@@ -38,9 +38,98 @@
         "codex"
       ]
     },
-    "claude_weekly_max": 70
+    "claude_weekly_max": 100
   },
   "models": [
+    {
+      "id": "claude-opus-5-6",
+      "provider": "claude",
+      "name": "Opus 5.6",
+      "meter": "claude",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "effort_cap": "max",
+      "status": "approved",
+      "since": "2026-12-21",
+      "reason": "owner 2026-12-21: released today (anthropic.com/claude-opus-5-6-and-sonnet-5-6); Opus 5.6 is the Claude workhorse while usage limits are doubled (to 2027-01-03)",
+      "stages": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "work": [
+        "implement",
+        "review",
+        "fix",
+        "ui",
+        "engine",
+        "docs"
+      ],
+      "guidelines": [
+        {
+          "rule": "Opus 5.6 is the default for agentic coding work.",
+          "source": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+          "read": "2026-12-18"
+        },
+        {
+          "rule": "Default effort is medium; xhigh and max only where a quality gain was measured.",
+          "source": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5",
+          "read": "2026-12-18"
+        },
+        {
+          "rule": "high for bug fixes and work where verification matters; max is prone to overthinking.",
+          "source": "https://code.claude.com/docs/en/model-config",
+          "read": "2026-12-18"
+        },
+        {
+          "rule": "xhigh suits agentic coding runs over 30 minutes with token budgets in the millions.",
+          "source": "https://platform.claude.com/docs/en/build-with-claude/effort",
+          "read": "2026-12-18"
+        }
+      ]
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "provider": "claude",
+      "name": "Sonnet 5.6",
+      "meter": "claude",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "effort_cap": "max",
+      "status": "approved",
+      "since": "2026-12-21",
+      "reason": "owner 2026-12-21: released today; approved with Opus 5.6",
+      "stages": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "work": [
+        "implement",
+        "review",
+        "fix",
+        "docs"
+      ],
+      "guidelines": [
+        {
+          "rule": "Sonnet 5.6 suits well-scoped fixes; most workloads start on Opus 5.6.",
+          "source": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+          "read": "2026-12-18"
+        }
+      ]
+    },
     {
       "id": "claude-opus-5-5",
       "provider": "claude",
@@ -547,7 +636,7 @@
       "effort_cap": "medium",
       "status": "approved",
       "since": "2026-12-18",
-      "reason": "reviews non-engine work; effort medium at most (owner, 2026-12-18: \"definitely not higher than that\")",
+      "reason": "Neon is approved for A through D, so default fixes can stay on the Gemini pool (owner, 2026-12-21). Reviews non-engine work; effort medium at most (owner, 2026-12-18: \"definitely not higher than that\")",
       "stages": [
         "A",
         "B",
@@ -770,7 +859,7 @@
       "effort_cap": "high",
       "status": "approved",
       "since": "2026-12-14",
-      "reason": "agy's own Claude pool: fixes at medium, reviews of engine and renderer work at high",
+      "reason": "agy's Claude pool reviews engine and renderer work at high",
       "stages": [
         "B",
         "C",

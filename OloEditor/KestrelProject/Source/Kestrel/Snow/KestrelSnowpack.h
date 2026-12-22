@@ -59,6 +59,8 @@ namespace Kestrel::Snow
     };
 
     [[nodiscard]] const Field* Find(const OloEngine::Scene& scene);
+    // Native traffic integration caches this for the duration of a guest tick.
+    [[nodiscard]] Field* Find(OloEngine::Scene& scene);
     [[nodiscard]] Quality Classify(const OloEngine::Snowpack::Column& snow, i32 wear);
     // EXP-06 Alpine response. Keep tuning on the game side of ADR 0027.
     // Wetting the surface compacts a winter column toward a proposed 320 kg/m³

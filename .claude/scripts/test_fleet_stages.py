@@ -565,11 +565,13 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.review_choice("codex", meters, self.ALL).model, st.agy_model('engine_review'))
 
     def test_a_deferral_names_every_provider_it_skipped(self):
+        from unittest import mock
         meters = {"claude": st.Meter("claude", 5, None, 75, None),
                   "agy-claude": st.Meter("agy-claude", 100, None, 100, None),
                   "agy-gemini": st.Meter("agy-gemini", 20, None, 97, None)}
         meters["codex"] = st.Meter("codex", 95, None, 40, None)  # A's own, the fallback, is over its line too
-        choice = st.review_choice("codex", meters, self.ALL, engine=True)
+        with mock.patch.object(st.roster(), "review_claude_weekly_max", 70):
+            choice = st.review_choice("codex", meters, self.ALL, engine=True)
         self.assertEqual((choice.provider, choice.model), (None, None))
         self.assertEqual(choice.skipped, [
             "claude: claude's weekly use 75 % is at or over the review line 70 %",
@@ -588,7 +590,6 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual((choice.provider, choice.model, choice.same_provider), ("codex", None, True))
         self.assertEqual(len(choice.skipped), 3)
         # agy's own fallback checks its pools, the work's review model first.
-        meters["claude"] = st.Meter("claude", 5, None, 75, None)
         choice = st.review_choice("agy", {**meters, "agy-claude": st.Meter("agy-claude", 5, None, 5, None),
                                           "codex": st.Meter("codex", 95, None, 40, None)}, self.ALL)
         self.assertEqual((choice.provider, choice.model, choice.same_provider), ("agy", st.agy_model("engine_review"), True))
@@ -685,16 +686,30 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.state_problems({**base, "provider": "codex"}), [])
         self.assertIn("provider `gpt` is not one of claude, codex, agy", st.state_problems({**base, "provider": "gpt"}))
 
-    def test_claude_reviews_only_under_its_weekly_line(self):
+    def test_claude_reviews_above_the_old_line_still_obey_the_pool_limit(self):
         meters = {"claude": st.Meter("claude", 5, None, 81, None)}
+        self.assertEqual(st.review_choice("codex", meters, {"claude", "agy"}).provider, "claude")
+        meters["claude"].weekly = 95
         self.assertEqual(st.review_choice("codex", meters, {"claude", "agy"}).provider, "agy")
-        meters["claude"].weekly = 60
-        self.assertEqual(st.review_choice("codex", meters, {"claude"}).provider, "claude")
+
+    def test_claude_reviews_only_under_its_weekly_line(self):
+        from unittest import mock
+        meters = {"claude": st.Meter("claude", 5, None, 81, None)}
+        with mock.patch.object(st.roster(), "review_claude_weekly_max", 70):
+            self.assertEqual(st.review_choice("codex", meters, {"claude", "agy"}).provider, "agy")
+            meters["claude"].weekly = 60
+            self.assertEqual(st.review_choice("codex", meters, {"claude"}).provider, "claude")
 
     def test_engine_work_is_engine_or_shader_paths(self):
         self.assertTrue(st.engine_work(["notes/x.md", "OloEngine/src/OloEngine/Renderer/A.cpp"]))
         self.assertTrue(st.engine_work(["OloEditor/assets/shaders/X.glsl"]))
         self.assertFalse(st.engine_work([".github/workflows/video-ffmpeg.yml", "OloEditor/src/Panels/P.cpp"]))
+
+    def test_start_work_claude_example_uses_the_roster_default(self):
+        skill = (REPO / fleet.START_WORK_SKILL).read_text(encoding="utf-8")
+        expected = st.roster().default("claude")
+        self.assertEqual(fleet.parse_model_effort(skill), expected)
+        self.assertEqual(st.handover_worker(skill), ("claude", *expected))
 
     def test_handover_line_names_the_provider(self):
         self.assertEqual(st.handover_worker("**Opus 5.5, effort high**"), ("claude", "claude-opus-5-5", "high"))
@@ -717,8 +732,9 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.stage_model("B", "codex", opus), ("gpt-6.3-astra", "high"))
         self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-neon-medium", None))
         self.assertEqual(st.stage_model("B", "agy", opus, engine=True), ("claude-opus-5-5-high", None))
-        self.assertEqual(st.stage_model("C", "agy", opus), (st.agy_model('fix'), None))
-        self.assertEqual(st.stage_model("B", "claude", ("agy", "gemini-4-carbon-high", None)), ("claude-opus-5-5", "high"))
+        for stage in ("A", "C", "D"):
+            self.assertEqual(st.stage_model(stage, "agy", opus), ("gemini-4-neon-medium", None), stage)
+        self.assertEqual(st.stage_model("B", "claude", ("agy", "gemini-4-carbon-high", None)), ("claude-opus-5-6", "high"))
         with self.assertRaises(ValueError):
             st.stage_model("A", "claude", None)
         a_run = {"stage": "A", "provider": "codex", "model": "gpt-6.3-astra", "effort": "xhigh"}
@@ -935,12 +951,12 @@ class FixReviewChoiceTest(unittest.TestCase):
         self.assertEqual((neon.provider, neon.model), ("agy", st.agy_model("review")))
         self.assertEqual(st.fix_review_choice("codex", None, under, self.ALL).provider, "claude")
         # agy's Opus pool wrote it: Claude is the same family, Neon on agy itself is not.
-        opus = st.fix_review_choice("agy", st.agy_model("fix"), self.meters(codex=97), self.ALL)
+        opus = st.fix_review_choice("agy", "claude-opus-5-5-medium", self.meters(codex=97), self.ALL)
         self.assertEqual((opus.provider, opus.model), ("agy", st.agy_model("review")))
         self.assertIn("claude: the same model family (claude) as the fix", opus.skipped)
         # Neon wrote it: Claude first, and agy's Opus pool when Claude and Codex cannot.
-        self.assertEqual(st.fix_review_choice("agy", st.agy_model("review"), under, self.ALL).provider, "claude")
-        gem = st.fix_review_choice("agy", st.agy_model("review"), self.meters(claude=96, codex=97), self.ALL)
+        self.assertEqual(st.fix_review_choice("agy", st.agy_model("fix"), under, self.ALL).provider, "claude")
+        gem = st.fix_review_choice("agy", st.agy_model("fix"), self.meters(claude=96, codex=97), self.ALL)
         self.assertEqual((gem.provider, gem.model, gem.same_provider), ("agy", st.agy_model("engine_review"), False))
 
     def test_nothing_under_its_line_refuses(self):
@@ -1519,7 +1535,7 @@ class UsageTest(unittest.TestCase):
             "limit_id": "premium", "primary": None, "secondary": None, "credits": {"has_credits": False}}}})
         m = st.codex_meter([weekly, premium])
         self.assertEqual((m.weekly, m.error), (100.0, None))
-        self.assertTrue(m.over(now=1797891180))  # One second before the recorded weekly reset.
+        self.assertTrue(m.over(now=1797680100))  # after both log lines, before the reset
         self.assertIsNotNone(st.codex_meter([premium]).error)
         import tempfile, os, time
         with tempfile.TemporaryDirectory() as tmp:
