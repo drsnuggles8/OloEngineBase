@@ -44,7 +44,7 @@ namespace Kestrel
             ReputationCause.DearPass => ("The pass took half their budget", "Lower the day pass", MapOverlay.None),
             ReputationCause.Crashes => ("Crashes", "Groom ice, and rate steep runs honestly", MapOverlay.SnowQuality),
             ReputationCause.Injuries => ("Injuries", "Groom ice, and rate steep runs honestly", MapOverlay.SnowQuality),
-            ReputationCause.SlowRescue => ("The injured waited for help", "Station the patrol nearer the runs", MapOverlay.None),
+            ReputationCause.SlowRescue => ("The injured waited for help", "Hire more patrollers in a piste's details", MapOverlay.None),
             ReputationCause.Stranded => ("Brought home by staff", "Keep a way home open until closing", MapOverlay.RunDifficulty),
             _ => (null, null, MapOverlay.None)
         };

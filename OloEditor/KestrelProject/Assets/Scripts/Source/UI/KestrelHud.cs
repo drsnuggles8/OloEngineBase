@@ -40,6 +40,7 @@ namespace Kestrel.UI
         private readonly UITextComponent[] m_FeedText = new UITextComponent[FeedRows];
         private readonly UITextComponent[] m_FeedGlyph = new UITextComponent[FeedRows];
         private readonly UIPanelComponent[] m_FeedBadge = new UIPanelComponent[FeedRows];
+        private readonly List<string> m_FeedLines = new List<string>();
 
         private readonly AdvanceDialog m_Advance = new AdvanceDialog();
         private readonly ButtonClick[] m_AdvanceTargetClicks = new ButtonClick[(int)AdvanceTarget.Count];
@@ -1121,10 +1122,9 @@ namespace Kestrel.UI
             var (lifts, notices) = HudFormat.ServiceAvailability(m_View);
             string feedback = ShowGuests && m_View is NativeResort native ? native.GuestFeedback : null;
             string patrol = m_Resort.Patrol.FeedLine(m_View.Now, m_View.FindBuilding(m_Resort.Patrol.CasualtyOn)?.Name ?? "a piste");
-            int liftRow = m_Feed.Visible.Count + (refusal == null ? 0 : 1);
-            int patrolRow = patrol == null ? -1 : liftRow + 1;
-            int noticeRow = liftRow + 1 + (feedback == null ? 0 : 1) + (patrol == null ? 0 : 1);
-            m_ShownFeedRows = Math.Min(FeedRows, noticeRow + (notices == null ? 0 : 1));
+            int firstLine = m_Feed.Visible.Count + (refusal == null ? 0 : 1);
+            FeedLines(m_FeedLines, lifts, patrol, m_Resort.Patrol.SomebodyHurt, feedback, notices);
+            m_ShownFeedRows = Math.Min(FeedRows, firstLine + m_FeedLines.Count);
             for (int i = 0; i < FeedRows; ++i)
             {
                 m_Visibility.SetShown(m_FeedRows[i], i < m_ShownFeedRows);
@@ -1138,12 +1138,27 @@ namespace Kestrel.UI
                 bool isRefusal = !isNotification && refusal != null && i == m_Feed.Visible.Count;
                 StatusBadge badge = isNotification ? HudFormat.NotificationBadge(notification.Kind)
                     : isRefusal ? HudFormat.NotificationBadge(NotificationKind.Warning) : HudFormat.NotificationBadge(NotificationKind.Info);
-                string line = i == liftRow ? lifts : i == noticeRow ? notices : i == patrolRow ? patrol : feedback;
-                SetText(m_FeedText[i], isNotification ? HudFormat.NotificationLine(notification) : isRefusal ? refusal : line);
+                SetText(m_FeedText[i], isNotification ? HudFormat.NotificationLine(notification) : isRefusal ? refusal : m_FeedLines[i - firstLine]);
                 SetText(m_FeedGlyph[i], badge.Glyph);
                 KestrelStyle.Panel(m_FeedBadge[i], KestrelStyle.Tone(badge.Tone));
                 KestrelStyle.BadgeGlyphColor(m_FeedGlyph[i], badge.Tone);
             }
+        }
+
+        /// <summary>The feed's standing lines, the most pressing first, because notifications leave them few
+        /// rows: a skier who waits for help comes right after the lifts, a quiet patrol (#1857) after everything else.</summary>
+        internal static void FeedLines(List<string> lines, string lifts, string patrol, bool somebodyHurt, string feedback, string notices)
+        {
+            lines.Clear();
+            lines.Add(lifts);
+            if (patrol != null && somebodyHurt)
+                lines.Add(patrol);
+            if (feedback != null)
+                lines.Add(feedback);
+            if (notices != null)
+                lines.Add(notices);
+            if (patrol != null && !somebodyHurt)
+                lines.Add(patrol);
         }
 
         // The same tow has a construction record and an operating line. Keep the

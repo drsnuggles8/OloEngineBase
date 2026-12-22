@@ -60,6 +60,8 @@ namespace Kestrel.UI
         private Watch m_Watch;
 
         public bool Available { get; private set; }
+        /// <summary>Somebody lies hurt with nobody there yet.</summary>
+        public bool SomebodyHurt => Available && m_Watch.Casualties > 0;
         /// <summary>The construction record of the piste the next casualty lies on, or 0.</summary>
         public ulong CasualtyOn { get; private set; }
 

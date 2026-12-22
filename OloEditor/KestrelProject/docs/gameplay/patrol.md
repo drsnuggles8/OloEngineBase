@@ -10,11 +10,13 @@ avalanche rules' field work. It draws no random numbers.
 
 ## Switching it on
 
-**A world has a patrol when it has a `KestrelPatrolComponent`.** Two ways to give it one:
+**A world has a patrol when it has a `KestrelPatrolComponent`.** Four ways to give it one, the first two the same as for
+the [reputation](reputation.md#switching-it-on):
 
-- author the component in the scene (`KestrelPatrolComponent: {}` on the construction site's entity, all fields
-  at their defaults), which is how the CP4 start scene should do it;
-- send `Kestrel.SetPatrol`, which creates it.
+- start a new world with the parameter `"patrol": 1` (`World::NewWorld`), which is how the launcher's CP4 game can do it;
+- author the component in a scene (`KestrelPatrolComponent: {}` on the construction site's entity, all fields at their defaults);
+- send `Kestrel.SetPatrol`, which creates it;
+- `"patrol": 1` in a [guest or business lab](#lab)'s configuration.
 
 `KestrelStart.olo` has none, so the CP1 First Descent and CP2 First Business labs play as before: injured
 guests get the abstract recovery at the run's end, runs open unswept, and the HUD shows no patrol.
@@ -55,9 +57,10 @@ who skis past a casualty nobody has reached yet loses 40, once a day. Both count
 ### Response time
 
 `Patrol::ResponseOf(scene)` returns today's and yesterday's `ResponseDay`: guests reached, how many of them by
-outside help, all waits together, and the longest. `AverageSeconds()` is the mean. The reputation work (#1860)
-reads this for the safety category (G-11); the patrol keeps no reputation of its own. It is empty without a
-patrol, and a day with `Reached` 0 says nothing about safety either way.
+outside help, all waits together, and the longest. `AverageSeconds()` is the mean. It is the only record of the response
+time: the [safety category](reputation.md#how-long-the-injured-waited) of the reputation (G-11) is worked out from it, and
+the patrol keeps no reputation of its own. `DayEndingAt` is the day with everybody still waiting counted up to an instant,
+which is how midnight closes it. It is empty without a patrol, and a day with `Reached` 0 says nothing about safety either way.
 
 ## Opening sweeps
 
@@ -97,7 +100,7 @@ A guest named in a rescue must be down (`Guests::kDown`) on a run, and goes home
 ## On screen
 
 The feed has one patrol line: a casualty with the run's name and the minutes until help, else the runs still to be
-swept, else the day's average. A piste's details say whether it is swept and when it opens, and how soon help
+swept, else the day's average. With a casualty it comes right after the lifts, else after everything else. A piste's details say whether it is swept and when it opens, and how soon help
 reaches its middle. There, **O** steps the sweep order, **Page Up / Page Down** change the crew and **Home** returns
 it to automatic.
 
@@ -116,13 +119,11 @@ One save block, format 1, and one [digest section](../validation/deterministic-c
 `Kestrel.Patrol`. Ways and posts are rebuilt on load. The save refuses a crew and calls that do not name each
 other, times out of order and response times that do not add up.
 
-**Provisional numbers.** Save version 15 and digest version 26 assume #2157 merges first with 14 and 25. When
-the order changes, renumber in: `KestrelModule.h` (`kSaveVersion`), `KestrelStateDigest.h` (`kVersion`),
-`KestrelReplayTest.cpp` (the pinned version), `deterministic-core.md`, this section, and the two pinned digests in
-`KestrelStateDigestTest.cpp` and `KestrelWeatherTest.cpp`.
-
 ## Lab
 
 [`cp4-ski-patrol.json`](../../Fixtures/cp4-ski-patrol.json) runs the [guest fixture](../validation/headless-fixture.md#guest-fixture)'s
 5k day with no crew, 4, 16 and the automatic crew. `metrics.patrol` reports the response times, wages and sweeps;
 the invariant `injured_guests_reached` holds when no casualty was lost or waited past the limit.
+
+The [resort services lab](../validation/headless-fixture.md#resort-services-lab) runs whole winters with and without patrollers,
+next to the ski school and the reputation.
