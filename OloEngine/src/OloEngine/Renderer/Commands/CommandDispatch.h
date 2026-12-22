@@ -293,6 +293,10 @@ namespace OloEngine
         // enabled flag).
         static void SetCloudShadowTexture(RHI::ResourceHandle texture);
 
+        // Shade between mountains (issue #2173) — set and bound like the cloud shadow,
+        // at TEX_MOUNTAIN_SHADE.
+        static void SetMountainShadeTexture(RHI::ResourceHandle texture);
+
         // Screen-space AO for the FORWARD shaders' ambient term (issue #1452).
         // `params` is the CameraUBO::ScreenSpaceAOParams lane (x = live,
         // y = strength); `aoTexture` the AO buffer and `depthTexture` the

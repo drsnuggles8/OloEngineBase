@@ -295,7 +295,7 @@ void main()
     vec3 V = normalize(u_CameraPosition - v_WorldPos);
 
     atmosphereApplyWetness(albedo, roughness, N);
-    float cloudShadow = atmosphereCloudShadow(v_WorldPos);
+    float sunVisibility = atmosphereSunVisibility(v_WorldPos);
 
     vec3 Lo = vec3(0.0);
     // The lighting tap (issue #1526) needs the diffuse half of the direct sum,
@@ -314,8 +314,8 @@ void main()
         int lightType = int(u_Lights[i].position.w);
         if (lightType == DIRECTIONAL_LIGHT)
         {
-            lightContrib *= cloudShadow;
-            lightVisibility *= cloudShadow;
+            lightContrib *= sunVisibility;
+            lightVisibility *= sunVisibility;
         }
         // The cascades (and VSM's clip map) are the FIRST directional light's:
         // Scene.cpp builds them for UBO index 0 only. A second directional light

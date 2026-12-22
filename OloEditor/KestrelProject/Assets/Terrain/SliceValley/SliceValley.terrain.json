@@ -69,7 +69,15 @@
       "Shares": "SliceValley_Form.png",
       "NearMetres": 60,
       "FarMetres": 320,
-      "RockLayer": "Rock"
+      "RockLayer": "Rock",
+      "Ground": {
+        "Cover": "SliceValley_Cover.png",
+        "Fields": "Ground_Fields.png",
+        "Slopes": "Ground_Slopes.png",
+        "NearMetres": 40,
+        "FarMetres": 120,
+        "TurfLayer": "Meadow"
+      }
     },
     "Forest": {
       "Seed": 1734,

@@ -2,9 +2,11 @@
 
 // The mountain look of #2173 as the game shows it, for the owner's judgement: one valley side at 500 m,
 // 2.5 km and 10 km and the horizon behind it, morning, noon and evening of one clear day, each view
-// twice:
-//   NoForm  the ground as the simulation has it, lit by its own slope;
-//   Form    with the surveyed relief, rock and scree, and open sky.
+// four times:
+//   Form     with the surveyed relief, rock and scree, open sky, and the shade of the ridges;
+//   NoShade  the same without that shade;
+//   Bare     the same with the snow gone from the material layers: open ground;
+//   NoForm   the ground as the simulation has it, lit by its own slope.
 // The horizon's heights and mesh are the same in both: for those, compare with a build from before #2173.
 // The eyes are those of tools/kestrel-terrain/preview_form.py.
 // Run in its own process with OLO_KESTREL_MOUNTAIN=vulkan or gl. Writes PNGs into git-ignored
@@ -24,6 +26,8 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
 #include "OloEngine/Terrain/TerrainForm.h"
+#include "OloEngine/Terrain/TerrainLayer.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -66,6 +70,26 @@ namespace Kestrel::Tests
             u64 Time;
         };
         constexpr Hour kHours[] = { { "Morning", 9 * kHour }, { "Noon", 12 * kHour }, { "Evening", 16 * kHour } };
+
+        // A meadow in the colour the ground layers of #2166 have, so that open ground can be seen
+        // before they are in the scene.
+        void TakeSnowOff(TerrainComponent& terrain)
+        {
+            ASSERT_TRUE(terrain.m_Material && terrain.m_Material->GetLayerCount() >= 3);
+            auto& meadow = terrain.m_Material->GetLayer(0);
+            if (meadow.Name.ToView() != "Meadow")
+            {
+                meadow.Name = "Meadow";
+                meadow.BaseColor = glm::vec3(0.138f, 0.122f, 0.055f);
+                for (auto& rule : terrain.m_LayerRules)
+                {
+                    if (terrain.m_Material->GetLayer(rule.LayerIndex).Name.ToView() == "Snow")
+                        rule.Strength = 0.0f;
+                }
+            }
+            terrain.m_MaterialNeedsRebuild = true;
+            terrain.m_AutoSplatNeedsRebuild = true;
+        }
 
         void DropForm(TerrainComponent& terrain)
         {
@@ -147,45 +171,56 @@ namespace Kestrel::Tests
             Entity ground{ *terrains.begin(), scene.Raw() };
             const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/mountain";
 
-            for (const std::string_view stage : { "Form", "NoForm" })
+            const auto shade = Renderer3D::GetRendererSettings().MountainShade;
+            EXPECT_NE(shade, MountainShadeQuality::Off);
+            // A day for each change that cannot be taken back; the shade is switched within one.
+            const std::vector<std::vector<std::string_view>> days{ { "Form", "NoShade" }, { "Bare" }, { "NoForm" } };
+            for (sizet later = 0; later < days.size(); ++later)
             {
-                if (stage == "NoForm")
+                if (days[later].front() == "Bare")
+                    ASSERT_NO_FATAL_FAILURE(TakeSnowOff(ground.GetComponent<TerrainComponent>()));
+                if (days[later].front() == "NoForm")
                     ASSERT_NO_FATAL_FAILURE(DropForm(ground.GetComponent<TerrainComponent>()));
                 for (const Hour& hour : kHours)
                 {
-                    const u64 time = (day + (stage == "NoForm" ? 1 : 0)) * kDay + hour.Time;
+                    const u64 time = (day + later) * kDay + hour.Time;
                     ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, time, 0));
-                    std::cout << "[Mountain] " << stage << ' ' << hour.Name << " clear=" << clearNow() << '\n';
+                    std::cout << "[Mountain] " << days[later].front() << ' ' << hour.Name << " clear=" << clearNow() << '\n';
                     // The shown sun follows a time jump at a capped pace, and the weather blends in.
                     for (int i = 0; i < 12; ++i)
                         ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                              { scene->OnUpdateRuntime(Timestep{ 1.0f }); }));
-                    for (const View& view : kViews)
+                    for (const std::string_view stage : days[later])
                     {
-                        glm::vec3 eye = view.Eye;
-                        const auto floor = C::GroundHeight(*scene, glm::vec2(eye.x, eye.z));
-                        ASSERT_TRUE(floor) << view.Name;
-                        eye.y = std::max(eye.y, *floor + kClearance);
-                        for (int i = 0; i < kWarmupFrames; ++i)
+                        Renderer3D::GetRendererSettings().MountainShade = stage == "NoShade" ? MountainShadeQuality::Off : shade;
+                        for (const View& view : kViews)
                         {
-                            ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
-                                                                 {
-                                auto& transform = camera.GetComponent<TransformComponent>();
-                                transform.Translation = scene->AbsoluteToRebased(eye);
-                                transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - eye), glm::vec3(0, 1, 0)));
-                                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
+                            glm::vec3 eye = view.Eye;
+                            const auto floor = C::GroundHeight(*scene, glm::vec2(eye.x, eye.z));
+                            ASSERT_TRUE(floor) << view.Name;
+                            eye.y = std::max(eye.y, *floor + kClearance);
+                            for (int i = 0; i < kWarmupFrames; ++i)
+                            {
+                                ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                                     {
+                                    auto& transform = camera.GetComponent<TransformComponent>();
+                                    transform.Translation = scene->AbsoluteToRebased(eye);
+                                    transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - eye), glm::vec3(0, 1, 0)));
+                                    scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
+                            }
+                            const auto file = directory / (std::string(view.Name) + "_" + hour.Name + "_" + std::string(stage) +
+                                                           (vulkan ? "_Vulkan.png" : "_OpenGL.png"));
+                            const auto pixels = CaptureUIComposite(file);
+                            ASSERT_FALSE(pixels.empty()) << view.Name;
+                            const f64 luminance = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
+                            std::cout << "[Mountain] " << file.string() << " mean_luminance=" << luminance << '\n';
+                            EXPECT_GT(luminance, 12.0) << view.Name << " is black";
+                            EXPECT_LT(luminance, 250.0) << view.Name << " is blown out";
                         }
-                        const auto file = directory / (std::string(view.Name) + "_" + hour.Name + "_" + std::string(stage) +
-                                                       (vulkan ? "_Vulkan.png" : "_OpenGL.png"));
-                        const auto pixels = CaptureUIComposite(file);
-                        ASSERT_FALSE(pixels.empty()) << view.Name;
-                        const f64 luminance = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
-                        std::cout << "[Mountain] " << file.string() << " mean_luminance=" << luminance << '\n';
-                        EXPECT_GT(luminance, 12.0) << view.Name << " is black";
-                        EXPECT_LT(luminance, 250.0) << view.Name << " is blown out";
                     }
                 }
             }
+            Renderer3D::GetRendererSettings().MountainShade = shade;
         }
     } // namespace
 } // namespace Kestrel::Tests

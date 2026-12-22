@@ -35,11 +35,11 @@ namespace OloEngine
         return true;
     }
 
-    bool TerrainTile::LoadHorizonForm(const std::string& path)
+    bool TerrainTile::LoadHorizonForm(const std::string& shares, const std::string& cover)
     {
         if (!m_TerrainData)
             return false;
-        auto form = TerrainForm::Load({}, path);
+        auto form = TerrainForm::Load({}, shares, cover);
         if (!form)
             return false;
         m_TerrainData->SetForm(std::move(form));

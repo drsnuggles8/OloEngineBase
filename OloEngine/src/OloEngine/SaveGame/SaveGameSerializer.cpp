@@ -233,7 +233,8 @@ namespace OloEngine
         ar << s.EnableNoise << s.NoiseScale << s.NoiseSpeed << s.NoiseIntensity;
         ar << s.EnableLightShafts << s.LightShaftIntensity;
         // NOT SERIALIZED, deliberately: FogSettings' three volumetric
-        // self-shadow fields (issue #723). They are authored scene state,
+        // self-shadow fields (issue #723), AirShare and LowSunDensity (issue
+        // #2173). They are authored scene state,
         // persisted by SceneSerializer, and RestoreSceneState seeds its settings
         // structs from the LIVE scene, so a field this archive does not carry
         // keeps the value the scene was loaded with.

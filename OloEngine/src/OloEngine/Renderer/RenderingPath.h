@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/MountainShadeQuality.h"
 
 #include <array>
 #include <optional>
@@ -369,6 +370,10 @@ namespace OloEngine
         // and the console variable OLO_GROOM_DETAIL_BIAS reads and writes this
         // field; it is sanitised where it is applied (SanitizeGroomDetailBias).
         f32 GroomDetailBias = 1.0f;
+        // --- Shade between mountains (issue #2173) ---
+        // Drawn only for a terrain with a recipe; nothing to pay without one. The
+        // quality tier writes it.
+        MountainShadeQuality MountainShade = MountainShadeQuality::High;
         // --- Groom LOD cross-fade (issues #1612, #1628) ---
         // Frames a hand-over is dithered across: both tiers are drawn through
         // complementary per-pixel masks while the incoming one's share ramps

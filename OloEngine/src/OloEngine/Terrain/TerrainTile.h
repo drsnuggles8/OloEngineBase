@@ -52,7 +52,7 @@ namespace OloEngine
         // Decode on a worker. Stitch to the current CPU field at publication.
         [[nodiscard]] bool LoadHorizon(const std::string& path, u32 expectedResolution);
         // The tile's shares of rock, scree and open sky (issue #2173). Worker safe.
-        [[nodiscard]] bool LoadHorizonForm(const std::string& path);
+        [[nodiscard]] bool LoadHorizonForm(const std::string& shares, const std::string& cover);
         // True only when this tile has changes to publish.
         [[nodiscard]] bool MatchCentreBorder(const TerrainData& centre);
         [[nodiscard]] std::span<const f32> CentreEdgeMetres() const

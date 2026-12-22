@@ -2,6 +2,7 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/MountainShadeMap.h"
 #include "OloEngine/Terrain/TerrainTile.h"
 #include "OloEngine/Task/Task.h"
 #include "OloEngine/Threading/SharedMutex.h"
@@ -124,6 +125,12 @@ namespace OloEngine
         void SetMaterial(const Ref<TerrainMaterial>& material);
         void PrepareHorizonWeights(const TArray<TerrainLayerRule>& source, const TerrainFormLayers& formLayers = {});
 
+        // The heights of the recipe's terrain and its horizon as one ground whose ridges
+        // cast on each other (issue #2173), in the world of `terrainTransform`. Made again
+        // only when a height, a tile or the transform changed. Empty for a camera-centred
+        // stream, and, with a logged reason, for a terrain that is not square or is turned.
+        [[nodiscard]] const MountainGround& GetMountainGround(const glm::mat4& terrainTransform);
+
         // Stitch edges between loaded neighboring tiles
         void StitchLoadedTiles();
 
@@ -151,6 +158,10 @@ namespace OloEngine
         Ref<TerrainData> m_Centre;
         glm::vec2 m_HorizonExtent{ 0.0f };
         u64 m_CentreRevision = 0;
+        MountainGround m_MountainGround;
+        glm::mat4 m_MountainTransform{ 0.0f };
+        u64 m_MountainRevision = 0;
+        u32 m_MountainTiles = 0;
         Ref<TerrainMaterial> m_SharedMaterial;
 
         // All known tiles, keyed by grid coordinate

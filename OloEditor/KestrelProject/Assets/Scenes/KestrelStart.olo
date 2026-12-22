@@ -5,6 +5,12 @@ GameModule: Kestrel
 # OloEditor/KestrelProject/docs/content/mountain-quality-standard.md). The weather below sets how much.
 FogSettings:
   Mode: 1
+  # Clean air makes a mountain ten kilometres away blue, not grey. Morning and evening air is
+  # thicker than noon's, and more of it lies in the valleys: at 1500 m it is what the weather
+  # says, on the valley floor three times that (FogHeightFalloff below).
+  AirShare: 0.55
+  LowSunDensity: 2.2
+  HeightOffset: 700
 Entities:
   - Entity: 173000000000001
     TagComponent:
@@ -243,22 +249,36 @@ Entities:
       Enabled: true
       TransitionDuration: 2.5
       # Kilometre-scale sight lines need a thinner veil than the engine presets. A density is 3.9 over
-      # the visual range in metres: 110 km, 55 km, 26 km and 18 km. A low MaxOpacity would give every
+      # the visual range in metres: 220 km, 55 km, 26 km and 18 km. A low MaxOpacity would give every
       # ridge past the first few kilometres the same veil.
       PresetClear:
         FogEnabled: true
-        FogDensity: 0.000035
+        FogDensity: 0.0000175
+        FogHeightFalloff: 0.0018
         FogColor: [0.56, 0.68, 0.84]
         FogMaxOpacity: 0.9
       PresetOvercast:
         FogDensity: 0.00007
+        FogHeightFalloff: 0.0018
         FogMaxOpacity: 0.93
       PresetRain:
         FogDensity: 0.00015
+        FogHeightFalloff: 0.0018
         FogMaxOpacity: 0.96
       PresetSnow:
         FogDensity: 0.00022
+        FogHeightFalloff: 0.0018
         FogMaxOpacity: 0.97
+      # The game asks for neither, but the engine's own are made for a scene of a few hundred
+      # metres and would fill a valley solid from the reference height above.
+      PresetStorm:
+        FogDensity: 0.0004
+        FogHeightFalloff: 0.0018
+        FogMaxOpacity: 0.97
+      PresetFogBank:
+        FogDensity: 0.0012
+        FogHeightFalloff: 0.004
+        FogMaxOpacity: 0.98
     KestrelWeatherComponent:
       CloudBaseAltitudeMetres: 2600
       CloudTopAltitudeMetres: 3700

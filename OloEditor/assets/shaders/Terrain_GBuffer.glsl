@@ -326,8 +326,10 @@ layout(std140, binding = 0) uniform CameraMatrices {
 #define u_TerrainSplatmap1 OLO_HEAP_TEX_2D(28)  // TEX_TERRAIN_SPLATMAP_1
 #define u_SnowDepthMapFS OLO_HEAP_TEX_2D(30)  // TEX_SNOW_DEPTH
 #define u_TerrainMacroMap OLO_HEAP_TEX_2D(0)  // TEX_DIFFUSE, see below
-#define u_TerrainOpenSkyMap OLO_HEAP_TEX_2D(1)  // TEX_SPECULAR, see below
+#define u_TerrainSharesMap OLO_HEAP_TEX_2D(1)  // TEX_SPECULAR, see below
 #define u_TerrainReliefMap OLO_HEAP_TEX_2D(2)  // TEX_NORMAL, see below
+#define u_TerrainCoverMap OLO_HEAP_TEX_2D(6)  // TEX_ROUGHNESS, see below
+#define u_TerrainGroundDetail OLO_HEAP_TEX_2D_ARRAY(7)  // TEX_METALLIC, see below
 #define u_TerrainHeightmap OLO_HEAP_TEX_2D(23)  // TEX_TERRAIN_HEIGHTMAP, for the per-pixel normal
 #else
 layout(binding = 23) uniform sampler2D u_TerrainHeightmap;     // for the per-pixel normal
@@ -338,14 +340,17 @@ layout(binding = 27) uniform sampler2DArray u_TerrainARMArray;
 layout(binding = 28) uniform sampler2D u_TerrainSplatmap1;
 layout(binding = 30) uniform sampler2D u_SnowDepthMapFS;
 layout(binding = 0) uniform sampler2D u_TerrainMacroMap;
-layout(binding = 1) uniform sampler2D u_TerrainOpenSkyMap;
+layout(binding = 1) uniform sampler2D u_TerrainSharesMap;
 layout(binding = 2) uniform sampler2D u_TerrainReliefMap;
+layout(binding = 6) uniform sampler2D u_TerrainCoverMap;
+layout(binding = 7) uniform sampler2DArray u_TerrainGroundDetail;
 #endif
 // The macro map (issue #1721) sits on TEX_DIFFUSE: terrain is not drawn
 // through the material system, so no material texture can occupy that slot
 // under it — the same reasoning that puts the foliage leaf-thickness map on
-// TEX_METALLIC — and it costs no new engine texture slot. The form's two maps
-// (issue #2173) sit on the next two for the same reason.
+// TEX_METALLIC — and it costs no new engine texture slot. The form's maps
+// (issue #2173) sit on 1, 2, 6 and 7 for the same reason; the snow surface has
+// 3 to 5.
 
 // Snow as a material layer (issue #1451) and the terrain's cover — the SAME
 // functions Terrain_PBR calls, so Forward and Deferred carry the same snow.
@@ -396,6 +401,7 @@ layout(location = 5) out vec4 o_GBufferBakedGI;
 #include "include/TerrainLayerSampling.glsl"
 #include "include/TerrainPixelNormal.glsl"
 #include "include/TerrainRelief.glsl"
+#include "include/TerrainOpenGround.glsl"
 
 void main()
 {
@@ -415,9 +421,12 @@ void main()
     // texture's tiles are baked. The light and the snow see the surveyed slope
     // (include/TerrainRelief.glsl).
     vec3 layerN = normalize(terrainNormalMatrix * heightNormal);
-    vec3 N = normalize(terrainNormalMatrix *
-                       oloTerrainReliefNormalLocal(heightNormal, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy,
-                                                   distance(u_CameraPosition, v_WorldPos)));
+    vec3 surveyedNormal = oloTerrainReliefNormalLocal(heightNormal, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy,
+                                                      distance(u_CameraPosition, v_WorldPos));
+    vec3 N = normalize(terrainNormalMatrix * surveyedNormal);
+    // For the open ground's pattern, which lies in the world and not in a tile.
+    vec2 placeDx = dFdx(v_WorldPos.xz);
+    vec2 placeDy = dFdy(v_WorldPos.xz);
 
     bool useSplatmap = (layerCount > 0);
 
@@ -472,6 +481,12 @@ void main()
     {
         N = normalize(oloTerrainTangentFrame(N) * normalMap);
     }
+
+    // Past a hundred metres the open ground takes the layers' place (issue #2173),
+    // whichever way they were resolved. The forest and the snow lie on top of it.
+    oloTerrainApplyOpenGround(worldPosAbs, placeDx, placeDy, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy,
+                              distance(u_CameraPosition, v_WorldPos), surveyedNormal, terrainNormalMatrix, albedo, N,
+                              roughness, metallic, ao);
 
     // The macro map (issue #1721): after the layer blend or the virtual-texture
     // resolve, before the brush overlay, snow and weather — the same place

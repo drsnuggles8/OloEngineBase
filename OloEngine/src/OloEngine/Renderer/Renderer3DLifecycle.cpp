@@ -27,6 +27,7 @@
 
 #include "OloEngine/Renderer/CloudNoise.h"
 #include "OloEngine/Renderer/CloudShadowMap.h"
+#include "OloEngine/Renderer/MountainShadeMap.h"
 #include "OloEngine/Renderer/VolumetricShadowMap.h"
 #include "OloEngine/Renderer/Water/WaterShoreDepthSystem.h"
 #include "OloEngine/Renderer/Water/WaterSpraySystem.h"
@@ -659,6 +660,7 @@ namespace OloEngine
         // frame's dt is 0 rather than a wall-clock-dependent clamp.
         s_Data.ViewClock.FogFrameIndex = 0;
         s_Data.Clock.FogPrevTimeSeconds = Time::GetTime();
+        s_Data.Clock.MountainShadePrevTimeSeconds = Time::GetTime();
         s_Data.ViewClock.AutoExposurePrevTimeSeconds = Time::GetTime();
         s_Data.Clock.WindPrevTimeSeconds = Time::GetTime();
         s_Data.Clock.FogTime = 0.0f;
@@ -946,6 +948,7 @@ namespace OloEngine
         // owns the field the generator marches).
         VolumetricShadowMap::Shutdown();
         CloudShadowMap::Shutdown();
+        MountainShadeMap::Shutdown();
         CloudNoise::Shutdown();
 
         // Release the shared ocean FFT params UBO (#691) while the

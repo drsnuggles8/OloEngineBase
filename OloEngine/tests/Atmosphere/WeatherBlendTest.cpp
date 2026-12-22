@@ -107,6 +107,18 @@ namespace OloEngine::Tests
         EXPECT_NEAR(none.FogDensity, 0.0f, 1e-6f);
     }
 
+    // A clear day over kilometres has 1e-5 to 2e-5 of haze per metre. Fading to a weather
+    // without fog it must thin out, not vanish on the way (issue #2173).
+    TEST(WeatherBlend, KilometreHazeFadesInsteadOfVanishing)
+    {
+        WeatherPreset haze = ClearPreset();
+        haze.FogEnabled = true;
+        haze.FogDensity = 0.0000175f;
+        const WeatherPreset late = WeatherSystem::BlendPresets(haze, ClearPreset(), 0.8f);
+        EXPECT_TRUE(late.FogEnabled);
+        EXPECT_NEAR(late.FogDensity, 0.0000035f, 1e-9f);
+    }
+
     TEST(WeatherBlend, PrecipitationKindSwitchesAtTheMidpoint)
     {
         WeatherPreset rain = MakeDefaultWeatherPreset(WeatherStateId::Rain);

@@ -495,7 +495,7 @@ void main()
         // Cloud shadow attenuates the sun's in-scatter exactly like the
         // surface shaders attenuate the directional light (issue #633).
         // relPos is render-relative — atmosphereCloudShadow's contract.
-        scatter *= atmosphereCloudShadow(relPos);
+        scatter *= atmosphereSunVisibility(relPos);
         // ...and the fog now shadows ITSELF along the light direction (issue
         // #723), which is the cue that gives a volume depth. Same space
         // contract, same render-relative position. Deliberately applied to the

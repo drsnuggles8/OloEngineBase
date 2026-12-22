@@ -729,6 +729,8 @@ namespace OloEngine::MCP::PostProcess
         OLO_FOG_NUM("FogNoiseIntensity", NoiseIntensity, FieldType::Float, 0.0, 1.0, "Noise modulation strength."),
         OLO_FOG_BOOL("FogEnableLightShafts", EnableLightShafts, "Volumetric light shafts through the shadow map."),
         OLO_FOG_NUM("FogLightShaftIntensity", LightShaftIntensity, FieldType::Float, 0.0, 64.0, "In-scattering boost for lit volume samples."),
+        OLO_FOG_NUM("FogAirShare", AirShare, FieldType::Float, 0.0, 1.0, "Share of the haze that is clean air, which hides blue first (0 = grey mist)."),
+        OLO_FOG_NUM("FogLowSunDensity", LowSunDensity, FieldType::Float, 0.0, 100.0, "Density with the sun low or down, relative to noon."),
     };
 
 #undef OLO_PP_BOOL

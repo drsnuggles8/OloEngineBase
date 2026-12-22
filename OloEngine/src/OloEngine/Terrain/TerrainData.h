@@ -5,6 +5,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/Texture.h"
+#include "OloEngine/Renderer/Texture2DArray.h"
 #include "OloEngine/Terrain/TerrainForm.h"
 
 #include <glm/glm.hpp>
@@ -35,6 +36,7 @@ namespace OloEngine
         [[nodiscard]] static std::optional<TerrainRecipe> Parse(std::istream& input, const std::filesystem::path& directory);
         [[nodiscard]] static std::string TileName(i32 x, i32 z);
         [[nodiscard]] static std::string FormName(i32 x, i32 z);
+        [[nodiscard]] static std::string CoverName(i32 x, i32 z);
     };
 
     class TerrainData : public Asset
@@ -72,6 +74,9 @@ namespace OloEngine
         {
             return m_Form;
         }
+        // The tile of open ground (TerrainOpenGround::LoadDetail), for this terrain and the
+        // horizon around it. Render thread. Null without one; a failed load is logged once.
+        [[nodiscard]] const Ref<Texture2DArray>& LoadGroundDetail();
         // The material layers the form's shares go to, for this terrain's layer list.
         void SetFormLayers(const TerrainFormLayers& layers)
         {
@@ -278,6 +283,8 @@ namespace OloEngine
         TArray<f32> m_SurveyedHeights; // the recipe's own heights, once a form is loaded
         TerrainFormLayers m_FormLayers;
         bool m_FormTried = false;
+        Ref<Texture2DArray> m_GroundDetail;
+        bool m_GroundDetailTried = false;
         TArray<ForestCorridor> m_Clearings;
         u64 m_ClearingRevision = 0;
         u32 m_Resolution = 0; // Heightmap is m_Resolution × m_Resolution

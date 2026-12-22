@@ -262,7 +262,7 @@ void main()
     // PBR_MultiLight.glsl (voxel terrain is exposed cave/overhang rock, so
     // both effects still apply where it faces the sky).
     atmosphereApplyWetness(albedo, roughness, N);
-    float cloudShadow = atmosphereCloudShadow(v_WorldPos);
+    float sunVisibility = atmosphereSunVisibility(v_WorldPos);
 
     // Direct lighting with shadows
     vec3 Lo = vec3(0.0);
@@ -282,8 +282,8 @@ void main()
         int lightType = int(u_Lights[i].position.w);
         if (lightType == DIRECTIONAL_LIGHT)
         {
-            lightContrib *= cloudShadow;
-            lightVisibility *= cloudShadow;
+            lightContrib *= sunVisibility;
+            lightVisibility *= sunVisibility;
         }
         // The cascades (and VSM's clip map) are the FIRST directional light's:
         // Scene.cpp builds them for UBO index 0 only. A second directional light

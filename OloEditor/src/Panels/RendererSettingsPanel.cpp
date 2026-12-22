@@ -242,6 +242,15 @@ namespace OloEngine
         ImGui::TextDisabled("Shadows");
         if (ImGui::Checkbox("Shadow Enabled##qt", &qt.ShadowEnabled))
             changed = true;
+        static const char* const mountainShadeItems[] = { "Off", "Low", "High" };
+        if (int mountainShade = static_cast<int>(qt.MountainShade);
+            ImGui::Combo("Mountain Shade##qt", &mountainShade, mountainShadeItems, IM_ARRAYSIZE(mountainShadeItems)))
+        {
+            qt.MountainShade = static_cast<MountainShadeQuality>(mountainShade);
+            changed = true;
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Shadows of ridges on each other, at any distance. Only for a terrain with a recipe.");
 
         int shadowRes = static_cast<int>(qt.ShadowResolution);
         static const char* shadowResItems[] = { "512", "1024", "2048", "4096" };

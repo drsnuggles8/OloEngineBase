@@ -645,7 +645,7 @@ void main()
     // Cloud shadow (issue #633): the cloudscape occludes the directional body
     // regardless of the CSM gate below — evaluated once, applied per
     // directional light inside the loop.
-    float cloudShadow = atmosphereCloudShadow(v_WorldPos);
+    float sunVisibility = atmosphereSunVisibility(v_WorldPos);
 
     // ---- THIN-REGION TRANSMISSION SETUP (issue #1242) -------------------
     //
@@ -771,7 +771,7 @@ void main()
 
         if (lightType == DIRECTIONAL_LIGHT)
         {
-            lightVisibility *= cloudShadow;
+            lightVisibility *= sunVisibility;
         }
         // The cascades (and VSM's clip map) are the FIRST directional light's:
         // Scene.cpp builds them for UBO index 0 only. A second directional light

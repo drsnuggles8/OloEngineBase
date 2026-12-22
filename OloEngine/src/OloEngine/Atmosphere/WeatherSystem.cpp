@@ -60,7 +60,8 @@ namespace OloEngine
         const f32 fromFogDensity = from.FogEnabled ? from.FogDensity : 0.0f;
         const f32 toFogDensity = to.FogEnabled ? to.FogDensity : 0.0f;
         blended.FogDensity = Lerp(fromFogDensity, toFogDensity, t);
-        blended.FogEnabled = blended.FogDensity > 1.0e-5f;
+        // A clear day over kilometres is 1e-5 to 2e-5 per metre: only nothing at all is off.
+        blended.FogEnabled = blended.FogDensity > 1.0e-7f;
         if (from.FogEnabled && to.FogEnabled)
             blended.FogColor = Lerp(from.FogColor, to.FogColor, t);
         else if (to.FogEnabled)

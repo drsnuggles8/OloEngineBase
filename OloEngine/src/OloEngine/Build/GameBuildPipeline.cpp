@@ -993,6 +993,11 @@ namespace OloEngine
                     {
                         enqueueSibling(reference.Stored.parent_path() / recipe->Form->Relief.filename());
                         enqueueSibling(reference.Stored.parent_path() / recipe->Form->Shares.filename());
+                        if (const auto& ground = recipe->Form->Ground)
+                        {
+                            for (const auto* file : { &ground->Cover, &ground->Fields, &ground->Slopes })
+                                enqueueSibling(reference.Stored.parent_path() / file->filename());
+                        }
                     }
                     const auto tiles = reference.Stored.parent_path() / recipe->HorizonDirectory.filename();
                     for (i32 z = -recipe->Radius; z <= recipe->Radius; ++z)
@@ -1003,6 +1008,8 @@ namespace OloEngine
                             enqueueSibling(tiles / TerrainRecipe::TileName(x, z));
                             if (recipe->HorizonForm)
                                 enqueueSibling(tiles / TerrainRecipe::FormName(x, z));
+                            if (recipe->HorizonForm && recipe->Form && recipe->Form->Ground)
+                                enqueueSibling(tiles / TerrainRecipe::CoverName(x, z));
                         }
                 }
                 else

@@ -34,6 +34,7 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
 
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 
 #include <glm/glm.hpp>
@@ -76,8 +77,8 @@ namespace
         const f32 fragH = worldPos.y - heightOffset;
         const f32 deltaH = camH - fragH;
 
-        const f32 camDensity = std::exp(-heightFalloff * camH);
-        const f32 fragDensity = std::exp(-heightFalloff * fragH);
+        const f32 camDensity = std::exp(std::min(-heightFalloff * camH, 40.0f));
+        const f32 fragDensity = std::exp(std::min(-heightFalloff * fragH, 40.0f));
 
         f32 fogIntegral;
         if (std::abs(deltaH) > 0.001f)
@@ -97,6 +98,14 @@ namespace
         const f32 distFog = ComputeDistanceFog(dist, mode, density, fogStart, fogEnd);
         const f32 heightFog = ComputeHeightFog(worldPos, cameraPos, density, heightFalloff, heightOffset);
         return glm::clamp(std::max(distFog, heightFog), 0.0f, maxOpacity);
+    }
+
+    // fogColourTransmittance(): what each colour keeps, from what green keeps.
+    glm::vec3 ColourTransmittance(const glm::vec4& airParams, f32 transmittance, f32 maxOpacity)
+    {
+        if (airParams.w < 0.5f)
+            return glm::vec3(transmittance);
+        return glm::max(glm::pow(glm::vec3(std::max(transmittance, 1.0e-6f)), glm::vec3(airParams)), glm::vec3(1.0f - maxOpacity));
     }
 
     // PostProcess_FogUpsample.glsl composite: scene*transmittance + inscatter,
@@ -280,6 +289,52 @@ TEST(FogMathTest, HeightFogFiniteAndCombinedFactorStaysInRange)
         EXPECT_GE(f, 0.0f) << "Combined fog factor went negative";
         EXPECT_LE(f, kMaxOpacity + 1e-6f) << "Combined fog factor exceeded MaxOpacity";
     }
+}
+
+// ---- Clean air over kilometres (issue #2173) --------------------------------
+
+// Ten kilometres of a clear day's air: the photographs in KESTREL's mountain quality
+// standard show dark forest at that distance with a saturation of 0.4 to 0.5. One
+// veil for all colours gives less than half of that.
+TEST(FogMathTest, CleanAirTurnsADistantMountainBlueAndLeavesANearOneItsColour)
+{
+    FogSettings fog;
+    fog.AirShare = 0.55f;
+    const glm::vec4 air = fog.PackAirParams();
+    const glm::vec3 veil(0.56f, 0.68f, 0.84f);
+    const auto forest = [&](const glm::vec4& params, f32 metres)
+    {
+        const glm::vec3 kept = ColourTransmittance(params, std::exp(-0.0000175f * metres), 0.9f);
+        const glm::vec3 seen = glm::pow(glm::vec3(0.02f, 0.025f, 0.02f) * kept + veil * (1.0f - kept), glm::vec3(1.0f / 2.2f));
+        const f32 most = std::max({ seen.r, seen.g, seen.b });
+        return (most - std::min({ seen.r, seen.g, seen.b })) / most;
+    };
+    EXPECT_GT(forest(air, 10000.0f), 0.38f);
+    EXPECT_LT(forest(air, 10000.0f), 0.55f);
+    EXPECT_LT(forest(FogSettings{}.PackAirParams(), 10000.0f), 0.20f) << "without clean air it is grey";
+
+    // Each colour fades by its own power of the one stored transmittance.
+    const glm::vec3 kept = ColourTransmittance(air, 0.8f, 0.9f);
+    EXPECT_FLOAT_EQ(kept.g, 0.8f);
+    EXPECT_GT(kept.r, kept.g);
+    EXPECT_LT(kept.b, kept.g);
+    // At one kilometre no colour has lost more than four hundredths.
+    EXPECT_GT(ColourTransmittance(air, std::exp(-0.0175f), 0.9f).b, 0.96f);
+    // And without it, nothing changes to the bit.
+    EXPECT_TRUE(Math::BitwiseEqual(ColourTransmittance(FogSettings{}.PackAirParams(), 0.3173f, 1.0f), glm::vec3(0.3173f)));
+}
+
+// Haze lies in a valley: a camera and a slope far below the reference height, with a
+// falloff made for a small scene, must still give a number.
+TEST(FogMathTest, HeightFogFarBelowItsReferenceIsANumber)
+{
+    const f32 fog = ComputeHeightFog(glm::vec3(4000.0f, 80.0f, 0.0f), glm::vec3(0.0f, 100.0f, 0.0f), 0.009f, 0.25f, 700.0f);
+    EXPECT_TRUE(std::isfinite(fog));
+    EXPECT_FLOAT_EQ(fog, 1.0f);
+    // The clear day of the slice valley: three times the density of 1500 m on its floor.
+    const f32 floor = ComputeHeightFog(glm::vec3(1000.0f, 100.0f, 0.0f), glm::vec3(0.0f, 100.0f, 0.0f), 0.0000175f, 0.0018f, 700.0f);
+    const f32 alp = ComputeHeightFog(glm::vec3(1000.0f, 700.0f, 0.0f), glm::vec3(0.0f, 700.0f, 0.0f), 0.0000175f, 0.0018f, 700.0f);
+    EXPECT_NEAR(floor / alp, 2.9f, 0.1f);
 }
 
 // ---- The UBO packing matches the settings the pipeline uploads --------------

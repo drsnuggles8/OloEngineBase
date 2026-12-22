@@ -150,6 +150,8 @@
 #include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Terrain/TerrainSurfaceShading.h"
 #include "OloEngine/Terrain/TerrainTile.h"
+#include "OloEngine/Renderer/MountainShadeMap.h"
+#include "OloEngine/Terrain/TerrainOpenGround.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
 #include "OloEngine/Terrain/TerrainLodMetric.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
@@ -15498,6 +15500,7 @@ namespace OloEngine
         {
             OLO_PERF_SCOPE_AUTO("Submit3D::TerrainAndWater");
             ++m_TerrainFrameCounter;
+            MountainGround mountains; // whose ridges take each other's sun away (issue #2173)
 
             auto terrainView = m_Registry.view<TransformComponent, TerrainComponent>();
             for (auto entity : terrainView)
@@ -15741,6 +15744,7 @@ namespace OloEngine
                         terrain.m_Streamer->Update(glm::vec3(0.0f), m_TerrainFrameCounter);
                         if (terrain.m_AutoMaterial && terrain.m_Material && terrain.m_Material->IsBuilt() && !terrain.m_LayerRules.IsEmpty())
                             terrain.m_Streamer->PrepareHorizonWeights(terrain.m_LayerRules, formLayers);
+                        mountains = terrain.m_Streamer->GetMountainGround(GetWorldTransform(entity));
                     }
 
                     // ── Adaptive virtual texturing (issue #715) ──
@@ -15930,6 +15934,8 @@ namespace OloEngine
                     }
                 }
             }
+            if (Renderer3D::IsPrimaryViewFrame())
+                MountainShadeMap::SetGround(mountains);
 
             // ── Foliage instancing ──
             {
@@ -16373,19 +16379,32 @@ namespace OloEngine
                                 terrainUBOData.MacroParams = canopy->Parameters(horizon);
                             }
 
-                            // The terrain's form (issue #2173).
-                            RHI::ResourceHandle reliefMapID{};
-                            RHI::ResourceHandle openSkyMapID{};
+                            // The terrain's form (issue #2173). A horizon tile has its own
+                            // maps; the recipe and the ground's tile are the terrain's.
+                            TerrainFormBindings formBindings;
                             if (const auto form = terrainData ? terrainData->GetForm() : nullptr)
                             {
                                 if (const auto relief = form->GetReliefMap())
-                                    reliefMapID = relief->GetRHIHandle();
-                                if (const auto sky = form->GetOpenSkyMap())
-                                    openSkyMapID = sky->GetRHIHandle();
-                                const auto& recipe = terrainData->GetRecipe();
+                                    formBindings.Relief = relief->GetRHIHandle();
+                                if (const auto shares = form->GetSharesMap())
+                                    formBindings.Shares = shares->GetRHIHandle();
+                                const auto& recipe = terrain.m_TerrainData ? terrain.m_TerrainData->GetRecipe() : terrainData->GetRecipe();
                                 const TerrainFormSource source = recipe && recipe->Form ? *recipe->Form : TerrainFormSource{};
                                 terrainUBOData.ReliefParams = TerrainSurfaceShading::PackReliefParams(
-                                    reliefMapID.IsValid(), source.NearMetres, source.FarMetres, openSkyMapID.IsValid());
+                                    formBindings.Relief.IsValid(), source.NearMetres, source.FarMetres, formBindings.Shares.IsValid());
+
+                                const auto cover = form->GetCoverMap();
+                                if (source.Ground && cover && formBindings.Shares.IsValid() && terrain.m_TerrainData &&
+                                    terrain.m_TerrainData->GetFormLayers().Turf >= 0)
+                                {
+                                    if (const auto& detail = terrain.m_TerrainData->LoadGroundDetail())
+                                    {
+                                        formBindings.Cover = cover->GetRHIHandle();
+                                        formBindings.GroundDetail = detail->GetRHIHandle();
+                                        terrainUBOData.OpenGround =
+                                            TerrainOpenGround::PackParams(true, source.Ground->NearMetres, source.Ground->FarMetres);
+                                    }
+                                }
                             }
 
                             // Virtual texturing (issue #715). PER TERRAIN, not per
@@ -16459,7 +16478,7 @@ namespace OloEngine
                                     tileModel, gpuUBO, entityID,
                                     gpuQuadtree->GetDrawArgsHandle(),
                                     gpuQuadtree->GetVisibleNodesHandle(),
-                                    vtBindings, macroMapID, reliefMapID, openSkyMapID);
+                                    vtBindings, macroMapID, formBindings);
                                 if (packet)
                                     Renderer3D::SubmitPacket(packet);
 
@@ -16493,7 +16512,7 @@ namespace OloEngine
                                         terrainShader,
                                         heightmapID, tileSplatmapID, tileSplatmap1ID,
                                         tileAlbedoArrayID, tileNormalArrayID, tileArmArrayID,
-                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID, reliefMapID, openSkyMapID);
+                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID, formBindings);
                                     if (packet)
                                         Renderer3D::SubmitPacket(packet);
                                 }
@@ -16519,7 +16538,7 @@ namespace OloEngine
                                         terrainShader,
                                         heightmapID, tileSplatmapID, tileSplatmap1ID,
                                         tileAlbedoArrayID, tileNormalArrayID, tileArmArrayID,
-                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID, reliefMapID, openSkyMapID);
+                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID, formBindings);
                                     if (packet)
                                         Renderer3D::SubmitPacket(packet);
                                 }

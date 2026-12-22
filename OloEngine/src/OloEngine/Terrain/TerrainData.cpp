@@ -2,6 +2,7 @@
 
 #include "OloEngine/Terrain/TerrainHeightSampling.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/TerrainOpenGround.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Particle/SimplexNoise.h"
 #include "OloEngine/Renderer/RenderCommand.h"
@@ -59,6 +60,21 @@ namespace OloEngine
         return std::format("form_{}_{}.png", x, z);
     }
 
+    std::string TerrainRecipe::CoverName(i32 x, i32 z)
+    {
+        return std::format("cover_{}_{}.png", x, z);
+    }
+
+    const Ref<Texture2DArray>& TerrainData::LoadGroundDetail()
+    {
+        if (!m_GroundDetailTried && m_Recipe && m_Recipe->Form && m_Recipe->Form->Ground)
+        {
+            m_GroundDetailTried = true;
+            m_GroundDetail = TerrainOpenGround::LoadDetail(m_Recipe->Form->Ground->Fields, m_Recipe->Form->Ground->Slopes);
+        }
+        return m_GroundDetail;
+    }
+
     Ref<TerrainForm> TerrainData::LoadForm(f32 heightScale)
     {
         // A full rebuild asks again, possibly after edits nobody reported one by one.
@@ -78,7 +94,8 @@ namespace OloEngine
             m_SurveyedHeights.Reset();
             return m_Form;
         }
-        m_Form = TerrainForm::Load(m_Recipe->Form->Relief, m_Recipe->Form->Shares);
+        m_Form = TerrainForm::Load(m_Recipe->Form->Relief, m_Recipe->Form->Shares,
+                                   m_Recipe->Form->Ground ? m_Recipe->Form->Ground->Cover : std::filesystem::path{});
         if (m_Form && !std::ranges::equal(GetHeightData(), m_SurveyedHeights, [](f32 a, f32 b)
                                           { return Math::BitwiseEqual(a, b); }))
             FollowFormEdit({ 0, 0, m_Resolution, m_Resolution }, heightScale);
@@ -90,6 +107,8 @@ namespace OloEngine
         m_Form = nullptr;
         m_SurveyedHeights.Reset();
         m_FormTried = false;
+        m_GroundDetail = nullptr;
+        m_GroundDetailTried = false;
     }
 
     void TerrainData::FollowFormEdit(glm::uvec4 bounds, f32 heightScale)
@@ -165,6 +184,25 @@ namespace OloEngine
                 if (!std::isfinite(source.NearMetres) || !std::isfinite(source.FarMetres) || source.NearMetres < 0.0f ||
                     source.FarMetres <= source.NearMetres)
                     return std::nullopt;
+                if (form.contains("Ground"))
+                {
+                    const auto& entry = form.at("Ground");
+                    auto& ground = source.Ground.emplace();
+                    for (const auto& [key, path] : { std::pair{ "Cover", &ground.Cover }, std::pair{ "Fields", &ground.Fields },
+                                                     std::pair{ "Slopes", &ground.Slopes } })
+                    {
+                        const auto name = entry.at(key).get<std::string>();
+                        if (!leaf(name) || !name.ends_with(".png"))
+                            return std::nullopt;
+                        *path = parent / name;
+                    }
+                    ground.NearMetres = entry.value("NearMetres", ground.NearMetres);
+                    ground.FarMetres = entry.value("FarMetres", ground.FarMetres);
+                    ground.TurfLayer = entry.at("TurfLayer").get<std::string>();
+                    if (!std::isfinite(ground.NearMetres) || !std::isfinite(ground.FarMetres) || ground.NearMetres < 0.0f ||
+                        ground.FarMetres <= ground.NearMetres)
+                        return std::nullopt;
+                }
             }
             if (root.contains("Crops") && !root.at("Crops").is_object())
                 return std::nullopt;

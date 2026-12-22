@@ -71,6 +71,10 @@ layout(std140, binding = 10) uniform TerrainParams {
     // it is absent within, z = distance it is whole beyond, w = open-sky map
     // bound (0/1). Packed by TerrainSurfaceShading::PackReliefParams.
     vec4 u_TerrainReliefParams;
+    // Open ground past the material layers (issue #2173): x = drawn (0/1),
+    // y = distance it is absent within, z = distance it is alone beyond, w = unused.
+    // Packed by TerrainOpenGround::PackParams.
+    vec4 u_TerrainOpenGround;
 };
 
 #endif // TERRAIN_PARAMS_BLOCK_GLSL

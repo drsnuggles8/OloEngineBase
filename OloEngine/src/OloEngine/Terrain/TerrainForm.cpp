@@ -105,10 +105,23 @@ namespace OloEngine
             OLO_CORE_ERROR("TerrainForm: the terrain has no layer named '{}'; the recipe's share for it is not drawn", name);
             return -1;
         };
-        return { find(source.RockLayer), find(source.ScreeLayer) };
+        TerrainFormLayers layers{ find(source.RockLayer), find(source.ScreeLayer), -1 };
+        if (source.Ground)
+        {
+            // Not an error: a terrain may be given its bare ground later than its form.
+            for (u32 i = 0; i < material.GetLayerCount(); ++i)
+            {
+                if (material.GetLayer(i).Name.ToView() == source.Ground->TurfLayer)
+                    layers.Turf = static_cast<i32>(i);
+            }
+            if (layers.Turf < 0)
+                OLO_CORE_WARN("TerrainForm: the terrain has no layer named '{}'; its layers are drawn at every distance, without open ground", source.Ground->TurfLayer);
+        }
+        return layers;
     }
 
-    Ref<TerrainForm> TerrainForm::Load(const std::filesystem::path& relief, const std::filesystem::path& shares)
+    Ref<TerrainForm> TerrainForm::Load(const std::filesystem::path& relief, const std::filesystem::path& shares,
+                                       const std::filesystem::path& cover)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -116,6 +129,8 @@ namespace OloEngine
         if (!relief.empty() && !LoadSquare(relief, 2, stbi_load_16, form->m_Relief, form->m_ReliefSide))
             return nullptr;
         if (!LoadSquare(shares, 3, stbi_load, form->m_Shares, form->m_SharesSide))
+            return nullptr;
+        if (!cover.empty() && !LoadSquare(cover, 4, stbi_load, form->m_Cover, form->m_CoverSide))
             return nullptr;
         return form;
     }
@@ -201,6 +216,28 @@ namespace OloEngine
             if (!m_ReliefMap->RegenerateMips())
                 OLO_CORE_ERROR("TerrainForm: the relief of graded ground is still drawn from afar: its mip chain was not rebuilt");
         }
+
+        // The same ground in the other two maps. Their texels are not the relief's.
+        const auto refresh = [&](Ref<Texture2D> map, u32 mapSide, auto&& texelAt)
+        {
+            if (!map)
+                return;
+            const u32 left = x0 * mapSide / side, top = z0 * mapSide / side;
+            const u32 width = std::min(mapSide, (x1 * mapSide + side - 1) / side) - left;
+            const u32 depth = std::min(mapSide, (z1 * mapSide + side - 1) / side) - top;
+            TArray<glm::u8vec4> region;
+            region.SetNum(static_cast<i32>(width * depth));
+            for (u32 z = 0; z < depth; ++z)
+                for (u32 x = 0; x < width; ++x)
+                    region[static_cast<i32>(z * width + x)] = texelAt(left + x, top + z);
+            map->SubImage(left, top, width, depth, region.GetData(), static_cast<u32>(region.Num() * sizeof(glm::u8vec4)));
+            if (!map->RegenerateMips())
+                OLO_CORE_ERROR("TerrainForm: graded ground still shows its old rock or heath from afar: a mip chain was not rebuilt");
+        };
+        refresh(m_SharesMap, m_SharesSide, [this](u32 x, u32 z)
+                { return SharesTexel(x, z); });
+        refresh(m_CoverMap, m_CoverSide, [this](u32 x, u32 z)
+                { return CoverTexel(x, z); });
     }
 
     glm::vec2 TerrainForm::SharesAt(f32 x, f32 z) const
@@ -221,6 +258,33 @@ namespace OloEngine
             return glm::vec2(DecodeSlope(m_Relief[texel]), DecodeSlope(m_Relief[texel + 1])) * KeptAt(col, row, m_ReliefSide); });
     }
 
+    glm::u8vec4 TerrainForm::SharesTexel(u32 x, u32 z) const
+    {
+        const u8* const texel = m_Shares.GetData() + static_cast<sizet>(z * m_SharesSide + x) * 3;
+        const f32 kept = KeptAt(x, z, m_SharesSide);
+        return { static_cast<u8>(std::lround(static_cast<f32>(texel[0]) * kept)), static_cast<u8>(std::lround(static_cast<f32>(texel[1]) * kept)),
+                 texel[2], 255 };
+    }
+
+    glm::u8vec4 TerrainForm::CoverTexel(u32 x, u32 z) const
+    {
+        const u8* const texel = m_Cover.GetData() + static_cast<sizet>(z * m_CoverSide + x) * 4;
+        const f32 kept = KeptAt(x, z, m_CoverSide);
+        const auto keep = [kept](u8 value)
+        { return static_cast<u8>(std::lround(static_cast<f32>(value) * kept)); };
+        return { texel[0], keep(texel[1]), keep(texel[2]), keep(texel[3]) };
+    }
+
+    glm::vec4 TerrainForm::CoverAt(f32 x, f32 z) const
+    {
+        if (m_CoverSide == 0)
+            return glm::vec4(0.0f);
+        const Bilinear at(x, z, m_CoverSide);
+        const auto read = [this](u32 col, u32 row)
+        { return glm::vec4(CoverTexel(col, row)) / 255.0f; };
+        return glm::mix(glm::mix(read(at.X0, at.Z0), read(at.X1, at.Z0), at.U), glm::mix(read(at.X0, at.Z1), read(at.X1, at.Z1), at.U), at.V);
+    }
+
     bool TerrainForm::UploadToGPU()
     {
         OLO_PROFILE_FUNCTION();
@@ -239,16 +303,22 @@ namespace OloEngine
             }
             m_ReliefMap = CreateMap(m_ReliefSide, ImageFormat::RG16F, slopes.GetData(), static_cast<u32>(slopes.Num() * sizeof(f32)));
         }
-        if (!m_OpenSkyMap)
+        const auto upload = [](u32 side, auto&& texelAt)
         {
-            const i32 texels = static_cast<i32>(m_SharesSide * m_SharesSide);
-            TArray<u8> sky;
-            sky.SetNum(texels);
-            for (i32 i = 0; i < texels; ++i)
-                sky[i] = m_Shares[i * 3 + 2];
-            m_OpenSkyMap = CreateMap(m_SharesSide, ImageFormat::R8, sky.GetData(), static_cast<u32>(sky.Num()));
-        }
-        return m_OpenSkyMap && (m_ReliefSide == 0 || m_ReliefMap);
+            TArray<glm::u8vec4> texels;
+            texels.SetNum(static_cast<i32>(side * side));
+            for (u32 z = 0; z < side; ++z)
+                for (u32 x = 0; x < side; ++x)
+                    texels[static_cast<i32>(z * side + x)] = texelAt(x, z);
+            return CreateMap(side, ImageFormat::RGBA8, texels.GetData(), static_cast<u32>(texels.Num() * sizeof(glm::u8vec4)));
+        };
+        if (!m_SharesMap)
+            m_SharesMap = upload(m_SharesSide, [this](u32 x, u32 z)
+                                 { return SharesTexel(x, z); });
+        if (m_CoverSide != 0 && !m_CoverMap)
+            m_CoverMap = upload(m_CoverSide, [this](u32 x, u32 z)
+                                { return CoverTexel(x, z); });
+        return m_SharesMap && (m_ReliefSide == 0 || m_ReliefMap) && (m_CoverSide == 0 || m_CoverMap);
     }
 
     void TerrainForm::Apply(glm::vec2 shares, const TerrainFormLayers& layers, std::array<f32, MAX_TERRAIN_LAYERS>& weights)

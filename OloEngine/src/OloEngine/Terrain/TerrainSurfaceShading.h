@@ -102,6 +102,14 @@ namespace OloEngine::TerrainSurfaceShading
         return t * t * (3.0f - 2.0f * t);
     }
 
+    // The run in metres that a slope at this distance is averaged over before it is lit.
+    // GLSL twin: oloTerrainReliefCalmMetres.
+    [[nodiscard]] inline f32 ReliefCalmMetres(const f32 viewDistance)
+    {
+        const f32 t = std::clamp((std::log(std::max(viewDistance, 1.0f)) - std::log(300.0f)) / (std::log(2500.0f) - std::log(300.0f)), 0.0f, 1.0f);
+        return 90.0f * (1.0f - t * t * (3.0f - 2.0f * t));
+    }
+
     // The tile-local normal of ground whose height map has `heightNormal`, with
     // `share` of the relief's slope added. GLSL twin: oloTerrainReliefNormalLocal.
     [[nodiscard]] inline glm::vec3 ReliefNormal(const glm::vec3& heightNormal, const glm::vec2& relief, const f32 share)

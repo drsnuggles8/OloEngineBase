@@ -9,8 +9,10 @@ It writes what is only DRAWN, from the laser-scanned terrain model of the Austri
 
     SliceValley_Relief.png   what the true slope adds to the simulated ground's slope, 2048 x 2048
     SliceValley_Form.png     rock, scree and open sky over the play area, 1024 x 1024
+    SliceValley_Cover.png    what grows on open ground: dry turf, heaths, stones, cattle tracks, 2048 x 2048
     Horizon/tile_X_Z.png     heights of the mountains around it
     Horizon/form_X_Z.png     rock, scree and open sky for each of those tiles
+    Horizon/cover_X_Z.png    the same four of open ground for each of those tiles
 
 Every tile, the play area included, goes through the same rules on the same 4.88 m grid, and only then is
 averaged to the size it ships at. That is what keeps the border of the play area from being a line.
@@ -267,6 +269,110 @@ def form(ground, cell):
     return rock.astype(np.float32), scree.astype(np.float32), sky
 
 
+# ---- What grows on open ground ------------------------------------------------------------------
+
+
+@nb.njit(cache=True)
+def lattice(i, j, seed):
+    """A number in [0, 1) for a lattice point, the same on every machine."""
+    h = (i * 374761393 + j * 668265263 + seed * 1274126177) & 0xFFFFFFFF
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+    return ((h ^ (h >> 16)) & 0xFFFFFF) / 16777216.0
+
+
+@nb.njit(cache=True, parallel=True)
+def ground_noise(tile_x, tile_z, cells, margin, sizes, seed):
+    """Smooth noise over the game's own metres, one octave for each size, spread about 1. Neighbouring tiles
+    agree on their common ground."""
+    count = cells + 2 * margin
+    out = np.zeros((count, count), np.float32)
+    cell = 10000.0 / cells
+    for r in nb.prange(count):
+        z = (r - margin + 0.5) * cell + tile_z * 10000.0
+        for c in range(count):
+            x = (c - margin + 0.5) * cell + tile_x * 10000.0
+            total = 0.0
+            for k in range(len(sizes)):
+                u, v = x / sizes[k] + 0.37 * k, z / sizes[k] + 0.71 * k
+                i, j = int(np.floor(u)), int(np.floor(v))
+                fu, fv = u - i, v - j
+                fu, fv = fu * fu * (3 - 2 * fu), fv * fv * (3 - 2 * fv)
+                s = seed + 17 * k
+                total += ((lattice(i, j, s) * (1 - fu) + lattice(i + 1, j, s) * fu) * (1 - fv) +
+                          (lattice(i, j + 1, s) * (1 - fu) + lattice(i + 1, j + 1, s) * fu) * fv) - 0.5
+            out[r, c] = total * 4.6 / np.sqrt(len(sizes))
+    return out
+
+
+@nb.njit(cache=True, parallel=True)
+def down_the_slope(field, dx, dz, steps):
+    """The mean of `field` along the fall line, `steps` cells up and down. What water, snow and stones do to a
+    slope lies in streaks along it."""
+    rows, cols = field.shape
+    out = np.zeros_like(field)
+    for r in nb.prange(rows):
+        for c in range(cols):
+            total, weight = field[r, c], 1.0
+            for way in (-1.0, 1.0):
+                y, x = float(r), float(c)
+                for k in range(steps):
+                    i, j = int(y + 0.5), int(x + 0.5)
+                    steep = np.sqrt(dx[i, j] ** 2 + dz[i, j] ** 2)
+                    if steep < 0.05:
+                        break
+                    y += way * dz[i, j] / steep
+                    x += way * dx[i, j] / steep
+                    if y < 0 or x < 0 or y > rows - 1 or x > cols - 1:
+                        break
+                    w = 1.0 - (k + 1.0) / (steps + 1.0)
+                    total += w * field[int(y + 0.5), int(x + 0.5)]
+                    weight += w
+            out[r, c] = total / weight
+    return out
+
+
+def logistic(value):
+    return 1.0 / (1.0 + np.exp(-value))
+
+
+def cover(ground, cell, tile_x, tile_z, rock, scree, sky):
+    """Dry turf, heath, stones and cattle tracks, each 0..1. Heath is bilberry, heather and alpenrose.
+
+    The leading numbers are measured: the survey office's orthophoto of the play area, sorted by colour and infrared
+    into turf, heaths and bare stone, against this same survey (333,000 open cells above 1600 m). Shrubs hold
+    20 % of the shaded slopes and 5 % of the sunny ones, 4 % of flat ground and 25 % at 40 degrees, and end near
+    2000 m; the low mats go on to about 2300 m. Turf is driest on high, flat, sunny ground. A third of the variation follows the relief; patches make the rest.
+    From the air only the dark cushions show. The low mats around them, green in summer and brown-red from September
+    on, cover three to four times that (photographs of the Schmittenhöhe in the quality standard): heath is both.
+    """
+    dx, dz = slopes(gaussian_filter(ground, 1.0), cell)
+    run = np.hypot(dx, dz)
+    steep = np.degrees(np.arctan(run))
+    south = -dz / np.maximum(run, 0.05)
+    east = -dx / np.maximum(run, 0.05)
+    hollow = np.clip((gaussian_filter(ground, 30.0 / cell) - ground) / 3.0, -1.5, 1.5)
+    high = (ground - 1900.0) / 200.0
+    noise = lambda sizes, seed: ground_noise(tile_x, tile_z, FINE, MARGIN, np.array(sizes), seed)  # noqa: E731
+    streaks = down_the_slope(noise([11.0, 17.0, 29.0], 1), dx, dz, 9)
+    streaks /= max(float(streaks.std()), 1e-3)
+    patches = noise([38.0, 83.0, 190.0], 2)
+    dry = 0.60 + 0.05 * np.clip(high, -2.0, 2.0) - 0.06 * (steep - 25.0) / 10.0 + 0.17 * south - 0.10 * hollow
+    dry += 0.9 * (np.clip(sky, 0.7, 1.0) - 0.91) + 0.10 * patches + 0.07 * streaks
+    heath = -1.35 + 0.55 * (steep - 25.0) / 10.0 - 0.75 * south - 0.35 * east + 0.35 * hollow
+    heath = logistic(heath + 1.35 * noise([48.0, 115.0, 270.0], 3) + 0.8 * streaks)
+    heath *= (1.0 - smoothstep(2060.0, 2330.0, ground + 60.0 * patches)) * smoothstep(1250.0, 1600.0, ground)
+    near_rock = np.clip(gaussian_filter(rock + scree, 18.0 / cell) * 2.0, 0.0, 1.0)
+    stone = logistic(-6.2 + 0.8 * np.clip(high, -3.0, 2.0) - 0.3 * hollow + 3.4 * near_rock + 1.3 * noise([14.0, 37.0, 90.0], 4) + 0.6 * streaks)
+    track = smoothstep(15.0, 23.0, steep) * (1.0 - smoothstep(34.0, 41.0, steep)) * smoothstep(1300.0, 1550.0, ground)
+    track *= smoothstep(-0.5, 0.9, noise([45.0, 110.0, 240.0], 5) + 0.5 * south) * (1.0 - 0.7 * smoothstep(0.2, 0.7, heath + stone))
+    return [np.clip(f, 0.0, 1.0).astype(np.float32) for f in (dry, heath, stone, track)]
+
+
+def pack_cover(fields):
+    # 5 bits each: the shader breaks the edges up, and patches do not compress.
+    return (np.round(np.clip(np.stack(fields, -1), 0.0, 1.0) * 31.0) * 255.0 / 31.0 + 0.5).astype(np.uint8)
+
+
 def shrink(field, factor):
     rows, cols = field.shape
     return field.reshape(rows // factor, factor, cols // factor, factor).mean((1, 3))
@@ -348,7 +454,9 @@ def build_play_area(sources, recipe, out):
     weight = np.minimum.outer(edge, edge)
     out["SliceValley_Relief.png"] = np.stack(
         [pack_slope((dx - base_x) * weight), pack_slope((dz - base_z) * weight)], -1)
-    out["SliceValley_Form.png"] = pack_form(*(shrink(f[inner, inner], 2) for f in form(ground, cell)))
+    shares = form(ground, cell)
+    out["SliceValley_Form.png"] = pack_form(*(shrink(f[inner, inner], 2) for f in shares))
+    out["SliceValley_Cover.png"] = pack_cover([f[inner, inner] for f in cover(ground, cell, 0, 0, *shares)])
 
 
 def posts_from(field, margin, count, extra=0):
@@ -389,13 +497,14 @@ def build_horizon(sources, recipe, out, tiles):
         if encoded.min() < 0.0 or encoded.max() > 1.0:
             raise SystemExit(f"tile {x} {z} leaves the encoded height range")
         rock, scree, sky = form(ground, cell)
-        shares = pack_form(*(shrink(f[inner, inner], FINE // (count - 1)) for f in (rock, scree, sky)))
-        return (x, z), np.round(encoded * 65535.0).astype(np.uint16), shares
+        coarse = FINE // (count - 1)
+        shares = pack_form(*(shrink(f[inner, inner], coarse) for f in (rock, scree, sky)))
+        grown = pack_cover([shrink(f[inner, inner], coarse) for f in cover(ground, cell, x, z, rock, scree, sky)])
+        return np.round(encoded * 65535.0).astype(np.uint16), shares, grown
 
     for tile in tiles:
-        (x, z), heights, shares = one(tile)
-        out[f"Horizon/tile_{x}_{z}.png"] = heights
-        out[f"Horizon/form_{x}_{z}.png"] = shares
+        x, z = tile
+        out[f"Horizon/tile_{x}_{z}.png"], out[f"Horizon/form_{x}_{z}.png"], out[f"Horizon/cover_{x}_{z}.png"] = one(tile)
         print(f"tile {x} {z}", flush=True)
     for x, z in tiles:
         here = out[f"Horizon/tile_{x}_{z}.png"].astype(np.int64)

@@ -10,10 +10,12 @@
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainForm.h"
 #include "OloEngine/Terrain/TerrainHorizonMesh.h"
+#include "OloEngine/Terrain/TerrainOpenGround.h"
 #include "OloEngine/Terrain/TerrainSurfaceShading.h"
 #include "OloEngine/Terrain/TerrainTile.h"
 
 #include <gtest/gtest.h>
+#include <stb_image/stb_image.h>
 
 #include <algorithm>
 #include <array>
@@ -213,6 +215,109 @@ TEST(TerrainForm, ARecipeRefusesUnsafeOrBackwardsForms)
     EXPECT_FALSE(parse(R"({"Relief":"r.png","Shares":"C:s.png"})"));
     EXPECT_FALSE(parse(R"({"Relief":"r.png"})"));
     EXPECT_FALSE(parse(R"({"Relief":"r.png","Shares":"s.png","NearMetres":300,"FarMetres":200})"));
+
+    const auto ground = [&parse](const std::string& entry)
+    { return parse(R"({"Relief":"r.png","Shares":"s.png","Ground":)" + entry + "}"); };
+    EXPECT_TRUE(ground(R"({"Cover":"c.png","Fields":"f.png","Slopes":"l.png","TurfLayer":"Meadow"})"));
+    EXPECT_FALSE(ground(R"({"Cover":"../c.png","Fields":"f.png","Slopes":"l.png","TurfLayer":"Meadow"})"));
+    EXPECT_FALSE(ground(R"({"Cover":"c.png","Fields":"f.png","TurfLayer":"Meadow"})"));
+    EXPECT_FALSE(ground(R"({"Cover":"c.png","Fields":"f.png","Slopes":"l.png"})")) << "the layer it continues must be named";
+    EXPECT_FALSE(ground(R"({"Cover":"c.png","Fields":"f.png","Slopes":"l.png","TurfLayer":"Meadow","NearMetres":120,"FarMetres":120})"));
+}
+
+// A graded run or building site has no heath, stones or cattle tracks left; the turf
+// itself stays as dry as the place makes it.
+TEST(TerrainForm, NothingIsLeftGrowingOnGradedGround)
+{
+    auto data = Valley();
+    const auto form = data->LoadForm(kHeightScale);
+    ASSERT_TRUE(form);
+    const u32 posts = data->GetResolution();
+    // Somewhere with plenty to lose.
+    glm::uvec2 post(0);
+    f32 most = 0.0f;
+    for (u32 z = 64; z < posts - 64; z += 4)
+    {
+        for (u32 x = 64; x < posts - 64; x += 4)
+        {
+            const glm::vec4 cover = form->CoverAt(static_cast<f32>(x) / static_cast<f32>(posts - 1), static_cast<f32>(z) / static_cast<f32>(posts - 1));
+            if (cover.y + cover.z + cover.w > most)
+            {
+                most = cover.y + cover.z + cover.w;
+                post = { x, z };
+            }
+        }
+    }
+    ASSERT_GT(most, 0.6f);
+    const glm::vec2 at = glm::vec2(post) / static_cast<f32>(posts - 1);
+    const glm::vec4 before = form->CoverAt(at.x, at.y);
+
+    auto& heights = data->GetHeightData();
+    const glm::uvec4 bounds(post.x - 3, post.y - 3, post.x + 4, post.y + 4);
+    std::vector<f32> kept;
+    for (u32 z = bounds.y; z < bounds.w; ++z)
+    {
+        for (u32 x = bounds.x; x < bounds.z; ++x)
+        {
+            kept.push_back(heights[static_cast<i32>(z * posts + x)]);
+            heights[static_cast<i32>(z * posts + x)] += 2.0f / kHeightScale;
+        }
+    }
+    data->FollowFormEdit(bounds, kHeightScale);
+    const glm::vec4 graded = form->CoverAt(at.x, at.y);
+    EXPECT_NEAR(graded.x, before.x, 0.01f);
+    EXPECT_LT(graded.y + graded.z + graded.w, 0.01f);
+
+    sizet next = 0;
+    for (u32 z = bounds.y; z < bounds.w; ++z)
+        for (u32 x = bounds.x; x < bounds.z; ++x)
+            heights[static_cast<i32>(z * posts + x)] = kept[next++];
+    data->FollowFormEdit(bounds, kHeightScale);
+    EXPECT_LT(glm::length(form->CoverAt(at.x, at.y) - before), 0.01f) << "an undo brings it back";
+}
+
+// The shader cuts a share out of a field and must get that share, or a slope would
+// change its colour with the distance. On the shipped tile.
+TEST(TerrainOpenGround, ACutTakesTheShareAskedFor)
+{
+    const auto recipe = Valley()->GetRecipe();
+    ASSERT_TRUE(recipe && recipe->Form && recipe->Form->Ground);
+    i32 width = 0, height = 0, channels = 0;
+    stbi_set_flip_vertically_on_load_thread(0);
+    stbi_uc* const pixels = stbi_load(recipe->Form->Ground->Fields.string().c_str(), &width, &height, &channels, 4);
+    ASSERT_TRUE(pixels) << stbi_failure_reason();
+    ASSERT_EQ(channels, 4);
+    const i32 count = width * height;
+    f64 tone = 0.0;
+    for (i32 i = 0; i < count; ++i)
+        tone += pixels[i * 4];
+    EXPECT_NEAR(tone / count, 127.5, 1.5) << "the turf's tone must not brighten or darken it";
+
+    const auto mean = [&](i32 channel, f32 share, f32 soft)
+    {
+        f64 sum = 0.0;
+        for (i32 i = 0; i < count; ++i)
+            sum += TerrainOpenGround::Cut(share, static_cast<f32>(pixels[i * 4 + channel]) / 255.0f, soft, 1.0f);
+        return static_cast<f32>(sum / count);
+    };
+    for (const f32 share : { 0.05f, 0.1f, 0.3f, 0.6f, 0.9f })
+    {
+        EXPECT_NEAR(mean(1, share, 0.06f), share, 0.01f) << "shrubs";
+        EXPECT_NEAR(mean(2, share, 0.03f), share, 0.01f) << "stones";
+    }
+    EXPECT_FLOAT_EQ(mean(2, 0.0f, 0.03f), 0.0f) << "no share, no stone";
+    EXPECT_FLOAT_EQ(mean(2, 1.0f, 0.03f), 1.0f);
+    stbi_image_free(pixels);
+    // From afar a pixel covers many stones, and the share itself is the answer.
+    EXPECT_FLOAT_EQ(TerrainOpenGround::Cut(0.37f, 0.99f, 0.03f, 0.0f), 0.37f);
+}
+
+TEST(TerrainForm, ASlopeCloseByIsLitByItsBroadShape)
+{
+    EXPECT_FLOAT_EQ(TerrainSurfaceShading::ReliefCalmMetres(0.0f), 90.0f);
+    EXPECT_FLOAT_EQ(TerrainSurfaceShading::ReliefCalmMetres(300.0f), 90.0f);
+    EXPECT_NEAR(TerrainSurfaceShading::ReliefCalmMetres(866.0f), 45.0f, 1.0f);
+    EXPECT_FLOAT_EQ(TerrainSurfaceShading::ReliefCalmMetres(2500.0f), 0.0f);
 }
 
 TEST(TerrainHorizonMesh, EveryTileIsOneClosedSheetWithinTodaysTriangles)

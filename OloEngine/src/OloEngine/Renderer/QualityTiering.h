@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/MountainShadeQuality.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 
@@ -74,6 +75,11 @@ namespace OloEngine
         // for frame time with it the way it trades the herd's with the budget
         // above; High is 1, the bias that leaves every coat as authored.
         f32 GroomDetailBias = 1.0f;
+
+        // Shade between mountains (issue #2173), applied to RendererSettings like the
+        // bias above. The Low tier keeps it: one texture read, and it is the only
+        // shadow that tier has.
+        MountainShadeQuality MountainShade = MountainShadeQuality::High;
 
         // Realtime DDGI (issue #632). Applied to RendererSettings via
         // ApplyTieringToRendererSettings — one-directional (not part of the

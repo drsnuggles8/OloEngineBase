@@ -58,6 +58,7 @@ namespace OloEngine
                 s.AnimalFrameBudgetUnits = 2000.0f;
                 // A coat sheds its strands at twice the apparent size.
                 s.GroomDetailBias = 0.5f;
+                s.MountainShade = MountainShadeQuality::Low;
                 break;
 
             case QualityPreset::Medium:
@@ -83,6 +84,7 @@ namespace OloEngine
                 s.AnimalSchedulingEnabled = true;
                 s.AnimalFrameBudgetUnits = 4000.0f;
                 s.GroomDetailBias = 0.75f;
+                s.MountainShade = MountainShadeQuality::Low;
                 break;
 
             case QualityPreset::High:
@@ -200,6 +202,7 @@ namespace OloEngine
         renderer.AnimalSchedulingEnabled = tiering.AnimalSchedulingEnabled;
         renderer.AnimalFrameBudgetUnits = tiering.AnimalFrameBudgetUnits;
         renderer.GroomDetailBias = tiering.GroomDetailBias;
+        renderer.MountainShade = tiering.MountainShade;
     }
 
     namespace

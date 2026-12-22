@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/ShaderResourceRegistry.h"
 #include "OloEngine/Renderer/RHI/RHITypes.h"
+#include "OloEngine/Renderer/TerrainFormBindings.h"
 #include "OloEngine/Renderer/TerrainVTBindings.h"
 #include <glm/glm.hpp>
 #include <array>
@@ -929,10 +930,9 @@ namespace OloEngine
         // when the terrain has none; the UBO's MacroParams.x carries the
         // matching flag, so the shader never samples an unbound slot.
         RHI::ResourceHandle macroMapTextureID{};
-        // The terrain's form (issue #2173), at TEX_NORMAL and TEX_SPECULAR. Null
-        // without one; the UBO's ReliefParams carries the matching flags.
-        RHI::ResourceHandle reliefMapTextureID{};
-        RHI::ResourceHandle openSkyMapTextureID{};
+        // The terrain's form (issue #2173). Null without one; the UBO's ReliefParams and
+        // OpenGround carry the matching flags.
+        TerrainFormBindings form{};
 
         // Transform
         glm::mat4 transform = glm::mat4(1.0f);

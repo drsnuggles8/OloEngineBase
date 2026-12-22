@@ -1068,6 +1068,7 @@ namespace OloEngine
         s_Data.Clock.CloudPrevTimeSeconds = Time::GetTime();
         s_Data.Clock.FogTime = 0.0f;
         s_Data.Clock.FogPrevTimeSeconds = Time::GetTime();
+        s_Data.Clock.MountainShadePrevTimeSeconds = Time::GetTime();
         s_Data.Clock.WindPrevTimeSeconds = Time::GetTime();
         if (WindSystem::IsInitialized())
             WindSystem::ResetClock();

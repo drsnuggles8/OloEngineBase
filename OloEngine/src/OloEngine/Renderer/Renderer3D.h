@@ -58,6 +58,7 @@
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Renderer/RenderView.h"
 #include "OloEngine/Renderer/RendererMemoryBudget.h"
+#include "OloEngine/Renderer/TerrainFormBindings.h"
 #include "OloEngine/Renderer/TerrainVTBindings.h"
 #include "OloEngine/Renderer/Texture2DArray.h"
 #include "OloEngine/Renderer/Texture3D.h"
@@ -948,9 +949,8 @@ namespace OloEngine
             // The terrain's macro map (issue #1721); null for a terrain
             // without one. The caller sets TerrainUBO::MacroParams to match.
             RHI::ResourceHandle macroMapID = {},
-            // The terrain's form (issue #2173), with TerrainUBO::ReliefParams.
-            RHI::ResourceHandle reliefMapID = {},
-            RHI::ResourceHandle openSkyMapID = {});
+            // The terrain's form (issue #2173), with TerrainUBO::ReliefParams and OpenGround.
+            const TerrainFormBindings& form = {});
 
         static CommandPacket* DrawVoxelMesh(
             RHI::ResourceHandle vaoID, u32 indexCount,
@@ -2131,6 +2131,11 @@ namespace OloEngine
         {
             s_Data.Scene.FogLightLevel = std::isfinite(level) ? std::clamp(level, 0.0f, 1.0f) : 1.0f;
         }
+        // How low the sun stands, for the haze; see RendererSceneState::FogLowSun.
+        static void SetFogLowSun(f32 share)
+        {
+            s_Data.Scene.FogLowSun = std::isfinite(share) ? std::clamp(share, 0.0f, 1.0f) : 0.0f;
+        }
         [[nodiscard]] static f32 GetFogLightLevel()
         {
             return s_Data.Scene.FogLightLevel;
@@ -3154,6 +3159,9 @@ namespace OloEngine
             // colour is authored for daylight; TimeOfDaySystem::Apply darkens
             // it at night through Ephemeris::FogLightFactor. 1 without a clock.
             f32 FogLightLevel = 1.0f;
+            // Share of FogSettings::LowSunDensity in force, 0 while the sun is high and 1
+            // while it is low or down (Ephemeris::LowSunShare). 0 without a clock.
+            f32 FogLowSun = 0.0f;
             // The scene rewrote the environment's textures in place this frame
             // (a time-of-day sky's live sky and IBL blend, issue #1993): same
             // handles, new content, so the environment record does not change
@@ -3261,6 +3269,7 @@ namespace OloEngine
             // Renderer3DLifecycle's Init/Shutdown reset them and a renderer
             // re-init in one process cannot leak a stale sample.
             f32 FogPrevTimeSeconds = 0.0f;
+            f32 MountainShadePrevTimeSeconds = 0.0f;
             f32 WindPrevTimeSeconds = 0.0f;
             f32 FogTime = 0.0f;
             // Previous Time::GetTime() sample for the wake field's dt — the same

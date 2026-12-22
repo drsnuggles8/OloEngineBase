@@ -17,6 +17,21 @@ namespace OloEngine
 {
     class TerrainMaterial;
 
+    // A recipe's `Terrain.Form.Ground`: what open ground looks like past a hundred metres
+    // (include/TerrainOpenGround.glsl, TerrainOpenGround.h).
+    struct TerrainGroundSource
+    {
+        std::filesystem::path Cover;  // dry turf, heath, stones, cattle tracks: 8-bit RGBA
+        std::filesystem::path Fields; // the tile: turf tone, shrubs, stones, patches
+        std::filesystem::path Slopes; // the tile's slopes: cushions x and z, stones x and z
+        // The material layers alone up to Near metres from the eye, open ground alone beyond Far.
+        f32 NearMetres = 40.0f;
+        f32 FarMetres = 120.0f;
+        // The layer that is this ground close by. A terrain without it keeps its layers at
+        // every distance: the two would not match.
+        std::string TurfLayer;
+    };
+
     // A recipe's `Terrain.Form`: what a mountain LOOKS like beyond the ground it is
     // played on (issue #2173). Drawn only. Nothing here is a height, and nothing
     // here is read by a simulation, a collision shape or a save.
@@ -32,6 +47,7 @@ namespace OloEngine
         // share to the height and slope rules.
         std::string RockLayer;
         std::string ScreeLayer;
+        std::optional<TerrainGroundSource> Ground;
     };
 
     // Indices of the two layers above in a terrain's own layer list, -1 for none.
@@ -39,6 +55,7 @@ namespace OloEngine
     {
         i32 Rock = -1;
         i32 Scree = -1;
+        i32 Turf = -1;
 
         // Logs a name the terrain has no layer for: that share is then not drawn.
         [[nodiscard]] static TerrainFormLayers Resolve(const TerrainFormSource& source, const TerrainMaterial& material);
@@ -57,10 +74,11 @@ namespace OloEngine
         static constexpr f32 kGradedMetres = 0.30f;
 
         // No GPU needed. `relief` may be empty: a horizon tile's own heights carry its
-        // slope. Null, with a logged reason, when a named file does not load.
-        [[nodiscard]] static Ref<TerrainForm> Load(const std::filesystem::path& relief, const std::filesystem::path& shares);
+        // slope. So may `cover`. Null, with a logged reason, when a named file does not load.
+        [[nodiscard]] static Ref<TerrainForm> Load(const std::filesystem::path& relief, const std::filesystem::path& shares,
+                                                   const std::filesystem::path& cover = {});
 
-        // Give up the relief, rock and scree wherever `heights` differ from `surveyed`,
+        // Give up the relief, the rock and whatever grew or lay there wherever `heights` differ from `surveyed`,
         // the field the maps were made for, and take them back where they agree
         // again (an undo). Both are normalised fields of `resolution` posts a side;
         // `bounds` is the changed post rectangle, half open. Updates the GPU copy if
@@ -72,15 +90,24 @@ namespace OloEngine
         // The slope the relief adds there, metres per metre along x and z, grading applied.
         [[nodiscard]] glm::vec2 ReliefAt(f32 x, f32 z) const;
 
-        // Render thread. True once both maps that exist are uploaded.
+        // Dry turf, heath, stones and cattle tracks at a tile position, grading applied.
+        // Zero without a cover.
+        [[nodiscard]] glm::vec4 CoverAt(f32 x, f32 z) const;
+
+        // Render thread. True once every map that exists is uploaded.
         [[nodiscard]] bool UploadToGPU();
         [[nodiscard]] Ref<Texture2D> GetReliefMap() const
         {
             return m_ReliefMap;
         }
-        [[nodiscard]] Ref<Texture2D> GetOpenSkyMap() const
+        // Rock, scree, open sky.
+        [[nodiscard]] Ref<Texture2D> GetSharesMap() const
         {
-            return m_OpenSkyMap;
+            return m_SharesMap;
+        }
+        [[nodiscard]] Ref<Texture2D> GetCoverMap() const
+        {
+            return m_CoverMap;
         }
 
         // Put the shares into weights the height and slope rules produced: the two
@@ -93,15 +120,21 @@ namespace OloEngine
 
       private:
         [[nodiscard]] f32 KeptAt(u32 x, u32 z, u32 side) const;
+        // A texel as the light sees it: what grading took is gone.
+        [[nodiscard]] glm::u8vec4 SharesTexel(u32 x, u32 z) const;
+        [[nodiscard]] glm::u8vec4 CoverTexel(u32 x, u32 z) const;
 
         u32 m_ReliefSide = 0;
         u32 m_SharesSide = 0;
+        u32 m_CoverSide = 0;
         TArray<u16> m_Relief; // two per texel, as stored
         TArray<u8> m_Shares;  // three per texel
+        TArray<u8> m_Cover;   // four per texel
         // What Follow left of the relief, per relief texel (per share texel without
         // one), 255 = all. Empty while nothing was ever graded.
         TArray<u8> m_Kept;
         Ref<Texture2D> m_ReliefMap;
-        Ref<Texture2D> m_OpenSkyMap;
+        Ref<Texture2D> m_SharesMap;
+        Ref<Texture2D> m_CoverMap;
     };
 } // namespace OloEngine
