@@ -404,8 +404,14 @@ namespace OloEngine::RayTracing
             {
                 return refuse();
             }
-            Ref<VertexBuffer> allocated = VertexBuffer::Create(static_cast<u32>(bytes));
-            if (!allocated || allocated->GetDeviceAddress() == 0u)
+            // Initialise before exposing the persistent address. A later
+            // SetData would be an ordered rewrite and could fail after the
+            // address check. Zeros give a skipped dispatch finite, degenerate
+            // triangles instead of passing uninitialised positions to a BLAS.
+            const TArray<unsigned char> zeroed(static_cast<sizet>(bytes), 0u);
+            Ref<VertexBuffer> allocated = VertexBuffer::Create(zeroed.GetData(), static_cast<u32>(bytes));
+            const u64 address = allocated ? allocated->GetDeviceAddress() : 0u;
+            if (address == 0u)
             {
                 // Leave whatever was resident in place. A failed allocation
                 // that blanked the entry would drop the surface out of the
@@ -433,18 +439,9 @@ namespace OloEngine::RayTracing
             {
                 ++m_Stats.Allocated;
             }
-            // Zero the fresh allocation. A buffer that is handed out before
-            // anything writes it is the one way a surface can reach a BLAS
-            // build holding whatever the allocator left behind — and garbage
-            // floats are NaN triangles, which poison the tree for the whole
-            // surface rather than drawing something wrong in one place. Zeros
-            // are degenerate triangles at the origin: bounded, harmless, and
-            // replaced by the first dispatch that lands.
-            const TArray<unsigned char> zeroed(static_cast<sizet>(bytes), 0u);
-            allocated->SetData(VertexData{ .data = zeroed.GetData(), .size = static_cast<u32>(bytes) });
             entry.Output = allocated;
             entry.Capacity = capacity;
-            entry.DeviceAddress = allocated->GetDeviceAddress();
+            entry.DeviceAddress = address;
             // A reallocation invalidates the contents as well as the address,
             // so the next dispatch is unconditional even if the pose is
             // unchanged. Without this a surface that reallocated while paused

@@ -1135,6 +1135,8 @@ add_executable(OloEngine-Tests
 		# Simulate mode draws the editor overlay (tilemaps, text, UI) Edit mode draws.
 		Rendering/PropertyTests/EditorOverlayInSimulateTest.cpp
 		Rendering/PropertyTests/WorldTextOrderTest.cpp
+		# Every shipped glyph against a reference rasterisation of its outline (#2109).
+		Rendering/PropertyTests/SlugGlyphCoverageTest.cpp
 		Rendering/PropertyTests/StagedReadbackDeferredTest.cpp
 		Rendering/PropertyTests/VideoOverlayVisualEvidenceTest.cpp
 		Rendering/PropertyTests/AutoExposureEvidenceTest.cpp

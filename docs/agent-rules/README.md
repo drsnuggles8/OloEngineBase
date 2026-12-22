@@ -153,7 +153,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [delayed-read-test-must-prove-the-new-version.md](delayed-read-test-must-prove-the-new-version.md): a delayed-read device test reads the NEW buffer version back and requires the new bytes before it checks the old version survived.
 - [vulkan-command-ordered-buffer-writes.md](vulkan-command-ordered-buffer-writes.md): a CPU buffer write between two recorded draws is last-write-wins on Vulkan.
 - [vulkan-frame-arena-large-uploads.md](vulkan-frame-arena-large-uploads.md) — Give uploads that exceed the space left in a slot separate frame-owned backing and bound Vulkan instance uploads by the last live slot.
-- [vulkan-large-vertex-stream-command-ordered.md](vulkan-large-vertex-stream-command-ordered.md): a vertex stream whose writes exceed half an arena slot is written by transfers recorded in command order instead of arena snapshots.
+- [Vulkan vertex rewrites](vulkan-large-vertex-stream-command-ordered.md) use ordered transfers above half an arena slot or after persistent address exposure on ray-query devices.
 - [discard-is-not-a-bounds-check.md](discard-is-not-a-bounds-check.md): in a fragment shader, bound a GPU-driven index by clamping it, because `discard` does not stop the dependent load.
 - [vulkan-sampler-array-bindings.md](vulkan-sampler-array-bindings.md): map an array binding with the INDIRECT_INDEX_ARRAY source and write one heap index per element.
 - [vulkan-parallel-recording.md](vulkan-parallel-recording.md): a pass forks with `RenderCommand::RecordParallel` and gives every item its own resource objects.

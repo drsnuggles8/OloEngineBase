@@ -11,7 +11,7 @@ namespace OloEngine
     struct GPUSceneMaterialKey;
 
     // Conventional skeletal draws for a crowd part that cannot share an
-    // atlas draw. A member's pose and model transform belong to the world;
+    // atlas draw. GPU Scene owns placement history. The sampled bones belong to the world;
     // a second submesh or view in the same frame reuses the sampled data.
     class CrowdIndividual
     {
@@ -19,8 +19,6 @@ namespace OloEngine
         struct Sample
         {
             Ref<Skeleton> Pose;
-            glm::mat4 Transform{ 1.0f };
-            glm::mat4 PreviousTransform{ 1.0f };
         };
 
         [[nodiscard]] const Sample& Evaluate(u64 owner, const InstanceData& member, const Ref<Skeleton>& rig,

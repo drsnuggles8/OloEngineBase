@@ -1970,9 +1970,9 @@ namespace OloEngine
         // slots the G-Buffer can name and the new scene's would run out; a handle
         // that failed to load is forgotten too, so replacing a missing .oloskin
         // and reloading recovers without restarting the editor), their leaf
-        // tenant (issue #1234), and the object pose history, which is keyed by
-        // entity id and would otherwise hand the new world's entities the old
-        // world's previous transforms for one frame.
+        // tenant (issue #1234), and object pose history. The primary view
+        // tells GPU Scene to forget instance and crowd poses before the
+        // new world's first commit.
         Renderer3D::ResetSceneState();
         // ...and this scene's world settings back on top of that reset (#1689):
         // the reset drops what the previous world published, and the scene that

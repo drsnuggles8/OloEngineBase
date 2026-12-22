@@ -10,11 +10,157 @@
 
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/GPUScene/GPUScene.h"
+#include "OloEngine/Renderer/Commands/CommandDispatch.h"
+#include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "../ScopedRendererApi.h"
 
 namespace OloEngine::Tests
 {
+    TEST(GPUScene, CrowdRasterFollowsMemberAcrossClipTierAndIndividualReplay)
+    {
+        GPUSceneCrowdRange range;
+        constexpr u64 asset = u64{ 1 } << 63u;
+        std::array<InstanceData, 3> input{};
+        input[0].StableID = input[2].StableID = 11;
+        input[1].StableID = 11 + (u64{ 1 } << 32u);
+        input[0].Transform[3].x = 10.0f;
+        input[1].Transform[3].x = -8.0f;
+        input[2].Transform[3].x = 6.0f;
+        input[1].EntityID = 17;
+        const auto first = range.Commit(10, input, 2, asset, 42);
+        ASSERT_EQ(first.size(), 3u);
+        EXPECT_EQ(first[2].StableID, asset | 11u);
+        EXPECT_EQ(first[0].EntityID, 42);
+        EXPECT_EQ(first[1].EntityID, 17);
+        EXPECT_FLOAT_EQ(first[2].PrevTransform[3].x, 6.0f);
+        EXPECT_EQ(first[2].CrowdPose.y, 0u);
+
+        std::swap(input[0], input[1]);
+        input[0].Transform[3].x += 5.0f;
+        input[1].Transform[3].x += 2.0f;
+        input[0].SetCrowdClipIndex(4);
+        const auto moved = range.Commit(11, input, 2, asset, 42);
+        EXPECT_EQ(moved[0].GetCrowdClipIndex(), 4);
+        EXPECT_EQ(moved[0].CrowdPose.y, 1u);
+        EXPECT_FLOAT_EQ(moved[0].PrevTransform[3].x, -8.0f);
+        EXPECT_FLOAT_EQ(moved[1].PrevTransform[3].x, 10.0f);
+        EXPECT_FLOAT_EQ(moved[2].PrevTransform[3].x, 6.0f);
+        input[0].Transform[3].x = 900.0f;
+        const auto otherView = range.Commit(11, input, 2, asset, 42);
+        EXPECT_FLOAT_EQ(otherView[0].Transform[3].x, -3.0f);
+        EXPECT_FLOAT_EQ(otherView[0].PrevTransform[3].x, -8.0f);
+
+        // A missing ray surface must not discard the placement. Replay
+        // supplies deliberately wrong packet transforms and a moving origin.
+        GPUSceneDrawLink link{};
+        const glm::vec3 origin(1024.0f, 0.0f, 0.0f);
+        link.ResolveCrowdRaster(42, otherView[0], origin);
+        EXPECT_EQ(link.m_InstanceKey.m_InstanceId, input[0].StableID);
+        EXPECT_EQ(link.m_InstanceKey.m_EntityId, 42u);
+        InstanceData replay;
+        EXPECT_EQ(ApplyInstanceMotion(replay, input[0].Transform, input[0].Transform, origin, true, &link),
+                  InstanceMotionSource::Linked);
+        EXPECT_FLOAT_EQ(replay.Transform[3].x, -1027.0f);
+        EXPECT_FLOAT_EQ(replay.PrevTransform[3].x, -1032.0f);
+        EXPECT_EQ(replay.GPUSceneRef.w, GPUSceneDrawRefUnlinked);
+
+        const auto sameOrder = range.Commit(12, input, 2, asset, 42);
+        EXPECT_FLOAT_EQ(sameOrder[0].PrevTransform[3].x, -3.0f);
+        const auto gap = range.Commit(14, input, 2, asset, 42);
+        EXPECT_FLOAT_EQ(gap[0].PrevTransform[3].x, 900.0f);
+        EXPECT_EQ(gap[0].CrowdPose.y, 0u);
+    }
+
+    TEST(GPUScene, CrowdLinksValidateOwnerRowIdentityAndWorldLifetime)
+    {
+        GPUScene scene;
+        std::array<InstanceData, 2> input{};
+        input[0].StableID = 9;
+        input[1].StableID = 19;
+        input[0].Transform[3].x = 40.0f;
+        const auto commit = [&](u64 serial)
+        { return scene.CommitCrowdRaster(11, serial, input, 2, 0, 7, false); };
+        scene.BeginExtraction(1, {});
+        const auto first = commit(10);
+        const auto row = first[0].GPUSceneRef.x;
+        ASSERT_EQ(row, 1u);
+        EXPECT_EQ(first[0].GPUSceneRef.y, GPUSceneDrawRefUnlinked);
+        (void)scene.EndExtraction();
+        EXPECT_EQ(scene.FindCrowdRaster(11, 9, row), &first[0]);
+        EXPECT_FALSE(scene.FindCrowdRaster(11, 19, row));
+        EXPECT_FALSE(scene.FindCrowdRaster(12, 9, row));
+        EXPECT_FALSE(scene.FindCrowdRaster(11, 9, 0));
+        EXPECT_FALSE(scene.FindCrowdRaster(11, 9, 3));
+        scene.ShiftOrigin({ -20.0f, 0.0f, 0.0f });
+        scene.BeginExtraction(1, {});
+        EXPECT_FALSE(scene.FindCrowdRaster(11, 9, row));
+        input[0].Transform[3].x = 23.0f;
+        std::swap(input[0], input[1]);
+        const auto second = commit(11);
+        EXPECT_FLOAT_EQ(second[1].PrevTransform[3].x, 20.0f);
+        EXPECT_FALSE(scene.FindCrowdRaster(11, 9, row));
+        EXPECT_EQ(scene.FindCrowdRaster(11, 9, second[1].GPUSceneRef.x), &second[1]);
+        (void)scene.EndExtraction();
+        scene.ForgetMotionHistory();
+        scene.BeginExtraction(1, {});
+        input[1].Transform[3].x = 25.0f;
+        EXPECT_FLOAT_EQ(commit(12)[1].PrevTransform[3].x, 25.0f);
+        (void)scene.EndExtraction();
+        scene.BeginExtraction(2, {});
+        input[1].Transform[3].x = 30.0f;
+        EXPECT_FLOAT_EQ(commit(13)[1].PrevTransform[3].x, 30.0f);
+        scene.Reset();
+        EXPECT_FALSE(scene.FindCrowdRaster(11, 9, 2));
+        // Entity ids restart in every world and no frame need separate two
+        // (#2108): the next world's crowd takes the same owner and member ids
+        // in the very next frame and must not inherit the old one's poses.
+        scene.BeginExtraction(2, {});
+        input[1].Transform[3].x = 70.0f;
+        const auto nextWorld = commit(14);
+        EXPECT_FLOAT_EQ(nextWorld[1].PrevTransform[3].x, 70.0f);
+        EXPECT_EQ(nextWorld[1].CrowdPose.y, 0u);
+        (void)scene.EndExtraction();
+    }
+
+    TEST(GPUScene, CrowdRangeMergesScalarAndBulkAndCoalescesAcrossWords)
+    {
+        GPUScene scene;
+        const GPUSceneGeometryKey proxy{ 1, 2, 0 };
+        const std::array<std::optional<GPUSceneGeometryKey>, 1> palette{ proxy };
+        std::array<InstanceData, 130> members{};
+        std::array<u32, 130> indices{};
+        for (u32 row = 0; row < members.size(); ++row)
+            members[row].StableID = members.size() - row;
+        const GPUSceneInstanceKey key{ 7, proxy, 65 };
+        GPUSceneInstanceInput last{};
+        last.m_WorldTransform[3].x = 17.0f;
+        scene.BeginExtraction(1, {});
+        scene.ExtractInstance(key, last);
+        scene.ExtractRigidInstances(7, {}, 5, members, indices, palette);
+        const auto first = scene.EndExtraction();
+        ASSERT_EQ(first.m_Stats.m_Instances.m_Live, 130u);
+        ASSERT_EQ(first.m_InstanceDirtyRanges.Num(), 1);
+        EXPECT_EQ(first.m_InstanceDirtyRanges[0], (GPUSceneDirtyRange{ 0, 130 }));
+        const auto handle = scene.FindInstance(key);
+        ASSERT_TRUE(handle.IsValid());
+        EXPECT_EQ(handle.m_Index, 64u);
+        EXPECT_FLOAT_EQ(scene.GetInstanceRecord(handle)->CurrentTransform.Row0.w, 0.0f);
+        scene.BeginExtraction(1, {});
+        scene.ExtractRigidInstances(7, {}, 5, members, indices, palette);
+        scene.ExtractInstance(key, last);
+        EXPECT_EQ(scene.FindInstance(key), handle);
+        const auto second = scene.EndExtraction();
+        ASSERT_EQ(second.m_InstanceDirtyRanges.Num(), 1);
+        EXPECT_EQ(second.m_InstanceDirtyRanges[0], (GPUSceneDirtyRange{ 64, 1 }));
+        EXPECT_EQ(scene.FindInstance(key), handle);
+        EXPECT_FLOAT_EQ(scene.GetInstanceRecord(handle)->CurrentTransform.Row0.w, 17.0f);
+        scene.BeginExtraction(1, {});
+        scene.ExtractInstance(key, last);
+        scene.Reset();
+        EXPECT_FALSE(scene.IsInstanceHandleLive(handle));
+    }
+
     TEST(GPUScene, InterleavedCrowdRangesMatchScalarRecordsAcrossReorderAndProxyChanges)
     {
         GPUScene bulk, scalar;
