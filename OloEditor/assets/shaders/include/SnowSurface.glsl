@@ -176,8 +176,9 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     // ---- Which snow -------------------------------------------------------
     vec4 run = u_SnowMapInfo.w > 0.5 ? textureLod(u_SnowRunMap, clamp(uv, 0.0, 1.0), 0.0) : vec4(0.0, 0.0, -64.0, 0.0);
     // SnowSurfaceMap::SampleRun explains the two distances.
-    float runTexel = u_SnowMapInfo.w > 0.5 ? 1.0 / (length(u_SnowMapU.xy) * u_SnowMapInfo.w) : 1.0;
-    float edge = min(run.y - abs(run.x), run.z + runTexel);
+    float runDiagonal = u_SnowMapInfo.w > 0.5 ? 1.41421356 / (length(u_SnowMapU.xy) * u_SnowMapInfo.w) : 1.0;
+    float runKink = max(runDiagonal - abs(run.x), 0.0);
+    float edge = min(run.y - abs(run.x), run.z + runKink * runKink / (2.0 * runDiagonal));
     float inRun = smoothstep(-0.4, 0.4, edge + 0.7 * swell);
     float groomed = run.w >= 0.0 ? ground.Groomed * inRun : 0.0; // a negative seed: no machine works here
     // A cell is far wider than its run. What was skied was mostly the run.

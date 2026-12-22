@@ -195,6 +195,36 @@ TEST(SnowSurfaceMap, NoRunAppearsBetweenTwoRuns)
     EXPECT_LT(map->SampleRun({ 0.0f, 0.0f }).Edge, 0.0f);
 }
 
+// Texels are widest apart across a diagonal: 14 m, three texels, still separate two
+// runs in every direction, and neither run loses ground.
+TEST(SnowSurfaceMap, RunsThreeTexelsApartStayApartInEveryDirection)
+{
+    constexpr f32 kHalf = 6.0f;
+    constexpr f32 kGap = 14.65f;
+    for (f32 degrees = 0.0f; degrees < 180.0f; degrees += 15.0f)
+    {
+        const f32 angle = glm::radians(degrees);
+        const glm::vec2 along(std::cos(angle), std::sin(angle));
+        const glm::vec2 side(-along.y, along.x);
+        std::array<Map::Run, 2> runs;
+        for (sizet i = 0; i < runs.size(); ++i)
+        {
+            const glm::vec2 middle = side * (static_cast<f32>(i) * (2.0f * kHalf + kGap));
+            runs[i].Points = { middle - along * 200.0f, middle + along * 200.0f };
+            runs[i].HalfWidths = { kHalf, kHalf };
+        }
+        auto map = Mountain();
+        map->SetRuns(runs);
+        for (f32 s = -40.0f; s < 40.0f; s += 3.3f)
+        {
+            for (f32 across = kHalf + 1.0f; across < kHalf + kGap - 1.0f; across += 0.25f)
+                ASSERT_LT(map->SampleRun(along * s + side * across).Edge, 0.0f) << degrees << " degrees, " << across << " m across";
+            for (f32 across = 0.0f; across < kHalf; across += 0.25f)
+                ASSERT_NEAR(map->SampleRun(along * s + side * across).Edge, kHalf - across, 0.05f) << degrees << " degrees, " << across << " m across";
+        }
+    }
+}
+
 TEST(SnowSurfaceMap, GroundOutsideTheMapTakesItsHeightsDepth)
 {
     auto map = Mountain();

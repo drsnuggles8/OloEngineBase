@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace OloEngine
 {
@@ -286,10 +287,13 @@ namespace OloEngine
         };
         const glm::vec4 value = glm::mix(glm::mix(read(0, 0), read(1, 0), t.x), glm::mix(read(0, 1), read(1, 1), t.x), t.y);
         // |lateral| has its true kink at the centre line, which the filtered
-        // edge distance rounds off. The filtered edge still rejects the false
-        // centre line that appears where the nearest run changes.
-        const f32 texelMetres = glm::length(m_EdgeU) / static_cast<f32>(m_RunColumns);
-        return { value.x, value.y, std::min(value.y - std::abs(value.x), value.z + texelMetres), value.w };
+        // edge distance rounds off. How much is bounded: filtering |x| over cells
+        // of diagonal D adds at most (D - |x|)^2 / 2D. A larger difference is the
+        // false centre line that appears where the nearest run changes. Runs at
+        // least three texels apart never touch.
+        const f32 diagonal = std::numbers::sqrt2_v<f32> * glm::length(m_EdgeU) / static_cast<f32>(m_RunColumns);
+        const f32 kink = std::max(diagonal - std::abs(value.x), 0.0f);
+        return { value.x, value.y, std::min(value.y - std::abs(value.x), value.z + kink * kink / (2.0f * diagonal)), value.w };
     }
 
     f32 SnowSurfaceMap::SampleOutside(f32 worldY) const
