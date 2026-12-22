@@ -173,7 +173,7 @@ namespace Kestrel::Tests
             hasher.WriteU64(0);
             hasher.WriteI64(0);
             hasher.WriteU64(0);
-            // Version 26: the ski patrol (#1857), which these scenes do not have.
+            // Version 26: the ski patrol (#1857), absent in these scenes.
             hasher.BeginSection("Kestrel.Patrol");
             hasher.WriteU8(0);
             hasher.BeginSection("Kestrel.PisteNetwork");
@@ -209,6 +209,17 @@ namespace Kestrel::Tests
                 hasher.WriteU64(rng.Domains[i].State);
                 hasher.WriteU64(rng.Domains[i].Increment);
             }
+            // Version 26: the ski school (#1859), the empty record in these scenes: no price
+            // set, nothing unposted, no staffing and no pupil.
+            hasher.BeginSection("Kestrel.SkiSchool");
+            hasher.WriteU8(0);
+            hasher.WriteI64(0);
+            hasher.WriteI64(0);
+            hasher.WriteI64(0);
+            hasher.WriteU64(0);
+            hasher.WriteI64(0);
+            hasher.WriteU64(0);
+            hasher.WriteU64(0);
             hasher.BeginSection("Kestrel.Snowpack");
             hasher.WriteU8(0); // No terrain in these fixtures.
             hasher.BeginSection("Kestrel.Weather");
