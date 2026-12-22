@@ -1,8 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    Map:
-      Name: Te
-      Actions:
-        - Name: {ned: g}
-          Bindings:
-        -     Type: K      65
