@@ -6742,9 +6742,24 @@ namespace OloEngine
                         ImGui::SetItemTooltip("Repeats of the layer textures across the whole tile.");
                         ImGui::DragFloat("Blend Sharpness", &layer.HeightBlendSharpness, 0.1f, 0.1f, 32.0f);
                         ImGui::DragFloat("Triplanar Sharpness", &layer.TriplanarSharpness, 0.1f, 1.0f, 32.0f);
+                        // These three are baked into the layer arrays, so an edit takes a
+                        // rebuild; on release, because a rebuild decodes every layer's files.
                         ImGui::ColorEdit3("Base Color", &layer.BaseColor.x);
+                        component.m_MaterialNeedsRebuild |= ImGui::IsItemDeactivatedAfterEdit();
+                        ImGui::SetItemTooltip("Multiplies the albedo texture; without one it is the layer's colour.");
+                        const bool hasARM = !layer.ARMPath.IsEmpty();
+                        ImGui::BeginDisabled(hasARM);
+                        const char* const armTooltip = hasARM ? "The ARM texture supplies this value."
+                                                              : "Used while no ARM texture is assigned.";
                         ImGui::DragFloat("Roughness", &layer.Roughness, 0.01f, 0.0f, 1.0f);
+                        component.m_MaterialNeedsRebuild |= ImGui::IsItemDeactivatedAfterEdit();
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+                            ImGui::SetTooltip("%s", armTooltip);
                         ImGui::DragFloat("Metallic", &layer.Metallic, 0.01f, 0.0f, 1.0f);
+                        component.m_MaterialNeedsRebuild |= ImGui::IsItemDeactivatedAfterEdit();
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+                            ImGui::SetTooltip("%s", armTooltip);
+                        ImGui::EndDisabled();
 
                         ImGui::TreePop();
                     }

@@ -156,6 +156,33 @@ namespace OloEngine::Tests
         EXPECT_EQ(out, source);
     }
 
+    // A layer's BaseColor used to be ignored, without a word, once the layer had
+    // an albedo texture.
+    TEST(TerrainLayerTextureContract, ALayersColourTintsItsTextureInLinearLight)
+    {
+        TArray<u8> every;
+        for (u32 byte = 0; byte < 256; ++byte)
+        {
+            every.Append({ static_cast<u8>(byte), static_cast<u8>(byte), static_cast<u8>(byte), static_cast<u8>(byte) });
+        }
+        TArray<u8> white = every;
+        TerrainMaterial::TintRGBA8(white, glm::vec3(1.0f));
+        EXPECT_EQ(white, every) << "white must be the identity, or an untinted texture drifts";
+
+        TArray<u8> tinted = every;
+        const glm::vec3 tint(0.5f, 0.25f, 0.0f);
+        TerrainMaterial::TintRGBA8(tinted, tint);
+        for (u32 byte = 0; byte < 256; ++byte)
+        {
+            const f64 linear = static_cast<f64>(TerrainMaterial::SRGB8ToLinear(static_cast<u8>(byte)));
+            const i32 at = static_cast<i32>(byte) * 4;
+            EXPECT_NEAR(tinted[at + 0], ReferenceEncode(linear * 0.5), 1) << byte;
+            EXPECT_NEAR(tinted[at + 1], ReferenceEncode(linear * 0.25), 1) << byte;
+            EXPECT_EQ(tinted[at + 2], 0) << byte;
+            EXPECT_EQ(tinted[at + 3], byte) << "alpha is not colour";
+        }
+    }
+
     TEST(TerrainLayerTextureContract, TheSRGBEncodeIsTheStandardCurveAndInvertsTheDecode)
     {
         for (u32 byte = 0; byte < 256; ++byte)

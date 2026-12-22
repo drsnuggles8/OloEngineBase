@@ -21,8 +21,11 @@ namespace OloEngine
         f32 HeightBlendSharpness = 4.0f; // Sharpness of height-based blending at transitions
         f32 TriplanarSharpness = 8.0f;   // Sharpness of triplanar projection (higher = sharper)
 
-        // Default PBR values when no texture is assigned
-        glm::vec3 BaseColor = glm::vec3(0.5f);
+        // LINEAR. Multiplies the albedo texture, as a mesh material's base colour
+        // does; with no texture it is the layer's colour. White changes nothing.
+        glm::vec3 BaseColor = glm::vec3(1.0f);
+
+        // Used only while no ARM texture is assigned: the texture replaces them.
         f32 Roughness = 0.8f;
         f32 Metallic = 0.0f;
 
