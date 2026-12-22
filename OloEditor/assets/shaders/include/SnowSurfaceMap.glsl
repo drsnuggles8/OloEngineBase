@@ -77,7 +77,7 @@ float oloSnowCanopyLoad(vec2 absXZ, vec4 rowU, vec4 rowV)
 // oloFoliageSnowCover (SnowSurfaceTest.TheFarForestMatchesTheMeanTree).
 float oloSnowMeanTreeCover(float load)
 {
-    return load * (0.87 - 0.25 * load);
+    return load * load * (0.46 - 0.18 * load);
 }
 
 #endif // OLO_SNOW_SURFACE_MAP_GLSL

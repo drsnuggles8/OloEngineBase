@@ -299,10 +299,10 @@ TEST(SnowSurfaceShader, RepeatsTheTileSizesAndTheCoverCurve)
 TEST(SnowSurfaceShader, TheFarForestMatchesTheMeanTree)
 {
     const auto trees = ShaderSource("FoliageSnow.glsl");
-    ASSERT_NE(trees.find("smoothstep(-0.10, 0.80, up)"), std::string::npos);
-    ASSERT_NE(trees.find("mix(1.20, 0.22, load)"), std::string::npos);
-    ASSERT_NE(trees.find("smoothstep(start - 0.28, start + 0.28, held + 0.35 * (clump - 0.5))"), std::string::npos);
-    ASSERT_NE(ShaderSource("SnowSurfaceMap.glsl").find("return load * (0.87 - 0.25 * load);"), std::string::npos);
+    ASSERT_NE(trees.find("smoothstep(-0.05, 0.90, up)"), std::string::npos);
+    ASSERT_NE(trees.find("mix(1.45, 0.72, load)"), std::string::npos);
+    ASSERT_NE(trees.find("smoothstep(start - 0.22, start + 0.22, held + 0.9 * (clump - 0.5))"), std::string::npos);
+    ASSERT_NE(ShaderSource("SnowSurfaceMap.glsl").find("return load * load * (0.46 - 0.18 * load);"), std::string::npos);
     for (const f32 load : { 0.0f, 0.15f, 0.3f, 0.5f, 0.7f, 0.9f, 1.0f })
     {
         // What a conifer shows from a little above: sides from 25 degrees facing down
@@ -317,15 +317,15 @@ TEST(SnowSurfaceShader, TheFarForestMatchesTheMeanTree)
             for (i32 c = 0; c < 9; ++c)
             {
                 const f32 clump = 0.1f + 0.1f * static_cast<f32>(c);
-                const f32 held = glm::smoothstep(-0.10f, 0.80f, up);
-                const f32 start = std::lerp(1.20f, 0.22f, load);
-                sum += area * 0.96f * glm::smoothstep(0.0f, 0.10f, load) * glm::smoothstep(0.02f, 0.30f, held) *
-                       glm::smoothstep(start - 0.28f, start + 0.28f, held + 0.35f * (clump - 0.5f));
+                const f32 held = glm::smoothstep(-0.05f, 0.90f, up);
+                const f32 start = std::lerp(1.45f, 0.72f, load);
+                sum += area * 0.92f * glm::smoothstep(0.0f, 0.10f, load) * glm::smoothstep(0.02f, 0.30f, held) *
+                       glm::smoothstep(start - 0.22f, start + 0.22f, held + 0.9f * (clump - 0.5f));
                 weight += area;
             }
         }
-        const f32 forest = load * (0.87f - 0.25f * load);
-        EXPECT_NEAR(sum / weight, forest, 0.05) << "load " << load;
+        const f32 forest = load * load * (0.46f - 0.18f * load);
+        EXPECT_NEAR(sum / weight, forest, 0.03) << "load " << load;
     }
 }
 

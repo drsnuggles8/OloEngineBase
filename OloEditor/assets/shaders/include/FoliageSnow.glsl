@@ -51,11 +51,12 @@ float oloFoliageSnowLoad(vec2 absXZ)
 // any normal map. By its height alone here, so a test can integrate it.
 float oloFoliageSnowCoverFromUp(float load, float up, float clump)
 {
-    float held = smoothstep(-0.10, 0.80, up);
-    // A dusting whitens only the flattest boughs, a full load leaves the undersides.
-    float start = mix(1.20, 0.22, load);
-    return 0.96 * smoothstep(0.0, 0.10, load) * smoothstep(0.02, 0.30, held) *
-           smoothstep(start - 0.28, start + 0.28, held + 0.35 * (clump - 0.5));
+    float held = smoothstep(-0.05, 0.90, up);
+    // A dusting whitens clumps on the flattest boughs. Even a full load leaves dark
+    // needles between its clumps: a crown that turns solid white reads as a cone.
+    float start = mix(1.45, 0.72, load);
+    return 0.92 * smoothstep(0.0, 0.10, load) * smoothstep(0.02, 0.30, held) *
+           smoothstep(start - 0.22, start + 0.22, held + 0.9 * (clump - 0.5));
 }
 
 // `plantPos` is the point relative to the plant's foot, in metres, so clumps stay
@@ -66,7 +67,7 @@ float oloFoliageSnowCover(float load, vec3 faceN, vec3 V, vec3 plantPos, float s
         return 0.0;
     // Fades out where the side turns edge-on, so nothing pops as a card turns over.
     float facing = smoothstep(0.0, 0.12, dot(faceN, V));
-    return snowCatch * facing * oloFoliageSnowCoverFromUp(load, faceN.y, oloFoliageSnowNoise(plantPos * 0.9));
+    return snowCatch * facing * oloFoliageSnowCoverFromUp(load, faceN.y, smoothstep(0.2, 0.8, oloFoliageSnowNoise(plantPos * 1.3)));
 }
 
 void oloFoliageSnowApply(float cover, inout vec3 albedo, inout vec3 normal, inout float roughness, inout float thickness)

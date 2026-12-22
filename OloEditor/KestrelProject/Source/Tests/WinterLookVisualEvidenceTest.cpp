@@ -25,6 +25,7 @@
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/SceneTransition.h"
 #include "OloEngine/Scene/TerrainGround.h"
 
 #include <gtest/gtest.h>
@@ -155,6 +156,8 @@ namespace Kestrel::Tests
         scene->SetRenderingEnabled(false);
         scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
         Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+        // The scene's tone curve and exposure, as the runtime applies them when it opens a scene.
+        SceneTransition::ApplySceneRenderSettings(*scene);
         scene->PinGameContent();
         auto& clock = Clock::Ensure(*scene);
         clock.StartMonth = 11;
