@@ -340,6 +340,7 @@ namespace Kestrel::ResortSaves
             return true;
         }
         OLO_CORE_ERROR("[Playtest] No free number for a new resort");
+        m_Id.clear(); // The next try looks at the folder again.
         return false;
     }
 
@@ -383,6 +384,10 @@ namespace Kestrel::ResortSaves
 
     std::optional<SaveFileInfo> CurrentResort::FindNamed(const std::string& name)
     {
+        // A resort that never saved has no saves. A save under the ID it was only offered is
+        // another game's, and this one gets the next ID when it saves.
+        if (!*m_Held)
+            return std::nullopt;
         for (auto& save : SaveGameManager::EnumerateSaves())
         {
             const std::string slot = save.FilePath.stem().string();
@@ -500,6 +505,11 @@ namespace Kestrel::ResortSaves
         if (m_State->FailureDrawn)
             m_State->FailureSeen += std::min<Clock::duration>(now - *m_State->FailureDrawn, kLongestFrame);
         m_State->FailureDrawn = now;
+    }
+
+    void Notice::Covered()
+    {
+        m_State->FailureDrawn.reset();
     }
 
     bool Notice::ShowUnseenFailure(const Clock::time_point now)

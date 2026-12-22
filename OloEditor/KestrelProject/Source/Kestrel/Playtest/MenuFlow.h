@@ -155,6 +155,8 @@ namespace Kestrel
         std::string m_Name;
         bool m_NameSelected = false;
         std::string m_NameError;
+        // The last submitted name led to a question or an error, not to a save.
+        bool m_NameNeedsAnswer = false;
         std::optional<OloEngine::SaveFileInfo> m_Replacing;
         u64 m_PausedAt = 0;
         u32 m_PausedFrames = 0;

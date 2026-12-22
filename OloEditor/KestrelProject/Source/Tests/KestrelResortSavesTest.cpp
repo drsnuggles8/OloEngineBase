@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <barrier>
 #include <chrono>
 #include <ctime>
 #include <filesystem>
@@ -158,12 +159,14 @@ namespace Kestrel::Tests
         // and released by one game while the other is between its look and its reservation.
         std::atomic<u32> occupied{ 0 };
         std::atomic<u32> refused{ 0 };
+        std::barrier round(2); // Both look for the same free slot, every time.
         const auto play = [&]()
         {
             ResortSaves::CurrentResort resort;
             resort.Continue("quicksave_sandbox-1_0");
             for (int i = 0; i < 100; ++i)
             {
+                round.arrive_and_wait();
                 const std::string slot = resort.NewNamedSlot();
                 const auto path = SaveGameManager::GetSaveFilePath(slot);
                 if (slot.empty())

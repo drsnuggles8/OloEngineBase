@@ -734,6 +734,64 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 1.0f) << "positive control";
     }
 
+    TEST_F(KestrelCloseGame, ANameSubmittedJustBeforeThatNeedsAnAnswerKeepsItOpen)
+    {
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        Type("Opening day");
+        Press(Key::Enter);
+        WaitForTheSave();
+        Press(Key::Down);
+        Press(Key::Down);
+        Press(Key::Enter);
+        Type("Opening day");
+        ASSERT_TRUE(m_Ui.OnKey(Key::Enter)); // The name is used, and no frame has drawn since.
+        EXPECT_EQ(Ask(), Answer::Stay) << "closed before the player saw the question";
+        DrawMenu();
+        EXPECT_EQ(Ask(), Answer::Close) << "the question was on screen, and the player closes again";
+    }
+
+    TEST_F(KestrelCloseGame, AFailureUnderTheFeedbackFormStaysUnread)
+    {
+        BreakTheFolder();
+        QuickSave();
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        auto now = std::chrono::steady_clock::now();
+        m_Notice.Drawn(now);
+        for (int frame = 0; frame < 18; ++frame)
+            m_Notice.Drawn(now += 100ms); // Read for 1.8 seconds.
+        for (int frame = 0; frame < 10; ++frame)
+        {
+            now += 100ms;
+            m_Notice.Covered();
+        }
+        m_Notice.Drawn(now += 100ms);
+        EXPECT_EQ(Ask(now), Answer::Stay) << "the covered time was counted";
+        for (int frame = 0; frame < 3; ++frame)
+            m_Notice.Drawn(now += 100ms);
+        EXPECT_EQ(Ask(now), Answer::Close);
+    }
+
+    TEST_F(KestrelNamedSave, ASaveOfAGameThatTookTheOfferedNumberIsNotReplaced)
+    {
+        // Both games offer sandbox-1; the other one saves first, under the same name.
+        EXPECT_EQ(m_Resort.Id(), "sandbox-1");
+        SetMarker(8.0f);
+        ResortSaves::CurrentResort other;
+        other.StartNew(ResortSaves::Kind::Sandbox);
+        const std::string slot = other.NewNamedSlot();
+        ASSERT_EQ(slot, "save_sandbox-1_1");
+        (void)SaveGameManager::Save(*m_Scene, slot, "Opening day", {}, other.WhenEnded(m_Notice.Begin("the other game's")));
+        WaitForTheSave();
+
+        SetMarker(1.0f);
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        Type("Opening day");
+        Press(Key::Enter);
+        WaitForTheSave();
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 8.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-2_1"), 1.0f);
+    }
+
     TEST_F(KestrelCloseGame, AReplaceAnsweredDuringAQuickSaveWaitsItsTurn)
     {
         SetMarker(1.0f);

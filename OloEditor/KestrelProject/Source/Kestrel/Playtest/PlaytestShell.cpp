@@ -1174,7 +1174,9 @@ namespace Kestrel
             else
                 session.Screens.Toast(session.SaveNotice.Text(), session.SaveNotice.Failed());
             // The feedback form can cover the notice, so what is shown under it counts as unread.
-            if (!session.Feedback->IsOpen())
+            if (session.Feedback->IsOpen())
+                session.SaveNotice.Covered();
+            else
                 session.SaveNotice.Drawn();
             session.Screens.End();
             // Held while a screen with controls is up, the feedback form open over it included: a

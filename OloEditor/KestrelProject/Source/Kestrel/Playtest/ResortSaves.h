@@ -165,6 +165,8 @@ namespace Kestrel::ResortSaves
         // frames that showed it. A minimized window draws none, and the feedback form can cover
         // it, so neither counts.
         void Drawn(Clock::time_point now = Clock::now());
+        // Drawn, but something lay over it: what was read before still counts.
+        void Covered();
         // Whether the last save failed and the player has not had the time to read it. If so, the
         // reason is shown again, however long ago the save failed.
         [[nodiscard]] bool ShowUnseenFailure(Clock::time_point now = Clock::now());

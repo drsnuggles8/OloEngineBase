@@ -67,6 +67,7 @@ namespace OloEngine
       public:
         explicit KeyTypedEvent(const u32 codepoint)
             : m_Codepoint(codepoint) {}
+        explicit KeyTypedEvent(KeyCode) = delete; // A codepoint already cut to 16 bits.
 
         [[nodiscard("Store this!")]] u32 GetCodepoint() const
         {

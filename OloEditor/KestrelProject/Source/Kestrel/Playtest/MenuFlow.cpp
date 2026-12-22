@@ -330,6 +330,7 @@ namespace Kestrel
             m_Page = Page::Replace;
         else
             m_Requested = PauseAction::Save;
+        m_NameNeedsAnswer = m_Requested != PauseAction::Save;
     }
 
     bool MenuFlow::SaveNamed(Scene& running)
@@ -376,6 +377,7 @@ namespace Kestrel
         // Not while the main menu opens: the paused scene is about to go.
         if (onGame && m_Paused && !m_Returning)
         {
+            m_NameNeedsAnswer = false;
             while (m_Requested == PauseAction::None && !settings.IsOpen() && ui.BeginWaiting())
             {
                 (void)Draw(ui, onGame, settings);
@@ -384,10 +386,11 @@ namespace Kestrel
             if (m_Requested == PauseAction::Save)
             {
                 m_Requested = PauseAction::None;
-                // Closing now would lose what the player just asked to keep.
-                if (!SaveNamed(*m_PausedScene) && !m_Notice->Saving())
-                    return CloseAnswer::Stay;
+                m_NameNeedsAnswer = !SaveNamed(*m_PausedScene);
             }
+            // Closing now would lose what the player just asked to keep.
+            if (m_NameNeedsAnswer && !m_Notice->Saving())
+                return CloseAnswer::Stay;
         }
         m_ClosesAfterSave = m_Notice->Saving();
         if (m_ClosesAfterSave)
