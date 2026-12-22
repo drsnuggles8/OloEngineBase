@@ -56,7 +56,7 @@ void main()
         // A flat layer under the field: the same capped field velocity on the
         // same clock (u_Time) and the same modulation as a hierarchical one.
         FoliageDeformation actual = foliageDeform(vec3(0.0), vertex, pivot, 1.0, mat4(1.0), mat4(1.0));
-        float gust = 1.0 + u_WindGust.x * sin(u_Time * u_WindGust.y * 6.2831853 + pivot.x * 0.05);
+        float gust = 1.0 + u_WindGust.x * sin(u_Time * u_WindGust.y * 6.2831853 - pivot.x * 0.05);
         vec3 expected = u_WindDirection.xyz * min(100.0 * gust, 20.0) * u_WindStrength * vertex.y * 0.1 *
                         (0.8 + 0.2 * sin(u_Time * u_WindSpeed * 0.8 + 1.0));
         o_Result = vec4(actual.Current - expected, 1.0);

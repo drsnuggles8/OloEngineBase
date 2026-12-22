@@ -194,7 +194,7 @@ void main()
     // ---- 2. Gust modulation (time-varying, spatially coherent) ----
     float gustPhase = u_Time * u_GustFrequency * 6.2831853; // 2π
     float spatialPhase = dot(worldPos, u_WindDirection) * 0.05;
-    float gust = 1.0 + u_GustStrength * sin(gustPhase + spatialPhase);
+    float gust = 1.0 + u_GustStrength * sin(gustPhase - spatialPhase);
     wind *= gust;
 
     // ---- 3. Turbulence (noise-driven spatial variation) ----

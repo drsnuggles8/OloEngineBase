@@ -76,7 +76,7 @@ vec3 analyticalWind(vec3 worldPos)
 
     float gustPhase = time * gustFreq * 6.2831853;
     float spatial = dot(worldPos, dir) * 0.05;
-    float gust = 1.0 + gustStr * sin(gustPhase + spatial);
+    float gust = 1.0 + gustStr * sin(gustPhase - spatial);
 
     return dir * speed * gust;
 }
@@ -101,7 +101,7 @@ vec3 analyticalWindAtTime(vec3 worldPos, float time)
 
     float gustPhase = time * gustFreq * 6.2831853;
     float spatial = dot(worldPos, dir) * 0.05;
-    float gust = 1.0 + gustStr * sin(gustPhase + spatial);
+    float gust = 1.0 + gustStr * sin(gustPhase - spatial);
 
     return dir * speed * gust;
 }

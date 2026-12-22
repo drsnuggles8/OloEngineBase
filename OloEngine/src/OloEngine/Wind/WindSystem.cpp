@@ -214,10 +214,10 @@ namespace OloEngine
         glm::vec3 dir = NormalizeOrFallback(settings.Direction);
         f32 speed = settings.Speed;
 
-        // Gust modulation: sine wave with spatial offset
+        // Gust modulation: a sine front that travels downwind
         f32 gustPhase = time * settings.GustFrequency * 6.2831853f; // 2 * PI
         f32 spatialOffset = glm::dot(worldPos, dir) * 0.05f;
-        f32 gust = 1.0f + settings.GustStrength * std::sin(gustPhase + spatialOffset);
+        f32 gust = 1.0f + settings.GustStrength * std::sin(gustPhase - spatialOffset);
 
         return dir * speed * gust;
     }

@@ -28,7 +28,7 @@ vec3 foliageWindOffset(vec3 vertex, vec3 root, vec2 localRootXZ, float phase, fl
     vec3 trunk;
     if (u_WindFlags.w > 0.5)
     {
-        float gust = 1.0 + u_WindGust.x * sin(time * u_WindGust.y * 6.2831853 +
+        float gust = 1.0 + u_WindGust.x * sin(time * u_WindGust.y * 6.2831853 -
                                             dot(root, u_WindDirection.xyz) * 0.05);
         vec3 velocity = u_WindDirection.xyz * u_WindDirection.w * gust;
         velocity *= min(1.0, 20.0 / max(length(velocity), 1e-6));
