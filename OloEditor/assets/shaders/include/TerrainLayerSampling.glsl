@@ -401,7 +401,7 @@ void oloTerrainApplyStandShade(OloTerrainLayerCoords c, float viewDistance, floa
     ao *= 1.0 - 0.45 * shade;
     albedo *= mix(vec3(1.0), vec3(0.36, 0.42, 0.52), shade * farther);
     // The crowns themselves, as dark as the mean impostor before them (oloImpostorCrownShade).
-    albedo *= mix(vec3(1.0), vec3(0.42, 0.52, 0.55), canopy);
+    albedo *= mix(vec3(1.0), vec3(0.44, 0.50, 0.55), canopy);
 }
 
 #endif // OLO_TERRAIN_LAYER_SAMPLING_GLSL

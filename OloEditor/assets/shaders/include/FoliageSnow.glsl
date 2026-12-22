@@ -75,7 +75,7 @@ float oloFoliageSnowCoverFromUp(float load, float up, float clump)
     float held = smoothstep(-0.05, 0.90, up);
     // A dusting whitens clumps on the flattest boughs. Even a full load leaves dark
     // needles between its clumps: a crown that turns solid white reads as a cone.
-    float start = mix(1.45, 0.80, load);
+    float start = mix(1.45, 0.52, load);
     return 0.92 * smoothstep(0.0, 0.10, load) * smoothstep(0.02, 0.30, held) *
            smoothstep(start - 0.22, start + 0.22, held + 0.9 * (clump - 0.5));
 }
@@ -89,7 +89,11 @@ float oloFoliageSnowCover(float load, vec3 faceN, vec3 V, vec3 plantPos, float s
         return 0.0;
     // Fades out where the side turns edge-on, so nothing pops as a card turns over.
     float facing = smoothstep(0.0, 0.12, dot(faceN, V));
-    return snowCatch * facing * oloFoliageSnowCoverFromUp(load, faceN.y, oloFoliageSnowClump(plantPos, pixel));
+    // The map moves snow onto the twigs that hold it. It must not take any away: a leaf
+    // atlas catches about 0.36 on average, and the impostor, which has no such map,
+    // would then stand whiter than the same tree near by.
+    float share = snowCatch >= 1.0 ? 1.0 : mix(0.5, 1.9, snowCatch);
+    return min(share * oloFoliageSnowCoverFromUp(load, faceN.y, oloFoliageSnowClump(plantPos, pixel)), 0.92) * facing;
 }
 
 // The same for one texel of a distance impostor, which holds many sides at once: its
@@ -101,7 +105,7 @@ float oloFoliageSnowCoverSpread(float load, vec3 meanN, float normalLength, vec3
     if (load <= 0.004)
         return 0.0;
     float kept = clamp(normalLength, 0.0, 1.0);
-    float spread = sqrt((1.0 - kept * kept) / 3.0) * 1.2247; // three points with the spread's variance
+    float spread = sqrt((1.0 - kept * kept) / 3.0) * 0.35; // less than its full variance: frame blending shortens it too
     float up = meanN.y * kept;
     float clump = oloFoliageSnowClump(plantPos, pixel);
     float facing = smoothstep(0.0, 0.12, dot(meanN, V));
