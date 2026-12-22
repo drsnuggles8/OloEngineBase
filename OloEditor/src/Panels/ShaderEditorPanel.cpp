@@ -77,29 +77,29 @@ namespace OloEngine
                     }
                     auto shaderName = m_CurrentFilePath.stem().string();
 
-                    bool reloaded = false;
-
-                    // Reload in Renderer3D's library
-                    if (auto& library3D = Renderer3D::GetShaderLibrary(); library3D.Exists(shaderName))
+                    u32 attempted = 0;
+                    u32 succeeded = 0;
+                    for (auto* library : { &Renderer3D::GetShaderLibrary(), &Renderer2D::GetShaderLibrary() })
                     {
-                        library3D.Get(shaderName)->Reload();
-                        reloaded = true;
+                        if (!library->Exists(shaderName))
+                            continue;
+                        ++attempted;
+                        if (library->Get(shaderName)->Reload())
+                            ++succeeded;
                     }
 
-                    // Reload in Renderer2D's library
-                    if (auto& library2D = Renderer2D::GetShaderLibrary(); library2D.Exists(shaderName))
+                    if (attempted == 0)
                     {
-                        library2D.Get(shaderName)->Reload();
-                        reloaded = true;
+                        m_CompileOutput = "Shader '" + shaderName + "' not found in any library.";
                     }
-
-                    if (reloaded)
+                    else if (succeeded == attempted)
                     {
                         m_CompileOutput = "Recompiled '" + shaderName + "' successfully.";
                     }
                     else
                     {
-                        m_CompileOutput = "Shader '" + shaderName + "' not found in any library.";
+                        m_CompileOutput = "Failed to recompile '" + shaderName + "' in " + std::to_string(attempted - succeeded) +
+                                          " of " + std::to_string(attempted) + " libraries. See the log for details.";
                     }
                 }
                 ImGui::EndMenu();

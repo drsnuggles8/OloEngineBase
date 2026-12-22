@@ -84,6 +84,7 @@ namespace Kestrel.UI
         private float m_NoticeTime;
         private ulong m_Return, m_HoverId;
         private ulong m_ReturnLift;
+        private ulong m_PresentedSnow;
         private long m_ReturnVersion;
         private string m_ReturnLabel;
         private readonly Dictionary<ulong, ulong> m_Tests = new Dictionary<ulong, ulong>();
@@ -184,7 +185,9 @@ namespace Kestrel.UI
 
         private void ShowActions(IBuildingView row)
         {
-            bool route = row != null && m_BuildMode?.Construction.IsRouteAsset(row.Id) == true;
+            bool route = row != null && m_BuildMode?.Construction.HasActions(row.Id) == true;
+            bool plant = route && m_BuildMode.Construction.Snow.IsPlant(row.Id);
+            bool grooming = route && m_BuildMode.Construction.Snow.HasOrder(row.Id);
             bool lift = route && m_BuildMode.Construction.IsLift(row.Id);
             // Construction publishes on lifecycle and network changes. Clock
             // ticks alone change the countdown, but never the return graph.
@@ -207,9 +210,9 @@ namespace Kestrel.UI
                 var action = pair.Value;
                 bool visible = route && (key switch
                 {
-                    "Test" => lift,
-                    "Return" => lift && m_Return != 0,
-                    "Edit" => !lift,
+                    "Test" => lift || plant,
+                    "Return" => grooming || (lift && m_Return != 0),
+                    "Edit" => !lift && !plant,
                     _ => true
                 });
                 m_Visibility.SetShown(action.Entity, visible);
@@ -218,7 +221,7 @@ namespace Kestrel.UI
                 action.Button.Interactable = key switch
                 {
                     "Test" => closed,
-                    "Open" => lift ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
+                    "Open" => lift || plant ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
                     "Close" => !closed,
                     "Edit" => closed,
                     _ => true
@@ -227,11 +230,11 @@ namespace Kestrel.UI
                 string label = key switch
                 {
                     "Remove" => opened == 0 ? "Undo build" : "Demolish",
-                    "Return" => m_ReturnLabel,
+                    "Return" => grooming ? m_BuildMode.Construction.Snow.OrderLabel(row.Id) : m_ReturnLabel,
                     "Edit" => closed ? "Edit piste" : "Close to edit",
                     "Close" when closed => "Closed",
                     "Open" when row.Lifecycle == BuildingLifecycle.Open => "Open",
-                    "Open" when lift && closed => "Test first",
+                    "Open" when (lift || plant) && closed => "Test first",
                     "Open" when remaining > 0 => "Wait for test",
                     "Test" when row.Lifecycle == BuildingLifecycle.Open => "Close first",
                     "Test" when !closed => remaining > 0 ? "Testing" : "Passed",
@@ -257,6 +260,11 @@ namespace Kestrel.UI
                 }
                 if (key == "Return")
                 {
+                    if (m_BuildMode?.Construction.Snow.HasOrder(id) == true)
+                    {
+                        m_BuildMode.RouteAction("Groom", id);
+                        break;
+                    }
                     ulong target = InternalCalls.Construction_GetClosedReturn(id);
                     if (target == 0 || target != m_Return)
                         break;
@@ -417,7 +425,7 @@ namespace Kestrel.UI
 
         /// <summary>Puts the HUD in one of the visual evidence stages (#2071), closing everything else:
         /// 0 the mockup view (Build menu on Lifts and a selected lift), 1 Research with an overlay legend,
-        /// 2 the Theme popover, 3 the Advance dialog. The pause menu is the app shell's (#1759). Presentation only.</summary>
+        /// 2 the Theme popover, 3 the Advance dialog, 4 a piste's night shift. The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
         {
             FindDock();
@@ -444,6 +452,10 @@ namespace Kestrel.UI
                 case 2:
                     m_Theme.SetOpen(true);
                     break;
+                case 4:
+                    Select(-1, liftConstruction);
+                    m_ShowDetail = true;
+                    break;
                 case 3:
                     if (m_View.ClockAvailable)
                         m_Advance.Open(m_View);
@@ -455,6 +467,11 @@ namespace Kestrel.UI
         }
 
         /// <summary>Which panels are open, for the visual evidence test to check a stage before capturing it.</summary>
+        internal bool ShowsGroomingOrder() =>
+            m_BuildMode?.Construction.Snow.HasOrder(SelectedBuildingId) == true &&
+            m_Actions.TryGetValue("Return", out var action) && m_Visibility.IsShown(action.Entity) &&
+            action.Button?.Interactable == true && m_ShowDetail;
+
         internal string OpenPanels() =>
             $"menu={m_Dock?.IsMenuOpen} lift={m_Visibility.IsShown(m_LiftPanel)} research={m_Research.IsOpen} theme={m_Theme.IsOpen} " +
             $"advance={m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog)} " +
@@ -566,8 +583,10 @@ namespace Kestrel.UI
             // The player's UI text scale re-lays the top bar out, even while the clock is paused.
             int textScale = (int)Math.Round(KestrelChrome.RenderedFontSize(100.0f));
             var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Feed.DismissedCount, textScale);
-            if (m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState) || m_Advance.Revision != m_PresentedAdvance)
+            ulong snow = m_BuildMode?.Construction.Snow.Version ?? 0;
+            if (snow != m_PresentedSnow || m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState) || m_Advance.Revision != m_PresentedAdvance)
             {
+                m_PresentedSnow = snow;
                 m_PresentedRevision = m_View.Revision;
                 m_PresentedUiState = uiState;
                 m_PresentedAdvance = m_Advance.Revision;
@@ -997,7 +1016,10 @@ namespace Kestrel.UI
                 content = InfoPanel.ForLift(selected);
             else
                 content = InfoPanel.ForBuilding(building);
-            SetText(m_LiftEyebrow, PanelEyebrow(route, isLift, lift != null));
+            bool plant = building != null && m_BuildMode?.Construction.Snow.IsPlant(building.Id) == true;
+            if (building != null && m_BuildMode != null)
+                content = m_BuildMode.Construction.Snow.Describe(building, content);
+            SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : PanelEyebrow(route, isLift, lift != null));
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);
             SetText(m_LiftSummary, content.Summary);
@@ -1015,8 +1037,8 @@ namespace Kestrel.UI
             // Lay the panel out top to bottom, skipping what this selection does not have.
             const float x = KestrelStyle.PanelInset, width = KestrelStyle.LiftPanelWidth - 2 * KestrelStyle.PanelInset;
             float y = KestrelStyle.LiftStateTop;
-            m_Visibility.SetShown(m_LiftStateHeading?.Entity, route);
-            if (route)
+            m_Visibility.SetShown(m_LiftStateHeading?.Entity, route || plant);
+            if (route || plant)
             {
                 y += 14;
                 int tiles = 0;

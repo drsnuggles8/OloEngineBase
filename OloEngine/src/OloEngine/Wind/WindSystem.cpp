@@ -65,6 +65,15 @@ namespace OloEngine
         s_Data.m_AccumulatedTime = 0.0f;
         s_Data.m_Initialized = true;
 
+        // Keep the registered shader alive for repair by name. Until then
+        // even a consumer before the first update must see disabled wind.
+        if (!s_Data.m_GenerateShader->IsValid())
+        {
+            s_Data.m_WindUBO->SetData(&s_Data.m_GPUData, WindUBOData::GetSize());
+            OLO_CORE_WARN("Wind generation disabled until Wind_Generate reloads successfully");
+            return;
+        }
+
         OLO_CORE_INFO("WindSystem initialized (128^3 RGBA16F wind field)");
     }
 
@@ -113,6 +122,7 @@ namespace OloEngine
         }
 
         // Pack UBO data
+        const bool enabled = settings.Enabled && s_Data.m_GenerateShader->IsValid();
         const auto oldGPU = s_Data.m_GPUData;
         auto& gpu = s_Data.m_GPUData;
         gpu.DirectionAndSpeed = glm::vec4(safeDir, settings.Speed);
@@ -120,7 +130,7 @@ namespace OloEngine
                                           settings.TurbulenceIntensity, settings.TurbulenceScale);
         gpu.GridMinAndSize = glm::vec4(gridMin, settings.GridWorldSize);
         gpu.TimeAndFlags = glm::vec4(s_Data.m_AccumulatedTime,
-                                     settings.Enabled ? 1.0f : 0.0f,
+                                     enabled ? 1.0f : 0.0f,
                                      static_cast<f32>(resolvedResolution),
                                      s_Data.m_PrevAccumulatedTime);
 
@@ -133,7 +143,7 @@ namespace OloEngine
         // Upload UBO
         s_Data.m_WindUBO->SetData(&gpu, WindUBOData::GetSize());
 
-        if (!settings.Enabled)
+        if (!enabled)
         {
             return; // UBO uploaded with Enabled=0; consumers will skip sampling
         }
@@ -184,7 +194,7 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        if (s_Data.m_Initialized && s_Data.m_WindField)
+        if (s_Data.m_Initialized && s_Data.m_GenerateShader->IsValid())
         {
             s_Data.m_WindField->Bind(ShaderBindingLayout::TEX_WIND_FIELD);
         }

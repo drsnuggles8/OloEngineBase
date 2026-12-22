@@ -151,6 +151,8 @@ namespace Kestrel
         private ulong m_CatalogGeneration;
         private int m_Count;
 
+        public readonly SnowServiceView Snow = new SnowServiceView();
+        public bool HasActions(ulong id) => IsRouteAsset(id) || Snow.IsPlant(id);
         public long Version { get; private set; }
         private ulong m_BuildingVersion;
         public uint Undo => m_Undo?[0] ?? 0;
@@ -161,6 +163,8 @@ namespace Kestrel
 
         public void Refresh(BuildToolCatalog catalog)
         {
+            if (Snow.Refresh())
+                ++Version;
             ulong version = GameState.GetVersion(Buildings);
             if (version != m_BuildingVersion)
             {

@@ -206,7 +206,7 @@ namespace Kestrel::Guests
             KestrelRng& Rng;
             TArray<i32>& Utilities; // scratch, kept in the component
             TArray<u32>& Options;
-            const Snow::Field* Snowpack = Snow::Find(World);
+            Snow::Field* Snowpack = Snow::Find(World);
             const KestrelWeatherComponent* Climate = Weather::Find(World);
             std::array<u32, 24> Exposure{}; // shared hourly weather, lazy within the tick
         };
@@ -290,7 +290,7 @@ namespace Kestrel::Guests
             Depart(context, guest, Departure::Injured);
         }
 
-        Snow::Quality SurfaceAt(const Context& context, const RoutingSegment& segment)
+        Snow::Quality SkiSurface(Context& context, const RoutingSegment& segment, u64 guestId)
         {
             // Flat headless networks need no terrain or snow field. A real
             // bare cell is a distinct quality, even at the edge of the map.
@@ -303,7 +303,11 @@ namespace Kestrel::Guests
             { return std::min(static_cast<i32>(fraction * Snow::kResolution), Snow::kResolution - 1); };
             const auto& field = *context.Snowpack;
             const i32 index = field.Grid.Index(cell(uv->x), cell(uv->y));
-            return Snow::Classify(field.Grid[index].Snow, field.Wear[index]);
+            const auto surface = Snow::Classify(field.Grid[index].Snow, field.Wear[index]);
+            // One pass at the same sample the guest judged. Alternate banks
+            // by stable identity without consuming any route or incident draws.
+            Snow::RecordTraffic(*context.Snowpack, { cell(uv->x), cell(uv->y), 1, segment.SnowWidthMetres, (guestId & 1) ? 1 : -1 });
+            return surface;
         }
 
         void StartSkiing(Context& context, Guest& guest, const RoutingSegment& segment, u64 at)
@@ -315,7 +319,7 @@ namespace Kestrel::Guests
             guest.Destination = context.Guests.Routing.NodeIds[static_cast<i32>(segment.To)];
             guest.Since = at;
             guest.WakeAt = at + SpeedTravel(guest, segment.Travel);
-            const Snow::Quality surface = SurfaceAt(context, segment);
+            const Snow::Quality surface = SkiSurface(context, segment, guest.Id);
             const i32 quality = RunMood(guest, segment.AssessedRank) - (surface == Snow::Quality::Ice ? 8 : 0);
             if (quality < 0)
             {
