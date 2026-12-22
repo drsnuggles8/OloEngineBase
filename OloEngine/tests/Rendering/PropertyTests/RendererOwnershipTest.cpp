@@ -115,8 +115,7 @@ namespace OloEngine::Tests
                 mesh.m_MeshSource = cube->GetMeshSource();
             m_Cube.AddComponent<MaterialComponent>();
 
-            // Deferred: the only path that records per-entity previous
-            // transforms, so the only one where the scene owner is non-empty.
+            // Exercise the G-buffer velocity consumer of the cube's GPU Scene poses.
             Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
             Renderer3D::ApplyRendererSettings();
 
