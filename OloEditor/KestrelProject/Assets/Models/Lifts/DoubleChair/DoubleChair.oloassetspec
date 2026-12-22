@@ -1,5 +1,5 @@
 # Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2150).
-# Size is each part's bounding box in metres (x, y up, z along the line). Footprint is the ground
+# Size is each part's bounding box in metres (x, y above ground, z along the line). Footprint is the ground
 # rectangle [x0, z0, x1, z1] the part stands in, which the lift tool reserves (#1741); a carrier hangs.
 # CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
 # Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
@@ -8,7 +8,7 @@ AssetSpec:
   Parts:
     - Mesh: DoubleChairTower.gltf
       Kind: LiftTower
-      Size: [4.5, 12.23, 2.96]
+      Size: [4.5, 10.93, 2.96]
       Footprint: [-1.3, -1.3, 1.3, 1.3]
       CloseUps:
         - [4.6, 11.6, 3.8, 1.2, 10.4, 0, 42]

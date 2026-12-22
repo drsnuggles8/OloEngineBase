@@ -1,5 +1,5 @@
 # Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2150).
-# Size is each part's bounding box in metres (x, y up, z along the line). Footprint is the ground
+# Size is each part's bounding box in metres (x, y above ground, z along the line). Footprint is the ground
 # rectangle [x0, z0, x1, z1] the part stands in, which the lift tool reserves (#1741); a carrier hangs.
 # CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
 # Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
@@ -8,7 +8,7 @@ AssetSpec:
   Parts:
     - Mesh: TBarTower.gltf
       Kind: LiftTower
-      Size: [3.26, 8.79, 1.05]
+      Size: [3.26, 7.49, 1.05]
       Footprint: [-0.6, -0.6, 0.6, 0.6]
       CloseUps:
         - [2.8, 7.7, 2.9, 0.4, 6.7, 0, 42]
@@ -25,8 +25,8 @@ AssetSpec:
       Kind: LiftCarrier
       Size: [1.16, 3.05, 0.38]
       CloseUps:
-        - [0.8, -0.9, 1.5, 0.03, -1.25, 0, 42]
-        - [0.8, -2.5, 1.4, 0, -2.8, 0, 45]
+        - [0.5, -1.0, 0.95, 0.03, -1.22, 0, 42]
+        - [0.5, -2.62, 0.85, 0.03, -2.86, 0, 45]
       Reference: docs/content/reference/t-bar-kalte-herberge-1971.jpg
       Notes:
         Good: >-

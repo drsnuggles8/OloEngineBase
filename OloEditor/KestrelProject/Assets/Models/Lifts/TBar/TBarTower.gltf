@@ -66,7 +66,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 6781,
+   "count": 6837,
    "max": [
     1.6349948644638062,
     7.48799991607666,
@@ -74,7 +74,7 @@
    ],
    "min": [
     -1.63471519947052,
-    -0.5,
+    -1.2999999523162842,
     -0.5249999761581421
    ],
    "type": "VEC3"
@@ -82,51 +82,51 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 6781,
+   "count": 6837,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 6781,
+   "count": 6837,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 13668,
+   "count": 13752,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 81372,
+   "byteLength": 82044,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 81372,
-   "byteOffset": 81372,
+   "byteLength": 82044,
+   "byteOffset": 82044,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 54248,
-   "byteOffset": 162744,
+   "byteLength": 54696,
+   "byteOffset": 164088,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 27336,
-   "byteOffset": 216992,
+   "byteLength": 27504,
+   "byteOffset": 218784,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 244328,
+   "byteLength": 246288,
    "uri": "TBarTower.bin"
   }
  ],

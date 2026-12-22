@@ -452,9 +452,8 @@ def double_chair(b: Builder):
     front = 0.10
     b.pipe([(out, -0.42, back(-0.42)), (out, -0.60, back(-0.60)), (0.0, -0.90, back(-0.90)), (0.0, -1.62, back(-1.62)), (0.0, seat_y - 0.05, tail), (0.0, seat_y - 0.035, front)], 0.0215, CREAM, sides=10, bend=0.14, steps=4)
     b.tube((0, -1.00, back(-1.00)), (0, -1.34, back(-1.34)), 0.0275, GREEN, sides=10)
-    b.box((0.0, -1.40, back(-1.40) - 0.030), (0.17, 0.10, 0.006), ZINC)
-    with b.push((0.0, -1.40, back(-1.40) - 0.0335), 180):
-        b.card([(-0.08, -0.045, 0), (0.08, -0.045, 0), (0.08, 0.045, 0), (-0.08, 0.045, 0)], "TrimLift:plate")
+    with b.push((0.0, -1.40, back(-1.40) - 0.033), 180):
+        b.picture(-0.08, -0.045, 0.16, 0.09, 0.0, 0.006, "TrimLift:plate", ZINC, margin=0.005, chamfer=0.001)
     # The bench: a bent tube at each end and a rail along the top of the back, under the seat and at its front.
     for side in (-1, 1):
         x = side * half
