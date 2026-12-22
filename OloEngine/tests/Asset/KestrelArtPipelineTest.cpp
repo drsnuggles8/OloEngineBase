@@ -5,7 +5,10 @@
 #include "../TestTempDir.h"
 
 #include "OloEngine/Asset/AssetRegistry.h"
+#include "OloEngine/Asset/Interchange/MeshImporterRegistry.h"
 #include "OloEngine/Asset/Validation/AssetValidation.h"
+#include "OloEngine/Renderer/MeshOptimization.h"
+#include "OloEngine/Renderer/MeshSource.h"
 
 #include <nlohmann/json.hpp>
 #include <stb_image/stb_image_write.h>
@@ -99,6 +102,31 @@ namespace
         for (const char* pilot : { "Models/Lifts/SingleChair/SingleChair.oloassetspec", "Models/Buildings/Hut/Hut.oloassetspec",
                                    "Models/Skier/Skier.oloassetspec" })
             EXPECT_NE(std::ranges::find(specs, pilot), specs.end()) << pilot << " is a #1930 pilot asset and needs a spec";
+    }
+
+    // A triangle without texture area has no gradient, so its normal map is dropped (#2147: tubes
+    // with an odd number of sides lost a strip each, 670 triangles on the ski rack). Slivers of
+    // the snow surfaces stay under one in a thousand.
+    TEST(KestrelArtPipeline, GeneratedPartsKeepTextureAreaOnTheirTriangles)
+    {
+        const fs::path project = StageProject("texture-area");
+        sizet parts = 0;
+        for (const std::string& spec : CommittedSpecs())
+        {
+            for (const PartSpec& part : LoadAssetSpec(project / "Assets" / spec).Parts)
+            {
+                if (part.Kind.ToView() == "Character")
+                    continue; // painted with a colour swatch, #1748's
+                SCOPED_TRACE(part.Mesh.ToStdString());
+                const MeshImportResult result = MeshImporterRegistry::Get().Import(fs::path(part.Mesh.ToStdString()));
+                ASSERT_TRUE(result.Succeeded()) << result.Error;
+                const auto stats = MeshOptimization::AnalyzeDegenerateTriangles(*result.Source);
+                ASSERT_GT(stats.TriangleCount, 0u);
+                EXPECT_LE(stats.ZeroUvAreaCount * 1000, stats.TriangleCount) << stats.ZeroUvAreaCount << " of " << stats.TriangleCount;
+                ++parts;
+            }
+        }
+        EXPECT_GE(parts, 20u);
     }
 
     // Every building the build mode offers draws its validated model: Buildings.olocontent's Mesh

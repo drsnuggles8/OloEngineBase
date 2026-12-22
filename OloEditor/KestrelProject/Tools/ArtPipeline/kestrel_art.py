@@ -339,13 +339,16 @@ class Builder:
         """Trim UVs for a swept tube: U is the distance along it, V goes round and back.
 
         A strip cannot tile round a circumference, so V runs up the band over half the turn and
-        down again over the other half: continuous everywhere, mirrored once.
+        down again over the other half: continuous everywhere, mirrored once. The turning point is
+        a vertex: with an odd number of sides and the turn halfway along a face, both edges of that
+        face would get the same V, and a face without V extent has no normal map.
         """
         sheet, band = material.split(":")
         if TRIMS[sheet][band].cell:
             raise ValueError(f"{material} is a cell, used once; a tube needs a band that repeats along its length")
         u0, v0, _, v1 = self._band_rect(material)
         sides = len(rings[0])
+        turn = (sides + 1) // 2
         reach = min(1.0, math.pi * radius * PIXELS_PER_METRE / max(1.0, (v1 - v0) * SHEET))
         first = rings[0][0].co
         start = _hash01(first.x, first.y, first.z)
@@ -355,8 +358,7 @@ class Builder:
         for ring, distance in zip(rings, distances):
             for k, vert in enumerate(ring):
                 u[vert] = start + distance / SHEET_METRES
-                t = 2 * k / sides
-                v[vert] = v0 + height * (t if t <= 1 else 2 - t)
+                v[vert] = v0 + height * (k / turn if k <= turn else (sides - k) / (sides - turn))
         for f in faces:
             self._set_uv(f, {vert: (u[vert], v[vert]) for vert in f.verts})
 
