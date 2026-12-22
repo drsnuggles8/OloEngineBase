@@ -227,7 +227,7 @@ namespace Kestrel::Guests
         u64 AccessNode = 0;
         u32 Tier = 1;
         std::array<u32, 3> BandSharesPercent{ 35, 40, 25 };
-        u32 Count = 0;
+        u64 Count = 0; // a large market can send more in one long tick than u32 holds
         bool SeasonPassHolder = false;
         i64 DayPassPrice = 0;
         i64 ReferenceDayPrice = 500;

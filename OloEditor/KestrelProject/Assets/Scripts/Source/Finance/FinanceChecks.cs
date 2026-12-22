@@ -66,13 +66,14 @@ namespace Kestrel
                     Line("Profit or loss") == "1,968" && Line("Paid for building") == "-1,600" && Line("Change in cash") == "375", "the lines and their totals");
 
             // Demand names both sides of the choice, the option to stay at home included (G-03).
-            string demand = FinanceText.Demand(Demand(390, 222, snow: -4, weather: 5, weekday: 16_500), Pass(800, 500));
+            string demand = FinanceText.Demand(Demand(390, 222, snow: -4, weather: 5, weekday: 16_500), 800, 500);
             Require(demand.StartsWith("Today 612 considered a visit: 390 came, 222 stayed at home.") &&
                     demand.Contains("In your favour: the weekend, clear weather.") &&
                     demand.Contains("Against: thin snow, a day pass above the usual price."), demand);
-            Require(FinanceText.Demand(Demand(0, 0, season: 0), null).Contains("ski season is over"), "off season is said");
-            Require(!FinanceText.Demand(Demand(1, 1), null).Contains("season pass"), "nobody holds a season pass: not a zero, nothing");
-            Require(FinanceText.Demand(null, null).Contains("unavailable"), "a world without an economy is said");
+            Require(FinanceText.Demand(Demand(0, 0, season: 0), 500, 500).Contains("ski season is over"), "off season is said");
+            Require(!FinanceText.Demand(Demand(1, 1), 500, 500).Contains("pass"), "no season-pass holders and the usual price: nothing to say of either");
+            Require(!FinanceText.Demand(Demand(1, 1), null, 500).Contains("price"), "a price nobody was asked is no reason");
+            Require(FinanceText.Demand(null, null, null).Contains("unavailable"), "a world without an economy is said");
             Require(FinanceText.PassNote(Pass(300, 500)).StartsWith("Below the usual 5: more buy\nSold today 12, 36"), FinanceText.PassNote(Pass(300, 500)));
 
             var date = new ResortDate(1950, 1, 14, 0);

@@ -878,17 +878,19 @@ namespace Kestrel::Economy
         void AdmitDayPoolSlice(const DayPoolSliceContext& ctx, u64 dailyCount, u32 shareBp,
                                u64& candCredit, u64& visCredit, bool returning)
         {
+            // Counts stay 64-bit: one tick can span the whole arrival window, and the
+            // largest market sends 25 billion through it.
             candCredit += dailyCount * ctx.Dt;
-            const u32 candidatesNow = static_cast<u32>(candCredit / ctx.WindowLen);
+            const u64 candidatesNow = candCredit / ctx.WindowLen;
             candCredit %= ctx.WindowLen;
             if (candidatesNow == 0)
                 return;
 
-            u32 travelersNow = 0;
+            u64 travelersNow = 0;
             if (shareBp > 0)
             {
-                visCredit += static_cast<u64>(candidatesNow) * shareBp;
-                travelersNow = std::min<u32>(candidatesNow, static_cast<u32>(visCredit / 10'000));
+                visCredit += candidatesNow * shareBp;
+                travelersNow = std::min(candidatesNow, visCredit / 10'000);
                 visCredit %= 10'000;
             }
 
@@ -924,6 +926,11 @@ namespace Kestrel::Economy
             ctx.Economy.CandidatesToday += candidatesNow;
             ctx.Economy.VisitingToday += admitted;
             ctx.Economy.ChoseNotToVisitToday += (candidatesNow - admitted);
+            if (ctx.DayPassDef)
+            {
+                ctx.Economy.DayPassAskedToday += candidatesNow;
+                ctx.Economy.DayPassAskedSum += static_cast<Ledger::Money>(candidatesNow) * ctx.DayPrice;
+            }
             if (returning)
                 ctx.Economy.ReturningVisitorsToday += admitted;
         }
@@ -1418,6 +1425,8 @@ namespace Kestrel::Economy
             economy->ChoseNotToVisitToday = 0;
             economy->ReturningVisitorsToday = 0;
             economy->SeasonPassVisitorsToday = 0;
+            economy->DayPassAskedToday = 0;
+            economy->DayPassAskedSum = 0;
             for (PassPriceRecord& pass : economy->Passes)
             {
                 pass.SoldToday = 0;
@@ -1467,6 +1476,10 @@ namespace Kestrel::Economy
         {
             if (economy.MarketPercent > kMaxMarketPercent)
                 return "the market size is outside its range";
+            if (economy.DayPassAskedToday > economy.CandidatesToday || economy.DayPassAskedSum < 0 ||
+                (economy.DayPassAskedToday == 0 ? economy.DayPassAskedSum != 0
+                                                : static_cast<u64>(economy.DayPassAskedSum) / economy.DayPassAskedToday > static_cast<u64>(kMaxPassPrice)))
+                return "the day pass price asked today is outside its range";
             if (economy.DayOpeningStart != kNoBusinessDay && economy.DayOpeningStart % kSecondsPerDay != 0)
                 return "the current business day does not start at midnight";
             for (i32 i = 0; i < economy.Days.Num(); ++i)
@@ -1571,7 +1584,7 @@ namespace Kestrel::Economy
                 SerializeBool(ar, loan.DistressFacility);
             }
 
-            ar << economy.MarketPercent << economy.DayOpeningStart << economy.DayOpening;
+            ar << economy.MarketPercent << economy.DayPassAskedToday << economy.DayPassAskedSum << economy.DayOpeningStart << economy.DayOpening;
             u32 dayCount = static_cast<u32>(economy.Days.Num());
             ar << dayCount;
             if (ar.IsLoading())
@@ -1993,7 +2006,10 @@ namespace Kestrel::Economy
         day.DayStart = economy->DayOpeningStart;
         day.Candidates = economy->CandidatesToday;
         day.SeasonPassVisitors = economy->SeasonPassVisitorsToday;
-        day.DayPassPrice = PrimaryDayPassPrice(scene).value_or(0);
+        // Not simply the price in force: a change after the arrivals is the next day's.
+        const u64 asked = economy->DayPassAskedToday;
+        day.DayPassPrice = asked > 0 ? static_cast<Ledger::Money>((static_cast<u64>(economy->DayPassAskedSum) + asked / 2) / asked)
+                                     : PrimaryDayPassPrice(scene).value_or(0);
         if (const auto content = Content::ForScene(scene))
         {
             for (const PassPriceRecord& pass : economy->Passes)
@@ -2615,6 +2631,8 @@ namespace Kestrel::Economy
                 hasher.WriteI64(amount);
         };
         hasher.WriteU32(economy->MarketPercent);
+        hasher.WriteU64(economy->DayPassAskedToday);
+        hasher.WriteI64(economy->DayPassAskedSum);
         hasher.WriteU64(economy->DayOpeningStart);
         writeFlows(economy->DayOpening);
         hasher.WriteU64(static_cast<u64>(economy->Days.Num()));

@@ -119,8 +119,10 @@ namespace Kestrel
             return $"{name}, {Money(most)}";
         }
 
-        /// <summary>Who considered a visit today and what decided it (G-03: staying at home is always an option).</summary>
-        public static string Demand(DemandViewSnapshot? demand, PassProductViewRow? dayPass)
+        /// <summary>Who considered a visit today and what decided it (G-03: staying at home is always an option).
+        /// <paramref name="asked"/> is the day pass price they were asked and <paramref name="usual"/> the one the
+        /// region is used to; the price is no reason when either is unknown.</summary>
+        public static string Demand(DemandViewSnapshot? demand, long? asked, long? usual)
         {
             if (!(demand is DemandViewSnapshot d) || !d.Present)
                 return "Demand is unavailable: this world has no resort economy.";
@@ -143,8 +145,8 @@ namespace Kestrel
             Weigh((long)d.SeasonBasisPoints - 10_000, "high season", "early or late season");
             Weigh(d.SnowModifierPoints, "good snow", "thin snow");
             Weigh(d.WeatherModifierPoints, "clear weather", "bad weather");
-            if (dayPass is PassProductViewRow pass)
-                Weigh(pass.ReferencePrice - pass.EffectivePrice, "a day pass below the usual price", "a day pass above the usual price");
+            if (asked is long price && usual is long reference)
+                Weigh(reference - price, "a day pass below the usual price", "a day pass above the usual price");
             string why = (draws.Count > 0 ? $"In your favour: {string.Join(", ", draws)}. " : "") +
                          (deters.Count > 0 ? $"Against: {string.Join(", ", deters)}." : "");
             var loyal = new List<string>();

@@ -149,8 +149,8 @@ namespace Kestrel::BusinessAudit
             seasonPasses += day.SeasonPassesSold;
             meals += day.Meals;
             moodSum += day.Satisfaction * day.Visitors;
-            // The lab never changes the price during opening hours, so the price a
-            // day closed at is the price its passes were sold at.
+            // The lab never changes the price during opening hours, so every pass of a
+            // day was sold at the one price its candidates were asked.
             dayPassTakings += static_cast<i64>(day.DayPassesSold) * day.DayPassPrice;
             Add(total, day.Flows);
             const CalendarDate date = Calendar::DateOf(day.DayStart, calendar);

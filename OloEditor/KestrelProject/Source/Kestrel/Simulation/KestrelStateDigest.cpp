@@ -81,7 +81,7 @@ namespace Kestrel::StateDigest
             "Passes:u64[ProductId:string,Price:i64,HasCustomPrice:u8,SoldToday:u64,RevenueToday:i64],"
             "Loans:u64[LoanId:u64,ProductId:string,Principal:i64,OriginalPrincipal:i64,AnnualInterestBasisPoints:u32,"
             "TermMonths:u32,MonthsElapsed:u32,OriginatedMonthIndex:i32,InterestRemainder:i64,DistressFacility:u8],"
-            "MarketPercent:u32,DayOpeningStart:u64,DayOpening:i64[7],Days:u64[DayStart:u64,Candidates:u64,Visitors:u64,SeasonPassVisitors:u64,"
+            "MarketPercent:u32,DayPassAskedToday:u64,DayPassAskedSum:i64,DayOpeningStart:u64,DayOpening:i64[7],Days:u64[DayStart:u64,Candidates:u64,Visitors:u64,SeasonPassVisitors:u64,"
             "DayPassesSold:u64,SeasonPassesSold:u64,Meals:u64,TopComplaintGuests:u64,DayPassPrice:i64,Flows:i64[7],Satisfaction:u32,TopComplaint:u32];"
             "Kestrel.Guests:DayPassPrice:i64,NextSerial:u64,UnpostedRevenue:i64,ArrivedToday:u64,DeclinedToday:u64,LeftToday:u64[7],"
             "RunsToday:u64,RidesToday:u64,DivertedToday:u64,ReroutedToday:u64,TurnedAwayToday:u64,RevenueToday:i64,PeakToday:u32,RecoveredOvernight:u64,"

@@ -608,7 +608,10 @@ namespace Kestrel
                 SetInteractable(m_PassLess[i], row != null && price > 0);
                 SetInteractable(m_PassMore[i], row != null);
             }
-            SetText(m_Headline, FinanceText.Wrap(FinanceText.Demand(m_Demand.Current, Pass(0))));
+            // The day in progress knows what today's visitors were asked; the price in
+            // force can be newer than their choice.
+            long? asked = m_Days.Count > 0 && !m_Days.Row(m_Days.Count - 1).Closed ? m_Days.Row(m_Days.Count - 1).DayPassPrice : (long?)null;
+            SetText(m_Headline, FinanceText.Wrap(FinanceText.Demand(m_Demand.Current, asked, Pass(0)?.ReferencePrice)));
 
             ResortCalendar? calendar = view?.Calendar;
             for (int column = 0; column < DayColumns; ++column)

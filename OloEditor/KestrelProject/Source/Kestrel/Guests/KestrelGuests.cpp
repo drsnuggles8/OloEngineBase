@@ -1684,9 +1684,9 @@ namespace Kestrel::Guests
         };
 
         std::vector<Guest> pending;
-        pending.reserve(std::min(batch.Count, remainingCapacity));
+        pending.reserve(static_cast<sizet>(std::min<u64>(batch.Count, remainingCapacity)));
 
-        for (u32 i = 0; i < batch.Count; ++i)
+        for (u64 i = 0; i < batch.Count; ++i)
         {
             if (static_cast<u32>(pending.size()) >= remainingCapacity)
             {

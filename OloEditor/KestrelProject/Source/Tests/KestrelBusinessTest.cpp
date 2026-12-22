@@ -421,6 +421,9 @@ namespace Kestrel::Tests
         Click("Finance Pass More 0");
         EXPECT_EQ(Economy::EffectivePassPrice(*m_Scene, "kestrel.pass.day_pass"), 700);
         EXPECT_EQ(Text("Finance Pass Value 0"), "7");
+        EXPECT_EQ(Text("Finance Cell 1 3"), "5") << "today's visitors came before noon and paid 5";
+        EXPECT_EQ(Text("Finance Headline").find("usual price"), std::string::npos)
+            << "the new price kept nobody at home today: " << Text("Finance Headline");
         EXPECT_NE(Text("Finance Pass Note 0").find("Above the usual 5"), std::string::npos) << Text("Finance Pass Note 0");
         EXPECT_NE(Text("Finance Note").find("Day pass costs 7 from now on"), std::string::npos) << Text("Finance Note");
         Click("Finance Pass Less 1");

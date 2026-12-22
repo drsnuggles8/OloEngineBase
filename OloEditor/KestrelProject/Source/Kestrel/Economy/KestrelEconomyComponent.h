@@ -77,10 +77,12 @@ namespace Kestrel::Economy
         u64 SeasonPassesSold = 0;
         u64 Meals = 0;
         u64 TopComplaintGuests = 0;
-        Ledger::Money DayPassPrice = 0; // in force when the day closed
-        Ledger::OperatingLines Flows;   // the day's movements: the days of a month add up to its ledger lines
-        u32 Satisfaction = 0;           // 0 to 1000; meaningless on a day without visitors
-        u32 TopComplaint = 0;           // 0 for none, otherwise Guests::Reason + 1
+        // What those who decided about the day were asked for a day pass: their average
+        // when it changed while they did. Without any, the price in force.
+        Ledger::Money DayPassPrice = 0;
+        Ledger::OperatingLines Flows; // the day's movements: the days of a month add up to its ledger lines
+        u32 Satisfaction = 0;         // 0 to 1000; meaningless on a day without visitors
+        u32 TopComplaint = 0;         // 0 for none, otherwise Guests::Reason + 1
 
         [[nodiscard]] auto operator==(const BusinessDay&) const -> bool = default;
     };
@@ -245,6 +247,14 @@ namespace Kestrel
 
         OLO_SERIALIZE(Skip)
         u64 SeasonPassVisitorsToday = 0;
+
+        // Today's candidates who would have to buy a day pass, and the prices they were
+        // asked, added up. Season-pass holders are not among them.
+        OLO_SERIALIZE(Skip)
+        u64 DayPassAskedToday = 0;
+
+        OLO_SERIALIZE(Skip)
+        Ledger::Money DayPassAskedSum = 0;
 
         OLO_SERIALIZE(Skip)
         i32 SnowModifierPoints = 0;
