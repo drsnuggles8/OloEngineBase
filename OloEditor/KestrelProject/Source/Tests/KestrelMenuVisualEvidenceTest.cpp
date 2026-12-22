@@ -390,7 +390,10 @@ namespace Kestrel::Tests
                 std::cout << "[KestrelMenu] pause edge luminance theme " << t << ": " << pausedEdge << " (game " << gameEdge
                           << ", predicted " << predicted << ")\n";
                 EXPECT_NEAR(pausedEdge, predicted, 2.0) << "the pause menu's shade is not the theme's";
-                EXPECT_LT(pausedEdge, gameEdge - 2.0) << "the pause menu did not dim the game";
+                // How far a shade dims depends on the theme (a light one barely darkens a dark game), so the
+                // bar is half of what this theme's shade should do; an undimmed frame is above it.
+                EXPECT_LT(predicted, gameEdge - 1.0) << "the theme's shade is too weak here for the frame to show a dim";
+                EXPECT_LT(pausedEdge, 0.5 * (gameEdge + predicted)) << "the pause menu did not dim the game";
             }
 #else
             GTEST_SKIP() << "C# scripting disabled in this build";
