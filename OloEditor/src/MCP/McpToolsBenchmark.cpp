@@ -224,8 +224,7 @@ namespace OloEngine::MCP
                     {
                         return Json{ { "__error", "Scene open is not available in this editor build." } };
                     }
-                    const McpSceneOpenResult result = host.Context().OpenSceneFromMcp(scenePath);
-                    return SceneControl::ToJson(result);
+                    return OpenSceneAndNameIt(host.Context(), scenePath);
                 },
                 kBenchmarkMarshalTimeout);
             if (opened.is_object() && opened.contains("__error"))
@@ -246,7 +245,7 @@ namespace OloEngine::MCP
             if (host.Context().GetSceneLoadState)
             {
                 const SceneControl::SceneLoadOutcome load =
-                    AwaitSceneLoaded(host, SceneControl::kSceneLoadSettleFrames, SceneControl::kSceneLoadTimeout);
+                    AwaitSceneLoaded(host, opened.at("installation").get<u64>(), SceneControl::kSceneLoadSettleFrames, SceneControl::kSceneLoadTimeout);
                 if (load.Cancelled)
                 {
                     return ToolResult::Error("Benchmark capture cancelled while the scene was loading.");

@@ -392,12 +392,15 @@ namespace OloEngine::MCP
                     if (host.Context().GetEditorLiveness)
                         *liveness = host.Context().GetEditorLiveness();
                     const McpSceneLoadState load = host.Context().GetSceneLoadState();
-                    return Json{ { "framesSinceOpen", load.FramesSinceOpen }, { "awaiting", load.GroomsAwaitingBuild } };
+                    return Json{ { "framesSinceOpen", load.FramesSinceOpen },
+                                 { "awaiting", load.GroomsAwaitingBuild },
+                                 { "installation", load.Installation } };
                 },
                 pollTimeout);
             probe.Answered = true;
             probe.FramesSinceOpen = state.value("framesSinceOpen", static_cast<u64>(0));
             probe.GroomsAwaitingBuild = state.value("awaiting", 0u);
+            probe.Installation = state.value("installation", static_cast<u64>(0));
             probe.Liveness = *liveness;
         }
         catch (const McpMainThreadTimeout&)
@@ -407,9 +410,20 @@ namespace OloEngine::MCP
         return probe;
     }
 
-    // Waits for the scene the caller just opened to finish loading. Only for a
-    // host with EditorMcpContext::GetSceneLoadState.
-    inline SceneControl::SceneLoadOutcome AwaitSceneLoaded(IAutomationHost& host, u32 settleFrames,
+    // Opens a scene on the main thread and names its installation, in the one job:
+    // a later read could already see the scene that replaced it.
+    inline Json OpenSceneAndNameIt(const EditorMcpContext& context, const std::string& path)
+    {
+        const McpSceneOpenResult opened = context.OpenSceneFromMcp(path);
+        Json result = SceneControl::ToJson(opened);
+        if (opened.Ok && context.GetSceneLoadState)
+            result["installation"] = context.GetSceneLoadState().Installation;
+        return result;
+    }
+
+    // Waits for the scene the caller just opened, `installation`, to finish
+    // loading. Only for a host with EditorMcpContext::GetSceneLoadState.
+    inline SceneControl::SceneLoadOutcome AwaitSceneLoaded(IAutomationHost& host, u64 installation, u32 settleFrames,
                                                            std::chrono::milliseconds budget)
     {
         return SceneControl::AwaitSceneLoad([&host]
@@ -420,7 +434,7 @@ namespace OloEngine::MCP
                                             { return std::chrono::steady_clock::now(); },
                                             [](std::chrono::milliseconds interval)
                                             { std::this_thread::sleep_for(interval); },
-                                            settleFrames, budget);
+                                            installation, settleFrames, budget);
     }
 
     // ---- MCP ToolAnnotations builders (spec 2025-06-18) ---------------------

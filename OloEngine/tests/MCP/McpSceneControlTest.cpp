@@ -449,7 +449,8 @@ namespace
     };
 
     [[nodiscard]] SceneControl::SceneLoadOutcome AwaitFake(FakeLoad& load, u32 settleFrames,
-                                                           std::chrono::milliseconds budget, bool cancelled = false)
+                                                           std::chrono::milliseconds budget, bool cancelled = false,
+                                                           u64 installation = 0)
     {
         return SceneControl::AwaitSceneLoad([&load]
                                             { return load.Poll(); }, [cancelled]
@@ -458,7 +459,7 @@ namespace
                                             { return load.Now; },
                                             [&load](std::chrono::milliseconds step)
                                             { load.Now += step; },
-                                            settleFrames, budget, std::chrono::milliseconds(50));
+                                            installation, settleFrames, budget, std::chrono::milliseconds(50));
     }
 } // namespace
 
@@ -518,6 +519,52 @@ TEST(McpSceneLoadWait, AMinimizedEditorEndsTheWaitAndIsNamed)
     EXPECT_LT(outcome.Seconds, 3.0) << "waited out the 300 s budget for frames that cannot come";
     EXPECT_NE(SceneControl::StillLoadingMessage(outcome).find("minimized"), std::string::npos);
     EXPECT_TRUE(SceneControl::ToJson(outcome)["windowMinimized"].get<bool>());
+}
+
+// Scene B, installed while the wait for scene A ran, has loaded. That says nothing
+// about A, and a capture that took it for A would show the wrong scene.
+TEST(McpSceneLoadWait, ASceneThatReplacedTheOneWaitedOnIsNotItsLoad)
+{
+    constexpr u64 a = 4;
+    constexpr u64 b = 5;
+    SceneLoadProbe loadingA{ true, 1, 3 };
+    loadingA.Installation = a;
+    SceneLoadProbe loadedB{ true, 9, 0 };
+    loadedB.Installation = b;
+    FakeLoad load;
+    load.Script = { loadingA, loadedB };
+    const auto outcome = AwaitFake(load, 2, std::chrono::seconds(60), /*cancelled=*/false, a);
+    EXPECT_FALSE(outcome.Loaded);
+    EXPECT_TRUE(outcome.Superseded);
+    EXPECT_EQ(outcome.Installation, a);
+    EXPECT_EQ(outcome.GroomsAwaitingBuild, 3u) << "scene B's counts were reported as A's";
+    EXPECT_NE(SceneControl::StillLoadingMessage(outcome).find("replaced"), std::string::npos);
+
+    const Json polledForA = SceneControl::LoadStatusToJson(loadedB, a);
+    EXPECT_FALSE(polledForA["loaded"].get<bool>());
+    EXPECT_TRUE(polledForA["superseded"].get<bool>());
+    EXPECT_EQ(polledForA["installation"], b);
+    EXPECT_TRUE(SceneControl::LoadStatusToJson(loadedB, b)["loaded"].get<bool>());
+    EXPECT_TRUE(SceneControl::LoadStatusToJson(loadedB, std::nullopt)["loaded"].get<bool>());
+
+    // An unanswered poll read no installation, so it cannot say "replaced".
+    EXPECT_FALSE(SceneControl::LoadStatusToJson({}, a)["superseded"].get<bool>());
+}
+
+// A scene that loaded before the window was minimized is still loaded.
+TEST(McpSceneLoadWait, AMinimizedWindowDoesNotUnloadALoadedScene)
+{
+    SceneLoadProbe probe{ true, 9, 0 };
+    probe.Liveness.Available = true;
+    probe.Liveness.Iconified = true;
+    const Json status = SceneControl::LoadStatusToJson(probe, std::nullopt);
+    EXPECT_TRUE(status["loaded"].get<bool>());
+    EXPECT_TRUE(status["windowMinimized"].get<bool>());
+    const Json schema = SceneControl::LoadStatusOutputSchema();
+    for (const auto& field : schema["required"])
+    {
+        EXPECT_TRUE(status.contains(field.get<std::string>())) << field;
+    }
 }
 
 TEST(McpSceneLoadWait, ACancelledCallStopsWaiting)

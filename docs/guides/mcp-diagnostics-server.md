@@ -246,7 +246,7 @@ and for what to do when adding a tool.
 | `olo_game_submit_command` | **(consented write)** submit a command to the active game module in the playing world: `command` and its payload struct as `payload` hex. Validated now, applied at the next command point; returns `accepted` with the `id`, or the refusal `reason` ([command-traces.md](command-traces.md#recording-and-replaying)) |
 | `olo_game_command_outcome` | the outcome of a submitted command by `id`: `queued`, `applied`, `refused` with its reason, or `unknown` |
 | `olo_game_trace` | **(consented write)** record a command trace of the playing world: `start` (its state now is the initial save-game), `status`, `cancel`, or `save` with a `path` (a name under `assets/mcp-captures/`, `.json` forced; absolute paths and `..` refused); replay the file with `OloServer --replay-trace` ([command-traces.md](command-traces.md)) |
-| `olo_scene_load_status` | whether the active scene has finished loading: `groomsAwaitingBuild` (bound coats not built, and not drawn, yet) and `loaded`; `answered:false` means a frame outlasted the 2 s poll, which during a load is progress (#1591); `windowMinimized:true` means no frame renders, so `loaded` stays false until the window is restored |
+| `olo_scene_load_status` | whether the active scene has finished loading: `groomsAwaitingBuild` (bound coats not built, and not drawn, yet) and `loaded`; `answered:false` means a frame outlasted the 2 s poll, which during a load is progress (#1591); `windowMinimized:true` means no frame renders until the window is restored: a load still running makes no progress, one that finished before stays loaded. Pass the `load.installation` that `olo_scene_open` returned: when another scene has replaced that one, the answer is `loaded:false`, `superseded:true` instead of the other scene's state |
 | `olo_terrain_voxel_load` | **(consented write)** replace an enabled terrain's voxel override from a VOX1 file using `entity` and `path` (absolute or relative to the editor working directory). Reports `entity`, `chunks`, `undoable`, and `scenePersisted`; invalid data preserves the existing volume. Undoable in Edit mode; the imported volume remains in memory and scene YAML does not persist it |
 | `olo_scene_simulate` | **(consented write)** enter Simulate through the real editor toolbar path, running physics/runtime systems with the editor camera; reports `mode`, `playing`, and `simulating` and settles frames before returning |
 | `olo_reflection_probe_bake` | **(consented write)** synchronously run the real reflection-probe baker for one exact, uniquely named probe entity; non-undoable |
@@ -1327,9 +1327,11 @@ per target scene, and `OLO_EDITOR_AUTOPLAY=1` + a relaunch to reach Play.
   bound coats a few a frame and each undrawn until built. The tool waits that out by
   polling (up to 5 min; an unanswered poll is a long frame, not a failure) and reports
   the wait under `load` (`loaded`, `framesRendered`, `groomsAwaitingBuild`,
-  `unansweredPolls`, `windowMinimized`, `seconds`). A minimized editor renders none of
+  `unansweredPolls`, `windowMinimized`, `installation`, `superseded`, `seconds`). A minimized editor renders none of
   those frames, so the wait ends after 2 s with `windowMinimized: true`. Pass `wait:false` to return as soon as the scene is
-  installed, then poll `olo_scene_load_status` until `loaded` before capturing (#1591).
+  installed (#1591). Whenever `load.loaded` is false, poll `olo_scene_load_status { installation }` with
+  `load.installation` until `loaded` before capturing. The number names this open: if the user or another
+  agent opens a scene in between, the answer is `superseded: true`, not that scene's `loaded`.
 - **`olo_scene_play {}` / `olo_scene_stop {}`** enter / leave Play mode — the same
   `OnScenePlay` / `OnSceneStop` the editor's Play / Stop toolbar buttons drive. This
   is what lets an agent verify anything that **only runs in Play**: physics,

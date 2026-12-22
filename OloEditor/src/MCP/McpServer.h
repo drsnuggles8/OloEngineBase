@@ -278,6 +278,9 @@ namespace OloEngine::MCP
     {
         u64 FramesSinceOpen = 0;
         u32 GroomsAwaitingBuild = 0;
+        // Counts the scenes the editor installed, so a wait can tell the scene it
+        // opened from one that replaced it.
+        u64 Installation = 0;
     };
 
     // The error a main-thread read throws when the main thread did not take it

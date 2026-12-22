@@ -550,6 +550,7 @@ namespace OloEngine
         u64 m_RenderedFrames = 0;
         u64 m_SceneInstalledFrame = 0;
         bool m_SceneInstallPending = false;
+        u64 m_SceneInstallations = 0; // scenes installed so far; names the current one
         // The groom pass's frame tick at the last OnUpdate, and the coats the
         // last frame left waiting for their first build (#1591).
         u64 m_GroomFrameTick = 0;

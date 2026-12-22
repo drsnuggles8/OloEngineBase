@@ -113,7 +113,7 @@ namespace OloEngine::MCP::SceneControl
                                                 "path is also accepted. Parent-directory traversal ('..') is rejected."))
             .Prop("wait", Schema::Bool().Desc("Wait for the opened scene to finish loading (default true): its first frames "
                                               "build what it draws, bound coats a few a frame. false returns once the scene "
-                                              "is installed; poll olo_scene_load_status until 'loaded' before capturing."))
+                                              "is installed; poll olo_scene_load_status with load.installation until 'loaded' before capturing."))
             .Required({ "path" })
             .NoAdditional();
     }
@@ -183,6 +183,7 @@ namespace OloEngine::MCP::SceneControl
         u64 FramesSinceOpen = 0;
         u32 GroomsAwaitingBuild = 0;
         McpEditorLiveness Liveness;
+        u64 Installation = 0; // McpSceneLoadState::Installation of the scene polled
     };
 
     [[nodiscard]] inline bool IsSceneLoaded(const SceneLoadProbe& probe, u32 settleFrames) noexcept
@@ -196,6 +197,10 @@ namespace OloEngine::MCP::SceneControl
         bool Cancelled = false;
         /// The window stayed minimized, so the scene can render no frame (#1871).
         bool Parked = false;
+        /// Another scene replaced the one waited on; its load says nothing here.
+        bool Superseded = false;
+        /// The installation waited on.
+        u64 Installation = 0;
         /// Frames rendered since the scene was installed, at the last answered poll.
         u64 FramesRendered = 0;
         /// Coats still awaiting their first build at the last answered poll.
@@ -210,10 +215,11 @@ namespace OloEngine::MCP::SceneControl
     // drive a load without an editor or a real clock.
     template<typename ProbeFn, typename CancelledFn, typename NowFn, typename SleepFn>
     [[nodiscard]] SceneLoadOutcome AwaitSceneLoad(ProbeFn&& probe, CancelledFn&& cancelled, NowFn&& now, SleepFn&& sleep,
-                                                  u32 settleFrames, std::chrono::milliseconds budget,
+                                                  u64 installation, u32 settleFrames, std::chrono::milliseconds budget,
                                                   std::chrono::milliseconds pollInterval = std::chrono::milliseconds(50))
     {
         SceneLoadOutcome outcome;
+        outcome.Installation = installation;
         const auto start = now();
         const auto deadline = start + budget;
         EditorLiveness::ParkedWait parked;
@@ -229,6 +235,11 @@ namespace OloEngine::MCP::SceneControl
             if (!state.Answered)
             {
                 ++outcome.UnansweredPolls;
+            }
+            else if (state.Installation != installation)
+            {
+                outcome.Superseded = true;
+                break;
             }
             else
             {
@@ -263,6 +274,10 @@ namespace OloEngine::MCP::SceneControl
 
     [[nodiscard]] inline std::string StillLoadingMessage(const SceneLoadOutcome& outcome)
     {
+        if (outcome.Superseded)
+        {
+            return "The scene opened, but another scene replaced it before it finished loading";
+        }
         if (outcome.Parked)
         {
             return "The scene opened but renders no frames, because the editor window is minimized; restore the window";
@@ -277,6 +292,8 @@ namespace OloEngine::MCP::SceneControl
             { "loaded", outcome.Loaded },
             { "cancelled", outcome.Cancelled },
             { "windowMinimized", outcome.Parked },
+            { "superseded", outcome.Superseded },
+            { "installation", outcome.Installation },
             { "framesRendered", outcome.FramesRendered },
             { "groomsAwaitingBuild", outcome.GroomsAwaitingBuild },
             { "polls", outcome.Polls },
@@ -291,12 +308,51 @@ namespace OloEngine::MCP::SceneControl
             .Prop("loaded", Schema::Bool().Desc("Frames have rendered since the scene was installed and no bound coat awaits its first build."))
             .Prop("cancelled", Schema::Bool())
             .Prop("windowMinimized", Schema::Bool().Desc("The wait was given up because the editor window is minimized: it renders no frames until restored."))
+            .Prop("superseded", Schema::Bool().Desc("Another scene replaced this one before it finished loading; the editor no longer shows it."))
+            .Prop("installation", Schema::Int().Min(0).Desc("Names this open of the scene; pass it to olo_scene_load_status."))
             .Prop("framesRendered", Schema::Int().Min(0).Desc("Frames rendered since the scene was installed, at the last answered poll."))
             .Prop("groomsAwaitingBuild", Schema::Int().Min(0).Desc("Bound coats the groom pass has not built yet; they are not drawn until built."))
             .Prop("polls", Schema::Int().Min(0))
             .Prop("unansweredPolls", Schema::Int().Min(0).Desc("Polls the main thread did not take in time: frames that outlasted the poll."))
             .Prop("seconds", Schema::Number().Min(0))
-            .Required({ "loaded", "cancelled", "windowMinimized", "framesRendered", "groomsAwaitingBuild", "polls", "unansweredPolls", "seconds" });
+            .Required({ "loaded", "cancelled", "windowMinimized", "superseded", "installation", "framesRendered", "groomsAwaitingBuild", "polls", "unansweredPolls", "seconds" });
+    }
+
+    // The olo_scene_load_status answer. `expected`: the installation the caller
+    // opened, so a scene that replaced it never reads as that one loaded.
+    [[nodiscard]] inline Json LoadStatusToJson(const SceneLoadProbe& probe, std::optional<u64> expected)
+    {
+        const bool superseded = probe.Answered && expected && *expected != probe.Installation;
+        return Json{
+            { "answered", probe.Answered },
+            { "loaded", !superseded && IsSceneLoaded(probe, kSceneLoadSettleFrames) },
+            { "superseded", superseded },
+            { "installation", probe.Installation },
+            { "framesSinceOpen", probe.FramesSinceOpen },
+            { "groomsAwaitingBuild", probe.GroomsAwaitingBuild },
+            { "windowMinimized", probe.Liveness.Available && probe.Liveness.Iconified },
+        };
+    }
+
+    [[nodiscard]] inline Schema::Node LoadStatusInputSchema()
+    {
+        return Schema::Object()
+            .Prop("installation", Schema::Int().Min(0).Desc("The load.installation olo_scene_open returned. When another scene has replaced that one, "
+                                                            "the answer is loaded:false, superseded:true. Omitted: the scene open now, whichever it is."))
+            .NoAdditional();
+    }
+
+    [[nodiscard]] inline Schema::Node LoadStatusOutputSchema()
+    {
+        return Schema::Object()
+            .Prop("answered", Schema::Bool().Desc("The main thread took the poll within 2 s."))
+            .Prop("loaded", Schema::Bool().Desc("Answered, frames of this scene have rendered, and no bound coat awaits its first build."))
+            .Prop("superseded", Schema::Bool().Desc("Another scene replaced the 'installation' asked about: open it again, polling will not load it."))
+            .Prop("installation", Schema::Int().Min(0).Desc("The installation of the scene open now (0 when not answered)."))
+            .Prop("framesSinceOpen", Schema::Int().Min(0).Desc("Frames rendered since the editor installed the active scene."))
+            .Prop("groomsAwaitingBuild", Schema::Int().Min(0).Desc("Bound coats not built (and not drawn) yet."))
+            .Prop("windowMinimized", Schema::Bool().Desc("The editor window is minimized and renders no frame until it is restored: a load still running makes no progress, one that finished before stays loaded."))
+            .Required({ "answered", "loaded", "superseded", "installation", "framesSinceOpen", "groomsAwaitingBuild", "windowMinimized" });
     }
 
     [[nodiscard]] inline Json ToJson(const McpScenePlayResult& result)

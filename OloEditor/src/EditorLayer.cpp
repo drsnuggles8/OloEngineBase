@@ -1016,7 +1016,7 @@ namespace OloEngine
             mcpContext.GetSceneLoadState = [this]() -> MCP::McpSceneLoadState
             {
                 const u64 rendered = m_SceneInstallPending ? 0u : m_RenderedFrames - std::min(m_RenderedFrames, m_SceneInstalledFrame);
-                return { rendered, m_GroomsAwaitingBuild };
+                return { rendered, m_GroomsAwaitingBuild, m_SceneInstallations };
             };
             mcpContext.GetEditorPanels = [this]() -> std::vector<MCP::McpEditorPanelState>
             { return GetMcpEditorPanels(); };
@@ -5502,6 +5502,7 @@ namespace OloEngine
     void EditorLayer::SetEditorScene(const Ref<Scene>& scene, bool clearHistory)
     {
         m_SceneInstallPending = true; // a scene-load wait counts this scene's rendered frames (#1591)
+        ++m_SceneInstallations;
         OLO_CORE_ASSERT(scene, "EditorLayer ActiveScene cannot be null");
 
         // Reset hovered entity before changing scenes to prevent accessing stale registry
