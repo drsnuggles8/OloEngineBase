@@ -31,6 +31,8 @@ for flag in [a for a in argv[1:] if a.startswith("--")]:
     elif key == "shot":
         shots.append([float(v) for v in value.split(",")])
 
+CLEARANCE = 1.2  # metres between a hanging part and the snow below it
+
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 cursor = 0.0
@@ -40,11 +42,15 @@ for path in files:
     bpy.ops.import_scene.gltf(filepath=str(path))
     new = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
     xs = [(o.matrix_world @ Vector(c)).x for o in new for c in o.bound_box]
+    zs = [(o.matrix_world @ Vector(c)).z for o in new for c in o.bound_box]
     width = max(xs) - min(xs)
+    hangs = max(zs) < 0.3  # its top is at its pivot
     for o in new:
         if len(files) > 1:
             o.location.x += cursor - min(xs)
             o.location.z -= math.tan(math.radians(slope)) * (cursor - min(xs))  # the model's pivot on the sloping ground, as the game does
+            if hangs:
+                o.location.z += CLEARANCE - min(zs)  # on its rope, clear of the ground the others stand on
     bpy.context.view_layer.update()
     for o in new:
         for c in o.bound_box:
@@ -54,8 +60,8 @@ for path in files:
     cursor += width + 1.5
 
 # Snow ground, sky and a low sun.
-# A hanging part (its top at its pivot) gets the snow it hangs over.
-bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, lo.z - 1.2 if hi.z < 0.3 else 0))
+# A hanging part on its own keeps its pivot, so a --shot fits it, and the ground goes below it.
+bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, lo.z - CLEARANCE if len(files) == 1 and hangs else 0))
 ground = bpy.context.object
 ground.rotation_euler = (0.0, math.radians(slope), 0.0)  # falls towards +X
 mat = bpy.data.materials.new("ground")
