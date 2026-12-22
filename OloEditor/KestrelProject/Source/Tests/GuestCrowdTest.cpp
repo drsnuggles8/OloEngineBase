@@ -20,6 +20,8 @@
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Project/GameModule/GameFixture.h"
+#include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 
 #include <nlohmann/json.hpp>
@@ -251,6 +253,32 @@ namespace Kestrel::Tests
         const auto held = GC::ToMember(proxy, 42, glm::vec3(0.0f), clips, nullptr);
         EXPECT_FLOAT_EQ(held.Custom, 0.95f);
         EXPECT_TRUE(Same(held.PrevTransform, held.Transform)) << "a new member has no motion";
+    }
+
+    // A film (docs/guides/play-and-film.md) has no Application, no window and no
+    // real time: the module's frame hook then presents by the step it is given.
+    TEST(GuestCrowd, AHostThatStepsTimeItselfIsPresentedWithNoWindow)
+    {
+        const auto fixture = LoadDocument("cp1-guests.json");
+        const auto configuration = LoadDocument("cp1-guests-ladder.json").at("configurations").at(0);
+        auto scene = PrepareGameFixtureScene(fixture, configuration, 42);
+        scene->OnUpdateRuntime(Timestep{ kFixedStep });
+        const auto digest = StateDigest::Compute(*scene);
+        const auto* module = GameModuleHost::GetActive();
+        ASSERT_NE(module, nullptr);
+
+        ASSERT_FALSE(GameModuleHost::IsHostTimeFixed());
+        module->PresentFrame(*scene, kFixedStep);
+        EXPECT_FALSE(scene->FindEntityByName("Kestrel Guest Crowd")) << "a headless host presents nothing";
+        {
+            const GameModuleHost::ScopedFixedHostTime fixed;
+            EXPECT_TRUE(GameModuleHost::IsHostTimeFixed());
+            module->PresentFrame(*scene, kFixedStep);
+        }
+        EXPECT_FALSE(GameModuleHost::IsHostTimeFixed());
+        EXPECT_TRUE(scene->FindEntityByName("Kestrel Guest Crowd"));
+        EXPECT_TRUE(scene->FindEntityByName("Lift carriers"));
+        EXPECT_EQ(StateDigest::Compute(*scene), digest) << "presenting changes no simulation state";
     }
 
     // The 1k rung of the guest fixture at 12:30, when guests ski, queue, ride and rest.

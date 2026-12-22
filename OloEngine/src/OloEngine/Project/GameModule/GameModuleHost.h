@@ -148,6 +148,23 @@ namespace OloEngine
         // map) rebuild when this moves.
         [[nodiscard]] static u64 GetGeneration();
 
+        // ── Host time ───────────────────────────────────────────────────────
+        // True while a host feeds time itself, one fixed step per frame (a film,
+        // docs/guides/play-and-film.md). A module then reads no wall clock: its
+        // frame presentation advances by the `frameSeconds` it is given, and it
+        // works in a host with no Application or window; a wall-clock budget is
+        // off. Two runs of the same input then do the same work on every frame.
+        [[nodiscard]] static bool IsHostTimeFixed();
+
+        class ScopedFixedHostTime
+        {
+          public:
+            ScopedFixedHostTime();
+            ~ScopedFixedHostTime();
+            ScopedFixedHostTime(const ScopedFixedHostTime&) = delete;
+            ScopedFixedHostTime& operator=(const ScopedFixedHostTime&) = delete;
+        };
+
         // ── Gameplay schedule ───────────────────────────────────────────────
         // Adds the linked module's systems to `scheduler`, each wrapped so it runs
         // only while that module is the active one.

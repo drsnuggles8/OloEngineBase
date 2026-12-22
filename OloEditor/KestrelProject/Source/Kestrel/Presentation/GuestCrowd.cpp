@@ -17,6 +17,7 @@
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/AnimatedModel.h"
 #include "OloEngine/Renderer/Crowd/CrowdAnimationComponent.h"
@@ -472,6 +473,14 @@ namespace Kestrel::GuestCrowd
         // Once per displayed frame (GameModuleRegistry::SetFramePresentation).
         void PresentFrame(Scene& scene, f32 frameSeconds)
         {
+            // A host that steps time itself (a film) has no window and no real
+            // seconds to measure: present by the step it passes. Its dry run
+            // renders nothing, so it loads no models either.
+            if (GameModuleHost::IsHostTimeFixed())
+            {
+                Present(scene, frameSeconds, scene.IsRenderingEnabled());
+                return;
+            }
             const Application* app = Application::TryGet();
             if (!app || app->IsHeadless())
                 return;
