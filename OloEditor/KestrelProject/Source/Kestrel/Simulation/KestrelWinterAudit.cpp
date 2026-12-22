@@ -145,7 +145,7 @@ namespace Kestrel::WinterAudit
         for (sizet i = 0; i < days.size(); ++i)
             complete = complete && days[i] == i;
         invariants["winter_observed"] = complete && days.size() == static_cast<sizet>(economy->Days.Num()) ? Json(true)
-                                                                                                          : Json("a day of the winter was not observed");
+                                                                                                           : Json("a day of the winter was not observed");
         Json visitors = Json::array();
         Json results = Json::array();
         for (const auto& day : economy->Days)
