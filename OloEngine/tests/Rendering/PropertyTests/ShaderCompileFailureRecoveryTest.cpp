@@ -18,16 +18,31 @@
 #include "OloEnginePCH.h"
 
 #include "RenderPropertyTest.h"
+#include "../ScopedIndexedGLState.h"
 
 #include "OloEngine/Renderer/ComputeShader.h"
+#include "OloEngine/Renderer/Debug/GLStateGuard.h"
+#include "OloEngine/Renderer/PipelineReadiness.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/ShaderDebugUtils.h"
+#include "OloEngine/Renderer/ShaderLibrary.h"
+#include "OloEngine/Renderer/ShaderPack.h"
+#include "OloEngine/Renderer/ShaderRegistry.h"
+#include "OloEngine/Renderer/ShaderResourceRegistry.h"
+#include "OloEngine/Renderer/UniformBuffer.h"
+#include "Platform/OpenGL/OpenGLBlockContract.h"
+#include "Platform/OpenGL/OpenGLShader.h"
 
 #include "TestTempDir.h"
 
 #include <gtest/gtest.h>
+#include <glad/gl.h>
 
+#include <array>
 #include <fstream>
+#include <span>
+#include <string>
+#include <vector>
 
 namespace OloEngine::Tests
 {
@@ -82,7 +97,155 @@ namespace OloEngine::Tests
                 gl_Position = totally_not_a_type(a_Position, 1.0)
             }
         )";
+        constexpr const char* kTintFragmentSrc = R"(
+            #version 450 core
+            layout(std140, binding = 13) uniform Tint { vec4 u_Color; };
+            layout(location = 0) out vec4 o_Color;
+            void main() { o_Color = u_Color; }
+        )";
     } // namespace
+
+    TEST(ShaderCompileFailureRecovery, RegistryInitializationKeepsThePreparedBindings)
+    {
+        ScopedDisableShaderCache noCache;
+        const auto path = TempFile("PreparedBindings.glsl");
+        std::ofstream(path) << "#type vertex\n"
+                            << kValidVertexSrc << "#type fragment\n"
+                            << kTintFragmentSrc;
+
+        // Reflection runs during CPU preparation. The registry acquires its
+        // owner later, once the shader is in a Ref.
+        const FString file(path.generic_string());
+        auto prepared = OpenGLShader::PrepareBatch(std::span{ &file, sizet{ 1 } }, nullptr);
+        ASSERT_EQ(prepared.Num(), 1);
+        ASSERT_NE(prepared[0], nullptr);
+        auto* registry = prepared[0]->GetResourceRegistry();
+        ASSERT_NE(registry->GetBinding("Tint"), nullptr);
+        registry->Initialize();
+        ASSERT_NE(registry->GetBinding("Tint"), nullptr);
+        EXPECT_EQ(registry->GetBinding("Tint")->BindingPoint, 13u);
+    }
+
+    TEST(ShaderCompileFailureRecovery, MalformedStageMarkersRejectTheWholeFile)
+    {
+        const auto path = TempFile("MalformedStage.glsl");
+        for (const char* marker : { "#type", "#type fragment\n", "#type unknown\nvoid main() {}\n" })
+        {
+            SCOPED_TRACE(marker);
+            std::ofstream(path) << "#type vertex\n"
+                                << kValidVertexSrc << marker;
+            EXPECT_TRUE(OpenGLShader::ComputeContentHash(path.generic_string()).empty());
+        }
+    }
+
+    TEST(ShaderCompileFailureRecovery, MissingNestedIncludeFailsOnlyWhenActive)
+    {
+        ScopedDisableShaderCache noCache;
+        const auto path = TempFile("NestedInclude.glsl");
+        const auto header = TempFile("Feature.glsl");
+        const auto include = "#include \"" + header.generic_string() + "\"\n";
+        const FString file(path.generic_string());
+        const auto check = [&](const char* contents, bool expectCompiled, bool inactiveFirst = false, const char* use = "")
+        {
+            SCOPED_TRACE(contents);
+            std::ofstream(path) << "#type vertex\n"
+                                << kValidVertexSrc << "#type fragment\n#version 450 core\n"
+                                << (inactiveFirst ? "#if 0\n" + include + "#endif\n" : "")
+                                << include << include << "void main() { " << use << " }\n";
+            std::ofstream(header) << contents;
+            auto prepared = OpenGLShader::PrepareBatch(std::span{ &file, sizet{ 1 } }, nullptr);
+            ASSERT_EQ(prepared.Num(), 1);
+            ASSERT_NE(prepared[0], nullptr);
+            const auto& shader = static_cast<const OpenGLShader&>(*prepared[0]);
+            EXPECT_EQ(shader.GetOpenGLSPIRV().size(), expectCompiled ? 2u : 0u);
+        };
+        check("#include \"Options.glsl\"\n", false);
+        check("#include \"Options.glsl\"\n", false, true);
+        check("#if 0\n#include \"Options.glsl\"\n#endif\nfloat declaredOnce;\n", true);
+        // The inactive copy must not consume a successful child. The two
+        // active copies must still declare the function only once.
+        std::ofstream(TempFile("Value.glsl")) << "float value() { return 1.0; }\n";
+        check("#include \"Value.glsl\"\n", true, true, "float result = value();");
+        check("#include \"Value.glsl\"\n#if 0\n#include \"Options.glsl\"\n#endif\nfloat useValue() { return value(); }\n", true, true);
+        check("/* #include \"Options.glsl\" */\n/*\n#include \"Options.glsl\"\n*/\n", true);
+
+        // An existing, empty header is a valid no-op.
+        std::ofstream{ TempFile("Options.glsl") }.close();
+        check("#include \"Options.glsl\"\n", true);
+    }
+
+    TEST(ShaderCompileFailureRecovery, MissingIncludeFanOutIsBounded)
+    {
+        const auto root = TempFile("H0.glsl").parent_path();
+        std::ofstream(root / "H0.glsl") << "#include \"Absent.glsl\"\n";
+        for (int i = 1; i <= 20; ++i)
+        {
+            const auto include = "#include \"H" + std::to_string(i - 1) + ".glsl\"\n";
+            std::ofstream(root / ("H" + std::to_string(i) + ".glsl")) << include << include;
+        }
+        std::ofstream(root / "Live.glsl") << "#ifndef LIVE_GLSL\n#define LIVE_GLSL\n#include \"Value.glsl\"\n#endif\n";
+        std::ofstream(root / "Value.glsl") << "float liveValue = 1.0;\n";
+        // Both the parent and its child have already been visited twice
+        // when the inactive fan-out exhausts the shared replay budget.
+        const auto source = "#define OFF 0\n# if OFF\n#include \"Live.glsl\"\n#include \"Live.glsl\"\n"
+                            "#include \"H20.glsl\"\n#else\n#include \"Live.glsl\"\n# endif\n";
+        const auto expanded = OpenGLShader::ProcessIncludes(source, root.string());
+        const auto limit = expanded.find("#error Shader include expansion limit exceeded");
+        ASSERT_NE(limit, std::string::npos);
+        EXPECT_NE(expanded.find("float liveValue = 1.0;", limit), std::string::npos);
+        EXPECT_LT(expanded.size(), 512u * 1024u);
+        EXPECT_NE(expanded.find("#error Failed to include: Absent.glsl"), std::string::npos);
+
+        ScopedDisableShaderCache noCache;
+        const auto path = TempFile("FanOut.glsl");
+        std::ofstream(root / "Branch.glsl") << source;
+        std::ofstream(path) << "#type vertex\n"
+                            << kValidVertexSrc << "#type fragment\n#version 450 core\n"
+                            << "#include \"" << (root / "Branch.glsl").generic_string() << "\"\n"
+                            << "layout(location = 0) out vec4 color;\nvoid main() { color = vec4(liveValue); }\n";
+        const FString file(path.generic_string());
+        auto prepared = OpenGLShader::PrepareBatch(std::span{ &file, sizet{ 1 } }, nullptr);
+        ASSERT_EQ(prepared.Num(), 1);
+        ASSERT_NE(prepared[0], nullptr);
+        EXPECT_EQ(static_cast<const OpenGLShader&>(*prepared[0]).GetOpenGLSPIRV().size(), 2u);
+    }
+
+    TEST(ShaderCompileFailureRecovery, RejectedEditLeavesACpuPreparedShaderPending)
+    {
+        // A headless pack bake has compiled artifacts but no GL program.
+        // Rejecting an edit must neither promote that shader nor call GL.
+        ScopedDisableShaderCache noCache;
+        const auto path = TempFile("PendingReload.glsl");
+        std::ofstream(path) << "#type vertex\n"
+                            << kValidVertexSrc << "#type fragment\n"
+                            << kTintFragmentSrc;
+        const FString file(path.generic_string());
+        auto prepared = OpenGLShader::PrepareBatch(std::span{ &file, sizet{ 1 } }, nullptr);
+        ASSERT_EQ(prepared.Num(), 1);
+        ASSERT_NE(prepared[0], nullptr);
+        auto& shader = static_cast<OpenGLShader&>(*prepared[0]);
+        ASSERT_EQ(shader.GetCompilationStatus(), ShaderCompilationStatus::Pending);
+        const auto sources = shader.GetOriginalSourceCode();
+        const auto vulkan = shader.GetVulkanSPIRV();
+        const auto opengl = shader.GetOpenGLSPIRV();
+        ASSERT_EQ(vulkan.size(), 2u);
+        ASSERT_EQ(opengl.size(), 2u);
+
+        std::ofstream(path) << "#type vertex\n"
+                            << kBrokenVertexSrc << "#type fragment\n"
+                            << kValidFragmentSrc;
+        EXPECT_FALSE(shader.Reload());
+        EXPECT_EQ(shader.GetCompilationStatus(), ShaderCompilationStatus::Pending);
+        EXPECT_EQ(shader.GetRendererID(), 0u);
+        EXPECT_EQ(shader.GetReloadRevision(), 0u);
+        EXPECT_EQ(shader.GetOriginalSourceCode(), sources);
+        EXPECT_EQ(shader.GetVulkanSPIRV(), vulkan);
+        EXPECT_EQ(shader.GetOpenGLSPIRV(), opengl);
+        EXPECT_NE(shader.GetResourceRegistry()->GetBinding("Tint"), nullptr);
+        const auto named = ShaderRegistry::Get().FindShaders(shader.GetName());
+        ASSERT_EQ(named.size(), 1u);
+        EXPECT_EQ(named.front().get(), &shader);
+    }
 
     TEST(ShaderCompileFailureRecovery, BrokenVertexSourceDoesNotCrashAndReachesFailedStatus)
     {
@@ -137,6 +300,266 @@ namespace OloEngine::Tests
         EXPECT_EQ(shader->GetCompilationStatus(), ShaderCompilationStatus::Ready);
         EXPECT_TRUE(shader->IsReady());
         EXPECT_NE(shader->GetRendererID(), 0u);
+    }
+
+    namespace
+    {
+        constexpr const char* kPointVertexSrc = R"(
+            #version 450 core
+            void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 1.0; }
+        )";
+
+        // GLStateGuard leaves indexed UBOs alone. Creating Tint displaces
+        // both slot 13 and the generic binding, even before the first draw.
+        struct ScopedTintBinding
+        {
+            static constexpr GLuint Slot = 13;
+            GLint Generic{}, Buffer{};
+            GLint64 Start{}, Size{};
+
+            ScopedTintBinding()
+            {
+                glGetIntegerv(GL_UNIFORM_BUFFER_BINDING, &Generic);
+                glGetIntegeri_v(GL_UNIFORM_BUFFER_BINDING, Slot, &Buffer);
+                glGetInteger64i_v(GL_UNIFORM_BUFFER_START, Slot, &Start);
+                glGetInteger64i_v(GL_UNIFORM_BUFFER_SIZE, Slot, &Size);
+            }
+
+            ~ScopedTintBinding()
+            {
+                const auto id = static_cast<GLuint>(Buffer);
+                if (id != 0 && Size > 0)
+                    glBindBufferRange(GL_UNIFORM_BUFFER, Slot, id, Start, Size);
+                else
+                    glBindBufferBase(GL_UNIFORM_BUFFER, Slot, id);
+                OpenGLBlockContract::NoteBufferBound(Slot, id);
+                glBindBuffer(GL_UNIFORM_BUFFER, static_cast<GLuint>(Generic));
+            }
+        };
+
+        void ExpectGreenPoint(Shader& shader)
+        {
+            // A stale current program could mask a no-op Bind. Start unbound,
+            // with a black target, and read the colour supplied by the old UBO.
+            GLuint target{}, fbo{}, vao{};
+            glCreateTextures(GL_TEXTURE_2D, 1, &target);
+            glTextureStorage2D(target, 1, GL_RGBA8, 1, 1);
+            glCreateFramebuffers(1, &fbo);
+            glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT0, target, 0);
+            glCreateVertexArrays(1, &vao);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glBindVertexArray(vao);
+            glViewport(0, 0, 1, 1);
+            glDisable(GL_SCISSOR_TEST);
+            glDisable(GL_DEPTH_TEST);
+            glDisable(GL_BLEND);
+            constexpr std::array<f32, 4> black{};
+            glClearBufferfv(GL_COLOR, 0, black.data());
+            shader.Unbind();
+            shader.Bind();
+            GLint bound{};
+            glGetIntegerv(GL_CURRENT_PROGRAM, &bound);
+            EXPECT_EQ(static_cast<u32>(bound), shader.GetRendererID());
+            if (bound != 0)
+                glDrawArrays(GL_POINTS, 0, 1);
+            std::vector<u8> pixel;
+            GLint packBuffer{};
+            glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &packBuffer);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            ReadbackRgba8(target, 1, 1, pixel);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(packBuffer));
+            EXPECT_EQ(pixel, (std::vector<u8>{ 0, 255, 0, 255 }));
+            shader.Unbind();
+            glBindVertexArray(0);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glDeleteVertexArrays(1, &vao);
+            glDeleteFramebuffers(1, &fbo);
+            glDeleteTextures(1, &target);
+        }
+
+        void CheckFailedReload(const char* vertex, const char* fragment, u64 expectedLinks)
+        {
+            ScopedDisableShaderCache noCache;
+            ScopedIndexedGLState indexed;
+            GLStateGuard guard("ShaderCompileFailureRecovery", GLStateGuard::Policy::Restore);
+            const auto path = TempFile("ReloadKeepsProgram.glsl");
+            const auto write = [&](const char* vs, const char* fs)
+            {
+                std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                out << "#type vertex\n"
+                    << vs << "#type fragment\n"
+                    << fs;
+            };
+            write(kPointVertexSrc, kTintFragmentSrc);
+            const auto file = path.generic_string();
+            const auto hash = OpenGLShader::ComputeContentHash(file);
+            ASSERT_FALSE(hash.empty());
+            ShaderLibrary library, empty;
+            auto shader = Shader::Create(file);
+            ASSERT_NE(shader, nullptr);
+            library.Add(shader);
+            library.FlushPendingShaders();
+            ASSERT_TRUE(shader->IsReady());
+            const auto program = shader->GetRendererID();
+            const auto handle = shader->GetRHIHandle();
+            const auto revision = shader->GetReloadRevision();
+            const auto* glShader = static_cast<const OpenGLShader*>(shader.get());
+            const auto vulkan = glShader->GetVulkanSPIRV();
+            const auto opengl = glShader->GetOpenGLSPIRV();
+            auto* registry = shader->GetResourceRegistry();
+            ASSERT_EQ(ShaderResourceRegistry::Find(program), registry);
+            ASSERT_NE(registry->GetBinding("Tint"), nullptr);
+            constexpr std::array<f32, 4> green{ 0.0f, 1.0f, 0.0f, 1.0f };
+            ScopedTintBinding restoreTint;
+            auto tint = UniformBuffer::Create(sizeof(green), ScopedTintBinding::Slot, "Tint");
+            ASSERT_NE(tint, nullptr);
+            tint->SetData(green.data(), sizeof(green));
+            tint->Unbind();
+            registry->SetUniformBuffer("Tint", tint);
+
+            write(vertex, fragment);
+            ASSERT_NE(OpenGLShader::ComputeContentHash(file), hash);
+            const auto links = ShaderPreparationCounters::Get().Snapshot().ProgramLinks;
+            EXPECT_FALSE(shader->Reload());
+            EXPECT_EQ(ShaderPreparationCounters::Get().Snapshot().ProgramLinks - links, expectedLinks);
+            EXPECT_TRUE(shader->IsReady());
+            EXPECT_EQ(shader->GetCompilationStatus(), ShaderCompilationStatus::Ready);
+            EXPECT_EQ(shader->GetRendererID(), program);
+            EXPECT_EQ(shader->GetRHIHandle(), handle);
+            EXPECT_EQ(shader->GetReloadRevision(), revision);
+            EXPECT_EQ(glShader->GetVulkanSPIRV(), vulkan);
+            EXPECT_EQ(glShader->GetOpenGLSPIRV(), opengl);
+            EXPECT_EQ(ShaderResourceRegistry::Find(program), registry);
+            EXPECT_EQ(registry->GetBindings().size(), 1u);
+            ASSERT_NE(registry->GetBinding("Tint"), nullptr);
+            EXPECT_EQ(registry->GetBinding("Tint")->BindingPoint, 13u);
+            EXPECT_EQ(registry->GetUniformBuffer("Tint"), tint);
+            registry->BindResource("Tint");
+            ExpectGreenPoint(*shader);
+            tint->Unbind();
+
+            const auto packPath = TempFile("Retained.osp");
+            ASSERT_TRUE(ShaderPack::CreateFromLibraries(library, empty, packPath));
+            const ShaderPack pack(packPath);
+            EXPECT_EQ(pack.GetContentHash(file), hash);
+            const auto entry = pack.LoadEntry(file);
+            ASSERT_NE(entry, nullptr);
+            EXPECT_EQ(entry->Stages.Num(), 2);
+
+            // A compatible repair retains the caller's assignment. Bind it
+            // again from an empty slot and draw with the replacement program.
+            write(kPointVertexSrc, kTintFragmentSrc);
+            ASSERT_TRUE(shader->Reload());
+            EXPECT_TRUE(shader->IsReady());
+            EXPECT_NE(shader->GetRendererID(), program);
+            EXPECT_EQ(shader->GetRHIHandle(), handle);
+            EXPECT_EQ(shader->GetReloadRevision(), revision + 1);
+            EXPECT_EQ(ShaderResourceRegistry::Find(program), nullptr);
+            EXPECT_EQ(ShaderResourceRegistry::Find(shader->GetRendererID()), registry);
+            ASSERT_EQ(registry->GetUniformBuffer("Tint"), tint);
+            registry->BindResource("Tint");
+            ExpectGreenPoint(*shader);
+            tint->Unbind();
+
+            // Removing the declaration must still drop its assignment.
+            write(kPointVertexSrc, kValidFragmentSrc);
+            ASSERT_TRUE(shader->Reload());
+            EXPECT_EQ(shader->GetReloadRevision(), revision + 2);
+            EXPECT_TRUE(registry->GetBindings().empty());
+            EXPECT_EQ(OpenGLShader::ComputeContentHashFromSources(glShader->GetOriginalSourceCode()),
+                      OpenGLShader::ComputeContentHash(file));
+        }
+    } // namespace
+
+    TEST(ShaderCompileFailureRecovery, GraphicsCompileFailureKeepsTheLiveProgram)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckFailedReload(kBrokenVertexSrc, kValidFragmentSrc, 0);
+    }
+
+    TEST(ShaderCompileFailureRecovery, GraphicsMissingIncludeKeepsTheLiveProgram)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckFailedReload(kPointVertexSrc, R"(
+            #version 450 core
+            #include "MissingFeature2132.glsl"
+            layout(location = 0) out vec4 o_Color;
+            #ifdef FEATURE
+            void main() { o_Color = vec4(1.0); }
+            #else
+            void main() { o_Color = vec4(0.0); }
+            #endif
+        )",
+                          0);
+    }
+
+    TEST(ShaderCompileFailureRecovery, GraphicsRepairRegistersAPassOwnedShader)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ScopedDisableShaderCache noCache;
+        const auto path = TempFile("PassOwned.glsl");
+        const auto write = [&](const char* vertex)
+        {
+            std::ofstream(path) << "#type vertex\n"
+                                << vertex << "#type fragment\n"
+                                << kTintFragmentSrc;
+        };
+        write(kBrokenVertexSrc);
+        auto shader = Shader::Create(path.generic_string());
+        ASSERT_NE(shader, nullptr);
+        ASSERT_EQ(shader->GetCompilationStatus(), ShaderCompilationStatus::Failed);
+        auto* registry = shader->GetResourceRegistry();
+        ASSERT_NE(registry, nullptr);
+        write(kPointVertexSrc);
+        ASSERT_TRUE(shader->Reload());
+        ASSERT_TRUE(shader->IsReady());
+        EXPECT_EQ(shader->GetReloadRevision(), 1u);
+        EXPECT_TRUE(registry->IsInitialized());
+        EXPECT_EQ(ShaderResourceRegistry::Find(shader->GetRendererID()), registry);
+        EXPECT_EQ(registry->GetShader(), shader);
+        EXPECT_NE(registry->GetBinding("Tint"), nullptr);
+    }
+
+    TEST(ShaderCompileFailureRecovery, GraphicsLinkFailureKeepsTheLiveProgram)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        // Both stages compile alone. Only GL sees the incompatible types at
+        // location zero, after reflection has discovered Tint at a new slot.
+        CheckFailedReload(R"(
+            #version 450 core
+            layout(location = 0) flat out ivec4 v_Color;
+            void main() { gl_Position = vec4(1.0); v_Color = ivec4(1); }
+        )",
+                          R"(
+            #version 450 core
+            layout(location = 0) flat in vec4 v_Color;
+            layout(std140, binding = 14) uniform Tint { vec4 u_Color; };
+            layout(location = 0) out vec4 o_Color;
+            void main() { o_Color = u_Color * v_Color; }
+        )",
+                          1);
+    }
+
+    TEST(ShaderCompileFailureRecovery, MissingComputeIncludeCanBeRepairedByName)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const auto path = TempFile("BootRepair2132.comp");
+        std::ofstream(path) << "#version 460 core\nlayout(local_size_x = 1) in;\n"
+                               "#include \"BootOptions2132.glsl\"\nvoid main() {}\n";
+        const auto shader = ComputeShader::Create(path.string());
+        ASSERT_NE(shader, nullptr);
+        EXPECT_FALSE(shader->IsValid());
+        EXPECT_EQ(shader->GetRendererID(), 0u);
+        EXPECT_EQ(shader->GetReloadRevision(), 0u);
+
+        auto matches = ShaderRegistry::Get().FindComputeShaders(shader->GetName());
+        ASSERT_EQ(matches.size(), 1u);
+        ASSERT_EQ(matches.front(), shader);
+        std::ofstream(TempFile("BootOptions2132.glsl")) << "#define BOOT_OPTION 1\n";
+        ASSERT_TRUE(matches.front()->Reload());
+        EXPECT_TRUE(shader->IsValid());
+        EXPECT_NE(shader->GetRendererID(), 0u);
+        EXPECT_EQ(shader->GetReloadRevision(), 1u);
     }
 
     // A broken edit saved during a live session must not take a compute pass
