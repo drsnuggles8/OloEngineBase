@@ -3,8 +3,10 @@
     python build_ground.py [--stage DIR] [--check] [<Set> ...]
 
 Needs numpy, scipy and Pillow. Every set describes the ground WITHOUT snow: snow is laid on top by the
-winter look (#2165). A set is <Name>_Color.jpg (sRGB), <Name>_Normal.jpg (OpenGL, +Y up) and <Name>_ARM.jpg
-(R occlusion, G roughness, B metalness = 0), the three maps a terrain layer takes.
+winter look (#2165). A set is <Name>_Color.jpg (sRGB), <Name>_Normal.jpg (OpenGL, +Y up) and <Name>_ARM
+(R occlusion, G roughness, B metalness = 0), the three maps a terrain layer takes. A ground set's ARM is a
+PNG because its alpha is the height the terrain's layer blend reads: stones stand out of the grass at an edge
+instead of fading through it. A JPEG has no alpha, and the blend then does nothing.
 """
 
 from __future__ import annotations
@@ -48,7 +50,7 @@ class Sheet:
 
 SHEETS = {
     # Mown and grazed Alpine grass outside the growing season: straw with green in it.
-    "Meadow": Sheet("withered_grass", 2.0, 1024, (0.135, 0.118, 0.055), 0.75, 1.0, 0.5, second="leafy_grass", amount=0.55),
+    "Meadow": Sheet("withered_grass", 2.0, 1024, (0.135, 0.118, 0.055), 0.9, 1.35, 0.5, second="leafy_grass", amount=0.55),
     # Under spruce: needles, twigs, dark earth.
     "Litter": Sheet("forest_ground_06", 2.11, 1024, (0.060, 0.042, 0.027), 0.8, 1.1, 0.5),
     # Broken schist and greywacke below a face.
@@ -68,12 +70,24 @@ def load(asset, kind, resolution, size):
     return np.asarray(im.resize((size, size), Image.Resampling.LANCZOS) if im.size[0] != size else im, np.float32) / 255
 
 
+def height(asset: str, resolution: str, size: int) -> np.ndarray:
+    """The scan's displacement, spread over 0.05..0.95 whatever its scale."""
+    im = Image.open(nature.scan_file(asset, "Displacement", resolution))
+    data = np.asarray(im, np.float32)
+    data = data[..., 0] if data.ndim == 3 else data
+    data = np.asarray(Image.fromarray(data).resize((size, size), Image.Resampling.BOX))
+    low, high = np.percentile(data, (2, 98))
+    return np.clip(0.05 + 0.9 * (data - low) / max(high - low, 1e-6), 0, 1)
+
+
 def build(name: str, stage: Path) -> list[str]:
     s = SHEETS[name]
     color = to_linear(load(s.scan, "Diffuse", s.source, s.size))
     normal = load(s.scan, "nor_gl", s.source, s.size) * 2 - 1
     slope = normal[..., :2] / np.maximum(normal[..., 2:], 0.15)
     arm = load(s.scan, "arm", s.source, s.size)
+    is_ground = s.folder == "Terrain/Ground"
+    tall = height(s.scan, s.source, s.size) if is_ground else None
     if s.second:
         rng = np.random.default_rng(7)
         mask = blur(rng.standard_normal((s.size, s.size)).astype(np.float32), s.size * 0.010)
@@ -84,6 +98,8 @@ def build(name: str, stage: Path) -> list[str]:
         color = color * (1 - mask) + other * mask
         slope = slope * (1 - mask) + n2[..., :2] / np.maximum(n2[..., 2:], 0.15) * mask
         arm = arm * (1 - mask) + load(s.second, "arm", s.source, s.size) * mask
+        if is_ground:
+            tall = tall * (1 - mask[..., 0]) + height(s.second, s.source, s.size) * mask[..., 0]
     pixels = s.size / s.metres
     if s.flatten:
         broad = blur(color @ GREY, s.flatten * pixels)
@@ -108,8 +124,13 @@ def build(name: str, stage: Path) -> list[str]:
         im = Image.fromarray((np.clip(data, 0, 1) * 255 + 0.5).astype(np.uint8))
         if kind == "ARM" and s.size > 1024:
             im = im.resize((1024, 1024), Image.Resampling.BOX)
-        file = f"{name}_{kind}.jpg"
-        im.save(stage / file, quality=93, subsampling=0)
+        if kind == "ARM" and is_ground:
+            im.putalpha(Image.fromarray((tall * 255 + 0.5).astype(np.uint8)))
+            file = f"{name}_{kind}.png"
+            im.save(stage / file, optimize=True)
+        else:
+            file = f"{name}_{kind}.jpg"
+            im.save(stage / file, quality=93, subsampling=0)
         out.append(file)
     return out
 

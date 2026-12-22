@@ -3,6 +3,10 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_ground_06/forest_ground_06_diff_2k.jpg",
   "sha256": "7e40f1a8e8a84db5f69f084d4fcbe962fe85da81c63ddc929964b5ae6a40b3c5"
  },
+ "forest_ground_06/Displacement/2k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_ground_06/forest_ground_06_disp_2k.png",
+  "sha256": "7f5201fe9d34e1204c32df603a4cb52f2753edfd37741210446add33ad706004"
+ },
  "forest_ground_06/arm/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_ground_06/forest_ground_06_arm_2k.jpg",
   "sha256": "720f6cd3e0d9d87e3564f5aaaf7a64fe853dde9d3ff288c1b52957a9bc66893d"
@@ -14,6 +18,10 @@
  "gray_rocks/Diffuse/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gray_rocks/gray_rocks_diff_2k.jpg",
   "sha256": "01de284f33b6c075386aea11f053df4f64cd4a42cb39e6d14d6adcc22d021ffa"
+ },
+ "gray_rocks/Displacement/2k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/gray_rocks/gray_rocks_disp_2k.png",
+  "sha256": "ddb30285cf411f4840d46d5c0040e23085bded545108c1d80101343be3c69def"
  },
  "gray_rocks/arm/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/gray_rocks/gray_rocks_arm_2k.jpg",
@@ -35,6 +43,10 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leafy_grass/leafy_grass_diff_2k.jpg",
   "sha256": "8e1c6d21365d4b89bc5a35ab664da98a78dbc3ab9ba6100474881c8619a5b113"
  },
+ "leafy_grass/Displacement/2k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/leafy_grass/leafy_grass_disp_2k.png",
+  "sha256": "506ed7d425d9a73f6881e17f03e2a0d2fa57893bb0555a4b86ad905d2cabe510"
+ },
  "leafy_grass/arm/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leafy_grass/leafy_grass_arm_2k.jpg",
   "sha256": "70d61c669fe9d186a84f5bb50e8a337083014d7e46534306a89d47d48fd5eb0e"
@@ -50,6 +62,10 @@
  "marble_cliff_05/Diffuse/4k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/marble_cliff_05/marble_cliff_05_diff_4k.jpg",
   "sha256": "ba6b56261e0288f12cb4ca6070acb340b617dab8ffe36dd0a7f129c22683a2c9"
+ },
+ "marble_cliff_05/Displacement/2k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/marble_cliff_05/marble_cliff_05_disp_2k.png",
+  "sha256": "56ba432965085f36625bb43a29a2d53863c173e2e60d93eee17fc7331121f295"
  },
  "marble_cliff_05/Displacement/4k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/marble_cliff_05/marble_cliff_05_disp_4k.png",
@@ -74,6 +90,10 @@
  "withered_grass/Diffuse/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/withered_grass/withered_grass_diff_2k.jpg",
   "sha256": "0cf0fca68cbf4277199a2b9b7b3a8013357e4087247b1367f86d4a53b4fafa7e"
+ },
+ "withered_grass/Displacement/2k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/withered_grass/withered_grass_disp_2k.png",
+  "sha256": "2a7bf2836fd70e443e093f7239f8de3488a8e675c1301771371adba92836ea57"
  },
  "withered_grass/arm/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/withered_grass/withered_grass_arm_2k.jpg",

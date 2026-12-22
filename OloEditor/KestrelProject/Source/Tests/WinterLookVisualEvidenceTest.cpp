@@ -5,6 +5,7 @@
 //
 // Off unless asked for, one process per backend:
 //   OLO_KESTREL_WINTER_VISUAL=gl|vulkan        the captures, on every rendering path
+//   OLO_KESTREL_WINTER_DEFERRED_ONLY=1         one path, for a quick look
 //   Kestrel-Tests --gtest_filter=KestrelWinterLookVisualEvidence.*
 // PNGs: OloEditor/assets/tests/visual/KestrelWinter[Off]_<Backend>_<Path>_<Weather>_<Distance>.png
 #include "OloEnginePCH.h"
@@ -51,7 +52,7 @@ namespace Kestrel::Tests
         {
             const YAML::Node source = YAML::LoadFile((ProjectDirectory() / "Assets/Scenes/KestrelStart.olo").string());
             YAML::Node world;
-            for (const char* key : { "Scene", "Version", "GameModule", "SnowSettings" })
+            for (const char* key : { "Scene", "Version", "GameModule", "PostProcessSettings", "SnowSettings" })
                 world[key] = source[key];
             YAML::Node kept(YAML::NodeType::Sequence);
             for (const auto& entity : source["Entities"])
@@ -263,7 +264,7 @@ namespace Kestrel::Tests
 
         // Two clear cold days, one night shift: groomed run, settled snow, little on the trees.
         ASSERT_NO_FATAL_FAILURE(Play(*scene, 2, 10, -6.0f, 0.0f, 0.05f, 0, 1, 2.0f));
-        ASSERT_NO_FATAL_FAILURE(photograph("Before", true));
+        ASSERT_NO_FATAL_FAILURE(photograph("Before", !Env::Get("OLO_KESTREL_WINTER_DEFERRED_ONLY")));
         ASSERT_NO_FATAL_FAILURE(Play(*scene, 0, 15, -6.0f, 24.0f, 0.95f, 10, 10, 2.0f));
         ASSERT_NO_FATAL_FAILURE(photograph("During", false));
         ASSERT_NO_FATAL_FAILURE(Play(*scene, 1, 10, -8.0f, 0.0f, 0.05f, 0, 1, 2.0f));
