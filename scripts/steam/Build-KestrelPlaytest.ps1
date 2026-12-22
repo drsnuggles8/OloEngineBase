@@ -69,6 +69,7 @@ if ((Get-FileHash -LiteralPath $registry).Hash -ne $registryBefore) {
 }
 
 Assert-KestrelCookLog $buildLog -Accept $AcceptCookWarning
+Assert-KestrelScenes $package
 
 $manifest = Get-Content -LiteralPath (Join-Path $package 'game.manifest') -Raw
 $buildId = Assert-KestrelManifest $manifest $commit

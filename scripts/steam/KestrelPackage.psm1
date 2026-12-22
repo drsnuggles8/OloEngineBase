@@ -36,7 +36,7 @@ function Assert-KestrelCheckout {
 }
 
 # The cook succeeds when an asset did not load or a scene names a file it could not stage: it only
-# warns, and the player gets a hole. -Accept takes regular expressions for lines that are known to
+# warns, and the player gets a hole. The same for a scene, script, texture or font it could not copy. -Accept takes regular expressions for lines that are known to
 # be harmless; each accepted line is printed.
 function Assert-KestrelCookLog {
     param(
@@ -44,7 +44,9 @@ function Assert-KestrelCookLog {
         [string[]]$Accept = @()
     )
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "The cook wrote no log at $Path." }
-    $missing = @(Select-String -LiteralPath $Path -Pattern 'packaged game will not find', 'NOT in the pack', 'Failed to load asset' |
+    $missing = @(Select-String -LiteralPath $Path -Pattern 'packaged game will not find', 'NOT in the pack',
+            'Failed to load asset', 'Exception loading asset', '\[GameBuild\] Failed to copy', 'script copy failed',
+            'Lua script scan of .* aborted', 'Mono runtime directory not found', 'ScriptCore assembly absent' |
         ForEach-Object { $_.Line })
     $refused = @()
     foreach ($line in $missing) {
@@ -56,6 +58,18 @@ function Assert-KestrelCookLog {
     }
     if ($refused.Count -gt 0) {
         throw "The package is missing content (see $Path):`n$($refused -join "`n")"
+    }
+}
+
+# What a player reaches from the launcher. Without its start scene the runtime opens another one, so
+# a package that lost the launcher would still start.
+function Assert-KestrelScenes {
+    param([Parameter(Mandatory)] [string]$Package)
+    foreach ($scene in @('KestrelShell', 'KestrelStart', 'KestrelStress')) {
+        $file = Join-Path $Package "Scenes/Scenes/$scene.olo"
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0) {
+            throw "The package has no $scene scene."
+        }
     }
 }
 

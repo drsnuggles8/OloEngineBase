@@ -114,6 +114,8 @@ class PackageChecks(unittest.TestCase):
             "AssetPackBuilder: asset 12 (Coat.abc) did not load and is NOT in the pack; the editor draws a placeholder",
             "[GameBuild] 1 registered asset(s) did not load and are NOT in the pack",
             "AssetPackBuilder: Failed to load asset 7 (Old.png)",
+            "[GameBuild] Failed to copy scene file Scenes/KestrelShell.olo: access denied",
+            "[GameBuild] Failed to copy script file Scripts/Door.lua: access denied",
         ):
             with self.subTest(line):
                 log.write_text(f"before\n[warning] {line}\nafter\n", encoding="utf-8")
@@ -141,6 +143,19 @@ class PackageChecks(unittest.TestCase):
         dirty = run("0.0.1+0123456789-dirty", "0123456789")
         self.assertNotEqual(dirty.returncode, 0)
         self.assertIn("changed checkout", dirty.stderr.replace("\n", " "))
+
+    def test_a_package_without_one_of_its_scenes_is_refused(self) -> None:
+        check = "param($Package)\n#body\nAssert-KestrelScenes $Package"
+        scenes = self.root / "Scenes" / "Scenes"
+        scenes.mkdir(parents=True)
+        for scene in ("KestrelShell", "KestrelStart", "KestrelStress"):
+            (scenes / f"{scene}.olo").write_text("Scene: x\n", encoding="utf-8")
+        whole = powershell(check, str(self.root))
+        self.assertEqual(whole.returncode, 0, whole.stderr)
+        (scenes / "KestrelShell.olo").unlink()
+        missing = powershell(check, str(self.root))
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("KestrelShell", missing.stderr)
 
     def test_the_symbols_are_kept_beside_the_package(self) -> None:
         runtime = self.root / "OloRuntime.exe"
