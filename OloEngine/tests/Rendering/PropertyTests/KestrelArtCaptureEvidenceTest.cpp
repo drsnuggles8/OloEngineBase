@@ -2,11 +2,13 @@
 // KESTREL's art pipeline, the capture half of validation (#1930): every part of every
 // *.oloassetspec under KestrelProject/Assets, imported through the editor asset manager in a
 // project (so its shared material-library maps resolve), with the auto-LOD chain its saved import
-// settings ask for, drawn by the real renderer. Per part: a four-angle turntable close up, and the
-// asset at two of the strategy camera's distances (#1733's "station" 50 m and "slope" 250 m poses:
-// 60 degrees down, 70 degree field of view). The scene without the asset is the reference: the
-// asset must cover pixels at every pose, and every library map its glTF names must have loaded.
-// Runs in both processes; the PNGs are the evidence a person looks at.
+// settings ask for, drawn by the real renderer under a clear winter sky (#2147). Per part: a
+// four-angle turntable, the close-ups its spec lists (`CloseUps`, a guest's view of the parts that
+// have to hold up), and the asset at two of the strategy camera's distances (#1733's "station" 50 m
+// and "slope" 250 m poses: 60 degrees down, 70 degree field of view). The scene without the asset
+// is the reference: the asset must cover pixels at every pose, and every library map its glTF names
+// must have loaded. A part that hangs from its pivot (a chair) gets the snow lowered beneath it. Runs in both processes; the PNGs are the evidence a person looks at, and
+// Tools/ArtPipeline/contact_sheet.py lays them out.
 #include "OloEnginePCH.h"
 
 #include "RendererAttachedTest.h"
@@ -34,6 +36,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <nlohmann/json.hpp>
 #include <stb_image/stb_image_write.h>
+#include <yaml-cpp/yaml.h>
 
 #include <algorithm>
 #include <cmath>
@@ -49,8 +52,8 @@ namespace OloEngine::Tests
     {
         namespace fs = std::filesystem;
 
-        constexpr u32 kWidth = 960;
-        constexpr u32 kHeight = 540;
+        constexpr u32 kWidth = 1600;
+        constexpr u32 kHeight = 900;
         constexpr f32 kStrategyPitchDegrees = 60.0f;
         constexpr f32 kStrategyFovDegrees = 70.0f;
 
@@ -97,6 +100,38 @@ namespace OloEngine::Tests
                     ++count;
             }
             return count;
+        }
+
+        struct CloseUp
+        {
+            glm::vec3 Eye{};
+            glm::vec3 Target{};
+            f32 FovDegrees = 45.0f;
+        };
+
+        // A part's `CloseUps`: camera positions in its own space, each [eye x, y, z, target x, y, z,
+        // vertical field of view]. Only the captures read them, so the validator's spec has no field.
+        std::vector<CloseUp> LoadCloseUps(const fs::path& specFile, const std::string& mesh)
+        {
+            std::vector<CloseUp> out;
+            for (const YAML::Node& part : YAML::LoadFile(specFile.string())["AssetSpec"]["Parts"])
+            {
+                if (!part["Mesh"] || part["Mesh"].as<std::string>() != mesh || !part["CloseUps"])
+                    continue;
+                for (const YAML::Node& node : part["CloseUps"])
+                {
+                    const auto v = node.as<std::vector<f32>>();
+                    if (v.size() != 7 || !std::ranges::all_of(v, [](f32 x)
+                                                              { return std::isfinite(x); }) ||
+                        v[6] < 5.0f || v[6] > 120.0f)
+                    {
+                        ADD_FAILURE() << specFile.string() << ": a CloseUps entry is [ex, ey, ez, tx, ty, tz, fov]";
+                        continue;
+                    }
+                    out.push_back({ { v[0], v[1], v[2] }, { v[3], v[4], v[5] }, v[6] });
+                }
+            }
+            return out;
         }
 
         std::string Tidy(std::string text)
@@ -152,17 +187,26 @@ namespace OloEngine::Tests
             gt.Translation = { 0.0f, -0.5f, 0.0f };
             gt.Scale = { 1200.0f, 1.0f, 1200.0f };
             auto& snow = ground.AddComponent<MaterialComponent>().m_Material;
-            snow.SetBaseColorFactor({ 0.80f, 0.83f, 0.88f, 1.0f });
+            snow.SetBaseColorFactor({ 0.84f, 0.87f, 0.92f, 1.0f });
             snow.SetRoughnessFactor(0.75f);
             snow.SetMetallicFactor(0.0f);
+            m_Ground = ground;
 
             Entity sun = GetScene().CreateEntity("WinterSun");
             auto& dl = sun.AddComponent<DirectionalLightComponent>();
-            dl.m_Color = { 1.0f, 0.95f, 0.88f };
-            dl.m_Intensity = 3.0f;
-            dl.m_Direction = glm::normalize(glm::vec3(-0.45f, -0.6f, -0.65f));
+            dl.m_Color = { 1.0f, 0.95f, 0.86f };
+            dl.m_Intensity = 2.6f;
+            dl.m_Direction = glm::normalize(glm::vec3(-0.62f, -0.55f, -0.56f));
+            // The art showcase scene's sky: its image-based light fills the shadows, without which
+            // no material reads as what it is.
+            auto& sky = sun.AddComponent<ProceduralSkyComponent>();
+            sky.m_SunDirection = -dl.m_Direction;
+            sky.m_EnableSkybox = true;
+            sky.m_EnableIBL = true;
+            sky.m_CubemapResolution = 128;
 
             EnableRendering(kWidth, kHeight);
+            Renderer3D::GetPostProcessSettings().FXAAEnabled = true;
         }
 
         void TearDown() override
@@ -174,13 +218,14 @@ namespace OloEngine::Tests
         }
 
         // The camera at `distance` from `target`, `pitch` degrees down, `yaw` degrees round +Y.
-        void Aim(const glm::vec3& target, f32 distance, f32 pitchDegrees, f32 yawDegrees)
+        void Aim(const glm::vec3& target, f32 distance, f32 pitchDegrees, f32 yawDegrees, f32 fovDegrees = kStrategyFovDegrees)
         {
             const f32 pitch = glm::radians(pitchDegrees), yaw = glm::radians(yawDegrees);
             const glm::vec3 offset = distance * glm::vec3(std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch));
             auto& tc = m_Camera.GetComponent<TransformComponent>();
             tc.Translation = target + offset;
             tc.SetRotation(glm::quatLookAt(glm::normalize(-offset), glm::vec3(0.0f, 1.0f, 0.0f)));
+            m_Camera.GetComponent<CameraComponent>().Camera.SetPerspectiveVerticalFOV(glm::radians(fovDegrees));
         }
 
         std::vector<u8> Capture()
@@ -200,6 +245,7 @@ namespace OloEngine::Tests
         Ref<AssetManagerBase> m_PreviousManager;
         bool m_ProjectSet = false;
         Entity m_Camera;
+        Entity m_Ground;
     };
 
     TEST_P(KestrelArtCaptureEvidence, EveryPartDrawsTexturedAtTheTurntableAndStrategyPoses)
@@ -261,7 +307,14 @@ namespace OloEngine::Tests
             }
             const glm::vec3 centre = (lo + hi) * 0.5f;
             const f32 radius = std::max(0.5f, glm::length(hi - lo) * 0.5f);
-            const f32 closeDistance = radius / std::tan(glm::radians(kStrategyFovDegrees * 0.5f)) * 1.15f;
+            // A carrier's top is at its pivot: with the snow at the pivot's height too, every camera
+            // above ground would look at snow. preview.py puts the ground at the same place.
+            constexpr f32 kHangingClearance = 1.2f;
+            const f32 groundTop = hi.y < 0.3f ? lo.y - kHangingClearance : 0.0f;
+            m_Ground.GetComponent<TransformComponent>().Translation.y = groundTop - 0.5f;
+            // A 40 degree lens: the strategy camera's 70 would bend a building this close.
+            constexpr f32 kTurntableFovDegrees = 40.0f;
+            const f32 closeDistance = radius / std::tan(glm::radians(kTurntableFovDegrees * 0.5f)) * 1.02f;
 
             // References without the asset, then the asset placed at the origin.
             Renderer3D::GetRendererSettings().Path = RenderingPath::Forward;
@@ -271,10 +324,22 @@ namespace OloEngine::Tests
                 std::string Name;
                 f32 Distance, Pitch, Yaw;
                 sizet MinPixels;
+                f32 Fov = kStrategyFovDegrees;
+                glm::vec3 Target{};
             };
             std::vector<Pose> poses;
             for (int k = 0; k < 4; ++k)
-                poses.push_back({ "Turntable" + std::to_string(k), closeDistance, 25.0f, 35.0f + 90.0f * static_cast<f32>(k), kWidth * kHeight / 200 });
+                poses.push_back({ "Turntable" + std::to_string(k), closeDistance, 18.0f, 35.0f + 90.0f * static_cast<f32>(k), kWidth * kHeight / 200, kTurntableFovDegrees, centre });
+            const std::vector<CloseUp> closeUps = LoadCloseUps(specFile, mesh.filename().string());
+            for (sizet k = 0; k < closeUps.size(); ++k)
+            {
+                const glm::vec3 offset = closeUps[k].Eye - closeUps[k].Target;
+                const f32 distance = glm::length(offset);
+                ASSERT_GT(distance, 0.05f);
+                ASSERT_GT(closeUps[k].Eye.y, groundTop) << "CloseUps " << k << " stands under the snow";
+                poses.push_back({ "CloseUp" + std::to_string(k), distance, glm::degrees(std::asin(offset.y / distance)),
+                                  glm::degrees(std::atan2(offset.x, offset.z)), kWidth * kHeight / 20, closeUps[k].FovDegrees, closeUps[k].Target });
+            }
             // Close up the part fills the frame's height, but a thin one (a T-bar, a post, a
             // chair's hanger) covers little of it: 0.5 % of the frame proves it draws. From 60
             // degrees up a hanging carrier is a speck, cream on snow: require 0.5 % of the projected box
@@ -285,13 +350,13 @@ namespace OloEngine::Tests
                 const f32 extent = std::max({ hi.x - lo.x, hi.y - lo.y, hi.z - lo.z }) * pixelsPerMetre;
                 return extent < 8.0f ? sizet{ 0 } : static_cast<sizet>(std::max(1.0f, 0.005f * extent * extent));
             };
-            poses.push_back({ "Station50m", 50.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(50.0f) });
-            poses.push_back({ "Slope250m", 250.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(250.0f) });
+            poses.push_back({ "Station50m", 50.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(50.0f), kStrategyFovDegrees, centre });
+            poses.push_back({ "Slope250m", 250.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(250.0f), kStrategyFovDegrees, centre });
 
             std::vector<std::vector<u8>> references;
             for (const Pose& pose : poses)
             {
-                Aim(centre, pose.Distance, pose.Pitch, pose.Yaw);
+                Aim(pose.Target, pose.Distance, pose.Pitch, pose.Yaw, pose.Fov);
                 references.push_back(Capture());
                 WriteEvidence(TestRenderBackend::EvidenceName("KestrelArtOff_" + Tidy(name)) + "Forward_" + pose.Name, references.back(), kWidth, kHeight);
             }
@@ -304,7 +369,7 @@ namespace OloEngine::Tests
             for (sizet i = 0; i < poses.size(); ++i)
             {
                 const Pose& pose = poses[i];
-                Aim(centre, pose.Distance, pose.Pitch, pose.Yaw);
+                Aim(pose.Target, pose.Distance, pose.Pitch, pose.Yaw, pose.Fov);
                 const std::vector<u8> frame = Capture();
                 const sizet covered = Coverage(frame, references[i]);
                 EXPECT_GE(covered, pose.MinPixels) << pose.Name << ": the asset covers too few pixels";
@@ -316,7 +381,7 @@ namespace OloEngine::Tests
             {
                 Renderer3D::GetRendererSettings().Path = path;
                 Renderer3D::ApplyRendererSettings();
-                Aim(centre, poses[0].Distance, poses[0].Pitch, poses[0].Yaw);
+                Aim(poses[0].Target, poses[0].Distance, poses[0].Pitch, poses[0].Yaw, poses[0].Fov);
                 const std::vector<u8> frame = Capture();
                 EXPECT_GE(Coverage(frame, references[0]), poses[0].MinPixels / 2) << pathName;
                 WriteEvidence(TestRenderBackend::EvidenceName("KestrelArt_" + Tidy(name)) + pathName + "_Turntable0", frame, kWidth, kHeight);

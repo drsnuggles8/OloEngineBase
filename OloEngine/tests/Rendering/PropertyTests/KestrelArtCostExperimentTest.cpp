@@ -10,7 +10,7 @@
 //   OLO_KESTREL_ART_COST=1 OloEngine-Tests --gtest_filter=KestrelArtCost.*
 //   gh workflow run gpu-conformance-amd.yml --ref <branch> -f gtest_filter='KestrelArtCost.*'
 //
-// Two studies, each against an empty control scene that is otherwise identical (sun, snow
+// Three studies, each against an empty control scene that is otherwise identical (sun, snow
 // ground, camera path), arms run in alternating order between repeats so a positional effect
 // cannot be charged to an arm:
 //
@@ -21,6 +21,8 @@
 //   SliceSetCost: 40 resort buildings and three lift lines (towers, stations, carriers) on the
 //     forward path KESTREL's presets use: the art's GPU time and memory at the strategy poses,
 //     for #1757's budget table.
+//   ReferenceAssetCost: the three reference assets of #2147, each alone at the count the asset
+//     catalogue plans for, beside #1930's hut at the same count: what the per-kind budgets cost.
 //
 // Results go to assets/benchmark/captures/kestrel-art-cost/<backend>.json (git-ignored) and to
 // stdout; close-pose frames to assets/tests/visual/KestrelArtCost_*.png for the quality call.
@@ -35,6 +37,7 @@
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Benchmark/BenchmarkCapture.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -46,6 +49,7 @@
 
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <nlohmann/json.hpp>
 #include <stb_image/stb_image_write.h>
@@ -55,6 +59,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <random>
 #include <unordered_map>
@@ -311,6 +316,30 @@ namespace OloEngine::Tests
             m_Placed.push_back(entity);
         }
 
+        // A batch as the game draws towers and carriers (Presentation/LiftVisuals.cpp): one mesh,
+        // its one material, no level of detail and no shadow.
+        void PlaceInstanced(const std::string& relative, const std::vector<glm::vec3>& sites)
+        {
+            Model& model = Load(relative);
+            ASSERT_TRUE(model.Source);
+            Entity entity = GetScene().CreateEntity(relative);
+            auto& batch = entity.AddComponent<InstancedMeshComponent>();
+            batch.MeshSource = model.Source;
+            batch.OverrideMaterial = model.Source->GetImportedMaterialForSubmesh(0);
+            batch.CastShadows = false;
+            for (sizet i = 0; i < sites.size(); ++i)
+            {
+                InstanceData instance{};
+                instance.Transform = glm::translate(glm::mat4(1.0f), sites[i]);
+                instance.PrevTransform = instance.Transform;
+                instance.Normal = glm::mat4(1.0f);
+                instance.Color = glm::vec4(1.0f);
+                instance.StableID = i + 1;
+                batch.Instances.Add(instance);
+            }
+            m_Placed.push_back(entity);
+        }
+
         void Clear()
         {
             for (Entity& entity : m_Placed)
@@ -523,6 +552,86 @@ namespace OloEngine::Tests
         }
         Clear();
         Save("SliceSetCost", rows);
+        SetPath(previous);
+    }
+
+    TEST_F(KestrelArtCost, ReferenceAssetCost)
+    {
+        if (!Requested())
+            GTEST_SKIP() << "a timing tool: set OLO_KESTREL_ART_COST=1 or name KestrelArtCost in --gtest_filter, under a timing claim";
+        OLO_ENSURE_GPU_OR_SKIP();
+        const RenderingPath previous = Renderer3D::GetRendererSettings().Path;
+        SetPath(RenderingPath::Forward);
+
+        // Counts: OloEditor/KestrelProject/docs/content/asset-catalogue.md.
+        const auto grid = [](int count, int columns, f32 step, f32 height)
+        {
+            std::vector<glm::vec3> sites;
+            for (int i = 0; i < count; ++i)
+                sites.emplace_back((static_cast<f32>(i % columns) - 0.5f * static_cast<f32>(columns - 1)) * step, height, 60.0f - static_cast<f32>(i / columns) * step);
+            return sites;
+        };
+        const auto placeAll = [&](const char* model, const std::vector<glm::vec3>& sites)
+        {
+            for (sizet i = 0; i < sites.size(); ++i)
+                Place(model, sites[i], static_cast<f32>((i * 37) % 360), false);
+        };
+        struct Arm
+        {
+            const char* Name;
+            std::function<void()> Fill;
+        };
+        const std::vector<Arm> arms = {
+            { "Control", [] {} },
+            { "Hut40", [&]
+              { placeAll("Models/Buildings/Hut/Hut.gltf", grid(40, 8, 22.0f, 0.0f)); } },
+            { "TicketOffice40", [&]
+              { placeAll("Models/Buildings/TicketOffice/TicketOffice.gltf", grid(40, 8, 22.0f, 0.0f)); } },
+            { "TicketOfficeSnow40", [&]
+              { placeAll("Models/Buildings/TicketOffice/TicketOfficeSnow.gltf", grid(40, 8, 22.0f, 0.0f)); } },
+            { "Tower190Instanced", [&]
+              { PlaceInstanced("Models/Lifts/SingleChair/SingleChairTower.gltf", grid(190, 10, 55.0f, 0.0f)); } },
+            { "Tower190Lod", [&]
+              { placeAll("Models/Lifts/SingleChair/SingleChairTower.gltf", grid(190, 10, 55.0f, 0.0f)); } },
+            // Ten lifts, two stations each. The game still draws its stations from boxes (#1744);
+            // this is what the models would cost in their place.
+            { "Station20", [&]
+              {
+                  placeAll("Models/Lifts/SingleChair/SingleChairValleyStation.gltf", grid(10, 5, 40.0f, 0.0f));
+                  auto uphill = grid(10, 5, 40.0f, 0.0f);
+                  for (glm::vec3& site : uphill)
+                      site.z -= 80.0f;
+                  placeAll("Models/Lifts/SingleChair/SingleChairTopStation.gltf", uphill);
+              } },
+            { "Chair800Instanced", [&]
+              { PlaceInstanced("Models/Lifts/SingleChair/SingleChairCarrier.gltf", grid(800, 20, 12.0f, 9.0f)); } },
+            { "Chair800Lod", [&]
+              { placeAll("Models/Lifts/SingleChair/SingleChairCarrier.gltf", grid(800, 20, 12.0f, 9.0f)); } },
+            { "SkiRack60", [&]
+              { placeAll("Models/Props/SkiRack/SkiRack.gltf", grid(60, 10, 9.0f, 0.0f)); } },
+        };
+        const glm::vec3 centre(0.0f, 0.0f, 0.0f);
+        const glm::vec3 closeTarget(0.0f, 2.0f, 60.0f);
+        Json rows = Json::array();
+        for (u32 repeat = 0; repeat < kRepeats; ++repeat)
+        {
+            for (sizet k = 0; k < arms.size(); ++k)
+            {
+                const Arm& arm = arms[repeat % 2 == 0 ? k : arms.size() - 1 - k];
+                Clear();
+                arm.Fill();
+                for (const Pose& pose : kPoses)
+                {
+                    if (pose.Distance > 2000.0f)
+                        continue; // at 4 and 8 km none of these is a pixel wide
+                    const Stats s = Measure(pose, centre, closeTarget);
+                    ASSERT_EQ(s.ValidFrames, kMeasuredFrames) << pose.Id << " has too few distinct GPU samples";
+                    rows.push_back(Row(arm.Name, repeat, pose, s));
+                }
+            }
+        }
+        Clear();
+        Save("ReferenceAssetCost", rows);
         SetPath(previous);
     }
 } // namespace OloEngine::Tests

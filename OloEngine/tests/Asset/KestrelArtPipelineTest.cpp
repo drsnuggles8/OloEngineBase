@@ -5,7 +5,11 @@
 #include "../TestTempDir.h"
 
 #include "OloEngine/Asset/AssetRegistry.h"
+#include "OloEngine/Asset/Interchange/MeshImporterRegistry.h"
 #include "OloEngine/Asset/Validation/AssetValidation.h"
+#include "OloEngine/Renderer/Material.h"
+#include "OloEngine/Renderer/MeshOptimization.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "TestPaths.h"
 
 #include <nlohmann/json.hpp>
@@ -13,6 +17,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -100,6 +105,231 @@ namespace
         for (const char* pilot : { "Models/Lifts/SingleChair/SingleChair.oloassetspec", "Models/Buildings/Hut/Hut.oloassetspec",
                                    "Models/Skier/Skier.oloassetspec" })
             EXPECT_NE(std::ranges::find(specs, pilot), specs.end()) << pilot << " is a #1930 pilot asset and needs a spec";
+    }
+
+    // A triangle without texture area has no gradient, so its normal map is dropped (#2147: tubes
+    // with an odd number of sides lost a strip each, 670 triangles on the ski rack). Slivers of
+    // the snow surfaces stay under one in a thousand.
+    TEST(KestrelArtPipeline, GeneratedPartsKeepTextureAreaOnTheirTriangles)
+    {
+        const fs::path project = StageProject("texture-area");
+        sizet parts = 0;
+        for (const std::string& spec : CommittedSpecs())
+        {
+            for (const PartSpec& part : LoadAssetSpec(project / "Assets" / spec).Parts)
+            {
+                if (part.Kind.ToView() == "Character")
+                    continue; // painted with a colour swatch, #1748's
+                SCOPED_TRACE(part.Mesh.ToStdString());
+                const MeshImportResult result = MeshImporterRegistry::Get().Import(fs::path(part.Mesh.ToStdString()));
+                ASSERT_TRUE(result.Succeeded()) << result.Error;
+                const auto stats = MeshOptimization::AnalyzeDegenerateTriangles(*result.Source);
+                ASSERT_GT(stats.TriangleCount, 0u);
+                EXPECT_LE(stats.ZeroUvAreaCount * 1000, stats.TriangleCount) << stats.ZeroUvAreaCount << " of " << stats.TriangleCount;
+                ++parts;
+            }
+        }
+        EXPECT_GE(parts, 20u);
+    }
+
+    // The pictures of the trim sheets: signs, notices and window panes, by their cell in pixels of
+    // the 1024 px sheet (TRIMS in Tools/ArtPipeline/kestrel_scans.py).
+    struct Picture
+    {
+        const char* Material;
+        const char* Name;
+        glm::vec2 Min;
+        glm::vec2 Max;
+    };
+    constexpr Picture kPictures[] = {
+        { "TrimJoinery", "glassLace", { 0, 640 }, { 192, 896 } },
+        { "TrimJoinery", "glassCheck", { 192, 640 }, { 384, 896 } },
+        { "TrimJoinery", "glassDark", { 384, 640 }, { 576, 896 } },
+        { "TrimJoinery", "prices", { 576, 640 }, { 768, 896 } },
+        { "TrimJoinery", "map", { 768, 640 }, { 1024, 896 } },
+        { "TrimJoinery", "signTickets", { 0, 896 }, { 640, 1024 } },
+        { "TrimJoinery", "signLift", { 640, 896 }, { 1024, 1024 } },
+        { "TrimLift", "plate", { 0, 960 }, { 128, 1024 } },
+        { "TrimLift", "danger", { 128, 960 }, { 256, 1024 } },
+    };
+
+    constexpr const char* kReferenceSpecs[] = { "Models/Buildings/TicketOffice/TicketOffice.oloassetspec", "Models/Lifts/SingleChair/SingleChair.oloassetspec",
+                                                "Models/Props/SkiRack/SkiRack.oloassetspec" };
+
+    struct PictureTriangle
+    {
+        u32 FirstIndex;
+        glm::vec3 Normal;
+        std::array<glm::vec3, 3> Corners;
+    };
+
+    std::vector<PictureTriangle> TrianglesOf(const MeshSource& mesh, const Picture& picture)
+    {
+        std::vector<PictureTriangle> out;
+        const auto& vertices = mesh.GetVertices();
+        const auto& indices = mesh.GetIndices();
+        for (const Submesh& submesh : mesh.GetSubmeshes())
+        {
+            const auto material = mesh.GetImportedMaterialForSubmesh(static_cast<u32>(&submesh - mesh.GetSubmeshes().GetData()));
+            if (!material || material->GetName().ToStdString().find(picture.Material) == std::string::npos)
+                continue;
+            for (u32 i = submesh.m_BaseIndex; i + 2 < submesh.m_BaseIndex + submesh.m_IndexCount; i += 3)
+            {
+                const Vertex& a = vertices[static_cast<i32>(indices[static_cast<i32>(i)])];
+                const Vertex& b = vertices[static_cast<i32>(indices[static_cast<i32>(i + 1)])];
+                const Vertex& c = vertices[static_cast<i32>(indices[static_cast<i32>(i + 2)])];
+                // The importer flips V, and the cells count rows from the top.
+                const glm::vec2 middle = (a.TexCoord + b.TexCoord + c.TexCoord) / 3.0f;
+                const glm::vec2 uv = glm::vec2(middle.x, 1.0f - middle.y) * 1024.0f;
+                if (glm::any(glm::lessThan(uv, picture.Min)) || glm::any(glm::greaterThan(uv, picture.Max)))
+                    continue;
+                out.push_back({ i, glm::normalize(glm::cross(b.Position - a.Position, c.Position - a.Position)), { a.Position, b.Position, c.Position } });
+            }
+        }
+        return out;
+    }
+
+    // How far `surface` lies behind `front`, in metres, where it covers any part of it and faces the same
+    // way; negative when it does not. The part of `front` in the layer just before the surface is cut to
+    // the surface's outline, so a strip is found however narrow it is.
+    f32 DistanceBehind(const PictureTriangle& front, const std::array<glm::vec3, 3>& surface)
+    {
+        constexpr f32 kClose = 0.01f;
+        constexpr f32 kSame = 1.0e-5f;    // rounding of a surface that touches the picture's plane
+        constexpr f32 kMinArea = 1.0e-6f; // 1 mm2: neighbours that share an edge overlap by rounding only
+        const glm::vec3 cross = glm::cross(surface[1] - surface[0], surface[2] - surface[0]);
+        if (glm::length(cross) < 2.0f * kMinArea)
+            return -1.0f;
+        const glm::vec3 normal = glm::normalize(cross);
+        if (glm::dot(normal, front.Normal) < 0.9f)
+            return -1.0f;
+
+        std::vector<glm::vec3> piece(front.Corners.begin(), front.Corners.end());
+        // Keep the side of the plane where dot(direction, p) >= offset.
+        const auto cut = [&piece](const glm::vec3& direction, f32 offset)
+        {
+            std::vector<glm::vec3> kept;
+            for (sizet i = 0; i < piece.size(); ++i)
+            {
+                const glm::vec3& a = piece[i];
+                const glm::vec3& b = piece[(i + 1) % piece.size()];
+                const f32 da = glm::dot(direction, a) - offset;
+                const f32 db = glm::dot(direction, b) - offset;
+                if (da >= 0.0f)
+                    kept.push_back(a);
+                if ((da >= 0.0f) != (db >= 0.0f))
+                    kept.push_back(a + (b - a) * (da / (da - db)));
+            }
+            piece = std::move(kept);
+        };
+        const f32 plane = glm::dot(normal, surface[0]);
+        cut(normal, plane - kSame);
+        cut(-normal, -(plane + kClose));
+        for (sizet k = 0; k < 3; ++k)
+        {
+            const glm::vec3 inward = glm::normalize(glm::cross(normal, surface[(k + 1) % 3] - surface[k]));
+            cut(inward, glm::dot(inward, surface[k]));
+        }
+
+        glm::vec3 area{ 0.0f };
+        for (sizet i = 2; i < piece.size(); ++i)
+            area += glm::cross(piece[i - 1] - piece[0], piece[i] - piece[0]) * 0.5f;
+        if (glm::length(area) < kMinArea)
+            return -1.0f;
+        f32 nearest = kClose;
+        for (const glm::vec3& p : piece)
+            nearest = std::min(nearest, glm::dot(normal, p) - plane);
+        return std::max(nearest, 0.0f);
+    }
+
+    // A picture is the front of its board, not a sheet laid on it. Millimetres in front of the board
+    // are less than the depth buffer tells apart 1,800 m from the world's origin: there the ticket
+    // office's piste map vanished behind its own board on Vulkan (#2147).
+    TEST(KestrelArtPipeline, PicturesHaveNoSurfaceCloseBehindThem)
+    {
+        const fs::path project = StageProject("pictures-behind");
+        sizet checked = 0;
+        for (const char* spec : kReferenceSpecs)
+        {
+            for (const PartSpec& part : LoadAssetSpec(project / "Assets" / spec).Parts)
+            {
+                SCOPED_TRACE(part.Mesh.ToStdString());
+                const MeshImportResult result = MeshImporterRegistry::Get().Import(fs::path(part.Mesh.ToStdString()));
+                ASSERT_TRUE(result.Succeeded()) << result.Error;
+                const auto& vertices = result.Source->GetVertices();
+                const auto& indices = result.Source->GetIndices();
+                for (const Picture& picture : kPictures)
+                {
+                    for (const PictureTriangle& front : TrianglesOf(*result.Source, picture))
+                    {
+                        ++checked;
+                        for (const Submesh& submesh : result.Source->GetSubmeshes())
+                        {
+                            for (u32 i = submesh.m_BaseIndex; i + 2 < submesh.m_BaseIndex + submesh.m_IndexCount; i += 3)
+                            {
+                                if (i == front.FirstIndex)
+                                    continue;
+                                std::array<glm::vec3, 3> surface;
+                                for (u32 k = 0; k < 3; ++k)
+                                    surface[k] = vertices[static_cast<i32>(indices[static_cast<i32>(i + k)])].Position;
+                                const f32 found = DistanceBehind(front, surface);
+                                EXPECT_LT(found, 0.0f) << picture.Name << ": a surface " << found * 1000.0f << " mm behind it";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        EXPECT_GE(checked, 40u) << "the trim cells no longer match TRIMS in kestrel_scans.py";
+    }
+
+    // The guard's own control: a strip of board along one edge of the 1.94 m KASSA sign, 40 mm wide and
+    // then 4 mm, is found; the same strip beside the sign or well behind it is not.
+    TEST(KestrelArtPipeline, ThePictureGuardFindsAThinStripAlongAnEdge)
+    {
+        constexpr f32 kWidth = 1.94f;
+        constexpr f32 kHeight = 0.388f;
+        const auto rectangle = [](f32 x0, f32 x1, f32 z)
+        {
+            const glm::vec3 a{ x0, 0.0f, z }, b{ x1, 0.0f, z }, c{ x1, kHeight, z }, d{ x0, kHeight, z };
+            return std::array<std::array<glm::vec3, 3>, 2>{ { { a, b, c }, { a, c, d } } };
+        };
+        const auto found = [&rectangle](f32 x0, f32 x1, f32 z)
+        {
+            f32 nearest = -1.0f;
+            for (const auto& corners : rectangle(0.0f, kWidth, 0.0f))
+            {
+                for (const auto& surface : rectangle(x0, x1, z))
+                    nearest = std::max(nearest, DistanceBehind({ 0, { 0.0f, 0.0f, 1.0f }, corners }, surface));
+            }
+            return nearest;
+        };
+        for (const f32 strip : { 0.04f, 0.004f })
+        {
+            SCOPED_TRACE(strip);
+            EXPECT_NEAR(found(0.0f, strip, -0.001f), 0.001f, 1.0e-5f) << "left edge";
+            EXPECT_NEAR(found(kWidth - strip, kWidth, -0.001f), 0.001f, 1.0e-5f) << "right edge";
+            EXPECT_GE(found(0.0f, strip, 0.0f), 0.0f) << "in the picture's own plane";
+            EXPECT_LT(found(-strip, 0.0f, -0.001f), 0.0f) << "beside the sign";
+            EXPECT_LT(found(-strip, 0.0f, 0.0f), 0.0f) << "a neighbour that shares the edge";
+            EXPECT_LT(found(0.0f, strip, -0.02f), 0.0f) << "20 mm behind";
+            EXPECT_LT(found(0.0f, strip, 0.001f), 0.0f) << "in front";
+        }
+    }
+
+    // The contact sheets print the report's size, so a buried foundation must not count as height.
+    TEST(KestrelArtPipeline, TheReportGivesTheHeightAboveTheGround)
+    {
+        const fs::path project = StageProject("report-height");
+        const AssetSpec spec = LoadAssetSpec(project / "Assets" / kReferenceSpecs[1]);
+        const Report report = Validate(spec, Config(project));
+        ASSERT_EQ(report.Parts.Num(), spec.Parts.Num());
+        const PartReport& tower = report.Parts[0];
+        ASSERT_EQ(tower.Kind.ToView(), "LiftTower");
+        ASSERT_LT(tower.BoundsMin.y, -1.0f) << "the tower no longer has a foundation to leave out";
+        EXPECT_NEAR(tower.Size.y, spec.Parts[0].Size.y, 0.05f);
+        const std::string size = fmt::format("size {:.2f} x {:.2f} x {:.2f} m", tower.Size.x, tower.BoundsMax.y, tower.Size.z);
+        EXPECT_NE(report.Describe().ToStdString().find(size), std::string::npos) << size << " not in " << report.Describe().ToView();
     }
 
     // Every building the build mode offers draws its validated model: Buildings.olocontent's Mesh
@@ -389,7 +619,7 @@ namespace
     TEST(KestrelArtPipeline, RejectsAMapWithoutSavedImportSettings)
     {
         const fs::path project = StageProject("sidecar");
-        fs::remove(project / "Assets" / "Materials" / "Library" / "PaintedSteelColor.png.oloimport");
+        fs::remove(project / "Assets" / "Materials" / "Library" / "TrimLiftColor.png.oloimport");
         const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "has no saved import settings")) << report.Describe().ToView();
@@ -533,7 +763,7 @@ namespace
     {
         const fs::path project = StageProject("pivot-ground");
         EditRoots(project / "Assets" / kPilots[1].Gltf, [](nlohmann::json& node)
-                  { node["translation"] = { 0.0, -1.0, 0.0 }; });
+                  { node["translation"] = { 0.0, -2.5, 0.0 }; });
         const Report report = ValidateFile(project / "Assets" / kPilots[1].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "the pivot must be at ground level")) << report.Describe().ToView();

@@ -113,6 +113,26 @@ Entities:
       Visible: true
   - Entity: 193000000000010
     TagComponent:
+      Tag: TicketOfficeSnow
+    TransformComponent:
+      Translation: [-130, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    MeshComponent:
+      MeshSourceHandle: 16612693494690241186
+      Visible: true
+  - Entity: 193000000000011
+    TagComponent:
+      Tag: SkiRack
+    TransformComponent:
+      Translation: [-56.5, 0, 6.2]
+      Rotation: [0, 0.174533, 0]
+      Scale: [1, 1, 1]
+    MeshComponent:
+      MeshSourceHandle: 15571798682985772137
+      Visible: true
+  - Entity: 193000000000012
+    TagComponent:
       Tag: Parking
     TransformComponent:
       Translation: [-60, 0, 34]
@@ -121,7 +141,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 12530518552985135040
       Visible: true
-  - Entity: 193000000000011
+  - Entity: 193000000000013
     TagComponent:
       Tag: SingleChair valley station
     TransformComponent:
@@ -131,7 +151,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 12992788231816620589
       Visible: true
-  - Entity: 193000000000012
+  - Entity: 193000000000014
     TagComponent:
       Tag: SingleChair tower 1
     TransformComponent:
@@ -141,7 +161,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 2289705150573591279
       Visible: true
-  - Entity: 193000000000013
+  - Entity: 193000000000015
     TagComponent:
       Tag: SingleChair tower 2
     TransformComponent:
@@ -151,7 +171,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 2289705150573591279
       Visible: true
-  - Entity: 193000000000014
+  - Entity: 193000000000016
     TagComponent:
       Tag: SingleChair tower 3
     TransformComponent:
@@ -161,7 +181,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 2289705150573591279
       Visible: true
-  - Entity: 193000000000015
+  - Entity: 193000000000017
     TagComponent:
       Tag: SingleChair top station
     TransformComponent:
@@ -171,7 +191,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 3032288956794060256
       Visible: true
-  - Entity: 193000000000016
+  - Entity: 193000000000018
     TagComponent:
       Tag: SingleChair carrier up 1
     TransformComponent:
@@ -181,7 +201,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 4762551842555874171
       Visible: true
-  - Entity: 193000000000017
+  - Entity: 193000000000019
     TagComponent:
       Tag: SingleChair carrier down 1
     TransformComponent:
@@ -191,7 +211,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 4762551842555874171
       Visible: true
-  - Entity: 193000000000018
+  - Entity: 193000000000020
     TagComponent:
       Tag: SingleChair carrier up 2
     TransformComponent:
@@ -201,7 +221,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 4762551842555874171
       Visible: true
-  - Entity: 193000000000019
+  - Entity: 193000000000021
     TagComponent:
       Tag: SingleChair carrier down 2
     TransformComponent:
@@ -211,7 +231,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 4762551842555874171
       Visible: true
-  - Entity: 193000000000020
+  - Entity: 193000000000022
     TagComponent:
       Tag: SingleChair carrier up 3
     TransformComponent:
@@ -221,7 +241,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 4762551842555874171
       Visible: true
-  - Entity: 193000000000021
+  - Entity: 193000000000023
     TagComponent:
       Tag: SingleChair carrier down 3
     TransformComponent:
@@ -231,7 +251,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 4762551842555874171
       Visible: true
-  - Entity: 193000000000022
+  - Entity: 193000000000024
     TagComponent:
       Tag: SingleChair carrier up 4
     TransformComponent:
@@ -241,7 +261,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 4762551842555874171
       Visible: true
-  - Entity: 193000000000023
+  - Entity: 193000000000025
     TagComponent:
       Tag: SingleChair carrier down 4
     TransformComponent:
@@ -251,7 +271,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 4762551842555874171
       Visible: true
-  - Entity: 193000000000024
+  - Entity: 193000000000026
     TagComponent:
       Tag: SingleChair carrier up 5
     TransformComponent:
@@ -261,7 +281,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 4762551842555874171
       Visible: true
-  - Entity: 193000000000025
+  - Entity: 193000000000027
     TagComponent:
       Tag: SingleChair carrier down 5
     TransformComponent:
@@ -271,7 +291,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 4762551842555874171
       Visible: true
-  - Entity: 193000000000026
+  - Entity: 193000000000028
     TagComponent:
       Tag: SingleChair carrier up 6
     TransformComponent:
@@ -281,7 +301,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 4762551842555874171
       Visible: true
-  - Entity: 193000000000027
+  - Entity: 193000000000029
     TagComponent:
       Tag: SingleChair carrier down 6
     TransformComponent:
@@ -291,7 +311,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 4762551842555874171
       Visible: true
-  - Entity: 193000000000028
+  - Entity: 193000000000030
     TagComponent:
       Tag: DoubleChair valley station
     TransformComponent:
@@ -301,7 +321,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 1226755941000828329
       Visible: true
-  - Entity: 193000000000029
+  - Entity: 193000000000031
     TagComponent:
       Tag: DoubleChair tower 1
     TransformComponent:
@@ -311,7 +331,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 11941075941283540225
       Visible: true
-  - Entity: 193000000000030
+  - Entity: 193000000000032
     TagComponent:
       Tag: DoubleChair tower 2
     TransformComponent:
@@ -321,7 +341,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 11941075941283540225
       Visible: true
-  - Entity: 193000000000031
+  - Entity: 193000000000033
     TagComponent:
       Tag: DoubleChair tower 3
     TransformComponent:
@@ -331,7 +351,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 11941075941283540225
       Visible: true
-  - Entity: 193000000000032
+  - Entity: 193000000000034
     TagComponent:
       Tag: DoubleChair top station
     TransformComponent:
@@ -341,7 +361,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 10570583523669378270
       Visible: true
-  - Entity: 193000000000033
+  - Entity: 193000000000035
     TagComponent:
       Tag: DoubleChair carrier up 1
     TransformComponent:
@@ -351,7 +371,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 16709541330268048486
       Visible: true
-  - Entity: 193000000000034
+  - Entity: 193000000000036
     TagComponent:
       Tag: DoubleChair carrier down 1
     TransformComponent:
@@ -361,7 +381,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 16709541330268048486
       Visible: true
-  - Entity: 193000000000035
+  - Entity: 193000000000037
     TagComponent:
       Tag: DoubleChair carrier up 2
     TransformComponent:
@@ -371,7 +391,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 16709541330268048486
       Visible: true
-  - Entity: 193000000000036
+  - Entity: 193000000000038
     TagComponent:
       Tag: DoubleChair carrier down 2
     TransformComponent:
@@ -381,7 +401,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 16709541330268048486
       Visible: true
-  - Entity: 193000000000037
+  - Entity: 193000000000039
     TagComponent:
       Tag: DoubleChair carrier up 3
     TransformComponent:
@@ -391,7 +411,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 16709541330268048486
       Visible: true
-  - Entity: 193000000000038
+  - Entity: 193000000000040
     TagComponent:
       Tag: DoubleChair carrier down 3
     TransformComponent:
@@ -401,7 +421,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 16709541330268048486
       Visible: true
-  - Entity: 193000000000039
+  - Entity: 193000000000041
     TagComponent:
       Tag: DoubleChair carrier up 4
     TransformComponent:
@@ -411,7 +431,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 16709541330268048486
       Visible: true
-  - Entity: 193000000000040
+  - Entity: 193000000000042
     TagComponent:
       Tag: DoubleChair carrier down 4
     TransformComponent:
@@ -421,7 +441,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 16709541330268048486
       Visible: true
-  - Entity: 193000000000041
+  - Entity: 193000000000043
     TagComponent:
       Tag: DoubleChair carrier up 5
     TransformComponent:
@@ -431,7 +451,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 16709541330268048486
       Visible: true
-  - Entity: 193000000000042
+  - Entity: 193000000000044
     TagComponent:
       Tag: DoubleChair carrier down 5
     TransformComponent:
@@ -441,7 +461,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 16709541330268048486
       Visible: true
-  - Entity: 193000000000043
+  - Entity: 193000000000045
     TagComponent:
       Tag: DoubleChair carrier up 6
     TransformComponent:
@@ -451,7 +471,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 16709541330268048486
       Visible: true
-  - Entity: 193000000000044
+  - Entity: 193000000000046
     TagComponent:
       Tag: DoubleChair carrier down 6
     TransformComponent:
@@ -461,7 +481,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 16709541330268048486
       Visible: true
-  - Entity: 193000000000045
+  - Entity: 193000000000047
     TagComponent:
       Tag: TBar valley station
     TransformComponent:
@@ -471,7 +491,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 16917885661237776948
       Visible: true
-  - Entity: 193000000000046
+  - Entity: 193000000000048
     TagComponent:
       Tag: TBar tower 1
     TransformComponent:
@@ -481,7 +501,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 7873262816215073066
       Visible: true
-  - Entity: 193000000000047
+  - Entity: 193000000000049
     TagComponent:
       Tag: TBar tower 2
     TransformComponent:
@@ -491,7 +511,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 7873262816215073066
       Visible: true
-  - Entity: 193000000000048
+  - Entity: 193000000000050
     TagComponent:
       Tag: TBar tower 3
     TransformComponent:
@@ -501,7 +521,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 7873262816215073066
       Visible: true
-  - Entity: 193000000000049
+  - Entity: 193000000000051
     TagComponent:
       Tag: TBar top station
     TransformComponent:
@@ -511,7 +531,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 14261979164709242931
       Visible: true
-  - Entity: 193000000000050
+  - Entity: 193000000000052
     TagComponent:
       Tag: TBar carrier up 1
     TransformComponent:
@@ -521,7 +541,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 13465312571516695807
       Visible: true
-  - Entity: 193000000000051
+  - Entity: 193000000000053
     TagComponent:
       Tag: TBar carrier down 1
     TransformComponent:
@@ -531,7 +551,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 13465312571516695807
       Visible: true
-  - Entity: 193000000000052
+  - Entity: 193000000000054
     TagComponent:
       Tag: TBar carrier up 2
     TransformComponent:
@@ -541,7 +561,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 13465312571516695807
       Visible: true
-  - Entity: 193000000000053
+  - Entity: 193000000000055
     TagComponent:
       Tag: TBar carrier down 2
     TransformComponent:
@@ -551,7 +571,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 13465312571516695807
       Visible: true
-  - Entity: 193000000000054
+  - Entity: 193000000000056
     TagComponent:
       Tag: TBar carrier up 3
     TransformComponent:
@@ -561,7 +581,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 13465312571516695807
       Visible: true
-  - Entity: 193000000000055
+  - Entity: 193000000000057
     TagComponent:
       Tag: TBar carrier down 3
     TransformComponent:
@@ -571,7 +591,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 13465312571516695807
       Visible: true
-  - Entity: 193000000000056
+  - Entity: 193000000000058
     TagComponent:
       Tag: TBar carrier up 4
     TransformComponent:
@@ -581,7 +601,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 13465312571516695807
       Visible: true
-  - Entity: 193000000000057
+  - Entity: 193000000000059
     TagComponent:
       Tag: TBar carrier down 4
     TransformComponent:
@@ -591,7 +611,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 13465312571516695807
       Visible: true
-  - Entity: 193000000000058
+  - Entity: 193000000000060
     TagComponent:
       Tag: TBar carrier up 5
     TransformComponent:
@@ -601,7 +621,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 13465312571516695807
       Visible: true
-  - Entity: 193000000000059
+  - Entity: 193000000000061
     TagComponent:
       Tag: TBar carrier down 5
     TransformComponent:
@@ -611,7 +631,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 13465312571516695807
       Visible: true
-  - Entity: 193000000000060
+  - Entity: 193000000000062
     TagComponent:
       Tag: TBar carrier up 6
     TransformComponent:
@@ -621,7 +641,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 13465312571516695807
       Visible: true
-  - Entity: 193000000000061
+  - Entity: 193000000000063
     TagComponent:
       Tag: TBar carrier down 6
     TransformComponent:
@@ -631,7 +651,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 13465312571516695807
       Visible: true
-  - Entity: 193000000000062
+  - Entity: 193000000000064
     TagComponent:
       Tag: Rope tow drive
     TransformComponent:
@@ -641,7 +661,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 8445046446818867936
       Visible: true
-  - Entity: 193000000000063
+  - Entity: 193000000000065
     TagComponent:
       Tag: Rope tow post 1
     TransformComponent:
@@ -651,7 +671,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 3329121325424926832
       Visible: true
-  - Entity: 193000000000064
+  - Entity: 193000000000066
     TagComponent:
       Tag: Rope tow post 2
     TransformComponent:
@@ -661,7 +681,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 3329121325424926832
       Visible: true
-  - Entity: 193000000000065
+  - Entity: 193000000000067
     TagComponent:
       Tag: Rope tow post 3
     TransformComponent:
@@ -671,7 +691,7 @@ Entities:
     MeshComponent:
       MeshSourceHandle: 3329121325424926832
       Visible: true
-  - Entity: 193000000000066
+  - Entity: 193000000000068
     TagComponent:
       Tag: Rope tow return
     TransformComponent:

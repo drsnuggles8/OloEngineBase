@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
@@ -52,6 +53,9 @@ namespace Kestrel::LiftVisuals
         constexpr f64 kDeckGap = 0.08;
         constexpr f32 kLabelFontSize = 15.0f;
         constexpr f32 kLabelPanelAlpha = 0.84f;
+        constexpr glm::vec3 kLabelPanel{ 0.07f, 0.09f, 0.13f };
+        // A queue past the wait guests accept; the sign's "!" says the same without colour.
+        constexpr glm::vec3 kLabelAlert{ 0.42f, 0.04f, 0.06f };
         constexpr f32 kLabelCollisionGapPx = 6.0f;
         constexpr i32 kStationRimSegments = 32;
         constexpr f32 kRimOffset = 0.08f;
@@ -198,13 +202,22 @@ namespace Kestrel::LiftVisuals
             return entity;
         }
 
-        InstancedMeshComponent& Batch(Scene& scene, TArray<u64>& owners, const std::string& name, const Ref<MeshSource>& source)
+        // What one instanced batch draws: a mesh and the one material the
+        // rigid path gives all of it (none: the instance colours alone).
+        struct Look
+        {
+            Ref<MeshSource> Mesh;
+            Ref<Material> Paint;
+        };
+
+        InstancedMeshComponent& Batch(Scene& scene, TArray<u64>& owners, const std::string& name, const Look& look)
         {
             auto owner = Owner(scene, owners, name);
             auto& batch = owner.AddComponent<InstancedMeshComponent>();
             batch.UseGPUSceneHistory = true;
             batch.CastShadows = false;
-            batch.MeshSource = source;
+            batch.MeshSource = look.Mesh;
+            batch.OverrideMaterial = look.Paint;
             return batch;
         }
 
@@ -249,7 +262,9 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        Ref<MeshSource> RigidPart(u64 asset, bool loadModels, f32 nominal = 0, f32 height = 0)
+        // A part built from one trim sheet (#2147) keeps its material. A part
+        // with several cannot: one of them would dress the whole mesh.
+        Look RigidPart(u64 asset, bool loadModels, f32 nominal = 0, f32 height = 0)
         {
             const auto model = Part(asset, loadModels);
             if (!model)
@@ -257,7 +272,11 @@ namespace Kestrel::LiftVisuals
             TArray<Vertex> vertices(model->GetVertices());
             if (std::abs(nominal - height) >= 1e-4f)
                 FitTower(vertices, nominal, height);
-            return RigidMesh(std::move(vertices), model->GetIndices());
+            Look look;
+            look.Mesh = RigidMesh(std::move(vertices), model->GetIndices());
+            if (model->GetSubmeshes().Num() == 1)
+                look.Paint = model->GetImportedMaterialForSubmesh(0);
+            return look;
         }
 
         // Compact 1950s rope-tow handle (rope clamp + short hanging strap + crossbar grip)
@@ -393,7 +412,13 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        // Keep closer station labels unobstructed when multiple stations align in view.
+        bool WaitsTooLong(const Line& line)
+        {
+            return line.WaitSeconds > Guests::Tuning::kToleratedWaitSeconds;
+        }
+
+        // Where stations align in view, a queue that costs guests' patience keeps its sign,
+        // then the closer station does.
         void ResolveLabelCollisions(Scene& scene, World& world)
         {
             bool anyLabels = false;
@@ -466,8 +491,12 @@ namespace Kestrel::LiftVisuals
                 }
             }
 
-            std::ranges::sort(world.LabelCandidates, [](const World::LabelSlot& a, const World::LabelSlot& b)
+            std::ranges::sort(world.LabelCandidates, [&](const World::LabelSlot& a, const World::LabelSlot& b)
                               {
+                const bool alertA = a.End == 0 && WaitsTooLong(world.Lines.at(a.Record));
+                const bool alertB = b.End == 0 && WaitsTooLong(world.Lines.at(b.Record));
+                if (alertA != alertB)
+                    return alertA;
                 if (a.DepthW < b.DepthW)
                     return true;
                 if (b.DepthW < a.DepthW)
@@ -586,7 +615,7 @@ namespace Kestrel::LiftVisuals
             const auto mesh = loadModels ? line.Rope.BakeStrands(*MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource(),
                                                                  anchor, thickness)
                                          : Ref<MeshSource>{};
-            auto& strand = Batch(scene, line.Owners, "Lift rope", mesh);
+            auto& strand = Batch(scene, line.Owners, "Lift rope", { mesh, {} });
             strand.Instances.Add(MakeStrandInstance(scene.AbsoluteToRebased(anchor), thickness, kCable));
             if (loadModels)
             {
@@ -611,7 +640,7 @@ namespace Kestrel::LiftVisuals
                     worldAnchor.m_TargetEntity = label.GetUUID();
                     worldAnchor.m_WorldOffset = kUp * (static_cast<f32>(s.Height) + rise + kMastClearanceAboveWheel + 1.15f);
                     auto& panel = label.AddComponent<UIPanelComponent>();
-                    panel.m_BackgroundColor = { 0.07f, 0.09f, 0.13f, kLabelPanelAlpha };
+                    panel.m_BackgroundColor = glm::vec4(kLabelPanel, kLabelPanelAlpha);
                     auto& text = label.AddComponent<UITextComponent>();
                     text.m_FontSize = kLabelFontSize;
                     text.m_Color = { 0.96f, 0.97f, 0.99f, 1.0f };
@@ -692,7 +721,7 @@ namespace Kestrel::LiftVisuals
                 auto& moving = batches[{ parts.CarrierAsset, 0.0f }];
                 auto& carriers = group(moving, line.Grips.Num(), line.Tow ? "Rope bindings" : "Lift carriers",
                                        [&]()
-                                       { return line.Tow ? (cube ? BuildTowHandleMesh(*cube) : Ref<MeshSource>{}) : RigidPart(parts.CarrierAsset, loadModels); });
+                                       { return line.Tow ? Look{ cube ? BuildTowHandleMesh(*cube) : Ref<MeshSource>{}, {} } : RigidPart(parts.CarrierAsset, loadModels); });
                 line.Moving = moving;
                 line.FirstCarrier = carriers.Instances.Num();
                 carriers.Instances.SetNum(line.FirstCarrier + line.Grips.Num());
@@ -702,7 +731,7 @@ namespace Kestrel::LiftVisuals
                     AddStation(line, fixed, end);
                 constexpr i32 signals = 2 * (4 + 1); // four spokes and one arm per terminal
                 auto& boxes = group(stations, fixed.Num() + signals, "Bullwheels and signals", [&]()
-                                    { return cube; });
+                                    { return Look{ cube, {} }; });
                 for (auto& member : fixed)
                 {
                     member.Transform[3] -= origin;
@@ -1000,7 +1029,7 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        void Publish(Scene& scene, Line& line)
+        void Publish(Scene& scene, u64 record, Line& line)
         {
             const glm::vec4 origin(scene.RebasedToAbsolute(glm::vec3(0)), 0);
             auto moving = *scene.TryGetEntityWithUUID(UUID(line.Moving));
@@ -1062,19 +1091,15 @@ namespace Kestrel::LiftVisuals
                 {
                     auto entity = *scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
                     auto& text = entity.GetComponent<UITextComponent>();
-                    std::string openText;
+                    std::string valley;
                     std::string_view nextText;
                     if (end == 0)
                     {
-                        if (state == Lifts::LiftState::Closing)
-                            nextText = "Closing";
-                        else if (stopped || testing)
-                            nextText = Lifts::Describe(line.Status.Cause);
-                        else
-                        {
-                            openText = std::format("Open   {} waiting   {} riding", line.Queue, line.Occupied);
-                            nextText = openText;
-                        }
+                        valley = StationSign(record, line);
+                        nextText = valley;
+                        const glm::vec3 tint = WaitsTooLong(line) ? kLabelAlert : kLabelPanel;
+                        auto& panel = entity.GetComponent<UIPanelComponent>();
+                        panel.m_BackgroundColor = glm::vec4(tint, panel.m_BackgroundColor.a);
                     }
                     else
                     {
@@ -1179,6 +1204,9 @@ namespace Kestrel::LiftVisuals
                 }
                 present.insert(record.Id);
                 line.Status = lift ? Lifts::StatusOf(scene, *lift) : Lifts::Status{ Lifts::LiftState::Stopped, Lifts::StopCause::NotInNetwork };
+                line.Waiting = lift ? lift->QueueLength() : 0;
+                line.Riding = lift ? lift->OnLine() : 0;
+                line.WaitSeconds = lift ? Lifts::QueueWaitSeconds(scene, *lift, line.Status.State) : 0;
                 Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, scene.GetWindSettings());
                 if (lift)
                 {
@@ -1218,8 +1246,24 @@ namespace Kestrel::LiftVisuals
         if (repack)
             PackLines(scene, world, loadModels);
         for (auto& [id, line] : world.Lines)
-            Publish(scene, line);
+            Publish(scene, id, line);
         ResolveLabelCollisions(scene, world);
+    }
+
+    std::string StationSign(u64 record, const Line& line)
+    {
+        const std::string_view alert = WaitsTooLong(line) ? "!  " : "";
+        switch (line.Status.State)
+        {
+            case Lifts::LiftState::Running:
+                return std::format("{}Lift #{} open   {}   {} riding", alert, record, GuestFlow::QueueLine(line.Waiting, line.WaitSeconds, true), line.Riding);
+            case Lifts::LiftState::Closing:
+                return std::format("{}Lift #{} closing   {}", alert, record, GuestFlow::QueueLine(line.Waiting, line.WaitSeconds, true));
+            case Lifts::LiftState::TestRun:
+            case Lifts::LiftState::Stopped:
+                break;
+        }
+        return std::string(Lifts::Describe(line.Status.Cause));
     }
 
     void Register(GameModuleRegistry& registry)
