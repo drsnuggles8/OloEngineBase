@@ -406,6 +406,65 @@ namespace OloEngine::MCP
             // The settings are now overwritten, so the guard becomes live.
             restoreGuard.Armed = true;
 
+            // Main thread only. Shared by the epilogue and the early returns; the
+            // guard above covers a throw, and restores the renderer state alone. Jobs copy it: one whose wait timed out still runs later.
+            const auto restoreEditorSession = [&host, applied]()
+            {
+                if (applied->StartedStreamer)
+                {
+                    applied->StartedStreamer->ShutdownEditorStreamer();
+                    applied->StartedStreamer.Reset();
+                }
+                // Put the user's editor session back: camera, renderer +
+                // post-process configuration, render scale, viewport
+                // override, and the viewport helpers (restored to their
+                // editor defaults — the benchmark scene is still open, so
+                // "prior" toggles belong to a scene that is gone).
+                if (applied->PriorPose && host.Context().RestoreCameraPose)
+                {
+                    host.Context().RestoreCameraPose(*applied->PriorPose);
+                }
+                Renderer3D::GetPostProcessSettings() = applied->PriorPostProcessSettings;
+                Renderer3D::GetShadowMap().SetSettings(applied->PriorShadowSettings);
+                Renderer3D::GetSkinDiffusionSettings() = applied->PriorSkinDiffusionSettings;
+                Renderer3D::GetRendererSettings() = applied->PriorRendererSettings;
+                Renderer3D::ApplyRendererSettings();
+                Renderer3D::SetRenderScale(applied->PriorRenderScale);
+                if (host.Context().SetViewportSizeOverride)
+                {
+                    host.Context().SetViewportSizeOverride(0, 0); // clear the override
+                }
+                if (host.Context().GetActiveScene)
+                {
+                    // Restore from the SNAPSHOT, not to `true`. Hardcoding
+                    // true switched the grid and the gizmos back on for a
+                    // user who had deliberately turned them off before
+                    // asking for a capture.
+                    const auto& prior = applied->PriorRendererSettings;
+                    if (Ref<Scene> activeScene = host.Context().GetActiveScene())
+                    {
+                        activeScene->SetGridVisible(prior.ShowGrid);
+                        activeScene->SetWorldAxisHelperVisible(prior.ShowWorldAxisHelper);
+                        activeScene->SetLightGizmosVisible(prior.ShowLightGizmos);
+                        activeScene->SetCameraFrustumsVisible(prior.ShowCameraFrustums);
+                    }
+                }
+            };
+
+            // An early return that puts the session back first. A throw out of
+            // the marshal leaves the guard armed.
+            const auto abortCapture = [&host, &restoreGuard, restoreEditorSession](const std::string& reason) -> ToolResult
+            {
+                OLO_CORE_ERROR("olo_benchmark_capture aborted: {}", reason);
+                host.MarshalRead([restoreEditorSession]() -> Json
+                                 {
+                    restoreEditorSession();
+                    return Json{ { "ok", true } }; },
+                                 kBenchmarkMarshalTimeout);
+                restoreGuard.Disarm();
+                return ToolResult::Error(reason);
+            };
+
             // ---- Per camera: pose, warm, capture --------------------------
             // The editor camera seam controls pose + FOV only — the manifest's
             // Near/Far clips CANNOT be applied through it, so a `Derive:
@@ -493,7 +552,7 @@ namespace OloEngine::MCP
                         (frame == 0u || cameraSpec.Motion) ? std::optional<u32>(frame) : std::nullopt;
                     const std::optional<u64> baseFrame = applyStep(poseFrame, trajectoryFrame++);
                     if (!baseFrame)
-                        return ToolResult::Error("EntityMotion target missing from the active scene");
+                        return abortCapture("EntityMotion target missing from the active scene");
                     if (!AwaitBenchmarkFrames(host, *baseFrame, 1u))
                     {
                         warmupTimedOut = true; // recorded, not fatal — capture what we have
@@ -539,14 +598,14 @@ namespace OloEngine::MCP
                         });
                     return Json{ { "ok", *owns != 0 } }; }, kBenchmarkMarshalTimeout);
                 if (!traceStarted.value("ok", false))
-                    return ToolResult::Error("Another completed-frame trace is already active");
+                    return abortCapture("Another completed-frame trace is already active");
                 for (u32 frame = 0; frame < manifest->MeasurementFrames; ++frame)
                 {
                     const std::optional<u32> poseFrame =
                         cameraSpec.Motion ? std::optional<u32>(warmFrames + frame) : std::nullopt;
                     const std::optional<u64> baseFrame = applyStep(poseFrame, trajectoryFrame++);
                     if (!baseFrame)
-                        return ToolResult::Error("EntityMotion target missing from the active scene");
+                        return abortCapture("EntityMotion target missing from the active scene");
                     if (!AwaitBenchmarkFrames(host, *baseFrame, 1u))
                     {
                         warmupTimedOut = true;
@@ -577,7 +636,7 @@ namespace OloEngine::MCP
                             const f32 seconds = clockStart + static_cast<f32>(trajectoryFrame) * clockDt;
                             const std::optional<u64> baseFrame = applyStep(poseFrame, trajectoryFrame++);
                             if (!baseFrame)
-                                return ToolResult::Error("EntityMotion target missing from the active scene");
+                                return abortCapture("EntityMotion target missing from the active scene");
                             if (!AwaitBenchmarkFrames(host, *baseFrame, 1u))
                             {
                                 warmupTimedOut = true;
@@ -645,7 +704,7 @@ namespace OloEngine::MCP
             auto crowd = std::make_shared<CrowdVisibilityCounts>();
             auto memoryReport = std::make_shared<std::optional<RendererMemoryReport>>();
             host.MarshalRead(
-                [&host, applied, passTimings, timingValidity, resolution, counters, crowd, memoryReport, configuration]() -> Json
+                [&host, restoreEditorSession, passTimings, timingValidity, resolution, counters, crowd, memoryReport, configuration]() -> Json
                 {
                     *passTimings = Benchmark::SnapshotPassTimings();
                     *timingValidity = Benchmark::SnapshotTimingValidity();
@@ -662,42 +721,7 @@ namespace OloEngine::MCP
                     // (#1342): owners, capacity versus demand, reconciliation, residency.
                     *memoryReport = RendererMemoryTracker::GetInstance().BuildReport();
                     *configuration = Benchmark::SnapshotAppliedConfiguration();
-                    if (applied->StartedStreamer)
-                        applied->StartedStreamer->ShutdownEditorStreamer();
-                    // Put the user's editor session back: camera, renderer +
-                    // post-process configuration, render scale, viewport
-                    // override, and the viewport helpers (restored to their
-                    // editor defaults — the benchmark scene is still open, so
-                    // "prior" toggles belong to a scene that is gone).
-                    if (applied->PriorPose && host.Context().RestoreCameraPose)
-                    {
-                        host.Context().RestoreCameraPose(*applied->PriorPose);
-                    }
-                    Renderer3D::GetPostProcessSettings() = applied->PriorPostProcessSettings;
-                    Renderer3D::GetShadowMap().SetSettings(applied->PriorShadowSettings);
-                    Renderer3D::GetSkinDiffusionSettings() = applied->PriorSkinDiffusionSettings;
-                    Renderer3D::GetRendererSettings() = applied->PriorRendererSettings;
-                    Renderer3D::ApplyRendererSettings();
-                    Renderer3D::SetRenderScale(applied->PriorRenderScale);
-                    if (host.Context().SetViewportSizeOverride)
-                    {
-                        host.Context().SetViewportSizeOverride(0, 0); // clear the override
-                    }
-                    if (host.Context().GetActiveScene)
-                    {
-                        // Restore from the SNAPSHOT, not to `true`. Hardcoding
-                        // true switched the grid and the gizmos back on for a
-                        // user who had deliberately turned them off before
-                        // asking for a capture.
-                        const auto& prior = applied->PriorRendererSettings;
-                        if (Ref<Scene> activeScene = host.Context().GetActiveScene())
-                        {
-                            activeScene->SetGridVisible(prior.ShowGrid);
-                            activeScene->SetWorldAxisHelperVisible(prior.ShowWorldAxisHelper);
-                            activeScene->SetLightGizmosVisible(prior.ShowLightGizmos);
-                            activeScene->SetCameraFrustumsVisible(prior.ShowCameraFrustums);
-                        }
-                    }
+                    restoreEditorSession();
                     return Json{ { "ok", true } };
                 });
 
