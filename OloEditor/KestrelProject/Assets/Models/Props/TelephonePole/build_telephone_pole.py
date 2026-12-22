@@ -33,25 +33,25 @@ def pole(strut: bool = False, snow: float = 0.0) -> art.Builder:
     b = art.Builder(finish=True)
     b.tube((0, -DEEP, 0), (0.01, 3.2, 0), 0.128, POLE, sides=11, radius_b=0.110, caps=False)
     b.tube((0.01, 3.2, 0), (0, TOP, 0), 0.110, POLE, sides=11, radius_b=0.084, caps=False)
-    b.lathe((0, TOP - 0.004, 0), (0, 1, 0), [(0.086, -0.03), (0.098, 0.0), (0.098, 0.010), (0.0, 0.055)], ZINC, segments=12)
+    b.lathe((0, TOP - 0.004, 0), (0, 1, 0), [(0.086, -0.03), (0.098, 0.0), (0.098, 0.010), (0.0, 0.055)], ZINC, segments=10)
     for y in ARMS:
         # A rolled angle bolted through the pole, held by a strap round its back.
         b.beam((-0.50, y, 0.096), (0.50, y, 0.096), 0.060, 0.030, IRON, up=(0, 1, 0), bevel=0.004)
         b.lathe((0.0, y, 0), (0, 1, 0), [(0.088, -0.020), (0.0955, -0.020), (0.0955, 0.020), (0.088, 0.020)], IRON, segments=11)
         for side in (-1, 1):
             b.tube((side * 0.070, y, 0.075), (side * 0.070, y, 0.125), 0.009, ZINC, sides=6)
-            b.pipe([(side * 0.485, y, 0.096), (side * 0.500, y - 0.075, 0.096), (side * 0.585, y - 0.075, 0.096), (side * 0.585, y - 0.015, 0.096)], 0.0105, IRON, sides=6, bend=0.036, steps=3)
+            b.pipe([(side * 0.485, y, 0.096), (side * 0.500, y - 0.075, 0.096), (side * 0.585, y - 0.075, 0.096), (side * 0.585, y - 0.015, 0.096)], 0.0105, IRON, sides=5, bend=0.036, steps=2)
             props.insulator(b, side * 0.585, y - 0.040, 0.096)
             b.tube((side * 0.330, y + 0.02, 0.096), (side * 0.330, y + 0.085, 0.096), 0.0095, IRON, sides=6)
             props.insulator(b, side * 0.330, y + 0.064, 0.096)
     # Two number plates, the wire ring that keeps the pole from splitting, and climbing irons for the lineman near the top.
     b.box((0.006, 1.92, 0.117), (0.080, 0.060, 0.004), ZINC)
-    b.lathe((0.004, 2.12, 0), (0, 0, 1), [(0.0, 0.1165), (0.030, 0.1165), (0.029, 0.1195), (0.0, 0.1205)], ZINC, segments=12)
+    b.lathe((0.004, 2.12, 0), (0, 0, 1), [(0.0, 0.1165), (0.030, 0.1165), (0.029, 0.1195), (0.0, 0.1205)], ZINC, segments=10)
     slope.tied(b, 0.0, 6.12, 0, 0.090, 0.0035, IRON, turns=3)
     for k in range(6):
         side = (-1) ** k
         y = 4.55 + 0.27 * k
-        b.pipe([(side * 0.075, y, 0), (side * 0.235, y, 0), (side * 0.235, y + 0.035, 0)], 0.0085, IRON, sides=5, bend=0.016, steps=1)
+        b.pipe([(side * 0.075, y, 0), (side * 0.235, y, 0), (side * 0.235, y + 0.035, 0)], 0.0085, IRON, sides=4, bend=0.016, steps=1)
     if strut:  # where the line turns, the wires pull towards +X and the strut stands on that side
         b.tube((2.32 * (1 + DEEP / 6.0), -DEEP, 0), (0.075, 6.02, 0), 0.118, POLE, sides=10, radius_b=0.090, caps=False)
         b.beam((0.05, 6.115, 0.0), (0.155, 5.85, 0.0), 0.20, 0.012, IRON, up=(0, 0, 1))

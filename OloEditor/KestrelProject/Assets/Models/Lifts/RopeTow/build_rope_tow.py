@@ -25,7 +25,7 @@ HUB = LOW + RISE / 2
 RADIUS = math.hypot(HALF, RISE / 2)
 AXLE = (RISE / 2 / RADIUS, HALF / RADIUS, 0.0)  # the wheel's axle leans towards the uphill rope
 ACROSS = (HALF / RADIUS, -RISE / 2 / RADIUS, 0.0)
-STOP, NOTICE = -0.80, -2.45  # the return's stop cord and its notice: riders let go between them, at z = -1.2
+STOP, NOTICE = -0.80, -2.45  # the return's stop cord and its notice: riders let go before the notice, at z = -3.2, and leave to +x
 WOOD, OLD, HEWN = kit.GREY[0], kit.GREY[1], kit.HEWN
 BARK = "TrimTimber:brown0"
 

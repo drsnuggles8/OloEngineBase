@@ -34,7 +34,7 @@ def signpost(boards, top: float, radius: float, snow: float = 0.0) -> art.Builde
                 b.lathe((0, y + up, front), (0, 0, 1), [(0.0135, 0.0), (0.0125, 0.004), (0.0, 0.0065)], slope.ZINC, segments=7)
             if snow:
                 x0, x1 = sorted((-0.16 * point, -0.16 * point + point * (0.875 - 0.0975)))
-                slope.snow_line(b, (x0 + 0.005, y + 0.1875, front - 0.013), (x1 - 0.005, y + 0.1875, front - 0.013), 0.034, snow * 0.15 * rng.uniform(0.8, 1.2), k + 1.0)
+                slope.snow_line(b, (x0 + 0.005, y + 0.1915, front - 0.013), (x1 - 0.005, y + 0.1915, front - 0.013), 0.034, snow * 0.15 * rng.uniform(0.8, 1.2), k + 1.0)
     # Stones wedged round the foot, and the year's chalk mark of whoever checked it.
     if snow:
         slope.snow_ball(b, 0.012, top - 0.01, 0, radius * 1.02, snow * 0.28, 3)

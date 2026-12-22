@@ -12,12 +12,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "Tools" / "ArtPipeline"))
 
-import kestrel_alpine_kit as kit  # noqa: E402
 import kestrel_art as art  # noqa: E402
 import kestrel_slope_kit as slope  # noqa: E402
 
 DEEP = slope.PROP_FOUNDATION
-SPLIT = ("TrimTimber:brown0", "TrimTimber:grey0", kit.HEWN)
+SPLIT = (slope.LARCH, slope.PLANKS[1], slope.LARCH, slope.PLANKS[0])
 END = "TrimSlope:splitEnd"
 
 
@@ -45,7 +44,7 @@ def stack(snow: float = 0.0) -> art.Builder:
     length, height, depth = 2.10, 1.12, 0.40
     x0 = -length / 2
     for z in (-0.13, 0.13):  # it stands clear of the ground
-        b.tube((x0 - 0.12, 0.045, z), (x0 + length + 0.12, 0.045, z), 0.058, kit.HEWN, sides=8)
+        b.tube((x0 - 0.12, 0.045, z), (x0 + length + 0.12, 0.045, z), 0.058, slope.POLE, sides=8)
     r, base = 0.070, 0.105
     row, up = 0, base + r * 0.86
     while up < base + height:
@@ -60,16 +59,16 @@ def stack(snow: float = 0.0) -> art.Builder:
             cx += 2 * r * rng.uniform(0.92, 1.03)
         row += 1
         up += r * 1.60
-    b.box((0, base + height / 2, 0), (length - 0.02, height - 0.03, depth * 0.45), "TrimTimber:dark1")  # no daylight between the logs
+    b.box((0, base + height / 2, 0), (length - 0.02, height - 0.03, depth * 0.45), slope.IRON)  # no daylight between the logs
     top = base + height
     for side in (-1, 1):
         for z in (-0.12, 0.12):
-            b.tube((side * (length / 2 + 0.055), -DEEP, z), (side * (length / 2 + 0.105), top + 0.16, z), 0.036, kit.GREY[1], sides=7, radius_b=0.029)
-        b.tube((side * (length / 2 + 0.10), top + 0.075, -0.24), (side * (length / 2 + 0.10), top + 0.045, 0.24), 0.026, kit.GREY[1], sides=7)
+            b.tube((side * (length / 2 + 0.055), -DEEP, z), (side * (length / 2 + 0.105), top + 0.16, z), 0.036, slope.POLE, sides=7, radius_b=0.029)
+        b.tube((side * (length / 2 + 0.10), top + 0.075, -0.24), (side * (length / 2 + 0.10), top + 0.045, 0.24), 0.026, slope.POLE, sides=7)
     # The lid: three boards, weighed down with stones.
     lid = top + 0.105
     for k, z in enumerate((-0.205, 0.0, 0.205)):
-        b.box((rng.uniform(-0.03, 0.03), lid - 0.016 * (k - 1) + 0.010 * (k == 1), z), (length + 0.36, 0.026, 0.215), kit.GREY[k % 2], yaw=rng.uniform(-0.5, 0.5), bevel=0.005)
+        b.box((rng.uniform(-0.03, 0.03), lid - 0.016 * (k - 1) + 0.010 * (k == 1), z), (length + 0.36, 0.026, 0.215), slope.PLANKS[k % 2], yaw=rng.uniform(-0.5, 0.5), bevel=0.005)
     for k, (x, z, s) in enumerate(((-0.78, 0.02, 0.125), (0.12, -0.05, 0.110), (0.86, 0.04, 0.135))):
         slope.stone(b, (x, lid + 0.024 + s * 0.40, z), s, 40 + k, squash=(1.15, 0.60, 0.9))
     if snow:
@@ -83,14 +82,14 @@ def chopping(snow: float = 0.0) -> art.Builder:
     b = art.Builder(finish=True)
     rng = random.Random(1951)
     top = 0.46
-    b.lathe((0, 0, 0), (0, 1, 0), [(0.285, -0.10), (0.262, 0.0), (0.238, 0.10), (0.232, top - 0.012), (0.222, top)], kit.HEWN, segments=16)
-    b.poly([(math.cos(math.tau * k / 16) * 0.223, top, -math.sin(math.tau * k / 16) * 0.223) for k in range(16)], "TrimTimber:end")
+    b.lathe((0, 0, 0), (0, 1, 0), [(0.285, -0.10), (0.262, 0.0), (0.238, 0.10), (0.232, top - 0.012), (0.222, top)], slope.POLE, segments=16)
+    b.poly([(math.cos(math.tau * k / 16) * 0.223, top, -math.sin(math.tau * k / 16) * 0.223) for k in range(16)], END)
     # The axe: a wedge of steel let into the block, an ash helve that rises towards +X.
     head = (0.045, top + 0.048, 0.02)
     b.plate([(-0.035, top + 0.090, 0.004), (0.075, top + 0.078, 0.004), (0.050, top - 0.020, 0.004), (-0.055, top - 0.030, 0.004)], (0, 0, 1), 0.030, slope.ZINC, bevel=0.007)
     helve = [(head[0] - 0.050, top + 0.060, 0.02), (0.20, top + 0.170, 0.02), (0.44, top + 0.275, 0.02), (0.66, top + 0.345, 0.02)]
-    b.pipe(helve, 0.0155, "TrimTimber:brown0", sides=8, bend=0.10, steps=3)
-    b.tube(helve[-1], (0.690, top + 0.350, 0.02), 0.0155, "TrimTimber:brown0", sides=8, radius_b=0.022)
+    b.pipe(helve, 0.0155, slope.LARCH, sides=8, bend=0.10, steps=3)
+    b.tube(helve[-1], (0.690, top + 0.350, 0.02), 0.0155, slope.LARCH, sides=8, radius_b=0.022)
     placed = 0
     while placed < 26:  # a loose heap to the left of the block, and strays all round
         heap = placed < 18

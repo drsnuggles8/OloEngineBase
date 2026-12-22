@@ -183,7 +183,7 @@ def switch_cabinet(b: Builder, x: float, z: float, ground: float = 0.0, height: 
             b.lathe((sx, 1.42, front + 0.038), (0, 0, 1), [(0.025, 0.0), (0.025, 0.012), (0.017, 0.020), (0.0, 0.020)], colour, segments=10)
         b.box((w / 2 - 0.055, 1.45, front + 0.006), (0.030, 0.13, 0.014), ZINC, bevel=0.003)
         b.lathe((w / 2 - 0.055, 1.355, front + 0.016), (0, 0, 1), [(0.0, -0.012), (0.022, -0.010), (0.022, 0.010), (0.0, 0.012)], "TrimLift:brass", segments=8)
-        b.picture(-0.155, 1.60, 0.25, 0.125, front + 0.004, 0.006, "TrimLift:danger", ZINC, margin=0.004, chamfer=0.001)
+        b.picture(-0.155, 1.60, 0.25, 0.125, front + 0.0115, 0.0105, "TrimLift:danger", ZINC, margin=0.004, chamfer=0.001)
         for sx in (-0.10, 0.02):  # the cables that leave it below and go back up the pole
             b.pipe([(sx, y0 + 0.01, f), (sx, y0 - 0.17, f), (sx * 0.3, y0 - 0.23, 0.10), (sx * 0.2, y0 - 0.05, 0.066), (sx * 0.2, y0 + 0.3, 0.066)], 0.016, CABLE, sides=6, bend=0.08, steps=2, caps=False)
         end = b.world((0.27, height + 0.16, 0))

@@ -77,10 +77,10 @@ def glazed(b: Builder, center, axis, profile, segments: int = 12):
     return faces
 
 
-def insulator(b: Builder, x: float, y: float, z: float, tall: float = 0.135, segments: int = 10):
+def insulator(b: Builder, x: float, y: float, z: float, tall: float = 0.135, segments: int = 8):
     """A telegraph insulator: a porcelain bell with a neck for the wire; `y` is the bell's lower rim."""
     k = tall / 0.135
-    glazed(b, (x, y, z), (0, 1, 0), [(0.0, 0.020 * k), (0.031 * k, 0.012 * k), (0.037 * k, 0.0), (0.038 * k, 0.060 * k), (0.029 * k, 0.078 * k), (0.021 * k, 0.090 * k), (0.021 * k, 0.102 * k), (0.028 * k, 0.110 * k), (0.026 * k, 0.128 * k), (0.0, 0.135 * k)], segments)
+    glazed(b, (x, y, z), (0, 1, 0), [(0.0, 0.010 * k), (0.037 * k, 0.0), (0.038 * k, 0.060 * k), (0.022 * k, 0.086 * k), (0.022 * k, 0.102 * k), (0.028 * k, 0.112 * k), (0.0, 0.135 * k)], segments)
 
 
 def horn_foot(at, yaw: float, tilt: float) -> tuple[float, float, float]:

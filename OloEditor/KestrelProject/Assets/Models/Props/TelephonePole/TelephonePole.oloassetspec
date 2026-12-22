@@ -7,7 +7,7 @@ AssetSpec:
   Parts:
     - Mesh: TelephonePole.gltf
       Kind: Mast
-      Size: [1.24, 7.25, 0.26]
+      Size: [1.25, 7.25, 0.26]
       Footprint: [-0.15, -0.15, 0.15, 0.15]
       CloseUps:
         - [4.6, 2.8, 6.6, 0, 3.5, 0, 52]

@@ -41,7 +41,7 @@ def hydrant(snow: float = 0.0) -> art.Builder:
     b.box((0, 1.90, z), (0.094, 0.17, 0.094), mk.RED, bevel=0.009)
     for yaw in (0, 180):
         with b.push((0, 0, z), yaw):
-            b.picture(-0.115, 1.48, 0.23, 0.1725, 0.052, 0.005, "TrimSigns:hydrant", mk.ZINC, margin=0.004, chamfer=0.001)
+            b.picture(-0.115, 1.48, 0.23, 0.1725, 0.0565, 0.0105, "TrimSigns:hydrant", mk.ZINC, margin=0.004, chamfer=0.001)
     for k in range(4):  # a coil of spare hose
         r = 0.225 - 0.010 * (k % 2)
         b.torus((0, 1.02 - 0.006 * k, z - 0.085 - 0.050 * k), (0.06 * (-1) ** k, 0.05, 1), r, 0.025, mk.RUBBER, segments=22, sides=7)
@@ -70,7 +70,7 @@ def hose_run(snow: float = 0.0) -> art.Builder:
         mk.hose_coupling(b, (x, y, -h + 0.03), (0, 0, 1))
     if snow:
         for k, (x, z, rx, rz) in enumerate(((0.28, -0.85, 0.34, 0.42), (-0.30, -0.10, 0.36, 0.46), (0.30, 0.95, 0.32, 0.40), (-0.14, 1.35, 0.30, 0.34))):
-            slope.snow_mound(b, x, z, rx, rz, 0.090, 3.0 + k, below=0.25, sides=12, rings=5)
+            slope.snow_mound(b, x, z, rx, rz, 0.090, 3.0 + k, below=0.25, sides=11, rings=4)
     return b
 
 

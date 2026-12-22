@@ -134,7 +134,7 @@ def bonnet(b: art.Builder):
     b.picture(-0.27, DECK + 0.030, 0.54, 0.205, z + 0.016, 0.018, "TrimMachine:louvre", FRAME, margin=0.012, chamfer=0.004)
     for side in (-1, 1):
         with b.push((0, 0, 0), side * 90):
-            b.picture(-side * 0.93 - 0.24, DECK + 0.085, 0.48, 0.185, 0.572, 0.010, "TrimMachine:louvre", BODY, margin=0.008, chamfer=0.003)
+            b.picture(-side * 0.93 - 0.24, DECK + 0.085, 0.48, 0.185, 0.584, 0.022, "TrimMachine:louvre", BODY, margin=0.008, chamfer=0.003)
         for zz in (0.56, 1.34):
             b.box((side * 0.578 if zz < 1 else side * 0.541, DECK + 0.045, zz), (0.018, 0.075, 0.034), STEEL, bevel=0.003)
     crown = [(0, top + 0.0185, z) for z, _, top in rings]
@@ -218,7 +218,7 @@ def cab(b: art.Builder):
     b.box((0, head + 0.082, (back + front - lean) / 2 + 0.020), (2 * half - 0.12, 0.030, front - back - lean - 0.02), ROOF, bevel=0.014)
     for k in (-1, 0, 1):
         b.box((k * 0.42, head + 0.099, (back + front - lean) / 2 + 0.020), (0.050, 0.012, front - back - lean - 0.16), ROOF, bevel=0.005)
-    b.tube((0.46, head + 0.09, front - 0.17), (0.46, head + 0.20, front - 0.17), 0.012, STEEL, sides=7)
+    b.tube((0.46, head + 0.09, front - 0.195), (0.46, head + 0.20, front - 0.195), 0.012, STEEL, sides=7)
     lamp(b, (0.46, head + 0.255, front - 0.17), radius=0.078)
 
 

@@ -28,7 +28,7 @@ def swell(t: float) -> float:
 def barrel(b: art.Builder, seed: int, bung: float | None = 90.0):
     """A barrel standing at the frame's origin: staves with their grain upright and a joint between them, five hoops, two heads."""
     rng = random.Random(seed)
-    staves, rows = 20, 7
+    staves, rows = 20, 6
     _, v0, _, v1 = b._band_rect(OAK)
     wide = math.tau * BELLY / staves / 2.0  # in tiles
     edges, at = [], 0.0
@@ -53,7 +53,7 @@ def barrel(b: art.Builder, seed: int, bung: float | None = 90.0):
     for t in (0.030, 0.155, 0.335, 0.665, 0.845, 0.970):
         w = 0.021 if 0.1 < t < 0.9 else 0.025
         lo, hi = max(0.0, t - w / HEIGHT), min(1.0, t + w / HEIGHT)
-        b.lathe((0, 0, 0), (0, 1, 0), [(swell(lo) - 0.002, HEIGHT * lo), (swell(lo) + 0.0045, HEIGHT * lo), (swell(hi) + 0.0045, HEIGHT * hi), (swell(hi) - 0.002, HEIGHT * hi)], HOOP, segments=24)
+        b.lathe((0, 0, 0), (0, 1, 0), [(swell(lo) - 0.002, HEIGHT * lo), (swell(lo) + 0.0045, HEIGHT * lo), (swell(hi) + 0.0045, HEIGHT * hi), (swell(hi) - 0.002, HEIGHT * hi)], HOOP, segments=20)
     for y, up in ((0.028, -1), (HEIGHT - 0.028, 1)):  # the heads lie in a groove below the chimes; four boards each
         r = END - 0.012
         for k in range(4):
@@ -103,7 +103,7 @@ def crate(b: art.Builder, x: float, y: float, z: float, yaw: float, bottles: int
         b.box((0, h - 0.060, 0), (0.010, 0.09, d - 0.024), BEECH)
         for k in range(bottles):
             bx, bz = -w / 2 + 0.062 + 0.099 * (k % 4), -0.092 + 0.092 * (k // 4)
-            b.lathe((bx, 0.018, bz), (0, 1, 0), [(0.0, 0.0), (0.034, 0.0), (0.035, 0.010), (0.035, 0.155), (0.014, 0.215), (0.0135, 0.262), (0.016, 0.264), (0.016, 0.278), (0.0, 0.279)], "TrimJoinery:green1", segments=9)
+            b.lathe((bx, 0.018, bz), (0, 1, 0), [(0.0, 0.0), (0.034, 0.0), (0.035, 0.010), (0.035, 0.155), (0.014, 0.215), (0.0135, 0.262), (0.016, 0.264), (0.016, 0.278), (0.0, 0.279)], slope.BLACK, segments=7)
 
 
 def group(snow: float = 0.0) -> art.Builder:

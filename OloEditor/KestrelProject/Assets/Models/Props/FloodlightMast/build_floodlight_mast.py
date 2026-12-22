@@ -58,7 +58,7 @@ def mast(snow: float = 0.0) -> art.Builder:
     n = 23
     for k in range(n):
         y = 1.10 + 0.325 * k
-        b.tube((at(y, -1), y, 0.0), (at(y, 1), y, 0.0), 0.0125, IRON, sides=6)
+        b.tube((at(y, -1), y, 0.0), (at(y, 1), y, 0.0), 0.0125, IRON, sides=5)
     for y0, y1 in ((0.55, 4.3), (4.6, 8.0)):
         for s in (-1, 1):
             b.beam((at(y0, s), y0, 0.115 * s), (at(y1, -s), y1, 0.095 * s), 0.095, 0.032, slope.PLANKS[1], up=(0, 0, 1), bevel=0.005)
@@ -93,7 +93,7 @@ def mast(snow: float = 0.0) -> art.Builder:
         slope.snow_pad(b, -0.60, 0.60, -0.545, -0.09, 7.737, snow * 0.42, 3.0, nx=12, nz=7)
         for side in (-1, 1):
             slope.snow_ball(b, at(top, side), top + 0.02, 0, 0.092, snow * 0.38, side + 2)
-            slope.snow_mound(b, side * spread, 0, 0.66, 0.62, 0.30, 4.0 + side, below=DEEP * 0.4, sides=16)
+            slope.snow_mound(b, side * spread, 0, 0.66, 0.62, 0.30, 4.0 + side, below=DEEP * 0.4, sides=14)
     return b
 
 

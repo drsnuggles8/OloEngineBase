@@ -21,7 +21,7 @@
  "materials": [
   {
    "doubleSided": true,
-   "name": "TrimTimber",
+   "name": "TrimSlope",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -44,32 +44,6 @@
    "occlusionTexture": {
     "index": 1
    }
-  },
-  {
-   "doubleSided": true,
-   "name": "TrimSlope",
-   "pbrMetallicRoughness": {
-    "metallicFactor": 1.0,
-    "roughnessFactor": 1.0,
-    "baseColorFactor": [
-     1.0,
-     1.0,
-     1.0,
-     1.0
-    ],
-    "baseColorTexture": {
-     "index": 3
-    },
-    "metallicRoughnessTexture": {
-     "index": 4
-    }
-   },
-   "normalTexture": {
-    "index": 5
-   },
-   "occlusionTexture": {
-    "index": 4
-   }
   }
  ],
  "meshes": [
@@ -84,15 +58,6 @@
      },
      "indices": 3,
      "material": 0
-    },
-    {
-     "attributes": {
-      "POSITION": 4,
-      "NORMAL": 5,
-      "TEXCOORD_0": 6
-     },
-     "indices": 7,
-     "material": 1
     }
    ]
   }
@@ -101,119 +66,61 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 800,
+   "count": 1116,
    "max": [
-    0.8158782124519348,
+    0.9537445902824402,
     0.8317006826400757,
     0.8019084930419922
    ],
    "min": [
     -1.4754152297973633,
     -0.10000000149011612,
-    -0.8452333211898804
+    -0.7214263677597046
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 800,
+   "count": 1116,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 800,
+   "count": 1116,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 1758,
-   "type": "SCALAR"
-  },
-  {
-   "bufferView": 4,
-   "componentType": 5126,
-   "count": 316,
-   "max": [
-    0.8158782124519348,
-    0.550000011920929,
-    0.8019084930419922
-   ],
-   "min": [
-    -1.4754152297973633,
-    -0.06325841695070267,
-    -0.8452333211898804
-   ],
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 5,
-   "componentType": 5126,
-   "count": 316,
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 6,
-   "componentType": 5126,
-   "count": 316,
-   "type": "VEC2"
-  },
-  {
-   "bufferView": 7,
-   "componentType": 5123,
-   "count": 552,
+   "count": 2310,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 9600,
+   "byteLength": 13392,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 9600,
-   "byteOffset": 9600,
+   "byteLength": 13392,
+   "byteOffset": 13392,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6400,
-   "byteOffset": 19200,
+   "byteLength": 8928,
+   "byteOffset": 26784,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3516,
-   "byteOffset": 25600,
-   "target": 34963
-  },
-  {
-   "buffer": 0,
-   "byteLength": 3792,
-   "byteOffset": 29116,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 3792,
-   "byteOffset": 32908,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 2528,
-   "byteOffset": 36700,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 1104,
-   "byteOffset": 39228,
+   "byteLength": 4620,
+   "byteOffset": 35712,
    "target": 34963
   }
  ],
@@ -224,15 +131,6 @@
   }
  ],
  "images": [
-  {
-   "uri": "../../../Materials/Library/TrimTimberColor.png"
-  },
-  {
-   "uri": "../../../Materials/Library/TrimTimberORM.png"
-  },
-  {
-   "uri": "../../../Materials/Library/TrimTimberNormal.png"
-  },
   {
    "uri": "../../../Materials/Library/TrimSlopeColor.png"
   },
@@ -254,18 +152,6 @@
   },
   {
    "source": 2,
-   "sampler": 0
-  },
-  {
-   "source": 3,
-   "sampler": 0
-  },
-  {
-   "source": 4,
-   "sampler": 0
-  },
-  {
-   "source": 5,
    "sampler": 0
   }
  ],

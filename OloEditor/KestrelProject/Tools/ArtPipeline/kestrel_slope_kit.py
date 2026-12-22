@@ -119,12 +119,12 @@ def arrow(b: Builder, x: float, y: float, picture: str, point: int = 1, length: 
         b.poly([(xa, ya, front - thick), (xb, yb, front - thick), (xb, yb, front), (xa, ya, front)], LARCH)
 
 
-def disc(b: Builder, center, radius: float, picture: str, back: str | None = "TrimSigns:discBack", thick: float = 0.004, rim: str = IRON, segments: int = 24):
-    """An enamelled disc facing +Z, a little domed as pressed steel is; the picture fills it to the edge."""
+def disc(b: Builder, center, radius: float, picture: str, back: str | None = "TrimSigns:discBack", thick: float = 0.004, rim: str = IRON, segments: int = 24, dome: float = 0.05):
+    """An enamelled disc facing +Z, domed by `dome` of its radius as pressed steel is; the picture fills it to the edge."""
     cx, cy, z = center
     ring = lambda r, zz: [(cx + math.cos(math.tau * (k + 0.5) / segments) * r, cy + math.sin(math.tau * (k + 0.5) / segments) * r, zz) for k in range(segments)]  # noqa: E731
     rect = (cx - radius, cy - radius, cx + radius, cy + radius)
-    outer, inner = ring(radius, z), ring(radius * 0.55, z + 0.010 * radius / 0.2)
+    outer, inner = ring(radius, z), ring(radius * 0.55, z + dome * radius)
     pictured(b, inner, picture, rect)
     for k in range(segments):
         j = (k + 1) % segments

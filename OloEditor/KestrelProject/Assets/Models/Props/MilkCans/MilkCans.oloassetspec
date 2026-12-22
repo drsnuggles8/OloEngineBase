@@ -7,7 +7,7 @@ AssetSpec:
   Parts:
     - Mesh: MilkCan.gltf
       Kind: Prop
-      Size: [0.43, 0.72, 0.35]
+      Size: [0.42, 0.72, 0.35]
       Footprint: [-0.2, -0.2, 0.2, 0.2]
       CloseUps:
         - [0.75, 0.85, 1.05, 0, 0.36, 0, 42]

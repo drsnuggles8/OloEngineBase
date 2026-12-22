@@ -101,14 +101,14 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 2449,
+   "count": 2197,
    "max": [
     2.9277331829071045,
     7.250999927520752,
     0.14248767495155334
    ],
    "min": [
-    -0.5940932631492615,
+    -0.594986081123352,
     -1.3394381999969482,
     -0.12800000607967377
    ],
@@ -117,32 +117,32 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 2449,
+   "count": 2197,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 2449,
+   "count": 2197,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 4860,
+   "count": 4182,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 1568,
+   "count": 848,
    "max": [
-    0.6211401224136353,
+    0.6229999661445618,
     7.119000434875488,
     0.1340000033378601
    ],
    "min": [
-    -0.6211401224136353,
+    -0.6229999661445618,
     6.420000076293945,
     0.058000002056360245
    ],
@@ -151,75 +151,75 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 1568,
+   "count": 848,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 1568,
+   "count": 848,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 3840,
+   "count": 1920,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 29388,
+   "byteLength": 26364,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 29388,
-   "byteOffset": 29388,
+   "byteLength": 26364,
+   "byteOffset": 26364,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 19592,
-   "byteOffset": 58776,
+   "byteLength": 17576,
+   "byteOffset": 52728,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 9720,
-   "byteOffset": 78368,
+   "byteLength": 8364,
+   "byteOffset": 70304,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 18816,
-   "byteOffset": 88088,
+   "byteLength": 10176,
+   "byteOffset": 78668,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 18816,
-   "byteOffset": 106904,
+   "byteLength": 10176,
+   "byteOffset": 88844,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 12544,
-   "byteOffset": 125720,
+   "byteLength": 6784,
+   "byteOffset": 99020,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 7680,
-   "byteOffset": 138264,
+   "byteLength": 3840,
+   "byteOffset": 105804,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 145944,
+   "byteLength": 109644,
    "uri": "TelephonePoleStrut.bin"
   }
  ],

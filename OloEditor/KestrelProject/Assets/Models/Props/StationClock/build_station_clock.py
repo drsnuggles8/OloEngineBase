@@ -23,7 +23,7 @@ HUB = 0.135  # how far the dial stands from the wall
 
 def dial(b: art.Builder, front: float):
     """A drum's face at z = `front`: dial, black rim, a pane's bevel."""
-    slope.disc(b, (0, 0, front), RADIUS, FACE, back=None, segments=40)
+    slope.disc(b, (0, 0, front), RADIUS, FACE, back=None, segments=40, dome=0.0)
     b.lathe((0, 0, front), (0, 0, 1), [(RADIUS + 0.034, -0.050), (RADIUS + 0.036, 0.018), (RADIUS + 0.026, 0.036), (RADIUS + 0.004, 0.036), (RADIUS - 0.004, 0.004)], BLACK, segments=40)
 
 

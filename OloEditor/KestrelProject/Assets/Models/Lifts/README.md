@@ -6,8 +6,8 @@ Each is a set of static parts; placing them along a line and running the rope an
 #1744 (functional lift visuals) and #1741 (the lift tool). This is the interface they consume.
 
 - **Line axis.** A part's local +Z points up the line (uphill). Units are metres, +Y up.
-- **Tower pivot.** The middle of the footing at ground level. The new parts' footings reach 1.3 m
-  below ground and their stations 2.1 m, the older parts 0.5 m: the game levels nothing
+- **Tower pivot.** The middle of the footing at ground level. Footings reach 1.3 m below ground and
+  stations 2.1 m: the game levels nothing
   ([ground and snow](../../../docs/content/asset-quality-standard.md#ground-and-snow)).
 - **Rope attachment points.** On a tower the ropes rest on the sheave trains at
   `(±gauge/2, rope height, 0)`: the uphill rope at +x, the returning one at -x.
@@ -26,7 +26,21 @@ Each is a set of static parts; placing them along a line and running the rope an
 |---|---:|---:|---:|---:|
 | SingleChair | 2.4 m | 8.91 m | 3.2 m | 1.2 m |
 | DoubleChair | 4.2 m | 10.91 m | 3.6 m | 2.1 m |
-| TBar | 3.0 m | 7.41 m | 2.8 m | 1.5 m |
-| RopeTow | 1.8 m | 1.12 m (uphill), 2.37 m (return) | — | — |
+| TBar | 3.0 m | 7.41 m | 5.0 m | 1.5 m |
+| RopeTow | 1.8 m | 1.12 m (uphill), 2.37 m (return) | 1.0 m (uphill), 2.25 m (return) | 1.096 m, tilted |
+
+The T-bar's wheel hangs at the height the game gives its station rope (`LiftTypes.olocontent`). The two chairlifts' wheels do
+not: the game lifts the station rope to 5.0 m (single) and 5.5 m (double), above the wheels here.
+
+## Where people stand
+
+In a station's own space, on level ground. A level or the boarding code must keep these ways clear of other things.
+
+| station | way in, and where the guest waits | where the guest gets off, and the way out |
+|---|---|---|
+| T-bar | from behind on the +x side, past the hut's door and between wheel and leg; waits at (1.5, 2.2). Clear: x 0.9 to 2.3 at z = 0 | lets go under the notice at z = -1.2, leaves to +x under the brace at z = 0.8. Clear: x 2.0 to 3.6, z 0.2 to 1.4, up to 2.2 m |
+| Double chair | the side door, the steps, the deck; waits at (2.1, 2.3) | on the deck at the front, then down the ramp on +x |
+| Single chair | up the front steps; waits at (1.2, 2.6) | the deck behind the wheel |
+| Rope tow | between the wheel and the plank fence at x = 1.3; waits at (1.19, 2.0) | lets go at z = -3.2, leaves by (1.19, -2.2), (1.9, -1.55), (3.9, -1.3). Clear: 0.4 m to each side |
 
 Every part has a `.oloassetspec`; see [the pipeline guide](../../../../../docs/guides/kestrel-art-pipeline.md).

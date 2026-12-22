@@ -136,7 +136,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 4560,
+   "count": 4422,
    "max": [
     1.260737657546997,
     9.256013870239258,
@@ -152,19 +152,19 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 4560,
+   "count": 4422,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 4560,
+   "count": 4422,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 8088,
+   "count": 7812,
    "type": "SCALAR"
   },
   {
@@ -204,115 +204,115 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 660,
+   "count": 628,
    "max": [
     1.2559517621994019,
     9.374409675598145,
-    0.6497426629066467
+    0.6363139152526855
    ],
    "min": [
     -1.2827781438827515,
     -0.5199999809265137,
-    -0.6072662472724915
+    -0.6100183725357056
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 660,
+   "count": 628,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 660,
+   "count": 628,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 2838,
+   "count": 2682,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 54720,
+   "byteLength": 53064,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 54720,
-   "byteOffset": 54720,
+   "byteLength": 53064,
+   "byteOffset": 53064,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 36480,
-   "byteOffset": 109440,
+   "byteLength": 35376,
+   "byteOffset": 106128,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 16176,
-   "byteOffset": 145920,
+   "byteLength": 15624,
+   "byteOffset": 141504,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 43452,
-   "byteOffset": 162096,
+   "byteOffset": 157128,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 43452,
-   "byteOffset": 205548,
+   "byteOffset": 200580,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 28968,
-   "byteOffset": 249000,
+   "byteOffset": 244032,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 17556,
-   "byteOffset": 277968,
+   "byteOffset": 273000,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 7920,
-   "byteOffset": 295524,
+   "byteLength": 7536,
+   "byteOffset": 290556,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 7920,
-   "byteOffset": 303444,
+   "byteLength": 7536,
+   "byteOffset": 298092,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5280,
-   "byteOffset": 311364,
+   "byteLength": 5024,
+   "byteOffset": 305628,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5676,
-   "byteOffset": 316644,
+   "byteLength": 5364,
+   "byteOffset": 310652,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 322320,
+   "byteLength": 316016,
    "uri": "FloodlightMastSnow.bin"
   }
  ],

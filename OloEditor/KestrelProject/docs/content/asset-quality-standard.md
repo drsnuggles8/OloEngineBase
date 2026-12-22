@@ -68,7 +68,11 @@ The game places a building or a station at the ground height under its pivot and
 - **Check it on a slope:** `preview.py --slope=18` tilts the ground. Look at the downhill corner.
 
 A model cannot mend the uphill side: there the ground rises over the wall's foot, the door or the loading deck. Only
-levelling can. The two lift stations have no snow variant yet, so in winter their walls still meet the snow in a line.
+levelling can. The single chair's two stations have no snow variant yet, so in winter their walls still meet the snow in a line.
+
+**Snow on the ground runs out level.** Its slope is nothing where it meets the ground (`kestrel_slope_kit.run_out`), its outline has no
+corner, and only beyond that edge does it bend down for a hillside. A heap that still falls at 20 degrees where it meets the ground
+shows a hard rim in low sun.
 
 **A picture is the front of its board, never a sheet laid on it** (`Builder.picture`). A few millimetres are less than the
 depth buffer can tell apart far from the world's origin: at 35 m the piste map vanished behind its own board on Vulkan.
@@ -85,7 +89,8 @@ At one metre a 1080p picture shows about 1,000 pixels per metre, so that is what
 | LimeRender | 2048 | 341 → 1,024 along the wall, 683 up it | 4 → 12 MiB |
 | ShingleRoof | 2048 | 427 → 853 | 4 → 12 MiB |
 | SnowSettled | 1024 | 256 → 512 | 1 → 3 MiB |
-| **All ten** | | | **29 → 111 MiB**, 1.8 % of a 6 GB card |
+| TrimSlope, TrimSigns, TrimProps, TrimMachine (new), each | 2048 | — → 1,024 | 12 MiB |
+| **All fourteen** | | | **29 → 159 MiB**, 2.6 % of a 6 GB card |
 
 The ORM map (occlusion, roughness, metal) has half the pixels: nobody can see the difference, and it saves 4 MiB a sheet.
 Compared from the same camera before choosing: 4096-pixel sheets look the same from 0.85 m and a little crisper from 0.45 m, for
@@ -122,11 +127,16 @@ LOD 0 triangles, texture memory and LOD levels per kind, in
 | LiftCarrier | 3,000 | 1,766 | 16 MiB | 12 MiB | 2 (has 4) | one trim sheet, and snow |
 | Prop | 15,000 | 13,336 | 28 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
+| AnchoredProp, Mast | 7,500; 6,500 | 7,420 (iced snow gun); 6,500 (floodlight mast with snow) | 28 MiB | 27 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
+| Stake | 80 | 42 (edge pole) | 16 MiB | 12 MiB | 1 | new: hundreds in one view, too few triangles for a chain |
+| WallProp, WireSpan | 2,500; 1,000 | 2,044; 864 | 28; 16 MiB | 27; 12 MiB | 1 | new: hangs on a wall, or between two poles |
+| Vehicle, Drag, Hose | 25,000; 6,000; 2,000 | 14,871; 2,608; 1,900 | 40; 28; 28 MiB | 36; 24; 15 MiB | 3; 3; 2 | new: groomer, what it pulls, what lies on the snow |
 
-**Texture memory is shared.** A part's figure is the most it can add: all ten scan-based sets together take 111 MiB,
-however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The two
+**Texture memory is shared.** A part's figure is the most it can add: all fourteen scan-based sets together take 159 MiB,
+however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The six
 newest: TrimVillage holds what only some buildings carry (red shutters, copper, awning, painted window surrounds, signs, the church
-clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do.
+clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do. TrimSlope, TrimSigns, TrimProps and TrimMachine serve the piste, the signs, the terrace and
+the groomer; a post, a marker or a flag takes everything from one of them, so the game can draw all of a kind in one batch.
 
 **Triangles at the planned counts** (all instances in view, before culling, from the validator's LOD chains):
 
