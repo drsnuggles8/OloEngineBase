@@ -62,40 +62,32 @@ class Wall:
         self.b.pop()
 
 
-# Insides of single stones in the RubbleStone map: (u, v from the top, half a side), so a loose stone shows no mortar joints.
-STONES = ((0.365, 0.445, 0.050), (0.655, 0.505, 0.046), (0.160, 0.355, 0.042), (0.585, 0.400, 0.042), (0.790, 0.465, 0.042), (0.605, 0.645, 0.040),
-          (0.300, 0.685, 0.046), (0.880, 0.910, 0.040), (0.080, 0.440, 0.042), (0.950, 0.400, 0.040), (0.820, 0.105, 0.038))
+ROCK = "TrimJoinery:rock"  # the broken face of a single stone
 
 
 def dressed(b: Builder, center, size, seed: int, bevel: float = 0.014, uneven: float = 0.0):
-    """A block of one stone: its faces show the inside of a single stone of the map, never a mortar joint. `uneven` moves its
-    corners by up to that many metres, for a stone that was picked and not cut."""
-    from kestrel_art import from_blender, to_blender
+    """A block of one stone, with broken rock on all its faces and never a mortar joint. `uneven` moves its corners by up to that
+    many metres, for a stone that was picked and not cut."""
+    from kestrel_art import to_blender
 
-    faces = b.box(center, size, "RubbleStone", bevel=0.0)
+    faces = b.box(center, size, ROCK, bevel=0.0)
+    corners = list(dict.fromkeys(v for f in faces for v in f.verts))
     if uneven:
         rng = random.Random(seed * 7919 + round(sum(center) * 1000))
-        for vert in dict.fromkeys(v for f in faces for v in f.verts):
+        for vert in corners:
             vert.co += to_blender([rng.uniform(-uneven, uneven) for _ in range(3)])
-    u0, v0, half = STONES[seed % len(STONES)]
-    reach = max(size) / 2
-    where = {}
-    for f in faces:
-        for v in f.verts:
-            where[v] = None
-    rot, origin = b._stack[-1]
-    inverse = rot.transposed()
     if bevel > 0:
-        edges = list(dict.fromkeys(e for f in faces for e in f.edges))
-        faces = b._bevel(edges + list(where), bevel, "RubbleStone")
-        b._paint(faces, "RubbleStone")
-    for f in faces:
-        f.normal_update()
-        n = inverse @ from_blender(f.normal)
-        i, j = ((2, 1), (0, 2), (0, 1))[max(range(3), key=lambda k: abs(n[k]))]
-        at = {v: inverse @ (from_blender(v.co) - origin) - Vector(center) for v in f.verts}
-        b._set_uv(f, {v: (u0 + p[i] / reach * half * 0.95, 1 - v0 + p[j] / reach * half * 0.95) for v, p in at.items()})
+        faces = b._bevel(list(dict.fromkeys(e for f in faces for e in f.edges)) + corners, bevel, ROCK)
     return faces
+
+
+def rock_uv(b: Builder, face, points: dict, offset: float) -> None:
+    """Map a stone's face onto the rock strip at the stone's real size: `points` gives each vertex its (along, up) in metres
+    from the stone's middle, `offset` in 0..1 where along the strip this stone was cut."""
+    _, v0, _, v1 = b._band_rect(ROCK)
+    tall = max(max(abs(c[1]) for c in points.values()), 1e-6)
+    scale = min(0.5, 0.49 * (v1 - v0) / tall)
+    b._set_uv(face, {v: (offset + c[0] * 0.5, (v0 + v1) / 2 + c[1] * scale) for v, c in points.items()})
 
 
 def face_stone(b: Builder, x0: float, y0: float, x1: float, y1: float, back: float, front: float, rng: random.Random, flat_top: float = 0.0):
@@ -103,20 +95,19 @@ def face_stone(b: Builder, x0: float, y0: float, x1: float, y1: float, back: flo
 
     `flat_top` metres of level top run back from its upper edge, for a stone that ends a wall.
     """
-    u0, v0, half = STONES[rng.randrange(len(STONES))]
+    cut = rng.random()
     w, h, j = x1 - x0, y1 - y0, 0.10 * min(x1 - x0, y1 - y0)
     n = lambda: rng.uniform(-j, j)  # noqa: E731
     outer = [(x0 + n(), y0 + n(), back), (x1 + n(), y0 + n(), back), (x1 + n(), y1 + (0 if flat_top else n()), back), (x0 + n(), y1 + (0 if flat_top else n()), back)]
     e = min(0.035, 0.22 * min(w, h))
     inner = [(outer[k][0] + sx * e + n() * 0.4, outer[k][1] + sy * e + n() * 0.4, front + rng.uniform(-0.008, 0.008)) for k, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1)))]
-    reach = max(w, h) / 2 + 0.02
     middle = ((x0 + x1) / 2, (y0 + y1) / 2)
 
     def face(points):
         verts = [b.bm.verts.new(_blender(b, p)) for p in points]
         f = b.bm.faces.new(verts)
-        b._paint([f], "RubbleStone", True)
-        b._set_uv(f, {v: (u0 + (p[0] - middle[0]) / reach * half * 0.9, 1 - v0 + (p[1] - middle[1] + 0.6 * (front - p[2])) / reach * half * 0.9) for v, p in zip(verts, points)})
+        b._paint([f], ROCK, True)
+        rock_uv(b, f, {v: (p[0] - middle[0] + 0.7 * (front - p[2]), p[1] - middle[1] + 0.7 * (front - p[2])) for v, p in zip(verts, points)}, cut)
 
     for k in range(4):
         m = (k + 1) % 4
@@ -161,7 +152,7 @@ def plinth(b: Builder, width: float, depth: float, top: float, below: float | No
                 w = min(rng.uniform(0.26, 0.56), length - 0.12 - x)
                 high = rng.uniform(0.085, 0.15)
                 if w > 0.14:
-                    face_stone(b, x, top - high, x + w - 0.012, top + rng.uniform(-0.012, 0.014), 0.002, rng.uniform(0.022, 0.050) + batter * high / 2, rng, flat_top=0.13)
+                    face_stone(b, x - 0.006, top - high, x + w + 0.006, top + rng.uniform(-0.005, 0.006), 0.002, rng.uniform(0.022, 0.050) + batter * high / 2, rng, flat_top=0.13)
                 x += w
             for _ in range(round(length * (top + 0.25) * 1.1)):
                 w, h = rng.uniform(0.20, 0.36), rng.uniform(0.13, 0.22)
@@ -184,11 +175,11 @@ def plinth(b: Builder, width: float, depth: float, top: float, below: float | No
                     h = top + 0.012 - y
                 long, short = (rng.uniform(0.40, 0.56), rng.uniform(0.24, 0.32))[:: 1 if k % 2 else -1]
                 out = batter * (top - y - h / 2) + rng.uniform(0.022, 0.044)
-                dressed(b, (out - long / 2, y + h / 2, out - short / 2), (long, h - 0.012, short), seed + index * 3 + k, bevel=0.026, uneven=0.018)
+                dressed(b, (out - long / 2, y + h / 2, out - short / 2), (long, h - 0.012, short), seed + index * 3 + k, bevel=0.024, uneven=0.024)
                 y, k = y + h, k + 1
 
 
-def rendered_wall(b: Builder, wall: Wall, y0: float, y1: float, openings=(), reveal: float = 0.13, foot: float = 0.0):
+def rendered_wall(b: Builder, wall: Wall, y0: float, y1: float, openings=(), reveal: float = 0.13, foot: float = 0.0, material: str = "LimeRender"):
     """Limewashed render around `openings` (x0, y0, x1, y1), whose reveals turn `reveal` into the wall.
 
     V of LimeRender spans one storey from `foot`, so the splash zone always meets the ground.
@@ -201,7 +192,7 @@ def rendered_wall(b: Builder, wall: Wall, y0: float, y1: float, openings=(), rev
     def quad(points, coords=None):
         verts = [b.bm.verts.new(_blender(b, p)) for p in points]
         face = b.bm.faces.new(verts if coords is None else verts[::-1])  # reveals are listed from their back
-        b._paint([face], "LimeRender")
+        b._paint([face], material)
         at = coords or [uv(p) for p in points]
         b._set_uv(face, {v: (c[0] + offset, c[1]) for v, c in zip(verts, at)})
 
@@ -353,7 +344,7 @@ def member(b: Builder, x0: float, y0: float, x1: float, y1: float, back: float, 
     ring = [(x0, y0, front - c), (x1, y0, front - c), (x1, y1, front - c), (x0, y1, front - c)]
     for i, s in enumerate("brtl"):
         j = (i + 1) % 4
-        if s in edges or s in sides:
+        if c > 0 and (s in edges or s in sides):
             b.poly([ring[i], ring[j], face[j], face[i]], material)
         if s in sides:
             b.poly([(*ring[i][:2], back), (*ring[j][:2], back), ring[j], ring[i]], material)
@@ -446,8 +437,9 @@ def shutter_leaf(b: Builder, side: int, y: float, width: float, height: float, p
     b.poly([(hx + px * s, hy + py * s, 0.0142) for px, py in outline], "BlackRubber")
 
 
-def plank_door(b: Builder, x: float, y: float, width: float, height: float, rng: random.Random, reveal: float = 0.13, paint: str = "TrimJoinery:green", glazed: bool = True):
-    """A ledged plank door with a small four-pane light, strap hinges and a wrought handle, in its frame."""
+def plank_door(b: Builder, x: float, y: float, width: float, height: float, rng: random.Random, reveal: float = 0.13, paint: str = "TrimJoinery:green", glazed: bool = True, way: float = 1.5):
+    """A ledged plank door with a small four-pane light, strap hinges and a wrought handle, in its frame. `way` metres in front of it stay clear."""
+    b.approach("door", (x + 0.06, y + 0.25, 0.30), (x + width - 0.06, y + 1.90, way))
     d = -reveal
     f = 0.075
     member(b, x, y, x + f, y + height, d, d + 0.10, "TrimJoinery:stain", 0.008, edges="lr", sides="lr")
@@ -486,7 +478,7 @@ class Roof:
     def __init__(self, ridge: float, pitch: float, half_width: float, z0: float, z1: float):
         self.ridge, self.pitch, self.hx, self.z0, self.z1 = ridge, math.radians(pitch), half_width, z0, z1
         self.slope = math.tan(self.pitch)
-        self.sides = (-1, 1)  # a lean-to has only +1: see `lean_to`
+        self.sides = (-1, 1)  # a roof that falls one way has only +1: its `ridge` is its high edge
         self.length = half_width / math.cos(self.pitch)  # down the slope, ridge to eave
 
     def y(self, x: float) -> float:
@@ -579,11 +571,13 @@ def roof_frame(b: Builder, roof: Roof, half_wall: float, zw0: float, zw1: float,
     """What shows of the roof from below: soffit boards, rafter tails, purlins with carved heads, barge boards."""
     # Boarding, laid along the eaves; only the overhang can be seen, but it also closes the roof from below.
     n = math.ceil(roof.length / 0.24)
-    for side in (-1, 1):
+    for side in roof.sides:
         for k in range(n):
             s0, s1 = roof.length * k / n + 0.002, roof.length * (k + 1) / n - 0.002
             pts = [roof.at(side, s0, roof.z0 + 0.03, 0.0), roof.at(side, s1, roof.z0 + 0.03, 0.0), roof.at(side, s1, roof.z1 - 0.03, 0.0), roof.at(side, s0, roof.z1 - 0.03, 0.0)]
             b.poly(pts[::side], rng.choice(DARK))
+        pts = [roof.at(side, 0.0, roof.z0 + 0.035, 0.006), roof.at(side, roof.length, roof.z0 + 0.035, 0.006), roof.at(side, roof.length, roof.z1 - 0.035, 0.006), roof.at(side, 0.0, roof.z1 - 0.035, 0.006)]
+        b.poly(pts[::side], DARK[2])  # no sky between the boards
         # Rafter tails outside the wall line, with a sawn-back lower corner.
         count = max(2, round((roof.z1 - roof.z0 - 0.5) / rafter))
         wall_s = (half_wall - 0.06) / math.cos(roof.pitch)
@@ -597,7 +591,7 @@ def roof_frame(b: Builder, roof: Roof, half_wall: float, zw0: float, zw1: float,
             b.plate(outline, (0, 0, 1), w, HEWN, bevel=bevel)
     # Purlins carry the rafters out over both gables; the heads are cut to an ogee.
     for fraction in purlins:
-        for side in ((-1, 1) if fraction > 0 else (1,)):
+        for side in (roof.sides if fraction > 0 else (1,)):
             x = side * half_wall * fraction
             y = roof.y(x) - 0.135 / math.cos(roof.pitch) - (0.02 if fraction else 0.04)
             for zw, ze, out in ((zw1 - 0.05, roof.z1 - 0.16, 1), (zw0 + 0.05, roof.z0 + 0.16, -1)):
@@ -606,10 +600,10 @@ def roof_frame(b: Builder, roof: Roof, half_wall: float, zw0: float, zw1: float,
                 w, h = 0.15, 0.20
                 head = [(ze, 0.0), (ze, -h * 0.34), (ze - out * 0.05, -h * 0.42), (ze - out * 0.07, -h * 0.66), (ze - out * 0.15, -h * 0.80), (ze - out * 0.20, -h)]
                 outline = [(x - w / 2, y, zw)] + [(x - w / 2, y + py, pz) for pz, py in head] + [(x - w / 2, y - h, zw)]
-                b.plate(outline, (1, 0, 0), w, HEWN, bevel=0.008)
+                b.plate(outline, (1, 0, 0), w, HEWN, bevel=min(0.008, bevel * 2))
     # Barge boards: two lapped boards per rake, the outer with a chamfered foot.
     for z, out in ((roof.z1 - 0.02, 1), (roof.z0 + 0.02, -1)):
-        for side in (-1, 1):
+        for side in roof.sides:
             for depth, drop, thick, lift in ((0.0, 0.215, 0.028, 0.012), (0.028, 0.115, 0.024, 0.016)):
                 zz = z + out * depth
                 foot = roof.length + 0.01
@@ -617,7 +611,7 @@ def roof_frame(b: Builder, roof: Roof, half_wall: float, zw0: float, zw1: float,
                 a = roof.at(side, 0.0, zz, -drop)
                 outline.append((0.0, a[1] - 0.0, zz))
                 outline[0] = (0.0, outline[0][1], zz)
-                b.plate(outline, (0, 0, out), thick, DARK[1] if depth else DARK[0], bevel=0.005)
+                b.plate(outline, (0, 0, out), thick, DARK[1] if depth else DARK[0], bevel=min(0.005, bevel))
 
 
 def lean_to(b: Builder, x0: float, x1: float, y: float, reach: float, drop: float, rng: random.Random, snow: float = 0.0, braces: int = 2, seed: float = 1.0):
@@ -685,6 +679,7 @@ def bench(b: Builder, x: float, y: float, z: float, length: float, rng: random.R
     """A settle against a wall: two seat boards worn round in front, a slatted back pegged to weathered posts, and splayed plank
     ends that reach `below` the ground's level."""
     below = FOUNDATION if below is None else below
+    b.approach("bench", (x + 0.15, y + 0.56, z + 0.46), (x + length - 0.15, y + 1.50, z + 1.55))
     middle = x + length / 2
     supports = (x + 0.16, x + length - 0.16)
     for k, (deep, edge) in enumerate(((0.176, 0.009), (0.184, 0.017))):  # the front board's edge has been sat on for thirty winters
@@ -703,9 +698,8 @@ def bench(b: Builder, x: float, y: float, z: float, length: float, rng: random.R
         end_grain(b, [faces[3]], rng)
 
 
-def firewood(b: Builder, x: float, y: float, z: float, length: float, height: float, rng: random.Random, depth: float = 0.36):
-    """Split logs stacked under an eave, sawn ends out, between two leaning stakes."""
-    r = 0.075
+def firewood(b: Builder, x: float, y: float, z: float, length: float, height: float, rng: random.Random, depth: float = 0.36, r: float = 0.075):
+    """Split logs about 2 `r` thick stacked under an eave, sawn ends out, between two leaning stakes."""
     b.box((x + length / 2, (y - FOUNDATION) / 2, z + depth / 2), (length + 0.06, y + FOUNDATION, depth - 0.02), "RubbleStone", bevel=0.02)  # what it stands on
     row, up = 0, y + r * 0.9
     while up < y + height:
@@ -727,11 +721,11 @@ def firewood(b: Builder, x: float, y: float, z: float, length: float, height: fl
 # --- snow -----------------------------------------------------------------------------------------
 
 
-def snow_roof(b: Builder, roof: Roof, depth: float, seed: float, over: float = 0.07, holes=(), nz: int = 26, ns: int = 34):
+def snow_roof(b: Builder, roof: Roof, depth: float, seed: float, over: float = 0.07, holes=(), nz: int = 26, ns: int = 34, bare: float = 0.0):
     """One settled blanket over both slopes: full at mid-slope, rounded over the rakes, rolling out over the eaves.
 
     `holes` are (x, z, radius) melt rings around chimneys. `nz` by `ns` cells cover it, along the ridge and across both
-    slopes: 16 by 22 is enough for a hut of 3 m.
+    slopes: 16 by 22 is enough for a hut of 3 m. On an iron roof the blanket slides: `bare` metres below the ridge are free of it.
     """
     z0, z1 = roof.z0 - over * 0.6, roof.z1 + over * 0.6
     reach = roof.length + over
@@ -740,6 +734,10 @@ def snow_roof(b: Builder, roof: Roof, depth: float, seed: float, over: float = 0
         edge = min(z - z0, z1 - z)
         t = depth * (1 + 0.16 * ripple(s * 0.9, z * 0.8, seed) + 0.05 * ripple(s * 3.1, z * 2.7, seed + 2))
         t *= math.sqrt(max(0.0, 1 - (1 - min(1.0, edge / 0.26)) ** 2)) if edge < 0.26 else 1.0
+        if len(roof.sides) == 1 and s < 0.26:  # its high edge is an edge too
+            t *= math.sqrt(max(0.0, 1 - (1 - s / 0.26) ** 2))
+        if bare:
+            t *= smooth01((s - bare * (1 + 0.22 * ripple(z * 0.9, side * 3.0, seed))) / 0.45)
         for hx, hz, r in holes:
             if (hx >= 0) == (side > 0):
                 t *= smooth01((math.hypot(s * math.cos(roof.pitch) - abs(hx), z - hz) - r * 0.75) / (r * 0.8))
@@ -753,7 +751,7 @@ def snow_roof(b: Builder, roof: Roof, depth: float, seed: float, over: float = 0
 
     def point(u: float, v: float):
         z = z0 + (z1 - z0) * spaced(u)
-        w = 2 * v - 1
+        w = v if len(roof.sides) == 1 else 2 * v - 1
         side = 1 if w >= 0 else -1
         along = abs(w) / (1 - edge_cells)
         if along <= 1:
@@ -764,14 +762,15 @@ def snow_roof(b: Builder, roof: Roof, depth: float, seed: float, over: float = 0
             full = thickness(side, reach - turn, z)
             s = reach - turn + (turn + 0.30 * full) * math.sin(min(q * 1.75, math.pi / 2)) - 0.06 * smooth01((q - 0.9) / 0.1)
             t, out = full * (math.cos(q * 1.62) if q < 0.97 else 0.0), 0.0
-        x, y, _ = roof.at(side, s + out, z, 0.03 + max(0.0, t))
-        ridge = smooth01(1 - s / 0.55)  # the ridge line is buried: round it over
+        # Where nothing lies the sheet dips under the roof's skin.
+        x, y, _ = roof.at(side, s + out, z, 0.03 + max(0.0, t) - (0.09 * (1 - smooth01(t / 0.05)) if bare else 0.0))
+        ridge = smooth01(1 - s / 0.55) if len(roof.sides) == 2 else 0.0  # the ridge line is buried: round it over
         droop = 0.05 * smooth01((s - reach + 0.35) / 0.45)
         return (x if s > 0 else 0.0, y - 0.045 * ridge * ridge - droop + 0.02 * ridge * ripple(z, 0.3, seed), z)
 
     b.sheet(point, nz, ns, SNOW, facing=(0, 1, 0))
     # The underside of the overhanging lip, so the eave shows snow and not a paper edge.
-    for side in (-1, 1):
+    for side in roof.sides:
         def lip(u: float, v: float, side=side):
             z = z0 + (z1 - z0) * spaced(u)
             top = point(u, 1.0 if side > 0 else 0.0)
@@ -803,12 +802,25 @@ def sill_snow(b: Builder, x0: float, x1: float, y: float, seed: float, depth: fl
     snow_cap(b, x0 - 0.11, x1 + 0.11, 0.055 - reveal, 0.085, y + 0.036 - 0.045 + 0.004, depth, seed, tilt=-0.030 / (reveal + 0.055), n=5)
 
 
+def run_out(q: float) -> float:
+    """How snow falls away from 1 at q = 0 to nothing at q = 1: level at both ends and gently curved, so its edge meets the
+    ground without a line. What tapers off steeper than this shows a hard rim in low sun."""
+    q = min(1.0, max(0.0, q))
+    return 1 - q**3 * (10 - 15 * q + 6 * q * q)
+
+
+RIM = 0.007  # how far the run-out lies below the pivot's ground where it ends
+# Past the run-out the ground may lie lower than at the pivot: the rim follows it down in steps (share of the way, depth).
+SKIRT = ((0.40, 0.022), (0.75, 0.070))
+
+
 def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, rows: int = 11, below: float | None = None):
     """Snow against a building, soft: a hollow the wind keeps open at the wall, a rounded crest, a long run-out to the ground.
 
-    `rect` and `limit` are (x0, z0, x1, z1), the walls and the ground to stay inside; `height(side, x)` is the snow's height in that wall's frame, near 0 where people keep it clear. The heights
+    `rect` and `limit` are (x0, z0, x1, z1), the walls
+    and the ground to stay inside; `height(side, x)` is the snow's height in that wall's frame, near 0 where people keep it clear. The heights
     are smoothed along the wall and the crest wanders, so no crease runs across the bank. It is one piece round all corners
-    and bends down below the pivot's level at its rim, for ground that falls away.
+    and bends down below the pivot's level at its rim, for ground that falls away. `rows` is at least 5: three of them are that skirt.
     """
     x0, z0, x1, z1 = rect
     deep = below if below is not None else STEEPEST * math.hypot(max(map(abs, limit[::2])), max(map(abs, limit[1::2]))) + 0.05  # the lowest ground at a corner of `limit`
@@ -823,8 +835,8 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
         walked += length
         after = sides[(k + 1) % 4]
         corner = foot[-1][0]
-        for i in (1, 2, 3):
-            t = math.pi / 2 * i / 4
+        for i in range(1, 6):
+            t = math.pi / 2 * i / 6
             turn = (out[0] * math.cos(t) + after[3][0] * math.sin(t), out[1] * math.cos(t) + after[3][1] * math.sin(t))
             foot.append((corner, turn, 0.5 * (height(name, length) + height(after[0], 0.0)), walked))
     total = walked
@@ -838,25 +850,28 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
         return level / weight
 
     levels = [soft(s) for *_, s in foot]
-    spacing = [(k / rows) ** 1.12 for k in range(rows + 1)]
+    heap = rows - 3
 
     def point(u: float, v: float):
         k = round(u * len(foot)) % len(foot)
         (px, pz), (nx, nz), _, s = foot[k]
         turn = math.tau * s / total
         wander = ripple(math.cos(turn) * total * 0.10, math.sin(turn) * total * 0.10, seed)
-        h = max(0.015, levels[k] * (1 + 0.22 * wander))
-        room = min(((limit[2] if nx > 0 else limit[0]) - px) / nx if abs(nx) > 1e-6 else math.inf, ((limit[3] if nz > 0 else limit[1]) - pz) / nz if abs(nz) > 1e-6 else math.inf) - 0.02
-        run = min(room - 0.10, (0.55 + 1.55 * h) * (1 + 0.20 * ripple(math.sin(turn) * total * 0.13, math.cos(turn) * total * 0.13, seed + 5)))
-        t = spacing[round(v * rows)]
-        r = room * t
-        q = min(1.0, r / run)
-        shape = (1 - q) ** 2 * (1 + 2.0 * q + 1.1 * q * q)  # level at the wall, tangent to the ground at its rim
-        shape *= 1 - 0.34 * math.exp(-((r / 0.17) ** 2))  # the hollow at the wall
-        y = h * shape - 0.045 * q**3
-        if r > run:
-            past = (r - run) / (room - run)
-            y -= (deep - 0.045) * past**2.2
+        # An ellipse between the two sides' room at a corner: a square limit would give the bank a pointed tip there.
+        wide, deep_ = (limit[2] if nx > 0 else limit[0]) - px, (limit[3] if nz > 0 else limit[1]) - pz
+        room = 1.0 / math.hypot(nx / wide if abs(nx) > 1e-6 else 0.0, nz / deep_ if abs(nz) > 1e-6 else 0.0) - 0.02
+        # Where the plot leaves a narrow strip the bank stays low, or it would end like a kerb.
+        h = min(max(0.015, levels[k] * (1 + 0.30 * wander)), 0.55 * room)
+        run = min(room * 0.80, (0.70 + 2.10 * h) * (1 + 0.28 * ripple(math.sin(turn) * total * 0.13, math.cos(turn) * total * 0.13, seed + 5)))
+        row = round(v * rows)
+        if row > heap:
+            share, depth = (*SKIRT, (1.0, deep))[row - heap - 1]
+            r = run + (min(room, run + 0.9) - run) * share if row < rows else room
+            return (px + nx * r, -depth, pz + nz * r)
+        q = (row / heap) ** 1.05
+        r = run * q
+        shape = run_out(q) * (1 - 0.34 * math.exp(-((r / 0.17) ** 2)))  # the hollow at the wall
+        y = h * shape - RIM * q**3
         return (px + nx * r, y, pz + nz * r)
 
     def along(u: float, v: float) -> float:
@@ -866,14 +881,18 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
         return sum(math.dist(p, q) for p, q in zip(at, at[1:]))
 
     b.sheet(point, len(foot), rows, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.3 + u * total / 2.0, along(u, v) / 2.0))
+def snow_foot(b: Builder, x: float, z: float, radius: float = 0.34, height: float = 0.17, y: float = 0.0):
+    """The little mound that gathers round a post in the open."""
+    b.lathe((x, y, z), (0, 1, 0), [(0.0, height), (0.30 * radius, 0.94 * height), (0.58 * radius, 0.62 * height), (0.82 * radius, 0.22 * height), (radius, 0.03 * height), (1.12 * radius, -0.06)], SNOW, segments=12)
 
 
 def icicles(b: Builder, roof: Roof, rng: random.Random, count: int = 26, longest: float = 0.34):
-    """Icicles in groups along both eaves; the snow variant's only transparent-looking part is opaque glass-grey ice."""
-    for side in (-1, 1):
+    """Icicles in groups along the eaves, at most about `count` on each; the snow variant's only transparent-looking part is opaque glass-grey ice."""
+    spread = max(1.0, (roof.z1 - roof.z0 - 0.6) / 0.21 / count)
+    for side in roof.sides:
         z = roof.z0 + 0.3
-        while z < roof.z1 - 0.3 and count > 0:
+        while z < roof.z1 - 0.3:
             size = rng.uniform(0.25, 1.0) ** 1.4 * longest
             p = roof.at(side, roof.length + 0.055, z, 0.0)
             b.tube((p[0], p[1] + 0.02, p[2]), (p[0] + rng.uniform(-0.006, 0.006), p[1] - size, p[2]), 0.006 + 0.028 * size, "Ice", sides=5, radius_b=0.0015, caps=False)
-            z += rng.choice((0.06, 0.09, 0.13, 0.22, 0.55))
+            z += spread * rng.choice((0.06, 0.09, 0.13, 0.22, 0.55))

@@ -72,7 +72,7 @@ def house(b, rng, snow):
                 kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassDark" if small else "glassCheck" if name == "front" else "glassLace", rng, shutters=not small, bars=1 if small else 2, far=name != "front")
             for x0, y0, x1, y1 in UPPER[name]:
                 if y1 - y0 > 1.5:
-                    kit.plank_door(b, x0, y0, x1 - x0, y1 - y0, rng, reveal=0.05)
+                    kit.plank_door(b, x0, y0, x1 - x0, y1 - y0, rng, reveal=0.05, way=1.0)  # onto the balcony
                 else:
                     kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassLace", rng, bars=1, reveal=0.05, far=True)
             for x0, y0, x1, y1 in door:
@@ -151,7 +151,7 @@ def terrace(b, rng, snow):
             village.fence_rail(b, -length / 2, length / 2, top + 0.02, 0.0, rng, step=2.4)
     village.signpost(b, 2.15, z1 - 1.15, 24.0, "TrimVillage:menu", 0.66, 0.96, top + 0.72, rng)
     # The furniture. In winter the snow lies on what nobody has wiped, and the parasols are furled.
-    tables = [(-7.9, 3.0, 3), (-5.5, 5.3, 4), (-7.7, 5.7, 3), (-3.1, 3.4, 3), (4.4, 4.9, 3), (7.3, 3.6, 4)]
+    tables = [(-7.9, 3.0, 3), (-5.5, 5.3, 4), (-7.7, 5.7, 3), (-1.9, 3.9, 3), (4.4, 4.9, 3), (7.3, 3.6, 4)]
     shade = {1: False, 3: True, 5: False}
     for k, (x, z, seats) in enumerate(tables):
         village.table(b, x, top, z, k * 7 + 1, cloth=None if snow and k % 3 == 0 else "check" if k % 2 == 0 else "linen")

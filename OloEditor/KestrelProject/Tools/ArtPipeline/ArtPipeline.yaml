@@ -49,7 +49,7 @@ ArtPipeline:
       MinLodLevels: 3
       Height: [0.3, 25]
       # The farthest foot of the largest building x tan 18 degrees: kestrel_alpine_kit.foundation.
-      MaxBelowGround: 4.5
+      MaxBelowGround: 6.6
       Pivot: BaseCentre
       RequireFootprint: true
     # Furniture of the slope and the terrace: benches, racks, signs, fences, sleds. One trim sheet.

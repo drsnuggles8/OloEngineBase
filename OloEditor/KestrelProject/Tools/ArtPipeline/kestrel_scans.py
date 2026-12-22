@@ -8,7 +8,7 @@ stone and render, cut, regraded and composed into the few sets the 1950s resort 
 Two kinds of set come out, both <Name>Color/Normal/ORM.png with the conventions of
 kestrel_materials.py:
 
-- A tile (RubbleStone, SnowSettled) repeats in both directions; LimeRender and BoardWall only along a wall, their height being
+- A tile (RubbleStone, GravelYard, SnowSettled) repeats in both directions; LimeRender and BoardWall only along a wall, their height being
   one storey; ShingleRoof is twelve independent courses.
 - A trim sheet (TrimTimber, TrimJoinery, TrimVillage, TrimLift, TrimSki) is a stack of horizontal bands, each
   repeating along U only, plus cells that are used once. One sheet dresses a whole kit of parts,
@@ -99,9 +99,9 @@ TRIMS: dict[str, dict[str, Band]] = {
     "TrimTimber": _stack(
         ("dark0", 128), ("dark1", 128), ("dark2", 128), ("grey0", 128), ("grey1", 128), ("brown0", 128), ("hewn", 160), ("end", 96)
     ),
-    # Painted joinery, ironwork and the few pictures a facade carries.
+    # Painted joinery, ironwork, the broken rock of single stones, and the few pictures a facade carries.
     "TrimJoinery": {
-        **_stack(("green0", 128), ("green1", 128), ("cream", 32), ("creamWorn", 32), ("stain", 64), ("iron", 64), ("zinc", 64), ("red", 32), ("brass", 32), ("white", 64),
+        **_stack(("green0", 64), ("green1", 64), ("rock", 128), ("cream", 32), ("creamWorn", 32), ("stain", 64), ("iron", 64), ("zinc", 64), ("red", 32), ("brass", 32), ("white", 64),
                  whole=("green0", "green1", "cream", "creamWorn", "stain")),
         "glassLace": Band(640, 896, (0, 192)),
         "glassCheck": Band(640, 896, (192, 384)),
@@ -268,6 +268,9 @@ def scan(asset: str, pin: bool = False) -> Surface:
         normal = rgb("nor_gl") * 2 - 1
         nz = np.maximum(normal[..., 2], 0.15)
         slope = np.stack([-normal[..., 0] / nz, -normal[..., 1] / nz], -1)
+        # A surface that repeats cannot lean on average, yet some scans' maps do (gravel_ground_01 by 28 degrees), and then half of
+        # all sun directions leave it dark.
+        slope -= slope.mean((0, 1))
         arm = rgb("arm")
         _loaded[asset] = Surface(rgb("Diffuse"), slope, arm[..., 0], arm[..., 1], arm[..., 2])
     return _loaded[asset].copy()
@@ -467,6 +470,16 @@ def rubble_stone(rng) -> Surface:
     s.slope = np.clip(s.slope * 1.25, -2.0, 2.0)
     s.ao = np.clip(shade**1.15, 0.15, 1)
     s.rough = np.clip(s.rough, 0.66, 1)
+    s.metal[:] = 0
+    return s.resized(1024 * MAP_SCALE, 1024 * MAP_SCALE)
+
+
+def gravel_yard(rng) -> Surface:
+    """Rolled gravel with earth in it, 3 m a side: a yard that wheels have pressed flat."""
+    s = scan("gravel_ground_01")
+    regrade(s, (0.485, 0.462, 0.415), contrast=1.12, saturation=0.62, flatten=1100)
+    s.slope = np.clip(s.slope * 1.15, -2.0, 2.0)
+    s.rough = np.clip(s.rough, 0.72, 1)
     s.metal[:] = 0
     return s.resized(1024 * MAP_SCALE, 1024 * MAP_SCALE)
 
@@ -792,8 +805,9 @@ def galvanised(rng, height, width) -> Surface:
     ident = voronoi(width, 64, rng, rows=height)[2]
     spangle = (ident * 0.6180339887 % 1.0).astype(np.float32)
     s.color = np.clip(s.color * (0.92 + 0.16 * spangle)[..., None], 0, 1)
-    s.rough = np.clip(s.rough + 0.12 * (spangle - 0.5), 0.2, 1)
-    s.metal = np.clip(s.metal, 0.35, 1)
+    # Years outside: the shine is gone and a white bloom lies on it.
+    s.rough = np.clip(s.rough + 0.14 + 0.12 * (spangle - 0.5), 0.2, 1)
+    s.metal = np.clip(s.metal * 0.72, 0.3, 1)
     return s
 
 
@@ -902,7 +916,7 @@ def lace(x: np.ndarray, y: np.ndarray, hem: np.ndarray, aspect: float) -> np.nda
 
 def painted(rng, height, width, color, board: Surface, across: float, wear: float, gloss: float = 0.46, veil: float = 0.24) -> Surface:
     """One painted member, `across` metres wide, as a `whole` band: the wood's grain stands through the paint, which cracks along
-    it and has gone from the edges and from the foot (the band's left end, and again at one metre). `veil` is how strongly
+    it and has gone from the edges and from the foot (the band's left end). `veil` is how strongly
     the grain shows: a thin stain lets through more of it than paint."""
     bh, bw = board.shape
     take = min(bh, round(across * bw / 1.5))  # the grey boards' scan is 1.5 m
@@ -913,7 +927,7 @@ def painted(rng, height, width, color, board: Surface, across: float, wear: floa
     y = (np.arange(height, dtype=np.float32)[:, None] + 0.5) / height
     x = np.arange(width, dtype=np.float32)[None, :] / width
     edge = np.minimum(y, 1 - y)
-    foot = np.abs((x * 2 + 0.5) % 1.0 - 0.5)  # metres from the nearest worn end
+    foot = x * 2  # metres from the worn end
     along = fbm(width, 36, rng, octaves=6, stretch=(5, 1), rows=height).astype(np.float32)
     fine = fbm(width, 260, rng, octaves=3, stretch=(6, 1), rows=height).astype(np.float32)
     gone = 0.62 * along + 0.38 * fine + 0.55 * (1 - grain) + wear + 0.36 * np.exp(-edge / 0.045) + 0.27 * np.exp(-foot / 0.055)
@@ -951,6 +965,24 @@ def dried(s: Surface, rng, count: int, longest: float = 0.75) -> Surface:
     s.color = s.color * (1 - 0.72 * depth[..., None])
     s.ao = s.ao * (1 - 0.6 * depth)
     s.slope = np.clip(s.slope + gradient(-0.0022 * blur(depth, px(0.5)), working_pixel()), -2.0, 2.0)
+    return s
+
+
+def broken_rock(rng, height, width) -> Surface:
+    """The broken face of single stones: blocks, treads, corner stones. Its tone drifts along the strip, so stones cut from
+    different places differ as gneiss does, from cool to warm."""
+    s = scan("rock_05")
+    s = s.rows(900, 900 + round(0.25 / 1.5 * 4096)).resized(height, width)
+    regrade(s, (0.44, 0.42, 0.385), 1.15, 0.55, flatten=px(170))
+    drift = value_noise(width, 9, rng, rows=1).astype(np.float32)[..., None] - 0.5
+    tone = value_noise(width, 7, rng, rows=1).astype(np.float32)[..., None] - 0.5
+    s.color = np.clip(s.color * (1 + 0.42 * tone) * (1 + drift * np.array([0.16, 0.02, -0.18], np.float32)), 0.01, 1).astype(np.float32)
+    fleck = np.clip((noise(height, width, 90, rng, 4) - 0.64) * 9, 0, 1)
+    s.color = s.color * (1 - 0.35 * fleck[..., None]) + np.array([0.58, 0.58, 0.50], np.float32) * (0.35 * fleck[..., None])
+    s.slope = np.clip(s.slope * 1.35, -2.0, 2.0)
+    s.ao = np.clip(s.ao, 0.35, 1)
+    s.rough = np.clip(s.rough, 0.7, 1)
+    s.metal = np.zeros_like(s.rough)
     return s
 
 
@@ -1088,6 +1120,7 @@ def trim_joinery(rng) -> Surface:
     grey = _boards("wood_planks_grey", GREY)
     sheet.put("green0", painted(rng, *sheet.size("green0"), (0.150, 0.285, 0.205), grey[0], 0.15, 0.080))
     sheet.put("green1", painted(rng, *sheet.size("green1"), (0.135, 0.262, 0.188), grey[3], 0.15, 0.115))
+    sheet.put("rock", broken_rock(rng, *sheet.size("rock")))
     sheet.put("cream", painted(rng, *sheet.size("cream"), (0.80, 0.765, 0.67), grey[1], 0.065, -0.09))
     sheet.put("creamWorn", painted(rng, *sheet.size("creamWorn"), (0.77, 0.735, 0.64), grey[2], 0.065, 0.04))
     sheet.put("white", painted_wood(rng, *sheet.size("white"), 720, (0.84, 0.83, 0.79), 0.74))
@@ -1430,6 +1463,7 @@ SETS = {
     "ShingleRoof": (shingle_roof, 13),
     "BoardWall": (board_wall, 15),
     "SnowSettled": (snow_settled, 14),
+    "GravelYard": (gravel_yard, 16),
     "TrimTimber": (trim_timber, 21),
     "TrimJoinery": (trim_joinery, 22),
     "TrimVillage": (trim_village, 25),

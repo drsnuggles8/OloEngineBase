@@ -35,6 +35,18 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/fine_grained_wood/fine_grained_wood_nor_gl_4k.png",
   "sha256": "22ff025d2a0a3439b90b2a83ca5afd04a265f521b55cde48ca7d9ea5fc484535"
  },
+ "gravel_ground_01/Diffuse/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/gravel_ground_01/gravel_ground_01_diff_4k.jpg",
+  "sha256": "825810ec2f59e2221b037851947b9e7ba467121cea7480047217ee357db34143"
+ },
+ "gravel_ground_01/arm/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/gravel_ground_01/gravel_ground_01_arm_4k.jpg",
+  "sha256": "15d967debe1cbed8c96ef76498aed9a3fc4a9b01abc9b8ed058e68c374053aea"
+ },
+ "gravel_ground_01/nor_gl/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/gravel_ground_01/gravel_ground_01_nor_gl_4k.png",
+  "sha256": "cc95ce2ab415c08b6fb48fda3c7fc5d84241d2ec06192769e536334fa43d668e"
+ },
  "green_metal_rust/Diffuse/4k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/green_metal_rust/green_metal_rust_diff_4k.jpg",
   "sha256": "80eb6161c146e2d440bcda84cb2949458580498680955474298d5ddf0d85bbbd"
@@ -70,6 +82,18 @@
  "old_planks_02/nor_gl/4k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/old_planks_02/old_planks_02_nor_gl_4k.png",
   "sha256": "3e549ce99aea4473a8f06529d3bcc6fbd343700c322d65c98aab8670e03a58f9"
+ },
+ "rock_05/Diffuse/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rock_05/rock_05_diff_4k.jpg",
+  "sha256": "ef6c94d522b1ab05be074b188bf709198acce88fdb5f6f3348224170bffc5d64"
+ },
+ "rock_05/arm/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rock_05/rock_05_arm_4k.jpg",
+  "sha256": "7f012f63f4f04f3b1742151f4cbd037fa05317fe53982c683289d7f9c16c1c44"
+ },
+ "rock_05/nor_gl/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/rock_05/rock_05_nor_gl_4k.png",
+  "sha256": "9443eac5d3b756a6b9a0d6b826ad6c267060c94ec5c0b951d075a36511f47d08"
  },
  "rough_wood/Diffuse/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_wood/rough_wood_diff_2k.jpg",

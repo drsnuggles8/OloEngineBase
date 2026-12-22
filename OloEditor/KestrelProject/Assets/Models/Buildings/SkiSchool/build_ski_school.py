@@ -25,6 +25,7 @@ ROOF = kit.Roof(ridge=6.88, pitch=22.0, half_width=7.40, z0=-5.40, z1=5.40)
 CHIMNEYS = ((2.6, -2.2), (-3.4, -0.6))
 kit.FOUNDATION = kit.foundation(W / 2 + 0.2, D / 2 + 0.7)
 
+SIGN = (-6.23, 4.70)
 DOOR = (1.55, PLINTH, 2.60, 2.52)
 GATE = (10.05, PLINTH, 11.55, 2.50)
 GROUND = {
@@ -55,7 +56,7 @@ def school(snow: bool) -> art.Builder:
                 kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassDark" if small else "glassCheck" if name == "front" else "glassLace", rng, shutters=not small, bars=1 if small else 2, far=name == "back")
             for x0, y0, x1, y1 in UPPER[name]:
                 if y1 - y0 > 1.5:
-                    kit.plank_door(b, x0, y0, x1 - x0, y1 - y0, rng, reveal=0.05)
+                    kit.plank_door(b, x0, y0, x1 - x0, y1 - y0, rng, reveal=0.05, way=1.0)  # onto the balcony
                 else:
                     kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassLace", rng, bars=1, reveal=0.05, shutters=y1 - y0 > 0.7, far=True)
             if name == "front":
@@ -90,18 +91,18 @@ def facade(b, rng):
         kit.plank(b, (x + width / 2, 1.22 + height + 0.075, 0.075), (width + 0.26, 0.024, 0.15), "TrimTimber:grey1", rng, bevel=0.004)
     b.picture(8.92, 1.46, 0.40, 0.711, 0.030, 0.030, "TrimVillage:poster", "TrimJoinery:stain", margin=0.022)
     kit.bench(b, 3.12, 0.0, 0.12, 2.15, rng)
-    kit.bench(b, 5.32, 0.0, 0.12, 2.15, rng)
+    kit.bench(b, 5.32, 0.0, 0.12, 1.45, rng)
 
 
 def meeting_place(b, rng, snow):
-    """The board the classes gather under, and a rail with their skis."""
-    village.signpost(b, -5.05, 4.55, 14.0, "TrimVillage:signMeeting", 1.62, 0.4226, 1.86, rng)
-    x0, x1, z = 0.35, 3.75, 4.72
+    """The board the classes gather under, on open ground beside the way to the door, and a rail with their skis."""
+    village.signpost(b, *SIGN, 12.0, "TrimVillage:signMeeting", 1.62, 0.4226, 1.86, rng)
+    x0, x1, z = 0.75, 3.75, 5.02
     for x in (x0 + 0.15, (x0 + x1) / 2, x1 - 0.15):
         b.box((x, (0.98 - kit.FOUNDATION) / 2, z), (0.095, 0.98 + kit.FOUNDATION, 0.095), kit.HEWN, bevel=0.010)
     b.tube((x0, 1.02, z), (x1, 1.02, z), 0.050, "TrimTimber:grey0", sides=9, radius_b=0.042)
     foot, reach = 0.02, 0.066
-    pairs = ((0.72, 2.05, "redLacquer"), (1.22, 1.95, "honey"), (2.62, 2.10, "blueLacquer"), (3.20, 2.0, "hickory"))
+    pairs = ((0.98, 2.05, "redLacquer"), (1.40, 1.95, "honey"), (2.62, 2.10, "blueLacquer"), (3.20, 2.0, "hickory"))
     for x, length, lacquer in pairs:
         for side in (-1, 1):
             roll = rng.uniform(-0.02, 0.02) + side * 0.006
@@ -121,7 +122,7 @@ def under_snow(b, walls):
     def bank(side, x):
         """Knee-high where nobody walks; the front is a trodden yard from the door to the workshop."""
         if side == "front":
-            return 0.04 + 0.38 * kit.smooth01((0.9 - x) / 0.6)
+            return 0.04 + 0.24 * kit.smooth01((0.7 - x) / 0.5)
         return {"right": 0.62, "back": 0.85, "left": 0.55 if x < 4.4 or x > 6.2 else 0.20}[side]
 
     kit.snow_bank(b, (-W / 2, BACK - D / 2, W / 2, BACK + D / 2), (-7.5, -5.5, 7.5, 5.5), bank, 2.4, step=0.60, rows=10)
@@ -135,14 +136,18 @@ def under_snow(b, walls):
                 kit.snow_cap(b, 0.80, W - 0.80, 0.05, 1.12, y + 0.02, 0.12, 7.0, n=6)
                 for x0, x1 in ((0.85, 4.55), (7.65, W - 0.85)):
                     kit.snow_cap(b, x0, x1, 1.19, 1.30, y + 0.985, 0.075, x0, n=4)
-                for x in (3.12, 5.32):
-                    kit.snow_cap(b, x, x + 2.15, 0.11, 0.45, 0.466, 0.10, x)
+                for x, long in ((3.12, 2.15), (5.32, 1.45)):
+                    kit.snow_cap(b, x, x + long, 0.11, 0.45, 0.466, 0.10, x)
                 kit.snow_cap(b, 7.51, 8.52, 0.0, 0.15, 2.46, 0.06, 5.0, n=4)
             elif name == "left":
                 kit.snow_cap(b, 4.94, 5.90, 0.10, 0.46, 1.065, 0.13, 2.7)
-    with b.push((-5.05, 0, 4.55), 14.0):
+    with b.push((SIGN[0], 0, SIGN[1]), 12.0):
+        for x in (-0.90, 0.90):
+            kit.snow_foot(b, x, 0.0)
         kit.snow_cap(b, -1.04, 1.04, -0.19, 0.19, 1.86 + 0.4226 + 0.27, 0.13, 2.0, n=5)
-    kit.snow_cap(b, 1.60, 2.30, 4.68, 4.76, 1.055, 0.06, 1.0, n=4)
+    for x in (0.90, 2.25, 3.60):
+        kit.snow_foot(b, x, 5.02, radius=0.26, height=0.13)
+    kit.snow_cap(b, 1.60, 2.30, 4.98, 5.06, 1.055, 0.06, 1.0, n=4)
 
 
 if __name__ == "__main__":
