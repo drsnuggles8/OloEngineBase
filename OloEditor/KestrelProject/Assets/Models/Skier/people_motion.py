@@ -259,7 +259,7 @@ def stop_signal(phase, attendant):
     return held if phase <= .76 else poses(phase, (.76, held), (.86, halfway), (1, attendant))
 
 
-HANDLES = (.300, .800, -.280)  # the rescue sled's front handles, for its left one
+HANDLES = (.290, .850, -.230)  # the rescue sled's front handles, for its left one
 
 
 def sled(phase):
@@ -270,7 +270,7 @@ def sled(phase):
     back = pulse(phase, .44, .54, .66, .78)
     x, y, z = HANDLES
     leg = Leg(x=.330 + .010 * push, yaw=-.275 - .020 * push, edge=-.24 - .05 * push, knee=-.22)
-    arm = Arm(hx=x, hy=y + .010 * late, hz=z + .025 * late, hold=1, px=.30, py=-.62, pz=-.72, elbow=.05)
+    arm = Arm(hx=x, hy=y + .010 * late, hz=z + .014 * late, hold=1, px=.30, py=-.62, pz=-.72, elbow=.05)
     return Style(height=.790 - .014 * push, z=-.070, hip_pitch=.20, pitch=.42 + .03 * late, yaw=-.17 * back, nod=.14 - .06 * back, look=-1.05 * back, tilt=-.06 * back,
                  left=leg.but(z=.010), right=leg.but(z=-.015).mirror(), left_arm=arm, right_arm=arm.mirror())
 
