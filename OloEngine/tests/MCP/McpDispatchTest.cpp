@@ -9,8 +9,12 @@
 //   * CheckBearerAuth / IsOriginAllowed — the security checks, as pure helpers
 // No live OloEditor, GPU, or agent is required.
 #include "MCP/McpServer.h"
+#include "TestTempDir.h"
 
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -1069,6 +1073,35 @@ TEST(McpDiscoveryFile, OverrideEnvWinsVerbatimRegardlessOfPort)
     // The override is returned exactly, ignoring both the default and a custom port.
     EXPECT_EQ(McpServer::DiscoveryFilePath(OloEngine::MCP::DefaultPort), custom);
     EXPECT_EQ(McpServer::DiscoveryFilePath(54321), custom);
+}
+
+// The file holds the bearer token, and the temp directory may be a shared /tmp.
+TEST(McpDiscoveryFile, TheFileReplacesAnOldOneWholeAndOnlyItsOwnerCanReadIt)
+{
+    const std::filesystem::path file = OloEngine::Tests::TempFile("oloengine-mcp-test.json");
+    std::ofstream(file) << std::string(4096, 'x'); // a leftover, longer than the new content
+    ScopedDiscoveryOverride guard(file.string().c_str());
+
+    McpServer server{ EditorMcpContext{} };
+    const auto base = static_cast<u16>(21000 + std::hash<std::string>{}(file.string()) % 30000);
+    bool started = false;
+    // Spread candidates: a narrow window can sit inside one excluded port range.
+    for (int i = 0; i < 32 && !started; ++i)
+        started = server.Start(static_cast<u16>(21000 + (base - 21000 + i * 769) % 30000));
+    ASSERT_TRUE(started);
+
+    std::ifstream in(file);
+    const Json written = Json::parse(in, nullptr, false);
+    in.close();
+    ASSERT_TRUE(written.is_object()) << "the old content was not replaced";
+    EXPECT_EQ(written.value("token", std::string{}), server.GetToken());
+    EXPECT_FALSE(std::filesystem::exists(file.string() + ".tmp"));
+#ifndef _WIN32
+    const auto others = std::filesystem::perms::group_all | std::filesystem::perms::others_all;
+    EXPECT_EQ(std::filesystem::status(file).permissions() & others, std::filesystem::perms::none);
+#endif
+    server.Stop();
+    EXPECT_FALSE(std::filesystem::exists(file));
 }
 
 TEST(McpDiscoveryFile, DefaultPortIsNamespacedLikeAnyOther)

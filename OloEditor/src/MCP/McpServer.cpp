@@ -6,6 +6,11 @@
 #include "OloEngine/Core/Environment.h"
 #include <httplib.h>
 
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 #include "MCP/McpServer.h"
 #include "Automation/AutomationCatalogue.h"
 #include "Automation/AutomationMainThreadJob.h"
@@ -268,6 +273,53 @@ namespace OloEngine::MCP
             return diff == 0;
         }
 
+        // Put `text` at `path` in one step, readable by its owner only. In one step,
+        // because a reader polls this file and half a token looks like a wrong one.
+        // Owner only, because the temp directory may be a shared /tmp and the text
+        // holds the bearer token; there the file is created exclusively, so nobody
+        // can plant one of their own for the token to be written into.
+        bool WritePrivateFile(const std::filesystem::path& path, const std::string& text)
+        {
+            std::filesystem::path temporary = path;
+            temporary += ".tmp";
+            std::error_code ec;
+            std::filesystem::remove(temporary, ec);
+            bool written = false;
+#ifdef _WIN32
+            {
+                std::ofstream out(temporary, std::ios::trunc | std::ios::binary);
+                out << text;
+                out.close();
+                written = !out.fail();
+            }
+#else
+            if (const int file = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+                file >= 0)
+            {
+                sizet done = 0;
+                while (done < text.size())
+                {
+                    const auto count = ::write(file, text.data() + done, text.size() - done);
+                    if (count <= 0)
+                        break;
+                    done += static_cast<sizet>(count);
+                }
+                written = ::close(file) == 0 && done == text.size();
+            }
+#endif
+            // Windows refuses to replace a file while a reader has it open, which
+            // lasts microseconds.
+            for (int attempt = 0; written && attempt < 10; ++attempt)
+            {
+                std::filesystem::rename(temporary, path, ec);
+                if (!ec)
+                    return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            std::filesystem::remove(temporary, ec);
+            return false;
+        }
+
         // Write/remove the discovery file (host/port/token/url) used for attach
         // without copy-paste. Best-effort — failures are logged, never fatal.
         void WriteDiscoveryFile(const std::string& path, u16 port, const std::string& token)
@@ -280,13 +332,8 @@ namespace OloEngine::MCP
             j["token"] = token;
             j["url"] = "http://127.0.0.1:" + std::to_string(port) + "/mcp";
 
-            std::ofstream out(path, std::ios::trunc | std::ios::binary);
-            if (!out)
-            {
+            if (!WritePrivateFile(path, j.dump(2)))
                 OLO_CORE_WARN("[MCP] Could not write discovery file: {}", path);
-                return;
-            }
-            out << j.dump(2);
         }
 
         void RemoveDiscoveryFile(const std::string& path)

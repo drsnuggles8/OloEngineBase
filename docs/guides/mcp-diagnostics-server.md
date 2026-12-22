@@ -99,7 +99,8 @@ gateway. Every tool stays callable by name under every profile — see
 
 When running, the server writes a **discovery file** containing the host, port, token, and
 URL — handy for scripts/agents that read it instead of copy-paste. It's removed when the
-server stops. The path is resolved in this order:
+server stops. It is replaced in one step and only its owner can read it (mode 0600 where the temp
+directory is a shared `/tmp`). The path is resolved in this order:
 
 1. **`OLO_MCP_DISCOVERY_FILE`** (verbatim, when set & non-empty) — the launching tool picks
    the exact path it will read back, so **parallel worktree editors never collide** even
