@@ -1590,6 +1590,15 @@ namespace Kestrel::Guests
             ++guests.Revision;
             return result;
         }
+        if (!batch.SeasonPassHolder && batch.DayPassPrice > Tuning::kBudgetMax)
+        {
+            // No budget covers the price, so no slot ever fills and the loop below would
+            // run to the end of the batch: decline it whole, without the guest RNG.
+            guests.DeclinedToday += batch.Count;
+            result.DeclinedBudget = batch.Count;
+            ++guests.Revision;
+            return result;
+        }
         const u32 inWindow = static_cast<u32>(batch.WindowTo - batch.WindowFrom);
         const u32 tier = std::clamp(batch.Tier, 1u, 3u);
         if (guests.FirstNewThisTick == 0)
@@ -1684,9 +1693,9 @@ namespace Kestrel::Guests
         };
 
         std::vector<Guest> pending;
-        pending.reserve(std::min(batch.Count, remainingCapacity));
+        pending.reserve(static_cast<sizet>(std::min<u64>(batch.Count, remainingCapacity)));
 
-        for (u32 i = 0; i < batch.Count; ++i)
+        for (u64 i = 0; i < batch.Count; ++i)
         {
             if (static_cast<u32>(pending.size()) >= remainingCapacity)
             {
