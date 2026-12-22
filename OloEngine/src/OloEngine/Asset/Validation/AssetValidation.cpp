@@ -557,9 +557,8 @@ namespace OloEngine::AssetValidation
             text += fmt::format("  FAIL {}\n", failure.ToView());
         for (const PartReport& part : Parts)
         {
-            const glm::vec3 size = part.BoundsMax - part.BoundsMin;
             text += fmt::format("  {} [{}]: {} submeshes, size {:.2f} x {:.2f} x {:.2f} m, LODs", fs::path(part.Mesh.ToStdString()).filename().string(),
-                                part.Kind.ToView(), part.Submeshes, size.x, size.y, size.z);
+                                part.Kind.ToView(), part.Submeshes, part.Size.x, part.Size.y, part.Size.z);
             for (const LodMeasure& lod : part.Lods)
                 text += fmt::format(" {}/{:.4f}", lod.Triangles, lod.Error);
             text += fmt::format(", {} maps (largest {}), {:.1f} MiB", part.TextureCount, part.LargestTexture, part.TextureMiB);
@@ -953,6 +952,7 @@ namespace OloEngine::AssetValidation
             // limit, MaxBelowGround.
             if (rules->PivotConvention != Pivot::TopAnchor && out.BoundsMin.y < 0.0f)
                 size.y = out.BoundsMax.y;
+            out.Size = size;
             const u32 triangles = static_cast<u32>(geometry.Indices.Num() / 3);
             if (triangles > rules->MaxTriangles)
                 fail(fmt::format("{} triangles at LOD 0, over the {} budget of {}", triangles, rules->Kind.ToView(), rules->MaxTriangles));

@@ -40,7 +40,7 @@ ArtPipeline:
       Pivot: BaseAnchor
       RequireFootprint: true
     - Kind: Building
-      # The snow variant of the reference ticket office is 34,684 (#2147).
+      # The snow variant of the reference ticket office is 34,672 (#2147).
       MaxTriangles: 40000
       MaxTextureSize: 1024
       MaxTextureMiB: 24

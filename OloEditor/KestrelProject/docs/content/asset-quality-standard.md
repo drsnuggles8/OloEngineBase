@@ -79,11 +79,11 @@ LOD 0 triangles, texture memory and LOD levels per kind, in
 
 | Kind | Triangles | Reference uses | Maps | Reference uses | LOD levels | Change from #1930 |
 |---|---:|---:|---:|---:|---:|---|
-| Building | 40,000 | 29,154; snow 34,684 | 24 MiB | 20; snow 21 MiB | 3 (has 5) | triangles 30,000 → 40,000 for the snow variant; maps 40 → 24 MiB |
-| LiftStation | 24,000 | 15,666 and 12,922 | 24 MiB | 20 MiB | 3 (has 4) | maps 40 → 24 MiB |
+| Building | 40,000 | 29,146; snow 34,672 | 24 MiB | 20; snow 21 MiB | 3 (has 5) | triangles 30,000 → 40,000 for the snow variant; maps 40 → 24 MiB |
+| LiftStation | 24,000 | 15,658 and 12,914 | 24 MiB | 20 MiB | 3 (has 4) | maps 40 → 24 MiB |
 | LiftTower | 12,000 | 8,722 | 12 MiB | 4 MiB | 3 (has 6) | none; one trim sheet is the new norm |
 | LiftCarrier | 3,000 | 1,766 | 12 MiB | 4 MiB | 2 (has 4) | none |
-| Prop | 15,000 | 13,496 | 8 MiB | 4 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
+| Prop | 15,000 | 13,336 | 8 MiB | 4 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
 
 **Texture memory is shared.** All eight scan-based sets together take 29 MiB, however many assets use them. A new
@@ -93,11 +93,11 @@ asset that needs a new set has to say why the existing ones will not do.
 
 | Asset | Count | All at LOD 0 | All at LOD 1 | All at LOD 2 | Note |
 |---|---:|---:|---:|---:|---|
-| Ticket office | 40 | 1.12 M | 0.54 M | 0.20 M | the stress scene's 40 buildings |
-| Tower | 190 | 1.65 M | 0.86 M | 0.49 M | **the game draws all of them at LOD 0** |
-| Chair | 800 | 1.40 M | 0.70 M | 0.39 M | **the game draws all of them at LOD 0** |
-| Valley station | 10 | 0.15 M | 0.08 M | 0.03 M | one per lift |
-| Top station | 10 | 0.12 M | 0.05 M | 0.03 M | one per lift |
+| Ticket office | 40 | 1.17 M | 0.54 M | 0.21 M | the stress scene's 40 buildings |
+| Tower | 190 | 1.66 M | 0.87 M | 0.49 M | **the game draws all of them at LOD 0** |
+| Chair | 800 | 1.41 M | 0.71 M | 0.40 M | **the game draws all of them at LOD 0** |
+| Valley station | 10 | 0.16 M | 0.09 M | 0.03 M | one per lift |
+| Top station | 10 | 0.13 M | 0.05 M | 0.03 M | one per lift |
 | Ski rack | 60 | 0.80 M | 0.40 M | 0.22 M | |
 
 The lift renderer batches towers and chairs as one mesh without levels of detail or shadows

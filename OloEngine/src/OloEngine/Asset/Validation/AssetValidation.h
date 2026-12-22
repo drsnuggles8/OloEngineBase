@@ -131,6 +131,7 @@ namespace OloEngine::AssetValidation
         FString Kind;
         glm::vec3 BoundsMin{ 0.0f };
         glm::vec3 BoundsMax{ 0.0f };
+        glm::vec3 Size{ 0.0f }; // measured as PartSpec::Size is declared: y without the foundation
         // Extent of the geometry at or below ground level (y <= 0.1 m): x0, z0, x1, z1.
         glm::vec4 Base{ 0.0f };
         bool HasBase = false;
