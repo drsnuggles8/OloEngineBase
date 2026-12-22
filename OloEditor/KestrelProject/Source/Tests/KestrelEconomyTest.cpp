@@ -888,7 +888,7 @@ namespace Kestrel::Tests
             ASSERT_FALSE(writer.IsError());
         }
 
-        for (const u32 badVersion : { 0u, 2u })
+        for (const u32 badVersion : { 0u, 1u, 3u })
         {
             auto wrongVer = blockBytes;
             std::memcpy(wrongVer.data(), &badVersion, sizeof(badVersion));
@@ -971,6 +971,36 @@ namespace Kestrel::Tests
             info->SerializeSaveGame(reader, &loaded);
             EXPECT_TRUE(reader.IsError());
         }
+
+        // The business day log (#1866): a day out of order, a day the clock has not
+        // closed, or a figure no day can have refuses the whole block.
+        ASSERT_GE(sample.Days.Num(), 1);
+        const auto refusesDays = [&](auto&& breakIt, std::string_view what)
+        {
+            KestrelEconomyComponent broken = sample;
+            breakIt(broken);
+            std::vector<u8> brokenBytes;
+            FMemoryWriter writer(brokenBytes);
+            info->SerializeSaveGame(writer, &broken);
+            FMemoryReader reader(brokenBytes);
+            KestrelEconomyComponent loaded;
+            info->SerializeSaveGame(reader, &loaded);
+            EXPECT_TRUE(reader.IsError()) << what;
+        };
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.Days.Add(c.Days.Last()); }, "the same day twice");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.Days.Last().DayStart = c.DayOpeningStart; }, "the day in progress as a closed one");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.Days.Last().DayStart += 60; }, "a day that starts after midnight");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.DayOpeningStart = E::kNoBusinessDay; }, "closed days without a day in progress");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.Days.Last().Satisfaction = 1'001; }, "satisfaction above its scale");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.Days.Last().SeasonPassVisitors = c.Days.Last().Visitors + 1; }, "more pass holders than visitors");
+        refusesDays([](KestrelEconomyComponent& c)
+                    { c.MarketPercent = E::kMaxMarketPercent + 1; }, "a market past its range");
 
         // Digest perturbation check: every authoritative field changes the digest; publisher bookkeeping does not.
         auto& econ = E::Ensure(*m_Scene);
@@ -1085,15 +1115,79 @@ namespace Kestrel::Tests
                       { ++c.Loans[0].InterestRemainder; });
         expectChanges([](KestrelEconomyComponent& c)
                       { c.Loans[0].DistressFacility = !c.Loans[0].DistressFacility; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.MarketPercent; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.DayOpeningStart += kSecondsPerDay; });
+        for (Ledger::Money Ledger::OperatingLines::* line :
+             { &Ledger::OperatingLines::Passes, &Ledger::OperatingLines::Food, &Ledger::OperatingLines::OtherIncome, &Ledger::OperatingLines::Wages,
+               &Ledger::OperatingLines::Lifts, &Ledger::OperatingLines::Snow, &Ledger::OperatingLines::OtherCosts })
+        {
+            expectChanges([line](KestrelEconomyComponent& c)
+                          { ++(c.DayOpening.*line); });
+            expectChanges([line](KestrelEconomyComponent& c)
+                          { ++(c.Days[0].Flows.*line); });
+        }
+        for (u64 E::BusinessDay::* count :
+             { &E::BusinessDay::DayStart, &E::BusinessDay::Candidates, &E::BusinessDay::Visitors, &E::BusinessDay::SeasonPassVisitors,
+               &E::BusinessDay::DayPassesSold, &E::BusinessDay::SeasonPassesSold, &E::BusinessDay::Meals, &E::BusinessDay::TopComplaintGuests })
+            expectChanges([count](KestrelEconomyComponent& c)
+                          { ++(c.Days[0].*count); });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.Days[0].DayPassPrice += 100; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.Days[0].Satisfaction; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.Days[0].TopComplaint; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.Days.RemoveAt(0); });
 
         // Negative control: publisher bookkeeping and routing cache never enter the state digest.
         econ.Revision += 77;
         econ.PublishedRevision = 123;
         econ.PublishedContent = 456;
+        econ.PublishedDays.fill(7);
         econ.RevenueErrorReported = !econ.RevenueErrorReported;
         econ.ViewErrorReported = !econ.ViewErrorReported;
         econ.Routing.Valid = !econ.Routing.Valid;
         EXPECT_EQ(StateDigest::Compute(*m_Scene), base);
+    }
+
+    // The log (#1866) keeps a bounded number of days and drops the oldest, and its
+    // view ends with the day in progress.
+    TEST_F(KestrelEconomy, TheBusinessDayLogDropsItsOldestDayAndPublishesTheNewest)
+    {
+        StartEconomyWorld(*m_Scene);
+        BuildThreeTierResort(*m_Scene);
+        const u64 midnight = (Clock::Now(*m_Scene) / kSecondsPerDay + 1) * kSecondsPerDay;
+        RunUntil(*m_Scene, midnight + 60);
+        ASSERT_EQ(E::Find(*m_Scene)->Days.Num(), 1);
+        const E::BusinessDay first = E::Find(*m_Scene)->Days[0];
+        EXPECT_EQ(first.DayStart, midnight - kSecondsPerDay);
+        EXPECT_GT(first.DayPassesSold, 0u);
+        EXPECT_EQ(first.Visitors, first.DayPassesSold + first.SeasonPassVisitors);
+
+        auto& economy = E::Ensure(*m_Scene);
+        economy.Days.Empty();
+        for (i32 i = 0; i < E::kMaxBusinessDays; ++i)
+            economy.Days.Add({ .DayStart = static_cast<u64>(i) });
+        RunUntil(*m_Scene, midnight + kSecondsPerDay + 60);
+        ASSERT_EQ(economy.Days.Num(), E::kMaxBusinessDays);
+        EXPECT_EQ(economy.Days[0].DayStart, 1u) << "the oldest day made room";
+        EXPECT_EQ(economy.Days.Last().DayStart, midnight);
+
+        const auto& views = m_Scene->GetGameState().Views;
+        const auto closed = views.GetColumn<u32>(E::kBusinessDaysView, "Closed");
+        const auto starts = views.GetColumn<u64>(E::kBusinessDaysView, "DayStart");
+        const auto results = views.GetColumn<i64>(E::kBusinessDaysView, "Result");
+        ASSERT_EQ(closed.size(), static_cast<sizet>(E::kPublishedBusinessDays) + 1);
+        ASSERT_EQ(starts.size(), closed.size());
+        ASSERT_EQ(results.size(), closed.size());
+        EXPECT_EQ(closed.back(), 0u) << "the last row is today";
+        EXPECT_EQ(starts.back(), midnight + kSecondsPerDay);
+        EXPECT_EQ(closed[closed.size() - 2], 1u);
+        EXPECT_EQ(starts[starts.size() - 2], midnight);
+        EXPECT_EQ(results[results.size() - 2], economy.Days.Last().Flows.Result());
     }
 
     TEST_F(KestrelEconomy, ZeroMinSkiableSnowThresholdPreservesNoThinSnowPenaltyOnBareField)

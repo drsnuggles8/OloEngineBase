@@ -46,7 +46,7 @@ namespace Kestrel::Economy
         using Verdict = GameCommandVerdict;
 
         constexpr Ledger::BookKey kBook = Construction::kBook;
-        constexpr u32 kSaveFormatVersion = 1;
+        constexpr u32 kSaveFormatVersion = 2; // 2: market size and the business day log (#1866)
         constexpr u64 kMaxReturningPool = 1'000'000;
         constexpr u64 kSeasonPurchaseCreditDivisor = 1'000'000'000'000ull; // 10 000^3 (weekday x season x buyShare)
         constexpr Ledger::Money kInterestDivisor = 120'000;                // 12 months x 10 000 basis points
@@ -686,6 +686,12 @@ namespace Kestrel::Economy
             return model.EarlySeasonDemandBp;
         }
 
+        // The content's pool for the slice valley, scaled to this map's market.
+        [[nodiscard]] u64 MarketSize(const Component& economy, u32 candidates) noexcept
+        {
+            return static_cast<u64>(candidates) * economy.MarketPercent / 100;
+        }
+
         [[nodiscard]] i32 EvaluateSnowModifier(const Scene& scene, const EconomyParameters& model) noexcept
         {
             const Snow::Field* field = Snow::Find(scene);
@@ -1043,7 +1049,7 @@ namespace Kestrel::Economy
                     economy->ReturningCandidatesToday = 0;
                 }
 
-                const u64 regionalPool = static_cast<u64>(model.BaseDailyCandidates) * economy->WeekdayBasisPoints / 10'000 *
+                const u64 regionalPool = MarketSize(*economy, model.BaseDailyCandidates) * economy->WeekdayBasisPoints / 10'000 *
                                          economy->SeasonBasisPoints / 10'000;
                 economy->RegionalCandidatesByTier = ApportionPoolWithCredit(regionalPool, tierWeights, economy->RegionalTierCredit);
                 economy->ReturningCandidatesByTier =
@@ -1066,7 +1072,8 @@ namespace Kestrel::Economy
                 const u64 remainingSlots = economy->ActiveSeasonPassHolders < kMaxSeasonHolders
                                                ? kMaxSeasonHolders - economy->ActiveSeasonPassHolders
                                                : 0;
-                if (model.SeasonPassCandidates > 0 && remainingSlots > 0 &&
+                const u64 seasonShoppers = MarketSize(*economy, model.SeasonPassCandidates);
+                if (seasonShoppers > 0 && remainingSlots > 0 &&
                     economy->WeekdayBasisPoints > 0 && economy->SeasonBasisPoints > 0)
                 {
                     i32 openUtilitySum = 0;
@@ -1088,7 +1095,7 @@ namespace Kestrel::Economy
                     const u32 buyShareBp = VisitShareBasisPoints(seasonUtility, model.NoVisitUtility);
                     if (buyShareBp > 0)
                     {
-                        const u64 cw = static_cast<u64>(model.SeasonPassCandidates) * economy->WeekdayBasisPoints;
+                        const u64 cw = seasonShoppers * economy->WeekdayBasisPoints;
                         const u64 q1 = cw / kSeasonPurchaseCreditDivisor;
                         const u64 r1 = cw % kSeasonPurchaseCreditDivisor;
                         u64 q2 = 0;
@@ -1313,6 +1320,27 @@ namespace Kestrel::Economy
             ++economy->Revision;
         }
 
+        // At a midnight: closes the day that ended into the log and opens the next.
+        // A month's end has already been delivered, so the last day of a month holds
+        // what its close settled.
+        void CloseBusinessDay(const Scene& scene, Component& economy, u64 midnight)
+        {
+            if (economy.DayOpeningStart != kNoBusinessDay && economy.DayOpeningStart + kSecondsPerDay == midnight)
+            {
+                if (const auto day = CurrentBusinessDay(scene))
+                {
+                    if (economy.Days.Num() >= kMaxBusinessDays)
+                        economy.Days.RemoveAt(0, economy.Days.Num() - kMaxBusinessDays + 1, EAllowShrinking::No);
+                    economy.Days.Add(*day);
+                }
+            }
+            const auto* ledger = Ledger::Find(scene);
+            const auto* book = ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
+            economy.DayOpeningStart = book ? midnight : kNoBusinessDay;
+            // What was posted before the world's first instant belongs to its first day.
+            economy.DayOpening = book && midnight > 0 ? OperatingTotals(*book) : Ledger::OperatingLines{};
+        }
+
         void OnEvent(Scene& scene, const CalendarConfig& config, ClockState& state, const ClockEvent& event)
         {
             if (event.Sequence != 0)
@@ -1335,6 +1363,9 @@ namespace Kestrel::Economy
 
             if (event.Class != ClockEventClass::Day)
                 return;
+
+            // Before anything below, or Guests::OnEvent after it, resets the day's counters.
+            CloseBusinessDay(scene, *economy, state.Now);
 
             // Harvest yesterday's returning satisfied day-pass visitors before Guests::OnEvent
             // resets daily counters at this same Day event (ListenerRegistry order).
@@ -1417,6 +1448,38 @@ namespace Kestrel::Economy
             u8 byte = value ? 1 : 0;
             ar << byte;
             value = byte != 0;
+        }
+
+        FArchive& operator<<(FArchive& ar, Ledger::OperatingLines& flows)
+        {
+            return ar << flows.Passes << flows.Food << flows.OtherIncome << flows.Wages << flows.Lifts << flows.Snow << flows.OtherCosts;
+        }
+
+        FArchive& operator<<(FArchive& ar, BusinessDay& day)
+        {
+            ar << day.DayStart << day.Candidates << day.Visitors << day.SeasonPassVisitors << day.DayPassesSold << day.SeasonPassesSold
+               << day.Meals << day.TopComplaintGuests << day.DayPassPrice;
+            ar << day.Flows;
+            return ar << day.Satisfaction << day.TopComplaint;
+        }
+
+        [[nodiscard]] std::string_view BusinessDayProblem(const Component& economy)
+        {
+            if (economy.MarketPercent > kMaxMarketPercent)
+                return "the market size is outside its range";
+            if (economy.DayOpeningStart != kNoBusinessDay && economy.DayOpeningStart % kSecondsPerDay != 0)
+                return "the current business day does not start at midnight";
+            for (i32 i = 0; i < economy.Days.Num(); ++i)
+            {
+                const BusinessDay& day = economy.Days[i];
+                if (day.DayStart % kSecondsPerDay != 0 || (i > 0 && day.DayStart <= economy.Days[i - 1].DayStart) ||
+                    economy.DayOpeningStart == kNoBusinessDay || day.DayStart >= economy.DayOpeningStart)
+                    return "the business days are out of order";
+                if (day.SeasonPassVisitors > day.Visitors || day.TopComplaintGuests > day.Visitors || day.Satisfaction > 1'000 ||
+                    day.TopComplaint > Guests::kReasons || day.DayPassPrice < 0 || day.DayPassPrice > kMaxPassPrice)
+                    return "a business day has figures outside their range";
+            }
+            return {};
         }
 
         void SerializeSave(FArchive& ar, Component& economy)
@@ -1508,6 +1571,24 @@ namespace Kestrel::Economy
                 SerializeBool(ar, loan.DistressFacility);
             }
 
+            ar << economy.MarketPercent << economy.DayOpeningStart << economy.DayOpening;
+            u32 dayCount = static_cast<u32>(economy.Days.Num());
+            ar << dayCount;
+            if (ar.IsLoading())
+            {
+                constexpr u64 kBusinessDayBytes = 16 * 8 + 2 * 4;
+                if (ar.IsError() || dayCount > static_cast<u32>(kMaxBusinessDays) ||
+                    !CountFitsRemainingBytes(ar, dayCount, kBusinessDayBytes, "business day"))
+                {
+                    economy = {};
+                    ar.SetError();
+                    return;
+                }
+                economy.Days.SetNum(static_cast<i32>(dayCount));
+            }
+            for (BusinessDay& day : economy.Days)
+                ar << day;
+
             if (!ar.IsLoading())
                 return;
             if (ar.IsError())
@@ -1543,6 +1624,8 @@ namespace Kestrel::Economy
                 problem = "queued revenue carries an invalid month index";
             else if (economy.VisitingToday + economy.ChoseNotToVisitToday != economy.CandidatesToday)
                 problem = "daily candidates do not equal visitors plus non-visitors";
+            else
+                problem = BusinessDayProblem(economy);
 
             const i32 savedPasses = economy.Passes.Num();
             for (i32 i = 0; problem.empty() && i < savedPasses; ++i)
@@ -1587,6 +1670,7 @@ namespace Kestrel::Economy
             ++economy.Revision;
             economy.PublishedRevision = ~0ull;
             economy.PublishedContent = ~0ull;
+            economy.PublishedDays.fill(~0ull);
         }
 
         // ── State views ─────────────────────────────────────────────────────
@@ -1727,9 +1811,102 @@ namespace Kestrel::Economy
             return true;
         }
 
+        bool PublishBusinessDays(GameStateViewStore& views, const Scene& scene, const Component* economy)
+        {
+            const i32 first = economy ? std::max(0, economy->Days.Num() - kPublishedBusinessDays) : 0;
+            const u32 closed = economy ? static_cast<u32>(economy->Days.Num() - first) : 0u;
+            const auto today = economy ? CurrentBusinessDay(scene) : std::nullopt;
+            const u32 rows = closed + (today ? 1u : 0u);
+            auto writer = views.BeginPublish(kBusinessDaysView, rows);
+            if (!writer.IsValid())
+                return false;
+            bool complete = true;
+            const auto day = [&](u32 row) -> const BusinessDay&
+            { return row < closed ? economy->Days[first + static_cast<i32>(row)] : *today; };
+            const auto fill = [&]<typename T>(std::string_view name, auto&& value, T)
+            {
+                const auto column = writer.Column<T>(name);
+                complete = complete && column.size() == rows;
+                for (u32 r = 0; complete && r < rows; ++r)
+                    column[r] = static_cast<T>(value(day(r)));
+            };
+            const auto closedColumn = writer.Column<u32>("Closed");
+            complete = closedColumn.size() == rows;
+            for (u32 r = 0; complete && r < rows; ++r)
+                closedColumn[r] = r < closed ? 1u : 0u;
+            fill("DayStart", [](const BusinessDay& d)
+                 { return d.DayStart; }, u64{});
+            fill("Candidates", [](const BusinessDay& d)
+                 { return d.Candidates; }, u64{});
+            fill("Visitors", [](const BusinessDay& d)
+                 { return d.Visitors; }, u64{});
+            fill("StayedHome", [](const BusinessDay& d)
+                 { return d.Candidates > d.Visitors ? d.Candidates - d.Visitors : 0; }, u64{});
+            fill("SeasonPassVisitors", [](const BusinessDay& d)
+                 { return d.SeasonPassVisitors; }, u64{});
+            fill("DayPassesSold", [](const BusinessDay& d)
+                 { return d.DayPassesSold; }, u64{});
+            fill("SeasonPassesSold", [](const BusinessDay& d)
+                 { return d.SeasonPassesSold; }, u64{});
+            fill("Meals", [](const BusinessDay& d)
+                 { return d.Meals; }, u64{});
+            fill("Satisfaction", [](const BusinessDay& d)
+                 { return d.Satisfaction; }, u32{});
+            fill("TopComplaint", [](const BusinessDay& d)
+                 { return d.TopComplaint; }, u32{});
+            fill("TopComplaintGuests", [](const BusinessDay& d)
+                 { return d.TopComplaintGuests; }, u64{});
+            fill("DayPassPrice", [](const BusinessDay& d)
+                 { return d.DayPassPrice; }, i64{});
+            fill("PassSales", [](const BusinessDay& d)
+                 { return d.Flows.Passes; }, i64{});
+            fill("FoodSales", [](const BusinessDay& d)
+                 { return d.Flows.Food; }, i64{});
+            fill("OtherIncome", [](const BusinessDay& d)
+                 { return d.Flows.OtherIncome; }, i64{});
+            fill("Income", [](const BusinessDay& d)
+                 { return d.Flows.Income(); }, i64{});
+            fill("Wages", [](const BusinessDay& d)
+                 { return d.Flows.Wages; }, i64{});
+            fill("LiftCosts", [](const BusinessDay& d)
+                 { return d.Flows.Lifts; }, i64{});
+            fill("SnowCosts", [](const BusinessDay& d)
+                 { return d.Flows.Snow; }, i64{});
+            fill("OtherCosts", [](const BusinessDay& d)
+                 { return d.Flows.OtherCosts; }, i64{});
+            fill("Costs", [](const BusinessDay& d)
+                 { return d.Flows.Costs(); }, i64{});
+            fill("Result", [](const BusinessDay& d)
+                 { return d.Flows.Result(); }, i64{});
+            return complete;
+        }
+
+        // The day in progress moves with the ledger and the guests too, which leave
+        // the other economy views as they are.
+        void RefreshBusinessDays(Scene& scene, Component* economy)
+        {
+            auto& views = scene.GetGameState().Views;
+            if (!economy)
+            {
+                if (views.GetVersion(kBusinessDaysView) == 0 || views.GetRowCount(kBusinessDaysView) != 0)
+                    (void)PublishBusinessDays(views, scene, nullptr);
+                return;
+            }
+            const auto* ledger = Ledger::Find(scene);
+            const auto* guests = Guests::Find(scene);
+            const std::array<u64, 3> now{ economy->Revision, ledger ? ledger->Revision : 0, guests ? guests->Revision : 0 };
+            if (now == economy->PublishedDays && views.GetVersion(kBusinessDaysView) != 0)
+                return;
+            if (PublishBusinessDays(views, scene, economy))
+                economy->PublishedDays = now;
+            else if (!std::exchange(economy->ViewErrorReported, true))
+                OLO_ERROR("[Kestrel.Economy] Failed to publish the {} view.", kBusinessDaysView);
+        }
+
         void Publish(Scene& scene, Timestep)
         {
             Component* economy = Find(scene);
+            RefreshBusinessDays(scene, economy);
             const auto content = Content::ForScene(scene);
             const u64 contentKey = content ? content->GetFingerprint().Value : 0;
             auto& views = scene.GetGameState().Views;
@@ -1796,6 +1973,50 @@ namespace Kestrel::Economy
     KestrelEconomyComponent* Find(Scene& scene)
     {
         return const_cast<KestrelEconomyComponent*>(Find(std::as_const(scene)));
+    }
+
+    Ledger::OperatingLines OperatingTotals(const Ledger::BookRecord& book)
+    {
+        return Ledger::GroupOperating([&book](Ledger::Account account)
+                                      { return Ledger::Balance(book, account); });
+    }
+
+    std::optional<BusinessDay> CurrentBusinessDay(const Scene& scene)
+    {
+        const Component* economy = Find(scene);
+        const auto* ledger = Ledger::Find(scene);
+        const auto* book = ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
+        if (!economy || !book || economy->DayOpeningStart == kNoBusinessDay)
+            return std::nullopt;
+
+        BusinessDay day;
+        day.DayStart = economy->DayOpeningStart;
+        day.Candidates = economy->CandidatesToday;
+        day.SeasonPassVisitors = economy->SeasonPassVisitorsToday;
+        day.DayPassPrice = PrimaryDayPassPrice(scene).value_or(0);
+        if (const auto content = Content::ForScene(scene))
+        {
+            for (const PassPriceRecord& pass : economy->Passes)
+            {
+                const ContentDefinition* product = content->Find(pass.ProductId.ToView());
+                if (product)
+                    (PassKindOf(*product) == PassKind::Season ? day.SeasonPassesSold : day.DayPassesSold) += pass.SoldToday;
+            }
+        }
+        if (const auto* guests = Guests::Find(scene))
+        {
+            day.Visitors = guests->ArrivedToday;
+            day.Meals = guests->Day.Meals;
+            day.Satisfaction = guests->ArrivedToday > 0 ? Guests::Satisfaction(*guests) : 0;
+            const auto worst = std::ranges::max_element(guests->Day.Complaints);
+            if (*worst > 0)
+            {
+                day.TopComplaint = static_cast<u32>(worst - guests->Day.Complaints.begin()) + 1;
+                day.TopComplaintGuests = *worst;
+            }
+        }
+        day.Flows = OperatingTotals(*book) - economy->DayOpening;
+        return day;
     }
 
     KestrelEconomyComponent& Ensure(Scene& scene)
@@ -1878,7 +2099,7 @@ namespace Kestrel::Economy
         if (!pass || pass->Type.ToView() != Content::kPassProduct)
             return Verdict::Refuse("This pass product is not in this world's content.");
         if (command.Price < 0 || command.Price > kMaxPassPrice)
-            return Verdict::Refuse(std::format("Pass price must be between 0 and {} minor units.", kMaxPassPrice));
+            return Verdict::Refuse(std::format("Pass price must be between 0 and {}.", kMaxPassPriceWhole));
         if (const Component* economy = Find(scene))
         {
             const std::string_view passId = pass->Id.ToView();
@@ -1972,9 +2193,9 @@ namespace Kestrel::Economy
         const Ledger::Money minDraw = product->GetInteger("MinDraw").value_or(100);
         const Ledger::Money maxPrincipal = product->GetInteger("MaxPrincipal").value_or(0);
         if (command.Principal <= 0 || command.Principal < minDraw)
-            return Verdict::Refuse(std::format("{} requires a draw of at least {} minor units.", NameOf(*product), minDraw));
+            return Verdict::Refuse(std::format("{} lends at least {} at a time.", NameOf(*product), minDraw / Ledger::kMinorUnitsPerWhole));
         if (command.Principal > maxPrincipal)
-            return Verdict::Refuse(std::format("{} allows at most {} minor units.", NameOf(*product), maxPrincipal));
+            return Verdict::Refuse(std::format("{} lends at most {}.", NameOf(*product), maxPrincipal / Ledger::kMinorUnitsPerWhole));
 
         const Component* economy = Find(scene);
         if (economy)
@@ -1998,8 +2219,8 @@ namespace Kestrel::Economy
             }
         }
         if (command.Principal > maxPrincipal - productActive)
-            return Verdict::Refuse(std::format("{} has {} minor units remaining under its facility cap.",
-                                               NameOf(*product), std::max<Ledger::Money>(0, maxPrincipal - productActive)));
+            return Verdict::Refuse(std::format("{} lends at most {}, and {} of it is left.", NameOf(*product), maxPrincipal / Ledger::kMinorUnitsPerWhole,
+                                               std::max<Ledger::Money>(0, maxPrincipal - productActive) / Ledger::kMinorUnitsPerWhole));
 
         const Component defaults;
         const Component& effective = economy ? *economy : defaults;
@@ -2387,6 +2608,26 @@ namespace Kestrel::Economy
             hasher.WriteI64(loan.InterestRemainder);
             hasher.WriteU8(loan.DistressFacility ? 1 : 0);
         }
+
+        const auto writeFlows = [&hasher](const Ledger::OperatingLines& flows)
+        {
+            for (const Ledger::Money amount : { flows.Passes, flows.Food, flows.OtherIncome, flows.Wages, flows.Lifts, flows.Snow, flows.OtherCosts })
+                hasher.WriteI64(amount);
+        };
+        hasher.WriteU32(economy->MarketPercent);
+        hasher.WriteU64(economy->DayOpeningStart);
+        writeFlows(economy->DayOpening);
+        hasher.WriteU64(static_cast<u64>(economy->Days.Num()));
+        for (const BusinessDay& day : economy->Days)
+        {
+            for (const u64 count : { day.DayStart, day.Candidates, day.Visitors, day.SeasonPassVisitors, day.DayPassesSold,
+                                     day.SeasonPassesSold, day.Meals, day.TopComplaintGuests })
+                hasher.WriteU64(count);
+            hasher.WriteI64(day.DayPassPrice);
+            writeFlows(day.Flows);
+            hasher.WriteU32(day.Satisfaction);
+            hasher.WriteU32(day.TopComplaint);
+        }
     }
 
     Clock::SceneListener ClockListener()
@@ -2411,6 +2652,7 @@ namespace Kestrel::Economy
             .After(Ledger::kPublishSystem)
             .Reads(kStateChannel)
             .Reads(Ledger::kStateChannel)
+            .Reads(Guests::kStateChannel)
             .Reads(Clock::kClockChannel)
             .Writes(kViewChannel);
 
@@ -2450,6 +2692,31 @@ namespace Kestrel::Economy
                                   { "DistressAssistanceUsed", GameViewColumnType::I64 },
                                   { "DistressAssistanceRemaining", GameViewColumnType::I64 },
                                   { "UnpostedSeasonRevenue", GameViewColumnType::I64 } } });
+
+        registry.AddStateView({ std::string(kBusinessDaysView),
+                                { { "Closed", GameViewColumnType::U32 },
+                                  { "DayStart", GameViewColumnType::U64 },
+                                  { "Candidates", GameViewColumnType::U64 },
+                                  { "Visitors", GameViewColumnType::U64 },
+                                  { "StayedHome", GameViewColumnType::U64 },
+                                  { "SeasonPassVisitors", GameViewColumnType::U64 },
+                                  { "DayPassesSold", GameViewColumnType::U64 },
+                                  { "SeasonPassesSold", GameViewColumnType::U64 },
+                                  { "Meals", GameViewColumnType::U64 },
+                                  { "Satisfaction", GameViewColumnType::U32 },
+                                  { "TopComplaint", GameViewColumnType::U32 },
+                                  { "TopComplaintGuests", GameViewColumnType::U64 },
+                                  { "DayPassPrice", GameViewColumnType::I64 },
+                                  { "PassSales", GameViewColumnType::I64 },
+                                  { "FoodSales", GameViewColumnType::I64 },
+                                  { "OtherIncome", GameViewColumnType::I64 },
+                                  { "Income", GameViewColumnType::I64 },
+                                  { "Wages", GameViewColumnType::I64 },
+                                  { "LiftCosts", GameViewColumnType::I64 },
+                                  { "SnowCosts", GameViewColumnType::I64 },
+                                  { "OtherCosts", GameViewColumnType::I64 },
+                                  { "Costs", GameViewColumnType::I64 },
+                                  { "Result", GameViewColumnType::I64 } } });
 
         registry.AddStateView({ std::string(kLoansView),
                                 { { "LoanId", GameViewColumnType::U64 },

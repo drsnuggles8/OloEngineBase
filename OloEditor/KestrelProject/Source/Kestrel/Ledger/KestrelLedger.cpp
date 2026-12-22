@@ -393,6 +393,16 @@ namespace Kestrel::Ledger
             summary.LoanDrawn = summary.Credits[static_cast<sizet>(Account::Loans)];
             summary.LoanRepaid = summary.Debits[static_cast<sizet>(Account::Loans)];
             summary.OwnerContributions = summary.Credits[static_cast<sizet>(Account::OwnerCapital)];
+
+            summary.Lines = GroupOperating([&summary](Account account)
+                                           { return summary.Flow(account); });
+            summary.Disposals = ClampedSubtract(summary.OtherIncome, summary.LossOnDisposal);
+            summary.NetBorrowing = ClampedSubtract(summary.LoanDrawn, summary.LoanRepaid);
+            // Every operating posting and all interest move cash, and so do loans
+            // and owner money: what is left was paid for building or came back from it.
+            const Money explained = ClampedAdd(ClampedAdd(ClampedSubtract(summary.OperatingProfit, summary.Interest), summary.NetBorrowing),
+                                               summary.OwnerContributions);
+            summary.BuildingCash = ClampedSubtract(summary.NetCashFlow, explained);
         }
 
         struct PeriodRow
@@ -718,6 +728,35 @@ namespace Kestrel::Ledger
                 const auto loanDrawn = writer.Column<i64>(kColumnLoanDrawn);
                 const auto loanRepaid = writer.Column<i64>(kColumnLoanRepaid);
                 const auto ownerContrib = writer.Column<i64>(kColumnOwnerContributions);
+                const std::array<std::pair<std::string_view, Money (*)(const PeriodSummary&)>, 10> lines{ {
+                    { kColumnPasses, [](const PeriodSummary& s)
+                      { return s.Lines.Passes; } },
+                    { kColumnFood, [](const PeriodSummary& s)
+                      { return s.Lines.Food; } },
+                    { kColumnOtherRevenue, [](const PeriodSummary& s)
+                      { return s.Lines.OtherIncome; } },
+                    { kColumnWages, [](const PeriodSummary& s)
+                      { return s.Lines.Wages; } },
+                    { kColumnLiftCosts, [](const PeriodSummary& s)
+                      { return s.Lines.Lifts; } },
+                    { kColumnSnowCosts, [](const PeriodSummary& s)
+                      { return s.Lines.Snow; } },
+                    { kColumnOtherCosts, [](const PeriodSummary& s)
+                      { return s.Lines.OtherCosts; } },
+                    { kColumnDisposals, [](const PeriodSummary& s)
+                      { return s.Disposals; } },
+                    { kColumnNetBorrowing, [](const PeriodSummary& s)
+                      { return s.NetBorrowing; } },
+                    { kColumnBuildingCash, [](const PeriodSummary& s)
+                      { return s.BuildingCash; } },
+                } };
+                for (const auto& [name, figure] : lines)
+                {
+                    const auto column = writer.Column<i64>(name);
+                    complete = complete && column.size() == rows;
+                    for (sizet row = 0; row < column.size(); ++row)
+                        column[row] = figure(s_PeriodRows[static_cast<i32>(row)].Summary);
+                }
                 const auto clamped = writer.Column<u32>(kColumnClamped);
                 if (resort.size() == rows && owner.size() == rows && kind.size() == rows && yearColumn.size() == rows &&
                     monthColumn.size() == rows && fyStart.size() == rows && postings.size() == rows && revenue.size() == rows &&
@@ -1582,6 +1621,16 @@ namespace Kestrel::Ledger
                                   { std::string(kColumnLoanDrawn), GameViewColumnType::I64 },
                                   { std::string(kColumnLoanRepaid), GameViewColumnType::I64 },
                                   { std::string(kColumnOwnerContributions), GameViewColumnType::I64 },
+                                  { std::string(kColumnPasses), GameViewColumnType::I64 },
+                                  { std::string(kColumnFood), GameViewColumnType::I64 },
+                                  { std::string(kColumnOtherRevenue), GameViewColumnType::I64 },
+                                  { std::string(kColumnWages), GameViewColumnType::I64 },
+                                  { std::string(kColumnLiftCosts), GameViewColumnType::I64 },
+                                  { std::string(kColumnSnowCosts), GameViewColumnType::I64 },
+                                  { std::string(kColumnOtherCosts), GameViewColumnType::I64 },
+                                  { std::string(kColumnDisposals), GameViewColumnType::I64 },
+                                  { std::string(kColumnNetBorrowing), GameViewColumnType::I64 },
+                                  { std::string(kColumnBuildingCash), GameViewColumnType::I64 },
                                   { std::string(kColumnClamped), GameViewColumnType::U32 } } });
         registry.AddStateView({ std::string(kAccountsView),
                                 { { std::string(kColumnAccount), GameViewColumnType::U32 },

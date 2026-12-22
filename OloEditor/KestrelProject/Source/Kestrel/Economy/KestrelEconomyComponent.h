@@ -62,6 +62,33 @@ namespace Kestrel::Economy
         Ledger::Money InterestRemainder = 0;
         bool DistressFacility = false;
     };
+
+    // One closed day of the resort as a business (#1866): who considered a visit,
+    // who came, what they paid and what running the resort cost. Written at
+    // midnight, before the day's counters reset, so a price change or a new
+    // building can be read against the days before it.
+    struct BusinessDay
+    {
+        u64 DayStart = 0; // simulated second of the day's midnight
+        u64 Candidates = 0;
+        u64 Visitors = 0; // season-pass visits included
+        u64 SeasonPassVisitors = 0;
+        u64 DayPassesSold = 0;
+        u64 SeasonPassesSold = 0;
+        u64 Meals = 0;
+        u64 TopComplaintGuests = 0;
+        Ledger::Money DayPassPrice = 0; // in force when the day closed
+        Ledger::OperatingLines Flows;   // the day's movements: the days of a month add up to its ledger lines
+        u32 Satisfaction = 0;           // 0 to 1000; meaningless on a day without visitors
+        u32 TopComplaint = 0;           // 0 for none, otherwise Guests::Reason + 1
+
+        [[nodiscard]] auto operator==(const BusinessDay&) const -> bool = default;
+    };
+
+    // A little over one financial year of days is kept.
+    inline constexpr i32 kMaxBusinessDays = 400;
+    inline constexpr u64 kNoBusinessDay = ~0ull;
+    inline constexpr u32 kMaxMarketPercent = 100'000;
 } // namespace Kestrel::Economy
 
 namespace OloEngine
@@ -110,6 +137,13 @@ namespace Kestrel
         OLO_PROPERTY()
         OLO_SERIALIZE(Clamp, Min = 0, Max = 1)
         u32 DistressSetting = 1;
+
+        // The size of this region's market, in percent of the content's daily
+        // regional and season-pass candidates: a property of the map, like its
+        // terrain. 100 is the slice valley.
+        OLO_PROPERTY()
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 100000)
+        u32 MarketPercent = 100;
 
         // ── Authoritative runtime state (saved & digested) ──────────────────
 
@@ -234,6 +268,17 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         Ledger::Money DistressAssistanceUsed = 0;
 
+        // The closed days, oldest first (#1866), and the running totals of the
+        // operating accounts at the midnight the current day began.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Economy::BusinessDay> Days;
+
+        OLO_SERIALIZE(Skip)
+        Ledger::OperatingLines DayOpening;
+
+        OLO_SERIALIZE(Skip)
+        u64 DayOpeningStart = Economy::kNoBusinessDay;
+
         // ── Derived & publisher bookkeeping (neither saved nor digested) ────
 
         OLO_SERIALIZE(Skip)
@@ -247,6 +292,10 @@ namespace Kestrel
 
         OLO_SERIALIZE(Skip)
         u64 PublishedContent = ~0ull;
+
+        // The economy, ledger and guest revisions the business days were published at.
+        OLO_SERIALIZE(Skip)
+        std::array<u64, 3> PublishedDays{ ~0ull, ~0ull, ~0ull };
 
         OLO_SERIALIZE(Skip)
         bool RevenueErrorReported = false;
