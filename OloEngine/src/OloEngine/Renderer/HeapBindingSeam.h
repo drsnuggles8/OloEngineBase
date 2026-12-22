@@ -261,7 +261,7 @@ namespace OloEngine::HeapBinding
     // Shader-side heap indexing (ADR 0011 amendment (95); the capability
     // issue #805 asked for, scoped to Vulkan-only shaders). A ray-query shader
     // that indexes the descriptor heap itself with GL_EXT_descriptor_heap
-    // (`descriptor_stride = 1`, so its index is a BYTE offset) gets its
+    // (an index counts descriptors from the start of the heap) gets its
     // offsets from these three. They fork on the BACKEND, not on the engine
     // heap's enablement lever: the offsets name the backend's own persistent
     // slots, the ones the draw path binds through, so a texture the raster

@@ -20,11 +20,11 @@ because a partial conversion is expressible on Vulkan (§4).
 #extension GL_EXT_descriptor_heap : require       // at the top, next to GL_EXT_ray_query
 #extension GL_EXT_nonuniform_qualifier : require
 #include "include/DescriptorHeapTextures.glsl"    // the two heap arrays + oloHeapSampleLod
-vec4 c = oloHeapSampleLod(textureByteOffset, samplerByteOffset, uv, 0.0);
+vec4 c = oloHeapSampleLod(textureHeapIndex, samplerHeapIndex, uv, 0.0);
 ```
 
-The arrays are declared with `descriptor_stride = 1`, so the index is a **byte offset** into the
-heap. The CPU hands those out: `HeapBinding::ResolveShaderHeapTexture(handle)` and
+The arrays are declared without a `descriptor_stride`, so their stride is the device's own descriptor
+size and the index **counts descriptors** from the start of the heap. The CPU hands those out: `HeapBinding::ResolveShaderHeapTexture(handle)` and
 `HeapBinding::ResolveShaderHeapSampler(desc)` (`HeapBindingSeam.h`), which the Vulkan backend answers
 from the same slot cache the draw path binds textures through, so a texture the raster frame samples
 and one a ray-query shader samples are one descriptor. OpenGL answers `Invalid`; a consumer that gets
@@ -80,15 +80,19 @@ frames. `EmissiveTriangleTable` follows the same rule ([gpu-path-tracer.md](gpu-
   index, `shaderSampledImageArrayNonUniformIndexing`. The last one was missing, and the failure is a
   VUID-08740 at `vkCreateShaderModule`, not a compile error; `VulkanDevice` enables it when the
   device offers it and the resolvers refuse when it does not.
-- **Region offsets are not descriptor multiples.** The heap's slot region starts at an aligned
-  offset that need not be a multiple of the descriptor size, so an index in descriptors cannot
-  address a slot. `descriptor_stride = 1` and byte offsets side-step the whole question.
+- **A literal stride is invalid SPIR-V on most devices.** The arrays used `descriptor_stride = 1` with
+  byte offsets until SDK 1.4.363.0, whose validator checks `ArrayStrideIdEXT` against the device's
+  descriptor alignment: "Array stride 1 must satisfy alignment 32", VUID-08737 at
+  `vkCreateShaderModule`, 23 device tests red in Debug. `scalarBlockLayout`, which the message
+  suggests, does not lift it. Without the qualifier glslang emits `OpConstantSizeOfEXT`, which the
+  driver resolves. `VulkanResourceHeap` and `VulkanSamplerHeap` start their slot region on a multiple
+  of the descriptor size, so `GetShaderIndex(slot)` addresses every slot exactly.
 
 ## 4. The material arm (amendment (96)) — what makes a PARTIAL conversion legal
 
 **A heap array carries no binding decoration, so converting one declaration does not disturb the
-others.** Measured on SDK 1.4.357.0: in one fragment shader, `layout(descriptor_heap,
-descriptor_stride = 1)` arrays of `texture2D`, `textureCube` and `sampler` compile alongside classic
+others.** Measured on SDK 1.4.357.0: in one fragment shader, `layout(descriptor_heap)`
+arrays of `texture2D`, `textureCube` and `sampler` compile alongside classic
 `layout(binding = 8/12/33)` samplers, `spirv-val` clean for Vulkan 1.4. The heap arrays lower to two
 variables decorated `BuiltIn ResourceHeapEXT` and `BuiltIn SamplerHeapEXT`, with **no `Binding` and
 no `DescriptorSet` decoration**; the classic samplers keep theirs unchanged, so their

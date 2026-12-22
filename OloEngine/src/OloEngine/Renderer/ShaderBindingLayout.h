@@ -1123,7 +1123,7 @@ namespace OloEngine
             glm::vec4 Environment;       // 160 — rgb = uniform environment radiance, a = emissive area pdf
             glm::vec4 ScreenParams;      // 176 — x = width, y = height, z = 1/width, w = 1/height
             glm::vec4 DebugParams;       // 192 — x = debug view, y = sample-count scale, z = variance scale, w pad
-            glm::uvec4 MaterialTable;    // 208 — xy = material texture table device address, z = record count, w = sampler heap byte offset
+            glm::uvec4 MaterialTable;    // 208 — xy = material texture table device address, z = record count, w = sampler heap index
             glm::uvec4 LightList;        // 224 — GPUScene::GetLiveLightListLane (#1897): xy = live light list address, z = reachable, w = past the bound
 
             static constexpr u32 GetSize()

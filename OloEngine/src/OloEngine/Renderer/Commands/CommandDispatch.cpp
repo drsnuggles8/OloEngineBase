@@ -855,7 +855,7 @@ namespace OloEngine
         //
         // AND IT IS ITSELF CHECKED, because HeapOffset::Invalid is 0xFFFFFFFF and
         // writing THAT into a lane is the exact out-of-bounds index this null
-        // exists to prevent. Byte offset 0 is inside the heap buffer but it is NOT
+        // exists to prevent. Index 0 is inside the heap buffer but it is NOT
         // a safe descriptor: it is the start of the implementation's reserved
         // range, whose entries name whatever image the driver's own copy or clear
         // last touched (#1511, where a shader reading lane 0 faulted on a freed
@@ -946,7 +946,7 @@ namespace OloEngine
         // amendment (96)). ShaderHeapIndexingSupported() is true only on Vulkan,
         // and ReadsMaterialHeapOffsets() only for a program that actually declares
         // the lanes — so this takes the shader-heap arm exactly when the shader in
-        // flight was built to read byte offsets, and the engine-heap arm below in
+        // flight was built to read heap indices, and the engine-heap arm below in
         // every other case, including an unconverted Vulkan program (whose lanes
         // are then filled with the reserved nulls it never reads).
         if (HeapBinding::ShaderHeapIndexingSupported() && Shader::ReadsMaterialHeapOffsets())

@@ -89,6 +89,12 @@ namespace OloEngine
         {
             return m_SlotRegionOffset;
         }
+        // The index a `layout(descriptor_heap)` array reads `slot` at: the array
+        // starts at the heap's base, and its stride is the descriptor size.
+        [[nodiscard]] u32 GetShaderIndex(u32 slot) const
+        {
+            return static_cast<u32>(m_SlotRegionOffset / m_DescriptorStride) + slot;
+        }
 
         // Diagnostic/test affordance.
         // The heap's buffer exists (EnsureCreated succeeded and no Release since).

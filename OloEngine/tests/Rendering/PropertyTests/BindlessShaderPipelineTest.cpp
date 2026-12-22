@@ -1490,7 +1490,7 @@ void main()
     // THE MATERIAL LANE LAYOUT (issue #805, ADR 0011 amendment (96)).
     //
     // `u_MaterialHeapOffsets[3]` is now read by TWO shader arms — the GL bindless
-    // one through uvec2 handles and the Vulkan heap one through byte offsets — and
+    // one through uvec2 handles and the Vulkan heap one through heap indices — and
     // written by ONE C++ function per arm. The lane names live in
     // include/BindlessHeap.glsl, hoisted out of `#ifdef OLO_BINDLESS` precisely so
     // there is a single definition for both to share.
@@ -1732,14 +1732,14 @@ void main()
             // Not slot-based and not on the OLO_BINDLESS route either: the
             // arrays it declares carry no binding at all. They are the
             // GL_EXT_descriptor_heap arrays (ADR 0011 amendment (95)) that a
-            // Vulkan-only ray-query shader indexes by heap BYTE OFFSET, offsets
+            // Vulkan-only ray-query shader indexes by heap INDEX, indices
             // that MaterialTextureTable resolves through
             // HeapBinding::ResolveShaderHeapTexture and uploads by device
             // address. There is nothing to convert and no GL twin to keep in
             // step; the audit lists it so the header stays a decision.
             { "include/DescriptorHeapTextures.glsl",
               "shared header, GL_EXT_descriptor_heap arrays with NO binding (ADR 0011 amendment (95), "
-              "issue #1055): the shader indexes the heap by byte offset from MaterialTextureTable, "
+              "issue #1055): the shader indexes the heap by index from MaterialTextureTable, "
               "so there is no slot to convert and no seam bind to move" },
         });
 

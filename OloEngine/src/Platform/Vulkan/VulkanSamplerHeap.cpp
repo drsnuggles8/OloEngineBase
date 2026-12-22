@@ -112,7 +112,9 @@ namespace OloEngine
         const VkDeviceSize align = std::max<VkDeviceSize>(heapProps.samplerDescriptorAlignment, 1);
         m_DescriptorStride = ((heapProps.samplerDescriptorSize + align - 1) / align) * align;
         m_ReservedRangeSize = heapProps.minSamplerHeapReservedRange;
-        m_SlotRegionOffset = ((m_ReservedRangeSize + align - 1) / align) * align;
+        // A multiple of the stride, not only of the alignment: a shader indexes the
+        // heap in whole descriptors from its start (GetShaderIndex).
+        m_SlotRegionOffset = ((m_ReservedRangeSize + m_DescriptorStride - 1) / m_DescriptorStride) * m_DescriptorStride;
         m_TotalSize = m_SlotRegionOffset + m_DescriptorStride * kSlotCapacity;
 
         VkBufferCreateInfo bufferInfo{};
