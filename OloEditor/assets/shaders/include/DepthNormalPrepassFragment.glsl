@@ -121,7 +121,9 @@ void main()
     }
 #endif
 
-    vec3 N = oloForwardMappedNormal(v_Normal, v_TexCoord, v_WorldPos);
+    // Which side of the surface this fragment shows (include/SurfaceFacing.glsl).
+    bool backFace = oloIsBackFace(gl_FrontFacing, instances[v_InstanceIndex].Transform);
+    vec3 N = oloForwardMappedNormal(v_Normal, v_TexCoord, v_WorldPos, backFace);
 
     // The cornea and iris tilt the normal (issue #1244). The albedo half of
     // the result is not needed here, and the normal half does not depend on it.
@@ -134,7 +136,7 @@ void main()
     }
 
     // The snow-FILLED normal, the one the colour pass stores (SnowLayer.glsl).
-    float snowWeight = oloSnowLayerCoverage(v_WorldPos + u_RenderOrigin, v_Normal);
+    float snowWeight = oloSnowLayerCoverage(v_WorldPos + u_RenderOrigin, backFace ? -v_Normal : v_Normal);
     o_ViewNormal = oloForwardViewNormalOutput(u_View, oloSnowLayerFilledNormal(N, snowWeight));
 }
 

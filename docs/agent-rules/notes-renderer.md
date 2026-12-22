@@ -44,6 +44,7 @@ Gotchas for render passes, GL wrappers, SSAO/SSR/FSR, IBL and offline capture. R
 38. **Publish every storage buffer a shader declares, every frame it draws.** **Turn in-place post passes off under material debug views.** [Details](notes-renderer-details.md#a-buffer-a-shader-declares-must-be-published-every-frame-even-when-the-shader-gates-its-reads)
 39. **Re-run a failing sweep test alone; never `git add -A` after a sweep.** [Details](notes-renderer-details.md#a-full-local-ctest-sweep-is-1841-tests-and-runs-for-hours)
 40. **Size a rendering scope from the attachment it actually renders into.** A depth-array layer selected onto a smaller framebuffer (the shadow atlas) renders and clears at the layer's extent. [Details](notes-renderer-details.md#a-depth-array-layer-re-pointed-onto-a-smaller-framebuffer-renders-at-the-layers-extent)
+41. **Build a tangent frame from the UVs and reverse the FINISHED normal on a back face.** A frame that follows the screen winding reads one map channel inverted, a different one per backend; facing comes from `include/SurfaceFacing.glsl`. [Details](notes-renderer-details.md#a-derivative-tangent-frame-needs-the-uv-jacobians-sign-and-a-back-face-reverses-the-finished-normal)
 
 ---
 

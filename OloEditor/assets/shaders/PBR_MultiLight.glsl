@@ -543,14 +543,16 @@ void main()
     // with shadows, every light and the ambient ladder, and a deferred pixel
     // of the same surface is the same colour. Absolute world position: the
     // snow line is an altitude and the sparkle a world-anchored pattern.
+    // Which side of the surface this fragment shows (include/SurfaceFacing.glsl).
+    bool backFace = oloIsBackFace(gl_FrontFacing, instances[v_InstanceIndex].Transform);
     vec3 snowWorldPos = v_WorldPos + u_RenderOrigin;
-    float snowWeight = oloSnowLayerCoverage(snowWorldPos, v_Normal);
+    float snowWeight = oloSnowLayerCoverage(snowWorldPos, backFace ? -v_Normal : v_Normal);
     oloSnowLayerBlendMaterial(snowWeight, albedo, metallic, roughness, ao, emissive);
 
     // Calculate normal — the shared function the depth-normal prepass calls
     // too (include/ForwardShadingNormal.glsl), so the view normal the AO
     // passes read is the one this pass lights with.
-    vec3 N = oloForwardMappedNormal(v_Normal, v_TexCoord, v_WorldPos);
+    vec3 N = oloForwardMappedNormal(v_Normal, v_TexCoord, v_WorldPos, backFace);
     vec3 V = normalize(u_CameraPosition - v_WorldPos);
 
     // THE ROUGHNESS FLOOR THE DEFERRED PATH APPLIES (issue #1336), and in its

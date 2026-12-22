@@ -19,6 +19,7 @@
 // Follow-ups (separate fixtures / shaders):
 //   [x] Normal map identity          (PbrNormalMapTest.FlatNormalReturnsGeometricNormal)
 //   [x] Normal map tangent frame     (PbrNormalMapTest.TheTangentFrameFollowsTheUvsLikeThePathTracers)
+//   [x] Two-sided facing             (PbrFacingTest.OnlyABackFaceReversesAUsableNormal)
 //   [x] White environment irradiance (PbrIrradianceAdvancedTest.ImportanceUniformWhiteYieldsUnity)
 // =============================================================================
 
@@ -464,6 +465,42 @@ namespace OloEngine::Tests
                 for (int axis = 0; axis < 3; ++axis)
                     EXPECT_NEAR(actual[axis], expected[axis], kTol)
                         << "chart " << charts[column].first << ", " << kOrientations[row] << ", axis " << axis;
+            }
+        }
+    }
+
+    // =========================================================================
+    // Which side of a surface a fragment shows (issue #2155). Winding alone is
+    // not enough: a mirrored instance reverses every triangle's winding while its
+    // normals still point outwards. And the fallback normal of a degenerate
+    // vertex already faces the viewer, so turning it round would undo it.
+    // =========================================================================
+    TEST(PbrFacingTest, OnlyABackFaceReversesAUsableNormal)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        constexpr u32 kSize = 32;
+        PbrProbeHarness harness(kSize, kSize, "assets/shaders/tests/PbrFacingProbe.glsl");
+        ASSERT_TRUE(harness.m_Shader) << "PbrFacingProbe.glsl failed to compile";
+        harness.Draw();
+        std::vector<f32> pixels;
+        harness.ReadOutputRgbaFloat(pixels);
+
+        constexpr std::array<const char*, 4> kColumns{ "front", "back", "front, mirrored", "back, mirrored" };
+        constexpr std::array<bool, 4> kReversed{ false, true, true, false };
+        const glm::vec3 shading(0.6f, 0.0f, 0.8f);
+        for (u32 row = 0; row < 2u; ++row)
+        {
+            for (u32 column = 0; column < 4u; ++column)
+            {
+                const u32 x = column * (kSize / 4u) + kSize / 8u;
+                const u32 y = row * (kSize / 2u) + kSize / 4u;
+                const std::size_t idx = (static_cast<std::size_t>(y) * kSize + x) * 4;
+                const glm::vec3 actual = glm::vec3(pixels[idx], pixels[idx + 1], pixels[idx + 2]) * 2.0f - 1.0f;
+                const glm::vec3 expected = (row == 0u && kReversed[column]) ? -shading : shading;
+                for (int axis = 0; axis < 3; ++axis)
+                    EXPECT_NEAR(actual[axis], expected[axis], 2e-3f)
+                        << kColumns[column] << (row == 0u ? "" : ", zero-length vertex normal") << ", axis " << axis;
             }
         }
     }

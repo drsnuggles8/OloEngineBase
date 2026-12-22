@@ -273,6 +273,7 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
 // Snow as a material layer (issue #1451) — the forward shaders' functions,
 // so a deferred pixel carries the same snow. Brings the Snow UBO (13).
 #include "include/SnowLayer.glsl"
+#include "include/SurfaceFacing.glsl"
 
 // Corneal refraction uses the relative view direction. Snow adds back u_RenderOrigin.
 #include "include/CameraCommon.glsl"
@@ -462,8 +463,10 @@ void main()
     // material and the snow-FILLED normal go into the G-Buffer and the
     // weight into RT3.a; the lighting pass rebuilds the shading normal and
     // adds the sparkle from those.
+    // Which side of the surface this fragment shows (include/SurfaceFacing.glsl).
+    bool backFace = oloIsBackFace(gl_FrontFacing, instances[v_InstanceIndex].Transform);
     vec3 snowWorldPos = v_WorldPos + u_RenderOrigin;
-    float snowWeight = oloSnowLayerCoverage(snowWorldPos, v_Normal);
+    float snowWeight = oloSnowLayerCoverage(snowWorldPos, backFace ? -v_Normal : v_Normal);
     oloSnowLayerBlendMaterial(snowWeight, albedo, metallic, roughness, ao, emissive);
 
     // sanitizeSurfaceNormal, not normalize: a zero-length or NaN interpolated normal
@@ -482,6 +485,9 @@ void main()
         else
             N = OLO_MAT_NORMAL(u_NormalMap, v_TexCoord, v_WorldPos, v_Normal, matNormalScale);
     }
+
+    // The side being shown, after the map and before anything reads the normal.
+    N = oloFacingNormal(N, v_Normal, backFace);
 
     // THE VARIANCE FILTER (issue #1243), applied HERE so the ROUGHNESS WRITTEN
     // INTO THE G-BUFFER is already filtered and the deferred lighting pass

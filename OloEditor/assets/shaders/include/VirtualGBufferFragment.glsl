@@ -23,12 +23,18 @@
 #include "PBRCommon.glsl"
 #include "VirtualDebugViz.glsl"
 #include "VirtualGeometryGpuStructs.glsl"
+#include "SurfaceFacing.glsl"
 
 // Cluster + visible records for the debug visualization (already bound at these
 // SSBO points by the cull; read only when u_DebugMode != 0). Struct layouts
 // come from the shared header — one GLSL spelling of the C++ mirrors.
 layout(std430, binding = 33) readonly buffer VirtualClustersDbgBuf { VirtualCluster dbgClusters[]; };
 layout(std430, binding = 38) readonly buffer VirtualVisibleDbgBuf { VisibleCluster dbgVisible[]; };
+
+// This draw's instance, for the facing test: the same buffer and draw block the
+// geometry stages read.
+#include "VirtualDrawInfo.glsl"
+layout(std430, binding = 35) readonly buffer VirtualInstances { VirtualInstance instances[]; };
 
 // PBR Material UBO (binding 2) — identical layout to PBR_GBuffer so the same
 // PODMaterialData upload path works unchanged for virtual geometry.
@@ -269,6 +275,9 @@ void main()
     {
         N = OLO_MAT_NORMAL(u_NormalMap, v_TexCoord, v_WorldPos, v_Normal, u_NormalScale);
     }
+    // The side being shown (include/SurfaceFacing.glsl). VirtualVisibilityResolve.glsl
+    // takes the same decision from the triangle's signed area.
+    N = oloFacingNormal(N, v_Normal, oloIsBackFace(gl_FrontFacing, instances[u_VirtualInstanceIndex].Transform));
 
     // The clip positions arrive unjittered (oloUnjitterClip in the vertex stage, #1552).
     vec2 ndcCurr = v_ClipPosCurr.xy / max(v_ClipPosCurr.w, 1e-6);
