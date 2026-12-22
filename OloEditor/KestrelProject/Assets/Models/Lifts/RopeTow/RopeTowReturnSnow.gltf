@@ -399,7 +399,7 @@
   {
    "bufferView": 20,
    "componentType": 5126,
-   "count": 961,
+   "count": 1003,
    "max": [
     2.338111162185669,
     3.0433924198150635,
@@ -415,19 +415,19 @@
   {
    "bufferView": 21,
    "componentType": 5126,
-   "count": 961,
+   "count": 1003,
    "type": "VEC3"
   },
   {
    "bufferView": 22,
    "componentType": 5126,
-   "count": 961,
+   "count": 1003,
    "type": "VEC2"
   },
   {
    "bufferView": 23,
    "componentType": 5123,
-   "count": 4398,
+   "count": 4623,
    "type": "SCALAR"
   }
  ],
@@ -554,32 +554,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 11532,
+   "byteLength": 12036,
    "byteOffset": 390580,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11532,
-   "byteOffset": 402112,
+   "byteLength": 12036,
+   "byteOffset": 402616,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 7688,
-   "byteOffset": 413644,
+   "byteLength": 8024,
+   "byteOffset": 414652,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8796,
-   "byteOffset": 421332,
+   "byteLength": 9246,
+   "byteOffset": 422676,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 430128,
+   "byteLength": 431924,
    "uri": "RopeTowReturnSnow.bin"
   }
  ],

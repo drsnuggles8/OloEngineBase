@@ -17,7 +17,7 @@ AssetSpec:
         Good: >-
           The ski rack's skis, tails pushed 36 cm into the snow, each leaning its own way, poles beside them.
         Not there yet: >-
-          2,600 triangles for a pair, above the catalogue's 1,500: the rack's kit has no lighter ski; at a distance the levels of detail take over.
+          A pair is 2,600 triangles, because the rack's kit has no lighter ski; at a distance the levels of detail take over.
         Made in: >-
           part of the terrace props' session, about 30 minutes for 17 parts.
     - Mesh: SkisRed.gltf
@@ -32,7 +32,7 @@ AssetSpec:
         Good: >-
           The ski rack's skis, tails pushed 36 cm into the snow, each leaning its own way, poles beside them.
         Not there yet: >-
-          2,600 triangles for a pair, above the catalogue's 1,500: the rack's kit has no lighter ski; at a distance the levels of detail take over.
+          A pair is 2,600 triangles, because the rack's kit has no lighter ski; at a distance the levels of detail take over.
         Made in: >-
           part of the terrace props' session, about 30 minutes for 17 parts.
     - Mesh: SkisHoney.gltf
@@ -46,7 +46,7 @@ AssetSpec:
         Good: >-
           The ski rack's skis, tails pushed 36 cm into the snow, each leaning its own way, poles beside them.
         Not there yet: >-
-          2,600 triangles for a pair, above the catalogue's 1,500: the rack's kit has no lighter ski; at a distance the levels of detail take over.
+          A pair is 2,600 triangles, because the rack's kit has no lighter ski; at a distance the levels of detail take over.
         Made in: >-
           part of the terrace props' session, about 30 minutes for 17 parts.
     - Mesh: SkisBlue.gltf
@@ -60,7 +60,7 @@ AssetSpec:
         Good: >-
           The ski rack's skis, tails pushed 36 cm into the snow, each leaning its own way, poles beside them.
         Not there yet: >-
-          2,600 triangles for a pair, above the catalogue's 1,500: the rack's kit has no lighter ski; at a distance the levels of detail take over.
+          A pair is 2,600 triangles, because the rack's kit has no lighter ski; at a distance the levels of detail take over.
         Made in: >-
           part of the terrace props' session, about 30 minutes for 17 parts.
     - Mesh: SkisBlack.gltf
@@ -74,7 +74,7 @@ AssetSpec:
         Good: >-
           The ski rack's skis, tails pushed 36 cm into the snow, each leaning its own way, poles beside them.
         Not there yet: >-
-          2,600 triangles for a pair, above the catalogue's 1,500: the rack's kit has no lighter ski; at a distance the levels of detail take over.
+          A pair is 2,600 triangles, because the rack's kit has no lighter ski; at a distance the levels of detail take over.
         Made in: >-
           part of the terrace props' session, about 30 minutes for 17 parts.
     - Mesh: SkisGroup.gltf

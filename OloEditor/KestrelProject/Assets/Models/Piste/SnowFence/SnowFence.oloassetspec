@@ -22,7 +22,7 @@ AssetSpec:
           part of the safety group's session, about 30 minutes for 12 parts.
     - Mesh: SnowFenceSnow.gltf
       Kind: AnchoredProp
-      Size: [3.84, 1.44, 3.95]
+      Size: [3.84, 1.4, 3.95]
       Footprint: [-1.95, -1.55, 1.95, 2.4]
       CloseUps:
         - [3.6, 1.9, 4.6, 0.2, 0.5, 0.8, 44]

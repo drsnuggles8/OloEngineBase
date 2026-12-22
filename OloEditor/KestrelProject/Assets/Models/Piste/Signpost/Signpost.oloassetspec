@@ -22,7 +22,7 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: SignpostSnow.gltf
       Kind: AnchoredProp
-      Size: [1.43, 2.75, 1.08]
+      Size: [1.43, 2.73, 1.08]
       Footprint: [-0.6, -0.55, 0.6, 0.55]
       CloseUps:
         - [1.0, 1.95, 1.75, 0.05, 2.15, 0, 44]
@@ -50,7 +50,7 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: SignpostLiftSnow.gltf
       Kind: AnchoredProp
-      Size: [1.29, 2.27, 1.08]
+      Size: [1.29, 2.24, 1.08]
       Footprint: [-0.6, -0.55, 0.6, 0.55]
       CloseUps:
         - [1.1, 1.8, 1.5, 0.25, 1.9, 0, 40]
@@ -78,7 +78,7 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: SignpostExitSnow.gltf
       Kind: AnchoredProp
-      Size: [1.29, 1.81, 1.08]
+      Size: [1.29, 1.77, 1.08]
       Footprint: [-0.6, -0.55, 0.6, 0.55]
       CloseUps:
         - [-1.0, 1.6, 1.5, -0.25, 1.45, 0, 40]

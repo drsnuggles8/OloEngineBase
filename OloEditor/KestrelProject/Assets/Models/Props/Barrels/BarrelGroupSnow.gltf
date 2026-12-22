@@ -204,10 +204,10 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 834,
+   "count": 926,
    "max": [
     1.7152198553085327,
-    1.0088000297546387,
+    1.0269999504089355,
     1.1176362037658691
    ],
    "min": [
@@ -220,19 +220,19 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 834,
+   "count": 926,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 834,
+   "count": 926,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 3414,
+   "count": 4158,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 10008,
+   "byteLength": 11112,
    "byteOffset": 655460,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 10008,
-   "byteOffset": 665468,
+   "byteLength": 11112,
+   "byteOffset": 666572,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6672,
-   "byteOffset": 675476,
+   "byteLength": 7408,
+   "byteOffset": 677684,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6828,
-   "byteOffset": 682148,
+   "byteLength": 8316,
+   "byteOffset": 685092,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 688976,
+   "byteLength": 693408,
    "uri": "BarrelGroupSnow.bin"
   }
  ],

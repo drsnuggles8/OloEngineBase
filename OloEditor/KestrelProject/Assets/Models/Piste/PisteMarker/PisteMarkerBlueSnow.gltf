@@ -204,10 +204,10 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 260,
+   "count": 274,
    "max": [
     0.3338988721370697,
-    2.1835999488830566,
+    2.163300037384033,
     0.3208664655685425
    ],
    "min": [
@@ -220,19 +220,19 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 260,
+   "count": 274,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 260,
+   "count": 274,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 1236,
+   "count": 1311,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 3120,
+   "byteLength": 3288,
    "byteOffset": 21736,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3120,
-   "byteOffset": 24856,
+   "byteLength": 3288,
+   "byteOffset": 25024,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2080,
-   "byteOffset": 27976,
+   "byteLength": 2192,
+   "byteOffset": 28312,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2472,
-   "byteOffset": 30056,
+   "byteLength": 2622,
+   "byteOffset": 30504,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 32528,
+   "byteLength": 33128,
    "uri": "PisteMarkerBlueSnow.bin"
   }
  ],

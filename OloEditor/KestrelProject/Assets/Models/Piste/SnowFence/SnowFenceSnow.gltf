@@ -135,10 +135,10 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 1651,
+   "count": 1973,
    "max": [
     1.9199999570846558,
-    1.4380000829696655,
+    1.4007999897003174,
     2.4000000953674316
    ],
    "min": [
@@ -151,19 +151,19 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 1651,
+   "count": 1973,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 1651,
+   "count": 1973,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 5592,
+   "count": 7317,
    "type": "SCALAR"
   }
  ],
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 19812,
+   "byteLength": 23676,
    "byteOffset": 42972,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 19812,
-   "byteOffset": 62784,
+   "byteLength": 23676,
+   "byteOffset": 66648,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13208,
-   "byteOffset": 82596,
+   "byteLength": 15784,
+   "byteOffset": 90324,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11184,
-   "byteOffset": 95804,
+   "byteLength": 14634,
+   "byteOffset": 106108,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 106988,
+   "byteLength": 120744,
    "uri": "SnowFenceSnow.bin"
   }
  ],

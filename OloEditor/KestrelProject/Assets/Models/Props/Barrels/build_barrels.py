@@ -134,11 +134,17 @@ def barrel(b: art.Builder, seed: int, bung: float | None = 90.0, bottom: bool = 
         b.lathe(at, n, [(0.0245, -0.002), (0.0235, 0.017), (0.0205, 0.0205), (0.0, 0.0215)], BEECH, segments=16)
 
 
+def cap(b: art.Builder, x: float, z: float, snow: float, more: float = 0.0):
+    """Snow on a standing barrel: it fills the head and stands over the rim, round-shouldered."""
+    d = snow * (0.42 + more)
+    b.lathe((x, HEIGHT - 0.003, z), (0, 1, 0), [(END - 0.004, 0.0), (END + 0.006, 0.10 * d), (END + 0.003, 0.30 * d), (END * 0.93, 0.56 * d), (END * 0.78, 0.78 * d), (END * 0.55, 0.93 * d), (END * 0.28, 0.99 * d), (0.0, d)], "SnowSettled", segments=22)
+
+
 def standing(snow: float = 0.0) -> art.Builder:
     b = art.Builder(finish=True)
     barrel(b, 1, bottom=False)
     if snow:
-        b.lathe((0, HEIGHT - 0.030, 0), (0, 1, 0), [(END - 0.014, 0.0), (END - 0.010, 0.034), (END + 0.006, 0.036 + snow * 0.10), (END * 0.82, 0.036 + snow * 0.30), (END * 0.45, 0.036 + snow * 0.40), (0.0, 0.036 + snow * 0.42)], "SnowSettled", segments=18)
+        cap(b, 0, 0, snow)
         slope.snow_mound(b, 0, 0, 0.74, 0.70, 0.26, 2.0)
     return b
 
@@ -203,7 +209,7 @@ def group(snow: float = 0.0) -> art.Builder:
     crate(b, 0.735, 0.268, -0.19, -5, bottles=0 if snow else 9, seed=4)
     if snow:
         for x, z, k in ((-0.62, -0.10, 1.0), (0.04, -0.22, 2.0)):
-            b.lathe((x, HEIGHT - 0.030, z), (0, 1, 0), [(END - 0.014, 0.0), (END - 0.010, 0.034), (END + 0.006, 0.036 + snow * 0.10), (END * 0.82, 0.036 + snow * (0.28 + 0.03 * k)), (END * 0.45, 0.036 + snow * 0.40), (0.0, 0.036 + snow * 0.42)], "SnowSettled", segments=18)
+            cap(b, x, z, snow, 0.04 * k)
 
         def saddle(u: float, v: float):
             """Snow along the lying barrel's back, thinning out to nothing down its flanks and towards its ends."""

@@ -225,10 +225,10 @@ def snow_line(b: Builder, a, c, width: float, depth: float, seed: float, sides: 
     b.sheet(point, n, sides, SNOW, facing=(0, 1, 0), uv=lambda u, v: (seed * 0.37 + u * length / 2.0, seed * 0.21 + v * (width + 1.6 * depth) / 2.0))
 
 
-def snow_ball(b: Builder, x: float, y: float, z: float, radius: float, depth: float, seed: int):
-    """The cap of snow on a post's head."""
-    r = radius
-    b.lathe((x, y - 0.012, z), (0, 1, 0), [(r * 0.93, 0.0), (r * 1.10, depth * 0.28), (r * 0.92, depth * 0.66), (r * 0.52, depth * 0.92), (0.0, depth)], SNOW, segments=8)
+def snow_ball(b: Builder, x: float, y: float, z: float, radius: float, depth: float, seed: int, segments: int = 9):
+    """The cap of snow on a post's head: a cushion, never higher than the post is wide, or it looks like a ball on a stick."""
+    r, d = radius, min(depth, 1.05 * radius)
+    b.lathe((x, y - 0.012, z), (0, 1, 0), [(r * 0.95, 0.0), (r * 1.07, d * 0.24), (r * 1.02, d * 0.50), (r * 0.80, d * 0.78), (r * 0.44, d * 0.95), (0.0, d)], SNOW, segments=segments)
 
 
 def snow_pad(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, depth: float, seed: float, tilt: float = 0.0, nx: int = 8, nz: int = 7, over: float = 0.012):

@@ -12,21 +12,21 @@ AssetSpec:
       CloseUps:
         - [1.0, 1.05, 1.35, 0, 0.42, 0, 42]
         - [0.45, 1.25, 0.65, 0, 0.75, 0, 42]
-      Reference: docs/content/reference/ski-hut-engelberg-1961.jpg
+      Reference: docs/content/reference/barrel-rothenburg-2022.jpg
       Notes:
         Good: >-
           Twenty-two oak staves of different widths with open joints and end grain at the rim, six riveted hoops standing 4 mm proud, a boarded head with a pegged bar set into its groove, a bung knocked in; silvered and water-stained.
         Not there yet: >-
-          No photograph of the time was found for it.
+          The photograph is of today; none of the time was found.
         Made in: >-
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: BarrelSnow.gltf
       Kind: Prop
-      Size: [1.65, 1.01, 1.62]
+      Size: [1.65, 1.0, 1.62]
       Footprint: [-0.85, -0.8, 0.85, 0.85]
       CloseUps:
         - [1.0, 1.05, 1.35, 0, 0.42, 0, 42]
-      Reference: docs/content/reference/ski-hut-engelberg-1961.jpg
+      Reference: docs/content/reference/barrel-rothenburg-2022.jpg
       Notes:
         Good: >-
           A cap on the head, snow at its foot.
@@ -41,7 +41,7 @@ AssetSpec:
       CloseUps:
         - [1.8, 1.5, 2.5, 0, 0.4, 0, 44]
         - [1.2, 0.95, 1.2, 0.5, 0.35, 0, 44]
-      Reference: docs/content/reference/ski-hut-engelberg-1961.jpg
+      Reference: docs/content/reference/barrel-rothenburg-2022.jpg
       Notes:
         Good: >-
           Behind the restaurant: two standing, one lying on wedges, two nailed and iron-bound bottle crates, one with empties and their porcelain stoppers.
@@ -51,11 +51,11 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: BarrelGroupSnow.gltf
       Kind: Prop
-      Size: [3.34, 1.01, 2.25]
+      Size: [3.34, 1.03, 2.25]
       Footprint: [-1.65, -1.15, 1.75, 1.15]
       CloseUps:
         - [1.8, 1.5, 2.5, 0, 0.4, 0, 44]
-      Reference: docs/content/reference/ski-hut-engelberg-1961.jpg
+      Reference: docs/content/reference/barrel-rothenburg-2022.jpg
       Notes:
         Good: >-
           As the bare group, snowed.

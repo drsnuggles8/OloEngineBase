@@ -16,7 +16,7 @@ AssetSpec:
         Good: >-
           Boards on crossed trestles with loose benches, silvered by sun and snow.
         Not there yet: >-
-          The photograph shows a hotel's café tables and cord chairs; a hut's trestle table is plainer, and reasoned.
+          The photograph shows a hotel's tables and cord chairs; a hut's trestle table is plainer, and reasoned.
         Made in: >-
           part of the terrace props' session, about 30 minutes for 17 parts.
     - Mesh: TerraceTableLaid.gltf
@@ -29,7 +29,7 @@ AssetSpec:
       Reference: docs/content/reference/hotel-terrace-igls-1960.jpg
       Notes:
         Good: >-
-          Mugs of tea, plates, a loaf on its board, a bottle, salt and pepper, gloves drying on the bench.
+          Enamel mugs of tea, plates, a loaf on its board, a flask, salt and pepper, gloves drying on the bench.
         Not there yet: >-
           Nothing steams.
         Made in: >-

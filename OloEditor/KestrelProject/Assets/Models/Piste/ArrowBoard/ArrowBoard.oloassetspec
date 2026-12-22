@@ -177,7 +177,7 @@ AssetSpec:
           part of the arrow boards.
     - Mesh: SignpostPoleSnow.gltf
       Kind: AnchoredProp
-      Size: [1.14, 2.77, 1.08]
+      Size: [1.14, 2.75, 1.08]
       Footprint: [-0.6, -0.55, 0.6, 0.55]
       CloseUps:
         - [1.4, 1.6, 2.6, 0, 1.35, 0, 52]

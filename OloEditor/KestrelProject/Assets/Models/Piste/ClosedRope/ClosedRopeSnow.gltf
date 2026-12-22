@@ -204,10 +204,10 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 468,
+   "count": 496,
    "max": [
     2.4208474159240723,
-    1.3259999752044678,
+    1.3042000532150269,
     0.4120236933231354
    ],
    "min": [
@@ -220,19 +220,19 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 468,
+   "count": 496,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 468,
+   "count": 496,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 2256,
+   "count": 2406,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 5616,
+   "byteLength": 5952,
    "byteOffset": 59328,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5616,
-   "byteOffset": 64944,
+   "byteLength": 5952,
+   "byteOffset": 65280,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3744,
-   "byteOffset": 70560,
+   "byteLength": 3968,
+   "byteOffset": 71232,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4512,
-   "byteOffset": 74304,
+   "byteLength": 4812,
+   "byteOffset": 75200,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 78816,
+   "byteLength": 80012,
    "uri": "ClosedRopeSnow.bin"
   }
  ],

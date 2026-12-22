@@ -23,7 +23,7 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: QueueFenceSnow.gltf
       Kind: Prop
-      Size: [3.45, 1.18, 0.89]
+      Size: [3.45, 1.16, 0.89]
       Footprint: [-1.8, -0.45, 1.7, 0.5]
       CloseUps:
         - [1.35, 1.45, 1.75, 0.35, 0.65, 0, 46]
@@ -52,7 +52,7 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: RopeLaneSnow.gltf
       Kind: Prop
-      Size: [3.08, 1.04, 0.59]
+      Size: [3.08, 1.03, 0.59]
       Footprint: [-1.55, -0.3, 1.55, 0.3]
       CloseUps:
         - [1.35, 1.45, 1.75, 0.35, 0.65, 0, 46]

@@ -72,7 +72,7 @@ AssetSpec:
         Good: >-
           The hour hand, its hub at the pivot.
         Not there yet: >-
-          —
+          Nothing known.
         Made in: >-
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: ClockMinuteHand.gltf
@@ -86,6 +86,6 @@ AssetSpec:
         Good: >-
           The minute hand, its hub at the pivot.
         Not there yet: >-
-          —
+          Nothing known.
         Made in: >-
           part of the small props' session, about 30 minutes for 27 parts.

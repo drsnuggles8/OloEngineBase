@@ -22,7 +22,7 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerBlueSnow.gltf
       Kind: Prop
-      Size: [0.67, 2.18, 0.63]
+      Size: [0.67, 2.16, 0.63]
       Footprint: [-0.35, -0.35, 0.35, 0.35]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
@@ -52,7 +52,7 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerRedSnow.gltf
       Kind: Prop
-      Size: [0.67, 2.18, 0.63]
+      Size: [0.67, 2.16, 0.63]
       Footprint: [-0.35, -0.35, 0.35, 0.35]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
@@ -82,7 +82,7 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerBlackSnow.gltf
       Kind: Prop
-      Size: [0.67, 2.18, 0.63]
+      Size: [0.67, 2.16, 0.63]
       Footprint: [-0.35, -0.35, 0.35, 0.35]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
@@ -114,7 +114,7 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerBlueBlankSnow.gltf
       Kind: Prop
-      Size: [0.67, 2.18, 0.63]
+      Size: [0.67, 2.16, 0.63]
       Footprint: [-0.35, -0.35, 0.35, 0.35]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
@@ -148,7 +148,7 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerRedBlankSnow.gltf
       Kind: Prop
-      Size: [0.67, 2.18, 0.63]
+      Size: [0.67, 2.16, 0.63]
       Footprint: [-0.35, -0.35, 0.35, 0.35]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
@@ -182,7 +182,7 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerBlackBlankSnow.gltf
       Kind: Prop
-      Size: [0.67, 2.18, 0.63]
+      Size: [0.67, 2.16, 0.63]
       Footprint: [-0.35, -0.35, 0.35, 0.35]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
