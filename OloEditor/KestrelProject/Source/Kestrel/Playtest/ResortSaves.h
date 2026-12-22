@@ -154,7 +154,8 @@ namespace Kestrel::ResortSaves
         {
             m_State->Ended = std::move(ended);
         }
-        // The text was drawn at `now`: a failure counts as seen kReadTime later.
+        // The text was drawn at `now`: a failure counts as seen after kReadTime of frames that
+        // showed it. A minimized window draws none, so that time does not count.
         void Drawn(Clock::time_point now = Clock::now());
         // Whether the last save failed and the player has not had the time to read it. If so, the
         // reason is shown again, however long ago the save failed.
@@ -171,6 +172,7 @@ namespace Kestrel::ResortSaves
             bool Saving = false;
             u32 Finished = 0;
             std::optional<Clock::time_point> FailureDrawn;
+            Clock::duration FailureSeen{};
             std::function<void()> Ended;
         };
         std::shared_ptr<State> m_State = std::make_shared<State>();

@@ -97,6 +97,12 @@ namespace Kestrel
         {
             return m_ClosesAfterSave;
         }
+        // Whether a save that ends should ask again: a close waits for it, or Quit was clicked and
+        // no update has acted on it yet.
+        [[nodiscard]] bool WantsToClose() const
+        {
+            return m_ClosesAfterSave || m_Requested == PauseAction::Quit;
+        }
 
         [[nodiscard]] bool IsPaused() const
         {

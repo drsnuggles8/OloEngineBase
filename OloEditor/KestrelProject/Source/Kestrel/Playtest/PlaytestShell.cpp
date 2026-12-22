@@ -1111,7 +1111,10 @@ namespace Kestrel
         // On the game thread's task queue, which also runs while the window is minimized.
         void PlaytestSaveEnded()
         {
-            if (s_Session && s_Session->Menu.ClosesAfterSave() && MayClose(*s_Session))
+            if (!s_Session)
+                return;
+            const bool wanted = s_Session->Menu.WantsToClose() || s_Session->LastChoice == PlaytestShell::Choice::Quit;
+            if (wanted && MayClose(*s_Session))
                 Application::Get().Close();
         }
 

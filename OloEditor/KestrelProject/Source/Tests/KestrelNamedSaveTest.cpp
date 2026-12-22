@@ -510,7 +510,7 @@ namespace Kestrel::Tests
             // What the shell does when a save ends.
             m_Notice.OnEnded([this]()
                              {
-                if (m_Menu.ClosesAfterSave())
+                if (m_Menu.WantsToClose())
                     m_Closed = Ask() == Answer::Close; });
         }
         void TearDown() override
@@ -629,24 +629,42 @@ namespace Kestrel::Tests
         Frame();
         BreakTheFolder();
         QuickSave();
-        // Quit to desktop is the last button: Up from the first one.
-        ASSERT_TRUE(m_Ui.OnKey(Key::Down));
-        DrawMenu();
-        ASSERT_TRUE(m_Ui.OnKey(Key::Up));
-        DrawMenu();
-        ASSERT_TRUE(m_Ui.OnKey(Key::Enter));
-        DrawMenu();
+        for (const auto key : { Key::Down, Key::Up, Key::Enter }) // Quit to desktop, the last button.
+        {
+            ASSERT_TRUE(m_Ui.OnKey(key));
+            DrawMenu();
+        }
         ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized()); // The task queue, before the update.
         const auto step = m_Menu.Frame(*m_Scene, /*onShell=*/false, /*onGame=*/true, m_Settings);
         ASSERT_TRUE(step.Request && step.Request->Action == GameAppShellRequest::Kind::Quit) << "the click on Quit was lost";
         EXPECT_EQ(Ask(), Answer::Stay);
         EXPECT_FALSE(m_Notice.Text().empty());
 
-        // Once it has been on screen long enough to read, the next Quit closes the game.
-        const auto drawn = std::chrono::steady_clock::now();
-        m_Notice.Drawn(drawn);
-        EXPECT_EQ(Ask(drawn + 1s), Answer::Stay);
-        EXPECT_EQ(Ask(drawn + ResortSaves::Notice::kReadTime), Answer::Close);
+        // Once it has been on screen long enough to read, the next Quit closes the game. The time
+        // the window was minimized shows nothing, so it does not count.
+        auto now = std::chrono::steady_clock::now();
+        m_Notice.Drawn(now);
+        now += 5s;
+        EXPECT_EQ(Ask(now), Answer::Stay);
+        for (int frame = 0; frame < 30; ++frame)
+            m_Notice.Drawn(now += 100ms);
+        EXPECT_EQ(Ask(now), Answer::Close);
+    }
+
+    TEST_F(KestrelCloseGame, AQuitClickedJustBeforeMinimizingClosesWhenTheSaveIsWritten)
+    {
+        ASSERT_NO_FATAL_FAILURE(OpenSavePage());
+        (void)m_Menu.KeyPressed(Key::Escape, *m_Scene, true, m_Settings); // Back to the pause menu.
+        Frame();
+        Frame();
+        QuickSave();
+        for (const auto key : { Key::Down, Key::Up, Key::Enter }) // The last button.
+        {
+            ASSERT_TRUE(m_Ui.OnKey(key));
+            DrawMenu();
+        }
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized()); // No update has seen the click.
+        EXPECT_TRUE(m_Closed);
     }
 
     TEST_F(KestrelCloseGame, AReplaceAnsweredDuringAQuickSaveWaitsItsTurn)

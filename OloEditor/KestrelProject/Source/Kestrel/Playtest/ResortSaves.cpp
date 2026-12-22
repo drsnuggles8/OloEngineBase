@@ -434,6 +434,8 @@ namespace Kestrel::ResortSaves
     {
         constexpr std::chrono::seconds kSuccessShown{ 4 };
         constexpr std::chrono::seconds kFailureShown{ 10 };
+        // The most one frame adds to the time a failure was on screen.
+        constexpr std::chrono::milliseconds kLongestFrame{ 250 };
     } // namespace
 
     SaveLoadCompletionCallback Notice::Begin(std::string subject)
@@ -441,6 +443,7 @@ namespace Kestrel::ResortSaves
         m_State->Text = "Saving...";
         m_State->Failed = false;
         m_State->FailureDrawn.reset();
+        m_State->FailureSeen = {};
         m_State->Saving = true;
         // Until the result replaces it, however slow the disk is. Every save reports one.
         m_State->Until = Clock::time_point::max();
@@ -463,13 +466,16 @@ namespace Kestrel::ResortSaves
 
     void Notice::Drawn(const Clock::time_point now)
     {
-        if (m_State->Failed && !m_State->FailureDrawn && !Text(now).empty())
-            m_State->FailureDrawn = now;
+        if (!m_State->Failed || Text(now).empty())
+            return;
+        if (m_State->FailureDrawn)
+            m_State->FailureSeen += std::min<Clock::duration>(now - *m_State->FailureDrawn, kLongestFrame);
+        m_State->FailureDrawn = now;
     }
 
     bool Notice::ShowUnseenFailure(const Clock::time_point now)
     {
-        if (!m_State->Failed || (m_State->FailureDrawn && now - *m_State->FailureDrawn >= kReadTime))
+        if (!m_State->Failed || m_State->FailureSeen >= kReadTime)
             return false;
         m_State->Until = now + kFailureShown;
         return true;
