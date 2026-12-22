@@ -266,8 +266,7 @@ namespace Kestrel.UI
 
             Vector2 size = form ? PresentPlates(view, shown, clock) : PresentCard(shown, clock);
             var barRect = m_Bar.GetComponent<UIRectTransformComponent>();
-            // A beam starts beyond the window's edge, as if it came out of a wall.
-            // The map lies in the window's corner.
+            // A beam starts beyond the window's edge, as if it came out of a wall; the map lies in the corner.
             bool map = KestrelChrome.IsNotebook;
             var corner = new Vector2(map ? 0 : KestrelStyle.Form == KestrelForm.Boards ? -KestrelChrome.Px(20) : HudLayout.Margin, map ? 0 : m_AuthoredTop);
             if (barRect != null && (Math.Abs(barRect.AnchoredPosition.X - corner.X) > 0.25f || Math.Abs(barRect.AnchoredPosition.Y - corner.Y) > 0.25f))
@@ -427,7 +426,7 @@ namespace Kestrel.UI
             }
             if (!beam && !map)
                 return new Vector2(right, y + row);
-            Vector2 size = Inset(edge, right + tail, y + row, map ? KestrelChrome.Px(9) : KestrelChrome.Px(4), map ? KestrelChrome.Px(20) : KestrelChrome.Px(4));
+            Vector2 size = MoveIn(edge, right + tail, y + row, map ? KestrelChrome.Px(9) : KestrelChrome.Px(4), map ? KestrelChrome.Px(20) : KestrelChrome.Px(4));
             if (map)
             {
                 // Black and white along the lower edge, a mark every 60 mockup pixels.
@@ -496,7 +495,7 @@ namespace Kestrel.UI
         }
 
         // Moves everything on the beam or the map in from its edges and returns its size.
-        private Vector2 Inset(float edge, float right, float bottom, float above, float below)
+        private Vector2 MoveIn(float edge, float right, float bottom, float above, float below)
         {
             var parts = new List<Entity> { m_Face, m_Hours, m_Minutes, m_Hub, m_WeatherIcon, m_Date?.Entity, m_Time?.Entity, m_Weather?.Entity, m_Stars, m_Gauge, m_GaugeHand, m_GaugeHub, m_Year?.Entity };
             parts.AddRange(m_GaugeTicks);
@@ -510,8 +509,8 @@ namespace Kestrel.UI
                 parts.Add(text?.Entity);
             foreach (Entity part in parts)
             {
-                var rect = part?.GetComponent<UIRectTransformComponent>();
-                if (rect != null)
+                // What is hidden was not placed this time, so moving it would add up.
+                if (m_Visibility.IsShown(part))
                     m_Visibility.Nudge(part, edge, above);
             }
             var beam = m_Bar?.GetComponent<UIPanelComponent>();

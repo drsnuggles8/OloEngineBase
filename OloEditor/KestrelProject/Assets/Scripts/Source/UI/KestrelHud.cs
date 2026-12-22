@@ -1176,15 +1176,15 @@ namespace Kestrel.UI
             y += Grid("Advance Stop", "Advance Stop Label", m_AdvanceStopClicks.Length, 20, 2);
             // The plan or its obstacle, and the two buttons, stay in view.
             var status = Text("Advance Status");
-            float words = UiText.Wrap(status, inner, 16), button = Math.Max(24, UiText.Line(Text("Advance Go Label")) + (form ? KestrelChrome.Px(15) : 8));
-            float foot = 4 + words + 5 + button + (form ? KestrelChrome.Px(22) : 8);
+            float words = UiText.Wrap(status, inner, 16), act = Math.Max(24, UiText.Line(Text("Advance Go Label")) + (form ? KestrelChrome.Px(15) : 8));
+            float foot = 4 + words + 5 + act + (form ? KestrelChrome.Px(22) : 8);
             float at = m_AdvanceFrame.Fit(head, y, foot, HudLayout.Canvas.Y - HudLayout.RightTop - HudLayout.Margin);
             m_Visibility.Place(status?.Entity, new Vector2(pad, at + 4), new Vector2(inner, words));
             float half = (inner - gap) * 0.5f;
             foreach (var (name, x) in new[] { ("Advance Go", pad), ("Advance Cancel", pad + half + gap) })
             {
-                m_Visibility.Place(FindEntityByName(name), new Vector2(x, at + 4 + words + 5), new Vector2(half, button));
-                SetRect(Text(name + " Label")?.Entity, 0, 0, half, button);
+                m_Visibility.Place(FindEntityByName(name), new Vector2(x, at + 4 + words + 5), new Vector2(half, act));
+                SetRect(Text(name + " Label")?.Entity, 0, 0, half, act);
             }
             // Left of the status column at 100 %, as authored; further left as the panel grows.
             float right = Math.Min(form ? HudLayout.Margin : 444, Math.Max(HudLayout.Margin, HudLayout.Canvas.X - HudLayout.RailRight - HudLayout.Margin - width));
