@@ -1093,6 +1093,7 @@ namespace OloEngine
             [](const GPUSceneEnvironment& previous, const GPUSceneEnvironment& next)
             { return IsCompatibleGPUSceneEnvironmentEdit(previous, next); });
 
+        u32 instancesWithHistory = 0;
         auto commitInstances = ScopedHeadlessProfiler::Zone("GPUScene::CommitInstances");
         // Instance ranges are contiguous by geometry. Adjacent members
         // normally share their material too, even when their tints differ.
@@ -1106,7 +1107,10 @@ namespace OloEngine
                 // A live slot's stored input is last frame's transform; a fresh
                 // or reused slot, or any slot after ForgetMotionHistory, has no
                 // history and starts static.
-                const glm::mat4& previousWorldTransform = slot.m_Live && !impl.m_ForgetMotionHistory
+                const bool hasHistory = slot.m_Live && !impl.m_ForgetMotionHistory;
+                if (hasHistory)
+                    ++instancesWithHistory;
+                const glm::mat4& previousWorldTransform = hasHistory
                                                               ? slot.m_Input.m_WorldTransform
                                                               : input.m_WorldTransform;
                 if (lastGeometry != key.m_Geometry)
@@ -1153,6 +1157,7 @@ namespace OloEngine
             std::accumulate(impl.m_UnsupportedCounts.begin(), impl.m_UnsupportedCounts.end(), 0u);
 
         GPUSceneFrameStats stats = impl.BuildStats();
+        stats.m_InstancesWithHistory = instancesWithHistory;
         stats.m_UnsupportedTotal = unsupportedTotal;
         stats.m_ExtractionTimeMs = extractionTimeMs;
         stats.m_UnsupportedCounts = impl.m_UnsupportedCounts;

@@ -37,7 +37,7 @@ namespace OloEngine
 {
     inline constexpr u32 GPUSceneDrawLinkNone = std::numeric_limits<u32>::max();
 
-    // Callers that cannot consume a link (e.g. GPU-compacted scatter)
+    // Callers that only stage ray proxies and have no raster consumer
     // request none to avoid staging thousands of unused links per frame.
     enum class GPUSceneDrawLinkRequest
     {

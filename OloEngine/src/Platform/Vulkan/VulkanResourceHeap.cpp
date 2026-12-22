@@ -34,7 +34,7 @@ namespace OloEngine
         }
         if (m_Buffer != VK_NULL_HANDLE)
         {
-            if (m_OwningDevice == device->GetDevice())
+            if (m_OwningGeneration == device->GetGeneration())
             {
                 return true;
             }
@@ -43,8 +43,10 @@ namespace OloEngine
             // with that device — freeing them through the NEW allocator would
             // be UB, so drop the state and warn (the leak already happened at
             // the missed Release()).
-            OLO_CORE_WARN("VulkanResourceHeap: cached heap belongs to a dead device (missed Release()) — "
-                          "dropping stale state and recreating");
+            // VulkanDevice::Shutdown releases this heap for every owner, so
+            // reaching here means a device went without its Shutdown.
+            OLO_CORE_ERROR("VulkanResourceHeap: cached heap belongs to a dead device (it went without "
+                           "VulkanDevice::Shutdown) — dropping stale state and recreating");
             m_Buffer = VK_NULL_HANDLE;
             m_Allocation = VK_NULL_HANDLE;
             m_Mapped = nullptr;
@@ -126,7 +128,7 @@ namespace OloEngine
             m_BaseAddress = 0;
             return false;
         }
-        m_OwningDevice = device->GetDevice();
+        m_OwningGeneration = device->GetGeneration();
         OLO_CORE_INFO("[Vulkan] Resource heap created: {} slots x {} B stride (+{} B reserved)", kSlotCapacity,
                       m_DescriptorStride, m_SlotRegionOffset);
         return true;
@@ -270,7 +272,7 @@ namespace OloEngine
         m_BaseAddress = 0;
         m_NextSlot = 0;
         m_ReservedSlots = 0;
-        m_OwningDevice = VK_NULL_HANDLE;
+        m_OwningGeneration = 0;
         // Slot indices are meaningless once the heap they index is gone —
         // the amendment (33) family: state must not outlive what gives it
         // meaning. The backend's null images die with the heap too (the

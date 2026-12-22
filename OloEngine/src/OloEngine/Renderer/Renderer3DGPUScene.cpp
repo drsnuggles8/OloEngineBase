@@ -259,6 +259,7 @@ namespace OloEngine
         // draw packets, so it is cleared here and nowhere else: a stale entry
         // would give this frame's draw another frame's, or another view's,
         // record.
+        s_Data.Frame.PendingInstanceCulls.Reset();
         s_Data.Frame.GPUSceneDrawLinks.Reset();
         s_Data.Frame.GPUSceneDrawLinksResolved = false;
         s_Data.Frame.GPUSceneLinkedDraws = 0;
@@ -943,6 +944,7 @@ namespace OloEngine
         // this frame produced now names a retired slot. Dropping the table is
         // what stops a resolved link from outliving its record: after this a
         // consumer sees "no link" until the next extraction rebuilds one.
+        s_Data.Frame.PendingInstanceCulls.Reset();
         s_Data.Frame.GPUSceneDrawLinks.Reset();
         s_Data.Frame.GPUSceneDrawLinksResolved = false;
         s_Data.Frame.GPUSceneLinkedDraws = 0;
@@ -1184,16 +1186,6 @@ namespace OloEngine
             transform[3] += offset;
         for (auto& [id, transform] : s_Data.Scene.CurrEntityTransforms)
             transform[3] += offset;
-        for (auto& [key, transforms] : s_Data.Scene.PrevInstanceTransforms)
-        {
-            for (glm::mat4& transform : transforms)
-                transform[3] += offset;
-        }
-        for (auto& [key, transforms] : s_Data.Scene.CurrInstanceTransforms)
-        {
-            for (glm::mat4& transform : transforms)
-                transform[3] += offset;
-        }
         s_Data.SceneGPU.ShiftOrigin(shift);
 
         // Invalidate view-dependent pose sampling and LOD history. The

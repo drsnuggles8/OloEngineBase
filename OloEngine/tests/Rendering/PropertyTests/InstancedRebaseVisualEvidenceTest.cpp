@@ -32,15 +32,20 @@
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Asset/AssetTypes.h"
 #include "OloEngine/Asset/InstancePlacementAsset.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/Commands/CommandBucket.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
+#include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Renderer/GBuffer.h"
+#include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/Model.h"
 #include "OloEngine/Renderer/Passes/SceneRenderPass.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -283,8 +288,8 @@ namespace OloEngine::Tests
                 AssetManager::AddMemoryOnlyAsset<InstancePlacementAsset>(m_PlacementAsset);
             ASSERT_NE(static_cast<u64>(placementHandle), 0u);
 
-            Entity assetEntity = GetScene().CreateEntity("AssetWall");
-            auto& assetImc = assetEntity.AddComponent<InstancedMeshComponent>();
+            m_AssetEntity = GetScene().CreateEntity("AssetWall");
+            auto& assetImc = m_AssetEntity.AddComponent<InstancedMeshComponent>();
             assetImc.MeshSource = cubeSource;
             assetImc.CastShadows = false;
             assetImc.PlacementAssetHandle = placementHandle;
@@ -347,6 +352,7 @@ namespace OloEngine::Tests
         std::optional<ProjectIsolation::ScopedProjectRestore> m_ProjectGuard;
         std::optional<ProjectIsolation::ScopedMemoryAssetGuard> m_MemoryAssetGuard;
         Entity m_InlineEntity;
+        Entity m_AssetEntity;
         Ref<InstancePlacementAsset> m_PlacementAsset;
     };
 
@@ -358,6 +364,7 @@ namespace OloEngine::Tests
         {
             return GetParam();
         }
+        void CheckReorderedMotion(bool compute, bool hiZ = false);
     };
 
     class InstancedRebaseRendererContract : public InstancedRebaseFixtureBase
@@ -372,7 +379,7 @@ namespace OloEngine::Tests
 
         const glm::vec3 authoredAsset0 = glm::vec3(m_PlacementAsset->GetInstances()[0].Transform[3]);
 
-        // Settle two frames BEFORE rebase so PrevInstanceTransforms and
+        // Settle two frames BEFORE rebase so GPU Scene pose history and
         // GPUScene hold the pre-rebase 50 km coordinates.
         RunFrames(2);
         std::vector<u8> before;
@@ -438,27 +445,73 @@ namespace OloEngine::Tests
         EXPECT_NEAR(asset0After.z, authoredAsset0.z, 1e-3f);
     }
 
-    TEST_P(InstancedRebaseVisualEvidence, ReorderedPlacementsKeepMotionByStableIdentity)
+    void InstancedRebaseVisualEvidence::CheckReorderedMotion(bool compute, bool hiZ)
     {
         OLO_ENSURE_GPU_OR_SKIP();
         ScopedMockTime mockTime(kCaptureTime);
         auto& post = Renderer3D::GetPostProcessSettings();
         post.TAAEnabled = true;
         post.Upscale = UpscaleMode::Off;
+        Renderer3D::GetRendererSettings().HZBOcclusionCullingEnabled = hiZ;
         Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1;
         Renderer3D::ApplyRendererSettings();
+        auto& batch = m_InlineEntity.GetComponent<InstancedMeshComponent>();
+        if (compute)
+        {
+            const f32 halfWidth = kCameraDistance * std::tan(glm::radians(30.0f));
+            const auto dense = BuildWallInstances(kFarCenter + glm::vec3(-0.5f * halfWidth, 0.0f, 0.0f), kAssetGrid, kRed, kGreen);
+            batch.Instances.Reset();
+            batch.Instances.Append(dense.data(), static_cast<i32>(dense.size()));
+            batch.UseGPUSceneHistory = true;
+            batch.InvalidateMergedCache();
+        }
+        else
+        {
+            // The culled asset wall's draws count too. Without it, every
+            // consumed draw below comes from the CPU route.
+            GetScene().DestroyEntity(m_AssetEntity);
+        }
         RunFrames(4);
         ASSERT_TRUE(Renderer3D::IsEngineTAAWanted());
-        auto& batch = m_InlineEntity.GetComponent<InstancedMeshComponent>();
-        ASSERT_FALSE(batch.UseGPUSceneHistory); // No lift-specific opt-in.
-        ASSERT_EQ(batch.Instances.Num(), kInlineGrid * kInlineGrid);
-        const auto name = TestRenderBackend::EvidenceName("InstanceHistory") + PathName(GetParam());
+        ASSERT_EQ(Renderer3D::GetRetainedOcclusionHZB().IsUsable(), hiZ);
+        auto& profiler = RendererProfiler::GetInstance();
+        struct RestoreRecording
+        {
+            RendererProfiler& Profiler;
+            bool Recording = Profiler.IsRecordingInstancedDraws();
+            ~RestoreRecording()
+            {
+                Profiler.SetRecordInstancedDraws(Recording);
+            }
+        } restoreRecording{ profiler };
+        profiler.SetRecordInstancedDraws(true);
+        const auto name = TestRenderBackend::EvidenceName(compute ? "ComputeInstanceHistory" : "InstanceHistory") +
+                          PathName(GetParam()) + (hiZ ? "_HiZ" : "");
         const auto capture = [&](const char* suffix, f32& peak)
         {
             RunFrames(1);
             EXPECT_GE(Renderer3D::GetGPUSceneLinkedDrawCount(), static_cast<u32>(batch.Instances.Num()));
             EXPECT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
-            EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);
+            EXPECT_EQ(Renderer3D::GetStats().OcclusionPhase2Batches, hiZ ? 2u : 0u);
+            if (compute)
+            {
+                const auto& stats = Renderer3D::GetStats();
+                EXPECT_GE(stats.LinkedCullBatches, 2u);
+                EXPECT_EQ(stats.FallbackCullBatches, 0u);
+                // Both walls take this route, so each culled replay is one
+                // consumed draw: either occlusion phase, prepass or colour.
+                const auto& records = profiler.GetInstancedDrawRecords();
+                const auto culledDraws = static_cast<u32>(std::ranges::count_if(
+                    records, [](const auto& record)
+                    { return record.m_Source == "Scene (GPU cull)"; }));
+                EXPECT_GE(culledDraws, stats.LinkedCullBatches + stats.OcclusionPhase2Batches);
+                EXPECT_EQ(profiler.GetCurrentFrameData().m_GPUSceneConsumedDraws, culledDraws);
+            }
+            else
+            {
+                EXPECT_EQ(Renderer3D::GetStats().GPUCulledInstanceBatches, 0u);
+                EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);
+            }
             EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
             ASSERT_NO_FATAL_FAILURE(ReadVelocityPeak(peak));
             std::vector<u8> pixels;
@@ -486,6 +539,115 @@ namespace OloEngine::Tests
         EXPECT_GT(moved, 0.01f);
         EXPECT_LT(moved, 0.1f);
         EXPECT_LT(held, 1.0e-3f);
+    }
+
+    TEST_P(InstancedRebaseVisualEvidence, ReorderedPlacementsKeepMotionByStableIdentity)
+    {
+        CheckReorderedMotion(false);
+    }
+
+    TEST_P(InstancedRebaseVisualEvidence, ComputeCompactionKeepsReorderedPlacementMotion)
+    {
+        CheckReorderedMotion(true);
+    }
+
+    // Both walls stay visible. This exercises phase-one motion with Hi-Z
+    // and checks the phase-two handoff, without requiring disocclusion.
+    TEST_P(InstancedRebaseVisualEvidence, HiZPhaseOneKeepsReorderedPlacementMotion)
+    {
+        CheckReorderedMotion(true, true);
+    }
+
+    TEST_P(InstancedRebaseVisualEvidence, ModelMotionReachesVelocityOnBothSubmissionBranches)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ScopedMockTime mockTime(kCaptureTime);
+        auto& post = Renderer3D::GetPostProcessSettings();
+        post.TAAEnabled = true;
+        post.Upscale = UpscaleMode::Off;
+        Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1;
+        Renderer3D::ApplyRendererSettings();
+
+        // The two walls stay still. Only the forty-submesh model in front
+        // of them can contribute a step to the velocity attachment.
+        const auto path = (std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "assets/tests/state-machine/MultiMeshField40.gltf").string();
+        const auto model = Ref<Model>::Create(path);
+        ASSERT_TRUE(model);
+        ASSERT_EQ(model->GetMeshCount(), 40u);
+        Entity field = GetScene().CreateEntity("MovingField");
+        field.AddComponent<ModelComponent>(model, path);
+        auto& transform = field.GetComponent<TransformComponent>();
+        transform.SetRotationEuler({ glm::radians(90.0f), 0.0f, 0.0f });
+        transform.Scale = glm::vec3(0.75f);
+        const auto fieldId = static_cast<i32>(std::to_underlying(static_cast<entt::entity>(field)));
+        auto* geometry = Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry);
+        ASSERT_NE(geometry, nullptr);
+        auto& bucket = geometry->GetCommandBucket();
+        struct RestoreSubmission
+        {
+            CommandBucket& Bucket;
+            CommandBucketConfig Config;
+            bool Serial = Levers::SerialMeshSubmission();
+            ~RestoreSubmission()
+            {
+                Bucket.SetConfig(Config);
+                Levers::SetSerialMeshSubmission(Serial);
+            }
+        } restore{ bucket, bucket.GetConfig() };
+        auto config = restore.Config;
+        config.EnableBatching = false;
+        bucket.SetConfig(config);
+
+        for (const bool serial : { false, true })
+        {
+            const auto name = TestRenderBackend::EvidenceName("ModelHistory") + PathName(GetParam()) +
+                              (serial ? "_Serial" : "_Parallel");
+            SCOPED_TRACE(name);
+            Levers::SetSerialMeshSubmission(serial);
+            transform.Translation = kFarCenter + glm::vec3(0.0f, 0.0f, 2.0f);
+            RunFrames(4);
+            ASSERT_TRUE(Renderer3D::IsEngineTAAWanted());
+            transform.Translation.x += 0.25f;
+            RunFrames(1);
+            EXPECT_EQ(Renderer3D::GetStats().ParallelSubmittedMeshes, serial ? 0u : 40u);
+            ASSERT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
+            EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
+            // A peak alone could come from just one surviving submesh. Walk
+            // actual packets so a staged link lost at submission fails too.
+            std::unordered_set<u32> modelSlots;
+            u32 packets = 0;
+            for (const CommandPacket* packet : bucket.GetSortedCommands())
+            {
+                if (!packet || packet->GetCommandType() != CommandType::DrawMesh)
+                    continue;
+                const auto* cmd = packet->GetCommandData<DrawMeshCommand>();
+                if (cmd->entityID != fieldId)
+                    continue;
+                ++packets;
+                const auto* link = Renderer3D::GetGPUSceneDrawLink(cmd->gpuSceneDrawLink);
+                ASSERT_TRUE(link && link->m_Resolved);
+                EXPECT_EQ(link->m_InstanceKey.m_EntityId, static_cast<u64>(field.GetUUID()));
+                modelSlots.insert(link->m_Instance.m_Index);
+                EXPECT_NEAR(link->m_CurrentTransform[3].x - link->m_PreviousTransform[3].x, 0.25f, 1.0e-4f);
+            }
+            EXPECT_EQ(packets, model->GetMeshCount());
+            EXPECT_EQ(modelSlots.size(), model->GetMeshCount());
+            f32 moved = 0, held = 0;
+            ASSERT_NO_FATAL_FAILURE(ReadVelocityPeak(moved));
+            std::vector<u8> pixels;
+            u32 width = 0, height = 0;
+            ASSERT_TRUE(ReadbackComposite(pixels, width, height));
+            ASSERT_EQ(width, kSize);
+            ASSERT_EQ(height, kSize);
+            ASSERT_EQ(pixels.size(), static_cast<sizet>(kSize) * kSize * 4u);
+            WriteEvidence(name, pixels);
+            RunFrames(1);
+            ASSERT_NO_FATAL_FAILURE(ReadVelocityPeak(held));
+            OLO_CORE_INFO("{} TAA peak velocity moved={} held={}", name, moved, held);
+            EXPECT_GT(moved, 0.01f);
+            EXPECT_LT(moved, 0.1f);
+            EXPECT_LT(held, 1.0e-3f);
+        }
     }
 
     INSTANTIATE_TEST_SUITE_P(

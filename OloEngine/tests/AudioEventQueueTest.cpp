@@ -4,6 +4,7 @@
 #include <choc/containers/choc_Value.h>
 #include <thread>
 #include <atomic>
+#include <algorithm>
 #include <chrono>
 
 using namespace OloEngine::Audio;
@@ -409,38 +410,48 @@ TEST(AudioEventQueue, WrapAround)
 
 TEST(AudioEventQueue, PerformanceBenchmark)
 {
-    AudioEventQueue<1024> queue;
-
     const int iterations = 10000;
 
-    auto start = std::chrono::high_resolution_clock::now();
-
-    // Push
-    for (int i = 0; i < iterations; ++i)
+    // The ceiling is asserted on the best of several repetitions, as the
+    // Layer-6 gate aggregates (PerfBaselineGate.h): contention on the machine
+    // can only make a repetition slower, so one slow pass is noise, not a
+    // regression. A single pass read 10.5 us against the 10 us ceiling in a
+    // Debug run beside a second test process (#2102's concurrent prefix runs).
+    constexpr int kRepetitions = 10;
+    std::chrono::microseconds duration = std::chrono::microseconds::max();
+    for (int repetition = 0; repetition < kRepetitions; ++repetition)
     {
+        AudioEventQueue<1024> queue;
+        const auto start = std::chrono::high_resolution_clock::now();
+
+        // Push
+        for (int i = 0; i < iterations; ++i)
+        {
+            AudioThreadEvent event;
+            event.m_FrameIndex = i;
+            event.m_EndpointID = i % 100;
+
+            choc::value::Value value = choc::value::createFloat32(i * 0.1f);
+            event.m_ValueData.CopyFrom(value);
+            queue.Push(event);
+        }
+
+        // Pop
         AudioThreadEvent event;
-        event.m_FrameIndex = i;
-        event.m_EndpointID = i % 100;
+        for (int i = 0; i < iterations; ++i)
+        {
+            queue.Pop(event);
+        }
 
-        choc::value::Value value = choc::value::createFloat32(i * 0.1f);
-        event.m_ValueData.CopyFrom(value);
-        queue.Push(event);
+        const auto end = std::chrono::high_resolution_clock::now();
+        duration = std::min(duration, std::chrono::duration_cast<std::chrono::microseconds>(end - start));
     }
-
-    // Pop
-    AudioThreadEvent event;
-    for (int i = 0; i < iterations; ++i)
-    {
-        queue.Pop(event);
-    }
-
-    auto end = std::chrono::high_resolution_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
 
     double avgTimePerOp = static_cast<double>(duration.count()) / (iterations * 2); // *2 for push+pop
 
     // Should be fast — generous threshold for CI / virtualized machines
-    EXPECT_LT(avgTimePerOp, 10.0) << "Average time per operation: " << avgTimePerOp << " microseconds";
+    EXPECT_LT(avgTimePerOp, 10.0) << "Average time per operation (best of " << kRepetitions
+                                  << "): " << avgTimePerOp << " microseconds";
 
     std::cout << "Performance: " << iterations << " push+pop operations in "
               << duration.count() << " microseconds" << std::endl;
