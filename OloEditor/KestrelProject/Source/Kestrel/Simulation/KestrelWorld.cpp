@@ -367,9 +367,8 @@ namespace Kestrel::World
             return OloEngine::Accessibility::ResolveFontSize(authoredFontSize);
         }
 
-        // Where a restaurant or hut at an absolute X/Z point finds its guests: 0 for
-        // no station or piste end within walking distance, 1 for an open one, 2 for
-        // one that is closed. The build tool and the building panel ask before the
+        // Where a restaurant or hut at an absolute X/Z point finds its guests, as
+        // Guests::FoodStopState. The build tool and the building panel ask before the
         // player pays.
         u32 ReadFoodStop(f32 x, f32 z, f32* metres, u32* walk)
         {
@@ -380,8 +379,7 @@ namespace Kestrel::World
                 return 0;
             const auto stop = Guests::FindFoodStop(*scene, x, z);
             *metres = stop.Metres;
-            return stop.Node == 0 ? 0u : stop.Open ? 1u
-                                                   : 2u;
+            return static_cast<u32>(stop.State);
         }
 
         bool ReadBase(glm::vec2* center, f32* radius)

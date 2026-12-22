@@ -250,11 +250,11 @@ namespace Kestrel::Tests
         const auto place = FirstDescent::Restaurant(*scene);
         const auto reachable = Guests::FindFoodStop(*scene, place.Points[0].x, place.Points[0].y);
         EXPECT_NE(reachable.Node, 0u);
-        EXPECT_TRUE(reachable.Open);
+        EXPECT_EQ(reachable.State, Guests::FoodStopState::Open);
         EXPECT_GT(reachable.Metres, 0.0f);
         EXPECT_LE(reachable.Metres, static_cast<f32>(Guests::Tuning::kWalkMetres));
         const auto beyond = Guests::FindFoodStop(*scene, place.Points[0].x + 1'000.0f, place.Points[0].y);
-        EXPECT_EQ(beyond.Node, 0u);
+        EXPECT_EQ(beyond.State, Guests::FoodStopState::None);
 
         // Close the lift and the piste: the stop is still there, and closed.
         auto& queue = scene->GetGameState().Commands;
@@ -266,7 +266,7 @@ namespace Kestrel::Tests
         scene->OnUpdateRuntimeFixed(Timestep{ kFixedStep }, kFixedStep);
         const auto closed = Guests::FindFoodStop(*scene, place.Points[0].x, place.Points[0].y);
         EXPECT_EQ(closed.Node, reachable.Node);
-        EXPECT_FALSE(closed.Open);
+        EXPECT_EQ(closed.State, Guests::FoodStopState::Closed);
     }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING

@@ -14,15 +14,18 @@ namespace Kestrel
 
 namespace Kestrel.UI
 {
-    /// <summary>Whether guests can walk to a point from a station or a piste end, as the guests' own
-    /// routing decides it (Kestrel::Guests::FindFoodStop).</summary>
+    /// <summary>Whether guests can walk to a point from a station or a piste end they come past, as their
+    /// own routing decides it (Kestrel::Guests::FindFoodStop).</summary>
     internal readonly struct FoodStop
     {
+        /// <summary>Mirrors Kestrel::Guests::FoodStopState value for value.</summary>
         public enum Reach : uint
         {
             None,
             Open,
-            Closed
+            Closed,
+            NoWayThere,
+            NoWayHome
         }
 
         public readonly Reach State;
@@ -59,13 +62,20 @@ namespace Kestrel.UI
         {
             FoodStop.Reach.Open => $"Guests walk {(int)Math.Round(stop.Metres)} m from an open stop",
             FoodStop.Reach.Closed => $"The stop {(int)Math.Round(stop.Metres)} m away is closed",
+            FoodStop.Reach.NoWayThere => $"No open way to the stop {(int)Math.Round(stop.Metres)} m away",
+            FoodStop.Reach.NoWayHome => $"No way home from the stop {(int)Math.Round(stop.Metres)} m away",
             _ => $"No station or piste end within {stop.Walk} m"
         };
 
         /// <summary>The build tool's verdict on a valid site, before the player pays.</summary>
-        public static string SiteHint(FoodStop stop) => stop.State == FoodStop.Reach.None
-            ? $"Valid, but no guests: no station or piste end within {stop.Walk} m"
-            : "Valid. " + Reach(stop);
+        public static string SiteHint(FoodStop stop) => stop.State switch
+        {
+            FoodStop.Reach.Open => "Valid. " + Reach(stop),
+            FoodStop.Reach.Closed => "Valid. " + Reach(stop),
+            FoodStop.Reach.NoWayThere => $"Valid, but no guests: no open way to the stop {(int)Math.Round(stop.Metres)} m away",
+            FoodStop.Reach.NoWayHome => $"Valid, but no guests: no way home from the stop {(int)Math.Round(stop.Metres)} m away",
+            _ => $"Valid, but no guests: no station or piste end within {stop.Walk} m"
+        };
 
         /// <summary>The panel of a building that is neither a lift, a piste nor snow plant.
         /// <paramref name="stop"/> is null for a building that serves no food.</summary>

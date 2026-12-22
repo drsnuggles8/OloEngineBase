@@ -19,6 +19,7 @@
 #include <optional>
 #include <queue>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -58,6 +59,14 @@ namespace Kestrel::Guests
             return rank && *rank >= 1 && *rank <= 3 ? static_cast<u8>(*rank) : 0;
         }
 
+        // Where guests arrive and leave: an access node, or in the valley a node inside
+        // the base area.
+        bool IsHome(const KestrelConstructionComponent* site, const PisteNetwork::Network& network, const PisteNetwork::Node& node)
+        {
+            return node.Kind == PisteNetwork::NodeKind::Access ||
+                   (site && site->Parcel == FirstDescent::kParcel && FirstDescent::HasAccess(network, node));
+        }
+
         // The nearest node of `network` within walking distance that `open` admits, by
         // squared metres. Ties use the first node ID.
         template<typename IsOpen>
@@ -73,6 +82,60 @@ namespace Kestrel::Guests
                     stop.emplace(id, distance);
             }
             return stop;
+        }
+
+        // Whether guests come past an open node and get home from it, over the open runs
+        // and the lifts that would run in opening hours. At the highest ability tier,
+        // which skis every rank: a stop only experts pass still sells lunch.
+        template<typename IsOpen>
+        FoodStopState WaysAt(const Scene& scene, const PisteNetwork::Network& network, u64 stop, IsOpen&& open)
+        {
+            const auto& nodes = network.GetNodes();
+            const auto& graph = network.GetGraph();
+            const auto* site = Construction::Find(scene);
+            if (IsHome(site, network, nodes.at(stop)))
+                return FoodStopState::Open;
+            const auto* lifts = Lifts::Find(scene);
+            const u64 now = Clock::Now(scene);
+            const auto usable = [&](u64 id, const PisteNetwork::Segment& segment)
+            {
+                if (!open(PisteNetwork::ElementKind::Segment, id) || !open(PisteNetwork::ElementKind::Node, segment.From) ||
+                    !open(PisteNetwork::ElementKind::Node, segment.To))
+                    return false;
+                if (segment.Kind != PisteNetwork::SegmentKind::Lift)
+                    return true;
+                const Lifts::Lift* lift = lifts ? Lifts::FindLift(*lifts, id) : nullptr;
+                if (!lift || !Lifts::RideSecondsOf(scene, *lift))
+                    return false;
+                const Lifts::StopCause cause = Lifts::StatusAt(scene, *lift, now).Cause;
+                return cause == Lifts::StopCause::None || cause == Lifts::StopCause::AfterHours || cause == Lifts::StopCause::OutOfSeason;
+            };
+            // From the stop outward: along the segments to a home, or against them to one.
+            const auto meetsHome = [&](bool homeward)
+            {
+                std::vector<u64> pending{ stop };
+                std::unordered_set<u64> seen{ stop };
+                while (!pending.empty())
+                {
+                    const auto& links = graph.Nodes.at(pending.back());
+                    pending.pop_back();
+                    for (const u64 id : homeward ? links.Outgoing : links.Incoming)
+                    {
+                        const auto& segment = graph.Segments.at(id);
+                        const u64 next = homeward ? segment.To : segment.From;
+                        if (seen.contains(next) || !usable(id, segment))
+                            continue;
+                        if (IsHome(site, network, nodes.at(next)))
+                            return true;
+                        seen.insert(next);
+                        pending.push_back(next);
+                    }
+                }
+                return false;
+            };
+            return !meetsHome(false)  ? FoodStopState::NoWayThere
+                   : !meetsHome(true) ? FoodStopState::NoWayHome
+                                      : FoodStopState::Open;
         }
 
         // Associate a green facility with its nearest open network node.
@@ -231,11 +294,10 @@ namespace Kestrel::Guests
             };
 
             const auto* site = Construction::Find(scene);
-            const bool valley = site && site->Parcel == FirstDescent::kParcel;
             for (const auto& [id, node] : network->GetNodes())
             {
                 cache.NodeIds.Add(id);
-                if (node.Kind == PisteNetwork::NodeKind::Access || (valley && FirstDescent::HasAccess(*network, node)))
+                if (IsHome(site, *network, node))
                     cache.Homes.Add(static_cast<u32>(cache.NodeIds.Num() - 1));
             }
             const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
@@ -522,7 +584,12 @@ namespace Kestrel::Guests
         const auto open = NearestStop(*network, x, z, isOpen);
         const auto stop = open ? open : NearestStop(*network, x, z, [](PisteNetwork::ElementKind, u64)
                                                     { return true; });
-        return stop ? FoodStop{ stop->first, open.has_value(), static_cast<f32>(std::sqrt(stop->second)) } : FoodStop{};
+        if (!stop)
+            return {};
+        // A building serves its nearest open stop only (LocateServices), so another
+        // stop with a way home does not help one whose nearest is a dead end.
+        const FoodStopState state = open ? WaysAt(scene, *network, stop->first, isOpen) : FoodStopState::Closed;
+        return { stop->first, state, static_cast<f32>(std::sqrt(stop->second)) };
     }
 
     void RefreshRouting(const Scene& scene, RoutingCache& cache, u64 at)

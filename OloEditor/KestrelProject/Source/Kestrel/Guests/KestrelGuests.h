@@ -280,12 +280,21 @@ namespace Kestrel::Guests
     [[nodiscard]] bool GetsHome(const RoutingCache& cache, u32 tier, u32 home, u32 node, u64 at, u64 close, u64 margin = 0);
     // Whether a building sells meals and shelters guests while it is open.
     [[nodiscard]] bool ServesFood(std::string_view definition);
+    enum class FoodStopState : u32
+    {
+        None,       // no node within walking distance
+        Open,       // guests come past it and get home
+        Closed,     // only closed nodes are near
+        NoWayThere, // open, but no open run or operated lift leads to it from an access node
+        NoWayHome,  // open, but guests who came would be stranded, so they stay away
+    };
     // The network node a facility at an absolute X/Z point serves: the nearest open
     // one within kWalkMetres (the first by ID on a tie), else the nearest closed one.
+    // The ways there and home are judged for opening hours, whatever the hour is now.
     struct FoodStop
     {
-        u64 Node = 0; // 0: none within walking distance
-        bool Open = false;
+        u64 Node = 0;
+        FoodStopState State = FoodStopState::None;
         f32 Metres = 0.0f;
     };
     [[nodiscard]] FoodStop FindFoodStop(const OloEngine::Scene& scene, f32 x, f32 z);

@@ -101,8 +101,12 @@ namespace Kestrel
             var none = new FoodStop(FoodStop.Reach.None, 0, 80);
             Require(BuildingService.Reach(open) == "Guests walk 35 m from an open stop" &&
                     BuildingService.Reach(new FoodStop(FoodStop.Reach.Closed, 12, 80)) == "The stop 12 m away is closed" &&
+                    BuildingService.Reach(new FoodStop(FoodStop.Reach.NoWayThere, 12, 80)) == "No open way to the stop 12 m away" &&
+                    BuildingService.Reach(new FoodStop(FoodStop.Reach.NoWayHome, 12, 80)) == "No way home from the stop 12 m away" &&
                     BuildingService.Reach(none) == "No station or piste end within 80 m", "each reach has its own words");
-            Require(BuildingService.SiteHint(none).StartsWith("Valid, but no guests"), "the build tool warns before the player pays");
+            Require(BuildingService.SiteHint(open).StartsWith("Valid. Guests walk"), "a site guests come past is recommended");
+            foreach (FoodStop.Reach state in new[] { FoodStop.Reach.None, FoodStop.Reach.NoWayThere, FoodStop.Reach.NoWayHome })
+                Require(BuildingService.SiteHint(new FoodStop(state, 12, 80)).StartsWith("Valid, but no guests"), $"the build tool warns before the player pays: {state}");
             Require(BuildingService.ServesFood("kestrel.building.hut") && !BuildingService.ServesFood("kestrel.building.parking"), "who serves food");
         }
     }
