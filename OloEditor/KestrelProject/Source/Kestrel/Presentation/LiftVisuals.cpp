@@ -202,13 +202,22 @@ namespace Kestrel::LiftVisuals
             return entity;
         }
 
-        InstancedMeshComponent& Batch(Scene& scene, TArray<u64>& owners, const std::string& name, const Ref<MeshSource>& source)
+        // What one instanced batch draws: a mesh and the one material the
+        // rigid path gives all of it (none: the instance colours alone).
+        struct Look
+        {
+            Ref<MeshSource> Mesh;
+            Ref<Material> Paint;
+        };
+
+        InstancedMeshComponent& Batch(Scene& scene, TArray<u64>& owners, const std::string& name, const Look& look)
         {
             auto owner = Owner(scene, owners, name);
             auto& batch = owner.AddComponent<InstancedMeshComponent>();
             batch.UseGPUSceneHistory = true;
             batch.CastShadows = false;
-            batch.MeshSource = source;
+            batch.MeshSource = look.Mesh;
+            batch.OverrideMaterial = look.Paint;
             return batch;
         }
 
@@ -253,7 +262,9 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        Ref<MeshSource> RigidPart(u64 asset, bool loadModels, f32 nominal = 0, f32 height = 0)
+        // A part built from one trim sheet (#2147) keeps its material. A part
+        // with several cannot: one of them would dress the whole mesh.
+        Look RigidPart(u64 asset, bool loadModels, f32 nominal = 0, f32 height = 0)
         {
             const auto model = Part(asset, loadModels);
             if (!model)
@@ -261,7 +272,11 @@ namespace Kestrel::LiftVisuals
             TArray<Vertex> vertices(model->GetVertices());
             if (std::abs(nominal - height) >= 1e-4f)
                 FitTower(vertices, nominal, height);
-            return RigidMesh(std::move(vertices), model->GetIndices());
+            Look look;
+            look.Mesh = RigidMesh(std::move(vertices), model->GetIndices());
+            if (model->GetSubmeshes().Num() == 1)
+                look.Paint = model->GetImportedMaterialForSubmesh(0);
+            return look;
         }
 
         // Compact 1950s rope-tow handle (rope clamp + short hanging strap + crossbar grip)
@@ -600,7 +615,7 @@ namespace Kestrel::LiftVisuals
             const auto mesh = loadModels ? line.Rope.BakeStrands(*MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource(),
                                                                  anchor, thickness)
                                          : Ref<MeshSource>{};
-            auto& strand = Batch(scene, line.Owners, "Lift rope", mesh);
+            auto& strand = Batch(scene, line.Owners, "Lift rope", { mesh, {} });
             strand.Instances.Add(MakeStrandInstance(scene.AbsoluteToRebased(anchor), thickness, kCable));
             if (loadModels)
             {
@@ -706,7 +721,7 @@ namespace Kestrel::LiftVisuals
                 auto& moving = batches[{ parts.CarrierAsset, 0.0f }];
                 auto& carriers = group(moving, line.Grips.Num(), line.Tow ? "Rope bindings" : "Lift carriers",
                                        [&]()
-                                       { return line.Tow ? (cube ? BuildTowHandleMesh(*cube) : Ref<MeshSource>{}) : RigidPart(parts.CarrierAsset, loadModels); });
+                                       { return line.Tow ? Look{ cube ? BuildTowHandleMesh(*cube) : Ref<MeshSource>{}, {} } : RigidPart(parts.CarrierAsset, loadModels); });
                 line.Moving = moving;
                 line.FirstCarrier = carriers.Instances.Num();
                 carriers.Instances.SetNum(line.FirstCarrier + line.Grips.Num());
@@ -716,7 +731,7 @@ namespace Kestrel::LiftVisuals
                     AddStation(line, fixed, end);
                 constexpr i32 signals = 2 * (4 + 1); // four spokes and one arm per terminal
                 auto& boxes = group(stations, fixed.Num() + signals, "Bullwheels and signals", [&]()
-                                    { return cube; });
+                                    { return Look{ cube, {} }; });
                 for (auto& member : fixed)
                 {
                     member.Transform[3] -= origin;
