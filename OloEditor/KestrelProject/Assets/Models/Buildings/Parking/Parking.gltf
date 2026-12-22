@@ -136,41 +136,41 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 384,
+   "count": 96,
    "max": [
-    16,
-    0.5400000214576721,
-    12
+    15.699999809265137,
+    0.30000001192092896,
+    11.699999809265137
    ],
    "min": [
-    -16,
+    -15.699999809265137,
     0,
-    -12
+    -11.699999809265137
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 384,
+   "count": 96,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 384,
+   "count": 96,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 516,
+   "count": 132,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 976,
+   "count": 1264,
    "max": [
     16,
     0.5400000214576721,
@@ -186,19 +186,19 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 976,
+   "count": 1264,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 976,
+   "count": 1264,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 1992,
+   "count": 2376,
    "type": "SCALAR"
   },
   {
@@ -239,50 +239,50 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 4608,
+   "byteLength": 1152,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4608,
-   "byteOffset": 4608,
+   "byteLength": 1152,
+   "byteOffset": 1152,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3072,
-   "byteOffset": 9216,
+   "byteLength": 768,
+   "byteOffset": 2304,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1032,
-   "byteOffset": 12288,
+   "byteLength": 264,
+   "byteOffset": 3072,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 11712,
-   "byteOffset": 13320,
+   "byteLength": 15168,
+   "byteOffset": 3336,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11712,
-   "byteOffset": 25032,
+   "byteLength": 15168,
+   "byteOffset": 18504,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 7808,
-   "byteOffset": 36744,
+   "byteLength": 10112,
+   "byteOffset": 33672,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3984,
-   "byteOffset": 44552,
+   "byteLength": 4752,
+   "byteOffset": 43784,
    "target": 34963
   },
   {

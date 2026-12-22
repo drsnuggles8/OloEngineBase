@@ -104,7 +104,9 @@ namespace OloEngine::AssetValidation
         FString Mesh;         // absolute, generic separators, after loading
         TArray<FString> Lods; // authored chain (LOD 0 first, absolute); empty = auto-LOD
         FString Kind;
-        glm::vec3 Size{ 0.0f }; // declared bounding-box extent, metres (x, y up, z)
+        // Declared bounding-box extent, metres (x, y up, z). For a part that stands on the ground, y is
+        // its height above the ground: the foundation below it does not count.
+        glm::vec3 Size{ 0.0f };
         // Ground rectangle in the part's own space, metres: x0, z0, x1, z1. HasFootprint is
         // false for a part that hangs (a carrier) or whose kind does not require one.
         glm::vec4 Footprint{ 0.0f };
@@ -129,6 +131,7 @@ namespace OloEngine::AssetValidation
         FString Kind;
         glm::vec3 BoundsMin{ 0.0f };
         glm::vec3 BoundsMax{ 0.0f };
+        glm::vec3 Size{ 0.0f }; // measured as PartSpec::Size is declared: y without the foundation
         // Extent of the geometry at or below ground level (y <= 0.1 m): x0, z0, x1, z1.
         glm::vec4 Base{ 0.0f };
         bool HasBase = false;
