@@ -44,7 +44,7 @@ for path in files:
     for o in new:
         if len(files) > 1:
             o.location.x += cursor - min(xs)
-            o.location.z -= math.tan(math.radians(slope)) * o.location.x  # each pivot on the sloping ground, as the game does
+            o.location.z -= math.tan(math.radians(slope)) * (cursor - min(xs))  # the model's pivot on the sloping ground, as the game does
     bpy.context.view_layer.update()
     for o in new:
         for c in o.bound_box:
