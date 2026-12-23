@@ -55,6 +55,8 @@ namespace Kestrel
         {
             std::optional<OloEngine::GameAppShellRequest> Request;
             Choice Choose = Choice::None;
+            // Picture mode, over the paused game (#2183).
+            bool OpenPictureMode = false;
         };
 
         void Start(const OloEngine::GameAppShellLaunch& launch);
@@ -122,6 +124,7 @@ namespace Kestrel
             OpenSave,
             Save,
             Settings,
+            Picture,
             MainMenu,
             Quit
         };

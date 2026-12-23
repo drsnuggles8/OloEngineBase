@@ -3,6 +3,7 @@
 #include "PlaytestShell.h"
 #include "PlaytestFeedback.h"
 #include "Kestrel/Playtest/MenuFlow.h"
+#include "Kestrel/Playtest/PictureScreen.h"
 #include "Kestrel/Playtest/StyledMenu.h"
 
 #include "OloEngine/Core/Application.h"
@@ -806,6 +807,8 @@ namespace Kestrel
             std::optional<BenchmarkWindow> PreviousWindow;
             std::optional<BenchmarkSettings> PreviousSettings;
             std::unique_ptr<FeedbackPanel> Feedback;
+            // Picture mode (#2183), over the running or the paused game.
+            PictureScreen Pictures;
             // Whose slots F5 saves to, and what it did (#2163).
             ResortSaves::CurrentResort Resort;
             ResortSaves::Notice SaveNotice;
@@ -916,6 +919,8 @@ namespace Kestrel
             if (!s_Session)
                 return;
             s_Session->Opening = false;
+            if (started)
+                s_Session->Pictures.SceneEnded();
             if (!started)
             {
                 // Only a scene the launcher asked for is reported refused.
@@ -1009,10 +1014,31 @@ namespace Kestrel
                 session.Opening = true;
                 return GameAppShellRequest::Open(PlaytestShell::ShellScene);
             }
+            // Picture mode has the game to itself: the pause menu under it waits.
+            if (session.Pictures.IsActive())
+            {
+                session.Pictures.Frame();
+                // The picture's own view comes and goes between frames, outside Vulkan's command
+                // recording for the current scene.
+                if (session.Pictures.Mode().NeedsBetweenFrames())
+                {
+                    Tasks::EnqueueGameThreadTask([]
+                                                 {
+                        if (s_Session)
+                            s_Session->Pictures.Mode().BetweenFrames(); },
+                                                 "KestrelPicture");
+                }
+                return {};
+            }
             // The pause menu, and the scripted menu checks, which choose like a click would.
             const auto menu = session.Menu.Frame(running, session.OnShell, session.OnSandbox, session.Shell.Settings());
             if (menu.Request)
                 return *menu.Request;
+            if (menu.OpenPictureMode)
+            {
+                (void)session.Pictures.Enter(running);
+                return {};
+            }
             if (menu.Choose == MenuFlow::Choice::NewSandbox)
                 choice = Choice::NewSandbox;
             else if (menu.Choose == MenuFlow::Choice::FirstDescent)
@@ -1074,6 +1100,8 @@ namespace Kestrel
         // player meant to keep.
         [[nodiscard]] bool MayClose(PlaytestSession& session)
         {
+            // What the player may have to read or answer is on the menus, not on a picture.
+            session.Pictures.Leave();
             const auto answer = session.Menu.AskToClose(session.Screens, session.OnSandbox, session.Shell.Settings());
             if (answer == MenuFlow::CloseAnswer::Stay)
             {
@@ -1116,6 +1144,11 @@ namespace Kestrel
             if (session.Shell.BenchmarkActive())
             {
                 session.Shell.DrawProgress(session.Screens);
+                return;
+            }
+            if (session.Pictures.IsActive())
+            {
+                session.Pictures.Draw(session.Screens);
                 return;
             }
             if (!session.OnShell)
@@ -1166,22 +1199,30 @@ namespace Kestrel
             // Every frame, with or without a screen, so a mouse button held before a screen opened
             // never reads as a click on it. The feedback form (ImGui) keeps the mouse while open.
             const bool input = !session.Feedback->IsOpen();
+            // While the mouse turns the picture mode's camera it points at nothing.
+            const glm::vec2 cursor = session.Pictures.IsLooking() ? glm::vec2(-1.0f) : CursorPosition();
             session.Screens.Begin(window.GetFramebufferWidth(), window.GetFramebufferHeight(),
-                                  Kestrel::Menu::ThemeFor(UserSettings::Get().Interface.Theme), input, CursorPosition());
+                                  Kestrel::Menu::ThemeFor(UserSettings::Get().Interface.Theme), input, cursor);
+            // No notice over a picture or a film: it counts as unread and shows again afterwards.
+            const bool picture = session.Pictures.IsActive();
             DrawScreens(session);
-            if (session.Menu.ClosesAfterSave())
-                session.Screens.Toast("Saving... KESTREL closes when the save is written.", false);
-            else
-                session.Screens.Toast(session.SaveNotice.Text(), session.SaveNotice.Failed());
+            if (!picture)
+            {
+                if (session.Menu.ClosesAfterSave())
+                    session.Screens.Toast("Saving... KESTREL closes when the save is written.", false);
+                else
+                    session.Screens.Toast(session.SaveNotice.Text(), session.SaveNotice.Failed());
+            }
             // The feedback form can cover the notice, so what is shown under it counts as unread.
-            if (session.Feedback->IsOpen())
+            if (session.Feedback->IsOpen() || picture)
                 session.SaveNotice.Covered();
             else
                 session.SaveNotice.Drawn();
             session.Screens.End();
             // Held while a screen with controls is up, the feedback form open over it included: a
-            // gap when the form closes would let the wheel reach the camera.
-            if (session.Screens.WantsInput())
+            // gap when the form closes would let the wheel reach the camera. Picture mode holds it
+            // with its panel hidden too: its keys must not build a lift.
+            if (session.Screens.WantsInput() || session.Pictures.IsActive())
             {
                 if (!session.ScreenCapture)
                     session.ScreenCapture.emplace();
@@ -1202,6 +1243,20 @@ namespace Kestrel
             const bool owned = screens.WantsInput() && !session.Feedback->IsOpen();
             bool handled = false;
             EventDispatcher dispatcher(event);
+            if (session.Pictures.IsActive())
+            {
+                // Beside the panel the wheel is the lens.
+                dispatcher.Dispatch<MouseScrolledEvent>([&](const MouseScrolledEvent& e)
+                                                        {
+                    if (session.Pictures.IsLooking() || !screens.IsOverWindow(CursorPosition()))
+                    {
+                        session.Pictures.Zoom(e.GetYOffset());
+                        handled = true;
+                    }
+                    return handled; });
+                if (handled)
+                    return true;
+            }
             dispatcher.Dispatch<MouseButtonPressedEvent>([&](const MouseButtonPressedEvent& e)
                                                          {
                 if (owned && e.GetMouseButton() == Mouse::ButtonLeft)
@@ -1245,6 +1300,11 @@ namespace Kestrel
         {
             if (s_Session && (s_Session->Shell.BenchmarkActive() || s_Session->Opening || s_Session->ReturnToLauncher))
                 return true;
+            if (s_Session && s_Session->Pictures.IsActive())
+            {
+                s_Session->Pictures.KeyPressed(key, s_Session->Screens);
+                return true;
+            }
             // The engine's rebind panel edits input actions, which KESTREL does not read until
             // #2083: opening it would offer keys that change nothing.
             if (s_Session && key == Key::F1)
@@ -1256,6 +1316,11 @@ namespace Kestrel
             }
             if (s_Session && s_Session->Feedback->IsOpen())
                 return true;
+            if (s_Session && key == Key::F9 && s_Session->OnSandbox)
+            {
+                (void)s_Session->Pictures.Enter(running);
+                return true;
+            }
             // Up / Down / Tab / Enter / Space / Left / Right on a screen with controls (Esc keeps
             // its layered meaning below).
             if (s_Session && s_Session->Screens.OnKey(key))
@@ -1278,6 +1343,7 @@ namespace Kestrel
             if (!s_Session)
                 return;
             s_Session->ScreenCapture.reset();
+            s_Session->Pictures.SceneEnded();
             if (!s_Session->Benchmark)
                 s_Session->Shell.Finish();
             s_Session.reset();

@@ -17,6 +17,8 @@ if(WIN32)
     list(APPEND _kestrel_windows_sources
         Kestrel/Playtest/MenuFlow.cpp
         Kestrel/Playtest/MenuFlow.h
+        Kestrel/Playtest/PictureScreen.cpp
+        Kestrel/Playtest/PictureScreen.h
         Kestrel/Playtest/PlaytestFeedback.cpp
         Kestrel/Playtest/PlaytestFeedback.h
         Kestrel/Playtest/PlaytestShell.cpp
@@ -71,6 +73,12 @@ olo_add_game_module(Kestrel
         Kestrel/Network/KestrelPisteState.cpp
         Kestrel/Network/KestrelTrailTool.h
         Kestrel/Network/KestrelTrailTool.cpp
+        Kestrel/Picture/PictureCamera.cpp
+        Kestrel/Picture/PictureCamera.h
+        Kestrel/Picture/PictureFiles.cpp
+        Kestrel/Picture/PictureFiles.h
+        Kestrel/Picture/PictureMode.cpp
+        Kestrel/Picture/PictureMode.h
         Kestrel/Playtest/KestrelStress.cpp
         Kestrel/Playtest/KestrelStress.h
         Kestrel/Playtest/MenuTheme.cpp
@@ -173,6 +181,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelCalendarTest.cpp
         Tests/KestrelClockTest.cpp
         Tests/KestrelClockSceneTest.cpp
+        Tests/KestrelPictureModeTest.cpp
+        Tests/KestrelPictureVisualEvidenceTest.cpp
         Tests/KestrelMenuThemeTest.cpp
         Tests/KestrelStyledMenuTest.cpp
         Tests/KestrelClockCostTest.cpp

@@ -48,6 +48,10 @@ which saves the theme alone), and the HUD follows a change made in Settings on i
 What each screen offers and where settings are kept:
 [shipping.md](../ops/shipping.md#kestrel-playtest-candidate).
 
+[Picture mode](kestrel-picture-mode.md) (**F9**, or its entry in the pause menu) is the shell's too. It
+draws its panel with the same kit, at the top right (`Menu::Ui::Place::TopRight`), and holds the game's
+input until the player leaves it.
+
 Esc is layered. A HUD panel or build tool that acts on Esc consumes the press
 (`Input.ConsumeKeyPress(KeyCode.Escape)`, [input-action-maps.md](input-action-maps.md)); the pause
 menu opens only on an Esc that nothing consumed. `KestrelHud` consumes it when it closes the build

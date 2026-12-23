@@ -30,7 +30,7 @@ namespace Kestrel
             const char* Keys;
             const char* Action;
         };
-        constexpr std::array<KeyRow, 26> kKeys{ {
+        constexpr std::array<KeyRow, 27> kKeys{ {
             { "W A S D / arrow keys", "Move the camera" },
             { "Mouse at the screen edge", "Move the camera" },
             { "Middle mouse drag", "Drag the view" },
@@ -56,6 +56,7 @@ namespace Kestrel
             { "N", "Open the newest notification" },
             { "F5", "Quick save" },
             { "F8", "Send feedback" },
+            { "F9", "Picture mode: take pictures and films of the mountain" },
             { "Esc", "Cancel the tool or close the panel, then the pause menu" },
         } };
 

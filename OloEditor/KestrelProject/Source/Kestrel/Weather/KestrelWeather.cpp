@@ -143,7 +143,10 @@ namespace Kestrel::Weather
             const Entity camera = scene.GetPrimaryCameraEntity();
             if (!camera)
                 return valley;
-            const glm::mat4 pose = scene.ComputeWorldTransform(camera);
+            // The weather of the place that is looked at: from the picture mode's camera while it is
+            // the one that is drawn.
+            const auto* picture = scene.GetPresentationOverride();
+            const glm::mat4 pose = picture ? picture->CameraTransform(scene) : scene.ComputeWorldTransform(camera);
             const auto hit = ViewGround(*weather.Microclimate, scene.RebasedToAbsolute(glm::vec3(pose[3])), -glm::vec3(pose[2]));
             if (!hit)
                 return valley;
