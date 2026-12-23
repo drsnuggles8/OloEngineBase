@@ -181,8 +181,8 @@ def street(b, rng, snow):
         village.windrow(b, m + 1.75, W + 0.80, 1.12, 2.30, 0.30, 2.0, inner=0.06, ends=(True, True))
         village.trodden(b, m - 1.95, m + 1.95, 0.98, 2.95, 4.2, [((m - 0.2, 0.95), (m + 0.3, 3.0)), ((m + 0.2, 0.95), (m - 1.2, 2.8)), ((m, 1.0), (m + 1.3, 2.7))], step=0.100)
         # Slabs and steps carry a trodden film, worn through where everybody walks.
-        kit.snow_film(b, -0.10, m - 1.70, 0.05, 1.20, 0.086, 21.0, cover=0.50, step=0.125)
-        kit.snow_film(b, m + 1.70, W + 0.10, 0.05, 1.20, 0.086, 22.0, cover=0.54, step=0.125)
+        kit.snow_film(b, -0.10, m - 1.70, 0.05, 1.20, 0.086, 21.0, cover=0.50, step=0.140)
+        kit.snow_film(b, m + 1.70, W + 0.10, 0.05, 1.20, 0.086, 22.0, cover=0.54, step=0.140)
         kit.snow_film(b, m - 1.42, m + 1.42, 0.12, 0.50, BASE - 0.012, 23.0, cover=0.44, lanes=((m, 0.55),), step=0.076, thick=0.014)
         kit.snow_film(b, m - 1.63, m + 1.63, 0.54, 0.96, BASE - 0.160, 24.0, cover=0.52, lanes=((m, 0.60),), step=0.076, thick=0.016)
         rng2 = random.Random(77)
@@ -205,7 +205,7 @@ def dining_window(b, x0, y0, x1, y1):
     r, m = (x1 - x0) / 2, (x0 + x1) / 2
     spring = y1 - r
     oak, sash, f = "TrimJoinery:stain", "TrimJoinery:cream", 0.075
-    kit.glazing(b, x0, y0, x1, y1, back + 0.028, "glassLace", 4, 5)
+    kit.glazing(b, x0, y0, x1, y1, back + 0.028, "glassLace", 4, 5, backing=True)
     front = back + 0.105
     for a, c, e, g, z, sides in ((x0, y0, x0 + f, spring, front, "r"), (x1 - f, y0, x1, spring, front, "l"), (x0 + f, y0, x1 - f, y0 + f, front - 0.004, "t"), (x0, spring - 0.055, x1, spring + 0.055, front + 0.022, "tb")):
         kit.member(b, a, c, e, g, back, z, oak, 0.008, sides=sides)
@@ -241,7 +241,7 @@ def entrance(b, rng):
     x0, y0, x1, y1, _ = PORTAL
     r, m, spring, d = (x1 - x0) / 2, (x0 + x1) / 2, y1 - (x1 - x0) / 2, -0.24
     village.stone_arch(b, x0, y0, x1, y1, back=-0.30)
-    kit.glazing(b, x0, spring, x1, y1, d - 0.03, "glassDark", 4, 1)
+    kit.glazing(b, x0, spring, x1, y1, d - 0.03, "glassDark", 4, 1, backing=True)
     # One wrought design before the glass: a half sun, its rays ending in pairs of curls, inside a double ring.
     iron, z = "TrimJoinery:iron", d + 0.035
     for q, thick in ((r - 0.035, 0.011), (r - 0.085, 0.007), (0.15, 0.010)):
@@ -352,7 +352,7 @@ def lights(b, x0, x1, y0, y1, count, oak, sash):
         if k:
             kit.member(b, a - 0.032, y0, a + 0.032, y1, 0.0, 0.082, oak, 0.007, sides="lr")
         a, c = a + (0.032 if k else 0.0), c - (0.032 if k < count - 1 else 0.0)
-        kit.glazing(b, a, y0, c, y1, 0.012, "glassLace", 2, 3)
+        kit.glazing(b, a, y0, c, y1, 0.012, "glassLace", 2, 3, backing=True)
         s, z = 0.036, 0.050
         for p, q, u, v, sides in ((a, y0, a + s, y1, "r"), (c - s, y0, c, y1, "l"), (a + s, y0, c - s, y0 + s * 1.3, "t"), (a + s, y1 - s, c - s, y1, "b")):
             kit.member(b, p, q, u, v, 0.0, z, sash, 0.005, sides=sides)

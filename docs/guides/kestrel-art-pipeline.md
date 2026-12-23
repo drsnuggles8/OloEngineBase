@@ -156,11 +156,11 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 A `Prop`'s pivot is the middle of all of it, snow and all. Where the pivot has to be the place it stands (a signpost, a flag, a
 pair of skis in the snow), the part is an `AnchoredProp`; a `Mast` is the same for what is tall and let 1.3 m into the ground.
 
-Library maps have limits of their own: no map larger than 2048, 240 MiB for the whole folder (229 MiB on 2026-12-23). In
-the packed game a second building with the same materials costs no texture memory, because its maps are found by
-their asset handle, and each handle is loaded once; so every library map must be in `AssetRegistry.oar`. A run from
-loose files (the editor, the test binary) loads a map again for every model that names it, and uncompressed: read in the
-source on 2026-12-23 (`Model::LoadMaterialTextures`, `RealizeTexture`), not measured. Judge texture memory in a packed build.
+Library maps have limits of their own: no map larger than 2048, 240 MiB for the whole folder (229 MiB on 2026-12-23).
+Every library map must be in `AssetRegistry.oar`: the packed game finds a map by its asset handle and loads each handle
+once, so a second building with the same materials costs no texture memory. In a run from loose files (the editor, the
+test binary), models that name one file also share its texture (`Texture2D::CreateShared`), but the maps are uncompressed
+there and take three to four times the memory. Judge texture memory in a packed build.
 
 ## Trim sheets
 
