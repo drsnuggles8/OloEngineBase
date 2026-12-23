@@ -147,7 +147,7 @@ def under_snow(b, walls):
         kit.snow_roof(b, ROOF, 0.27, seed=6.6, nz=18, ns=26, holes=[(FRONT + HIGH - REAR - 0.42, 1.05, 0.22)])
         kit.icicles(b, ROOF, random.Random(2), count=12, longest=0.26)
     kit.snow_cap(b, 1.62 - 0.33, 1.62 + 0.33, FRONT + 0.89, FRONT + 1.55, 1.062, 0.11, 2.0, n=6)
-    kit.snow_foot(b, 1.62, FRONT + 1.22, radius=0.42, height=0.10)
+    kit.snow_foot(b, 1.62, FRONT + 1.22, radius=0.62, height=0.27)
     with walls["right"]:
         kit.sill_snow(b, 0.70, 1.50, 1.35, 1.0, reveal=0.05)
     with walls["back"]:

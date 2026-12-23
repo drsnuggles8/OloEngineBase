@@ -195,7 +195,7 @@ def entrance(b, portal, rng, snow):
             kit.snow_film(b, m + cuts[0] + 0.03, m + cuts[-1] - 0.03, near + (0.10 if far < 0.7 else 0.60), far - 0.02, top - 0.002, 31.0 + top, cover=0.50, lanes=((m, 0.60),), step=0.100, thick=0.030)
     b.approach("steps", (m - 1.3, y0 + 0.15, 0.40), (m + 1.3, y0 + 1.55, 2.1))
     if snow:  # the sexton has shovelled the way to the door
-        village.trodden(b, m - 0.95, m + 0.95, 1.08, 3.7, 5.1, [((m - 0.1, 1.1), (m + 0.1, 3.7)), ((m + 0.2, 1.1), (m - 0.2, 3.6))], step=0.090)
+        village.trodden(b, m - 0.95, m + 0.95, 1.08, 3.7, 5.1, [((m - 0.1, 1.1), (m + 0.1, 3.7)), ((m + 0.2, 1.1), (m - 0.2, 3.6))], step=0.100)
         village.windrow(b, m - 4.0, m - 1.35, 0.85, 2.15, 0.30, 6.0)
         village.windrow(b, m + 1.35, m + 4.1, 0.85, 2.15, 0.27, 7.0)
 
@@ -247,7 +247,7 @@ def ledge(b, low, high, seed):
 
 def under_snow(b):
     """A steep roof keeps a thin cover; the rest has slid down beside the walls."""
-    kit.snow_roof(b, ROOF, 0.26, seed=7.9, nz=12, ns=16, held=1.0)
+    kit.snow_roof(b, ROOF, 0.24, seed=7.9, nz=17, ns=22, held=0.72, relief=1.8)
     kit.icicles(b, ROOF, random.Random(6), count=10, longest=0.40)
 
     def bank(side, x):
@@ -255,9 +255,9 @@ def under_snow(b):
             return 0.05 + 0.36 * kit.smooth01((1.3 - x) / 1.0) + 0.36 * kit.smooth01((x - 2 * W + 1.3) / 1.0)
         return {"right": 0.95, "back": 0.70, "left": 0.95}[side]
 
-    kit.snow_bank(b, (-W - 0.05, NZ0 - 0.05, W + 0.05, NZ1 + 0.05), (-6.6, -11.9, 6.6, 7.4), bank, 5.5, step=0.62, rows=8, hollow=0.05)
+    kit.snow_bank(b, (-W - 0.05, NZ0 - 0.05, W + 0.05, NZ1 + 0.05), (-6.6, -11.9, 6.6, 7.4), bank, 5.5, step=0.74, rows=8, hollow=0.05)
     kit.snow_bank(b, (-2.2, -10.35, 2.2, NZ0 - 1.0), (-5.2, -12.3, 5.2, NZ0 + 0.2), lambda side, x: 0.75, 8.1, step=0.90, rows=7, hollow=0.05)
-    kit.snow_bank(b, (-T - 0.05, TZ0, T + 0.05, TZ1 + 0.05), (-4.2, 3.2, 4.2, 11.6), lambda side, x: 0.03 if side == "front" else 0.40, 2.9, step=0.55, rows=8, hollow=0.05)
+    kit.snow_bank(b, (-T - 0.05, TZ0, T + 0.05, TZ1 + 0.05), (-4.2, 3.2, 4.2, 11.6), lambda side, x: 0.03 if side == "front" else 0.40, 2.9, step=0.66, rows=7, hollow=0.05)
     for side in (-1, 1):  # between tower and nave
         kit.snow_drift(b, side * T, NZ1, side, 1, 2.6, 0.56, 3.0 + side)
 

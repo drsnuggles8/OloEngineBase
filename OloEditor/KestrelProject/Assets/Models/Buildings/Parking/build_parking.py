@@ -46,11 +46,11 @@ def rut(z, deep):
     return -deep * sum(math.exp(-(((z - r) / 0.12) ** 2)) - 0.35 * math.exp(-(((abs(z - r) - 0.21) / 0.07) ** 2)) for r in RUTS)
 
 
-def border(b):
+def border(b, top=0.075):
     """The rubble wall the yard stands on where the ground falls away."""
     for origin, yaw, length in (((-HX, 0, HZ), 0, 2 * HX), ((HX, 0, HZ), 90, 2 * HZ), ((HX, 0, -HZ), 180, 2 * HX), ((-HX, 0, -HZ), 270, 2 * HZ)):
         with kit.Wall(b, origin, yaw, length) as w:
-            village.rubble_wall(b, w, 0.0, 0.075, (), below=kit.FOUNDATION, rough=0.0, cell=2.4, proud=0.0)
+            village.rubble_wall(b, w, min(0.0, top - 0.05), top, (), below=kit.FOUNDATION, rough=0.0, cell=2.4, proud=0.0)
 
 
 def summer() -> art.Builder:
@@ -99,33 +99,29 @@ def summer() -> art.Builder:
 
 def winter() -> art.Builder:
     b = art.Builder(finish=True)
-    border(b)
+    border(b, top=-0.02)  # the snow runs out over it
 
     def ridge(x, z):
         """0 in the yard, up to 1 on a ridge: behind both rows, and heaped at the closed end of the aisle."""
         wander = 0.35 * kit.ripple(x * 0.5, 0.0, 3.0 if z > 0 else 7.0)
-        back = kit.smooth01((abs(z) - (STOP - 0.15 + wander)) / 0.75) * kit.smooth01((HZ - 0.03 - abs(z)) / 0.55)
+        back = kit.smooth01((abs(z) - (STOP - 0.15 + wander)) / 0.75) * kit.smooth01((HZ + 0.10 - abs(z)) / 0.75)
         heap = kit.smooth01((x - (HX - 2.6 + 0.5 * kit.ripple(z * 0.6, 1.0, 5.0))) / 0.9) * kit.smooth01((HX - 0.05 - x) / 0.6) * kit.smooth01((HZ - 0.4 - abs(z)) / 0.5)
         return max(back * kit.smooth01((HX - 0.1 - abs(x)) / 0.5), heap)
 
     def height(x, z):
         r = ridge(x, z)
-        clods = 0.12 * kit.ripple(x * 2.6, z * 2.6, 1.0) + 0.06 * kit.ripple(x * 6.1, z * 5.3, 2.0)
+        clods = 0.11 * kit.wild(x / 1.5, z / 1.1, 1.0) + 0.09 * kit.wild(x / 4.0, z / 3.0, 2.0)  # no finer than the grid can carry
         edge = min(HX - abs(x), HZ - abs(z))
         flat = 0.085 + (0.022 * kit.ripple(x * 0.5, z * 0.5, 6.0) + rut(z, 0.050 * (0.75 + 0.25 * kit.ripple(x * 0.4, z, 8.0))) * kit.smooth01((HX - 3.2 - x) / 1.5)) * kit.smooth01(edge / 0.6)
-        return min(0.56, flat + r * (0.36 + clods))
+        return min(0.56, (flat + r * (0.40 + clods)) * kit.smooth01(edge / 0.5) - 0.012 * (1 - kit.smooth01(edge / 0.2)))
 
-    surface(b, lines(HX, 0.62, ()), sorted({*lines(HZ, 1.0, RUTS), *(s * v for s in (-1, 1) for v in (9.7, 10.1, 10.4, 10.75, 11.1, 11.4, 11.65, 11.85))}), height, lambda x, z: "SnowSettled" if ridge(x, z) > 0.12 else "SnowPacked")
+    surface(b, sorted({*lines(HX, 0.46, ()), *(s * v for s in (-1, 1) for v in (15.62, 15.80))}), sorted({*lines(HZ, 1.0, RUTS), *(s * v for s in (-1, 1) for v in (9.7, 10.1, 10.4, 10.75, 11.1, 11.4, 11.62, 11.80))}), height, lambda x, z: "SnowSettled" if ridge(x, z) > 0.12 else "SnowPacked")
     # Lumps the plough broke off, along the foot of the ridges.
     rng = random.Random(1960)
-    for _ in range(64):
+    for _ in range(20):
         side = rng.choice((-1, 1))
-        x, z = rng.uniform(-HX + 0.6, HX - 3.0), side * (STOP - rng.uniform(0.15, 0.75))
-        size = rng.uniform(0.12, 0.30)
-        made = village.boulder(b, (x, height(x, z) + size * 0.22, z), (size * rng.uniform(0.9, 1.4), size * 0.8, size), rng.randrange(10**6), steps=0)
-        b._paint(made, "SnowSettled", True)
-        for f in made:
-            f[b._explicit] = 0
+        x, z = rng.uniform(-HX + 0.6, HX - 3.0), side * (STOP - rng.uniform(0.10, 0.80))
+        village.clods(b, [(x, z)], rng, height(x, z))
     for x, z in ((-HX + 0.55, 4.2), (-HX + 0.55, -4.2)):
         village.boulder(b, (x, 0.20, z), (0.75, 0.55, 0.62), round(abs(x * 100 + z)), steps=2)
         kit.snow_foot(b, x, z, radius=0.42, height=0.13, y=0.07)

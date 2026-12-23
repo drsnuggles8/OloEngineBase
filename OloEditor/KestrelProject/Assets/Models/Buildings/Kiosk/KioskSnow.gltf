@@ -629,11 +629,11 @@
   {
    "bufferView": 32,
    "componentType": 5126,
-   "count": 2653,
+   "count": 2661,
    "max": [
     2.3299999237060547,
     3.394524097442627,
-    2.3299999237060547
+    2.4618427753448486
    ],
    "min": [
     -2.3299999237060547,
@@ -645,13 +645,13 @@
   {
    "bufferView": 33,
    "componentType": 5126,
-   "count": 2653,
+   "count": 2661,
    "type": "VEC3"
   },
   {
    "bufferView": 34,
    "componentType": 5126,
-   "count": 2653,
+   "count": 2661,
    "type": "VEC2"
   },
   {
@@ -890,56 +890,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 31836,
+   "byteLength": 31932,
    "byteOffset": 482544,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 31836,
-   "byteOffset": 514380,
+   "byteLength": 31932,
+   "byteOffset": 514476,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 21224,
-   "byteOffset": 546216,
+   "byteLength": 21288,
+   "byteOffset": 546408,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 23106,
-   "byteOffset": 567440,
+   "byteOffset": 567696,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 3120,
-   "byteOffset": 590548,
+   "byteOffset": 590804,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3120,
-   "byteOffset": 593668,
+   "byteOffset": 593924,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2080,
-   "byteOffset": 596788,
+   "byteOffset": 597044,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 780,
-   "byteOffset": 598868,
+   "byteOffset": 599124,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 599648,
+   "byteLength": 599904,
    "uri": "KioskSnow.bin"
   }
  ],

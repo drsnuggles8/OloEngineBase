@@ -181,12 +181,13 @@ def snow_drift(b: Builder, x: float, z: float, ix: int, iz: int, reach: float, h
     b.sheet(point, cells, cells, SNOW, facing=(0, 1, 0))
 
 
-def snow_roof(b: Builder, roof, depth: float, seed: float, over: float = 0.07, holes=(), nz: int = 26, ns: int = 34, bare: float = 0.0, held: float = 0.0):
+def snow_roof(b: Builder, roof, depth: float, seed: float, over: float = 0.07, holes=(), nz: int = 26, ns: int = 34, bare: float = 0.0, held: float = 0.0, relief: float = 1.0):
     """The winter's snow on a roof, about `depth` deep at mid-slope.
 
     Its rim wanders: over the eave it hangs out up to 15 cm and sags, elsewhere it has pulled back and shows the shingles; along the
     rakes the wind has cut it lower. Where it broke, two layers show. `holes` are (x, z, radius) melt rings round chimneys, `bare`
-    metres below the ridge of an iron roof are free of it. With `held` of 1 it has nowhere slid back from the eave. `nz` by `ns` cells cover the inside; the rim has its own.
+    metres below the ridge of an iron roof are free of it. With `held` of 1 it has nowhere slid back from the eave. `relief`: how
+    much the wind has shaped it, for a large plain roof. `nz` by `ns` cells cover the inside; the rim has its own.
     """
     two = len(roof.sides) == 2
     inner = max(4, round(ns / 2 if two else ns))
@@ -207,7 +208,7 @@ def snow_roof(b: Builder, roof, depth: float, seed: float, over: float = 0.07, h
 
     def full(side: int, s: float, z: float) -> float:
         x = side * s
-        t = depth * (0.88 + 0.34 * wild(x / 2.1, z / 2.1, seed) + 0.17 * wild(x / 0.75, z / 0.75, seed + 1) + 0.06 * wild(x / 0.24, z / 0.24, seed + 2))
+        t = depth * (0.88 + relief * (0.34 * wild(x / 2.1, z / 2.1, seed) + 0.17 * wild(x / 0.75, z / 0.75, seed + 1)) + 0.06 * wild(x / 0.24, z / 0.24, seed + 2))
         if bare:
             t *= smooth01((s - bare * (1 + 0.42 * wild(z / 1.2, side * 3.0, seed + 3)) - 0.24 * wild(z / 0.45, s / 0.45, seed + 4)) / 0.75)
         if not two:
