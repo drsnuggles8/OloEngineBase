@@ -63,6 +63,9 @@ namespace Kestrel::GuestMotion
             "GetOff",
             "GlideOut",
             "Lie",
+            "GetUp",
+            "RestOnBack",
+            "StepBackIn",
         };
 
         [[nodiscard]] nlohmann::json ReadJson(const std::filesystem::path& path)

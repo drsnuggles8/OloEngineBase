@@ -77,6 +77,10 @@ namespace Kestrel::GuestMotion
         GetOff,
         GlideOut,
         Lie,
+        // Up again after a fall (LiesAs in GuestCrowd.cpp).
+        GetUp,
+        RestOnBack,
+        StepBackIn,
         Count
     };
     inline constexpr u32 kClipCount = static_cast<u32>(Clip::Count);
