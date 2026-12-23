@@ -117,6 +117,11 @@ def valley(snow: float = 0.0) -> art.Builder:
         with walls["right"]:
             slope.snow_pad(b, 4.36, 5.68, 0.10, 0.46, 0.468, 0.10, 3.0)
             slope.snow_line(b, (0.05, 2.12, 0.03), (1.95, 2.12, 0.03), 0.10, 0.12, 2.0)
+    st.snow_shovel(b, (HALF + 0.42, 0.0, -1.70), (HALF + 0.17, 1.30, -1.78))
+    if snow:
+        slope.snow_heap(b, HALF + 1.55, 2.35, 0.55, 1.05, 0.44, 33.0, yaw=-5.0, below=1.4, rings=14, sides=36)
+        for cx, cz, spread, count, size in ((HALF + 1.4, 2.2, 1.2, 9, 0.080), (0.5, z1 + 0.75, 1.6, 7, 0.055)):
+            slope.snow_clods(b, rng, cx, cz, spread, count, size)
     return b
 
 
@@ -192,6 +197,11 @@ def top(snow: float = 0.0) -> art.Builder:
         slope.snow_mound(b, 0.0, 4.42, 1.75, 1.25, 0.50, 7.0, below=st.DEEP * 0.4)
         with walls["right"]:
             slope.snow_pad(b, 0.50, 1.80, 0.10, 0.46, 0.468, 0.10, 3.0)
+    st.snow_shovel(b, (HALF + 0.42, 0.0, 1.15), (HALF + 0.17, 1.30, 1.05))
+    if snow:
+        slope.snow_heap(b, 4.6, z0 - 1.25, 1.25, 0.50, 0.42, 36.0, yaw=4.0, below=1.4, rings=14, sides=36)
+        for cx, cz, spread, count, size in ((4.4, z0 - 1.1, 1.3, 9, 0.075), (0.0, z0 - 0.6, 1.5, 6, 0.050)):
+            slope.snow_clods(b, rng, cx, cz, spread, count, size)
     return b
 
 

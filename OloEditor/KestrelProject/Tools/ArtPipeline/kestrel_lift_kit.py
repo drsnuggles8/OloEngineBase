@@ -54,9 +54,53 @@ TOWER_FOUNDATION = 1.3
 STATION_FOUNDATION = 2.1
 
 
+def cast(b: Builder, center, size, bevel: float = 0.03, material: str = CONCRETE):
+    """A cast block, cut into pieces no larger than the concrete strip on the sheet is wide (0.25 m): stretched over a whole block that strip smears
+    into streaks. The upper courses show, what is under the ground is one piece. Its upper edges and corners are chamfered, its foot is open."""
+    from kestrel_art import from_blender
+
+    (cx, cy, cz), (w, h, d) = center, size
+    y1, y0, hx, hz, e = cy + h / 2, cy - h / 2, w / 2, d / 2, min(bevel, w / 4, d / 4, h / 3)
+    step = 0.24
+
+    def face(points, out):
+        f = b.poly(points, material)
+        f.normal_update()
+        if from_blender(f.normal).dot(b.direction(out)) < 0:
+            f.normal_flip()
+
+    # The top, in strips along its longer side, with the chamfer round it.
+    ix, iz = hx - e, hz - e
+    along_x = w >= d
+    n = max(1, math.ceil(2 * (iz if along_x else ix) / step))
+    for i in range(n):
+        p, q = -1 + 2 * i / n, -1 + 2 * (i + 1) / n
+        ring = [(-ix, p * iz), (ix, p * iz), (ix, q * iz), (-ix, q * iz)] if along_x else [(p * ix, -iz), (q * ix, -iz), (q * ix, iz), (p * ix, iz)]
+        face([(cx + px, y1, cz + pz) for px, pz in ring], (0, 1, 0))
+    rows = [y1 - e]
+    while rows[-1] - y0 > step and len(rows) < 5:
+        rows.append(rows[-1] - step)
+    if rows[-1] - y0 > 0.02:
+        rows.append(y0)
+    plan = [(-ix, -hz), (ix, -hz), (hx, -iz), (hx, iz), (ix, hz), (-ix, hz), (-hx, iz), (-hx, -iz)]
+    top = [(-ix, -iz), (ix, -iz), (ix, -iz), (ix, iz), (ix, iz), (-ix, iz), (-ix, iz), (-ix, -iz)]
+    for i in range(8):
+        j = (i + 1) % 8
+        (ax, az), (bx, bz) = plan[i], plan[j]
+        out = ((ax + bx) / 2 / hx, 0.0, (az + bz) / 2 / hz)
+        ring = [(cx + ax, y1 - e, cz + az), (cx + bx, y1 - e, cz + bz), (cx + top[j][0], y1, cz + top[j][1]), (cx + top[i][0], y1, cz + top[i][1])]
+        face(ring if math.dist(ring[2], ring[3]) > 1e-6 else ring[:3], (out[0], 1.0, out[2]))
+        cuts = max(1, math.ceil(math.dist(plan[i], plan[j]) / 1.9))  # the strip repeats every two metres
+        for hi, lo in zip(rows, rows[1:]):
+            for c in range(cuts):
+                s, u = c / cuts, (c + 1) / cuts
+                p, q = (ax + (bx - ax) * s, az + (bz - az) * s), (ax + (bx - ax) * u, az + (bz - az) * u)
+                face([(cx + p[0], hi, cz + p[1]), (cx + q[0], hi, cz + q[1]), (cx + q[0], lo, cz + q[1]), (cx + p[0], lo, cz + p[1])], out)
+
+
 def footing(b: Builder, x: float, z: float, size: float, top: float, depth: float = TOWER_FOUNDATION):
     """A cast pad: chamfered above ground, reaching deep enough for the slopes a tower may stand on."""
-    b.box((x, (top - depth) / 2, z), (size, top + depth, size), CONCRETE, bevel=0.035)
+    cast(b, (x, (top - depth) / 2, z), (size, top + depth, size), 0.035)
 
 
 def lattice_mast(b: Builder, half: float, foot: float, top: float, panels: int, leg: float = 0.085, brace: float = 0.05, material: str = GREEN):

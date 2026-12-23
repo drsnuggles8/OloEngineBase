@@ -350,8 +350,8 @@ def at_work(b: art.Builder):
 
             def cake(u: float, v: float, z=z, y=y, nz=nz, ny=ny, k=k, most=most):
                 a, c = 2 * u - 1, 2 * v - 1
-                here = most * (0.62 + 1.15 * wild(a * 2.1 + k * 0.7, k * 0.9, 3.0 + side) + 0.35 * wild(a * 6.0, c * 1.5 + k, 4.0))  # gone in places down to the rubber
-                up = 0.034 * min(1.0, max(0.0, here)) * (1 - 0.55 * abs(c) ** 3) + 0.010 * wild(a * 9.0 + k, c * 2.4, 5.0) * smooth01(here * 2) - 0.004
+                here = smooth01(most * (0.66 + 1.25 * wild(a * 1.3 + k * 0.7, k * 0.9, 3.0 + side) + 0.10 * wild(a * 5.0, c * 1.2 + k, 4.0)) * 1.25)  # gone in places down to the rubber, in one piece
+                up = here * (0.031 * (1 - 0.70 * c * c) + 0.013 * wild(a * 7.0 + k, c * 1.8, 5.0)) - 0.007 * (1 - here)
                 return (x + a * (0.262 + 0.030 * wild(k * 1.1, a * 2.0, 6.0)), y - nz * c * 0.070 + ny * up, z + ny * c * 0.070 + nz * up)
 
             b.sheet(cake, 15, 3, slope.SNOW, facing=(0, ny, nz))

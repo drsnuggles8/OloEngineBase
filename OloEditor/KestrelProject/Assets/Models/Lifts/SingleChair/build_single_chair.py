@@ -52,7 +52,7 @@ def chair() -> art.Builder:
 
 def base(b: art.Builder, x: float, z: float, top: float, width: float, depth: float, bevel: float):
     """A concrete foundation block from `top` down to wherever sloping ground may lie."""
-    b.box((x, (top - DEEP) / 2, z), (width, top + DEEP, depth), lift.CONCRETE, bevel=bevel)
+    lift.cast(b, (x, (top - DEEP) / 2, z), (width, top + DEEP, depth), bevel)
 
 
 def hut(b: art.Builder, rng, width: float, depth: float, wall: float, ridge: float, over: float, windows, door, storey: float | None = None, plinth: float = 0.35, snow: float = 0.0, seed: float = 5.0, limit=None, clear=(0.0, 0.0), melt=()):
@@ -191,7 +191,7 @@ def top(snow: float = 0.0) -> art.Builder:
     for sx in (-0.09, 0.09):
         b.box((sx, 4.84, z - 0.02), (0.02, 0.26, 0.30), lift.GREEN, bevel=0.004)
     for k in range(4):
-        b.box((0, 1.15 + k * 0.30, z), (0.98, 0.285, 0.62), lift.CONCRETE, bevel=0.022)
+        lift.cast(b, (0, 1.15 + k * 0.30, z), (0.98, 0.285, 0.62), 0.022)
     b.tube((0, 1.0, z), (0, 2.55, z), 0.028, lift.ZINC, sides=8)
     b.tube((0, 2.55, z), (0, 4.70, z + 0.21), 0.013, "TrimLift:rope", sides=6, caps=False)
     b.pipe([(0, 5.10, z - 0.02), (0, 1.02, 1.05)], 0.013, "TrimLift:rope", sides=6, caps=False)

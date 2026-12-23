@@ -27,7 +27,7 @@ PLANKS = kit.GREY  # a station takes its boards from the sheet its walls use
 
 def block(b: Builder, x: float, z: float, top: float, width: float, depth: float, bevel: float = 0.035):
     """A concrete foundation from `top` down to wherever sloping ground may lie."""
-    b.box((x, (top - DEEP) / 2, z), (width, top + DEEP, depth), CONCRETE, bevel=bevel)
+    lift.cast(b, (x, (top - DEEP) / 2, z), (width, top + DEEP, depth), bevel)
 
 
 def fence(b: Builder, points, rng: random.Random, side: int = 1, snow: float = 0.0):
@@ -163,8 +163,8 @@ def guide_post(b: Builder, half: float, rope: float, z: float, foot: float, abov
     stands on a floor)."""
     arm = rope + (PIN_OFF if above else -PIN_OFF)
     if deep:
-        b.box((0, (foot - deep) / 2, z), (0.80, foot + deep, 0.80), CONCRETE, bevel=0.035)
-        b.box((0, (foot - deep) / 2, z + way * rake), (0.60, foot + deep, 0.60), CONCRETE, bevel=0.035)
+        lift.cast(b, (0, (foot - deep) / 2, z), (0.80, foot + deep, 0.80), 0.035)
+        lift.cast(b, (0, (foot - deep) / 2, z + way * rake), (0.60, foot + deep, 0.60), 0.035)
     b.section((0, foot, z), (0, arm + 0.12, z), lift.i_beam(0.20, 0.18, 0.010, 0.014), GREEN, up=(0, 0, 1))
     b.box((0, foot + 0.011, z), (0.42, 0.022, 0.42), GREEN, bevel=0.003)
     anchor_bolts(b, 0, foot + 0.022, z, 0.33, 0.33, 0.014)
@@ -352,7 +352,7 @@ def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float,
 def weight_stack(b: Builder, x: float, z: float, bottom: float, blocks: int, width: float = 0.96, depth: float = 0.60, tall: float = 0.28):
     """The tension weight: concrete blocks threaded on two rods under a lifting beam. Returns the eye's height."""
     for k in range(blocks):
-        b.box((x, bottom + tall * (k + 0.5), z), (width, tall - 0.014, depth), CONCRETE, bevel=0.020)
+        lift.cast(b, (x, bottom + tall * (k + 0.5), z), (width, tall - 0.014, depth), 0.020)
     top = bottom + blocks * tall
     for sx in (-1, 1):
         b.tube((x + sx * width * 0.32, bottom - 0.05, z), (x + sx * width * 0.32, top + 0.17, z), 0.022, ZINC, sides=8)
@@ -523,7 +523,7 @@ def hall(b: Builder, rng: random.Random, half: float, z0: float, z1: float, plat
 def tension_carriage(b: Builder, half: float, z0: float, z1: float, floor: float):
     """Two rails on concrete sills and the four-wheeled frame the return wheel stands on. Returns the frame's top."""
     for sx in (-1, 1):
-        b.box((sx * half, floor + 0.09, (z0 + z1) / 2), (0.42, 0.18, z1 - z0 + 0.15), CONCRETE, bevel=0.03)
+        lift.cast(b, (sx * half, floor + 0.09, (z0 + z1) / 2), (0.42, 0.18, z1 - z0 + 0.15), 0.03)
         rail = floor + 0.18
         b.section((sx * half, rail + 0.09, z0), (sx * half, rail + 0.09, z1), lift.i_beam(0.18, 0.12, 0.016, 0.018), WORN)
         for z in (z0 + 0.04, z1 - 0.04):

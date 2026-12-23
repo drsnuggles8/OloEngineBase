@@ -70,7 +70,7 @@ def wooden(snow: float = 0.0) -> art.Builder:
     b = art.Builder(finish=True)
     half, top = 0.072, 4.30
     # The block, the base plate with its anchors, and the shoe that keeps the wood out of the wet.
-    b.box((0, (0.09 - DEEP) / 2, 0), (0.36, 0.09 + DEEP, 0.36), lift.CONCRETE, bevel=0.022)
+    lift.cast(b, (0, (0.09 - DEEP) / 2, 0), (0.36, 0.09 + DEEP, 0.36), 0.022)
     b.box((0, 0.098, 0), (0.25, 0.016, 0.25), IRON, bevel=0.003)
     for sx in (-1, 1):
         for sz in (-1, 1):
@@ -157,7 +157,7 @@ def cast(snow: float = 0.0) -> art.Builder:
     """The village's post: an octagonal foot with its little door, a fluted shaft, a ladder rest, and the crook with the lamp."""
     b = art.Builder(finish=True)
     up = (0, 1, 0)
-    b.box((0, (0.045 - DEEP) / 2, 0), (0.46, 0.045 + DEEP, 0.46), lift.CONCRETE, bevel=0.020)
+    lift.cast(b, (0, (0.045 - DEEP) / 2, 0), (0.46, 0.045 + DEEP, 0.46), 0.020)
     b.box((0, 0.056, 0), (0.355, 0.022, 0.355), CAST, bevel=0.005)
     for sx in (-1, 1):
         for sz in (-1, 1):

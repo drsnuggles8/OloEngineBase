@@ -307,29 +307,29 @@
   {
    "bufferView": 16,
    "componentType": 5126,
-   "count": 7602,
+   "count": 7659,
    "max": [
     1.1346057653427124,
     2.123910665512085,
-    1.6636910438537598
+    1.6685510873794556
    ],
    "min": [
     -1.1423367261886597,
     0.010526543483138084,
-    -1.6750715970993042
+    -1.6781271696090698
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 17,
    "componentType": 5126,
-   "count": 7602,
+   "count": 7659,
    "type": "VEC3"
   },
   {
    "bufferView": 18,
    "componentType": 5126,
-   "count": 7602,
+   "count": 7659,
    "type": "VEC2"
   },
   {
@@ -438,32 +438,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 91224,
+   "byteLength": 91908,
    "byteOffset": 2050948,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 91224,
-   "byteOffset": 2142172,
+   "byteLength": 91908,
+   "byteOffset": 2142856,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 60816,
-   "byteOffset": 2233396,
+   "byteLength": 61272,
+   "byteOffset": 2234764,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 47448,
-   "byteOffset": 2294212,
+   "byteOffset": 2296036,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 2341660,
+   "byteLength": 2343484,
    "uri": "GroomerSnow.bin"
   }
  ],

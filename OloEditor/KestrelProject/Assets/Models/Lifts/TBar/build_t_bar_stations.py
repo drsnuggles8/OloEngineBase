@@ -139,6 +139,15 @@ def valley(snow: float = 0.0) -> art.Builder:
         slope.snow_mound(b, -2.72, 2.05, 0.55, 0.60, 0.24, 9.0, below=st.DEEP * 0.4)
         for k, (x, z) in enumerate(((2.86, 0.62), (2.90, 2.10), (2.88, 3.55), (-2.74, 2.55), (-2.80, 3.70))):
             slope.snow_mound(b, x, z, 0.36, 0.40, 0.16, 12.0 + k, below=0.8)
+    st.snow_shovel(b, (1.42, 0.0, -2.72), (1.36, 1.30, -2.92))
+    if snow:
+        st.rime(b, WHEEL, RADIUS, top=0.053, wide=0.085, seed=5.0)
+        for side in (-1, 1):
+            slope.snow_line(b, (side * RADIUS, UNDER - 0.004, 0.35), (side * RADIUS, UNDER - 0.004, GUIDE + 0.32), 0.095, snow * 0.16, 41.0 + side)
+        slope.snow_heap(b, 3.55, -0.9, 0.60, 1.30, 0.46, 23.0, yaw=5.0, below=1.2, rings=14, sides=36)
+        slope.snow_heap(b, -1.75, 3.9, 1.05, 0.50, 0.34, 26.0, yaw=-8.0, below=1.2, rings=11, sides=28)
+        for cx, cz, spread, count, size in ((3.4, -0.6, 1.3, 10, 0.080), (-1.5, 3.6, 1.1, 7, 0.060), (1.5, 1.9, 0.9, 5, 0.045)):
+            slope.snow_clods(b, rng, cx, cz, spread, count, size)
     return b
 
 
@@ -205,7 +214,7 @@ def top(snow: float = 0.0) -> art.Builder:
     with b.push((1.72, 0, 3.95), 180):
         st.shelter(b, rng, snow=snow * 0.8)
     lift.signal_post(b, 0.98, 0.0, 3.72)
-    b.box((0.98, -st.DEEP / 2, 3.72), (0.16, st.DEEP, 0.16), lift.CONCRETE)
+    lift.cast(b, (0.98, -st.DEEP / 2, 3.72), (0.16, st.DEEP, 0.16), 0.012)
     st.fence(b, [(-2.84, -3.30), (-2.84, -2.05)], rng, side=1, snow=snow * 0.35)
     if snow:
         for z, seed in ((front, 1.0), (back, 4.0)):
@@ -217,6 +226,13 @@ def top(snow: float = 0.0) -> art.Builder:
             slope.snow_mound(b, -2.84, -2.67 + sx * 0.62, 0.36, 0.40, 0.16, 12.0 + sx, below=0.8)
         slope.snow_mound(b, 0.0, wz, 1.05, 0.70, 0.36, 8.0, below=st.DEEP * 0.4)
         slope.snow_pad(b, -0.44, 0.44, wz - 0.21, wz + 0.21, 1.15 + 5 * 0.30 - 0.01, snow * 0.3, 2.0)
+    if snow:
+        st.rime(b, WHEEL, RADIUS, top=0.053, wide=0.085, seed=8.0)
+        for side in (-1, 1):
+            slope.snow_line(b, (side * (RADIUS - 0.40), UNDER - 0.004, front - 0.20), (side * (RADIUS - 0.40), UNDER - 0.004, -GUIDE - 0.30), 0.095, snow * 0.16, 43.0 + side)
+        slope.snow_heap(b, 3.35, 0.9, 0.50, 1.15, 0.42, 31.0, yaw=-6.0, below=1.2, rings=14, sides=36)
+        for cx, cz, spread, count, size in ((3.2, 0.7, 1.2, 9, 0.075), (0.9, -2.8, 1.0, 5, 0.045)):
+            slope.snow_clods(b, rng, cx, cz, spread, count, size)
     return b
 
 
