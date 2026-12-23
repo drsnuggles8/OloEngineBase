@@ -775,9 +775,11 @@ namespace OloEngine::RayTracing
         // instances stay in the TLAS at the old pose or with the old triangles.
         // The backend caps only the budgeted classes, so this is always a failure.
         // Remembered per structure: a frame whose deformed stream is untrusted asks
-        // for no build, and must not pass for a frame that caught up.
-        const auto stale = std::ranges::count_if(m_Blas, [this](const auto& entry)
-                                                 { return entry.second.Outdated && !entry.second.Budgeted && m_Backend->IsBlasResident(entry.first); });
+        // for no build, and must not pass for a frame that caught up. With neither,
+        // every structure was built or already matched, and nothing is scanned.
+        const bool caughtUp = everyBuildRecorded && untrustedDeformedOutputs.empty();
+        const auto stale = caughtUp ? 0 : std::ranges::count_if(m_Blas, [this](const auto& entry)
+                                                                { return entry.second.Outdated && !entry.second.Budgeted && m_Backend->IsBlasResident(entry.first); });
 
         const u32 instanceCount = static_cast<u32>(m_Instances.Num());
         const TlasBuildReason requested = DecideTlasBuild(m_PreviousInstanceCount, instanceCount, topologyChanged,
