@@ -2,8 +2,10 @@ Scene: KestrelStart
 Version: 2
 GameModule: Kestrel
 # The strategy camera flies above the cloud deck: keep the resort visible from there (#2151).
-# KestrelShell.olo carries the same value, so the menu stays on screen while this scene loads.
+# KestrelShell.olo carries the same render settings, so the menu stays on screen while this scene loads.
 PostProcessSettings: { CloudGroundFade: 1.0 }
+# The strategy camera has no lens that gets wet: no flakes or streaks across the picture (#2204).
+PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false }
 Entities:
   - Entity: 173000000000001
     TagComponent:
@@ -85,6 +87,7 @@ Entities:
           FadeStartDistance: 900
           LodTransitionSpread: 12
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 550
           DensityLodEndDistance: 1350
@@ -128,6 +131,7 @@ Entities:
           FadeStartDistance: 900
           LodTransitionSpread: 12
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 550
           DensityLodEndDistance: 1350
@@ -171,6 +175,7 @@ Entities:
           FadeStartDistance: 900
           LodTransitionSpread: 12
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 550
           DensityLodEndDistance: 1350

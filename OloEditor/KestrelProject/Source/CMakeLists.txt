@@ -190,6 +190,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelReferenceAssetsInGameTest.cpp
         Tests/KestrelMenuVisualEvidenceTest.cpp
         Tests/KestrelCloudFadeVisualEvidenceTest.cpp
+        Tests/KestrelClearPictureVisualEvidenceTest.cpp
         Tests/KestrelVisualCapture.h
 )
 

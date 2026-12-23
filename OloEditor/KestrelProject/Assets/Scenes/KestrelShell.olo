@@ -5,6 +5,7 @@ Credits: Assets/Credits/Credits.yaml
 # The same render settings as KestrelStart.olo: the runtime keeps this scene on screen while the
 # game's loads only when they match.
 PostProcessSettings: { CloudGroundFade: 1.0 }
+PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false }
 Entities:
   - Entity: 184600000000001
     TagComponent:
