@@ -2,6 +2,7 @@
 
     blender -b --factory-startup --offline-mode -t 4 --python film_people.py -- <film>[,<film>...] <folder>
         [--body=file.gltf] [--res=960x540] [--samples=12] [--fps=24] [--still=seconds] [--gpu=1]
+        [--bodies=folder] [--lifts=folder]
 
 Writes <folder>/<film>.mp4, and keeps the frames beside it until the film is whole, so a stopped film goes on
 where it was. Films are at the bottom of this file. The motion comes straight from the clip generators in
@@ -753,7 +754,12 @@ def film_work(scene, camera, bodies, fps):
 FRONT, GAME = (5.5, 8, 10), (5.5, 155, 30)
 
 
-def films(name, scene, camera, bodies, fps):
+def films(name, scene, camera, bodies, fps, models):
+    if name.startswith("lift-"):  # lift-rope-tow, lift-t-bar, lift-single-chair, lift-double-chair
+        sys.modules.setdefault("film_people", sys.modules[__name__])
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from film_lifts import film_lift
+        return film_lift(scene, camera, bodies, fps, name.removeprefix("lift-"), models)
     if name in ("abilities-gentle", "abilities-steep"):
         steep = name.endswith("steep")
         return side_by_side(scene, camera, bodies, abilities(steep), 28 if steep else 11, 2.8, (FRONT, GAME), fps)
@@ -824,12 +830,12 @@ def main():
         cache = {}
 
         def bodies(which, bare):
-            path = Path(flags["body"]) if flags.get("body") and not which else SKIER / ((which or "Loden") + "LOD0.gltf")
+            path = Path(flags["body"]) if flags.get("body") and not which else Path(flags.get("bodies", SKIER)) / ((which or "Loden") + "LOD0.gltf")
             if (path, bare) not in cache:
                 cache[path, bare] = Body(path, bare)
             return cache[path, bare]
 
-        show, total = films(name, scene, camera, bodies, fps)
+        show, total = films(name, scene, camera, bodies, fps, flags.get("lifts", PROJECT / "Assets" / "Models" / "Lifts"))
         frames = folder / (name + "-frames")
         frames.mkdir(parents=True, exist_ok=True)
         wanted = [min(int(float(s) * fps), total - 1) for s in flags["still"].split(",")] if "still" in flags else range(total)

@@ -1200,10 +1200,14 @@ namespace Kestrel::Tests
                     return isAt(0.0f) || isAt(0.5f) || isAt(1.0f) ? std::optional(0) : std::nullopt;
                 case BoardBar:
                 case BoardChair:
+                case BoardBarRight:
+                case BoardRope:
                     return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(1)
                                                                       : std::nullopt;
                 case Chair:
                 case TBar:
+                case TBarRight:
+                case RopeTow:
                     // Getting on ends, and getting off begins, in the first pose of these: at
                     // any other moment of the swing the legs would jump.
                     // Two frames of 1/30 s, no more: these are not in a hurry.
@@ -1292,6 +1296,7 @@ namespace Kestrel::Tests
                 Watched watch{ *m_Scene, built.Segment, count };
                 std::map<u64, GuestCrowd::Proxy> before;
                 std::set<u64> boarded, left;
+                std::set<GuestCrowd::Clip> played;
                 f32 widest = 0.0f;
                 f32 closest = 1.0e9f;
                 constexpr f64 frame = 1.0 / 30.0;
@@ -1305,6 +1310,7 @@ namespace Kestrel::Tests
                     for (const auto& [id, proxy] : now)
                     {
                         ASSERT_TRUE(std::isfinite(proxy.Position.x) && std::isfinite(proxy.Position.y) && std::isfinite(proxy.Yaw));
+                        played.insert(proxy.Pose);
                         const auto rider = watch.View.Cableways.Riders.find(Lifts::kGuestRiderBit | id);
                         if (rider != watch.View.Cableways.Riders.end())
                             (rider->second.Grip >= 0 ? boarded : left).insert(id);
@@ -1343,6 +1349,14 @@ namespace Kestrel::Tests
                 }
                 EXPECT_GE(boarded.size(), 20u);
                 EXPECT_GE(left.size(), 20u);
+                // Everybody holds what draws them up, with the hand on that side.
+                using enum GuestCrowd::Clip;
+                const bool two = type == "kestrel.lift.t_bar";
+                EXPECT_EQ(played.contains(TBar), two);
+                EXPECT_EQ(played.contains(TBarRight), two) << "the second of two has the stem on the right";
+                EXPECT_EQ(played.contains(BoardBarRight), two);
+                EXPECT_EQ(played.contains(RopeTow), type == "kestrel.lift.rope_tow");
+                EXPECT_EQ(played.contains(BoardRope), type == "kestrel.lift.rope_tow");
                 EXPECT_GT(widest, 0.05f) << "control: the riders do move";
                 EXPECT_GT(closest, 0.25f) << "nobody stands in another";
             }

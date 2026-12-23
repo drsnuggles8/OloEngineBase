@@ -59,6 +59,12 @@ CLIPS = (
     Clip("BoardBar", 2.00, False, FAST),
     Clip("BoardChair", 2.00, False),
     Clip("Attendant", 6.00, True),
+    # Two on a T-bar have its stem between them: these are for the one who has it on the right.
+    Clip("BoardBarRight", 2.00, False, FAST),
+    Clip("TBarRight", 2.00, True),
+    # The rope tow's handle comes past on the right, at the hip.
+    Clip("BoardRope", 2.00, False, FAST),
+    Clip("RopeTow", 2.00, True),
     # Whole linked turns (#1748), one set of four abilities for gentle and one for steep
     # ground. Phase 0 crosses the run towards +X, the first half turns towards -X, the
     # second back. The game holds the phase of the turn the skier is in, so the weight,
@@ -185,7 +191,30 @@ def t_bar(phase):
                  right_arm=Arm(x=-.315, y=-.415 + .008 * late, z=.235, px=-.16, py=-.70, pz=-.64, elbow=.0))
 
 
+TOW_HANDLE = (-.300, .800, .270)  # where the hand has it: the rope runs 0.29 m to the right, the handle hangs under it
+
+
+def rope_tow(phase):
+    """Drawn up by a handle on a low rope: the right arm nearly straight before the hip, the body a little back and low
+    against the pull, the poles in the left hand held clear."""
+    bump = ripple(phase, (1, 1.0, .1), (2, .55, .45), (3, .35, .9))
+    late = ripple(phase - .06, (1, 1.0, .1), (2, .55, .45), (3, .35, .9))
+    x, y, z = TOW_HANDLE
+    return Style(height=.858 + .004 * bump, x=.010, z=-.075, hip_pitch=.10, hip_yaw=.06, pitch=.215 - .014 * late, yaw=-.16, roll=.035, nod=.03 - .010 * late, look=.10 + .07 * sin(tau * phase), tilt=.02,
+                 left=Leg(x=.120, z=.085 + .010 * bump, knee=.02), right=Leg(x=-.110, z=.015 - .010 * bump),
+                 right_arm=Arm(hx=x, hy=y + .004 * bump, hz=z, hold=1, px=-.42, py=-.50, pz=-.76, elbow=.0),
+                 left_arm=Arm(x=.335, y=-.395 + .008 * late, z=.235, px=.30, py=-.62, pz=-.72, elbow=.10))
+
+
 def lift_ready(kind):
+    if kind == "BoardRope":
+        # Knees soft, looking back past the right shoulder, the hand down and back for the handle.
+        return Style(.845, x=-.010, z=-.050, hip_pitch=.12, hip_yaw=-.24, pitch=.26, yaw=-.60, roll=.05, nod=.20, look=-1.55, tilt=.06,
+                     left=Leg(x=.120, z=.010), right=Leg(x=-.120, z=.040),
+                     right_arm=Arm(hx=-.425, hy=.830, hz=-.070, hold=1, px=-.28, py=-.76, pz=-.58, elbow=.10),
+                     left_arm=Arm(x=.310, y=-.345, z=.320, px=.26, py=-.76, pz=-.58, elbow=.10))
+    if kind == "BoardBarRight":
+        return lift_ready("BoardBar").mirror()
     if kind == "BoardBar":
         # Knees soft, looking back past the inside shoulder, a glove back for the stem.
         return Style(.850, x=.02, z=-.040, hip_pitch=.10, hip_yaw=.30, pitch=.20, yaw=.74, roll=-.06, nod=.12, look=1.80, tilt=-.08,
@@ -205,6 +234,15 @@ def board(name, phase):
         settle = pulse(phase, .30, .375, .40, .49)
         lift_off = still.blend(ready, ease(phase / .375))
         return lift_off.add(height=-.012 * settle)
+    if name == "BoardRope":
+        # The hand closes on the handle as it comes past, the arm gives, and then it draws the hips along.
+        grasp = ready.blend(rope_tow(0), .5).but(look=-.95, nod=.24, right_arm=replace(ready.right_arm, hx=-.370, hy=.800, hz=.120))
+        tug = pulse(phase, .68, .76, .79, .95)
+        return poses(phase, (HALF, ready), (.68, grasp), (.85, rope_tow(0).add(look=-.10)), (1, rope_tow(0))).add(
+            pitch=-.15 * tug, hip_pitch=-.06 * tug, z=.030 * tug, height=-.030 * tug, left_arm_y=.09 * tug, left_arm_x=.05 * tug)
+    if name == "BoardBarRight":
+        # The same as at the other end of the bar, but for the way everybody stands before it.
+        return board("BoardBar", phase).mirror()
     if name == "BoardBar":
         # The hand sets the bar under the seat, then it pulls: the trunk stays behind, the knees give.
         under = ready.blend(t_bar(0), .45).but(look=1.05, nod=.26, yaw=.42, left_arm=replace(ready.left_arm, hx=.400, hy=.900, hz=-.130))
@@ -270,7 +308,7 @@ def clip_style(name, phase):
         return from_queue[name](phase, queue(0))
     if name == "StopSignal":
         return stop_signal(phase, attendant(0))
-    simple = {"Skate": skate, "DoublePole": double_pole, "Tuck": tuck, "SideSlip": side_slip, "Hop": hop, "Jump": jump, "JumpBad": jump_badly,
+    simple = {"RopeTow": rope_tow, "TBarRight": lambda t: t_bar(t).mirror(), "Skate": skate, "DoublePole": double_pole, "Tuck": tuck, "SideSlip": side_slip, "Hop": hop, "Jump": jump, "JumpBad": jump_badly,
               "WalkShoes": walk_shoes, "Stand": stand, "Talk": talk, "SitDown": sit_down, "Sit": sit, "SitTalk": sit_talk, "Eat": eat,
               "Sled": sled, "PullRoller": pull_roller, "Shovel": shovel, "FallBack": sit_down_backwards, "FallForward": head_over, "Straight": straight, "Snowplough": snowplough, "Fall": fall, "Queue": queue, "Shuffle": shuffle,
               "Wait": wait, "Chair": chair, "TBar": t_bar, "Walk": lambda t: walk_with_skis(t, "carry"), "WalkUnderArm": lambda t: walk_with_skis(t, "under"), "WalkUpright": lambda t: walk_with_skis(t, "upright"), "Attendant": attendant}

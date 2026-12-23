@@ -51,6 +51,10 @@ namespace Kestrel::GuestMotion
             "JoinGentle",
             "JoinSteep",
             "SetOff",
+            "TBarRight",
+            "BoardBarRight",
+            "RopeTow",
+            "BoardRope",
         };
 
         [[nodiscard]] nlohmann::json ReadJson(const std::filesystem::path& path)

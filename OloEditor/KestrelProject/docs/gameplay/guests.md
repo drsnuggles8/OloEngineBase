@@ -269,7 +269,7 @@ Guests who stand about elsewhere stay longer in such a pose, and do not talk, as
 queue a scene lasts 3 s: the forecast of the row knows 5 s ahead, and it forgets who has boarded at the next tick
 (`ForgottenAfterSeconds`). At the watch speed nobody begins a scene before they came or that they could not finish before they go.
 
-The poses are the clips `Shuffle`, `Wait`, `WaitCold`, `WaitTalk`, `BoardBar`, `BoardChair` and `Attendant` of the skier, held at a phase.
+The poses are the clips `Shuffle`, `Wait`, `WaitCold`, `WaitTalk`, `BoardBar`, `BoardChair` and `Attendant` of the skier, held at a phase. The second rider of a T-bar has its stem on the right and plays `BoardBarRight` and `TBarRight`; the rope tow has `BoardRope` and `RopeTow`, a hand on its handle.
 Getting off plays the boarding clip backwards. Each begins and ends in a pose of the clip next to it, because the crowd
 renderer does not blend two clips of a member. The crowd bakes a clip for a body only when somebody first plays it.
 

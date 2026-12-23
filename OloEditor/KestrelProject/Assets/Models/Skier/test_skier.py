@@ -9,7 +9,7 @@ from math import acos, atan2, cos, degrees, isfinite, sin, sqrt, tau
 from build_skier import FORMAT, HERE, WIDTH, carriers
 from skier_mesh import LOD_SEGMENTS, OUTFITS, build_skier
 from skier_motion import (
-    CLIPS, JOINTS, PREVIEW_SECONDS, RUN_END, RUN_START, SIDES, add, clip_style,
+    CLIPS, JOINTS, TOW_HANDLE, PREVIEW_SECONDS, RUN_END, RUN_START, SIDES, add, clip_style,
     descent_path, dot, preview_sample, rotate, skier_pose, sub,
 )
 from skier_moves import ACROSS, SITS_AT
@@ -509,13 +509,21 @@ class SkierAuthoringTest(unittest.TestCase):
                             ("BoardBar", 0), ("BoardChair", 0)):
             self.assertLess(step(queue, pose(name, phase)), 1e-6, (name, phase))
         self.assertLess(step(pose("BoardBar", 1), pose("TBar", 0)), 1e-6)
+        for board, ride in (("BoardBarRight", "TBarRight"), ("BoardRope", "RopeTow")):
+            self.assertLess(step(pose(board, 1), pose(ride, 0)), 1e-6, board)
+            self.assertLess(step(pose(board, 0), queue), 1e-6, board)
+        # Each has a hand on what draws it up, on the side where that is.
+        for clip, side, at in (("TBar", "Left", (.268, 1.085, .120)), ("TBarRight", "Right", (-.268, 1.085, .120)), ("RopeTow", "Right", TOW_HANDLE)):
+            for eighth in range(8):
+                grip = pose(clip, eighth / 8)[side + "Pole"][0]
+                self.assertLess(sqrt(sum((a - b) ** 2 for a, b in zip(grip, at))), .07, (clip, eighth))
         self.assertLess(step(pose("BoardChair", 1), pose("Chair", 0)), 1e-6)
         self.assertLess(step(pose("Attendant", 0), pose("Attendant", .5)), 1e-6)
         # Each says something: its middle is not the pose it starts from.
         for name, phase in (("Shuffle", .25), ("Wait", .15), ("Wait", .65), ("BoardBar", .5), ("BoardChair", .5)):
             self.assertGreater(step(queue, pose(name, phase)), .05, (name, phase))
         self.assertGreater(step(pose("Attendant", 0), pose("Attendant", .625)), .4)
-        for clip in (clip for clip in CLIPS if clip.name in ("Shuffle", "Wait", "BoardBar", "BoardChair", "Attendant")):
+        for clip in (clip for clip in CLIPS if clip.name in ("Shuffle", "Wait", "BoardBar", "BoardChair", "BoardBarRight", "BoardRope", "Attendant")):
             frames = int(clip.seconds * 60)
             for frame in range(frames):
                 self.assertLess(step(pose(clip.name, frame / frames), pose(clip.name, (frame + 1) / frames)), .03,

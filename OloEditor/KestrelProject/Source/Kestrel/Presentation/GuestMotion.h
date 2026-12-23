@@ -61,6 +61,11 @@ namespace Kestrel::GuestMotion
         JoinGentle,
         JoinSteep,
         SetOff,
+        // Who has the T-bar's stem on the right hand, and the rope tow (#1748).
+        TBarRight,
+        BoardBarRight,
+        RopeTow,
+        BoardRope,
         Count
     };
     inline constexpr u32 kClipCount = static_cast<u32>(Clip::Count);

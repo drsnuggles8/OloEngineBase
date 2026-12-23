@@ -127,6 +127,7 @@ clip. `lingering()` gives the phase; `LiftBoarding::PassTheTime` does the same i
 |---|---|---|
 | `Shuffle` | `Queue` at 0, 0.5 and 1; one ski slides ahead in each half | |
 | `BoardBar`, `BoardChair` | `Queue`; 0.5 is ready for the carrier | `TBar`, `Chair`; backwards to get off |
+| `BoardBarRight`, `BoardRope` | the same, for who has the T-bar's stem on the right, and for the rope tow | `TBarRight`, `RopeTow` |
 | `SetOff` | `Queue` | `Straight`; backwards to run out and stand |
 | `JoinGentle`, `JoinSteep` | see above: a pose at every eighth | |
 | `Stop` | `Straight` | `Queue` turned by `-ACROSS` (1.25 rad) |

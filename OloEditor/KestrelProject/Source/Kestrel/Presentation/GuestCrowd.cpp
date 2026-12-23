@@ -859,6 +859,21 @@ namespace Kestrel::GuestCrowd
             return true;
         }
 
+        // A surface lift's clips are for who has the stem of the T-bar on the left hand. The
+        // other of two has it on the right, and the rope tow's handle hangs on the right too.
+        [[nodiscard]] Clip OnThisSide(Clip clip, const LiftVisuals::Line& line, u32 seat)
+        {
+            const bool tow = line.Bottom.Type == LiftBoarding::Kind::RopeTow;
+            const bool right = line.Bottom.Type == LiftBoarding::Kind::TBar && seat == 1;
+            if (clip == Clip::TBar)
+                return tow ? Clip::RopeTow : right ? Clip::TBarRight
+                                                   : clip;
+            if (clip == Clip::BoardBar)
+                return tow ? Clip::BoardRope : right ? Clip::BoardBarRight
+                                                     : clip;
+            return clip;
+        }
+
         // The phase of a rider's clip: whole cycles from the moment the carrier has it for good
         // to the moment it lets go. The clips of getting on and off end and begin in the clip's
         // first pose, so a clip that ran by itself would jump there. By the lift's own time: when
@@ -890,6 +905,7 @@ namespace Kestrel::GuestCrowd
                 return;
             if (pose.Grip >= 0)
                 out.Hold = RidePhase(*line, pose);
+            out.Pose = OnThisSide(out.Pose, *line, pose.Seat);
             const f32 speed = line->Bottom.RopeSpeed * static_cast<f32>(line->ArcScale);
             const f32 letGo = line->Top.Release;
             if (line->Near && pose.Grip >= 0 && pose.Since <= line->TakenAt / speed + 0.1)
@@ -910,6 +926,7 @@ namespace Kestrel::GuestCrowd
                     out.Yaw = MixAngle(line->Yaw, out.Yaw, w);
                     out.Roll *= w;
                     Pose(moment, animation, guest.Id, out);
+                    out.Pose = OnThisSide(out.Pose, *line, pose.Seat);
                     return;
                 }
             }
@@ -925,6 +942,7 @@ namespace Kestrel::GuestCrowd
                 out.Yaw = MixAngle(out.Yaw, line->Yaw + moment.Place.Yaw, w);
                 out.Roll *= 1.0f - w;
                 Pose(moment, animation, guest.Id, out);
+                out.Pose = OnThisSide(out.Pose, *line, pose.Seat);
             }
             // Handed back, though the guest's next move is only known at the end of
             // the tick: over to its own place, out of the way of the next riders.
@@ -937,7 +955,7 @@ namespace Kestrel::GuestCrowd
                     Glide({ out.Position, out.Yaw }, *stand, static_cast<f32>(settled / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
                     out.Roll = before.Roll * (1.0f - Ease(static_cast<f32>(settled / LiftBoarding::kSettleSeconds)));
                     // Handed back moments after its chair came in: it is still getting up.
-                    if (before.Pose == Clip::BoardChair || before.Pose == Clip::BoardBar)
+                    if (before.Pose == Clip::BoardChair || before.Pose == Clip::BoardBar || before.Pose == Clip::BoardBarRight || before.Pose == Clip::BoardRope)
                     {
                         out.Pose = before.Pose;
                         out.Hold = before.Hold;
@@ -1042,6 +1060,8 @@ namespace Kestrel::GuestCrowd
             out.Position = queue.At;
             out.Yaw = queue.Yaw;
             Pose(queue.Moment, animation, guest.Id, out);
+            if (built && queue.Index < leaving.size())
+                out.Pose = OnThisSide(out.Pose, *built, leaving[queue.Index].Seat);
             // What it would have been doing already when it came is not begun in the middle.
             // By the lift's own time, as what it does: a stop holds both.
             if (queue.Moment.Into > 0.0 && queue.Moment.Into > (built ? built->RiderTime : now) - KnownFrom(world, guest.Since) - settling)
