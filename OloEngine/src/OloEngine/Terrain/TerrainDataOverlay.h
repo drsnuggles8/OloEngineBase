@@ -197,7 +197,7 @@ namespace OloEngine
 
     // Upload `image` as an overlay texture (sRGB, mipmapped). Not a scene change, so
     // any thread that may create textures can call it. Null, with `reason`, when the
-    // image is malformed or the upload failed (TrySetData).
+    // image is malformed, the process has no graphics device or the upload failed (TrySetData).
     [[nodiscard]] Ref<Texture2D> CreateTerrainOverlayTexture(const TerrainOverlayImage& image, std::string& reason);
 
     // Whether PlaceTerrainOverlay would accept `terrain` and `presentation`: a

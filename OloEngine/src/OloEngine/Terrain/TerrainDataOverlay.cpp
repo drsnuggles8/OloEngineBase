@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -536,6 +537,12 @@ namespace OloEngine
         if (image.Width == 0 || image.Height == 0 || static_cast<u64>(image.Rgba.Num()) != static_cast<u64>(image.Width) * image.Height * 4)
         {
             reason = "the overlay image is empty or malformed";
+            return nullptr;
+        }
+        // A process without a device (OloServer, a headless test) has null loader pointers behind Create.
+        if (!RenderCommand::IsDeviceAvailable())
+        {
+            reason = "this process has no graphics device to draw an overlay with";
             return nullptr;
         }
         TextureSpecification specification;
