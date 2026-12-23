@@ -385,15 +385,19 @@ def member(b: Builder, x0: float, y0: float, x1: float, y1: float, back: float, 
 ROOMS = {"glassLace": (0, 5, 3, 4, 0, 5, 1, 3), "glassCheck": (2,), "glassDark": (5,)}
 
 
-def glazing(b: Builder, x0: float, y0: float, x1: float, y1: float, z: float, glass: str, columns: int = 2, rows: int = 3):
+def glazing(b: Builder, x0: float, y0: float, x1: float, y1: float, z: float, glass: str, columns: int = 2, rows: int = 3, backing: bool = False):
     """What a window shows: a room behind its curtains as one picture, cut into panes. Every pane hangs a little differently in its
-    putty, so no two of them mirror the same piece of sky. `glass` names the kind of curtain; which room it is, the place decides."""
+    putty, so no two of them mirror the same piece of sky. `glass` names the kind of curtain; which room it is, the place decides.
+    `backing`: dark behind the panes, for a window whose bars do not cover the slits between them; without it daylight shows there as a
+    dotted line."""
     from kestrel_art import to_blender
 
     at = b.world(((x0 + x1) / 2, (y0 + y1) / 2, z))
     rng = random.Random(round(at[0] * 131 + at[1] * 577 + at[2] * 89))
     room = rng.choice(ROOMS[glass])
     mirror = rng.random() < 0.5
+    if backing:
+        b.poly([(x0, y0, z - 0.034), (x1, y0, z - 0.034), (x1, y1, z - 0.034), (x0, y1, z - 0.034)], DARK[2])
     for i in range(columns):
         for k in range(rows):
             u0, u1, v0, v1 = i / columns, (i + 1) / columns, k / rows, (k + 1) / rows

@@ -12,6 +12,7 @@
 #include "OloEngine/Renderer/MeshSource.h"
 
 #include <nlohmann/json.hpp>
+#include <stb_image/stb_image.h>
 #include <stb_image/stb_image_write.h>
 #include <yaml-cpp/yaml.h>
 
@@ -97,6 +98,32 @@ namespace
     }
 
     INSTANTIATE_TEST_SUITE_P(KestrelArtPipeline, KestrelArtSpec, ::testing::ValuesIn(CommittedSpecs()), CaseName);
+
+    // The engine takes the occlusion off all light from the sky; Blender ignores it. A map whose open surface is not 1 makes a wall
+    // or a snow field dull in the game and in no render before it.
+    TEST(KestrelArtPipeline, TheOpenSurfaceOfASharedMapSeesTheWholeSky)
+    {
+        u32 maps = 0;
+        for (const auto& entry : fs::directory_iterator(ProjectDir() / "Assets" / "Materials" / "Library"))
+        {
+            const std::string name = entry.path().filename().string();
+            if (!name.ends_with("ORM.png"))
+                continue;
+            i32 width = 0;
+            i32 height = 0;
+            i32 channels = 0;
+            stbi_uc* pixels = stbi_load(entry.path().string().c_str(), &width, &height, &channels, 3);
+            ASSERT_NE(pixels, nullptr) << name;
+            const sizet count = static_cast<sizet>(width) * static_cast<sizet>(height);
+            sizet open = 0;
+            for (sizet i = 0; i < count; ++i)
+                open += pixels[i * 3] >= 242 ? 1 : 0; // 0.95
+            stbi_image_free(pixels);
+            EXPECT_GE(static_cast<f64>(open) / static_cast<f64>(count), 0.05) << name << ": no part of it sees 95 % of the sky";
+            ++maps;
+        }
+        EXPECT_GE(maps, 18u);
+    }
 
     TEST(KestrelArtPipeline, TheMaterialLibraryFitsItsBudget)
     {
