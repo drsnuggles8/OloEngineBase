@@ -120,9 +120,6 @@ namespace Kestrel::GuestCrowd
         // A rescuer stands this far beside the casualty, and skis this far ahead of the sled.
         constexpr f32 kBesideMetres = 1.4f;
         constexpr f32 kAheadMetres = 2.5f;
-        // The ski patrol's members, above every guest serial: the crew by place, then the rescuers by call.
-        constexpr u64 kPatrolMember = 1ull << 62;
-        constexpr u64 kRescuerMember = kPatrolMember | (1ull << 61);
         // Queues: rows of three behind the bottom station.
         constexpr u32 kQueueColumns = 3;
         constexpr f32 kQueueFirstRow = 2.0f;

@@ -558,7 +558,8 @@ namespace Kestrel::Tests
         (void)Injure(*m_Scene, kNearRun);
         RunUntil(*m_Scene, At(9, 2));
         const u64 reached = PatrolOf(*m_Scene).Tasks[0].ReachedAt;
-        RunUntil(*m_Scene, reached / 60 * 60);
+        if (const u64 tick = reached / 60 * 60; tick > Clock::Now(*m_Scene))
+            RunUntil(*m_Scene, tick);
         ASSERT_LT(Clock::Now(*m_Scene), reached) << "help arrives inside the next tick";
         ASSERT_EQ(PatrolOf(*m_Scene).Tasks[0].State, P::TaskState::OnTheWay);
         const u64 before = VisitorAt(*m_Scene, 11, reached - 1), after = VisitorAt(*m_Scene, 11, reached);
@@ -672,6 +673,7 @@ namespace Kestrel::Tests
     {
         StartWorld(*m_Scene);
         Hire(*m_Scene, 2);
+        RunUntil(*m_Scene, At(6)); // on the coarser grid too
         auto& clock = Clock::Ensure(*m_Scene);
         clock.TickSeconds = 300;
         clock.LiftsCloseMinute = 16 * 60 + 32;

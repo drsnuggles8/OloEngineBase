@@ -168,12 +168,14 @@ namespace Kestrel::Tests
         MonoMethod* lookAt = checks.GetMethod("LookAt", 4);
         ASSERT_NE(prepareStage, nullptr);
         ASSERT_NE(lookAt, nullptr);
-        // How many of the garnet body's members, which every patroller wears, are drawn within `metres` of `spot`.
-        const auto garnetNear = [&](glm::vec2 spot, f32 metres)
+        // How many patrollers are drawn within `metres` of `spot`: standing by, or on a call.
+        const auto patrollersNear = [&](glm::vec2 spot, f32 metres, bool onACall)
         {
             u32 count = 0;
             for (const auto& member : GuestCrowd::Members(*scene)[GuestCrowd::kPatrolBody])
             {
+                if ((member.StableID & GuestCrowd::kRescuerMember) != (onACall ? GuestCrowd::kRescuerMember : GuestCrowd::kPatrolMember))
+                    continue;
                 const glm::vec3 at = scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
                 count += glm::distance(glm::vec2(at.x, at.z), spot) < metres ? 1u : 0u;
             }
@@ -222,7 +224,8 @@ namespace Kestrel::Tests
         const auto& topNode = PisteNetwork::Find(*scene)->GetNodes().at(built->Top).Position;
         const glm::vec2 top{ static_cast<f32>(topNode.X) / 100.0f, static_cast<f32>(topNode.Z) / 100.0f };
         ASSERT_NO_FATAL_FAILURE(capture("Posts", 4, top, 45.0f));
-        EXPECT_GE(garnetNear(top, 25.0f), static_cast<u32>(patrol.Crew.Num())) << "the crew stands by at the head of the lift";
+        ASSERT_EQ(patrol.Crew.Num(), 3);
+        EXPECT_EQ(patrollersNear(top, 25.0f, false), 3u) << "the crew stands by at the head of the lift";
 
         ASSERT_NO_FATAL_FAILURE(hire(0));
         ASSERT_NO_FATAL_FAILURE(runUntil(Clock::Now(*scene) + 60));
@@ -239,7 +242,7 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(runUntil(Clock::Now(*scene) + 60));
         ASSERT_EQ(patrol.Tasks[0].State, Patrol::TaskState::Working);
         ASSERT_NO_FATAL_FAILURE(capture("HelpIsThere", 4, placeOf(patrol.Tasks[0]), 45.0f));
-        EXPECT_GE(garnetNear(placeOf(patrol.Tasks[0]), 4.0f), 1u) << "a patroller is beside the casualty";
+        EXPECT_EQ(patrollersNear(placeOf(patrol.Tasks[0]), 4.0f, true), 1u) << "a patroller is beside the casualty";
         ASSERT_NO_FATAL_FAILURE(capture("Resort", 15, std::nullopt, 0.0f));
 #else
         GTEST_SKIP() << "C# scripting disabled in this build";
