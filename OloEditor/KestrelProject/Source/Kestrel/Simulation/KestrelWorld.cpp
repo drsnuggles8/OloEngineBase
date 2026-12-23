@@ -148,12 +148,18 @@ namespace Kestrel::World
         }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
+        bool IsReturnHome(const PisteNetwork::Network& network, const Arrival::Valley* valley, PisteNetwork::Id base, PisteNetwork::Id node)
+        {
+            return node == base || (valley && Arrival::OnFoot(*valley, network, network.GetNodes().at(node)));
+        }
+
         // A junction can be reached both via the selected piste and via a
         // bypass. Keep those visits distinct, even when the bypass is shorter.
-        bool HasReturn(const PisteNetwork::Graph& graph, const PisteNetwork::Segment& line, u64 requiredTrail,
+        bool HasReturn(const PisteNetwork::Network& network, const Arrival::Valley* valley, const PisteNetwork::Segment& line, u64 requiredTrail,
                        const PisteNetwork::AvailabilityProvider& availability = {})
         {
             using namespace PisteNetwork;
+            const auto& graph = network.GetGraph();
             const auto open = [&](ElementKind kind, Id id)
             { return !availability || availability(kind, id).State == Availability::Open; };
             // The selected lift closes its stations during testing. The panel
@@ -167,7 +173,7 @@ namespace Kestrel::World
                 const auto [node, included] = pending[i];
                 if (!seen.emplace(node, included).second)
                     continue;
-                if (node == line.From)
+                if (IsReturnHome(network, valley, line.From, node))
                 {
                     if (included)
                         return true;
@@ -242,6 +248,7 @@ namespace Kestrel::World
             if (!network)
                 return {};
             const auto& graph = network->GetGraph();
+            const auto* valley = Arrival::Of(scene);
             const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, *network);
             const auto* lifts = Lifts::Find(scene);
             const u64 requiredTrail = selected.Trail.Piste ? selected.Id : 0;
@@ -257,8 +264,8 @@ namespace Kestrel::World
                 const bool access = GuestsReach(scene, *network, bottom);
                 if (!access && !requiredTrail)
                     return { Link::NoAccess };
-                const bool connected = access && HasReturn(graph, line, requiredTrail, availability);
-                if (!connected && !HasReturn(graph, line, requiredTrail))
+                const bool connected = access && HasReturn(*network, valley, line, requiredTrail, availability);
+                if (!connected && !HasReturn(*network, valley, line, requiredTrail))
                     continue;
 
                 const auto* lift = lifts ? Lifts::FindLift(*lifts, id) : nullptr;
@@ -285,12 +292,13 @@ namespace Kestrel::World
             if (!network)
                 return 0;
             const auto& graph = network->GetGraph();
+            const auto* valley = Arrival::Of(*scene);
             const auto available = MakeAvailabilitySnapshot(*scene, *network);
             for (const auto& [key, line] : graph.Segments)
             {
                 if (line.Kind != SegmentKind::Lift || line.ConstructionObject != object)
                     continue;
-                if (HasReturn(graph, line, 0, available))
+                if (HasReturn(*network, valley, line, 0, available))
                     return 0;
                 // A junction can belong to a third piste. Opening that owner
                 // makes the node usable even if neither branch runs along it.
@@ -309,7 +317,7 @@ namespace Kestrel::World
                     const auto [node, first] = pending[i];
                     if (!visited.insert(node).second)
                         continue;
-                    if (node == line.From)
+                    if (IsReturnHome(*network, valley, line.From, node))
                         return first;
                     for (const Id id : graph.Nodes.at(node).Outgoing)
                     {
