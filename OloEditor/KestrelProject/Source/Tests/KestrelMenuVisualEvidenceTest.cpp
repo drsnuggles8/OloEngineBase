@@ -1,8 +1,9 @@
 // OLO_TEST_LAYER: L6
 
 // Headless 1920x1080 captures of KESTREL's front-end screens (#1759) in every UI theme:
-// the main menu before and after the first save (keyboard focus on its first button), New game,
-// Settings on each of its five tabs, Credits and Load (a fixed list of saves) over the launcher scene, and the pause menu, its Save page,
+// Settings on each of its five tabs and Credits, on the evening behind the main menu, and once, in
+// the main menu's own style, the main menu before and after the first save (focus on its first
+// entry), New game, Load (a fixed list of saves) and one resort's saves, over the launcher scene, and the pause menu, its Save page,
 // the save notices and Settings opened from it over a paused
 // KestrelStart.olo. Run in its own process with OLO_KESTREL_MENU_VISUAL=gl or
 // OLO_KESTREL_MENU_VISUAL=vulkan. Writes KestrelMenu_<Backend>_<Theme>_<screen>.png into the
@@ -20,6 +21,7 @@
 #ifdef OLO_PLATFORM_WINDOWS
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
+#include "Kestrel/Playtest/MenuBackdrop.h"
 #include "Kestrel/Playtest/MenuFlow.h"
 #include "Kestrel/Playtest/MenuTheme.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
@@ -205,12 +207,16 @@ namespace Kestrel::Tests
             Menu::Ui ui;
             // The package ships every theme's fonts: a missing one would draw in the default font.
             ASSERT_TRUE(ui.LoadFonts()) << "a theme font could not be loaded (see the log)";
+            Menu::Backdrop evening;
+            ASSERT_TRUE(evening.Load()) << "a picture of the main menu could not be loaded (see the log)";
             const ScreensOverlay overlay(ui);
 
             const std::filesystem::path outDir = editorRoot / "assets" / "tests" / "visual";
             const auto themes = Menu::Themes();
             ASSERT_GE(themes.size(), 4u);
             std::vector<Capture> captures;
+            // The main menu's own style, after the player's themes.
+            const sizet front = themes.size();
 
             // One screen: kSettle frames of `draw` in the styled UI, then the frame read back.
             // `focusFirst` moves the keyboard focus to the first control, as Down would.
@@ -233,7 +239,7 @@ namespace Kestrel::Tests
 
             const auto save = [&](const std::string& screen, const sizet themeIndex)
             {
-                const auto name = std::string(themes[themeIndex].DisplayName);
+                const auto name = themeIndex == front ? std::string("Front") : std::string(themes[themeIndex].DisplayName);
                 std::string fileTheme;
                 for (const char c : name)
                 {
@@ -261,20 +267,37 @@ namespace Kestrel::Tests
                 {
                     std::string Name;
                     std::optional<SettingsScreen::Tab> Tab;
-                    bool Credits = false;
-                    bool Load = false;
                 };
-                const std::array<ShellScreen, 10> screens{ {
-                    { "main", std::nullopt },
-                    { "main-continue", std::nullopt },
-                    { "new-game", std::nullopt },
+                // A moment of the evening, the same in every run.
+                constexpr f64 kMoment = 21.4;
+                for (const std::string screen : { "main", "main-continue", "new-game", "load", "load-resort" })
+                {
+                    PlaytestShell shell;
+                    shell.Start("menu-capture", {}, Project::GetAssetDirectory() / "Credits" / "Credits.yaml");
+                    if (screen == "main-continue")
+                        shell.RefreshSaves(CaptureSaves());
+                    if (screen == "new-game")
+                        shell.ShowNewGame();
+                    if (screen.starts_with("load"))
+                        shell.ShowSaves(CaptureSaves());
+                    if (screen == "load-resort")
+                        shell.OpenResort("resort-4");
+                    EXPECT_TRUE(shell.IsOnFrontPage()) << screen;
+                    PlaytestShell::Choice chosen = PlaytestShell::Choice::None;
+                    // New game has its focus in the name field from the start.
+                    captureScreen(scene, &Menu::FrontTheme(), [&]()
+                                  { evening.Draw(ui, kMoment);
+                                    chosen = shell.Draw(ui); }, screen != "new-game", /*input=*/true);
+                    EXPECT_EQ(chosen, PlaytestShell::Choice::None) << "a capture chose " << screen;
+                    save(screen, front);
+                }
+                const std::array<ShellScreen, 6> screens{ {
                     { "settings-graphics", SettingsScreen::Tab::Graphics },
                     { "settings-display", SettingsScreen::Tab::Display },
                     { "settings-audio", SettingsScreen::Tab::Audio },
                     { "settings-controls", SettingsScreen::Tab::Controls },
                     { "settings-interface", SettingsScreen::Tab::Interface },
-                    { "credits", std::nullopt, true },
-                    { "load", std::nullopt, false, true },
+                    { "credits", std::nullopt },
                 } };
                 for (sizet t = 0; t < themes.size(); ++t)
                 {
@@ -288,17 +311,15 @@ namespace Kestrel::Tests
                             shell.Settings().Open(screen.Tab, CaptureModes(), kCaptureDesktop);
                             PrepareEdit(shell.Settings(), themes[t]);
                         }
-                        if (screen.Credits)
+                        else
+                        {
                             shell.ShowCredits();
-                        if (screen.Load)
-                            shell.ShowSaves(CaptureSaves());
-                        if (screen.Name == "main-continue")
-                            shell.RefreshSaves(CaptureSaves());
-                        if (screen.Name == "new-game")
-                            shell.ShowNewGame();
+                        }
+                        EXPECT_FALSE(shell.IsOnFrontPage()) << screen.Name;
                         PlaytestShell::Choice chosen = PlaytestShell::Choice::None;
                         captureScreen(scene, &themes[t], [&]()
-                                      { chosen = shell.Draw(ui); }, screen.Name.starts_with("main"));
+                                      { evening.Draw(ui, kMoment);
+                                        chosen = shell.Draw(ui); }, false);
                         EXPECT_EQ(chosen, PlaytestShell::Choice::None) << "a capture chose " << screen.Name;
                         save(screen.Name, t);
                     }
@@ -420,13 +441,13 @@ namespace Kestrel::Tests
                 }
             }
 
-            // A light theme's main menu card is lighter than a dark one's.
+            // A light theme's Credits card is lighter than a dark one's.
             // The card is centred; sample its middle band below the title.
             std::vector<f64> card(themes.size());
             for (sizet t = 0; t < themes.size(); ++t)
             {
-                card[t] = MeanLuminance(find("main", t), 760, 380, 1160, 700);
-                std::cout << "[KestrelMenu] main card luminance " << themes[t].Key << ": " << card[t] << '\n';
+                card[t] = MeanLuminance(find("credits", t), 760, 380, 1160, 700);
+                std::cout << "[KestrelMenu] credits card luminance " << themes[t].Key << ": " << card[t] << '\n';
             }
             for (sizet t = 0; t < themes.size(); ++t)
             {

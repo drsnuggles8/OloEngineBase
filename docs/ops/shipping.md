@@ -354,8 +354,9 @@ desktop's resolution (the owner's CP1 decision on #1759) on the main menu. **New
 page: type the resort's name, or keep the offered *Resort 4*, and press Enter. Press **F5** in the game to
 quick-save, or choose **Save** in the pause menu to give the save a name; both say on screen whether
 it worked. **Continue** stands first once there is a save, and loads the newest one this build can
-read. **Load** lists every save in the installation's `Saves` folder by resort, with the resort's date,
-lifts and time played, says why one cannot be loaded, deletes one after a question, and keeps the menu open if a
+read. **Load** lists the resorts in the installation's `Saves` folder, each with its date, lifts and time
+played. A resort opens the list of its saves: it says why one cannot be loaded, deletes one after a
+question, and keeps the menu open if a
 restore fails. Which file a save goes to:
 [save-and-resume.md](../../OloEditor/KestrelProject/docs/validation/save-and-resume.md#which-file-a-save-goes-to).
 

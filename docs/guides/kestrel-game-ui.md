@@ -47,6 +47,17 @@ theme is one setting, `UserSettings` `Interface.Theme`: the Settings screen's In
 HUD's Theme popover both change it (the HUD through the engine's C# `PlayerSettings.SaveUiTheme`,
 which saves the theme alone), and the HUD follows a change made in Settings on its next update
 (`PlayerSettings.Revision`).
+**The main menu** (#2208, the owner's choice of 2026-12-23) stands on an evening over the valley: `MenuBackdrop`
+draws `Assets/Menu/Evening.jpg` over the whole screen, lets it drift, runs the painted lift and lets snow fall,
+all as a function of the time shown. It is a picture and not the valley itself, because opening
+`KestrelStart.olo` keeps the game thread busy for seconds, and the menu must answer at once. The main, New game
+and Load pages have a style of their own, `Menu::FrontTheme`: light letters in Jost, no card, large text entries
+(`Ui::BeginColumn`, `Entry`, `PictureEntry`), whatever theme the player chose. Settings and Credits stand on the
+same evening in the player's theme, because the pause menu shows the same Settings. While the game loads,
+`OloRuntime` shows the shell's `GameLoadingStyle::Picture`, the poster in `Assets/Menu/Poster.jpg`, with the
+progress in the band under it, and the plain panel until the renderer is up or when the file is missing.
+How the pictures are licensed: `Assets/Menu/NOTICE.txt`.
+
 **New game is one page** (`PlaytestShell::DrawNewGame`, #2208): one row for each choice, kept in
 `NewGameSettings`. There is no second kind of game. A new choice (winters, region, difficulty) is one
 more row and one more field; a start that only a check needs is a command-line argument, as

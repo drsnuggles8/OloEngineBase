@@ -322,6 +322,24 @@ namespace Kestrel::Tests
         EXPECT_EQ(m_Shell.SaveSlot(), "quicksave_resort-1_0");
     }
 
+    TEST_F(KestrelNewGame, EscGoesBackOnePageAtATime)
+    {
+        ResortSaves::QuickSave(*m_Scene, m_Resort, m_Notice);
+        WaitForTheSave();
+        m_Shell.ShowSaves();
+        EXPECT_TRUE(m_Shell.IsOnFrontPage());
+        m_Shell.OpenResort("resort-1");
+        DrawShell();
+        PressShell(Key::Down);
+        PressShell(Key::Enter); // The newest save is the first control of the resort's page.
+        EXPECT_EQ(m_Chosen, PlaytestShell::Choice::Continue);
+        EXPECT_TRUE(m_Shell.OnEscape()) << "from the resort to the list";
+        EXPECT_TRUE(m_Shell.OnEscape()) << "from the list to the main page";
+        EXPECT_FALSE(m_Shell.OnEscape());
+        m_Shell.ShowCredits();
+        EXPECT_FALSE(m_Shell.IsOnFrontPage()) << "Credits and Settings keep the player's theme";
+    }
+
     TEST_F(KestrelNewGame, AGameThatCouldNotStartSaysSoOnTheMainPage)
     {
         ASSERT_NO_FATAL_FAILURE(OpenNewGame());
@@ -508,8 +526,9 @@ namespace Kestrel::Tests
         };
         Draw([&]
              { (void)shell.Draw(m_Ui); });
-        // Back, the save, its Delete.
+        // The resort, then on its page the save and its Delete.
         press(Key::Down);
+        press(Key::Enter);
         press(Key::Down);
         press(Key::Down);
         press(Key::Enter);
@@ -518,7 +537,7 @@ namespace Kestrel::Tests
         press(Key::Down);
         press(Key::Enter);
         EXPECT_EQ(Saves().size(), 1u);
-        press(Key::Down);
+        // Both lead back to the resort's page, not to the list.
         press(Key::Down);
         press(Key::Down);
         press(Key::Enter);
@@ -526,7 +545,6 @@ namespace Kestrel::Tests
         Draw([&]
              { (void)shell.Draw(m_Ui); });
         EXPECT_EQ(Saves().size(), 1u);
-        press(Key::Down);
         press(Key::Down);
         press(Key::Down);
         press(Key::Enter);
@@ -568,7 +586,8 @@ namespace Kestrel::Tests
             WaitForTheSave();
             m_Shell.ShowSaves();
             DrawShell();
-            for (const auto key : { Key::Down, Key::Down, Key::Down, Key::Enter })
+            // The resort, then the save's Delete.
+            for (const auto key : { Key::Down, Key::Enter, Key::Down, Key::Down, Key::Enter })
                 PressShell(key);
         }
         void DrawShell()
@@ -647,14 +666,14 @@ namespace Kestrel::Tests
         PlaytestShell shell;
         shell.ShowSaves();
         PlaytestShell::Choice chosen = PlaytestShell::Choice::None;
-        const auto pressLoad = [&]()
+        const auto pressLoad = [&](const std::vector<KeyCode>& keys)
         {
             const auto draw = [&]()
             { Draw([&]
                    { chosen = std::max(chosen, shell.Draw(m_Ui)); }); };
             draw();
             draw();
-            for (const auto key : { Key::Down, Key::Down, Key::Enter }) // Back, then the save.
+            for (const auto key : keys)
             {
                 EXPECT_TRUE(m_Ui.OnKey(key));
                 draw();
@@ -663,12 +682,12 @@ namespace Kestrel::Tests
         };
         std::this_thread::sleep_for(20ms);
         save("Second");
-        pressLoad();
+        pressLoad({ Key::Down, Key::Enter, Key::Down, Key::Enter }); // The resort, then its save.
         EXPECT_EQ(chosen, PlaytestShell::Choice::None) << "loaded a save the player did not see";
         ASSERT_EQ(Listed(shell), 1u);
         EXPECT_EQ(shell.Resorts()[0].Saves[0].Metadata.DisplayName, "Second");
         Draw([] {}); // Leave the page, so the focus starts over.
-        pressLoad();
+        pressLoad({ Key::Down, Key::Enter });
         EXPECT_EQ(chosen, PlaytestShell::Choice::Continue) << "positive control: the save now listed loads";
         EXPECT_EQ(shell.SaveSlot(), "save_resort-1_1");
     }

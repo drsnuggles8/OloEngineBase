@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,7 @@ namespace OloEngine
 {
     class GameModuleRegistry;
     class Scene;
+    class Texture2D;
 } // namespace OloEngine
 
 // The KESTREL playtest launcher (issue #1970) and main menu (issues #1759, #2208):
@@ -212,6 +214,14 @@ namespace Kestrel
         void ShowSaves();
         // The same with a fixed list instead of the save folder: for the menu captures.
         void ShowSaves(std::vector<OloEngine::SaveFileInfo> saves);
+        // Opens the saves of the resort `id` on the Load page: for the menu captures.
+        void OpenResort(const std::string& id);
+        // Whether the page that shows has the main menu's own style (Menu::FrontTheme): all but
+        // Settings and Credits, which are the same screens as in the game.
+        [[nodiscard]] bool IsOnFrontPage() const
+        {
+            return !m_Settings.IsOpen() && !m_ShowCredits;
+        }
         // A save ended while the launcher was up: Continue and an open Load page read the saves
         // again.
         void SavesChanged();
@@ -242,6 +252,12 @@ namespace Kestrel
         [[nodiscard]] Choice DrawMain(Menu::Ui& ui);
         [[nodiscard]] Choice DrawNewGame(Menu::Ui& ui);
         [[nodiscard]] Choice DrawLoad(Menu::Ui& ui);
+        // One resort's saves: load one, or delete it after a question.
+        [[nodiscard]] Choice DrawResort(Menu::Ui& ui, const ResortSaves::Resort& resort);
+        void DrawLoadMessages(Menu::Ui& ui) const;
+        // Reads the save folder again and stays on the page that is open.
+        void ReadSaves();
+        void TakeSaves(std::vector<OloEngine::SaveFileInfo> saves);
         void DrawCredits(Menu::Ui& ui);
         // "Delete this save?" on the Load page, and what happens after the yes.
         void DrawDelete(Menu::Ui& ui);
@@ -268,6 +284,11 @@ namespace Kestrel
         std::optional<u32> m_SimulationSpeed;
         std::vector<Credit> m_Credits;
         std::vector<ResortSaves::Resort> m_Resorts;
+        // The resort whose saves the Load page shows, by ID; none: it lists the resorts.
+        std::optional<std::string> m_OpenResort;
+        // The resorts' pictures by ID, read when the page opens.
+        std::unordered_map<std::string, OloEngine::Ref<OloEngine::Texture2D>> m_Pictures;
+        OloEngine::Ref<OloEngine::Texture2D> m_NewestPicture;
         // The resort Continue goes on with: its newest save this build can load, and that alone.
         std::optional<ResortSaves::Resort> m_Newest;
         std::optional<OloEngine::SaveFileInfo> m_Deleting;

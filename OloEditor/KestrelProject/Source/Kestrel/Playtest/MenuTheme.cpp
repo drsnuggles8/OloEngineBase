@@ -204,6 +204,56 @@ namespace Kestrel::Menu
         }
     } // namespace
 
+    const Theme& FrontTheme()
+    {
+        // The panels are see-through: the picture stays visible behind a list or a field.
+        static const Theme s_Front{
+            .Key = "front",
+            .IdName = "Front",
+            .DisplayName = "Main menu",
+            .Summary = "Light letters on the evening picture",
+            .IsLight = false,
+            .Style = Form::Instrument,
+            .Surface = Rgba(14, 20, 30, 0.90f),
+            .SurfaceRaised = Rgba(38, 46, 60, 0.72f),
+            .SurfaceInset = Rgba(8, 14, 24, 0.62f),
+            .Hover = Rgba(66, 74, 90, 0.86f),
+            .Pressed = Rgba(92, 84, 66, 0.92f),
+            .ActiveFill = Rgba(255, 200, 97, 0.95f),
+            .ActiveBorder = Rgba(255, 222, 160, 0.80f),
+            .DisabledFill = Rgba(20, 26, 36, 0.60f),
+            .Border = Rgba(255, 240, 210, 0.26f),
+            .BorderSubtle = Rgba(255, 240, 210, 0.16f),
+            .BorderStrong = Rgba(255, 240, 210, 0.44f),
+            .Text = Hex(0xFDF6E8),
+            .TextMuted = Hex(0xE3DCCD),
+            .TextDisabled = Hex(0xB4AEA2),
+            .TextInverse = Hex(0x141009),
+            .ActiveText = Hex(0x1C1408),
+            .Accent = Hex(0xFFD27A),
+            .AccentHover = Hex(0xFFE2A6),
+            .AccentSoft = Rgba(255, 200, 97, 0.18f),
+            .StateTestSoft = Rgba(70, 48, 12, 0.88f),
+            .StateTestBorder = Rgba(230, 168, 46, 0.62f),
+            .StateTestText = Hex(0xFFD98A),
+            .StateNeutralBorder = Rgba(255, 240, 210, 0.22f),
+            .DisplayFont = "assets/fonts/jost/Jost-Bold.ttf",
+            .BodyFont = "assets/fonts/jost/Jost-Medium.ttf",
+            .NumericFont = "assets/fonts/jost/Jost-Medium.ttf",
+            .HeadingSize = 40.0f,
+            .BodySize = 19.0f,
+            .MicroLabelSize = 13.0f,
+            .MicroLabelTracking = 0.04f,
+            .PanelRadius = 6.0f,
+            .ControlRadius = 4.0f,
+            .BorderWidth = 1.0f,
+            .PanelPadding = 14.0f,
+            .SectionGap = 14.0f,
+            .RowGap = 7.0f,
+        };
+        return s_Front;
+    }
+
     std::span<const Theme> Themes()
     {
         return kThemes;
