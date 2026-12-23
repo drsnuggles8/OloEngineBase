@@ -1,8 +1,9 @@
 // OLO_TEST_LAYER: L8
 // KESTREL's generated models reference one shared material library through "../" paths (#1930).
 // The shipping runtime has only the asset pack: a packed model must still carry every library map
-// its glTF names, and its saved import settings. Covered: the hut, and every part of the three
-// reference assets (#2147), which bring the scan-based sets and the trim sheets. Loose import resolves the maps inside the
+// its glTF names, and its saved import settings. Covered: the hut, every part of the three
+// reference assets (#2147), which bring the scan-based sets and the trim sheets, and the other
+// lifts' towers and carriers (#2150). Loose import resolves the maps inside the
 // project's asset directory; the pack writer must resolve and store the same files. The glTF's
 // material bindings and the sidecar are the references.
 #include "OloEnginePCH.h"
@@ -49,6 +50,8 @@ namespace OloEngine::Tests
             // Together, because they share their maps: importing those is most of the time.
             { "Buildings", { "Buildings/TicketOffice/TicketOffice", "Buildings/TicketOffice/TicketOfficeSnow", "Buildings/Hut/Hut", "Buildings/Hut/HutSnow", "Buildings/Hut/HutStone", "Buildings/Hut/HutStoneSnow", "Buildings/FirstAidHut/FirstAidHut", "Buildings/FirstAidHut/FirstAidHutSnow", "Buildings/SkiSchool/SkiSchool", "Buildings/SkiSchool/SkiSchoolSnow", "Buildings/Restaurant/Restaurant", "Buildings/Restaurant/RestaurantSnow", "Buildings/GroomerDepot/GroomerDepot", "Buildings/GroomerDepot/GroomerDepotOpen", "Buildings/GroomerDepot/GroomerDepotSnow", "Buildings/PumpHouse/PumpHouse", "Buildings/PumpHouse/PumpHouseSnow", "Buildings/Parking/Parking", "Buildings/Parking/ParkingSnow", "Buildings/Kiosk/Kiosk", "Buildings/Kiosk/KioskSnow", "Buildings/HayBarn/HayBarnLog", "Buildings/HayBarn/HayBarnLogSnow", "Buildings/HayBarn/HayBarnBoards", "Buildings/HayBarn/HayBarnBoardsSnow", "Buildings/Farmhouse/FarmhouseLog", "Buildings/Farmhouse/FarmhouseLogSnow", "Buildings/Farmhouse/FarmhouseRendered", "Buildings/Farmhouse/FarmhouseRenderedSnow", "Buildings/Farmhouse/FarmhouseBarn", "Buildings/Farmhouse/FarmhouseBarnSnow", "Buildings/Church/Church", "Buildings/Church/ChurchSnow", "Buildings/Gasthof/Gasthof", "Buildings/Gasthof/GasthofSnow" } },
             { "SingleChair", { "Lifts/SingleChair/SingleChairTower", "Lifts/SingleChair/SingleChairCarrier", "Lifts/SingleChair/SingleChairValleyStation", "Lifts/SingleChair/SingleChairTopStation" } },
+            { "DoubleChair", { "Lifts/DoubleChair/DoubleChairTower", "Lifts/DoubleChair/DoubleChairCarrier" } },
+            { "TBar", { "Lifts/TBar/TBarTower", "Lifts/TBar/TBarCarrier" } },
             { "SkiRack", { "Props/SkiRack/SkiRack" } },
         };
 

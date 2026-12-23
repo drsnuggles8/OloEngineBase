@@ -43,8 +43,8 @@ A new game starts in 1950, so the first row has to be complete before the later 
 | 1962 | — | — | tracked groomer |
 | 1963 | — | pump house | snow gun, hydrant |
 
-On the first day a resort can build only the rope tow; the T-bar can be researched at once (5,000). Both models are
-below the bar. The single chair is a
+On the first day a resort can build only the rope tow; the T-bar can be researched at once (5,000). The rope tow and
+the T-bar's stations are below the bar. The single chair is a
 reference asset because its kit serves the double chair and the T-bar, not because a 1950 start shows it. In part 2
 the rope tow and the T-bar therefore come before the double chair. CP1 asks for one surface lift, so no chairlift is
 needed before CP3.
@@ -88,8 +88,8 @@ Interface (pivots, gauges, rope heights): [Lifts/README.md](../../Assets/Models/
 | Single chair: chair | same | 1955 | P0 | CP3 | 800 (all types) | close | snow on the seat, blanket | swing (#1744) | kit | 2,500 | S | **reference** |
 | Single chair: valley and top station | same | 1955 | P0 | CP3 | 2 per lift | close | snow, lit | bullwheel turns | kit | 24,000 | L for two | **reference** |
 | Rope tow: drive, posts, return, handle | `kestrel.lift.rope_tow` | 1950 | P0 | CP1 | 1–3 lifts | close | snow | pulley, handles | kit | 12,000 / 4,000 / 600 | M | below bar; the handle is three boxes in code |
-| T-bar: tower, bar, two stations | `kestrel.lift.t_bar` | 1950 | P0 | CP1 | 2–4 lifts | close | snow | spring box, bar | kit | 12,000 / 2,500 / 24,000 | M | below bar; tower and carrier draw without their materials (#2150) |
-| Double chair: tower, chair, two stations | `kestrel.lift.double_chair` | 1958 | P0 | CP3 | 2–4 lifts | close | snow | as the single | kit | 12,000 / 3,000 / 24,000 | M | below bar; tower and carrier draw without their materials (#2150) |
+| T-bar: tower, bar, two stations | `kestrel.lift.t_bar` | 1950 | P0 | CP1 | 2–4 lifts | close | snow | spring box, bar | kit | 12,000 / 2,500 / 24,000 | M | tower and carrier on the kit (#2150), not yet judged; stations below bar |
+| Double chair: tower, chair, two stations | `kestrel.lift.double_chair` | 1958 | P0 | CP3 | 2–4 lifts | close | snow | as the single | kit | 12,000 / 3,000 / 24,000 | M | tower and carrier on the kit (#2150), not yet judged; stations below bar |
 | Tall and short tower heads | [lift tool](../gameplay/lift-tool.md) stretches 7–20 m | 1955 | P1 | CP3 | in the 190 | station | — | — | kit | 12,000 | S | none; one mast is stretched |
 | Compression (hold-down) tower | real lines need one under a convex rope, **P** | 1955 | P2 | CP5 | 10–20 | station | snow | — | kit | 12,000 | S | none |
 | Material ropeway with a goods basket | **P**, period supply of huts | 1950 | P3 | — | 1–2 | slope | snow | basket | kit | 8,000 | M | none |
@@ -205,7 +205,7 @@ All of them pass the validator; that is a different question. Part 2 of #2147 re
 | Parking | replaced | New at the bar (#2147 part 2). The vehicles it needs are still missing. |
 | Ticket office | replaced | Now a reference. |
 | Single chair | replaced | Now a reference. The old chair's pole went through the rider's place. |
-| Double chair, T-bar | far | Towers have the right outline with flat bars for angles; stations are four poles, a slab and a wheel; the T-bar's box and bar are plain cylinders. The new lift kit covers most of both. |
+| Double chair, T-bar | stations far; towers and carriers rebuilt (#2150) | Stations are four poles, a slab and a wheel. The towers, the two-seat chair and the T-bar come from the lift kit with the single chair's sheet; the owner has not judged them yet. |
 | Rope tow | far | Posts and pulleys read, the shed does not. The handle is three boxes drawn by code. |
 | Conifers | far | One of each species, no snow. Good enough at 250 m, not at 50 m. |
 | Skier | far | A jointed mannequin; faceless, no folds, no hair or gloves. #1748's. |

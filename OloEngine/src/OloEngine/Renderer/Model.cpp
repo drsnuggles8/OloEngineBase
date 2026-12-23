@@ -1049,7 +1049,7 @@ namespace OloEngine
         // AnimatedModel and what the .omesh cache persists for the next, warm load
         // (issue #1272). Model still imports no bone DATA; it only records that there was
         // some.
-        const aiScene* scene = importer.ReadFile(path, 0);
+        const aiScene* scene = importer.ReadFile(AssimpPath(path), 0);
         if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)
         {
             OLO_CORE_ERROR("ASSIMP Error: {0}", importer.GetErrorString());

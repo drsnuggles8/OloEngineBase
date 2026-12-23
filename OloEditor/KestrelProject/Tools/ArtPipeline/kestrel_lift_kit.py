@@ -302,3 +302,224 @@ def signal_post(b: Builder, x: float, y: float, z: float):
     b.lathe((x, y + 1.29, z + 0.10), (0, 0, 1), [(0.034, 0.0), (0.034, 0.018), (0.024, 0.030), (0.0, 0.030)], RED, segments=12)
     b.lathe((x, y + 1.72, z + 0.03), (0, 0, 1), [(0.0, 0.075), (0.02, 0.07), (0.075, 0.045), (0.088, 0.0), (0.0, 0.0)], "TrimLift:brass", segments=14)
     b.lathe((x, y + 2.15, z), (0, 1, 0), [(0.05, 0.0), (0.055, 0.02), (0.048, 0.03), (0.048, 0.10), (0.03, 0.135), (0.0, 0.142)], [GREY, GREY, RED, RED, RED], segments=12)
+
+
+# --- the double chair and the T-bar (#2150) ------------------------------------------------------
+# Forms follow the double chair shown in Basel in 1952 (its lattice mast, arm struts, long sheave trains and
+# the hanger between the riders) and the T-bars at Kalte Herberge and Bazoras (tube hanger, round
+# spring drum, wooden shank and bar), in docs/content/reference/.
+
+
+def tapered_mast(b: Builder, wide: float, narrow: float, foot: float, top: float, panels: int, leg: float = 0.10, brace: float = 0.055, material: str = GREEN):
+    """A four-legged lattice mast that narrows from half width `wide` to `narrow`; its panels shorten upwards."""
+    half = lambda y: wide + (narrow - wide) * (y - foot) / (top - foot)  # noqa: E731
+    ratio = (narrow / wide) ** (1 / panels)
+    steps = [ratio**k for k in range(panels)]
+    levels = [foot]
+    for s in steps:
+        levels.append(levels[-1] + s * (top - foot) / sum(steps))
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            b.section((sx * wide, foot, sz * wide), (sx * narrow, top, sz * narrow), angle(leg, 0.011, flip=sx * sz > 0), material, up=(0, 0, -sz))
+            b.box((sx * wide, foot + 0.009, sz * wide), (0.30, 0.018, 0.30), material, bevel=0.003)
+            for bx, bz in ((-0.10, -0.10), (0.10, -0.10), (-0.10, 0.10), (0.10, 0.10)):
+                b.tube((sx * wide + bx, foot + 0.018, sz * wide + bz), (sx * wide + bx, foot + 0.06, sz * wide + bz), 0.015, ZINC, sides=6)
+    for side in range(4):
+        with b.push((0, 0, 0), side * 90):
+            for p, (y0, y1) in enumerate(zip(levels, levels[1:])):
+                h0, h1 = half(y0), half(y1)
+                lean = -1 if (p + side) % 2 else 1
+                a, c = (-lean * (h0 - 0.02), y0 + 0.05, h0 + 0.004), (lean * (h1 - 0.02), y1 - 0.05, h1 + 0.004)
+                b.section(a, c, angle(brace, 0.007), material, up=(0, 0, 1))
+                b.section((-h1 + 0.012, y1 - 0.02, h1 + 0.004), (h1 - 0.012, y1 - 0.02, h1 + 0.004), angle(brace, 0.007), material, up=(0, 0, 1))
+                if side % 2 == 0:
+                    for sx in (-1, 1):
+                        x = sx * (h1 - 0.082)
+                        b.plate([(x - 0.085, y1 - 0.13, h1 + 0.002), (x + 0.085, y1 - 0.13, h1 + 0.002), (x + 0.085, y1 + 0.06, h1 + 0.002), (x - 0.085, y1 + 0.06, h1 + 0.002)], (0, 0, 1), 0.008, material)
+
+
+def link(b: Builder, x: float, a: tuple[float, float], c: tuple[float, float], pivot: tuple[float, float], gap: float, material: str = GREEN):
+    """`rocker` between two pins at different heights: each point is (z, y), a before c along the line."""
+    for side in (-1, 1):
+        px = x + side * gap
+        outline = [(a[1] - 0.045, a[0] - 0.03), (a[1] - 0.045, a[0] + 0.045), (pivot[1] - 0.055, pivot[0] - 0.06), (pivot[1] - 0.055, pivot[0] + 0.06), (c[1] - 0.045, c[0] - 0.045), (c[1] - 0.045, c[0] + 0.03),
+                   (c[1] + 0.045, c[0] + 0.05), (max(a[1], c[1], pivot[1]) + 0.05, pivot[0]), (a[1] + 0.045, a[0] - 0.05)]
+        b.plate([(px, y, z) for y, z in outline], (side, 0, 0), 0.010, material)
+    b.tube((x - gap - 0.022, pivot[1], pivot[0]), (x + gap + 0.022, pivot[1], pivot[0]), 0.024, ZINC, sides=8)
+
+
+def rope_catcher(b: Builder, x: float, rope_y: float, axle: float, mid: float, out: float, reach: float, half: float):
+    """The bent bar outside a sheave train that holds a rope which jumps the flange."""
+    px = x + out * reach
+    b.pipe([(x + out * 0.065, axle - 0.02, mid - 0.06), (px, axle - 0.02, mid - 0.06), (px, rope_y - 0.075, mid - half * 0.55), (px, rope_y - 0.075, mid + half * 0.55), (px, axle - 0.02, mid + 0.06), (x + out * 0.065, axle - 0.02, mid + 0.06)], 0.010, ZINC, sides=5, bend=0.04, steps=1)
+
+
+def six_sheave_train(b: Builder, x: float, rope_y: float, pin_y: float, pitch: float = 0.50, radius: float = 0.205, material: str = GREEN):
+    """Six sheaves: a bogie and a single wheel share each half, and one main beam joins the halves."""
+    axle = rope_y - radius
+    out = math.copysign(1, x)
+    bogie, half = axle - 0.105, axle - 0.215
+    for sz in (-1, 1):
+        for k in (0.5, 1.5, 2.5):
+            sheave(b, (x, axle, sz * k * pitch), radius, segments=20)
+        # The bogie carries the outer pair, so the sub-beam's pin sits a third of the way towards it.
+        ends = sorted(((sz * 1.5 * pitch, axle), (sz * 2.5 * pitch, axle)))
+        link(b, x, *ends, (sz * 2.0 * pitch, bogie), 0.060, material)
+        ends = sorted(((sz * 0.5 * pitch, axle), (sz * 2.0 * pitch, bogie)))
+        link(b, x, *ends, (sz * 1.5 * pitch, half), 0.082, material)
+        rope_catcher(b, x, rope_y, axle, sz * 1.5 * pitch, out, 0.145, 2.2 * pitch)
+    link(b, x, (-1.5 * pitch, half), (1.5 * pitch, half), (0.0, pin_y), 0.104, material)
+
+
+def two_sheave_train(b: Builder, x: float, rope_y: float, pin_y: float, pitch: float = 0.46, radius: float = 0.19, material: str = GREEN):
+    """Two sheaves on one rocker: a T-bar's rope is light and its towers stand close."""
+    axle = rope_y - radius
+    for k in (-0.5, 0.5):
+        sheave(b, (x, axle, k * pitch), radius)
+    link(b, x, (-pitch / 2, axle), (pitch / 2, axle), (0.0, pin_y), 0.060, material)
+    rope_catcher(b, x, rope_y, axle, 0.0, math.copysign(1, x), 0.125, pitch)
+
+
+def tower_head(b: Builder, half: float, gauge: float, rope_y: float, pin_y: float, train, depth: float, drop: float, shoulder: float, line_x: float, material: str = GREEN):
+    """`crossarm` for other gauges: channels `depth` high, struts that start `drop` below the arm and meet it at
+    `shoulder` of its reach, and `train(b, x, rope_y, pin_y)` at each end."""
+    reach = gauge / 2 - 0.15
+    s = depth / 0.18
+    for sz in (-1, 1):
+        b.section((-reach, pin_y, sz * 0.10), (reach, pin_y, sz * 0.10), channel(depth, 0.065 * s, 0.011, flip=sz < 0), material)
+        for sx in (-1, 1):
+            b.section((sx * (half + 0.01), pin_y - drop, sz * min(0.12, half)), (sx * reach * shoulder, pin_y - depth / 2, sz * 0.12), angle(0.065 * s, 0.009), material, up=(0, 0, 1))
+            b.box((sx * reach * 0.55, pin_y, sz * 0.10), (0.08, depth - 0.02, 0.012), material)
+    for sx in (-1, 1):
+        x = sx * reach
+        b.box((x, pin_y, 0), (0.016, depth + 0.06, 0.30), material, bevel=0.003)
+        for sy in (-0.07, 0.07):
+            for sz in (-0.10, 0.10):
+                bolt(b, (x + sx * 0.008, pin_y + sy, sz), (sx, 0, 0), 0.014)
+        b.tube((sx * (reach - 0.25), pin_y, 0), (sx * (gauge / 2 + 0.13), pin_y, 0), 0.036, ZINC, sides=12)
+        train(b, sx * gauge / 2, rope_y, pin_y, material=material)
+        # The telephone line, as on the single chair.
+        ix, top = sx * line_x, pin_y + depth / 2
+        b.tube((ix, top - 0.01, 0.13), (ix, top + 0.27, 0.13), 0.011, ZINC, sides=6)
+        b.lathe((ix, top + 0.25, 0.13), (0, 1, 0), [(0.0, -0.01), (0.040, -0.005), (0.032, 0.035), (0.040, 0.05), (0.026, 0.078), (0.031, 0.095), (0.0, 0.108)], WHITE, segments=10)
+
+
+def tube_mast(b: Builder, foot: float, top: float, radius: float, radius_top: float, material: str = GREEN):
+    """A tapered tube mast on a ribbed, bolted base plate, with a bolted flange where its two lengths meet."""
+    b.box((0, foot + 0.012, 0), (0.66, 0.024, 0.66), material, bevel=0.004)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            b.tube((sx * 0.26, foot + 0.024, sz * 0.26), (sx * 0.26, foot + 0.075, sz * 0.26), 0.017, ZINC, sides=6)
+    for k in range(4):
+        with b.push((0, 0, 0), 45 + 90 * k):
+            b.plate([(radius - 0.01, foot + 0.022, -0.006), (0.36, foot + 0.022, -0.006), (0.36, foot + 0.05, -0.006), (radius - 0.01, foot + 0.32, -0.006)], (0, 0, 1), 0.012, material)
+    b.tube((0, foot + 0.02, 0), (0, top, 0), radius, material, sides=16, radius_b=radius_top)
+    at = lambda y: radius + (radius_top - radius) * (y - foot) / (top - foot)  # noqa: E731
+    y = foot + (top - foot) * 0.46
+    r = at(y)
+    b.lathe((0, y, 0), (0, 1, 0), [(r - 0.005, -0.03), (r + 0.075, -0.03), (r + 0.080, -0.025), (r + 0.080, 0.025), (r + 0.075, 0.03), (r - 0.005, 0.03)], material, segments=16)
+    for k in range(8):
+        a = math.tau * (k + 0.5) / 8
+        c, s = math.cos(a) * (r + 0.045), math.sin(a) * (r + 0.045)
+        b.tube((c, y - 0.045, s), (c, y + 0.045, s), 0.013, ZINC, sides=6)
+    b.lathe((0, top, 0), (0, 1, 0), [(radius_top - 0.005, -0.02), (radius_top + 0.012, -0.02), (radius_top + 0.012, 0.012), (radius_top * 0.5, 0.045), (0.0, 0.055)], material, segments=16)
+
+
+def grip(b: Builder, out: float):
+    """A fixed rope grip whose arm leads to a pin at (out, -0.03, 0), clear of the sheaves."""
+    side = math.copysign(1, out)
+    b.box((side * 0.005, -0.012, 0), (0.066, 0.092, 0.20), GREY, bevel=0.016)
+    for sz in (-1, 1):
+        b.beam((0, 0.0, sz * 0.09), (0, 0.004, sz * 0.19), 0.060, 0.046, GREY, bevel=0.012)
+    b.tube((side * 0.02, -0.012, 0.0), (out + side * 0.045, -0.030, 0.0), 0.024, GREY, sides=10)
+    for sz in (-0.055, 0.055):
+        b.tube((-side * 0.026, -0.022, sz), (-side * 0.054, -0.022, sz), 0.017, ZINC, sides=6)
+    b.lathe((out, -0.03, 0.0), (side, 0, 0), [(0.0, -0.036), (0.045, -0.034), (0.050, 0.0), (0.045, 0.034), (0.0, 0.036)], GREY, segments=12)
+
+
+def double_chair(b: Builder):
+    """Two seats side by side on one hanger that comes down between the riders, behind their shoulders.
+
+    The Basel display's frame in the single chair's finish: the same grip, sleeve, slats and loop arms.
+    Travel is towards -Z, the side away from the towers is -X; the riders sit 0.28 m either side of x = 0.
+    """
+    out = -0.205
+    grip(b, out)
+    back = lambda y: 0.02 + (-y - 0.05) * 0.348  # noqa: E731 - the single chair's rake
+    b.tube((out, -0.06, back(-0.06)), (out, -0.44, back(-0.44)), 0.043, GREEN, sides=12)
+    b.tube((out, -0.44, back(-0.44)), (out, -0.47, back(-0.47)), 0.049, ZINC, sides=12)
+    half, seat_y, tail = 0.61, -1.925, 0.585
+    front = 0.10
+    b.pipe([(out, -0.42, back(-0.42)), (out, -0.60, back(-0.60)), (0.0, -0.90, back(-0.90)), (0.0, -1.62, back(-1.62)), (0.0, seat_y - 0.05, tail), (0.0, seat_y - 0.035, front)], 0.0215, CREAM, sides=10, bend=0.14, steps=4)
+    b.tube((0, -1.00, back(-1.00)), (0, -1.34, back(-1.34)), 0.0275, GREEN, sides=10)
+    with b.push((0.0, -1.40, back(-1.40) - 0.033), 180):
+        b.picture(-0.08, -0.045, 0.16, 0.09, 0.0, 0.006, "TrimLift:plate", ZINC, margin=0.005, chamfer=0.001)
+    # The bench: a bent tube at each end and a rail along the top of the back, under the seat and at its front.
+    for side in (-1, 1):
+        x = side * half
+        b.pipe([(0.0, -1.445, back(-1.445)), (x, -1.445, back(-1.445)), (x, -1.62, back(-1.62)), (x, seat_y - 0.05, tail), (x, seat_y - 0.035, front)], 0.0155, CREAM, sides=8, bend=0.10, steps=3)
+        b.beam((0, -1.47, back(-1.47)), (side * 0.085, -1.445, back(-1.445)), 0.05, 0.010, GREEN)
+        # A stay from the hanger to the bench end keeps the long seat from twisting.
+        b.tube((0, seat_y - 0.045, 0.52), (x, seat_y - 0.045, 0.30), 0.010, CREAM, sides=6, caps=False)
+        b.pipe([(x, -1.60, back(-1.60)), (x + side * 0.045, -1.60, 0.30), (x + side * 0.050, -1.615, 0.02), (x + side * 0.045, -1.80, 0.00), (x + side * 0.01, seat_y - 0.03, 0.16)], 0.0125, CREAM, sides=7, bend=0.085, steps=3)
+    b.pipe([(0, -1.63, back(-1.63)), (0, -1.655, 0.20), (0, seat_y - 0.03, 0.17)], 0.0125, CREAM, sides=7, bend=0.10, steps=3)
+    for z in (0.115, 0.50):
+        b.tube((-half, seat_y - 0.035, z), (half, seat_y - 0.035, z), 0.0155, CREAM, sides=8, caps=False)
+    for k in range(6):
+        z = 0.125 + k * 0.077
+        dip = 0.016 * math.sin(math.pi * k / 5)
+        b.box((0, seat_y - 0.008 - dip, z), (2 * half + 0.035, 0.020, 0.066), SLATS[k % 2], bevel=0.005)
+        for x in (-half + 0.03, half - 0.03):  # a coach bolt at each end of every slat
+            b.tube((x, seat_y + 0.001 - dip, z), (x, seat_y + 0.0045 - dip, z), 0.009, ZINC, sides=6)
+    for k in range(3):
+        y = -1.72 + k * 0.105
+        with b.push((0, y, back(y) - 0.030)):
+            b.box((0, 0, 0), (2 * half + 0.03, 0.082, 0.018), SLATS[(k + 1) % 2], bevel=0.005)
+
+
+# Where the game parts the T-bar's carrier (LiftVisuals.cpp, kDrumEnd and kShankTop): what is above DRUM_END
+# hangs from the rope, what is below SHANK_TOP follows the riders, and only the cable between them stretches.
+DRUM_END, SHANK_TOP, BAR = -1.54, -1.62, -2.97
+
+
+def t_bar(b: Builder):
+    """The T-bar with its cable wound in: grip, bent hanger, spring drum, and a wooden T under it.
+
+    The hanger passes the sheaves on +X, the side away from the towers. The pivot is the grip, the bar's
+    middle is at y = BAR, and the bar lies across the line so a rider stands on each side of the shank.
+    """
+    out = 0.165
+    grip(b, out)
+    hub = (0.0, -1.27, 0.0)
+    b.pipe([(out, -0.045, 0), (out + 0.03, -0.42, 0), (out - 0.01, -0.86, 0), (0.0, -1.02, 0), (0.0, -1.12, 0)], 0.022, CREAM, sides=10, bend=0.22, steps=4)
+    b.tube((out, -0.05, 0), (out + 0.012, -0.21, 0), 0.029, GREEN, sides=10)
+    # The drum: a flat housing for the clock spring and the wound cable, its axle along the line.
+    r = 0.165
+    b.lathe(hub, (0, 0, 1), [(0.0, -0.088), (0.045, -0.088), (0.050, -0.070), (r - 0.030, -0.062), (r - 0.010, -0.055), (r, -0.045), (r, -0.012), (r + 0.012, -0.010), (r + 0.012, 0.010), (r, 0.012), (r, 0.045), (r - 0.010, 0.055), (r - 0.030, 0.062), (0.050, 0.070), (0.045, 0.088), (0.0, 0.088)],
+            [ZINC, GREY, RED, RED, RED, RED, GREY, GREY, GREY, RED, RED, RED, RED, GREY, ZINC], segments=24)
+    for k in range(6):
+        a = math.tau * (k + 0.5) / 6
+        c, s = math.cos(a) * (r - 0.034), math.sin(a) * (r - 0.034)
+        for sz in (-1, 1):
+            b.tube((c, hub[1] + s, sz * 0.058), (c, hub[1] + s, sz * 0.072), 0.011, ZINC, sides=6)
+    for sz in (-1, 1):  # the fork that carries the drum's axle
+        b.plate([(-0.030, -1.05, sz * 0.074), (0.030, -1.05, sz * 0.074), (0.030, -1.28, sz * 0.074), (0.0, -1.31, sz * 0.074), (-0.030, -1.28, sz * 0.074)], (0, 0, sz), 0.009, CREAM)
+    b.box((0, -1.065, 0), (0.070, 0.045, 0.165), CREAM, bevel=0.008)
+    # The cable leaves through a greased bell, beside a guide that keeps the T from turning when it is home.
+    b.lathe((0, DRUM_END + 0.001, 0), (0, 1, 0), [(0.007, 0.0), (0.038, 0.0), (0.040, 0.010), (0.036, 0.030), (0.026, 0.045), (0.026, 0.125)], GREY, segments=12)
+    b.pipe([(0.115, -1.375, 0), (0.135, -1.46, 0), (0.115, DRUM_END + 0.018, 0), (0.030, DRUM_END + 0.016, 0)], 0.008, ZINC, sides=6, bend=0.03, steps=2)
+    # The cable ends exactly at the two cuts: what reached past them would be stretched as well. It is three
+    # times as thick as a real one, like the game's haul rope: at 25 m a real one falls between the
+    # pixels and the T seems to float.
+    b.tube((0, DRUM_END, 0), (0, SHANK_TOP, 0), 0.015, "TrimLift:rope", sides=6, caps=False)
+    # The T: an ash shank in a steel ferrule, and a bar whose ends droop a little, gripped by two cheek plates.
+    top = SHANK_TOP - 0.001
+    b.lathe((0, top, 0), (0, 1, 0), [(0.0, 0.0), (0.018, -0.001), (0.020, -0.03), (0.026, -0.05), (0.026, -0.15), (0.0, -0.15)], ZINC, segments=12)
+    b.tube((0, top - 0.13, 0), (0, BAR + 0.02, 0), 0.0215, SLATS[0], sides=10)
+    b.tube((0, top - 0.42, 0), (0, top - 0.62, 0), 0.0245, RUBBER, sides=10)  # where the riders' hands take it
+    b.pipe([(-0.57, BAR - 0.020, 0), (-0.30, BAR + 0.002, 0), (0.30, BAR + 0.002, 0), (0.57, BAR - 0.020, 0)], 0.0255, SLATS[1], sides=10, bend=0.5, steps=3)
+    for side in (-1, 1):
+        b.tube((side * 0.535, BAR - 0.0172, 0), (side * 0.58, BAR - 0.0208, 0), 0.029, ZINC, sides=10)
+        b.plate([(-0.085, BAR - 0.022, side * 0.0265), (0.085, BAR - 0.022, side * 0.0265), (0.085, BAR + 0.020, side * 0.0265), (0.024, BAR + 0.13, side * 0.0265), (-0.024, BAR + 0.13, side * 0.0265), (-0.085, BAR + 0.020, side * 0.0265)], (0, 0, side), 0.005, ZINC)
+        for x, y in ((-0.055, 0.0), (0.055, 0.0), (0.0, 0.09)):
+            bolt(b, (x, BAR + y, side * 0.0315), (0, 0, side), 0.009, height=0.007)
