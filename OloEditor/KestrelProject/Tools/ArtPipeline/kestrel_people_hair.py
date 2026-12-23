@@ -54,7 +54,7 @@ def sheet() -> dict[str, np.ndarray]:
     color = np.concatenate([np.full((fine, fine, 3), 0.80), np.zeros((fine, fine, 1))], 2)
     normal, orm = np.zeros((fine, fine, 3)), np.zeros((fine, fine, 3))
     normal[..., 2], orm[...] = 1, (1.0, 0.66, 0.0)
-    makes = {"lock": (11, 64, 0.08, 0.055, 0.42, 0.02), "wave": (12, 64, 0.13, 0.055, 0.38, 0.05), "wisp": (13, 15, 0.24, 0.062, 0.75, 0.10), "short": (14, 56, 0.03, 0.040, 0.85, 0.03)}
+    makes = {"lock": (11, 64, 0.08, 0.055, 0.42, 0.02), "wave": (12, 64, 0.13, 0.066, 0.24, 0.05), "wisp": (13, 15, 0.24, 0.062, 0.75, 0.10), "short": (14, 56, 0.03, 0.040, 0.85, 0.03)}
     for kind, (seed, strands, sway, thick, bare, spread) in makes.items():
         a, b = (round(u * fine) for u in CELLS[kind])
         cover, top, tone = _cell(b - a, fine, seed, strands, sway, thick, bare, spread)
@@ -73,6 +73,12 @@ def sheet() -> dict[str, np.ndarray]:
     normal = normal / np.linalg.norm(normal, axis=-1, keepdims=True)
     srgb = np.where(color[..., :3] <= 0.0031308, color[..., :3] * 12.92, 1.055 * np.maximum(color[..., :3], 1e-6) ** (1 / 2.4) - 0.055)
     return {"Color": np.concatenate([srgb, color[..., 3:]], 2), "Normal": normal * 0.5 + 0.5, "ORM": orm}
+
+
+def wear_line(turn: float) -> float:
+    from kestrel_people_wear import band_line  # that module needs Blender; the sheet does not
+
+    return float(band_line(turn))
 
 
 def write_png(path: Path, picture: np.ndarray) -> None:
@@ -133,7 +139,7 @@ class Strips:
         rises = np.linspace(-60, 60, 121)
         tilt = math.radians(band[0])
         high = (self.at(turn, rises) - self.dome.centre) @ np.array([0, math.cos(tilt), -math.sin(tilt)])
-        return float(np.interp(band[1] - band[2] / 2, np.maximum.accumulate(high), rises))
+        return float(np.interp(band[1] + wear_line(turn) - band[2] / 2, np.maximum.accumulate(high), rises))
 
     def lock(self, way, wide: float, kind: str = "lock", steps: int = 5, slim: float = 0.55, flip: bool = False, hang: float = 0.0) -> None:
         """A strip along `way`: rows of (turn, rise, lift in metres) from root to tip. Its last `hang` metres fall free of the head."""

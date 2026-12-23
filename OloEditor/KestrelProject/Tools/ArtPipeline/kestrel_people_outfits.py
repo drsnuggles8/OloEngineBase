@@ -498,8 +498,8 @@ def loden() -> Figurine:
 BAND = (17.0, 0.021, 0.050)  # a knitted band over hairline and ears: tilt, height, width
 
 def waved(m):
-    hair = wear.hairdo(m, length=0.70, volume=0.0140, wave=0.0014, band=BAND)
-    s = strands.Strips(wear.Dome(m, [hair], ears=True), 1, hair)
+    hair = wear.hairdo(m, length=0.70, volume=0.0152, wave=0.0016, band=BAND)
+    s = strands.Strips(wear.Dome(m, [hair], tuck=True), 1, hair)
     strands.waves(s, BAND)
     return [("hair", hair), ("knit", wear.head_band(m, hair, tilt=BAND[0], height=BAND[1], wide=BAND[2]))], s
 
@@ -514,7 +514,7 @@ def knotted(m):
 
 def plaited(m):
     hair = wear.hairdo(m, length=0.0, volume=0.016, under=0.75, part_side=0.0)
-    s = strands.Strips(wear.Dome(m, [hair], ears=True), 7)
+    s = strands.Strips(wear.Dome(m, [hair], tuck=True), 7)
     strands.parted(s)
     plait = wear.plait(m)
     return [("hair", hair), ("hair", plait), ("hair", wear.mirrored(plait)), *(("cloth", g) for g in wear.head_scarf(m, hair).values())], s
@@ -557,7 +557,7 @@ def garnet() -> Figurine:
                 [(0.90, 0.05), (1.05, 0.05), (1.13, 0.10), (1.22, 0.07), (1.4, 0.04)], 0.13, hem=0.90, waist=1.10, bend=1.6, under=[(tr.points, tr.tris)])
     f.say("jacket draped")
     folds = dict(bend=1.30, fold=0.18, seams=0.022)
-    f.add(Part("jacket", "Outfit", ja, (1500, 760, 380), jacket_panels, partial(paint.wool_jacket, waist=1.10), cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
+    f.add(Part("jacket", "Outfit", ja, (1380, 740, 380), jacket_panels, partial(paint.wool_jacket, waist=1.10), cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
     roll = wear.roll_neck(m, low=1.440, high=1.522)
     f.add(Part("collar", "Outfit", wear.fold_collar(m, ja, roll=roll), (430, 130, 50), collar_sides, paint.wool_collar, share={0: 1.0, 1: 0.6}, reach=0.012))
     waist = wear.belt(m, ja, height=1.10)
@@ -566,7 +566,7 @@ def garnet() -> Figurine:
     f.add(Part("roll", "Outfit", roll, (128, 60, 32), front_back, paint.roll_collar, fields=neck_axis))
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.945, lambda p: 0.024 * step(0.868, 0.908, p[:, 1])), (780, 410, 220), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
     ((_, hair), (_, band)), f.strips = HAIR["garnet"](m)
-    f.add(Part("hairband", "Outfit", band, (190, 80, 36), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
+    f.add(Part("hairband", "Outfit", band, (320, 110, 44), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
     f.add(Part("hair", "Head", hair, (1080, 420, 170), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
     f.lips = 0.80
     dress_head(f, hair=0.0, counts=(1480, 660, 320), tuck=True, under=[hair, band])
@@ -740,7 +740,7 @@ def alpine() -> Figurine:
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.945, lambda p: 0.022 * step(0.868, 0.908, p[:, 1])), (760, 410, 220), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
     ((_, hair), (_, bun), (_, band)), f.strips = HAIR["alpine"](m)
     f.add(Part("bun", "Head", bun, (170, 80, 34), lambda c, n, p: (n[:, 2] < 0).astype(int), paint.twisted_hair, share={"all": 0.55}, reach=0.010, fold=0.3))
-    f.add(Part("hairband", "Outfit", band, (200, 84, 36), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
+    f.add(Part("hairband", "Outfit", band, (320, 110, 44), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
     f.add(Part("hair", "Head", hair, (1080, 420, 170), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
     f.lips = 0.80
     dress_head(f, hair=0.0, counts=(1480, 660, 320), under=[hair, band])

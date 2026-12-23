@@ -926,9 +926,7 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: bool = Fal
     k = scalp(bind[used] - [0, 0, _ahead(model)], model.person.head_scale)
     p = bind[used] + r.normal[used] * (hair * k)[:, None]
     if tuck:
-        side, edge = np.abs(p[:, 0]), 0.0715 * model.person.head_scale
-        ear = (p[:, 1] > 1.560) & (p[:, 1] < 1.660) & (np.abs(p[:, 2] - _ahead(model)) < 0.05)
-        p[:, 0] = np.where(ear & (side > edge), np.sign(p[:, 0]) * (edge + 0.15 * (side - edge)), p[:, 0])
+        p = tucked(p, model)
     w = r.weights[used]
     faces = remap[faces]
     if under:
@@ -967,15 +965,31 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: bool = Fal
     return out
 
 
+def tucked(p: np.ndarray, model: Model) -> np.ndarray:
+    """The head with its ears laid flat, as they lie below hair or a scarf."""
+    side, edge = np.abs(p[:, 0]), 0.0715 * model.person.head_scale
+    ear = (p[:, 1] > 1.560) & (p[:, 1] < 1.660) & (np.abs(p[:, 2] - _ahead(model)) < 0.05)
+    out = p.copy()
+    out[:, 0] = np.where(ear & (side > edge), np.sign(p[:, 0]) * (edge + 0.15 * (side - edge)), p[:, 0])
+    return out
+
+
+def band_line(turn):
+    """How far a headband lies above or below its plane, by the angle from the nose in degrees: a knitted band is no hoop, it
+    dips over the ears and rises to the brow and the back."""
+    return 0.0050 * np.cos(2 * np.radians(turn))
+
+
 class Dome:
     """The head (and what is on it) as distances from its middle in every direction, for hair, scarves and bonnets."""
 
-    def __init__(self, model: Model, extra: list | None = None, centre=(0, 1.655, -0.006), ears: bool = False):
+    def __init__(self, model: Model, extra: list | None = None, centre=(0, 1.655, -0.006), ears: bool = False, tuck: bool = False):
         r = model.rest
+        ears = ears or tuck
         keep = ((r.group("Head", "Neck") > 0.5) & (r.bind[:, 1] > 1.470))[r.quads].all(1)  # with the neck, or hair flares where the head ends
         c = r.bind[r.quads].mean(1)
         out = (np.abs(c[:, 0]) > 0.0745 * model.person.head_scale) & (c[:, 1] < 1.638) & (np.abs(c[:, 2] - _ahead(model)) < 0.05)  # the ears, not the skin above them
-        points, tris = [r.bind], [triangles(r.quads[keep if ears else keep & ~out])]  # hair lies over the ears without a dent
+        points, tris = [tucked(r.bind, model) if tuck else r.bind], [triangles(r.quads[keep if ears else keep & ~out])]  # hair lies over the ears without a dent
         for g in extra or []:
             tris.append(g.tris + sum(len(p) for p in points))
             points.append(g.bind)
@@ -996,7 +1010,7 @@ def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: floa
 
     `length` 0 ends at the ears, 1 at the collar. `under` < 1 flattens the crown for a hat or a scarf, `band` (tilt, height, width)
     presses it down where a knitted band runs, `back` combs it tightly back so that the ears stay free."""
-    dome = Dome(model, ears=not back)  # over the ears, not through them
+    dome = Dome(model, tuck=not back)  # over the ears, which it presses flat
     n, m = 46, 96
     azimuth = 2 * math.pi * np.arange(m) / m  # 0 the person's left, a quarter ahead
     ahead = np.sin(azimuth)
@@ -1035,8 +1049,12 @@ def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: floa
     out = out - 0.0035 * groove * full * under
     if band:  # it hardly presses the hair in: a light mesh turns a groove into a dent, and the crown into a dome of its own
         a = math.radians(band[0])
-        off = np.abs((d * out[..., None]) @ np.array([0, math.cos(a), -math.sin(a)]) - band[1]) / (band[2] / 2)
-        out = np.maximum(out - 0.0014 * (1 - soft_step(0.60, 1.50, off)) * full, bare + 0.0015)
+        off = np.abs((d * out[..., None]) @ np.array([0, math.cos(a), -math.sin(a)]) - band[1] - band_line(90 - np.degrees(azimuth))[None]) / (band[2] / 2)
+        out = out - 0.0026 * (1 - soft_step(0.70, 1.20, off)) * full + 0.0009 * np.exp(-(((off - 1.40) / 0.28) ** 2)) * full  # and it swells beside it
+        out = np.maximum(out, bare + 0.0015)
+    # At the cheeks and the temples it lies against the skin; standing off, it leaves a dark gap beside the face.
+    close = soft_step(-0.10, 0.15, ahead)[None] * (1 - soft_step(0.0, 0.24, edge))
+    out = out * (1 - close) + (bare + 0.0010) * close
     out[0] = out[1].mean()
     grid = dome.centre + d * out[..., None]
     # Turned under: the last rows roll back towards the head.
@@ -1104,18 +1122,18 @@ def plait(model: Model, thick: float = 0.0135, turns: int = 8) -> Garment:
 def head_band(model: Model, over: Garment | None = None, wide: float = 0.062, tilt: float = 20.0, height: float = 0.012, seed: int = 2) -> Garment:
     """A knitted band round the brow and over the ears."""
     dome = Dome(model, [over] if over else None)
-    m = 64
+    m = 40  # even steps and no reduction afterwards: reduced, the ring gets corners
     angle = 2 * math.pi * np.arange(m) / m
     a = math.radians(tilt)
     up, ahead = np.array([0, math.cos(a), -math.sin(a)]), np.array([0, math.sin(a), math.cos(a)])
-    layers = [(-0.5, 0.0002), (-0.45, 0.0026), (-0.25, 0.0034), (0.0, 0.0037), (0.25, 0.0034), (0.45, 0.0022), (0.5, 0.0002)]
+    layers = [(-0.52, -0.0030), (-0.40, 0.0028), (0.0, 0.0040), (0.40, 0.0026), (0.52, -0.0030)]  # its edges sink into the hair
     rows = []
     for k, off in layers:
-        h = height + wide * k * (1 + 0.14 * np.sin(angle + math.pi))
+        h = height + band_line(90 - np.degrees(angle)) + wide * k * (1 + 0.14 * np.sin(angle + math.pi))
         d = np.array([1.0, 0, 0]) * np.cos(angle)[:, None] * 0.095 + ahead * np.sin(angle)[:, None] * 0.095 + up * h[:, None]
         d /= np.linalg.norm(d, axis=1, keepdims=True)
         r = dome.radius(d[None])[0]
-        r = np.maximum(_round(r, 5), r + 0.0010)
+        r = np.maximum(_round(r, 2), r)
         rows.append(dome.centre + d * (r + off)[:, None])
     grid = np.array(rows)
     grid = grid + (0.0012 * np.sin(5 * angle + seed))[None, :, None] * up
@@ -1125,7 +1143,7 @@ def head_band(model: Model, over: Garment | None = None, wide: float = 0.062, ti
 
 def head_scarf(model: Model, over: Garment, seed: int = 1) -> dict[str, Garment]:
     """A square of wool folded to a triangle over the hair and knotted under the chin."""
-    dome = Dome(model, [over], centre=(0, 1.640, 0.0), ears=True)
+    dome = Dome(model, [over], centre=(0, 1.640, 0.0), tuck=True)
     n, m = 40, 88  # from the face backwards; from the chin up over the head and down again
     t = np.linspace(-1, 1, m)
     alpha = math.pi / 2 - t * math.radians(172)  # round the face, in the plane that faces ahead
@@ -1153,7 +1171,8 @@ def head_scarf(model: Model, over: Garment, seed: int = 1) -> dict[str, Garment]
     r[-1] = np.minimum(r[-1], r[-2])  # its hem lies on the hair, without a barb
     bare = dome.radius(d, 0.0)
     # Over the brow the edge is drawn tight on the hair; what spans the hollow in front of it would stand off like a visor.
-    tight = (1 - soft_step(0.55, 0.80, np.abs(t)))[None] * (1 - soft_step(0.0, 0.16, s))
+    # At the cheeks it lies against the skin, down to where it gathers for the knot.
+    tight = (1 - soft_step(0.84, 0.93, np.abs(t)))[None] * (1 - soft_step(0.0, 0.16 + 0.10 * soft_step(0.4, 0.6, np.abs(t))[None], s))
     r = r * (1 - tight) + np.minimum(r, bare + 0.0060) * tight
     r = np.maximum(r, np.minimum(bare + 0.0045, 0.165))  # smoothing wears peaks down, and hair would come through
     grid = dome.centre + d * r[..., None]
