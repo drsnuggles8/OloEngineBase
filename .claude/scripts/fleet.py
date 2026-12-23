@@ -2970,9 +2970,10 @@ def build_check_key(claim: dict) -> tuple:
 def report_grant(fdir: Path, checked: dict) -> int | None:
     """The final step of `--wait`, and of `gpu start` on a claim of an older fleet.py, all under
     the ledger lock: re-read the ledger, and report the grant only while the claim holds the box
-    exactly as `checked` (build_check_key) and has not ended. Every release, expiry, promotion and renewal takes this lock, so none can land between
-    the check and the report. Returns the exit code, or None when the claim no longer holds the
-    box as checked (the caller polls on, and checks builds again)."""
+    exactly as `checked` (build_check_key) and has not ended. Every release, expiry, promotion and
+    renewal takes this lock, so none can land between the check and the report. Returns the exit
+    code, or None when the claim no longer holds the box as checked (the caller polls on, and checks
+    builds again)."""
     slug, key = checked["slug"], build_check_key(checked)
     with ledger_lock(fdir):
         gpu = load_ledger(fdir).get("gpu") or empty_gpu()

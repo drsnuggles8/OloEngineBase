@@ -45,7 +45,7 @@ resumes it afterwards (#2158). Nothing is killed or restarted.
 | a timing run without `--pid` crashes with its session | the watcher releases the claim after 5 min; without a watcher, its end time |
 | `gpu start` is killed while it waits | its request is a 2-minute lease |
 | the lock script is killed, or the user signs out | Windows: the suspension belongs to a handle of that script (`NtCreateProcessStateChange`) and ends with it |
-| the lock script hangs | a 2-minute lease on a timer thread, which also deletes the published record, so that no `gpu start` counts the build as frozen |
+| the lock script hangs | a 2-minute lease on a timer thread. It also deletes the published record, or `gpu start` would count the build as frozen. A program that has the file open can delay that: the thread tries again every second until the record is gone |
 | the ledger is unreadable | the third failed look |
 
 ## What is not frozen, and what then happens
