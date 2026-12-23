@@ -8,6 +8,7 @@
 #include "../TestTempDir.h"
 
 #include "OloEngine/Renderer/PngWriter.h"
+#include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Scene/ScenePictureCapture.h"
 
 #include <gtest/gtest.h>
@@ -150,6 +151,27 @@ namespace OloEngine::Tests
                     EXPECT_NEAR(inTile.y - static_cast<f32>(tiles.Margin) + static_cast<f32>(row * tiles.CellHeight), inPicture.y, 0.05f);
                     EXPECT_NEAR(inTile.z, inPicture.z, 1.0e-5f) << "the depth is the whole picture's";
                 }
+            }
+        }
+    }
+
+    TEST(PictureTiles, AmbientOcclusionFindsATilesViewPositions)
+    {
+        // GTAO and the sphere proxies rebuild a pixel's view position from its depth. With the
+        // projection's offset left out, a tile's positions were those of a view straight ahead.
+        const auto tiles = PictureTiles::Cut(1920, 1080, 3, 96);
+        const glm::mat4 whole = glm::perspective(0.8f, 1920.0f / 1080.0f, 0.5f, 5000.0f);
+        glm::mat4 flipped(1.0f);
+        flipped[1][1] = -1.0f; // the row order of the Vulkan seam
+        for (const glm::mat4& rows : { glm::mat4(1.0f), flipped })
+        {
+            for (const glm::mat4& projection : { rows * whole, rows * tiles.Projection(0, 0, whole), rows * tiles.Projection(2, 1, whole) })
+            {
+                const auto toView = RHI::ScreenToViewOf(projection);
+                const glm::vec4 point{ -7.0f, 4.0f, -30.0f, 1.0f };
+                const glm::vec4 clip = projection * point;
+                const glm::vec2 uv = glm::vec2(clip) / clip.w * 0.5f + 0.5f;
+                EXPECT_LT(glm::distance((toView.Mul * uv + toView.Add) * 30.0f, glm::vec2(point)), 1.0e-3f);
             }
         }
     }
