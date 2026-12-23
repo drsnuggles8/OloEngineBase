@@ -16,10 +16,14 @@ AssetSpec:
       Reference: docs/content/reference/gasthof-sistrans-1960.jpg
       Notes:
         Good: >-
-          The village's biggest house: round-headed dining-room windows, a stone portal, bay windows on
-          brackets, a painted frieze, a gilded star on an iron arm.
+          The sample the other buildings are measured against: carved bay windows on plaster corbels,
+          round-headed windows in deep splays with a turned post, a nailed door in a stone portal, thrown
+          plaster, a painted garland and name, a gilded star on a wrought arm, a kitchen side with its own
+          door.
         Not there yet: >-
-          The windows show curtains, no rooms. No lit windows for the night; nothing in the game swaps to
+          The owner has not judged it yet. Three AI agents that saw only the pictures put it at 55, 62 and
+          60 % of a photograph: best at the game's distance, weakest close up, where thin snow, dry stone
+          and the portal's stones give it away. No lit windows for the night; nothing in the game swaps to
           snow yet.
     - Mesh: GasthofSnow.gltf
       Kind: Building
@@ -31,6 +35,7 @@ AssetSpec:
       Reference: docs/content/reference/gasthof-sistrans-1960.jpg
       Notes:
         Good: >-
-          Snow on roof, bay hoods, sills and benches; the street in front is swept.
+          The slabs are shovelled, the bank they threw opens before the door, a trodden film lies on slabs
+          and steps; the snow is thin round the chimneys.
         Not there yet: >-
           One fixed depth of snow.

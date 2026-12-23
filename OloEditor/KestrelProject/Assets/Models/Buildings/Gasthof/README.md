@@ -1,8 +1,9 @@
 # KESTREL village Gasthof
 
 Scenery only: a hotel that works in the game is a full-game topic. The biggest house of a village, 14.4 × 11 m and
-13.3 m high, rendered, with its front to the street. It carries the word GASTHOF and no name. The pivot is at the
-middle of the footprint at ground level and +Z the front.
+13.3 m high, rendered, with its front to the street. It is called Stern after the star it hangs out; no real house is
+meant (the owner has been asked about the name). The pivot is at the middle of the footprint at ground level and +Z
+the front.
 
 - `Gasthof`: without snow.
 - `GasthofSnow`: the same under 38 cm of settled snow.

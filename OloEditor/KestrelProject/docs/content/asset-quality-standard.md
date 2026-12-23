@@ -98,8 +98,9 @@ At one metre a 1080p picture shows about 1,000 pixels per metre, so that is what
 | LimeRender | 2048 | 341 → 1,024 along the wall, 683 up it | 4 → 12 MiB |
 | ShingleRoof | 2048 | 427 → 853 | 4 → 12 MiB |
 | SnowSettled | 2048 | 256 → 1,024 | 1 → 12 MiB |
+| TrimWindow (new) | 2048 | — → 1,024 | 12 MiB |
 | GravelYard (new) | 2048 | — → 683 | 12 MiB |
-| **All eleven** | | | **29 → 132 MiB**, 2.2 % of a 6 GB card |
+| **All twelve** | | | **29 → 144 MiB**, 2.4 % of a 6 GB card |
 
 The ORM map (occlusion, roughness, metal) has half the pixels: nobody can see the difference, and it saves 4 MiB a sheet.
 Compared from the same camera before choosing: 4096-pixel sheets look the same from 0.85 m and a little crisper from 0.45 m, for
@@ -130,14 +131,14 @@ LOD 0 triangles, texture memory and LOD levels per kind, in
 
 | Kind | Triangles | Reference uses | Maps | Reference uses | LOD levels | Change from #1930 |
 |---|---:|---:|---:|---:|---:|---|
-| Building | 60,000 | 21,302; snow 29,261 | 120 MiB | 72; snow 84 MiB | 3 (had 5) | triangles 40,000 → 60,000 for the closest level only (owner, 2026-12-22: more finish up close); most of it is the snow's edge; maps for nine shared sheets and snow |
+| Building | 80,000 | 22,286; snow 29,433 | 132 MiB | 84; snow 96 MiB | 3 (had 5; not measured since) | triangles 40,000 → 80,000 for the closest level only (owner, 2026-12-22: more finish up close). With snow: Gasthof 79,995, restaurant about 51,000, ski school 45,717, church 35,501, farmhouses up to 25,655. Their cost and their far levels are not measured yet. Maps for ten shared sheets and snow |
 | LiftStation | 24,000 | 13,348 and 11,550 | 92 MiB | 72 MiB | 3 (had 4) | maps as for a building |
 | LiftTower | 12,000 | 8,722 | 16 MiB | 12 MiB | 3 (has 6) | one trim sheet, and snow |
 | LiftCarrier | 3,000 | 1,766 | 16 MiB | 12 MiB | 2 (has 4) | one trim sheet, and snow |
 | Prop | 15,000 | 13,336 | 28 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
 
-**Texture memory is shared.** A part's figure is the most it can add: all eleven scan-based sets together take 132 MiB,
+**Texture memory is shared.** A part's figure is the most it can add: all twelve scan-based sets together take 144 MiB,
 however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The two
 newest: TrimVillage holds what only some buildings carry (red shutters, copper, awning, painted window surrounds, signs, the church
 clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do.
@@ -192,5 +193,9 @@ time over the empty scene, mean of two repeats that differ by less than 0.1:
    kit rather than writing a part twice.
 3. Use the scan-based sets and trim sheets (`kestrel_scans.TRIMS`). Lift parts use one sheet, so they draw as one batch.
 4. Iterate with `preview.py --shot=...` in Blender, against the photograph, until the eight tests pass.
+   Then look for what is still missing (the owner on 2026-12-22: "only 75 % there"): put it beside a period photograph from
+   the same angle, list the five biggest differences, fix them, and repeat at least three times. After that let an AI agent
+   that has seen only the pictures say what gives it away as a computer model. That finds faults; it approves nothing: only
+   the owner approves. On the Gasthof the agents named snow with a clean outline and unconvincing windows every time.
 5. Write the spec with two or three `CloseUps`, validate, and make the contact sheet with
    `contact_sheet.py --capture`. The sheet, on both backends, is what gets approved.

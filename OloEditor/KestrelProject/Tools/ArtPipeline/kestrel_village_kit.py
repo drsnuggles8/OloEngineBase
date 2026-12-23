@@ -800,10 +800,11 @@ def _zip(b: Builder, outer, inner, middle):
     return faces
 
 
-def plaster_wall(b: Builder, wall: kit.Wall, y0: float, y1: float, openings=(), reveal: float = 0.24, splay: float = 0.10, foot: float = 0.0, material: str = "LimeRender", uneven: float = 0.019, cell: float = 0.62, soft: float = 0.085, runs: bool = True):
+def plaster_wall(b: Builder, wall: kit.Wall, y0: float, y1: float, openings=(), reveal: float = 0.24, splay: float = 0.10, foot: float = 0.0, material: str = "LimeRender", uneven: float = 0.019, cell: float = 0.62, soft: float = 0.085, runs: bool = True, flat=()):
     """A wall as a mason leaves it: a little hollow here and full there, every edge rounded by the trowel, the reveals of arched
     openings (x0, y0, x1, y1, "arch") splayed to let the light in; a sixth value sets one opening's splay. Its right-hand corner is rounded with the next
-    wall's by `soft` metres and chipped a little. Under square windows the rain has run down (`runs`). Its map runs up and down again like `rendered_wall(tall=True)`."""
+    wall's by `soft` metres and chipped a little. Under square windows the rain has run down (`runs`). Its map runs up and down again like `rendered_wall(tall=True)`.
+    In the rectangles `flat` (x0, y0, x1, y1) it lies true, for what is painted or hung there."""
     length, roundness = wall.length, 0.034
     seed = wall.origin[0] * 0.37 + wall.origin[2] * 0.71 + wall.yaw * 0.013
     boxes = []
@@ -830,6 +831,8 @@ def plaster_wall(b: Builder, wall: kit.Wall, y0: float, y1: float, openings=(), 
 
     def relief(x, y):
         calm = min(1.0, (x - soft) / 0.35, (length - soft - x) / 0.35)  # the corners stay where the neighbouring wall expects them
+        for a, c, e, g in flat:
+            calm *= kit.smooth01(math.hypot(max(a - x, 0.0, x - e), max(c - y, 0.0, y - g)) / 0.45)
         return uneven * max(0.0, calm) * (1.0 * kit.wild(x / 1.5, y / 1.5, seed) + 0.65 * kit.wild(x / 0.62, y / 0.62, seed + 1))
 
     def uv(x, y):

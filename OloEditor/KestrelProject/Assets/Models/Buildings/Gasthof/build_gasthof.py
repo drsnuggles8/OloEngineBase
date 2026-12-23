@@ -56,7 +56,8 @@ def gasthof(snow: bool) -> art.Builder:
         with wall as w:
             top = EAVE + 0.05 if gabled else ROOF.y(W / 2) - 0.02
             holes = {"left": [KITCHEN, *SIDE_LEFT], "front": [(PORTAL[0] - 0.29, BASE, PORTAL[2] + 0.29, PORTAL[3] + 0.29, "arch", 0.0), *ARCHED, *FRONT["first"], *FRONT["second"]], "back": [*REAR, YARD]}.get(name, SIDE)
-            village.plaster_wall(b, w, BASE, top, holes, reveal=0.24 if name != "front" else 0.30, foot=BASE, cell=0.85 if name == "front" else 1.6)
+            village.plaster_wall(b, w, BASE, top, holes, reveal=0.24 if name != "front" else 0.30, foot=BASE, cell=0.85 if name == "front" else 1.6,
+                                 flat=((0.3, SECOND, W - 0.3, SECOND + 0.45), (5.0, 1.2, 5.8, 2.3)) if name == "front" else ())
             if gabled:
                 kit.board_wall(b, w, EAVE, lambda x: ROOF.y(x - W / 2) - 0.015, rng, openings=FRONT["gable"] if name == "front" else [(6.7, EAVE + 0.55, 7.7, EAVE + 1.5)], storey=EAVE - 0.95)
             if name == "front":
@@ -116,7 +117,7 @@ def facade(b, rng, snow):
         a, c = W / 2 - 2.05 + 4.10 * k / 6, W / 2 - 2.05 + 4.10 * (k + 1) / 6
         b.card([(a, FIRST - 0.17, 0.034), (c, FIRST - 0.17, 0.034), (c, FIRST + 0.3425, 0.034), (a, FIRST + 0.3425, 0.034)], "TrimWindow:innName", (k / 6, 0.0, (k + 1) / 6, 1.0))
     village.stucco_frame(b, W / 2 - 2.05, FIRST - 0.17, W / 2 + 2.05, FIRST + 0.3425)
-    village.garland_strip(b, 0.45, W - 0.45, SECOND + 0.06, 0.36, 0.028)
+    village.garland_strip(b, 0.45, W - 0.45, SECOND + 0.06, 0.36, 0.018)
     village.balcony(b, *BALCONY, EAVE + 0.08, 1.15, rng, brackets=2.3, post_top=None)
     for x in (5.38, 9.02):
         kit.lamp(b, x, 3.02, reach=0.36)
