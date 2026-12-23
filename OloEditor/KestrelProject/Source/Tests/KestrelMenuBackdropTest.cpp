@@ -43,7 +43,7 @@ namespace Kestrel::Tests
                 before = picture.Min;
             }
         }
-        EXPECT_NE(Backdrop::PictureAt({ 1920, 1080 }, 0.0).Size.x, Backdrop::PictureAt({ 1920, 1080 }, 90.0).Size.x) << "it does not move";
+        EXPECT_GT(Backdrop::PictureAt({ 1920, 1080 }, 90.0).Size.x, Backdrop::PictureAt({ 1920, 1080 }, 0.0).Size.x + 1.0f) << "it does not move";
     }
 
     TEST(KestrelMenuBackdrop, TheLiftRunsUpOneRopeAndDownTheOther)
