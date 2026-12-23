@@ -60,13 +60,13 @@ namespace Kestrel::Tests
         using namespace Film;
 
         constexpr f32 kStep = 0.05f;
-        constexpr u32 kPlaceFrames = 500;     // 25 s: with one carrier every few seconds several people pass
-        constexpr u32 kFollowFrames = 2'600;  // 130 s: the slowest skier on the longer run
-        constexpr int kSettleFrames = 60;     // after a cut, until the picture has settled
-        constexpr u32 kGuests = 160;          // enough for a queue that never ends
-        constexpr u64 kFillSeconds = 360;     // up the longer lift and down the longer run
-        constexpr f32 kNear = 40.0f;          // metres from the filmed place: who is in people.csv
-        constexpr f32 kSkiTip = 0.97f;        // of the model, metres ahead of the boot and behind it
+        constexpr u32 kPlaceFrames = 500;    // 25 s: with one carrier every few seconds several people pass
+        constexpr u32 kFollowFrames = 2'600; // 130 s: the slowest skier on the longer run
+        constexpr int kSettleFrames = 60;    // after a cut, until the picture has settled
+        constexpr u32 kGuests = 160;         // enough for a queue that never ends
+        constexpr u64 kFillSeconds = 360;    // up the longer lift and down the longer run
+        constexpr f32 kNear = 40.0f;         // metres from the filmed place: who is in people.csv
+        constexpr f32 kSkiTip = 0.97f;       // of the model, metres ahead of the boot and behind it
         constexpr f32 kSkiTail = -0.9f;
         constexpr std::array<std::string_view, GuestMotion::kAbilities> kAbilityNames{ "beginner", "intermediate", "good", "expert" };
 
@@ -259,7 +259,7 @@ namespace Kestrel::Tests
         {
             const auto& from = GuestMotion::Active().Sets.at(0).FromSkill;
             return static_cast<u32>(std::max<std::ptrdiff_t>(std::ranges::count_if(from, [skill](u32 least)
-                                                                                 { return skill >= least; }),
+                                                                                   { return skill >= least; }),
                                                              1) -
                                     1);
         }
