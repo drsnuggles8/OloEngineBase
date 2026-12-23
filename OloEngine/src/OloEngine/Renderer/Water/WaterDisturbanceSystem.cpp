@@ -222,7 +222,9 @@ namespace OloEngine
                                  ? settings.m_HalfLifeSeconds
                                  : 6.0f;
         s_Data.m_DecayFactor = WaterDisturbance::DecayFactor(halfLife, deltaSeconds);
-        s_Data.m_DeltaSeconds = deltaSeconds;
+        // A zero step skips the foam's advection for this frame, not its decay.
+        s_Data.m_DeltaSeconds = s_Data.m_RebasedSinceUpdate ? 0.0f : deltaSeconds;
+        s_Data.m_RebasedSinceUpdate = false;
 
         // The foam gets its OWN half-life, and a shorter default: a whitecap is
         // gone in a few seconds where a boat's churn is not. Sharing the wake's
@@ -416,6 +418,7 @@ namespace OloEngine
 
         s_Data.m_NeedsClear = true;
         s_Data.m_HasValidWindow = false;
+        s_Data.m_RebasedSinceUpdate = false;
         s_Data.m_SplatCount = 0;
         s_Data.m_DroppedSplats = 0;
     }
@@ -430,10 +433,20 @@ namespace OloEngine
             s_Data.m_Splats[i].m_To += shiftXZ;
         }
 
+        if (!s_Data.m_HasValidWindow)
+            return; // the next Update clears the field anyway
+
+        s_Data.m_RebasedSinceUpdate = true;
+        // Far beyond any f32 world position, and far from overflowing.
+        constexpr i32 kMaxLattice = 1 << 30;
         if (const auto latticeShift = WaterDisturbance::LatticeShiftKeepingStorage(shiftXZ))
         {
-            s_Data.m_LatticeMin += *latticeShift;
-            return;
+            const glm::ivec2 shifted = s_Data.m_LatticeMin + *latticeShift;
+            if (glm::max(glm::abs(shifted.x), glm::abs(shifted.y)) < kMaxLattice)
+            {
+                s_Data.m_LatticeMin = shifted;
+                return;
+            }
         }
         s_Data.m_NeedsClear = true;
         s_Data.m_HasValidWindow = false;

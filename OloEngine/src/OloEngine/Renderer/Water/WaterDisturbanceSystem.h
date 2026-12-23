@@ -226,6 +226,10 @@ namespace OloEngine
             /// that has never been written.
             bool m_NeedsClear = true;
             bool m_HasValidWindow = false;
+            /// Set by Rebase, cleared by the next Update. The FFT is sampled at
+            /// rebased positions, so the displacement stored last frame belongs
+            /// to another piece of the sea and must not give a velocity.
+            bool m_RebasedSinceUpdate = false;
             bool m_Initialized = false;
 
             WaterDisturbanceSettings m_Settings{};

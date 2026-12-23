@@ -4769,6 +4769,10 @@ namespace OloEngine
         return shift;
     }
 
+    // The scene whose tick or render last wrote the process-wide water and grass
+    // fields (GetGPUSceneOwnerToken). RebaseOrigin moves them for that scene only.
+    static u64 s_WorldFieldOwner = 0;
+
     void Scene::RebaseOrigin(const glm::vec3& shift)
     {
         OLO_PROFILE_FUNCTION();
@@ -4832,11 +4836,15 @@ namespace OloEngine
             trail.Rebase({ shift.x, shift.z });
         for (auto& [id, trail] : m_EditorBoatWakeTrails)
             trail.Rebase({ shift.x, shift.z });
-        // The water those boats marked, with their foam still on it.
-        WaterDisturbanceSystem::Rebase({ shift.x, shift.z });
-        // Published once per tick, but read by every frame until the next one.
-        WaterWakeSystem::Rebase({ shift.x, shift.z });
-        FoliageInteractionField::Rebase(shift);
+        // World-space state that one process-wide service holds for the scene
+        // that ran last: the foam on the water, the hulls published last tick
+        // and the bent grass. Rebasing any other scene must not touch it.
+        if (s_WorldFieldOwner == GetGPUSceneOwnerToken())
+        {
+            WaterDisturbanceSystem::Rebase({ shift.x, shift.z });
+            WaterWakeSystem::Rebase(shift);
+            FoliageInteractionField::Rebase(shift);
+        }
 
         // Shift inline InstancedMeshComponent placements in place (issue #2039).
         // Asset-backed placements remain unshifted world-space data in their
@@ -5120,6 +5128,8 @@ namespace OloEngine
 
     void Scene::StepPhysics(Timestep const ts)
     {
+        s_WorldFieldOwner = GetGPUSceneOwnerToken();
+
         // Guard against ticking before OnPhysics2DStart created a world —
         // the Jolt path below already does this; matching it keeps the
         // tick safe for headless tests / minimal scenes that never opt
@@ -6095,6 +6105,8 @@ namespace OloEngine
 
     void Scene::SimulateRuntimeStep(Timestep const ts)
     {
+        s_WorldFieldOwner = GetGPUSceneOwnerToken();
+
         // A Lua command can regenerate between two fixed ticks in a frame.
         PinTerrainFields(*this, m_TerrainCollisionFrames, m_TerrainCollisionRetryTicks);
 
@@ -14378,6 +14390,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         OLO_PERF_SCOPE_AUTO("Scene::Submit3D");
+        s_WorldFieldOwner = GetGPUSceneOwnerToken();
         const auto& streaming = m_StreamingSettings;
         const bool representationStreaming = IsRepresentationStreamingEnabled(streaming);
         auto& representationBudget = RepresentationStreaming::Get();

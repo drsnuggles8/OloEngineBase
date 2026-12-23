@@ -60,7 +60,7 @@ listed there. *Look again when* says what brings the row back before or after it
 | Shared ownership (`TSharedPtr` family, `TRefCountPtr`) | used by the task code | 0 / 4 / 1 | `Ref` 745 / 4 / 603; `std::` smart pointers and `Scope` 155 / 9 / 68 | nothing | open | tasks and scheduling are worked (#2159, order 3) |
 | Tuples (`TTuple`, `TPair`) | key and value of a map element | 0 / 2 / 1 | `std::tuple`, `std::pair` | nothing | follows maps and sets | maps and sets are decided |
 | Command execution, lazy singleton, process forking (`Misc/`) | allocator interface, event pool, thread start | 0 / 0 / 0, 0 / 1 / 0, 0 / 3 / 0 | none | nothing | open | the allocator, events or threads are decided |
-| Occlusion culling | hide draws behind others: `OcclusionCuller` + `OcclusionQueryPool` (hardware queries), `GPUDrivenOcclusionPass`, `DeferredGPUOcclusionPass`, over the shared `HZBGenerator` | 4 / 0 / 0, 9 / 0 / 1, 9 / 0 / 3, 6 / 0 / 2, 8 / 0 / 3 | each other | nothing; no run compares the passes | open | one of the passes is changed, or a frame profile shows occluded draws as a cost |
+| Occlusion culling | hide draws behind others: `OcclusionCuller` + `OcclusionQueryPool` (hardware queries), `GPUDrivenOcclusionPass`, `DeferredGPUOcclusionPass`, over the shared `HZBGenerator` | 4 / 0 / 0, 9 / 0 / 1, 9 / 0 / 3, 6 / 0 / 2, 8 / 0 / 3 | each other | GPU time per pass (`olo_perf_pass_timings`); no run compares the passes | open | one of the passes is changed, or a frame profile shows occluded draws as a cost |
 
 Still to be covered for #2159: `Templates/` type traits and hashing, `HAL/` platform queries, the shared parts of
 `Core/`, and the file-by-file check that nothing in the folders above is missing here.

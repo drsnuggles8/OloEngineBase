@@ -160,9 +160,17 @@ TEST_F(BoatWakeTrailHistoryTest, AnOriginRebaseMovesTheTrailWithTheBoat)
     TickFor(3.0f);
     ASSERT_NO_FATAL_FAILURE(ExpectFullTrail(0, "before the rebase"));
 
-    GetScene().RebaseOrigin({ -2048.0f, 0.0f, 1024.0f });
+    ASSERT_EQ(WaterWakeSystem::GetHullCount(), 1u);
+    const glm::vec4 boundBefore = WaterWakeSystem::GetHullData()[WaterWake::kOffsetBound];
+    constexpr f32 kShiftY = 128.0f;
+    GetScene().RebaseOrigin({ -2048.0f, kShiftY, 1024.0f });
     // A frame without a simulation step draws the hull published before.
     ASSERT_NO_FATAL_FAILURE(ExpectFullTrail(0, "before the next tick"));
+    // The shore-foam mask compares heights: hull bottom, hull top, still water.
+    const glm::vec4 bound = WaterWakeSystem::GetHullData()[WaterWake::kOffsetBound];
+    EXPECT_NEAR(bound.x, boundBefore.x + kShiftY, 1e-3f);
+    EXPECT_NEAR(bound.y, boundBefore.y + kShiftY, 1e-3f);
+    EXPECT_NEAR(bound.w, boundBefore.w + kShiftY, 1e-3f);
     RunFrames(1);
     ExpectFullTrail(0, "after the rebase");
 }
