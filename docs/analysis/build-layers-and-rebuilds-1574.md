@@ -26,13 +26,13 @@ minutes and used 199 hours.
 
 ## Ranking
 
-Savings are lock hours per 30 days at the December rate. "Not measured" is owed until the branch is built.
+Savings are lock hours per 30 days at the December rate.
 
 | Step | Effort | Link memory | Lock hours saved | Basis |
 |---|---|---|---|---|
 | Discovery with CMake's text parser (**done here**) | hours | none | 11-23 | 1,368 test builds over 60 s, 30-60 s each |
 | Worktree paths out of the test definitions (**done here**) | 1 day | none | up to 25 | 141 first test builds in a worktree, about 11 min each when the objects are cached |
-| ThinLTO cache (**done here**) | hours | not measured | not measured | 977 Release builds under 10 min held 73 h; their floor is the link |
+| ThinLTO cache (**done here**) | hours | 14.1 instead of 20.9 GiB after an edit | not derived; 163 s per link after an edit | 977 Release builds under 10 min held 73 h; their floor is the link |
 | Two includes out of `Components.h` (**done here**) | 1 day | none | about 20 | 11.8 % fewer objects compiled by the same commits |
 | Each further header cut below | about 1 day | none | 3-5 | 2-3 % fewer objects each |
 | Test binary for the 436 light test files | 1 week, and CI's shards | large, for that binary | a few | helps only when nothing else is built |
@@ -119,6 +119,10 @@ compiled from two worktrees with the real flags: 1.24 s with the definitions (pr
 `TestPaths.cpp`, the only file compiled with them. The configure step refuses a target definition
 that names the worktree, and `Kestrel-Tests` follows the same rule through `TEST_MAIN`.
 
+Measured on the finished branch (Ryzen 9 9955HX, 32 GB, ccache 4.14.4): a second worktree at the same commit
+built `OloEngine-Tests` Debug from nothing in **165 s** with 4 jobs. Of 2,298 cacheable compiles 2,295 were
+direct hits, none was a preprocessed hit and 3 missed.
+
 **A C++23 flag the cache accepts.** ccache 4.14.4 refuses `-clang:-std=c++23`, CMake's spelling for
 clang-cl, so a machine with that version cached no engine object at all. The branch uses
 `-std:c++23preview`, the same standard, and warns at configure time when the cache refuses it
@@ -129,7 +133,16 @@ now take 4-5 s. Their output is identical except for the source lines an IDE wou
 
 **ThinLTO cache.** lld-link reuses a module's native object while its bitcode, imports and flags are
 unchanged. In a five-file link one edited file added one cached object, and the code matched a link
-without the cache.
+without the cache. The Release link of `OloEngine-Tests` on the laptop above, one run each:
+
+| Link | Time | Peak memory |
+|---|---:|---:|
+| without the cache | 212 s | 20.9 GiB |
+| filling an empty cache | 253 s | 18.3 GiB |
+| one `.cpp` edited | 49 s | 14.1 GiB |
+| the edit undone | 13 s | 13.8 GiB |
+
+The cache of this tree takes 1.4 GB, so the 8 GB limit is ample.
 
 **Two includes out of `Components.h`.** `FoliageRenderer.h` (30 commits in six weeks) and
 `SoundGraphSound.h` (which brings in `AssetManager.h` and `Application.h`) each reached about 730
