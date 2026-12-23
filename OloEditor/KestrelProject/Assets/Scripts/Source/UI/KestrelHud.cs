@@ -90,7 +90,7 @@ namespace Kestrel.UI
         private string m_HoverGuests;
         private float m_HoverAge;
         private ulong m_ReturnLift;
-        private ulong m_PresentedSnow;
+        private long m_PresentedConstruction;
         private long m_ReturnVersion;
         private string m_ReturnLabel;
         private readonly Dictionary<ulong, ulong> m_Tests = new Dictionary<ulong, ulong>();
@@ -710,10 +710,12 @@ namespace Kestrel.UI
             // The player's UI text scale re-lays the top bar out, even while the clock is paused.
             int textScale = (int)Math.Round(KestrelChrome.RenderedFontSize(100.0f));
             var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Feed.DismissedCount, textScale);
-            ulong snow = m_BuildMode?.Construction.Snow.Version ?? 0;
-            if (snow != m_PresentedSnow || m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState) || m_Advance.Revision != m_PresentedAdvance)
+            // The build mode reads the grooming orders and the ski schools for itself, later in the frame than
+            // the resort does: a click while the clock is paused shows only when this is watched too.
+            long construction = m_BuildMode?.Construction.Version ?? 0;
+            if (construction != m_PresentedConstruction || m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState) || m_Advance.Revision != m_PresentedAdvance)
             {
-                m_PresentedSnow = snow;
+                m_PresentedConstruction = construction;
                 m_PresentedRevision = m_View.Revision;
                 m_PresentedUiState = uiState;
                 m_PresentedAdvance = m_Advance.Revision;
