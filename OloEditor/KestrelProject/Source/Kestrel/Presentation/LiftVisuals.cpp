@@ -1006,6 +1006,15 @@ namespace Kestrel::LiftVisuals
                                  (1.0f - LiftBoarding::Ease((pose.FromTop - line.Top.Release) / kBarUpMetres));
                 line.DrawnDown[id] = std::max(line.DrawnDown[id], down);
             }
+            if (line.Machine.Aerial)
+            {
+                // It takes the weight as the rider sits down, and is rid of it as they get up.
+                const f32 reach = line.Bottom.TakeReach();
+                const f32 along = static_cast<f32>(distance * line.ArcScale) + forward;
+                const f32 on = std::clamp((along - (line.Bottom.Mark.z - reach)) / (2.0f * reach), 0.0f, 1.0f);
+                const f32 off = (pose.FromTop - line.Top.Release) / (static_cast<f32>(speed * line.ArcScale) * LiftBoarding::kGetOffSeconds);
+                line.Loaded[id] = std::max(line.Loaded[id], LiftBoarding::Ease(on) * (1.0f - LiftBoarding::Ease(off)));
+            }
             if (distance >= topDistance)
             {
                 // The carrier goes round without it: it is on the station's own way out.
@@ -1155,7 +1164,10 @@ namespace Kestrel::LiftVisuals
                     // Its pivot is the grip's point on the rope.
                 }
                 else if (line.Machine.Aerial)
-                    frame = glm::rotate(frame, std::numbers::pi_v<f32>, kUp);
+                {
+                    const f32 hangs = glm::mix(kHangsEmpty, kHangsLoaded, line.Loaded.IsValidIndex(i) ? line.Loaded[i] : 0.0f);
+                    frame = glm::rotate(glm::rotate(frame, -hangs, glm::vec3(1, 0, 0)), std::numbers::pi_v<f32>, kUp);
+                }
                 else
                 {
                     // Behind its riders the bar is 0.83 m above the snow. With nobody on it, it is
@@ -1482,6 +1494,7 @@ namespace Kestrel::LiftVisuals
                     line.Near = glm::distance(head + along * row, *world.Eye) < kNearMetres + kNearSlack;
                 }
                 line.DrawnDown.Init(0.0f, line.Grips.Num());
+                line.Loaded.Init(0.0f, line.Grips.Num());
                 line.LastBoarded = 1.0e9;
                 const auto shown = std::exchange(line.Leaving, {});
                 if (lift)

@@ -341,7 +341,7 @@ namespace Kestrel::LiftBoarding
                 plan.Footprint = { -2.4f, -3.9f, 1.9f, 1.7f };
                 break;
             case Kind::Chair:
-                plan.CarrierForward = -0.05f; // on the slats, in front of the backrest and the hanger
+                plan.CarrierForward = 0.12f; // on the slats of the chair as it hangs with somebody in it, the head clear of the hanger
                 plan.TakeSeconds = 0.8f;
                 if (plan.Seats > 1)
                 {
