@@ -426,6 +426,91 @@ namespace Kestrel::Tests
         EXPECT_GT(turned, 30u);
     }
 
+    // A queue was one figure many times over: seven of ten neighbours stood alike.
+    TEST(LiftBoarding, NeighboursInAQueueDoNotStandAlike)
+    {
+        auto machine = Machine(LB::Kind::Chair, 1);
+        machine.IntervalMs = 25'000;
+        const auto valley = LB::PlanValley(machine, 1.2f);
+        Lifts::Lift lift;
+        constexpr u32 count = 40;
+        for (u32 i = 0; i < count; ++i)
+            lift.Queue.Add({ i + 1, 0, Lifts::Skill::Expert });
+        u32 pairs = 0, alike = 0;
+        std::vector<LB::Moment> last;
+        for (f64 time = 100.0; time < 190.0; time += 0.05)
+        {
+            const auto departures = LB::Forecast(lift, machine, valley, false, 100, time, 5.0);
+            const std::span<const LB::Departure> all(departures.GetData(), static_cast<sizet>(departures.Num()));
+            std::vector<LB::Moment> now;
+            for (u32 i = 0; i < count; ++i)
+                now.push_back(LB::Waiting(valley, all, i, i, i + 1, time, { true, 0.0 }));
+            const auto stance = [](const LB::Moment& moment)
+            { return moment.Look == LB::Pose::Stand ? moment.Way : 2.0f * static_cast<f32>(moment.Look) + moment.Share; };
+            for (u32 i = 0; i < count; ++i)
+            {
+                if (!last.empty() && now[i].Look == LB::Pose::Stand && last[i].Look == LB::Pose::Stand)
+                    ASSERT_LT(std::abs(std::remainder(now[i].Way - last[i].Way, 1.0f)), 0.04f) << i << " at " << time << " s: shifts, and does not jump";
+                else if (!last.empty() && now[i].Look != last[i].Look)
+                    ASSERT_LT(std::abs(std::remainder(last[i].Way + now[i].Way, 1.0f)), 0.04f) << i << " at " << time << " s: anything else begins and ends in Queue";
+                // The one beside it and the one behind it.
+                for (const u32 other : { i + 1, i + 4 })
+                {
+                    if (other >= count)
+                        continue;
+                    ++pairs;
+                    alike += std::abs(std::remainder(stance(now[i]) - stance(now[other]), 1.0f)) < 0.03f;
+                }
+            }
+            last = std::move(now);
+        }
+        EXPECT_LT(alike, pairs / 3);
+    }
+
+    // Long gliding steps, as people take on skis: they took five a second, half a metre each.
+    TEST(LiftBoarding, NobodyTripsAlongInTinySteps)
+    {
+        const auto machine = Machine(LB::Kind::Chair, 2);
+        const auto valley = LB::PlanValley(machine, 1.2f);
+        Lifts::Lift lift;
+        constexpr u32 count = 24;
+        for (u32 i = 0; i < count; ++i)
+            lift.Queue.Add({ i + 1, 0, Lifts::Skill::Expert });
+        constexpr f64 frame = 1.0 / 60.0;
+        std::vector<LB::Moment> last;
+        u32 walking = 0;
+        for (f64 time = 100.0; time < 130.0; time += frame)
+        {
+            const auto departures = LB::Forecast(lift, machine, valley, false, 0, time, 8.0);
+            const std::span<const LB::Departure> all(departures.GetData(), static_cast<sizet>(departures.Num()));
+            std::vector<LB::Moment> now;
+            for (u32 i = 0; i < count; ++i)
+                now.push_back(LB::Waiting(valley, all, i, i, i + 1, time, { true }));
+            for (u32 i = 0; i < count && !last.empty(); ++i)
+            {
+                if (now[i].Look != LB::Pose::Shuffle || last[i].Look != LB::Pose::Shuffle)
+                    continue;
+                ++walking;
+                const f32 steps = 2.0f * std::abs(std::remainder(now[i].Share - last[i].Share, 1.0f)) / static_cast<f32>(frame);
+                ASSERT_LT(steps, 2.8f) << "steps a second, " << i << " at " << time << " s";
+            }
+            last = std::move(now);
+        }
+        EXPECT_GT(walking, 500u);
+        // At one pace, but for its first and its last moments.
+        f32 before = 0.0f;
+        for (f32 x = 0.01f; x <= 1.0f; x += 0.01f)
+        {
+            const f32 at = LB::Steadily(x);
+            ASSERT_GE(at, before);
+            ASSERT_LT(at - before, 0.01f * LB::kSteadyPeak + 1e-4f);
+            before = at;
+        }
+        EXPECT_FLOAT_EQ(LB::Steadily(0.0f), 0.0f);
+        EXPECT_FLOAT_EQ(LB::Steadily(1.0f), 1.0f);
+        EXPECT_NEAR(LB::Steadily(0.5f), 0.5f, 1e-5f);
+    }
+
     // Who comes or goes in the middle of something does it standing: only what fits between
     // the two is begun.
     TEST(LiftBoarding, NobodyBeginsWhatTheyCannotFinish)

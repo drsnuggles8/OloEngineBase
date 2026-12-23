@@ -446,29 +446,29 @@
   {
    "bufferView": 20,
    "componentType": 5126,
-   "count": 51,
+   "count": 52,
    "max": [
     4.050000190734863,
     0.05041135847568512,
     3.3300130367279053
    ],
    "min": [
-    -4.050066947937012,
+    -4.050111293792725,
     -1.9500000476837158,
-    2.5699996948242188
+    2.2899999618530273
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 21,
    "componentType": 5126,
-   "count": 51,
+   "count": 52,
    "type": "VEC3"
   },
   {
    "bufferView": 22,
    "componentType": 5126,
-   "count": 51,
+   "count": 52,
    "type": "VEC2"
   },
   {
@@ -635,56 +635,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 612,
+   "byteLength": 624,
    "byteOffset": 987220,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 612,
-   "byteOffset": 987832,
+   "byteLength": 624,
+   "byteOffset": 987844,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 408,
-   "byteOffset": 988444,
+   "byteLength": 416,
+   "byteOffset": 988468,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 264,
-   "byteOffset": 988852,
+   "byteOffset": 988884,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 960,
-   "byteOffset": 989116,
+   "byteOffset": 989148,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 960,
-   "byteOffset": 990076,
+   "byteOffset": 990108,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 640,
-   "byteOffset": 991036,
+   "byteOffset": 991068,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 240,
-   "byteOffset": 991676,
+   "byteOffset": 991708,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 991916,
+   "byteLength": 991948,
    "uri": "GroomerDepot.bin"
   }
  ],

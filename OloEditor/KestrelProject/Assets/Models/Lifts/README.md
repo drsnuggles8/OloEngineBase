@@ -46,6 +46,12 @@ wheels, plank deck).
 **Reasoned**, no source shows it: gearbox and shaft from the chairlifts' machine houses, and that the double chair's machinery stands
 inside a timber hall.
 
+## On a slope
+
+The plain stations have foundations for 18 degrees. The snow ones need levelled ground, 2 degrees at most (#2157): the outer
+edge of their banks goes straight down below the pivot's ground, so it shows on the downhill side. Measured on the eight models:
+5 to 24 cm on 2 degrees, 17 to 50 cm on 4, 29 to 76 cm on 6, more than 1 m on 12.
+
 ## Where people stand
 
 In a station's own space, on level ground. A level or the boarding code must keep these ways clear of other things. The stations keep them clear of

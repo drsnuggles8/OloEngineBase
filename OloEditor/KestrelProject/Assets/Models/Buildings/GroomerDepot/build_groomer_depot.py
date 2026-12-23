@@ -42,7 +42,10 @@ def depot(snow: bool, open_gate: bool = False) -> art.Builder:
                 for k, (x0, y0, x1, y1) in enumerate(GATES):
                     village.gate(b, x0 + 0.17, y0, x1 - x0 - 0.34, y1 - y0 - 0.22, rng, reveal=0.12, swing=(104.0, 97.0) if open_gate and k == 0 else (0.0, 0.0))
                     kit.lamp(b, (x0 + x1) / 2, HEAD + 0.30, reach=0.46)
-                b.box((W / 2, (0.05 - kit.FOUNDATION) / 2, 0.36), (W - 0.5, 0.05 + kit.FOUNDATION, 0.76), "Concrete", bevel=0.02)  # the concrete apron
+                # The concrete apron. Under closed gates it goes in to behind the boards, or the wall's foundation shows there in the
+                # very plane of the ground; behind an open one lies the floor.
+                back = -0.02 if open_gate else -0.30
+                b.box((W / 2, (0.05 - kit.FOUNDATION) / 2, (0.74 + back) / 2), (W - 0.5, 0.05 + kit.FOUNDATION, 0.74 - back), "Concrete", bevel=0.02)
             else:
                 village.rubble_wall(b, w, 0.0, BASE, (), below=kit.FOUNDATION, rough=0.024, seed={"right": 5, "back": 6, "left": 7}[name])
                 # The front's piers go on round the corner to their full height; the boards begin behind them.

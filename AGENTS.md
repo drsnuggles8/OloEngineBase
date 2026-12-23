@@ -27,8 +27,8 @@ Two parts of the setup are specific to Claude Code. If you are another agent, re
     without the user's explicit approval for that action. Never use a bare `git push`; always
     `git push -u origin <branch>`.
   - **pre-commit.** Run `pre-commit run --all-files` at the end of a change and before every push,
-    and re-stage what it fixes. In Codex the adapter also runs it before a push and at the end of
-    each turn.
+    and re-stage what it fixes. In Codex the adapter also runs it before a push and, minus
+    what has not changed since the last clean run, at the end of each turn.
   - **Builds.** Route every build through `.claude/skills/run-oloengine/build-lock.ps1`.
   - **Own binaries only.** Build and run executables only from your own worktree: its `build*/`
     trees and its `bin/` directory, where `OloEditor`, `OloRuntime` and `OloServer` land. Never

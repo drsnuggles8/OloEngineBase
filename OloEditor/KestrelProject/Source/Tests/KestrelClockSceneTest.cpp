@@ -1280,7 +1280,7 @@ namespace Kestrel::Tests
         // A request the clock refuses comes back with the clock's own reason.
         probe->SetFieldValue<bool>("AdvanceToNow", true);
         RunFrames(2);
-        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.starts_with("Advance refused: the target, simulated second 59400, is not in the future"))
+        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.starts_with("16:30  Advance refused: the target, simulated second 59400, is not in the future"))
             << feed.GetComponent<UITextComponent>().m_Text;
         EXPECT_FALSE(clock.Pacing.Advancing);
     }
@@ -1522,8 +1522,9 @@ namespace Kestrel::Tests
         const UIPanelComponent timberBeam = bar.GetComponent<UIPanelComponent>();
         const glm::vec4 timberText = indicators.GetComponent<UITextComponent>().m_Color;
         const glm::vec4 timberAccent = speedMarker.GetComponent<UIPanelComponent>().m_BackgroundColor;
-        // A beam with a cut end. The wood's texture brings its colour; without one the fill is its average.
-        EXPECT_EQ(timberBeam.m_Outline, UIOutline::ArrowRight);
+        // A bar without its parts (this scene has no date) is a plain board with a scalloped edge. The wood's
+        // texture brings its colour; without one the fill is its average.
+        EXPECT_EQ(timberBeam.m_Outline, UIOutline::Scalloped);
         if (timberBeam.m_BackgroundTexture)
         {
             EXPECT_GT(timberBeam.m_TextureTile, 0.0f);

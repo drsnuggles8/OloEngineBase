@@ -277,7 +277,7 @@ def put_on_skis(phase, queue):
 
 def standing():
     """At ease on foot: the weight on the right leg, the left foot out."""
-    return Style(height=.931, x=-.034, z=.004, hip_pitch=-.02, hip_roll=-.065, hip_yaw=.06, pitch=.045, roll=.035, yaw=.02, nod=.06, look=.04, tilt=-.02, boots=1,
+    return Style(height=.957, x=-.034, z=.004, hip_pitch=-.02, hip_roll=-.065, hip_yaw=.06, pitch=.045, roll=.035, yaw=.02, nod=.06, look=.04, tilt=-.02, boots=1,
                  left=Leg(x=.135, z=.060, yaw=.30), right=Leg(x=-.100, z=-.010, yaw=-.12),
                  left_arm=Arm(**LOOSE), right_arm=Arm(**{**LOOSE, "z": .055}).mirror())
 

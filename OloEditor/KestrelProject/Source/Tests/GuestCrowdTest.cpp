@@ -302,6 +302,11 @@ namespace Kestrel::Tests
             return std::ranges::contains(std::array{ Fall, FallBack, FallForward, FallSlide, FallSpin, FallTumble, FallLoseSki }, clip);
         }
 
+        bool IsDown(GC::Clip clip)
+        {
+            return IsFall(clip) || clip == GC::Clip::Lie;
+        }
+
         // The project's movements, but every fall with its own clip.
         GuestMotion::Library EveryFall()
         {
@@ -317,6 +322,48 @@ namespace Kestrel::Tests
         // What the skier looks like where two clips meet, by the names of the poses they
         // share (Assets/Models/Skier/README.md; test_skier.py compares the poses). Nothing
         // where the clip is between two of them.
+        // Two runs down one hillside, 40 % steep, that meet at node 2; people stop at node 3.
+        GC::ProxyWorld Hillside()
+        {
+            GC::ProxyWorld world;
+            const auto height = [](f32 x, f32 z)
+            { return 200.0f - 0.4f * z + 0.05f * x; };
+            u64 id = 7;
+            for (const auto& [from, to] : { std::pair{ glm::vec2(0.0f, 0.0f), glm::vec2(20.0f, 150.0f) }, std::pair{ glm::vec2(20.0f, 150.0f), glm::vec2(0.0f, 300.0f) } })
+            {
+                GC::Path path;
+                for (u32 i = 0; i <= 30; ++i)
+                {
+                    const glm::vec2 at = glm::mix(from, to, static_cast<f32>(i) / 30.0f);
+                    const glm::vec3 point(at.x, height(at.x, at.y), at.y);
+                    path.Along.Add(path.Points.IsEmpty() ? 0.0f : path.Along.Last() + glm::distance(path.Points.Last(), point));
+                    path.Points.Add(point);
+                    path.HalfWidth.Add(12.0f);
+                    const glm::vec2 way = glm::normalize(to - from);
+                    path.CrossGrade.Add(0.05f * way.y + 0.4f * way.x); // along the skier's +X, (way.y, -way.x)
+                }
+                path.Length = path.Along.Last();
+                path.From = id - 6;
+                path.To = id - 5;
+                path.Direction = GC::DirectionsOf({ path.Points.GetData(), static_cast<sizet>(path.Points.Num()) });
+                world.Runs.emplace(id++, std::move(path));
+            }
+            for (const auto& [node, at] : { std::pair{ u64{ 1 }, glm::vec2(0.0f, 0.0f) }, std::pair{ u64{ 2 }, glm::vec2(20.0f, 150.0f) }, std::pair{ u64{ 3 }, glm::vec2(0.0f, 300.0f) } })
+            {
+                world.Nodes.emplace(node, glm::vec3(at.x, height(at.x, at.y), at.y));
+                LiftVisuals::GroundGrid grid;
+                grid.First = { -8.0f, -8.0f };
+                grid.Across = grid.Down = 9;
+                for (i32 i = 0; i < 81; ++i)
+                    grid.Heights.Add(height(at.x - 8.0f + 2.0f * static_cast<f32>(i % 9), at.y - 8.0f + 2.0f * static_cast<f32>(i / 9)));
+                world.Snow.emplace(node, std::move(grid));
+            }
+            GC::FindWays(world);
+            world.Watching = true;
+            world.TickSeconds = 60.0;
+            return world;
+        }
+
         std::string Meets(const GC::Proxy& proxy, f32 close = 0.04f)
         {
             using enum GC::Clip;
@@ -331,6 +378,8 @@ namespace Kestrel::Tests
             {
                 case Queue:
                     return "standing";
+                case AtEase:
+                    return isAt(0.0f) || isAt(1.0f) ? "standing" : "";
                 case SetOff:
                     return isAt(0.0f) ? "standing" : isAt(1.0f) ? "straight"
                                                                 : "";
@@ -351,9 +400,21 @@ namespace Kestrel::Tests
                 case FallSpin:
                 case FallTumble:
                 case FallLoseSki:
-                    return isAt(0.0f) ? "straight" : "";
+                    return isAt(0.0f) ? "straight" : isAt(1.0f) ? "down"
+                                                                : "";
                 case FallBack:
-                    return isAt(0.0f) ? "ploughing" : "";
+                    return isAt(0.0f) ? "ploughing" : isAt(1.0f) ? "down"
+                                                                 : "";
+                case GetUp:
+                    return isAt(0.0f) || isAt(0.24f) ? "down" : isAt(1.0f) ? "standing"
+                                                                           : "";
+                case RestOnBack:
+                    return isAt(0.0f) || isAt(1.0f) ? "down" : "";
+                case StepBackIn:
+                    return isAt(0.0f) ? "down" : isAt(1.0f) ? "standing"
+                                                            : "";
+                case Lie:
+                    return std::abs(std::remainder(proxy.Hold, 0.25f)) < 0.01f ? "down" : "";
                 default:
                     return "";
             }
@@ -553,14 +614,103 @@ namespace Kestrel::Tests
                 line.RiderTime = stops;
                 GC::Proxy proxy;
                 ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
-                EXPECT_TRUE(proxy.Pose == GC::Clip::Queue || proxy.Hold < 0.17f || (proxy.Hold >= 0.5f && proxy.Hold < 0.67f)) << "guest " << serial << " at " << now;
+                EXPECT_TRUE(proxy.Pose == GC::Clip::Queue || proxy.Pose == GC::Clip::AtEase || proxy.Hold < 0.17f || (proxy.Hold >= 0.5f && proxy.Hold < 0.67f)) << "guest " << serial << " at " << now;
             }
             guest.Since -= 600;
             GC::Proxy proxy;
             ASSERT_TRUE(GC::MapGuest(guest, world, stops, 0.0f, proxy));
-            would += proxy.Pose != GC::Clip::Queue && std::fmod(proxy.Hold, 0.5f) > 0.2f;
+            would += proxy.Pose != GC::Clip::Queue && proxy.Pose != GC::Clip::AtEase && std::fmod(proxy.Hold, 0.5f) > 0.2f;
         }
         EXPECT_GT(would, 5u) << "control: who has stood there for long is in the middle of something";
+    }
+
+    // A fall used to take half the speed away within one picture, and whoever lay there was a
+    // figure of wax.
+    TEST(GuestCrowd, AFallKeepsTheSpeedItBeganWithAndWhoLiesThereMoves)
+    {
+        const GuestMotion::Library every = EveryFall();
+        GC::ProxyWorld world = OneRun(7, 1, 2);
+        world.Motion = &every;
+        constexpr f64 frame = 1.0 / 50.0;
+        u32 lying = 0;
+        for (u64 serial = 1; serial <= 40; ++serial)
+        {
+            SCOPED_TRACE(serial);
+            G::Guest guest = Skier(serial, static_cast<u16>(serial % 5 * 220 + 60), 7, 2);
+            guest.WakeAt = guest.Since + 25;
+            guest.Day.Injured = 1;
+            GC::Proxy last;
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, last));
+            f32 before = 0.0f, least = 1.0f, most = 0.0f;
+            for (f64 now = 1'000.0 + frame; now < 1'025.0; now += frame)
+            {
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                const f32 speed = glm::distance(proxy.Position, last.Position) / static_cast<f32>(frame);
+                if (before > 2.0f)
+                    ASSERT_GT(speed, 0.8f * before) << now << " s, clip " << static_cast<u32>(proxy.Pose);
+                before = speed;
+                if (proxy.Pose == GC::Clip::Lie)
+                {
+                    ++lying;
+                    least = std::min(least, proxy.Hold);
+                    most = std::max(most, proxy.Hold);
+                    ASSERT_LT(speed, 0.01f);
+                    ASSERT_EQ(static_cast<u32>(4.0f * least), static_cast<u32>(4.0f * most)) << "one way of lying";
+                }
+                last = proxy;
+            }
+        }
+        EXPECT_GT(lying, 5'000u);
+    }
+
+    // Whoever fell lay still for up to two minutes and was gone. On a run that takes long enough
+    // they get up, and are at its end when it is over: without a jump on the way, whatever the fall.
+    TEST(GuestCrowd, WhoFallsGetsUpAndSkisOnToTheEndOfTheRun)
+    {
+        const GuestMotion::Library every = EveryFall();
+        GC::ProxyWorld world = Hillside();
+        world.Motion = &every;
+        constexpr f64 frame = 1.0 / 60.0;
+        std::set<GC::Clip> up;
+        for (u64 serial = 1; serial <= 60; ++serial)
+        {
+            for (const u32 takes : { 48u, 75u, 160u })
+            {
+                SCOPED_TRACE(std::format("guest {}, {} s", serial, takes));
+                G::Guest guest = Skier(serial, static_cast<u16>(serial % 7 * 150 + 40), 8, 3);
+                guest.WakeAt = guest.Since + takes;
+                guest.Day.Injured = 1;
+                const GC::Passage passage{ LookAhead::Came::Other, nullptr };
+                GC::Proxy last;
+                ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, last, passage));
+                f64 down = 0.0;
+                bool fell = false;
+                for (f64 now = 1'000.0 + frame; now < 1'000.0 + takes; now += frame)
+                {
+                    GC::Proxy proxy;
+                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, passage));
+                    ASSERT_LT(glm::distance(proxy.Position, last.Position), 16.0f * static_cast<f32>(frame)) << now;
+                    ASSERT_LT(std::abs(std::remainder(proxy.Yaw - last.Yaw, 6.2831853f)), 4.0f * static_cast<f32>(frame)) << now;
+                    if (proxy.Pose != last.Pose)
+                        ASSERT_EQ(Meets(proxy), Meets(last)) << now << " s: clip " << static_cast<u32>(last.Pose) << " at " << last.Hold << " to clip " << static_cast<u32>(proxy.Pose) << " at " << proxy.Hold;
+                    const bool rising = proxy.Pose == GC::Clip::GetUp || proxy.Pose == GC::Clip::RestOnBack || proxy.Pose == GC::Clip::StepBackIn;
+                    fell |= IsDown(proxy.Pose);
+                    if (IsDown(proxy.Pose) || rising)
+                        down += frame;
+                    if (rising)
+                        up.insert(proxy.Pose);
+                    last = proxy;
+                }
+                EXPECT_TRUE(fell);
+                EXPECT_GT(down, 10.0);
+                EXPECT_LT(down, 23.0) << "not for minutes";
+                EXPECT_LT(glm::distance(last.Position, world.Nodes.at(3)), 8.0f) << "at the end of the run";
+                EXPECT_EQ(Meets(last), "standing");
+            }
+        }
+        EXPECT_TRUE(up.contains(GC::Clip::GetUp));
+        EXPECT_TRUE(up.contains(GC::Clip::RestOnBack));
     }
 
     TEST(GuestCrowd, AnInjuredSkierFallsPartWayDownAndStaysDown)
@@ -569,14 +719,16 @@ namespace Kestrel::Tests
         const GuestMotion::Library every = EveryFall();
         GC::ProxyWorld world = OneRun(7, 1, 2);
         world.Motion = &every;
+        // Too short a run to get up again on it.
         G::Guest guest = Skier(12, 500, 7, 2);
+        guest.WakeAt = guest.Since + 40;
         guest.Day.Injured = 1;
         GC::Proxy start, down, end;
         ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, start));
         EXPECT_FALSE(IsFall(start.Pose)) << "it sets off skiing";
-        ASSERT_TRUE(GC::MapGuest(guest, world, 1'095.0, 0.0f, down));
-        ASSERT_TRUE(GC::MapGuest(guest, world, 1'100.0, 0.0f, end));
-        EXPECT_TRUE(IsFall(down.Pose));
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'036.0, 0.0f, down));
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'040.0, 0.0f, end));
+        EXPECT_TRUE(IsDown(down.Pose));
         EXPECT_EQ(end.Pose, down.Pose);
         EXPECT_GE(end.Hold, 0.0f) << "a held pose, not a looping fall";
         EXPECT_TRUE(Same(down.Position, end.Position)) << "it lies where it fell";
@@ -584,8 +736,8 @@ namespace Kestrel::Tests
         EXPECT_LT(end.Position.z, 75.0f) << "part-way down";
 
         guest.Day.Injured = 0;
-        ASSERT_TRUE(GC::MapGuest(guest, world, 1'095.0, 0.0f, down));
-        EXPECT_FALSE(IsFall(down.Pose)) << "control: uninjured, it skis on";
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'036.0, 0.0f, down));
+        EXPECT_FALSE(IsDown(down.Pose)) << "control: uninjured, it skis on";
 
         // It goes down, it is not down at once; a beginner sits down backwards, and the
         // others do not all fall alike.
@@ -636,8 +788,8 @@ namespace Kestrel::Tests
                 guest.Day.Injured = 1;
                 GC::Proxy last;
                 ASSERT_TRUE(GC::MapGuest(guest, world, static_cast<f64>(guest.WakeAt), 0.0f, last));
-                EXPECT_TRUE(IsFall(last.Pose)) << "guest " << serial << ", skill " << skill;
-                EXPECT_GT(last.Hold, 0.99f) << "guest " << serial << ", skill " << skill << ", clip " << static_cast<u32>(last.Pose);
+                EXPECT_TRUE(IsDown(last.Pose)) << "guest " << serial << ", skill " << skill;
+                EXPECT_TRUE(last.Pose == GC::Clip::Lie || last.Hold > 0.99f) << "guest " << serial << ", skill " << skill << ", clip " << static_cast<u32>(last.Pose);
             }
         }
 
@@ -670,7 +822,7 @@ namespace Kestrel::Tests
                         }
                         last = proxy;
                     }
-                    EXPECT_TRUE(IsFall(last.Pose));
+                    EXPECT_TRUE(IsDown(last.Pose));
                     EXPECT_GT(last.Hold, 0.98f) << "clip " << static_cast<u32>(last.Pose);
                 }
             }
@@ -839,7 +991,7 @@ namespace Kestrel::Tests
             ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, static_cast<f32>(second), proxy));
             pastimes.insert(proxy.Pose);
         }
-        EXPECT_EQ(pastimes, (std::set{ GC::Clip::Queue, GC::Clip::Wait, GC::Clip::WaitCold })) << "standing, with something to do now and then, and nobody to talk to";
+        EXPECT_EQ(pastimes, (std::set{ GC::Clip::Queue, GC::Clip::Wait, GC::Clip::WaitCold, GC::Clip::AtEase })) << "standing, with something to do now and then, and nobody to talk to";
         const f32 distance = glm::distance(proxy.Position, glm::vec3(0.0f, 100.0f, 0.0f));
         EXPECT_GE(distance, 2.0f - 1e-3f);
         EXPECT_LE(distance, 6.0f + 1e-3f);
@@ -1086,48 +1238,6 @@ namespace Kestrel::Tests
 
     namespace
     {
-        // Two runs down one hillside, 40 % steep, that meet at node 2; people stop at node 3.
-        GC::ProxyWorld Hillside()
-        {
-            GC::ProxyWorld world;
-            const auto height = [](f32 x, f32 z)
-            { return 200.0f - 0.4f * z + 0.05f * x; };
-            u64 id = 7;
-            for (const auto& [from, to] : { std::pair{ glm::vec2(0.0f, 0.0f), glm::vec2(20.0f, 150.0f) }, std::pair{ glm::vec2(20.0f, 150.0f), glm::vec2(0.0f, 300.0f) } })
-            {
-                GC::Path path;
-                for (u32 i = 0; i <= 30; ++i)
-                {
-                    const glm::vec2 at = glm::mix(from, to, static_cast<f32>(i) / 30.0f);
-                    const glm::vec3 point(at.x, height(at.x, at.y), at.y);
-                    path.Along.Add(path.Points.IsEmpty() ? 0.0f : path.Along.Last() + glm::distance(path.Points.Last(), point));
-                    path.Points.Add(point);
-                    path.HalfWidth.Add(12.0f);
-                    const glm::vec2 way = glm::normalize(to - from);
-                    path.CrossGrade.Add(0.05f * way.y + 0.4f * way.x); // along the skier's +X, (way.y, -way.x)
-                }
-                path.Length = path.Along.Last();
-                path.From = id - 6;
-                path.To = id - 5;
-                path.Direction = GC::DirectionsOf({ path.Points.GetData(), static_cast<sizet>(path.Points.Num()) });
-                world.Runs.emplace(id++, std::move(path));
-            }
-            for (const auto& [node, at] : { std::pair{ u64{ 1 }, glm::vec2(0.0f, 0.0f) }, std::pair{ u64{ 2 }, glm::vec2(20.0f, 150.0f) }, std::pair{ u64{ 3 }, glm::vec2(0.0f, 300.0f) } })
-            {
-                world.Nodes.emplace(node, glm::vec3(at.x, height(at.x, at.y), at.y));
-                LiftVisuals::GroundGrid grid;
-                grid.First = { -8.0f, -8.0f };
-                grid.Across = grid.Down = 9;
-                for (i32 i = 0; i < 81; ++i)
-                    grid.Heights.Add(height(at.x - 8.0f + 2.0f * static_cast<f32>(i % 9), at.y - 8.0f + 2.0f * static_cast<f32>(i / 9)));
-                world.Snow.emplace(node, std::move(grid));
-            }
-            GC::FindWays(world);
-            world.Watching = true;
-            world.TickSeconds = 60.0;
-            return world;
-        }
-
         // The furthest a ski's end or a boot is from that hillside.
         f32 OffTheSnow(const GC::Proxy& proxy)
         {
@@ -1214,7 +1324,7 @@ namespace Kestrel::Tests
             EXPECT_LT(glm::distance(proxy.Position, last.Position), 0.1f);
             EXPECT_LT(std::abs(std::remainder(proxy.Yaw - last.Yaw, 6.2831853f)), 0.05f) << "it stands as it stopped";
         }
-        EXPECT_LT(fastest, 2.2f) << "radians a second";
+        EXPECT_LT(fastest, 3.0f) << "radians a second: a stop with a swing, 80 degrees in half a second";
     }
 
     // The trail tool makes a run of its own between two points a metre apart. Who skis through
@@ -1394,7 +1504,7 @@ namespace Kestrel::Tests
             {
                 GC::Proxy proxy;
                 ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
-                busy += proxy.Pose != GC::Clip::Queue;
+                busy += proxy.Pose != GC::Clip::Queue && proxy.Pose != GC::Clip::AtEase;
             }
         }
         EXPECT_GT(busy, 100u) << "control: they do something in between";

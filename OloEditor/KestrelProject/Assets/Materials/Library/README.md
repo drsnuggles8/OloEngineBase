@@ -18,9 +18,10 @@ python OloEditor/KestrelProject/Tools/ArtPipeline/build_materials.py --check
 
 ## Scan-based sets (#2147)
 
-`RubbleStone`, `LimeRender`, `BoardWall`, `ShingleRoof` and `SnowSettled` tile (`LimeRender` and `BoardWall` only along a
-wall: their height is one storey, foot to eaves); `TrimTimber`, `TrimJoinery`,
-`TrimVillage`, `TrimLift` and `TrimSki` are trim sheets: stacks of strips that repeat along U, plus cells used once
+`RubbleStone`, `LimeRender`, `BoardWall`, `ShingleRoof`, `GravelYard` and `SnowSettled` tile. `LimeRender` and `BoardWall`
+tile only along a wall, whose height is one storey, foot to eaves; `ShingleRoof` only along the eave, because each of
+its twelve courses is drawn once and the lowest ones carry the moss. `TrimTimber`, `TrimJoinery`,
+`TrimVillage`, `TrimWindow`, `TrimLift` and `TrimSki` are trim sheets: stacks of strips that repeat along U, plus cells used once
 (panes, signs, plates). The layout is `TRIMS` in `Tools/ArtPipeline/kestrel_scans.py`, and a
 generator names a strip as `TrimLift:green`. They are what the
 [quality standard](../../../docs/content/asset-quality-standard.md) asks new assets to use.
@@ -41,10 +42,10 @@ python OloEditor/KestrelProject/Tools/ArtPipeline/build_slope_sheets.py [TrimSig
 python OloEditor/KestrelProject/Tools/ArtPipeline/build_slope_sheets.py --check
 ```
 
-Colour and normal maps are 2048 pixels, about 1,024 per metre (snow: 1024 pixels), ORM maps half that: 12 MiB
+Colour and normal maps are 2048 pixels, 683 to 1,024 per metre (2,560 where `GravelYard` is used as `Granite`), ORM maps half that: 12 MiB
 a set on the graphics card. The layout is counted in 1024 units whatever the map size (`MAP_SCALE`).
 
-The scans (about 700 MB) are downloaded once into `~/.cache/kestrel-scans`, checked against the
+The scans (about 580 MB) are downloaded once into `~/.cache/kestrel-scans`, checked against the
 pinned hashes, and never committed.
 
 The pipeline: [kestrel-art-pipeline.md](../../../../../docs/guides/kestrel-art-pipeline.md).
