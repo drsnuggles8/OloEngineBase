@@ -66,11 +66,13 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
@@ -80,7 +82,9 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -1936,6 +1940,78 @@ namespace Kestrel::Tests
         EXPECT_EQ(report.CheckpointsCompared, trace->Checkpoints.size());
         EXPECT_EQ(report.CommandsInjected, trace->Commands.size());
         resumed->OnRuntimeStop();
+    }
+
+    // Continue in the game (#2163): the start valley, played, saved and loaded over a fresh copy of its
+    // scene. The simulated snow is in the digest; what the ground is drawn with is not, and it was lost:
+    // the resort came back green. So the two worlds are also compared as scene files.
+    TEST(KestrelSaveResume, TheStartValleyKeepsItsSnowAndItsGround)
+    {
+        const auto open = []
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            EXPECT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            scene->PinGameContent();
+            return scene;
+        };
+        const auto layers = [](Scene& scene)
+        {
+            std::vector<std::string> names;
+            for (auto [entity, terrain] : scene.GetAllEntitiesWith<TerrainComponent>().each())
+            {
+                for (u32 i = 0; terrain.m_Material && i < terrain.m_Material->GetLayerCount(); ++i)
+                    names.push_back(terrain.m_Material->GetLayer(i).Name.ToStdString());
+            }
+            return names;
+        };
+
+        auto played = open();
+        ASSERT_TRUE(played);
+        SceneSession playing(*played);
+        for (u32 frame = 0; frame < 60; ++frame)
+            EditorFrame(*played, frame);
+        ASSERT_NE(Snow::Find(*played), nullptr);
+        const std::vector<std::string> expected{ "Winter meadow", "Rock", "Snow" };
+        ASSERT_EQ(layers(*played), expected);
+        const auto save = SaveGameSerializer::CaptureSceneState(*played);
+        ASSERT_FALSE(save.empty());
+        const auto savedDigest = StateDigest::Compute(*played);
+
+        auto continued = open();
+        ASSERT_TRUE(continued);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*continued, save));
+        EXPECT_EQ(StateDigest::Compute(*continued), savedDigest) << "the simulated world, its snow included";
+        EXPECT_EQ(layers(*continued), expected) << "the ground is drawn without its snow";
+        // The weather fades back in after a load and the interface is built again, so the worlds run on first.
+        SceneSession continuing(*continued);
+        for (u32 frame = 60; frame < 360; ++frame)
+        {
+            EditorFrame(*played, frame);
+            EditorFrame(*continued, frame);
+        }
+        EXPECT_EQ(StateDigest::Compute(*continued), StateDigest::Compute(*played));
+        const auto written = [](const Ref<Scene>& scene)
+        {
+            // The dialogue window is made at run time, with new entity IDs in every world.
+            const auto isId = [](const std::string& line)
+            { return line.size() > 15 && std::all_of(line.end() - 15, line.end(), [](unsigned char c)
+                                                     { return std::isdigit(c) != 0; }); };
+            std::istringstream file(SceneSerializer(scene).SerializeToYAML());
+            std::multiset<std::string> lines;
+            for (std::string line; std::getline(file, line);)
+            {
+                if (!isId(line))
+                    lines.insert(line);
+            }
+            return lines;
+        };
+        const auto kept = written(played);
+        const auto found = written(continued);
+        EXPECT_GT(kept.size(), 500u);
+        std::vector<std::string> different;
+        std::ranges::set_symmetric_difference(kept, found, std::back_inserter(different));
+        EXPECT_EQ(different, std::vector<std::string>{}) << "the scene file of the loaded world";
     }
 
     // A save written under another KESTREL save version is refused before
