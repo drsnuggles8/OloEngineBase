@@ -768,6 +768,12 @@ namespace OloEngine::RayTracing
                                       return false;
                                   missing += m_Blas.at(record.Geometry).Budgeted ? 0u : 1u;
                                   return true; });
+        // A failed refit or rebuild leaves the previous structure resident, so its
+        // instances stay in the TLAS at the old pose or with the old triangles.
+        // The backend caps only the budgeted classes, so this is always a failure.
+        const auto stale = everyBuildRecorded ? 0 : std::count_if(m_PendingBuilds.begin(), m_PendingBuilds.end(), [this](const BlasBuildRequest& build)
+                                                                  { return !build.Vegetation && !build.Groom && !m_Backend->WasBlasBuildRecorded(build.Key) &&
+                                                                           m_Backend->IsBlasResident(build.Key); });
 
         const u32 instanceCount = static_cast<u32>(m_Instances.Num());
         const TlasBuildReason requested = DecideTlasBuild(m_PreviousInstanceCount, instanceCount, topologyChanged,
@@ -781,17 +787,17 @@ namespace OloEngine::RayTracing
         // frame names whatever was resident then, and this Update may have
         // retired some of it: tracing it reads freed acceleration structures.
         m_TlasCurrent = result.Recorded;
-        // A partial scene is not traced (#2167): the effects keep their raster
-        // fallback, which shows everything, and every Update asks for the missing
+        // A partial or stale scene is not traced (#2167): the effects keep their
+        // raster fallback, which shows everything, and every Update asks for the missing
         // builds again. Not only on a consumer's first frame, because nothing here
         // knows which Update a consumer traces first: the path tracer starts one
         // frame after the TLAS exists.
         const bool wasComplete = IsComplete();
-        if (!VegetationPolicy::Recovered(missing == 0u, m_CompleteFrames) && wasComplete)
+        if (!VegetationPolicy::Recovered(missing == 0u && stale == 0, m_CompleteFrames) && wasComplete)
         {
-            OLO_CORE_WARN("[RayTracing] {} instances have no BLAS, so the TLAS would trace a partial scene; ray-traced "
-                          "effects are withheld until every one is built",
-                          missing);
+            OLO_CORE_WARN("[RayTracing] {} instances have no BLAS and {} BLASes are out of date, so the TLAS would trace a "
+                          "partial or stale scene; ray-traced effects are withheld until every one is built",
+                          missing, stale);
         }
         const u32 tracedInstances = result.Recorded ? instanceCount : 0u;
         if (!result.Recorded)

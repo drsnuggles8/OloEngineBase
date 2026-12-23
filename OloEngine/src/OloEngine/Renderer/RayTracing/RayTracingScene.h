@@ -396,7 +396,7 @@ namespace OloEngine::RayTracing
             return m_VegetationCastersReady && m_VegetationBuildsReady &&
                    m_VegetationShadowCleanFrames >= VegetationPolicy::RecoveryFrames;
         }
-        // Whether the TLAS holds every instance it was offered (#2167), with the
+        // Whether the TLAS holds every instance it was offered, up to date, with the
         // vegetation's hysteresis: a failed build withholds both addresses at once,
         // and they come back after RecoveryFrames complete Updates in a row, so
         // lasting memory pressure does not switch the effects on and off. True

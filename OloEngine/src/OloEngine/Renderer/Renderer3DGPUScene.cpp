@@ -993,6 +993,9 @@ namespace OloEngine
         s_Data.RasterMaterialTextures.Shutdown();
         s_Data.Frame.FoliageParents.Reset();
         s_Data.SceneGPU.Reset();
+        // Who traced the released world (#2167). Not RayTracingRequests: those
+        // belong to the scopes that hold them.
+        s_Data.RayTracingDemand = {};
         s_Data.Frame.GPUSceneExtractionActive = false;
         // A reload or backend switch tombstones every record, so every link
         // this frame produced now names a retired slot. Dropping the table is
